@@ -1,0 +1,6 @@
+release/
+dist-nas/
+dist-artifact/
+__pycache__/
+*.pyc
+.DS_Store

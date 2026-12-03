@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""A stand-in for `docker` on the fake NAS used by tests/test_deploy.py.
+
+  docker ps --format ...             prints FAKE_RUNNING (comma separated container names)
+  docker exec [-i] [-u U] [-e K=V] NAME PYTHON ARGS...
+                                      runs ARGS with this Python, with /config/beets mapped to STEP_BEETS;
+                                      FAKE_PARSE_FAIL=1 makes the installer's parse check fail
+  docker restart NAMES...             appends the names to FAKE_LOG
+  docker logs ...                     prints nothing
+"""
+import os
+import subprocess
+import sys
+
+
+def main(argv):
+    if not argv:
+        return 1
+    cmd, rest = argv[0], argv[1:]
+    log = os.environ.get("FAKE_LOG")
+    if cmd == "ps":
+        for n in os.environ.get("FAKE_RUNNING", "ix-navidrome-atlas-1,ix-navidrome-doctor-1").split(","):
+            if n:
+                print(n)
+        return 0
+    if cmd == "restart":
+        if log:
+            with open(log, "a") as f:
+                f.write("restart " + " ".join(rest) + "\n")
+        print("\n".join(rest))
+        return 0
+    if cmd == "logs":
+        return 0
+    if cmd == "exec":
+        env = dict(os.environ)
+        i = 0
+        while i < len(rest) and rest[i].startswith("-"):
+            if rest[i] in ("-u", "-e", "-w"):
+                if rest[i] == "-e":
+                    k, _, v = rest[i + 1].partition("=")
+                    env[k] = v
+                i += 2
+            else:
+                i += 1
+        name, args = rest[i], rest[i + 2:]
+        beets = os.environ["STEP_BEETS"]
+        args = [beets + a[len("/config/beets"):] if a.startswith("/config/beets") else a for a in args]
+        if os.environ.get("FAKE_PARSE_FAIL") and len(args) > 1 and args[0] == "-c" and "ast.parse" in args[1]:
+            print("SyntaxError: fake failure in %s" % name, file=sys.stderr)
+            return 1
+        return subprocess.call([sys.executable] + args, env=env)
+    print("fake docker: unsupported command %s" % cmd, file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

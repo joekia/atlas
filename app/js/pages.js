@@ -1,0 +1,346 @@
+'use strict';
+/* Inner pages: Explore (night), Library and album pages (paper, daylight), People and person pages
+   (night), Wishlist (night). */
+(function () {
+  const A = window.Atlas, db = A.db, S = db.S, esc = A.esc;
+  const SVG = {
+    search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+    chev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+    x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    flag: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="3"/><path d="M5 15V6a2 2 0 012-2h9"/></svg>',
+    check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    map: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="9" cy="10" r="1.2"/><circle cx="14.5" cy="13.5" r="1.2"/><circle cx="13" cy="8.5" r="1"/></svg>',
+    orbit: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.2"/><circle cx="18" cy="8" r="2.2"/><circle cx="11" cy="18" r="2.2"/><path d="M8.2 7.3l7.6.6M16.7 9.9l-4.4 6.3M7 9.1l2.9 6.9"/></svg>',
+  };
+  const hm = (s) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; };
+  const plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
+  A.copyText = async (text) => {
+    try { await navigator.clipboard.writeText(text); return true; } catch (_) {
+      const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (__) {} t.remove(); return ok;
+    }
+  };
+  function songCard(card, tr, onClose) {
+    const a = db.album[tr.album];
+    card.innerHTML = `${A.art(a)}<div><b>${esc(tr.title)}</b><span>${esc(tr.artist)} · ${esc(a.title)} · ${A.dur(tr.len)}</span>
+      <div class="row"><a class="btn btn--sm" href="#album-${a.key}">Open album</a><a class="btn btn--ghost btn--sm" href="#person-${tr.artistId}">${esc(tr.artist)}</a></div></div>
+      <button class="iconbtn sky__x" type="button" aria-label="Close">${SVG.x}</button>`;
+    card.querySelector('.sky__x').onclick = onClose;
+    gsap.fromTo(card, { autoAlpha: 0, y: 18 }, { autoAlpha: 1, y: 0, duration: A.reduced ? 0.01 : 0.7, ease: 'expo.out' });
+  }
+
+  /* ---------------------------------------------------------------- Explore */
+  A.pages.explore = {
+    theme: 'night', title: 'Explore',
+    render(main, r) {
+      const L = A.SKY_LAYERS;
+      main.innerHTML = `<section class="explore">
+        <canvas class="sky__canvas" aria-label="Every song in the library as a dot. Drag to turn, Shift-drag or two fingers to move, scroll or pinch to zoom, tap a dot to fly to the song. Arrow keys move, plus and minus zoom, 0 goes back to the whole map."></canvas>
+        <div class="explore__top"><h1>Explore</h1><p id="exSub">${A.fmtN(db.tracks.length)} songs.</p></div>
+        <div class="explore__zoom" role="group" aria-label="Map view"><button class="iconbtn" type="button" id="exIn" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button><button class="iconbtn" type="button" id="exOut" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button><button class="iconbtn" type="button" id="exHome" aria-label="Back to the whole map"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.5"/></svg></button></div>
+        <div class="sky__tip" aria-hidden="true"></div><div class="sky__card" role="dialog" aria-label="Song"></div>
+        <div class="explore__ui"><div class="legend" id="legend"></div>
+          <div class="seg" role="group" aria-label="Colour the dots by">${Object.entries(L).map(([k, l]) => `<button type="button" data-layer="${k}" aria-pressed="${k === 'genre'}">${l.label}</button>`).join('')}</div>
+          <div class="field">${SVG.search}<input id="exQ" type="search" autocomplete="off" placeholder="Find a song, album or artist" aria-label="Find on the map"></div></div></section>`;
+      const sec = main.querySelector('.explore'), card = sec.querySelector('.sky__card'), legend = sec.querySelector('#legend'), sub = sec.querySelector('#exSub');
+      let open = false;
+      const hide = () => { if (!open) return; open = false; sky.pick(-1); gsap.to(card, { autoAlpha: 0, y: 10, duration: 0.25 }); };
+      const show = (tr) => { if (!tr) return hide(); open = true; songCard(card, tr, hide); };
+      const p = r.params[0] || '';   // #explore-t123 (a song), #explore-a4 (an album), #explore-ar-pixies (an artist)
+      const keep = /^t\d+$/.test(p) && db.track[p] ? [db.track[p]] : /^a\d+$/.test(p) && db.album[p] ? db.album[p].tracks.map((k) => db.track[k]).filter(Boolean)
+        : db.artist[p] ? db.tracks.filter((t) => t.artistId === p) : null;
+      const box = (sel) => sec.querySelector(sel).getBoundingClientRect();
+      let safeBox = null;
+      const safe = () => {
+        if (!safeBox) {
+          const s = sec.getBoundingClientRect(), top = box('#exSub').bottom - s.top + 16, ui = box('.explore__ui').top - s.top - 16, zb = box('.explore__zoom');
+          const phone = s.width < 641;
+          safeBox = { top, bottom: phone ? Math.min(ui, zb.top - s.top - 12) : ui, right: phone ? s.width : zb.left - s.left - 12 };
+        }
+        return safeBox;
+      };
+      const onResize = () => { safeBox = null; };
+      addEventListener('resize', onResize);
+      const safeRo = new ResizeObserver(onResize);
+      ['#exSub', '.explore__ui', '.explore__zoom'].forEach((q) => safeRo.observe(sec.querySelector(q)));
+      const sky = A.Sky(sec.querySelector('canvas'), { mode: 'explore', tip: sec.querySelector('.sky__tip'), onPick: show, keep, safe });
+      const sampled = sky.count() < db.tracks.length;
+      const how = matchMedia('(pointer: coarse)').matches ? 'Drag to turn, two fingers to move and zoom, tap a song to fly to it.' : 'Drag to turn, Shift-drag to move, scroll to zoom, click a song to fly to it.';
+      const allLine = () => `${A.fmtN(db.tracks.length)} songs${sampled ? `, ${A.fmtN(sky.count())} of them drawn` : ''}. ${how}`;
+      sub.textContent = allLine();
+      const paintLegend = () => {
+        const l = L[sky.layer()];
+        legend.innerHTML = l.legend ? l.legend().map(({ name, c }) => `<span><i style="--c:${c}"></i>${esc(name)}</span>`).join('')
+          : `<span>${l.ramp[0]}</span><span class="legend__ramp" style="background:linear-gradient(90deg, ${l.pal.map((c) => `rgb(${c.join(',')})`).join(',')})"></span><span>${l.ramp[1]}</span>`;
+      };
+      paintLegend();
+      sec.querySelector('.seg').onclick = (e) => {
+        const b = e.target.closest('[data-layer]'); if (!b) return;
+        sec.querySelectorAll('[data-layer]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        sky.setLayer(b.dataset.layer); paintLegend();
+      };
+      sec.querySelector('#exIn').onclick = () => sky.zoomBy(1.8);
+      sec.querySelector('#exOut').onclick = () => sky.zoomBy(1 / 1.8);
+      sec.querySelector('#exHome').onclick = () => { hide(); sky.resetView(); };
+      const matchIdx = (m) => db.tracks.filter(m).map((t) => sky.indexOf(t)).filter((i) => i >= 0);
+      const q = sec.querySelector('#exQ');
+      let lastMatch = null;
+      q.addEventListener('input', () => {
+        const f = A.fold(q.value.trim());
+        if (!f) { sky.setFilter(null); sub.textContent = allLine(); lastMatch = null; return; }
+        const m = (t) => A.fold(t.title + ' ' + t.artist + ' ' + db.album[t.album].title).includes(f);
+        sky.setFilter(m); lastMatch = m;
+        const n = db.tracks.filter(m).length;
+        sub.textContent = n ? `${plural(n, 'song')} match “${q.value.trim()}”. Press Enter to fly there.` : `Nothing matches “${q.value.trim()}”`;
+      });
+      q.addEventListener('keydown', (e) => { if (e.key === 'Enter' && lastMatch) { e.preventDefault(); sky.flyToSet(matchIdx(lastMatch)); q.blur(); } });
+      if (/^t\d+$/.test(p) && db.track[p]) { const i = sky.indexOf(db.track[p]); setTimeout(() => { sky.pick(i); sky.flyToSong(i); show(db.track[p]); }, 400); }
+      else if (/^a\d+$/.test(p) && db.album[p]) { q.value = db.album[p].title; q.dispatchEvent(new Event('input')); setTimeout(() => sky.flyToSet(matchIdx(lastMatch)), 400); }
+      else if (db.artist[p]) { q.value = db.artist[p].name; q.dispatchEvent(new Event('input')); setTimeout(() => sky.flyToSet(matchIdx(lastMatch)), 400); }
+      return () => { sky.destroy(); removeEventListener('resize', onResize); safeRo.disconnect(); };
+    },
+  };
+
+  /* ---------------------------------------------------------------- Library (paper) */
+  const lib = { q: '', fam: -1, sort: 'added' };
+  const SORTS = [['added', 'Recently added'], ['artist', 'Artist'], ['title', 'Title'], ['year', 'Newest first'], ['plays', 'Most played']];
+  const acard = (a, sub) => `<a class="acard" href="#album-${a.key}"><div class="acard__art">${A.art(a, 'cov')}${A.doc.issuesFor(a.key).length ? '<span class="pill pill--bad acard__flag">Needs a fix</span>' : ''}</div><b>${esc(a.title)}</b><span>${sub ?? `${esc(a.artist)}${A.yr(a.year)}`}</span></a>`;
+  A.acard = acard;
+  A.pages.library = {
+    theme: 'paper', title: 'Library',
+    render(main) {
+      const t = db.totals();
+      const fams = db.families.map(([n, c], i) => [i, n, c, db.albums.filter((a) => a.fam === i).length]).filter((f) => f[3]);
+      main.innerHTML = `<div class="page wrap">
+        <header class="phead"><div><h1>Library</h1><p class="phead__sub">${t.albums} albums, ${A.fmtN(t.songs)} songs, about ${A.fmtN(Math.round(t.hours))} hours of music.</p></div>
+          <div class="row"><a class="btn btn--soft" href="#wishlist">Wishlist</a><button class="btn btn--ghost" type="button" data-report>${SVG.flag} Report a problem</button></div></header>
+        <div class="bar"><div class="field">${SVG.search}<input id="libQ" type="search" autocomplete="off" placeholder="Find an album or artist" aria-label="Find an album or artist" value="${esc(lib.q)}"></div>
+          <label class="selwrap"><span class="sr-only">Sort albums</span><select id="libSort">${SORTS.map(([k, l]) => `<option value="${k}" ${lib.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${SVG.chev}</label>
+          <div class="chips" role="group" aria-label="Genre"><button class="chip" type="button" data-fam="-1" aria-pressed="${lib.fam < 0}">All <b>${t.albums}</b></button>${fams.map(([i, n, c, k]) => `<button class="chip" type="button" data-fam="${i}" aria-pressed="${lib.fam === i}"><i style="--c:${c}"></i>${esc(n)} <b>${k}</b></button>`).join('')}</div></div>
+        <p class="lib__count" id="libCount" aria-live="polite"></p><div class="agrid" id="libGrid"></div></div>`;
+      const grid = main.querySelector('#libGrid'), count = main.querySelector('#libCount');
+      let first = true;
+      const paint = () => {
+        const f = A.fold(lib.q.trim());
+        let list = db.albums.filter((a) => (lib.fam < 0 || a.fam === lib.fam) && (!f || A.fold(a.title + ' ' + a.artist).includes(f)));
+        const by = { added: (a, b) => b.added - a.added, artist: (a, b) => a.artist.localeCompare(b.artist) || a.year - b.year, title: (a, b) => a.title.localeCompare(b.title), year: (a, b) => b.year - a.year, plays: (a, b) => b.plays - a.plays }[lib.sort];
+        list = list.sort(by);
+        count.textContent = list.length === db.albums.length ? '' : list.length ? `${plural(list.length, 'album')}` : '';
+        paged(grid, list, (a) => acard(a), `<div class="empty" style="grid-column:1/-1"><b>No albums match</b><span>Try another word, or add it to the wishlist.</span><a class="btn" href="#wishlist">Open the wishlist</a></div>`, 180);
+        if (first && !A.reduced) {
+          first = false;
+          ScrollTrigger.batch(grid.querySelectorAll('.acard'), { start: 'top 95%', once: true, onEnter: (els) => gsap.from(els, { y: 40, autoAlpha: 0, duration: 1, ease: 'expo.out', stagger: 0.05, clearProps: 'transform,opacity,visibility' }) });
+        }
+      };
+      paint();
+      main.querySelector('#libQ').addEventListener('input', (e) => { lib.q = e.target.value; paint(); });
+      main.querySelector('#libSort').addEventListener('change', (e) => { lib.sort = e.target.value; paint(); });
+      main.querySelector('.chips').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-fam]'); if (!b) return;
+        lib.fam = +b.dataset.fam; main.querySelectorAll('[data-fam]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); paint();
+      });
+      main.querySelector('[data-report]').onclick = () => A.openReport();
+      const off = A.on('doctor', paint);
+      return off;
+    },
+  };
+
+  /* ---------------------------------------------------------------- Album (paper) */
+  A.pages.album = {
+    theme: 'paper',
+    title: (r) => db.album[r.params[0]]?.title || 'Album',
+    render(main, r) {
+      const a = db.album[r.params[0]];
+      if (!a) { main.innerHTML = `<div class="page wrap"><div class="empty"><b>Not in the library</b><a class="btn" href="#library">Back to the library</a></div></div>`; return; }
+      if (a.stub) {
+        main.innerHTML = `<div class="page wrap"><div class="empty"><b>${esc(a.title)}</b><span>${a.gone ? 'This album isn’t in beets any more. It was deleted, or imported again as a new album.' : 'Atlas adds new albums at its nightly build, so this one isn’t in the Library yet.'}</span>
+          <a class="btn" href="#doctor-album-${a.key}">Open it in Doctor</a><a class="btn btn--soft" href="#library">Back to the library</a></div></div>`;
+        return;
+      }
+      const paint = () => {
+        const tracks = a.tracks.map((k) => db.track[k]);
+        const maxP = Math.max(1, ...tracks.map((t) => t.plays));
+        const dmg = new Map(S.doctor.damaged.filter((d) => d.album === a.key).map((d) => [d.track, d]));
+        const issues = A.doc.issuesFor(a.key);
+        const credits = [[a.artist, 'Artist', a.artistId], ...a.credits.map(([n, role, pid]) => { const p = pid ? db.person[pid] : S.people.find((x) => x.name === n); return [n, role, p ? (p.artistId || p.id) : null]; })];
+        const more = db.albums.filter((x) => x.artistId === a.artistId && x.key !== a.key);
+        let lastPlay = 0; { const L = S.listens; for (let i = L.ts.length - 1; i >= 0 && i > L.ts.length - 8000; i--) if (L.ti[i] >= 0 && db.tracks[L.ti[i]].album === a.key) { lastPlay = L.ts[i]; break; } }
+        main.innerHTML = `<div class="page wrap">
+          <div class="ahero"><div class="ahero__art">${A.art(a, 'cov')}</div>
+            <div><a class="ahero__by link" href="#person-${a.artistId}">${esc(a.artist)}</a><h1>${esc(a.title)}</h1>
+              <div class="meta">${a.year ? `<span>${a.year}</span>` : ''}<span>${plural(tracks.length, 'song')}</span><span>${hm(a.len)}</span><span>${esc(a.format)}</span><span>${plural(a.plays, 'play')}</span>${lastPlay ? `<span>Last played ${A.when(lastPlay)}</span>` : ''}</div>
+              <div class="acts"><a class="btn" href="#explore-${a.key}">${SVG.map} Find on the map</a><button class="btn btn--soft" type="button" data-report>${SVG.flag} Report a problem</button></div>
+              ${issues.length ? `<div class="alert"><p><b>Doctor found ${issues.length === 1 ? 'a problem' : issues.length + ' problems'}.</b> ${esc(A.doc.summary(a.key))}</p><a class="btn btn--sm" href="#doctor-album-${a.key}">Fix it</a></div>` : ''}
+            </div></div>
+          <section class="sec"><div class="sec__head"><h2>Songs</h2><p>Bars show how often you play each one.</p></div>
+            <ol class="tracks" role="list">${tracks.map((t) => { const d = dmg.get(t.n); return `<li class="trk" data-k="${t.key}"><span class="trk__n">${t.n}</span><span class="trk__t"><b>${esc(t.title)}</b>${d && A.doc.issuesFor(a.key).some((i) => i.kind === 'damaged' && i.d.track === t.n) ? `<span class="pill pill--bad">${d.kind === 'short' ? 'Plays short' : 'Skips'}</span>` : ''}</span><span class="trk__p" title="${plural(t.plays, 'play')}"><i style="width:${(t.plays / maxP) * 100}%"></i></span><span class="trk__l">${A.dur(t.len)}</span></li>`; }).join('')}</ol></section>
+          <section class="sec"><div class="sec__head"><h2>On this record</h2></div>
+            <div class="credits">${credits.map(([n, role, id]) => { const w = id ? db.who[id] : { name: n, kind: 'person', family: 'production' }; return `<${id ? `a href="#person-${id}"` : 'div'} class="credit">${A.face(w)}<span><b>${esc(n)}</b><span>${esc(role)}</span></span></${id ? 'a' : 'div'}>`; }).join('')}</div></section>
+          ${more.length ? `<section class="sec"><div class="sec__head"><h2>More by ${esc(a.artist)}</h2></div><div class="covrow">${more.map((x) => acard(x, String(x.year))).join('')}</div></section>` : ''}
+        </div>`;
+        main.querySelector('[data-report]').onclick = () => A.openReport(a.key);
+        // songs with lyrics (beets' lyrics plugin) get a Lyrics button
+        const tl = main.querySelector('.tracks');
+        tl.onclick = (e) => { const b = e.target.closest('.trk__lyr'); if (b) A.openLyrics(b.dataset.lyr); };
+        A.lyricsHave().then((have) => {
+          if (!have.size || !tl.isConnected) return;
+          tl.querySelectorAll('.trk[data-k]').forEach((li) => {
+            if (have.has(li.dataset.k) && !li.querySelector('.trk__lyr')) li.querySelector('.trk__t').insertAdjacentHTML('beforeend', `<button type="button" class="trk__lyr" data-lyr="${li.dataset.k}" aria-label="Lyrics for ${esc(db.track[li.dataset.k]?.title || 'this song')}">Lyrics</button>`);
+          });
+        });
+      };
+      paint();
+      return A.on('doctor', paint);
+    },
+  };
+
+  /* Long lists draw a page at a time, with a button for the next page. */
+  function paged(el, items, row, empty, step = 240) {
+    let n = 0;
+    const tag = el.tagName === 'UL' || el.tagName === 'OL' ? 'li' : 'div';
+    const more = () => (items.length > n ? `<${tag} class="more" style="grid-column:1/-1;list-style:none;padding-top:12px"><button class="btn btn--soft" type="button" data-more>Show ${A.fmtN(Math.min(step, items.length - n))} more of ${A.fmtN(items.length - n)}</button></${tag}>` : '');
+    const add = () => { el.querySelector(':scope > .more')?.remove(); el.insertAdjacentHTML('beforeend', items.slice(n, n + step).map(row).join('') + (n += step, more())); };
+    if (!items.length) { el.innerHTML = empty; return; }
+    el.innerHTML = ''; add();
+    el.onclick = (e) => { if (e.target.closest('[data-more]')) { e.preventDefault(); add(); } };
+  }
+  A.paged = paged;
+
+  /* ---------------------------------------------------------------- People (night) */
+  const ROLES = [['all', 'Everyone'], ['artist', 'Artists'], ['production', 'Producers'], ['engineering', 'Engineers'], ['writing', 'Writers'], ['performance', 'Players']];
+  const ppl = { q: '', role: 'all' };
+  const roleLine = (w) => {
+    if (w.kind === 'artist') return `Artist · ${plural(w.albums.length, 'album')}`;
+    if (w.kind === 'both') return `Artist, also ${Object.keys(w.creditRoles).join(', ').toLowerCase()} · ${plural(w.albums.length, 'album')}`;
+    return `${Object.keys(w.roles).join(', ')} · ${plural(w.albums.length, 'album')}`;
+  };
+  A.roleLine = roleLine;
+  A.pages.people = {
+    theme: 'night', title: 'People',
+    render(main) {
+      const count = (k) => (k === 'all' ? db.whoList.length : db.whoList.filter((w) => (k === 'artist' ? w.kind !== 'person' : w.family === k || (w.creditRoles && Object.keys(w.creditRoles).some((r) => S.ROLE_FAMILY[r] === k)))).length);
+      main.innerHTML = `<div class="page wrap">
+        <header class="phead"><div><h1>People</h1><p class="phead__sub">Every artist in the library and everyone credited on the records: producers, engineers, writers and players.</p></div>
+          <a class="btn btn--soft" href="#connections">${SVG.orbit} Open the connections map</a></header>
+        <div class="bar"><div class="field">${SVG.search}<input id="pplQ" type="search" autocomplete="off" placeholder="Search for someone" aria-label="Search for someone" value="${esc(ppl.q)}"></div>
+          <div class="chips" role="group" aria-label="Role">${ROLES.map(([k, l]) => `<button class="chip" type="button" data-role="${k}" aria-pressed="${ppl.role === k}">${l} <b>${count(k)}</b></button>`).join('')}</div></div>
+        <ul class="plist" id="plist" role="list"></ul></div>`;
+      const listEl = main.querySelector('#plist');
+      const paint = () => {
+        const f = A.fold(ppl.q.trim());
+        const list = db.whoList.filter((w) => (ppl.role === 'all' || (ppl.role === 'artist' ? w.kind !== 'person' : w.family === ppl.role || (w.creditRoles && Object.keys(w.creditRoles).some((r) => S.ROLE_FAMILY[r] === ppl.role)))) && (!f || A.fold(w.name).includes(f)));
+        paged(listEl, list, (w) => `<li><a class="prow" href="#person-${w.id}">${A.face(w)}<div><b>${esc(w.name)}</b><span>${esc(roleLine(w))}</span><span>${plural(w.tracks, 'song')}</span></div></a></li>`, `<li class="empty" style="grid-column:1/-1"><b>Nobody by that name</b><span>The credits come from MusicBrainz when an album is imported.</span></li>`);
+      };
+      paint();
+      main.querySelector('#pplQ').addEventListener('input', (e) => { ppl.q = e.target.value; paint(); });
+      main.querySelector('.chips').addEventListener('click', (e) => { const b = e.target.closest('[data-role]'); if (!b) return; ppl.role = b.dataset.role; main.querySelectorAll('[data-role]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); paint(); });
+      if (!A.reduced) ScrollTrigger.batch(listEl.querySelectorAll('li'), { start: 'top 96%', once: true, onEnter: (els) => gsap.from(els, { y: 30, autoAlpha: 0, duration: 0.9, ease: 'expo.out', stagger: 0.03, clearProps: 'transform,opacity,visibility' }) });
+    },
+  };
+
+  /* ---------------------------------------------------------------- Person (night) */
+  A.pages.person = {
+    theme: 'night',
+    title: (r) => db.who[r.params[0]]?.name || 'Person',
+    render(main, r) {
+      const w = db.who[r.params[0]];
+      if (!w) { main.innerHTML = `<div class="page wrap"><div class="empty"><b>Nobody here</b><a class="btn" href="#people">Back to people</a></div></div>`; return; }
+      const albums = w.albums.map((k) => db.album[k]).sort((a, b) => a.year - b.year);
+      const plays = albums.reduce((s, a) => s + a.plays, 0);
+      const nb = db.neighbours(w.id);
+      const roleOn = (a) => (a.artistId === w.id ? String(a.year) : `${a.credits.filter(([n]) => n === w.name).map(([, role]) => role).join(', ') || 'Credited'} · ${esc(a.artist)}`);
+      const topSongs = w.kind !== 'person' ? db.tracks.filter((t) => t.artistId === w.id).sort((a, b) => b.plays - a.plays).slice(0, 5) : [];
+      const maxP = Math.max(1, ...topSongs.map((t) => t.plays));
+      main.innerHTML = `<div class="page wrap">
+        <div class="phero">${A.face(w)}<div><h1>${esc(w.name)}</h1><p class="phero__roles">${esc(roleLine(w))}</p>
+          <div class="nums"><div><b>${albums.length}</b><span>${albums.length === 1 ? 'album' : 'albums'}</span></div><div><b>${A.fmtN(w.tracks)}</b><span>songs</span></div><div><b>${A.fmtN(plays)}</b><span>plays of those albums</span></div><div><b>${nb.length}</b><span>${nb.length === 1 ? 'person' : 'people'} they worked with</span></div></div>
+          <div class="acts"><a class="btn" href="#connections-${w.id}">${SVG.orbit} See their connections</a>${w.kind !== 'person' ? `<a class="btn btn--soft" href="#explore-${w.id}">${SVG.map} Find on the map</a>` : ''}</div></div></div>
+        ${topSongs.length ? `<section class="sec"><div class="sec__head"><h2>Most played</h2></div><ol class="bars" role="list">${topSongs.map((t, i) => `<li><span class="bars__n">${i + 1}</span><a class="bars__b" href="#album-${t.album}" style="--w:${(t.plays / maxP) * 100}%;--c:${db.fam(t.fam)[1]}">${A.coverImg(db.album[t.album])}<span>${esc(t.title)} <small>· ${esc(db.album[t.album].title)}</small></span></a><span class="bars__v">${t.plays}</span></li>`).join('')}</ol></section>` : ''}
+        <section class="sec"><div class="sec__head"><h2>Records</h2><p>${plural(albums.length, 'album')} in the library.</p></div><div class="agrid">${albums.map((a) => acard(a, roleOn(a))).join('')}</div></section>
+        ${nb.length ? `<section class="sec"><div class="sec__head"><h2>Worked with</h2><p>Sorted by songs made together.</p></div><div class="withlist">${nb.slice(0, 24).map((n) => { const o = db.who[n.id]; return `<a class="credit" href="#person-${o.id}">${A.face(o)}<span><b>${esc(o.name)}</b><span>${plural(n.w, 'song')} together</span></span></a>`; }).join('')}</div></section>` : ''}
+      </div>`;
+    },
+  };
+
+  /* ---------------------------------------------------------------- Wishlist (night) */
+  A.pages.wishlist = {
+    theme: 'night', title: 'Wishlist',
+    render(main) {
+      main.innerHTML = `<div class="page wrap">
+        <header class="phead"><div><h1>Wishlist</h1><p class="phead__sub" id="wlSub"></p><p class="phead__sub wl__dcnote" id="wlDc" hidden></p></div>
+          <button class="btn btn--soft" type="button" id="wlCopy">${SVG.copy} Copy the list for slskd</button></header>
+        <section class="wish wish--page" id="wlAdd"><label class="label" for="wlQ" style="display:block;margin-bottom:12px">Add an album</label>
+          <div class="field field--xl pulse">${SVG.plus}<input id="wlQ" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Type an album or an artist" role="combobox" aria-expanded="false" aria-controls="wlRes" aria-autocomplete="list"></div>
+          <div class="wish__res" id="wlRes" role="listbox" aria-label="Matches from MusicBrainz"></div><p class="wish__foot">Matches come from MusicBrainz.</p></section>
+        <section class="sec"><div class="sec__head"><h2>To get</h2><p id="wlN"></p></div><div class="wl" id="wlOpen"></div></section>
+        <section class="sec"><div class="sec__head"><h2>Top songs you’re missing</h2><p>Songs you play elsewhere that aren’t in the library.</p></div><div class="wl" id="wlMiss"></div></section>
+        <section class="sec" id="wlGotSec"><div class="sec__head"><h2>Got lately</h2></div><div class="wl" id="wlGot"></div></section></div>`;
+      const openEl = main.querySelector('#wlOpen'), missEl = main.querySelector('#wlMiss'), gotEl = main.querySelector('#wlGot');
+      const dcOn = () => !!(S.dc && S.dc.on);
+      const TONE = { done: 'ok', failed: 'bad', gone: 'warn', choose: 'accent' };
+      const dlLine = (w) => {
+        if (!w.dl || w.status === 'got') return '';
+        const d = w.dl, bar = d.state === 'downloading' ? `<span class="dlbar" aria-hidden="true"><i style="width:${Math.max(3, d.pct || 0)}%"></i></span>` : '';
+        return `<span class="pill pill--wrap ${TONE[d.state] ? 'pill--' + TONE[d.state] : ''}">${esc(d.label)}</span>${bar}`;
+      };
+      const dlActs = (w) => {
+        if (!w.dl || w.status === 'got') return '';
+        if (w.dl.state === 'choose' && S.dc.link) return `<a class="btn btn--soft btn--sm" href="${esc(S.dc.link)}" target="_blank" rel="noopener">Open deepcrate</a>`;
+        return w.dl.retry ? `<button class="btn btn--soft btn--sm" type="button" data-w="retry">${esc(w.dl.retry)}</button>` : '';
+      };
+      const head = () => {
+        const sub = main.querySelector('#wlSub'), note = main.querySelector('#wlDc');
+        sub.innerHTML = dcOn()
+          ? `What you want next. deepcrate downloads everything here on its own with your quality filters, and every download still goes through Doctor’s check before Review.${S.dc.link ? ` <a class="ulink" href="${esc(S.dc.link)}" target="_blank" rel="noopener">Open deepcrate</a>` : ''}`
+          : 'What you want next. Doctor and slskd work from this list, and every download still goes through Doctor’s check.';
+        const down = dcOn() && S.dc.ok === false;
+        note.hidden = !down;
+        if (down) note.textContent = `deepcrate isn’t answering right now (${S.dc.error || 'no answer'}). New items wait here until it’s back.`;
+      };
+      const row = (w) => `<article class="wrow ${w.status === 'got' ? 'got' : ''}" data-id="${w.id}"><img class="cov" alt="" src="${A.wantCover(w)}">
+        <div style="min-width:0"><b>${esc(w.title)}</b><span class="muted">${esc(w.artist)}${w.year ? ' · ' + esc(w.year) : ''}${w.kind === 'song' ? ' · song' : ''}</span>
+          <div class="wrow__meta"><span class="pill ${w.why === 'replace' ? 'pill--warn' : ''}">${esc(A.wantLabel(w))}</span><span>Added ${A.when(Date.parse(w.added) / 1000)}</span>${w.note ? `<span>${esc(w.note)}</span>` : ''}</div>
+          ${dlLine(w) ? `<div class="wrow__meta wrow__dl">${dlLine(w)}</div>` : ''}</div>
+        <div class="wrow__acts">${w.status === 'got' ? `<button class="btn btn--ghost btn--sm" type="button" data-w="undo-got">Still need it</button>` : `${dlActs(w)}${dcOn() ? '' : `<button class="btn btn--soft btn--sm" type="button" data-w="copy">${SVG.copy} Copy</button>`}<button class="btn btn--soft btn--sm" type="button" data-w="got">${SVG.check} Got it</button><button class="btn btn--ghost btn--sm" type="button" data-w="remove">Remove</button>`}</div></article>`;
+      const paint = () => {
+        head();
+        const open = A.want.open(), got = S.wants.filter((w) => w.status === 'got');
+        main.querySelector('#wlN').textContent = open.length ? plural(open.length, 'item') : '';
+        openEl.innerHTML = open.length ? open.map(row).join('') : '<div class="empty"><b>Nothing on the list</b><span>Add an album above.</span></div>';
+        const miss = S.topMissing.filter((m) => !A.want.find(m.artist, m.title));
+        missEl.innerHTML = miss.length ? miss.map((m) => `<article class="wrow"><img class="cov" alt="" src="${A.wantCover(m)}"><div style="min-width:0"><b>${esc(m.title)}</b><span class="muted">${esc(m.artist)} · ${esc(m.album)}</span><div class="wrow__meta"><span>Top ${m.rank} for ${esc(m.artist)}</span></div></div>
+          <div class="wrow__acts"><button class="btn btn--sm" type="button" data-miss="${esc(m.artist)}|${esc(m.title)}|${esc(m.album)}">${SVG.plus} Add</button></div></article>`).join('') : '<div class="empty"><b>None missing</b></div>';
+        gotEl.innerHTML = got.map(row).join('');
+        main.querySelector('#wlGotSec').hidden = !got.length;
+      };
+      paint();
+      A.quickAdd(main.querySelector('#wlAdd'), { onAdded: (w, from, src) => {
+        const target = openEl.querySelector(`[data-id="${w.id}"] .cov`);
+        if (target && from) { target.style.visibility = 'hidden'; A.flyCover(src, from, target, () => { target.style.visibility = ''; }); }
+      } });
+      main.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-w]'), m = e.target.closest('[data-miss]');
+        if (m) { const [artist, title, album] = m.dataset.miss.split('|'); const w = A.want.add({ kind: 'song', artist, title, album, source: 'stats' }); A.toast(`Added ${title} to the wishlist`, { label: 'Undo', run: () => A.want.remove(w.id) }); return; }
+        if (!b) return;
+        const id = b.closest('[data-id]').dataset.id, w = S.wants.find((x) => x.id === id);
+        if (b.dataset.w === 'copy') { const ok = await A.copyText(`${w.artist} - ${w.title}`); A.toast(ok ? `Copied “${w.artist} - ${w.title}”` : 'Couldn’t reach the clipboard'); }
+        if (b.dataset.w === 'got') { A.want.got(id); A.toast(`Marked ${w.title} as got`, { label: 'Undo', run: () => A.want.got(id, false) }); }
+        if (b.dataset.w === 'undo-got') A.want.got(id, false);
+        if (b.dataset.w === 'retry') { b.disabled = true; A.want.retry(id).catch((err) => { b.disabled = false; A.fail(err, 'deepcrate didn’t take it'); }); }
+        if (b.dataset.w === 'remove') { const undo = A.want.remove(id); A.toast(`Removed ${w.title}`, { label: 'Undo', run: undo }); }
+      });
+      main.querySelector('#wlCopy').onclick = async () => {
+        const lines = A.want.open().map((w) => `${w.artist} - ${w.title}`);
+        const ok = await A.copyText(lines.join('\n'));
+        A.toast(ok ? `Copied ${plural(lines.length, 'line')} for slskd` : 'Couldn’t reach the clipboard');
+      };
+      const off = A.on('wants', paint);
+      if (!A.live) return off;
+      A.want.reload();
+      const poll = setInterval(() => { if (!document.hidden) A.want.reload(); }, 20000);
+      return () => { off(); clearInterval(poll); };
+    },
+  };
+})();

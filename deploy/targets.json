@@ -1,0 +1,71 @@
+{
+  "beets_dir": "/mnt/Main/apps/beets/config/beets",
+  "media_share_nas": "/mnt/Main/media",
+  "containers": {
+    "atlas": {
+      "name": "ix-navidrome-atlas-1",
+      "python": "python",
+      "status_url": "http://127.0.0.1:8030/api/status"
+    },
+    "doctor": {
+      "name": "ix-navidrome-doctor-1",
+      "python": "/venv/bin/python",
+      "status_url": "http://127.0.0.1:8020/doctor/api/state"
+    }
+  },
+  "files": [
+    {
+      "src": "server/atlas.py",
+      "dest": "scripts/atlas.py",
+      "container": "atlas",
+      "version": {
+        "key": "atlas_server",
+        "pattern": "^VERSION = \"([^\"]+)\""
+      }
+    },
+    {
+      "src": "doctor/library_doctor.py",
+      "dest": "scripts/library_doctor.py",
+      "container": "doctor",
+      "version": {
+        "key": "doctor",
+        "pattern": "^DOCTOR_VERSION = \"([^\"]+)\""
+      }
+    },
+    {
+      "src": "doctor/doctor_inbox.py",
+      "dest": "scripts/doctor_inbox.py",
+      "container": "doctor",
+      "version": {
+        "key": "inbox",
+        "pattern": "^INBOX_VERSION = \"([^\"]+)\""
+      }
+    },
+    {
+      "src": "doctor/doctor_intake.py",
+      "dest": "scripts/doctor_intake.py",
+      "container": "doctor",
+      "version": {
+        "key": "intake",
+        "pattern": "^INTAKE_VERSION = \"([^\"]+)\""
+      }
+    },
+    {
+      "src": "doctor/atlas_beets.py",
+      "dest": "scripts/atlas_beets.py",
+      "container": "doctor"
+    }
+  ],
+  "app": {
+    "build": "nas",
+    "src": "dist-nas",
+    "dest": "atlas/app6",
+    "container": "atlas",
+    "version": {
+      "key": "atlas_app",
+      "file": "tools/build.py",
+      "pattern": "^VERSION = '([^']+)'"
+    }
+  },
+  "health_via": "doctor"
+}

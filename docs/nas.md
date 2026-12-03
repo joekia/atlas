@@ -1,0 +1,68 @@
+# How the music stack runs on the NAS
+
+Reference for anyone changing code in this repo. History and the reasons behind each choice are in `docs/history/`
+(start with `start-here.md`).
+
+## Reaching it
+
+- TrueNAS SCALE, Tailscale IP `100.100.152.72`. Joey uses the tailnet name (`music.tail37e969.ts.net`) or that IP,
+  never LAN addresses or localhost.
+- Joey runs commands in the TrueNAS shell as `truenas_admin` with `sudo`, then pastes the output back.
+- Web: Navidrome `https://music.tail37e969.ts.net/`, Atlas `/atlas/`, Library Doctor `/doctor/`,
+  beets-flask `:8443`.
+- SMB shares: `media` → `/mnt/Main/media` (packages are dropped here), `Music` → `/mnt/Main/media/Music`.
+  On the Mac: Finder, Cmd+K, `smb://100.100.152.72/media`; it mounts as `/Volumes/media`.
+
+## Containers (TrueNAS custom app `navidrome`, all on the Tailscale sidecar's network)
+
+| Container | What | Notes |
+| --- | --- | --- |
+| `ix-navidrome-ts-1` | Tailscale sidecar, hostname `music` | Serve config `/mnt/Main/apps/navidrome/ts-config/serve.json`: 443 `/` → 4533, `/doctor` → 8020, `/atlas` → 8030; 8443 `/` → 5001. Keep all four routes. |
+| `ix-navidrome-navidrome-1` | Navidrome | Reads only `/mnt/Main/media/Music/library` (as `/music`). Data `/mnt/Main/apps/navidrome/data`. |
+| `ix-navidrome-beets-1` | beets-flask (web UI for beets) | A quiet backup since safety1. Reads `/config/beets-flask/config.yaml` only at start. Refuses to run unless beets' `import.copy` is true and `import.move` false (see TODO). |
+| `ix-navidrome-doctor-1` | Library Doctor + the Inbox + the intake check | Image `metasauce/beets-flask`, `/venv/bin/python` 3.12, beets 2.14, ffmpeg, `/usr/bin/uv`. Listens on 127.0.0.1:8020. Mounts `/config` and `/music` read-write. Time zone EST. Env: `BEETSDIR=/config/beets`, `DOCTOR_BASE=/doctor`, `ND_USER`/`ND_PASS` (secret). |
+| `ix-navidrome-atlas-1` | Atlas | Image `python:3.12-slim`, user 568:568, 127.0.0.1:8030. `/config` is read-only except `/config/beets/atlas`. Packages from `atlas/requirements.txt` into `atlas/py`. Nightly build 10:10 UTC (`ATLAS_BUILD_UTC`); `POST /api/rebuild` builds now. |
+
+Other apps: `ix-slskd-slskd-1` (Soulseek, 5030), `ix-deepcrate-deepcrate-1` (deepcrate 0.1.29, 8095),
+AudioMuse (Postgres read by Atlas as `atlas_ro`).
+
+## Paths
+
+The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/config/beets` in the containers.
+
+- `scripts/`: `atlas.py`, `library_doctor.py`, `doctor_inbox.py`, `doctor_intake.py`, `atlas_beets.py` (the files this
+  repo deploys), plus `rollback-<release>.sh`, `set-contact.sh`, `lyrics-check.sh`, `deepcrate-check.sh` and older
+  scripts (credits, top songs, history import, animated covers).
+- `atlas/app6/`: the Atlas front end (built from `app/`). `atlas/data`, `covers`, `mb`, `lineage`: Atlas's build
+  output and caches. `atlas/settings.json` (ListenBrainz user, MusicBrainz contact), `atlas/wants.json` (wishlist).
+  Secrets, never print them: `atlas/deepcrate.json`, `atlas/pg.txt`.
+- `library-doctor/`: Doctor's state (health, backlog, intake, ignore, lookups, history), `pylib-3.12/` (librosa,
+  resampy, beautifulsoup4 for autobpm and lyrics), `backfill.json`.
+- `plugins/genrecap.py`, `config.yaml` (beets), `genres.txt`.
+- `backups/<release>/`: what each release replaced. `repo-backups/<release>.bundle`: a copy of this repo per release.
+
+Music (`/music` = `/mnt/Main/media/Music`):
+
+- `library/` (ZFS dataset): the library. `library/.doctor-trash/` holds Doctor's trash (hidden from Navidrome).
+- `review/` (dataset): what the Inbox shows. `inbox/` (dataset): beets-flask's Drop folder.
+- `intake/`, `quarantine/`: plain folders for the download check. `.inbox-trash/`: the Inbox's trash (14 days).
+- `slskd/complete`, `slskd/incomplete`: slskd's folders.
+
+## How a download becomes a library album
+
+deepcrate (wishlist from Atlas, ListenBrainz picks) → slskd downloads → slskd's hook
+(`/mnt/Main/apps/slskd/data/scripts/to-beets.sh`, `INBOX=/music/intake`) → Doctor's intake check (decode + FLAC MD5;
+damaged → quarantine) → `/music/review` → Atlas Inbox (beets lookup in Doctor; Joey imports, always as a move,
+lyrics and BPM written at import) → library → Navidrome scan. Atlas's Library and wishlist only catch up at its
+nightly build (or a manual rebuild).
+
+## Rules the code has to respect
+
+- `/music/review`, `/music/library` and the Music dataset root refuse chmod. Never chmod under Music in an
+  installer. Moves between datasets copy contents only (see `move_any` in `doctor/doctor_intake.py`); beets'
+  own `util.move` is fine.
+- beets 2.14: `genre` and `composer` became the list fields `genres` and `composers`. Setting the old names makes a
+  flex attribute that never reaches the files. `set_fields` values are templates, so typed `$` and `%` need escaping.
+- MusicBrainz: about one request a second per IP; a User-Agent with the contact from `settings.json`.
+- Snapshots: periodic tasks 5 (`Main/media/Music/library`) and 6 (`Main/apps/beets/config/beets`), daily at
+  00:00, kept 14 days. The media share itself is not snapshotted.

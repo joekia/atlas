@@ -1,0 +1,84 @@
+# Atlas + Library Doctor
+
+Joey's self-hosted music companion, running on his TrueNAS NAS next to Navidrome:
+
+- **Atlas** (`server/atlas.py` + `app/`): the web app at `/atlas/`. Sound map, library, wishlist, connections,
+  stats, the Inbox, and Doctor's issues.
+- **Library Doctor** (`doctor/`): library health, the download check (intake), and the Inbox engine (beets lookups
+  and imports). Served at `/doctor/` and through Atlas.
+
+How it all runs: `docs/nas.md`. What happened so far and why: `docs/history/` (start with `start-here.md`).
+Open work: `TODO.md`.
+
+## Working with Joey
+
+- He wants consistency, not firefighting: a read-only check first, then a tested package with a checksum guard,
+  a backup, a check, and a rollback. Never a quick fix straight on the NAS.
+- Go step by step. When a step is done, say what the next thing to tackle is.
+- Commands for the NAS: one paste, with `sudo`, and no lines starting with `#` (he pastes into the TrueNAS shell).
+  He pastes the output back to you.
+- Never print secrets (slskd API key, deepcrate password, ListenBrainz token, Postgres password, Navidrome login,
+  Apple Music token), and don't echo his contact email; mask it.
+- No paid services and nothing that sells or mines his data. "No cost" includes his data not being sold.
+- Addresses: the tailnet name `music.tail37e969.ts.net` or `100.100.152.72`. Never LAN IPs.
+- Design: Agency FB Bold for headings, big numbers and labels only; IBM Plex Sans for body text and tables;
+  dark by default (some Atlas pages have their own brighter themes). Fonts are in `app/fonts/`.
+- Write plainly: say what happened and what he should do, in short sentences.
+- Don't assume, check: when an answer depends on what's on the NAS, ask for a read-only check
+  (`python3 deploy/fingerprint.py` prints one for the deployed files).
+
+## The repo
+
+- `app/`: the Atlas front end. `tools/build.py nas` builds `dist-nas/` (what goes to `atlas/app6` on the NAS).
+  `tools/build.py artifact` builds the claude.ai prototype copy.
+- `server/atlas.py`: Atlas's builder and server. `doctor/`: Doctor, the Inbox, the intake check, and
+  `atlas_beets.py` (the beets helper Doctor runs as a subprocess).
+- `deploy/`: the release tools. `targets.json` says where each file goes. `nas-state.json` is the record of what's
+  on the NAS now. Only `mark_installed.py` changes it.
+- `tests/run.py`: every check. `tests/test_deploy.py`: the release tools, end to end, on a fake NAS.
+- `docs/examples/`: earlier one-off packages (config edits), the pattern for changes the generic installer can't make.
+
+## Changing code
+
+1. Make the change. Keep the style of the file you're in.
+2. Bump the version string of every deployed file you change: `VERSION` in `server/atlas.py`, `DOCTOR_VERSION`,
+   `INBOX_VERSION`, `INTAKE_VERSION` in `doctor/`, and `VERSION` in `tools/build.py` for any change under `app/`
+   (browsers cache by it). `make_release.py` refuses otherwise.
+3. `python3 tests/run.py`. Everything must pass. Add tests for new behaviour where the file has them.
+4. Commit with a message that says what changed for Joey.
+
+## Getting a change onto the NAS
+
+1. Make sure the record is right: if anything might have changed on the NAS outside this repo, run
+   `python3 deploy/fingerprint.py`, have Joey paste the command, then compare his output with
+   `python3 deploy/fingerprint.py --compare` (paste it on stdin). If it disagrees, stop and find out why.
+2. `python3 deploy/make_release.py NAME --note "..." --to /Volumes/media` (the media share must be mounted;
+   without `--to`, Joey drags `release/NAME.tgz` into it). Names are short and new every time (e.g. `dupes1`);
+   the NAS keeps a backup folder per name. The package holds only what changed.
+3. Give Joey the printed install command. Tell him in one or two sentences what it changes and what he should see.
+4. Wait for his output.
+   - It ends with `Done: NAME`: run `python3 deploy/mark_installed.py NAME`, commit, then `git push nas` (if that
+     remote exists).
+   - It says `STOP:`: nothing changed on the NAS. Don't run mark_installed. Read the reason, fix, make a new release
+     with a new name.
+5. If he rolls back (`sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-NAME.sh`), run
+   `python3 deploy/mark_installed.py NAME --rolled-back`, commit and push.
+
+One release at a time: don't build the next one until the last is installed or abandoned.
+
+## What the generic installer doesn't cover
+
+It replaces the files in `deploy/targets.json` and the app folder, and restarts their containers. Anything else
+(beets `config.yaml`, beets-flask config, compose or TrueNAS app changes, snapshot tasks, slskd) needs a one-off
+package in the same style: checks that stop with nothing changed, a backup, a rollback script, a read-back of what it
+wrote, tested on a fake NAS first. See `docs/examples/`. Add a new file to `targets.json` if it should be deployed
+the normal way from then on.
+
+## Facts that bite
+
+- `/music/review`, `/music/library` and the Music dataset root refuse chmod. Never chmod under Music.
+- beets 2.14 uses `genres`/`composers` lists. Doctor's Python is 3.12 and `library_doctor.py` uses 3.12-only
+  syntax; the Mac's own Python is 3.9, so the tools in `deploy/` and `tests/` stay 3.9-compatible and standard
+  library only.
+- The installer's shell scripts stay compatible with macOS's bash 3.2 (the tests run them on the Mac).
+- Atlas only shows new imports after its nightly build (10:10 UTC) or `POST /api/rebuild`.

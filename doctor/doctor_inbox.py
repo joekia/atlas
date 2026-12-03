@@ -1,0 +1,931 @@
+"""Library Doctor 2.8: Atlas's Inbox and the 14-day trash.
+
+The Inbox is the beets Review inbox, handled from Atlas instead of beets-flask. Every folder in it is looked up with
+beets in the background (atlas_beets.py, one process per lookup, same beets, config, plugins and library as beets-flask),
+and Atlas can import it with any candidate, a MusicBrainz link or as it is, choose what happens when you already have
+the album, set a few album fields, trash it, or undo an import.
+
+The trash keeps everything for DOCTOR_TRASH_DAYS (14) days, then a sweep deletes it:
+  - folders trashed from the Inbox, and the leftovers of an import, go to <music>/.inbox-trash
+  - files Doctor takes out of the library (including the old copy when an import replaces it) go to
+    <library>/.doctor-trash as before
+Every batch carries a .batch.json (when, what, from where) and can be restored until it expires. Batches from before
+2.8 get a fresh 14 days from the first time 2.8 sees them, so nothing old disappears the moment this is installed.
+
+Loaded by library_doctor.py (as __main__); Doctor's helpers are reached through D() at call time.
+
+Env vars:
+  DOCTOR_REVIEW         the beets Review inbox (default /music/review, shared with the intake gate)
+  DOCTOR_INBOX_TRASH    where trashed Inbox folders go (default: .inbox-trash next to the Review inbox)
+  DOCTOR_TRASH_DAYS     days a trashed batch is kept (default 14)
+  DOCTOR_ATLAS_BEETS    the beets helper (default: atlas_beets.py next to this file)
+  DOCTOR_PY             the Python that runs it (default: the one running Doctor)
+"""
+import hashlib
+import errno
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import traceback
+
+INBOX_VERSION = "2.8.2"
+REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
+INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
+TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
+HELPER = os.environ.get("DOCTOR_ATLAS_BEETS", os.path.join(os.path.dirname(os.path.abspath(__file__)), "atlas_beets.py"))
+PY = os.environ.get("DOCTOR_PY", sys.executable or "/venv/bin/python")
+SETTLE = int(os.environ.get("DOCTOR_INBOX_SETTLE", "45"))   # seconds a Review folder must sit still before it's looked up
+LOOKUP_GAP = float(os.environ.get("DOCTOR_INBOX_GAP", "3"))  # seconds between lookups, to stay polite to MusicBrainz
+LOOKUP_TIMEOUT = 600
+IMPORT_TIMEOUT = 1800
+META = ".batch.json"
+READY_PCT = 90
+
+_st = {"lock": threading.Lock(), "kick": threading.Event(), "jkick": threading.Event(), "jobs": [], "done": [], "running": None,
+       "lookup": None, "prio": [], "search": {}, "fails": {}, "list": (0, None)}
+
+
+def D():
+    import __main__
+    return __main__
+
+
+def data_dir():
+    d = os.path.join(D().DATA_DIR, "inbox")
+    os.makedirs(os.path.join(d, "lookups"), exist_ok=True)
+    return d
+
+
+def now():
+    return time.time()
+
+
+def key_of(name):
+    return hashlib.sha1(name.encode("utf-8", "surrogateescape")).hexdigest()[:12]
+
+
+def read_json(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(obj, f, ensure_ascii=False, default=str)
+    os.replace(tmp, path)
+
+
+# ---------------------------------------------------------------- the Review inbox
+
+def is_audio(name):
+    return os.path.splitext(name)[1].lower() in D().AUDIO
+
+
+def folder_sig(path):
+    """(audio files, total bytes, newest change) for a folder, or a file on its own."""
+    n = size = 0
+    newest = 0.0
+    try:
+        if os.path.isfile(path):
+            st = os.stat(path)
+            return (1 if is_audio(path) else 0, st.st_size, st.st_mtime)
+        newest = os.stat(path).st_mtime
+        for root, dirs, files in os.walk(path):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for f in files:
+                try:
+                    st = os.stat(os.path.join(root, f))
+                except OSError:
+                    continue
+                size += st.st_size
+                newest = max(newest, st.st_mtime)
+                if is_audio(f):
+                    n += 1
+    except OSError:
+        pass
+    return (n, size, newest)
+
+
+def entries():
+    """Everything in the Review inbox, cached for a few seconds."""
+    at, cached = _st["list"]
+    if cached is not None and now() - at < 4:
+        return cached
+    out = []
+    try:
+        names = sorted(os.listdir(REVIEW), key=str.casefold)
+    except OSError:
+        names = []
+    for name in names:
+        if name.startswith("."):
+            continue
+        path = os.path.join(REVIEW, name)
+        n, size, newest = folder_sig(path)
+        out.append({"key": key_of(name), "name": name, "path": path, "files": n, "size": size, "changed": newest,
+                    "sig": [n, size, round(newest, 3)]})
+    _st["list"] = (now(), out)
+    return out
+
+
+def entry(key):
+    return next((e for e in entries() if e["key"] == key), None)
+
+
+def lookup_file(key):
+    return os.path.join(data_dir(), "lookups", key + ".json")
+
+
+def lookup_of(e):
+    rec = read_json(lookup_file(e["key"]), None)
+    if not rec:
+        return None
+    rec["stale"] = rec.get("sig") != e["sig"]
+    return rec
+
+
+def best_of(rec):
+    """The candidate beets ranks first for each album in a lookup, summarised."""
+    res = (rec or {}).get("result") or {}
+    out = []
+    for a in res.get("albums") or []:
+        c = (a.get("candidates") or [None])[0]
+        if not c:
+            out.append({"n": a["n"], "none": True, "tags": a.get("tags"), "asisDups": len(a.get("asisDups") or [])})
+            continue
+        i = c["info"]
+        out.append({"n": a["n"], "pct": c["pct"], "id": i.get("id"), "album": i.get("album"), "artist": i.get("artist"),
+                    "year": i.get("year"), "tracks": i.get("tracks"), "files": i.get("files"), "missing": c.get("missing", 0),
+                    "extra": len(c.get("extra") or []), "rg": i.get("releasegroup_id"), "dups": len(c.get("dups") or []),
+                    "rec": a.get("rec"), "penalties": c.get("penalties") or [], "media": i.get("media"),
+                    "label": i.get("label"), "country": i.get("country"), "alts": len(a.get("candidates") or []) - 1})
+    return out
+
+
+def quality_of(rec):
+    res = (rec or {}).get("result") or {}
+    for a in res.get("albums") or []:
+        for f in a.get("files") or []:
+            if f.get("format"):
+                return {"format": f.get("format"), "bitdepth": f.get("bitdepth"), "samplerate": f.get("samplerate"),
+                        "bitrate": f.get("bitrate")}
+    return None
+
+
+def state_of(e, rec, best):
+    if not e["files"]:
+        return "empty"
+    if not rec or rec.get("stale"):
+        return "waiting"
+    if rec.get("error"):
+        return "error"
+    if not best or any(b.get("none") for b in best):
+        return "nomatch"
+    if any(b.get("dups") for b in best):
+        return "dupe"
+    if all(b["pct"] >= READY_PCT and not b["missing"] for b in best):
+        return "ready"
+    return "look"
+
+
+def job_for(key):
+    with _st["lock"]:
+        if _st["running"] and _st["running"].get("key") == key:
+            return dict(_st["running"], state="running")
+        for j in _st["jobs"]:
+            if j.get("key") == key:
+                return dict(j, state="queued")
+        for j in reversed(_st["done"]):
+            if (j.get("key") == key or key in j.get("back", ())) and now() - j.get("ended", 0) < 120:
+                return j
+    return None
+
+
+def api_inbox():
+    items, counts = [], {"all": 0, "ready": 0, "dupe": 0, "look": 0, "nomatch": 0, "waiting": 0, "error": 0, "empty": 0}
+    for e in entries():
+        rec = lookup_of(e)
+        best = best_of(rec) if rec and not rec.get("error") else None
+        st = state_of(e, rec, best)
+        counts["all"] += 1
+        counts[st] = counts.get(st, 0) + 1
+        items.append({"key": e["key"], "name": e["name"], "files": e["files"], "size": e["size"], "changed": e["changed"],
+                      "state": st, "best": best, "quality": quality_of(rec), "albums": len(best or []) or None,
+                      "lookedUp": (rec or {}).get("at"), "error": (rec or {}).get("error"),
+                      "searched": (rec or {}).get("searched"), "job": job_for(e["key"]),
+                      "looking": _st["lookup"] == e["key"]})
+    with _st["lock"]:
+        running = dict(_st["running"]) if _st["running"] else None
+        queued = [dict(j) for j in _st["jobs"]]
+        recent = [j for j in _st["done"] if now() - j.get("ended", 0) < 600][-12:]
+    plug = _st.get("plugins")   # only the current answer; an old one from a cached lookup could be out of date
+    return {"version": INBOX_VERSION, "review": REVIEW, "trashDays": TRASH_DAYS, "readyPct": READY_PCT, "counts": counts,
+            "plugins": plug, "backfill": backfill_status(),
+            "items": items, "running": running, "queued": queued, "recent": recent, "looking": _st["lookup"],
+            "helper": os.path.exists(HELPER)}
+
+
+def api_item(key):
+    e = entry(key)
+    if not e:
+        return None
+    rec = lookup_of(e) or {}
+    files = []
+    try:
+        for root, dirs, fs in os.walk(e["path"]):
+            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+            for f in sorted(fs):
+                full = os.path.join(root, f)
+                files.append({"rel": os.path.relpath(full, e["path"]), "size": D().fsize(full), "audio": is_audio(f)})
+    except OSError:
+        pass
+    return {"key": key, "name": e["name"], "path": e["path"], "files": e["files"], "size": e["size"], "changed": e["changed"],
+            "lookup": rec.get("result"), "error": rec.get("error"), "lookedUp": rec.get("at"), "stale": rec.get("stale"),
+            "searched": rec.get("searched"), "job": job_for(key), "looking": _st["lookup"] == key, "all": files,
+            "readyPct": READY_PCT}
+
+
+def summary():
+    try:
+        c = {"all": 0, "ready": 0}
+        for e in entries():
+            c["all"] += 1
+        return {"version": INBOX_VERSION, "count": c["all"]}
+    except Exception:
+        return {"version": INBOX_VERSION, "count": 0}
+
+
+# ---------------------------------------------------------------- running the helper
+
+def helper(args, timeout):
+    env = dict(os.environ)
+    try:
+        r = subprocess.run([PY, HELPER] + args, capture_output=True, text=True, timeout=timeout, env=env,
+                           stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return {"ok": False, "error": f"Can't run the beets helper ({HELPER})."}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"beets took longer than {timeout // 60} minutes and was stopped."}
+    lines = [l for l in (r.stdout or "").strip().splitlines() if l.strip()]
+    try:
+        out = json.loads(lines[-1]) if lines else {}
+    except ValueError:
+        out = {}
+    if not out:
+        tail = (r.stderr or "").strip().splitlines()[-3:]
+        out = {"ok": False, "error": "beets stopped without an answer" + (": " + " / ".join(tail) if tail else ".")}
+    if isinstance(out.get("plugins"), dict):
+        _st["plugins"] = out["plugins"]          # the newest word on which plugins load (the banner in Atlas)
+    if not out.get("ok"):
+        print(time.strftime("%F %T"), "inbox helper", args[0], "→", out.get("error"), flush=True)
+        if r.stderr:
+            print((r.stderr or "")[-1500:], flush=True)
+    return out
+
+
+def do_lookup(e, search=None):
+    args = ["lookup", e["path"]]
+    s = search or {}
+    if s.get("id"):
+        args += ["--id", s["id"]]
+    if s.get("artist"):
+        args += ["--artist", s["artist"]]
+    if s.get("album"):
+        args += ["--album", s["album"]]
+    _st["lookup"] = e["key"]
+    try:
+        out = helper(args, LOOKUP_TIMEOUT)
+    finally:
+        _st["lookup"] = None
+    e2 = entry(e["key"]) or e
+    rec = {"key": e["key"], "name": e["name"], "sig": e2["sig"], "at": now(), "searched": s or None}
+    if out.get("ok"):
+        rec["result"] = out
+    else:
+        rec["error"] = out.get("error") or "beets couldn't look this up."
+    write_json(lookup_file(e["key"]), rec)
+    _st["list"] = (0, None)
+    return rec
+
+
+def lookup_worker():
+    while True:
+        try:
+            todo = None
+            with _st["lock"]:
+                while _st["prio"] and not todo:
+                    k = _st["prio"].pop(0)
+                    todo = entry(k)
+            if not todo:
+                for e in entries():
+                    if not e["files"] or now() - e["changed"] < SETTLE:
+                        continue
+                    rec = lookup_of(e)
+                    if rec and not rec.get("stale"):
+                        continue
+                    if _st["fails"].get(e["key"]) == e["sig"]:
+                        continue
+                    todo = e
+                    break
+            if todo:
+                rec = do_lookup(todo, _st["search"].pop(todo["key"], None))
+                if rec.get("error"):
+                    _st["fails"][todo["key"]] = todo["sig"]
+                time.sleep(LOOKUP_GAP)
+                continue
+        except Exception:
+            traceback.print_exc()
+        _st["kick"].wait(30)
+        _st["kick"].clear()
+
+
+# ---------------------------------------------------------------- the trash: batches with a 14-day clock
+
+def stamp(batch, label, origin, **extra):
+    meta = {"label": label, "origin": origin, "created": now(), "v": 1}
+    meta.update(extra)
+    os.makedirs(batch, exist_ok=True)
+    write_json(os.path.join(batch, META), meta)
+    return meta
+
+
+def meta_of(batch):
+    m = read_json(os.path.join(batch, META), None)
+    if m:
+        return m
+    # A batch from before 2.8: give it a fresh clock from now, so installing this deletes nothing old.
+    name = os.path.basename(batch)
+    origin = "inbox" if os.path.realpath(os.path.dirname(batch)) == os.path.realpath(INBOX_TRASH) else "library"
+    label = re.sub(r"^\d{4}-\d\d-\d\d_\d{6} ", "", name)
+    try:
+        return stamp(batch, label, origin, legacy=True)
+    except OSError:
+        return {"label": label, "origin": origin, "created": now(), "legacy": True}
+
+
+def roots():
+    return [(INBOX_TRASH, "inbox"), (D().TRASH, "library")]
+
+
+def batches():
+    out = []
+    for root, kind in roots():
+        try:
+            names = os.listdir(root)
+        except OSError:
+            continue
+        for n in names:
+            full = os.path.join(root, n)
+            if n.startswith(".") or not os.path.isdir(full):
+                continue
+            out.append((full, kind))
+    return out
+
+
+def batch_id(path):
+    root = "i" if os.path.realpath(os.path.dirname(path)) == os.path.realpath(INBOX_TRASH) else "l"
+    return root + ":" + os.path.basename(path)
+
+
+def batch_path(bid):
+    kind, _, name = (bid or "").partition(":")
+    if not name or "/" in name or name.startswith("."):
+        return None
+    root = INBOX_TRASH if kind == "i" else D().TRASH if kind == "l" else None
+    path = os.path.join(root, name) if root else None
+    return path if path and os.path.isdir(path) else None
+
+
+def batch_files(path):
+    out = []
+    for root, dirs, files in os.walk(path):
+        for f in files:
+            if f == META and root == path:
+                continue
+            out.append(os.path.join(root, f))
+    return out
+
+
+def api_bin():
+    out = []
+    for path, kind in batches():
+        m = meta_of(path)
+        files = batch_files(path)
+        audio = [f for f in files if is_audio(f)]
+        expires = m["created"] + TRASH_DAYS * 86400
+        out.append({"id": batch_id(path), "label": m.get("label"), "origin": m.get("origin", kind), "where": kind,
+                    "created": m["created"], "expires": expires, "daysLeft": max(0, round((expires - now()) / 86400, 1)),
+                    "files": len(files), "audio": len(audio), "size": sum(D().fsize(f) for f in files if D().fsize(f) > 0),
+                    "from": m.get("from"), "album": m.get("album"), "importId": m.get("importId"), "legacy": bool(m.get("legacy")),
+                    "sample": [os.path.relpath(f, path) for f in audio[:6]]})
+    out.sort(key=lambda b: -b["created"])
+    return {"days": TRASH_DAYS, "batches": out, "size": sum(b["size"] for b in out)}
+
+
+def purge():
+    gone = 0
+    for path, kind in batches():
+        m = meta_of(path)
+        if now() - m["created"] > TRASH_DAYS * 86400:
+            shutil.rmtree(path, ignore_errors=True)
+            gone += 1
+            print(time.strftime("%F %T"), "trash: deleted", os.path.basename(path), "after", TRASH_DAYS, "days", flush=True)
+    return gone
+
+
+BACKFILL_AT = os.environ.get("DOCTOR_BACKFILL_AT", "05:15")
+BACKFILL_FIRST = float(os.environ.get("DOCTOR_BACKFILL_FIRST", "180"))
+
+
+def backfill_status():
+    st = read_json(os.path.join(D().DATA_DIR, "backfill.json"), None) or {}
+    p = _st.get("backfill")
+    st["running"] = bool(p and p.poll() is None)
+    st["at"] = BACKFILL_AT
+    return st
+
+
+def run_backfill(why):
+    """BPM and lyrics for tracks that don't have them (the helper's backfill). Runs as its own process; output in
+    backfill.log next to backfill.json."""
+    p = _st.get("backfill")
+    if p and p.poll() is None:
+        return
+    path = os.path.join(D().DATA_DIR, "backfill.log")
+    try:
+        if os.path.getsize(path) > 5_000_000:
+            os.replace(path, path + ".1")
+    except OSError:
+        pass
+    try:
+        log = open(path, "a", encoding="utf-8")
+        log.write(f"\n==== {time.strftime('%F %T')} backfill ({why})\n")
+        log.flush()
+        p = subprocess.Popen([PY, HELPER, "backfill"], stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=dict(os.environ))
+    except OSError as e:
+        print("inbox: backfill didn't start:", e, flush=True)
+        return
+    _st["backfill"] = p
+    p.wait()
+    log.close()
+
+
+def seconds_until(hhmm):
+    try:
+        h, m = (int(x) for x in hhmm.split(":"))
+    except ValueError:
+        h, m = 5, 15
+    t = time.localtime()
+    target = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, h, m, 0, 0, 0, -1))
+    if target <= time.time():
+        target += 86400
+    return target - time.time()
+
+
+def backfill_worker():
+    time.sleep(BACKFILL_FIRST)
+    if not (read_json(os.path.join(D().DATA_DIR, "backfill.json"), None) or {}).get("finished"):
+        run_backfill("first run")
+    while True:
+        time.sleep(seconds_until(BACKFILL_AT))
+        try:
+            run_backfill("nightly")
+        except Exception:
+            traceback.print_exc()
+        time.sleep(60)
+
+
+def plugins_worker():
+    """Ask beets once at start which plugins load, so the Inbox never shows an old answer from a cached lookup."""
+    time.sleep(5)
+    try:
+        helper(["check"], 180)
+    except Exception:
+        traceback.print_exc()
+
+
+def purge_worker():
+    while True:
+        try:
+            purge()
+        except Exception:
+            traceback.print_exc()
+        time.sleep(3600)
+
+
+def free_name(path):
+    if not os.path.exists(path):
+        return path
+    n = 2
+    while os.path.exists(f"{path} ({n})"):
+        n += 1
+    return f"{path} ({n})"
+
+
+def trash_folder(e, label=None, origin="inbox", **extra):
+    """Move one Review folder (or file) into its own Inbox trash batch."""
+    os.makedirs(INBOX_TRASH, exist_ok=True)
+    safe = re.sub(r"[^\w\- ]+", "_", label or e["name"])[:60].strip() or "folder"
+    batch = free_name(os.path.join(INBOX_TRASH, time.strftime("%Y-%m-%d_%H%M%S") + " " + safe))
+    stamp(batch, label or e["name"], origin, **{"from": e["path"], **extra})
+    D().intake.move_any(e["path"], os.path.join(batch, os.path.basename(e["path"])))
+    _st["list"] = (0, None)
+    return batch
+
+
+def restore_inbox_batch(path, m):
+    moved = []
+    for child in sorted(os.listdir(path)):
+        if child == META:
+            continue
+        src = os.path.join(path, child)
+        dest = free_name(os.path.join(REVIEW, child))
+        D().intake.move_any(src, dest)
+        moved.append(os.path.basename(dest))
+    _st.setdefault("back", []).extend(moved)
+    shutil.rmtree(path, ignore_errors=True)
+    _st["list"] = (0, None)
+    _st["kick"].set()
+    return "Back in the Inbox: " + ", ".join(moved) if moved else "That batch was empty."
+
+
+def move_file(src, dest):
+    """A rename, or contents only across datasets: the Music datasets refuse chmod, so shutil.move's copy2 would fail."""
+    try:
+        os.rename(src, dest)
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+        shutil.copyfile(src, dest)
+        try:
+            st = os.stat(src)
+            os.utime(dest, (st.st_atime, st.st_mtime))
+        except OSError:
+            pass
+        os.remove(src)
+
+
+def restore_library_batch(path, m):
+    """Put library files back where they were and add them to beets again from their tags. Anything whose old place
+    is taken goes to the Inbox instead."""
+    lib_dir = D().LIB_DIR
+    files = batch_files(path)
+    back, clash = [], []
+    for f in files:
+        rel = os.path.relpath(f, path)
+        dest = os.path.join(lib_dir, rel)
+        if os.path.exists(dest):
+            clash.append(f)
+            continue
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        move_file(f, dest)
+        back.append(dest)
+    msgs = []
+    by_dir = {}
+    for f in back:
+        if is_audio(f):
+            by_dir.setdefault(os.path.dirname(f), []).append(f)
+    for d, fs in sorted(by_dir.items()):
+        out = helper(["readd"] + sorted(fs), LOOKUP_TIMEOUT)
+        if out.get("ok"):
+            msgs.append(f"{out.get('albumartist')} – {out.get('album')} is back in the library ({out.get('tracks')} tracks)")
+        else:
+            msgs.append(f"{os.path.relpath(d, lib_dir)}: files are back but beets didn't take them ({out.get('error')}); "
+                        "import that folder from the Inbox")
+    if clash:
+        dest = free_name(os.path.join(REVIEW, (m.get("label") or os.path.basename(path))[:80].replace("/", "_")))
+        os.makedirs(dest, exist_ok=True)
+        for f in clash:
+            D().intake.move_any(f, free_name(os.path.join(dest, os.path.basename(f))))
+        msgs.append(f"{len(clash)} file(s) whose old place is taken went to the Inbox ({os.path.basename(dest)})")
+        _st.setdefault("back", []).append(os.path.basename(dest))
+    shutil.rmtree(path, ignore_errors=True)
+    D().invalidate()
+    D().nd_rescan_async()
+    _st["list"] = (0, None)
+    return ". ".join(msgs) + "." if msgs else "Restored."
+
+
+def restore_batch(bid):
+    path = batch_path(bid)
+    if not path:
+        return "That trash batch isn't there any more."
+    m = meta_of(path)
+    if batch_id(path).startswith("i:"):
+        return restore_inbox_batch(path, m)
+    return restore_library_batch(path, m)
+
+
+# ---------------------------------------------------------------- import history
+
+def history_file():
+    return os.path.join(data_dir(), "history.json")
+
+
+def history():
+    return read_json(history_file(), [])
+
+
+def history_save(h):
+    write_json(history_file(), h[-300:])
+
+
+def api_history():
+    h = history()
+    out = []
+    for r in reversed(h):
+        r = dict(r)
+        r["undoable"] = (not r.get("undone")) and now() - r.get("at", 0) < TRASH_DAYS * 86400
+        out.append(r)
+    return {"days": TRASH_DAYS, "imports": out[:100]}
+
+
+# ---------------------------------------------------------------- jobs (one at a time, in order)
+
+def queue(job):
+    job = dict(job, id=secrets.token_hex(4), queued=now())
+    with _st["lock"]:
+        if job.get("key") and any(j.get("key") == job["key"] for j in _st["jobs"] + ([_st["running"]] if _st["running"] else [])):
+            return None
+        _st["jobs"].append(job)
+    _st["jkick"].set()
+    return job
+
+
+def job_worker():
+    while True:
+        job = None
+        with _st["lock"]:
+            if _st["jobs"]:
+                job = _st["jobs"].pop(0)
+                _st["running"] = dict(job, started=now())
+                _st["back"] = []
+        if not job:
+            _st["jkick"].wait(30)
+            _st["jkick"].clear()
+            continue
+        try:
+            D().bind_beets()
+            msg = RUN[job["op"]](job)
+            ok = not str(msg).startswith(("Error", "Couldn't", "Nothing", "That "))
+        except Exception as ex:
+            traceback.print_exc()
+            msg, ok = f"Error: {ex}", False
+        print(time.strftime("%F %T"), "inbox job", job["op"], job.get("name") or job.get("bid") or "", "→", msg, flush=True)
+        with _st["lock"]:
+            _st["running"] = None
+            _st["done"].append(dict(job, state="done" if ok else "failed", msg=msg, ended=now(),
+                                    back=[key_of(n) for n in _st.get("back") or []]))
+            _st["done"] = _st["done"][-60:]
+        _st["list"] = (0, None)
+        try:
+            D().invalidate()
+        except Exception:
+            pass
+        _st["kick"].set()
+
+
+def run_trash(job):
+    e = entry(job["key"])
+    if not e:
+        return "That folder isn't in the Inbox any more."
+    trash_folder(e)
+    try:
+        os.remove(lookup_file(e["key"]))
+    except OSError:
+        pass
+    return f"Moved {e['name']} to the trash (kept {TRASH_DAYS:g} days)."
+
+
+def run_import(job):
+    e = entry(job["key"])
+    if not e:
+        return "That folder isn't in the Inbox any more."
+    rec = lookup_of(e) or {}
+    res = rec.get("result") or {}
+    choices = list(job.get("choices") or [])
+    dup = job.get("dup") or "skip"
+    replaced = None
+    # "Replace the copy you have": the old album goes to the trash first (restorable), then the new one comes in.
+    if dup == "replace":
+        old = set()
+        for c in choices:
+            n, _, v = c.partition("=")
+            for a in res.get("albums") or []:
+                if str(a["n"]) != n:
+                    continue
+                if v == "asis":
+                    old |= {d["id"] for d in a.get("asisDups") or []}
+                for cand in a.get("candidates") or []:
+                    if (cand["info"].get("id") or "").lower() == v.lower():
+                        old |= {d["id"] for d in cand.get("dups") or []}
+        if old:
+            D_ = D()
+            first = D_.LIB.get_album(sorted(old)[0])
+            label = f"replaced {first.albumartist} - {first.album}" if first else "replaced album"
+            batch = D_.new_batch(label)
+            with D_._action_lock:
+                for aid in sorted(old):
+                    D_.trash_album(aid, batch)
+            stamp(batch, label, "replace", importFolder=e["name"], albums=sorted(old))
+            replaced = batch_id(batch)
+            D_._nd["kick"].set()
+        dup = "keep"
+    args = ["import", e["path"], "--dup", dup]
+    for c in choices:
+        args += ["--choice", c]
+    for s in job.get("set") or []:
+        args += ["--set", s]
+    if job.get("auto"):
+        args += ["--auto-best"]
+    out = helper(args, IMPORT_TIMEOUT)
+    if not out.get("ok"):
+        if replaced:
+            restore_batch(replaced)
+        return "Couldn't import " + e["name"] + ": " + (out.get("error") or "beets said no") + \
+            (" The copy you had is back where it was." if replaced else "")
+    imp = out.get("imported") or []
+    rec_id = secrets.token_hex(5)
+    leftovers = None
+    _st["list"] = (0, None)
+    e2 = entry(e["key"])
+    if e2 and not e2["files"]:
+        # beets moved the music; what's left (cover scans, logs, cue sheets) goes to the trash with the import, so an
+        # undo can put it back. An empty folder just goes.
+        if os.path.isdir(e2["path"]) and not any(os.scandir(e2["path"])):
+            os.rmdir(e2["path"])
+        else:
+            b = trash_folder(e2, label=f"leftovers of {e['name']}", origin="leftovers", importId=rec_id)
+            leftovers = batch_id(b)
+        _st["list"] = (0, None)
+    h = history()
+    h.append({"id": rec_id, "at": now(), "name": e["name"], "albums": [
+        {k: a.get(k) for k in ("albumId", "albumartist", "album", "year", "mbid", "dir", "art")} | {"tracks": len(a.get("paths") or [])}
+        for a in imp], "replaced": replaced, "leftovers": leftovers, "dup": job.get("dup") or "skip",
+        "skipped": out.get("skipped") or [], "set": job.get("set") or []})
+    history_save(h)
+    try:
+        os.remove(lookup_file(e["key"]))
+    except OSError:
+        pass
+    D().nd_rescan_async()
+    names = ", ".join(f"{a.get('albumartist')} – {a.get('album')}" for a in imp)
+    extra = f" ({len(out.get('skipped'))} album(s) in the folder skipped)" if out.get("skipped") else ""
+    return f"Imported {names}{extra}." + (" The copy you had is in the trash." if replaced else "")
+
+
+def run_undo(job):
+    h = history()
+    r = next((x for x in h if x["id"] == job["hid"]), None)
+    if not r:
+        return "That import isn't in the history."
+    if r.get("undone"):
+        return "That import was already undone."
+    back = []
+    for i, a in enumerate(r.get("albums") or []):
+        base = r["name"] if i == 0 else f"{r['name']} ({i + 1})"
+        dest = free_name(os.path.join(REVIEW, base))
+        out = helper(["unimport", str(a["albumId"]), dest], LOOKUP_TIMEOUT)
+        if not out.get("ok"):
+            return f"Couldn't undo {a.get('album')}: {out.get('error')}"
+        back.append(os.path.basename(dest))
+    _st.setdefault("back", []).extend(back)
+    msg = "Back in the Inbox: " + ", ".join(back) + "."
+    lp = batch_path(r.get("leftovers") or "")
+    if lp and back:
+        dest = os.path.join(REVIEW, back[0])
+        for root, dirs, files in os.walk(lp):
+            for fn in files:
+                if fn == META and root == lp:
+                    continue
+                D().intake.move_any(os.path.join(root, fn), free_name(os.path.join(dest, fn)))
+        shutil.rmtree(lp, ignore_errors=True)
+    if r.get("replaced") and batch_path(r["replaced"]):
+        msg += " " + restore_batch(r["replaced"])
+    r["undone"] = now()
+    history_save(h)
+    D().invalidate()
+    D().nd_rescan_async()
+    _st["list"] = (0, None)
+    _st["kick"].set()
+    return msg
+
+
+def run_restore(job):
+    return restore_batch(job["bid"])
+
+
+def run_delete(job):
+    path = batch_path(job["bid"])
+    if not path:
+        return "That trash batch isn't there any more."
+    shutil.rmtree(path, ignore_errors=True)
+    return "Deleted for good."
+
+
+RUN = {"trash": run_trash, "import": run_import, "undo": run_undo, "restore": run_restore, "delete": run_delete}
+
+
+def start():
+    for d in (REVIEW, INBOX_TRASH):
+        try:
+            os.makedirs(d, exist_ok=True)
+        except OSError as e:
+            print(f"inbox: can't create {d}: {e}", flush=True)
+    nd = os.path.join(INBOX_TRASH, ".ndignore")  # keeps the trash out of Navidrome if it scans the whole Music folder
+    if os.path.isdir(INBOX_TRASH) and not os.path.exists(nd):
+        try:
+            open(nd, "w").close()
+        except OSError:
+            pass
+    for fn in (lookup_worker, job_worker, purge_worker, backfill_worker, plugins_worker):
+        threading.Thread(target=fn, daemon=True).start()
+    print(f"Inbox {INBOX_VERSION}: {REVIEW} · trash {INBOX_TRASH} + library trash · kept {TRASH_DAYS:g} days · "
+          f"helper {'found' if os.path.exists(HELPER) else 'MISSING'} ({HELPER}) · BPM and lyrics fill-in nightly at {BACKFILL_AT}", flush=True)
+
+
+# ---------------------------------------------------------------- actions (POST /api/action)
+
+DUPS = {"keep", "replace", "merge", "skip"}
+CHOICE = re.compile(r"^\d{1,3}=(asis|skip|[0-9a-fA-F-]{36})$")
+SET_OK = re.compile(r"^(album|albumartist|artist|year|original_year|genre|label|catalognum|comments|albumtype|albumdisambig|country|media|composer|grouping)=.{0,300}$")
+
+
+def action(f):
+    op = f.get("op", "")
+    multi = f.get("_multi") or {}
+    if op == "inbox_lookup":
+        e = entry(f.get("key", ""))
+        if not e:
+            return "That folder isn't in the Inbox any more."
+        s = {k: f.get(k, "").strip()[:300] for k in ("id", "artist", "album") if f.get(k, "").strip()}
+        if s.get("id") and not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", s["id"], re.I):
+            return "That doesn't look like a MusicBrainz release link."
+        with _st["lock"]:
+            _st["search"][e["key"]] = s
+            _st["fails"].pop(e["key"], None)
+            if e["key"] not in _st["prio"]:
+                _st["prio"].insert(0, e["key"])
+        _st["kick"].set()
+        return "Looking it up " + ("with that release" if s.get("id") else "with that search" if s else "again") + "…"
+    if op == "inbox_import":
+        e = entry(f.get("key", ""))
+        if not e:
+            return "That folder isn't in the Inbox any more."
+        choices = [c for c in multi.get("choice", []) if c]
+        if not choices or not all(CHOICE.match(c) for c in choices):
+            return "Error: pick a match (or as-is) for every album first."
+        dup = f.get("dup") or "skip"
+        if dup not in DUPS:
+            return "Error: unknown choice for duplicates."
+        sets = [s for s in multi.get("set", []) if s]
+        if not all(SET_OK.match(s) for s in sets):
+            return "Error: one of the tag edits isn't allowed."
+        j = queue({"op": "import", "key": e["key"], "name": e["name"], "choices": choices, "dup": dup, "set": sets})
+        return f"Importing {e['name']}…" if j else "That folder is already being worked on."
+    if op == "inbox_import_best":
+        keys = [k for k in multi.get("keys", []) if k] or [f.get("key", "")]
+        started, skipped = [], []
+        for k in keys:
+            e = entry(k)
+            rec = lookup_of(e) if e else None
+            best = best_of(rec) if rec and not rec.get("error") and not rec.get("stale") else None
+            if not e or state_of(e, rec, best) != "ready":
+                skipped.append(e["name"] if e else k)
+                continue
+            choices = [f"{b['n']}={b['id']}" for b in best]
+            if queue({"op": "import", "key": k, "name": e["name"], "choices": choices, "dup": "skip"}):
+                started.append(e["name"])
+        if not started:
+            return "Nothing was ready to import on its own (it needs a 90%+ match, no missing tracks and no copy already in the library)."
+        return f"Importing {len(started)}…" + (f" Left {len(skipped)} for you to look at." if skipped else "")
+    if op == "inbox_trash":
+        keys = [k for k in multi.get("keys", []) if k] or [f.get("key", "")]
+        n = 0
+        for k in keys:
+            e = entry(k)
+            if e and queue({"op": "trash", "key": k, "name": e["name"]}):
+                n += 1
+        if not n:
+            return "Nothing to trash."
+        return f"Moving {n} to the trash…"
+    if op == "inbox_undo":
+        if not any(x["id"] == f.get("id") for x in history()):
+            return "That import isn't in the history."
+        queue({"op": "undo", "hid": f.get("id"), "name": f.get("id")})
+        return "Undoing that import…"
+    if op in ("bin_restore", "bin_delete"):
+        if not batch_path(f.get("id", "")):
+            return "That trash batch isn't there any more."
+        queue({"op": "restore" if op == "bin_restore" else "delete", "bid": f["id"], "name": f["id"]})
+        return "Restoring…" if op == "bin_restore" else "Deleting…"
+    return "Unknown action."

@@ -1,0 +1,96 @@
+"""Run every check. Use before any commit that changes code, and before make_release.
+
+  python3 tests/run.py
+
+1. Python files compile (server, doctor, deploy, tools, tests).
+2. The app's JavaScript parses (needs node; skipped with a note if node isn't installed).
+3. The NAS app builds, and how it compares with what's on the NAS (deploy/nas-state.json).
+4. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
+"""
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "deploy"))
+import nashash  # noqa: E402
+
+bad = 0
+
+
+def step(title):
+    print("\n== " + title)
+
+
+step("Python compiles")
+PARSE = "import sys\nfor f in sys.argv[1:]:\n    compile(open(f, encoding='utf-8').read(), f, 'exec')"
+
+
+def new_python():
+    """Atlas and Doctor run Python 3.12 in their containers, and Doctor uses 3.12-only syntax."""
+    for name in ("python3.14", "python3.13", "python3.12", "python3"):
+        exe = shutil.which(name)
+        if exe:
+            r = subprocess.run([exe, "-c", "import sys; print(sys.version_info >= (3, 12))"], capture_output=True, text=True)
+            if r.stdout.strip() == "True":
+                return exe
+    return None
+
+
+def compile_with(exe, files):
+    global bad
+    for f in files:
+        r = subprocess.run([exe, "-c", PARSE, f], capture_output=True, text=True)
+        if r.returncode:
+            print("  FAIL", os.path.relpath(f, ROOT), (r.stderr.strip().splitlines() or [""])[-1])
+            bad += 1
+
+
+compile_with(sys.executable, sorted(sum((glob.glob(os.path.join(ROOT, p)) for p in ("deploy/*.py", "tools/*.py", "tests/*.py")), [])))
+py12 = new_python()
+nas_code = sorted(glob.glob(os.path.join(ROOT, "server", "*.py")) + glob.glob(os.path.join(ROOT, "doctor", "*.py")))
+if py12:
+    compile_with(py12, nas_code)
+    print("  done (server and doctor checked with %s)" % py12)
+else:
+    print("  server/ and doctor/ skipped: they need Python 3.12 or newer (brew install python@3.12). The installer still checks them inside the containers.")
+
+step("JavaScript parses")
+node = shutil.which("node")
+if not node:
+    print("  skipped: node isn't installed (brew install node, or ask Claude to check another way)")
+else:
+    for f in sorted(glob.glob(os.path.join(ROOT, "app", "js", "*.js"))):
+        r = subprocess.run([node, "--check", f], capture_output=True, text=True)
+        if r.returncode:
+            print("  FAIL", os.path.relpath(f, ROOT), r.stderr.strip().splitlines()[-1:])
+            bad += 1
+    print("  done")
+
+step("App builds")
+r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "build.py"), "nas"], cwd=ROOT, capture_output=True, text=True)
+if r.returncode:
+    print("  FAIL tools/build.py nas\n" + r.stderr)
+    bad += 1
+else:
+    state = json.load(open(os.path.join(ROOT, "deploy", "nas-state.json")))
+    same = nashash.tree_sha(os.path.join(ROOT, "dist-nas")) == state["app"]
+    print("  built dist-nas; " + ("same as the NAS (%s)" % state["release"] if same else "differs from the NAS: there are app changes not released yet"))
+
+step("README's fingerprint command is current")
+r = subprocess.run([sys.executable, os.path.join(ROOT, "deploy", "fingerprint.py")], capture_output=True, text=True)
+if r.stdout.strip() and r.stdout.strip() in open(os.path.join(ROOT, "README.md")).read():
+    print("  done")
+else:
+    print("  FAIL README.md doesn't contain the command deploy/fingerprint.py prints; update it")
+    bad += 1
+
+step("Deploy tools on a fake NAS")
+r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "test_deploy.py")], cwd=ROOT)
+bad += 1 if r.returncode else 0
+
+print("\nAll checks passed." if not bad else "\n%d check(s) failed." % bad)
+sys.exit(1 if bad else 0)

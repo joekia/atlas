@@ -1,0 +1,650 @@
+#!/usr/bin/env python3
+"""Atlas's beets engine: the work behind Atlas's Inbox, done with the same beets, config, plugins and library as
+beets-flask. Library Doctor runs it inside its container (BEETSDIR=/config/beets), one command per process, so a plugin
+or a MusicBrainz hiccup can never take Doctor down:
+
+  atlas_beets.py lookup DIR [--id MBID_OR_URL] [--artist A] [--album T] [--limit 6]
+      Every album beets finds in DIR, each with its candidate matches: percent, release details, track-by-track
+      comparison (which file went to which track, missing tracks, files left over) and the albums already in the
+      library that would count as duplicates.
+  atlas_beets.py import DIR [--choice N=MBID|N=asis|N=skip ...] [--dup keep|remove|merge|skip] [--set FIELD=VALUE ...]
+      Imports DIR the way beets would, but with the choices made in Atlas instead of at a prompt. Albums without a
+      --choice get beets' best match when beets would apply it on its own (strong recommendation), otherwise skip.
+  atlas_beets.py unimport ALBUM_ID DEST_DIR
+      Undo for an import: moves the album's files (and its cover) into DEST_DIR and removes the album from the beets
+      library, keeping the files.
+  atlas_beets.py check
+      Which beets, which plugins loaded (and which configured ones didn't), where the library is.
+  atlas_beets.py backfill [--no-bpm] [--no-lyrics] [--gap 3]
+      Fills in BPM (autobpm) and lyrics (lyrics plugin) for tracks that don't have them yet; a track where nothing
+      is found is tried again after 30 days. Doctor runs it once after install and then nightly.
+  atlas_beets.py readd PATH [PATH ...]
+      Adds files that are back in the library folder (a restore from the trash) to the beets library as one album,
+      from the tags already in them.
+
+The last line of stdout is one JSON object. Exit code 0 when it has "ok": true, 1 otherwise.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import sys
+import time
+import traceback
+
+OUT = sys.stdout
+sys.stdout = sys.stderr          # anything beets or a plugin prints goes to stderr; stdout carries only our JSON
+
+# Packages some beets plugins need (librosa for autobpm, bs4 for lyrics) live in Doctor's data folder, so they survive
+# app updates. Appended to the path, so the container's own packages always win (the install pins any package both
+# have to the container's version). Kept per Python version: a new Python in the image just reports them missing.
+DATA = os.environ.get("DOCTOR_DATA") or os.path.join(os.environ.get("BEETSDIR", "/config/beets"), "library-doctor")
+EXTRAS = os.path.join(DATA, "pylib-%d.%d" % sys.version_info[:2])
+if os.path.isdir(EXTRAS):
+    sys.path.append(EXTRAS)
+os.environ.setdefault("NUMBA_CACHE_DIR", "/tmp/numba-cache")
+RETRY_DAYS = 30
+
+MBID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+DUP = {"keep": "KEEP", "remove": "REMOVE", "merge": "MERGE", "skip": "SKIP"}
+SET_FIELDS = {"album", "albumartist", "artist", "year", "original_year", "genre", "label", "catalognum", "comments",
+              "albumtype", "albumdisambig", "country", "media", "composer", "grouping"}
+
+
+def done(obj, code=0):
+    OUT.write(json.dumps(obj, ensure_ascii=False, default=str) + "\n")
+    OUT.flush()
+    sys.exit(code)
+
+
+def fail(msg, **extra):
+    done(dict(ok=False, error=msg, **extra), 1)
+
+
+def text(v):
+    if isinstance(v, bytes):
+        return v.decode("utf-8", "replace")
+    return v
+
+
+PLUGINS = {}
+
+
+def setup():
+    from beets import config, plugins, ui
+    config.resolve()
+    plugins.load_plugins()
+    want = list(plugins.get_plugin_names())
+    have = sorted({getattr(p, "name", p.__class__.__name__.lower()) for p in plugins.find_plugins()})
+    PLUGINS.update(configured=want, loaded=have, missing=sorted(n for n in want if n not in have))
+    lib = ui._open_library(config)
+    plugins.send("library_opened", lib=lib)
+    if os.environ.get("ATLAS_LRCLIB_URL") and "lyrics" in have:   # tests only: a stand-in for lrclib.net
+        from beetsplug import lyrics as _ly
+        base = os.environ["ATLAS_LRCLIB_URL"].rstrip("/")
+        _ly.LRCLib.BASE_URL, _ly.LRCLib.GET_URL, _ly.LRCLib.SEARCH_URL = base, base + "/get", base + "/search"
+    return config, lib
+
+
+def cmd_check(a):
+    config, lib = setup()
+    import beets
+    done({"ok": True, "beets": beets.__version__, "plugins": PLUGINS, "library": text(lib.path),
+          "directory": text(lib.directory), "albums": len(lib.albums()),
+          "mode": "move" if config["import"]["move"].get() else "copy" if config["import"]["copy"].get() else "in place",
+          "write": bool(config["import"]["write"].get()),
+          "extras": EXTRAS if os.path.isdir(EXTRAS) else None,
+          "lyricsSources": config["lyrics"]["sources"].get() if "lyrics" in PLUGINS.get("loaded", []) else None})
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def cmd_backfill(a):
+    """Fill in what imports missed: BPM (autobpm) for tracks without one, then lyrics for tracks without them. A track
+    where nothing was found is tried again after RETRY_DAYS. One run at a time; progress in DATA/backfill.json."""
+    os.makedirs(DATA, exist_ok=True)
+    lock, status = os.path.join(DATA, "backfill.lock"), os.path.join(DATA, "backfill.json")
+    for _ in range(2):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                pid = int(open(lock).read().strip() or 0)
+            except (OSError, ValueError):
+                pid = 0
+            if pid and _alive(pid):
+                done({"ok": True, "running": True, "pid": pid})
+            os.remove(lock)
+    else:
+        fail("Couldn't take the backfill lock.")
+    st = {"started": time.time(), "finished": None, "step": "starting", "bpm": None, "lyrics": None, "error": None}
+
+    def save():
+        tmp = status + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(st, fh)
+        os.replace(tmp, status)
+
+    save()
+    try:
+        config, lib = setup()
+        from beets import plugins, ui
+        by = {getattr(p, "name", ""): p for p in plugins.find_plugins()}
+        write = ui.should_write()
+        cutoff = time.time() - RETRY_DAYS * 86400
+
+        def due(item, key):
+            try:
+                return float(item.get(key) or 0) < cutoff
+            except (TypeError, ValueError):
+                return True
+
+        if "autobpm" in by and not a.no_bpm:
+            items = [i for i in lib.items("bpm:0") if due(i, "atlas_bpm_tried")]
+            st.update(step="bpm", bpm={"todo": len(items), "done": 0, "found": 0})
+            save()
+            for n, it in enumerate(items, 1):
+                try:
+                    by["autobpm"].calculate_bpm([it], write=write, force=False, quiet=True)
+                except Exception as ex:
+                    print("autobpm failed on", it.path, ex)
+                it.load()
+                if it.bpm:
+                    st["bpm"]["found"] += 1
+                else:
+                    it["atlas_bpm_tried"] = str(time.time())
+                    it.store()
+                st["bpm"]["done"] = n
+                if n % 5 == 0 or n == len(items):
+                    save()
+        if "lyrics" in by and not a.no_lyrics:
+            items = [i for i in lib.items("lyrics::^$") if due(i, "atlas_lyrics_tried")]
+            st.update(step="lyrics", lyrics={"todo": len(items), "done": 0, "found": 0})
+            save()
+            for n, it in enumerate(items, 1):
+                t0 = time.time()
+                try:
+                    by["lyrics"].add_item_lyrics(it, write)
+                except Exception as ex:
+                    print("lyrics failed on", it.path, ex)
+                it.load()
+                if it.lyrics:
+                    st["lyrics"]["found"] += 1
+                else:
+                    it["atlas_lyrics_tried"] = str(time.time())
+                    it.store()
+                st["lyrics"]["done"] = n
+                if n % 5 == 0 or n == len(items):
+                    save()
+                time.sleep(max(0.0, a.gap - (time.time() - t0)))
+        st.update(step="done", finished=time.time())
+    except Exception as ex:
+        st.update(step="stopped", error=str(ex) or ex.__class__.__name__)
+        raise
+    finally:
+        save()
+        try:
+            os.remove(lock)
+        except OSError:
+            pass
+    done(dict(st, ok=True))
+
+
+def pct(dist):
+    try:
+        return max(0, min(100, round((1 - float(dist)) * 100)))
+    except Exception:
+        return 0
+
+
+def penalties(dist):
+    try:
+        return sorted({k.replace("_", " ") for k in dist.keys()})
+    except Exception:
+        return []
+
+
+def album_summary(info, n_files):
+    g = lambda k: getattr(info, k, None)
+    tracks = list(g("tracks") or [])
+    return {
+        "id": g("album_id"), "source": g("data_source") or "MusicBrainz", "album": g("album"), "artist": g("artist"),
+        "year": g("year"), "original_year": g("original_year"), "label": g("label"), "catalognum": g("catalognum"),
+        "country": g("country"), "media": g("media"), "mediums": g("mediums"), "albumtype": g("albumtype"),
+        "albumdisambig": g("albumdisambig"), "releasegroup_id": g("releasegroup_id"), "barcode": g("barcode"),
+        "va": bool(g("va")), "tracks": len(tracks), "files": n_files,
+    }
+
+
+def item_row(item):
+    return {
+        "file": os.path.basename(text(item.path) or ""), "path": text(item.path), "title": item.get("title"),
+        "artist": item.get("artist"), "track": item.get("track"), "disc": item.get("disc"),
+        "length": round(item.get("length") or 0, 1), "format": item.get("format"), "bitdepth": item.get("bitdepth"),
+        "samplerate": item.get("samplerate"), "bitrate": item.get("bitrate"),
+    }
+
+
+def track_row(t):
+    return {"title": getattr(t, "title", None), "artist": getattr(t, "artist", None), "index": getattr(t, "index", None),
+            "medium": getattr(t, "medium", None), "medium_index": getattr(t, "medium_index", None),
+            "length": round(getattr(t, "length", None) or 0, 1), "id": getattr(t, "track_id", None)}
+
+
+def compare(match, items):
+    """Track by track: every candidate track in order with the file beets put on it, then the files it didn't use."""
+    mapping = dict(match.mapping)                     # item -> TrackInfo
+    by_track = {id(t): it for it, t in mapping.items()}
+    rows = []
+    for t in match.info.tracks:
+        it = by_track.get(id(t))
+        row = {"track": track_row(t), "file": item_row(it) if it is not None else None}
+        if it is not None:
+            row["lengthDiff"] = round((it.get("length") or 0) - (getattr(t, "length", None) or 0), 1)
+            row["titleSame"] = (it.get("title") or "").strip().lower() == (getattr(t, "title", None) or "").strip().lower()
+        rows.append(row)
+    extra = [item_row(it) for it in getattr(match, "extra_items", []) or []]
+    used = set(id(i) for i in mapping)
+    for it in items:
+        if id(it) not in used and not any(e["path"] == text(it.path) for e in extra):
+            extra.append(item_row(it))
+    return rows, extra
+
+
+def duplicates(lib, info=None, albumartist=None, album=None, mbid=None):
+    """Albums already in the library that beets would call duplicates of this one: same release, or same album
+    artist and album name (beets' default duplicate keys)."""
+    from beets import dbcore
+    seen, out = set(), []
+    qs = []
+    if mbid:
+        qs.append(dbcore.query.MatchQuery("mb_albumid", mbid))
+    aa = albumartist or (getattr(info, "artist", None) if info else None)
+    al = album or (getattr(info, "album", None) if info else None)
+    if aa and al:
+        qs.append(dbcore.query.AndQuery([dbcore.query.MatchQuery("albumartist", aa), dbcore.query.MatchQuery("album", al)]))
+    for q in qs:
+        for a in lib.albums(q):
+            if a.id in seen:
+                continue
+            seen.add(a.id)
+            items = list(a.items())
+            first = items[0] if items else None
+            out.append({"id": a.id, "albumartist": a.albumartist, "album": a.album, "year": a.year, "mbid": a.mb_albumid,
+                        "tracks": len(items), "path": text(os.path.dirname(first.path)) if first else None,
+                        "format": first.get("format") if first else None, "bitdepth": first.get("bitdepth") if first else None,
+                        "samplerate": first.get("samplerate") if first else None,
+                        "added": a.get("added")})
+    return out
+
+
+class _Session:
+    """Built lazily so `import beets` happens after argument parsing."""
+
+
+def make_session_class():
+    from beets import importer
+
+    class AtlasSession(importer.ImportSession):
+        """Answers every question beets would ask with what was chosen in Atlas."""
+
+        def __init__(self, lib, paths, choices=None, dup="skip", auto_best=False):
+            super().__init__(lib, None, paths, None)
+            self.choices = choices or {}
+            self.dup = dup
+            self.auto_best = auto_best
+            self.tasks = []
+            self.n = 0
+            self.last_choice = None
+
+        def should_resume(self, path):
+            return False
+
+        def _index(self, task):
+            if getattr(task, "_atlas_n", None) is None:
+                task._atlas_n = self.n
+                self.n += 1
+                self.tasks.append(task)
+            return task._atlas_n
+
+        def choose_match(self, task):
+            from beets import autotag
+            n = self._index(task)
+            want = self.choices.get(n)
+            if want is None and self.dup == "merge" and self.last_choice:
+                want = self.last_choice      # the album beets rebuilt from your copy plus the old one: same release
+            if want:
+                self.last_choice = want
+            if want == "skip":
+                return importer.Action.SKIP
+            if want == "asis":
+                return importer.Action.ASIS
+            if want:
+                for m in task.candidates:
+                    if (getattr(m.info, "album_id", "") or "").lower() == want.lower():
+                        return m
+                # The chosen release wasn't among the candidates found from the tags: look it up by id.
+                task.lookup_candidates([want])
+                for m in task.candidates:
+                    if (getattr(m.info, "album_id", "") or "").lower() == want.lower():
+                        return m
+                task._atlas_error = f"MusicBrainz didn't return release {want}"
+                return importer.Action.SKIP
+            if self.auto_best and task.candidates and task.rec == autotag.Recommendation.strong:
+                return task.candidates[0]
+            task._atlas_error = "no choice made and beets wasn't sure enough to pick on its own"
+            return importer.Action.SKIP
+
+        def choose_item(self, task):
+            return importer.Action.ASIS
+
+        def get_duplicate_action(self, task, found_duplicates):
+            task._atlas_dups = [getattr(d, "id", None) for d in found_duplicates]
+            return getattr(importer.DuplicateAction, DUP.get(self.dup, "SKIP"))
+
+    return AtlasSession
+
+
+def read_tasks(session):
+    from beets.importer import stages, SentinelImportTask
+    out = []
+    for t in stages.read_tasks(session):
+        if isinstance(t, SentinelImportTask) or not getattr(t, "items", None):
+            continue
+        out.append(t)
+    return out
+
+
+def cmd_lookup(a):
+    config, lib = setup()
+    from beets import plugins
+    from beets.autotag import match as amatch
+    path = os.path.abspath(a.dir)
+    if not os.path.exists(path):
+        fail("That folder isn't there any more.")
+    config["import"]["resume"] = False
+    config["import"]["incremental"] = False       # a lookup must never be refused because beets saw the folder before
+    S = make_session_class()
+    session = S(lib, [path])
+    session.set_config(config["import"])
+    ids = []
+    if a.id:
+        m = MBID.search(a.id)
+        if not m:
+            fail("That doesn't look like a MusicBrainz release link or id.")
+        ids = [m.group(0).lower()]
+    albums = []
+    for task in read_tasks(session):
+        items = list(task.items)
+        plugins.send("import_task_start", session=session, task=task)
+        try:
+            if ids:
+                cands, rec = amatch.tag_album(task.source, search_ids=ids)
+            elif a.artist or a.album:
+                cands, rec = amatch.tag_album(task.source, search_artist=a.artist or None, search_name=a.album or None)
+            else:
+                cands, rec = amatch.tag_album(task.source)
+        except Exception as ex:
+            fail(f"beets couldn't look this up: {ex}", trace=traceback.format_exc()[-1500:])
+        cur_artist = getattr(task, "cur_artist", None) or (items[0].get("albumartist") or items[0].get("artist") if items else None)
+        cur_album = getattr(task, "cur_album", None) or (items[0].get("album") if items else None)
+        cands = list(cands)[: a.limit]
+        out_c = []
+        for m in cands:
+            rows, extra = compare(m, items)
+            out_c.append({
+                "pct": pct(m.distance), "distance": round(float(m.distance), 4), "penalties": penalties(m.distance),
+                "info": album_summary(m.info, len(items)), "rows": rows, "extra": extra,
+                "missing": sum(1 for r in rows if r["file"] is None),
+                "dups": duplicates(lib, m.info, mbid=getattr(m.info, "album_id", None)),
+            })
+        rel = os.path.relpath(text(task.toppath) if getattr(task, "toppath", None) else path, path)
+        first_dir = os.path.dirname(text(items[0].path)) if items else path
+        albums.append({
+            "n": len(albums), "dir": os.path.relpath(first_dir, path) if first_dir != path else ".",
+            "files": [item_row(i) for i in items], "tags": {"artist": cur_artist, "album": cur_album},
+            "rec": getattr(rec, "name", str(rec)).lower(), "candidates": out_c,
+            "asisDups": duplicates(lib, albumartist=cur_artist, album=cur_album),
+        })
+    if not albums:
+        fail("beets found no music it can import in this folder.")
+    done({"ok": True, "plugins": PLUGINS, "albums": albums, "searched": {"id": ids[0] if ids else None, "artist": a.artist, "album": a.album}})
+
+
+def parse_set(pairs):
+    out = {}
+    for p in pairs or []:
+        if "=" not in p:
+            fail(f"--set needs FIELD=VALUE, got {p!r}")
+        k, v = p.split("=", 1)
+        k = k.strip()
+        if k not in SET_FIELDS:
+            fail(f"Atlas can't set {k!r} on import (allowed: {', '.join(sorted(SET_FIELDS))}).")
+        out[real_field(k)] = v.replace("$", "$$").replace("%", "$%")
+    return out
+
+
+def real_field(k):
+    """beets 2.14 keeps genre and composer as the list fields genres and
+    composers; setting the old name would only make a database note that is
+    never written to the files."""
+    from beets import library
+    fixed = library.Item._fields
+    if k not in fixed and k + "s" in fixed:
+        return k + "s"
+    return k
+
+
+def cmd_import(a):
+    config, lib = setup()
+    path = os.path.abspath(a.dir)
+    if not os.path.exists(path):
+        fail("That folder isn't there any more.")
+    choices = {}
+    for c in a.choice or []:
+        n, _, v = c.partition("=")
+        if not n.isdigit() or not v:
+            fail(f"--choice needs N=MBID, N=asis or N=skip, got {c!r}")
+        if v not in ("asis", "skip"):
+            m = MBID.search(v)
+            if not m:
+                fail(f"{v!r} isn't a MusicBrainz release id.")
+            v = m.group(0).lower()
+        choices[int(n)] = v
+    sets = parse_set(a.set)
+    config["import"]["resume"] = False
+    config["import"]["incremental"] = False
+    config["import"]["quiet"] = False
+    config["import"]["timid"] = False
+    config["import"]["search_ids"] = []
+    # The Inbox is a holding folder: an import always takes the files out of it, whatever beets-flask is set to.
+    for k in ("copy", "link", "hardlink", "reflink"):
+        config["import"][k] = False
+    config["import"]["move"] = True
+    if sets:
+        config["import"]["set_fields"] = sets
+    S = make_session_class()
+    session = S(lib, [path], choices=choices, dup=a.dup, auto_best=a.auto_best)
+    try:
+        session.run()
+    except Exception as ex:
+        fail(f"beets stopped: {ex}", trace=traceback.format_exc()[-2000:])
+    result, problems = [], []
+    for task in session.tasks:
+        n = task._atlas_n
+        err = getattr(task, "_atlas_error", None)
+        alb = getattr(task, "album", None)
+        if alb is not None and getattr(alb, "id", None):
+            alb.load()
+            items = list(alb.items())
+            result.append({"n": n, "albumId": alb.id, "albumartist": alb.albumartist, "album": alb.album, "year": alb.year,
+                           "mbid": alb.mb_albumid, "dir": text(os.path.dirname(items[0].path)) if items else None,
+                           "paths": [text(i.path) for i in items], "art": text(alb.artpath) if alb.artpath else None,
+                           "dups": getattr(task, "_atlas_dups", []), "dupAction": a.dup if getattr(task, "_atlas_dups", None) else None})
+        elif str(getattr(task, "duplicate_action", "")) in ("m", "DuplicateAction.MERGE") or getattr(getattr(task, "duplicate_action", None), "name", "") == "MERGE":
+            continue                          # folded into the merged album that follows
+        else:
+            why = err or ("it duplicates an album you already have and you chose to skip it" if getattr(task, "_atlas_dups", None) else "beets skipped it")
+            problems.append({"n": n, "why": why})
+    if not result and problems:
+        fail("Nothing was imported: " + "; ".join(p["why"] for p in problems), skipped=problems)
+    left = []
+    if os.path.isdir(path):
+        for root, dirs, files in os.walk(path):
+            for f in files:
+                left.append(os.path.relpath(os.path.join(root, f), path))
+    done({"ok": True, "imported": result, "skipped": problems, "left": left, "plugins": PLUGINS})
+
+
+def move_file(src, dst):
+    """Rename when on the same dataset; otherwise copy the contents only (the Music datasets refuse chmod) and
+    delete the source once the copy is complete."""
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    try:
+        os.rename(src, dst)
+        return
+    except OSError as e:
+        if e.errno != 18:   # EXDEV
+            raise
+    tmp = dst + ".atlas-part"
+    shutil.copyfile(src, tmp)
+    if os.path.getsize(tmp) != os.path.getsize(src):
+        os.remove(tmp)
+        raise OSError(f"copy of {src} came out short")
+    try:
+        st = os.stat(src)
+        os.utime(tmp, (st.st_atime, st.st_mtime))
+    except OSError:
+        pass
+    os.rename(tmp, dst)
+    os.remove(src)
+
+
+def free_name(dst):
+    if not os.path.exists(dst):
+        return dst
+    base, ext = os.path.splitext(dst)
+    n = 2
+    while os.path.exists(f"{base} ({n}){ext}"):
+        n += 1
+    return f"{base} ({n}){ext}"
+
+
+def cmd_unimport(a):
+    config, lib = setup()
+    alb = lib.get_album(int(a.album_id))
+    if alb is None:
+        fail("That album isn't in the beets library any more.")
+    items = list(alb.items())
+    if not items:
+        fail("That album has no tracks in beets.")
+    dest = os.path.abspath(a.dest)
+    os.makedirs(dest, exist_ok=True)
+    dirs = sorted({os.path.dirname(text(i.path)) for i in items})
+    multi = len(dirs) > 1
+    moved = []
+    for i in items:
+        src = text(i.path)
+        if not os.path.exists(src):
+            continue
+        sub = os.path.basename(os.path.dirname(src)) if multi else ""
+        dst = free_name(os.path.join(dest, sub, os.path.basename(src)))
+        move_file(src, dst)
+        moved.append(dst)
+    art = text(alb.artpath) if alb.artpath else None
+    if art and os.path.exists(art):
+        dst = free_name(os.path.join(dest, os.path.basename(art)))
+        move_file(art, dst)
+        moved.append(dst)
+    alb.remove(delete=False, with_items=True)
+    removed_dirs = []
+    for d in sorted(dirs, key=len, reverse=True):
+        cur = d
+        while cur and os.path.isdir(cur) and os.path.realpath(cur) != os.path.realpath(text(lib.directory)):
+            rest = [e for e in os.listdir(cur) if e not in (".DS_Store", "Thumbs.db")]
+            if rest:
+                break
+            try:
+                os.rmdir(cur)
+                removed_dirs.append(cur)
+            except OSError:
+                break
+            cur = os.path.dirname(cur)
+    left = []
+    for d in dirs:
+        if os.path.isdir(d):
+            left += [os.path.join(d, e) for e in os.listdir(d)]
+    done({"ok": True, "moved": moved, "dest": dest, "left": left})
+
+
+def cmd_readd(a):
+    config, lib = setup()
+    from beets import library
+    items, bad = [], []
+    for p in a.paths:
+        try:
+            items.append(library.Item.from_path(os.fsencode(p)))
+        except Exception as ex:
+            bad.append({"path": p, "why": str(ex)})
+    if not items:
+        fail("None of the restored files could be read.", bad=bad)
+    already = [p for p in a.paths if lib.items(library.PathQuery("path", os.fsencode(p))).get()]
+    if already:
+        fail("Some of these files are already in the beets library.", already=already)
+    alb = lib.add_album(items)
+    d = os.path.dirname(text(items[0].path))
+    for name in ("cover.jpg", "cover.png", "folder.jpg", "cover.webp"):
+        if os.path.exists(os.path.join(d, name)):
+            alb.artpath = os.fsencode(os.path.join(d, name))
+            alb.store()
+            break
+    done({"ok": True, "albumId": alb.id, "albumartist": alb.albumartist, "album": alb.album, "tracks": len(items), "bad": bad})
+
+
+def main():
+    p = argparse.ArgumentParser(prog="atlas_beets.py")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    l = sub.add_parser("lookup")
+    l.add_argument("dir")
+    l.add_argument("--id")
+    l.add_argument("--artist")
+    l.add_argument("--album")
+    l.add_argument("--limit", type=int, default=6)
+    i = sub.add_parser("import")
+    i.add_argument("dir")
+    i.add_argument("--choice", action="append")
+    i.add_argument("--dup", choices=sorted(DUP), default="skip")
+    i.add_argument("--set", action="append")
+    i.add_argument("--auto-best", action="store_true")
+    u = sub.add_parser("unimport")
+    u.add_argument("album_id")
+    u.add_argument("dest")
+    r = sub.add_parser("readd")
+    r.add_argument("paths", nargs="+")
+    sub.add_parser("check")
+    b = sub.add_parser("backfill")
+    b.add_argument("--no-bpm", action="store_true")
+    b.add_argument("--no-lyrics", action="store_true")
+    b.add_argument("--gap", type=float, default=3.0, help="seconds per track for lyrics (LRCLIB asks for about 45 requests a minute)")
+    a = p.parse_args()
+    try:
+        {"lookup": cmd_lookup, "import": cmd_import, "unimport": cmd_unimport, "readd": cmd_readd, "check": cmd_check,
+         "backfill": cmd_backfill}[a.cmd](a)
+    except SystemExit:
+        raise
+    except Exception as ex:
+        fail(str(ex) or ex.__class__.__name__, trace=traceback.format_exc()[-2000:])
+
+
+if __name__ == "__main__":
+    main()

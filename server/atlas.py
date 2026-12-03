@@ -1,0 +1,3199 @@
+#!/usr/bin/env python3
+"""Atlas, the music companion for the NAS.
+
+    python atlas.py serve    web app on 127.0.0.1:8030, plus a nightly build
+    python atlas.py build    run one build now and exit
+
+Atlas only reads beets, Navidrome, AudioMuse and the wishlist. It writes
+plain files into its own folder (/config/beets/atlas) and nothing else.
+"""
+import calendar
+import gzip
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+import sqlite3
+import sys
+import threading
+import time
+import traceback
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+VERSION = "0.6.7"
+HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
+BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
+ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
+WISHLIST = os.environ.get("ATLAS_WISHLIST", "/config/beets/wishlist/top-songs.json")
+MUSIC_ROOT = os.environ.get("ATLAS_MUSIC_ROOT", "/music/library").rstrip("/")
+PG_HOST = os.environ.get("ATLAS_PG_HOST", "audiomuse-postgres")
+PG_DB = os.environ.get("ATLAS_PG_DB", "audiomusedb")
+PG_USER = os.environ.get("ATLAS_PG_USER", "atlas_ro")
+PORT = int(os.environ.get("ATLAS_PORT", "8030"))
+BUILD_AT_UTC = os.environ.get("ATLAS_BUILD_UTC", "10:10")
+MB_BUDGET = int(os.environ.get("ATLAS_MB_BUDGET", "2000"))
+TMP = os.environ.get("ATLAS_TMP", "/tmp/atlas")
+
+APP_DIR = os.path.join(HOME, "app")
+APP6_DIR = os.path.join(HOME, "app6")
+DATA_DIR = os.path.join(HOME, "data")
+COVER_DIR = os.path.join(HOME, "covers")
+MB_DIR = os.path.join(HOME, "mb")
+MBS_DIR = os.path.join(HOME, "mbsearch")
+CAA_DIR = os.path.join(HOME, "caa")
+MB_WS = os.environ.get("ATLAS_MB_URL", "https://musicbrainz.org/ws/2").rstrip("/")
+CAA_URL = os.environ.get("ATLAS_CAA_URL", "https://coverartarchive.org").rstrip("/")
+CACHE_FILE = os.path.join(HOME, "cache.json")
+PHOTO_FILE = os.path.join(HOME, "photos.json")
+SETTINGS_FILE = os.path.join(HOME, "settings.json")
+LISTENS_FILE = os.path.join(HOME, "listens.json")
+MATCH_FILE = os.path.join(HOME, "match.json")
+WANTS_FILE = os.path.join(HOME, "wants.json")
+LB_API = "https://api.listenbrainz.org/1/"
+STATUS_FILE = os.path.join(HOME, "status.json")
+PG_PASS_FILE = os.path.join(HOME, "pg.txt")
+FONT_DIRS = [os.path.join(HOME, "fonts"), "/config/beets/library-doctor/fonts"]
+
+UA_BASE = "AtlasMusicCompanion/%s" % VERSION
+UA = UA_BASE + " (self-hosted, personal library)"
+CONTACT_RE = re.compile(r"^[^@\s()<>]{1,64}@[^@\s()<>]{1,190}\.[A-Za-z]{2,}$")
+
+
+def refresh_ua():
+    """MusicBrainz asks every client to say who to contact: "Application/version ( email )"."""
+    global UA
+    c = str(load_json(SETTINGS_FILE, {}).get("contact") or "").strip()
+    UA = "%s ( %s )" % (UA_BASE, c) if CONTACT_RE.match(c) else UA_BASE + " (self-hosted, personal library)"
+    return UA
+VA_MBID = "89ad4ac3-39f7-470e-963a-56509c546377"
+SKIP_ARTISTS = {"various artists", "various", "va", "[unknown]", "unknown artist", "unknown", ""}
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+FAMILIES = [
+    ("Hip-Hop & Rap", "#9B6CF0", ["hip hop", "hip-hop", "hiphop", "rap", "trap", "grime", "drill", "boom bap", "phonk", "jazz rap"]),
+    ("R&B & Soul", "#D58BB0", ["r&b", "rnb", "rhythm and blues", "soul", "funk", "disco", "gospel", "motown", "new jack swing"]),
+    ("Jazz & Blues", "#7FE3C9", ["jazz", "blues", "bossa", "bebop", "swing"]),
+    ("Classical & Score", "#D5DAE0", ["classical", "soundtrack", "score", "orchestral", "opera", "baroque", "chamber", "video game", "ost", "musical", "minimalism"]),
+    ("Folk & Country", "#C8B68A", ["folk", "country", "americana", "bluegrass", "singer-songwriter", "singer/songwriter", "acoustic"]),
+    ("Electronic", "#4C9BE0", ["electronic", "electro", "house", "techno", "idm", "ambient", "synth", "edm", "dubstep", "drum and bass",
+                               "dnb", "jungle", "trance", "garage", "breakbeat", "downtempo", "trip hop", "trip-hop", "chillwave",
+                               "vaporwave", "vaportrap", "future funk", "mallsoft", "lo-fi", "lofi", "glitch", "footwork", "dance",
+                               "hyperpop", "plunderphonics", "chillout", "witch house", "eurobeat", "big beat"]),
+    ("Rock & Alt", "#2BC4A5", ["rock", "punk", "metal", "grunge", "shoegaze", "emo", "hardcore", "indie", "alternative", "noise",
+                               "psychedelic", "new wave", "post-punk", "dream pop", "slowcore", "britpop", "screamo", "grindcore"]),
+    ("Pop", "#9CCBF2", ["pop", "k-pop", "j-pop", "c-pop", "city pop", "schlager", "mandopop", "cantopop", "europop"]),
+    ("Other", "#6B737D", []),
+]
+OTHER = len(FAMILIES) - 1
+
+ROLE_FAMILY = {
+    "Producer": "production", "Executive producer": "production", "Co-producer": "production", "Remixer": "production",
+    "Programming": "production", "Arranger": "production", "Conductor": "production",
+    "Engineer": "engineering", "Mixer": "engineering", "Mastering": "engineering", "Recording": "engineering",
+    "Composer": "writing", "Lyricist": "writing", "Writer": "writing",
+    "Performer": "performance", "Vocals": "performance",
+}
+REL_ROLES = {
+    "producer": "Producer", "remixer": "Remixer", "programming": "Programming",
+    "arranger": "Arranger", "instrument arranger": "Arranger", "orchestrator": "Arranger", "vocal arranger": "Arranger",
+    "conductor": "Conductor", "chorus master": "Conductor",
+    "engineer": "Engineer", "audio": "Engineer", "sound": "Engineer", "balance": "Engineer", "editor": "Engineer",
+    "recording": "Recording", "mix": "Mixer", "mastering": "Mastering",
+    "instrument": "Performer", "vocal": "Vocals", "performer": "Performer", "performing orchestra": "Performer",
+    "composer": "Composer", "writer": "Writer", "lyricist": "Lyricist", "librettist": "Lyricist",
+}
+
+STATUS = {"state": "idle", "step": "", "started": None, "finished": None, "error": None, "version": VERSION}
+BUILD_LOCK = threading.Lock()
+LISTENS_LOCK = threading.Lock()
+DATA_LOCK = threading.Lock()
+STALE = set()   # image files replaced during a build, removed once the new data is live
+
+
+# ---------------------------------------------------------------- helpers
+
+def log(*a):
+    line = time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(str(x) for x in a)
+    print(line, flush=True)
+
+
+def set_status(**kw):
+    STATUS.update(kw)
+    try:
+        os.makedirs(HOME, exist_ok=True)
+        with open(STATUS_FILE + ".tmp", "w") as f:
+            json.dump(STATUS, f)
+        os.replace(STATUS_FILE + ".tmp", STATUS_FILE)
+    except OSError:
+        pass
+
+
+def text(v):
+    if v is None:
+        return ""
+    if isinstance(v, bytes):
+        return v.decode("utf-8", "replace")
+    return str(v)
+
+
+def nfc(s):
+    return unicodedata.normalize("NFC", s)
+
+
+def multi(v, split_more=False):
+    s = text(v).strip()
+    if not s:
+        return []
+    parts = re.split(r"\\?\u2400", s)
+    if split_more:
+        parts = [p for q in parts for p in re.split(r"\s*[;,]\s*", q)]
+    out, seen = [], set()
+    for p in parts:
+        p = p.strip().strip("\\").strip()
+        if p and p.lower() not in seen:
+            seen.add(p.lower())
+            out.append(p)
+    return out
+
+
+def fold(name):
+    s = unicodedata.normalize("NFKD", text(name))
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower().replace("&", "and")
+    s = re.sub(r"[\W_]+", "", s)
+    return s or text(name).strip().lower()
+
+
+def hid(prefix, s):
+    return prefix + hashlib.sha1(s.encode("utf-8")).hexdigest()[:16]
+
+
+def is_uuid(s):
+    return bool(s) and bool(UUID.match(text(s).strip().lower()))
+
+
+def num(v, cast=float, default=0):
+    try:
+        if v is None or v == "":
+            return default
+        return cast(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def ymd(y, m, d):
+    y, m, d = num(y, int), num(m, int), num(d, int)
+    if not y:
+        return ""
+    if m and d:
+        return "%04d-%02d-%02d" % (y, m, d)
+    if m:
+        return "%04d-%02d" % (y, m)
+    return "%04d" % y
+
+
+def epoch_day(v):
+    t = num(v)
+    if not t:
+        return ""
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")
+
+
+_FAM_RES = [[(len(k), re.compile(r"(?<![a-z])" + re.escape(k))) for k in keys] for _, _, keys in FAMILIES[:-1]]
+
+
+def family_of(labels):
+    """Genre family for the first label that matches. The longest keyword wins, so
+    'future funk' is Electronic, 'dream pop' is Rock & Alt and 'post-rock' isn't 'ost'."""
+    for label in labels:
+        g = text(label).lower().replace("_", " ")
+        best, best_len = None, 0
+        for i, pats in enumerate(_FAM_RES):
+            for n, pat in pats:
+                if n > best_len and pat.search(g):
+                    best, best_len = i, n
+        if best is not None:
+            return best
+    return OTHER
+
+
+def write_json(base, rel, obj):
+    path = os.path.join(base, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+
+
+def load_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def write_json_atomic(base, rel, obj):
+    path = os.path.join(base, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(path + ".tmp", path)
+
+
+def snapshot_db(src, name):
+    """Copy a SQLite database (and its WAL) so reading never locks the live one."""
+    d = os.path.join(TMP, name)
+    os.makedirs(d, exist_ok=True)
+    dst = os.path.join(d, "db.sqlite")
+    for suf in ("", "-wal", "-shm"):
+        if os.path.exists(dst + suf):
+            os.remove(dst + suf)
+    shutil.copyfile(src, dst)
+    if os.path.exists(src + "-wal"):
+        shutil.copyfile(src + "-wal", dst + "-wal")
+    return dst
+
+
+def http_get(url, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+# ---------------------------------------------------------------- sources
+
+def read_beets():
+    path = snapshot_db(BEETS_DB, "beets")
+    con = sqlite3.connect(path)
+    con.row_factory = sqlite3.Row
+
+    def load(table, attrs):
+        rows = {r["id"]: dict(r) for r in con.execute("select * from %s" % table)}
+        try:
+            for eid, k, v in con.execute("select entity_id, key, value from %s" % attrs):
+                if eid in rows and k not in rows[eid]:
+                    rows[eid][k] = v
+        except sqlite3.Error:
+            pass
+        return rows
+
+    albums = load("albums", "album_attributes")
+    items = load("items", "item_attributes")
+    con.close()
+    return albums, items
+
+
+def rel_path(p):
+    p = nfc(text(p))
+    if p.startswith(MUSIC_ROOT + "/"):
+        return p[len(MUSIC_ROOT) + 1:]
+    if p.startswith("/"):
+        i = p.find("/library/")
+        return p[i + 9:] if i >= 0 else p.lstrip("/")
+    return p
+
+
+def abs_path(p):
+    p = text(p)
+    if not p:
+        return ""
+    return p if p.startswith("/") else os.path.join(MUSIC_ROOT, p)
+
+
+def read_navidrome():
+    out = {"media": {}, "plays": {}, "ok": False}
+    if not os.path.exists(ND_DB):
+        log("navidrome db not found at", ND_DB)
+        return out
+    for attempt in range(3):
+        try:
+            con = sqlite3.connect(snapshot_db(ND_DB, "navidrome"))
+            cols = {r[1] for r in con.execute("pragma table_info(media_file)")}
+            where = " where missing = 0" if "missing" in cols else ""
+            for r in con.execute("select id, path, album_id, mbz_recording_id from media_file" + where):
+                out["media"][r[0]] = (nfc(text(r[1])), r[2], text(r[3]).lower())
+            try:
+                for r in con.execute("select item_id, sum(play_count), max(play_date) from annotation "
+                                     "where item_type = 'media_file' group by item_id"):
+                    out["plays"][r[0]] = (num(r[1], int), text(r[2])[:10])
+            except sqlite3.Error as e:
+                log("navidrome plays not read:", e)
+            con.close()
+            out["ok"] = True
+            return out
+        except sqlite3.Error as e:
+            log("navidrome read failed, retrying:", e)
+            time.sleep(3)
+    return out
+
+
+def parse_pairs(s):
+    out = []
+    for part in text(s).split(","):
+        if ":" in part:
+            k, v = part.rsplit(":", 1)
+            try:
+                out.append((k.strip(), float(v)))
+            except ValueError:
+                pass
+    return out
+
+
+def read_audiomuse():
+    """Returns {navidrome_track_id: {...}} or {} when AudioMuse can't be reached."""
+    try:
+        import psycopg
+        import numpy as np
+    except ImportError as e:
+        log("audiomuse skipped, missing package:", e)
+        return {}
+    try:
+        pw = open(PG_PASS_FILE).read().strip()
+    except OSError:
+        log("audiomuse skipped, no password file at", PG_PASS_FILE)
+        return {}
+    out = {}
+    try:
+        with psycopg.connect(host=PG_HOST, dbname=PG_DB, user=PG_USER, password=pw, connect_timeout=10) as con:
+            rows = con.execute(
+                "select m.provider_track_id, s.tempo, s.energy, s.key, s.scale, s.mood_vector, s.other_features, e.embedding "
+                "from track_server_map m join score s on s.item_id = m.item_id "
+                "left join embedding e on e.item_id = m.item_id").fetchall()
+    except Exception as e:
+        log("audiomuse not reachable:", e)
+        return {}
+    for pid, tempo, energy, key, scale, moods, feats, emb in rows:
+        vec = None
+        if emb:
+            vec = np.frombuffer(bytes(emb), dtype="<f4")
+            if not np.all(np.isfinite(vec)) or float(np.abs(vec).max()) > 1e6:
+                vec = np.frombuffer(bytes(emb), dtype=">f4")
+        out[pid] = {
+            "tempo": round(num(tempo), 1), "energy": round(num(energy), 4),
+            "key": ("%s %s" % (text(key), text(scale))).strip(),
+            "moods": [k for k, _ in sorted(parse_pairs(moods), key=lambda x: -x[1])[:5]],
+            "feats": {k: round(v, 3) for k, v in parse_pairs(feats)},
+            "vec": vec,
+        }
+    log("audiomuse rows:", len(out))
+    return out
+
+
+MB_URL = ("https://musicbrainz.org/ws/2/release/%s?inc=recordings+artist-rels+work-rels+"
+          "recording-level-rels+work-level-rels&fmt=json")
+_mb_last = [0.0]
+_mb_gate_lock = threading.Lock()
+
+
+def mb_gate():
+    """MusicBrainz asks for at most one request a second; the nightly build and quick-add searches share this gap."""
+    with _mb_gate_lock:
+        wait = 1.1 - (time.time() - _mb_last[0])
+        if wait > 0:
+            time.sleep(wait)
+        _mb_last[0] = time.time()
+
+
+def mb_cached(url, path, budget):
+    """One MusicBrainz lookup, cached on disk for 120 days, at most one request every 1.1 s."""
+    os.makedirs(MB_DIR, exist_ok=True)
+    fresh = os.path.exists(path) and time.time() - os.path.getmtime(path) < 120 * 86400
+    if os.path.exists(path) and (fresh or budget[0] <= 0):
+        return load_json(path, None)
+    if budget[0] <= 0:
+        return None
+    budget[0] -= 1
+    for attempt in range(4):
+        mb_gate()
+        try:
+            data = json.loads(http_get(url))
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            return data
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                with open(path, "w") as f:
+                    json.dump({"error": 404}, f)
+                return None
+            time.sleep(3 + attempt * 3)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            log("musicbrainz error", url.split("?")[0][-48:], e)
+            time.sleep(3 + attempt * 3)
+    return load_json(path, None)
+
+
+def mb_release(mbid, budget):
+    return mb_cached(MB_URL % mbid, os.path.join(MB_DIR, mbid + ".json"), budget)
+
+
+# ---------------------------------------------------------------- quick add: MusicBrainz search and covers (0.5.3)
+
+_mbs_mem = {}
+_mbs_slots = threading.BoundedSemaphore(3)
+_caa_slots = threading.BoundedSemaphore(4)
+
+
+def lucene(words):
+    """Plain words, safe inside a MusicBrainz (Lucene) query."""
+    return re.sub(r'([+\-&|!(){}\[\]^"~*?:\\/])', r"\\\1", " ".join(words.lower().split()))
+
+
+def mb_query(q):
+    parts = re.split(r"\s+[-\u2013\u2014]\s+", q, maxsplit=1)
+    if len(parts) == 2 and parts[0].strip() and parts[1].strip():
+        return "releasegroup:(%s) AND artist:(%s)" % (lucene(parts[1]), lucene(parts[0]))
+    w = lucene(q)
+    return "releasegroup:(%s) OR artist:(%s)" % (w, w)
+
+
+def mb_fetch(url):
+    """One MusicBrainz request through the shared gap, with one retry when it says it's busy."""
+    if not _mbs_slots.acquire(blocking=False):
+        raise BlockingIOError("busy")
+    try:
+        for attempt in (0, 1):
+            mb_gate()
+            try:
+                return json.loads(http_get(url, timeout=12))
+            except urllib.error.HTTPError as e:
+                if e.code != 503 or attempt:
+                    raise
+                time.sleep(2)
+    finally:
+        _mbs_slots.release()
+
+
+def mb_kept(key, fetch):
+    """fetch()'s answer, kept 7 days in memory and on disk under key."""
+    hit = _mbs_mem.get(key)
+    if hit and time.time() - hit[0] < 7 * 86400:
+        return hit[1]
+    path = os.path.join(MBS_DIR, key + ".json")
+    if os.path.exists(path) and time.time() - os.path.getmtime(path) < 7 * 86400:
+        res = load_json(path, None)
+        if isinstance(res, (list, dict)):
+            _mbs_mem[key] = (os.path.getmtime(path), res)
+            return res
+    res = fetch()
+    os.makedirs(MBS_DIR, exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(res, f, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+    if len(_mbs_mem) > 500:
+        _mbs_mem.clear()
+    _mbs_mem[key] = (time.time(), res)
+    return res
+
+
+def credit_name(credits):
+    return "".join(text(c.get("name") or (c.get("artist") or {}).get("name")) + text(c.get("joinphrase"))
+                   for c in credits or [] if isinstance(c, dict)).strip()
+
+
+def rg_row(g):
+    year = text(g.get("first-release-date"))[:4]
+    return {"mbid": g["id"], "title": text(g.get("title")), "artist": credit_name(g.get("artist-credit")),
+            "year": year if year.isdigit() else "", "type": text(g.get("primary-type")).lower(),
+            "secondary": [text(x).lower() for x in g.get("secondary-types") or []], "score": int(g.get("score") or 0)}
+
+
+def mb_two_fields(q, a_field, b_field):
+    """"Artist - Title" searches both fields; anything else searches either."""
+    parts = re.split(r"\s+[-–—]\s+", q, maxsplit=1)
+    if len(parts) == 2 and parts[0].strip() and parts[1].strip():
+        return "%s:(%s) AND artist:(%s)" % (b_field, lucene(parts[1]), lucene(parts[0]))
+    w = lucene(q)
+    return "%s:(%s) OR artist:(%s)" % (b_field, w, w)
+
+
+def pick_release(rels):
+    """The release a song is best known from: an official album first, then EP or single, then anything; oldest first."""
+    def rank(r):
+        g = r.get("release-group") or {}
+        t = text(g.get("primary-type")).lower()
+        sec = g.get("secondary-types") or []
+        return (0 if r.get("status") == "Official" else 1, {"album": 0, "ep": 1, "single": 2}.get(t, 3) + (2 if sec else 0),
+                text(r.get("date")) or "9999")
+    rels = [r for r in rels or [] if isinstance(r, dict)]
+    return min(rels, key=rank) if rels else None
+
+
+def mb_search_raw(q, kind="album"):
+    """Search results, kept 7 days in memory and on disk. Raises on a failed lookup."""
+    norm = " ".join(q.lower().split())
+    key = hashlib.sha1((norm if kind == "album" else kind + "|" + norm).encode("utf-8")).hexdigest()
+
+    def fetch():
+        if kind == "song":
+            url = MB_WS + "/recording?" + urllib.parse.urlencode({"query": mb_two_fields(q, "artist", "recording"), "limit": 25, "fmt": "json"})
+            data, res, seen = mb_fetch(url), [], set()
+            for r in data.get("recordings") or []:
+                if not is_uuid(text(r.get("id"))) or r.get("video"):
+                    continue
+                artist, title = credit_name(r.get("artist-credit")), text(r.get("title"))
+                k = fold(artist) + "|" + norm_title(title)
+                if k in seen:
+                    continue
+                seen.add(k)
+                rel = pick_release(r.get("releases"))
+                g = (rel or {}).get("release-group") or {}
+                year = (text(r.get("first-release-date")) or text((rel or {}).get("date")))[:4]
+                res.append({"mbid": r["id"], "title": title, "artist": artist, "album": text((rel or {}).get("title")),
+                            "rg": text(g.get("id")) if is_uuid(text(g.get("id"))) else "", "year": year if year.isdigit() else "",
+                            "length": round((r.get("length") or 0) / 1000), "score": int(r.get("score") or 0)})
+                if len(res) == 8:
+                    break
+            return res
+        if kind == "artist":
+            w = lucene(q)
+            url = MB_WS + "/artist?" + urllib.parse.urlencode({"query": "artist:(%s) OR alias:(%s)" % (w, w), "limit": 8, "fmt": "json"})
+            res = []
+            for a in mb_fetch(url).get("artists") or []:
+                if not is_uuid(text(a.get("id"))):
+                    continue
+                begin = text((a.get("life-span") or {}).get("begin"))[:4]
+                res.append({"mbid": a["id"], "name": text(a.get("name")), "type": text(a.get("type")),
+                            "country": text(a.get("country")), "about": text(a.get("disambiguation")),
+                            "begin": begin if begin.isdigit() else "", "score": int(a.get("score") or 0)})
+            return res
+        url = MB_WS + "/release-group?" + urllib.parse.urlencode({"query": mb_query(q), "limit": 8, "fmt": "json"})
+        return [rg_row(g) for g in mb_fetch(url).get("release-groups") or [] if is_uuid(text(g.get("id")))]
+
+    return mb_kept(key, fetch)
+
+
+def mb_discography_raw(mbid):
+    def fetch():
+        groups, name, off = [], "", 0
+        while off < 300:
+            url = MB_WS + "/release-group?" + urllib.parse.urlencode({"artist": mbid, "type": "album|ep|single", "inc": "artist-credits",
+                                                                      "limit": 100, "offset": off, "fmt": "json"})
+            data = mb_fetch(url)
+            page = data.get("release-groups") or []
+            for g in page:
+                if is_uuid(text(g.get("id"))):
+                    row = rg_row(g)
+                    groups.append(row)
+                    for c in g.get("artist-credit") or []:
+                        if isinstance(c, dict) and (c.get("artist") or {}).get("id") == mbid:
+                            name = name or text(c["artist"].get("name"))
+            off += len(page)
+            if not page or off >= int(data.get("release-group-count") or 0):
+                break
+        groups.sort(key=lambda g: (g["year"] or "9999", g["title"].lower()))
+        return {"mbid": mbid, "name": name, "groups": groups}
+    return mb_kept(hashlib.sha1(("disc|" + mbid).encode()).hexdigest(), fetch)
+
+
+_match = {"mt": None, "m": None}
+_lib_artists = {"mt": None, "n": {}}
+
+
+def match_now():
+    """match.json (library songs by recording and by artist|title), read again only when it changes."""
+    try:
+        mt = os.path.getmtime(MATCH_FILE)
+    except OSError:
+        return {}
+    if _match["mt"] != mt:
+        _match.update(mt=mt, m=load_json(MATCH_FILE, {}))
+    return _match["m"] or {}
+
+
+def library_artists():
+    """Albums per artist id in the library, from the build's index."""
+    f = os.path.join(DATA_DIR, "index.json")
+    try:
+        mt = os.path.getmtime(f)
+    except OSError:
+        return {}
+    if _lib_artists["mt"] != mt:
+        idx = load_json(f, {})
+        n = Counter(r[3] for r in idx.get("albums", []) if r[3])
+        _lib_artists.update(mt=mt, n=dict(n))
+    return _lib_artists["n"]
+
+
+def mark_albums(rows):
+    idx = have_index()
+    wants = load_wants()
+    by_mbid = {w.get("mbid"): w for w in wants if w.get("mbid")}
+    by_key = {want_key(w["kind"], w["artist"], w["title"]): w for w in wants}
+    out = []
+    for r in rows:
+        r = dict(r)
+        r["owned"] = ((idx["rg"].get(r["mbid"]) or idx["alb"].get(fold(r["artist"]) + "|" + norm_title(r["title"]))) if idx else None)
+        w = by_mbid.get(r["mbid"]) or by_key.get(want_key("album", r["artist"], r["title"]))
+        r["wanted"] = w.get("id") if w else None
+        out.append(r)
+    return out
+
+
+def mb_error(e):
+    if isinstance(e, BlockingIOError):
+        return 429, {"error": "Still looking up your last search. Try again in a second."}
+    log("musicbrainz lookup failed", e)
+    if isinstance(e, urllib.error.HTTPError) and e.code == 503:
+        return 503, {"error": "MusicBrainz is busy right now. Try again in a minute."}
+    return 502, {"error": "MusicBrainz didn't answer. Try again in a minute."}
+
+
+def api_mb_search(q):
+    kind = text((q.get("kind") or ["album"])[0])
+    kind = kind if kind in ("album", "song", "artist") else "album"
+    q = re.sub(r"[\x00-\x1f]+", " ", text((q.get("q") or [""])[0])).strip()[:200]
+    if len(q) < 2:
+        return 400, {"error": "Type at least two letters."}
+    try:
+        res = mb_search_raw(q, kind)
+    except (BlockingIOError, urllib.error.URLError, OSError, ValueError) as e:
+        return mb_error(e)
+    if kind == "album":
+        return 200, {"q": q, "kind": kind, "results": mark_albums(res)}
+    if kind == "artist":
+        have = library_artists()
+        return 200, {"q": q, "kind": kind, "results": [dict(r, albums=have.get(r["mbid"], 0)) for r in res]}
+    m = match_now()
+    wants = load_wants()
+    by_mbid = {w.get("mbid"): w for w in wants if w.get("mbid")}
+    by_key = {want_key(w["kind"], w["artist"], w["title"]): w for w in wants}
+    out = []
+    for r in res:
+        r = dict(r)
+        k = (m.get("rec") or {}).get(r["mbid"]) or (m.get("at") or {}).get(fold(r["artist"]) + "|" + norm_title(r["title"]))
+        t = (m.get("t") or {}).get(k) if k else None
+        r["owned"] = k if t else None
+        r["ownedAlbum"] = t[4] if t else None
+        w = by_mbid.get(r["mbid"]) or by_key.get(want_key("song", r["artist"], r["title"]))
+        r["wanted"] = w.get("id") if w else None
+        out.append(r)
+    return 200, {"q": q, "kind": kind, "results": out}
+
+
+def api_mb_discography(mbid):
+    if not is_uuid(mbid):
+        return 404, {"error": "not found"}
+    try:
+        d = mb_discography_raw(mbid)
+    except (BlockingIOError, urllib.error.URLError, OSError, ValueError) as e:
+        return mb_error(e)
+    return 200, {"mbid": d["mbid"], "name": d["name"], "albums": library_artists().get(mbid, 0), "groups": mark_albums(d["groups"])}
+
+
+_lib = {"key": None, "raw": None, "gz": None}
+_lib_lock = threading.Lock()
+
+
+def lib_key():
+    out = []
+    for f in (os.path.join(DATA_DIR, "home.json"), LISTENS_FILE, MATCH_FILE):
+        try:
+            out.append(os.path.getmtime(f))
+        except OSError:
+            out.append(0)
+    return tuple(out)
+
+
+def day_ts(d):
+    try:
+        return calendar.timegm(time.strptime(d[:10], "%Y-%m-%d"))
+    except (TypeError, ValueError):
+        return 0
+
+
+def build_lib():
+    """The new app's library, from the build files on disk. Columns are documented in the app's real.js."""
+    idx = load_json(os.path.join(DATA_DIR, "index.json"), None)
+    home = load_json(os.path.join(DATA_DIR, "home.json"), {})
+    if not idx:
+        return None
+    pos = {}
+    mp = load_json(os.path.join(DATA_DIR, "map.json"), {}) if home.get("map") else {}
+    if mp.get("ids"):
+        xyz = mp["xyz"]
+        pts = [(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]) for i in range(len(mp["ids"]))]
+        c = [sum(p[d] for p in pts) / len(pts) for d in range(3)]
+        dist = sorted(math.sqrt(sum((p[d] - c[d]) ** 2 for d in range(3))) for p in pts)
+        k = 0.85 / (dist[int(len(dist) * 0.95)] or 1)
+        for key, p in zip(mp["ids"], pts):
+            pos[key] = [round((p[d] - c[d]) * k, 4) for d in range(3)]
+    albums, tracks, tix = [], [], {}
+    pacc = {}
+    own = defaultdict(list)
+    for row in idx["albums"]:
+        key, title, artist, aid = row[0], row[1], row[2], row[3]
+        a = load_json(os.path.join(DATA_DIR, "album", key + ".json"), None)
+        if not a:
+            continue
+        for t in a.get("tracks") or []:
+            tar = t["ar"][0][0] if t.get("ar") else aid
+            tix[t["k"]] = len(tracks)
+            tracks.append([t["k"], t.get("t") or "", key, None if tar == aid else tar,
+                           None if (t.get("artist") or artist) == artist else t.get("artist"),
+                           t.get("n") or 0, round(t.get("len") or 0), t.get("plays") or 0, t.get("bpm") or 0,
+                           t.get("d") or 1, pos.get(t["k"])])
+        credits = []
+        for p in a.get("people") or []:
+            pid, name, roles, n = p[0], p[1], p[2] or ["Credit"], p[3] or 0
+            if len(credits) < 12:
+                credits.append([name, roles[0], pid])
+            x = pacc.setdefault(pid, {"roles": Counter(), "albums": [], "tracks": 0, "artists": Counter()})
+            for r in roles:
+                x["roles"][r] += n
+            x["albums"].append(key)
+            x["tracks"] += n
+            if aid:
+                x["artists"][aid] += n
+        own[aid].append(key)
+        albums.append([key, title, artist, aid, a.get("year") or 0, a.get("fam", 8), day_ts(a.get("added")),
+                       a.get("fmt") or "", a.get("cover"), a.get("mb") or "", credits, a.get("accent") or "",
+                       a.get("type") or "", a.get("nd") or ""])
+    artist_ids = {r[0] for r in idx["artists"]}
+    artists = [[r[0], r[1], r[4], r[2], r[6], r[5], own.get(r[0], [])] for r in idx["artists"]]
+    people = []
+    for r in idx["people"]:
+        x = pacc.get(r[0])
+        if not x:
+            continue
+        people.append([r[0], r[1], dict(x["roles"]), x["albums"], x["tracks"], dict(x["artists"]),
+                       r[0] if r[0] in artist_ids else None, r[2], r[3], r[7]])
+    lis = {"ts": [], "ti": [], "to": [], "outside": []}
+    user = settings().get("listenbrainz") or ""
+    st = load_json(LISTENS_FILE, {}) if user else {}
+    m = load_json(MATCH_FILE, {}) if st.get("user") == user and user else {}
+    if m:
+        oix = {}
+        for ts, artist, title, release, rec in sorted(st.get("rows", []), key=lambda r: r[0]):
+            k = (m["rec"].get(rec) if rec else None) or m["at"].get(fold(artist) + "|" + norm_title(title))
+            lis["ts"].append(ts)
+            if k in tix:
+                lis["ti"].append(tix[k])
+                lis["to"].append(-1)
+            else:
+                ok = fold(artist) + "|" + norm_title(title)
+                if ok not in oix:
+                    oix[ok] = len(lis["outside"])
+                    lis["outside"].append([title, artist, release if release and release != "x" else ""])
+                lis["ti"].append(-1)
+                lis["to"].append(oix[ok])
+    wish = load_json(os.path.join(DATA_DIR, "wishlist.json"), {})
+    top = [[s["rank"], w["name"], s["title"], s.get("album") or "", w.get("artistId")]
+           for w in wish.get("artists", []) for s in w.get("songs", []) if not s.get("owned")]
+    top.sort(key=lambda x: (x[0], x[1].lower()))
+    return {"v": 1, "now": int(time.time()), "user": user, "generated": home.get("generated"),
+            "counts": home.get("counts"), "map": bool(pos), "families": idx.get("families"),
+            "albums": albums, "tracks": tracks, "artists": artists, "people": people, "listens": lis,
+            "topMissing": top[:400]}
+
+
+def api_lib(accept_gzip):
+    """(status, body bytes, extra headers) for GET /api/lib."""
+    key = lib_key()
+    with _lib_lock:
+        if _lib["key"] != key or _lib["raw"] is None:
+            try:
+                lib = build_lib()
+            except Exception:
+                log("library for the new app failed\n" + traceback.format_exc())
+                lib = None
+            if lib is None:
+                return 503, b'{"error":"Atlas has no library yet. It appears after the first build."}', {}
+            raw = json.dumps(lib, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            _lib.update(key=key, raw=raw, gz=gzip.compress(raw, 6))
+        if accept_gzip:
+            return 200, _lib["gz"], {"Content-Encoding": "gzip", "Vary": "Accept-Encoding"}
+        return 200, _lib["raw"], {"Vary": "Accept-Encoding"}
+
+
+def lib_warmer():
+    """Every minute: if the build files or the listens changed, put the new app's library together before anyone asks."""
+    while True:
+        try:
+            if STATUS.get("state") != "building" and _lib["key"] != lib_key():
+                api_lib(False)
+        except Exception as e:
+            log("library warm-up failed:", e)
+        time.sleep(60)
+
+
+def caa_front(mbid):
+    """(bytes, type) of a release group's 250 px front cover, None when it has none. Raises on a failed lookup."""
+    jpg, png, none = (os.path.join(CAA_DIR, mbid + x) for x in (".jpg", ".png", ".none"))
+    for path, ctype in ((jpg, "image/jpeg"), (png, "image/png")):
+        if os.path.exists(path) and time.time() - os.path.getmtime(path) < 180 * 86400:
+            with open(path, "rb") as f:
+                return f.read(), ctype
+    if os.path.exists(none) and time.time() - os.path.getmtime(none) < 14 * 86400:
+        return None
+    os.makedirs(CAA_DIR, exist_ok=True)
+    with _caa_slots:
+        req = urllib.request.Request(CAA_URL + "/release-group/%s/front-250" % mbid,
+                                     headers={"User-Agent": UA, "Accept": "image/jpeg, image/png"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                body = r.read(3 * 1024 * 1024 + 1)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                open(none, "w").close()
+                return None
+            raise
+    if len(body) > 3 * 1024 * 1024:
+        raise ValueError("cover too large")
+    if body[:3] == b"\xff\xd8\xff":
+        path, ctype = jpg, "image/jpeg"
+    elif body[:8] == b"\x89PNG\r\n\x1a\n":
+        path, ctype = png, "image/png"
+    else:
+        raise ValueError("not a JPEG or PNG")
+    with open(path + ".tmp", "wb") as f:
+        f.write(body)
+    os.replace(path + ".tmp", path)
+    if os.path.exists(none):
+        os.remove(none)
+    return body, ctype
+
+
+# ---------------------------------------------------------------- photos
+
+MB_ARTIST_URL = "https://musicbrainz.org/ws/2/artist/%s?inc=url-rels&fmt=json"
+COMMONS_FILE = "https://commons.wikimedia.org/wiki/File:"
+
+
+def mb_artist(mbid, budget):
+    return mb_cached(MB_ARTIST_URL % mbid, os.path.join(MB_DIR, "artist-%s.json" % mbid), budget)
+
+
+def photo_refs(data):
+    """The Commons file and the Wikidata item an artist's MusicBrainz page links to."""
+    commons, qid = None, None
+    for rel in (data or {}).get("relations") or []:
+        url = text((rel.get("url") or {}).get("resource"))
+        if rel.get("type") == "image" and "commons.wikimedia.org/wiki/File:" in url and not commons:
+            commons = urllib.parse.unquote(url.split("/wiki/File:", 1)[1]).replace("_", " ")
+        elif rel.get("type") == "wikidata" and not qid:
+            m = re.search(r"/(Q\d+)$", url)
+            qid = m.group(1) if m else None
+    return commons, qid
+
+
+def wikidata_images(qids):
+    """Wikidata item -> its main image (property P18), 50 items per request."""
+    out = {}
+    qids = sorted(set(qids))
+    for i in range(0, len(qids), 50):
+        url = ("https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims&format=json&ids="
+               + urllib.parse.quote("|".join(qids[i:i + 50])))
+        try:
+            data = json.loads(http_get(url, timeout=30))
+        except Exception as e:
+            log("wikidata error", e)
+            continue
+        for q, ent in (data.get("entities") or {}).items():
+            for c in (ent.get("claims") or {}).get("P18") or []:
+                v = ((c.get("mainsnak") or {}).get("datavalue") or {}).get("value")
+                if isinstance(v, str) and v:
+                    out[q] = v
+                    break
+        time.sleep(0.5)
+    return out
+
+
+def photo_thumb(url, cache, size=600):
+    """Download a photo and keep a square WebP, cropped a little above centre where faces usually are."""
+    key = hid("ph", url + "#%d" % size)
+    name = key + ".webp"
+    dst = os.path.join(COVER_DIR, name)
+    if os.path.exists(dst):
+        return name
+    if cache.get("fail:" + key, 0) > time.time() - 7 * 86400:
+        return None
+    try:
+        from PIL import Image
+        import io
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "image/*"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = r.read()
+        os.makedirs(COVER_DIR, exist_ok=True)
+        with Image.open(io.BytesIO(data)) as im:
+            im = im.convert("RGB")
+            w, h = im.size
+            side = min(w, h)
+            left = (w - side) // 2
+            top = int((h - side) * 0.2)
+            im = im.crop((left, top, left + side, top + side))
+            im.thumbnail((size, size), Image.LANCZOS)
+            im.save(dst + ".tmp", "WEBP", quality=86)
+        os.replace(dst + ".tmp", dst)
+        return name
+    except Exception as e:
+        log("photo download failed", url[:90], e)
+        cache["fail:" + key] = time.time()
+        return None
+
+
+def deezer_artist_picture(name, song):
+    """An artist's Deezer picture, found through one of their songs so a shared name can't pick the wrong act."""
+    q = 'artist:"%s" track:"%s"' % (name.replace('"', ""), song.replace('"', ""))
+    try:
+        data = json.loads(http_get("https://api.deezer.com/search?limit=10&q=" + urllib.parse.quote(q), timeout=15))
+    except Exception as e:
+        log("deezer search failed", name, e)
+        return None, False
+    for r in data.get("data") or []:
+        a = r.get("artist") or {}
+        if fold(a.get("name")) == fold(name):
+            pic = a.get("picture_xl") or a.get("picture_big") or ""
+            if pic.startswith("https://") and "/artist//" not in pic:
+                return pic, True
+    return None, True
+
+
+def fetch_photos(people, artists, tracks, cache, budget):
+    """Photos for the people and artists in the library.
+
+    Matched by MusicBrainz id: MusicBrainz -> Wikidata -> Wikimedia Commons (freely licensed photos).
+    Artists with no photo there also try Deezer, through one of their songs. People without a match keep
+    their initials rather than risk someone else's face. Hits are kept 180 days, misses retried after 30."""
+    store = load_json(PHOTO_FILE, {})
+    if store.get("_v") != 2:
+        STALE.update(e["f"] for e in store.values() if isinstance(e, dict) and e.get("f"))
+        store = {"_v": 2}
+    now = time.time()
+
+    def fresh(e):
+        return e and now - e.get("t", 0) < (180 if e.get("f") else 30) * 86400
+
+    weight = {}
+    for p in people.values():
+        if is_uuid(p["mb"]):
+            weight[p["mb"]] = max(weight.get(p["mb"], 0), len(p["tracks"]))
+    for ar in artists.values():
+        if is_uuid(ar.get("mb")) and ar["tracks"]:
+            weight[ar["mb"]] = max(weight.get(ar["mb"], 0), len(ar["tracks"]))
+    todo = sorted((m for m in weight if not fresh(store.get(m))), key=lambda m: -weight[m])
+    refs = {}
+    for n, m in enumerate(todo):
+        if n % 10 == 0:
+            set_status(step="Photos: MusicBrainz %d/%d" % (n, len(todo)))
+        data = mb_artist(m, budget)
+        if data is None and budget[0] <= 0 and not os.path.exists(os.path.join(MB_DIR, "artist-%s.json" % m)):
+            continue
+        refs[m] = photo_refs(data)
+    set_status(step="Photos: Wikidata")
+    wd = wikidata_images([q for c, q in refs.values() if q and not c])
+    got = 0
+    for n, (m, (commons, qid)) in enumerate(refs.items()):
+        if n % 10 == 0:
+            set_status(step="Photos: downloading %d/%d" % (n, len(refs)))
+        fname = commons or wd.get(qid)
+        if not fname:
+            store[m] = {"f": "", "t": now}
+            continue
+        url = "https://commons.wikimedia.org/wiki/Special:FilePath/%s?width=960" % urllib.parse.quote(fname.replace(" ", "_"))
+        f = photo_thumb(url, cache)
+        time.sleep(0.15)
+        if f:
+            got += 1
+            store[m] = {"f": f, "t": now, "src": "Wikimedia Commons", "url": COMMONS_FILE + urllib.parse.quote(fname.replace(" ", "_"))}
+
+    def hit(key):
+        e = store.get(key)
+        return e if e and e.get("f") and os.path.exists(os.path.join(COVER_DIR, e["f"])) else None
+
+    set_status(step="Photos: Deezer")
+    for ar in artists.values():
+        if not ar["tracks"] or (ar.get("wish") or {}).get("picture") or hit(ar.get("mb") or ""):
+            continue
+        key = "dz:" + ar["id"]
+        if fresh(store.get(key)):
+            continue
+        song = next((tracks[k]["title"] for k in sorted(ar["tracks"]) if tracks[k]["title"]), "")
+        if not song:
+            continue
+        pic, answered = deezer_artist_picture(ar["name"], song)
+        time.sleep(0.25)
+        f = photo_thumb(pic, cache) if pic else None
+        if f:
+            got += 1
+            store[key] = {"f": f, "t": now, "src": "Deezer"}
+        elif answered and not pic:
+            store[key] = {"f": "", "t": now}
+
+    for ar in artists.values():
+        wp = (ar.get("wish") or {}).get("picture")
+        e = hit(ar.get("mb") or "") or hit("dz:" + ar["id"])
+        ar["photo"] = wp or (e and e["f"]) or None
+        ar["photoBy"] = {"src": "Deezer"} if wp else ({"src": e["src"], "url": e.get("url", "")} if e else None)
+    for p in people.values():
+        ar = artists.get(p["id"])
+        e = hit(p["mb"]) if p["mb"] else None
+        if ar and ar.get("photo"):
+            p["photo"], p["photoBy"] = ar["photo"], ar["photoBy"]
+        else:
+            p["photo"] = e["f"] if e else None
+            p["photoBy"] = {"src": e["src"], "url": e.get("url", "")} if e else None
+    try:
+        with open(PHOTO_FILE + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(store, f)
+        os.replace(PHOTO_FILE + ".tmp", PHOTO_FILE)
+    except OSError as e:
+        log("could not save photos.json", e)
+    log("photos: %d new, %d people and %d artists pictured" % (
+        got, sum(1 for p in people.values() if p["photo"]), sum(1 for a in artists.values() if a["photo"])))
+
+
+# ---------------------------------------------------------------- discographies
+
+MB_RG_URL = "https://musicbrainz.org/ws/2/release-group?artist=%s&limit=100&offset=%d&fmt=json"
+LANES = {"album": "album", "ep": "ep", "single": "single"}
+
+
+def mb_release_groups(mbid, budget):
+    """Every release group MusicBrainz lists for an artist (up to 300), cached like the rest."""
+    groups, off, total = [], 0, 1
+    while off < min(total, 300):
+        d = mb_cached(MB_RG_URL % (mbid, off), os.path.join(MB_DIR, "rg-%s-%d.json" % (mbid, off)), budget)
+        if not d or d.get("error"):
+            break
+        groups += d.get("release-groups") or []
+        total = int(d.get("release-group-count") or 0)
+        off += 100
+    return groups
+
+
+def norm_title(s):
+    """A title without the remaster / deluxe / feat. dressing, for matching."""
+    s = re.sub(r"\s*[\(\[][^\)\]]*\b(remaster(ed)?|feat\.?|ft\.?|featuring|version|mono|stereo|bonus|deluxe|edition|"
+               r"expanded|anniversary|edit)\b[^\)\]]*[\)\]]", "", text(s), flags=re.I)
+    s = re.sub(r"\s+-\s+[^-]*\b(remaster(ed)?|version|mono|stereo|edit|live)\b.*$", "", s, flags=re.I)
+    return fold(s)
+
+
+def discography(ar, albums, budget):
+    """Releases by year in three lanes. Owned ones carry their album key; the rest link to MusicBrainz."""
+    own = [albums[k] for k in ar["albums"]]
+    by_rg, by_title = {}, {}
+    for a in own:
+        rg = text(a["_raw"].get("mb_releasegroupid")).lower()
+        if rg:
+            by_rg[rg] = a["key"]
+        by_title.setdefault(norm_title(a["title"]), a["key"])
+    items, used = [], set()
+    groups = mb_release_groups(ar["mb"], budget) if is_uuid(ar.get("mb")) else []
+    for g in groups:
+        lane = LANES.get(text(g.get("primary-type")).lower())
+        key = by_rg.get(g.get("id")) or by_title.get(norm_title(g.get("title")))
+        if key in used:
+            key = None
+        if not lane or (g.get("secondary-types") and not key):
+            continue
+        year = num(text(g.get("first-release-date"))[:4], int)
+        if not year and not key:
+            continue
+        if key:
+            used.add(key)
+            year = year or albums[key]["year"]
+        items.append([text(g.get("title")), year, lane, key, g.get("id"), albums[key]["cover"] if key else None])
+    for a in own:
+        if a["key"] in used or not a["year"]:
+            continue
+        t = a["type"].lower()
+        items.append([a["title"], a["year"], LANES.get(t, "album"), a["key"], None, a["cover"]])
+    items.sort(key=lambda x: (x[1] or 0, x[0].lower()))
+    return {"items": items, "src": "MusicBrainz" if groups else ""} if items else None
+
+
+# ---------------------------------------------------------------- listening history (ListenBrainz)
+
+def settings():
+    s = load_json(SETTINGS_FILE, {})
+    env = os.environ.get("ATLAS_LB_USER", "").strip()
+    if env and "listenbrainz" not in s:
+        s["listenbrainz"] = env
+    return s
+
+
+def save_settings(s):
+    os.makedirs(HOME, exist_ok=True)
+    with open(SETTINGS_FILE + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(s, f)
+    os.replace(SETTINGS_FILE + ".tmp", SETTINGS_FILE)
+    refresh_ua()
+
+
+
+# ---------------------------------------------------------------- your own wishlist (wants.json)
+
+WANTS_LOCK = threading.Lock()
+WANT_KINDS = ("album", "song")
+WANT_SOURCES = {"discography", "top-songs", "stats", "wishlist", "doctor", "intake", "manual", "musicbrainz"}
+WANT_FIELDS = {"artist": 200, "title": 300, "album": 300, "type": 12, "why": 12, "year": 4, "mbid": 36, "note": 500, "ref": 120}
+_have_cache = {"mtime": None, "idx": None}
+
+
+def want_key(kind, artist, title):
+    return "%s|%s|%s" % (kind, fold(artist), fold(title))
+
+
+def load_wants(strict=False):
+    """The saved list. strict: refuse to carry on (rather than start empty) if the file is there but unreadable."""
+    try:
+        with open(WANTS_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        items = d.get("items")
+        if not isinstance(items, list):
+            raise ValueError("no items list")
+        return [w for w in items if isinstance(w, dict) and w.get("kind") in WANT_KINDS and w.get("artist") and w.get("title")]
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, AttributeError) as e:
+        if strict:
+            raise OSError("wants.json is unreadable (%s); leaving it alone" % e)
+        return []
+
+
+def save_wants(items):
+    os.makedirs(HOME, exist_ok=True)
+    with open(WANTS_FILE + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"v": 1, "items": items}, f, ensure_ascii=False, indent=1)
+    os.replace(WANTS_FILE + ".tmp", WANTS_FILE)
+
+
+def have_index():
+    """What the last build saw in the library, to tell when a wanted album or song has arrived."""
+    try:
+        mt = os.path.getmtime(MATCH_FILE)
+    except OSError:
+        return None
+    if _have_cache["mtime"] != mt:
+        m = load_json(MATCH_FILE, {})
+        alb = {}
+        for k, v in (m.get("albums") or {}).items():
+            alb.setdefault(fold(v[1]) + "|" + norm_title(v[0]), k)
+        _have_cache.update(mtime=mt, idx={"at": m.get("at") or {}, "rec": m.get("rec") or {}, "t": m.get("t") or {},
+                                          "rg": m.get("rg") or {}, "alb": alb})
+    return _have_cache["idx"]
+
+
+def want_have(w, idx):
+    """The album key (a123) where this want now lives in the library, or None.
+    A clean copy of something you already own (why=replace) can't be told apart from the broken one, so it stays open."""
+    if not idx or w.get("why") == "replace":
+        return None
+    if w["kind"] == "album":
+        return idx["rg"].get(w.get("mbid") or "") or idx["alb"].get(fold(w["artist"]) + "|" + norm_title(w["title"]))
+    k = idx["rec"].get(w.get("mbid") or "") or idx["at"].get(fold(w["artist"]) + "|" + norm_title(w["title"]))
+    if not k:
+        return None
+    t = idx["t"].get(k)
+    return (t[4] if t and t[4] else None) or "song"
+
+
+def wants_view():
+    idx = have_index()
+    out = []
+    for w in load_wants():
+        w = dict(w)
+        w["key"] = want_key(w["kind"], w["artist"], w["title"])
+        w["have"] = want_have(w, idx)
+        if DC["on"] and not w["have"]:
+            w["dl"] = DC["states"].get(w["id"]) or {"state": "sending", "label": "Waiting to go to deepcrate"}
+        w.pop("dc", None)
+        out.append(w)
+    dc = {"on": DC["on"], "ok": DC["ok"], "error": DC["error"], "checked": DC["checked"], "link": DC["link"]}
+    return {"items": out, "count": sum(1 for w in out if not w["have"]), "deepcrate": dc}
+
+
+def wants_add(body):
+    """Add one album or song. Returns (item, already_there)."""
+    kind = text(body.get("kind")).strip().lower()
+    if kind not in WANT_KINDS:
+        raise ValueError("kind must be album or song")
+    w = {"kind": kind}
+    for f, n in WANT_FIELDS.items():
+        v = re.sub(r"[\x00-\x1f]+", " ", text(body.get(f))).strip()[:n]
+        if v:
+            w[f] = v
+    if not w.get("artist") or not w.get("title"):
+        raise ValueError("artist and title are needed")
+    if w.get("mbid") and not is_uuid(w["mbid"].lower()):
+        w.pop("mbid")
+    elif w.get("mbid"):
+        w["mbid"] = w["mbid"].lower()
+    if w.get("year") and not w["year"].isdigit():
+        w.pop("year")
+    if w.get("type") and w["type"].lower() not in ("album", "ep", "single"):
+        w.pop("type")
+    elif w.get("type"):
+        w["type"] = w["type"].lower()
+    if w.get("why") and w["why"] != "replace":
+        w.pop("why")
+    if w.get("ref") and not re.match(r"^a\d+$", w["ref"]):
+        w.pop("ref")
+    src = text(body.get("source")).strip().lower()
+    w["source"] = src if src in WANT_SOURCES else "manual"
+    key = want_key(kind, w["artist"], w["title"])
+    with WANTS_LOCK:
+        items = load_wants(strict=True)
+        for old in items:
+            if want_key(old["kind"], old["artist"], old["title"]) == key or (w.get("mbid") and old.get("mbid") == w["mbid"]):
+                changed = False
+                if w.get("note") and w["note"] not in text(old.get("note")):
+                    old["note"] = (text(old.get("note")) + " · " + w["note"]).strip(" ·")[:1000]
+                    changed = True
+                for f in ("why", "ref", "mbid"):
+                    if w.get(f) and not old.get(f):
+                        old[f] = w[f]
+                        changed = True
+                if changed:
+                    save_wants(items)
+                return old, True
+        if len(items) >= 5000:
+            raise ValueError("the wishlist is full (5,000 items)")
+        w["id"] = hashlib.sha1(("%s|%s" % (key, time.time())).encode("utf-8")).hexdigest()[:12]
+        w["added"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        w["status"] = "wanted"
+        items.append(w)
+        save_wants(items)
+    return w, False
+
+
+def wants_remove(body):
+    wid, key = text(body.get("id")).strip(), None
+    if not wid and body.get("kind"):
+        key = want_key(text(body.get("kind")).lower(), body.get("artist"), body.get("title"))
+    with WANTS_LOCK:
+        items = load_wants(strict=True)
+        keep = [w for w in items if not (w.get("id") == wid or (key and want_key(w["kind"], w["artist"], w["title"]) == key))]
+        if len(keep) != len(items):
+            save_wants(keep)
+    gone = [w["dc"]["id"] for w in items if w not in keep and isinstance(w.get("dc"), dict) and w["dc"].get("id")]
+    if gone:
+        DC_DELETE.update(gone)
+        DC_KICK.set()
+    return len(items) - len(keep)
+
+
+# ---------------------------------------------------------------- lineage for the Connections tree (0.6.5)
+
+LINEAGE_DIR = os.path.join(HOME, "lineage")
+WD_API = os.environ.get("ATLAS_WD_URL", "https://www.wikidata.org/w/api.php")
+LIN_DAYS = 30
+_lin_jobs = {}
+_lin_lock = threading.Lock()
+_lin_slots = threading.BoundedSemaphore(2)
+
+
+def lin_path(name):
+    return os.path.join(LINEAGE_DIR, name + ".json")
+
+
+def lin_fresh(path, days):
+    return os.path.exists(path) and time.time() - os.path.getmtime(path) < days * 86400
+
+
+def lin_save(path, data):
+    os.makedirs(LINEAGE_DIR, exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+
+
+def lin_mb(mbid):
+    """One MusicBrainz artist with its artist and URL relationships, kept 30 days."""
+    path = lin_path("mb-" + mbid)
+    if lin_fresh(path, LIN_DAYS):
+        d = load_json(path, None)
+        return None if not isinstance(d, dict) or d.get("error") else d
+    url = MB_WS + "/artist/" + mbid + "?" + urllib.parse.urlencode({"inc": "artist-rels+url-rels", "fmt": "json"})
+    for attempt in range(3):
+        mb_gate()
+        try:
+            data = json.loads(http_get(url, timeout=15))
+            lin_save(path, data)
+            return data
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                lin_save(path, {"error": 404})
+                return None
+            time.sleep(2 + 2 * attempt)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            log("lineage: musicbrainz", mbid, e)
+            time.sleep(2 + 2 * attempt)
+    d = load_json(path, None)
+    return None if not isinstance(d, dict) or d.get("error") else d
+
+
+def yrs(rel):
+    b, e = text(rel.get("begin"))[:4], text(rel.get("end"))[:4]
+    return (b + "–" + e) if b and e and b != e else (b + "–" if b and not e and not rel.get("ended") else b or e)
+
+
+def wd_get(params):
+    url = WD_API + "?" + urllib.parse.urlencode(dict(params, format="json"))
+    return json.loads(http_get(url, timeout=20))
+
+
+def wd_entities(qids, props):
+    out = {}
+    qids = [q for q in dict.fromkeys(qids) if re.match(r"^Q\d+$", q)]
+    for i in range(0, len(qids), 50):
+        out.update(wd_get({"action": "wbgetentities", "props": props, "languages": "en", "ids": "|".join(qids[i:i + 50])}).get("entities") or {})
+    return out
+
+
+def wd_ids(ent, prop):
+    out = []
+    for c in ((ent or {}).get("claims") or {}).get(prop) or []:
+        v = ((c.get("mainsnak") or {}).get("datavalue") or {}).get("value")
+        if isinstance(v, dict) and v.get("id"):
+            out.append(v["id"])
+        elif isinstance(v, str):
+            out.append(v)
+    return out
+
+
+def wd_people(qids, info):
+    rows = []
+    for q in qids:
+        ent = info.get(q) or {}
+        name = text(((ent.get("labels") or {}).get("en") or {}).get("value")) or text(next(iter((ent.get("labels") or {}).values()), {}).get("value"))
+        if not name:
+            continue
+        mb = next((m.lower() for m in wd_ids(ent, "P434") if is_uuid(m)), None)
+        rows.append({"name": name, "qid": q, "id": mb})
+    return rows
+
+
+def lineage_build(mbid):
+    root = lin_mb(mbid)
+    if not root:
+        return {"v": 1, "mbid": mbid, "error": "MusicBrainz doesn't know this artist", "fetched": int(time.time())}
+    members, bands, qid = [], [], None
+    for rel in root.get("relations") or []:
+        if rel.get("type") == "member of band" and isinstance(rel.get("artist"), dict):
+            a = rel["artist"]
+            row = {"id": text(a.get("id")).lower(), "name": text(a.get("name")), "years": yrs(rel),
+                   "roles": [x for x in rel.get("attributes") or [] if x not in ("original",)][:4]}
+            (members if rel.get("direction") == "backward" else bands).append(row)
+        elif rel.get("type") == "wikidata" and not qid:
+            m = re.search(r"/(Q\d+)$", text((rel.get("url") or {}).get("resource")))
+            qid = m.group(1) if m else None
+    seen = {}
+    for m in members:
+        seen.setdefault(m["id"], m)
+    members = list(seen.values())
+    off = {}
+    for m in members[:10]:
+        d = lin_mb(m["id"])
+        for rel in (d or {}).get("relations") or []:
+            a = rel.get("artist") or {}
+            aid = text(a.get("id")).lower()
+            if rel.get("type") != "member of band" or rel.get("direction") == "backward" or not aid or aid == mbid:
+                continue
+            o = off.setdefault(aid, {"id": aid, "name": text(a.get("name")), "via": [], "years": yrs(rel)})
+            if m["name"] not in o["via"]:
+                o["via"].append(m["name"])
+    offshoots = sorted(off.values(), key=lambda o: (-len(o["via"]), o["name"].lower()))[:30]
+    infl_by, infl, wd_error = [], [], None
+    if qid:
+        try:
+            ent = wd_entities([qid], "claims").get(qid) or {}
+            by_q = wd_ids(ent, "P737")[:40]
+            hits = wd_get({"action": "query", "list": "search", "srsearch": "haswbstatement:P737=" + qid, "srlimit": 40, "srnamespace": 0})
+            rev = [h.get("title") for h in ((hits.get("query") or {}).get("search") or []) if re.match(r"^Q\d+$", text(h.get("title")))]
+            info = wd_entities(by_q + rev, "labels|claims")
+            infl_by, infl = wd_people(by_q, info), wd_people(rev, info)
+        except Exception as e:
+            log("lineage: wikidata", qid, e)
+            wd_error = "Wikidata didn't answer"
+    return {"v": 1, "mbid": mbid, "name": text(root.get("name")), "kind": text(root.get("type")), "qid": qid,
+            "members": members, "bands": bands, "offshoots": offshoots, "influencedBy": infl_by, "influenced": infl,
+            "wdError": wd_error, "fetched": int(time.time())}
+
+
+def lineage_job(mbid):
+    try:
+        with _lin_slots:
+            res = lineage_build(mbid)
+        lin_save(lin_path(mbid), res)
+    except Exception as e:
+        log("lineage failed", mbid, e)
+        lin_save(lin_path(mbid), {"v": 1, "mbid": mbid, "error": "Couldn't look this up right now", "fetched": int(time.time()), "retry": True})
+    finally:
+        with _lin_lock:
+            _lin_jobs.pop(mbid, None)
+
+
+# ---------------------------------------------------------------- lyrics (0.6.6)
+
+_lyr = {"sig": None, "checked": 0.0, "rows": {}, "lock": threading.Lock()}
+LRC_TIME = re.compile(r"^\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]\s?")
+LRC_TAG = re.compile(r"^\[[a-z]{2,8}:[^\]]*\]$", re.I)
+
+
+def lyr_norm(s):
+    s = unicodedata.normalize("NFKD", s.casefold())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = re.sub(r"[\u2018\u2019\u02bc`']", "", s)          # don't = dont
+    return re.sub(r"\s+", " ", re.sub(r"[^\w ]+", " ", s)).strip()
+
+
+def lyr_lines(text_):
+    """Lyrics text -> [(seconds or None, line)], LRC timestamps and [ar:...] tags taken off."""
+    out = []
+    for raw in (text_ or "").replace("\r", "").split("\n"):
+        line = raw.strip()
+        if LRC_TAG.match(line):
+            continue
+        t = None
+        m = LRC_TIME.match(line)
+        while m:
+            if t is None:
+                t = int(m.group(1)) * 60 + int(m.group(2)) + (int((m.group(3) or "0").ljust(3, "0")[:3]) / 1000.0)
+            line = line[m.end():]
+            m = LRC_TIME.match(line)
+        out.append((t, line.strip()))
+    while out and not out[0][1]:
+        out.pop(0)
+    while out and not out[-1][1]:
+        out.pop()
+    return out
+
+
+def lyr_rows():
+    """{item id: row} for every track with lyrics. Re-read when beets' library changed, at most once a minute."""
+    with _lyr["lock"]:
+        now = time.time()
+        if now - _lyr["checked"] < 60 and _lyr["sig"] is not None:
+            return _lyr["rows"]
+        _lyr["checked"] = now
+        try:
+            sig = tuple(os.path.getmtime(BEETS_DB + suf) if os.path.exists(BEETS_DB + suf) else 0 for suf in ("", "-wal"))
+        except OSError:
+            return _lyr["rows"]
+        if sig == _lyr["sig"]:
+            return _lyr["rows"]
+        rows = {}
+        try:
+            con = sqlite3.connect(snapshot_db(BEETS_DB, "beets-lyrics"))
+            try:
+                attrs = {}
+                try:
+                    for eid, k, v in con.execute("select entity_id, key, value from item_attributes where key in ('lyrics_backend', 'lyrics_url')"):
+                        attrs.setdefault(eid, {})[k] = v
+                except sqlite3.Error:
+                    pass
+                for iid, title, artist, album, aid, lyr in con.execute(
+                        "select id, title, artist, album, album_id, lyrics from items where lyrics is not null and lyrics != ''"):
+                    lines = lyr_lines(text(lyr))
+                    if not any(l for _, l in lines):
+                        continue
+                    norm = [lyr_norm(l) for _, l in lines]
+                    joined, starts, pos = [], [], 0
+                    for n in norm:
+                        starts.append(pos)
+                        joined.append(n)
+                        pos += len(n) + 1
+                    rows[iid] = {"k": "t%d" % iid, "title": text(title) or "", "artist": text(artist) or "", "albumTitle": text(album) or "",
+                                 "album": "a%d" % aid if aid else None, "lines": lines, "norm": " ".join(joined), "starts": starts,
+                                 "synced": any(t is not None for t, _ in lines), "source": attrs.get(iid, {}).get("lyrics_backend"),
+                                 "url": attrs.get(iid, {}).get("lyrics_url")}
+            finally:
+                con.close()
+        except (OSError, sqlite3.Error) as e:
+            log("lyrics: couldn't read beets' library", e)
+            return _lyr["rows"]
+        _lyr["sig"], _lyr["rows"] = sig, rows
+        return rows
+
+
+def api_lyrics_have():
+    return 200, {"have": sorted((r["k"] for r in lyr_rows().values()), key=lambda k: int(k[1:]))}
+
+
+def api_lyrics_search(q):
+    raw = (q.get("q") or [""])[0][:200]
+    nq = lyr_norm(raw)
+    if len(nq) < 3:
+        return 400, {"error": "Type at least three letters."}
+    words = nq.split()
+    hits = []
+    for r in lyr_rows().values():
+        i = r["norm"].find(nq)
+        exact = i >= 0
+        if not exact:
+            # every word somewhere in the song, nearest together
+            if not all(w in r["norm"] for w in words):
+                continue
+            i = r["norm"].find(words[0])
+        n = max(0, sum(1 for s in r["starts"] if s <= i) - 1)
+        hits.append((0 if exact else 1, -r["norm"].count(nq) if exact else 0, r["artist"].casefold(), r, n))
+    hits.sort(key=lambda h: h[:3])
+    out = []
+    for _, _, _, r, n in hits[:40]:
+        line = r["lines"][n][1] if n < len(r["lines"]) else ""
+        out.append({"k": r["k"], "title": r["title"], "artist": r["artist"], "album": r["album"], "albumTitle": r["albumTitle"],
+                    "line": line, "prev": r["lines"][n - 1][1] if n > 0 else "", "next": r["lines"][n + 1][1] if n + 1 < len(r["lines"]) else "",
+                    "synced": r["synced"]})
+    return 200, {"q": raw, "results": out, "total": len(hits)}
+
+
+def api_lyrics_one(key):
+    m = re.match(r"^t(\d+)$", key or "")
+    r = lyr_rows().get(int(m.group(1))) if m else None
+    if not r:
+        return 404, {"error": "No lyrics for that song yet."}
+    return 200, {"k": r["k"], "title": r["title"], "artist": r["artist"], "album": r["album"], "albumTitle": r["albumTitle"], "synced": r["synced"],
+                 "lines": [{"t": t, "text": l} for t, l in r["lines"]], "source": r["source"], "url": r["url"]}
+
+
+def api_lineage(mbid):
+    """(status, body) for GET /api/lineage/<mbid>."""
+    if not is_uuid(mbid):
+        return 400, {"error": "not a MusicBrainz id"}
+    path = lin_path(mbid)
+    d = load_json(path, None) if os.path.exists(path) else None
+    days = 1 if isinstance(d, dict) and (d.get("retry") or d.get("wdError")) else LIN_DAYS
+    if isinstance(d, dict) and lin_fresh(path, days):
+        return 200, d
+    with _lin_lock:
+        if mbid not in _lin_jobs:
+            if len(_lin_jobs) >= 6:
+                return 429, {"error": "Busy looking up other artists; try again in a moment"}
+            _lin_jobs[mbid] = time.time()
+            threading.Thread(target=lineage_job, args=(mbid,), daemon=True).start()
+    if isinstance(d, dict):
+        return 200, dict(d, refreshing=True)
+    return 202, {"pending": True}
+
+
+# ---------------------------------------------------------------- deepcrate hand-off (0.6.4)
+
+DC_FILE = os.path.join(HOME, "deepcrate.json")
+DC = {"on": False, "ok": None, "error": None, "checked": None, "link": "", "states": {}}
+DC_KICK = threading.Event()
+DC_DELETE = set()
+DC_OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+DC_BUSY = ("sending", "waiting", "searching", "queued", "downloading")
+DC_POLL = int(os.environ.get("ATLAS_DC_POLL", "120"))
+
+
+def dc_conf():
+    d = load_json(DC_FILE, {})
+    if isinstance(d, dict) and d.get("url") and d.get("user") and d.get("password"):
+        return d
+    return None
+
+
+def dc_call(conf, method, path, body=None, timeout=20):
+    import base64
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    auth = base64.b64encode(("%s:%s" % (conf["user"], conf["password"])).encode("utf-8")).decode()
+    headers = {"Authorization": "Basic " + auth, "Accept": "application/json", "User-Agent": UA}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(conf["url"].rstrip("/") + path, data=data, method=method, headers=headers)
+    with DC_OPEN.open(req, timeout=timeout) as r:
+        raw = r.read()
+    return json.loads(raw) if raw else {}
+
+
+def dc_payload(w):
+    """deepcrate wants artist + title + type (album or track); an album's MusicBrainz id is a release group."""
+    p = {"artist": w["artist"], "title": w["title"], "type": "album" if w["kind"] == "album" else "track"}
+    if w["kind"] == "album" and is_uuid(text(w.get("mbid"))):
+        p["mbid"] = w["mbid"]
+    y = text(w.get("year"))
+    if y.isdigit() and 0 < int(y) < 3000:
+        p["year"] = int(y)
+    return p
+
+
+def dc_state(entry, task):
+    """Where one item stands, in words for the Wishlist page."""
+    if not task:
+        if entry.get("processedAt"):
+            return {"state": "waiting", "label": "deepcrate is getting to it"}
+        return {"state": "waiting", "label": "Waiting for deepcrate's next run (hourly)"}
+    st = task.get("status")
+    if st in ("pending", "searching"):
+        return {"state": "searching", "label": "Searching Soulseek"}
+    if st == "deferred":
+        return {"state": "searching", "label": "Nothing good found yet; deepcrate tries again later"}
+    if st == "pending_selection":
+        return {"state": "choose", "label": "Pick a source in deepcrate"}
+    if st == "queued":
+        return {"state": "queued", "label": "Queued in slskd"}
+    if st == "downloading":
+        p = task.get("progress") or {}
+        tot = num(p.get("bytesTotal"), float)
+        pct = int(min(99, max(0, 100 * num(p.get("bytesTransferred"), float) / tot))) if tot else 0
+        return {"state": "downloading", "label": "Downloading %d%%" % pct, "pct": pct}
+    if st == "completed":
+        return {"state": "done", "label": "Downloaded. Doctor checks it, then it's in Review", "retry": "Get another copy",
+                "task": task.get("id")}
+    if st == "failed":
+        msg = re.sub(r"\s+", " ", text(task.get("errorMessage"))).strip()[:140]
+        return {"state": "failed", "label": "Didn't download" + (": " + msg if msg else ""), "retry": "Try again",
+                "task": task.get("id")}
+    return {"state": "waiting", "label": "With deepcrate"}
+
+
+def dc_sync():
+    conf = dc_conf()
+    if not conf:
+        DC.update(on=False, ok=None, error=None, states={}, link="")
+        return
+    DC.update(on=True, link=text(conf.get("link") or conf["url"]))
+    for did in list(DC_DELETE):
+        try:
+            dc_call(conf, "DELETE", "/api/v1/wishlist/" + urllib.parse.quote(did, safe=""))
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                continue
+        DC_DELETE.discard(did)
+    idx = have_index()
+    sent = {}
+    for w in load_wants():
+        if w.get("dc") or want_have(w, idx):
+            continue
+        entry = (dc_call(conf, "POST", "/api/v1/wishlist", dc_payload(w)) or {}).get("entry") or {}
+        if entry.get("id"):
+            sent[w["id"]] = {"id": entry["id"], "sent": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        if len(sent) >= 25:
+            break
+    if sent:
+        with WANTS_LOCK:
+            items = load_wants(strict=True)
+            for w in items:
+                if w.get("id") in sent and not w.get("dc"):
+                    w["dc"] = sent[w["id"]]
+            save_wants(items)
+        log("deepcrate: sent %d wishlist item%s" % (len(sent), "" if len(sent) == 1 else "s"))
+    entries = {e.get("id"): e for e in (dc_call(conf, "GET", "/api/v1/wishlist").get("entries") or [])}
+    tasks = {}
+    for kind in ("completed", "failed", "active"):
+        for t in dc_call(conf, "GET", "/api/v1/downloads/%s?limit=500" % kind).get("items") or []:
+            tasks[t.get("wishlistKey")] = t
+    states = {}
+    for w in load_wants():
+        if want_have(w, idx):
+            continue
+        d = w.get("dc") or {}
+        if not d.get("id"):
+            states[w["id"]] = {"state": "sending", "label": "Waiting to go to deepcrate"}
+            continue
+        e = entries.get(d["id"])
+        if not e:
+            states[w["id"]] = {"state": "gone", "label": "Not in deepcrate any more", "retry": "Send again"}
+            continue
+        states[w["id"]] = dc_state(e, tasks.get("%s - %s" % (e.get("artist"), e.get("title"))))
+    DC.update(ok=True, error=None, checked=time.time(), states=states)
+
+
+def dc_loop():
+    time.sleep(min(15, DC_POLL))
+    while True:
+        try:
+            dc_sync()
+        except Exception as e:
+            if isinstance(e, urllib.error.HTTPError):
+                msg = "deepcrate refused Atlas's login" if e.code == 401 else "deepcrate answered %d" % e.code
+            elif isinstance(e, (urllib.error.URLError, TimeoutError)):
+                msg = "no answer from deepcrate"
+            else:
+                msg = str(e)[:160]
+            if DC.get("ok") is not False:
+                log("deepcrate sync failed:", msg)
+            DC.update(ok=False, error=msg, checked=time.time())
+        busy = any(s.get("state") in DC_BUSY for s in DC["states"].values())
+        DC_KICK.wait(DC_POLL if busy else DC_POLL * 5)
+        DC_KICK.clear()
+
+
+def wants_retry(body):
+    """Try a failed or bad download again: failed -> deepcrate's retry; downloaded -> forget that download and search
+    again; gone from deepcrate -> send it again; anything else -> ask deepcrate to look again."""
+    conf = dc_conf()
+    if not conf:
+        raise ValueError("deepcrate isn't set up")
+    if DC.get("ok") is False:
+        raise ValueError("deepcrate isn't answering right now (%s)" % (DC.get("error") or "no answer"))
+    wid = text(body.get("id")).strip()
+    w = next((x for x in load_wants() if x.get("id") == wid), None)
+    if not w:
+        raise ValueError("that item isn't on the wishlist")
+    s = DC["states"].get(wid) or {}
+    d = w.get("dc") or {}
+    if s.get("state") == "failed" and s.get("task"):
+        dc_call(conf, "POST", "/api/v1/downloads/retry", {"ids": [s["task"]]})
+        msg = "deepcrate will try %s again on its next run." % w["title"]
+    elif s.get("state") == "done" and s.get("task") and d.get("id"):
+        dc_call(conf, "DELETE", "/api/v1/downloads", {"ids": [s["task"]]})
+        dc_call(conf, "POST", "/api/v1/wishlist/requeue", {"ids": [d["id"]]})
+        msg = "deepcrate will look for another copy of %s." % w["title"]
+    elif d.get("id") and s.get("state") != "gone":
+        dc_call(conf, "POST", "/api/v1/wishlist/requeue", {"ids": [d["id"]]})
+        msg = "Asked deepcrate to look for %s again." % w["title"]
+    else:
+        with WANTS_LOCK:
+            items = load_wants(strict=True)
+            for x in items:
+                if x.get("id") == wid:
+                    x.pop("dc", None)
+            save_wants(items)
+        msg = "Sending %s to deepcrate again." % w["title"]
+    s2 = dict(s, state="waiting", label="Waiting for deepcrate's next run (hourly)")
+    s2.pop("retry", None)
+    DC["states"][wid] = s2
+    DC_KICK.set()
+    return msg
+
+
+def lb_get(path, params=None):
+    url = LB_API + path + ("?" + urllib.parse.urlencode(params) if params else "")
+    for attempt in range(5):
+        try:
+            return json.loads(http_get(url, timeout=30))
+        except urllib.error.HTTPError as e:
+            if e.code != 429:
+                raise
+            time.sleep(min(60, num(e.headers.get("X-RateLimit-Reset-In"), float, 10) + 1))
+    raise IOError("ListenBrainz kept asking us to slow down")
+
+
+def lb_row(l):
+    m = l.get("track_metadata") or {}
+    ai = m.get("additional_info") or {}
+    mm = m.get("mbid_mapping") or {}
+    rec = text(ai.get("recording_mbid") or mm.get("recording_mbid")).lower()
+    return [int(num(l.get("listened_at"), int)), text(m.get("artist_name")), text(m.get("track_name")),
+            text(m.get("release_name")), rec if is_uuid(rec) else ""]
+
+
+def lb_pages(user, newest=0, total=0):
+    """Listens newest first, 1,000 per request, stopping at the first one we already have.
+    Each page starts one second after the last page's oldest listen, so listens sharing that second aren't lost."""
+    out, seen, max_ts = [], set(), None
+    for _ in range(2000):
+        params = {"count": 1000}
+        if max_ts:
+            params["max_ts"] = max_ts
+        batch = ((lb_get("user/%s/listens" % urllib.parse.quote(user, safe=""), params) or {}).get("payload") or {}).get("listens") or []
+        fresh = 0
+        for l in batch:
+            r = lb_row(l)
+            if r[0] <= newest:
+                return out
+            key = (r[0], r[1], r[2])
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(r)
+            fresh += 1
+        if not batch or not fresh:
+            break
+        oldest = min(num(l.get("listened_at"), int) for l in batch)
+        max_ts = oldest + 1 if max_ts != oldest + 1 else oldest
+        STATUS["listens"] = {"state": "syncing", "user": user, "read": len(out), "total": total}
+        time.sleep(0.3)
+    return out
+
+
+def lb_count(user):
+    return int(num(((lb_get("user/%s/listen-count" % urllib.parse.quote(user, safe="")) or {}).get("payload") or {}).get("count"), int))
+
+
+def sync_listens(user):
+    """Bring listens.json up to date. If ListenBrainz's total no longer matches ours (an imported history,
+    deleted listens) the whole history is read again, at most once a day."""
+    with LISTENS_LOCK:
+        st = load_json(LISTENS_FILE, {})
+        if st.get("user") != user:
+            st = {"user": user, "rows": [], "full": 0, "count": 0}
+        count = lb_count(user)
+        STATUS["listens"] = {"state": "syncing", "user": user, "read": 0, "total": count}
+        rows = st["rows"]
+        first = not rows
+        rows = lb_pages(user, rows[0][0] if rows else 0, count) + rows
+        if first:
+            st["full"] = time.time()
+        if abs(count - len(rows)) > max(25, count // 500) and time.time() - st.get("full", 0) > 86400:
+            log("listenbrainz: %d listens there, %d here, reading the whole history" % (count, len(rows)))
+            rows = lb_pages(user, 0, count)
+            st["full"] = time.time()
+        st.update(rows=rows, count=count, synced=time.time(), error=None)
+        with open(LISTENS_FILE + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(st, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(LISTENS_FILE + ".tmp", LISTENS_FILE)
+        STATUS["listens"] = {"state": "idle", "user": user, "count": len(rows), "synced": st["synced"]}
+        return st
+
+
+def library_match(tracks, albums, artists):
+    """What the stats need to know about the library: how to recognise a listen as one of its songs."""
+    m = {"rec": {}, "at": {}, "t": {}, "n": len(tracks), "played": [k for k, t in tracks.items() if t["plays"]],
+         "albums": {}}
+    for k, t in tracks.items():
+        a = albums.get(t["album"]) if t["album"] else None
+        aid = next((x[0] for x in t["artists"] if x[0] in artists), None) or \
+            (next((x[0] for x in a["artists"] if x[0] in artists), None) if a else None)
+        m["t"][k] = [t["title"], t["artist"] or (a["artist"] if a else ""), aid, t["fam"], t["album"],
+                     a["cover"] if a else None]
+        if t["mbrec"]:
+            m["rec"][t["mbrec"]] = k
+        names = {t["artist"]} | {x[1] for x in t["artists"]} | ({a["artist"]} if a else set())
+        for nm in names:
+            if nm:
+                m["at"][fold(nm) + "|" + norm_title(t["title"])] = k
+    m["rg"] = {}
+    for a in albums.values():
+        if a["tracks"]:
+            m["albums"][a["key"]] = [a["title"], a["artist"], a["cover"], len(a["tracks"]), a["addedTs"]]
+            rg = text(a["_raw"].get("mb_releasegroupid")).lower()
+            if rg:
+                m["rg"][rg] = a["key"]
+    return m
+
+
+def write_stats(dest, m=None):
+    """data/stats.json: every listen as (time, song), the songs as a small table, and how much of the library is played."""
+    user = settings().get("listenbrainz") or ""
+    st = load_json(LISTENS_FILE, {}) if user else {}
+    if st.get("user") != user:
+        st = {}
+    m = m or load_json(MATCH_FILE, {})
+    if not m:
+        return
+    T, Tix, A, Aix, TS, TI = [], {}, [], {}, [], []
+
+    def art(name, aid):
+        key = aid or "n:" + fold(name)
+        if key not in Aix:
+            Aix[key] = len(A)
+            A.append([name, aid])
+        return Aix[key]
+
+    played = set(m.get("played", []))
+    for ts, artist, title, release, rec in st.get("rows", []):
+        k = m["rec"].get(rec) if rec else None
+        k = k or m["at"].get(fold(artist) + "|" + norm_title(title))
+        if k and k in m["t"]:
+            played.add(k)
+            key = k
+        else:
+            key = "x:" + fold(artist) + "|" + norm_title(title)
+        if key not in Tix:
+            Tix[key] = len(T)
+            if k and k in m["t"]:
+                t = m["t"][k]
+                T.append([t[0], art(t[1], t[2]), t[3], t[4], t[5], 1])
+            else:
+                T.append([title, art(artist, None), -1, None, None, 0])
+        TS.append(ts)
+        TI.append(Tix[key])
+    album_played = Counter(m["t"][k][4] for k in played if k in m["t"] and m["t"][k][4])
+    unplayed = sorted((k for k in m.get("albums", {}) if not album_played.get(k)),
+                      key=lambda k: -(m["albums"][k][4] or 0))
+    write_json_atomic(dest, "stats.json", {
+        "user": user or None, "synced": st.get("synced"), "count": st.get("count", 0), "error": st.get("error"),
+        "tracks": T, "artists": A, "ts": TS, "ti": TI,
+        "lib": {"tracks": m.get("n", 0), "played": len(played), "albums": len(m.get("albums", {})),
+                "albumsPlayed": len(album_played), "unplayed": len(unplayed),
+                "unplayedTop": [[k] + m["albums"][k][:3] for k in unplayed[:12]]}})
+
+
+def refresh_listens():
+    """Every 30 minutes, and right after the username is saved: new listens in, stats.json rewritten."""
+    user = settings().get("listenbrainz")
+    if not user:
+        return
+    try:
+        sync_listens(user)
+    except Exception as e:
+        log("listenbrainz sync failed:", e)
+        STATUS["listens"] = {"state": "error", "user": user, "error": str(e)[:200]}
+        st = load_json(LISTENS_FILE, {})
+        if st.get("user") == user:
+            st["error"] = str(e)[:200]
+            with open(LISTENS_FILE + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(st, f, ensure_ascii=False, separators=(",", ":"))
+            os.replace(LISTENS_FILE + ".tmp", LISTENS_FILE)
+    with DATA_LOCK:
+        if os.path.isdir(DATA_DIR):
+            write_stats(DATA_DIR)
+
+
+def listens_loop():
+    time.sleep(30)
+    while True:
+        refresh_listens()
+        time.sleep(1800)
+
+
+def rel_credit(rel):
+    """One MusicBrainz relation to (mbid, name, role, detail) or None."""
+    if rel.get("target-type") != "artist" or not rel.get("artist"):
+        return None
+    role = REL_ROLES.get(rel.get("type", ""))
+    if not role:
+        return None
+    attrs = [a for a in rel.get("attributes") or [] if a not in ("additional", "guest", "solo", "co")]
+    detail = ", ".join(attrs[:3])
+    if role == "Producer" and "executive" in attrs:
+        role, detail = "Executive producer", ""
+    elif role == "Producer" and "co" in (rel.get("attributes") or []):
+        role = "Co-producer"
+    if role == "Vocals" and not detail:
+        detail = "vocals"
+    a = rel["artist"]
+    return (a.get("id", ""), a.get("name", ""), role, detail)
+
+
+def release_credits(data):
+    """Returns (credits for every track, {recording_id: credits})."""
+    release_level, per_rec = [], {}
+    if not data or "media" not in data:
+        return release_level, per_rec
+    for rel in data.get("relations") or []:
+        c = rel_credit(rel)
+        if c:
+            release_level.append(c)
+    for medium in data.get("media") or []:
+        for track in medium.get("tracks") or []:
+            rec = track.get("recording") or {}
+            cs = []
+            for rel in rec.get("relations") or []:
+                c = rel_credit(rel)
+                if c:
+                    cs.append(c)
+                if rel.get("target-type") == "work" and rel.get("work"):
+                    for wrel in rel["work"].get("relations") or []:
+                        c = rel_credit(wrel)
+                        if c:
+                            cs.append(c)
+            per_rec[rec.get("id", "")] = cs
+            if track.get("id"):
+                per_rec[track["id"]] = cs
+    return release_level, per_rec
+
+
+def read_wishlist():
+    data = load_json(WISHLIST, None)
+    if not data:
+        return [], []
+    artists = data.get("artists") or []
+    if isinstance(artists, dict):
+        artists = [dict(v, name=v.get("name") or k) for k, v in artists.items()]
+    out, check = [], []
+    for a in artists:
+        if not isinstance(a, dict):
+            continue
+        name = a.get("name") or a.get("artist") or ""
+        songs = a.get("songs") or a.get("top") or a.get("tracks") or next(
+            (v for v in a.values() if isinstance(v, list) and v and isinstance(v[0], dict) and "title" in v[0]), [])
+        rows = []
+        for s in songs:
+            if not isinstance(s, dict):
+                continue
+            link = text(s.get("deezer_link") or s.get("link"))
+            m = re.search(r"/track/(\d+)", link)
+            rows.append({"rank": num(s.get("rank"), int), "title": text(s.get("title")), "album": text(s.get("album")),
+                         "owned": bool(s.get("owned")), "dz": m.group(1) if m else "", "link": link,
+                         "coverUrl": text(s.get("cover"))})
+        entry = {"name": name, "verified": a.get("verified", True), "dzId": a.get("deezer_id"),
+                 "dzName": a.get("deezer_name"), "pictureUrl": text(a.get("picture")),
+                 "owned": num(a.get("owned_count"), int), "missing": num(a.get("missing_count"), int), "songs": rows}
+        out.append(entry)
+        if a.get("verified") is False:
+            check.append(name)
+    return out, check
+
+
+# ---------------------------------------------------------------- images
+
+def thumb(src_path, key, cache, size=720):
+    """Cached WebP thumbnail plus an accent colour. Returns (file name, accent) or (None, None)."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return None, None
+    if not src_path or not os.path.exists(src_path):
+        return None, None
+    os.makedirs(COVER_DIR, exist_ok=True)
+    name = "%s-%d.webp" % (key, size)
+    dst = os.path.join(COVER_DIR, name)
+    mtime = int(os.path.getmtime(src_path))
+    ck = "img:" + key
+    if os.path.exists(dst) and cache.get(ck, {}).get("m") == mtime and cache[ck].get("n") == name:
+        return name, cache[ck].get("a")
+    try:
+        with Image.open(src_path) as im:
+            im = im.convert("RGB")
+            im.thumbnail((size, size), Image.LANCZOS)
+            im.save(dst, "WEBP", quality=88, method=5)
+            accent = accent_of(im)
+    except Exception as e:
+        log("cover failed", src_path, e)
+        return None, None
+    old = cache.get(ck, {}).get("n") or key + ".webp"
+    if old != name:
+        STALE.add(old)
+    cache[ck] = {"m": mtime, "a": accent, "n": name}
+    return name, accent
+
+
+def accent_of(im):
+    import colorsys
+    small = im.resize((48, 48))
+    q = small.quantize(colors=8)
+    pal = q.getpalette()
+    best, best_score = None, -1
+    total = 48 * 48
+    for count, idx in q.getcolors():
+        r, g, b = pal[idx * 3:idx * 3 + 3]
+        h, l, s = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
+        if l < 0.12 or l > 0.92:
+            continue
+        score = (count / total) ** 0.5 * (0.25 + s) * (1 - abs(l - 0.55))
+        if score > best_score:
+            best, best_score = (h, l, s), score
+    if not best:
+        return "#4C9BE0"
+    h, l, s = best
+    l = min(max(l, 0.58), 0.72)
+    s = min(max(s, 0.35), 0.8)
+    r, g, b = colorsys.hls_to_rgb(h, l, s)
+    return "#%02X%02X%02X" % (int(r * 255), int(g * 255), int(b * 255))
+
+
+def remote_thumb(url, cache, size=200):
+    if not url or not url.startswith("https://"):
+        return None
+    key = hid("dz", url + "#%d" % size)
+    name = key + ".webp"
+    STALE.add(hid("dz", url) + ".webp")
+    dst = os.path.join(COVER_DIR, name)
+    if os.path.exists(dst):
+        return name
+    if cache.get("fail:" + key, 0) > time.time() - 7 * 86400:
+        return None
+    try:
+        from PIL import Image
+        import io
+        data = http_get(url, timeout=15)
+        os.makedirs(COVER_DIR, exist_ok=True)
+        with Image.open(io.BytesIO(data)) as im:
+            im = im.convert("RGB")
+            im.thumbnail((size, size), Image.LANCZOS)
+            im.save(dst, "WEBP", quality=86)
+        return name
+    except Exception as e:
+        log("image download failed", url[:80], e)
+        cache["fail:" + key] = time.time()
+        return None
+
+
+def find_cover(album, first_item_path):
+    """The album's still cover. cover.webp is the animated Apple Music cover, whose first frame is soft,
+    so it only counts when there's nothing else."""
+    ap = abs_path(album.get("artpath"))
+    if ap and os.path.exists(ap) and not ap.lower().endswith(".webp"):
+        return ap
+    if first_item_path:
+        d = os.path.dirname(abs_path(first_item_path))
+        for n in ("cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "front.png", "cover.webp"):
+            p = os.path.join(d, n)
+            if os.path.exists(p):
+                return p
+    return ap if ap and os.path.exists(ap) else ""
+
+
+# ---------------------------------------------------------------- layout
+
+def sound_layout(ids, vecs, prev):
+    """3D positions in [-1, 1] from AudioMuse fingerprints. Keeps last night's layout steady."""
+    import numpy as np
+    X = np.vstack(vecs).astype("float32")
+    X = X / np.maximum(np.linalg.norm(X, axis=1, keepdims=True), 1e-9)
+    n = len(ids)
+    init = None
+    known = [i for i, t in enumerate(ids) if t in prev]
+    if prev and len(known) >= 0.6 * n:
+        P = np.zeros((n, 3), dtype="float32")
+        kidx = np.array(known)
+        P[kidx] = np.array([prev[ids[i]] for i in known], dtype="float32")
+        unknown = [i for i in range(n) if ids[i] not in prev]
+        if unknown:
+            sims = X[unknown] @ X[kidx].T
+            near = np.argsort(-sims, axis=1)[:, :5]
+            rng = np.random.default_rng(7)
+            P[unknown] = P[kidx[near]].mean(axis=1) + rng.normal(0, 0.02, (len(unknown), 3))
+        init = P
+    Y = None
+    try:
+        import warnings
+        warnings.filterwarnings("ignore", module="umap")
+        warnings.filterwarnings("ignore", category=FutureWarning)
+        import umap
+        reducer = umap.UMAP(n_components=3, n_neighbors=min(15, n - 1), min_dist=0.3, metric="cosine",
+                            random_state=42, init=init if init is not None else "spectral")
+        Y = reducer.fit_transform(X)
+    except Exception as e:
+        log("umap unavailable, using PCA:", e)
+        Xc = X - X.mean(axis=0)
+        _, _, vt = np.linalg.svd(Xc, full_matrices=False)
+        Y = Xc @ vt[:3].T
+    Y = Y - np.median(Y, axis=0)
+    scale = np.percentile(np.abs(Y), 98) or 1.0
+    Y = np.clip(Y / scale, -1.25, 1.25)
+    return {t: [round(float(a), 4) for a in Y[i]] for i, t in enumerate(ids)}
+
+
+def neighbours(ids, vecs, k=8):
+    import numpy as np
+    X = np.vstack(vecs).astype("float32")
+    X = X / np.maximum(np.linalg.norm(X, axis=1, keepdims=True), 1e-9)
+    out = {}
+    step = 1024
+    for s in range(0, len(ids), step):
+        sims = X[s:s + step] @ X.T
+        for r in range(sims.shape[0]):
+            sims[r, s + r] = -2
+        top = np.argpartition(-sims, min(k, len(ids) - 1), axis=1)[:, :k]
+        for r in range(top.shape[0]):
+            order = top[r][np.argsort(-sims[r, top[r]])]
+            out[ids[s + r]] = [ids[j] for j in order]
+    return out
+
+
+# ---------------------------------------------------------------- build
+
+def build_graph(tracks, albums, artists, people):
+    """Artists and people as one graph. Two of them are linked when they share a song;
+    the weight is how many songs, and the label is the album they share most."""
+    nodes, edges = {}, {}
+    for t in tracks.values():
+        a = albums.get(t["album"]) if t["album"] else None
+        year = a["year"] if a else 0
+        ents = {}
+        for aid, name in t["artists"] + (a["artists"] if a else []):
+            ents.setdefault(aid, [name, set()])[1].add("artist")
+        for pid, name, role, detail in t["credits"]:
+            ents.setdefault(pid, [name, set()])[1].add("person")
+        for nid, (name, kinds) in ents.items():
+            nd = nodes.get(nid)
+            if not nd:
+                nd = nodes[nid] = {"name": name, "kinds": set(), "tracks": 0, "y0": 0, "y1": 0}
+            nd["kinds"] |= kinds
+            nd["tracks"] += 1
+            if year:
+                nd["y0"] = min(nd["y0"] or year, year)
+                nd["y1"] = max(nd["y1"], year)
+        ids = sorted(ents)
+        for x in range(len(ids)):
+            for y in range(x + 1, len(ids)):
+                e = edges.get((ids[x], ids[y]))
+                if e is None:
+                    e = edges[(ids[x], ids[y])] = [0, Counter()]
+                e[0] += 1
+                if t["album"]:
+                    e[1][t["album"]] += 1
+    order = sorted(nodes)
+    ix = {nid: i for i, nid in enumerate(order)}
+    adj = defaultdict(dict)
+    for (x, y), (w, _) in edges.items():
+        adj[x][y] = w
+        adj[y][x] = w
+    # scenes: weighted label propagation; hubs (a mastering engineer on everything) count for less
+    label = {nid: nid for nid in order}
+    damp = {nid: 1.0 / math.log(2 + len(adj[nid])) for nid in order}
+    for _ in range(20):
+        changed = 0
+        for nid in order:
+            if not adj[nid]:
+                continue
+            score = Counter()
+            for m, w in adj[nid].items():
+                score[label[m]] += w * damp[m]
+            best = max(score.items(), key=lambda kv: (kv[1], kv[0]))[0]
+            if best != label[nid]:
+                label[nid] = best
+                changed += 1
+        if not changed:
+            break
+    groups = defaultdict(list)
+    for nid in order:
+        groups[label[nid]].append(nid)
+    scenes, scene_of = [], {}
+    for members in sorted(groups.values(), key=lambda m: -sum(nodes[x]["tracks"] for x in m)):
+        if len(members) < 3:
+            continue
+        members.sort(key=lambda x: -nodes[x]["tracks"])
+        for x in members:
+            scene_of[x] = len(scenes)
+        scenes.append([" & ".join(nodes[x]["name"] for x in members[:2]), [ix[x] for x in members[:16]], len(members)])
+    out_nodes = []
+    for nid in order:
+        nd = nodes[nid]
+        kind = "both" if len(nd["kinds"]) > 1 else next(iter(nd["kinds"]))
+        role = people[nid]["roles"].most_common(1)[0][0] if nid in people else ""
+        fam = artists[nid]["fam"] if nid in artists else OTHER
+        out_nodes.append([nid, nd["name"], kind, nd["tracks"], nd["y0"], nd["y1"], scene_of.get(nid, -1), role, fam])
+    out_edges = [[ix[x], ix[y], w, (al.most_common(1)[0][0] if al else None)] for (x, y), (w, al) in edges.items()]
+    log("connections:", len(out_nodes), "nodes,", len(out_edges), "links,", len(scenes), "scenes")
+    return {"nodes": out_nodes, "edges": out_edges, "scenes": scenes}
+
+
+_graph = {"mtime": None}
+_graph_lock = threading.Lock()
+
+
+def load_graph():
+    path = os.path.join(DATA_DIR, "graph.json")
+    try:
+        m = os.path.getmtime(path)
+    except OSError:
+        return None
+    with _graph_lock:
+        if _graph["mtime"] != m:
+            g = load_json(path, None)
+            if not g:
+                return None
+            adj = [[] for _ in g["nodes"]]
+            for i, j, w, al in g["edges"]:
+                adj[i].append((j, w, al))
+                adj[j].append((i, w, al))
+            for a in adj:
+                a.sort(key=lambda x: -x[1])
+            _graph.update(mtime=m, g=g, adj=adj, ids={n[0]: i for i, n in enumerate(g["nodes"])})
+        return _graph
+
+
+def gnode(G, i):
+    n = G["g"]["nodes"][i]
+    return {"id": n[0], "name": n[1], "kind": n[2], "tracks": n[3], "years": [n[4], n[5]], "scene": n[6], "role": n[7], "fam": n[8]}
+
+
+def api_ego(q):
+    G = load_graph()
+    if not G:
+        return 503, {"error": "no graph yet"}
+    i = G["ids"].get((q.get("id") or [""])[0])
+    if i is None:
+        return 404, {"error": "unknown"}
+    limit = max(1, min(200, num((q.get("limit") or ["40"])[0], int, 40)))
+    fams = set(filter(None, (q.get("roles") or [""])[0].split(",")))
+    out = []
+    for j, w, al in G["adj"][i]:
+        n = G["g"]["nodes"][j]
+        if fams and n[2] == "person" and ROLE_FAMILY.get(n[7], "production") not in fams:
+            continue
+        out.append(dict(gnode(G, j), w=w, album=al))
+        if len(out) >= limit:
+            break
+    node = gnode(G, i)
+    scene = None
+    if node["scene"] >= 0:
+        s = G["g"]["scenes"][node["scene"]]
+        scene = {"name": s[0], "size": s[2], "members": [gnode(G, k) for k in s[1]]}
+    return 200, {"node": node, "degree": len(G["adj"][i]), "nbrs": out, "scene": scene}
+
+
+def api_path(q):
+    from collections import deque
+    G = load_graph()
+    if not G:
+        return 503, {"error": "no graph yet"}
+    a = G["ids"].get((q.get("a") or [""])[0])
+    b = G["ids"].get((q.get("b") or [""])[0])
+    if a is None or b is None:
+        return 404, {"error": "unknown"}
+    prev, dq = {a: None}, deque([a])
+    while dq:
+        u = dq.popleft()
+        if u == b:
+            break
+        for v, w, al in G["adj"][u]:
+            if v not in prev:
+                prev[v] = (u, al)
+                dq.append(v)
+    if b not in prev:
+        return 404, {"error": "no path"}
+    nodes, albums, v = [], [], b
+    while v is not None:
+        nodes.append(gnode(G, v))
+        p = prev[v]
+        if p is None:
+            break
+        albums.append(p[1])
+        v = p[0]
+    nodes.reverse()
+    albums.reverse()
+    return 200, {"nodes": nodes, "albums": albums}
+
+
+def build():
+    if not BUILD_LOCK.acquire(blocking=False):
+        log("build already running")
+        return False
+    t0 = time.time()
+    set_status(state="building", step="Reading beets", started=time.time(), error=None)
+    try:
+        _build()
+        set_status(state="idle", step="", finished=time.time(), seconds=round(time.time() - t0, 1))
+        log("build done in %.1fs" % (time.time() - t0))
+        return True
+    except Exception as e:
+        log("build failed:", e)
+        traceback.print_exc()
+        set_status(state="error", step="", error="%s: %s" % (type(e).__name__, e), finished=time.time())
+        return False
+    finally:
+        BUILD_LOCK.release()
+
+
+def _build():
+    cache = load_json(CACHE_FILE, {})
+    albums_raw, items_raw = read_beets()
+    log("beets:", len(albums_raw), "albums,", len(items_raw), "tracks")
+
+    # ---- artist identities: one id per MusicBrainz artist, or per name when there is none
+    name_mbid = {}
+    for row in list(items_raw.values()) + list(albums_raw.values()):
+        for names, ids in ((multi(row.get("artists")), multi(row.get("mb_artistids"))),
+                           (multi(row.get("albumartists")), multi(row.get("mb_albumartistids")))):
+            if len(names) == len(ids):
+                for n, i in zip(names, ids):
+                    if is_uuid(i) and i != VA_MBID:
+                        name_mbid.setdefault(fold(n), i.lower())
+        for n, i in ((row.get("artist"), row.get("mb_artistid")), (row.get("albumartist"), row.get("mb_albumartistid"))):
+            if n and is_uuid(i) and i != VA_MBID:
+                name_mbid.setdefault(fold(n), text(i).lower())
+
+    artists = {}
+
+    def artist_ref(name, mbid=None):
+        name = text(name).strip()
+        if name.lower() in SKIP_ARTISTS or text(mbid).lower() == VA_MBID:
+            return None
+        mbid = text(mbid).lower() if is_uuid(mbid) else name_mbid.get(fold(name))
+        aid = mbid or hid("x", fold(name))
+        if aid not in artists:
+            artists[aid] = {"id": aid, "name": name, "mb": mbid or "", "albums": [], "appears": set(), "tracks": set(),
+                            "genres": Counter(), "people": Counter(), "plays": 0, "palb": defaultdict(set)}
+        return aid
+
+    def refs(names, ids, name1, id1):
+        names, ids = multi(names), multi(ids)
+        if not names:
+            names, ids = ([text(name1)] if text(name1).strip() else []), [text(id1)]
+        if len(ids) != len(names):
+            ids = [None] * len(names)
+        out = []
+        for n, i in zip(names, ids):
+            a = artist_ref(n, i)
+            if a and a not in [x[0] for x in out]:
+                out.append((a, artists[a]["name"]))
+        return out
+
+    # ---- albums
+    albums = {}
+    for aid, a in albums_raw.items():
+        key = "a%d" % aid
+        aa = refs(a.get("albumartists"), a.get("mb_albumartistids"), a.get("albumartist"), a.get("mb_albumartistid"))
+        comp = bool(num(a.get("comp"), int)) or text(a.get("mb_albumartistid")) == VA_MBID
+        year = num(a.get("original_year"), int) or num(a.get("year"), int)
+        if num(a.get("original_year"), int):
+            date = ymd(a.get("original_year"), a.get("original_month"), a.get("original_day"))
+        else:
+            date = ymd(a.get("year"), a.get("month"), a.get("day"))
+        genres = multi(a.get("genres"), True)
+        albums[key] = {
+            "key": key, "beets": aid, "title": text(a.get("album")) or "Unknown album",
+            "artist": text(a.get("albumartist")) or "Unknown artist", "artists": [] if comp else aa, "comp": comp,
+            "year": year, "date": date, "md": date[5:10] if len(date) == 10 else "",
+            "added": epoch_day(a.get("added")), "addedTs": num(a.get("added")),
+            "genres": genres, "label": text(a.get("label")), "mb": text(a.get("mb_albumid")).lower(),
+            "type": text(a.get("albumtype")), "tracks": [], "nd": "", "cover": None, "accent": None,
+            "_raw": a,
+        }
+
+    # ---- tracks
+    tracks, by_rel, by_rec = {}, {}, defaultdict(list)
+    for iid, it in items_raw.items():
+        key = "t%d" % iid
+        alb = albums.get("a%d" % num(it.get("album_id"), int))
+        ta = refs(it.get("artists"), it.get("mb_artistids"), it.get("artist"), it.get("mb_artistid"))
+        genres = multi(it.get("genres"), True) or (alb["genres"] if alb else [])
+        fmt = text(it.get("format"))
+        bd, sr = num(it.get("bitdepth"), int), num(it.get("samplerate"), int)
+        if fmt and bd and sr:
+            fmt = "%s %d/%g" % (fmt, bd, sr / 1000)
+        t = {
+            "key": key, "title": text(it.get("title")) or "Untitled", "artist": text(it.get("artist")),
+            "artists": ta, "album": alb["key"] if alb else None, "disc": num(it.get("disc"), int),
+            "no": num(it.get("track"), int), "len": round(num(it.get("length")), 1), "bpm": num(it.get("bpm"), int),
+            "genres": genres, "fmt": fmt, "mbrec": text(it.get("mb_trackid")).lower(),
+            "mbtrk": text(it.get("mb_releasetrackid")).lower(), "path": text(it.get("path")),
+            "credits": [], "plays": 0, "last": "", "nd": "", "am": None,
+            "names": {r: multi(it.get(f)) for r, f in (("Composer", "composers"), ("Lyricist", "lyricists"),
+                                                         ("Arranger", "arrangers"), ("Remixer", "remixers"))},
+        }
+        tracks[key] = t
+        by_rel[rel_path(t["path"])] = key
+        if t["mbrec"]:
+            by_rec[t["mbrec"]].append(key)
+        if alb:
+            alb["tracks"].append(key)
+
+    # ---- navidrome: ids for links and play counts
+    set_status(step="Reading Navidrome")
+    nd = read_navidrome()
+    nd_to_track = {}
+    for ndid, (path, nd_album, mbrec) in nd["media"].items():
+        key = by_rel.get(path)
+        if not key and mbrec and len(by_rec.get(mbrec, [])) == 1:
+            key = by_rec[mbrec][0]
+        if not key:
+            continue
+        t = tracks[key]
+        t["nd"] = ndid
+        nd_to_track[ndid] = key
+        c, last = nd["plays"].get(ndid, (0, ""))
+        t["plays"], t["last"] = c, last
+        if t["album"] and nd_album and not albums[t["album"]]["nd"]:
+            albums[t["album"]]["nd"] = nd_album
+    log("navidrome matched", len(nd_to_track), "of", len(nd["media"]))
+
+    # ---- AudioMuse: moods, tempo and the sound fingerprint
+    set_status(step="Reading AudioMuse")
+    am = read_audiomuse()
+    vec_ids, vecs = [], []
+    for ndid, info in am.items():
+        key = nd_to_track.get(ndid)
+        if not key:
+            continue
+        t = tracks[key]
+        t["am"] = {k: info[k] for k in ("tempo", "energy", "key", "moods", "feats")}
+        if info["vec"] is not None and info["vec"].size:
+            vec_ids.append(key)
+            vecs.append(info["vec"])
+    log("audiomuse matched", len(vec_ids))
+
+    # ---- genre family per track and album
+    for t in tracks.values():
+        fam = family_of(t["genres"])
+        if fam == OTHER and t["am"]:
+            fam = family_of(t["am"]["moods"][:2])
+        t["fam"] = fam
+    for a in albums.values():
+        fams = Counter(tracks[k]["fam"] for k in a["tracks"])
+        a["fam"] = family_of(a["genres"]) if a["genres"] else (fams.most_common(1)[0][0] if fams else OTHER)
+
+    # ---- MusicBrainz credits
+    people = {}
+    name_pid = {}
+    budget = [MB_BUDGET]
+    with_mb = [a for a in albums.values() if is_uuid(a["mb"])]
+    for n, a in enumerate(with_mb):
+        if n % 10 == 0:
+            set_status(step="Credits from MusicBrainz %d/%d" % (n, len(with_mb)))
+        rl, per_rec = release_credits(mb_release(a["mb"], budget))
+        for k in a["tracks"]:
+            t = tracks[k]
+            cs = list(rl) + per_rec.get(t["mbrec"], []) + (per_rec.get(t["mbtrk"], []) if t["mbtrk"] else [])
+            seen = set()
+            for c in cs:
+                if not is_uuid(c[0]) or (c[0], c[2], c[3]) in seen:
+                    continue
+                seen.add((c[0], c[2], c[3]))
+                t["credits"].append(list(c))
+                name_pid.setdefault(fold(c[1]), c[0])
+    log("musicbrainz lookups left in budget:", budget[0])
+
+    # tag credits as a fallback for tracks MusicBrainz knows nothing about
+    for t in tracks.values():
+        have = {r for _, _, r, _ in t["credits"]}
+        for role, names in t["names"].items():
+            if role in have:
+                continue
+            for name in names:
+                pid = name_pid.get(fold(name)) or hid("x", fold(name))
+                t["credits"].append([pid, name, role, ""])
+
+    # ---- people
+    for t in tracks.values():
+        a = albums.get(t["album"]) if t["album"] else None
+        year = a["year"] if a else 0
+        pids = set()
+        for pid, name, role, detail in t["credits"]:
+            p = people.get(pid)
+            if not p:
+                p = people[pid] = {"id": pid, "name": name, "mb": pid if is_uuid(pid) else "", "roles": Counter(),
+                                   "tracks": set(), "albums": set(), "artists": Counter(), "years": defaultdict(Counter),
+                                   "credits": defaultdict(list), "collab": Counter()}
+            p["roles"][role] += 1
+            p["tracks"].add(t["key"])
+            if a:
+                p["albums"].add(a["key"])
+                p["credits"][a["key"]].append([t["key"], role, detail])
+            if year:
+                p["years"][year][ROLE_FAMILY.get(role, "production")] += 1
+            pids.add(pid)
+        for pid in pids:
+            p = people[pid]
+            for aid, _ in t["artists"]:
+                if aid != pid:
+                    p["artists"][aid] += 1
+            for q in pids:
+                if q != pid:
+                    p["collab"][q] += 1
+        for aid, _ in t["artists"]:
+            for pid in pids:
+                if pid != aid:
+                    artists[aid]["people"][pid] += 1
+                    if t["album"]:
+                        artists[aid]["palb"][pid].add(t["album"])
+
+    # ---- artists: albums, appearances, genres, plays
+    for a in albums.values():
+        for aid, _ in a["artists"]:
+            artists[aid]["albums"].append(a["key"])
+    for t in tracks.values():
+        for aid, _ in t["artists"]:
+            ar = artists[aid]
+            ar["tracks"].add(t["key"])
+            ar["plays"] += t["plays"]
+            for g in t["genres"][:3]:
+                ar["genres"][g] += 1
+            if t["album"] and t["album"] not in ar["albums"]:
+                ar["appears"].add(t["album"])
+        if not t["artists"] and t["album"]:
+            for aid, _ in albums[t["album"]]["artists"]:
+                artists[aid]["tracks"].add(t["key"])
+    for a in albums.values():
+        for aid, _ in a["artists"]:
+            for k in a["tracks"]:
+                artists[aid]["tracks"].add(k)
+    for ar in artists.values():
+        fams = Counter(tracks[k]["fam"] for k in ar["tracks"])
+        ar["fam"] = fams.most_common(1)[0][0] if fams else OTHER
+
+    # ---- covers and accent colours
+    set_status(step="Covers")
+    for n, a in enumerate(albums.values()):
+        first = tracks[a["tracks"][0]]["path"] if a["tracks"] else ""
+        a["cover"], a["accent"] = thumb(find_cover(a["_raw"], first), a["key"], cache)
+
+    # ---- wishlist
+    set_status(step="Wishlist")
+    wish, check = read_wishlist()
+    by_fold = {fold(ar["name"]): ar["id"] for ar in artists.values()}
+    for w in wish:
+        w["artistId"] = by_fold.get(fold(w["name"]))
+        w["picture"] = remote_thumb(w["pictureUrl"], cache, 600)
+        for s in w["songs"]:
+            s["cover"] = remote_thumb(s["coverUrl"], cache, 300) if not s["owned"] else None
+        if w["artistId"]:
+            artists[w["artistId"]]["wish"] = w
+
+    # ---- photos of the people behind the records
+    try:
+        fetch_photos(people, artists, tracks, cache, budget)
+    except Exception:
+        log("photos step failed\n" + traceback.format_exc())
+        for x in list(people.values()) + list(artists.values()):
+            x.setdefault("photo", None)
+            x.setdefault("photoBy", None)
+
+    # ---- discographies from MusicBrainz release groups
+    order = sorted((ar for ar in artists.values() if ar["albums"]), key=lambda ar: -len(ar["tracks"]))
+    for n, ar in enumerate(order):
+        if n % 5 == 0:
+            set_status(step="Discographies %d/%d" % (n, len(order)))
+        try:
+            ar["disco"] = discography(ar, albums, budget)
+        except Exception as e:
+            log("discography failed for", ar["name"], e)
+            ar["disco"] = None
+
+    # ---- sound map and nearest sounds
+    points, near = {}, {}
+    if len(vec_ids) >= 10:
+        set_status(step="Sound map")
+        try:
+            prev = load_json(os.path.join(HOME, "layout.json"), {})
+            points = sound_layout(vec_ids, vecs, prev)
+            write_json(HOME, "layout.json", points)
+            near = neighbours(vec_ids, vecs, k=24)
+        except Exception as e:
+            log("sound map failed:", e)
+            traceback.print_exc()
+
+    # ---- listening history
+    if settings().get("listenbrainz"):
+        set_status(step="Listening history")
+        try:
+            sync_listens(settings()["listenbrainz"])
+        except Exception as e:
+            log("listenbrainz sync failed:", e)
+
+    # ---- write everything into a fresh folder, then swap it in
+    set_status(step="Writing files")
+    out = DATA_DIR + ".new"
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(out)
+
+    def art_row(aid):
+        ar = artists[aid]
+        return [aid, ar["name"]]
+
+    def album_row(k):
+        a = albums[k]
+        return {"k": k, "t": a["title"], "ar": a["artist"], "aid": a["artists"][0][0] if a["artists"] else None,
+                "y": a["year"], "c": a["cover"], "x": a["accent"], "f": a["fam"]}
+
+    # album pages
+    for a in albums.values():
+        ts = sorted((tracks[k] for k in a["tracks"]), key=lambda t: (t["disc"], t["no"], t["title"]))
+        crowd = defaultdict(lambda: {"roles": Counter(), "tracks": set()})
+        rows = []
+        for t in ts:
+            for pid, name, role, detail in t["credits"]:
+                crowd[pid]["name"] = name
+                crowd[pid]["roles"][role] += 1
+                crowd[pid]["tracks"].add(t["key"])
+            nb = []
+            cand = near.get(t["key"], [])
+            cand = [k for k in cand if tracks[k]["album"] != t["album"]][:8] or cand[:8]
+            for k in cand:
+                o = tracks[k]
+                oa = albums.get(o["album"]) if o["album"] else None
+                nb.append({"t": o["title"], "ar": o["artist"], "k": o["album"], "c": oa["cover"] if oa else None, "tk": k})
+            rows.append({"k": t["key"], "d": t["disc"], "n": t["no"], "t": t["title"], "ar": t["artists"] or [],
+                         "artist": t["artist"], "len": t["len"], "bpm": t["bpm"], "plays": t["plays"],
+                         "fam": t["fam"], "am": t["am"], "cr": t["credits"], "near": nb, "nd": t["nd"]})
+        people_rows = sorted(([pid, v["name"], [r for r, _ in v["roles"].most_common()], len(v["tracks"])]
+                              for pid, v in crowd.items()), key=lambda r: (-r[3], r[1]))
+        fmts = Counter(t["fmt"] for t in ts if t["fmt"])
+        write_json(out, "album/%s.json" % a["key"], {
+            "key": a["key"], "title": a["title"], "artist": a["artist"], "artists": a["artists"], "comp": a["comp"],
+            "year": a["year"], "date": a["date"], "added": a["added"], "genres": a["genres"], "fam": a["fam"],
+            "label": a["label"], "mb": a["mb"], "type": a["type"], "cover": a["cover"], "accent": a["accent"],
+            "nd": a["nd"], "fmt": fmts.most_common(1)[0][0] if fmts else "",
+            "len": round(sum(t["len"] for t in ts)), "plays": sum(t["plays"] for t in ts),
+            "tracks": rows, "people": people_rows})
+
+    # artist pages
+    artist_list = []
+    for ar in artists.values():
+        if not ar["tracks"] and not ar["albums"]:
+            continue
+        own = sorted(ar["albums"], key=lambda k: (albums[k]["year"] or 9999, albums[k]["title"]))
+        appears = sorted(ar["appears"], key=lambda k: (albums[k]["year"] or 9999, albums[k]["title"]))
+        feats = defaultdict(list)
+        tempos, energies = [], []
+        for k in ar["tracks"]:
+            amx = tracks[k]["am"]
+            if amx:
+                for f, v in amx["feats"].items():
+                    feats[f].append(v)
+                if amx["tempo"]:
+                    tempos.append(amx["tempo"])
+                energies.append(amx["energy"])
+        wish_entry = ar.get("wish")
+        picture = ar.get("photo") or next((albums[k]["cover"] for k in own if albums[k]["cover"]), None)
+        ppl = []
+        for pid, c in ar["people"].most_common(30):
+            p = people.get(pid)
+            if p:
+                ppl.append([pid, p["name"], p["roles"].most_common(1)[0][0], c, sorted(ar["palb"].get(pid, ()))[:12],
+                            p.get("photo")])
+        write_json(out, "artist/%s.json" % ar["id"], {
+            "id": ar["id"], "name": ar["name"], "mb": ar["mb"], "picture": picture, "fam": ar["fam"],
+            "photo": ar.get("photo"), "photoBy": ar.get("photoBy"),
+            "tracks": len(ar["tracks"]), "plays": ar["plays"],
+            "genres": ar["genres"].most_common(8), "albums": [album_row(k) for k in own],
+            "appears": [album_row(k) for k in appears], "people": ppl, "disco": ar.get("disco"),
+            "feats": {f: round(sum(v) / len(v), 3) for f, v in feats.items() if v},
+            "tempo": round(sum(tempos) / len(tempos)) if tempos else 0,
+            "energy": round(sum(energies) / len(energies), 4) if energies else 0,
+            "wish": ({"verified": wish_entry["verified"], "owned": wish_entry["owned"],
+                      "songs": [{k: s[k] for k in ("rank", "title", "album", "owned", "dz", "link", "cover")}
+                                for s in wish_entry["songs"]]} if wish_entry else None)})
+        artist_list.append([ar["id"], ar["name"], len(ar["tracks"]), len(own), ar["fam"], picture, ar["plays"]])
+
+    # person pages
+    people_list = []
+    for p in people.values():
+        groups = []
+        for ak in sorted(p["credits"], key=lambda k: (albums[k]["year"] or 9999, albums[k]["title"])):
+            a = albums[ak]
+            items = [[tracks[tk]["title"], role, detail, tk] for tk, role, detail in p["credits"][ak]]
+            groups.append({"k": ak, "t": a["title"], "ar": a["artist"], "aid": a["artists"][0][0] if a["artists"] else None,
+                           "y": a["year"], "c": a["cover"], "x": a["accent"], "n": len(a["tracks"]), "items": items})
+        years = sorted(y for y in p["years"])
+        drift = []
+        for tk in sorted({tk for ak in p["credits"] for tk, _, _ in p["credits"][ak]},
+                         key=lambda tk: (albums[tracks[tk]["album"]]["year"] or 9999 if tracks[tk]["album"] else 9999,
+                                         tracks[tk]["album"] or "", tracks[tk]["disc"], tracks[tk]["no"])):
+            t = tracks[tk]
+            pt = points.get(tk)
+            if not pt:
+                continue
+            am = t["am"] or {}
+            f = am.get("feats") or {}
+            drift.append([round(pt[0], 3), round(pt[1], 3), round(pt[2], 3),
+                          albums[t["album"]]["year"] if t["album"] else 0,
+                          t["bpm"] or (int(round(am["tempo"])) if am.get("tempo") else 0), t["fam"],
+                          round(am.get("energy") or 0, 3), round(f.get("happy", 0), 3), round(f.get("sad", 0), 3),
+                          round(f.get("relaxed", 0), 3), tk])
+        collab = []
+        for q, c in p["collab"].most_common(24):
+            shared_albums = len(p["albums"] & people[q]["albums"])
+            collab.append([q, people[q]["name"], people[q]["roles"].most_common(1)[0][0], c, shared_albums,
+                           people[q].get("photo")])
+        write_json(out, "person/%s.json" % p["id"], {
+            "id": p["id"], "name": p["name"], "mb": p["mb"], "roles": p["roles"].most_common(),
+            "photo": p.get("photo"), "photoBy": p.get("photoBy"),
+            "tracks": len(p["tracks"]), "albums": len(p["albums"]), "years": [years[0], years[-1]] if years else [],
+            "byYear": [[y, dict(p["years"][y])] for y in years],
+            "artists": [[aid, artists[aid]["name"], c] for aid, c in p["artists"].most_common(40) if aid in artists],
+            "collab": collab, "credits": groups, "drift": drift})
+        top_role = p["roles"].most_common(1)[0][0]
+        people_list.append([p["id"], p["name"], top_role, ROLE_FAMILY.get(top_role, "production"),
+                            len(p["tracks"]), len(p["albums"]), [r for r, _ in p["roles"].most_common(4)],
+                            p.get("photo")])
+    people_list.sort(key=lambda r: (-r[4], r[1].lower()))
+    artist_list.sort(key=lambda r: (-r[2], r[1].lower()))
+
+    # wishlist page
+    wish_rows = []
+    for w in wish:
+        missing = [s for s in w["songs"] if not s["owned"]]
+        wish_rows.append({"name": w["name"], "artistId": w["artistId"], "verified": w["verified"],
+                          "picture": w["picture"], "owned": w["owned"], "missing": len(missing),
+                          "songs": [{k: s[k] for k in ("rank", "title", "album", "owned", "dz", "link", "cover")}
+                                    for s in w["songs"]]})
+    wish_rows.sort(key=lambda w: (-w["missing"], w["name"].lower()))
+    write_json(out, "wishlist.json", {"artists": wish_rows, "check": check})
+
+    # the index used by lists and search
+    album_index = []
+    for a in sorted(albums.values(), key=lambda a: -a["addedTs"]):
+        album_index.append([a["key"], a["title"], a["artist"], a["artists"][0][0] if a["artists"] else None, a["year"],
+                            a["cover"], a["md"], a["added"], a["fam"], a["accent"], len(a["tracks"])])
+    genre_count = Counter()
+    for t in tracks.values():
+        for g in t["genres"][:3]:
+            genre_count[g] += 1
+    write_json(out, "index.json", {
+        "albums": album_index, "artists": artist_list, "people": people_list,
+        "genres": [[g, c, family_of([g])] for g, c in genre_count.most_common(200)],
+        "families": [[n, col] for n, col, _ in FAMILIES]})
+
+    # sound map
+    if points:
+        keys = list(points)
+        art_ids, art_ix, gen_names, gen_ix = [], {}, [], {}
+
+        def ix(table, index, v):
+            if v not in index:
+                index[v] = len(table)
+                table.append(v)
+            return index[v]
+
+        today = datetime.now(timezone.utc).date()
+        aids, gens, lasts, years, bpms = [], [], [], [], []
+        for k in keys:
+            t = tracks[k]
+            a = albums.get(t["album"]) if t["album"] else None
+            who = [x[0] for x in t["artists"]] + [x[0] for x in (a["artists"] if a else [])]
+            aids.append(sorted({ix(art_ids, art_ix, w) for w in who}))
+            gens.append([ix(gen_names, gen_ix, g) for g in t["genres"][:3]])
+            days = -1
+            if t["last"]:
+                try:
+                    days = (today - datetime.strptime(t["last"], "%Y-%m-%d").date()).days
+                except ValueError:
+                    pass
+            lasts.append(days)
+            years.append(a["year"] if a else 0)
+            bpms.append(t["bpm"] or (int(round(t["am"]["tempo"])) if t["am"] and t["am"]["tempo"] else 0))
+        # wishlist ghosts: faint points at the centre of their artist's cluster
+        ghosts = []
+        for w in wish:
+            ai = art_ix.get(w["artistId"]) if w["artistId"] else None
+            if ai is None:
+                continue
+            mine = [points[k] for k, a in zip(keys, aids) if ai in a]
+            if not mine:
+                continue
+            cx, cy, cz = (sum(p[d] for p in mine) / len(mine) for d in range(3))
+            for j, sng in enumerate(s for s in w["songs"] if not s["owned"]):
+                h = int(hashlib.md5((w["name"] + sng["title"]).encode()).hexdigest(), 16)
+                ang, el, rad = (h % 628) / 100.0, ((h >> 10) % 314) / 100.0 - 1.57, 0.035 + ((h >> 20) % 50) / 1000.0
+                ghosts.append([round(cx + rad * math.cos(el) * math.cos(ang), 3), round(cy + rad * math.sin(el), 3),
+                               round(cz + rad * math.cos(el) * math.sin(ang), 3), sng["title"], w["name"], w["artistId"],
+                               sng["dz"], sng["rank"], sng["cover"]])
+        step = max(1, len(keys) // 2500)
+        write_json(out, "cloud.json", {"p": [[round(v, 3) for v in points[k]] + [tracks[k]["fam"]] for k in keys[::step]]})
+        write_json(out, "map.json", {
+            "ghosts": ghosts,
+            "ids": keys, "xyz": [v for k in keys for v in points[k]], "fam": [tracks[k]["fam"] for k in keys],
+            "plays": [tracks[k]["plays"] for k in keys], "album": [tracks[k]["album"] for k in keys],
+            "title": [tracks[k]["title"] for k in keys], "artist": [tracks[k]["artist"] for k in keys],
+            "year": years, "bpm": bpms, "last": lasts, "aids": aids, "artists": art_ids, "gen": gens, "genres": gen_names})
+
+    # connections between artists and people
+    set_status(step="Connections")
+    write_json(out, "graph.json", build_graph(tracks, albums, artists, people))
+
+    # home
+    n_tracks = len(tracks)
+    pct = lambda n: round(100.0 * n / n_tracks, 1) if n_tracks else 0
+    missing_songs = []
+    for w in wish:
+        for s in w["songs"]:
+            if not s["owned"]:
+                missing_songs.append({"artist": w["name"], "artistId": w["artistId"], "title": s["title"],
+                                      "rank": s["rank"], "dz": s["dz"], "link": s["link"], "cover": s["cover"],
+                                      "owned": w["owned"]})
+    missing_songs.sort(key=lambda s: (s["rank"], -s["owned"]))
+    fam_count = Counter(t["fam"] for t in tracks.values())
+    write_json(out, "home.json", {
+        "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "version": VERSION,
+        "counts": {"albums": len(albums), "tracks": n_tracks,
+                   "hours": round(sum(t["len"] for t in tracks.values()) / 3600, 1),
+                   "artists": len(artist_list), "people": len(people), "missing": len(missing_songs),
+                   "analyzed": len(vec_ids), "plays": sum(t["plays"] for t in tracks.values())},
+        "recent": [album_row(r[0]) for r in album_index[:18]],
+        "people": [[r[0], r[1], r[2], r[4], r[7]] for r in people_list[:18]],
+        "families": [[FAMILIES[i][0], FAMILIES[i][1], fam_count.get(i, 0)] for i in range(len(FAMILIES))],
+        "genres": [[g, c, family_of([g])] for g, c in genre_count.most_common(12)],
+        "wishlist": missing_songs[:10],
+        "health": {
+            "credits": pct(sum(1 for t in tracks.values() if t["credits"])),
+            "bpm": pct(sum(1 for t in tracks.values() if t["bpm"])),
+            "genres": pct(sum(1 for t in tracks.values() if t["genres"])),
+            "analyzed": pct(len(vec_ids)),
+            "covers": round(100.0 * sum(1 for a in albums.values() if a["cover"]) / len(albums), 1) if albums else 0,
+            "navidrome": pct(len(nd_to_track)),
+        },
+        "map": bool(points)})
+
+    # listening stats
+    match = library_match(tracks, albums, artists)
+    with open(MATCH_FILE + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(match, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(MATCH_FILE + ".tmp", MATCH_FILE)
+    with LISTENS_LOCK:
+        write_stats(out, match)
+
+    old = DATA_DIR + ".old"
+    with DATA_LOCK:
+        shutil.rmtree(old, ignore_errors=True)
+        if os.path.exists(DATA_DIR):
+            os.rename(DATA_DIR, old)
+        os.rename(out, DATA_DIR)
+    shutil.rmtree(old, ignore_errors=True)
+    for f in list(STALE):
+        if f.endswith(".webp") and "/" not in f:
+            try:
+                os.remove(os.path.join(COVER_DIR, f))
+            except OSError:
+                pass
+    STALE.clear()
+    with open(CACHE_FILE + ".tmp", "w") as f:
+        json.dump(cache, f)
+    os.replace(CACHE_FILE + ".tmp", CACHE_FILE)
+    set_status(counts={"albums": len(albums), "tracks": n_tracks, "artists": len(artist_list),
+                       "people": len(people), "analyzed": len(vec_ids)})
+
+
+# ---------------------------------------------------------------- web
+
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+         ".json": "application/json; charset=utf-8", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg",
+         ".svg": "image/svg+xml", ".ttf": "font/ttf", ".otf": "font/otf", ".woff": "font/woff", ".woff2": "font/woff2",
+         ".ico": "image/x-icon"}
+CSP = ("default-src 'self'; img-src 'self' data:; media-src 'self' https://*.dzcdn.net; "
+       "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; "
+       "font-src 'self'; base-uri 'self'; frame-ancestors 'self'")
+_previews = {}
+
+
+def safe_join(base, rel):
+    rel = urllib.parse.unquote(rel).lstrip("/")
+    path = os.path.realpath(os.path.join(base, rel))
+    if path != os.path.realpath(base) and not path.startswith(os.path.realpath(base) + os.sep):
+        return None
+    return path
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Atlas/" + VERSION
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def route(self):
+        p = urllib.parse.urlsplit(self.path)
+        path = p.path
+        if path == "/atlas" or path.startswith("/atlas/"):
+            path = path[6:] or "/"
+        return path, urllib.parse.parse_qs(p.query)
+
+    def send(self, code, body, ctype="application/json; charset=utf-8", cache="no-cache", extra=None):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def file(self, base, rel, cache):
+        path = safe_join(base, rel)
+        if not path or not os.path.isfile(path):
+            return self.send(404, '{"error":"not found"}')
+        etag = '"%x-%x"' % (int(os.path.getmtime(path)), os.path.getsize(path))
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.end_headers()
+            return
+        with open(path, "rb") as f:
+            body = f.read()
+        self.send(200, body, TYPES.get(os.path.splitext(path)[1].lower(), "application/octet-stream"), cache, {"ETag": etag})
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        path, q = self.route()
+        try:
+            if path == "/v5" or urllib.parse.urlsplit(self.path).path == "/atlas":
+                self.send_response(301)
+                self.send_header("Location", "/atlas/v5/" if path == "/v5" else "/atlas/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            old = path.startswith("/v5/")
+            if old:
+                path = path[3:]
+                if not path.startswith(("/data/", "/covers/", "/fonts/", "/api/")):
+                    return self.file(APP_DIR, "index.html" if path == "/" else path, "no-cache")
+            app = APP6_DIR if os.path.isfile(os.path.join(APP6_DIR, "index.html")) else APP_DIR
+            if path in ("/", "/index.html"):
+                return self.file(app, "index.html", "no-cache")
+            if path == "/api/lib":
+                code, body, extra = api_lib("gzip" in (self.headers.get("Accept-Encoding") or ""))
+                return self.send(code, body, cache="no-cache", extra=extra)
+            if path.startswith("/data/"):
+                return self.file(DATA_DIR, path[6:], "no-cache")
+            if path.startswith("/covers/"):
+                return self.file(COVER_DIR, path[8:], "public, max-age=604800")
+            if path.startswith("/fonts/"):
+                for d in [os.path.join(APP6_DIR, "fonts")] + FONT_DIRS:
+                    p = safe_join(d, path[7:])
+                    if p and os.path.isfile(p):
+                        return self.file(d, path[7:], "public, max-age=2592000")
+                return self.send(404, '{"error":"no font"}')
+            if path == "/api/status":
+                return self.send(200, json.dumps(STATUS))
+            if path == "/api/settings":
+                return self.send(200, json.dumps({"listenbrainz": settings().get("listenbrainz") or ""}))
+            if path == "/api/wants":
+                return self.send(200, json.dumps(wants_view(), ensure_ascii=False))
+            if path == "/api/preview":
+                return self.preview((q.get("id") or [""])[0])
+            if path == "/api/lyrics" or path.startswith("/api/lyrics/"):
+                code, body = (api_lyrics_have() if path == "/api/lyrics" else api_lyrics_search(q) if path == "/api/lyrics/search"
+                              else api_lyrics_one(path[len("/api/lyrics/"):]))
+                return self.send(code, json.dumps(body, ensure_ascii=False), cache="private, max-age=60" if code == 200 else "no-cache")
+            if path.startswith("/api/lineage/"):
+                code, body = api_lineage(path[len("/api/lineage/"):].lower())
+                return self.send(code, json.dumps(body, ensure_ascii=False), cache="private, max-age=600" if code == 200 and not body.get("refreshing") else "no-cache")
+            if path.startswith("/api/mb/artist/") and path.endswith("/albums"):
+                code, body = api_mb_discography(path[len("/api/mb/artist/"):-len("/albums")].lower())
+                return self.send(code, json.dumps(body, ensure_ascii=False), cache="private, max-age=300" if code == 200 else "no-cache")
+            if path == "/api/mb/search":
+                code, body = api_mb_search(q)
+                return self.send(code, json.dumps(body, ensure_ascii=False), cache="private, max-age=300" if code == 200 else "no-cache")
+            if path.startswith("/api/caa/"):
+                return self.caa(path[9:].lower())
+            if path in ("/api/ego", "/api/path"):
+                code, body = (api_ego if path == "/api/ego" else api_path)(q)
+                return self.send(code, json.dumps(body, ensure_ascii=False))
+            return self.file(app, path, "no-cache")
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def caa(self, mbid):
+        if not is_uuid(mbid):
+            return self.send(404, '{"error":"not found"}')
+        try:
+            got = caa_front(mbid)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            log("cover art archive failed", mbid, e)
+            return self.send(502, '{"error":"Cover Art Archive didn\'t answer"}')
+        if not got:
+            return self.send(404, '{"error":"no cover"}', cache="public, max-age=86400")
+        return self.send(200, got[0], got[1], "public, max-age=2592000")
+
+    def same_site(self):
+        """A request from an Atlas or Doctor page on this same site, or from no browser at all (Doctor's own calls)."""
+        sfs = self.headers.get("Sec-Fetch-Site")
+        if sfs:
+            return sfs in ("same-origin", "none")
+        origin = self.headers.get("Origin")
+        return not origin or urllib.parse.urlsplit(origin).netloc in (self.headers.get("Host", ""),
+                                                                      self.headers.get("X-Forwarded-Host", ""))
+
+    def do_POST(self):
+        path, _ = self.route()
+        if not self.same_site():
+            return self.send(403, '{"error":"wrong origin"}')
+        if path == "/api/settings":
+            return self.save_settings()
+        if path == "/api/wants":
+            return self.save_wants()
+        if path == "/api/rebuild":
+            if STATUS.get("state") == "building":
+                return self.send(409, '{"ok":false,"reason":"already building"}')
+            threading.Thread(target=build, daemon=True).start()
+            return self.send(202, '{"ok":true}')
+        self.send(404, '{"error":"not found"}')
+
+    def save_wants(self):
+        """Add to or take from your own wishlist. Atlas pages and Library Doctor both call this."""
+        try:
+            n = min(int(self.headers.get("Content-Length") or 0), 8192)
+            body = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError
+        except (ValueError, OSError):
+            return self.send(400, '{"error":"bad request"}')
+        action = text(body.get("action")).strip().lower()
+        try:
+            if action == "add":
+                item, already = wants_add(body)
+                if not already:
+                    DC_KICK.set()
+                item = dict(item)
+                item.pop("dc", None)
+                return self.send(200, json.dumps({"ok": True, "already": already, "item": item}, ensure_ascii=False))
+            if action == "remove":
+                return self.send(200, json.dumps({"ok": True, "removed": wants_remove(body)}))
+            if action == "retry":
+                return self.send(200, json.dumps({"ok": True, "msg": wants_retry(body)}, ensure_ascii=False))
+        except urllib.error.HTTPError as e:
+            return self.send(502, json.dumps({"error": "deepcrate answered %d" % e.code}))
+        except (urllib.error.URLError, TimeoutError):
+            return self.send(502, json.dumps({"error": "deepcrate didn't answer"}))
+        except ValueError as e:
+            return self.send(400, json.dumps({"error": str(e)}))
+        except OSError as e:
+            log("wants: couldn't save", e)
+            return self.send(500, json.dumps({"error": "Couldn't save the wishlist file."}))
+        return self.send(400, '{"error":"action must be add, remove or retry"}')
+
+    def save_settings(self):
+        """Set (or clear) the ListenBrainz username the Stats page reads."""
+        try:
+            n = min(int(self.headers.get("Content-Length") or 0), 4096)
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except (ValueError, OSError):
+            return self.send(400, '{"error":"bad request"}')
+        user = text(body.get("listenbrainz")).strip()
+        s = settings()
+        if not user:
+            s["listenbrainz"] = ""
+            save_settings(s)
+            return self.send(200, '{"ok":true}')
+        if len(user) > 64 or re.search(r"[/?#\\\x00-\x1f]", user):
+            return self.send(400, json.dumps({"error": "That doesn't look like a ListenBrainz username."}))
+        try:
+            count = lb_count(user)
+        except urllib.error.HTTPError as e:
+            msg = "No ListenBrainz user by that name." if e.code == 404 else "ListenBrainz answered %d." % e.code
+            return self.send(404 if e.code == 404 else 502, json.dumps({"error": msg}))
+        except Exception:
+            return self.send(502, json.dumps({"error": "Couldn't reach ListenBrainz. Try again in a minute."}))
+        s["listenbrainz"] = user
+        save_settings(s)
+        STATUS["listens"] = {"state": "syncing", "user": user}
+        threading.Thread(target=refresh_listens, daemon=True).start()
+        return self.send(200, json.dumps({"ok": True, "count": count}))
+
+    def preview(self, dz):
+        """A fresh 30-second Deezer preview link (they expire), cached for an hour."""
+        if not dz.isdigit():
+            return self.send(400, '{"error":"bad id"}')
+        hit = _previews.get(dz)
+        if not hit or hit[1] < time.time():
+            try:
+                data = json.loads(http_get("https://api.deezer.com/track/" + dz, timeout=10))
+                url = data.get("preview") or ""
+            except Exception:
+                url = ""
+            hit = (url, time.time() + 3600)
+            _previews[dz] = hit
+        if not hit[0].startswith("https://"):
+            return self.send(404, '{"error":"no preview"}')
+        self.send(302, b"", "text/plain", "no-store", {"Location": hit[0]})
+
+
+def scheduler():
+    if not os.path.exists(os.path.join(DATA_DIR, "home.json")):
+        build()
+    while True:
+        hh, mm = (int(x) for x in BUILD_AT_UTC.split(":"))
+        now = datetime.now(timezone.utc)
+        nxt = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if nxt <= now:
+            nxt = nxt.fromtimestamp(nxt.timestamp() + 86400, timezone.utc)
+        time.sleep(max(30, (nxt - now).total_seconds()))
+        build()
+
+
+def serve():
+    os.makedirs(HOME, exist_ok=True)
+    refresh_ua()
+    prev = load_json(STATUS_FILE, {})
+    if prev.get("finished"):
+        STATUS["finished"] = prev["finished"]
+    STATUS["state"] = "idle"
+    threading.Thread(target=scheduler, daemon=True).start()
+    threading.Thread(target=listens_loop, daemon=True).start()
+    threading.Thread(target=lib_warmer, daemon=True).start()
+    threading.Thread(target=dc_loop, daemon=True).start()
+    httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    httpd.daemon_threads = True
+    log("Atlas %s listening on 127.0.0.1:%d, nightly build at %s UTC · User-Agent %s" % (VERSION, PORT, BUILD_AT_UTC, UA))
+    httpd.serve_forever()
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "serve"
+    if cmd == "build":
+        refresh_ua()
+        sys.exit(0 if build() else 1)
+    serve()

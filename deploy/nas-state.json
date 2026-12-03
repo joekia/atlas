@@ -1,0 +1,106 @@
+{
+  "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
+  "release": "contact1",
+  "installed": "2026-12-03",
+  "versions": {
+    "atlas_server": "0.6.7",
+    "atlas_app": "0.6.9",
+    "doctor": "2.9",
+    "inbox": "2.8.2",
+    "intake": "2.3"
+  },
+  "files": {
+    "scripts/atlas.py": "dea48d8be2ef4790500ebcfbf8b8e7861c5aa53df70d3a38f8fb87a13e36e2a6",
+    "scripts/library_doctor.py": "0bd88bdb3bc59f290310a857fc1d379ec0457693252a1d03f9b88b03df8fbafa",
+    "scripts/doctor_inbox.py": "1a6b84e9b40fee4d2865689280c83ffe7640fcc4445b24552f16be60a3f45ee9",
+    "scripts/doctor_intake.py": "d53033e5aeec95c6122350012bd69947330cb9081db796e6433cb887fead2d5e",
+    "scripts/atlas_beets.py": "12a4893a7de881af6b90170c2a9f8d98d301e8965458776962254a9a1c75fe45"
+  },
+  "app": "d595a8ddbfe4f74ce38553afc24978c4fbeb9cc81b098698823a0ed67de44545",
+  "history": [
+    {
+      "release": "doctor-2.0",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "doctor-2.1",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "doctor-2.2",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "doctor-2.2.1",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "wish-0.5.2",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas06-step1",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas06-step2",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas06-step3",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas061",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas062",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas063",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "deepcrate1",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas064",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas065",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas066",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas067",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas067b",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "lyrics1",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas068",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "safety1",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "contact1",
+      "how": "hand-built package (before this repo)"
+    }
+  ]
+}
