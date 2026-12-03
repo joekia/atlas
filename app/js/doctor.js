@@ -361,12 +361,12 @@
         ${A.live ? `<div class="dupe__acts">${x.gain ? `<button class="btn ${x.keep ? '' : 'btn--soft'} btn--sm" type="button" data-act="dupe-merge" data-g="${g.key}" data-side="${j}">Merge into this one (+${x.gain} ${x.gain === 1 ? 'song' : 'songs'})</button><button class="btn btn--ghost btn--sm" type="button" data-act="dupe-keep" data-g="${g.key}" data-side="${j}">Keep only this one</button>`
           : `<button class="btn ${x.keep ? '' : 'btn--soft'} btn--sm" type="button" data-act="dupe-keep" data-g="${g.key}" data-side="${j}">Keep this one</button>`}</div>`
           : `<button class="btn ${x.keep ? '' : 'btn--soft'} btn--sm" type="button" data-act="dupe-keep" data-g="${g.key}" data-side="${j}">Keep this one</button>`}</div>`).join('')}</div>
-      <div class="dupe__foot"><p class="small muted">Why Doctor matched them: ${g.why.join(', ').toLowerCase()}. ${A.live ? 'Merge moves the songs only the other copy has into the one you keep. ' : ''}${g.albums.length > 2 ? 'The other copies go' : 'The other copy goes'} to the trash, not away for good.</p>
+      <div class="dupe__foot"><p class="small muted">Why Doctor matched them: ${g.why.join(', ').toLowerCase()}. ${A.live ? (g.albums.some((x) => x.gain) ? 'Merge moves the songs only the other copy has into the one you keep. ' : `These are different editions (${g.albums.map((x) => x.tracks).join(' and ')} songs), so their tracks don’t line up one for one and Doctor won’t merge them. Keep one or keep ${g.albums.length > 2 ? 'all' : 'both'}. `) : ''}${g.albums.length > 2 ? 'The other copies go' : 'The other copy goes'} to the trash, not away for good.</p>
         ${A.live ? `<button class="btn btn--ghost btn--sm" type="button" data-act="dupe-both" data-g="${g.key}">They’re different, keep ${g.albums.length > 2 ? 'all' : 'both'}</button>` : ''}</div>`;
   }
   function dupes() {
     const open = D.dupes.filter((g) => isOpen('dupe:' + g.key) && !fine.has((g.albums.find((a) => a.keep && a.album) || g.albums.find((a) => a.album))?.album));
-    return group('Duplicate albums', A.live ? 'Two copies of the same album. Merge them into one, keep one, or keep both.' : 'Two copies of the same album. Keep one; the other goes to the trash.',
+    return group('Duplicate albums', A.live ? 'Two copies of the same album. Keep one or keep both. When they’re the same edition, Doctor can also merge them into one.' : 'Two copies of the same album. Keep one; the other goes to the trash.',
       (A.live && open.length > 1 ? `<div class="row" style="margin-bottom:16px"><button class="btn btn--soft btn--sm" type="button" data-act="dupe-all">Do all ${open.length} of Doctor’s suggestions</button><span class="small muted">Keeps the copy marked as Doctor’s pick in each, merging in what it’s missing.</span></div>` : '')
       + (open.length ? open.map((g, i) => `<div class="card card--flat" style="margin-bottom:16px">${dupeCard(g, i)}</div>`).join('') : allClear('No duplicate albums.')));
   }
