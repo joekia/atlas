@@ -25,7 +25,7 @@ bad = 0
 
 
 def step(title):
-    print("\n== " + title)
+    print("\n== " + title, flush=True)
 
 
 step("Python compiles")
@@ -59,12 +59,12 @@ if py12:
     compile_with(py12, nas_code)
     print("  done (server and doctor checked with %s)" % py12)
 else:
-    print("  server/ and doctor/ skipped: they need Python 3.12 or newer (brew install python@3.12). The installer still checks them inside the containers.")
+    print("  server/ and doctor/ skipped: they need Python 3.12 or newer (brew install python@3.12; on the NAS: bash tools/nas-check.sh). The installer still checks them inside the containers.")
 
 step("JavaScript parses")
 node = shutil.which("node")
 if not node:
-    print("  skipped: node isn't installed (brew install node, or ask Claude to check another way)")
+    print("  skipped: node isn't installed (brew install node; on the NAS: bash tools/nas-check.sh)")
 else:
     for f in sorted(glob.glob(os.path.join(ROOT, "app", "js", "*.js"))):
         r = subprocess.run([node, "--check", f], capture_output=True, text=True)

@@ -1,6 +1,6 @@
 """Library Doctor intake gate (2.2.1).
 
-slskd's to-beets.sh hook drops every finished download in INTAKE instead of the beets Review inbox. This module waits
+slskd's to-beets.sh hook drops every finished download in INTAKE instead of the Inbox (REVIEW, /music/review). This module waits
 for each folder to settle, decodes every audio file start to finish, and checks each FLAC against the audio
 fingerprint (MD5) stored inside it. Clean folders move on to REVIEW; anything damaged is moved to HOLD and listed on
 Doctor's Intake page, where Joey can let it through, check it again, or trash it.
@@ -24,13 +24,12 @@ import subprocess
 import threading
 import time
 import traceback
-from urllib.parse import quote
 
 INTAKE = os.environ.get("DOCTOR_INTAKE", "/music/intake")
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 HOLD = os.environ.get("DOCTOR_QUARANTINE", "/music/quarantine")
 SETTLE = int(os.environ.get("DOCTOR_INTAKE_SETTLE", "90"))
-INTAKE_VERSION = "2.3"
+INTAKE_VERSION = "2.4"
 POLL = 20
 KEEP_PASSED = 150
 LOSSLESS_TYPES = {"FLAC", "WAVE", "AIFF", "WAVPACK", "MONKEYSAUDIO", "TRUEAUDIO", "DSF", "DSDIFF"}
@@ -166,6 +165,13 @@ def check_file(path):
         if same is True:
             return "ok", "Matches its stored checksum" + (f"; {detail}" if detail else "")
     return "ok", detail
+
+
+def where_to(to):
+    """Where a passed download went, in the app's words. Records keep the folder's name ("Review")."""
+    if "let it through" in to:
+        return "Inbox (you let it through)"
+    return "stayed in the Inbox" if to.startswith("stayed") else "Inbox" if to else ""
 
 
 def tag_names(files):
@@ -401,7 +407,7 @@ def action(f):
         for e in items:
             _st["queue"].append((os.path.join(REVIEW, e), "review", None))
         _st["kick"].set()
-        return f"Checking {len(items)} thing{'s' if len(items) != 1 else ''} in Review. Damaged ones move here; clean ones stay put."
+        return f"Checking {len(items)} thing{'s' if len(items) != 1 else ''} in the Inbox. Damaged ones move here; clean ones stay put."
     rec = d["held"].get(f.get("id", ""))
     if not rec:
         return "That download isn't held any more."
@@ -411,7 +417,7 @@ def action(f):
             return "The folder is gone from quarantine."
         _st["queue"].append((path, "held", rec["id"]))
         _st["kick"].set()
-        return f"Checking {rec['name']} again. If it's clean now it moves to Review."
+        return f"Checking {rec['name']} again. If it's clean now it moves to the Inbox."
     with _st["move"]:
         if op == "intake_release":
             dest = os.path.join(REVIEW, rec["name"])
@@ -425,7 +431,7 @@ def action(f):
                 d["passed"].insert(0, rec)
                 del d["passed"][KEEP_PASSED:]
             save()
-            return f"Moved {rec['name']} to the Review inbox."
+            return f"Moved {rec['name']} to the Inbox."
         if op == "intake_trash":
             if os.path.exists(path):
                 batch = D().new_batch("download " + rec["name"])
@@ -473,7 +479,7 @@ def view(r):
 and checks every FLAC against the checksum stored inside it. Clean albums move on to your beets Review inbox; damaged ones are held
 in <code>{esc(HOLD)}</code> so they never reach beets.</p>
 <div class="panel hl"><div><div class="lbl">Intake gate</div>{status}{extra}</div>
-{btn('intake_scan_review', 'Check the Review inbox too', '', 'Check everything already in the Review inbox? Damaged albums move here; clean ones stay where they are. Avoid this while an import is running.')}</div>
+{btn('intake_scan_review', 'Check the Inbox too', '', 'Check everything already in the Inbox? Damaged albums move here; clean ones stay where they are. Avoid this while an import is running.')}</div>
 <div class="tiles" style="margin-top:12px">{tile_html}</div>"""]
     out.append(f"<h2>Held <span class='cnt'>{len(held)}</span></h2>")
     if held:
@@ -483,18 +489,18 @@ in <code>{esc(HOLD)}</code> so they never reach beets.</p>
             more = f"<p class='why'>+{len(bad) - 30} more</p>" if len(bad) > 30 else ""
             search = " ".join(s for s in (x.get("artist"), x.get("album")) if s) or x["name"]
             title = f"{x['artist']} — {x['album']}" if x.get("artist") and x.get("album") else x["name"]
-            src = {"slskd": "from slskd", "review": "from the Review inbox", "held": "checked again"}.get(x["from"], "")
+            src = {"slskd": "from slskd", "review": "from the Inbox", "held": "checked again"}.get(x["from"], "")
             out.append(f"""<div class="group"><div class="ghead"><div><div class="t">{esc(title)}</div>
 <div class="why">{x['bad']} of {x['total']} files damaged · held {esc(when(x['when']))} {esc(src)} · folder <code>{esc(x.get('path', ''))}</code></div></div>
 <div class="row">{copy_btn(search)}{Dm.want_btn('Add to wishlist', Dm.on_wishlist(x.get('artist'), x.get('album')), id=x['id']) if hasattr(Dm, 'want_btn') and x.get('artist') and x.get('album') else ''}
 {btn('intake_recheck', 'Check again', '', id=x['id'])}
-{btn('intake_release', 'Let it through', '', 'Send this to the Review inbox even though some files are damaged?', id=x['id'])}
+{btn('intake_release', 'Let it through', '', 'Send this to the Inbox even though some files are damaged?', id=x['id'])}
 {btn('intake_trash', 'Trash', 'danger', 'Move this download to trash?', id=x['id'])}</div></div>
 <table><tr><th>File</th><th>Problem</th></tr>{rows}</table>{more}</div>""")
     else:
         out.append('<div class="empty">Nothing held. Every download so far was clean.</div>')
     if d["passed"]:
-        rows = "".join(f"<tr><td>{esc(x['name'])}</td><td>{x['total']}</td><td>{esc(x.get('to', ''))}</td><td>{esc(when(x['when']))}</td></tr>"
+        rows = "".join(f"<tr><td>{esc(x['name'])}</td><td>{x['total']}</td><td>{esc(where_to(x.get('to', '')))}</td><td>{esc(when(x['when']))}</td></tr>"
                        for x in d["passed"][:40])
         out.append(f"<h2>Recently passed</h2><div class='panel'><table><tr><th>Download</th><th>Files</th><th>Went to</th><th>When</th></tr>{rows}</table></div>")
     return "".join(out)

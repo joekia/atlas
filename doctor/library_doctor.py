@@ -19,7 +19,6 @@ import re
 import secrets
 import shutil
 import subprocess
-import sys
 import tempfile
 import hashlib
 import threading
@@ -42,9 +41,6 @@ import doctor_inbox as inbox  # noqa: E402
 AUDIO = {".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".aif", ".aiff",
          ".alac", ".wv", ".ape", ".dsf", ".dff", ".wma"}
 LOSSLESS = {"FLAC", "ALAC", "WAV", "AIFF", "WAVPACK", "APE", "DSF", "DFF"}
-CLUTTER = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".lrc", ".txt", ".nfo", ".cue",
-           ".log", ".m3u", ".m3u8", ".sfv", ".md5", ".accurip", ".pdf", ".url", ".ini", ".db",
-           ".ds_store", ".json"}
 COVER_NAMES = ("cover", "folder", "front", "album")
 
 PORT = int(os.environ.get("DOCTOR_PORT", "8020"))
@@ -1963,13 +1959,6 @@ def do_action(f):
     if op == "file_ok":
         ids = [x for x in (f.get("ids") or "").split(",") if x.strip().isdigit()]
         return mark_files_fine(ids, r) if ids else "Nothing to mark."
-    if op == "health_ignore":
-        keys = load_ignore()
-        for k in (f.get("kinds") or "").split(","):
-            if k:
-                keys.add(f"health:{int(f['aid'])}:{k}")
-        save_ignore(keys)
-        return "OK, I won't flag those on this album again."
     if op in ("cover_add", "cover_replace"):
         return cover_add(f["aid"], replace=op == "cover_replace")
     if op in ("beets_preview", "beets_apply"):
@@ -2134,7 +2123,7 @@ def album_card(a, keep=False, shared_dir=False, gives=0):
         q.append(f"{a['bitdepth']}-bit")
     if a["samplerate"]:
         q.append(f"{a['samplerate'] / 1000:g} kHz")
-    status = (f'<span class="badge b-keep">Suggested keep</span>' if keep else "")
+    status = ('<span class="badge b-keep">Suggested keep</span>' if keep else "")
     if a["missing_tracks"] or a["missing_discs"]:
         n = len(a["missing_tracks"])
         status += f' <span class="badge b-warn">{n} track{"s" if n != 1 else ""} missing</span>'
@@ -2786,7 +2775,7 @@ def report_strip(a, found):
         return f"""<div class="panel strip"><div><div class="lbl">Nightly check found</div><ul class="found">{lines}</ul></div>
 <div class="row"><a class="btnlink" href="{BASE}/report?album={aid}">Add to backlog</a>
 {want_btn('Get a clean copy', on_wishlist(aid=aid), aid=aid)}
-{btn('health_ignore', "It's fine", '', 'Stop flagging these problems on this album?', aid=aid, kinds=','.join(f[0] for f in found))}</div></div>"""
+{btn('album_fine', "It's fine", '', 'Stop flagging this album? A clean copy on the wishlist comes off it too.', aid=aid)}</div></div>"""
     return f"""<div class="row" style="margin-top:10px"><a class="btnlink" href="{BASE}/report?album={aid}">Report a problem</a></div>"""
 
 

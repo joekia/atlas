@@ -34,7 +34,7 @@ import threading
 import time
 import traceback
 
-INBOX_VERSION = "2.8.2"
+INBOX_VERSION = "2.8.3"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -117,7 +117,7 @@ def folder_sig(path):
 
 
 def entries():
-    """Everything in the Review inbox, cached for a few seconds."""
+    """Everything in the Inbox (/music/review), cached for a few seconds."""
     at, cached = _st["list"]
     if cached is not None and now() - at < 4:
         return cached

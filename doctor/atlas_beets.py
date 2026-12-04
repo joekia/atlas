@@ -408,7 +408,6 @@ def cmd_lookup(a):
                 "missing": sum(1 for r in rows if r["file"] is None),
                 "dups": duplicates(lib, m.info, mbid=getattr(m.info, "album_id", None)),
             })
-        rel = os.path.relpath(text(task.toppath) if getattr(task, "toppath", None) else path, path)
         first_dir = os.path.dirname(text(items[0].path)) if items else path
         albums.append({
             "n": len(albums), "dir": os.path.relpath(first_dir, path) if first_dir != path else ".",

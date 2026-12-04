@@ -32,7 +32,6 @@
     return [start, lo];
   };
   A.listenArtist = (i) => (L.ti[i] >= 0 ? db.tracks[L.ti[i]].artist : L.outside[L.to[i]].artist);
-  A.listenTitle = (i) => (L.ti[i] >= 0 ? db.tracks[L.ti[i]].title : L.outside[L.to[i]].title);
   A.topThisWeek = () => {
     const [a, b] = A.listenRange(S.now - 7 * DAY, S.now + 1), c = new Map();
     for (let i = a; i < b; i++) if (L.ti[i] >= 0) c.set(L.ti[i], (c.get(L.ti[i]) || 0) + 1);

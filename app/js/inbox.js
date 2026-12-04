@@ -85,7 +85,7 @@
       <a href="#inbox-${it.key}" class="ibx__art" tabindex="-1" aria-hidden="true">${coverOf(b, it.name)}</a>
       <div class="drow__t"><b><a href="#inbox-${it.key}">${title}</a></b>
         <span>${b && !b.none && b.year ? b.year + ' · ' : ''}${it.files} file${it.files === 1 ? '' : 's'} · ${human(it.size)}${it.quality ? ' · ' + esc(qual(it.quality)) : ''}</span>
-        <span class="ibx__folder" title="Folder in the Review inbox">${esc(it.name)}</span>
+        <span class="ibx__folder" title="Folder in the Inbox (/music/review)">${esc(it.name)}</span>
         <div class="drow__pills">${b && !b.none ? pctBadge(b.pct) : ''}<span class="pill pill--${tone}">${it.looking ? '<span class="ibx__spin" aria-hidden="true"></span>' : ''}${label}</span>${why ? `<span class="pill">${why}</span>` : ''}${it.albums > 1 ? `<span class="pill">${it.albums} albums in this folder</span>` : ''}</div>
         ${jobLine(it.job)}</div>
       <div class="drow__acts">${busy ? '' : it.state === 'ready' ? `<button class="btn btn--sm" type="button" data-act="import-best" data-key="${it.key}">${ICON.in} Import</button>` : `<a class="btn btn--sm" href="#inbox-${it.key}">Review</a>`}

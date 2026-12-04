@@ -17,7 +17,6 @@ Standard library only; runs on macOS's Python 3.9.
 """
 import argparse
 import datetime
-import io
 import json
 import os
 import re

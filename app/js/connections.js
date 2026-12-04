@@ -25,8 +25,6 @@
     }
     return { list, total: all.length, key };
   }
-  // room between two people: their faces, their names underneath, and clear air around both
-  const GAP = (a, b) => (a.d + b.d) / 2 * 1.4 + 100;
   function computeLayout(focusId) {
     const pick = pickPeople(focusId);
     if (layouts[pick.key]) return layouts[pick.key];
@@ -201,7 +199,6 @@
         const ei = 1 - Math.pow(1 - intro, 3), z = cam.z, cx = W / 2, cy = cy0();
         base.x = cam.x; base.y = cam.y; base.z = z;
         host.style.transform = ''; canvas.style.transform = '';
-        const restyle = n0 !== styleGen || intro < 1;
         for (const n of nodes) {
           const X = cx + (n.x - cam.x) * z, Y = cy + (n.y - cam.y) * z, s = (n.d * z) / 72, half = 64 * s + 24 + PAD;
           n.X = X; n.Y = Y;

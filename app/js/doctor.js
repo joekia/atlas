@@ -77,7 +77,6 @@
   };
   const OTHER = { order: 'Track numbers are off', ndorder: 'Navidrome plays it in a different order', split: 'Shows as more than one album',
     ndmissing: 'Not in Navidrome yet' };
-  A.REPORT_KINDS = KINDS;
 
   function albumIssues() {
     const out = [];
@@ -374,7 +373,9 @@
     const h = held.map((x) => `<article class="card card--flat" style="padding:24px"><div class="spread"><div><b style="font-size:1.125rem;font-weight:500">${esc(x.name)}</b><p class="small muted">From ${x.from} ${A.when(x.when)} · ${x.bad} of ${x.total} files failed</p></div><span class="pill pill--warn">Held</span></div>
       <ul class="files" style="margin-top:16px">${x.files.map(([f, why]) => `<li><b>${esc(f)}</b><span>${esc(why)}</span></li>`).join('')}</ul>
       <div class="acts" style="margin-top:18px"><button class="btn btn--sm" type="button" data-act="held-clean" data-id="${x.id}">Get a clean copy</button><button class="btn btn--soft btn--sm" type="button" data-act="held-keep" data-id="${x.id}">Keep anyway</button><button class="btn btn--bad btn--sm" type="button" data-act="held-trash" data-id="${x.id}">Move to trash</button></div></article>`).join('');
-    const passed = D.intake.passed.map((p) => plainRow(esc(p.name), `${p.total} files passed · sent to ${p.to} ${A.when(p.when)}`, '', '<span class="pill pill--ok">Passed</span>')).join('');
+    // Doctor's records name the folder (Review); the app calls it the Inbox.
+    const went = (to) => (/let it through/.test(to) ? 'you let it into the Inbox' : /^stayed/.test(to) ? 'stayed in the Inbox' : 'went to the Inbox');
+    const passed = D.intake.passed.map((p) => plainRow(esc(p.name), `${p.total} files passed · ${went(p.to || '')} ${A.when(p.when)}`, '', '<span class="pill pill--ok">Passed</span>')).join('');
     return group('Held for a look', `${esc(D.intake.status)} Downloads that fail the check wait here instead of reaching the library.`, held.length ? `<div class="dlist">${h}</div>` : allClear('No downloads held.'))
       + group('Passed lately', 'These went on to beets.', `<div class="dlist">${passed}</div>`);
   }
@@ -435,7 +436,7 @@
       `${A.live ? `<button class="btn btn--soft btn--sm" type="button" data-copy="${esc(o.path)}">Copy the path</button>` : `<button class="btn btn--sm" type="button" data-act="orph-import" data-i="${i}">Import with beets</button>`}<button class="btn btn--bad btn--sm" type="button" data-act="orph-trash" data-i="${i}">Move to trash</button>`) : '').join('');
     const left = D.leftovers.map((l, i) => isOpen('left:' + i) ? plainRow(esc(l.path.split('/').pop()), `<span class="mono">${esc(l.path)}</span> · only ${l.files.join(', ')} left`,
       `<button class="btn btn--bad btn--sm" type="button" data-act="left-trash" data-i="${i}">Move to trash</button>`, '<span class="pill">Leftover folder</span>') : '').join('');
-    return group('Not in beets', A.live ? 'Music on disk that beets doesn’t know about, so Atlas and Navidrome can’t see it properly. To keep it, move it to the Review inbox and import it with beets.' : 'Music on disk that beets doesn’t know about, so Atlas and Navidrome can’t see it properly.', (rows || left) ? `<div class="dlist">${rows}${left}</div>` : allClear('Everything on disk is in beets.'));
+    return group('Not in beets', A.live ? 'Music on disk that beets doesn’t know about, so Atlas and Navidrome can’t see it properly. To keep it, move it to the Inbox and import it there.' : 'Music on disk that beets doesn’t know about, so Atlas and Navidrome can’t see it properly.', (rows || left) ? `<div class="dlist">${rows}${left}</div>` : allClear('Everything on disk is in beets.'));
   }
   function navidrome() {
     const g = D.navidrome.ghosts.filter((x) => isOpen('ghost:' + x.id));
