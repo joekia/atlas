@@ -54,6 +54,11 @@
       "src": "doctor/atlas_beets.py",
       "dest": "scripts/atlas_beets.py",
       "container": "doctor"
+    },
+    {
+      "src": "plugins/genrecap.py",
+      "dest": "plugins/genrecap.py",
+      "container": "doctor"
     }
   ],
   "app": {

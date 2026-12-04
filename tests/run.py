@@ -55,7 +55,8 @@ def compile_with(exe, files):
 
 compile_with(sys.executable, sorted(sum((glob.glob(os.path.join(ROOT, p)) for p in ("deploy/*.py", "tools/*.py", "tests/*.py")), [])))
 py12 = new_python()
-nas_code = sorted(glob.glob(os.path.join(ROOT, "server", "*.py")) + glob.glob(os.path.join(ROOT, "doctor", "*.py")))
+nas_code = sorted(glob.glob(os.path.join(ROOT, "server", "*.py")) + glob.glob(os.path.join(ROOT, "doctor", "*.py"))
+                  + glob.glob(os.path.join(ROOT, "plugins", "*.py")))
 if py12:
     compile_with(py12, nas_code)
     print("  done (server and doctor checked with %s)" % py12)

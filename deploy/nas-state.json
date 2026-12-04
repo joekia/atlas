@@ -14,7 +14,8 @@
     "scripts/library_doctor.py": "e421055e39f402f4630014814ce82310c1ff26966eea2ee7e793bff06388d52f",
     "scripts/doctor_inbox.py": "82f068111c0acb297c7bfb729ec594e6b82368d634298f5dec3d688fdcc08cc2",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
-    "scripts/atlas_beets.py": "a15d0ea53af70af05ed7c29e443b78e9e98d68e2491085659bec559ff950aa74"
+    "scripts/atlas_beets.py": "a15d0ea53af70af05ed7c29e443b78e9e98d68e2491085659bec559ff950aa74",
+    "plugins/genrecap.py": "d636de313cf0784adbffd167abc63b1dec7fbd8a39a16b6a776bb9ba68fe2d44"
   },
   "app": "760c3207fd08f1728de0a0c3a937bef4a436e4208a0b31733d8b526c2105ef4b",
   "history": [
@@ -133,6 +134,12 @@
       "commit": "608a2eba90cba5b08c8a2b2ebb6f7d1ff0db418c",
       "sha256": "955b21af64a4af52cfdcee2aaa6b25fe60fc35017cee5212e2d42d0aa283e284",
       "note": "Atlas builds again a few minutes after an Inbox import"
+    },
+    {
+      "release": "adopt-genrecap",
+      "action": "recorded",
+      "date": "2026-12-04",
+      "note": "beets' genrecap plugin copied from the NAS into the repo (plugins/genrecap.py), byte-identical; its hash recorded by hand so releases can replace it"
     }
   ]
 }

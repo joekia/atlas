@@ -1,0 +1,118 @@
+"""
+genrecap: tidy genres without Last.fm.
+
+Takes the genres beets already has (from MusicBrainz or from the downloaded files),
+fixes capitalisation, drops anything not on your genre list, removes duplicates,
+and keeps only the top few (MusicBrainz lists genres most-voted first).
+
+Runs automatically on every import. Can also be run by hand:
+  beet genrecap -p QUERY   preview only
+  beet genrecap QUERY      apply and write tags to the files
+
+Config (config.yaml):
+  pluginpath: /config/beets/plugins
+  plugins: [..., genrecap]
+  genrecap:
+    count: 3
+    whitelist: /config/beets/genres.txt
+"""
+import os
+
+from beets.plugins import BeetsPlugin
+from beets.ui import Subcommand
+
+SPECIAL = {
+    "idm": "IDM", "edm": "EDM", "ebm": "EBM", "r&b": "R&B", "uk": "UK", "us": "US",
+    "dnb": "DnB", "j-pop": "J-Pop", "k-pop": "K-Pop", "c-pop": "C-Pop",
+    "j-rock": "J-Rock", "k-rock": "K-Rock", "lo-fi": "Lo-Fi", "hi-nrg": "Hi-NRG",
+    "nyc": "NYC", "dj": "DJ", "mpb": "MPB", "aor": "AOR",
+}
+SMALL = {"and", "of", "the", "n", "&", "a", "in", "on"}
+
+
+def nice(genre):
+    """'indie pop' -> 'Indie Pop', 'idm' -> 'IDM', 'drum and bass' -> 'Drum and Bass'."""
+    key = genre.strip().lower()
+    if key in SPECIAL:
+        return SPECIAL[key]
+    words = []
+    for i, w in enumerate(key.split()):
+        if w in SPECIAL:
+            words.append(SPECIAL[w])
+        elif i > 0 and w in SMALL:
+            words.append(w)
+        else:
+            words.append("-".join(p[:1].upper() + p[1:] for p in w.split("-")))
+    return " ".join(words)
+
+
+def as_list(value):
+    if not value:
+        return []
+    if isinstance(value, str):
+        return [v for v in (s.strip() for s in value.replace(",", ";").split(";")) if v]
+    return [v for v in value if v]
+
+
+class GenreCapPlugin(BeetsPlugin):
+    def __init__(self):
+        super().__init__()
+        self.config.add({"count": 3, "whitelist": "", "auto": True})
+        self.whitelist = set()
+        path = self.config["whitelist"].as_str()
+        if path and os.path.isfile(path):
+            with open(path, encoding="utf-8") as fh:
+                self.whitelist = {ln.strip().lower() for ln in fh if ln.strip()}
+        if self.config["auto"].get(bool):
+            self.register_listener("import_task_apply", self.on_import)
+
+    def clean(self, genres):
+        seen, keys = set(), []
+        for g in as_list(genres):
+            k = g.strip().lower()
+            if k and k not in seen:
+                seen.add(k)
+                keys.append(k)
+        if self.whitelist:
+            allowed = [k for k in keys if k in self.whitelist]
+            if allowed:  # never wipe an album's genres just because none are on the list
+                keys = allowed
+        return [nice(k) for k in keys[: self.config["count"].get(int)]]
+
+    def on_import(self, session, task):
+        album = getattr(task, "album", None)
+        if album is not None:
+            new = self.clean(album.get("genres"))
+            if new != as_list(album.get("genres")):
+                album.genres = new
+                album.store()
+        for item in task.imported_items():
+            new = self.clean(item.get("genres"))
+            if new != as_list(item.get("genres")):
+                item.genres = new
+                item.store() if item._db else None
+
+    def commands(self):
+        cmd = Subcommand("genrecap", help="tidy genres: fix capitals, keep the top few")
+        cmd.parser.add_option("-p", "--pretend", action="store_true",
+                              help="show changes without saving")
+
+        def run(lib, opts, args):
+            changed = 0
+            for album in lib.albums(args):
+                old = as_list(album.get("genres"))
+                new = self.clean(old)
+                if new == old:
+                    continue
+                changed += 1
+                print(f"{album.albumartist} - {album.album}: "
+                      f"{'; '.join(old)}  ->  {'; '.join(new)}")
+                if not opts.pretend:
+                    album.genres = new
+                    album.store()
+                    for item in album.items():
+                        item.try_write()
+            print(f"{changed} album(s) {'would change' if opts.pretend else 'updated'}.")
+
+        cmd.func = run
+        return [cmd]

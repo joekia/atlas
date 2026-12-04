@@ -96,6 +96,7 @@ def body(work):
     os.makedirs(os.path.join(beets, "scripts"))
     os.makedirs(os.path.join(beets, "atlas"))
     for t in targets["files"]:
+        os.makedirs(os.path.dirname(os.path.join(beets, t["dest"])), exist_ok=True)
         shutil.copyfile(os.path.join(repo, t["src"]), os.path.join(beets, t["dest"]))
     shutil.copytree(os.path.join(repo, "dist-nas"), os.path.join(beets, targets["app"]["dest"]))
 
