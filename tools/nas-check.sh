@@ -1,9 +1,10 @@
 #!/bin/bash
-# Syntax checks for when the repo is on the NAS itself, which has neither Python 3.12 nor node.
+# Checks for when the repo is on the NAS itself, which has neither Python 3.12, node nor beets.
 #
 #   bash tools/nas-check.sh
 #
-# Borrows the images of two apps that are already running: Atlas's (Python 3.12) and deepcrate's (node). Each check
+# Borrows the images of apps that are already running: Atlas's (Python 3.12), deepcrate's (node) and Doctor's (beets,
+# for real imports with genrecap: tests/beets/genrecap_import.sh). Each check
 # runs in a throwaway container with no network and the repo mounted read-only, so nothing can change. Needs sudo for
 # docker. tests/run.py does everything else and runs fine on the NAS's own Python.
 set -u
@@ -37,5 +38,14 @@ for f in sorted(sum((glob.glob("/src/%s/*.py" % d) for d in ("server", "doctor",
         print("  FAIL", f[5:], e)
 print("  python %d.%d: every .py compiles" % sys.version_info[:2] if not bad else "  %d FAILED" % bad)
 sys.exit(1 if bad else 0)' || bad=1
+fi
+DOC=$(img ix-navidrome-doctor-1)
+if [ -z "$DOC" ]; then
+  echo "  skipped beets: Doctor's container isn't there to borrow beets from"
+else
+  echo "  beets in Doctor's image: imports with genrecap"
+  sudo -n docker run --rm --network none --entrypoint sh -v "$R/plugins/genrecap.py:/plugins/genrecap.py:ro" \
+    -v "$R/tests/beets/fakesource.py:/plugins/fakesource.py:ro" -v "$R/tests/beets/otherstage.py:/plugins/otherstage.py:ro" \
+    -v "$R/tests/beets/genrecap_import.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
 fi
 exit $bad

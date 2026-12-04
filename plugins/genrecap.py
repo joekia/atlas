@@ -5,7 +5,10 @@ Takes the genres beets already has (from MusicBrainz or from the downloaded file
 fixes capitalisation, drops anything not on your genre list, removes duplicates,
 and keeps only the top few (MusicBrainz lists genres most-voted first).
 
-Runs automatically on every import. Can also be run by hand:
+Runs automatically on every import, as an import stage: after beets has added the album to the library and before
+it writes the files, so the tidy genres are what ends up in the tags. (Until Dec 4, 2026 it listened to
+import_task_apply. beets 2.14 sends that before the album exists, then copies MusicBrainz's lowercase genres onto
+the new album and its tracks, so the files kept them.) Can also be run by hand:
   beet genrecap -p QUERY   preview only
   beet genrecap QUERY      apply and write tags to the files
 
@@ -64,33 +67,42 @@ class GenreCapPlugin(BeetsPlugin):
             with open(path, encoding="utf-8") as fh:
                 self.whitelist = {ln.strip().lower() for ln in fh if ln.strip()}
         if self.config["auto"].get(bool):
-            self.register_listener("import_task_apply", self.on_import)
+            self.import_stages = [self.imported]
 
-    def clean(self, genres):
+    def clean(self, genres, typed=False):
+        """typed: genres Joey set himself at import (the Inbox's genre field). Those keep every genre and only get
+        their capitals fixed."""
         seen, keys = set(), []
         for g in as_list(genres):
             k = g.strip().lower()
             if k and k not in seen:
                 seen.add(k)
                 keys.append(k)
+        if typed:
+            return [nice(k) for k in keys]
         if self.whitelist:
             allowed = [k for k in keys if k in self.whitelist]
             if allowed:  # never wipe an album's genres just because none are on the list
                 keys = allowed
         return [nice(k) for k in keys[: self.config["count"].get(int)]]
 
-    def on_import(self, session, task):
-        album = getattr(task, "album", None)
+    def imported(self, session, task):
+        """Import stage: tidy the new album's genres (storing the album gives its tracks the same ones), then any
+        track whose own genres still differ, and a single track imported on its own."""
+        sets = session.config["set_fields"].get() or {}
+        typed = "genres" in sets or "genre" in sets
+        album = getattr(task, "album", None) if task.is_album else None
         if album is not None:
-            new = self.clean(album.get("genres"))
+            new = self.clean(album.get("genres"), typed)
             if new != as_list(album.get("genres")):
                 album.genres = new
                 album.store()
         for item in task.imported_items():
-            new = self.clean(item.get("genres"))
+            item.load()
+            new = self.clean(item.get("genres"), typed)
             if new != as_list(item.get("genres")):
                 item.genres = new
-                item.store() if item._db else None
+                item.store()
 
     def commands(self):
         cmd = Subcommand("genrecap", help="tidy genres: fix capitals, keep the top few")
