@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "genre2",
+  "release": "albumdel1",
   "installed": "2026-12-04",
   "versions": {
     "atlas_server": "0.6.10",
-    "atlas_app": "0.6.14",
+    "atlas_app": "0.6.15",
     "doctor": "2.12",
     "inbox": "2.8.3",
     "intake": "2.5"
@@ -17,7 +17,7 @@
     "scripts/atlas_beets.py": "a15d0ea53af70af05ed7c29e443b78e9e98d68e2491085659bec559ff950aa74",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519"
   },
-  "app": "760c3207fd08f1728de0a0c3a937bef4a436e4208a0b31733d8b526c2105ef4b",
+  "app": "3e78694b14b7df675cde1baf675f60497a6485ae5e9fd5e28a8f0cbf6cb1de92",
   "history": [
     {
       "release": "doctor-2.0",
@@ -156,6 +156,14 @@
       "commit": "b70c95e391988b514d5e901b0e07a642595127a4",
       "sha256": "b2497f442f05cd60d88e6fc7badbd3de417a2647da1e4a347b4ff3f4949c7994",
       "note": "genrecap also writes the genre tag for as-is imports"
+    },
+    {
+      "release": "albumdel1",
+      "action": "installed",
+      "date": "2026-12-04",
+      "commit": "8fd9d885f0c4cba5c9b12e4d852cf2dae7a943d7",
+      "sha256": "5484c23d4998ce56f200d64edde2d4ab98d432bb94e84ad1987d007bcbd9472f",
+      "note": "Delete album button on Atlas's album page (app 0.6.15)"
     }
   ]
 }
