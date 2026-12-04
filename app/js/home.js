@@ -519,10 +519,10 @@
         const parts = A.doc.summaryParts(f.key);
         const p = A.pop(r.left + r.width / 2, r.bottom - 8, `<h3>${esc(a.title)}</h3><p>${esc(a.artist)} · ${esc(parts.join(' · '))}</p>
           <div class="pop__acts"><a class="btn" href="#doctor-album-${f.key}" data-go>Fix it</a><button class="btn btn--soft" type="button" data-fine>It’s fine</button>
-          ${A.doc.hasClean(f.key) ? '<span class="pill pill--ok" style="justify-self:start">A clean copy is on the wishlist</span>' : '<button class="btn btn--ghost" type="button" data-clean>Get a clean copy</button>'}</div>`);
+          ${A.doc.hasClean(f.key) ? `<span style="justify-self:start">${A.doc.cleanPill(f.key)}</span>` : '<button class="btn btn--ghost" type="button" data-clean>Get a clean copy</button>'}</div>`);
         p.panel.onclick = (e) => {
           if (e.target.closest('[data-go]')) { p.close('go'); return; }
-          if (e.target.closest('[data-fine]')) { p.close('fine'); const undo = A.doc.markFine(f.key); A.toast(`Marked ${a.title} as fine`, { label: 'Undo', run: undo }); }
+          if (e.target.closest('[data-fine]')) { p.close('fine'); A.doc.fine(f.key); }
           if (e.target.closest('[data-clean]')) { p.close('clean'); const r2 = A.doc.wantClean(f.key); A.toast(`Added a clean copy of ${a.title} to the wishlist`, { label: 'Undo', run: r2.undo }); }
         };
       };

@@ -455,7 +455,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.10"
+DOCTOR_VERSION = "2.11"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1297,9 +1297,10 @@ def report_set(entry_id, status):
             d["items"].remove(e)
             msg = "Report removed."
         else:
-            e["status"] = status
-            e["fixed"] = int(time.time()) if status == "fixed" else None
-            msg = "Marked fixed." if status == "fixed" else "Back on your backlog."
+            e["status"] = "fixed" if status == "fine" else status
+            e["fixed"] = int(time.time()) if e["status"] == "fixed" else None
+            e["fine"] = status == "fine"
+            msg = {"fixed": "Marked fixed.", "fine": "Marked as fine."}.get(status, "Back on your backlog.")
         fixed = sorted((x for x in d["items"] if x["status"] == "fixed"), key=lambda x: -(x.get("fixed") or 0))
         for old in fixed[50:]:
             d["items"].remove(old)
@@ -1723,6 +1724,20 @@ def want_clean(aid, r):
                        "note": ("Clean copy: " + "; ".join(bits))[:500] if bits else "Clean copy"})
 
 
+def atlas_unwant(aid):
+    """Take album aid's clean copy off Atlas's wishlist; Atlas then tells deepcrate to drop it and stop any download
+    still working on it. True if there was one, False if not, None if Atlas didn't answer."""
+    req = urllib.request.Request(ATLAS_URL + "/api/wants", data=json.dumps({"action": "remove", "ref": "a%d" % aid}).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with _direct.open(req, timeout=6) as resp:
+            removed = json.loads(resp.read()).get("removed") or 0
+    except Exception:
+        return None
+    _wants["t"] = 0
+    return removed > 0
+
+
 def want_held(hid):
     x = intake.data()["held"].get(hid or "")
     if not x:
@@ -1744,7 +1759,9 @@ def want_btn(label, on, **fields):
 
 def album_fine(aid, r):
     """'It's fine' for everything Doctor flags on one album: damaged or short files (until they change), the other
-    checks, missing tracks and duplicate groups. Returns the message and the ignore keys it added, for Undo."""
+    checks, missing tracks, duplicate groups and your open report. A clean copy you asked for comes off the wishlist,
+    so deepcrate stops looking. Returns the message and the keys for Undo (unignore): ignore keys, plus report:<id>
+    and want:<aid>."""
     ignore = load_ignore()
     found, _, files = api_health()
     new = []
@@ -1763,18 +1780,41 @@ def album_fine(aid, r):
         if any(m["id"] == aid for m in g["albums"]):
             new.append(g["key"])
     new = [k for k in dict.fromkeys(new) if k not in ignore]
+    if new:
+        save_ignore(ignore | set(new))
+    rep = backlog_entry(aid)
+    if rep:
+        report_set(rep["id"], "fine")
+        new.append("report:%d" % rep["id"])
+    unwanted = atlas_unwant(aid)
+    if unwanted:
+        new.append("want:%d" % aid)
     if not new:
         return "Nothing left to mark on this album.", []
-    save_ignore(ignore | set(new))
-    return "Marked as fine. If a file changes, Doctor checks it again.", new
+    msg = "Marked as fine. If a file changes, Doctor checks it again."
+    if unwanted:
+        msg += " The clean copy is off the wishlist, so deepcrate stops looking."
+    elif unwanted is None:
+        msg += " Atlas didn't answer, so if a clean copy is on the wishlist, remove it there."
+    return msg, new
 
 
 def unignore(keys):
+    """Undo for album_fine: ignore keys come out of the ignore list, report:<id> reopens the report and want:<aid>
+    asks for the clean copy again."""
     ignore = load_ignore()
     gone = [k for k in keys if k in ignore]
     if gone:
         save_ignore(ignore - set(gone))
-    return f"Put back {len(gone)} thing{'s' if len(gone) != 1 else ''} to fix." if gone else "Nothing to put back."
+    n = len(gone)
+    for k in keys:
+        if k.startswith("report:") and k[7:].isdigit() and report_set(k[7:], "open") != "That report is gone.":
+            n += 1
+    for k in keys:
+        if k.startswith("want:") and k[5:].isdigit():
+            want_clean(int(k[5:]), None)
+            n += 1
+    return f"Put back {n} thing{'s' if n != 1 else ''} to fix." if n else "Nothing to put back."
 
 
 def items_by_album(r):
@@ -2574,8 +2614,8 @@ Open one to see what's wrong and fix it.</p>{health_line()}
             acts = f'<a class="btnlink" href="{BASE}/album/{aid}">Fix it</a>'
             acts += f'<a class="btnlink" href="{BASE}/report?album={aid}">Add to backlog</a>'
             acts += want_btn("Get a clean copy", on_wishlist(aid=aid), aid=aid)
-            acts += btn("health_ignore", "It's fine", "", "Stop flagging these problems on this album?", aid=aid,
-                        kinds=",".join(f[0] for f in fs))
+            acts += btn("album_fine", "It's fine", "", "Stop flagging this album? A clean copy on the wishlist comes off it too.",
+                        aid=aid)
             cards.append(issue_card(r, aid, None, fs, acts))
         out.append(f"<div class='ics'>{''.join(cards)}</div>")
     elif health()["run"].get("finished"):
@@ -2584,7 +2624,8 @@ Open one to see what's wrong and fix it.</p>{health_line()}
         out.append('<div class="empty">Waiting for the first check.</div>')
     if fixed:
         rows = "".join(f"<tr><td><b>{esc(e['artist'])}</b><br>{esc(e['album'])}</td>"
-                       f"<td>{esc(', '.join(KIND_LABEL.get(k, k) for k in e['kinds']))}</td><td>{esc(when(e.get('fixed')))}</td>"
+                       f"<td>{esc(', '.join(KIND_LABEL.get(k, k) for k in e['kinds']))}</td>"
+                       f"<td>{esc(when(e.get('fixed')))}{' (marked fine)' if e.get('fine') else ''}</td>"
                        f"<td>{btn('report_reopen', 'Reopen', '', id=e['id'])}</td></tr>" for e in fixed)
         out.append(f"<h2>Fixed</h2><div class='panel'><table><tr><th>Album</th><th>Problem</th><th>Fixed</th><th></th></tr>{rows}</table></div>")
     return "".join(out)
@@ -2869,7 +2910,7 @@ def api_state():
         reports.append({"id": e["id"], "album": A(e["aid"]), "artist": e.get("artist", ""), "title": e.get("album", ""),
                         "kinds": e.get("kinds", []), "note": e.get("note", ""), "created": e.get("created"),
                         "updated": e.get("updated"), "from": e.get("from", "doctor"), "status": e.get("status"),
-                        "fixed": e.get("fixed")})
+                        "fixed": e.get("fixed"), "fine": bool(e.get("fine"))})
     miss = _nd["missing"]
     navidrome = {"on": nd_on(), "status": _nd["status"], "last": _nd["last"], "busy": _nd["busy"],
                  "pending": len(nd_pending()), "missingCount": None if miss is None else len(miss),

@@ -151,7 +151,7 @@
     for (const r of st.reports || []) {
       const k = albumKey(r.album, { title: r.title, artist: r.artist });
       if (r.status === 'open') D.backlog.push({ id: r.id, album: k, kinds: r.kinds || [], note: r.note || '', created: r.created || 0, from: r.from || 'doctor' });
-      else if (r.status === 'fixed') D.fixed.push({ album: k, kinds: r.kinds || [], fixed: r.fixed || r.updated || 0 });
+      else if (r.status === 'fixed') D.fixed.push({ album: k, kinds: r.kinds || [], fixed: r.fixed || r.updated || 0, fine: !!r.fine });
     }
     const ik = st.intake || {};
     D.intake = { status: ik.busy ? 'Checking a download now.' : ik.waiting ? `${ik.waiting} waiting to settle.` : 'Watching for new downloads from slskd.',

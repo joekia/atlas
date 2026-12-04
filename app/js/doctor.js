@@ -60,12 +60,14 @@
       if (A.live) w._p = (w._p || Promise.resolve()).then(() => (on ? A.api.wants({ action: 'remove', id: w.id }) : saveWant(w))).catch((e) => A.fail(e));
     },
   };
+  // Where a wishlist item's download stands (Atlas's wishlist sends the words; {when} is filled in here).
+  A.dlText = (d) => String(d.label || '').replace('{when}', d.at ? A.when(d.at) : '').trim();
   A.wantLabel = (w) => ({ manual: 'Added by you', discography: 'From the discography', stats: 'From your listening', 'top-songs': 'From top songs', doctor: 'Clean copy from Doctor', musicbrainz: 'From MusicBrainz' }[w.source] || 'Added by you');
 
   /* ---------------------------------------------------------------- the problem model */
   const done = new Set();         // resolved issue ids
   const fine = new Set();         // albums marked as fine
-  const fixedLog = D.fixed.map((f) => ({ album: f.album, what: A.live ? 'Report fixed' : 'Cover replaced', when: f.fixed }));
+  const fixedLog = D.fixed.map((f) => ({ album: f.album, what: !A.live ? 'Cover replaced' : f.fine ? 'Marked as fine' : 'Report fixed', when: f.fixed }));
   const KINDS = A.live ? {
     decode: 'Skips or cuts out', short: 'Shorter than it should be', missing: 'Missing songs', cover: 'No cover', badcover: 'Wrong cover',
     order: 'Wrong track order', titles: 'Wrong titles or tags', split: 'Shows as two albums', other: 'Something else',
@@ -160,7 +162,14 @@
       return t;
     },
     hasCover: (key) => !(D.nocover.includes(key) && isOpen('cov:' + key) && !fine.has(key)),
-    hasClean: (key) => S.wants.some((w) => w.why === 'replace' && w.ref === key && w.status === 'wanted'),
+    cleanWant: (key) => S.wants.find((w) => w.why === 'replace' && w.ref === key && w.status === 'wanted'),
+    hasClean: (key) => !!A.doc.cleanWant(key),
+    // The clean copy you asked for and where its download is, linking to the wishlist; '' when there isn't one.
+    cleanPill(key) {
+      const w = A.doc.cleanWant(key); if (!w) return '';
+      const warn = w.dl && ['failed', 'gone', 'held', 'lost', 'dropped'].includes(w.dl.state);
+      return `<a class="pill pill--wrap pill--link ${warn ? 'pill--warn' : 'pill--ok'}" href="#wishlist">Clean copy: ${esc(w.dl ? A.dlText(w.dl) : 'on the wishlist')}</a>`;
+    },
     /* Hide an issue now. On the NAS, srv.call() does it for real; srv.undo(result) takes it back.
        Returns the undo for the toast, or null when Doctor can't undo it. */
     resolve(id, what, albumKey, srv) {
@@ -176,13 +185,30 @@
       const p = serverCall(ids[0], srv.call, local).then((r) => { res = r; if (srv.ok) srv.ok(r); }, () => {});
       return srv.undo ? () => { local(); p.then(() => res && srv.undo(res)).catch((e) => A.fail(e)); } : null;
     },
+    /* "It's fine" for the whole album. Doctor also closes your report and takes a clean copy off the wishlist (Atlas
+       then tells deepcrate to stop), so the clean copy leaves the list here at once too. */
     markFine(key) {
-      fine.add(key); A.emit('doctor');
-      const local = () => { fine.delete(key); A.emit('doctor'); };
+      const clean = A.doc.cleanWant(key);
+      fine.add(key);
+      if (clean) { S.wants.splice(S.wants.indexOf(clean), 1); A.emit('wants'); }
+      A.emit('doctor');
+      const local = () => {
+        fine.delete(key);
+        if (clean && !S.wants.includes(clean)) { S.wants.unshift(clean); A.emit('wants'); }
+        A.emit('doctor');
+      };
       if (!A.live) return local;
       let res = null;
-      const p = serverCall('fine:' + key, () => A.api.doctor('album_fine', { aid: aidOf(key) }), local).then((r) => { res = r; }, () => {});
-      return () => { local(); p.then(() => res?.undo && A.api.doctor(res.undo.op, { keys: res.undo.keys })).catch((e) => A.fail(e)); };
+      const p = serverCall('fine:' + key, () => A.api.doctor('album_fine', { aid: aidOf(key) }), local).then((r) => { res = r; if (clean) A.want.reload(); }, () => {});
+      return () => {
+        local();
+        p.then(() => res?.undo && A.api.doctor(res.undo.op, { keys: res.undo.keys })).then(() => clean && A.want.reload()).catch((e) => A.fail(e));
+      };
+    },
+    fine(key) {
+      const title = db.album[key]?.title || 'the album', clean = A.doc.hasClean(key);
+      const undo = A.doc.markFine(key);
+      A.toast(clean ? `Marked ${title} as fine and took its clean copy off the wishlist` : `Marked ${title} as fine`, { label: 'Undo', run: undo });
     },
     wantClean(key) {
       const a = db.album[key];
@@ -297,7 +323,7 @@
   }
   const defaultActs = (key) => `<a class="btn btn--sm" href="#doctor-album-${key}">Fix it</a>
     <button class="btn btn--soft btn--sm" type="button" data-act="fine" data-album="${key}">It’s fine</button>
-    ${A.doc.hasClean(key) ? '<span class="pill pill--ok">Clean copy wanted</span>' : `<button class="btn btn--ghost btn--sm" type="button" data-act="clean" data-album="${key}">Get a clean copy</button>`}`;
+    ${A.doc.cleanPill(key) || `<button class="btn btn--ghost btn--sm" type="button" data-act="clean" data-album="${key}">Get a clean copy</button>`}`;
   const plainRow = (title, sub, acts, pill = '') => `<article class="drow drow--plain"><div class="drow__t"><b>${title}</b><span>${sub}</span>${pill ? `<div class="drow__pills">${pill}</div>` : ''}</div><div class="drow__acts">${acts}</div></article>`;
   const group = (title, sub, body) => `<section class="dgroup"><div class="dgroup__head"><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div>${body}</section>`;
   const allClear = (what) => `<div class="empty"><b>All clear</b><span>${what}</span></div>`;
@@ -396,7 +422,7 @@
     for (const i of albumIssues().filter((x) => x.kind === 'damaged')) { if (!m.has(i.album)) m.set(i.album, []); m.get(i.album).push(i.d); }
     return group('Damaged audio', 'Songs that skip, cut out early or won’t decode. A clean copy is the real fix.', m.size ? `<div class="dlist">${[...m].map(([k, ds]) => albumRow(k, {
       extra: `<ul class="files" style="margin-top:12px">${ds.map((d) => `<li><b>${d.track}. ${esc(trackTitle(k, d.track, d))}</b><span>${esc(d.detail)}</span></li>`).join('')}</ul>`,
-      acts: `${A.doc.hasClean(k) ? '<span class="pill pill--ok">Clean copy wanted</span>' : `<button class="btn btn--sm" type="button" data-act="clean" data-album="${k}">Get a clean copy</button>`}<button class="btn btn--soft btn--sm" type="button" data-act="recheck" data-album="${k}">${ICON.refresh} Check again</button><button class="btn btn--ghost btn--sm" type="button" data-act="fine" data-album="${k}">It’s fine</button>`,
+      acts: `${A.doc.cleanPill(k) || `<button class="btn btn--sm" type="button" data-act="clean" data-album="${k}">Get a clean copy</button>`}<button class="btn btn--soft btn--sm" type="button" data-act="recheck" data-album="${k}">${ICON.refresh} Check again</button><button class="btn btn--ghost btn--sm" type="button" data-act="fine" data-album="${k}">It’s fine</button>`,
     })).join('')}</div>` : allClear('Every song plays all the way through.'));
   }
   function missing() {
@@ -435,7 +461,7 @@
     const dmg = is.filter((i) => i.kind === 'damaged');
     if (dmg.length) parts.push(group(dmg.length === 1 ? 'One song is damaged' : `${dmg.length} songs are damaged`, 'Doctor decoded every file. A clean copy replaces the album and keeps your play counts.',
       `<ul class="files">${dmg.map((i) => `<li><b>${i.d.track}. ${esc(trackTitle(key, i.d.track, i.d))}</b><span>${esc(i.d.detail)}</span></li>`).join('')}</ul>
-       <div class="acts">${A.doc.hasClean(key) ? '<span class="pill pill--ok">A clean copy is on the wishlist</span>' : `<button class="btn" type="button" data-act="clean" data-album="${key}">Get a clean copy</button>`}<button class="btn btn--soft" type="button" data-act="recheck" data-album="${key}">${ICON.refresh} Check again</button><button class="btn btn--ghost" type="button" data-act="dmg-fine" data-album="${key}">It plays fine</button></div>`));
+       <div class="acts">${A.doc.cleanPill(key) || `<button class="btn" type="button" data-act="clean" data-album="${key}">Get a clean copy</button>`}<button class="btn btn--soft" type="button" data-act="recheck" data-album="${key}">${ICON.refresh} Check again</button><button class="btn btn--ghost" type="button" data-act="dmg-fine" data-album="${key}">It plays fine</button></div>`));
     const du = is.find((i) => i.kind === 'dupe');
     if (du) parts.push(group('There’s a second copy', 'Pick the one to keep.', dupeCard(du.g)));
     const inc = is.find((i) => i.kind === 'incomplete');
@@ -459,7 +485,7 @@
   const undoToast = (msg, undo) => A.toast(msg, undo ? { label: 'Undo', run: undo } : null);
   const ACTIONS = {
     report: (el) => A.openReport(el.dataset.album),
-    fine(el) { const k = el.dataset.album; undoToast(`Marked ${db.album[k].title} as fine`, A.doc.markFine(k)); },
+    fine(el) { A.doc.fine(el.dataset.album); },
     clean(el) { const k = el.dataset.album, r = A.doc.wantClean(k); undoToast(r.existed ? 'A clean copy is already on the wishlist' : `Added a clean copy of ${db.album[k].title} to the wishlist`, r.existed ? null : r.undo); },
     recheck(el) { A.toast(`Checked ${db.album[el.dataset.album].title} again. Same result.`); },
     'dmg-fine'(el) { const k = el.dataset.album; const undos = A.doc.issuesFor(k).filter((i) => i.kind === 'damaged').map((i) => A.doc.resolve(i.id, 'Marked as playing fine', k)); undoToast('Marked the songs as playing fine', () => undos.forEach((u) => u())); },

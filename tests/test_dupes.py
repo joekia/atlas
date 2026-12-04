@@ -2,8 +2,8 @@
 
   python3 tests/test_dupes.py
 
-library_doctor.py needs Python 3.12 and beets, so this lifts just the pure functions out of the file by name and runs
-them on made-up albums. Runs on the Mac's Python 3.9, standard library only.
+library_doctor.py needs Python 3.12 and beets, so this lifts just the pure functions out of the file by name
+(tests/pyextract.py) and runs them on made-up albums. Runs on the Mac's Python 3.9, standard library only.
 """
 import os
 import re
@@ -12,16 +12,13 @@ import unicodedata
 from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = open(os.path.join(ROOT, "doctor", "library_doctor.py"), encoding="utf-8").read()
-NAMES = ["norm", "has_suffix", "fill_ins", "keep_score", "edition_score", "song_keys", "has_song", "songs_lacking",
-         "pick_keep", "group_choice"]
-ns = {"re": re, "unicodedata": unicodedata, "defaultdict": defaultdict, "os": os}
-for name in NAMES:
-    start = SRC.find("\ndef %s(" % name)
-    if start < 0:
-        sys.exit("test_dupes: can't find def %s in library_doctor.py" % name)
-    end = SRC.find("\ndef ", start + 1)
-    exec(SRC[start + 1:end if end > 0 else None], ns)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pyextract import lift  # noqa: E402
+
+ns = lift(os.path.join(ROOT, "doctor", "library_doctor.py"),
+          ["norm", "has_suffix", "fill_ins", "keep_score", "edition_score", "song_keys", "has_song", "songs_lacking",
+           "pick_keep", "group_choice"],
+          {"re": re, "unicodedata": unicodedata, "defaultdict": defaultdict, "os": os})
 group_choice = ns["group_choice"]
 
 PASSED, FAILED = [], []

@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.7"
+VERSION = "0.6.8"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -1184,8 +1184,11 @@ def have_index():
 
 def want_have(w, idx):
     """The album key (a123) where this want now lives in the library, or None.
-    A clean copy of something you already own (why=replace) can't be told apart from the broken one, so it stays open."""
-    if not idx or w.get("why") == "replace":
+    A clean copy of something you already own (why=replace) can't be told apart from the broken one by name, so it
+    counts as got once the Inbox has imported the download deepcrate made for it (dc_sync sets w["got"])."""
+    if w.get("why") == "replace":
+        return (w.get("got") or {}).get("album")
+    if not idx:
         return None
     if w["kind"] == "album":
         return idx["rg"].get(w.get("mbid") or "") or idx["alb"].get(fold(w["artist"]) + "|" + norm_title(w["title"]))
@@ -1252,6 +1255,14 @@ def wants_add(body):
                     if w.get(f) and not old.get(f):
                         old[f] = w[f]
                         changed = True
+                if old.get("got") and w.get("why") == "replace":
+                    # "Still need it" on a clean copy that came in: look for another one.
+                    if (old.get("dc") or {}).get("id"):
+                        DC_DELETE.add(old["dc"]["id"])
+                    old.pop("got")
+                    old.pop("dc", None)
+                    DC_KICK.set()
+                    changed = True
                 if changed:
                     save_wants(items)
                 return old, True
@@ -1266,19 +1277,31 @@ def wants_add(body):
 
 
 def wants_remove(body):
-    wid, key = text(body.get("id")).strip(), None
+    """Take items off the wishlist: by id, by kind + artist + title, or by ref (a123) for the clean copy of an album
+    (Doctor's "It's fine"). deepcrate hears about it on the next pass: its entry goes, and a download still working on
+    the item stops."""
+    wid, key, ref = text(body.get("id")).strip(), None, text(body.get("ref")).strip()
     if not wid and body.get("kind"):
         key = want_key(text(body.get("kind")).lower(), body.get("artist"), body.get("title"))
+
+    def hit(w):
+        return bool((wid and w.get("id") == wid) or (key and want_key(w["kind"], w["artist"], w["title"]) == key)
+                    or (ref and w.get("why") == "replace" and w.get("ref") == ref))
+
     with WANTS_LOCK:
         items = load_wants(strict=True)
-        keep = [w for w in items if not (w.get("id") == wid or (key and want_key(w["kind"], w["artist"], w["title"]) == key))]
-        if len(keep) != len(items):
-            save_wants(keep)
-    gone = [w["dc"]["id"] for w in items if w not in keep and isinstance(w.get("dc"), dict) and w["dc"].get("id")]
+        gone = [w for w in items if hit(w)]
+        if gone:
+            save_wants([w for w in items if not hit(w)])
+    for w in gone:
+        if (w.get("dc") or {}).get("id"):
+            DC_DELETE.add(w["dc"]["id"])
+        s = DC["states"].pop(w.get("id"), None) or {}
+        if s.get("task") and not s.get("finished"):
+            DC_STOP.add(s["task"])
     if gone:
-        DC_DELETE.update(gone)
         DC_KICK.set()
-    return len(items) - len(keep)
+    return len(gone)
 
 
 # ---------------------------------------------------------------- lineage for the Connections tree (0.6.5)
@@ -1575,15 +1598,24 @@ def api_lineage(mbid):
     return 202, {"pending": True}
 
 
-# ---------------------------------------------------------------- deepcrate hand-off (0.6.4)
+# ---------------------------------------------------------------- deepcrate hand-off (server 0.6.4; follows downloads since 0.6.8)
+#
+# Atlas sends each wishlist item to deepcrate, deepcrate searches Soulseek and slskd downloads it. Then the files go
+# through Doctor's check (intake) into the Inbox, and Joey imports them. dc_sync() runs every few minutes, asks
+# deepcrate how each item is doing and, once deepcrate is done, follows the download through Doctor's own files.
 
 DC_FILE = os.path.join(HOME, "deepcrate.json")
 DC = {"on": False, "ok": None, "error": None, "checked": None, "link": "", "states": {}}
 DC_KICK = threading.Event()
-DC_DELETE = set()
+DC_DELETE = set()   # deepcrate wishlist entries to delete: the item came off Atlas's wishlist
+DC_STOP = set()     # deepcrate download tasks to delete: still working on something that came off the wishlist
 DC_OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-DC_BUSY = ("sending", "waiting", "searching", "queued", "downloading")
+DC_BUSY = ("sending", "waiting", "searching", "queued", "downloading", "checking")
 DC_POLL = int(os.environ.get("ATLAS_DC_POLL", "120"))
+# Doctor's files that say what happened to a download after deepcrate (read-only from here).
+DOCTOR_DIR = os.environ.get("ATLAS_DOCTOR_DIR", "/config/beets/library-doctor")
+REVIEW_DIR = os.environ.get("ATLAS_REVIEW_DIR", "/music/review")
+CHECK_GRACE = 30 * 60   # a finished download that Doctor hasn't checked after this long counts as lost
 
 
 def dc_conf():
@@ -1617,34 +1649,151 @@ def dc_payload(w):
     return p
 
 
+def iso_time(s):
+    """An ISO time from deepcrate or wants.json ("2026-12-03T07:04:25.513Z") in Unix seconds; 0 if there isn't one."""
+    s = text(s).strip()
+    try:
+        return calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S")) if s else 0
+    except ValueError:
+        return 0
+
+
+def dc_key(w):
+    """deepcrate keeps one download task per "Artist - Title" and reuses it for any later request with that name."""
+    return "%s - %s" % (w["artist"], w["title"])
+
+
+def task_is_old(task, w):
+    """A finished task from before this item was (last) sent to deepcrate belongs to an earlier download of the same
+    name. deepcrate would tie the new request to it and never search, and the wishlist would show the old download.
+    That's what a clean copy of an album deepcrate already fetched once runs into."""
+    if task.get("status") not in ("completed", "failed"):
+        return False
+    sent = iso_time((w.get("dc") or {}).get("sent")) or iso_time(w.get("added"))
+    last = max(iso_time(task.get(k)) for k in ("completedAt", "startedAt", "queuedAt"))
+    return not w.get("dc") or last < sent - 60
+
+
 def dc_state(entry, task):
-    """Where one item stands, in words for the Wishlist page."""
+    """Where one item stands in deepcrate, in words for the Wishlist page. A finished download goes to dc_follow()."""
     if not task:
         if entry.get("processedAt"):
             return {"state": "waiting", "label": "deepcrate is getting to it"}
         return {"state": "waiting", "label": "Waiting for deepcrate's next run (hourly)"}
-    st = task.get("status")
+    st, s = task.get("status"), {"task": task.get("id")}
     if st in ("pending", "searching"):
-        return {"state": "searching", "label": "Searching Soulseek"}
+        return dict(s, state="searching", label="Searching Soulseek")
     if st == "deferred":
-        return {"state": "searching", "label": "Nothing good found yet; deepcrate tries again later"}
+        return dict(s, state="searching", label="Nothing good found yet; deepcrate tries again later")
     if st == "pending_selection":
-        return {"state": "choose", "label": "Pick a source in deepcrate"}
+        return dict(s, state="choose", label="Pick a source in deepcrate")
     if st == "queued":
-        return {"state": "queued", "label": "Queued in slskd"}
+        return dict(s, state="queued", label="Queued in slskd")
     if st == "downloading":
         p = task.get("progress") or {}
         tot = num(p.get("bytesTotal"), float)
         pct = int(min(99, max(0, 100 * num(p.get("bytesTransferred"), float) / tot))) if tot else 0
-        return {"state": "downloading", "label": "Downloading %d%%" % pct, "pct": pct}
-    if st == "completed":
-        return {"state": "done", "label": "Downloaded. Doctor checks it, then it's in Review", "retry": "Get another copy",
-                "task": task.get("id")}
+        return dict(s, state="downloading", label="Downloading %d%%" % pct, pct=pct)
     if st == "failed":
         msg = re.sub(r"\s+", " ", text(task.get("errorMessage"))).strip()[:140]
-        return {"state": "failed", "label": "Didn't download" + (": " + msg if msg else ""), "retry": "Try again",
-                "task": task.get("id")}
-    return {"state": "waiting", "label": "With deepcrate"}
+        return dict(s, state="failed", label="Didn't download" + (": " + msg if msg else ""), retry="Try again")
+    return dict(s, state="waiting", label="With deepcrate")
+
+
+_trail = {"key": None, "data": None}
+
+
+def doctor_trail():
+    """What Doctor did with recent downloads: the folders its check passed or held (intake.json) and the Inbox's
+    imports (inbox/history.json). Read from Doctor's own files, cached until one of them changes."""
+    paths = [os.path.join(DOCTOR_DIR, "intake.json"), os.path.join(DOCTOR_DIR, "inbox", "history.json")]
+    key = tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in paths)
+    if _trail["key"] != key:
+        intake, hist = load_json(paths[0], {}), load_json(paths[1], [])
+        intake = intake if isinstance(intake, dict) else {}
+        checked = [(r, True) for r in (intake.get("held") or {}).values()] + [(r, False) for r in intake.get("passed") or []]
+        recs = [{"name": text(r["name"]), "artist": text(r.get("artist")), "album": text(r.get("album")),
+                 "when": num(r.get("when")), "held": held, "bad": int(num(r.get("bad"), int)),
+                 "total": int(num(r.get("total"), int))} for r, held in checked if isinstance(r, dict) and r.get("name")]
+        imports = [{"name": text(h.get("name")), "at": num(h.get("at")),
+                    "albums": [(text(a.get("albumartist")), text(a.get("album")), int(num(a.get("albumId"), int)))
+                               for a in h.get("albums") or [] if isinstance(a, dict)]}
+                   for h in (hist if isinstance(hist, list) else []) if isinstance(h, dict) and not h.get("undone")]
+        _trail.update(key=key, data={"intake": recs, "imports": imports})
+    return _trail["data"]
+
+
+def dc_follow(w, task, trail, now=None):
+    """Where a download went after deepcrate finished it: Doctor's check, then the Inbox, then the library.
+    Doctor's records carry the folder name and the tags' artist and album, so either can match."""
+    now = now or time.time()
+    since = (iso_time(task.get("startedAt")) or iso_time(task.get("queuedAt")) or iso_time(task.get("completedAt"))) - 120
+    want = (fold(w["artist"]), norm_title(w["title"]))
+    folder = re.split(r"[\\/]", text(task.get("slskdDirectory")).rstrip("\\/"))[-1]
+
+    def same(artist, album, name=""):
+        return (fold(artist), norm_title(album)) == want or bool(folder and name == folder)
+
+    s = {"task": task.get("id"), "finished": True, "retry": "Get another copy"}
+    recs = [r for r in trail["intake"] if r["when"] >= since and same(r["artist"], r["album"], r["name"])]
+    if not recs:
+        if now - (iso_time(task.get("completedAt")) or now) > CHECK_GRACE:
+            return dict(s, state="lost", label="Downloaded, but it never reached Doctor's check")
+        return dict(s, state="checking", label="Downloaded. Doctor is checking the files")
+    passed = [r for r in recs if not r["held"]]
+    if not passed:
+        r = recs[0]
+        return dict(s, state="held", label="Downloaded, but %d of %d files are damaged, so Doctor is holding it"
+                    % (r["bad"], r["total"]))
+    first, names = min(r["when"] for r in passed), {r["name"] for r in passed}
+    for h in trail["imports"]:
+        if h["at"] >= first - 60 and (h["name"] in names or any(same(a, b) for a, b, _ in h["albums"])):
+            aid = next((i for a, b, i in h["albums"] if same(a, b)), None) or (h["albums"][0][2] if h["albums"] else 0)
+            label = "Clean copy imported {when}" if w.get("why") == "replace" else \
+                "Imported {when}. The Library lists it after Atlas's next build"
+            return {"task": task.get("id"), "finished": True, "state": "imported", "label": label, "at": h["at"],
+                    "album": "a%d" % aid if aid else None}
+    if any(os.path.isdir(os.path.join(REVIEW_DIR, n)) for n in names):
+        return {"task": task.get("id"), "finished": True, "state": "inbox", "label": "In your Inbox. Import it there"}
+    return dict(s, state="dropped", label="Downloaded, then taken out of the Inbox without importing")
+
+
+def dc_tasks(conf):
+    """deepcrate's download tasks by "Artist - Title": finished, failed and running."""
+    tasks = {}
+    for kind in ("completed", "failed", "active"):
+        for t in dc_call(conf, "GET", "/api/v1/downloads/%s?limit=500" % kind).get("items") or []:
+            if t.get("wishlistKey") and t.get("id"):
+                tasks[t["wishlistKey"]] = t
+    return tasks
+
+
+def dc_resend(ids):
+    """Forget that these items were sent, so the next pass sends them to deepcrate again."""
+    with WANTS_LOCK:
+        items = load_wants(strict=True)
+        for w in items:
+            if w.get("id") in ids:
+                w.pop("dc", None)
+        save_wants(items)
+
+
+def dc_forget_old(conf, tasks, wants):
+    """Delete the old tasks task_is_old() finds, so deepcrate searches again. deepcrate drops its wishlist entry along
+    with a task, so those items are sent again. Returns the ids of the items that will be."""
+    old = {w["id"]: tasks[dc_key(w)] for w in wants if dc_key(w) in tasks and task_is_old(tasks[dc_key(w)], w)}
+    if not old:
+        return set()
+    res = dc_call(conf, "DELETE", "/api/v1/downloads", {"ids": sorted({t["id"] for t in old.values()})}) or {}
+    failed = {f.get("id") for f in res.get("failures") or [] if isinstance(f, dict)}
+    again = {wid for wid, t in old.items() if t["id"] not in failed}
+    for wid in again:
+        tasks.pop(old[wid]["wishlistKey"], None)
+    if again:
+        dc_resend(again)
+        log("deepcrate: cleared %d old download%s of the same name so deepcrate searches again"
+            % (len(again), "" if len(again) == 1 else "s"))
+    return again
 
 
 def dc_sync():
@@ -1653,6 +1802,12 @@ def dc_sync():
         DC.update(on=False, ok=None, error=None, states={}, link="")
         return
     DC.update(on=True, link=text(conf.get("link") or conf["url"]))
+    # 1. Items that came off the wishlist: stop downloads still working on them, then drop deepcrate's entries.
+    if DC_STOP:
+        stop = sorted(DC_STOP)
+        dc_call(conf, "DELETE", "/api/v1/downloads", {"ids": stop})
+        DC_STOP.difference_update(stop)
+        log("deepcrate: stopped %d download%s that came off the wishlist" % (len(stop), "" if len(stop) == 1 else "s"))
     for did in list(DC_DELETE):
         try:
             dc_call(conf, "DELETE", "/api/v1/wishlist/" + urllib.parse.quote(did, safe=""))
@@ -1660,7 +1815,11 @@ def dc_sync():
             if e.code != 404:
                 continue
         DC_DELETE.discard(did)
+    # 2. Old downloads of the same name would make deepcrate skip a new request.
     idx = have_index()
+    tasks = dc_tasks(conf)
+    dc_forget_old(conf, tasks, [w for w in load_wants() if not want_have(w, idx)])
+    # 3. Send what deepcrate doesn't have yet.
     sent = {}
     for w in load_wants():
         if w.get("dc") or want_have(w, idx):
@@ -1678,12 +1837,10 @@ def dc_sync():
                     w["dc"] = sent[w["id"]]
             save_wants(items)
         log("deepcrate: sent %d wishlist item%s" % (len(sent), "" if len(sent) == 1 else "s"))
+    # 4. Where each item stands. A clean copy (why=replace) counts as got once the Inbox has imported it.
     entries = {e.get("id"): e for e in (dc_call(conf, "GET", "/api/v1/wishlist").get("entries") or [])}
-    tasks = {}
-    for kind in ("completed", "failed", "active"):
-        for t in dc_call(conf, "GET", "/api/v1/downloads/%s?limit=500" % kind).get("items") or []:
-            tasks[t.get("wishlistKey")] = t
-    states = {}
+    trail = doctor_trail()
+    states, got = {}, {}
     for w in load_wants():
         if want_have(w, idx):
             continue
@@ -1691,11 +1848,24 @@ def dc_sync():
         if not d.get("id"):
             states[w["id"]] = {"state": "sending", "label": "Waiting to go to deepcrate"}
             continue
-        e = entries.get(d["id"])
-        if not e:
+        e, t = entries.get(d["id"]), tasks.get(dc_key(w))
+        if t and task_is_old(t, w):
+            t = None
+        if not e and not t:
             states[w["id"]] = {"state": "gone", "label": "Not in deepcrate any more", "retry": "Send again"}
             continue
-        states[w["id"]] = dc_state(e, tasks.get("%s - %s" % (e.get("artist"), e.get("title"))))
+        s = dc_follow(w, t, trail) if t and t.get("status") == "completed" else dc_state(e or {}, t)
+        if s.get("album") and w.get("why") == "replace":
+            got[w["id"]] = {"album": s["album"], "at": int(s["at"])}
+        states[w["id"]] = s
+    if got:
+        with WANTS_LOCK:
+            items = load_wants(strict=True)
+            for w in items:
+                if w.get("id") in got and not w.get("got"):
+                    w["got"] = got[w["id"]]
+            save_wants(items)
+        log("deepcrate: %d clean cop%s imported" % (len(got), "y" if len(got) == 1 else "ies"))
     DC.update(ok=True, error=None, checked=time.time(), states=states)
 
 
@@ -1720,8 +1890,9 @@ def dc_loop():
 
 
 def wants_retry(body):
-    """Try a failed or bad download again: failed -> deepcrate's retry; downloaded -> forget that download and search
-    again; gone from deepcrate -> send it again; anything else -> ask deepcrate to look again."""
+    """Try again: failed -> deepcrate's own retry; downloaded -> forget that download and send the item again (deepcrate
+    drops its wishlist entry with the task, so a requeue would find nothing); gone from deepcrate -> send it again;
+    anything else -> ask deepcrate to look again."""
     conf = dc_conf()
     if not conf:
         raise ValueError("deepcrate isn't set up")
@@ -1736,24 +1907,17 @@ def wants_retry(body):
     if s.get("state") == "failed" and s.get("task"):
         dc_call(conf, "POST", "/api/v1/downloads/retry", {"ids": [s["task"]]})
         msg = "deepcrate will try %s again on its next run." % w["title"]
-    elif s.get("state") == "done" and s.get("task") and d.get("id"):
+    elif s.get("finished") and s.get("task"):
         dc_call(conf, "DELETE", "/api/v1/downloads", {"ids": [s["task"]]})
-        dc_call(conf, "POST", "/api/v1/wishlist/requeue", {"ids": [d["id"]]})
+        dc_resend({wid})
         msg = "deepcrate will look for another copy of %s." % w["title"]
     elif d.get("id") and s.get("state") != "gone":
         dc_call(conf, "POST", "/api/v1/wishlist/requeue", {"ids": [d["id"]]})
         msg = "Asked deepcrate to look for %s again." % w["title"]
     else:
-        with WANTS_LOCK:
-            items = load_wants(strict=True)
-            for x in items:
-                if x.get("id") == wid:
-                    x.pop("dc", None)
-            save_wants(items)
+        dc_resend({wid})
         msg = "Sending %s to deepcrate again." % w["title"]
-    s2 = dict(s, state="waiting", label="Waiting for deepcrate's next run (hourly)")
-    s2.pop("retry", None)
-    DC["states"][wid] = s2
+    DC["states"][wid] = {"state": "waiting", "label": "Waiting for deepcrate's next run (hourly)"}
     DC_KICK.set()
     return msg
 
