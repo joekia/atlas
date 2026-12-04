@@ -14,9 +14,13 @@ Open work: `TODO.md`. A walk through the code for Joey: `docs/tour.md` (keep it 
 
 - He wants consistency, not firefighting: a read-only check first, then a tested package with a checksum guard,
   a backup, a check, and a rollback. Never a quick fix straight on the NAS.
+- When debugging, build the fix and install it on the NAS yourself (Dec 4, 2026: "your entire job is to push updates
+  direct to NAS when debugging"). Don't stop to ask "should I build it?" or "should I install it?". Still go through
+  the release path below, then check it live and tell him what changed and how to undo it. Ask first only before
+  deleting or moving his music, or changing something outside the releases (slskd, beets config, TrueNAS apps).
 - Go step by step. When a step is done, say what the next thing to tackle is.
-- Commands for the NAS: one paste, with `sudo`, and no lines starting with `#` (he pastes into the TrueNAS shell).
-  He pastes the output back to you.
+- Commands for Joey to run himself: one paste, with `sudo`, and no lines starting with `#` (he pastes into the TrueNAS
+  shell).
 - Never print secrets (slskd API key, deepcrate password, ListenBrainz token, Postgres password, Navidrome login,
   Apple Music token), and don't echo his contact email; mask it.
 - No paid services and nothing that sells or mines his data. "No cost" includes his data not being sold.
@@ -60,14 +64,14 @@ Open work: `TODO.md`. A walk through the code for Joey: `docs/tour.md` (keep it 
 2. `python3 deploy/make_release.py NAME --note "..." --to /Volumes/media` (the media share must be mounted;
    without `--to`, Joey drags `release/NAME.tgz` into it). Names are short and new every time (e.g. `dupes1`);
    the NAS keeps a backup folder per name. The package holds only what changed.
-3. Give Joey the printed install command. Tell him in one or two sentences what it changes and what he should see.
-4. Wait for his output.
-   - It ends with `Done: NAME`: run `python3 deploy/mark_installed.py NAME`, commit, then `git push nas` (if that
-     remote exists).
+3. Run the printed install command yourself (on the NAS, `--to /mnt/Main/media` puts the package where it expects).
+4. Read its output.
+   - It ends with `Done: NAME`: run `python3 deploy/mark_installed.py NAME` and commit. The repo has no remote, so
+     there's nothing to push. Then check the change live (logs, the API) and tell Joey what he should see.
    - It says `STOP:`: nothing changed on the NAS. Don't run mark_installed. Read the reason, fix, make a new release
      with a new name.
-5. If he rolls back (`sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-NAME.sh`), run
-   `python3 deploy/mark_installed.py NAME --rolled-back`, commit and push.
+5. If it has to come back out (`sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-NAME.sh`), run
+   `python3 deploy/mark_installed.py NAME --rolled-back` and commit.
 
 One release at a time: don't build the next one until the last is installed or abandoned.
 

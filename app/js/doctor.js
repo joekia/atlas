@@ -143,6 +143,7 @@
       return {
         damaged: n('damaged'), dupes: n('dupe'), incomplete: n('incomplete'), covers: n('nocover'), reports: n('report'),
         held: D.intake.held.filter((h) => isOpen('held:' + h.id)).length,
+        stuck: A.doc.stuck().filter((x) => x.settled).length,
         missing: D.missing.filter((m, i) => isOpen('miss:' + i)).length,
         orphans: D.orphans.filter((o, i) => isOpen('orph:' + i)).length + D.leftovers.filter((l, i) => isOpen('left:' + i)).length,
         navidrome: D.navidrome.ghosts.filter((g) => isOpen('ghost:' + g.id)).length,
@@ -154,19 +155,21 @@
       const c = A.doc.counts();
       const t = [
         ['damaged', c.damaged, 'Damaged songs'], ['dupes', c.dupes, 'Duplicate albums'], ['incomplete', c.incomplete, 'Incomplete albums'],
-        ['covers', c.covers, 'No cover'], ['reports', c.reports, 'Your reports'], ['intake', c.held, 'Held downloads'],
+        ['covers', c.covers, 'No cover'], ['reports', c.reports, 'Your reports'], ['intake', c.held + c.stuck, 'Downloads to sort'],
         ['missing', c.missing, 'Missing files'], ['orphans', c.orphans, 'Not in beets'],
       ];
       if (all) t.push(['navidrome', c.navidrome, 'Navidrome cleanup'], ['tracks', c.tracks, 'Duplicate songs']);
       return t;
     },
+    // Folders slskd never handed on (a file in them was refused or failed), still open here.
+    stuck: () => (D.intake.stuck || []).filter((x) => isOpen('stuck:' + x.name)),
     hasCover: (key) => !(D.nocover.includes(key) && isOpen('cov:' + key) && !fine.has(key)),
     cleanWant: (key) => S.wants.find((w) => w.why === 'replace' && w.ref === key && w.status === 'wanted'),
     hasClean: (key) => !!A.doc.cleanWant(key),
     // The clean copy you asked for and where its download is, linking to the wishlist; '' when there isn't one.
     cleanPill(key) {
       const w = A.doc.cleanWant(key); if (!w) return '';
-      const warn = w.dl && ['failed', 'gone', 'held', 'lost', 'dropped'].includes(w.dl.state);
+      const warn = w.dl && ['failed', 'gone', 'held', 'lost', 'dropped', 'partial', 'stuck'].includes(w.dl.state);
       return `<a class="pill pill--wrap pill--link ${warn ? 'pill--warn' : 'pill--ok'}" href="#wishlist">Clean copy: ${esc(w.dl ? A.dlText(w.dl) : 'on the wishlist')}</a>`;
     },
     /* Hide an issue now. On the NAS, srv.call() does it for real; srv.undo(result) takes it back.
@@ -296,7 +299,7 @@
     ['tracks', 'Duplicate songs'], ['incomplete', 'Incomplete'], ['covers', 'No cover'], ['damaged', 'Damaged audio'],
     ['missing', 'Missing files'], ['orphans', 'Not in beets'], ['navidrome', 'Navidrome'], ['trash', 'Trash'],
   ];
-  const tabCount = (id, c) => ({ list: A.doc.albumCount() + c.held + c.missing + c.orphans + c.navidrome + c.tracks, reports: c.reports, intake: c.held, dupes: c.dupes, tracks: c.tracks, incomplete: c.incomplete, covers: c.covers, damaged: c.damaged, missing: c.missing, orphans: c.orphans, navidrome: c.navidrome, trash: c.trash })[id];
+  const tabCount = (id, c) => ({ list: A.doc.albumCount() + c.held + c.stuck + c.missing + c.orphans + c.navidrome + c.tracks, reports: c.reports, intake: c.held + c.stuck, dupes: c.dupes, tracks: c.tracks, incomplete: c.incomplete, covers: c.covers, damaged: c.damaged, missing: c.missing, orphans: c.orphans, navidrome: c.navidrome, trash: c.trash })[id];
   const ICON = {
     check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     arrow: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
@@ -337,7 +340,7 @@
           <div class="acts"><a class="btn btn--lg" href="#doctor-list">Open the full list</a><button class="btn btn--soft btn--lg" type="button" data-act="report">${ICON.flag} Report a problem</button></div></div>
         <div class="status">
           <div class="status__row"><span class="dot" style="--c:${r.error ? 'var(--bad)' : r.running ? 'var(--warn)' : 'var(--ok)'}"></span><div><b>Nightly check</b><span>${r.running ? `Running now${r.progress ? ` (${esc(r.progress)})` : ''}.` : r.finished ? `Finished ${A.when(r.finished)} after ${mins(r.took)}.` : 'Not run yet.'}${r.error ? ` It stopped with an error: ${esc(r.error)}.` : ''} Next one at ${esc(r.next)}.</span></div><button class="btn btn--soft btn--sm" type="button" data-act="checknow" ${r.running ? 'disabled' : ''}>Check now</button></div>
-          <div class="status__row"><span class="dot" style="--c:${c.held ? 'var(--warn)' : 'var(--ok)'}"></span><div><b>Downloads</b><span>${esc(D.intake.status)} ${c.held ? `${c.held} held for a look.` : 'Nothing held.'}</span></div><a class="btn btn--soft btn--sm" href="#doctor-intake">Review</a></div>
+          <div class="status__row"><span class="dot" style="--c:${c.held || c.stuck ? 'var(--warn)' : 'var(--ok)'}"></span><div><b>Downloads</b><span>${esc(D.intake.status)} ${c.held ? `${c.held} held for a look.` : 'Nothing held.'}${c.stuck ? ` ${c.stuck} stuck in slskd.` : ''}</span></div><a class="btn btn--soft btn--sm" href="#doctor-intake">Review</a></div>
           <div class="status__row"><span class="dot" style="--c:${c.navidrome ? 'var(--warn)' : 'var(--ok)'}"></span><div><b>Navidrome</b><span>${c.navidrome ? `${c.navidrome} songs listed that aren’t on disk.` : 'In sync with the library.'}</span></div><a class="btn btn--soft btn--sm" href="#doctor-navidrome">Open</a></div>
           <div class="status__row"><span class="dot"></span><div><b>Trash</b><span>${c.trash ? `${c.trash} items. Only you empty it.` : 'Empty.'}</span></div><a class="btn btn--soft btn--sm" href="#doctor-trash">Open</a></div>
         </div></div>
@@ -350,6 +353,7 @@
     const albums = [...m.keys()].map((k) => albumRow(k, { sub: esc(A.doc.summary(k)) })).join('');
     const other = [];
     D.intake.held.forEach((h) => isOpen('held:' + h.id) && other.push(plainRow(esc(h.name), `Held from ${h.from}: ${h.bad} of ${h.total} files failed the check`, `<a class="btn btn--sm" href="#doctor-intake">Review</a>`, '<span class="pill pill--warn">Held download</span>')));
+    A.doc.stuck().forEach((x) => x.settled && other.push(plainRow(esc(stuckTitle(x)), `Stuck in slskd: ${stuckGot(x)}`, `<a class="btn btn--sm" href="#doctor-intake">Review</a>`, '<span class="pill pill--warn">Stuck download</span>')));
     D.missing.forEach((x, i) => isOpen('miss:' + i) && other.push(plainRow(esc(`${x.title} · ${x.artist}`), `<span class="mono">${esc(x.path)}</span>`, `<button class="btn btn--soft btn--sm" type="button" data-act="miss-remove" data-i="${i}">Remove from library</button>`, '<span class="pill pill--bad">Missing file</span>')));
     D.orphans.forEach((o, i) => isOpen('orph:' + i) && other.push(plainRow(esc(o.path.split('/').pop()), `<span class="mono">${esc(o.path)}</span> · ${o.files ? o.files + ' files, ' : ''}${o.size}`, A.live ? `<a class="btn btn--sm" href="#doctor-orphans">Review</a>` : `<button class="btn btn--sm" type="button" data-act="orph-import" data-i="${i}">Import with beets</button>`, '<span class="pill pill--warn">Not in beets</span>')));
     if (c.navidrome) other.push(plainRow('Navidrome lists songs that aren’t on disk', `${c.navidrome} songs${D.navidrome.ghosts.length ? `, the oldest since ${esc(D.navidrome.ghosts[D.navidrome.ghosts.length - 1].since)}` : ''}`, `<a class="btn btn--sm" href="#doctor-navidrome">Clean up</a>`, '<span class="pill pill--warn">Navidrome</span>'));
@@ -368,8 +372,14 @@
     return group('Your reports', 'Problems you told Doctor about, from here or from an album page.', `<div class="row" style="margin-bottom:18px"><button class="btn btn--accent" type="button" data-act="report">${ICON.flag} Report a problem</button></div>` + (rows.length ? `<div class="dlist">${rows.join('')}</div>` : allClear('No open reports.')));
   }
 
+  const stuckTitle = (x) => (x.artist && x.album ? `${x.album} · ${x.artist}` : x.name);
+  const stuckGot = (x) => (x.of > x.songs ? `only ${x.songs} of ${x.of} songs came through` : `${x.songs} ${x.songs === 1 ? 'song' : 'songs'}`);
   function intake() {
     const held = D.intake.held.filter((h) => isOpen('held:' + h.id));
+    const stuck = A.doc.stuck().map((x) => plainRow(esc(stuckTitle(x)),
+      `${stuckGot(x)} · ${esc(x.size)} · ${x.settled ? 'last file' : 'still arriving, last file'} ${A.when(x.changed)} · <span class="mono">${esc(x.name)}</span>`,
+      x.settled ? `<button class="btn btn--sm" type="button" data-act="stuck-send" data-name="${esc(x.name)}">Send on</button><button class="btn btn--bad btn--sm" type="button" data-act="stuck-trash" data-name="${esc(x.name)}">Move to trash</button>` : '',
+      x.settled ? '<span class="pill pill--warn">Stuck</span>' : '<span class="pill">Arriving</span>')).join('');
     const h = held.map((x) => `<article class="card card--flat" style="padding:24px"><div class="spread"><div><b style="font-size:1.125rem;font-weight:500">${esc(x.name)}</b><p class="small muted">From ${x.from} ${A.when(x.when)} · ${x.bad} of ${x.total} files failed</p></div><span class="pill pill--warn">Held</span></div>
       <ul class="files" style="margin-top:16px">${x.files.map(([f, why]) => `<li><b>${esc(f)}</b><span>${esc(why)}</span></li>`).join('')}</ul>
       <div class="acts" style="margin-top:18px"><button class="btn btn--sm" type="button" data-act="held-clean" data-id="${x.id}">Get a clean copy</button><button class="btn btn--soft btn--sm" type="button" data-act="held-keep" data-id="${x.id}">Keep anyway</button><button class="btn btn--bad btn--sm" type="button" data-act="held-trash" data-id="${x.id}">Move to trash</button></div></article>`).join('');
@@ -377,6 +387,7 @@
     const went = (to) => (/let it through/.test(to) ? 'you let it into the Inbox' : /^stayed/.test(to) ? 'stayed in the Inbox' : 'went to the Inbox');
     const passed = D.intake.passed.map((p) => plainRow(esc(p.name), `${p.total} files passed · ${went(p.to || '')} ${A.when(p.when)}`, '', '<span class="pill pill--ok">Passed</span>')).join('');
     return group('Held for a look', `${esc(D.intake.status)} Downloads that fail the check wait here instead of reaching the library.`, held.length ? `<div class="dlist">${h}</div>` : allClear('No downloads held.'))
+      + group('Stuck in slskd', 'slskd only hands an album on once every file in it downloaded. These had a file refused, fail, or still queued. Send one on and Doctor checks the songs that came through, then it goes to the Inbox with the rest missing. Or move it to the trash and get another copy from the wishlist.', stuck ? `<div class="dlist">${stuck}</div>` : allClear('Nothing stuck. Every download slskd finished was handed on.'))
       + group('Passed lately', 'These went on to beets.', `<div class="dlist">${passed}</div>`);
   }
 
@@ -495,6 +506,8 @@
     'rep-del'(el) { undoToast('Report deleted', A.doc.resolve('rep:' + el.dataset.id)); },
     'held-clean'(el) { const h = D.intake.held.find((x) => x.id === el.dataset.id); A.want.add({ kind: 'album', artist: h.artist, title: h.album, source: 'doctor', note: 'Clean copy: the held download failed the check' }); undoToast(`Asked for a clean copy of ${h.album}`, A.doc.resolve('held:' + h.id)); },
     'held-keep'(el) { undoToast('Kept. It goes on to beets.', A.doc.resolve('held:' + el.dataset.id)); },
+    'stuck-send'(el) { undoToast('Sent on. Doctor checks it, then it’s in the Inbox.', A.doc.resolve('stuck:' + el.dataset.name)); },
+    'stuck-trash'(el) { const x = D.intake.stuck.find((s) => s.name === el.dataset.name); D.trash.unshift({ name: 'download ' + x.name, size: x.size }); const u = A.doc.resolve('stuck:' + x.name); undoToast('Moved to the trash', () => { D.trash.shift(); u(); }); },
     'held-trash'(el) { const h = D.intake.held.find((x) => x.id === el.dataset.id); D.trash.unshift({ name: 'download ' + h.name, size: '402 MB' }); const u = A.doc.resolve('held:' + h.id); undoToast('Moved to the trash', () => { D.trash.shift(); u(); }); },
     'dupe-keep'(el) {
       const g = D.dupes.find((x) => x.key === el.dataset.g), side = +el.dataset.side, other = g.albums[1 - side];
@@ -549,6 +562,8 @@
     'held-clean'(el) { A.api.doctor('want_held', { id: el.dataset.id }).then((r) => { said(r); A.want.reload(); }, (e) => A.fail(e)); },
     'held-keep'(el) { A.doc.resolve('held:' + el.dataset.id, null, null, { call: call('intake_release', { id: el.dataset.id }), ok: said }); },
     async 'held-trash'(el) { const h = D.intake.held.find((x) => x.id === el.dataset.id); if (!(await ask(el, 'Move this download to the trash?', esc(h.name) + ' goes to Doctor’s trash.', 'Move to trash'))) return; A.doc.resolve('held:' + h.id, null, null, { call: call('intake_trash', { id: h.id }), ok: said }); },
+    'stuck-send'(el) { const n = el.dataset.name; A.doc.resolve('stuck:' + n, null, null, { call: call('intake_stuck_send', { name: n }), ok: said }); },
+    async 'stuck-trash'(el) { const n = el.dataset.name; if (!(await ask(el, 'Move this folder to the trash?', esc(n) + ' goes to Doctor’s trash.', 'Move to trash'))) return; A.doc.resolve('stuck:' + n, null, null, { call: call('intake_stuck_trash', { name: n }), ok: said }); },
     async 'dupe-keep'(el) {
       const g = D.dupes.find((x) => x.key === el.dataset.g), x = g.albums[+el.dataset.side];
       const n = g.albums.length - 1;

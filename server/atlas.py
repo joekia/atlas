@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.8"
+VERSION = "0.6.9"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -1615,6 +1615,12 @@ DC_POLL = int(os.environ.get("ATLAS_DC_POLL", "120"))
 # Doctor's files that say what happened to a download after deepcrate (read-only from here).
 DOCTOR_DIR = os.environ.get("ATLAS_DOCTOR_DIR", "/config/beets/library-doctor")
 REVIEW_DIR = os.environ.get("ATLAS_REVIEW_DIR", "/music/review")
+# slskd hands a folder to Doctor (to-beets.sh moves it into intake) only once every file in it downloaded. Anything
+# refused or failed leaves the folder in slskd's complete folder, and deepcrate still calls the download completed.
+SLSKD_DONE = os.environ.get("ATLAS_SLSKD_DONE", "/music/slskd/complete")
+INTAKE_DIR = os.environ.get("ATLAS_INTAKE_DIR", "/music/intake")
+DL_AUDIO = (".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".aif", ".aiff", ".alac", ".ape", ".wv", ".dsf")
+STUCK_GRACE = 5 * 60    # after deepcrate finishes, how long slskd gets to hand a folder on before it counts as stuck
 CHECK_GRACE = 30 * 60   # a finished download that Doctor hasn't checked after this long counts as lost
 
 
@@ -1723,6 +1729,22 @@ def doctor_trail():
     return _trail["data"]
 
 
+def audio_count(path):
+    """How many audio files are in a download folder; None if there's no such folder."""
+    if not os.path.isdir(path):
+        return None
+    return sum(1 for _, _, files in os.walk(path) for f in files
+               if f.lower().endswith(DL_AUDIO) and not f.startswith("."))
+
+
+def in_intake(folder):
+    """Is a download folder waiting for Doctor's check? A "Disc 1" folder sits one level down, under its album."""
+    if not folder or not os.path.isdir(INTAKE_DIR):
+        return False
+    return os.path.isdir(os.path.join(INTAKE_DIR, folder)) or any(
+        os.path.isdir(os.path.join(INTAKE_DIR, d, folder)) for d in os.listdir(INTAKE_DIR) if not d.startswith("."))
+
+
 def dc_follow(w, task, trail, now=None):
     """Where a download went after deepcrate finished it: Doctor's check, then the Inbox, then the library.
     Doctor's records carry the folder name and the tags' artist and album, so either can match."""
@@ -1737,8 +1759,16 @@ def dc_follow(w, task, trail, now=None):
     s = {"task": task.get("id"), "finished": True, "retry": "Get another copy"}
     recs = [r for r in trail["intake"] if r["when"] >= since and same(r["artist"], r["album"], r["name"])]
     if not recs:
-        if now - (iso_time(task.get("completedAt")) or now) > CHECK_GRACE:
-            return dict(s, state="lost", label="Downloaded, but it never reached Doctor's check")
+        waited = now - (iso_time(task.get("completedAt")) or now)
+        got = audio_count(os.path.join(SLSKD_DONE, folder)) if folder else None
+        if got is not None and waited > STUCK_GRACE:
+            total = int(num(task.get("fileCount"), int))
+            if got < total:
+                return dict(s, state="partial", label="Only %d of %d files came through. slskd keeps a part-album "
+                            "instead of passing it on" % (got, total), got=got, total=total)
+            return dict(s, state="stuck", label="Downloaded, but slskd didn't pass it on to Doctor")
+        if waited > CHECK_GRACE and not in_intake(folder):
+            return dict(s, state="lost", label="No files came through. The other user most likely refused them")
         return dict(s, state="checking", label="Downloaded. Doctor is checking the files")
     passed = [r for r in recs if not r["held"]]
     if not passed:

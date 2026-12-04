@@ -5,6 +5,9 @@ for each folder to settle, decodes every audio file start to finish, and checks 
 fingerprint (MD5) stored inside it. Clean folders move on to REVIEW; anything damaged is moved to HOLD and listed on
 Doctor's Intake page, where Joey can let it through, check it again, or trash it.
 
+slskd only runs that hook once every file in a folder downloaded. When one file is refused or fails, the folder stays
+in slskd's complete folder for good. stuck() lists those folders (2.5) so Joey can send them on or trash them.
+
 Loaded by library_doctor.py, which runs as __main__; Doctor's helpers are reached through D() at call time.
 
 Env vars:
@@ -12,6 +15,7 @@ Env vars:
   DOCTOR_REVIEW         the beets Review inbox that clean downloads move to (default /music/review)
   DOCTOR_QUARANTINE     where damaged downloads are held (default /music/quarantine)
   DOCTOR_INTAKE_SETTLE  seconds a folder must sit unchanged before it's checked (default 90)
+  DOCTOR_SLSKD_DONE     slskd's complete folder, where downloads it never handed on stay (default /music/slskd/complete)
 """
 import errno
 import filecmp
@@ -29,14 +33,17 @@ INTAKE = os.environ.get("DOCTOR_INTAKE", "/music/intake")
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 HOLD = os.environ.get("DOCTOR_QUARANTINE", "/music/quarantine")
 SETTLE = int(os.environ.get("DOCTOR_INTAKE_SETTLE", "90"))
-INTAKE_VERSION = "2.4"
+SLSKD_DONE = os.environ.get("DOCTOR_SLSKD_DONE", "/music/slskd/complete")
+STUCK_AFTER = 30 * 60   # slskd moves each file in as it finishes, so a folder changed more recently may still be filling
+INTAKE_VERSION = "2.5"
 POLL = 20
 KEEP_PASSED = 150
 LOSSLESS_TYPES = {"FLAC", "WAVE", "AIFF", "WAVPACK", "MONKEYSAUDIO", "TRUEAUDIO", "DSF", "DSDIFF"}
 MD5_CODEC = {8: "pcm_s8", 16: "pcm_s16le", 24: "pcm_s24le", 32: "pcm_s32le"}
+DISC = re.compile(r"(cd|disc|disk)[\s_.-]*\d*", re.I)   # "CD1", "Disc 2", or just "Disc"
 
 _st = {"lock": threading.Lock(), "move": threading.Lock(), "data": None, "busy": "", "kick": threading.Event(),
-       "queue": [], "failed": {}}
+       "queue": [], "failed": {}, "stuck": {}}
 
 
 def D():
@@ -189,6 +196,40 @@ def tag_names(files):
         if artist or album:
             return artist, album
     return "", ""
+
+
+def track_total(files):
+    """How many songs the tags say the album (or disc) has: "3/12" in the track number, or a total tag. 0 if none."""
+    for path in files[:3]:
+        try:
+            import mutagen
+            f = mutagen.File(path, easy=True)
+            tags = f.tags if f is not None else None
+        except Exception:
+            tags = None
+        if not tags:
+            continue
+        for v in [(tags.get(k) or [""])[0] for k in ("tracktotal", "totaltracks")] + [
+                (tags.get("tracknumber") or [""])[0].partition("/")[2]]:
+            if str(v).strip().isdigit() and int(v) > 0:
+                return int(v)
+    return 0
+
+
+def safe_name(s):
+    """A tag used as a folder name: no slashes, no leading dot, not too long."""
+    return re.sub(r"[\\/\x00]+", "-", s or "").strip().lstrip(".").strip()[:150]
+
+
+def disc_home(base, name, files):
+    """Where a download folder belongs inside base. One called "CD 1", "Disc 2" or just "Disc" goes under its album's
+    name (from the tags), as to-beets.sh does for numbered discs, so the Inbox never gets a folder that only says
+    "Disc". Anything else goes straight in."""
+    if DISC.fullmatch(name):
+        album = safe_name(tag_names(files)[1])
+        if album:
+            return os.path.join(base, album, name)
+    return os.path.join(base, name)
 
 
 def check_unit(path, origin, held_id=None):
@@ -358,6 +399,13 @@ def tick():
                 continue
             if _st["failed"].get(path) == changed:
                 continue
+            home = disc_home(INTAKE, e, audio_files(path)) if os.path.isdir(path) else path
+            if home != path:
+                # to-beets.sh nests "Disc 1" under its album, but not a bare "Disc": do it here, then check it next time.
+                with _st["move"]:
+                    merge_move(path, home)
+                print(time.strftime("%F %T"), f"intake: moved {e} into {os.path.relpath(home, INTAKE)}", flush=True)
+                continue
             try:
                 check_unit(path, "slskd")
                 _st["failed"].pop(path, None)
@@ -394,11 +442,59 @@ def start():
     print(f"Intake gate {INTAKE_VERSION}: {INTAKE} → checked → {REVIEW} (damaged → {HOLD})", flush=True)
 
 
+# ---------------------------------------------------------------- stuck in slskd
+
+def stuck():
+    """Folders in slskd's complete folder: downloads slskd never handed on, because a file in them was refused, failed
+    or is still queued. Newest first. "settled" is False while files may still be arriving. Tags are read once per
+    change of the folder."""
+    if not os.path.isdir(SLSKD_DONE):
+        return []
+    now, out, seen, cache = time.time(), [], set(), _st["stuck"]
+    for e in sorted(os.listdir(SLSKD_DONE)):
+        path = os.path.join(SLSKD_DONE, e)
+        if e.startswith(".") or not (os.path.isdir(path) or is_audio(e)):
+            continue
+        seen.add(path)
+        changed = newest_change(path)
+        if cache.get(path, (None,))[0] != changed:
+            files = audio_files(path)
+            artist, album = tag_names(files)
+            cache[path] = (changed, {"name": e, "songs": len(files), "of": track_total(files), "artist": artist,
+                                     "album": album, "size": sum(max(0, D().fsize(f)) for f in files)})
+        out.append(dict(cache[path][1], changed=int(changed), settled=now - changed >= STUCK_AFTER))
+    for p in set(cache) - seen:
+        cache.pop(p, None)
+    return sorted(out, key=lambda x: -x["changed"])
+
+
+def stuck_action(op, name):
+    """Send a stuck folder on to the check (and from there the Inbox), or move it to Doctor's trash."""
+    path = os.path.join(SLSKD_DONE, name)
+    if not name or name.startswith(".") or os.path.basename(name) != name or not os.path.exists(path):
+        return "That folder isn't in slskd's complete folder any more."
+    with _st["move"]:
+        if op == "intake_stuck_send":
+            dest = unique(disc_home(INTAKE, name, audio_files(path)))
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            move_any(path, dest)
+            print(time.strftime("%F %T"), f"intake: {name} sent on from slskd's complete folder", flush=True)
+            _st["kick"].set()
+            return f"Sent {name} to Doctor's check. If its files are clean, it's in the Inbox in a few minutes."
+        batch = D().new_batch("download " + name)
+        os.makedirs(batch, exist_ok=True)
+        move_any(path, os.path.join(batch, name))
+        print(time.strftime("%F %T"), f"intake: {name} moved from slskd's complete folder to trash", flush=True)
+    return f"Moved {name} to Doctor's trash."
+
+
 # ---------------------------------------------------------------- actions
 
 def action(f):
     op = f.get("op", "")
     d = data()
+    if op in ("intake_stuck_send", "intake_stuck_trash"):
+        return stuck_action(op, f.get("name", ""))
     if op == "intake_scan_review":
         if not os.path.isdir(REVIEW):
             return f"Can't find the Review inbox at {REVIEW}."
@@ -499,6 +595,19 @@ in <code>{esc(HOLD)}</code> so they never reach beets.</p>
 <table><tr><th>File</th><th>Problem</th></tr>{rows}</table>{more}</div>""")
     else:
         out.append('<div class="empty">Nothing held. Every download so far was clean.</div>')
+    st = stuck()
+    if st:
+        out.append(f"""<h2>Stuck in slskd <span class='cnt'>{len(st)}</span></h2><p class="sub">slskd only hands a folder on
+once every file in it downloaded. These had a file refused, fail, or still queued, so they're still in <code>{esc(SLSKD_DONE)}</code>.
+Send one on and Doctor checks what's there; a partial album reaches the Inbox with songs missing.</p>""")
+        for x in st:
+            title = f"{x['artist']} — {x['album']}" if x.get("artist") and x.get("album") else x["name"]
+            got = f"{x['songs']} of {x['of']} songs" if x["of"] > x["songs"] else f"{x['songs']} song{'s' if x['songs'] != 1 else ''}"
+            age = f"last file {esc(when(x['changed']))}" if x["settled"] else f"still arriving: last file {esc(when(x['changed']))}"
+            acts = (f"{btn('intake_stuck_send', 'Send on', '', 'Send this to the check and then the Inbox, with only the songs that came through?', name=x['name'])}"
+                    f"{btn('intake_stuck_trash', 'Trash', 'danger', 'Move this folder to trash?', name=x['name'])}") if x["settled"] else ""
+            out.append(f"""<div class="group"><div class="ghead"><div><div class="t">{esc(title)}</div>
+<div class="why">{got} · {Dm.human(x['size'])} · {age} · folder <code>{esc(x['name'])}</code></div></div><div class="row">{acts}</div></div></div>""")
     if d["passed"]:
         rows = "".join(f"<tr><td>{esc(x['name'])}</td><td>{x['total']}</td><td>{esc(where_to(x.get('to', '')))}</td><td>{esc(when(x['when']))}</td></tr>"
                        for x in d["passed"][:40])

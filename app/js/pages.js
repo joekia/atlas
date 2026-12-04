@@ -279,7 +279,7 @@
         <section class="sec" id="wlGotSec"><div class="sec__head"><h2>Got lately</h2></div><div class="wl" id="wlGot"></div></section></div>`;
       const openEl = main.querySelector('#wlOpen'), missEl = main.querySelector('#wlMiss'), gotEl = main.querySelector('#wlGot');
       const dcOn = () => !!(S.dc && S.dc.on);
-      const TONE = { failed: 'bad', held: 'bad', gone: 'warn', lost: 'warn', dropped: 'warn', choose: 'accent', inbox: 'accent', imported: 'ok' };
+      const TONE = { failed: 'bad', held: 'bad', gone: 'warn', lost: 'warn', dropped: 'warn', partial: 'warn', stuck: 'warn', choose: 'accent', inbox: 'accent', imported: 'ok' };
       const dlLine = (w) => {
         if (!w.dl || w.status === 'got') return '';
         const d = w.dl, bar = d.state === 'downloading' ? `<span class="dlbar" aria-hidden="true"><i style="width:${Math.max(3, d.pct || 0)}%"></i></span>` : '';
@@ -288,7 +288,7 @@
       const dlActs = (w) => {
         if (!w.dl || w.status === 'got') return '';
         if (w.dl.state === 'choose' && S.dc.link) return `<a class="btn btn--soft btn--sm" href="${esc(S.dc.link)}" target="_blank" rel="noopener">Open deepcrate</a>`;
-        const go = { inbox: ['#inbox', 'Open the Inbox'], held: ['#doctor-intake', 'See it in Doctor'] }[w.dl.state];
+        const go = { inbox: ['#inbox', 'Open the Inbox'], held: ['#doctor-intake', 'See it in Doctor'], partial: ['#doctor-intake', 'See it in Doctor'], stuck: ['#doctor-intake', 'Send it on in Doctor'] }[w.dl.state];
         return (go ? `<a class="btn btn--sm" href="${go[0]}">${go[1]}</a>` : '') +
           (w.dl.retry ? `<button class="btn btn--soft btn--sm" type="button" data-w="retry">${esc(w.dl.retry)}</button>` : '');
       };

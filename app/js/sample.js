@@ -322,6 +322,7 @@
         { name: 'Blue Lines', total: 9, to: 'Review', when: S.now - 3 * DAY },
         { name: 'Geogaddi', total: 23, to: 'Review', when: S.now - 4 * DAY },
       ],
+      stuck: [{ name: '[1994] Ambient Works', artist: 'Aphex Twin', album: 'Selected Ambient Works Volume II', songs: 18, of: 24, size: '612 MB', changed: S.now - 20 * 3600, settled: true }],
     },
   };
   S.doctor.problemFiles = S.doctor.damaged.map((d, i) => Object.assign({ id: 'f' + (i + 1), title: trackOf(S.albums.find((a) => a.key === d.album), d.track).title }, d));

@@ -451,7 +451,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.11"
+DOCTOR_VERSION = "2.12"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -2937,7 +2937,8 @@ def api_state():
                    "held": [{"id": x["id"], "name": x["name"], "from": x["from"], "when": x["when"], "total": x["total"],
                              "bad": x["bad"], "artist": x.get("artist", ""), "album": x.get("album", ""),
                              "files": [[f[0], f[2]] for f in x["files"] if f[1] == "bad"][:40]} for x in held],
-                   "passed": [{"name": x["name"], "total": x["total"], "to": x.get("to", ""), "when": x["when"]} for x in passed]},
+                   "passed": [{"name": x["name"], "total": x["total"], "to": x.get("to", ""), "when": x["when"]} for x in passed],
+                   "stuck": intake.stuck()},
         "atlasReachable": keys is not None,
         "inbox": inbox.summary(),
     }

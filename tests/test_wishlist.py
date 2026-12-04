@@ -4,7 +4,8 @@
 
 The fake behaves like deepcrate 0.1.29 where it matters: one download task per "Artist - Title", reused by any later
 request with that name, and deleting a task also deletes the wishlist entry with that artist and title. Doctor's
-files (intake.json, inbox/history.json) and the Inbox folder are made up in a temporary folder.
+files (intake.json, inbox/history.json), the Inbox, intake and slskd's complete folder are made up in a temporary
+folder.
 Standard library only.
 """
 import importlib.util
@@ -19,8 +20,9 @@ import urllib.error
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.mkdtemp(prefix="atlas-wishlist-test-")
 os.environ.update(ATLAS_HOME=os.path.join(TMP, "atlas"), ATLAS_DOCTOR_DIR=os.path.join(TMP, "doctor"),
-                  ATLAS_REVIEW_DIR=os.path.join(TMP, "review"))
-for d in ("atlas", "doctor/inbox", "review"):
+                  ATLAS_REVIEW_DIR=os.path.join(TMP, "review"), ATLAS_SLSKD_DONE=os.path.join(TMP, "complete"),
+                  ATLAS_INTAKE_DIR=os.path.join(TMP, "intake"))
+for d in ("atlas", "doctor/inbox", "review", "complete", "intake"):
     os.makedirs(os.path.join(TMP, d))
 spec = importlib.util.spec_from_file_location("atlas", os.path.join(ROOT, "server", "atlas.py"))
 atlas = importlib.util.module_from_spec(spec)
@@ -192,8 +194,46 @@ dc.hourly_run()
 t3 = next(t for t in dc.tasks.values() if t["album"] == "Xylem Tube EP")
 t3.update(status="completed", startedAt=iso(time.time() - 7200), completedAt=iso(time.time() - 7000))
 atlas.dc_sync()
-check("finished two hours ago with no check: lost, with Get another copy",
+check("finished two hours ago, no files anywhere: lost, with Get another copy",
       state(w3).get("state") == "lost" and state(w3).get("retry") == "Get another copy", state(w3))
+check("  and it says no files came through", "No files came through" in state(w3).get("label", ""), state(w3))
+
+
+def songs(folder, n, where="complete"):
+    os.makedirs(os.path.join(TMP, where, folder), exist_ok=True)
+    for i in range(n):
+        open(os.path.join(TMP, where, folder, "%02d Song.flac" % (i + 1)), "w").close()
+    open(os.path.join(TMP, where, folder, "cover.jpg"), "w").close()
+
+
+print("A download slskd kept in its complete folder")
+w5 = want("your best friend jippy", "BEAT TAPE 34.")
+atlas.dc_sync()
+dc.hourly_run()
+t5 = next(t for t in dc.tasks.values() if t["album"] == "BEAT TAPE 34.")
+t5.update(status="completed", startedAt=iso(time.time() - 3600), completedAt=iso(time.time() - 60), fileCount=34,
+          slskdDirectory="@@tiraj\\complete\\YJWMY91Bk\\[2020] BEAT TAPE 34")
+songs("[2020] BEAT TAPE 34", 22)
+atlas.dc_sync()
+check("a minute after deepcrate finished: still checking (slskd may be handing it on)", state(w5).get("state") == "checking", state(w5))
+t5["completedAt"] = iso(time.time() - 600)
+atlas.dc_sync()
+check("22 of 34 files in slskd's folder: partial, with the counts",
+      state(w5).get("state") == "partial" and "22 of 34" in state(w5).get("label", ""), state(w5))
+check("  only songs count, not the cover", state(w5).get("got") == 22, state(w5))
+check("  with Get another copy", state(w5).get("retry") == "Get another copy", state(w5))
+songs("[2020] BEAT TAPE 34", 34)
+atlas.dc_sync()
+check("every file there but not handed on: stuck", state(w5).get("state") == "stuck", state(w5))
+shutil.rmtree(os.path.join(TMP, "complete", "[2020] BEAT TAPE 34"))
+t5["completedAt"] = iso(time.time() - 7200)
+songs("[2020] BEAT TAPE 34", 34, where="intake")
+atlas.dc_sync()
+check("sent on and waiting in intake: checking, even hours later", state(w5).get("state") == "checking", state(w5))
+shutil.rmtree(os.path.join(TMP, "intake", "[2020] BEAT TAPE 34"))
+songs("Some Album/[2020] BEAT TAPE 34", 34, where="intake")
+atlas.dc_sync()
+check("  also when it sits one level down, as a disc folder does", state(w5).get("state") == "checking", state(w5))
 
 print("Get another copy")
 msg = atlas.wants_retry({"id": w3})

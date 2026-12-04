@@ -111,7 +111,7 @@
         running: !!run.running, progress: run.progress || '', error: run.error || '' },
       damaged: [], dupes: [], trackDupes: [], incomplete: [], missing: [], nocover: [], orphans: [], leftovers: [], other: [],
       navidrome: { status: '', last: '', pending: 0, ghosts: [] }, trash: [], backlog: [], fixed: [],
-      intake: { status: '', files: 0, held: [], passed: [] },
+      intake: { status: '', files: 0, held: [], passed: [], stuck: [] },
     };
     for (const f of st.findings || []) {
       const k = albumKey(f.album);
@@ -155,14 +155,15 @@
     }
     const ik = st.intake || {};
     D.intake = { status: ik.busy ? 'Checking a download now.' : ik.waiting ? `${ik.waiting} waiting to settle.` : 'Watching for new downloads from slskd.',
-      files: ik.checked || 0, held: (ik.held || []).map((h) => Object.assign({}, h, { id: String(h.id) })), passed: ik.passed || [] };
+      files: ik.checked || 0, held: (ik.held || []).map((h) => Object.assign({}, h, { id: String(h.id) })), passed: ik.passed || [],
+      stuck: (ik.stuck || []).map((x) => Object.assign({}, x, { size: mb(x.size) })) };
     D.problemFiles = D.damaged.map((d) => Object.assign({ fid: 'f' + d.id }, d));
     D.atlasReachable = st.atlasReachable;
     return D;
   }
   const emptyDoctor = (why) => ({ version: '', live: true, offline: why, run: { finished: 0, took: 0, files: 0, checked: 0, next: '', nd: '' },
     damaged: [], dupes: [], trackDupes: [], incomplete: [], missing: [], nocover: [], orphans: [], leftovers: [], other: [],
-    navidrome: { status: '', last: '', pending: 0, ghosts: [] }, trash: [], backlog: [], fixed: [], intake: { status: '', files: 0, held: [], passed: [] }, problemFiles: [] });
+    navidrome: { status: '', last: '', pending: 0, ghosts: [] }, trash: [], backlog: [], fixed: [], intake: { status: '', files: 0, held: [], passed: [], stuck: [] }, problemFiles: [] });
 
   /* ---------------------------------------------------------------- start */
   const getJSON = (url) => fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then((r) => {
