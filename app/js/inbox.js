@@ -21,7 +21,7 @@
   const libPath = (d) => { const p = String(d.path || ''); const i = p.indexOf('/library/'); return i >= 0 ? p.slice(i + 9) : p; };
   const haveLink = (d) => (db.album['a' + d.id]
     ? `<a class="pill pill--warn pill--link" href="#album-a${d.id}" title="Open ${esc(d.album)} in your library">In your library <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>`
-    : `<span class="pill pill--warn" title="In ${esc(libPath(d))}. Atlas shows it after tonight's update.">In your library</span>`);
+    : `<span class="pill pill--warn" title="In ${esc(libPath(d))}. Atlas lists it a few minutes after an import.">In your library</span>`);
   const qual = (q) => (q ? [q.format, q.bitdepth && q.samplerate ? `${q.bitdepth}/${(q.samplerate / 1000).toFixed(q.samplerate % 1000 ? 1 : 0)}` : q.bitrate ? Math.round(q.bitrate / 1000) + ' kbps' : ''].filter(Boolean).join(' ') : '');
   const pctTone = (p) => (p >= 90 ? 'ok' : p >= 70 ? 'warn' : 'bad');
   const STATE = {

@@ -155,7 +155,7 @@
       const a = db.album[r.params[0]];
       if (!a) { main.innerHTML = `<div class="page wrap"><div class="empty"><b>Not in the library</b><a class="btn" href="#library">Back to the library</a></div></div>`; return; }
       if (a.stub) {
-        main.innerHTML = `<div class="page wrap"><div class="empty"><b>${esc(a.title)}</b><span>${a.gone ? 'This album isn’t in beets any more. It was deleted, or imported again as a new album.' : 'Atlas adds new albums at its nightly build, so this one isn’t in the Library yet.'}</span>
+        main.innerHTML = `<div class="page wrap"><div class="empty"><b>${esc(a.title)}</b><span>${a.gone ? 'This album isn’t in beets any more. It was deleted, or imported again as a new album.' : 'Atlas adds a new album a few minutes after it’s imported, so this one isn’t in the Library yet.'}</span>
           <a class="btn" href="#doctor-album-${a.key}">Open it in Doctor</a><a class="btn btn--soft" href="#library">Back to the library</a></div></div>`;
         return;
       }

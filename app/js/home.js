@@ -624,7 +624,7 @@
     const day = main.querySelector('#dawnDay');
     main.querySelector('#rebuild').onclick = () => {
       if (!A.live) { A.toast('Rebuilding the map. It takes about a minute on the NAS.'); return; }
-      fetch('api/rebuild', { method: 'POST', credentials: 'same-origin' }).then((r) => A.toast(r.status === 409 ? 'Atlas is already rebuilding.' : r.ok ? 'Rebuilding. Reload the page when it’s done (a few minutes).' : `Atlas answered ${r.status}`), (e) => A.fail(e));
+      fetch('api/rebuild', { method: 'POST', credentials: 'same-origin' }).then((r) => A.toast(r.status === 409 ? 'Atlas is already rebuilding.' : r.ok ? 'Rebuilding. Reload the page when it’s done (a minute or two).' : `Atlas answered ${r.status}`), (e) => A.fail(e));
     };
     const st = ScrollTrigger.create({ trigger: day, start: 'top 45%', onEnter: () => A.setTheme('sky'), onLeaveBack: () => A.setTheme('night') });
     return () => st.kill();

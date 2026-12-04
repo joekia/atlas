@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Atlas, the music companion for the NAS.
 
-    python atlas.py serve    web app on 127.0.0.1:8030, plus a nightly build
+    python atlas.py serve    web app on 127.0.0.1:8030, plus a nightly build and one after each library change
     python atlas.py build    run one build now and exit
 
 Atlas only reads beets, Navidrome, AudioMuse and the wishlist. It writes
@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.9"
+VERSION = "0.6.10"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -39,6 +39,10 @@ PG_DB = os.environ.get("ATLAS_PG_DB", "audiomusedb")
 PG_USER = os.environ.get("ATLAS_PG_USER", "atlas_ro")
 PORT = int(os.environ.get("ATLAS_PORT", "8030"))
 BUILD_AT_UTC = os.environ.get("ATLAS_BUILD_UTC", "10:10")
+# Between nightly builds, build again once beets' library changed (an Inbox import, undoing one, a Doctor fix) and has
+# been quiet this many seconds, so a burst of imports makes one build. At most one such build every REBUILD_GAP seconds.
+REBUILD_QUIET = int(os.environ.get("ATLAS_REBUILD_QUIET", "120"))
+REBUILD_GAP = int(os.environ.get("ATLAS_REBUILD_GAP", "600"))
 MB_BUDGET = int(os.environ.get("ATLAS_MB_BUDGET", "2000"))
 TMP = os.environ.get("ATLAS_TMP", "/tmp/atlas")
 
@@ -1780,7 +1784,7 @@ def dc_follow(w, task, trail, now=None):
         if h["at"] >= first - 60 and (h["name"] in names or any(same(a, b) for a, b, _ in h["albums"])):
             aid = next((i for a, b, i in h["albums"] if same(a, b)), None) or (h["albums"][0][2] if h["albums"] else 0)
             label = "Clean copy imported {when}" if w.get("why") == "replace" else \
-                "Imported {when}. The Library lists it after Atlas's next build"
+                "Imported {when}. The Library lists it a few minutes later"
             return {"task": task.get("id"), "finished": True, "state": "imported", "label": label, "at": h["at"],
                     "album": "a%d" % aid if aid else None}
     if any(os.path.isdir(os.path.join(REVIEW_DIR, n)) for n in names):
@@ -3368,14 +3372,43 @@ def scheduler():
         build()
 
 
+def beets_changed():
+    """When beets' library last changed, in Unix seconds (0 if Atlas can't see it)."""
+    return max([os.path.getmtime(BEETS_DB + s) for s in ("", "-wal") if os.path.exists(BEETS_DB + s)] or [0])
+
+
+def rebuild_due(changed, built, last_auto, now):
+    """Build again when beets changed after the last build started, nothing has changed for REBUILD_QUIET seconds
+    (the last import of a burst is done), and the last automatic build was REBUILD_GAP seconds ago. A failed build
+    isn't retried until beets changes again."""
+    return changed > built and now - changed >= REBUILD_QUIET and now - last_auto >= REBUILD_GAP
+
+
+def rebuild_watcher():
+    """Without this, albums imported from the Inbox only reach the Library at the nightly build."""
+    last = 0.0
+    while True:
+        time.sleep(30)
+        try:
+            now = time.time()
+            if STATUS.get("state") != "building" and rebuild_due(beets_changed(), STATUS.get("started") or 0, last, now):
+                last = now
+                log("beets' library changed, building again")
+                build()
+        except Exception as e:
+            log("build after a library change failed:", e)
+
+
 def serve():
     os.makedirs(HOME, exist_ok=True)
     refresh_ua()
     prev = load_json(STATUS_FILE, {})
-    if prev.get("finished"):
-        STATUS["finished"] = prev["finished"]
+    for k in ("started", "finished"):
+        if prev.get(k):
+            STATUS[k] = prev[k]
     STATUS["state"] = "idle"
     threading.Thread(target=scheduler, daemon=True).start()
+    threading.Thread(target=rebuild_watcher, daemon=True).start()
     threading.Thread(target=listens_loop, daemon=True).start()
     threading.Thread(target=lib_warmer, daemon=True).start()
     threading.Thread(target=dc_loop, daemon=True).start()

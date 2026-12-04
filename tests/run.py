@@ -7,8 +7,8 @@
 3. The NAS app builds, and how it compares with what's on the NAS (deploy/nas-state.json).
 4. README's fingerprint command is current.
 5. Doctor's pick between duplicate albums (tests/test_dupes.py), Doctor's "It's fine" (tests/test_fine.py), the
-   wishlist's deepcrate hand-off against a fake deepcrate (tests/test_wishlist.py), and downloads stuck in slskd's
-   complete folder (tests/test_stuck.py).
+   wishlist's deepcrate hand-off against a fake deepcrate (tests/test_wishlist.py), downloads stuck in slskd's
+   complete folder (tests/test_stuck.py), and Atlas building again after the library changes (tests/test_rebuild.py).
 6. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
 """
 import glob
@@ -95,7 +95,8 @@ else:
 for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Doctor's \"It's fine\" and its Undo", "test_fine.py"),
                     ("The wishlist follows each download (fake deepcrate)", "test_wishlist.py"),
-                    ("Downloads stuck in slskd's complete folder", "test_stuck.py")):
+                    ("Downloads stuck in slskd's complete folder", "test_stuck.py"),
+                    ("Atlas builds again after the library changes", "test_rebuild.py")):
     step(title)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", test)], cwd=ROOT)
     bad += 1 if r.returncode else 0
