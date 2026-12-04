@@ -240,10 +240,8 @@ def scan():
         if key in ignore:
             continue
         members = [asum[i] for i in ids]
-        keep = max(members, key=keep_score)
         why = sorted(set().union(*(reasons[i] for i in ids)))
-        fill = fill_ins(keep, [m for m in members if m["id"] != keep["id"]], by_album)
-        dupes.append({"key": key, "albums": members, "keep": keep["id"], "why": why, "fill": fill})
+        dupes.append(dict(group_choice(members, by_album), key=key, albums=members, why=why))
     dupes.sort(key=lambda g: (g["albums"][0]["albumartist"] or "").casefold())
     dup_album_ids = {a["id"] for g in dupes for a in g["albums"]}
 
@@ -350,6 +348,76 @@ def keep_score(s):
             s["samplerate"], not has_suffix(s["folder"]), s["size"], -s["id"])
 
 
+def edition_score(s):
+    """For copies that each have songs the other lacks: most songs, then quality. "Complete" says nothing here: a
+    complete 6-song edition isn't better than 12 songs of a longer one."""
+    return (s["tracks"] - s["absent"], s["lossless"], s["bitdepth"], s["samplerate"],
+            not has_suffix(s["folder"]), s["size"], -s["id"])
+
+
+def song_keys(its):
+    """The songs one copy has: MusicBrainz recording ids, plus titles (all, and those without a recording id)."""
+    here = [i for i in its if i["exists"]]
+    return ({i["mb_trackid"] for i in here if i["mb_trackid"]},
+            {norm(i["title"]) for i in here if norm(i["title"])},
+            {norm(i["title"]) for i in here if not i["mb_trackid"] and norm(i["title"])})
+
+
+def has_song(keys, i):
+    """Whether a copy (song_keys) has song i. Recording ids decide when both sides have one; titles only when one
+    side doesn't, since two editions can share a title with different recordings."""
+    ids, titles, bare = keys
+    t = norm(i["title"])
+    if i["mb_trackid"]:
+        return i["mb_trackid"] in ids or bool(t and t in bare)
+    return bool(t and t in titles)
+
+
+def songs_lacking(m, members, by_album):
+    """Songs in the other copies of a group that copy m doesn't have, in album order (no repeats)."""
+    keys = song_keys(by_album.get(m["id"], []))
+    out, seen = [], set()
+    for o in members:
+        if o["id"] == m["id"]:
+            continue
+        for i in sorted(by_album.get(o["id"], []), key=lambda i: (i["disc"], i["track"])):
+            k = i["mb_trackid"] or norm(i["title"])
+            if i["exists"] and k not in seen and not has_song(keys, i):
+                seen.add(k)
+                out.append(i)
+    return out
+
+
+def pick_keep(members, by_album):
+    """The copy to keep: the one that has the most of the other copies' songs whole; then, if one copy has them all,
+    the usual order (complete, most tracks, quality); if none does, these are different editions: most songs, then
+    quality."""
+    keys = {m["id"]: song_keys(by_album.get(m["id"], [])) for m in members}
+
+    def covers(m):
+        return sum(1 for o in members if o["id"] != m["id"]
+                   and all(has_song(keys[m["id"]], i) for i in by_album.get(o["id"], []) if i["exists"]))
+    best = max(covers(m) for m in members)
+    if best:
+        return max((m for m in members if covers(m) == best), key=keep_score)
+    return max(members, key=edition_score)
+
+
+def group_choice(members, by_album):
+    """Doctor's pick for one duplicate group: keep (album id), fill (item ids to merge in), lack (per copy, the titles
+    of songs the other copies have that it doesn't) and lost (titles that would go to the trash even after merging
+    into the pick; when there are any, Apply all leaves the group alone)."""
+    keep = pick_keep(members, by_album)
+    fill = fill_ins(keep, [m for m in members if m["id"] != keep["id"]], by_album)
+    pool = {i["id"]: i for m in members for i in by_album.get(m["id"], [])}
+    song = lambda i: i["mb_trackid"] or norm(i["title"])
+    filled = {song(pool[x]) for x in fill if x in pool}
+    lack = {m["id"]: songs_lacking(m, members, by_album) for m in members}
+    lost = [i["title"] for i in lack[keep["id"]] if song(i) not in filled]
+    return {"keep": keep["id"], "fill": fill, "lack": {aid: [i["title"] for i in its] for aid, its in lack.items()},
+            "lost": lost}
+
+
 def scan_disk(db_paths, ignore):
     orphans, stray, leftovers = [], [], []
     for root, dirs, files in os.walk(LIB_DIR):
@@ -387,7 +455,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.9"
+DOCTOR_VERSION = "2.10"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1796,11 +1864,18 @@ def do_action(f):
     if op == "unignore":
         return unignore([k for k in (f.get("_multi") or {}).get("keys", []) if k])
     if op == "apply_all":
-        n = 0
+        n = skipped = 0
         for g in list(r["dupes"]):
+            if g.get("lost"):
+                skipped += 1
+                continue
             apply_group(g["key"], r)
             n += 1
-        return f"Applied suggestions to {n} duplicate groups."
+        msg = f"Applied suggestions to {n} duplicate group{'s' if n != 1 else ''}."
+        if skipped:
+            msg += (f" Left {skipped} alone where the other copy has songs Doctor's pick doesn't;"
+                    " choose those yourself.")
+        return msg
     if op == "trash_leftovers":
         n = sum(1 for l in r["leftovers"] if trash_path(l["path"]).startswith("Moved"))
         return f"Moved {n} leftover folders to trash."
@@ -2084,12 +2159,20 @@ def merge_btn(g):
 def view_dupes(r):
     if not r["dupes"]:
         return '<h2>Duplicate albums</h2><div class="empty">No duplicate albums. 🎉</div>'
-    out = [f"""<h2>Duplicate albums</h2><p class="sub">Green = the copy I'd keep (complete → most tracks → best quality
-→ no bracket suffix in the folder name → biggest). Trashing removes it from beets and moves the files to trash.</p>
-<div class="row" style="margin-bottom:14px">{btn('apply_all', f"Apply all {len(r['dupes'])} suggestions", 'go',
-        f"Keep the suggested copy in all {len(r['dupes'])} groups and trash the rest?")}</div>"""]
+    safe = sum(1 for g in r["dupes"] if not g.get("lost"))
+    out = [f"""<h2>Duplicate albums</h2><p class="sub">Green = the copy I'd keep (has the other copy's songs → complete →
+most tracks → best quality → no bracket suffix in the folder name → biggest; for different editions, most songs, then
+quality). Trashing removes it from beets and moves the files to trash.</p>
+<div class="row" style="margin-bottom:14px">{btn('apply_all', f"Apply all {safe} safe suggestions", 'go',
+        f"Keep the suggested copy in {safe} groups and trash the rest? Groups where the other copy has songs the green one doesn't are left for you.")
+        if safe else ''}</div>"""]
     for g in r["dupes"]:
         keep = r["albums"][g["keep"]]
+        if g.get("lost"):
+            names = ", ".join(g["lost"][:6]) + (f" and {len(g['lost']) - 6} more" if len(g["lost"]) > 6 else "")
+            out.append(f"""<div class="msg" style="margin-top:14px">{esc(keep['albumartist'])} — {esc(keep['album'])}:
+the other copy has {len(g['lost'])} song{'s' if len(g['lost']) != 1 else ''} the green one doesn't ({esc(names)}). These are
+probably different editions; keeping all is usually right.</div>""")
         fill = set(g.get("fill") or [])
         gives = defaultdict(int)
         for iid in fill:
@@ -2760,7 +2843,9 @@ def api_state():
     dupes = [{"key": g["key"], "why": g["why"], "keep": g["keep"], "albums": [A(a["id"]) for a in g["albums"]],
               "fill": len(g["fill"]),
               "fills": {str(m["id"]): len(fill_ins(m, [o for o in g["albums"] if o["id"] != m["id"]], by_album))
-                        for m in g["albums"]}} for g in r["dupes"]]
+                        for m in g["albums"]},
+              "lack": {str(aid): titles for aid, titles in (g.get("lack") or {}).items()},
+              "lost": g.get("lost") or []} for g in r["dupes"]]
     track_dupes = [{"key": g["key"], "sameFile": g["same_file"], "items": [api_item(r, i["id"]) for i in g["items"]]}
                    for g in r["track_dupes"]]
     incomplete = []

@@ -124,10 +124,11 @@
       }
     }
     for (const g of st.dupes || []) {
-      D.dupes.push({ key: g.key, why: g.why || [], fill: g.fill || 0, albums: (g.albums || []).map((id) => {
+      D.dupes.push({ key: g.key, why: g.why || [], fill: g.fill || 0, lost: g.lost || [], albums: (g.albums || []).map((id) => {
         const x = info(id);
         return { album: albumKey(id), id, folder: x.folder || '', tracks: x.tracks || 0, quality: quality(x), size: mb(x.size), keep: id === g.keep,
-          gain: g.fills ? g.fills[id] ?? g.fills[String(id)] ?? 0 : id === g.keep ? g.fill || 0 : 0 };
+          gain: g.fills ? g.fills[id] ?? g.fills[String(id)] ?? 0 : id === g.keep ? g.fill || 0 : 0,
+          lack: (g.lack && (g.lack[id] || g.lack[String(id)])) || [] };
       }) });
     }
     for (const g of st.trackDupes || []) {

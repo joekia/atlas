@@ -353,21 +353,25 @@
       + group('Passed lately', 'These went on to beets.', `<div class="dlist">${passed}</div>`);
   }
 
+  const songList = (t) => esc(t.slice(0, 5).join(', ') + (t.length > 5 ? ` and ${t.length - 5} more` : ''));
+  const lacks = (x) => x.lack || [];
+  const risky = (g) => (g.lost || []).length > 0;
   function dupeCard(g, i) {
     return `<div class="dupe">${g.albums.map((x, j) => `<div class="dupe__side ${x.keep ? 'keep' : ''}">
         <div class="row">${x.album ? A.art(db.album[x.album], 'cov--64') : `<img class="cov cov--64" alt="" src="${A.cover({ key: g.key + j, fam: 6 })}">`}
           <div style="flex:1;min-width:0"><b style="font-weight:500">${esc(x.album ? db.album[x.album].title : x.title)}</b><p class="small muted">${x.keep ? `The copy Doctor would keep${g.fill ? `, with ${g.fill} missing ${g.fill === 1 ? 'song' : 'songs'} moved in from the other` : ''}` : g.albums.length > 2 ? 'Another copy' : 'The other copy'}</p></div></div>
         <dl class="kv"><dt>Folder</dt><dd class="mono">${esc(x.folder)}</dd><dt>Songs</dt><dd>${x.tracks}</dd><dt>Quality</dt><dd>${esc(x.quality)}</dd><dt>Size</dt><dd>${esc(x.size)}</dd></dl>
+        ${lacks(x).length ? `<p class="small" style="color:var(--warn);margin-top:8px">Doesn’t have ${lacks(x).length} ${lacks(x).length === 1 ? 'song' : 'songs'} the other copy has: ${songList(lacks(x))}</p>` : ''}
         ${A.live ? `<div class="dupe__acts">${x.gain ? `<button class="btn ${x.keep ? '' : 'btn--soft'} btn--sm" type="button" data-act="dupe-merge" data-g="${g.key}" data-side="${j}">Merge into this one (+${x.gain} ${x.gain === 1 ? 'song' : 'songs'})</button><button class="btn btn--ghost btn--sm" type="button" data-act="dupe-keep" data-g="${g.key}" data-side="${j}">Keep only this one</button>`
           : `<button class="btn ${x.keep ? '' : 'btn--soft'} btn--sm" type="button" data-act="dupe-keep" data-g="${g.key}" data-side="${j}">Keep this one</button>`}</div>`
           : `<button class="btn ${x.keep ? '' : 'btn--soft'} btn--sm" type="button" data-act="dupe-keep" data-g="${g.key}" data-side="${j}">Keep this one</button>`}</div>`).join('')}</div>
-      <div class="dupe__foot"><p class="small muted">Why Doctor matched them: ${g.why.join(', ').toLowerCase()}. ${A.live ? (g.albums.some((x) => x.gain) ? 'Merge moves the songs only the other copy has into the one you keep. ' : `These are different editions (${g.albums.map((x) => x.tracks).join(' and ')} songs), so their tracks don’t line up one for one and Doctor won’t merge them. Keep one or keep ${g.albums.length > 2 ? 'all' : 'both'}. `) : ''}${g.albums.length > 2 ? 'The other copies go' : 'The other copy goes'} to the trash, not away for good.</p>
+      <div class="dupe__foot"><p class="small muted">Why Doctor matched them: ${g.why.join(', ').toLowerCase()}. ${A.live ? (risky(g) ? `Each copy has songs the other doesn’t, so these are different editions. Keeping ${g.albums.length > 2 ? 'all' : 'both'} is usually right; Doctor won’t do this one in “Do all”. ` : g.albums.some((x) => x.gain) ? 'Merge moves the songs only the other copy has into the one you keep. ' : `These are different editions (${g.albums.map((x) => x.tracks).join(' and ')} songs), so their tracks don’t line up one for one and Doctor won’t merge them. Keep one or keep ${g.albums.length > 2 ? 'all' : 'both'}. `) : ''}${g.albums.length > 2 ? 'The other copies go' : 'The other copy goes'} to the trash, not away for good.</p>
         ${A.live ? `<button class="btn btn--ghost btn--sm" type="button" data-act="dupe-both" data-g="${g.key}">They’re different, keep ${g.albums.length > 2 ? 'all' : 'both'}</button>` : ''}</div>`;
   }
   function dupes() {
     const open = D.dupes.filter((g) => isOpen('dupe:' + g.key) && !fine.has((g.albums.find((a) => a.keep && a.album) || g.albums.find((a) => a.album))?.album));
     return group('Duplicate albums', A.live ? 'Two copies of the same album. Keep one or keep both. When they’re the same edition, Doctor can also merge them into one.' : 'Two copies of the same album. Keep one; the other goes to the trash.',
-      (A.live && open.length > 1 ? `<div class="row" style="margin-bottom:16px"><button class="btn btn--soft btn--sm" type="button" data-act="dupe-all">Do all ${open.length} of Doctor’s suggestions</button><span class="small muted">Keeps the copy marked as Doctor’s pick in each, merging in what it’s missing.</span></div>` : '')
+      (A.live && open.filter((g) => !risky(g)).length > 1 ? `<div class="row" style="margin-bottom:16px"><button class="btn btn--soft btn--sm" type="button" data-act="dupe-all">Do all ${open.filter((g) => !risky(g)).length} of Doctor’s suggestions</button><span class="small muted">Keeps the copy marked as Doctor’s pick in each, merging in what it’s missing.${open.some(risky) ? ' Skips the ones where the other copy has songs Doctor’s pick doesn’t.' : ''}</span></div>` : '')
       + (open.length ? open.map((g, i) => `<div class="card card--flat" style="margin-bottom:16px">${dupeCard(g, i)}</div>`).join('') : allClear('No duplicate albums.')));
   }
   function tracks() {
@@ -521,7 +525,8 @@
     async 'dupe-keep'(el) {
       const g = D.dupes.find((x) => x.key === el.dataset.g), x = g.albums[+el.dataset.side];
       const n = g.albums.length - 1;
-      if (!(await ask(el, x.gain ? 'Keep only this copy?' : 'Keep this copy?', `${n === 1 ? 'The other copy goes' : `The other ${n} copies go`} to Doctor’s trash as ${n === 1 ? 'it is' : 'they are'}.${x.gain ? ` The ${x.gain} ${x.gain === 1 ? 'song' : 'songs'} only ${n === 1 ? 'it has go' : 'they have go'} with ${n === 1 ? 'it' : 'them'}.` : ''}`, 'Keep this one'))) return;
+      const lost = lacks(x);
+      if (!(await ask(el, x.gain || lost.length ? 'Keep only this copy?' : 'Keep this copy?', `${n === 1 ? 'The other copy goes' : `The other ${n} copies go`} to Doctor’s trash as ${n === 1 ? 'it is' : 'they are'}.${lost.length ? ` ${lost.length === 1 ? 'One song' : `${lost.length} songs`} this copy doesn’t have ${lost.length === 1 ? 'goes' : 'go'} with ${n === 1 ? 'it' : 'them'}: ${songList(lost)}.` : x.gain ? ` The ${x.gain} ${x.gain === 1 ? 'song' : 'songs'} only ${n === 1 ? 'it has go' : 'they have go'} with ${n === 1 ? 'it' : 'them'}.` : ''}`, 'Keep this one'))) return;
       A.doc.resolve('dupe:' + g.key, 'Duplicate removed', x.album, { call: call('keep_album', { key: g.key, id: x.id, merge: false }), ok: said });
     },
     async 'dupe-merge'(el) {
@@ -535,8 +540,8 @@
       undoToast('Kept them all. Doctor won’t list them again.', A.doc.resolve('dupe:' + g.key, null, null, { call: call('ignore', { key: g.key }), undo: () => A.api.doctor('unignore', { keys: [g.key] }) }));
     },
     async 'dupe-all'(el) {
-      const open = D.dupes.filter((g) => isOpen('dupe:' + g.key));
-      if (!(await ask(el, `Do all ${open.length} suggestions?`, 'In each group Doctor keeps its pick, merges in the songs it’s missing, and moves the other copies to its trash.', 'Do all of them'))) return;
+      const open = D.dupes.filter((g) => isOpen('dupe:' + g.key) && !risky(g));
+      if (!(await ask(el, `Do all ${open.length} suggestions?`, 'In each group Doctor keeps its pick, merges in the songs it’s missing, and moves the other copies to its trash. Groups where the other copy has songs Doctor’s pick doesn’t are left for you.', 'Do all of them'))) return;
       A.doc.resolve(open.map((g) => 'dupe:' + g.key), 'Duplicates merged', null, { call: call('apply_all'), ok: said });
     },
     'tdupe-both'(el) { const t = D.trackDupes[+el.dataset.i]; undoToast('Kept both', A.doc.resolve('tdupe:' + el.dataset.i, null, null, { call: call('ignore', { key: t.key }), undo: () => A.api.doctor('unignore', { keys: [t.key] }) })); },

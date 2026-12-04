@@ -5,7 +5,8 @@
 1. Python files compile (server, doctor, deploy, tools, tests).
 2. The app's JavaScript parses (needs node; skipped with a note if node isn't installed).
 3. The NAS app builds, and how it compares with what's on the NAS (deploy/nas-state.json).
-4. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
+4. Doctor's pick between duplicate albums (tests/test_dupes.py).
+5. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
 """
 import glob
 import json
@@ -87,6 +88,10 @@ if r.stdout.strip() and r.stdout.strip() in open(os.path.join(ROOT, "README.md")
 else:
     print("  FAIL README.md doesn't contain the command deploy/fingerprint.py prints; update it")
     bad += 1
+
+step("Doctor's pick between duplicate albums")
+r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "test_dupes.py")], cwd=ROOT)
+bad += 1 if r.returncode else 0
 
 step("Deploy tools on a fake NAS")
 r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "test_deploy.py")], cwd=ROOT)

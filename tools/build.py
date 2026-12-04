@@ -11,7 +11,7 @@ VENDOR = [
     ('js/vendor/lenis.min.js', 'https://cdn.jsdelivr.net/npm/lenis@1.3.29/dist/lenis.min.js', 'sha384-OHGPFWKcc+jP8Q7LpOJtmcyBSz6L1L/nH2wKWNQ456cvisoFPacxtBsDQPmwEjLu'),
 ]
 OWN_JS = ['sample', 'core', 'api', 'doctor', 'sky', 'home', 'pages', 'stats', 'connections', 'inbox', 'main']
-VERSION = '0.6.10'
+VERSION = '0.6.11'
 
 def build(kind):
     out = ROOT / ('dist-' + kind)
