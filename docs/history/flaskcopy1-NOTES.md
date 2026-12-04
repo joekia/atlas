@@ -29,3 +29,7 @@ rollback.sh missing, no sudo.
 - `flaskcopy1.tgz` (in the media share), sha256 `d98869e5da6f01b60f9e510f9c675f6c13fa3ad524101622b6cf18a49801b4dd`.
 - Install: `sudo mv /mnt/Main/media/flaskcopy1.tgz /tmp/ && echo "d98869e5da6f01b60f9e510f9c675f6c13fa3ad524101622b6cf18a49801b4dd  /tmp/flaskcopy1.tgz" | sudo sha256sum -c && sudo rm -rf /tmp/flaskcopy1 && sudo tar xzf /tmp/flaskcopy1.tgz -C /tmp && sudo bash /tmp/flaskcopy1/install.sh`
 - Rollback: `sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-flaskcopy1.sh`
+
+## Installed
+Dec 3, 2026, 20:21 EST (01:21 UTC), run by Claude Code on the NAS at Joey's request. Output ended `Done: flaskcopy1`,
+"No config errors since the restart"; uvicorn started 31 s after the restart, no MultiConfigurationError since.

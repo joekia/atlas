@@ -6,13 +6,9 @@ In order. Each item: read-only check first if it depends on the NAS, then a rele
    Merge isn't offered when two copies are different editions (it used to promise a merge that wasn't there).
    App 0.6.9 → 0.6.10. Proves the whole loop: make_release, install, mark_installed, push.
 
-2. **beets-flask has been erroring since safety1.** Its log: `Input should be False in section 'import.move'`,
-   `Input should be True in section 'import.copy'`. safety1 set beets' `import.copy: no` / `import.move: yes`;
-   beets-flask refuses that. The Inbox already forces move on its own (`atlas_beets.py import`), so the fix is a
-   one-off package that sets `import.copy: yes`, `import.move: no` again in `/config/beets/config.yaml` (read back
-   with yaml, everything else identical), restarts beets-flask and shows its log. Keep safety1's other changes
-   (Review autotag off, Drop preview, snapshot tasks). Read-only check first: the import block and the last
-   beets-flask log lines. Note what beets-flask imports will do (copy, leaving the folder in Review).
+2. **Done Dec 3 (flaskcopy1): beets-flask starts again.** beets' import is copy: yes / move: no again; beets-flask
+   restarted with no config errors. The Inbox still moves (atlas_beets.py forces it); beets-flask's own imports copy.
+   Joey to confirm its Inbox page loads at `:8443`. Notes: `docs/history/flaskcopy1-NOTES.md`.
 
 3. **Doctor's pick between duplicate albums.** `keep_score` in `doctor/library_doctor.py` ranks "complete" first,
    so for Blank Banshee "Music for Menus" it would keep the 6-song 16/44.1 copy and trash the 12-song 24/48 one.
