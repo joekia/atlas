@@ -51,6 +51,7 @@ the wishlist; Atlas talks to deepcrate.
 | `doctor/doctor_inbox.py` | The Inbox: beets lookups and imports, the Inbox trash, import history |
 | `doctor/doctor_intake.py` | The download check: decodes every file, holds damaged downloads, passes clean ones to the Inbox |
 | `doctor/atlas_beets.py` | The helper Doctor runs to talk to beets |
+| `plugins/genrecap.py` | beets' genre plugin: fixes capitals and keeps your top 3 genres on every import |
 | `app/js/*.js` | Atlas's pages, one file per area: `doctor.js` (Doctor pages and the wishlist store), `pages.js` (Library, Wishlist…), `inbox.js`, `home.js`, `real.js` (turns the server's data into what the pages use) |
 | `app/css/atlas.css` | All the styling |
 | `tests/` | The checks. `run.py` runs them all |
