@@ -21,7 +21,7 @@ Reference for anyone changing code in this repo. History and the reasons behind 
 | `ix-navidrome-navidrome-1` | Navidrome | Reads only `/mnt/Main/media/Music/library` (as `/music`). Data `/mnt/Main/apps/navidrome/data`. |
 | `ix-navidrome-beets-1` | beets-flask (web UI for beets) | A quiet backup since safety1. Reads `/config/beets-flask/config.yaml` only at start. Refuses to run unless beets' `import.copy` is true and `import.move` false (see TODO). |
 | `ix-navidrome-doctor-1` | Library Doctor + the Inbox + the intake check | Image `metasauce/beets-flask`, `/venv/bin/python` 3.12, beets 2.14, ffmpeg, `/usr/bin/uv`. Listens on 127.0.0.1:8020. Mounts `/config` and `/music` read-write. Time zone EST. Env: `BEETSDIR=/config/beets`, `DOCTOR_BASE=/doctor`, `ND_USER`/`ND_PASS` (secret). |
-| `ix-navidrome-atlas-1` | Atlas | Image `python:3.12-slim`, user 568:568, 127.0.0.1:8030. `/config` is read-only except `/config/beets/atlas`. Packages from `atlas/requirements.txt` into `atlas/py`. Nightly build 10:10 UTC (`ATLAS_BUILD_UTC`); `POST /api/rebuild` builds now. |
+| `ix-navidrome-atlas-1` | Atlas | Image `python:3.12-slim`, user 568:568, 127.0.0.1:8030. `/config` is read-only except `/config/beets/atlas`. Packages from `atlas/requirements.txt` into `atlas/py`. Nightly build 10:10 UTC (`ATLAS_BUILD_UTC`), plus one two minutes after beets' library changes (`ATLAS_REBUILD_QUIET`, at most every `ATLAS_REBUILD_GAP` seconds); `POST /api/rebuild` builds now. |
 
 Other apps: `ix-slskd-slskd-1` (Soulseek, 5030), `ix-deepcrate-deepcrate-1` (deepcrate 0.1.29, 8095),
 AudioMuse (Postgres read by Atlas as `atlas_ro`).
@@ -53,8 +53,10 @@ Music (`/music` = `/mnt/Main/media/Music`):
 deepcrate (wishlist from Atlas, ListenBrainz picks) → slskd downloads → slskd's hook
 (`/mnt/Main/apps/slskd/data/scripts/to-beets.sh`, `INBOX=/music/intake`) → Doctor's intake check (decode + FLAC MD5;
 damaged → quarantine) → `/music/review` → Atlas Inbox (beets lookup in Doctor; Joey imports, always as a move,
-lyrics and BPM written at import) → library → Navidrome scan. Atlas's Library only catches up at its nightly build
-(or a manual rebuild).
+lyrics and BPM written at import) → library → Navidrome scan. Atlas builds again two minutes after beets' library
+last changed (at most every ten minutes; `rebuild_watcher` in `server/atlas.py`), so imports show in the Library a few
+minutes later. That includes Doctor's nightly BPM and lyrics fill-in (05:15 EST), which runs just after the 10:10 UTC
+nightly build.
 
 The wishlist follows each item the whole way (`dc_sync` in `server/atlas.py`, every 2 to 10 minutes): deepcrate's task
 while it searches and downloads, then Doctor's records: `intake.json` (checked, held), `/music/review` (in the Inbox),

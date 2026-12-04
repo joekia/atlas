@@ -90,7 +90,8 @@ the normal way from then on.
   syntax; the Mac's own Python is 3.9, so the tools in `deploy/` and `tests/` stay 3.9-compatible and standard
   library only.
 - The installer's shell scripts stay compatible with macOS's bash 3.2 (the tests run them on the Mac).
-- Atlas only shows new imports after its nightly build (10:10 UTC) or `POST /api/rebuild`.
+- Atlas builds at 10:10 UTC and again two minutes after beets' library file changes (at most every ten minutes),
+  so new imports show a few minutes later. Anything that writes to beets triggers a build.
 - deepcrate keeps one download task per "Artist - Title" and reuses it for any later request with that name, and
   deleting a task (`DELETE /api/v1/downloads`) also deletes its wishlist entry. Atlas works around both
   (`task_is_old`, `dc_forget_old`, `wants_retry` in `server/atlas.py`).

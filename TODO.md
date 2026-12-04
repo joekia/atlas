@@ -21,9 +21,11 @@ In order. Each item: read-only check first if it depends on the NAS, then a rele
    wishlist ignores deepcrate's old downloads of the same name and follows each download through Doctor and the
    Inbox.
 
-4. **Atlas should rebuild after Inbox imports.** The Library only catches up at 10:10 UTC, so imported albums look
-   missing until then (the wishlist now says "Imported" right away). Doctor can `POST http://127.0.0.1:8030/api/rebuild`
-   (same network namespace; Atlas allows requests with no Origin) a minute or two after the last import in a burst.
+4. **Done Dec 4 (rebuild1): Atlas builds again after the library changes** (Atlas 0.6.10, app 0.6.14). It watches
+   beets' library file and builds two minutes after the last change, at most every ten minutes, so Inbox imports
+   reach the Library in a few minutes. Found on the way: Doctor's BPM and lyrics fill-in (05:15 EST = 10:15 UTC)
+   writes to beets right after Atlas's 10:10 UTC nightly build, so the Library had been a day behind on those; now
+   Atlas builds once more after it, about 10:30 UTC.
 
 5. **Genres on Inbox imports came out lowercase** (Computer Controlled Acoustic Instruments, Part 2 shows
    "electronic, electroacoustic, breakbeat" in Feishin). genrecap should title-case and cap them. Check whether
