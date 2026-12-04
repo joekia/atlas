@@ -1,22 +1,22 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "fine1",
+  "release": "stuck1",
   "installed": "2026-12-04",
   "versions": {
-    "atlas_server": "0.6.8",
-    "atlas_app": "0.6.12",
-    "doctor": "2.11",
+    "atlas_server": "0.6.9",
+    "atlas_app": "0.6.13",
+    "doctor": "2.12",
     "inbox": "2.8.3",
-    "intake": "2.4"
+    "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "1bf23adc8688dbff7a26b0a2ac0d751abef3f8e95d6eb2ff4c3ed3f84e4c2464",
-    "scripts/library_doctor.py": "9e49551b38e695aeefde2bccb05d2e866bfba757b6b6890f13f222803bbeb2ca",
+    "scripts/atlas.py": "84bb708535e805a710b8ef259d578f16a6970ddf14c595ff3e62a780b3179131",
+    "scripts/library_doctor.py": "e421055e39f402f4630014814ce82310c1ff26966eea2ee7e793bff06388d52f",
     "scripts/doctor_inbox.py": "82f068111c0acb297c7bfb729ec594e6b82368d634298f5dec3d688fdcc08cc2",
-    "scripts/doctor_intake.py": "331a860dc37c414f4be289b500a0d436649bff07d428f95a141b4b17b8e9e390",
+    "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "a15d0ea53af70af05ed7c29e443b78e9e98d68e2491085659bec559ff950aa74"
   },
-  "app": "e8fd55e721d7daca29d97c72d9459dd340a8d82e5f644251f8243b21ca56220f",
+  "app": "7965fb56c158bbc9528dd592d9ecc4cb185cfc463a2a124b7555275c4745288b",
   "history": [
     {
       "release": "doctor-2.0",
@@ -117,6 +117,14 @@
       "commit": "d66131bab7eba7a6890ab485112f6d8878de6621",
       "sha256": "4468a71ca924dc26908f59a97ba07890f5b7a7c3f78df206466393e5449ccdfe",
       "note": "It's fine closes the report and stops deepcrate; the wishlist follows each download; duplicates pick (Doctor 2.11, Atlas 0.6.8, app 0.6.12); tidy"
+    },
+    {
+      "release": "stuck1",
+      "action": "installed",
+      "date": "2026-12-04",
+      "commit": "544b580d3ce8746552b72716ec71339b7e8682e5",
+      "sha256": "6c49dd08d3cd97fec6e856b9748fe83e100a09657b084cda9cc405f002faabad",
+      "note": "Stuck downloads: the wishlist says how many files came through; Doctor lists folders slskd kept, with Send on and Trash"
     }
   ]
 }

@@ -63,6 +63,13 @@ reuses its task for an "Artist - Title" it fetched before, so Atlas deletes such
 the wishlist entry with it) and sends the item again. "It's fine" in Doctor takes the album's clean copy off the
 wishlist, and Atlas stops deepcrate's download.
 
+slskd runs `to-beets.sh` (moving a folder from `/music/slskd/complete` to `/music/intake`) only when every file in it
+downloaded, and deepcrate counts refused or failed files as completed. So after deepcrate says completed, the wishlist
+also counts the songs in `slskd/complete` against deepcrate's file count ("Only 22 of 34 files came through"), and
+Doctor's Downloads page lists the folders left there ("Stuck in slskd", `stuck()` in `doctor/doctor_intake.py`) with
+Send on (to intake) and Move to trash. Doctor's intake moves a folder named "Disc" or "CD 1" under its album's name
+from the tags before checking it.
+
 ## Rules the code has to respect
 
 - `/music/review`, `/music/library` and the Music dataset root refuse chmod. Never chmod under Music in an

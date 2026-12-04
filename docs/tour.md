@@ -106,10 +106,17 @@ From `server/atlas.py`, `dc_state` (while deepcrate works) and `dc_follow` (afte
 | In your Inbox. Import it there | It passed and the folder is in `/music/review` |
 | Imported (date) / Clean copy imported (date) | The Inbox's history has the import |
 | Downloaded, then taken out of the Inbox without importing | It passed, but it's no longer in the Inbox and wasn't imported |
-| Downloaded, but it never reached Doctor's check | 30 minutes after deepcrate finished, Doctor still has no record. Usually stuck in `slskd/complete` |
+| Only n of m files came through | deepcrate finished, but a file was refused or failed, so slskd kept the rest in `slskd/complete`. Doctor's Downloads page lists it under "Stuck in slskd" |
+| Downloaded, but slskd didn't pass it on to Doctor | Every file is in `slskd/complete`, but slskd's hook never moved it |
+| No files came through | 30 minutes after deepcrate finished, there's nothing in `slskd/complete`, intake or Doctor's records. Usually the other user refused the files |
 | Not in deepcrate any more | deepcrate lost it; Send again |
 
-Something to know about deepcrate: it keeps one download per "Artist - Album" name and reuses it. Ask for an album
+Two things to know about slskd and deepcrate. slskd hands a folder on to Doctor (its `to-beets.sh` hook) only when
+every file in it downloaded, so one refused file strands the album in `slskd/complete`. And deepcrate counts refused
+or failed files as completed. That's why the wishlist looks in `slskd/complete` itself (`dc_follow`, `audio_count`)
+instead of trusting "completed".
+
+Also: deepcrate keeps one download per "Artist - Album" name and reuses it. Ask for an album
 it fetched once before (a clean copy, say) and it would point at the old download and never search. Atlas now spots
 that and clears the old one first.
 

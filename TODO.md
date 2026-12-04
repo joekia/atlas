@@ -32,7 +32,11 @@ In order. Each item: read-only check first if it depends on the NAS, then a rele
 6. **Damaged FLACs.** 49 files in `/config/beets/damaged.txt`. Joey to say how many albums Atlas → Doctor →
    Broken files lists; if many, add "Get clean copies of all of them".
 
-7. **Downloads stuck in `slskd/complete` (looked into Dec 4, read-only).** Two bugs together:
+7. **Done Dec 4 (stuck1): downloads stuck in `slskd/complete`** (Doctor 2.12, intake 2.5, Atlas 0.6.9, app
+   0.6.13). The wishlist says "Only n of m files came through" / "No files came through"; Doctor's Downloads page has
+   a "Stuck in slskd" list with Send on and Move to trash. Left for Joey: decide on the three folders there (The Big
+   Come Up 5 of 13, Depression Cherry 1 of 9, BEAT TAPE 34 22 songs) and whether to re-add BEAT TAPE 34, The Big Come
+   Up and Xylem Tube EP to the wishlist. Still open: report the deepcrate bug upstream. What was found:
    - slskd runs `to-beets.sh` only on `DownloadDirectoryComplete`, which fires only when every file in the folder
      succeeded. A partial download never reaches Doctor's check; its files sit in `slskd/complete`.
    - deepcrate 0.1.29 (`services/downloads/transferSync.js`, `deriveTransferStatus`) counts any slskd state containing
@@ -43,13 +47,11 @@ In order. Each item: read-only check first if it depends on the NAS, then a rele
    with requests"; nothing downloaded). All three are off the wishlist and not in the library. Kid A's clean copy:
    all 11 files refused at 05:02 UTC Dec 4, shown as completed. `Depression Cherry (2015)` in slskd/complete is one
    leftover file from a duplicate download cancelled on Nov 29; the album is in the library.
-   Plan (needs Joey's go-ahead): Atlas checks `slskd/complete` against deepcrate's fileCount and says "only 22 of 34
-   files came through" or "nothing came through"; Doctor's Downloads page lists folders stuck in `slskd/complete` with
-   Move to the Inbox / Trash; then clean up the four folders. Possibly report the deepcrate bug upstream.
 
-7b. **slskd's hook misses a bare "Disc" folder.** Its disc-folder rule needs a number (`Disc 1`), so The Weeknd's
-   "I Feel It Coming" (from `Starboy\Disc\`) arrived in the Inbox as a folder named "Disc". Fix in `to-beets.sh` (a
-   one-off package; it isn't in this repo yet).
+7b. **Done Dec 4 (stuck1), in Doctor instead of slskd: a bare "Disc" folder.** `to-beets.sh`'s disc rule needs a
+   number (`Disc 1`), so The Weeknd's "I Feel It Coming" (from `Starboy\Disc\`) arrived in the Inbox as "Disc". Doctor's
+   intake now moves a disc-named folder under its album's name (from the tags) before checking it, so `to-beets.sh`
+   stays as it is. The "Disc" folder already in the Inbox is still importable as it is.
 
 8. **slskd/incomplete has 184 leftover folders** (181 on Dec 3). Look (read-only), then clean up.
 
