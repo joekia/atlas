@@ -1,6 +1,6 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "rebuild1",
+  "release": "genre1",
   "installed": "2026-12-04",
   "versions": {
     "atlas_server": "0.6.10",
@@ -15,7 +15,7 @@
     "scripts/doctor_inbox.py": "82f068111c0acb297c7bfb729ec594e6b82368d634298f5dec3d688fdcc08cc2",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "a15d0ea53af70af05ed7c29e443b78e9e98d68e2491085659bec559ff950aa74",
-    "plugins/genrecap.py": "d636de313cf0784adbffd167abc63b1dec7fbd8a39a16b6a776bb9ba68fe2d44"
+    "plugins/genrecap.py": "a37773d2044e76759fb5b0dd176ac5d42a8be02bb33c9ff857d41e68c1d27dab"
   },
   "app": "760c3207fd08f1728de0a0c3a937bef4a436e4208a0b31733d8b526c2105ef4b",
   "history": [
@@ -140,6 +140,14 @@
       "action": "recorded",
       "date": "2026-12-04",
       "note": "beets' genrecap plugin copied from the NAS into the repo (plugins/genrecap.py), byte-identical; its hash recorded by hand so releases can replace it"
+    },
+    {
+      "release": "genre1",
+      "action": "installed",
+      "date": "2026-12-04",
+      "commit": "22926792cc0220877e57db40aac01ccb519ae89b",
+      "sha256": "5f3191210135bea60d94bde35122f2b02197271f7270fda228e9a2da3e090e4b",
+      "note": "genrecap tidies genres on every import (runs as an import stage)"
     }
   ]
 }

@@ -8,7 +8,9 @@ and keeps only the top few (MusicBrainz lists genres most-voted first).
 Runs automatically on every import, as an import stage: after beets has added the album to the library and before
 it writes the files, so the tidy genres are what ends up in the tags. (Until Dec 4, 2026 it listened to
 import_task_apply. beets 2.14 sends that before the album exists, then copies MusicBrainz's lowercase genres onto
-the new album and its tracks, so the files kept them.) Can also be run by hand:
+the new album and its tracks, so the files kept them.) beets writes tags only when it applied a match, so for an
+album imported as-is genrecap writes the genre tag itself (that tag only) once the files are in place. Can also be
+run by hand:
   beet genrecap -p QUERY   preview only
   beet genrecap QUERY      apply and write tags to the files
 
@@ -22,6 +24,7 @@ Config (config.yaml):
 import os
 
 from beets.plugins import BeetsPlugin
+from mediafile import MediaFile
 from beets.ui import Subcommand
 
 SPECIAL = {
@@ -68,6 +71,7 @@ class GenreCapPlugin(BeetsPlugin):
                 self.whitelist = {ln.strip().lower() for ln in fh if ln.strip()}
         if self.config["auto"].get(bool):
             self.import_stages = [self.imported]
+            self.register_listener("import_task_files", self.write_asis)
 
     def clean(self, genres, typed=False):
         """typed: genres Joey set himself at import (the Inbox's genre field). Those keep every genre and only get
@@ -91,18 +95,39 @@ class GenreCapPlugin(BeetsPlugin):
         track whose own genres still differ, and a single track imported on its own."""
         sets = session.config["set_fields"].get() or {}
         typed = "genres" in sets or "genre" in sets
+        changed = False
         album = getattr(task, "album", None) if task.is_album else None
         if album is not None:
             new = self.clean(album.get("genres"), typed)
             if new != as_list(album.get("genres")):
                 album.genres = new
                 album.store()
+                changed = True
         for item in task.imported_items():
             item.load()
             new = self.clean(item.get("genres"), typed)
             if new != as_list(item.get("genres")):
                 item.genres = new
                 item.store()
+                changed = True
+        if changed and not task.apply:
+            task.genrecap_write = True
+
+    def write_asis(self, session, task):
+        """After beets put the files in place: for an as-is import (beets writes no tags then), write the tidy genres
+        into each file's genre tag, and nothing else."""
+        if not getattr(task, "genrecap_write", False) or not session.config["write"].get(bool):
+            return
+        for item in task.imported_items():
+            item.load()
+            try:
+                f = MediaFile(item.path)
+                f.genres = as_list(item.get("genres"))
+                f.save()
+                item.mtime = item.current_mtime()
+                item.store()
+            except Exception as e:
+                self._log.warning("couldn't write genres to {}: {}", item.path, e)
 
     def commands(self):
         cmd = Subcommand("genrecap", help="tidy genres: fix capitals, keep the top few")
