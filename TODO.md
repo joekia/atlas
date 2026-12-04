@@ -32,12 +32,26 @@ In order. Each item: read-only check first if it depends on the NAS, then a rele
 6. **Damaged FLACs.** 49 files in `/config/beets/damaged.txt`. Joey to say how many albums Atlas → Doctor →
    Broken files lists; if many, add "Get clean copies of all of them".
 
-7. **Downloads stuck in `slskd/complete`.** Xylem Tube EP never reached the intake check, and on Dec 4
-   `slskd/complete` held three folders slskd's hook never handed over: "[2020] BEAT TAPE 34", "Depression Cherry
-   (2015)", "The Big Come Up (2002)". After fine1 the wishlist shows these as "never reached Doctor's check". Look at
-   slskd's hook (`/mnt/Main/apps/slskd/data/scripts/to-beets.sh`) and its log, read-only, then fix.
+7. **Downloads stuck in `slskd/complete` (looked into Dec 4, read-only).** Two bugs together:
+   - slskd runs `to-beets.sh` only on `DownloadDirectoryComplete`, which fires only when every file in the folder
+     succeeded. A partial download never reaches Doctor's check; its files sit in `slskd/complete`.
+   - deepcrate 0.1.29 (`services/downloads/transferSync.js`, `deriveTransferStatus`) counts any slskd state containing
+     "Completed" as success, and slskd writes failures as "Completed, Errored / Rejected / Cancelled". So refused or
+     half-failed downloads show as completed.
+   What it did: BEAT TAPE 34 (22 of 34 files; 11 cancelled Dec 3 14:03, not by deepcrate's job, 1 errored), The Big
+   Come Up (5 of 13; 1 errored, 7 still queued at the peer since Dec 2), Xylem Tube EP (all 4 refused: "Overwhelmed
+   with requests"; nothing downloaded). All three are off the wishlist and not in the library. Kid A's clean copy:
+   all 11 files refused at 05:02 UTC Dec 4, shown as completed. `Depression Cherry (2015)` in slskd/complete is one
+   leftover file from a duplicate download cancelled on Nov 29; the album is in the library.
+   Plan (needs Joey's go-ahead): Atlas checks `slskd/complete` against deepcrate's fileCount and says "only 22 of 34
+   files came through" or "nothing came through"; Doctor's Downloads page lists folders stuck in `slskd/complete` with
+   Move to the Inbox / Trash; then clean up the four folders. Possibly report the deepcrate bug upstream.
 
-8. **slskd/incomplete has 181 leftover folders.** Look (read-only), then clean up.
+7b. **slskd's hook misses a bare "Disc" folder.** Its disc-folder rule needs a number (`Disc 1`), so The Weeknd's
+   "I Feel It Coming" (from `Starboy\Disc\`) arrived in the Inbox as a folder named "Disc". Fix in `to-beets.sh` (a
+   one-off package; it isn't in this repo yet).
+
+8. **slskd/incomplete has 184 leftover folders** (181 on Dec 3). Look (read-only), then clean up.
 
 9. **Bring the other beets scripts into the repo** (`plugins/genrecap.py`, credits, top songs, nd_history,
    animated covers) from the NAS, so they're versioned too. Then tidy the NAS `scripts/` folder (a one-off package):
