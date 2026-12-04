@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "contact1",
+  "release": "dupes1",
   "installed": "2026-12-03",
   "versions": {
     "atlas_server": "0.6.7",
-    "atlas_app": "0.6.9",
+    "atlas_app": "0.6.10",
     "doctor": "2.9",
     "inbox": "2.8.2",
     "intake": "2.3"
@@ -16,7 +16,7 @@
     "scripts/doctor_intake.py": "d53033e5aeec95c6122350012bd69947330cb9081db796e6433cb887fead2d5e",
     "scripts/atlas_beets.py": "12a4893a7de881af6b90170c2a9f8d98d301e8965458776962254a9a1c75fe45"
   },
-  "app": "d595a8ddbfe4f74ce38553afc24978c4fbeb9cc81b098698823a0ed67de44545",
+  "app": "ab1beab5a0bc7caab7062fbf95ecc81cddc3d97d60f18df6f92560fbf8aff03f",
   "history": [
     {
       "release": "doctor-2.0",
@@ -101,6 +101,14 @@
     {
       "release": "contact1",
       "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "dupes1",
+      "action": "installed",
+      "date": "2026-12-03",
+      "commit": "c13075c1e51eb3fdfc32cfbf28bdfa788a9c6b41",
+      "sha256": "71ff7173220de914be1f417d7d455882e21553657aa52e0fb70969a1dd123ebe",
+      "note": "Doctor's Duplicate albums page says why Merge isn't offered when two copies are different editions (app 0.6.10)"
     }
   ]
 }
