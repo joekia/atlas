@@ -1,22 +1,22 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "dupes1",
-  "installed": "2026-12-03",
+  "release": "fine1",
+  "installed": "2026-12-04",
   "versions": {
-    "atlas_server": "0.6.7",
-    "atlas_app": "0.6.10",
-    "doctor": "2.9",
-    "inbox": "2.8.2",
-    "intake": "2.3"
+    "atlas_server": "0.6.8",
+    "atlas_app": "0.6.12",
+    "doctor": "2.11",
+    "inbox": "2.8.3",
+    "intake": "2.4"
   },
   "files": {
-    "scripts/atlas.py": "dea48d8be2ef4790500ebcfbf8b8e7861c5aa53df70d3a38f8fb87a13e36e2a6",
-    "scripts/library_doctor.py": "0bd88bdb3bc59f290310a857fc1d379ec0457693252a1d03f9b88b03df8fbafa",
-    "scripts/doctor_inbox.py": "1a6b84e9b40fee4d2865689280c83ffe7640fcc4445b24552f16be60a3f45ee9",
-    "scripts/doctor_intake.py": "d53033e5aeec95c6122350012bd69947330cb9081db796e6433cb887fead2d5e",
-    "scripts/atlas_beets.py": "12a4893a7de881af6b90170c2a9f8d98d301e8965458776962254a9a1c75fe45"
+    "scripts/atlas.py": "1bf23adc8688dbff7a26b0a2ac0d751abef3f8e95d6eb2ff4c3ed3f84e4c2464",
+    "scripts/library_doctor.py": "9e49551b38e695aeefde2bccb05d2e866bfba757b6b6890f13f222803bbeb2ca",
+    "scripts/doctor_inbox.py": "82f068111c0acb297c7bfb729ec594e6b82368d634298f5dec3d688fdcc08cc2",
+    "scripts/doctor_intake.py": "331a860dc37c414f4be289b500a0d436649bff07d428f95a141b4b17b8e9e390",
+    "scripts/atlas_beets.py": "a15d0ea53af70af05ed7c29e443b78e9e98d68e2491085659bec559ff950aa74"
   },
-  "app": "ab1beab5a0bc7caab7062fbf95ecc81cddc3d97d60f18df6f92560fbf8aff03f",
+  "app": "e8fd55e721d7daca29d97c72d9459dd340a8d82e5f644251f8243b21ca56220f",
   "history": [
     {
       "release": "doctor-2.0",
@@ -109,6 +109,14 @@
       "commit": "c13075c1e51eb3fdfc32cfbf28bdfa788a9c6b41",
       "sha256": "71ff7173220de914be1f417d7d455882e21553657aa52e0fb70969a1dd123ebe",
       "note": "Doctor's Duplicate albums page says why Merge isn't offered when two copies are different editions (app 0.6.10)"
+    },
+    {
+      "release": "fine1",
+      "action": "installed",
+      "date": "2026-12-04",
+      "commit": "d66131bab7eba7a6890ab485112f6d8878de6621",
+      "sha256": "4468a71ca924dc26908f59a97ba07890f5b7a7c3f78df206466393e5449ccdfe",
+      "note": "It's fine closes the report and stops deepcrate; the wishlist follows each download; duplicates pick (Doctor 2.11, Atlas 0.6.8, app 0.6.12); tidy"
     }
   ]
 }

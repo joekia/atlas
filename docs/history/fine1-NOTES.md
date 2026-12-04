@@ -73,3 +73,8 @@ Undo:
 ```
 sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-fine1.sh
 ```
+
+## Installed
+
+Dec 4, 2026, by Claude Code on Joey's go-ahead ("Yes, install it"). Output ended `Done: fine1`; Atlas 0.6.8, Doctor 2.11,
+app 0.6.12 answered. Backup: `backups/fine1/`. Repo copy: `repo-backups/fine1.bundle`.

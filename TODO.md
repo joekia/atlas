@@ -2,9 +2,8 @@
 
 In order. Each item: read-only check first if it depends on the NAS, then a release.
 
-0. **Release `fine1`, waiting for Joey's install.** Carries 3 and the It's fine / wishlist fixes below, plus the tidy.
-   (`dupes2` was built but never installed; fine1 replaces it.) Notes: `docs/history/fine1-NOTES.md`. After
-   `Done: fine1`: mark_installed, commit, then press It's fine on Kid A and Whales again if they're still there.
+0. **Done Dec 4 (fine1): installed.** Carries 3 and 3b below, plus the tidy (`dupes2` was never installed; fine1
+   replaced it). Joey: press It's fine on Kid A and Whales once more. Notes: `docs/history/fine1-NOTES.md`.
 
 1. **Done Dec 3 (dupes1): first release through this repo.** Doctor's Duplicate albums page says why Merge isn't
    offered across different editions. App 0.6.10.
@@ -13,11 +12,11 @@ In order. Each item: read-only check first if it depends on the NAS, then a rele
    restarted with no config errors. The Inbox still moves (atlas_beets.py forces it); beets-flask's own imports copy.
    Joey to confirm its Inbox page loads at `:8443`. Notes: `docs/history/flaskcopy1-NOTES.md`.
 
-3. **Fixed in fine1: Doctor's pick between duplicate albums** (Doctor 2.10). Keeps the copy that has the other's
+3. **Done Dec 4 (fine1): Doctor's pick between duplicate albums** (Doctor 2.10). Keeps the copy that has the other's
    songs, and leaves different editions for Joey. Music for Menus' 6-song edition (album 280, has "Data") is in
    Doctor's trash from Dec 3, 11:43, if Joey wants it back.
 
-3b. **Fixed in fine1: It's fine sticks, and the wishlist tells the truth** (Doctor 2.11, Atlas server 0.6.8, app
+3b. **Done Dec 4 (fine1): It's fine sticks, and the wishlist tells the truth** (Doctor 2.11, Atlas server 0.6.8, app
    0.6.12). It's fine closes the album's report and takes its clean copy off the wishlist (deepcrate stops). The
    wishlist ignores deepcrate's old downloads of the same name and follows each download through Doctor and the
    Inbox.
