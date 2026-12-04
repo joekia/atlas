@@ -27,11 +27,10 @@ In order. Each item: read-only check first if it depends on the NAS, then a rele
    writes to beets right after Atlas's 10:10 UTC nightly build, so the Library had been a day behind on those; now
    Atlas builds once more after it, about 10:30 UTC.
 
-5. **Imports fixed Dec 4 (genre1, genre2); the albums already imported wait for Joey.** genrecap ran too early
-   (beets' `import_task_apply`), so MusicBrainz's lowercase, uncapped genres ended up in the files. It's now an import
-   stage, keeps genres typed at import, and writes the genre tag for as-is imports. Still to do: tidy the 105 albums
-   already in the library (45 capitals only, 60 also cut to the top 3) with `docs/examples/genre1-tidy.py --apply`.
-   Claude Code's permission check blocked running it without Joey; he runs it or allows it (see
+5. **Done Dec 4 (genre1, genre2, then the library tidy).** genrecap ran too early (beets' `import_task_apply`), so
+   MusicBrainz's lowercase, uncapped genres ended up in the files. It's now an import stage, keeps genres typed at
+   import, and writes the genre tag for as-is imports. The 105 albums already in the library (1,886 tracks) were tidied
+   on Joey's go-ahead with `docs/examples/genre1-tidy.py --apply`; backup in `backups/genre1-library/` (see
    `docs/history/genre1-NOTES.md`).
 
 6. **Damaged FLACs.** 49 files in `/config/beets/damaged.txt`. Joey to say how many albums Atlas → Doctor →

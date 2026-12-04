@@ -54,28 +54,27 @@ sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-genre2.sh
 Dec 4, 2026, by Claude Code: genre1 then genre2, both `Done`. The live plugin's hash matches the repo; Doctor's helper
 loads every configured plugin.
 
-## Not done yet: the albums already in the library
+## The albums already in the library: tidied Dec 4
 
 `docs/examples/genre1-tidy.py` tidies them the way genrecap now does on import. It backs up `library.db` and every
 album's and track's genres (`backups/genre1-library/`), sets the tidy genres in beets, and writes only the genre tag
 into each file (a plain beets write would also erase the barcode tag that 11 tracks have in their files but not in
-beets). It refuses to run twice. Tested on a scratch library in Doctor's image: preview, apply, refused second apply,
-rollback.
+beets). It refuses to run twice. Tested first on a scratch library in Doctor's image: preview, apply, refused second
+apply, rollback.
 
-The preview on the real library lists the 105 albums. Running `--apply` was blocked by Claude Code's permission check
-(a bulk rewrite of tags in the music files), so it waits for Joey. Preview, apply and undo, from the TrueNAS shell:
+The first attempt was blocked by Claude Code's permission check (a bulk rewrite of tags in the music files). Joey then
+said "run it", and Claude Code ran `--apply` at 18:17 UTC Dec 4:
 
-```
-cd /mnt/Main/documents/code/atlas && sudo docker exec -i -e BEETSDIR=/config/beets ix-navidrome-doctor-1 /venv/bin/python - < docs/examples/genre1-tidy.py
-```
+- `Tidied 105 album(s), 1886 file(s)`, no file it couldn't write, `Albums still untidy: 0`.
+- A separate read-only check: all 105 albums have the planned genres in beets; all 1,886 tracks have them in beets
+  and in the file's genre tag; nothing left untidy. Barcodes: 21 of the 22 tracks that had one in the file still do
+  (the 22nd, "leech", had none before).
+- Atlas rebuilt by itself at 18:20 UTC (rebuild1), 44 s, no error.
 
-```
-cd /mnt/Main/documents/code/atlas && sudo docker exec -i -e BEETSDIR=/config/beets ix-navidrome-doctor-1 /venv/bin/python - --apply < docs/examples/genre1-tidy.py
-```
+Navidrome picks up the changed files on its next scan, and Doctor's nightly check decodes them again.
+
+Undo, from the TrueNAS shell (puts back every genre from `before.json`, in beets and in the files):
 
 ```
 cd /mnt/Main/documents/code/atlas && sudo docker exec -i -e BEETSDIR=/config/beets ix-navidrome-doctor-1 /venv/bin/python - --rollback < docs/examples/genre1-tidy.py
 ```
-
-After an apply, Atlas rebuilds about two minutes later (rebuild1), Navidrome picks up the changed files on its next
-scan, and Doctor's nightly check decodes the changed files again.
