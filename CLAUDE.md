@@ -45,6 +45,8 @@ Open work: `TODO.md`. A walk through the code for Joey: `docs/tour.md` (keep it 
 - The working copy now lives on the NAS at `/mnt/Main/documents/code/atlas` (the `documents` share). There's no Python
   3.12 or node on the NAS: `bash tools/nas-check.sh` runs both syntax checks in throwaway containers. git there may
   need `-c safe.directory=$PWD`.
+- `plugins/genrecap.py`: beets' genre plugin (deployed to `plugins/` in the beets folder). `tests/beets/` and the
+  third part of `tools/nas-check.sh` run real beets imports with it in Doctor's image.
 - `docs/examples/`: earlier one-off packages (config edits), the pattern for changes the generic installer can't make.
 
 ## Changing code
@@ -86,7 +88,9 @@ the normal way from then on.
 ## Facts that bite
 
 - `/music/review`, `/music/library` and the Music dataset root refuse chmod. Never chmod under Music.
-- beets 2.14 uses `genres`/`composers` lists. Doctor's Python is 3.12 and `library_doctor.py` uses 3.12-only
+- beets 2.14 uses `genres`/`composers` lists. It sends `import_task_apply` before the album exists and then copies
+  the match's album fields onto it, so a plugin that changes what gets imported must be an import stage. It writes
+  tags only when it applied a match (not for as-is imports). Doctor's Python is 3.12 and `library_doctor.py` uses 3.12-only
   syntax; the Mac's own Python is 3.9, so the tools in `deploy/` and `tests/` stay 3.9-compatible and standard
   library only.
 - The installer's shell scripts stay compatible with macOS's bash 3.2 (the tests run them on the Mac).

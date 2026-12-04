@@ -27,9 +27,12 @@ In order. Each item: read-only check first if it depends on the NAS, then a rele
    writes to beets right after Atlas's 10:10 UTC nightly build, so the Library had been a day behind on those; now
    Atlas builds once more after it, about 10:30 UTC.
 
-5. **Genres on Inbox imports came out lowercase** (Computer Controlled Acoustic Instruments, Part 2 shows
-   "electronic, electroacoustic, breakbeat" in Feishin). genrecap should title-case and cap them. Check whether
-   genrecap loads in Doctor's helper and whether its change reaches the files.
+5. **Imports fixed Dec 4 (genre1, genre2); the albums already imported wait for Joey.** genrecap ran too early
+   (beets' `import_task_apply`), so MusicBrainz's lowercase, uncapped genres ended up in the files. It's now an import
+   stage, keeps genres typed at import, and writes the genre tag for as-is imports. Still to do: tidy the 105 albums
+   already in the library (45 capitals only, 60 also cut to the top 3) with `docs/examples/genre1-tidy.py --apply`.
+   Claude Code's permission check blocked running it without Joey; he runs it or allows it (see
+   `docs/history/genre1-NOTES.md`).
 
 6. **Damaged FLACs.** 49 files in `/config/beets/damaged.txt`. Joey to say how many albums Atlas → Doctor →
    Broken files lists; if many, add "Get clean copies of all of them".
@@ -57,7 +60,7 @@ In order. Each item: read-only check first if it depends on the NAS, then a rele
 
 8. **slskd/incomplete has 184 leftover folders** (181 on Dec 3). Look (read-only), then clean up.
 
-9. **Bring the other beets scripts into the repo** (`plugins/genrecap.py`, credits, top songs, nd_history,
+9. **Bring the other beets scripts into the repo** (genrecap is in since genre1; still credits, top songs, nd_history,
    animated covers) from the NAS, so they're versioned too. Then tidy the NAS `scripts/` folder (a one-off package):
    `*.prev` and `*.bak-512` copies, `patch_020.py`, `patch_032.py`, `patch_cover.py`, and the rollback scripts of
    releases too old to roll back to.
