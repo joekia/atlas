@@ -66,3 +66,8 @@ In order. Each item: read-only check first if it depends on the NAS, then a rele
 
 Later: delete the `before-lyrics` snapshot once lyrics look right; re-check Dan Auerbach's photo after a build;
 deepcrate's Weekly Exploration fallback; the optional jury fixes; Jellyfin music videos (back burner).
+
+10. **Spotify export (Dec 4): preview made, waiting for Joey's all clear.** `tools/spotify_import.py`; preview next to
+    the export in `documents/code/`. Stars 416 liked songs, makes 1 playlist now (4 are empty until songs arrive),
+    skips the listening history (already in ListenBrainz). The wishlist part (90 albums, 2,476 songs) is his call.
+    See `docs/history/spotify1-NOTES.md`.
