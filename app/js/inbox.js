@@ -1,5 +1,5 @@
 'use strict';
-/* The Inbox: the beets Review inbox, handled in Atlas instead of beets-flask. Library Doctor does the work in its
+/* The Inbox (/music/review), handled in Atlas instead of beets-flask. Library Doctor does the work in its
    container with the same beets, config and library (atlas_beets.py): it looks every folder up in the background,
    and imports, trashes, restores and undoes on request. Trash keeps everything 14 days.
    Routes: #inbox, #inbox-<key> (one folder), #inbox-trash, #inbox-history.

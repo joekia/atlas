@@ -85,7 +85,7 @@ def write_json(path, obj):
     os.replace(tmp, path)
 
 
-# ---------------------------------------------------------------- the Review inbox
+# ---------------------------------------------------------------- the Inbox (/music/review)
 
 def is_audio(name):
     return os.path.splitext(name)[1].lower() in D().AUDIO

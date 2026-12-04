@@ -53,8 +53,15 @@ Music (`/music` = `/mnt/Main/media/Music`):
 deepcrate (wishlist from Atlas, ListenBrainz picks) → slskd downloads → slskd's hook
 (`/mnt/Main/apps/slskd/data/scripts/to-beets.sh`, `INBOX=/music/intake`) → Doctor's intake check (decode + FLAC MD5;
 damaged → quarantine) → `/music/review` → Atlas Inbox (beets lookup in Doctor; Joey imports, always as a move,
-lyrics and BPM written at import) → library → Navidrome scan. Atlas's Library and wishlist only catch up at its
-nightly build (or a manual rebuild).
+lyrics and BPM written at import) → library → Navidrome scan. Atlas's Library only catches up at its nightly build
+(or a manual rebuild).
+
+The wishlist follows each item the whole way (`dc_sync` in `server/atlas.py`, every 2 to 10 minutes): deepcrate's task
+while it searches and downloads, then Doctor's records: `intake.json` (checked, held), `/music/review` (in the Inbox),
+`inbox/history.json` (imported). A clean copy (`why: replace`) counts as got once the Inbox imports it. deepcrate
+reuses its task for an "Artist - Title" it fetched before, so Atlas deletes such an old finished task (deepcrate drops
+the wishlist entry with it) and sends the item again. "It's fine" in Doctor takes the album's clean copy off the
+wishlist, and Atlas stops deepcrate's download.
 
 ## Rules the code has to respect
 

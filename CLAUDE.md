@@ -8,7 +8,7 @@ Joey's self-hosted music companion, running on his TrueNAS NAS next to Navidrome
   and imports). Served at `/doctor/` and through Atlas.
 
 How it all runs: `docs/nas.md`. What happened so far and why: `docs/history/` (start with `start-here.md`).
-Open work: `TODO.md`.
+Open work: `TODO.md`. A walk through the code for Joey: `docs/tour.md` (keep it current when paths or flows change).
 
 ## Working with Joey
 
@@ -36,6 +36,11 @@ Open work: `TODO.md`.
 - `deploy/`: the release tools. `targets.json` says where each file goes. `nas-state.json` is the record of what's
   on the NAS now. Only `mark_installed.py` changes it.
 - `tests/run.py`: every check. `tests/test_deploy.py`: the release tools, end to end, on a fake NAS.
+  `tests/test_wishlist.py`: the deepcrate hand-off against a fake deepcrate. Doctor's tests lift single functions out
+  of `library_doctor.py` with `tests/pyextract.py`.
+- The working copy now lives on the NAS at `/mnt/Main/documents/code/atlas` (the `documents` share). There's no Python
+  3.12 or node on the NAS: `bash tools/nas-check.sh` runs both syntax checks in throwaway containers. git there may
+  need `-c safe.directory=$PWD`.
 - `docs/examples/`: earlier one-off packages (config edits), the pattern for changes the generic installer can't make.
 
 ## Changing code
@@ -82,3 +87,8 @@ the normal way from then on.
   library only.
 - The installer's shell scripts stay compatible with macOS's bash 3.2 (the tests run them on the Mac).
 - Atlas only shows new imports after its nightly build (10:10 UTC) or `POST /api/rebuild`.
+- deepcrate keeps one download task per "Artist - Title" and reuses it for any later request with that name, and
+  deleting a task (`DELETE /api/v1/downloads`) also deletes its wishlist entry. Atlas works around both
+  (`task_is_old`, `dc_forget_old`, `wants_retry` in `server/atlas.py`).
+- The wishlist follows a download after deepcrate by reading Doctor's `intake.json` and `inbox/history.json` and
+  looking in `/music/review` (all read-only from Atlas). Change those formats and `dc_follow` has to follow.
