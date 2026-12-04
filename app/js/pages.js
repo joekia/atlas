@@ -12,6 +12,7 @@
     check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     map: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="9" cy="10" r="1.2"/><circle cx="14.5" cy="13.5" r="1.2"/><circle cx="13" cy="8.5" r="1"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
     orbit: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.2"/><circle cx="18" cy="8" r="2.2"/><circle cx="11" cy="18" r="2.2"/><path d="M8.2 7.3l7.6.6M16.7 9.9l-4.4 6.3M7 9.1l2.9 6.9"/></svg>',
   };
   const hm = (s) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; };
@@ -171,7 +172,7 @@
           <div class="ahero"><div class="ahero__art">${A.art(a, 'cov')}</div>
             <div><a class="ahero__by link" href="#person-${a.artistId}">${esc(a.artist)}</a><h1>${esc(a.title)}</h1>
               <div class="meta">${a.year ? `<span>${a.year}</span>` : ''}<span>${plural(tracks.length, 'song')}</span><span>${hm(a.len)}</span><span>${esc(a.format)}</span><span>${plural(a.plays, 'play')}</span>${lastPlay ? `<span>Last played ${A.when(lastPlay)}</span>` : ''}</div>
-              <div class="acts"><a class="btn" href="#explore-${a.key}">${SVG.map} Find on the map</a><button class="btn btn--soft" type="button" data-report>${SVG.flag} Report a problem</button></div>
+              <div class="acts"><a class="btn" href="#explore-${a.key}">${SVG.map} Find on the map</a><button class="btn btn--soft" type="button" data-report>${SVG.flag} Report a problem</button><button class="btn btn--bad" type="button" data-delete>${SVG.trash} Delete album</button></div>
               ${issues.length ? `<div class="alert"><p><b>Doctor found ${issues.length === 1 ? 'a problem' : issues.length + ' problems'}.</b> ${esc(A.doc.summary(a.key))}</p><a class="btn btn--sm" href="#doctor-album-${a.key}">Fix it</a></div>` : ''}
             </div></div>
           <section class="sec"><div class="sec__head"><h2>Songs</h2><p>Bars show how often you play each one.</p></div>
@@ -181,6 +182,7 @@
           ${more.length ? `<section class="sec"><div class="sec__head"><h2>More by ${esc(a.artist)}</h2></div><div class="covrow">${more.map((x) => acard(x, String(x.year))).join('')}</div></section>` : ''}
         </div>`;
         main.querySelector('[data-report]').onclick = () => A.openReport(a.key);
+        main.querySelector('[data-delete]').onclick = (e) => deleteAlbum(a, e.currentTarget);
         // songs with lyrics (beets' lyrics plugin) get a Lyrics button
         const tl = main.querySelector('.tracks');
         tl.onclick = (e) => { const b = e.target.closest('.trk__lyr'); if (b) A.openLyrics(b.dataset.lyr); };
@@ -195,6 +197,28 @@
       return A.on('doctor', paint);
     },
   };
+
+  /* Delete an album: Doctor moves its files into the library trash and takes it out of beets (its trash_album), and
+     Navidrome drops it on its next look. The trash keeps it 14 days; Inbox → Trash puts it back. The Library drops it
+     at once; Atlas's own rebuild a few minutes later makes that stick. */
+  function deleteAlbum(a, el) {
+    const r = el.getBoundingClientRect();
+    const p = A.pop(r.left + r.width / 2, r.bottom, `<h3>Delete ${esc(a.title)}?</h3><p>Its ${plural(a.tracks.length, 'song')} go to the trash and leave beets, Navidrome and the Library. The trash keeps them 14 days, and Inbox → Trash puts them back.</p>
+      <div class="pop__acts"><button class="btn btn--bad" type="button" data-yes>Delete album</button><button class="btn btn--soft" type="button" data-no>Keep it</button></div>`);
+    p.panel.onclick = (e) => {
+      if (e.target.closest('[data-no]')) { p.close('no'); return; }
+      if (!e.target.closest('[data-yes]')) return;
+      p.close('yes');
+      el.disabled = true;
+      A.api.doctor('trash_album', { id: +String(a.key).replace(/^a/, '') }).then(() => {
+        const i = db.albums.indexOf(a);
+        if (i >= 0) db.albums.splice(i, 1);
+        Object.assign(a, { stub: true, gone: true });
+        location.hash = '#library';
+        A.toast(`Deleted ${a.title}. It’s in the trash for 14 days.`, { label: 'Open the trash', run: () => { location.hash = '#inbox-trash'; } });
+      }, (err) => { el.disabled = false; A.fail(err); });
+    };
+  }
 
   /* Long lists draw a page at a time, with a button for the next page. */
   function paged(el, items, row, empty, step = 240) {
