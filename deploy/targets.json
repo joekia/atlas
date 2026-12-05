@@ -59,6 +59,11 @@
       "src": "plugins/genrecap.py",
       "dest": "plugins/genrecap.py",
       "container": "doctor"
+    },
+    {
+      "src": "scripts/animated_cover.py",
+      "dest": "scripts/animated_cover.py",
+      "container": "doctor"
     }
   ],
   "app": {
