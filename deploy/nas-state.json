@@ -1,6 +1,6 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "cover1",
+  "release": "amcover2",
   "installed": "2026-12-04",
   "versions": {
     "atlas_server": "0.6.10",
@@ -16,7 +16,7 @@
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "a15d0ea53af70af05ed7c29e443b78e9e98d68e2491085659bec559ff950aa74",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
-    "scripts/animated_cover.py": "6e9bae764e56d69eecb6c034b9a3891e1e008aac0cc21249d4e86dff058e8fb6"
+    "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0"
   },
   "app": "3e78694b14b7df675cde1baf675f60497a6485ae5e9fd5e28a8f0cbf6cb1de92",
   "history": [
@@ -179,6 +179,14 @@
       "commit": "fcc1dcc97173116b8a0add7c4d34ccbf542b7640",
       "sha256": "ecb8d3089075cc5b3c3ff946096aac9f1ff97da708624b40c2accb8b68fb0b87",
       "note": "Inbox imports: animated cover hook runs with Doctor's Python; replaced copy's cover carries over (inbox 2.8.4)"
+    },
+    {
+      "release": "amcover2",
+      "action": "installed",
+      "date": "2026-12-04",
+      "commit": "f70f231c894ab19175d830fb8b9447cb145d22ec",
+      "sha256": "78fa7b5391b7d7b145cf9ff54a6f9c8d4bb3df8fa9669e72f988c79cb216a34f",
+      "note": "animated_cover.py finds Apple Music's token in its new form"
     }
   ]
 }

@@ -47,6 +47,8 @@ Open work: `TODO.md`. A walk through the code for Joey: `docs/tour.md` (keep it 
   need `-c safe.directory=$PWD`.
 - `plugins/genrecap.py`: beets' genre plugin (deployed to `plugins/` in the beets folder). `tests/beets/` and the
   third part of `tools/nas-check.sh` run real beets imports with it in Doctor's image.
+- `scripts/animated_cover.py`: beets' `album_imported` hook (Apple Music animated `cover.webp`), deployed to the beets
+  `scripts/` folder; `am_hunt.py` and `static_cover.py` there reuse its token code. `tests/test_amtoken.py`.
 - `docs/examples/`: earlier one-off packages (config edits), the pattern for changes the generic installer can't make.
 
 ## Changing code
@@ -99,5 +101,9 @@ the normal way from then on.
 - deepcrate keeps one download task per "Artist - Title" and reuses it for any later request with that name, and
   deleting a task (`DELETE /api/v1/downloads`) also deletes its wishlist entry. Atlas works around both
   (`task_is_old`, `dc_forget_old`, `wants_retry` in `server/atlas.py`).
+- Doctor's container has `/venv/bin` off its PATH, so a bare `python3` there is the system Python (no requests, no
+  beets). The Inbox helper puts `/venv/bin` first, because beets' hook runs `python3 animated_cover.py`.
+- Apple Music's web token is found by scraping music.apple.com. Its form changes: in late Nov 2026 the JWT header
+  started `eyJ0` instead of `eyJh`. If animated covers stop, run the script by hand and read its first line.
 - The wishlist follows a download after deepcrate by reading Doctor's `intake.json` and `inbox/history.json` and
   looking in `/music/review` (all read-only from Atlas). Change those formats and `dc_follow` has to follow.

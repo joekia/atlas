@@ -59,8 +59,8 @@ In order. Each item: read-only check first if it depends on the NAS, then a rele
 
 8. **slskd/incomplete has 184 leftover folders** (181 on Dec 3). Look (read-only), then clean up.
 
-9. **Bring the other beets scripts into the repo** (genrecap is in since genre1; still credits, top songs, nd_history,
-   animated covers) from the NAS, so they're versioned too. Then tidy the NAS `scripts/` folder (a one-off package):
+9. **Bring the other beets scripts into the repo** (genrecap is in since genre1, animated_cover.py since amcover2;
+   still credits, top songs, nd_history, am_hunt, am_hls_fix) from the NAS, so they're versioned too. Then tidy the NAS `scripts/` folder (a one-off package):
    `*.prev` and `*.bak-512` copies, `patch_020.py`, `patch_032.py`, `patch_cover.py`, and the rollback scripts of
    releases too old to roll back to.
 
