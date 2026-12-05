@@ -1,18 +1,18 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "albumdel1",
+  "release": "cover1",
   "installed": "2026-12-04",
   "versions": {
     "atlas_server": "0.6.10",
     "atlas_app": "0.6.15",
     "doctor": "2.12",
-    "inbox": "2.8.3",
+    "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
     "scripts/atlas.py": "38d1a98c1f3921eb37eee1267666f94ddaa2a66669d145b1acca9fbb3a9b9e3c",
     "scripts/library_doctor.py": "e421055e39f402f4630014814ce82310c1ff26966eea2ee7e793bff06388d52f",
-    "scripts/doctor_inbox.py": "82f068111c0acb297c7bfb729ec594e6b82368d634298f5dec3d688fdcc08cc2",
+    "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "a15d0ea53af70af05ed7c29e443b78e9e98d68e2491085659bec559ff950aa74",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
@@ -171,6 +171,14 @@
       "action": "recorded",
       "date": "2026-12-04",
       "note": "the animated cover script (beets' album_imported hook) copied from the NAS into the repo (scripts/animated_cover.py), byte-identical; its hash recorded by hand so releases can replace it"
+    },
+    {
+      "release": "cover1",
+      "action": "installed",
+      "date": "2026-12-04",
+      "commit": "fcc1dcc97173116b8a0add7c4d34ccbf542b7640",
+      "sha256": "ecb8d3089075cc5b3c3ff946096aac9f1ff97da708624b40c2accb8b68fb0b87",
+      "note": "Inbox imports: animated cover hook runs with Doctor's Python; replaced copy's cover carries over (inbox 2.8.4)"
     }
   ]
 }
