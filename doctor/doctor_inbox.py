@@ -34,7 +34,7 @@ import threading
 import time
 import traceback
 
-INBOX_VERSION = "2.8.3"
+INBOX_VERSION = "2.8.4"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -268,6 +268,10 @@ def summary():
 
 def helper(args, timeout):
     env = dict(os.environ)
+    # beets' hook plugin runs commands like "python3 animated_cover.py ..." during an import. Doctor's container has
+    # /venv/bin off its PATH, so a bare python3 was the system one, without requests, and the animated cover never
+    # came. Put the helper's own Python first.
+    env["PATH"] = os.path.dirname(PY) + os.pathsep + env.get("PATH", "")
     try:
         r = subprocess.run([PY, HELPER] + args, capture_output=True, text=True, timeout=timeout, env=env,
                            stdin=subprocess.DEVNULL)
@@ -777,10 +781,45 @@ def run_import(job):
         os.remove(lookup_file(e["key"]))
     except OSError:
         pass
+    carried = carry_covers(replaced, imp) if replaced else 0
     D().nd_rescan_async()
     names = ", ".join(f"{a.get('albumartist')} – {a.get('album')}" for a in imp)
     extra = f" ({len(out.get('skipped'))} album(s) in the folder skipped)" if out.get("skipped") else ""
-    return f"Imported {names}{extra}." + (" The copy you had is in the trash." if replaced else "")
+    return f"Imported {names}{extra}." + (" The copy you had is in the trash." if replaced else "") + \
+        (" Kept the animated cover from the copy you had." if carried else "")
+
+
+ANIMATED = "cover.webp"
+
+
+def carry_covers(bid, imported):
+    """After an import that replaced a copy: an album that came in without an animated cover (Apple has none for it
+    any more, or the hook failed) gets the one the replaced copy had, from the trash batch. It's copied, so the batch
+    still holds everything for a restore. The cover from the same folder wins; otherwise, with one album imported and
+    one cover in the batch, that one. Returns how many albums got a cover."""
+    path = batch_path(bid)
+    if not path:
+        return 0
+    old = [os.path.join(r, f) for r, _, fs in os.walk(path) for f in fs if f == ANIMATED]
+    n = 0
+    for a in imported:
+        d = a.get("dir")
+        if not old or not d or not os.path.isdir(d) or os.path.exists(os.path.join(d, ANIMATED)):
+            continue
+        rel = os.path.relpath(d, D().LIB_DIR)
+        src = next((o for o in old if os.path.relpath(os.path.dirname(o), path) == rel), None)
+        if not src and len(old) == 1 and len(imported) == 1:
+            src = old[0]
+        if not src:
+            continue
+        try:
+            tmp = os.path.join(d, ".cover.carry")
+            shutil.copyfile(src, tmp)
+            os.replace(tmp, os.path.join(d, ANIMATED))
+            n += 1
+        except OSError as e:
+            print(time.strftime("%F %T"), "inbox: couldn't carry the animated cover into", d, e, flush=True)
+    return n
 
 
 def run_undo(job):

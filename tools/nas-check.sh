@@ -50,5 +50,8 @@ else
   echo "  beets in Doctor's image: delete an album, put it back"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
     -v "$R/tests/beets/trash_restore.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
+  echo "  beets in Doctor's image: Inbox imports run beets' hooks with Doctor's Python, keep the animated cover"
+  sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
+    -v "$R/tests/beets/inbox_import.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
 fi
 exit $bad
