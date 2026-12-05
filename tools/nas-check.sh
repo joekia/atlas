@@ -30,7 +30,7 @@ else
   sudo -n docker run --rm --network none -v "$R:/src:ro" "$PY" python3 -c '
 import glob, sys
 bad = 0
-for f in sorted(sum((glob.glob("/src/%s/*.py" % d) for d in ("server", "doctor", "plugins", "tests", "deploy", "tools")), [])):
+for f in sorted(sum((glob.glob("/src/%s/*.py" % d) for d in ("server", "doctor", "plugins", "scripts", "tests", "deploy", "tools")), [])):
     try:
         compile(open(f, encoding="utf-8").read(), f, "exec")
     except SyntaxError as e:

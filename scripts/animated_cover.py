@@ -26,6 +26,7 @@ Changes from the first version:
     quality 82 and steps down until the file fits. A 4-second test encode rules
     out settings that would clearly be too big.
 """
+import base64
 import json
 import os
 import re
@@ -174,7 +175,29 @@ def find_album_id(artist, album, year=None, disambig=None):
 
 
 # ---------- Apple Music web token ----------
-TOKEN_RE = re.compile(r'eyJh[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}')
+# Any JSON Web Token. Apple's used to start {"alg": ...} ("eyJh"); since late Nov 2026 it starts {"typ": ...} ("eyJ0"),
+# which the old pattern missed, so no album got an animated cover once the cached token ran out.
+TOKEN_RE = re.compile(r'eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}')
+
+
+def jwt_part(seg):
+    try:
+        return json.loads(base64.urlsafe_b64decode(seg + "=" * (-len(seg) % 4)))
+    except Exception:
+        return None
+
+
+def pick_token(text):
+    """The first Apple Music web token in a page or script: a JWT signed ES256 that's good for another hour."""
+    for m in TOKEN_RE.finditer(text):
+        head, body, _ = m.group(0).split(".", 2)
+        h, b = jwt_part(head), jwt_part(body)
+        if not isinstance(h, dict) or h.get("alg") != "ES256" or not isinstance(b, dict):
+            continue
+        if isinstance(b.get("exp"), (int, float)) and b["exp"] < time.time() + 3600:
+            continue
+        return m.group(0)
+    return None
 
 
 def scrape_token():
@@ -191,9 +214,9 @@ def scrape_token():
             continue
         html = r.text
         debug.append(f"{page}: HTTP {r.status_code}, {len(html)} bytes")
-        m = TOKEN_RE.search(html)
-        if m:
-            return m.group(0)
+        tok = pick_token(html)
+        if tok:
+            return tok
         js = re.findall(r'(?:src|href)=["\']([^"\']+\.js)["\']', html)
         queue = [urljoin("https://music.apple.com/", p) for p in js]
         queue.sort(key=lambda u: (0 if "index" in u else 1))
@@ -206,9 +229,9 @@ def scrape_token():
                 body = session.get(url, timeout=30).text
             except Exception:
                 continue
-            m = TOKEN_RE.search(body)
-            if m:
-                return m.group(0)
+            tok = pick_token(body)
+            if tok:
+                return tok
             refs = re.findall(r'["\'`]((?:\.{1,2}/|/)?(?:assets/)?[\w~.\-/]+\.js)["\'`]', body)
             for ref in refs:
                 nxt = urljoin(url, ref)

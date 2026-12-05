@@ -8,7 +8,8 @@
 4. README's fingerprint command is current.
 5. Doctor's pick between duplicate albums (tests/test_dupes.py), Doctor's "It's fine" (tests/test_fine.py), the
    wishlist's deepcrate hand-off against a fake deepcrate (tests/test_wishlist.py), downloads stuck in slskd's
-   complete folder (tests/test_stuck.py), and Atlas building again after the library changes (tests/test_rebuild.py).
+   complete folder (tests/test_stuck.py), Atlas building again after the library changes (tests/test_rebuild.py),
+   and the animated cover script finding Apple Music's token (tests/test_amtoken.py).
 6. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
 """
 import glob
@@ -56,7 +57,7 @@ def compile_with(exe, files):
 compile_with(sys.executable, sorted(sum((glob.glob(os.path.join(ROOT, p)) for p in ("deploy/*.py", "tools/*.py", "tests/*.py")), [])))
 py12 = new_python()
 nas_code = sorted(glob.glob(os.path.join(ROOT, "server", "*.py")) + glob.glob(os.path.join(ROOT, "doctor", "*.py"))
-                  + glob.glob(os.path.join(ROOT, "plugins", "*.py")))
+                  + glob.glob(os.path.join(ROOT, "plugins", "*.py")) + glob.glob(os.path.join(ROOT, "scripts", "*.py")))
 if py12:
     compile_with(py12, nas_code)
     print("  done (server and doctor checked with %s)" % py12)
@@ -97,7 +98,8 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Doctor's \"It's fine\" and its Undo", "test_fine.py"),
                     ("The wishlist follows each download (fake deepcrate)", "test_wishlist.py"),
                     ("Downloads stuck in slskd's complete folder", "test_stuck.py"),
-                    ("Atlas builds again after the library changes", "test_rebuild.py")):
+                    ("Atlas builds again after the library changes", "test_rebuild.py"),
+                    ("The animated cover script finds Apple Music's token", "test_amtoken.py")):
     step(title)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", test)], cwd=ROOT)
     bad += 1 if r.returncode else 0
