@@ -1,24 +1,25 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "mood2",
+  "release": "engtitles1",
   "installed": "2026-12-07",
   "versions": {
-    "atlas_server": "0.6.14",
-    "atlas_app": "0.6.22",
-    "doctor": "2.15",
+    "atlas_server": "0.6.15",
+    "atlas_app": "0.6.23",
+    "doctor": "2.16",
     "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "efe7298864b922e749c7c02f933bedb9eae3db99776607cd1b661a7b56a1ba0e",
-    "scripts/library_doctor.py": "19ad5f52050500111c29aacdeeb72d46e84795c0b29aa4f193a0ebc5b8e4b712",
+    "scripts/atlas.py": "c121a0487f4419ce4c3056a98aed28d2298fa8154b7ba016bf081529f7682d35",
+    "scripts/library_doctor.py": "27ea772882e98f9491207aa4bccf67e980ad5aebfba063e9d3fc48bae9f847c5",
     "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
-    "scripts/atlas_beets.py": "dcb6281b574e8aed0e673d9d96d7d21b59cb1c1a2b804f5e836ecb2ae5c716db",
+    "scripts/atlas_beets.py": "067b1805c2023c08ff6824eae53d1c641bc6ae4e0ade162a74f7cb423c771203",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
-    "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0"
+    "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
+    "plugins/engtitles.py": "2f49f96b0f2d58c969bdff4d6e695d1a354c6fd79d982fd515874a282239d8f2"
   },
-  "app": "31a532f18cf71628e8a2b28b00e7a7a3dedc405e54e01bc896b4d58efd745f6e",
+  "app": "023bdcf30a053d275db4132823a90108d30fdc3229e51e8324edf14b8552d17b",
   "history": [
     {
       "release": "doctor-2.0",
@@ -259,6 +260,14 @@
       "commit": "b3cb13d95d4bd759defec9db675ddae61e5c78f6",
       "sha256": "7975eff8a1f273d09e9e10a566c3bb362b2b9447dbd915e05c709b431a9ed61f",
       "note": "Doctor 2.15 + Atlas 0.6.14: mood mixes get their AudioMuse names back while it clusters (needs amtasks1)."
+    },
+    {
+      "release": "engtitles1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "333501c01b4cacfd888119b7d46c4bfd3e1e3c33",
+      "sha256": "0cedd24ac242793fb1cd6891a3e9d6688b98b15497cb318547f6bf71f58af3a4",
+      "note": "English names next to foreign titles: engtitles plugin, Doctor 2.16 (album_english), Atlas 0.6.15, app 0.6.23 (Rename sheet)."
     }
   ]
 }
