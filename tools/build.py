@@ -11,7 +11,7 @@ VENDOR = [
     ('js/vendor/lenis.min.js', 'https://cdn.jsdelivr.net/npm/lenis@1.3.29/dist/lenis.min.js', 'sha384-OHGPFWKcc+jP8Q7LpOJtmcyBSz6L1L/nH2wKWNQ456cvisoFPacxtBsDQPmwEjLu'),
 ]
 OWN_JS = ['sample', 'core', 'api', 'doctor', 'sky', 'home', 'pages', 'stats', 'connections', 'inbox', 'playlists', 'main']
-VERSION = '0.6.16'
+VERSION = '0.6.17'
 
 def build(kind):
     out = ROOT / ('dist-' + kind)
@@ -38,6 +38,11 @@ def build(kind):
         block = re.search(r'<script src="js/sample.js"></script>\n(<script src="js/\w+.js"></script>\n)+', html)
         assert block and 'js/main.js' in block.group(0)
         html = html.replace(block.group(0), f'<script src="js/real.js?v={VERSION}"></script>\n')
+        # On the NAS real.js loads the other scripts itself, from its own list: it has to match OWN_JS (playlists1 missed this).
+        listed = re.search(r"for \(const n of \[([^\]]+)\]\)", (APP / 'js/real.js').read_text())
+        want = [n for n in OWN_JS if n != 'sample']
+        got = [x.strip().strip("'") for x in listed.group(1).split(',')] if listed else None
+        assert got == want, f'app/js/real.js loads {got}; it has to load {want} (tools/build.py OWN_JS without sample)'
         html = html.replace('<p class="sky__proto proto">Prototype · sample library</p>', '<p class="sky__proto boot__msg" role="status">Loading your library…</p>')
         html = html.replace('<link rel="stylesheet" href="css/atlas.css">', f'<link rel="stylesheet" href="css/atlas.css?v={VERSION}">')
         assert 'sample.js' not in html and 'boot__msg' in html

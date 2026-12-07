@@ -178,7 +178,7 @@
   }
   function loadScripts() {
     const v = document.currentScript?.src.split('?')[1] || '';
-    for (const n of ['core', 'api', 'doctor', 'sky', 'home', 'pages', 'stats', 'connections', 'inbox', 'main']) {
+    for (const n of ['core', 'api', 'doctor', 'sky', 'home', 'pages', 'stats', 'connections', 'inbox', 'playlists', 'main']) {
       const s = document.createElement('script');
       s.src = `js/${n}.js${v ? '?' + v : ''}`; s.async = false;
       document.body.appendChild(s);
