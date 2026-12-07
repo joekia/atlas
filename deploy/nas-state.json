@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "hovers1",
+  "release": "jury1",
   "installed": "2026-12-07",
   "versions": {
-    "atlas_server": "0.6.11",
-    "atlas_app": "0.6.18",
+    "atlas_server": "0.6.12",
+    "atlas_app": "0.6.19",
     "doctor": "2.12",
     "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "e744691e840746cc315b5714cbf87267a1c397eda1c1c47981198a08b2cee869",
+    "scripts/atlas.py": "6b836d3eaa61ad94e389de478830f5b08bf2e20225e0c0e0cf7c1feab330b5de",
     "scripts/library_doctor.py": "e421055e39f402f4630014814ce82310c1ff26966eea2ee7e793bff06388d52f",
     "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -18,7 +18,7 @@
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0"
   },
-  "app": "97d49e741887f75fce76965037ebac401e50aa4dd2674fd05bcb356e065a1b1d",
+  "app": "605db7875a938cc699c1c15643b6a49fc5431771285270bb2fda0a4c200a8e3a",
   "history": [
     {
       "release": "doctor-2.0",
@@ -211,6 +211,14 @@
       "commit": "071426d7d51fe2c31f4db8e6968b90d48c185c51",
       "sha256": "6772ec857d098e9ed68ebeb218ceaf8399b814913d65e6c578d5ed8ffa86895c",
       "note": "Atlas app 0.6.18: one hover style (buttons invert and rise, chosen chips and tabs get a ring, text links draw their underline in)"
+    },
+    {
+      "release": "jury1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "f285224685230255b40a3865c4e7705e11042dfb",
+      "sha256": "c1efcf54ebdc6c4524286098105759d80b3048e58ce8df9ec5853ee2647ad9fd",
+      "note": "Atlas app 0.6.19 + server 0.6.12: jury fixes (faster phone load, 404 page, home menu, phone corners, a11y, back keeps scroll, wipe title, link previews)"
     }
   ]
 }
