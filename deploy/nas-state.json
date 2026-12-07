@@ -1,17 +1,17 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "mood1",
+  "release": "mood2",
   "installed": "2026-12-07",
   "versions": {
-    "atlas_server": "0.6.13",
+    "atlas_server": "0.6.14",
     "atlas_app": "0.6.22",
-    "doctor": "2.14",
+    "doctor": "2.15",
     "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "57b6173515b63e690c6cf6f93b79c99cbdf5c1aacca9c1707667aaba52133d49",
-    "scripts/library_doctor.py": "b51d36eb5128178f5e5910b0b4bc68b1e445f4d0da404303372371d1223b488a",
+    "scripts/atlas.py": "efe7298864b922e749c7c02f933bedb9eae3db99776607cd1b661a7b56a1ba0e",
+    "scripts/library_doctor.py": "19ad5f52050500111c29aacdeeb72d46e84795c0b29aa4f193a0ebc5b8e4b712",
     "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "dcb6281b574e8aed0e673d9d96d7d21b59cb1c1a2b804f5e836ecb2ae5c716db",
@@ -251,6 +251,14 @@
       "commit": "077828a349ec534e2410fd10533f5dbf3b499ef4",
       "sha256": "902393ac03a6c4e2f95e488b95d1c3a90bcdbf065a1392914631ec80838f6d0b",
       "note": "Doctor 2.14: readable names for AudioMuse's mood playlists; replaces the old set when AudioMuse refreshes."
+    },
+    {
+      "release": "mood2",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "b3cb13d95d4bd759defec9db675ddae61e5c78f6",
+      "sha256": "7975eff8a1f273d09e9e10a566c3bb362b2b9447dbd915e05c709b431a9ed61f",
+      "note": "Doctor 2.15 + Atlas 0.6.14: mood mixes get their AudioMuse names back while it clusters (needs amtasks1)."
     }
   ]
 }
