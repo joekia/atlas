@@ -12,7 +12,8 @@
      listensN how many listens GET api/listens has
    GET api/listens: {dt[] (gaps between timestamps: add them up), ti[] (index into tracks or -1), to[] (index into
      outside or -1), outside [[title, artist, album]]}. It is most of the weight, so the first page doesn't wait for
-     it: only Home and Stats do (A.pages.*.needs = 'listens'); window.ATLAS_LISTENS says when it's in.
+     it: only Home and Stats do (A.pages.*.needs = 'listens'); window.ATLAS_LISTENS (asked for on first read) says
+     when it's in. Other pages fetch it once their covers are in.
      topMissing [rank, artist, title, album, artistId]
    GET /doctor/api/state (Doctor 2.5) is turned into S.doctor by toDoctor() below. */
 (function () {
@@ -194,8 +195,23 @@
       document.body.appendChild(s);
     }
   }
-  // the listening history: asked for now, waited for only by the pages that use it
-  const listensIn = getJSON('api/listens', 'no-cache').catch((e) => ({ _error: e }));
+  // The listening history: Home and Stats need it to draw, so a link to them asks for it now, beside the library.
+  // Any other page asks once its own covers are in: on a slow phone the 1.3 MB would otherwise share the line with them.
+  let rawListens = null;
+  const askListens = () => rawListens || (rawListens = getJSON('api/listens', 'no-cache').catch((e) => ({ _error: e })));
+  const firstPage = decodeURIComponent(location.hash.replace(/^#/, '')).split('-')[0] || 'home';
+  if (firstPage === 'home' || firstPage === 'stats') askListens();
+  function askWhenSettled() {
+    const t0 = Date.now();
+    const tick = () => {
+      if (rawListens) return;
+      const seen = [...document.querySelectorAll('#main img')].filter((i) => { const r = i.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
+      if (Date.now() - t0 > 8000 || (document.querySelector('#main .page:not(.boot)') && seen.every((i) => i.complete))) {
+        (window.requestIdleCallback || setTimeout)(() => void window.ATLAS_LISTENS, { timeout: 1500 });
+      } else setTimeout(tick, 400);
+    };
+    setTimeout(tick, 600);
+  }
   function addListens(L, got) {
     if (got && !got._error) {
       const ts = new Array(got.dt.length);
@@ -219,9 +235,11 @@
     window.ATLAS_TOKEN = st._error ? '' : st.token;
     S.inboxCount = st.inbox ? st.inbox.count : null;
     window.SAMPLE = S;
-    window.ATLAS_LISTENS = listensIn.then((got) => addListens(S.listens, got));
+    let listensReady = null;   // asked for on first use: core.js reads it when a page needs the listens
+    Object.defineProperty(window, 'ATLAS_LISTENS', { configurable: true, get: () => listensReady || (listensReady = askListens().then((got) => addListens(S.listens, got))) });
     window.ATLAS_LOAD_MS = Date.now() - started;
     loadScripts();
+    askWhenSettled();
   }).catch((e) => {
     fail(e.status === 503 ? 'Atlas hasn’t built your library yet. It appears after the first build; this page checks again in a minute.'
       : 'Atlas couldn’t load your library (' + String(e.message || e) + '). It tries again in a minute.');
