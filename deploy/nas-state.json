@@ -1,17 +1,17 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "rename1",
+  "release": "mood1",
   "installed": "2026-12-07",
   "versions": {
     "atlas_server": "0.6.13",
     "atlas_app": "0.6.22",
-    "doctor": "2.13",
+    "doctor": "2.14",
     "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
     "scripts/atlas.py": "57b6173515b63e690c6cf6f93b79c99cbdf5c1aacca9c1707667aaba52133d49",
-    "scripts/library_doctor.py": "e5a22a1dc3154b5faa309e29b7dc04f446455bc2aeb74930d3618a3f14bf1af9",
+    "scripts/library_doctor.py": "b51d36eb5128178f5e5910b0b4bc68b1e445f4d0da404303372371d1223b488a",
     "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "dcb6281b574e8aed0e673d9d96d7d21b59cb1c1a2b804f5e836ecb2ae5c716db",
@@ -243,6 +243,14 @@
       "commit": "5065af89116d508e8cd79f43c15651a3fe643bdb",
       "sha256": "c127b01acf16337a99359b681adf25f8588286266fb0aaac432cc5bde8a0dec0",
       "note": "Rename on the album page: title and disambiguation. Doctor 2.13 (album_rename + atlas_beets.py rename), Atlas 0.6.13 (disambig column), app 0.6.22."
+    },
+    {
+      "release": "mood1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "077828a349ec534e2410fd10533f5dbf3b499ef4",
+      "sha256": "902393ac03a6c4e2f95e488b95d1c3a90bcdbf065a1392914631ec80838f6d0b",
+      "note": "Doctor 2.14: readable names for AudioMuse's mood playlists; replaces the old set when AudioMuse refreshes."
     }
   ]
 }
