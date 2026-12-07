@@ -10,7 +10,7 @@
    wishlist's deepcrate hand-off against a fake deepcrate (tests/test_wishlist.py), downloads stuck in slskd's
    complete folder (tests/test_stuck.py), Atlas building again after the library changes (tests/test_rebuild.py),
    the animated cover script finding Apple Music's token (tests/test_amtoken.py), and the Playlists page's song states
-   and mass wishlist (tests/test_playlists.py).
+   and mass wishlist (tests/test_playlists.py), and how Atlas serves the app (tests/test_serve.py).
 6. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
 """
 import glob
@@ -101,7 +101,8 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Downloads stuck in slskd's complete folder", "test_stuck.py"),
                     ("Atlas builds again after the library changes", "test_rebuild.py"),
                     ("The animated cover script finds Apple Music's token", "test_amtoken.py"),
-                    ("Playlists: what's in the library, and the mass wishlist", "test_playlists.py")):
+                    ("Playlists: what's in the library, and the mass wishlist", "test_playlists.py"),
+                    ("How Atlas serves the app: listens apart, 304s, gzip, the 404 page", "test_serve.py")):
     step(title)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", test)], cwd=ROOT)
     bad += 1 if r.returncode else 0

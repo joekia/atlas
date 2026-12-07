@@ -539,13 +539,11 @@
     const off2 = A.on('wants', () => sync(true));
     const off3 = A.on('fonts', layout);
     sec.querySelector('#issuesReport').onclick = () => A.openReport();
-    // the corner menu shows up here
-    const st = ScrollTrigger.create({ trigger: sec, start: 'top 65%', onEnter: () => A.menuVisible(true), onLeaveBack: () => A.menuVisible(false) });
     if (!A.reduced) {
       gsap.from(sec.querySelector('#issuesText'), { y: 60, autoAlpha: 0, duration: 1.2, ease: 'expo.out', scrollTrigger: { trigger: sec, start: 'top 60%', once: true }, clearProps: 'transform,opacity,visibility' });
       ScrollTrigger.create({ trigger: tilesEl, start: 'top 88%', once: true, onEnter: () => gsap.from(tilesEl.children, { y: 30, autoAlpha: 0, duration: 1, ease: 'expo.out', stagger: 0.05, clearProps: 'transform,opacity,visibility' }) });
     }
-    return () => { ro.disconnect(); off(); off2(); off3(); st.kill(); for (const f of flies.values()) f.tweens?.forEach((t) => t.kill()); };
+    return () => { ro.disconnect(); off(); off2(); off3(); for (const f of flies.values()) f.tweens?.forEach((t) => t.kill()); };
   }
 
   /* ---------------------------------------------------------------- the people */
@@ -634,6 +632,7 @@
   A.pages.home = {
     theme: 'night',
     title: '',
+    needs: 'listens',
     render(main) {
       const t = db.totals(), top = A.topThisWeek(), cal = A.calendar();
       main.innerHTML = skyHTML(t, top) + wishHTML() + issuesHTML() + peopleHTML() + histHTML(cal, historyTiles(cal)) + dawnHTML();

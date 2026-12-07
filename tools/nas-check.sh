@@ -39,6 +39,12 @@ for f in sorted(sum((glob.glob("/src/%s/*.py" % d) for d in ("server", "doctor",
 print("  python %d.%d: every .py compiles" % sys.version_info[:2] if not bad else "  %d FAILED" % bad)
 sys.exit(1 if bad else 0)' || bad=1
 fi
+if [ -n "$PY" ]; then
+  for t in test_playlists.py test_serve.py; do
+    out=$(sudo -n docker run --rm --network none -v "$R:/src:ro" "$PY" python3 /src/tests/$t 2>&1) \
+      && echo "  python 3.12: tests/$t ($(echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/$t"; bad=1; }
+  done
+fi
 DOC=$(img ix-navidrome-doctor-1)
 if [ -z "$DOC" ]; then
   echo "  skipped beets: Doctor's container isn't there to borrow beets from"

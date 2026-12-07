@@ -167,7 +167,7 @@
         const issues = A.doc.issuesFor(a.key);
         const credits = [[a.artist, 'Artist', a.artistId], ...a.credits.map(([n, role, pid]) => { const p = pid ? db.person[pid] : S.people.find((x) => x.name === n); return [n, role, p ? (p.artistId || p.id) : null]; })];
         const more = db.albums.filter((x) => x.artistId === a.artistId && x.key !== a.key);
-        let lastPlay = 0; { const L = S.listens; for (let i = L.ts.length - 1; i >= 0 && i > L.ts.length - 8000; i--) if (L.ti[i] >= 0 && db.tracks[L.ti[i]].album === a.key) { lastPlay = L.ts[i]; break; } }
+        let lastPlay = a.last || 0; if (!A.live) { const L = S.listens; for (let i = L.ts.length - 1; i >= 0 && i > L.ts.length - 8000; i--) if (L.ti[i] >= 0 && db.tracks[L.ti[i]].album === a.key) { lastPlay = L.ts[i]; break; } }
         main.innerHTML = `<div class="page wrap">
           <div class="ahero"><div class="ahero__art">${A.art(a, 'cov')}</div>
             <div><a class="ahero__by link" href="#person-${a.artistId}">${esc(a.artist)}</a><h1>${esc(a.title)}</h1>
@@ -224,7 +224,7 @@
   function paged(el, items, row, empty, step = 240) {
     let n = 0;
     const tag = el.tagName === 'UL' || el.tagName === 'OL' ? 'li' : 'div';
-    const more = () => (items.length > n ? `<${tag} class="more" style="grid-column:1/-1;list-style:none;padding-top:12px"><button class="btn btn--soft" type="button" data-more>Show ${A.fmtN(Math.min(step, items.length - n))} more of ${A.fmtN(items.length - n)}</button></${tag}>` : '');
+    const more = () => (items.length > n ? `<${tag} class="more" style="grid-column:1/-1;list-style:none;padding-top:12px"><button class="btn btn--soft" type="button" data-more>${items.length - n <= step ? `Show the last ${A.fmtN(items.length - n)}` : `Show ${A.fmtN(step)} more <span class="more__left">· ${A.fmtN(items.length - n)} left</span>`}</button></${tag}>` : '');
     const add = () => { el.querySelector(':scope > .more')?.remove(); el.insertAdjacentHTML('beforeend', items.slice(n, n + step).map(row).join('') + (n += step, more())); };
     if (!items.length) { el.innerHTML = empty; return; }
     el.innerHTML = ''; add();
@@ -296,7 +296,7 @@
         <header class="phead"><div><h1>Wishlist</h1><p class="phead__sub" id="wlSub"></p><p class="phead__sub wl__dcnote" id="wlDc" hidden></p></div>
           <button class="btn btn--soft" type="button" id="wlCopy">${SVG.copy} Copy the list for slskd</button></header>
         <section class="wish wish--page" id="wlAdd"><label class="label" for="wlQ" style="display:block;margin-bottom:12px">Add an album</label>
-          <div class="field field--xl pulse">${SVG.plus}<input id="wlQ" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Type an album or an artist" role="combobox" aria-expanded="false" aria-controls="wlRes" aria-autocomplete="list"></div>
+          <div class="field field--xl pulse">${SVG.plus}<input id="wlQ" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Type an album or an artist" aria-label="Add to the wishlist: an album or an artist" role="combobox" aria-expanded="false" aria-controls="wlRes" aria-autocomplete="list"></div>
           <div class="wish__res" id="wlRes" role="listbox" aria-label="Matches from MusicBrainz"></div><p class="wish__foot">Matches come from MusicBrainz.</p></section>
         <section class="sec"><div class="sec__head"><h2>To get</h2><p id="wlN"></p></div><div class="wl" id="wlOpen"></div></section>
         <section class="sec"><div class="sec__head"><h2>Top songs you’re missing</h2><p>Songs you play elsewhere that aren’t in the library.</p></div><div class="wl" id="wlMiss"></div></section>

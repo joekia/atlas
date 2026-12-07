@@ -335,7 +335,7 @@
     const tiles = A.doc.tiles(true).map(([tab, v, label]) => `<a class="ctile" href="#doctor-${tab}" ${v ? (tab === 'damaged' || tab === 'intake' ? 'data-hot' : '') : 'data-zero'}><b>${v}</b><span>${label}</span></a>`).join('');
     const fixed = A.doc.fixed().slice(0, 5);
     return `<div class="dhero">
-        <div><span class="dhero__n ${n ? '' : 'ok'}">${n}</span><h1>${n === 1 ? 'album needs a fix' : n ? 'albums need a fix' : 'Nothing needs a fix'}</h1>
+        <div><span class="dhero__n ${n ? '' : 'ok'}">${n}</span><h2>${n === 1 ? 'album needs a fix' : n ? 'albums need a fix' : 'Nothing needs a fix'}</h2>
           <p class="lede" style="margin-top:16px">${D.offline ? `Atlas couldn’t reach Doctor (${esc(D.offline)}). The old Doctor pages are at <a class="link" href="/doctor/">/doctor/</a>.` : r.finished ? `Doctor’s last nightly check was ${A.when(r.finished)}${r.files ? `, across ${A.fmtN(r.files)} songs` : ''}. Every fix below is one tap, and the plain list has all of them.` : 'Doctor hasn’t finished a nightly check yet. Every fix below is one tap.'}</p>
           <div class="acts"><a class="btn btn--lg" href="#doctor-list">Open the full list</a><button class="btn btn--soft btn--lg" type="button" data-act="report">${ICON.flag} Report a problem</button></div></div>
         <div class="status">

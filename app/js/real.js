@@ -2,14 +2,17 @@
 /* Atlas on the NAS: reads the real library and Doctor's findings, puts them in the shapes the app uses
    (the same shapes sample.js makes for the claude.ai copy), then loads the rest of the app.
 
-   GET api/lib (Atlas 0.6.0) columns:
+   GET api/lib (Atlas 0.6.12, v 2) columns:
      albums  [key, title, artist, artistId, year, fam, added (unix), format, cover file, release mbid,
-              credits [[name, role, personId]], accent, type, navidrome id]
+              credits [[name, role, personId]], accent, type, navidrome id, last played (unix, 0 = never)]
      tracks  [key, title, albumKey, artistId (null = the album's), artist (null = the album's), n, seconds, plays, bpm,
               disc, [x, y, z] or null (no spot on the sound map yet)]
      artists [id, name, fam, songs, plays, picture, own album keys]
      people  [id, name, {role: songs}, album keys, songs, {artistId: songs}, artistId (same person), top role, family, photo]
-     listens {ts[], ti[] (index into tracks or -1), to[] (index into outside or -1), outside [[title, artist, album]]}
+     listensN how many listens GET api/listens has
+   GET api/listens: {dt[] (gaps between timestamps: add them up), ti[] (index into tracks or -1), to[] (index into
+     outside or -1), outside [[title, artist, album]]}. It is most of the weight, so the first page doesn't wait for
+     it: only Home and Stats do (A.pages.*.needs = 'listens'); window.ATLAS_LISTENS says when it's in.
      topMissing [rank, artist, title, album, artistId]
    GET /doctor/api/state (Doctor 2.5) is turned into S.doctor by toDoctor() below. */
 (function () {
@@ -34,7 +37,7 @@
     lib.albums.forEach((r, i) => {
       const a = { key: r[0], n: i + 1, title: r[1], artist: r[2], artistId: r[3] || 'ar-' + hash(r[2]).toString(36), year: r[4] || 0, fam: r[5] ?? 8,
         added: r[6] || 0, format: r[7] || '', cover: r[8] || null, mb: r[9] || '', credits: r[10] || [], accent: r[11] || '', type: r[12] || '',
-        nd: r[13] || '', tracks: [], plays: 0, len: 0 };
+        nd: r[13] || '', last: r[14] || 0, tracks: [], plays: 0, len: 0 };
       albums.push(a); byAlbum[a.key] = a;
     });
     // songs without a spot on the sound map sit near their album, or near their genre's region of the sky
@@ -67,9 +70,7 @@
       return { id: r[0], name: r[1], roles, albums: (r[3] || []).filter((k) => byAlbum[k]), tracks: r[4] || 0, artists: r[5] || {},
         artistId: r[6] && haveArtist.has(r[6]) ? r[6] : undefined, topRole: top, family: r[8] || ROLE_FAMILY[top] || 'production', photo: r[9] };
     });
-    const L = lib.listens || {};
-    const listens = { ts: L.ts || [], ti: L.ti || [], to: L.to || [], user: lib.user || '',
-      outside: (L.outside || []).map(([title, artist, album]) => ({ title, artist, album })) };
+    const listens = { ts: [], ti: [], to: [], outside: [], user: lib.user || '', n: lib.listensN || 0, ready: false };
     const topMissing = (lib.topMissing || []).map(([rank, artist, title, album, artistId]) => ({ rank, artist, title, album, artistId: artistId || null }));
     let seed = 20261201;
     const rng = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -166,7 +167,9 @@
     navidrome: { status: '', last: '', pending: 0, ghosts: [] }, trash: [], backlog: [], fixed: [], intake: { status: '', files: 0, held: [], passed: [], stuck: [] }, problemFiles: [] });
 
   /* ---------------------------------------------------------------- start */
-  const getJSON = (url) => fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then((r) => {
+  // cache: 'no-cache' keeps a copy and asks again with its ETag: Atlas answers 304 when nothing changed (the library
+  // and the listens only change with a build or a ListenBrainz sync).
+  const getJSON = (url, cache = 'no-store') => fetch(url, { credentials: 'same-origin', cache }).then((r) => {
     if (!r.ok) return r.json().catch(() => ({})).then((j) => { throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { status: r.status }); });
     return r.json();
   });
@@ -176,17 +179,36 @@
     const el = document.querySelector('.boot__msg');
     if (el) el.textContent = msg;
   }
+  const V = document.currentScript?.src.split('?')[1] || '';
+  const SCRIPTS = ['core', 'api', 'doctor', 'sky', 'home', 'pages', 'stats', 'connections', 'inbox', 'playlists', 'main'];
+  // fetch the scripts while the library comes in (they run once it's here)
+  for (const n of SCRIPTS) {
+    const l = document.createElement('link');
+    l.rel = 'preload'; l.as = 'script'; l.href = `js/${n}.js${V ? '?' + V : ''}`;
+    document.head.appendChild(l);
+  }
   function loadScripts() {
-    const v = document.currentScript?.src.split('?')[1] || '';
-    for (const n of ['core', 'api', 'doctor', 'sky', 'home', 'pages', 'stats', 'connections', 'inbox', 'playlists', 'main']) {
+    for (const n of SCRIPTS) {
       const s = document.createElement('script');
-      s.src = `js/${n}.js${v ? '?' + v : ''}`; s.async = false;
+      s.src = `js/${n}.js${V ? '?' + V : ''}`; s.async = false;
       document.body.appendChild(s);
     }
   }
+  // the listening history: asked for now, waited for only by the pages that use it
+  const listensIn = getJSON('api/listens', 'no-cache').catch((e) => ({ _error: e }));
+  function addListens(L, got) {
+    if (got && !got._error) {
+      const ts = new Array(got.dt.length);
+      let t = 0;
+      for (let i = 0; i < ts.length; i++) { t += got.dt[i]; ts[i] = t; }
+      Object.assign(L, { ts, ti: got.ti || [], to: got.to || [], outside: (got.outside || []).map(([title, artist, album]) => ({ title, artist, album })) });
+    } else L.error = String(got?._error?.message || 'no answer');
+    L.ready = true;
+    return L;
+  }
   const started = Date.now();
   Promise.all([
-    getJSON('api/lib'),
+    getJSON('api/lib', 'no-cache'),
     getJSON(DOC + '/api/state').catch((e) => ({ _error: e })),
     getJSON('api/wants').catch(() => ({ items: [] })),
   ]).then(([lib, st, wants]) => {
@@ -197,6 +219,7 @@
     window.ATLAS_TOKEN = st._error ? '' : st.token;
     S.inboxCount = st.inbox ? st.inbox.count : null;
     window.SAMPLE = S;
+    window.ATLAS_LISTENS = listensIn.then((got) => addListens(S.listens, got));
     window.ATLAS_LOAD_MS = Date.now() - started;
     loadScripts();
   }).catch((e) => {

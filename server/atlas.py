@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.11"
+VERSION = "0.6.12"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -691,7 +691,8 @@ def api_mb_discography(mbid):
     return 200, {"mbid": d["mbid"], "name": d["name"], "albums": library_artists().get(mbid, 0), "groups": mark_albums(d["groups"])}
 
 
-_lib = {"key": None, "raw": None, "gz": None}
+_lib = {"key": None, "raw": None, "gz": None, "lraw": None, "lgz": None, "tag": ""}
+LIB_V = 2   # 2 (0.6.12): the listens moved out to GET /api/listens, timestamps as gaps; albums got a last-played column
 _lib_lock = threading.Lock()
 
 
@@ -787,18 +788,39 @@ def build_lib():
                     lis["outside"].append([title, artist, release if release and release != "x" else ""])
                 lis["ti"].append(-1)
                 lis["to"].append(oix[ok])
+    last_played(albums, tracks, lis)
     wish = load_json(os.path.join(DATA_DIR, "wishlist.json"), {})
     top = [[s["rank"], w["name"], s["title"], s.get("album") or "", w.get("artistId")]
            for w in wish.get("artists", []) for s in w.get("songs", []) if not s.get("owned")]
     top.sort(key=lambda x: (x[0], x[1].lower()))
-    return {"v": 1, "now": int(time.time()), "user": user, "generated": home.get("generated"),
+    return {"v": LIB_V, "now": int(time.time()), "user": user, "generated": home.get("generated"),
             "counts": home.get("counts"), "map": bool(pos), "families": idx.get("families"),
             "albums": albums, "tracks": tracks, "artists": artists, "people": people, "listens": lis,
             "topMissing": top[:400]}
 
 
-def api_lib(accept_gzip):
-    """(status, body bytes, extra headers) for GET /api/lib."""
+def last_played(albums, tracks, lis):
+    """Give each album row (GET /api/lib) a last column: when you last played a song from it (0: never), so the album
+    page doesn't need the whole listening history to say so."""
+    last = {}
+    for ts, ti in zip(lis["ts"], lis["ti"]):
+        if ti >= 0:
+            last[tracks[ti][2]] = ts
+    for row in albums:
+        row.append(last.get(row[0], 0))
+
+
+def listens_packed(lis):
+    """The listens for GET /api/listens: each timestamp as the gap since the one before (they are sorted), which
+    halves what the timestamps cost once gzipped. The app adds them back up."""
+    ts = lis["ts"]
+    dt = [ts[0]] + [ts[i] - ts[i - 1] for i in range(1, len(ts))] if ts else []
+    return {"dt": dt, "ti": lis["ti"], "to": lis["to"], "outside": lis["outside"]}
+
+
+def api_lib(accept_gzip, part="lib", inm=None):
+    """(status, body bytes, extra headers) for GET /api/lib (the library, without the listens) or, with part="listens",
+    GET /api/listens. Both carry an ETag, so a browser that has them asks again with If-None-Match and gets a 304."""
     key = lib_key()
     with _lib_lock:
         if _lib["key"] != key or _lib["raw"] is None:
@@ -809,11 +831,21 @@ def api_lib(accept_gzip):
                 lib = None
             if lib is None:
                 return 503, b'{"error":"Atlas has no library yet. It appears after the first build."}', {}
+            lis = lib.pop("listens")
+            lib["listensN"] = len(lis["ts"])
             raw = json.dumps(lib, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            _lib.update(key=key, raw=raw, gz=gzip.compress(raw, 6))
-        if accept_gzip:
-            return 200, _lib["gz"], {"Content-Encoding": "gzip", "Vary": "Accept-Encoding"}
-        return 200, _lib["raw"], {"Vary": "Accept-Encoding"}
+            lraw = json.dumps(listens_packed(lis), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            _lib.update(key=key, raw=raw, gz=gzip.compress(raw, 6), lraw=lraw, lgz=gzip.compress(lraw, 6),
+                        tag=hashlib.sha1(repr((LIB_V, key)).encode()).hexdigest()[:16])
+        raw, gz = (_lib["lraw"], _lib["lgz"]) if part == "listens" else (_lib["raw"], _lib["gz"])
+        etag = '"%s-%s%s"' % (part, _lib["tag"], "-gz" if accept_gzip else "")
+    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
+    if inm and etag in [t.strip() for t in inm.split(",")]:
+        return 304, b"", extra
+    if accept_gzip:
+        extra["Content-Encoding"] = "gzip"
+        return 200, gz, extra
+    return 200, raw, extra
 
 
 def lib_warmer():
@@ -3271,6 +3303,8 @@ CSP = ("default-src 'self'; img-src 'self' data:; media-src 'self' https://*.dzc
        "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; "
        "font-src 'self'; base-uri 'self'; frame-ancestors 'self'")
 _previews = {}
+GZIP_TYPES = {".js", ".css", ".html", ".json", ".svg", ".txt"}
+_gz_files = {}   # (path, mtime, size) -> gzipped bytes, for the app's text files
 
 
 def safe_join(base, rel):
@@ -3310,19 +3344,49 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def not_modified(self, extra):
+        self.send_response(304)
+        for k, v in extra.items():
+            if k != "Content-Encoding":
+                self.send_header(k, v)
+        self.end_headers()
+
+    def missing(self, rel):
+        """404. An address that looks like a page gets Atlas's own "nothing here" page; files and the API get JSON."""
+        page = os.path.join(APP6_DIR, "404.html")
+        rel = "/" + rel.lstrip("/")
+        if os.path.splitext(rel)[1].lower() in ("", ".html") and not rel.startswith("/api/") and os.path.isfile(page):
+            with open(page, "rb") as f:
+                return self.send(404, f.read(), "text/html; charset=utf-8")
+        return self.send(404, '{"error":"not found"}')
+
     def file(self, base, rel, cache):
         path = safe_join(base, rel)
         if not path or not os.path.isfile(path):
-            return self.send(404, '{"error":"not found"}')
-        etag = '"%x-%x"' % (int(os.path.getmtime(path)), os.path.getsize(path))
+            return self.missing(rel)
+        ext = os.path.splitext(path)[1].lower()
+        mtime, size = int(os.path.getmtime(path)), os.path.getsize(path)
+        gz = ext in GZIP_TYPES and size > 1024 and "gzip" in (self.headers.get("Accept-Encoding") or "")
+        etag = '"%x-%x%s"' % (mtime, size, "-gz" if gz else "")
+        extra = {"ETag": etag}
+        if ext in GZIP_TYPES:
+            extra["Vary"] = "Accept-Encoding"
         if self.headers.get("If-None-Match") == etag:
-            self.send_response(304)
-            self.send_header("ETag", etag)
-            self.end_headers()
-            return
-        with open(path, "rb") as f:
-            body = f.read()
-        self.send(200, body, TYPES.get(os.path.splitext(path)[1].lower(), "application/octet-stream"), cache, {"ETag": etag})
+            return self.not_modified(extra)
+        if gz:
+            ck = (path, mtime, size)
+            body = _gz_files.get(ck)
+            if body is None:
+                with open(path, "rb") as f:
+                    body = gzip.compress(f.read(), 6)
+                if len(_gz_files) > 200:
+                    _gz_files.clear()
+                _gz_files[ck] = body
+            extra["Content-Encoding"] = "gzip"
+        else:
+            with open(path, "rb") as f:
+                body = f.read()
+        self.send(200, body, TYPES.get(ext, "application/octet-stream"), cache, extra)
 
     def do_HEAD(self):
         self.do_GET()
@@ -3344,8 +3408,11 @@ class Handler(BaseHTTPRequestHandler):
             app = APP6_DIR if os.path.isfile(os.path.join(APP6_DIR, "index.html")) else APP_DIR
             if path in ("/", "/index.html"):
                 return self.file(app, "index.html", "no-cache")
-            if path == "/api/lib":
-                code, body, extra = api_lib("gzip" in (self.headers.get("Accept-Encoding") or ""))
+            if path in ("/api/lib", "/api/listens"):
+                code, body, extra = api_lib("gzip" in (self.headers.get("Accept-Encoding") or ""),
+                                            "listens" if path == "/api/listens" else "lib", self.headers.get("If-None-Match"))
+                if code == 304:
+                    return self.not_modified(extra)
                 return self.send(code, body, cache="no-cache", extra=extra)
             if path.startswith("/data/"):
                 return self.file(DATA_DIR, path[6:], "no-cache")

@@ -29,13 +29,34 @@
 
 <main id="main" tabindex="-1">
   <section class="sky boot" aria-hidden="true"><div class="sky__stage"><div class="sky__entry"><p class="sky__mark">Atlas</p><p class="sky__proto proto">Prototype · sample library</p><div class="sky__hint"><span>Every dot is a song. <b>Drag to turn them.</b></span><span class="sky__fall"></span></div></div></div></section>
+  <script>
+  /* A link straight to an inner page (#library, #album-…) draws that page's colours and heading right away, while the
+     library loads, instead of the home splash. Mirrors each page's theme in js/ (A.pages.*.theme). */
+  (function () {
+    var name = decodeURIComponent(location.hash.replace(/^#/, '')).split('-')[0];
+    var P = { library: ['paper', 'Library'], album: ['paper', ''], people: ['night', 'People'], person: ['night', ''],
+      connections: ['gallery', 'Connections'], wishlist: ['night', 'Wishlist'], doctor: ['clinic', 'Doctor'], stats: ['sky', 'Stats'],
+      inbox: ['clinic', 'Inbox'], playlists: ['night', 'Playlists'], playlist: ['night', ''] };
+    var G = { night: '#07090D', paper: '#EFECE6', clinic: '#F2F4F6', sky: '#E7EEF5', gallery: '#FFFFFF' };
+    var p = P[name], boot = document.querySelector('#main .boot');
+    if (!p || !boot) return;
+    document.documentElement.setAttribute('data-time', p[0]);
+    document.querySelector('meta[name="theme-color"]').setAttribute('content', G[p[0]]);
+    var page = document.createElement('div'), msg = boot.querySelector('.sky__proto');
+    page.className = 'page wrap boot boot--page';
+    page.innerHTML = '<header class="phead"><div>' + (p[1] ? '<h1>' + p[1] + '</h1>' : '<span class="skel skel--h1"></span>') + '</div></header>'
+      + '<div class="skel__rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
+    if (msg) { msg.className = 'phead__sub' + (/boot__msg/.test(msg.className) ? ' boot__msg' : ''); page.querySelector('.phead > div').appendChild(msg); }
+    boot.parentNode.replaceChild(page, boot);
+  })();
+  </script>
   <noscript><div class="noscript wrap"><h1 class="xl">Atlas</h1><p>Atlas needs JavaScript to draw the map and load the library.</p></div></noscript>
 </main>
 
 <nav id="menu" class="menu" aria-label="Pages" hidden></nav>
 <div id="sheet" class="sheet" hidden></div>
 <div id="pop" class="pop" hidden></div>
-<div id="curtain" class="curtain" hidden aria-hidden="true"><div class="curtain__disc"></div></div>
+<div id="curtain" class="curtain" hidden aria-hidden="true"><div class="curtain__disc"></div><p class="curtain__label"></p></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script src="js/vendor/gsap.min.js"></script>

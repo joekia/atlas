@@ -153,6 +153,30 @@
   A.stopScroll = () => lenis?.stop();
   A.startScroll = () => lenis?.start();
   A.resetScroll = () => { if (lenis) lenis.scrollTo(0, { immediate: true, force: true }); else scrollTo(0, 0); };
+  // Back and Forward land where you were: each history entry keeps its own scroll position (history.state.y).
+  // New pages start at the top; their entry has no state yet.
+  let saveT = 0, saving = true;
+  const saveScroll = () => { clearTimeout(saveT); if (!saving) return; try { history.replaceState(Object.assign({}, history.state, { y: Math.round(scrollY) }), ''); } catch (e) { /* Safari limits how often */ } };
+  addEventListener('scroll', () => { clearTimeout(saveT); if (saving) saveT = setTimeout(saveScroll, 160); }, { passive: true });
+  addEventListener('click', (e) => { if (e.target.closest?.('a[href^="#"]')) saveScroll(); }, true);
+  A.landScroll = () => {
+    A.resetScroll();
+    const y = +(history.state && history.state.y) || 0;
+    if (y <= 0) return;
+    // lenis still has the last page's height until its observer runs: measure first, or it stops short
+    const to = () => { lenis?.resize?.(); const max = document.documentElement.scrollHeight - innerHeight; if (lenis) lenis.scrollTo(Math.min(y, max), { immediate: true, force: true }); else scrollTo(0, Math.min(y, max)); };
+    to(); requestAnimationFrame(() => { ScrollTrigger.refresh(); to(); });
+  };
+
+  /* Phones: the corner buttons step out of the way while you scroll down, and come back as soon as you scroll up. */
+  let lastY = 0;
+  addEventListener('scroll', () => {
+    const y = scrollY, html = document.documentElement;
+    if (innerWidth >= 600 || html.classList.contains('menu-open')) { html.classList.remove('corner-away'); lastY = y; return; }
+    if (Math.abs(y - lastY) < 10) return;
+    html.classList.toggle('corner-away', y > lastY && y > 140);
+    lastY = y;
+  }, { passive: true });
 
   /* ---------------------------------------------------------------- toast */
   let toastTimer = 0;
@@ -216,6 +240,7 @@
 
   /* ---------------------------------------------------------------- router + day/night transitions */
   const THEME_GROUND = { night: '#07090D', paper: '#EFECE6', clinic: '#F2F4F6', sky: '#E7EEF5', gallery: '#FFFFFF' };
+  const THEME_INK = { night: '#E9ECF0', paper: '#17140F', clinic: '#10151B', sky: '#0F1824', gallery: '#1D1B2A' };
   A.pages = {};
   A.setTheme = (theme) => {
     document.documentElement.dataset.time = theme;
@@ -235,6 +260,9 @@
     for (const [re, name] of routes) { const m = path.match(re); if (m) return { name, params: m.slice(1), path, key: path || 'home' }; }
     return { name: 'home', params: [], path: '', key: 'home' };
   }
+  const titleOf = (r) => { const t = A.pages[r.name]?.title; return (typeof t === 'function' ? t(r) : t) || 'Atlas'; };
+  // Home and Stats read the whole listening history, which comes in after the library (real.js: window.ATLAS_LISTENS).
+  const waitsForListens = (r) => A.pages[r.name]?.needs === 'listens' && window.ATLAS_LISTENS && !window.SAMPLE?.listens?.ready;
   function themeOf(r) { return (A.pages[r.name] && (typeof A.pages[r.name].theme === 'function' ? A.pages[r.name].theme(r) : A.pages[r.name].theme)) || 'night'; }
   function mount(r) {
     ctx = gsap.context(() => {});
@@ -249,7 +277,7 @@
     document.title = (page.title ? (typeof page.title === 'function' ? page.title(r) : page.title) + ' · ' : '') + 'Atlas';
     document.documentElement.dataset.page = r.name;
     $$('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', a.dataset.nav === r.name || (r.name === 'album' && a.dataset.nav === 'library') || (r.name === 'person' && a.dataset.nav === 'people') || (r.name === 'playlist' && a.dataset.nav === 'playlists')));
-    A.menuVisible(r.name !== 'home');
+    A.menuVisible(true);
     requestAnimationFrame(() => ScrollTrigger.refresh());
   }
   function unmount() {
@@ -258,8 +286,17 @@
     ScrollTrigger.getAll().forEach((s) => s.kill());
   }
   async function go() {
+    // the browser's own scroll restore is set per history entry, and each new #page entry starts on 'auto'
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     const r = match(location.hash);
     if (busy) { pending = true; return; }
+    if (waitsForListens(r)) {
+      const msg = $('.boot__msg');
+      if (msg) msg.textContent = 'Loading your listening history…';
+      else A.toast('Loading your listening history…');
+      await window.ATLAS_LISTENS;
+      if (match(location.hash).key !== r.key || busy) return;   // you went somewhere else meanwhile; that go() handles it
+    }
     const theme = themeOf(r);
     const same = current && current.key === r.key;
     if (same) return;
@@ -269,35 +306,42 @@
     if (!$('#sheet').hidden) A._closeSheet?.(true);
     const html = document.documentElement;
     if (firstLoad) {
-      const fromBoot = !!main().querySelector('.boot') && r.name === 'home';
+      // index.html already drew this page's colours and heading (.boot--page), or the home splash (.boot)
+      const fromBoot = !!main().querySelector('.boot') && (r.name === 'home' || !!main().querySelector('.boot--page'));
       A.setTheme(theme); mount(r); current = r; firstLoad = false; busy = false;
       if (!A.reduced && !fromBoot) gsap.from(main(), { autoAlpha: 0, duration: 0.8, ease: 'power2.out' });
+      A.landScroll();
+      if (pending) { pending = false; go(); }
       return;
     }
     const prevTheme = html.dataset.time;
+    saving = false; clearTimeout(saveT);
     A.stopScroll();
     if (A.reduced) {
       await gsap.to(main(), { autoAlpha: 0, duration: 0.15 });
-      unmount(); A.setTheme(theme); A.resetScroll(); mount(r);
+      unmount(); A.setTheme(theme); mount(r); A.landScroll();
       await gsap.to(main(), { autoAlpha: 1, duration: 0.2 });
     } else if (prevTheme !== theme) {
       // Daylight rises from the horizon (to a bright page); night falls from the top (to a dark one).
-      const curtain = $('#curtain'), disc = $('.curtain__disc', curtain);
+      // The page's name rides in on the light and dissolves into the page it names.
+      const curtain = $('#curtain'), disc = $('.curtain__disc', curtain), label = $('.curtain__label', curtain);
       const rise = theme !== 'night';
       const d = Math.hypot(innerWidth / 2, innerHeight) * 2.08;
+      gsap.killTweensOf([curtain, label]); gsap.set(curtain, { clearProps: 'opacity,visibility' });
       Object.assign(disc.style, { width: d + 'px', height: d + 'px', left: (innerWidth - d) / 2 + 'px', top: (rise ? innerHeight - d / 2 : -d / 2) + 'px', background: THEME_GROUND[theme] });
+      if (label) { label.textContent = titleOf(r); label.style.color = THEME_INK[theme]; gsap.fromTo(label, { autoAlpha: 0, y: rise ? 40 : -40 }, { autoAlpha: 1, y: 0, duration: 0.6, delay: 0.42, ease: 'expo.out' }); }
       curtain.hidden = false;
       await gsap.fromTo(disc, { scale: 0 }, { scale: 1, duration: 0.95, ease: 'expo.inOut' });
-      unmount(); A.setTheme(theme); A.resetScroll(); mount(r);
+      unmount(); A.setTheme(theme); mount(r); A.landScroll();
       gsap.set(main(), { autoAlpha: 1 });
-      curtain.hidden = true; gsap.set(disc, { scale: 0 });
+      gsap.to(curtain, { autoAlpha: 0, duration: 0.5, ease: 'power1.out', onComplete: () => { curtain.hidden = true; gsap.set(curtain, { clearProps: 'opacity,visibility' }); gsap.set(disc, { scale: 0 }); if (label) label.textContent = ''; } });
       gsap.from(main().children, { y: 36, autoAlpha: 0, duration: 1.1, ease: 'expo.out', stagger: 0.06, clearProps: 'transform,opacity,visibility' });
     } else {
       await gsap.to(main(), { autoAlpha: 0, y: -12, duration: 0.22, ease: 'power2.in' });
-      unmount(); A.resetScroll(); mount(r);
+      unmount(); mount(r); A.landScroll();
       gsap.fromTo(main(), { autoAlpha: 0, y: 22 }, { autoAlpha: 1, y: 0, duration: 0.8, ease: 'expo.out', clearProps: 'transform' });
     }
-    current = r; busy = false; A.startScroll();
+    current = r; busy = false; saving = true; A.startScroll();
     $('#main').focus({ preventScroll: true });
     if (pending) { pending = false; go(); }
   }

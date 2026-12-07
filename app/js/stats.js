@@ -7,22 +7,28 @@
   let period = '365';
   const plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
   const firstHeard = new Map();
-  // Worked out once: each listen's artist and local hour (a big history has 100,000+ listens).
-  const NL = L.ts.length, who = new Array(NL), hourOf = new Uint8Array(NL);
-  for (let i = 0; i < NL; i++) {
-    const a = (who[i] = A.listenArtist(i));
-    if (!firstHeard.has(a)) firstHeard.set(a, L.ts[i]);
-  }
-  { let day = -1, base = 0;
+  // Worked out once, the first time Stats opens: each listen's artist and local hour (a big history has 100,000+
+  // listens). Not at load: on the NAS the listens come in after the library (real.js), and only Stats needs this.
+  let NL = -1, who = [], hourOf = new Uint8Array(0);
+  function prep() {
+    if (NL === L.ts.length) return;
+    NL = L.ts.length; who = new Array(NL); hourOf = new Uint8Array(NL); firstHeard.clear();
+    for (let i = 0; i < NL; i++) {
+      const a = (who[i] = A.listenArtist(i));
+      if (!firstHeard.has(a)) firstHeard.set(a, L.ts[i]);
+    }
+    let day = -1, base = 0;
     for (let i = 0; i < NL; i++) {
       const d = Math.floor(L.ts[i] / 3600);   // one Date per hour of listening, not per listen
       if (d !== day) { day = d; base = new Date(L.ts[i] * 1000).getHours(); }
       hourOf[i] = base;
-    } }
+    }
+  }
   const byName = new Map(S.artists.map((x) => [x.name, x.id]));
   const artistId = (name) => byName.get(name);
 
   function compute(days) {
+    prep();
     const from = days ? S.now - days * DAY : L.ts[0], to = S.now + 1;
     const [a, b] = A.listenRange(from, to);
     const art = new Map(), song = new Map(), alb = new Map(), hours = new Array(24).fill(0), famN = new Array(9).fill(0), famIn = new Array(9).fill(0);
@@ -90,7 +96,7 @@
   }
 
   A.pages.stats = {
-    theme: 'sky', title: 'Stats',
+    theme: 'sky', title: 'Stats', needs: 'listens',
     render(main) {
       main.innerHTML = `<div class="page wrap">
         <header class="phead"><div><h1>Stats</h1><p class="phead__sub">Every listen since ${new Date(L.ts[0] * 1000).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}, counted on the NAS. ${A.fmtN(L.ts.length)} so far.</p></div>

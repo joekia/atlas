@@ -203,7 +203,7 @@ ul[role='list'], ol[role='list'] { list-style: none; padding: 0; }
 .proto::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 
 /* corner UI: the menu button (lines to X) and search. Hidden on the home entry. */
-.corner { position: fixed; top: max(16px, env(safe-area-inset-top)); z-index: 60; transition: opacity .45s var(--ease-out), visibility .45s; }
+.corner { position: fixed; top: max(16px, env(safe-area-inset-top)); z-index: 60; transition: opacity .45s var(--ease-out), visibility .45s, transform .45s var(--ease-out); }
 .corner--left { left: max(16px, env(safe-area-inset-left)); }
 .corner--right { right: max(16px, env(safe-area-inset-right)); }
 @media (min-width: 900px) { .corner { top: 24px; } .corner--left { left: 28px; } .corner--right { right: 28px; } }
@@ -641,7 +641,7 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .dlbar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .6s var(--ease-out); }
 .wl__dcnote { color: var(--warn); font-size: 1rem; }
 .wrow__acts { display: flex; gap: 8px; }
-.wrow.got { opacity: .55; }
+.wrow.got .cov { opacity: .5; }
 .wrow.got b { text-decoration: line-through; text-decoration-color: var(--muted); }
 @media (max-width: 520px) { .seg button { padding: 0 13px; } }
 @media (max-width: 640px) { .wrow { grid-template-columns: 64px minmax(0, 1fr); } .wrow .cov { width: 64px; } .wrow__acts { grid-column: 1 / -1; flex-wrap: wrap; } .wrow__acts .btn { flex: 1; } .wrow__acts [data-w=retry], .wrow__acts a.btn { flex-basis: 100%; } }
@@ -660,7 +660,7 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .dhero { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: clamp(28px, 4vw, 64px); align-items: end; }
 .dhero__n { font: 700 var(--t-mega)/.84 var(--display); font-variant-numeric: tabular-nums; }
 .dhero__n.ok { color: var(--ok); }
-.dhero h1 { font: 700 var(--t-l)/1 var(--display); margin-top: 8px; }
+.dhero h2 { font: 700 var(--t-l)/1 var(--display); margin-top: 8px; }
 .status { display: grid; gap: 12px; }
 .status__row { display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px; border-radius: var(--r-m); background: var(--card); border: 1px solid var(--line); }
 .status__row .dot { margin-top: 7px; }
@@ -731,8 +731,8 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .chart { width: 100%; height: auto; overflow: visible; }
 .chart text { font: 500 12px var(--body); fill: var(--muted); }
 .chart .ax { stroke: var(--line); }
-.clock { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
-.clock__bars { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); align-items: end; gap: 4px; height: 180px; }
+.clock { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(180px, 1fr) auto; gap: 18px; }
+.clock__bars { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); align-items: end; gap: 4px; height: 100%; min-height: 180px; }
 .clock__bars i { display: block; border-radius: 8px 8px 4px 4px; background: var(--heat3); min-height: 4px; }
 .clock__bars i.peak { background: var(--accent); }
 .clock__ax { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 4px; font-size: .75rem; color: var(--muted); text-align: center; }
@@ -1001,3 +1001,29 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .pltrk[data-state='have'] .trk__n { color: var(--ok); }
 @media (max-width: 760px) { .trk.pltrk { grid-template-columns: 32px minmax(0, 1fr) auto; } .pltrk .trk__l { display: none; } .pltrk__s .btn { padding: 0 14px; } }
 @media (hover: hover) and (pointer: fine) { .plcard:hover .plcard__art { transform: translateY(-4px); } }
+
+/* ------------------------------------------------------------------ 0.6.19: from the Dec 7 jury review */
+/* the page you asked for, drawn by index.html before the library is in (instead of the home splash) */
+.boot--page .phead__sub { min-height: 1.5em; }
+.skel { display: block; border-radius: 14px; background: color-mix(in srgb, var(--ink) 7%, transparent); animation: skel 1.6s ease-in-out infinite; }
+.skel--h1 { width: min(440px, 72%); height: clamp(52px, 7vw, 104px); }
+.skel__rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+.skel__rows i { display: block; height: 96px; border-radius: var(--r-m); background: color-mix(in srgb, var(--ink) 6%, transparent); animation: skel 1.6s ease-in-out infinite; }
+.skel__rows i:nth-child(2n) { animation-delay: .2s; } .skel__rows i:nth-child(3n) { animation-delay: .4s; }
+@keyframes skel { 50% { opacity: .5; } }
+/* the page's name, carried across the day/night wipe */
+.curtain__label { position: absolute; left: 0; right: 0; top: 50%; translate: 0 -50%; padding: 0 var(--pad); text-align: center; font: 700 clamp(3.25rem, 2rem + 6vw, 8rem)/.9 var(--display); overflow-wrap: anywhere; visibility: hidden; }
+/* phones: the corner buttons step aside while you scroll down (core.js) */
+@media (max-width: 599px) {
+  html.corner-away .corner { transform: translateY(calc(-100% - 28px)); opacity: 0; pointer-events: none; }
+  html.corner-away .corner:focus-within { transform: none; opacity: 1; pointer-events: auto; }
+}
+/* small counts in Plex with even figures: the display face's 0 reads as a box at this size */
+.dtab b, .chip b { font: 600 .9375rem/1 var(--body); font-variant-numeric: tabular-nums; }
+.more__left { opacity: .7; margin-left: 2px; }
+/* Stats: the hour chart fills its card next to the taller genre card */
+.grid2 > .card:has(> .clock) { display: flex; flex-direction: column; }
+.grid2 > .card > .clock { flex: 1; }
+/* Home: the Menu button shows from the first frame now, so the wordmark sits beside it, centred on it */
+.sky__mark { top: calc(max(16px, env(safe-area-inset-top)) + 17px); left: calc(max(16px, env(safe-area-inset-left)) + 74px); }
+@media (min-width: 900px) { .sky__mark { top: 41px; left: 102px; } }
