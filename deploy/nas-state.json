@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "jury1",
+  "release": "jury2",
   "installed": "2026-12-07",
   "versions": {
     "atlas_server": "0.6.12",
-    "atlas_app": "0.6.19",
+    "atlas_app": "0.6.20",
     "doctor": "2.12",
     "inbox": "2.8.4",
     "intake": "2.5"
@@ -18,7 +18,7 @@
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0"
   },
-  "app": "605db7875a938cc699c1c15643b6a49fc5431771285270bb2fda0a4c200a8e3a",
+  "app": "653cf79df6181bff5a34c514a81ac157b31228e26c1bdbc02d960d9d6e0a55f4",
   "history": [
     {
       "release": "doctor-2.0",
@@ -219,6 +219,14 @@
       "commit": "f285224685230255b40a3865c4e7705e11042dfb",
       "sha256": "c1efcf54ebdc6c4524286098105759d80b3048e58ce8df9ec5853ee2647ad9fd",
       "note": "Atlas app 0.6.19 + server 0.6.12: jury fixes (faster phone load, 404 page, home menu, phone corners, a11y, back keeps scroll, wipe title, link previews)"
+    },
+    {
+      "release": "jury2",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "d18aef1e45852fdbee12e2a913fa72316428e2e7",
+      "sha256": "c76f9a6e2818b58ae662eb6ac344d3c9c43501e0c82f6535e198f0c172794d7a",
+      "note": "Atlas app 0.6.20: inner pages fetch the listening history after their covers"
     }
   ]
 }
