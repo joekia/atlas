@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "playlists1",
+  "release": "playlists2",
   "installed": "2026-12-06",
   "versions": {
     "atlas_server": "0.6.11",
-    "atlas_app": "0.6.16",
+    "atlas_app": "0.6.17",
     "doctor": "2.12",
     "inbox": "2.8.4",
     "intake": "2.5"
@@ -18,7 +18,7 @@
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0"
   },
-  "app": "6ac3d20552ed01e7ff50e941115e6ad489c3385d862decf6f07eed8078b15cc7",
+  "app": "85266af80b237b553351049b4fe102055745b045ab63787fbba4130ae5ac6e29",
   "history": [
     {
       "release": "doctor-2.0",
@@ -195,6 +195,14 @@
       "commit": "811cf29ce3bdc01c7ba53021122df1c58cd5af54",
       "sha256": "17f127f2afad72a5a64cb286e1db5ff5c89f3b7230efd389b38596555c9490b9",
       "note": "Atlas 0.6.11 + app 0.6.16: Playlists page (imported Apple Music playlists, song states, mass wishlist with Undo)"
+    },
+    {
+      "release": "playlists2",
+      "action": "installed",
+      "date": "2026-12-06",
+      "commit": "fa73ff52401ca5e34a60d7f2fcc47121eb2a56ce",
+      "sha256": "56538d4e1833fd3466389193304218ac2a6ed1c58e2dce96706f1b45efc6a512",
+      "note": "app 0.6.17: real.js loads the Playlists page on the NAS"
     }
   ]
 }

@@ -71,3 +71,9 @@ deepcrate's Weekly Exploration fallback; the optional jury fixes; Jellyfin music
     the export in `documents/code/`. Stars 416 liked songs, makes 1 playlist now (4 are empty until songs arrive),
     skips the listening history (already in ListenBrainz). The wishlist part (90 albums, 2,476 songs) is his call.
     See `docs/history/spotify1-NOTES.md`.
+
+11. **Apple Music export (Dec 6): dry run made, waiting for Joey's go-ahead.** `tools/apple_import.py`; preview next to
+    the export in `documents/code/`. Stars 433 loved songs (3 albums, 16 artists), makes the 73 playlists that have
+    songs here ("import all"), and the missing loves (41 albums + 935 songs) go on the wishlist only as he picks.
+    Atlas's Playlists page is installed (playlists2) with all 126 playlists and a mass wishlist button.
+    See `docs/history/apple1-NOTES.md`.
