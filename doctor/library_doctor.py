@@ -451,7 +451,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.12"
+DOCTOR_VERSION = "2.13"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1450,6 +1450,46 @@ def beets_run(aid, cmd, apply=False):
     return "beets found nothing to change." + (" Its note is below." if out.strip() else "")
 
 
+def album_rename(aid, title=None, disambig=None):
+    """Atlas's Rename (2.13): a new title and/or disambiguation for one album. The beets helper does it with the same
+    beets, config and plugins as an import, so the tags in the files and the album folder follow. Then Navidrome
+    rescans and Atlas rebuilds. Returns (message, {"title", "disambig"} as beets now has them, or None)."""
+    if not LIB.get_album(aid):
+        return "That album isn't in beets any more.", None
+    if title is not None and not title.strip():
+        return "Couldn't rename: the album needs a title.", None
+    args = ["rename", str(aid)] + ([f"--album={title}"] if title is not None else []) + \
+           ([f"--disambig={disambig}"] if disambig is not None else [])
+    out = inbox.helper(args, 300)
+    if not out.get("ok"):
+        err = str(out.get("error") or "beets stopped without an answer.")
+        return (err if err.startswith("That album isn't") else f"Couldn't rename: {err}"), None
+    after = {"title": out["after"]["album"], "disambig": out["after"]["albumdisambig"]}
+    if not out.get("changed"):
+        return "Nothing to change.", after
+    nd_rescan_async()
+    atlas_rebuild()
+    msg = "Renamed." + (" beets moved the folder to match." if out.get("moved") else "")
+    if out.get("unwritten"):
+        n = len(out["unwritten"])
+        msg += f" beets couldn't write the new name into {n} file{'s' if n != 1 else ''}, so other apps still show the old one there."
+    if out.get("left"):
+        msg += " Some files stayed in the old folder: " + ", ".join(out["left"][:3]) + ("…" if len(out["left"]) > 3 else "") + "."
+    return msg, after
+
+
+def atlas_rebuild():
+    """Ask Atlas to rebuild now rather than when it next notices beets changed. Best effort, in the background."""
+    def go():
+        try:
+            req = urllib.request.Request(ATLAS_URL + "/api/rebuild", data=b"{}", method="POST",
+                                         headers={"Content-Type": "application/json"})
+            _direct.open(req, timeout=5).close()
+        except Exception:
+            pass            # 409 while a build runs, or Atlas is down: its own watcher catches up
+    threading.Thread(target=go, daemon=True).start()
+
+
 # ---------------------------------------------------------------- actions (all moves go to trash)
 
 def new_batch(label):
@@ -1963,6 +2003,8 @@ def do_action(f):
         return cover_add(f["aid"], replace=op == "cover_replace")
     if op in ("beets_preview", "beets_apply"):
         return beets_run(f["aid"], f.get("cmd", ""), apply=op == "beets_apply")
+    if op == "album_rename":
+        return album_rename(int(f.get("aid") or 0), f.get("title"), f.get("disambig"))[0]
     if op == "nd_rescan":
         if not nd_on():
             return "Navidrome login isn't set up."
@@ -3094,12 +3136,15 @@ class Handler(BaseHTTPRequestHandler):
                 f[k] = str(v)
                 multi[k] = [str(v)]
         f["_multi"] = multi
-        op, undo = f.get("op", ""), None
+        op, undo, extra = f.get("op", ""), None, {}
         try:
             with _action_lock:
                 if op == "album_fine":
                     msg, keys = album_fine(int(f.get("aid") or 0), report())
                     undo = {"op": "unignore", "keys": keys} if keys else None
+                elif op == "album_rename":
+                    msg, after = album_rename(int(f.get("aid") or 0), f.get("title"), f.get("disambig"))
+                    extra = {"album": after} if after else {}
                 else:
                     msg = do_action(f)
             if isinstance(msg, tuple):
@@ -3112,7 +3157,7 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc()
             msg, ok = f"Error: {e}", False
         invalidate()
-        return self.send_json({"ok": ok, "msg": msg, "undo": undo}, 200 if ok else 400)
+        return self.send_json(dict({"ok": ok, "msg": msg, "undo": undo}, **extra), 200 if ok else 400)
 
     def do_POST(self):
         if self.route(urlparse(self.path).path) == "/api/action":

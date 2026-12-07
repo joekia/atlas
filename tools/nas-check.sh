@@ -4,7 +4,7 @@
 #   bash tools/nas-check.sh
 #
 # Borrows the images of apps that are already running: Atlas's (Python 3.12), deepcrate's (node) and Doctor's (beets,
-# for real imports with genrecap, and deleting and restoring an album: tests/beets/). Each check
+# for real imports with genrecap, deleting and restoring an album, and renaming one: tests/beets/). Each check
 # runs in a throwaway container with no network and the repo mounted read-only, so nothing can change. Needs sudo for
 # docker. tests/run.py does everything else and runs fine on the NAS's own Python.
 set -u
@@ -56,6 +56,9 @@ else
   echo "  beets in Doctor's image: delete an album, put it back"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
     -v "$R/tests/beets/trash_restore.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
+  echo "  beets in Doctor's image: rename an album and its disambiguation"
+  sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
+    -v "$R/tests/beets/rename.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
   echo "  beets in Doctor's image: Inbox imports run beets' hooks with Doctor's Python, keep the animated cover"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
     -v "$R/tests/beets/inbox_import.sh:/check.sh:ro" "$DOC" /check.sh || bad=1

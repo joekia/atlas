@@ -13,6 +13,7 @@
     plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     map: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="9" cy="10" r="1.2"/><circle cx="14.5" cy="13.5" r="1.2"/><circle cx="13" cy="8.5" r="1"/></svg>',
     trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
+    pen: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>',
     orbit: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.2"/><circle cx="18" cy="8" r="2.2"/><circle cx="11" cy="18" r="2.2"/><path d="M8.2 7.3l7.6.6M16.7 9.9l-4.4 6.3M7 9.1l2.9 6.9"/></svg>',
   };
   const hm = (s) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; };
@@ -167,12 +168,14 @@
         const issues = A.doc.issuesFor(a.key);
         const credits = [[a.artist, 'Artist', a.artistId], ...a.credits.map(([n, role, pid]) => { const p = pid ? db.person[pid] : S.people.find((x) => x.name === n); return [n, role, p ? (p.artistId || p.id) : null]; })];
         const more = db.albums.filter((x) => x.artistId === a.artistId && x.key !== a.key);
+        // a repaint (Doctor's state, a rename) keeps keyboard focus on the button it was on
+        const fb = main.contains(document.activeElement) && ['data-report', 'data-rename', 'data-delete'].find((n) => document.activeElement.hasAttribute(n));
         let lastPlay = a.last || 0; if (!A.live) { const L = S.listens; for (let i = L.ts.length - 1; i >= 0 && i > L.ts.length - 8000; i--) if (L.ti[i] >= 0 && db.tracks[L.ti[i]].album === a.key) { lastPlay = L.ts[i]; break; } }
         main.innerHTML = `<div class="page wrap">
           <div class="ahero"><div class="ahero__art">${A.art(a, 'cov')}</div>
-            <div>${A.hour()}<a class="ahero__by link" href="#person-${a.artistId}">${esc(a.artist)}</a><h1>${esc(a.title)}</h1>
+            <div>${A.hour()}<a class="ahero__by link" href="#person-${a.artistId}">${esc(a.artist)}</a><h1>${esc(a.title)}</h1>${a.dis ? `<p class="ahero__dis">${esc(a.dis)}</p>` : ''}
               <div class="meta">${a.year ? `<span>${a.year}</span>` : ''}<span>${plural(tracks.length, 'song')}</span><span>${hm(a.len)}</span><span>${esc(a.format)}</span><span>${plural(a.plays, 'play')}</span>${lastPlay ? `<span>Last played ${A.when(lastPlay)}</span>` : ''}</div>
-              <div class="acts"><a class="btn" href="#explore-${a.key}">${SVG.map} Find on the map</a><button class="btn btn--soft" type="button" data-report>${SVG.flag} Report a problem</button><button class="btn btn--bad" type="button" data-delete>${SVG.trash} Delete album</button></div>
+              <div class="acts"><a class="btn" href="#explore-${a.key}">${SVG.map} Find on the map</a><button class="btn btn--soft" type="button" data-rename>${SVG.pen} Rename</button><button class="btn btn--soft" type="button" data-report>${SVG.flag} Report a problem</button><button class="btn btn--bad" type="button" data-delete>${SVG.trash} Delete album</button></div>
               ${issues.length ? `<div class="alert"><p><b>Doctor found ${issues.length === 1 ? 'a problem' : issues.length + ' problems'}.</b> ${esc(A.doc.summary(a.key))}</p><a class="btn btn--sm" href="#doctor-album-${a.key}">Fix it</a></div>` : ''}
             </div></div>
           <section class="sec"><div class="sec__head"><h2>Songs</h2><p>Bars show how often you play each one.</p></div>
@@ -181,6 +184,8 @@
             <div class="credits">${credits.map(([n, role, id]) => { const w = id ? db.who[id] : { name: n, kind: 'person', family: 'production' }; return `<${id ? `a href="#person-${id}"` : 'div'} class="credit">${A.face(w)}<span><b>${esc(n)}</b><span>${esc(role)}</span></span></${id ? 'a' : 'div'}>`; }).join('')}</div></section>
           ${more.length ? `<section class="sec"><div class="sec__head"><h2>More by ${esc(a.artist)}</h2></div><div class="covrow">${more.map((x) => acard(x, String(x.year))).join('')}</div></section>` : ''}
         </div>`;
+        if (fb) main.querySelector(`.acts [${fb}]`)?.focus({ preventScroll: true });
+        main.querySelector('[data-rename]').onclick = () => renameAlbum(a);
         main.querySelector('[data-report]').onclick = () => A.openReport(a.key);
         main.querySelector('[data-delete]').onclick = (e) => deleteAlbum(a, e.currentTarget);
         // songs with lyrics (beets' lyrics plugin) get a Lyrics button
@@ -194,9 +199,56 @@
         });
       };
       paint();
-      return A.on('doctor', paint);
+      const offDoc = A.on('doctor', paint), offAlb = A.on('album', (k) => { if (k === a.key) { document.title = `${a.title} · Atlas`; paint(); } });
+      return () => { offDoc(); offAlb(); };
     },
   };
+
+  /* Rename an album: a new title and/or disambiguation (beets' albumdisambig, what tells two albums with the same
+     name apart, like Weezer's Blue Album). Doctor's album_rename has beets write them into the files and move the
+     folder to match, as `beet modify -a` would; Navidrome rescans and Atlas rebuilds. Undo renames it back. */
+  const oneLine = (v) => String(v || '').replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
+  function renameAlbum(a) {
+    const was = { title: a.title, dis: a.dis || '' };
+    const s = A.sheet(`<form class="form" id="ren" novalidate>
+        <div><h2>Rename album</h2><p class="muted">beets writes the new name into the files and renames the album’s folder to match. Navidrome and the Library catch up within a few minutes.</p></div>
+        <div><label class="label" for="renT">Title</label><div class="field"><input id="renT" name="title" type="text" maxlength="300" autocomplete="off" spellcheck="false" enterkeyhint="done" value="${esc(was.title)}"></div></div>
+        <div><label class="label" for="renD">Disambiguation</label><div class="field"><input id="renD" name="dis" type="text" maxlength="300" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="For example: Blue Album, or 2016 remaster" aria-describedby="renDHint" value="${esc(was.dis)}"></div>
+          <p class="form__hint small muted" id="renDHint">Tells albums with the same name apart. Leave it empty if this one doesn’t need it. beets adds it to the folder name in brackets when another album has the same title, and Navidrome reads it as the album’s version.</p></div>
+        ${a.mb ? '' : '<p class="form__note small"><b>No MusicBrainz ID.</b> Navidrome knows this album by its name, so after a rename it may count it as a new album and start its plays and stars over.</p>'}
+        <p class="form__err small" role="alert" hidden></p>
+        <div class="row"><button class="btn btn--accent btn--lg" type="submit" id="renGo" disabled>Rename</button><button class="btn btn--quiet" type="button" data-close>Cancel</button></div>
+      </form>`, { theme: 'sunrise', label: 'Rename album' });
+    const form = s.root.querySelector('#ren'), t = form.elements.title, d = form.elements.dis, go = form.querySelector('#renGo'), err = form.querySelector('.form__err');
+    const check = () => { const nt = oneLine(t.value); go.disabled = !nt || (nt === was.title && oneLine(d.value) === was.dis); };
+    form.oninput = () => { err.hidden = true; check(); };
+    setTimeout(() => { t.focus(); t.select(); }, 120);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      check();
+      if (go.disabled) return;
+      const title = oneLine(t.value), dis = oneLine(d.value);
+      t.disabled = d.disabled = go.disabled = true; go.textContent = 'Renaming…'; form.setAttribute('aria-busy', 'true');
+      setName(a, title, dis).then((msg) => {
+        s.close();
+        // the page repainted under the sheet, so the button it would hand focus back to is gone: use the new one
+        setTimeout(() => document.querySelector('.ahero [data-rename]')?.focus({ preventScroll: true }), A.reduced ? 60 : 450);
+        A.toast(msg || `Renamed to ${a.title}.`, { label: 'Undo', run: () => setName(a, was.title, was.dis).then(() => A.toast(`Back to ${a.title}.`), (er) => A.fail(er, 'Couldn’t undo the rename')) });
+      }, (er) => {
+        t.disabled = d.disabled = false; go.textContent = 'Rename'; form.removeAttribute('aria-busy'); check();
+        err.textContent = A.api.errText(er); err.hidden = false;
+        t.focus();
+      });
+    };
+  }
+  // Doctor answers with the names as beets now has them; the page and every list show them at once
+  function setName(a, title, dis) {
+    return A.api.doctor('album_rename', { aid: +String(a.key).replace(/^a/, ''), title, disambig: dis }).then((j) => {
+      Object.assign(a, j.album ? { title: j.album.title, dis: j.album.disambig } : { title, dis });
+      A.emit('album', a.key);
+      return j.msg;
+    });
+  }
 
   /* Delete an album: Doctor moves its files into the library trash and takes it out of beets (its trash_album), and
      Navidrome drops it on its next look. The trash keeps it 14 days; Inbox → Trash puts it back. The Library drops it

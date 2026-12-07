@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.12"
+VERSION = "0.6.13"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -732,6 +732,7 @@ def build_lib():
     albums, tracks, tix = [], [], {}
     pacc = {}
     own = defaultdict(list)
+    dis = {}
     for row in idx["albums"]:
         key, title, artist, aid = row[0], row[1], row[2], row[3]
         a = load_json(os.path.join(DATA_DIR, "album", key + ".json"), None)
@@ -757,6 +758,7 @@ def build_lib():
             if aid:
                 x["artists"][aid] += n
         own[aid].append(key)
+        dis[key] = a.get("dis") or ""
         albums.append([key, title, artist, aid, a.get("year") or 0, a.get("fam", 8), day_ts(a.get("added")),
                        a.get("fmt") or "", a.get("cover"), a.get("mb") or "", credits, a.get("accent") or "",
                        a.get("type") or "", a.get("nd") or ""])
@@ -789,6 +791,8 @@ def build_lib():
                 lis["ti"].append(-1)
                 lis["to"].append(oix[ok])
     last_played(albums, tracks, lis)
+    for row in albums:                  # 0.6.13: the disambiguation (beets' albumdisambig), after last played
+        row.append(dis.get(row[0], ""))
     wish = load_json(os.path.join(DATA_DIR, "wishlist.json"), {})
     top = [[s["rank"], w["name"], s["title"], s.get("album") or "", w.get("artistId")]
            for w in wish.get("artists", []) for s in w.get("songs", []) if not s.get("owned")]
@@ -2796,8 +2800,8 @@ def _build():
             "year": year, "date": date, "md": date[5:10] if len(date) == 10 else "",
             "added": epoch_day(a.get("added")), "addedTs": num(a.get("added")),
             "genres": genres, "label": text(a.get("label")), "mb": text(a.get("mb_albumid")).lower(),
-            "type": text(a.get("albumtype")), "tracks": [], "nd": "", "cover": None, "accent": None,
-            "_raw": a,
+            "type": text(a.get("albumtype")), "dis": text(a.get("albumdisambig")) or "", "tracks": [], "nd": "",
+            "cover": None, "accent": None, "_raw": a,
         }
 
     # ---- tracks
@@ -3061,8 +3065,8 @@ def _build():
         write_json(out, "album/%s.json" % a["key"], {
             "key": a["key"], "title": a["title"], "artist": a["artist"], "artists": a["artists"], "comp": a["comp"],
             "year": a["year"], "date": a["date"], "added": a["added"], "genres": a["genres"], "fam": a["fam"],
-            "label": a["label"], "mb": a["mb"], "type": a["type"], "cover": a["cover"], "accent": a["accent"],
-            "nd": a["nd"], "fmt": fmts.most_common(1)[0][0] if fmts else "",
+            "label": a["label"], "mb": a["mb"], "type": a["type"], "dis": a["dis"], "cover": a["cover"],
+            "accent": a["accent"], "nd": a["nd"], "fmt": fmts.most_common(1)[0][0] if fmts else "",
             "len": round(sum(t["len"] for t in ts)), "plays": sum(t["plays"] for t in ts),
             "tracks": rows, "people": people_rows})
 

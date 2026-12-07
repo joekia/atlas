@@ -93,6 +93,17 @@ To find any of these yourself, search for the name:
 cd /mnt/Main/documents/code/atlas && grep -n "def album_fine\|def unignore\|def atlas_unwant" doctor/library_doctor.py
 ```
 
+## Another button, shorter: Rename (album page)
+
+1. `app/js/pages.js`, `renameAlbum`: the form (title and disambiguation). `setName` sends
+   `A.api.doctor('album_rename', { aid, title, disambig })`.
+2. `doctor/library_doctor.py`, `album_rename`: runs the helper (`atlas_beets.py rename`), then asks Navidrome to rescan
+   and Atlas to rebuild (`atlas_rebuild`). It answers with the names as beets now has them.
+3. `doctor/atlas_beets.py`, `cmd_rename`: what `beet modify -a` does, without its templates. beets stores the new
+   names, writes the tags, and moves the folder to match its path format; extra files (the animated cover) follow.
+4. Undo in the toast sends the old names back the same way. The disambiguation shows under the album's title once
+   Atlas has rebuilt (`dis` in the album files, column 15 of `GET /api/lib`).
+
 ## What the wishlist's download line means
 
 From `server/atlas.py`, `dc_state` (while deepcrate works) and `dc_follow` (after it's done):
@@ -199,6 +210,8 @@ Each test makes up a small fake world and checks what the code does in it:
 - `tests/test_fine.py`: a made-up report and wishlist, checking It's fine and Undo.
 - `tests/test_wishlist.py`: a fake deepcrate that behaves like the real one, checking each wishlist state.
 - `tests/test_deploy.py`: a fake NAS in a temp folder, running a whole release, install and rollback.
+- `tests/beets/*.sh` (run by `tools/nas-check.sh`): real beets in a throwaway copy of Doctor's container, for
+  imports, delete and restore, and Rename.
 
 Doctor's file only imports on the NAS (it needs beets and Python 3.12), so its tests lift single functions out of
 the file (`tests/pyextract.py`) and give them stand-ins for everything else. Reading a test is often the quickest

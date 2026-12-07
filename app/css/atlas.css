@@ -1051,3 +1051,10 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .ahero .hour { margin-bottom: 14px; }
 @media (max-width: 599px) { .hour { margin-bottom: 14px; } .hour__bar { width: 128px; } }
 .curtain__label small { display: block; margin-top: 18px; font: 600 .8125rem/1 var(--body); letter-spacing: .14em; text-transform: uppercase; opacity: .7; }
+
+/* ------------------------------------------------------------------ 0.6.22: rename an album */
+.ahero__dis { margin-top: 12px; font-size: 1.25rem; color: var(--muted); text-wrap: balance; }
+.form__hint { margin-top: 10px; }
+.form__note { padding: 14px 18px; border-radius: var(--r-m); background: color-mix(in srgb, var(--warn) 10%, var(--card)); border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent); }
+.form__err { color: var(--bad); font-weight: 600; }
+.form[aria-busy='true'] .field { opacity: .6; }

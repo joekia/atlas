@@ -1,4 +1,5 @@
-"""How Atlas serves the app (server/atlas.py: api_lib, last_played, Handler.file, Handler.missing).
+"""How Atlas serves the app (server/atlas.py: build_lib, api_lib, last_played, Handler.file,
+Handler.missing).
 
   python3 tests/test_serve.py
 
@@ -46,6 +47,20 @@ tracks = [["t1", "", "a1"], ["t2", "", "a2"], ["t3", "", "a1"]]
 lis = {"ts": [100, 200, 300, 400], "ti": [0, 1, -1, 2], "to": [-1, -1, 0, -1], "outside": [["x", "y", ""]]}
 atlas.last_played(albums, tracks, lis)
 check("each album gets its latest listen", [r[-1] for r in albums] == [400, 200, 0], albums)
+
+print("The disambiguation, per album (0.6.13)")
+os.makedirs(os.path.join(atlas.DATA_DIR, "album"), exist_ok=True)
+json.dump({"albums": [["a1", "Weezer", "Weezer", "ar1"], ["a2", "Pinkerton", "Weezer", "ar1"]],
+           "artists": [["ar1", "Weezer", 0, 0, 1, None, 0]], "people": [], "families": []},
+          open(os.path.join(atlas.DATA_DIR, "index.json"), "w"))
+json.dump({}, open(os.path.join(atlas.DATA_DIR, "home.json"), "w"))
+json.dump({"key": "a1", "year": 1994, "dis": "blue album", "tracks": []}, open(os.path.join(atlas.DATA_DIR, "album", "a1.json"), "w"))
+json.dump({"key": "a2", "year": 1996, "tracks": []}, open(os.path.join(atlas.DATA_DIR, "album", "a2.json"), "w"))
+built = atlas.build_lib()
+rows = {r[0]: r for r in built["albums"]}
+check("GET /api/lib: column 15 is the disambiguation, after last played",
+      [len(r) for r in built["albums"]] == [16, 16] and rows["a1"][14] == 0 and rows["a1"][15] == "blue album" and rows["a2"][15] == "",
+      built["albums"])
 
 print("The library and the listens, apart")
 LIS = {"ts": [1700000000, 1700000060, 1700000060, 1700009000], "ti": [0, -1, 1, 0], "to": [-1, 0, -1, -1],
