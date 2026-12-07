@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "jury2",
+  "release": "dawn1",
   "installed": "2026-12-07",
   "versions": {
     "atlas_server": "0.6.12",
-    "atlas_app": "0.6.20",
+    "atlas_app": "0.6.21",
     "doctor": "2.12",
     "inbox": "2.8.4",
     "intake": "2.5"
@@ -18,7 +18,7 @@
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0"
   },
-  "app": "653cf79df6181bff5a34c514a81ac157b31228e26c1bdbc02d960d9d6e0a55f4",
+  "app": "f59152fa2ef8d4d23e18417d598d8a4ee2371c31d0861a8088ccb5c58a8656c1",
   "history": [
     {
       "release": "doctor-2.0",
@@ -227,6 +227,14 @@
       "commit": "d18aef1e45852fdbee12e2a913fa72316428e2e7",
       "sha256": "c76f9a6e2818b58ae662eb6ac344d3c9c43501e0c82f6535e198f0c172794d7a",
       "note": "Atlas app 0.6.20: inner pages fetch the listening history after their covers"
+    },
+    {
+      "release": "dawn1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "d872fddeee077676841a819aad43cf49f12309ea",
+      "sha256": "268ebc45b69a610278eb6c559f7c8d6c04ab9c6e74d71b50a0da2a5d25a49fa0",
+      "note": "Atlas app 0.6.21: night-to-dawn page colours; Connections map zoom-out reload fixed"
     }
   ]
 }
