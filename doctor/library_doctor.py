@@ -452,7 +452,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.16"
+DOCTOR_VERSION = "2.16.1"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1477,6 +1477,15 @@ def album_rename(aid, title=None, disambig=None):
     if out.get("left"):
         msg += " Some files stayed in the old folder: " + ", ".join(out["left"][:3]) + ("…" if len(out["left"]) > 3 else "") + "."
     return msg, after
+
+
+def api_tracks(v):
+    """The songs' English names as Atlas sends them in the JSON body ({item id: name}), which the API's flattening of
+    fields to text would otherwise drop (2.16.1). None when there are none; a bad entry stays in, so album_english
+    refuses it by name."""
+    if not isinstance(v, dict) or not v:
+        return None
+    return {str(k)[:20]: (x if isinstance(x, str) else "" if x is None else str(x)) for k, x in list(v.items())[:500]}
 
 
 def album_english(aid, english=None, tracks=None):
@@ -3359,7 +3368,7 @@ class Handler(BaseHTTPRequestHandler):
                     msg, after = album_rename(int(f.get("aid") or 0), f.get("title"), f.get("disambig"))
                     extra = {"album": after} if after else {}
                 elif op == "album_english":
-                    msg, after = album_english(int(f.get("aid") or 0), f.get("english"), f.get("tracks"))
+                    msg, after = album_english(int(f.get("aid") or 0), f.get("english"), api_tracks(body.get("tracks")))
                     extra = {"album": after} if after else {}
                 else:
                     msg = do_action(f)
