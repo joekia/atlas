@@ -65,3 +65,30 @@ library…" (`.jury/…/phone-before-after.png`). Dec 7's LCP (1.8 s) was that l
 On every page measured: serious axe issues 0 (Wishlist had 1 rule with 62 nodes), colour-only hovers 0 (2 to 4 per
 page), unreacting hovers 0, 404 page has a title and lang. The album "stuck" flag stays: three "Lyrics" buttons in a row,
 which the script compares by visible text.
+
+## dawn1 (app 0.6.21): night-to-dawn colours, Connections zoom-out reload
+
+**Jury #10, page colours.** The five themes are now five points on the sky Home scrolls through, in order:
+midnight (Home, Explore), small hours (Playlists, Wishlist), blue hour (People, Connections), sunrise (Library,
+albums, Inbox), morning (Doctor, Stats). One gradient, `--dawn-stops` in atlas.css, draws Home's dawn, the menu's
+bar and the small sky bar above each inner page's title (`A.hour()`, which reads the page's theme). The menu runs
+in the same order, and the page transition names the hour and rises (towards morning) or falls (towards night).
+Connections left the white gallery theme, so its canvas lines now take the page's `--ink` and `--accent`.
+Theme names changed: night → midnight, paper → sunrise, sky and clinic → morning, gallery → blue, plus small.
+
+**Connections "Everyone" map reloading when zoomed out (reported on the phone).** Each node was scaled as a whole
+and its labels scaled back up inside it (up to 17.6x) to stay readable. A node is its own composited layer, so its
+layer had to cover the blown-up labels. Measured with Playwright's WebKit at 390 × 844, 3x:
+
+| Zoomed out | browser memory |
+|---|---|
+| before (0.6.20) | +5.1 GB (Chromium: +60 MB) |
+| after (0.6.21) | +215 MB |
+
+iPhone Safari kills a tab long before 5 GB and reloads it, which is the "restart". Now a node stops shrinking at
+0.88 and only the face inside it keeps shrinking, with the labels moved up under it. Zoomed in, nothing changes.
+Only the face and a shown name take taps, because the node box no longer shrinks. Safari's trackpad pinch
+(gesture events) now zooms the map instead of the page; a ctrl+wheel during it is not counted twice.
+Not reproduced on a real iPhone: the evidence is the WebKit memory curve above.
+
+Undo: `sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-dawn1.sh`
