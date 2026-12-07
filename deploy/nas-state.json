@@ -1,17 +1,17 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "engtitles3",
+  "release": "engtitles4",
   "installed": "2026-12-07",
   "versions": {
     "atlas_server": "0.6.15",
     "atlas_app": "0.6.24",
-    "doctor": "2.16",
+    "doctor": "2.16.1",
     "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
     "scripts/atlas.py": "c121a0487f4419ce4c3056a98aed28d2298fa8154b7ba016bf081529f7682d35",
-    "scripts/library_doctor.py": "27ea772882e98f9491207aa4bccf67e980ad5aebfba063e9d3fc48bae9f847c5",
+    "scripts/library_doctor.py": "9994746a8eec25b4904a31458c43475fe5045a3aca4ecb4fb74d0fa669219143",
     "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "067b1805c2023c08ff6824eae53d1c641bc6ae4e0ade162a74f7cb423c771203",
@@ -276,6 +276,14 @@
       "commit": "ad2faabebc2e06d9b4fd2c5312ee725651f73d8b",
       "sha256": "992aa4df335efa48760abfc85bf37d2098f0fcda857c56d3de5bb6379e228cc6",
       "note": "app 0.6.24: English names sheet on a phone (song list header, song names not in capitals); README fingerprint."
+    },
+    {
+      "release": "engtitles4",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "62e8c0ef4fe34a9f3a4c89336c1b7fe275079907",
+      "sha256": "db414abf20669594ea8f2ea26663920abaaa4a854a4ac436836197db4a011ec3",
+      "note": "Doctor 2.16.1: the Rename sheet's song English names reach beets (the API dropped them)."
     }
   ]
 }
