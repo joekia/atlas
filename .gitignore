@@ -4,3 +4,4 @@ dist-artifact/
 __pycache__/
 *.pyc
 .DS_Store
+.jury/
