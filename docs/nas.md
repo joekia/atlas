@@ -24,7 +24,8 @@ Reference for anyone changing code in this repo. History and the reasons behind 
 | `ix-navidrome-atlas-1` | Atlas | Image `python:3.12-slim`, user 568:568, 127.0.0.1:8030. `/config` is read-only except `/config/beets/atlas`. Packages from `atlas/requirements.txt` into `atlas/py`. Nightly build 10:10 UTC (`ATLAS_BUILD_UTC`), plus one two minutes after beets' library changes (`ATLAS_REBUILD_QUIET`, at most every `ATLAS_REBUILD_GAP` seconds); `POST /api/rebuild` builds now. |
 
 Other apps: `ix-slskd-slskd-1` (Soulseek, 5030), `ix-deepcrate-deepcrate-1` (deepcrate 0.1.29, 8095),
-AudioMuse (Postgres read by Atlas as `atlas_ro`).
+AudioMuse (Postgres read by Atlas as `atlas_ro`: score, embedding, track_server_map, map_projection_data, and
+task_status since `amtasks1`, `docs/examples/amtasks1-install.sh`).
 
 ## Paths
 

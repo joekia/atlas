@@ -106,7 +106,11 @@ the normal way from then on.
 - Apple Music's web token is found by scraping music.apple.com. Its form changes: in late Nov 2026 the JWT header
   started `eyJ0` instead of `eyJh`. If animated covers stop, run the script by hand and read its first line.
 - AudioMuse's clustering deletes every Navidrome playlist ending in `_automatic` and makes a new set. Doctor 2.14
-  renames each set to readable names (`moodlists.json` in Doctor's data folder keeps the AudioMuse names) and deletes
-  the old set itself when a fresh one appears; a mix renamed by hand is left alone. `DOCTOR_MOOD_NAMES=0` turns it off.
+  renames each set to readable names (`moodlists.json` in Doctor's data folder keeps the AudioMuse names). Doctor 2.15
+  gives them their AudioMuse names back while a run is going (Atlas's `GET /api/audiomuse/clustering` reads
+  AudioMuse's `task_status`, which `atlas_ro` may read since the one-off `amtasks1`), so AudioMuse's cleanup replaces
+  them; if that's missed, Doctor deletes the old set itself when a fresh one appears. A mix renamed by hand is left
+  alone. `DOCTOR_MOOD_NAMES=0` turns it off. An AudioMuse update that rebuilds `task_status` drops the grant: the
+  endpoint then says `running: null` and Doctor falls back to swapping after the refresh.
 - The wishlist follows a download after deepcrate by reading Doctor's `intake.json` and `inbox/history.json` and
   looking in `/music/review` (all read-only from Atlas). Change those formats and `dc_follow` has to follow.

@@ -452,7 +452,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.14"
+DOCTOR_VERSION = "2.15"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1691,18 +1691,20 @@ def empty_trash():
 # AudioMuse's clustering makes playlists in Navidrome called like "Electronic_Pop_Indie_Medium_Relaxed_Danceable_automatic".
 # Each run first deletes every playlist whose name ends in "_automatic", then makes the new set. Doctor gives each new
 # one a readable name ("Relaxed & Danceable · Electronic, Pop") and remembers its AudioMuse name in moodlists.json.
-# Renamed, AudioMuse's next run no longer deletes them; it just makes a fresh "_automatic" set. When Doctor sees that
-# set, it deletes the old one (what AudioMuse's own cleanup would have done) and renames the new one. A playlist you
-# rename yourself is yours: Doctor stops managing it and never deletes it.
+# While AudioMuse is clustering (2.15: Atlas reads that from AudioMuse's task_status, GET /api/audiomuse/clustering),
+# Doctor gives them their AudioMuse names back, so AudioMuse's own cleanup deletes them before it makes the new set;
+# when the run ends, the new set gets readable names (and a run that failed gives the old set its readable names
+# back). If Atlas can't tell, or the run was missed, Doctor deletes the old set itself when it sees AudioMuse's fresh
+# "_automatic" set. A playlist you rename yourself is yours: Doctor stops managing it and never deletes it.
 
 MOOD_FILE = os.path.join(DATA_DIR, "moodlists.json")
 MOOD_ON = os.environ.get("DOCTOR_MOOD_NAMES", "1") != "0"
-MOOD_EVERY = max(5, int(os.environ.get("DOCTOR_MOOD_EVERY", "15") or 15))
+MOOD_EVERY = max(5, int(os.environ.get("DOCTOR_MOOD_EVERY", "10") or 10))
 MOOD_AUTO = re.compile(r"_automatic(?: \((\d+)\))?$")
 MOOD_TEMPO = ("Slow", "Medium", "Fast")
 MOOD_FEEL = ("Danceable", "Aggressive", "Happy", "Party", "Relaxed", "Sad")
 MOOD_NOTE = "AudioMuse mood mix. A fresh one replaces it each time AudioMuse re-clusters."
-_mood = {"error": None, "last": 0.0}
+_mood = {"error": None, "last": 0.0, "audiomuse": None}
 
 
 def mood_friendly(name):
@@ -1735,9 +1737,12 @@ def mood_when(created):
     return calendar.timegm(time.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S")) if m else 0
 
 
-def mood_plan(pls, managed):
+def mood_plan(pls, managed, running=False):
     """What to do with the playlists now. pls: [{"id", "name", "created"}] from Navidrome; managed: {id: {"original",
-    "friendly"[, "old"]}} from moodlists.json. Returns (renames [(id, name)], deletes [id], managed, notes).
+    "friendly", "named"[, "old"][, "restored"]}} from moodlists.json; running: AudioMuse is clustering (True), isn't
+    (False), or Atlas can't tell (None). Returns (renames [(id, name)], deletes [id], managed, notes).
+    While it runs, the current set gets its AudioMuse names back (AudioMuse's cleanup deletes them) and nothing else
+    happens; new playlists wait for the run to end.
     A fresh AudioMuse set (unmanaged "_automatic" playlists, made within ten minutes of each other, at least as many
     as min(3, the current set)) turns the current set "old": those are deleted, the new ones renamed. Fewer, or
     spread out, and they're only renamed: something other than a clustering run made them."""
@@ -1751,6 +1756,16 @@ def mood_plan(pls, managed):
         elif not m.get("old") and p["name"] not in (m["friendly"], m["original"], m.get("named")):
             del managed[pid]
             notes.append(f"'{p['name']}' was renamed by hand, so it's yours now; Doctor leaves it alone")
+    if running:
+        renames = []
+        for pid, m in managed.items():
+            if not m.get("old") and not m.get("restored"):
+                m.update(restored=True, named=m["original"])
+                if here[pid]["name"] != m["original"]:
+                    renames.append((pid, m["original"]))
+        if renames:
+            notes.append(f"AudioMuse is clustering: {len(renames)} mixes have their AudioMuse names back, so its cleanup replaces them")
+        return renames, [], managed, notes
     new = sorted((p for p in pls if p["id"] not in managed and mood_friendly(p["name"])),
                  key=lambda p: (mood_when(p.get("created")), p["name"]))
     live = [pid for pid, m in managed.items() if not m.get("old")]
@@ -1763,7 +1778,7 @@ def mood_plan(pls, managed):
     for p in new:
         managed[p["id"]] = {"original": p["name"], "friendly": mood_friendly(p["name"])}
     deletes = [pid for pid, m in managed.items() if m.get("old")]
-    todo = [pid for pid, m in managed.items() if not m.get("old") and here[pid]["name"] != m.get("named")]
+    todo = [pid for pid, m in managed.items() if not m.get("old") and (m.get("restored") or here[pid]["name"] != m.get("named"))]
     taken = {p["name"] for p in pls if p["id"] not in deletes and p["id"] not in todo}
     renames = []
     for pid in todo:
@@ -1775,6 +1790,7 @@ def mood_plan(pls, managed):
         if p["name"] != name:
             renames.append((pid, name))
         m["named"] = name
+        m.pop("restored", None)
     return renames, deletes, managed, notes
 
 
@@ -1788,7 +1804,9 @@ def mood_tick():
     got = subsonic("getPlaylists").get("playlists", {}).get("playlist", []) or []
     pls = [{"id": str(p["id"]), "name": p.get("name") or "", "created": p.get("created") or ""} for p in got
            if not p.get("owner") or p.get("owner") == ND_USER]
-    renames, deletes, managed, notes = mood_plan(pls, st.get("managed"))
+    running = mood_running()
+    _mood["audiomuse"] = running
+    renames, deletes, managed, notes = mood_plan(pls, st.get("managed"), running)
     names = {p["id"]: p["name"] for p in pls}
     for n in notes:
         print(time.strftime("%F %T"), "moods:", n, flush=True)
@@ -1813,6 +1831,16 @@ def mood_tick():
         os.replace(tmp, MOOD_FILE)
 
 
+def mood_running():
+    """Atlas's word on whether AudioMuse is clustering: True, False, or None when it can't tell."""
+    try:
+        with _direct.open(ATLAS_URL + "/api/audiomuse/clustering", timeout=3) as resp:
+            v = json.loads(resp.read()).get("running")
+        return v if isinstance(v, bool) else None
+    except Exception:
+        return None
+
+
 def mood_status():
     try:
         with open(MOOD_FILE) as fh:
@@ -1820,6 +1848,7 @@ def mood_status():
     except (OSError, ValueError):
         managed = {}
     return {"on": MOOD_ON and nd_on(), "playlists": sorted(m.get("named") or m["friendly"] for m in managed.values() if not m.get("old")),
+            "audiomuse": {True: "clustering", False: "idle", None: "unknown"}[_mood["audiomuse"]],
             "error": _mood["error"], "checked": int(_mood["last"])}
 
 

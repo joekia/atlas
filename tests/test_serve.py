@@ -129,6 +129,12 @@ code2, h2, _ = get("/atlas/api/lib", {"Accept-Encoding": "gzip", "If-None-Match"
 check("GET /api/lib through the server: 200, then 304 with its ETag", code == 200 and code2 == 304 and h2.get("etag") == h["etag"], (code, code2))
 code, h, body = get("/atlas/api/listens", {"Accept-Encoding": "gzip"})
 check("GET /api/listens through the server", code == 200 and "dt" in json.loads(gzip.decompress(body)))
+code, h, body = get("/atlas/api/audiomuse/clustering")
+am = json.loads(body)
+check("GET /api/audiomuse/clustering without AudioMuse: 200, running null and why", code == 200 and am.get("running") is None and am.get("why"), am)
+atlas._amc.update(t=__import__("time").time(), v={"running": True, "since": 1, "finished": 0})
+code, h, body = get("/atlas/api/audiomuse/clustering")
+check("and what Atlas read, for 5 seconds", json.loads(body) == {"running": True, "since": 1, "finished": 0}, body)
 srv.shutdown()
 
 shutil.rmtree(TMP, ignore_errors=True)

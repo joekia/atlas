@@ -4,7 +4,8 @@
 
 AudioMuse names its clustering playlists like "Electronic_Pop_Indie_Medium_Relaxed_Danceable_automatic", and each run
 deletes every playlist ending in "_automatic" before it makes the new set. Doctor 2.14 renames each set to readable
-names and, when AudioMuse makes a fresh set, deletes the old one itself. Here a fake Navidrome and a fake AudioMuse
+names and, when AudioMuse makes a fresh set, deletes the old one itself. 2.15: while AudioMuse clusters (Atlas can
+tell), the mixes get their AudioMuse names back so AudioMuse's own cleanup replaces them. Here a fake Navidrome and a fake AudioMuse
 run go through first adoption, refreshes, a playlist you renamed yourself, stray playlists and failures. Standard
 library only.
 """
@@ -26,6 +27,7 @@ NAV = {}            # the fake Navidrome: id -> {"name", "created", "owner", "co
 FAIL = {"update": set(), "delete": set()}
 CALLS = []
 SEQ = [100]
+RUN = [False]       # what Atlas says about AudioMuse: clustering (True), not (False), can't tell (None)
 
 
 def subsonic(method, **q):
@@ -49,7 +51,7 @@ ns = lift(os.path.join(ROOT, "doctor", "library_doctor.py"), ["mood_friendly", "
           {"os": os, "re": re, "json": json, "time": time, "calendar": calendar, "subsonic": subsonic, "ND_USER": "joey",
            "MOOD_FILE": os.path.join(TMP, "moodlists.json"), "MOOD_AUTO": re.compile(r"_automatic(?: \((\d+)\))?$"),
            "MOOD_TEMPO": ("Slow", "Medium", "Fast"), "MOOD_FEEL": ("Danceable", "Aggressive", "Happy", "Party", "Relaxed", "Sad"),
-           "MOOD_NOTE": "AudioMuse mood mix."})
+           "MOOD_NOTE": "AudioMuse mood mix.", "mood_running": lambda: RUN[0], "_mood": {}})
 # keep the test's output to the checks
 ns["print"] = lambda *a, **k: None
 friendly, tick = ns["mood_friendly"], ns["mood_tick"]
@@ -165,6 +167,41 @@ check("next time: renamed", NAV[fifth[0]]["name"] == WANT[0])
 check("next time: deleted", dup[0] not in NAV)
 check("in the end: your two, the guest's, the one you renamed, and the newest three",
       names() == sorted(["Favorites", "Workout", "Somebody_Medium_Happy_automatic", "Sunday cleaning"] + WANT[:3]), names())
+
+print("While AudioMuse clusters (Atlas can tell, 2.15)")
+cur = sorted(k for k, p in NAV.items() if p["name"] in WANT[:3])
+RUN[0] = True
+tick()
+check("the mixes get their AudioMuse names back", sorted(NAV[k]["name"] for k in cur) == sorted(TODAY[:3]), [NAV[k]["name"] for k in cur])
+check("nothing else is touched", NAV[keep]["name"] == "Sunday cleaning" and [NAV[k]["name"] for k in mine] == ["Favorites", "Workout"])
+CALLS.clear()
+tick()
+check("and it doesn't do that twice", [c[0] for c in CALLS] == ["getPlaylists"], CALLS)
+sixth = audiomuse_run(TODAY[3:7], T0 + 6 * 86400)
+check("AudioMuse's own cleanup deleted them", not any(k in NAV for k in cur))
+tick()
+check("the new set waits while the run is still going", sorted(NAV[k]["name"] for k in sixth) == sorted(TODAY[3:7]))
+RUN[0] = False
+CALLS.clear()
+tick()
+check("when it ends, the new set gets readable names", sorted(NAV[k]["name"] for k in sixth) == sorted(WANT[3:7]), sorted(NAV[k]["name"] for k in sixth))
+check("and Doctor had nothing to delete", not any(c[0] == "deletePlaylist" for c in CALLS), CALLS)
+
+print("A run that fails")
+RUN[0] = True
+tick()
+check("the mixes have their AudioMuse names while it runs", sorted(NAV[k]["name"] for k in sixth) == sorted(TODAY[3:7]))
+RUN[0] = False
+tick()
+check("it failed before its cleanup: the same mixes get their readable names back", sorted(NAV[k]["name"] for k in sixth) == sorted(WANT[3:7]))
+
+print("When Atlas can't tell")
+RUN[0] = None
+seventh = audiomuse_run(TODAY[:5], T0 + 7 * 86400)
+tick()
+check("Doctor still replaces the old set after the refresh", not any(k in NAV for k in sixth) and sorted(NAV[k]["name"] for k in seventh) == sorted(WANT[:5]))
+check("in the end: your two, the guest's, the one you renamed, and the newest five",
+      names() == sorted(["Favorites", "Workout", "Somebody_Medium_Happy_automatic", "Sunday cleaning"] + WANT[:5]), names())
 
 shutil.rmtree(TMP, ignore_errors=True)
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))

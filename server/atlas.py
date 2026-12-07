@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.13"
+VERSION = "0.6.14"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -388,6 +388,33 @@ def read_audiomuse():
         }
     log("audiomuse rows:", len(out))
     return out
+
+
+AM_STALE = 3 * 3600      # a "running" clustering task older than this is one AudioMuse lost track of
+_amc = {"t": 0.0, "v": None}
+
+
+def audiomuse_clustering():
+    """Is AudioMuse clustering right now? From its task_status table (atlas_ro reads it since the amtasks1 package).
+    {"running": true/false, "since": when this run started, "finished": when the last one ended}, or
+    {"running": null, "why": ...} when Atlas can't tell. Doctor asks every few seconds (its AudioMuse mood playlists);
+    cached for 5."""
+    if _amc["v"] is not None and time.time() - _amc["t"] < 5:
+        return _amc["v"]
+    try:
+        import psycopg
+        pw = open(PG_PASS_FILE).read().strip()
+        with psycopg.connect(host=PG_HOST, dbname=PG_DB, user=PG_USER, password=pw, connect_timeout=5) as con:
+            run = con.execute("select min(start_time) from task_status where parent_task_id is null and task_type like %s "
+                              "and status in ('RUNNING', 'STARTED', 'PROGRESS') and start_time > extract(epoch from now()) - %s",
+                              ("%clustering%", AM_STALE)).fetchone()[0]
+            end = con.execute("select max(end_time) from task_status where parent_task_id is null and task_type like %s "
+                              "and status in ('SUCCESS', 'FAIL', 'FAILURE', 'REVOKED')", ("%clustering%",)).fetchone()[0]
+        v = {"running": run is not None, "since": int(run or 0), "finished": int(end or 0)}
+    except Exception as e:
+        v = {"running": None, "why": "%s: %s" % (type(e).__name__, (str(e).strip().splitlines() or [""])[0][:200])}
+    _amc.update(t=time.time(), v=v)
+    return v
 
 
 MB_URL = ("https://musicbrainz.org/ws/2/release/%s?inc=recordings+artist-rels+work-rels+"
@@ -3441,6 +3468,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200 if one else 404, json.dumps(one or {"error": "That playlist isn't there."}, ensure_ascii=False))
             if path == "/api/preview":
                 return self.preview((q.get("id") or [""])[0])
+            if path == "/api/audiomuse/clustering":
+                return self.send(200, json.dumps(audiomuse_clustering()))
             if path == "/api/lyrics" or path.startswith("/api/lyrics/"):
                 code, body = (api_lyrics_have() if path == "/api/lyrics" else api_lyrics_search(q) if path == "/api/lyrics/search"
                               else api_lyrics_one(path[len("/api/lyrics/"):]))
