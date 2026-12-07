@@ -178,7 +178,7 @@
   function dawnHTML() {
     const r = S.doctor.run;
     return `<section class="dawn" id="dawn"><div class="dawn__sky" aria-hidden="true"></div>
-      <div class="dawn__day wrap" data-time="sky" id="dawnDay">
+      <div class="dawn__day wrap" data-time="morning" id="dawnDay">
         <div class="dawn__cta"><a href="#stats"><span class="xl">Full stats</span><span class="dawn__arrow">${SVG.arrow}</span></a>
           <p>Top artists and songs for any stretch of time, the hours you listen, how your taste drifts, and what’s new to you.</p></div>
         <footer class="foot">
@@ -624,13 +624,13 @@
       if (!A.live) { A.toast('Rebuilding the map. It takes about a minute on the NAS.'); return; }
       fetch('api/rebuild', { method: 'POST', credentials: 'same-origin' }).then((r) => A.toast(r.status === 409 ? 'Atlas is already rebuilding.' : r.ok ? 'Rebuilding. Reload the page when it’s done (a minute or two).' : `Atlas answered ${r.status}`), (e) => A.fail(e));
     };
-    const st = ScrollTrigger.create({ trigger: day, start: 'top 45%', onEnter: () => A.setTheme('sky'), onLeaveBack: () => A.setTheme('night') });
+    const st = ScrollTrigger.create({ trigger: day, start: 'top 45%', onEnter: () => A.setTheme('morning'), onLeaveBack: () => A.setTheme('midnight') });
     return () => st.kill();
   }
 
   /* ---------------------------------------------------------------- the page */
   A.pages.home = {
-    theme: 'night',
+    theme: 'midnight',
     title: '',
     needs: 'listens',
     render(main) {

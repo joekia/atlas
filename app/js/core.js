@@ -239,12 +239,26 @@
   };
 
   /* ---------------------------------------------------------------- router + day/night transitions */
-  const THEME_GROUND = { night: '#07090D', paper: '#EFECE6', clinic: '#F2F4F6', sky: '#E7EEF5', gallery: '#FFFFFF' };
-  const THEME_INK = { night: '#E9ECF0', paper: '#17140F', clinic: '#10151B', sky: '#0F1824', gallery: '#1D1B2A' };
+  // The page colours are points on one night-to-morning sky (atlas.css --dawn-stops), in this order. `at` is where
+  // each point sits along the sky bar, in %.
+  const HOURS = {
+    midnight: { name: 'Midnight', at: 3, ground: '#07090D', ink: '#E9ECF0' },
+    small: { name: 'Small hours', at: 14, ground: '#0A111C', ink: '#E9ECF0' },
+    blue: { name: 'Blue hour', at: 30, ground: '#132238', ink: '#EEF2F6' },
+    sunrise: { name: 'Sunrise', at: 80, ground: '#F1EBE3', ink: '#19140F' },
+    morning: { name: 'Morning', at: 97, ground: '#E7EEF5', ink: '#0F1824' },
+  };
+  const HOUR_ORDER = Object.keys(HOURS);
+  A.HOURS = HOURS;
+  // the small sky bar above a page's title: where this page's colours sit between night and morning
+  A.hour = (t = document.documentElement.dataset.time) => {
+    const h = HOURS[t]; if (!h || t === 'midnight') return '';
+    return `<p class="hour" aria-hidden="true"><span class="hour__bar"><i style="left:${h.at}%"></i></span><span>${h.name}</span></p>`;
+  };
   A.pages = {};
   A.setTheme = (theme) => {
     document.documentElement.dataset.time = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_GROUND[theme] || THEME_GROUND.night);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', (HOURS[theme] || HOURS.midnight).ground);
   };
   // Plain hash names (#library, #album-a4, #doctor-album-a4), so a view can be bookmarked or sent.
   const routes = [
@@ -263,7 +277,7 @@
   const titleOf = (r) => { const t = A.pages[r.name]?.title; return (typeof t === 'function' ? t(r) : t) || 'Atlas'; };
   // Home and Stats read the whole listening history, which comes in after the library (real.js: window.ATLAS_LISTENS).
   const waitsForListens = (r) => A.pages[r.name]?.needs === 'listens' && window.ATLAS_LISTENS && !window.SAMPLE?.listens?.ready;
-  function themeOf(r) { return (A.pages[r.name] && (typeof A.pages[r.name].theme === 'function' ? A.pages[r.name].theme(r) : A.pages[r.name].theme)) || 'night'; }
+  function themeOf(r) { return (A.pages[r.name] && (typeof A.pages[r.name].theme === 'function' ? A.pages[r.name].theme(r) : A.pages[r.name].theme)) || 'midnight'; }
   function mount(r) {
     ctx = gsap.context(() => {});
     const page = A.pages[r.name];
@@ -322,14 +336,14 @@
       unmount(); A.setTheme(theme); mount(r); A.landScroll();
       await gsap.to(main(), { autoAlpha: 1, duration: 0.2 });
     } else if (prevTheme !== theme) {
-      // Daylight rises from the horizon (to a bright page); night falls from the top (to a dark one).
-      // The page's name rides in on the light and dissolves into the page it names.
+      // Going later in the night (towards morning) the light rises from the horizon; going back, night falls from
+      // the top. The page's name, and the hour it sits at, ride in on the light and dissolve into the page.
       const curtain = $('#curtain'), disc = $('.curtain__disc', curtain), label = $('.curtain__label', curtain);
-      const rise = theme !== 'night';
+      const rise = HOUR_ORDER.indexOf(theme) > HOUR_ORDER.indexOf(prevTheme);
       const d = Math.hypot(innerWidth / 2, innerHeight) * 2.08;
       gsap.killTweensOf([curtain, label]); gsap.set(curtain, { clearProps: 'opacity,visibility' });
-      Object.assign(disc.style, { width: d + 'px', height: d + 'px', left: (innerWidth - d) / 2 + 'px', top: (rise ? innerHeight - d / 2 : -d / 2) + 'px', background: THEME_GROUND[theme] });
-      if (label) { label.textContent = titleOf(r); label.style.color = THEME_INK[theme]; gsap.fromTo(label, { autoAlpha: 0, y: rise ? 40 : -40 }, { autoAlpha: 1, y: 0, duration: 0.6, delay: 0.42, ease: 'expo.out' }); }
+      Object.assign(disc.style, { width: d + 'px', height: d + 'px', left: (innerWidth - d) / 2 + 'px', top: (rise ? innerHeight - d / 2 : -d / 2) + 'px', background: (HOURS[theme] || HOURS.midnight).ground });
+      if (label) { label.innerHTML = `${esc(titleOf(r))}<small>${(HOURS[theme] || HOURS.midnight).name}</small>`; label.style.color = (HOURS[theme] || HOURS.midnight).ink; gsap.fromTo(label, { autoAlpha: 0, y: rise ? 40 : -40 }, { autoAlpha: 1, y: 0, duration: 0.6, delay: 0.42, ease: 'expo.out' }); }
       curtain.hidden = false;
       await gsap.fromTo(disc, { scale: 0 }, { scale: 1, duration: 0.95, ease: 'expo.inOut' });
       unmount(); A.setTheme(theme); mount(r); A.landScroll();
@@ -353,14 +367,15 @@
 
   /* ---------------------------------------------------------------- menu */
   const PAGES = [
+    // in the order of their colours, from midnight to morning
     ['home', 'Home', '#home', 'Map, wishlist, issues, people'],
     ['explore', 'Explore', '#explore', 'The whole map, by layer'],
-    ['library', 'Library', '#library', 'Every album'],
-    ['inbox', 'Inbox', '#inbox', 'New downloads to import'],
+    ['playlists', 'Playlists', '#playlists', 'Your Apple Music playlists'],
+    ['wishlist', 'Wishlist', '#wishlist', 'What you want next'],
     ['people', 'People', '#people', 'Artists and credits'],
     ['connections', 'Connections', '#connections', 'Who worked with whom'],
-    ['wishlist', 'Wishlist', '#wishlist', 'What you want next'],
-    ['playlists', 'Playlists', '#playlists', 'Your Apple Music playlists'],
+    ['library', 'Library', '#library', 'Every album'],
+    ['inbox', 'Inbox', '#inbox', 'New downloads to import'],
     ['doctor', 'Doctor', '#doctor', 'Fix what’s broken'],
     ['stats', 'Stats', '#stats', 'Your listening'],
   ];
@@ -384,7 +399,9 @@
     const nav = $('#menu');
     nav.innerHTML = `<div class="menu__panel" data-lenis-prevent>
       <button class="menu__search" type="button" data-search><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Search the library</span><kbd>/</kbd></button>
-      <ul class="menu__tiles">${PAGES.map(([id, label, href, sub]) => `<li><a class="tile menu__tile" data-nav="${id}" data-tone="${['library', 'inbox', 'doctor', 'stats', 'connections'].includes(id) ? 'day' : 'night'}" href="${href}" ${navOf(current?.name) === id ? 'aria-current="page"' : ''}>
+      <div class="menu__scale" aria-hidden="true"><p>Pages run from night to morning: night for listening, morning for looking after the library.</p><div class="menu__bar"></div>
+        ${HOUR_ORDER.map((t, i) => `<span${i && i < HOUR_ORDER.length - 1 ? ' class="mid"' : ''} style="left:${i ? (i === HOUR_ORDER.length - 1 ? 100 : HOURS[t].at) : 0}%">${HOURS[t].name}</span>`).join('')}</div>
+      <ul class="menu__tiles">${PAGES.map(([id, label, href, sub]) => `<li><a class="tile menu__tile" data-nav="${id}" data-hour="${themeOf({ name: id, params: [] })}" href="${href}" ${navOf(current?.name) === id ? 'aria-current="page"' : ''}>
         <span class="tile__label">${label}</span><span class="tile__sub">${sub}</span>${tileExtra(id)}</a></li>`).join('')}</ul></div>`;
   }
   A.openMenu = function () {

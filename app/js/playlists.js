@@ -76,10 +76,10 @@
   const SORTS = [['missing', 'Most missing'], ['name', 'Name'], ['have', 'Most in the library'], ['size', 'Biggest'], ['added', 'Newest']];
   const SHOW = [['all', 'All'], ['some', 'Songs to find'], ['done', 'All here']];
   A.pages.playlists = {
-    theme: 'night', title: 'Playlists',
+    theme: 'small', title: 'Playlists',
     render(main) {
       main.innerHTML = `<div class="page wrap">
-        <header class="phead"><div><h1>Playlists</h1><p class="phead__sub" id="plSub">Checking your playlists against the library…</p></div>
+        <header class="phead"><div>${A.hour()}<h1>Playlists</h1><p class="phead__sub" id="plSub">Checking your playlists against the library…</p></div>
           <a class="btn btn--soft" href="#wishlist">Wishlist</a></header>
         <div class="bar"><div class="field">${SVG.search}<input id="plQ" type="search" autocomplete="off" placeholder="Find a playlist" aria-label="Find a playlist" value="${esc(ui.q)}"></div>
           <label class="selwrap"><span class="sr-only">Sort playlists</span><select id="plSort">${SORTS.map(([k, l]) => `<option value="${k}" ${ui.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${SVG.chev}</label>
@@ -122,7 +122,7 @@
   /* ---------------------------------------------------------------- one playlist */
   const STATES = [['all', 'All'], ['missing', 'Missing'], ['have', 'In the library'], ['wanted', 'On the wishlist']];
   A.pages.playlist = {
-    theme: 'night', title: 'Playlist',
+    theme: 'small', title: 'Playlist',
     render(main, r) {
       const id = r.params[0];
       main.innerHTML = `<div class="page wrap"><a class="pl__back ulink" href="#playlists">${SVG.back} All playlists</a><div id="plOne"><p class="phead__sub">Checking the songs against the library…</p></div></div>`;
@@ -146,7 +146,7 @@
       const paint = () => {
         document.title = `${p.name} · Atlas`;
         const added = dateText(p.added);
-        box.innerHTML = `<header class="phead pl__head"><div><h1>${esc(p.name)}</h1>
+        box.innerHTML = `<header class="phead pl__head"><div>${A.hour()}<h1>${esc(p.name)}</h1>
             <p class="phead__sub">${esc(p.source || 'Imported')} playlist${added ? ' · added ' + esc(added) : ''} · ${plural(p.n, 'song')}</p>
             <div class="nums"><div><b>${A.fmtN(p.have)}</b><span>in the library</span></div><div><b>${A.fmtN(p.wanted)}</b><span>on the wishlist</span></div><div><b>${A.fmtN(p.missing)}</b><span>missing</span></div></div>
             ${bar(p)}</div>

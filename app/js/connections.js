@@ -115,7 +115,7 @@
   }
 
   A.pages.connections = {
-    theme: 'gallery', title: 'Connections',
+    theme: 'blue', title: 'Connections',
     render(main, r) {
       const p = r.params[0] || '';
       if (p === 'list') return renderList(main);
@@ -127,7 +127,7 @@
       main.innerHTML = `<section class="conn" aria-label="Connections">
         <canvas class="conn__lines" aria-hidden="true"></canvas>
         <div class="conn__nodes" id="cnodes"></div>
-        <div class="conn__top"><h1>Everyone</h1><p>${layout.total > nodes.length ? `The ${nodes.length} best-connected of ${A.fmtN(layout.total)} people. Find anyone below.` : `${nodes.length} people, ${edges.length} working ties.`} Drag, zoom, tap someone.</p></div>
+        <div class="conn__top">${A.hour()}<h1>Everyone</h1><p>${layout.total > nodes.length ? `The ${nodes.length} best-connected of ${A.fmtN(layout.total)} people. Find anyone below.` : `${nodes.length} people, ${edges.length} working ties.`} Drag, zoom, tap someone.</p></div>
         <aside class="conn__card" id="ccard" aria-live="polite"></aside>
         <div class="conn__ui"><div class="field" style="position:relative"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
             <input id="cQ" type="search" autocomplete="off" placeholder="Find someone" aria-label="Find someone on the map"><div class="conn__find mb" id="cRes" hidden></div></div>
@@ -145,8 +145,10 @@
         b.setAttribute('aria-label', `${n.w.name} ${roleTxt}, ${A.roleLine(n.w)}`);
         b.innerHTML = `${A.face(n.w)}<span class="cn__name">${esc(n.w.name)}</span> <span class="cn__role">${esc(roleTxt)}</span>`;
         b.firstElementChild?.setAttribute('aria-hidden', 'true');
-        host.appendChild(b); n.el = b; n.nameEl = b.children[1]; n.roleEl = b.children[2];
+        host.appendChild(b); n.el = b; n.faceEl = b.children[0]; n.nameEl = b.children[1]; n.roleEl = b.children[2];
       });
+      // where the face's middle and the name sit inside a node, for placing the name under a shrunken face
+      nodes.forEach((n) => { n.c = n.faceEl.offsetTop + n.faceEl.offsetHeight / 2; n.nt = n.nameEl.offsetTop; });
 
       // nodes stack by size (bigger on top) inside their own layer, so the card and controls always sit above them
       nodes.slice().sort((a, b) => a.d - b.d).forEach((n, i) => { n.el.style.zIndex = String(i + 1); });
@@ -207,10 +209,18 @@
           if (!n.vis) { n.el.style.visibility = ''; n.vis = true; n.op = null; }
           const delay = Math.min(0.6, n.k / nodes.length * 0.8), e = intro < 1 ? Math.max(0, Math.min(1, (ei - delay) / (1 - delay))) : 1;
           const x = e < 1 ? lerp(cx, X, e) : X, y = e < 1 ? lerp(cy, Y, e) : Y, sc = e < 1 ? s * (0.4 + 0.6 * e) : s;
-          n.el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) scale(${sc.toFixed(3)})`;
-          // names stay readable when the faces get small, like the fixed-size labels on Roon's map
-          const ls = Math.max(1, 0.88 / Math.max(sc, 0.05)).toFixed(2);
-          if (ls !== n.ls) { n.el.style.setProperty('--ls', ls); n.ls = ls; }
+          // Names stay readable when the faces get small, like the fixed-size labels on Roon's map. Zoomed in, the
+          // whole node scales. Zoomed out, the node stops at 0.88 and only the face inside it keeps shrinking, with
+          // the labels moved up under it. (Scaling the node all the way down and the labels back up inside it made
+          // each node's layer as big as its blown-up labels: Safari reserved gigabytes for them and reloaded the page.)
+          const K = Math.max(sc, 0.88), f = (sc / K).toFixed(3);
+          n.el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) scale(${K.toFixed(3)})`;
+          if (f !== n.f) {
+            n.f = f;
+            const dy = ((n.nt - n.c) * (sc / K - 1)).toFixed(1);
+            n.faceEl.style.transform = f === '1.000' ? '' : `scale(${f})`;
+            n.nameEl.style.transform = n.roleEl.style.transform = +dy ? `translateY(${dy}px)` : '';
+          }
           const dim = focus && n !== focus && !nbSet.has(n);
           const op = (e * (dim ? 0.16 : 1)).toFixed(2);
           if (op !== n.op) { n.el.style.opacity = op; n.op = op; }
@@ -219,6 +229,7 @@
           if (role !== n.rl) { n.el.classList.toggle('cn--role', role); n.rl = role; }
         }
         n0 = styleGen;
+        const col = lineColours(ctx);
         ctx.setTransform(dpr, 0, 0, dpr, PAD * dpr, PAD * dpr);
         ctx.clearRect(-PAD, -PAD, W + 2 * PAD, H + 2 * PAD);
         // ties, drawn like Roon's map: thin straight grey lines, purple for the person in focus; skipped when both
@@ -231,7 +242,7 @@
           const hot = focus && (a === focus || b === focus);
           const al = (hot ? 0.85 : focus ? 0.05 : 0.2) * ei;
           if (al < 0.01) continue;
-          ctx.strokeStyle = hot ? `rgba(76,71,163,${al})` : `rgba(29,27,42,${al})`;
+          ctx.strokeStyle = hot ? `rgba(${col.acc},${al})` : `rgba(${col.ink},${al})`;
           ctx.lineWidth = hot ? 1.2 + Math.min(2.5, Math.log1p(e.w) / 1.6) : 1;
           ctx.beginPath(); ctx.moveTo(a.X, a.Y); ctx.lineTo(b.X, b.Y); ctx.stroke();
         }
@@ -283,9 +294,11 @@
       sec.addEventListener('wheel', (e) => {
         if (e.target.closest('.conn__card, .conn__find')) return;
         e.preventDefault(); gsap.killTweensOf(cam);
+        if (e.ctrlKey && sec._gesture) return;
         const [x, y] = rel(e.clientX, e.clientY), dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
         zoomAt(Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)), x, y);
       }, { passive: false });
+      gesturesZoom(sec, pts, () => [W / 2, cy0()], rel, zoomAt);
       sec.querySelector('#cIn').onclick = () => gsap.to(cam, { z: clampZ(cam.z * 1.5), duration: 0.6, ease: 'expo.out' });
       sec.querySelector('#cOut').onclick = () => gsap.to(cam, { z: clampZ(cam.z / 1.5), duration: 0.6, ease: 'expo.out' });
       host.addEventListener('click', (e) => { const b = e.target.closest('.cn'); if (b && e.detail === 0) select(by.get(b.dataset.id)); });   // keyboard Enter
@@ -389,7 +402,7 @@
   function renderTree(main, rootId) {
     const root = rootId ? db.who[rootId] : null;
     main.innerHTML = `<section class="tree" aria-label="Connections">
-      <header class="tree__head">
+      <header class="tree__head">${A.hour()}
         <div class="tree__bar"><h1>Connections</h1>
           <div class="seg" role="group" aria-label="View"><button type="button" aria-pressed="true">Tree</button><button type="button" data-view="map">Everyone</button><button type="button" data-view="list">List</button></div></div>
         <div class="tree__findwrap"><div class="field field--xl tree__find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
@@ -638,6 +651,7 @@
         el.style.opacity = (n.a ?? 1).toFixed(2);
         if (el._ls !== ls) { el.style.setProperty('--ls', ls); el._ls = ls; }
       }
+      const col = lineColours(ctx);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       const path = new Set(); for (let s = selected; s; s = s.parent) path.add(s);
@@ -651,11 +665,11 @@
         const rEnd = ((D[n.kind] || 70) / 2 + 8) * z, rStart = ((D[p.kind] || 70) / 2 + 6) * z;
         const ex = n.X - (n.X - c1x) / Math.hypot(n.X - c1x, n.Y - c1y) * rEnd, ey = n.Y - (n.Y - c1y) / Math.hypot(n.X - c1x, n.Y - c1y) * rEnd;
         const sx = p.X + Math.cos(Math.atan2(c1y - p.Y, c1x - p.X)) * rStart, sy = p.Y + Math.sin(Math.atan2(c1y - p.Y, c1x - p.X)) * rStart;
-        ctx.strokeStyle = hot ? `rgba(76,71,163,${0.9 * al})` : `rgba(29,27,42,${0.3 * al})`;
+        ctx.strokeStyle = hot ? `rgba(${col.acc},${0.9 * al})` : `rgba(${col.ink},${0.3 * al})`;
         ctx.lineWidth = hot ? 2 : 1.25;
         ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo(c1x, c1y, ex, ey); ctx.stroke();
         const ang = Math.atan2(ey - c1y, ex - c1x), h = 8;
-        ctx.strokeStyle = hot ? `rgba(76,71,163,${0.95 * al})` : `rgba(29,27,42,${0.5 * al})`;
+        ctx.strokeStyle = hot ? `rgba(${col.acc},${0.95 * al})` : `rgba(${col.ink},${0.5 * al})`;
         ctx.beginPath(); ctx.moveTo(ex - Math.cos(ang - 0.45) * h, ey - Math.sin(ang - 0.45) * h); ctx.lineTo(ex, ey); ctx.lineTo(ex - Math.cos(ang + 0.45) * h, ey - Math.sin(ang + 0.45) * h); ctx.stroke();
       }
     }
@@ -742,6 +756,7 @@
     stage.addEventListener('wheel', (e) => {
       if (e.target.closest('.sp__card')) return;
       e.preventDefault(); gsap.killTweensOf(cam);
+      if (e.ctrlKey && stage._gesture) return;
       const [x, y] = rel(e.clientX, e.clientY), dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
       zoomAt(Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)), x, y);
     }, { passive: false });
@@ -769,6 +784,7 @@
       e.preventDefault(); gsap.killTweensOf(cam); dirty = true;
     };
     document.addEventListener('keydown', onKey);
+    gesturesZoom(stage, pts, () => [W / 2, H / 2], rel, zoomAt);
 
     // the first group (members and guests, or the artists a producer worked with) starts spread out
     function refreshRoot() {
@@ -809,9 +825,37 @@
   }
 
 
+  /* Lines are drawn in the page's own ink and accent, so the maps read on a dark or a light page. Read again only
+     when the page's colours change. */
+  let lineCol = { t: null };
+  function lineColours(ctx) {
+    const t = document.documentElement.dataset.time;
+    if (lineCol.t === t) return lineCol;
+    const cs = getComputedStyle(ctx.canvas), rgb = (v) => {
+      ctx.fillStyle = '#000'; ctx.fillStyle = (v || '').trim() || '#000';
+      const h = ctx.fillStyle; if (h[0] !== '#') return h.match(/[\d.]+/g).slice(0, 3).join(',');
+      const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255].join(',');
+    };
+    lineCol = { t, ink: rgb(cs.getPropertyValue('--ink')), acc: rgb(cs.getPropertyValue('--accent')) };
+    return lineCol;
+  }
+  /* Safari on a Mac sends a trackpad pinch as gesture events rather than ctrl+wheel, and left alone it zooms the
+     whole page. Here it zooms the map. A pinch on a touch screen is already handled by the pointer events. */
+  function gesturesZoom(el, pts, mid, rel, zoomAt) {
+    let g = 1;
+    el.addEventListener('gesturestart', (e) => { e.preventDefault(); g = 1; el._gesture = true; });
+    el.addEventListener('gesturechange', (e) => {
+      e.preventDefault();
+      if (pts.size >= 2 || !(e.scale > 0)) return;
+      const [x, y] = Number.isFinite(e.clientX) ? rel(e.clientX, e.clientY) : mid();
+      zoomAt(e.scale / g, x, y); g = e.scale;
+    });
+    el.addEventListener('gestureend', (e) => { e.preventDefault(); setTimeout(() => { el._gesture = false; }, 120); });
+  }
+
   function renderList(main) {
     const sorted = db.links.filter((l) => db.who[l.a] && db.who[l.b]).map((l) => ({ a: { w: db.who[l.a] }, b: { w: db.who[l.b] }, w: l.w })).sort((a, b) => b.w - a.w);
-    main.innerHTML = `<div class="page wrap"><header class="phead"><div><h1>Connections</h1><p class="phead__sub">Who worked with whom, by songs made together. ${sorted.length} ties.</p></div>
+    main.innerHTML = `<div class="page wrap"><header class="phead"><div>${A.hour()}<h1>Connections</h1><p class="phead__sub">Who worked with whom, by songs made together. ${sorted.length} ties.</p></div>
       <a class="btn btn--soft" href="#connections">Back to the tree</a></header>
       <div class="bar"><div class="field"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="clQ" type="search" placeholder="Find someone" aria-label="Find someone"></div></div>
       <div id="clist"></div></div>`;

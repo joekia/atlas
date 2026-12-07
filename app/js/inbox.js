@@ -59,7 +59,7 @@
   /* ---------------------------------------------------------------- shared bits */
   const tabs = (cur, c) => `<nav class="dtabs" aria-label="Inbox pages">${[['', 'Inbox', c?.all], ['trash', 'Trash', st.bin?.batches?.length], ['history', 'History', null]].map(([id, label, n]) =>
     `<a class="dtab" href="#inbox${id ? '-' + id : ''}" ${cur === id ? 'aria-current="page"' : ''}>${label}${n ? ` <b>${n}</b>` : ''}</a>`).join('')}</nav>`;
-  const head = (sub) => `<header class="phead"><div><h1>Inbox</h1><p class="phead__sub">${sub}</p></div>
+  const head = (sub) => `<header class="phead"><div>${A.hour()}<h1>Inbox</h1><p class="phead__sub">${sub}</p></div>
     ${A.live ? '<div class="row"><a class="btn btn--soft btn--sm" href="' + (location.protocol + '//' + location.hostname) + ':8443/" target="_blank" rel="noopener">beets-flask ↗</a></div>' : ''}</header>`;
   const coverOf = (b, name) => A.coverImg({ key: 'ibx:' + (b?.rg || name), mbid: b?.rg || '', fam: A.hash(name) % 8 }, 'ibx__cov');
   const pctBadge = (p) => `<span class="ibx__pct" data-tone="${pctTone(p)}" title="How closely beets matched the files">${p}<small>%</small></span>`;
@@ -238,7 +238,7 @@
 
   /* ---------------------------------------------------------------- the page */
   A.pages.inbox = {
-    theme: 'clinic',
+    theme: 'sunrise',
     title: (r) => (r.params[0] && !['trash', 'history'].includes(r.params[0]) ? `${st.item[r.params[0]]?.name || 'Folder'} · Inbox` : r.params[0] === 'trash' ? 'Trash · Inbox' : r.params[0] === 'history' ? 'History · Inbox' : 'Inbox'),
     render(main, r) {
       const view = r.params[0] || '';

@@ -96,10 +96,10 @@
   }
 
   A.pages.stats = {
-    theme: 'sky', title: 'Stats', needs: 'listens',
+    theme: 'morning', title: 'Stats', needs: 'listens',
     render(main) {
       main.innerHTML = `<div class="page wrap">
-        <header class="phead"><div><h1>Stats</h1><p class="phead__sub">Every listen since ${new Date(L.ts[0] * 1000).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}, counted on the NAS. ${A.fmtN(L.ts.length)} so far.</p></div>
+        <header class="phead"><div>${A.hour()}<h1>Stats</h1><p class="phead__sub">Every listen since ${new Date(L.ts[0] * 1000).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}, counted on the NAS. ${A.fmtN(L.ts.length)} so far.</p></div>
           <div class="seg" role="group" aria-label="Period" id="per">${PERIODS.map(([k, l]) => `<button type="button" data-p="${k}" aria-pressed="${k === period}">${l}</button>`).join('')}</div></header>
         <div id="sbody"></div></div>`;
       const body = main.querySelector('#sbody');

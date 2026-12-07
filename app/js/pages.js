@@ -1,6 +1,6 @@
 'use strict';
-/* Inner pages: Explore (night), Library and album pages (paper, daylight), People and person pages
-   (night), Wishlist (night). */
+/* Inner pages: Explore (midnight), Wishlist (small hours), People and person pages (blue hour), Library and album
+   pages (sunrise). */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc;
   const SVG = {
@@ -34,7 +34,7 @@
 
   /* ---------------------------------------------------------------- Explore */
   A.pages.explore = {
-    theme: 'night', title: 'Explore',
+    theme: 'midnight', title: 'Explore',
     render(main, r) {
       const L = A.SKY_LAYERS;
       main.innerHTML = `<section class="explore">
@@ -110,12 +110,12 @@
   const acard = (a, sub) => `<a class="acard" href="#album-${a.key}"><div class="acard__art">${A.art(a, 'cov')}${A.doc.issuesFor(a.key).length ? '<span class="pill pill--bad acard__flag">Needs a fix</span>' : ''}</div><b>${esc(a.title)}</b><span>${sub ?? `${esc(a.artist)}${A.yr(a.year)}`}</span></a>`;
   A.acard = acard;
   A.pages.library = {
-    theme: 'paper', title: 'Library',
+    theme: 'sunrise', title: 'Library',
     render(main) {
       const t = db.totals();
       const fams = db.families.map(([n, c], i) => [i, n, c, db.albums.filter((a) => a.fam === i).length]).filter((f) => f[3]);
       main.innerHTML = `<div class="page wrap">
-        <header class="phead"><div><h1>Library</h1><p class="phead__sub">${t.albums} albums, ${A.fmtN(t.songs)} songs, about ${A.fmtN(Math.round(t.hours))} hours of music.</p></div>
+        <header class="phead"><div>${A.hour()}<h1>Library</h1><p class="phead__sub">${t.albums} albums, ${A.fmtN(t.songs)} songs, about ${A.fmtN(Math.round(t.hours))} hours of music.</p></div>
           <div class="row"><a class="btn btn--soft" href="#wishlist">Wishlist</a><button class="btn btn--ghost" type="button" data-report>${SVG.flag} Report a problem</button></div></header>
         <div class="bar"><div class="field">${SVG.search}<input id="libQ" type="search" autocomplete="off" placeholder="Find an album or artist" aria-label="Find an album or artist" value="${esc(lib.q)}"></div>
           <label class="selwrap"><span class="sr-only">Sort albums</span><select id="libSort">${SORTS.map(([k, l]) => `<option value="${k}" ${lib.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${SVG.chev}</label>
@@ -150,7 +150,7 @@
 
   /* ---------------------------------------------------------------- Album (paper) */
   A.pages.album = {
-    theme: 'paper',
+    theme: 'sunrise',
     title: (r) => db.album[r.params[0]]?.title || 'Album',
     render(main, r) {
       const a = db.album[r.params[0]];
@@ -170,7 +170,7 @@
         let lastPlay = a.last || 0; if (!A.live) { const L = S.listens; for (let i = L.ts.length - 1; i >= 0 && i > L.ts.length - 8000; i--) if (L.ti[i] >= 0 && db.tracks[L.ti[i]].album === a.key) { lastPlay = L.ts[i]; break; } }
         main.innerHTML = `<div class="page wrap">
           <div class="ahero"><div class="ahero__art">${A.art(a, 'cov')}</div>
-            <div><a class="ahero__by link" href="#person-${a.artistId}">${esc(a.artist)}</a><h1>${esc(a.title)}</h1>
+            <div>${A.hour()}<a class="ahero__by link" href="#person-${a.artistId}">${esc(a.artist)}</a><h1>${esc(a.title)}</h1>
               <div class="meta">${a.year ? `<span>${a.year}</span>` : ''}<span>${plural(tracks.length, 'song')}</span><span>${hm(a.len)}</span><span>${esc(a.format)}</span><span>${plural(a.plays, 'play')}</span>${lastPlay ? `<span>Last played ${A.when(lastPlay)}</span>` : ''}</div>
               <div class="acts"><a class="btn" href="#explore-${a.key}">${SVG.map} Find on the map</a><button class="btn btn--soft" type="button" data-report>${SVG.flag} Report a problem</button><button class="btn btn--bad" type="button" data-delete>${SVG.trash} Delete album</button></div>
               ${issues.length ? `<div class="alert"><p><b>Doctor found ${issues.length === 1 ? 'a problem' : issues.length + ' problems'}.</b> ${esc(A.doc.summary(a.key))}</p><a class="btn btn--sm" href="#doctor-album-${a.key}">Fix it</a></div>` : ''}
@@ -242,11 +242,11 @@
   };
   A.roleLine = roleLine;
   A.pages.people = {
-    theme: 'night', title: 'People',
+    theme: 'blue', title: 'People',
     render(main) {
       const count = (k) => (k === 'all' ? db.whoList.length : db.whoList.filter((w) => (k === 'artist' ? w.kind !== 'person' : w.family === k || (w.creditRoles && Object.keys(w.creditRoles).some((r) => S.ROLE_FAMILY[r] === k)))).length);
       main.innerHTML = `<div class="page wrap">
-        <header class="phead"><div><h1>People</h1><p class="phead__sub">Every artist in the library and everyone credited on the records: producers, engineers, writers and players.</p></div>
+        <header class="phead"><div>${A.hour()}<h1>People</h1><p class="phead__sub">Every artist in the library and everyone credited on the records: producers, engineers, writers and players.</p></div>
           <a class="btn btn--soft" href="#connections">${SVG.orbit} Open the connections map</a></header>
         <div class="bar"><div class="field">${SVG.search}<input id="pplQ" type="search" autocomplete="off" placeholder="Search for someone" aria-label="Search for someone" value="${esc(ppl.q)}"></div>
           <div class="chips" role="group" aria-label="Role">${ROLES.map(([k, l]) => `<button class="chip" type="button" data-role="${k}" aria-pressed="${ppl.role === k}">${l} <b>${count(k)}</b></button>`).join('')}</div></div>
@@ -266,7 +266,7 @@
 
   /* ---------------------------------------------------------------- Person (night) */
   A.pages.person = {
-    theme: 'night',
+    theme: 'blue',
     title: (r) => db.who[r.params[0]]?.name || 'Person',
     render(main, r) {
       const w = db.who[r.params[0]];
@@ -278,7 +278,7 @@
       const topSongs = w.kind !== 'person' ? db.tracks.filter((t) => t.artistId === w.id).sort((a, b) => b.plays - a.plays).slice(0, 5) : [];
       const maxP = Math.max(1, ...topSongs.map((t) => t.plays));
       main.innerHTML = `<div class="page wrap">
-        <div class="phero">${A.face(w)}<div><h1>${esc(w.name)}</h1><p class="phero__roles">${esc(roleLine(w))}</p>
+        <div class="phero">${A.face(w)}<div>${A.hour()}<h1>${esc(w.name)}</h1><p class="phero__roles">${esc(roleLine(w))}</p>
           <div class="nums"><div><b>${albums.length}</b><span>${albums.length === 1 ? 'album' : 'albums'}</span></div><div><b>${A.fmtN(w.tracks)}</b><span>songs</span></div><div><b>${A.fmtN(plays)}</b><span>plays of those albums</span></div><div><b>${nb.length}</b><span>${nb.length === 1 ? 'person' : 'people'} they worked with</span></div></div>
           <div class="acts"><a class="btn" href="#connections-${w.id}">${SVG.orbit} See their connections</a>${w.kind !== 'person' ? `<a class="btn btn--soft" href="#explore-${w.id}">${SVG.map} Find on the map</a>` : ''}</div></div></div>
         ${topSongs.length ? `<section class="sec"><div class="sec__head"><h2>Most played</h2></div><ol class="bars" role="list">${topSongs.map((t, i) => `<li><span class="bars__n">${i + 1}</span><a class="bars__b" href="#album-${t.album}" style="--w:${(t.plays / maxP) * 100}%;--c:${db.fam(t.fam)[1]}">${A.coverImg(db.album[t.album])}<span>${esc(t.title)} <small>· ${esc(db.album[t.album].title)}</small></span></a><span class="bars__v">${t.plays}</span></li>`).join('')}</ol></section>` : ''}
@@ -290,10 +290,10 @@
 
   /* ---------------------------------------------------------------- Wishlist (night) */
   A.pages.wishlist = {
-    theme: 'night', title: 'Wishlist',
+    theme: 'small', title: 'Wishlist',
     render(main) {
       main.innerHTML = `<div class="page wrap">
-        <header class="phead"><div><h1>Wishlist</h1><p class="phead__sub" id="wlSub"></p><p class="phead__sub wl__dcnote" id="wlDc" hidden></p></div>
+        <header class="phead"><div>${A.hour()}<h1>Wishlist</h1><p class="phead__sub" id="wlSub"></p><p class="phead__sub wl__dcnote" id="wlDc" hidden></p></div>
           <button class="btn btn--soft" type="button" id="wlCopy">${SVG.copy} Copy the list for slskd</button></header>
         <section class="wish wish--page" id="wlAdd"><label class="label" for="wlQ" style="display:block;margin-bottom:12px">Add an album</label>
           <div class="field field--xl pulse">${SVG.plus}<input id="wlQ" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Type an album or an artist" aria-label="Add to the wishlist: an album or an artist" role="combobox" aria-expanded="false" aria-controls="wlRes" aria-autocomplete="list"></div>
