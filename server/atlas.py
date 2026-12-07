@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.10"
+VERSION = "0.6.11"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -1137,7 +1137,7 @@ def save_settings(s):
 
 WANTS_LOCK = threading.Lock()
 WANT_KINDS = ("album", "song")
-WANT_SOURCES = {"discography", "top-songs", "stats", "wishlist", "doctor", "intake", "manual", "musicbrainz"}
+WANT_SOURCES = {"discography", "top-songs", "stats", "wishlist", "doctor", "intake", "manual", "musicbrainz", "playlists"}
 WANT_FIELDS = {"artist": 200, "title": 300, "album": 300, "type": 12, "why": 12, "year": 4, "mbid": 36, "note": 500, "ref": 120}
 _have_cache = {"mtime": None, "idx": None}
 
@@ -1218,8 +1218,8 @@ def wants_view():
     return {"items": out, "count": sum(1 for w in out if not w["have"]), "deepcrate": dc}
 
 
-def wants_add(body):
-    """Add one album or song. Returns (item, already_there)."""
+def want_item(body):
+    """A wishlist item from a request body, checked and trimmed. Raises ValueError."""
     kind = text(body.get("kind")).strip().lower()
     if kind not in WANT_KINDS:
         raise ValueError("kind must be album or song")
@@ -1246,6 +1246,46 @@ def wants_add(body):
         w.pop("ref")
     src = text(body.get("source")).strip().lower()
     w["source"] = src if src in WANT_SOURCES else "manual"
+    return w
+
+
+def new_want(w, key):
+    w["id"] = hashlib.sha1(("%s|%s" % (key, time.time())).encode("utf-8")).hexdigest()[:12]
+    w["added"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    w["status"] = "wanted"
+    return w
+
+
+def wants_add_many(bodies):
+    """Add many songs or albums in one go (a playlist's missing songs). Anything already on the list is left as it
+    is. Returns (the new items, how many were there already, how many didn't fit under the 5,000 cap)."""
+    with WANTS_LOCK:
+        items = load_wants(strict=True)
+        have = {want_key(w["kind"], w["artist"], w["title"]) for w in items}
+        new, already, full = [], 0, 0
+        for body in bodies:
+            try:
+                w = want_item(body)
+            except ValueError:
+                continue
+            key = want_key(w["kind"], w["artist"], w["title"])
+            if key in have:
+                already += 1
+                continue
+            if len(items) + len(new) >= 5000:
+                full += 1
+                continue
+            have.add(key)
+            new.append(new_want(w, key))
+        if new:
+            save_wants(items + new)
+    return new, already, full
+
+
+def wants_add(body):
+    """Add one album or song. Returns (item, already_there)."""
+    w = want_item(body)
+    kind = w["kind"]
     key = want_key(kind, w["artist"], w["title"])
     with WANTS_LOCK:
         items = load_wants(strict=True)
@@ -1272,10 +1312,7 @@ def wants_add(body):
                 return old, True
         if len(items) >= 5000:
             raise ValueError("the wishlist is full (5,000 items)")
-        w["id"] = hashlib.sha1(("%s|%s" % (key, time.time())).encode("utf-8")).hexdigest()[:12]
-        w["added"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        w["status"] = "wanted"
-        items.append(w)
+        items.append(new_want(w, key))
         save_wants(items)
     return w, False
 
@@ -1285,11 +1322,12 @@ def wants_remove(body):
     (Doctor's "It's fine"). deepcrate hears about it on the next pass: its entry goes, and a download still working on
     the item stops."""
     wid, key, ref = text(body.get("id")).strip(), None, text(body.get("ref")).strip()
+    ids = {text(x) for x in (body.get("ids") or []) if x} if isinstance(body.get("ids"), list) else set()
     if not wid and body.get("kind"):
         key = want_key(text(body.get("kind")).lower(), body.get("artist"), body.get("title"))
 
     def hit(w):
-        return bool((wid and w.get("id") == wid) or (key and want_key(w["kind"], w["artist"], w["title"]) == key)
+        return bool((wid and w.get("id") == wid) or w.get("id") in ids or (key and want_key(w["kind"], w["artist"], w["title"]) == key)
                     or (ref and w.get("why") == "replace" and w.get("ref") == ref))
 
     with WANTS_LOCK:
@@ -1306,6 +1344,111 @@ def wants_remove(body):
     if gone:
         DC_KICK.set()
     return len(gone)
+
+
+# ---------------------------------------------------------------- imported playlists (0.6.11)
+# tools/apple_import.py (and the like) writes atlas/playlists/<source>.json: {"source", "playlists": [{"id", "name",
+# "kind", "added", "modified", "items": [{"artist", "title", "album", "year", "length"}]}]}. Each song's state is
+# worked out on every look, so a playlist fills in as its songs arrive: in the library, on the wishlist, or missing.
+
+PLAYLISTS_DIR = os.path.join(HOME, "playlists")
+_pl_cache = {"sig": None, "lists": []}
+_pl_loose = {"mtime": None, "idx": {}}
+
+
+def loose_title(s):
+    """A title without anything in brackets or after " - ", "+" as "and" (as tools/spotify_import.py matches)."""
+    s = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", text(s)).replace("+", " and ")
+    return fold(re.sub(r"\s+-\s+.*$", "", s))
+
+
+def no_the(f):
+    return f[3:] if f.startswith("the") and len(f) > 6 else f
+
+
+def song_in_library(artist, title, idx):
+    """The track key of a library song with this artist and title (the wishlist's match, then a looser one)."""
+    if not idx:
+        return None
+    k = idx["at"].get(fold(artist) + "|" + norm_title(title))
+    if k:
+        return k
+    if _pl_loose["mtime"] != _have_cache["mtime"]:
+        lo = {}
+        for tk, t in (idx.get("t") or {}).items():
+            lo.setdefault(no_the(fold(t[1])) + "|" + loose_title(t[0]), tk)
+        _pl_loose.update(mtime=_have_cache["mtime"], idx=lo)
+    return _pl_loose["idx"].get(no_the(fold(artist)) + "|" + loose_title(title))
+
+
+def playlists_load():
+    try:
+        names = sorted(n for n in os.listdir(PLAYLISTS_DIR) if n.endswith(".json"))
+        sig = tuple((n, os.path.getmtime(os.path.join(PLAYLISTS_DIR, n))) for n in names)
+    except OSError:
+        return []
+    if _pl_cache["sig"] != sig:
+        out = []
+        for n in names:
+            d = load_json(os.path.join(PLAYLISTS_DIR, n), {}) or {}
+            for p in (d.get("playlists") if isinstance(d, dict) else None) or []:
+                if isinstance(p, dict) and p.get("id") and isinstance(p.get("items"), list):
+                    out.append(dict(p, id=text(p["id"]), source=text(p.get("source") or d.get("source"))))
+        _pl_cache.update(sig=sig, lists=out)
+    return _pl_cache["lists"]
+
+
+def playlist_rows(p, idx, wanted):
+    rows = []
+    for it in p["items"]:
+        if not isinstance(it, dict):
+            continue
+        artist, title, album = text(it.get("artist")), text(it.get("title")), text(it.get("album"))
+        k = song_in_library(artist, title, idx)
+        t = (idx or {}).get("t", {}).get(k) if k else None
+        if k:
+            state = "have"
+        elif want_key("song", artist, title) in wanted or (album and want_key("album", artist, album) in wanted):
+            state = "wanted"
+        else:
+            state = "missing"
+        rows.append({"artist": artist, "title": title, "album": album, "year": text(it.get("year")),
+                     "length": it.get("length") or 0, "state": state, "track": k, "albumKey": t[4] if t else None})
+    return rows
+
+
+def playlists_view(pid=None):
+    """All playlists with counts, or one (pid) with its songs. None if pid isn't there."""
+    idx = have_index()
+    wanted = {want_key(w["kind"], w["artist"], w["title"]) for w in load_wants()}
+    out = []
+    for p in playlists_load():
+        if pid and p["id"] != pid:
+            continue
+        rows = playlist_rows(p, idx, wanted)
+        v = {k: p.get(k) for k in ("id", "name", "source", "kind", "added", "modified")}
+        v.update(n=len(rows), have=sum(1 for r in rows if r["state"] == "have"),
+                 wanted=sum(1 for r in rows if r["state"] == "wanted"), missing=sum(1 for r in rows if r["state"] == "missing"),
+                 covers=list(dict.fromkeys(r["albumKey"] for r in rows if r["albumKey"]))[:4])
+        if pid:
+            v["items"] = rows
+            return v
+        out.append(v)
+    return None if pid else {"playlists": out, "built": bool(idx)}
+
+
+def playlist_wish(pid):
+    """Put every missing song of a playlist on the wishlist. Returns what was added, for the toast and its Undo."""
+    p = playlists_view(pid)
+    if not p:
+        raise ValueError("That playlist isn't there any more.")
+    note = "From your %s playlist “%s”" % (p["source"] or "imported", p["name"])
+    todo = [{"kind": "song", "artist": r["artist"], "title": r["title"], "album": r["album"], "year": r["year"],
+             "source": "playlists", "note": note} for r in p["items"] if r["state"] == "missing" and r["artist"] and r["title"]]
+    new, already, full = wants_add_many(todo)
+    if new:
+        DC_KICK.set()
+    return {"ok": True, "added": len(new), "ids": [w["id"] for w in new], "already": already, "full": full}
 
 
 # ---------------------------------------------------------------- lineage for the Connections tree (0.6.5)
@@ -3220,6 +3363,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps({"listenbrainz": settings().get("listenbrainz") or ""}))
             if path == "/api/wants":
                 return self.send(200, json.dumps(wants_view(), ensure_ascii=False))
+            if path == "/api/playlists":
+                return self.send(200, json.dumps(playlists_view(), ensure_ascii=False))
+            if path.startswith("/api/playlists/"):
+                one = playlists_view(urllib.parse.unquote(path[len("/api/playlists/"):]))
+                return self.send(200 if one else 404, json.dumps(one or {"error": "That playlist isn't there."}, ensure_ascii=False))
             if path == "/api/preview":
                 return self.preview((q.get("id") or [""])[0])
             if path == "/api/lyrics" or path.startswith("/api/lyrics/"):
@@ -3273,6 +3421,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.save_settings()
         if path == "/api/wants":
             return self.save_wants()
+        if path == "/api/playlists":
+            return self.playlist_action()
         if path == "/api/rebuild":
             if STATUS.get("state") == "building":
                 return self.send(409, '{"ok":false,"reason":"already building"}')
@@ -3312,6 +3462,29 @@ class Handler(BaseHTTPRequestHandler):
             log("wants: couldn't save", e)
             return self.send(500, json.dumps({"error": "Couldn't save the wishlist file."}))
         return self.send(400, '{"error":"action must be add, remove or retry"}')
+
+    def playlist_action(self):
+        """wish: a playlist's missing songs onto the wishlist. unwish: take those back off (the toast's Undo)."""
+        try:
+            n = min(int(self.headers.get("Content-Length") or 0), 262144)
+            body = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError
+        except (ValueError, OSError):
+            return self.send(400, '{"error":"bad request"}')
+        action = text(body.get("action")).strip().lower()
+        try:
+            if action == "wish":
+                return self.send(200, json.dumps(playlist_wish(text(body.get("id"))), ensure_ascii=False))
+            if action == "unwish":
+                ids = [text(x) for x in body.get("ids") or []][:5000] if isinstance(body.get("ids"), list) else []
+                return self.send(200, json.dumps({"ok": True, "removed": wants_remove({"ids": ids}) if ids else 0}))
+        except ValueError as e:
+            return self.send(400, json.dumps({"error": str(e)}))
+        except OSError as e:
+            log("playlists: couldn't save the wishlist", e)
+            return self.send(500, json.dumps({"error": "Couldn't save the wishlist file."}))
+        return self.send(400, '{"error":"action must be wish or unwish"}')
 
     def save_settings(self):
         """Set (or clear) the ListenBrainz username the Stats page reads."""

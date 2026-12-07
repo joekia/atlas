@@ -78,5 +78,21 @@
     return j;
   }
 
-  A.api = { live, doctor, wants, search, discography, refreshDoctor, errText };
+  /* Imported playlists (atlas/playlists/), each song in the library, on the wishlist or missing: all of them, or one by id. */
+  async function playlists(id) {
+    const r = await fetch('api/playlists' + (id ? '/' + encodeURIComponent(id) : ''), { credentials: 'same-origin' });
+    const j = await json(r);
+    if (r.status === 404) throw new Error('That playlist isn’t there any more.');
+    if (!r.ok || j.error) throw new Error(j.error || `Atlas answered ${r.status}`);
+    return j;
+  }
+  /* {action: 'wish', id}: a playlist's missing songs onto the wishlist; {action: 'unwish', ids}: its Undo. */
+  async function playlistAction(body) {
+    const r = await fetch('api/playlists', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await json(r);
+    if (!r.ok || j.error) throw new Error(j.error || `Atlas answered ${r.status}`);
+    return j;
+  }
+
+  A.api = { live, doctor, wants, search, discography, playlists, playlistAction, refreshDoctor, errText };
 })();

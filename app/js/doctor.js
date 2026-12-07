@@ -62,7 +62,7 @@
   };
   // Where a wishlist item's download stands (Atlas's wishlist sends the words; {when} is filled in here).
   A.dlText = (d) => String(d.label || '').replace('{when}', d.at ? A.when(d.at) : '').trim();
-  A.wantLabel = (w) => ({ manual: 'Added by you', discography: 'From the discography', stats: 'From your listening', 'top-songs': 'From top songs', doctor: 'Clean copy from Doctor', musicbrainz: 'From MusicBrainz' }[w.source] || 'Added by you');
+  A.wantLabel = (w) => ({ manual: 'Added by you', discography: 'From the discography', stats: 'From your listening', 'top-songs': 'From top songs', doctor: 'Clean copy from Doctor', musicbrainz: 'From MusicBrainz', playlists: 'From a playlist' }[w.source] || 'Added by you');
 
   /* ---------------------------------------------------------------- the problem model */
   const done = new Set();         // resolved issue ids

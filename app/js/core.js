@@ -226,6 +226,7 @@
     [/^(?:home)?$/, 'home'], [/^explore(?:-([\w-]+))?$/, 'explore'], [/^library$/, 'library'], [/^album-([\w-]+)$/, 'album'],
     [/^people$/, 'people'], [/^person-([\w-]+)$/, 'person'], [/^connections(?:-([\w-]+))?$/, 'connections'],
     [/^wishlist$/, 'wishlist'], [/^doctor(?:-([a-z]+))?(?:-([\w-]+))?$/, 'doctor'], [/^stats$/, 'stats'], [/^inbox(?:-([\w-]+))?$/, 'inbox'],
+    [/^playlists$/, 'playlists'], [/^playlist-([\w-]+)$/, 'playlist'],
   ];
   let current = null, ctx = null, cleanup = null, busy = false, firstLoad = true;
   const main = () => $('#main');
@@ -247,7 +248,7 @@
     });
     document.title = (page.title ? (typeof page.title === 'function' ? page.title(r) : page.title) + ' · ' : '') + 'Atlas';
     document.documentElement.dataset.page = r.name;
-    $$('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', a.dataset.nav === r.name || (r.name === 'album' && a.dataset.nav === 'library') || (r.name === 'person' && a.dataset.nav === 'people')));
+    $$('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', a.dataset.nav === r.name || (r.name === 'album' && a.dataset.nav === 'library') || (r.name === 'person' && a.dataset.nav === 'people') || (r.name === 'playlist' && a.dataset.nav === 'playlists')));
     A.menuVisible(r.name !== 'home');
     requestAnimationFrame(() => ScrollTrigger.refresh());
   }
@@ -315,6 +316,7 @@
     ['people', 'People', '#people', 'Artists and credits'],
     ['connections', 'Connections', '#connections', 'Who worked with whom'],
     ['wishlist', 'Wishlist', '#wishlist', 'What you want next'],
+    ['playlists', 'Playlists', '#playlists', 'Your Apple Music playlists'],
     ['doctor', 'Doctor', '#doctor', 'Fix what’s broken'],
     ['stats', 'Stats', '#stats', 'Your listening'],
   ];
@@ -333,7 +335,7 @@
     if (id === 'inbox') return S.inboxCount != null ? `<span class="tile__num small">${A.fmtN(S.inboxCount)}</span>` : (A.live ? '' : '<span class="tile__num small">5</span>');
     return '';
   }
-  const navOf = (name) => ({ album: 'library', person: 'people' }[name] || name);
+  const navOf = (name) => ({ album: 'library', person: 'people', playlist: 'playlists' }[name] || name);
   function buildMenu() {
     const nav = $('#menu');
     nav.innerHTML = `<div class="menu__panel" data-lenis-prevent>

@@ -9,7 +9,8 @@
 5. Doctor's pick between duplicate albums (tests/test_dupes.py), Doctor's "It's fine" (tests/test_fine.py), the
    wishlist's deepcrate hand-off against a fake deepcrate (tests/test_wishlist.py), downloads stuck in slskd's
    complete folder (tests/test_stuck.py), Atlas building again after the library changes (tests/test_rebuild.py),
-   and the animated cover script finding Apple Music's token (tests/test_amtoken.py).
+   the animated cover script finding Apple Music's token (tests/test_amtoken.py), and the Playlists page's song states
+   and mass wishlist (tests/test_playlists.py).
 6. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
 """
 import glob
@@ -99,7 +100,8 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("The wishlist follows each download (fake deepcrate)", "test_wishlist.py"),
                     ("Downloads stuck in slskd's complete folder", "test_stuck.py"),
                     ("Atlas builds again after the library changes", "test_rebuild.py"),
-                    ("The animated cover script finds Apple Music's token", "test_amtoken.py")):
+                    ("The animated cover script finds Apple Music's token", "test_amtoken.py"),
+                    ("Playlists: what's in the library, and the mass wishlist", "test_playlists.py")):
     step(title)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", test)], cwd=ROOT)
     bad += 1 if r.returncode else 0
