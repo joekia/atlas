@@ -47,5 +47,5 @@ Brief: Joey's english-titles brief, "Decided (Joey, Dec 7)": show foreign titles
 - Preview over the whole library: one album. Written: 醜奴兒 (The Servile) and 11 song names (track 1 is "Intro").
   Navidrome after a rescan: "醜奴兒 (The Servile)", "醜 (Grisly Me)", found by searching "Servile" or "Wayfarer";
   same album ID, its 26 plays kept, no missing tracks.
-- engtitles2: app 0.6.24, the sheet's song list on a phone (header wraps, song names not in capitals).
+- engtitles3 (engtitles2 was built, not installed): app 0.6.24, the sheet's song list on a phone (header wraps, song names not in capitals).
 - Everything else (the other 15 albums, 126 songs) has no English names on MusicBrainz: Rename sheet.

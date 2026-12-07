@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "engtitles1",
+  "release": "engtitles3",
   "installed": "2026-12-07",
   "versions": {
     "atlas_server": "0.6.15",
-    "atlas_app": "0.6.23",
+    "atlas_app": "0.6.24",
     "doctor": "2.16",
     "inbox": "2.8.4",
     "intake": "2.5"
@@ -19,7 +19,7 @@
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
     "plugins/engtitles.py": "2f49f96b0f2d58c969bdff4d6e695d1a354c6fd79d982fd515874a282239d8f2"
   },
-  "app": "023bdcf30a053d275db4132823a90108d30fdc3229e51e8324edf14b8552d17b",
+  "app": "5bfb25542cd938f109d4ad695d7881c3332246b338ff646d364917400392fb37",
   "history": [
     {
       "release": "doctor-2.0",
@@ -268,6 +268,14 @@
       "commit": "333501c01b4cacfd888119b7d46c4bfd3e1e3c33",
       "sha256": "0cedd24ac242793fb1cd6891a3e9d6688b98b15497cb318547f6bf71f58af3a4",
       "note": "English names next to foreign titles: engtitles plugin, Doctor 2.16 (album_english), Atlas 0.6.15, app 0.6.23 (Rename sheet)."
+    },
+    {
+      "release": "engtitles3",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "ad2faabebc2e06d9b4fd2c5312ee725651f73d8b",
+      "sha256": "992aa4df335efa48760abfc85bf37d2098f0fcda857c56d3de5bb6379e228cc6",
+      "note": "app 0.6.24: English names sheet on a phone (song list header, song names not in capitals); README fingerprint."
     }
   ]
 }
