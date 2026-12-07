@@ -1,4 +1,4 @@
-# hovers1 and jury1: fixes from the Dec 7 jury review (Dec 7, 2026)
+# hovers1, jury1 and jury2: fixes from the Dec 7 jury review (Dec 7, 2026)
 
 ## What Joey asked
 
@@ -40,3 +40,28 @@ Live after installing: `/api/lib` 196 KB gzipped (was 1.82 MB), `/api/listens` 1
 304 to its ETag. atlas.css goes out at 20 KB instead of 102 KB.
 
 Undo: `sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-jury1.sh` (then `rollback-hovers1.sh` for the hovers).
+
+## jury2 (app 0.6.20)
+
+Re-running the review's capture script after jury1 showed a new problem. Inner pages drew sooner, but on the throttled
+phone their covers finished later, because the 1.3 MB of listens downloaded at the same time. Now only a link to Home
+or Stats asks for the listens straight away. Any other page asks once the covers on screen are in (or after 8 s), and
+`window.ATLAS_LISTENS` is a getter, so Home or Stats ask for them on first use.
+
+Phone timings from the review's script (4x CPU, slow 4G, cold cache, so no 304s), in ms:
+
+| Page | Dec 7: load / settled | jury2: load / LCP (element) / settled |
+|---|---|---|
+| Library | 2236 / 4189 | 1514 / 4656 (cover) / 5451 |
+| Album | 2251 / 4205 | 1550 / 3928 (cover) / 4064 |
+| Doctor | 2235 / 4197 | 1501 / 3016 (text) / 3427 |
+| Stats | 2221 / 4181 | 1522 / 960 (h1) / 3428 |
+| Playlists | 2243 / 4197 | 1544 / 972 (h1) / 6473 (126 cards of covers) |
+| Wishlist | 2294 / 4256 | 1564 / 3484 (text) / 4421 |
+
+Dec 7's "settled" was the moment the home splash stopped changing. At that point the phone still showed "Loading your
+library…" (`.jury/…/phone-before-after.png`). Dec 7's LCP (1.8 s) was that loading text, not the page.
+
+On every page measured: serious axe issues 0 (Wishlist had 1 rule with 62 nodes), colour-only hovers 0 (2 to 4 per
+page), unreacting hovers 0, 404 page has a title and lang. The album "stuck" flag stays: three "Lyrics" buttons in a row,
+which the script compares by visible text.
