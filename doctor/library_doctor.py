@@ -452,7 +452,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.15"
+DOCTOR_VERSION = "2.16"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1479,6 +1479,35 @@ def album_rename(aid, title=None, disambig=None):
     return msg, after
 
 
+def album_english(aid, english=None, tracks=None):
+    """Atlas's English names (2.16): the album's (albumversion) and its songs' (subtitle), which Navidrome shows in
+    brackets after the title, "ラブソング (Love Song)". The beets helper writes just those tags; the title and the folder
+    stay. tracks: {beets item id: name}; an empty name takes it off. Returns (message, {"english", "tracks":
+    {"t<item id>": name}} as beets now has them, or None)."""
+    if not LIB.get_album(aid):
+        return "That album isn't in beets any more.", None
+    args = ["english", str(aid)] + ([f"--english={english}"] if english is not None else [])
+    for k, v in sorted((tracks or {}).items(), key=lambda kv: str(kv[0])):
+        iid = str(k).lstrip("t")
+        if not iid.isdigit():
+            return "Couldn't save the English names: Atlas sent a song beets doesn't know.", None
+        args.append(f"--track={iid}={v if v is not None else ''}")
+    out = inbox.helper(args, 300)
+    if not out.get("ok"):
+        err = str(out.get("error") or "beets stopped without an answer.")
+        return (err if err.startswith("That album isn't") else f"Couldn't save the English names: {err}"), None
+    after = {"english": out["after"]["english"], "tracks": {"t" + k: v for k, v in out["after"]["tracks"].items()}}
+    if not out.get("changed"):
+        return "Nothing to change.", after
+    nd_rescan_async()
+    atlas_rebuild()
+    msg = "English names saved. Narjo and Feishin show them after Navidrome's rescan."
+    if out.get("unwritten"):
+        n = len(out["unwritten"])
+        msg += f" beets couldn't write them into {n} file{'s' if n != 1 else ''}, so other apps won't show them there."
+    return msg, after
+
+
 def atlas_rebuild():
     """Ask Atlas to rebuild now rather than when it next notices beets changed. Best effort, in the background."""
     def go():
@@ -2186,6 +2215,8 @@ def do_action(f):
         return beets_run(f["aid"], f.get("cmd", ""), apply=op == "beets_apply")
     if op == "album_rename":
         return album_rename(int(f.get("aid") or 0), f.get("title"), f.get("disambig"))[0]
+    if op == "album_english":
+        return album_english(int(f.get("aid") or 0), f.get("english"), f.get("tracks"))[0]
     if op == "nd_rescan":
         if not nd_on():
             return "Navidrome login isn't set up."
@@ -3326,6 +3357,9 @@ class Handler(BaseHTTPRequestHandler):
                     undo = {"op": "unignore", "keys": keys} if keys else None
                 elif op == "album_rename":
                     msg, after = album_rename(int(f.get("aid") or 0), f.get("title"), f.get("disambig"))
+                    extra = {"album": after} if after else {}
+                elif op == "album_english":
+                    msg, after = album_english(int(f.get("aid") or 0), f.get("english"), f.get("tracks"))
                     extra = {"album": after} if after else {}
                 else:
                     msg = do_action(f)

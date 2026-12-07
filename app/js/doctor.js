@@ -272,7 +272,7 @@
         const inp = slot.querySelector('#repFind'), res = slot.querySelector('#repRes');
         const list = () => {
           const q = A.fold(inp.value.trim());
-          const hits = (q ? db.albums.filter((a) => A.fold(a.title + ' ' + a.artist).includes(q)) : db.albums.slice().sort((a, b) => b.added - a.added)).slice(0, 6);
+          const hits = (q ? db.albums.filter((a) => A.fold(a.title + ' ' + a.artist + ' ' + (a.en || '')).includes(q)) : db.albums.slice().sort((a, b) => b.added - a.added)).slice(0, 6);
           res.innerHTML = hits.map((a) => `<button type="button" class="mbrow" data-k="${a.key}">${A.art(a)}<span class="mbrow__t"><b>${esc(a.title)}</b><span>${esc(a.artist)}${A.yr(a.year)}</span></span></button>`).join('');
         };
         inp.oninput = list; list();

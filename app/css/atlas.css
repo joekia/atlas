@@ -1058,3 +1058,19 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .form__note { padding: 14px 18px; border-radius: var(--r-m); background: color-mix(in srgb, var(--warn) 10%, var(--card)); border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent); }
 .form__err { color: var(--bad); font-weight: 600; }
 .form[aria-busy='true'] .field { opacity: .6; }
+
+/* ------------------------------------------------------------------ 0.6.23: English names */
+.ahero__en { margin-top: 10px; font-size: 1.5rem; font-weight: 500; text-wrap: balance; }
+.ahero__en + .ahero__dis { margin-top: 6px; }
+.trk__en { margin-left: 10px; color: var(--muted); }
+.trk__en::before { content: '('; } .trk__en::after { content: ')'; }
+.form__songs { border: 1px solid var(--line2); border-radius: var(--r-m); padding: 0 18px; }
+.form__songs > summary { min-height: 52px; display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; list-style: none; }
+.form__songs > summary::-webkit-details-marker { display: none; }
+.form__songs > summary::after { content: ''; margin-left: auto; width: 9px; height: 9px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-3px); transition: transform .25s var(--ease-out); }
+.form__songs[open] > summary::after { transform: rotate(-135deg) translateY(-3px); }
+.form__songs > summary .muted { font-weight: 400; }
+.form__songs > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+.form__list { display: grid; gap: 14px; padding: 4px 0 20px; }
+.form__list .label { display: flex; gap: 10px; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .form__songs > summary::after { transition: none; } }

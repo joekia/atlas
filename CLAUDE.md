@@ -112,5 +112,14 @@ the normal way from then on.
   them; if that's missed, Doctor deletes the old set itself when a fresh one appears. A mix renamed by hand is left
   alone. `DOCTOR_MOOD_NAMES=0` turns it off. An AudioMuse update that rebuilds `task_status` drops the grant: the
   endpoint then says `running: null` and Doctor falls back to swapping after the refresh.
+- English names for foreign titles (Joey, Dec 7): "original (English)" in clients, never by changing `$album` or
+  `$title` (beets would move folders; animated covers break with a suffix). The album's goes in `albumversion`, a
+  song's in `subtitle`; Navidrome appends both in brackets (AppendAlbumVersion/AppendSubtitle, on by default).
+  `albumversion` wins over the MusicBrainz album comment (albumdisambig) in clients, but albumdisambig stays in beets
+  and in folder names. `plugins/engtitles.py` fills them from MusicBrainz pseudo-releases (on import, or
+  `beet engtitles -p`); everything else is typed in Atlas's Rename sheet. Not mbpseudo: it can't run next to the
+  musicbrainz plugin, takes any Latin-script pseudo-release (romaji too), and skips ones with no script set. Not
+  `import.languages: en` either: it swaps artist names for English aliases on import, which renames folders.
+  An English name on an album without a MusicBrainz ID changes its Navidrome ID (albumversion is in PID.Album).
 - The wishlist follows a download after deepcrate by reading Doctor's `intake.json` and `inbox/history.json` and
   looking in `/music/review` (all read-only from Atlas). Change those formats and `dc_follow` has to follow.

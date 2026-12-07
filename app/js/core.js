@@ -75,8 +75,10 @@
     const score = (s) => { const f = A.fold(s); return f.startsWith(t) ? 3 : f.includes(' ' + t) ? 2 : f.includes(t) ? 1 : 0; };
     const out = [];
     for (const w of db.whoList) { const s = score(w.name); if (s) out.push({ s: s + 0.4, w: w.tracks, kind: w.kind === 'person' ? w.role : 'Artist', title: w.name, href: '#person-' + w.id, who: w }); }
-    for (const a of S.albums) { const s = Math.max(score(a.title), score(a.artist) * 0.6); if (s) out.push({ s, w: a.plays, kind: 'Album', title: a.title, sub: a.artist, href: '#album-' + a.key, album: a }); }
-    for (const tr of S.tracks) { const s = score(tr.title); if (s >= 2) out.push({ s: s - 0.6, w: tr.plays, kind: 'Song', title: tr.title, sub: tr.artist, href: '#album-' + tr.album, album: db.album[tr.album] }); }
+    // an English name (0.6.23) finds the album or song too, and shows in brackets like Narjo and Feishin show it
+    const named = (x) => (x.en ? `${x.title} (${x.en})` : x.title);
+    for (const a of S.albums) { const s = Math.max(score(a.title), a.en ? score(a.en) : 0, score(a.artist) * 0.6); if (s) out.push({ s, w: a.plays, kind: 'Album', title: named(a), sub: a.artist, href: '#album-' + a.key, album: a }); }
+    for (const tr of S.tracks) { const s = Math.max(score(tr.title), tr.en ? score(tr.en) : 0); if (s >= 2) out.push({ s: s - 0.6, w: tr.plays, kind: 'Song', title: named(tr), sub: tr.artist, href: '#album-' + tr.album, album: db.album[tr.album] }); }
     return out.sort((a, b) => b.s - a.s || b.w - a.w).slice(0, limit);
   };
 

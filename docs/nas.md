@@ -39,7 +39,7 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   Secrets, never print them: `atlas/deepcrate.json`, `atlas/pg.txt`.
 - `library-doctor/`: Doctor's state (health, backlog, intake, ignore, lookups, history), `pylib-3.12/` (librosa,
   resampy, beautifulsoup4 for autobpm and lyrics), `backfill.json`.
-- `plugins/genrecap.py`, `config.yaml` (beets), `genres.txt`.
+- `plugins/genrecap.py`, `plugins/engtitles.py` (English names), `config.yaml` (beets), `genres.txt`.
 - `backups/<release>/`: what each release replaced. `repo-backups/<release>.bundle`: a copy of this repo per release.
 
 Music (`/music` = `/mnt/Main/media/Music`):

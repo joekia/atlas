@@ -39,7 +39,7 @@
     lib.albums.forEach((r, i) => {
       const a = { key: r[0], n: i + 1, title: r[1], artist: r[2], artistId: r[3] || 'ar-' + hash(r[2]).toString(36), year: r[4] || 0, fam: r[5] ?? 8,
         added: r[6] || 0, format: r[7] || '', cover: r[8] || null, mb: r[9] || '', credits: r[10] || [], accent: r[11] || '', type: r[12] || '',
-        nd: r[13] || '', last: r[14] || 0, dis: r[15] || '', tracks: [], plays: 0, len: 0 };
+        nd: r[13] || '', last: r[14] || 0, dis: r[15] || '', en: r[16] || '', tracks: [], plays: 0, len: 0 };
       albums.push(a); byAlbum[a.key] = a;
     });
     // songs without a spot on the sound map sit near their album, or near their genre's region of the sky
@@ -61,7 +61,7 @@
         }
       }
       const t = { key: r[0], title: r[1], album: a.key, artistId: r[3] || a.artistId, artist: r[4] || a.artist, n: r[5] || a.tracks.length + 1,
-        len: r[6] || 0, fam: a.fam, plays: r[7] || 0, bpm: r[8] || 0, year: a.year, disc: r[9] || 1, g };
+        len: r[6] || 0, fam: a.fam, plays: r[7] || 0, bpm: r[8] || 0, year: a.year, disc: r[9] || 1, g, en: r[11] || '' };
       tracks.push(t); a.tracks.push(t.key); a.plays += t.plays; a.len += t.len;
     }
     const artists = lib.artists.map((r) => ({ id: r[0], name: r[1], fam: r[2] ?? 8, tracks: r[3] || 0, plays: r[4] || 0, picture: r[5], albums: (r[6] || []).filter((k) => byAlbum[k]) }));

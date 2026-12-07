@@ -24,6 +24,10 @@ or a MusicBrainz hiccup can never take Doctor down:
   atlas_beets.py rename ALBUM_ID [--album=TITLE] [--disambig=TEXT]
       Atlas's Rename: a new title and/or disambiguation (albumdisambig) for an album. beets rewrites the tags and moves
       the folder to match, as `beet modify -a` would; the album's other files follow it.
+  atlas_beets.py english ALBUM_ID [--english=TEXT] [--track=ITEM_ID=TEXT ...]
+      Atlas's English names: the album's (albumversion) and its songs' (subtitle), which Navidrome shows in brackets
+      after the title. The title, the folder and the files' names stay as they are; only those two tags change. An
+      empty TEXT takes the name off. Needs plugins/engtitles.py in beets' pluginpath (switched on or not).
 
 The last line of stdout is one JSON object. Exit code 0 when it has "ok": true, 1 otherwise.
 """
@@ -679,6 +683,85 @@ def cmd_rename(a):
           "moved": new_dirs != old_dirs, "wrote": write, "unwritten": unwritten, "carried": carried, "left": left})
 
 
+def english_fields(config):
+    """Teach beets the English-name tags (plugins/engtitles.py's register_fields), loaded from beets' pluginpath when
+    the plugin isn't switched on in the config. False when the plugin file isn't there."""
+    from beets.library import Item
+    if "albumversion" in Item._media_fields:
+        return True
+    import importlib.util
+    dirs = config["pluginpath"].as_str_seq() if config["pluginpath"].exists() else []
+    for d in dirs + [os.path.join(os.environ.get("BEETSDIR", "/config/beets"), "plugins")]:
+        path = os.path.join(os.path.expanduser(d), "engtitles.py")
+        if os.path.isfile(path):
+            spec = importlib.util.spec_from_file_location("atlas_engtitles", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            mod.register_fields()
+            return "albumversion" in Item._media_fields
+    return False
+
+
+def cmd_english(a):
+    """English names for an album and its songs: albumversion on the album (and so on its tracks), subtitle on each
+    song, written into the files' tags. Nothing moves: neither is in the path format."""
+    config, lib = setup()
+    from beets import ui
+    if not english_fields(config):
+        fail("beets can't write English names yet: plugins/engtitles.py isn't installed.")
+    alb = lib.get_album(int(a.album_id))
+    if alb is None:
+        fail("That album isn't in the beets library any more.")
+    items = {i.id: i for i in alb.items()}
+    if not items:
+        fail("That album has no tracks in beets.")
+    before = {"english": text(alb.get("albumversion")) or "",
+              "tracks": {str(k): text(i.get("subtitle")) or "" for k, i in items.items()}}
+    new_album, new_tracks = None, {}
+    if a.english is not None:
+        v = one_line(a.english)[:300]
+        if v != before["english"]:
+            new_album = v
+    for spec in a.track or []:
+        iid, sep, v = spec.partition("=")
+        if not sep or not iid.strip().isdigit():
+            fail("Couldn't read the song name %r." % spec[:60])
+        if int(iid) not in items:
+            fail("Song %s isn't on this album." % iid)
+        v = one_line(v)[:300]
+        if v != before["tracks"][iid.strip()]:
+            new_tracks[int(iid)] = v
+    after = {"english": before["english"] if new_album is None else new_album,
+             "tracks": dict(before["tracks"], **{str(k): v for k, v in new_tracks.items()})}
+    if new_album is None and not new_tracks:
+        done({"ok": True, "changed": False, "before": before, "after": after})
+    touched = set(new_tracks)
+    with lib.transaction():
+        if new_album is not None:                    # on its tracks too (store inherits flexible fields)
+            if new_album:
+                alb["albumversion"] = new_album
+            elif "albumversion" in alb:
+                del alb["albumversion"]              # gone, not empty: later writes then leave the tag out
+            alb.store(inherit=True)
+            touched |= set(items)
+        for iid, v in new_tracks.items():
+            it = lib.get_item(iid)
+            it.subtitle = v
+            it.store()
+    unwritten = []
+    if ui.should_write():
+        for iid in sorted(touched):
+            it = lib.get_item(iid)
+            gone = {k: None for k in ("albumversion", "subtitle") if not (text(it.get(k)) or "")}
+            if not it.try_write(tags=gone or None):   # None takes an emptied name out of the file
+                unwritten.append(os.path.basename(text(it.path)))
+            else:
+                it.mtime = it.current_mtime()
+                it.store()
+    done({"ok": True, "changed": True, "before": before, "after": after, "wrote": ui.should_write(),
+          "unwritten": unwritten})
+
+
 def main():
     p = argparse.ArgumentParser(prog="atlas_beets.py")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -703,6 +786,10 @@ def main():
     n.add_argument("album_id")
     n.add_argument("--album")
     n.add_argument("--disambig")
+    e = sub.add_parser("english")
+    e.add_argument("album_id")
+    e.add_argument("--english")
+    e.add_argument("--track", action="append")
     sub.add_parser("check")
     b = sub.add_parser("backfill")
     b.add_argument("--no-bpm", action="store_true")
@@ -711,7 +798,7 @@ def main():
     a = p.parse_args()
     try:
         {"lookup": cmd_lookup, "import": cmd_import, "unimport": cmd_unimport, "readd": cmd_readd, "check": cmd_check,
-         "backfill": cmd_backfill, "rename": cmd_rename}[a.cmd](a)
+         "backfill": cmd_backfill, "rename": cmd_rename, "english": cmd_english}[a.cmd](a)
     except SystemExit:
         raise
     except Exception as ex:

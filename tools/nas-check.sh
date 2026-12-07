@@ -59,6 +59,9 @@ else
   echo "  beets in Doctor's image: rename an album and its disambiguation"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
     -v "$R/tests/beets/rename.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
+  echo "  beets in Doctor's image: English names (engtitles plugin, Atlas's editor)"
+  sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" -v "$R/plugins:/plugins:ro" \
+    -v "$R/tests/beets/english.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
   echo "  beets in Doctor's image: Inbox imports run beets' hooks with Doctor's Python, keep the animated cover"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
     -v "$R/tests/beets/inbox_import.sh:/check.sh:ro" "$DOC" /check.sh || bad=1

@@ -61,6 +61,11 @@
       "container": "doctor"
     },
     {
+      "src": "plugins/engtitles.py",
+      "dest": "plugins/engtitles.py",
+      "container": "doctor"
+    },
+    {
       "src": "scripts/animated_cover.py",
       "dest": "scripts/animated_cover.py",
       "container": "doctor"

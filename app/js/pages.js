@@ -92,7 +92,7 @@
       q.addEventListener('input', () => {
         const f = A.fold(q.value.trim());
         if (!f) { sky.setFilter(null); sub.textContent = allLine(); lastMatch = null; return; }
-        const m = (t) => A.fold(t.title + ' ' + t.artist + ' ' + db.album[t.album].title).includes(f);
+        const m = (t) => { const al = db.album[t.album]; return A.fold(t.title + ' ' + t.artist + ' ' + al.title + ' ' + (t.en || '') + ' ' + (al.en || '')).includes(f); };
         sky.setFilter(m); lastMatch = m;
         const n = db.tracks.filter(m).length;
         sub.textContent = n ? `${plural(n, 'song')} match “${q.value.trim()}”. Press Enter to fly there.` : `Nothing matches “${q.value.trim()}”`;
@@ -126,7 +126,7 @@
       let first = true;
       const paint = () => {
         const f = A.fold(lib.q.trim());
-        let list = db.albums.filter((a) => (lib.fam < 0 || a.fam === lib.fam) && (!f || A.fold(a.title + ' ' + a.artist).includes(f)));
+        let list = db.albums.filter((a) => (lib.fam < 0 || a.fam === lib.fam) && (!f || A.fold(a.title + ' ' + a.artist + ' ' + (a.en || '')).includes(f)));
         const by = { added: (a, b) => b.added - a.added, artist: (a, b) => a.artist.localeCompare(b.artist) || a.year - b.year, title: (a, b) => a.title.localeCompare(b.title), year: (a, b) => b.year - a.year, plays: (a, b) => b.plays - a.plays }[lib.sort];
         list = list.sort(by);
         count.textContent = list.length === db.albums.length ? '' : list.length ? `${plural(list.length, 'album')}` : '';
@@ -173,13 +173,13 @@
         let lastPlay = a.last || 0; if (!A.live) { const L = S.listens; for (let i = L.ts.length - 1; i >= 0 && i > L.ts.length - 8000; i--) if (L.ti[i] >= 0 && db.tracks[L.ti[i]].album === a.key) { lastPlay = L.ts[i]; break; } }
         main.innerHTML = `<div class="page wrap">
           <div class="ahero"><div class="ahero__art">${A.art(a, 'cov')}</div>
-            <div>${A.hour()}<a class="ahero__by link" href="#person-${a.artistId}">${esc(a.artist)}</a><h1>${esc(a.title)}</h1>${a.dis ? `<p class="ahero__dis">${esc(a.dis)}</p>` : ''}
+            <div>${A.hour()}<a class="ahero__by link" href="#person-${a.artistId}">${esc(a.artist)}</a><h1>${esc(a.title)}</h1>${a.en ? `<p class="ahero__en" lang="en">${esc(a.en)}</p>` : ''}${a.dis ? `<p class="ahero__dis">${esc(a.dis)}</p>` : ''}
               <div class="meta">${a.year ? `<span>${a.year}</span>` : ''}<span>${plural(tracks.length, 'song')}</span><span>${hm(a.len)}</span><span>${esc(a.format)}</span><span>${plural(a.plays, 'play')}</span>${lastPlay ? `<span>Last played ${A.when(lastPlay)}</span>` : ''}</div>
               <div class="acts"><a class="btn" href="#explore-${a.key}">${SVG.map} Find on the map</a><button class="btn btn--soft" type="button" data-rename>${SVG.pen} Rename</button><button class="btn btn--soft" type="button" data-report>${SVG.flag} Report a problem</button><button class="btn btn--bad" type="button" data-delete>${SVG.trash} Delete album</button></div>
               ${issues.length ? `<div class="alert"><p><b>Doctor found ${issues.length === 1 ? 'a problem' : issues.length + ' problems'}.</b> ${esc(A.doc.summary(a.key))}</p><a class="btn btn--sm" href="#doctor-album-${a.key}">Fix it</a></div>` : ''}
             </div></div>
           <section class="sec"><div class="sec__head"><h2>Songs</h2><p>Bars show how often you play each one.</p></div>
-            <ol class="tracks" role="list">${tracks.map((t) => { const d = dmg.get(t.n); return `<li class="trk" data-k="${t.key}"><span class="trk__n">${t.n}</span><span class="trk__t"><b>${esc(t.title)}</b>${d && A.doc.issuesFor(a.key).some((i) => i.kind === 'damaged' && i.d.track === t.n) ? `<span class="pill pill--bad">${d.kind === 'short' ? 'Plays short' : 'Skips'}</span>` : ''}</span><span class="trk__p" title="${plural(t.plays, 'play')}"><i style="width:${(t.plays / maxP) * 100}%"></i></span><span class="trk__l">${A.dur(t.len)}</span></li>`; }).join('')}</ol></section>
+            <ol class="tracks" role="list">${tracks.map((t) => { const d = dmg.get(t.n); return `<li class="trk" data-k="${t.key}"><span class="trk__n">${t.n}</span><span class="trk__t"><b>${esc(t.title)}</b>${t.en ? `<span class="trk__en" lang="en">${esc(t.en)}</span>` : ''}${d && A.doc.issuesFor(a.key).some((i) => i.kind === 'damaged' && i.d.track === t.n) ? `<span class="pill pill--bad">${d.kind === 'short' ? 'Plays short' : 'Skips'}</span>` : ''}</span><span class="trk__p" title="${plural(t.plays, 'play')}"><i style="width:${(t.plays / maxP) * 100}%"></i></span><span class="trk__l">${A.dur(t.len)}</span></li>`; }).join('')}</ol></section>
           <section class="sec"><div class="sec__head"><h2>On this record</h2></div>
             <div class="credits">${credits.map(([n, role, id]) => { const w = id ? db.who[id] : { name: n, kind: 'person', family: 'production' }; return `<${id ? `a href="#person-${id}"` : 'div'} class="credit">${A.face(w)}<span><b>${esc(n)}</b><span>${esc(role)}</span></span></${id ? 'a' : 'div'}>`; }).join('')}</div></section>
           ${more.length ? `<section class="sec"><div class="sec__head"><h2>More by ${esc(a.artist)}</h2></div><div class="covrow">${more.map((x) => acard(x, String(x.year))).join('')}</div></section>` : ''}
@@ -206,38 +206,66 @@
 
   /* Rename an album: a new title and/or disambiguation (beets' albumdisambig, what tells two albums with the same
      name apart, like Weezer's Blue Album). Doctor's album_rename has beets write them into the files and move the
-     folder to match, as `beet modify -a` would; Navidrome rescans and Atlas rebuilds. Undo renames it back. */
+     folder to match, as `beet modify -a` would; Navidrome rescans and Atlas rebuilds. Undo renames it back.
+     0.6.23: English names in the same sheet, for the album and each song. Doctor's album_english has beets write
+     them into their own tags (albumversion, subtitle), which Narjo and Feishin show in brackets after the title:
+     ラブソング (Love Song). The title and the folder stay as they are. */
   const oneLine = (v) => String(v || '').replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
+  const foreign = (v) => /(?!\p{Script=Latin})\p{L}/u.test(v || '');
   function renameAlbum(a) {
-    const was = { title: a.title, dis: a.dis || '' };
+    const tracks = a.tracks.map((k) => db.track[k]).filter(Boolean);
+    const was = { title: a.title, dis: a.dis || '', en: a.en || '', songs: Object.fromEntries(tracks.map((t) => [t.key, t.en || ''])) };
+    const named = tracks.filter((t) => t.en).length, openSongs = named > 0 || tracks.some((t) => foreign(t.title));
     const s = A.sheet(`<form class="form" id="ren" novalidate>
         <div><h2>Rename album</h2><p class="muted">beets writes the new name into the files and renames the album’s folder to match. Navidrome and the Library catch up within a few minutes.</p></div>
         <div><label class="label" for="renT">Title</label><div class="field"><input id="renT" name="title" type="text" maxlength="300" autocomplete="off" spellcheck="false" enterkeyhint="done" value="${esc(was.title)}"></div></div>
         <div><label class="label" for="renD">Disambiguation</label><div class="field"><input id="renD" name="dis" type="text" maxlength="300" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="For example: Blue Album, or 2016 remaster" aria-describedby="renDHint" value="${esc(was.dis)}"></div>
-          <p class="form__hint small muted" id="renDHint">Tells albums with the same name apart. Leave it empty if this one doesn’t need it. beets adds it to the folder name in brackets when another album has the same title, and Navidrome reads it as the album’s version.</p></div>
-        ${a.mb ? '' : '<p class="form__note small"><b>No MusicBrainz ID.</b> Navidrome knows this album by its name, so after a rename it may count it as a new album and start its plays and stars over.</p>'}
+          <p class="form__hint small muted" id="renDHint">Tells albums with the same name apart. Leave it empty if this one doesn’t need it. beets adds it to the folder name in brackets when another album has the same title, and Navidrome shows it as the album’s version unless the album has an English name.</p></div>
+        <div><label class="label" for="renE">English name</label><div class="field"><input id="renE" name="en" type="text" maxlength="300" autocomplete="off" lang="en" enterkeyhint="done" placeholder="For example: Love Song" aria-describedby="renEHint" value="${esc(was.en)}"></div>
+          <p class="form__hint small muted" id="renEHint">For a title in another language or alphabet. Narjo and Feishin show it in brackets after the title, like ラブソング (Love Song). The title and the folder stay as they are.</p></div>
+        ${tracks.length ? `<details class="form__songs"${openSongs ? ' open' : ''}><summary>English names for songs <span class="muted">${named ? `${named} of ${tracks.length} set` : plural(tracks.length, 'song')}</span></summary>
+          <ol class="form__list" role="list">${tracks.map((t, i) => `<li><label class="label small" for="renS${i}"><span class="muted">${t.n}</span> ${esc(t.title)}</label><div class="field"><input id="renS${i}" data-tk="${t.key}" type="text" maxlength="300" autocomplete="off" lang="en" enterkeyhint="next" value="${esc(t.en || '')}"></div></li>`).join('')}</ol></details>` : ''}
+        ${a.mb ? '' : '<p class="form__note small"><b>No MusicBrainz ID.</b> Navidrome knows this album by its name, so after a rename or a new English name it may count it as a new album and start its plays and stars over.</p>'}
         <p class="form__err small" role="alert" hidden></p>
-        <div class="row"><button class="btn btn--accent btn--lg" type="submit" id="renGo" disabled>Rename</button><button class="btn btn--quiet" type="button" data-close>Cancel</button></div>
+        <div class="row"><button class="btn btn--accent btn--lg" type="submit" id="renGo" disabled>Save</button><button class="btn btn--quiet" type="button" data-close>Cancel</button></div>
       </form>`, { theme: 'sunrise', label: 'Rename album' });
-    const form = s.root.querySelector('#ren'), t = form.elements.title, d = form.elements.dis, go = form.querySelector('#renGo'), err = form.querySelector('.form__err');
-    const check = () => { const nt = oneLine(t.value); go.disabled = !nt || (nt === was.title && oneLine(d.value) === was.dis); };
+    const form = s.root.querySelector('#ren'), t = form.elements.title, d = form.elements.dis, e = form.elements.en, go = form.querySelector('#renGo'), err = form.querySelector('.form__err');
+    const songInputs = [...form.querySelectorAll('[data-tk]')];
+    const wanted = () => {
+      const w = { title: oneLine(t.value), dis: oneLine(d.value), en: oneLine(e.value), songs: {} };
+      for (const inp of songInputs) { const v = oneLine(inp.value); if (v !== was.songs[inp.dataset.tk]) w.songs[inp.dataset.tk] = v; }
+      w.rename = w.title !== was.title || w.dis !== was.dis;
+      w.english = w.en !== was.en || Object.keys(w.songs).length > 0;
+      return w;
+    };
+    const check = () => { const w = wanted(); go.disabled = !w.title || !(w.rename || w.english); return w; };
     form.oninput = () => { err.hidden = true; check(); };
     setTimeout(() => { t.focus(); t.select(); }, 120);
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      check();
+    const busy = (on) => { for (const x of [t, d, e, ...songInputs]) x.disabled = on; go.textContent = on ? 'Saving…' : 'Save'; on ? form.setAttribute('aria-busy', 'true') : form.removeAttribute('aria-busy'); };
+    form.onsubmit = (ev) => {
+      ev.preventDefault();
+      const w = check();
       if (go.disabled) return;
-      const title = oneLine(t.value), dis = oneLine(d.value);
-      t.disabled = d.disabled = go.disabled = true; go.textContent = 'Renaming…'; form.setAttribute('aria-busy', 'true');
-      setName(a, title, dis).then((msg) => {
+      busy(true); go.disabled = true;
+      const msgs = [];
+      let renamed = false;
+      const step1 = w.rename ? setName(a, w.title, w.dis).then((m) => { renamed = true; msgs.push(m); }) : Promise.resolve();
+      step1.then(() => (w.english ? setEnglish(a, w.en !== was.en ? w.en : null, w.songs).then((m) => msgs.push(m)) : null)).then(() => {
         s.close();
         // the page repainted under the sheet, so the button it would hand focus back to is gone: use the new one
         setTimeout(() => document.querySelector('.ahero [data-rename]')?.focus({ preventScroll: true }), A.reduced ? 60 : 450);
-        A.toast(msg || `Renamed to ${a.title}.`, { label: 'Undo', run: () => setName(a, was.title, was.dis).then(() => A.toast(`Back to ${a.title}.`), (er) => A.fail(er, 'Couldn’t undo the rename')) });
+        const back = Object.fromEntries(Object.keys(w.songs).map((k) => [k, was.songs[k]]));
+        const undo = () => (w.rename ? setName(a, was.title, was.dis) : Promise.resolve())
+          .then(() => (w.english ? setEnglish(a, w.en !== was.en ? was.en : null, back) : null))
+          .then(() => A.toast(w.rename ? `Back to ${a.title}.` : 'English names put back.'), (er) => A.fail(er, 'Couldn’t undo that'));
+        const msg = w.rename && w.english ? 'Renamed, and the English names are saved.' : msgs.filter(Boolean).join(' ') || (w.rename ? `Renamed to ${a.title}.` : 'English names saved.');
+        A.toast(msg, { label: 'Undo', run: undo });
       }, (er) => {
-        t.disabled = d.disabled = false; go.textContent = 'Rename'; form.removeAttribute('aria-busy'); check();
+        busy(false); check();
+        // a rename that went through before the English names failed stays: the sheet now starts from it
+        if (renamed) { was.title = a.title; was.dis = a.dis || ''; t.value = a.title; d.value = a.dis || ''; check(); }
         err.textContent = A.api.errText(er); err.hidden = false;
-        t.focus();
+        (renamed ? e : t).focus();
       });
     };
   }
@@ -245,6 +273,24 @@
   function setName(a, title, dis) {
     return A.api.doctor('album_rename', { aid: +String(a.key).replace(/^a/, ''), title, disambig: dis }).then((j) => {
       Object.assign(a, j.album ? { title: j.album.title, dis: j.album.disambig } : { title, dis });
+      A.emit('album', a.key);
+      return j.msg;
+    });
+  }
+  // en: the album's English name (null leaves it); songs: {track key: name}, '' takes one off
+  function setEnglish(a, en, songs) {
+    const body = { aid: +String(a.key).replace(/^a/, '') };
+    if (en != null) body.english = en;
+    const ks = Object.keys(songs || {});
+    if (ks.length) body.tracks = Object.fromEntries(ks.map((k) => [k.replace(/^t/, ''), songs[k]]));
+    return A.api.doctor('album_english', body).then((j) => {
+      if (j.album) {
+        a.en = j.album.english || '';
+        for (const [k, v] of Object.entries(j.album.tracks || {})) if (db.track[k]) db.track[k].en = v || '';
+      } else {
+        if (en != null) a.en = en;
+        for (const k of ks) if (db.track[k]) db.track[k].en = songs[k];
+      }
       A.emit('album', a.key);
       return j.msg;
     });

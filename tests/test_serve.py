@@ -55,12 +55,19 @@ json.dump({"albums": [["a1", "Weezer", "Weezer", "ar1"], ["a2", "Pinkerton", "We
           open(os.path.join(atlas.DATA_DIR, "index.json"), "w"))
 json.dump({}, open(os.path.join(atlas.DATA_DIR, "home.json"), "w"))
 json.dump({"key": "a1", "year": 1994, "dis": "blue album", "tracks": []}, open(os.path.join(atlas.DATA_DIR, "album", "a1.json"), "w"))
-json.dump({"key": "a2", "year": 1996, "tracks": []}, open(os.path.join(atlas.DATA_DIR, "album", "a2.json"), "w"))
+json.dump({"key": "a2", "year": 1996, "en": "The Servile", "tracks": [
+    {"k": "t1", "t": "醜", "n": 1, "en": "Grisly Me"}, {"k": "t2", "t": "Intro", "n": 2}]},
+    open(os.path.join(atlas.DATA_DIR, "album", "a2.json"), "w"))
 built = atlas.build_lib()
 rows = {r[0]: r for r in built["albums"]}
 check("GET /api/lib: column 15 is the disambiguation, after last played",
-      [len(r) for r in built["albums"]] == [16, 16] and rows["a1"][14] == 0 and rows["a1"][15] == "blue album" and rows["a2"][15] == "",
+      [len(r) for r in built["albums"]] == [17, 17] and rows["a1"][14] == 0 and rows["a1"][15] == "blue album" and rows["a2"][15] == "",
       built["albums"])
+print("English names (0.6.15)")
+trows = {r[0]: r for r in built["tracks"]}
+check("GET /api/lib: column 16 is the album's English name", rows["a2"][16] == "The Servile" and rows["a1"][16] == "", built["albums"])
+check("GET /api/lib: a song's English name is its column 11", [len(r) for r in built["tracks"]] == [12, 12]
+      and trows["t1"][11] == "Grisly Me" and trows["t2"][11] == "", built["tracks"])
 
 print("The library and the listens, apart")
 LIS = {"ts": [1700000000, 1700000060, 1700000060, 1700009000], "ti": [0, -1, 1, 0], "to": [-1, 0, -1, -1],

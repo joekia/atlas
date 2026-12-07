@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.14"
+VERSION = "0.6.15"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -771,7 +771,7 @@ def build_lib():
             tracks.append([t["k"], t.get("t") or "", key, None if tar == aid else tar,
                            None if (t.get("artist") or artist) == artist else t.get("artist"),
                            t.get("n") or 0, round(t.get("len") or 0), t.get("plays") or 0, t.get("bpm") or 0,
-                           t.get("d") or 1, pos.get(t["k"])])
+                           t.get("d") or 1, pos.get(t["k"]), t.get("en") or ""])
         credits = []
         for p in a.get("people") or []:
             pid, name, roles, n = p[0], p[1], p[2] or ["Credit"], p[3] or 0
@@ -785,7 +785,7 @@ def build_lib():
             if aid:
                 x["artists"][aid] += n
         own[aid].append(key)
-        dis[key] = a.get("dis") or ""
+        dis[key] = (a.get("dis") or "", a.get("en") or "")
         albums.append([key, title, artist, aid, a.get("year") or 0, a.get("fam", 8), day_ts(a.get("added")),
                        a.get("fmt") or "", a.get("cover"), a.get("mb") or "", credits, a.get("accent") or "",
                        a.get("type") or "", a.get("nd") or ""])
@@ -818,8 +818,8 @@ def build_lib():
                 lis["ti"].append(-1)
                 lis["to"].append(oix[ok])
     last_played(albums, tracks, lis)
-    for row in albums:                  # 0.6.13: the disambiguation (beets' albumdisambig), after last played
-        row.append(dis.get(row[0], ""))
+    for row in albums:                  # 0.6.13: the disambiguation (beets' albumdisambig), after last played;
+        row.extend(dis.get(row[0], ("", "")))   # 0.6.15: then the English name (albumversion)
     wish = load_json(os.path.join(DATA_DIR, "wishlist.json"), {})
     top = [[s["rank"], w["name"], s["title"], s.get("album") or "", w.get("artistId")]
            for w in wish.get("artists", []) for s in w.get("songs", []) if not s.get("owned")]
@@ -2828,6 +2828,7 @@ def _build():
             "added": epoch_day(a.get("added")), "addedTs": num(a.get("added")),
             "genres": genres, "label": text(a.get("label")), "mb": text(a.get("mb_albumid")).lower(),
             "type": text(a.get("albumtype")), "dis": text(a.get("albumdisambig")) or "", "tracks": [], "nd": "",
+            "en": text(a.get("albumversion")) or "",       # 0.6.15: the English name (plugins/engtitles.py)
             "cover": None, "accent": None, "_raw": a,
         }
 
@@ -2848,7 +2849,7 @@ def _build():
             "no": num(it.get("track"), int), "len": round(num(it.get("length")), 1), "bpm": num(it.get("bpm"), int),
             "genres": genres, "fmt": fmt, "mbrec": text(it.get("mb_trackid")).lower(),
             "mbtrk": text(it.get("mb_releasetrackid")).lower(), "path": text(it.get("path")),
-            "credits": [], "plays": 0, "last": "", "nd": "", "am": None,
+            "credits": [], "plays": 0, "last": "", "nd": "", "am": None, "en": text(it.get("subtitle")) or "",
             "names": {r: multi(it.get(f)) for r, f in (("Composer", "composers"), ("Lyricist", "lyricists"),
                                                          ("Arranger", "arrangers"), ("Remixer", "remixers"))},
         }
@@ -3085,14 +3086,14 @@ def _build():
                 nb.append({"t": o["title"], "ar": o["artist"], "k": o["album"], "c": oa["cover"] if oa else None, "tk": k})
             rows.append({"k": t["key"], "d": t["disc"], "n": t["no"], "t": t["title"], "ar": t["artists"] or [],
                          "artist": t["artist"], "len": t["len"], "bpm": t["bpm"], "plays": t["plays"],
-                         "fam": t["fam"], "am": t["am"], "cr": t["credits"], "near": nb, "nd": t["nd"]})
+                         "fam": t["fam"], "am": t["am"], "cr": t["credits"], "near": nb, "nd": t["nd"], "en": t["en"]})
         people_rows = sorted(([pid, v["name"], [r for r, _ in v["roles"].most_common()], len(v["tracks"])]
                               for pid, v in crowd.items()), key=lambda r: (-r[3], r[1]))
         fmts = Counter(t["fmt"] for t in ts if t["fmt"])
         write_json(out, "album/%s.json" % a["key"], {
             "key": a["key"], "title": a["title"], "artist": a["artist"], "artists": a["artists"], "comp": a["comp"],
             "year": a["year"], "date": a["date"], "added": a["added"], "genres": a["genres"], "fam": a["fam"],
-            "label": a["label"], "mb": a["mb"], "type": a["type"], "dis": a["dis"], "cover": a["cover"],
+            "label": a["label"], "mb": a["mb"], "type": a["type"], "dis": a["dis"], "en": a["en"], "cover": a["cover"],
             "accent": a["accent"], "nd": a["nd"], "fmt": fmts.most_common(1)[0][0] if fmts else "",
             "len": round(sum(t["len"] for t in ts)), "plays": sum(t["plays"] for t in ts),
             "tracks": rows, "people": people_rows})

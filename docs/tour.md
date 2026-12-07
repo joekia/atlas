@@ -103,6 +103,12 @@ cd /mnt/Main/documents/code/atlas && grep -n "def album_fine\|def unignore\|def 
    names, writes the tags, and moves the folder to match its path format; extra files (the animated cover) follow.
 4. Undo in the toast sends the old names back the same way. The disambiguation shows under the album's title once
    Atlas has rebuilt (`dis` in the album files, column 15 of `GET /api/lib`).
+5. The same sheet has English names (0.6.23): one for the album, one per song. `setEnglish` sends
+   `A.api.doctor('album_english', { aid, english, tracks: { itemId: name } })`; Doctor's `album_english` runs
+   `atlas_beets.py english`, which stores `albumversion` on the album and `subtitle` on each song and writes just
+   those tags. Navidrome adds them to the title in brackets ("ラブソング (Love Song)"), so Narjo and Feishin show them.
+   Nothing moves: neither is in beets' path format. `plugins/engtitles.py` teaches beets the `albumversion` tag (and
+   the M4A subtitle tag), and on import fills both from a MusicBrainz pseudo-release when one exists.
 
 ## What the wishlist's download line means
 
@@ -211,7 +217,7 @@ Each test makes up a small fake world and checks what the code does in it:
 - `tests/test_wishlist.py`: a fake deepcrate that behaves like the real one, checking each wishlist state.
 - `tests/test_deploy.py`: a fake NAS in a temp folder, running a whole release, install and rollback.
 - `tests/beets/*.sh` (run by `tools/nas-check.sh`): real beets in a throwaway copy of Doctor's container, for
-  imports, delete and restore, and Rename.
+  imports, delete and restore, Rename, and English names (with a stand-in for MusicBrainz).
 
 Doctor's file only imports on the NAS (it needs beets and Python 3.12), so its tests lift single functions out of
 the file (`tests/pyextract.py`) and give them stand-ins for everything else. Reading a test is often the quickest
