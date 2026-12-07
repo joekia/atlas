@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "playlists2",
-  "installed": "2026-12-06",
+  "release": "hovers1",
+  "installed": "2026-12-07",
   "versions": {
     "atlas_server": "0.6.11",
-    "atlas_app": "0.6.17",
+    "atlas_app": "0.6.18",
     "doctor": "2.12",
     "inbox": "2.8.4",
     "intake": "2.5"
@@ -18,7 +18,7 @@
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0"
   },
-  "app": "85266af80b237b553351049b4fe102055745b045ab63787fbba4130ae5ac6e29",
+  "app": "97d49e741887f75fce76965037ebac401e50aa4dd2674fd05bcb356e065a1b1d",
   "history": [
     {
       "release": "doctor-2.0",
@@ -203,6 +203,14 @@
       "commit": "fa73ff52401ca5e34a60d7f2fcc47121eb2a56ce",
       "sha256": "56538d4e1833fd3466389193304218ac2a6ed1c58e2dce96706f1b45efc6a512",
       "note": "app 0.6.17: real.js loads the Playlists page on the NAS"
+    },
+    {
+      "release": "hovers1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "071426d7d51fe2c31f4db8e6968b90d48c185c51",
+      "sha256": "6772ec857d098e9ed68ebeb218ceaf8399b814913d65e6c578d5ed8ffa86895c",
+      "note": "Atlas app 0.6.18: one hover style (buttons invert and rise, chosen chips and tabs get a ring, text links draw their underline in)"
     }
   ]
 }
