@@ -105,5 +105,8 @@ the normal way from then on.
   beets). The Inbox helper puts `/venv/bin` first, because beets' hook runs `python3 animated_cover.py`.
 - Apple Music's web token is found by scraping music.apple.com. Its form changes: in late Nov 2026 the JWT header
   started `eyJ0` instead of `eyJh`. If animated covers stop, run the script by hand and read its first line.
+- AudioMuse's clustering deletes every Navidrome playlist ending in `_automatic` and makes a new set. Doctor 2.14
+  renames each set to readable names (`moodlists.json` in Doctor's data folder keeps the AudioMuse names) and deletes
+  the old set itself when a fresh one appears; a mix renamed by hand is left alone. `DOCTOR_MOOD_NAMES=0` turns it off.
 - The wishlist follows a download after deepcrate by reading Doctor's `intake.json` and `inbox/history.json` and
   looking in `/music/review` (all read-only from Atlas). Change those formats and `dc_follow` has to follow.

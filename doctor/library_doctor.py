@@ -12,6 +12,7 @@ Env vars:
   DOCTOR_BASE     URL path it lives under behind a proxy, e.g. /doctor (default: none)
   DOCTOR_CHECK_AT time of the nightly check, container local time (default 04:30)
 """
+import calendar
 import html
 import json
 import os
@@ -451,7 +452,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.13"
+DOCTOR_VERSION = "2.14"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1684,6 +1685,157 @@ def empty_trash():
         full = os.path.join(TRASH, e)
         shutil.rmtree(full) if os.path.isdir(full) else os.remove(full)
     return "Trash emptied."
+
+
+# ---------------------------------------------------------------- AudioMuse mood playlists (2.14)
+# AudioMuse's clustering makes playlists in Navidrome called like "Electronic_Pop_Indie_Medium_Relaxed_Danceable_automatic".
+# Each run first deletes every playlist whose name ends in "_automatic", then makes the new set. Doctor gives each new
+# one a readable name ("Relaxed & Danceable · Electronic, Pop") and remembers its AudioMuse name in moodlists.json.
+# Renamed, AudioMuse's next run no longer deletes them; it just makes a fresh "_automatic" set. When Doctor sees that
+# set, it deletes the old one (what AudioMuse's own cleanup would have done) and renames the new one. A playlist you
+# rename yourself is yours: Doctor stops managing it and never deletes it.
+
+MOOD_FILE = os.path.join(DATA_DIR, "moodlists.json")
+MOOD_ON = os.environ.get("DOCTOR_MOOD_NAMES", "1") != "0"
+MOOD_EVERY = max(5, int(os.environ.get("DOCTOR_MOOD_EVERY", "15") or 15))
+MOOD_AUTO = re.compile(r"_automatic(?: \((\d+)\))?$")
+MOOD_TEMPO = ("Slow", "Medium", "Fast")
+MOOD_FEEL = ("Danceable", "Aggressive", "Happy", "Party", "Relaxed", "Sad")
+MOOD_NOTE = "AudioMuse mood mix. A fresh one replaces it each time AudioMuse re-clusters."
+_mood = {"error": None, "last": 0.0}
+
+
+def mood_friendly(name):
+    """The readable name for an AudioMuse playlist name, or None when it isn't one. AudioMuse (clustering_helper
+    _name_cluster) writes up to three genre tags, the tempo (Slow/Medium/Fast), up to two feelings, sometimes _N to tell
+    two apart, then "_automatic", and " (N)" when it split a big cluster. With an AI naming model set up in AudioMuse,
+    the part before "_automatic" is already a title, and stays as it is."""
+    m = MOOD_AUTO.search(name or "")
+    if not m:
+        return None
+    stem = re.sub(r" \(\d+\)$", "", name[:m.start()]).strip()
+    parts = [x for x in stem.split("_") if x]
+    at = next((i for i, x in enumerate(parts) if x in MOOD_TEMPO), None)
+    if at is None:
+        out = " ".join(parts)
+    else:
+        genres = [re.sub(r"^(\d0)S$", r"\1s", g) for g in parts[:at] if g != "Mixed"][:2]
+        words = ([parts[at]] if parts[at] != "Medium" else []) + [x for x in parts[at + 1:] if x in MOOD_FEEL]
+        feel = words[0] if len(words) == 1 else (", ".join(words[:-1]) + " & " + words[-1]) if words else ""
+        kind = ", ".join(genres) or "Mixed"
+        out = f"{feel} · {kind}" if feel else kind
+    if out and m.group(1):
+        out += f" ({m.group(1)})"
+    return out or None
+
+
+def mood_when(created):
+    """Navidrome's "created" (2026-12-07T12:52:50.515517Z) as epoch seconds, 0 when missing."""
+    m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)", created or "")
+    return calendar.timegm(time.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S")) if m else 0
+
+
+def mood_plan(pls, managed):
+    """What to do with the playlists now. pls: [{"id", "name", "created"}] from Navidrome; managed: {id: {"original",
+    "friendly"[, "old"]}} from moodlists.json. Returns (renames [(id, name)], deletes [id], managed, notes).
+    A fresh AudioMuse set (unmanaged "_automatic" playlists, made within ten minutes of each other, at least as many
+    as min(3, the current set)) turns the current set "old": those are deleted, the new ones renamed. Fewer, or
+    spread out, and they're only renamed: something other than a clustering run made them."""
+    managed = {k: dict(v) for k, v in (managed or {}).items()}
+    here = {p["id"]: p for p in pls}
+    notes = []
+    for pid, m in list(managed.items()):
+        p = here.get(pid)
+        if not p:
+            del managed[pid]
+        elif not m.get("old") and p["name"] not in (m["friendly"], m["original"], m.get("named")):
+            del managed[pid]
+            notes.append(f"'{p['name']}' was renamed by hand, so it's yours now; Doctor leaves it alone")
+    new = sorted((p for p in pls if p["id"] not in managed and mood_friendly(p["name"])),
+                 key=lambda p: (mood_when(p.get("created")), p["name"]))
+    live = [pid for pid, m in managed.items() if not m.get("old")]
+    if new and live:
+        when = [mood_when(p.get("created")) for p in new]
+        if len(new) >= min(3, len(live)) and max(when) - min(when) <= 600:
+            for pid in live:
+                managed[pid]["old"] = True
+            notes.append(f"AudioMuse made a fresh set of {len(new)}: replacing the {len(live)} from before")
+    for p in new:
+        managed[p["id"]] = {"original": p["name"], "friendly": mood_friendly(p["name"])}
+    deletes = [pid for pid, m in managed.items() if m.get("old")]
+    todo = [pid for pid, m in managed.items() if not m.get("old") and here[pid]["name"] != m.get("named")]
+    taken = {p["name"] for p in pls if p["id"] not in deletes and p["id"] not in todo}
+    renames = []
+    for pid in todo:
+        m, p = managed[pid], here[pid]
+        name, n = m["friendly"], 2
+        while name in taken:
+            name, n = f"{m['friendly']} {n}", n + 1
+        taken.add(name)
+        if p["name"] != name:
+            renames.append((pid, name))
+        m["named"] = name
+    return renames, deletes, managed, notes
+
+
+def mood_tick():
+    """One look at Navidrome's playlists, and the renames and deletes mood_plan asks for."""
+    try:
+        with open(MOOD_FILE) as fh:
+            st = json.load(fh)
+    except (OSError, ValueError):
+        st = {}
+    got = subsonic("getPlaylists").get("playlists", {}).get("playlist", []) or []
+    pls = [{"id": str(p["id"]), "name": p.get("name") or "", "created": p.get("created") or ""} for p in got
+           if not p.get("owner") or p.get("owner") == ND_USER]
+    renames, deletes, managed, notes = mood_plan(pls, st.get("managed"))
+    names = {p["id"]: p["name"] for p in pls}
+    for n in notes:
+        print(time.strftime("%F %T"), "moods:", n, flush=True)
+    for pid in deletes:
+        try:
+            subsonic("deletePlaylist", id=pid)
+            print(time.strftime("%F %T"), f"moods: deleted the old '{names.get(pid)}'", flush=True)
+        except Exception as e:
+            print(time.strftime("%F %T"), f"moods: couldn't delete '{names.get(pid)}' ({e}); trying again next time", flush=True)
+    for pid, name in renames:
+        try:
+            subsonic("updatePlaylist", playlistId=pid, name=name, comment=MOOD_NOTE)
+            print(time.strftime("%F %T"), f"moods: '{names.get(pid)}' is now '{name}'", flush=True)
+        except Exception as e:
+            managed[pid].pop("named", None)
+            print(time.strftime("%F %T"), f"moods: couldn't rename '{names.get(pid)}' ({e}); trying again next time", flush=True)
+    if managed != st.get("managed") or renames or deletes:
+        st.update(managed=managed, changed=int(time.time()))
+        tmp = MOOD_FILE + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(st, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, MOOD_FILE)
+
+
+def mood_status():
+    try:
+        with open(MOOD_FILE) as fh:
+            managed = json.load(fh).get("managed") or {}
+    except (OSError, ValueError):
+        managed = {}
+    return {"on": MOOD_ON and nd_on(), "playlists": sorted(m.get("named") or m["friendly"] for m in managed.values() if not m.get("old")),
+            "error": _mood["error"], "checked": int(_mood["last"])}
+
+
+def mood_worker():
+    if not MOOD_ON or not nd_on():
+        return
+    time.sleep(20)
+    while True:
+        try:
+            mood_tick()
+            _mood.update(error=None, last=time.time())
+        except Exception as e:
+            if str(e) != _mood["error"]:
+                print(time.strftime("%F %T"), "moods: couldn't read Navidrome's playlists:", e, flush=True)
+            _mood["error"] = str(e)
+        time.sleep(MOOD_EVERY)
 
 
 # ---------------------------------------------------------------- Atlas wishlist (2.3)
@@ -2983,6 +3135,7 @@ def api_state():
                    "stuck": intake.stuck()},
         "atlasReachable": keys is not None,
         "inbox": inbox.summary(),
+        "moods": mood_status(),
     }
 
 
@@ -3236,6 +3389,7 @@ if __name__ == "__main__":
     print(f"Library Doctor {DOCTOR_VERSION} on :{PORT} · library {LIB_DIR} · trash {TRASH} · Navidrome {ND_URL if nd_on() else 'not configured'}", flush=True)
     print(f"Nightly check at {CHECK_AT} {time.strftime('%Z')} · ffmpeg {'found' if FFMPEG else 'missing'} · beets command {BEET}", flush=True)
     threading.Thread(target=nd_worker, daemon=True).start()
+    threading.Thread(target=mood_worker, daemon=True).start()
     threading.Thread(target=health_worker, daemon=True).start()
     intake.start()
     inbox.start()
