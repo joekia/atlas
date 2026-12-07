@@ -57,3 +57,17 @@ for only some albums; 34 are jippy's Bandcamp tapes).
   unused.)
 
 Both installed Dec 4, 2026 by Claude Code: `Done`.
+
+## Filling in the albums that missed out (Dec 6, on Joey's "Yes, fill them in")
+
+`docs/examples/amcover-fill.py` ran `animated_cover.py` (as the hook does: Doctor's user, `/venv/bin` first, no
+`--force`) over every album imported since Nov 24 without a `cover.webp`: 144 by then.
+
+- 7 got an animated cover: Gorillaz – Demon Days (1080 px), The Black Keys – Peaches! (864), Ohio Players (960),
+  Magic Potion (768), Dropout Boogie (768), Delta Kream (1080), Aphex Twin – Blackbox Life Recorder 21f / in a room7
+  F760 (512). All animated WebP under 25 MB, owned by Doctor's user.
+- 109: Apple Music has the album but no animated cover.
+- 28: not found on Apple Music (12 are jippy's Bandcamp tapes; the rest odd names, singles and collaborations).
+  `am_hunt.py` can look harder for any that matter.
+- No errors, no ambiguous matches. Navidrome's watcher listed each new `cover.webp` in its folder record about 10 s
+  after it was written.
