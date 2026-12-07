@@ -39,3 +39,13 @@ Brief: Joey's english-titles brief, "Decided (Joey, Dec 7)": show foreign titles
    `beet engtitles` use it. Backup in backups/engcfg1, rollback in scripts/rollback-engcfg1.sh.
 3. `beet engtitles -p` preview, then `beet engtitles` for what it found. The daily ZFS snapshot of
    Main/media/Music is the fallback.
+
+## What happened
+
+- engtitles1 installed (Atlas 0.6.15, Doctor 2.16, app 0.6.23). engcfg1 applied: beets in Doctor and in beets-flask's
+  container load engtitles; every other plugin still loads.
+- Preview over the whole library: one album. Written: 醜奴兒 (The Servile) and 11 song names (track 1 is "Intro").
+  Navidrome after a rescan: "醜奴兒 (The Servile)", "醜 (Grisly Me)", found by searching "Servile" or "Wayfarer";
+  same album ID, its 26 plays kept, no missing tracks.
+- engtitles2: app 0.6.24, the sheet's song list on a phone (header wraps, song names not in capitals).
+- Everything else (the other 15 albums, 126 songs) has no English names on MusicBrainz: Rename sheet.
