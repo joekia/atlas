@@ -1,4 +1,4 @@
-# home1: the System home is the home page (Dec 8, 2026)
+# home1: the System home is the home page (Dec 7, 2026)
 
 After lab3 and lab4 Joey was asked "Do you want the System home swapped in as the real home page now, or changes
 first?" and said: "Yes, swap it in". So the page that was a draft at `#lab` is now Home for everyone. The grey
