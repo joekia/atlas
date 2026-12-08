@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "lab1",
+  "release": "lab2",
   "installed": "2026-12-07",
   "versions": {
     "atlas_server": "0.6.16",
-    "atlas_app": "0.6.26",
+    "atlas_app": "0.6.27",
     "doctor": "2.17.0",
     "inbox": "2.8.4",
     "intake": "2.5"
@@ -19,7 +19,7 @@
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
     "plugins/engtitles.py": "7085810c452c66435726c258dc8ced80efcf13734a1d7b9af036afaaebaf7aa2"
   },
-  "app": "44eee0922bc9d3cf9ed0061fe7f2b41f71ad29ffd7cd0302b33ad56eebd82007",
+  "app": "aa0f127269a7a68985077e825be0915f892bab9e504b4485695b59ff8613c4e0",
   "history": [
     {
       "release": "doctor-2.0",
@@ -300,6 +300,14 @@
       "commit": "2f960aa4acba5873d729284849325b8a2a4b3fa5",
       "sha256": "ffc61e7df578d85d2ced971e6555eb92d79c3998de106d0745d87ea28fdaed65",
       "note": "Three drafts of the new home at #lab: greyscale, one song followed into its album, three shapes to pick from. The daily home is unchanged."
+    },
+    {
+      "release": "lab2",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "bc69602af8d933118f6016ac05368501a838e609",
+      "sha256": "16e19fa52473ba4b2f8d1fcfe1ed667d3e678b354e76a42e8f316e8687bbdc94",
+      "note": "The three drafts at #lab now hold up with the real library: even rings by decade, songs spread over the globe and the field, plays from the listening history."
     }
   ]
 }
