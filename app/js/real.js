@@ -201,7 +201,7 @@
   let rawListens = null;
   const askListens = () => rawListens || (rawListens = getJSON('api/listens', 'no-cache').catch((e) => ({ _error: e })));
   const firstPage = decodeURIComponent(location.hash.replace(/^#/, '')).split('-')[0] || 'home';
-  if (firstPage === 'home' || firstPage === 'stats') askListens();
+  if (firstPage === 'home' || firstPage === 'lab' || firstPage === 'stats') askListens();
   function askWhenSettled() {
     const t0 = Date.now();
     const tick = () => {

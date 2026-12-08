@@ -1,11 +1,12 @@
-"""The redesign, as drafts beside the app as it is: the new home (app/js/lab.js, at #lab) and the grey draft of
-every other page (a skin, switched on bottom right).
+"""The redesign: the home page (app/js/lab.js, swapped in for app/js/home.js, which stays at #home-old) and the
+grey draft of every other page (a skin, switched on bottom right).
 
   python3 tests/test_lab.py
 
-What has to stay true while the drafts are out:
+What has to stay true:
 - lab.js is loaded everywhere the other scripts are (the page, the build's list, the NAS loader's list);
-- #lab reaches the new home, and the plain address still opens the current home unless the grey draft is on;
+- the plain address, #home and #lab all open the new home, for everyone; the home before it is at #home-old;
+- the loading splash is the new home's black ground and wordmark, so the page does not jump when it arrives;
 - the new home is one page from the constellation to the listening calendar, with the system behind all of it;
 - its colours are grey (music is the only colour), from black at the top to paper white at the end;
 - the system is laid out, and plays counted, in the ways a real library needs (docs/history/lab1-NOTES.md);
@@ -43,15 +44,28 @@ check("the NAS loader's list matches the build's", nas == [n for n in own if n !
 check("the page's own list matches the build's", tags == own, (tags, own))
 
 print("\n== Addresses")
-m = re.search(r"\[(/\^lab[^,]+), 'lab'\]", core)
-check("core.js has a route for the new home's draft", bool(m))
+m = re.search(r"\[(/\^\(\?:home\|lab[^,]+), 'lab'\]", core)
+check("core.js has one route for the home page", bool(m))
 route = re.compile(m.group(1).strip("/").replace("\\\\", "\\")) if m else None
-check("#lab opens it, and so do the old three-draft links", route is not None and all(route.match(p) for p in ("lab", "lab-a", "lab-b", "lab-c")))
-check("#lab-d and #label do not", route is not None and not route.match("lab-d") and not route.match("label"))
-check("the plain address is still the current home", "[/^(?:home)?$/, 'home']" in core and "A.pages.home = {" in home)
-check("the current home links to the draft", 'href="#lab"' in home)
+check("the plain address and #home open it", route is not None and all(route.match(p) for p in ("", "home")))
+check("#lab opens it too, and so do the old three-draft links", route is not None and all(route.match(p) for p in ("lab", "lab-a", "lab-b", "lab-c")))
+check("#lab-d, #label and #home-old do not", route is not None and not any(route.match(p) for p in ("lab-d", "label", "home-old", "homes")))
+check("an address nobody knows opens it as well", "return { name: 'lab', params: [], path: '', key: 'home' };" in core)
+check("it is the home whether the grey draft is on or off", "A.skin() === 'mono' && A.pages.lab" not in core)
+check("the home before it is still there, at #home-old", "[/^home-old$/, 'home']" in core and "A.pages.home = {" in home and 'href="#home-old"' in lab)
+check("the previous home links back to the new one", '<a class="ulink" href="#home">The new home</a>' in home and "title: 'The previous home'" in home)
 check("the new home registers itself as a page", "A.pages.lab = {" in lab and "theme: 'void'" in lab)
-check("it needs the listening history, like the current home", re.search(r"A\.pages\.lab = \{\s+theme: 'void',\s+title: [^\n]+\n\s+needs: 'listens',", lab) is not None)
+check("it needs the listening history, and its tab is plain Atlas", re.search(r"A\.pages\.lab = \{\s+theme: 'void',\s+title: '',\s+needs: 'listens',", lab) is not None)
+check("nothing on it calls it a draft any more", not re.search(r"[Dd]raft", lab.split("(function () {", 1)[1]))
+check("Home in the menu is lit on it, and not on the previous home", "(a.dataset.nav === 'home' ? r.name === 'lab' : a.dataset.nav === r.name)" in core)
+check("live mode asks for the listening history straight away on it", "firstPage === 'home' || firstPage === 'lab' || firstPage === 'stats'" in real)
+
+print("\n== The loading splash")
+check("it is the home's black ground", '<html lang="en" data-time="void">' in page and '<meta name="theme-color" content="#0A0A0A">' in page)
+check("and its wordmark, with the loading line beneath", '<section class="lab lab--boot boot" aria-hidden="true"><div class="lab__mark"><p class="lab__wm">Atlas</p>' in page
+      and ".lab__mark h1, .lab__wm {" in css and ".lab--boot .sky__proto { position: static;" in css)
+check("the line the build turns into the loading message is still there", '<p class="sky__proto proto">Prototype · sample library</p>' in page)
+check("the home is not faded in over it", "(r.name === 'lab' || !!main().querySelector('.boot--page'))" in core)
 
 print("\n== One page, the system behind all of it")
 chapters = re.search(r"const CHAPTERS = \[([^\]]+)\]", lab)
@@ -75,7 +89,7 @@ check("the followed song's colour is hidden while the disc inverts it", "lab.sty
 check("reduced motion skips the opening and the drift", "intro = still ? 1 : 0" in lab and "if (A.reduced)" in lab)
 
 print("\n== Grey, black to paper")
-start = css.index("lab: the new home, a draft")
+start = css.index("lab: the home page")
 block = css[start:]
 check("the night and paper colour sets exist", "[data-time='void']," in block and "[data-time='paper']," in block)
 tinted = []
@@ -107,13 +121,13 @@ check("the calendar ends on the newest listen, not on the library's build time",
 check("the log says so when Doctor can't be reached", "if (D && D.offline) p('doctor', 'not answering');" in lab)
 
 print("\n== The grey draft of the other pages is a switch")
-check("it is off unless this browser was told otherwise", '<html lang="en" data-time="midnight">' in page and "localStorage.getItem('atlas-skin') === 'mono'" in page
+check("it is off unless this browser was told otherwise", '<html lang="en" data-time="void">' in page and "localStorage.getItem('atlas-skin') === 'mono'" in page
       and "localStorage.getItem('atlas-skin') === 'mono'" in core)
 check("the switch is a button, bottom right, that says which way it is", "sk.className = 'skinsw'" in core and "aria-pressed" in core
       and re.search(r"\.skinsw \{ position: fixed; right: [^;]+; bottom: ", css) is not None)
 check("switching draws the page again in the other design", re.search(r"A\.setSkin = \(v, quiet\) => \{.*?if \(!quiet && current\) \{ current = null; go\(\); \}", core, re.S) is not None)
-check("with it on, Home is the new home", "name === 'home' && A.skin() === 'mono' && A.pages.lab ? 'lab' : name" in core)
-check("the new home can send you back to the current one", "A.setSkin('', true); location.hash = '#home';" in lab)
+check("on Home, which wears it either way, the switch says it is for the other tabs", "'Other tabs, new design' : 'New design'" in core)
+check("and there it does not draw the page again", "A.setSkin(on ? 'mono' : '', home);" in core and "A.setSkin(" not in lab)
 dark = "[data-skin='mono']:is([data-time='midnight'], [data-time='small'], [data-time='blue'])"
 light = "[data-skin='mono']:is([data-time='sunrise'], [data-time='morning'])"
 check("all five page colours become one of the two greys", dark in css and light in css

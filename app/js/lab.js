@@ -1,5 +1,5 @@
 'use strict';
-/* Lab: the draft of the new home page, beside the current one until Joey says to swap them.
+/* Lab: the home page (it began as a draft beside the old home, js/home.js, which is still at #home-old).
    The library opens as the Atlas wordmark, lets go into the constellation, and settles into one system: a band of
    orbits per decade, oldest in the middle. That system stays behind the whole page and gets more ordered on the
    way down: the albums that need a fix come out of it as rows you can deal with, the wishlist waits on an orbit
@@ -573,7 +573,7 @@
         <div class="lab__tag" id="labTag" aria-hidden="true"></div>
         <div class="lab__stagebar" aria-hidden="true"><span class="lab__mono" id="labStage"></span><span class="lab__dashes" id="labDashes">${'<i></i>'.repeat(CHAPTERS.length)}</span></div>
       </div>
-      <div class="lab__hud"><header class="lab__mark" id="labMark"><h1>Atlas</h1><p class="lab__mono">Draft <b>/ The new home</b></p></header></div>
+      <div class="lab__hud"><header class="lab__mark" id="labMark"><h1>Atlas</h1><p class="lab__mono">${A.live ? '' : 'Sample library '}<i>/</i> Home</p></header></div>
       <div class="lab__turn" id="labTurn" aria-hidden="true"></div>
       <div class="lab__flow">
         <section class="lab__act" id="labAct" aria-label="Your library as one system, and one song in it">
@@ -631,16 +631,16 @@
         : '<p>Atlas 0.6, a prototype running on a sample library.</p><p>Covers are drawn for the demo. Names are real, the numbers are made up.</p>'}</div>
       <div><h3 class="lab__mono">Doctor</h3><p>${S.doctor.offline ? 'Doctor is not answering.' : r.finished ? `Checked ${A.fmtN(A.live ? r.files || r.checked : r.checked)} ${A.live ? 'songs' : 'albums'} ${A.when(r.finished)}.` : 'No check finished yet.'}</p>${r.next ? `<p>Next check at ${esc(r.next)}.</p>` : ''}<p><a href="#doctor">Open Doctor</a></p></div>
       <div><h3 class="lab__mono">Pages</h3><ul>${A.PAGES.filter(([id]) => id !== 'home').map(([, label, href]) => `<li><a href="${href}">${label}</a></li>`).join('')}</ul></div>
-      <div><h3 class="lab__mono">Elsewhere</h3><ul><li><a href="https://music.tail37e969.ts.net/">Navidrome</a></li><li><a href="https://music.tail37e969.ts.net/doctor/">Doctor’s old pages</a></li><li><button type="button" id="labRebuild">Rebuild the map</button></li><li><button type="button" id="labOld">The current home</button></li></ul></div>
+      <div><h3 class="lab__mono">Elsewhere</h3><ul><li><a href="https://music.tail37e969.ts.net/">Navidrome</a></li><li><a href="https://music.tail37e969.ts.net/doctor/">Doctor’s old pages</a></li><li><button type="button" id="labRebuild">Rebuild the map</button></li><li><a href="#home-old">The previous home</a></li></ul></div>
     </div></footer>`;
   }
 
   A.pages.lab = {
     theme: 'void',
-    title: 'The new home, a draft',
+    title: '',
     needs: 'listens',
     render(main) {
-      if (!db.tracks.length) { main.innerHTML = '<div class="page wrap"><div class="empty"><b>No songs yet</b><span>The draft needs a library to draw.</span><a class="btn" href="#home">Back to home</a></div></div>'; return null; }
+      if (!db.tracks.length) { main.innerHTML = '<div class="page wrap"><div class="empty"><b>No songs yet</b><span>The map needs a library to draw.</span><a class="btn" href="#doctor">Open Doctor</a></div></div>'; return null; }
       let pick = pickStar();
       const t = db.totals(), cal = A.calendar(latest());
       const mates = (tr) => (db.album[tr.album]?.tracks || []).map((k) => db.track[k]).filter(Boolean);
@@ -926,11 +926,6 @@
         detailEl.querySelector(b.dataset.mode ? `[data-mode="${sel.mode}"]` : `[data-step="${b.dataset.step}"]`)?.focus({ preventScroll: true });   // the buttons were redrawn: keep the keyboard where it was
       });
       const offTips = A.bindCalTips(calBox, cal.days);
-      // the old home: turn the grey draft off if it is on (with it on, Home is this page)
-      $('#labOld').onclick = () => {
-        if (/^#?(home)?$/.test(location.hash)) A.setSkin('');
-        else { A.setSkin('', true); location.hash = '#home'; }
-      };
       $('#labRebuild').onclick = () => {
         if (!A.live) { A.toast('Rebuilding the map. It takes about a minute on the NAS.'); return; }
         fetch('api/rebuild', { method: 'POST', credentials: 'same-origin' }).then((r) => A.toast(r.status === 409 ? 'Atlas is already rebuilding.' : r.ok ? 'Rebuilding. Reload the page when it’s done (a minute or two).' : `Atlas answered ${r.status}`), (e) => A.fail(e));

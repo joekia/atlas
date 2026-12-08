@@ -128,12 +128,14 @@ the normal way from then on.
   rest (`atlas_beets.py artist`). Atlas shows "Last, First" sort names as "First Last". engtitles carries a name over
   to a new album by the same artist on import, never when two artists share the name. A MusicBrainz retag puts
   MusicBrainz's spelling back on that album. Don't turn on Navidrome's PreferSortTags without asking Joey.
-- The redesign is a draft beside the app as it is (Joey, Dec 7; he picked the System shape). Two parts, both
-  waiting for his yes before anything is swapped in: the new home (`app/js/lab.js`, at `#lab`), and the grey draft
-  of every other page, a skin switched on and off bottom right (`A.setSkin`, `html[data-skin='mono']`, kept in the
-  browser; with it on, Home is the new home). The daily home (`home.js`, `sky.js`) and the five page colours stay
-  until he says. Its rules: two greys (`[data-time='void']` and `'paper'` in the CSS, not in `HOURS`), only music
-  carries colour (songs, genres, covers), Agency FB in capitals with Plex Mono detail beneath it, square corners,
-  nothing from the internet. `tests/test_lab.py` holds those. docs/history/lab1-NOTES.md, lab3-NOTES.md.
+- The redesign (Joey, Dec 7; he picked the System shape). The home page is the new one for everyone: he said
+  "Yes, swap it in" (home1). It is `app/js/lab.js`, page `lab`, at the plain address, `#home` and `#lab`; the
+  loading splash in `index.html` is its black ground and wordmark. The home before it (`home.js`, `sky.js`'s
+  planet) is kept at `#home-old` until he says it can go. Every other page still waits for his yes: the grey
+  draft is a skin switched on and off bottom right (`A.setSkin`, `html[data-skin='mono']`, kept in the browser),
+  and the five page colours stay until he says. Its rules: two greys (`[data-time='void']` and `'paper'` in the
+  CSS, not in `HOURS`), only music carries colour (songs, genres, covers), Agency FB in capitals with Plex Mono
+  detail beneath it, square corners, nothing from the internet. `tests/test_lab.py` holds those.
+  docs/history/lab1-NOTES.md, lab3-NOTES.md, home1-NOTES.md.
 - The wishlist follows a download after deepcrate by reading Doctor's `intake.json` and `inbox/history.json` and
   looking in `/music/review` (all read-only from Atlas). Change those formats and `dc_follow` has to follow.

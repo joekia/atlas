@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-time="midnight">
+<html lang="en" data-time="void">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#07090D">
+<meta name="theme-color" content="#0A0A0A">
 <meta name="color-scheme" content="dark light">
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="Atlas: Joey's music library as a sky of songs, with the wishlist, Doctor's fixes, the people behind the records and every listen.">
@@ -28,10 +28,11 @@
 </div>
 
 <main id="main" tabindex="-1">
-  <section class="sky boot" aria-hidden="true"><div class="sky__stage"><div class="sky__entry"><p class="sky__mark">Atlas</p><p class="sky__proto proto">Prototype · sample library</p><div class="sky__hint"><span>Every dot is a song. <b>Drag to turn them.</b></span><span class="sky__fall"></span></div></div></div></section>
+  <section class="lab lab--boot boot" aria-hidden="true"><div class="lab__mark"><p class="lab__wm">Atlas</p><p class="sky__proto proto">Prototype · sample library</p></div></section>
   <script>
   /* A link straight to an inner page (#library, #album-…) draws that page's colours and heading right away, while the
-     library loads, instead of the home splash. Mirrors each page's theme in js/ (A.pages.*.theme). */
+     library loads, instead of the home splash (the home's black ground and wordmark, js/lab.js). Mirrors each page's
+     theme in js/ (A.pages.*.theme). */
   (function () {
     // the grey draft of the redesign, if it was left on (js/core.js A.setSkin)
     try { if (localStorage.getItem('atlas-skin') === 'mono') document.documentElement.setAttribute('data-skin', 'mono'); } catch (e) {}

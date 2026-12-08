@@ -1080,7 +1080,7 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .phero__en + .phero__roles { margin-top: 8px; }
 .prow div > span.prow__en { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ------------------------------------------------------------------ lab: the new home, a draft (js/lab.js)
+/* ------------------------------------------------------------------ lab: the home page (js/lab.js)
    Greyscale like a terminal: the only colour on the stage is the songs. Black at the top, paper white at the end.
    The same two greys stand in for the five page colours when the grey draft is switched on (further down). */
 [data-time='void'],
@@ -1128,10 +1128,14 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .lab__by { color: var(--muted); font-size: .8125rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lab__by i { font-style: normal; opacity: .55; margin-inline: .3em; }
 .lab__more { margin-top: 8px; }
-/* the wordmark, with the draft's name set small beneath it */
+/* the wordmark, with the page's name set small beneath it */
 .lab__mark { position: absolute; left: calc(max(16px, env(safe-area-inset-left)) + 76px); top: calc(max(16px, env(safe-area-inset-top)) + 7px); }
-.lab__mark h1 { font: 700 2.125rem/.86 var(--display); letter-spacing: .06em; text-transform: uppercase; }
+.lab__mark h1, .lab__wm { font: 700 2.125rem/.86 var(--display); letter-spacing: .06em; text-transform: uppercase; }
 .lab__mark p { margin-top: 5px; }
+.lab__mark .lab__wm { margin-top: 0; }
+/* index.html, while the library loads: the same ground and wordmark, with how far the loading is where the page's name will be */
+.lab--boot { height: 100svh; }
+.lab--boot .sky__proto { position: static; font: 400 .6875rem/1.55 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 /* a hairline across the top with one register mark on it */
 .lab__rule { position: absolute; left: var(--pad); right: var(--pad); top: calc(max(16px, env(safe-area-inset-top)) + 80px); height: 1px; background: var(--line); pointer-events: none; }
 .lab__rule::before, .lab__rule::after { content: ''; position: absolute; left: 38%; background: var(--ink); opacity: .8; }

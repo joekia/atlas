@@ -186,7 +186,7 @@
             : '<div><h3>This build</h3><p>Atlas 0.6, a prototype running on a sample library.</p><p>Covers are drawn for the demo. Names are real, the numbers are made up.</p></div>'}
           <div><h3>Doctor</h3><p>${r.finished ? `Checked ${A.fmtN(A.live ? r.files || r.checked : r.checked)} ${A.live ? 'songs' : 'albums'} ${A.when(r.finished)}.` : 'No nightly check yet.'}</p><p>Next check at ${esc(r.next)}.</p><p><a class="ulink" href="#doctor">Open Doctor</a></p></div>
           <div><h3>Pages</h3><ul>${A.PAGES.filter(([id]) => id !== 'home').map(([id, label, href]) => `<li><a class="ulink" href="${href}">${label}</a></li>`).join('')}</ul></div>
-          <div><h3>Elsewhere</h3><ul><li><a class="ulink" href="https://music.tail37e969.ts.net/">Navidrome</a></li><li><a class="ulink" href="https://music.tail37e969.ts.net/doctor/">Doctor’s old pages</a></li>${A.live ? '<li><a class="ulink" href="v5/">Atlas 0.5</a></li>' : ''}<li><button class="ulink" type="button" id="rebuild">Rebuild the map</button></li><li><a class="ulink" href="#lab">The new home, a draft</a></li></ul></div>
+          <div><h3>Elsewhere</h3><ul><li><a class="ulink" href="https://music.tail37e969.ts.net/">Navidrome</a></li><li><a class="ulink" href="https://music.tail37e969.ts.net/doctor/">Doctor’s old pages</a></li>${A.live ? '<li><a class="ulink" href="v5/">Atlas 0.5</a></li>' : ''}<li><button class="ulink" type="button" id="rebuild">Rebuild the map</button></li><li><a class="ulink" href="#home">The new home</a></li></ul></div>
         </footer>
         <div class="foot__base"><span>Everything runs on the NAS. Nothing loads from the internet.</span><span>music.tail37e969.ts.net</span></div>
       </div></section>`;
@@ -605,7 +605,7 @@
     return [[`${hh} ${h < 12 ? 'am' : 'pm'}`, 'Busiest hour of the day'], [['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'][day], 'Your biggest day of the week'],
       [`${streak} days`, 'Longest run of days with music'], [esc(topA?.[0] || '—'), `Most played this year, ${A.fmtN(topA?.[1] || 0)} listens`]];
   }
-  A.historyTiles = historyTiles;   // the draft of the new home (lab.js) shows the same four
+  A.historyTiles = historyTiles;   // the home page (lab.js) shows the same four
   function setupHistory(main, cal) {
     const sec = main.querySelector('#listening'), box = sec.querySelector('#cal');
     box.scrollLeft = box.scrollWidth;
@@ -630,9 +630,10 @@
   }
 
   /* ---------------------------------------------------------------- the page */
+  // The home before js/lab.js took its place: kept at #home-old until Joey says it can go.
   A.pages.home = {
     theme: 'midnight',
-    title: '',
+    title: 'The previous home',
     needs: 'listens',
     render(main) {
       const t = db.totals(), top = A.topThisWeek(), cal = A.calendar();

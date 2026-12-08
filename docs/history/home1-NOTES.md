@@ -1,0 +1,52 @@
+# home1: the System home is the home page (Dec 8, 2026)
+
+After lab3 and lab4 Joey was asked "Do you want the System home swapped in as the real home page now, or changes
+first?" and said: "Yes, swap it in". So the page that was a draft at `#lab` is now Home for everyone. The grey
+draft of the other pages is not part of that yes: it stays a switch.
+
+## What changed (app 0.6.30)
+
+- Addresses (`app/js/core.js`). One route, `[/^(?:home|lab(?:-[abc])?)?$/, 'lab']`: the plain address, `#home`,
+  `#lab` and the three-draft links all open the new home, and so does an address nobody knows. The page is still
+  called `lab` inside the app (`A.pages.lab`, `html[data-page='lab']`, the `.lab__*` styles); renaming it would
+  touch a thousand lines for nothing he can see. The rule that made Home the new home only with the skin on is gone.
+- The home before it (`app/js/home.js`, with `sky.js`'s planet) is page `home` at `#home-old`, titled "The previous
+  home". The new home's footer links to it ("The previous home"), and its own footer links back ("The new home").
+  Home in the menu is lit on the new home only.
+- The wordmark's small line said "Draft / The new home"; it now says "/ Home", the same way the grey draft names
+  every other page. The tab title is plain "Atlas". With the sample library it says "Sample library / Home".
+- The loading splash (`app/index.html`). It was the old home's blue-black sky with the spaced wordmark and "Every
+  dot is a song. Drag to turn them." It is now the new home's ground (`data-time="void"`, theme colour `#0A0A0A`)
+  with the wordmark where the page will put it and the loading line in the small type beneath, so nothing jumps
+  when the page arrives. The hooks are the same: `.boot`, `.sky__proto` (the line `tools/build.py` turns into
+  "Loading your library…" with `.boot__msg`). Inner pages still get their own heading and colours.
+- `core.js` does not fade the first page in over the splash when it is the new home (`fromBoot` used to ask for
+  page `home`). The previous home, opened directly, fades in like any page without its own splash.
+- `real.js` asks for the listening history straight away when the first address is `#lab` too (it did for the
+  plain address and `#home` already).
+- The switch bottom right. On Home it used to say "New design On/Off", which now reads as if it could turn the
+  home back. There it says "Other tabs, new design On/Off", does not draw the home again (nothing on it changes),
+  and a toast says what it did. On every other page it says "New design On/Off" as before.
+- The new home's "No songs yet" state linked back to `#home`, which is now itself: it offers Doctor instead.
+
+## How it was looked at
+
+Sample library and the real one (through the read-only pass-through, removed afterwards), 1440 by 900 and 390 by
+844: the plain address with the skin off and on, `#home-old`, Library with the skin off, the menu open on Home, the
+splash for Home and for Library (the page with its scripts taken out), the footer's links read from the page.
+
+## Not checked
+
+- On a real phone, and the real first load on the NAS over a slow line (how long the splash stands before the
+  constellation starts).
+- The previous home in headless Chrome shows a black sky (the canvas is wiped at capture, as before), so its planet
+  was not seen in a picture after the move; its code was not touched apart from the title and one footer link.
+
+## Left for later (his call)
+
+- Dropping the previous home: `home.js`'s sections (keep `A.historyTiles`, `A.quickAdd` and whatever else the new
+  home and other pages use from it), `sky.js`'s home mode and planet, the `.sky__*` home styles, the `#home-old`
+  route. Wait until he has lived with the new one.
+- The link preview (`tools/build.py`: `img/og.png`, "the library as a planet of songs on a night sky") still shows
+  the previous home.
+- The other pages: as in lab3-NOTES.md.

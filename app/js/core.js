@@ -258,7 +258,7 @@
     return `<p class="hour" aria-hidden="true"><span class="hour__bar"><i style="left:${h.at}%"></i></span><span>${h.name}</span></p>`;
   };
   A.pages = {};
-  /* The grey draft of the redesign: one switch for the whole app (bottom right), kept on this device. With it on, every
+  /* The grey draft of the redesign for every page but Home (Home wears it for good): one switch (bottom right), kept on this device. With it on, every
      page colour is one of two greys (atlas.css [data-skin='mono']) and Home is the new home (lab.js). */
   const DARK = ['midnight', 'small', 'blue', 'void'];
   A.skin = () => document.documentElement.dataset.skin || '';
@@ -274,7 +274,8 @@
   const paintSkin = () => {
     const b = $('#skin'), on = A.skin() === 'mono'; if (!b) return;
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    b.innerHTML = `New design <b>${on ? 'On' : 'Off'}</b>`;
+    // Home is the new design either way, so there the switch says what it is for
+    b.innerHTML = `${document.documentElement.dataset.page === 'lab' ? 'Other tabs, new design' : 'New design'} <b>${on ? 'On' : 'Off'}</b>`;
   };
   // quiet: only change the setting (the caller is about to go to another page anyway)
   A.setSkin = (v, quiet) => {
@@ -286,19 +287,18 @@
   };
   // Plain hash names (#library, #album-a4, #doctor-album-a4), so a view can be bookmarked or sent.
   const routes = [
-    [/^(?:home)?$/, 'home'], [/^explore(?:-([\w-]+))?$/, 'explore'], [/^library$/, 'library'], [/^album-([\w-]+)$/, 'album'],
+    [/^(?:home|lab(?:-[abc])?)?$/, 'lab'], [/^home-old$/, 'home'], [/^explore(?:-([\w-]+))?$/, 'explore'], [/^library$/, 'library'], [/^album-([\w-]+)$/, 'album'],
     [/^people$/, 'people'], [/^person-([\w-]+)$/, 'person'], [/^connections(?:-([\w-]+))?$/, 'connections'],
     [/^wishlist$/, 'wishlist'], [/^doctor(?:-([a-z]+))?(?:-([\w-]+))?$/, 'doctor'], [/^stats$/, 'stats'], [/^inbox(?:-([\w-]+))?$/, 'inbox'],
-    [/^playlists$/, 'playlists'], [/^playlist-([\w-]+)$/, 'playlist'], [/^lab(?:-([abc]))?$/, 'lab'],
+    [/^playlists$/, 'playlists'], [/^playlist-([\w-]+)$/, 'playlist'],
   ];
   let current = null, ctx = null, cleanup = null, busy = false, firstLoad = true;
   const main = () => $('#main');
   function match(hash) {
     const path = decodeURIComponent(hash.replace(/^#/, ''));
-    // with the grey draft on, Home is the new home
-    const named = (name) => (name === 'home' && A.skin() === 'mono' && A.pages.lab ? 'lab' : name);
-    for (const [re, name] of routes) { const m = path.match(re); if (m) return { name: named(name), params: m.slice(1), path, key: path || 'home' }; }
-    return { name: named('home'), params: [], path: '', key: 'home' };
+    // Home is js/lab.js (page 'lab'; #lab and the drafts' #lab-a/b/c still open it). The home before it is page 'home', at #home-old.
+    for (const [re, name] of routes) { const m = path.match(re); if (m) return { name, params: m.slice(1), path, key: path || 'home' }; }
+    return { name: 'lab', params: [], path: '', key: 'home' };
   }
   const titleOf = (r) => { const t = A.pages[r.name]?.title; return (typeof t === 'function' ? t(r) : t) || 'Atlas'; };
   // Home and Stats read the whole listening history, which comes in after the library (real.js: window.ATLAS_LISTENS).
@@ -316,8 +316,9 @@
     });
     document.title = (page.title ? (typeof page.title === 'function' ? page.title(r) : page.title) + ' · ' : '') + 'Atlas';
     document.documentElement.dataset.page = r.name;
+    paintSkin();
     { const mh = $('#mhead span'), t = titleOf(r); if (mh) mh.innerHTML = t && t !== 'Atlas' ? `<i>/</i> ${esc(t)}` : ''; }
-    $$('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', a.dataset.nav === r.name || (r.name === 'lab' && a.dataset.nav === 'home') || (r.name === 'album' && a.dataset.nav === 'library') || (r.name === 'person' && a.dataset.nav === 'people') || (r.name === 'playlist' && a.dataset.nav === 'playlists')));
+    $$('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', (a.dataset.nav === 'home' ? r.name === 'lab' : a.dataset.nav === r.name) || (r.name === 'album' && a.dataset.nav === 'library') || (r.name === 'person' && a.dataset.nav === 'people') || (r.name === 'playlist' && a.dataset.nav === 'playlists')));
     A.menuVisible(true);
     requestAnimationFrame(() => ScrollTrigger.refresh());
   }
@@ -348,7 +349,7 @@
     const html = document.documentElement;
     if (firstLoad) {
       // index.html already drew this page's colours and heading (.boot--page), or the home splash (.boot)
-      const fromBoot = !!main().querySelector('.boot') && (r.name === 'home' || !!main().querySelector('.boot--page'));
+      const fromBoot = !!main().querySelector('.boot') && (r.name === 'lab' || !!main().querySelector('.boot--page'));
       A.setTheme(theme); mount(r); current = r; firstLoad = false; busy = false;
       if (!A.reduced && !fromBoot) gsap.from(main(), { autoAlpha: 0, duration: 0.8, ease: 'power2.out' });
       A.landScroll();
@@ -558,7 +559,12 @@
     $('#searchBtn').addEventListener('click', () => A.openSearch());
     const sk = document.createElement('button');
     sk.id = 'skin'; sk.className = 'skinsw'; sk.type = 'button';
-    sk.addEventListener('click', () => A.setSkin(A.skin() ? '' : 'mono'));
+    sk.addEventListener('click', () => {
+      // on Home nothing changes to look at, so it is not drawn again: say what the switch did instead
+      const home = current?.name === 'lab', on = !A.skin();
+      A.setSkin(on ? 'mono' : '', home);
+      if (home) A.toast(on ? 'The other tabs now wear the new design' : 'The other tabs are back to how they were');
+    });
     document.body.appendChild(sk); paintSkin();
     // shown by the grey draft only: the wordmark and the page's name at the top of every page (atlas.css .mhead)
     document.body.insertAdjacentHTML('beforeend', '<a class="mhead" id="mhead" href="#home"><b>Atlas</b><span class="lab__mono"></span></a><div class="mrule" aria-hidden="true"></div>');

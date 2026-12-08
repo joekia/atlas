@@ -80,8 +80,8 @@ directly instead).
 
 ## If he says yes
 
-- Home: make `lab` the home page for everyone, drop `home.js`'s sections and `sky.js`'s planet that it replaces,
-  and take "Draft / The new home" off the wordmark.
+- Home: done in home1 (docs/history/home1-NOTES.md), except dropping `home.js`'s sections and `sky.js`'s planet:
+  the old home is kept at `#home-old` for now.
 - Other pages: turn the skin into the real styles component by component (remove the blanket radius rule, the old
   five page colours, the sky bar and `HOURS`), then look at each page's structure in the new language (Stats could
   share the day and week detail built here; Doctor's overview could share the issue rows).
