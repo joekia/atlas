@@ -128,6 +128,27 @@ check("the rows are measured where they come to rest, not while they slide into 
 check("and measured again each time the album starts to open", "if (o <= 0) albumFresh = false; else if (!albumFresh) { albumFresh = true; dockAlbum(); }" in lab)
 check("so are the cover and the count's box", "atRest(cov, () => cov.getBoundingClientRect())" in lab and "atRest(countEl, () => countEl.getBoundingClientRect())" in lab)
 
+print("\n== The followed song's tag stays off the page's own words")
+check("the page says which words are showing (the headline, then the count) and how big the tag is",
+      "tagRoom: () => { const k = heroOn ? heroBox : countOn ? countBox : null; return k ? { keep: k, w: tagW, h: tagH, floor: tagFloor } : null; }," in lab
+      and "countOn = count > 0.05; heroOn = hero > 0.05;" in lab and "keepOut: () => (countOn ? countBox : null)," in lab
+      and "heroBox = [b.left - c.left, b.top - c.top, b.right - c.left, b.bottom - c.top];" in lab
+      and lab.count("tagH = tagEl.offsetHeight") == 2)
+check("the tag moves up or down clear of them, whichever is nearer and still on the screen",
+      "const up = k[1] - m - room.h - top, down = k[3] + m - top;" in lab
+      and "liftTo = upOk && (!downOk || -up <= down) ? up : downOk ? down : up;" in lab)
+check("going down, it stops short of the design switch in the corner",
+      "const upOk = top + up > 96, downOk = top + down + room.h < Math.min(H - 8, room.floor ?? H);" in lab
+      and "tagFloor = (b && b.height ? Math.min(c.height, b.top - c.top) : c.height) - 8;" in lab)
+check("it is tested where the page puts it, kept on the screen sideways",
+      "const X0 = Math.max(10, Math.min(W - room.w - 10, flipX ? ax0 - room.w : ax0));" in lab
+      and "const tx = Math.max(10, Math.min(stageW - tagW - 10, s.flipX ? s.ax - tagW : s.ax));" in lab)
+check("it slides there, and is simply there when unseen or with motion off",
+      "if (still || introK * lead * tagK < 0.03 || Math.abs(liftTo - lift) < 0.5) lift = liftTo;" in lab
+      and "else { lift += (liftTo - lift) * (1 - Math.exp(-dtF * 9)); dirty = true; }" in lab)
+check("the leader is drawn to wherever the tag went, and the page puts the tag there",
+      "c.lineTo(tx + dx * (r + 20), tagY); c.lineTo(tx + dx * (r + 52), tagY);" in lab and "ay: tagY, flipX, flipY," in lab)
+
 print("\n== The log is scaled to a phone")
 narrow = css[css.index("@media (max-width: 900px), (orientation: portrait) {"):]
 check("on a narrow screen the log's type scales with the width, so whole lines fit",

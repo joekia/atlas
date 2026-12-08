@@ -128,6 +128,7 @@
     const RET = 0.55, TEXT = 0.3;   // TEXT: how far through RET the tag changes its words, unseen
     let star0 = star, swapT = 9, swapDur = 0, swing0 = 0, swingNow = 0, glide = false, oldShown = false, fromX = 0, fromY = 0, fl0x = false, fl0y = false;
     let retX = 0, retY = 0, retSeen = false, retFx = false, retFy = false;
+    let lift = 0, dtF = 0.016;   // how far the tag is moved up or down, clear of the page's own words; the last frame's length
     // docks: places on the page that some songs fly to (an album's rows, the issue rows, the calendar's days)
     const dIdx = new Int32Array(N).fill(-1);
     let dX = F(0), dY = F(0), dN = 0, dock = { lag: 0, span: 1, step: 0, spread: 0, size: 5, others: 'dim' };
@@ -213,7 +214,7 @@
     }
 
     function frame() {
-      const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; dtF = dt;
       if (swapT < Math.max(RET, swapDur)) { swapT += dt; dirty = true; }
       if (!still) { time += dt; rot += dt * 0.045; }
       if (Math.abs(rotV) > 0.00005) { rot += rotV; drag += rotV; rotV *= 0.94; dirty = true; }
@@ -385,9 +386,26 @@
       const inA = moving && !glide ? smooth(0, 0.5, tR) : 1;
       if (retA * inA > 0.01) bracket(sx, sy, r + (moving && !glide ? 14 * (1 - eR) : 0), retA * inA);
       if (moving && !glide && oldShown && pa[star0] > 0.05 && onStage(px[star0], py[star0])) bracket(px[star0], py[star0], r, introK * (1 - smooth(0, 0.45, tR)));
+      // The page's own words (the headline, the count) can be where the tag would go. It moves up or down clear of
+      // them, whichever is nearer and still on the screen, and the leader is drawn longer to reach it.
+      let liftTo = 0;
+      const room = seen ? opts.tagRoom?.() : null;
+      if (room && room.keep) {
+        const k = room.keep, m = 12, ax0 = tx + dx * (r + 60), top = ty + dy * (r + 20) - 14;
+        const X0 = Math.max(10, Math.min(W - room.w - 10, flipX ? ax0 - room.w : ax0));
+        if (X0 < k[2] && X0 + room.w > k[0] && top < k[3] + m && top + room.h > k[1] - m) {
+          const up = k[1] - m - room.h - top, down = k[3] + m - top;
+          const upOk = top + up > 96, downOk = top + down + room.h < Math.min(H - 8, room.floor ?? H);
+          liftTo = upOk && (!downOk || -up <= down) ? up : downOk ? down : up;
+        }
+      }
+      // it slides there; unseen (or with motion off) it is simply there
+      if (still || introK * lead * tagK < 0.03 || Math.abs(liftTo - lift) < 0.5) lift = liftTo;
+      else { lift += (liftTo - lift) * (1 - Math.exp(-dtF * 9)); dirty = true; }
+      const tagY = ty + dy * (r + 20) + lift, ly = tagY < ty ? -1 : 1;
       if (seen && lead > 0.01 && introK * tagK > 0.01) {
         c.strokeStyle = ink(0.5 * introK * lead * tagK); c.lineWidth = 1; c.beginPath();
-        c.moveTo(tx + dx * r, ty + dy * r); c.lineTo(tx + dx * (r + 20), ty + dy * (r + 20)); c.lineTo(tx + dx * (r + 52), ty + dy * (r + 20)); c.stroke();
+        c.moveTo(tx + dx * r, ty + ly * r); c.lineTo(tx + dx * (r + 20), tagY); c.lineTo(tx + dx * (r + 52), tagY); c.stroke();
       }
       retX = sx; retY = sy; retSeen = retA * inA > 0.01; retFx = flipX; retFy = flipY;
 
@@ -395,7 +413,7 @@
       const sa = smooth(0.85, 1, mE) * (1 - smooth(0.05, 0.3, open)) * sitesA;
       if (sa > 0.02) {
         c.font = `10.5px ${MONO}`; c.textBaseline = 'middle'; c.textAlign = 'left';
-        const placed = [{ X: tx + dx * 160, Y: ty + dy * 40, w: 380, h: 110 }];
+        const placed = [{ X: tx + dx * 160, Y: ty + dy * 40 + lift, w: 380, h: 110 }];
         for (const i of sites) {
           if (i === sp || pa[i] < 0.3) continue;
           const X = px[i], Y = py[i];
@@ -411,7 +429,7 @@
       }
       if (hover >= 0 && hover !== sp && pa[hover] > 0.05) { c.strokeStyle = ink(0.8); c.beginPath(); c.arc(px[hover], py[hover], 8, 0, TAU); c.stroke(); }
       if (hover >= 0 && opts.tip) placeTip(hover);
-      opts.onFrame?.({ x: sx, y: sy, seen, ax: tx + dx * (r + 60), ay: ty + dy * (r + 20), flipX, flipY, x0: sX0, y0: sY0, tagK, swapped: tR >= TEXT });
+      opts.onFrame?.({ x: sx, y: sy, seen, ax: tx + dx * (r + 60), ay: tagY, flipX, flipY, x0: sX0, y0: sY0, tagK, swapped: tR >= TEXT });
     }
 
     /* ---------------------------------------------------------------- input: drag turns it, a click picks a song */
@@ -711,8 +729,8 @@
       const heroEl = $('#labHero'), countEl = $('#labCount'), termEl = $('.lab__term'), logEl = $('#labLog'), readEl = $('#labRead'), songEl = $('#labSong');
       const actEl = $('#labAct'), issuesEl = $('#labIssues'), wishEl = $('#labWish'), peopleEl = $('#labPeople'), listenEl = $('#labListen');
       const issuesCol = $('#labIssuesCol'), wishCol = $('#labWishCol'), calStage = $('#labCalStage'), calBox = $('#labCal'), turnEl = $('#labTurn'), detailEl = $('#labDetail');
-      let tagW = 0, stageW = innerWidth;
-      let p = 0, introV = A.reduced ? 1 : 0, introDone = A.reduced, openV = 0, tagA = 0, coverBox = null, lastChap = -1, keep = null, countBox = null;
+      let tagW = 0, tagH = 0, stageW = innerWidth, heroBox = null, tagFloor = 1e9;
+      let p = 0, introV = A.reduced ? 1 : 0, introDone = A.reduced, openV = 0, tagA = 0, coverBox = null, lastChap = -1, heroOn = false, countOn = false, countBox = null;
       let geo = null, veil = 0, order = 0, issA = 0, wantA = 0, q = 0, dockMode = '', calDirty = true, theme = 'void', turnAt = null;
       let tagNext = null;   // the tag's words for the song just picked, put in once the bracket has left the old one
       let albumFresh = false;   // the album's rows have been measured for this opening
@@ -722,7 +740,9 @@
         // the followed song's album and one song of every album with a problem are always among the dots drawn
         keep: [pick.t, ...mates(pick.t), ...issueKeys().map((k) => db.track[db.album[k].tracks[0]]).filter(Boolean)],
         onResize: () => { measure(); calDirty = true; if (dockMode === 'cal') dockCal(); else if (dockMode === 'issues') dockIssues(); },
-        keepOut: () => keep,
+        // read when asked, not kept: a resize measures the boxes again
+        keepOut: () => (countOn ? countBox : null),
+        tagRoom: () => { const k = heroOn ? heroBox : countOn ? countBox : null; return k ? { keep: k, w: tagW, h: tagH, floor: tagFloor } : null; },
         tipText: (tr, mode) => (mode === 'marks' && db.album[tr.album] ? `${esc(db.album[tr.album].title)} <span>/ ${esc(A.doc.summaryParts(tr.album)[0] || 'needs a fix')}</span>` : `${esc(tr.title)} <span>/ ${esc(tr.artist)}</span>`),
         onPick(tr, i, mode, at) {
           if (mode === 'marks') { const c = canvas.getBoundingClientRect(); issuePop(tr.album, c.left + at[0], c.top + at[1]); return; }
@@ -730,7 +750,7 @@
         },
         onFrame(s) {
           // the tag rides beside the followed song; the cover grows out of the spot the song was at
-          if (tagNext !== null && s.swapped) { tagEl.innerHTML = tagNext; tagNext = null; tagW = tagEl.offsetWidth; }
+          if (tagNext !== null && s.swapped) { tagEl.innerHTML = tagNext; tagNext = null; tagW = tagEl.offsetWidth; tagH = tagEl.offsetHeight; }
           tagEl.style.opacity = s.seen ? tagA * s.tagK : 0;
           const tx = Math.max(10, Math.min(stageW - tagW - 10, s.flipX ? s.ax - tagW : s.ax));   // never off the side of a phone
           tagEl.style.transform = `translate(${Math.round(tx)}px, ${Math.round(s.ay - 14)}px)`;
@@ -804,9 +824,12 @@
       const atRest = (el, fn) => { if (!el) return fn(); const was = el.style.transform; el.style.transform = 'none'; try { return fn(); } finally { el.style.transform = was; } };
       function measure() {
         const c = canvas.getBoundingClientRect();
-        stageW = c.width; tagW = tagEl.offsetWidth;
+        stageW = c.width; tagW = tagEl.offsetWidth; tagH = tagEl.offsetHeight;
         const cov = albumEl.querySelector('.lab__cover');
         { const b = atRest(countEl, () => countEl.getBoundingClientRect()); countBox = [b.left - c.left - 24, b.top - c.top - 24, b.right - c.left + 24, b.bottom - c.top + 24]; }
+        { const b = atRest(heroEl, () => heroEl.getBoundingClientRect()); heroBox = [b.left - c.left, b.top - c.top, b.right - c.left, b.bottom - c.top]; }
+        // the tag may not go lower than the design switch in the corner, where there is one
+        { const sk = document.getElementById('skin'), b = sk && sk.getBoundingClientRect(); tagFloor = (b && b.height ? Math.min(c.height, b.top - c.top) : c.height) - 8; }
         if (cov) { const b = atRest(cov, () => cov.getBoundingClientRect()); coverBox = { cx: b.left + b.width / 2 - c.left, cy: b.top + b.height / 2 - c.top }; }
         // on a narrow screen the log runs the full width, so it stops above where the wordmark forms (the CSS reads this)
         termEl.style.setProperty('--lab-word', `${Math.round(cos.wordTop())}px`);
@@ -1050,7 +1073,7 @@
         if (body) { body.style.opacity = alb; body.style.transform = `translateY(${(1 - alb) * 22}px)`; }
         albumEl.style.visibility = o > 0.01 ? 'visible' : 'hidden';
         songEl.style.opacity = alb; songEl.style.transform = `translateY(${(1 - alb) * 30}px)`; songEl.style.visibility = alb > 0.01 ? 'visible' : 'hidden';
-        keep = count > 0.05 ? countBox : null;
+        countOn = count > 0.05; heroOn = hero > 0.05;   // the canvas's labels stay off the count; the followed song's tag stays off whichever of the two is showing
         readEl.style.opacity = smooth(0.9, 1, introV) * (1 - smooth(0.3, 0.6, o)) * (1 - 0.5 * far);
         termEl.style.opacity = lerp(0.62, 0.24, smooth(0.5, 1, introV)) * (1 - 0.55 * smooth(0.24, 0.36, p)) * (1 - far);
         // the end: the songs are in the calendar, and the page turns white from the followed song's day outward

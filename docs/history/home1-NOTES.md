@@ -116,5 +116,25 @@ Headless Chrome will not make a window narrower than 500px, so the "390 by 844" 
 really 500 wide. A true phone width needs the page in a frame of that size (`shot.html?fw=393&fh=654`). dock1's
 dots were checked again that way: within 2px at 393 by 654.
 
-Seen and left alone: on a short phone the followed song's tag can sit on top of "Every dot is a song" when that
-song is low in the constellation.
+Seen then, fixed in tag1 below: on a short phone the followed song's tag can sit on top of "Every dot is a song"
+when that song is low in the constellation.
+
+## tag1, Dec 8: the followed song's tag stays off the headline (app 0.6.34)
+
+Joey: "fix it". The tag only knew about the screen's edges, so when the followed song was under the headline
+(or the count) its title, artist and plays were printed over those words. Any screen could do it; a short phone
+did it most, because the constellation fills the screen there.
+
+- The page tells the canvas which words are showing (`tagRoom`: the headline's box while it is up, then the
+  count's) and the tag's size. If the tag would touch that box, 12px clear, it goes above it or below it,
+  whichever is nearer and still on the screen. The leader is drawn from the bracket to wherever the tag went.
+- It slides there (about a quarter of a second); with motion off, or while the tag is unseen, it is simply there.
+- The bracket stays on the song, so it can still sit on the headline. Only the tag moves.
+- Going down, the tag stops short of the design switch in the corner (`tagFloor`), so in practice it goes up.
+- The canvas asks the page for the boxes each frame (`heroOn`, `countOn`) instead of being handed one: a box
+  handed over once was out of date after a resize until the next scroll. That was true of the count's box
+  before this too.
+- Checked with the opening finished and motion on (`tag_run.sh` in the session's scratchpad turns the map by
+  dragging and reads the tag's box against the words). 393 by 654, 14 turns: before, on the headline 3 times,
+  worst 41px. After: none in 60 turns at that size, none at 360 by 640, 430 by 932 and 1440 by 900.
+  The count chapter was already clear at both sizes.
