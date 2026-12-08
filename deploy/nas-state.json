@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "engartists1",
+  "release": "lab1",
   "installed": "2026-12-07",
   "versions": {
     "atlas_server": "0.6.16",
-    "atlas_app": "0.6.25",
+    "atlas_app": "0.6.26",
     "doctor": "2.17.0",
     "inbox": "2.8.4",
     "intake": "2.5"
@@ -19,7 +19,7 @@
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
     "plugins/engtitles.py": "7085810c452c66435726c258dc8ced80efcf13734a1d7b9af036afaaebaf7aa2"
   },
-  "app": "7a0a5c1b970ab629f5e700e0a73e72ef6f6b7e500219a06ef2908cdc1774f35a",
+  "app": "44eee0922bc9d3cf9ed0061fe7f2b41f71ad29ffd7cd0302b33ad56eebd82007",
   "history": [
     {
       "release": "doctor-2.0",
@@ -292,6 +292,14 @@
       "commit": "4dc235d4f4a8c1fcd2af8e81778284f92a348a5a",
       "sha256": "369efa6abae4bf95617128e4e87d8d68f47cf48c44f5d8103873e6876b97e8a0",
       "note": "Artists' English names: sort names set from the artist's page; carried over on import (app 0.6.25, server 0.6.16, Doctor 2.17.0)"
+    },
+    {
+      "release": "lab1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "2f960aa4acba5873d729284849325b8a2a4b3fa5",
+      "sha256": "ffc61e7df578d85d2ced971e6555eb92d79c3998de106d0745d87ea28fdaed65",
+      "note": "Three drafts of the new home at #lab: greyscale, one song followed into its album, three shapes to pick from. The daily home is unchanged."
     }
   ]
 }
