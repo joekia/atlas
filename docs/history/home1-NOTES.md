@@ -50,3 +50,27 @@ splash for Home and for Library (the page with its scripts taken out), the foote
 - The link preview (`tools/build.py`: `img/og.png`, "the library as a planet of songs on a night sky") still shows
   the previous home.
 - The other pages: as in lab3-NOTES.md.
+
+## follow1, the same day: picking another song is a move (app 0.6.31)
+
+Joey: "animate the change in pos when you click different songs, currently it jumps and is jarring". Two things
+cut: the system holds the followed song up and to the right, so a click snapped the whole system round to the new
+one; and the bracket and the tag jumped from the old dot to the new.
+
+Now (`Cosmos` in `app/js/lab.js`, `setStar` and the bracket part of `draw`):
+
+- The system keeps the angle it is at and turns the short way round to the new song, eased in and out, 0.7s for a
+  small turn up to 1.4s for half a turn (`swing0`, `swapDur`). A click in the middle of a turn carries on from there.
+- Where the map turns (the song is in the system), the bracket closes on the song where it was clicked and rides
+  it round; the old bracket fades where it was. A bracket flying out to the dot and back with it was tried first:
+  too much going on.
+- Where the map stays (the constellation), the one bracket glides from the old song to the new in 0.55s.
+- The tag fades out with the old words, changes them while it cannot be seen, and fades back in beside the new
+  song, on the side it will end on, so it does not change sides on the way. Its leader fades with it.
+- The old song's bigger, brighter dot hands over gradually, and its site label comes back gradually.
+- With reduced motion it is the plain cut it was.
+
+Checked in headless Chrome with motion on, clicking a real dot and writing down the tag's place and opacity every
+16ms (constellation, system, phone size): no step at the click, the words change at opacity 0. One trap worth
+knowing: `requestAnimationFrame` does not tick under `--virtual-time-budget`, so the test drives the clock itself
+(`setTimeout` 16ms, then `gsap.ticker.tick()`). Not checked with a real pointer or on a real phone.

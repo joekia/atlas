@@ -120,6 +120,21 @@ check("the week is counted back from the newest listen, for the pick and for the
 check("the calendar ends on the newest listen, not on the library's build time", "cal = A.calendar(latest())" in lab)
 check("the log says so when Doctor can't be reached", "if (D && D.offline) p('doctor', 'not answering');" in lab)
 
+print("\n== Following another song is a move, not a cut")
+check("the system keeps the angle it is at and turns the short way round to the new song",
+      "+ drag * 0.5 + swingNow;" in lab and "swing0 = ((d + Math.PI) % TAU + TAU) % TAU - Math.PI;" in lab
+      and "const d = (aa[i] - aa[star]) + time * 0.012 * (aw[i] - aw[star]) + swingNow;" in lab)
+check("a longer way round takes longer, and it eases in and out", "swapDur = lerp(0.7, 1.4, Math.abs(swing0) / Math.PI)" in lab
+      and "swing0 * (1 - easeIO(swapT / swapDur))" in lab)
+check("the bracket glides where the map stays, and closes on the song where the system turns to it",
+      "glide = retSeen && inSystem < 0.5;" in lab and "lerp(fromX, px[sp], eR)" in lab and "14 * (1 - eR)" in lab)
+check("the old bracket fades where it was", "bracket(px[star0], py[star0], r, introK * (1 - smooth(0, 0.45, tR)));" in lab)
+check("the tag changes its words while it is faded out", "if (tagNext !== null && s.swapped) { tagEl.innerHTML = tagNext;" in lab
+      and "tagEl.style.opacity = s.seen ? tagA * s.tagK : 0;" in lab and "swapped: tR >= TEXT" in lab)
+check("and picks the side it will end on, so it does not change sides on the way", "else if (swapping) { settled(sp); flipX = oX > W - Math.min(360, W * 0.6); flipY = oY < 170; }" in lab)
+check("with reduced motion it is still a plain cut", re.search(r"setStar\(i\) \{\s+if \(i < 0 \|\| i >= N \|\| i === star\) return;\s+if \(!still\) \{", lab) is not None
+      and "if (moving && !A.reduced) tagNext = tagHTML; else { tagNext = null; tagEl.innerHTML = tagHTML; }" in lab)
+
 print("\n== The grey draft of the other pages is a switch")
 check("it is off unless this browser was told otherwise", '<html lang="en" data-time="void">' in page and "localStorage.getItem('atlas-skin') === 'mono'" in page
       and "localStorage.getItem('atlas-skin') === 'mono'" in core)

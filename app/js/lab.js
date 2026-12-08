@@ -121,6 +121,13 @@
     let rot = 0.6, rotV = 0, drag = 0, intro = still ? 1 : 0, morph = 0, open = 0, lead = 0;
     let order = 0, veil = 0, sitesA = 1;
     let star = Math.max(0, tracks.indexOf(opts.star)), hover = -1, hasWord = false;
+    // Following another song is a move, not a cut (swapT counts the seconds since; RET is how long the bracket takes).
+    // Where the map stays as it is (the constellation), the bracket glides over to the new song. Where the map turns
+    // to hold the song (the system), the bracket closes on the song where you clicked it, the old one fades, and the
+    // system turns the short way round to bring it to where it held the last one (swapDur, longer the further it is).
+    const RET = 0.55, TEXT = 0.3;   // TEXT: how far through RET the tag changes its words, unseen
+    let star0 = star, swapT = 9, swapDur = 0, swing0 = 0, swingNow = 0, glide = false, oldShown = false, fromX = 0, fromY = 0, fl0x = false, fl0y = false;
+    let retX = 0, retY = 0, retSeen = false, retFx = false, retFy = false;
     // docks: places on the page that some songs fly to (an album's rows, the issue rows, the calendar's days)
     const dIdx = new Int32Array(N).fill(-1);
     let dX = F(0), dY = F(0), dN = 0, dock = { lag: 0, span: 1, step: 0, spread: 0, size: 5, others: 'dim' };
@@ -191,8 +198,22 @@
     const KMAX = palette.length * (STEPS + 1) * ALEV;
     const counts = new Int32Array(KMAX + 1), orderBuf = new Int32Array(M);
 
+    // where a song will be once the system has finished turning (into oX, oY): the tag picks its side from that,
+    // so it does not change sides on the way
+    function settled(i) {
+      const eM = morph <= 0 ? 0 : easeIO(clamp01((morph - delay[i] * 0.42) / 0.58));
+      let X = 0, Y = 0;
+      if (eM < 1) { pGal(i); X = oX; Y = oY; }
+      if (eM > 0) {
+        const was = sysRot; sysRot -= swingNow; pSys(i); sysRot = was;
+        if (eM < 1) { const dx = oX - X, dy = oY - Y, k = Math.sin(Math.PI * eM) * 0.2; X += dx * eM - dy * k; Y += dy * eM + dx * k; } else { X = oX; Y = oY; }
+      }
+      oX = X; oY = Y;
+    }
+
     function frame() {
       const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (swapT < Math.max(RET, swapDur)) { swapT += dt; dirty = true; }
       if (!still) { time += dt; rot += dt * 0.045; }
       if (Math.abs(rotV) > 0.00005) { rot += rotV; drag += rotV; rotV *= 0.94; dirty = true; }
       if (still && !dirty) return;
@@ -213,8 +234,12 @@
       const dim = away * (1 - veil);
       const sp = star;
       cr = Math.cos(rot); sr = Math.sin(rot);
+      // a change of song under way: how far the bracket has got (tR, eased eR) and how much of the turn is still to come
+      const swapping = swapT < Math.max(RET, swapDur);
+      const tR = swapping ? clamp01(swapT / RET) : 1, eR = glide ? easeIO(tR) : easeOut(tR);
+      swingNow = swapping && swapT < swapDur ? swing0 * (1 - easeIO(swapT / swapDur)) : 0;
       // the followed song is held up and to the right; on a tall screen nearer straight up, so it never leaves the side
-      sysRot = (H > W * 1.15 ? -1.34 : -0.97) - aa[sp] - (still ? 0 : time * 0.012 * aw[sp]) + drag * 0.5;
+      sysRot = (H > W * 1.15 ? -1.34 : -0.97) - aa[sp] - (still ? 0 : time * 0.012 * aw[sp]) + drag * 0.5 + swingNow;
 
       // a few fixed stars
       const introA = smooth(0.5, 0.9, intro);
@@ -299,7 +324,9 @@
           } else { X = oX; Y = oY; sz = oS; a = oA; }
         }
         if (i < N) {
-          if (i === sp) { sX0 = X; sY0 = Y; sz = Math.max(sz, 3.6); if (intro >= 1) a = Math.max(a, 0.95); }
+          // the followed song is a bigger, brighter dot; the one before it gives that up as the bracket leaves
+          if (i === sp) { sX0 = X; sY0 = Y; sz = lerp(sz, Math.max(sz, 3.6), eR); if (intro >= 1) a = lerp(a, Math.max(a, 0.95), eR); }
+          else if (i === star0 && eR < 1) { sz = lerp(sz, Math.max(sz, 3.6), 1 - eR); a = lerp(a, Math.max(a, 0.95), 1 - eR); }
           let lit = 1;
           if (spotAny) { if (spot[i]) { a = Math.max(a, 0.92); sz *= 1.3; } else lit = 0.28; }
           const b = dIdx[i];
@@ -335,25 +362,39 @@
       }
 
       // the followed song: a bracket around it and a leader out to its tag (the tag itself is on the page)
-      const sx = px[sp], sy = py[sp], seen = pa[sp] > 0.05 && sx > -20 && sx < W + 20 && sy > -20 && sy < H + 20;
-      const retA = smooth(0.92, 1, intro) * (seen ? 1 : 0);
-      const flipX = sx > W - Math.min(360, W * 0.6), flipY = sy < 170;
+      const onStage = (X, Y) => X > -20 && X < W + 20 && Y > -20 && Y < H + 20;
+      const moving = tR < 1, sx = moving && glide ? lerp(fromX, px[sp], eR) : px[sp], sy = moving && glide ? lerp(fromY, py[sp], eR) : py[sp];
+      const vis = pa[sp] > 0.05 && onStage(sx, sy), introK = smooth(0.92, 1, intro), retA = vis ? introK : 0;
+      // The tag hangs off the bracket. During a change it keeps the old words, place and side until they have faded
+      // (TEXT), then takes the new ones on the side the song will end on, so it never changes sides on the way.
+      const old = moving && !glide && tR < TEXT;   // still beside the song before this one
+      const tx = old ? px[star0] : sx, ty = old ? py[star0] : sy;
+      let flipX = tx > W - Math.min(360, W * 0.6), flipY = ty < 170;
+      if (swapping && tR < TEXT) { flipX = fl0x; flipY = fl0y; }
+      else if (swapping) { settled(sp); flipX = oX > W - Math.min(360, W * 0.6); flipY = oY < 170; }
+      const seen = old ? oldShown && pa[star0] > 0.05 && onStage(tx, ty) : vis;
+      const tagK = !moving ? 1 : tR < TEXT ? 1 - tR / TEXT : smooth(glide ? 0.55 : 0.4, 1, tR);
       const r = lerp(11, 7, starE), dx = flipX ? -1 : 1, dy = flipY ? 1 : -1;
-      if (retA > 0.01) {
-        c.strokeStyle = ink(0.92 * retA); c.lineWidth = 1; c.beginPath();
-        for (const ux of [-1, 1]) for (const uy of [-1, 1]) { c.moveTo(sx + ux * r, sy + uy * (r - 4)); c.lineTo(sx + ux * r, sy + uy * r); c.lineTo(sx + ux * (r - 4), sy + uy * r); }
+      const bracket = (X, Y, q, al) => {
+        c.strokeStyle = ink(0.92 * al); c.lineWidth = 1; c.beginPath();
+        for (const ux of [-1, 1]) for (const uy of [-1, 1]) { c.moveTo(X + ux * q, Y + uy * (q - 4)); c.lineTo(X + ux * q, Y + uy * q); c.lineTo(X + ux * (q - 4), Y + uy * q); }
         c.stroke();
-        if (lead > 0.01) {
-          c.strokeStyle = ink(0.5 * retA * lead); c.beginPath();
-          c.moveTo(sx + dx * r, sy + dy * r); c.lineTo(sx + dx * (r + 20), sy + dy * (r + 20)); c.lineTo(sx + dx * (r + 52), sy + dy * (r + 20)); c.stroke();
-        }
+      };
+      // gliding, it is one bracket on its way; otherwise a new one closes on the new song while the old one fades where it was
+      const inA = moving && !glide ? smooth(0, 0.5, tR) : 1;
+      if (retA * inA > 0.01) bracket(sx, sy, r + (moving && !glide ? 14 * (1 - eR) : 0), retA * inA);
+      if (moving && !glide && oldShown && pa[star0] > 0.05 && onStage(px[star0], py[star0])) bracket(px[star0], py[star0], r, introK * (1 - smooth(0, 0.45, tR)));
+      if (seen && lead > 0.01 && introK * tagK > 0.01) {
+        c.strokeStyle = ink(0.5 * introK * lead * tagK); c.lineWidth = 1; c.beginPath();
+        c.moveTo(tx + dx * r, ty + dy * r); c.lineTo(tx + dx * (r + 20), ty + dy * (r + 20)); c.lineTo(tx + dx * (r + 52), ty + dy * (r + 20)); c.stroke();
       }
+      retX = sx; retY = sy; retSeen = retA * inA > 0.01; retFx = flipX; retFy = flipY;
 
       // the most played songs as marked sites, once the system has formed
       const sa = smooth(0.85, 1, mE) * (1 - smooth(0.05, 0.3, open)) * sitesA;
       if (sa > 0.02) {
         c.font = `10.5px ${MONO}`; c.textBaseline = 'middle'; c.textAlign = 'left';
-        const placed = [{ X: sx + dx * 160, Y: sy + dy * 40, w: 380, h: 110 }];
+        const placed = [{ X: tx + dx * 160, Y: ty + dy * 40, w: 380, h: 110 }];
         for (const i of sites) {
           if (i === sp || pa[i] < 0.3) continue;
           const X = px[i], Y = py[i];
@@ -361,14 +402,15 @@
           if (placed.some((p) => Math.abs(p.X - X) < p.w && Math.abs(p.Y - Y) < p.h)) continue;
           placed.push({ X, Y, w: 240, h: 22 });
           const title = tracks[i].title.length > 26 ? tracks[i].title.slice(0, 25) + '…' : tracks[i].title;
-          c.strokeStyle = ink(0.7 * sa); c.beginPath(); c.arc(X, Y, 5.5, 0, TAU); c.stroke();
-          c.fillStyle = ink(0.32 * sa); c.fillRect(X + 8, Y, 34, 1);
-          c.fillStyle = ink(0.72 * sa); c.fillText(title.toUpperCase(), X + 48, Y);
+          const k = sa * (i === star0 && moving ? eR : 1);   // the song just left gets its site mark back as the bracket goes
+          c.strokeStyle = ink(0.7 * k); c.beginPath(); c.arc(X, Y, 5.5, 0, TAU); c.stroke();
+          c.fillStyle = ink(0.32 * k); c.fillRect(X + 8, Y, 34, 1);
+          c.fillStyle = ink(0.72 * k); c.fillText(title.toUpperCase(), X + 48, Y);
         }
       }
       if (hover >= 0 && hover !== sp && pa[hover] > 0.05) { c.strokeStyle = ink(0.8); c.beginPath(); c.arc(px[hover], py[hover], 8, 0, TAU); c.stroke(); }
       if (hover >= 0 && opts.tip) placeTip(hover);
-      opts.onFrame?.({ x: sx, y: sy, seen, ax: sx + dx * (r + 60), ay: sy + dy * (r + 20), flipX, flipY, x0: sX0, y0: sY0 });
+      opts.onFrame?.({ x: sx, y: sy, seen, ax: tx + dx * (r + 60), ay: ty + dy * (r + 20), flipX, flipY, x0: sX0, y0: sY0, tagK, swapped: tR >= TEXT });
     }
 
     /* ---------------------------------------------------------------- input: drag turns it, a click picks a song */
@@ -440,7 +482,20 @@
       setOrder(v) { order = set(order, v); },
       setVeil(v) { veil = set(veil, v); },
       setSites(v) { sitesA = set(sitesA, v); },
-      setStar(i) { if (i >= 0 && i < N) { star = i; dirty = true; } },
+      setStar(i) {
+        if (i < 0 || i >= N || i === star) return;
+        if (!still) {
+          // start from where things are now (also when this comes in the middle of the last change): the system keeps
+          // its angle and turns the short way round, the bracket leaves from where it is drawn
+          const d = (aa[i] - aa[star]) + time * 0.012 * (aw[i] - aw[star]) + swingNow;
+          swing0 = ((d + Math.PI) % TAU + TAU) % TAU - Math.PI;
+          swapDur = lerp(0.7, 1.4, Math.abs(swing0) / Math.PI); swapT = 0;
+          // glide only where the map is not about to turn under the bracket: while this song is still in the constellation
+          const inSystem = morph <= 0 ? 0 : easeIO(clamp01((morph - delay[i] * 0.42) / 0.58));
+          oldShown = retSeen; glide = retSeen && inSystem < 0.5; fromX = retX; fromY = retY; fl0x = retFx; fl0y = retFy;
+        }
+        star0 = star; star = i; dirty = true;
+      },
       star: () => star,
       indexOf: (t) => tracks.indexOf(t),
       // idx[k] is a song (or -1), xs2/ys2 where it goes on the stage; how: when it leaves and what the others do
@@ -654,6 +709,7 @@
       let tagW = 0, stageW = innerWidth;
       let p = 0, introV = A.reduced ? 1 : 0, introDone = A.reduced, openV = 0, tagA = 0, coverBox = null, lastChap = -1, keep = null, countBox = null;
       let geo = null, veil = 0, order = 0, issA = 0, wantA = 0, q = 0, dockMode = '', calDirty = true, theme = 'void', turnAt = null;
+      let tagNext = null;   // the tag's words for the song just picked, put in once the bracket has left the old one
 
       const cos = Cosmos(canvas, {
         star: pick.t, tip: $('.lab__tip'), plays: playsOf,
@@ -664,11 +720,12 @@
         tipText: (tr, mode) => (mode === 'marks' && db.album[tr.album] ? `${esc(db.album[tr.album].title)} <span>/ ${esc(A.doc.summaryParts(tr.album)[0] || 'needs a fix')}</span>` : `${esc(tr.title)} <span>/ ${esc(tr.artist)}</span>`),
         onPick(tr, i, mode, at) {
           if (mode === 'marks') { const c = canvas.getBoundingClientRect(); issuePop(tr.album, c.left + at[0], c.top + at[1]); return; }
-          const n = playsOf(tr); pick = { t: tr, why: `${A.fmtN(n)} ${n === 1 ? 'play' : 'plays'}`, tag: 'You picked this' }; cos.setStar(i); follow(); say('follow', `${tr.title} / ${tr.artist}`);
+          const n = playsOf(tr); pick = { t: tr, why: `${A.fmtN(n)} ${n === 1 ? 'play' : 'plays'}`, tag: 'You picked this' }; cos.setStar(i); follow(true); say('follow', `${tr.title} / ${tr.artist}`);
         },
         onFrame(s) {
           // the tag rides beside the followed song; the cover grows out of the spot the song was at
-          tagEl.style.opacity = s.seen ? tagA : 0;
+          if (tagNext !== null && s.swapped) { tagEl.innerHTML = tagNext; tagNext = null; tagW = tagEl.offsetWidth; }
+          tagEl.style.opacity = s.seen ? tagA * s.tagK : 0;
           const tx = Math.max(10, Math.min(stageW - tagW - 10, s.flipX ? s.ax - tagW : s.ax));   // never off the side of a phone
           tagEl.style.transform = `translate(${Math.round(tx)}px, ${Math.round(s.ay - 14)}px)`;
           tagEl.dataset.flip = s.flipX ? 'x' : '';
@@ -698,9 +755,11 @@
       }
       const cIdx = new Int32Array(cos.count), cX = new Float32Array(cos.count), cY = new Float32Array(cos.count);
       const today = Math.max(0, cal.days.findIndex((d) => d.today));
-      function follow() {
+      // moving: you picked another song, so the tag keeps its old words until the bracket is on its way (onFrame changes them)
+      function follow(moving) {
         const tr = pick.t, al = db.album[tr.album], fam = db.fam(tr.fam);
-        tagEl.innerHTML = `<b>${esc(tr.title)}</b><span>${esc(tr.artist)}</span><span class="lab__mono">[ ${esc(pick.tag)} ] ${esc(pick.why)}</span>`;
+        const tagHTML = `<b>${esc(tr.title)}</b><span>${esc(tr.artist)}</span><span class="lab__mono">[ ${esc(pick.tag)} ] ${esc(pick.why)}</span>`;
+        if (moving && !A.reduced) tagNext = tagHTML; else { tagNext = null; tagEl.innerHTML = tagHTML; }
         $('#labFollow').textContent = `Following ${tr.title} by ${tr.artist}. ${pick.tag}, ${pick.why}.`;
         const co = (v) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(3);
         readEl.innerHTML = `<div><dt>Following</dt><dd>${esc(tr.title.length > 28 ? tr.title.slice(0, 27) + '…' : tr.title)}</dd></div>
