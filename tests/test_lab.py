@@ -128,6 +128,19 @@ check("the rows are measured where they come to rest, not while they slide into 
 check("and measured again each time the album starts to open", "if (o <= 0) albumFresh = false; else if (!albumFresh) { albumFresh = true; dockAlbum(); }" in lab)
 check("so are the cover and the count's box", "atRest(cov, () => cov.getBoundingClientRect())" in lab and "atRest(countEl, () => countEl.getBoundingClientRect())" in lab)
 
+print("\n== The log is scaled to a phone")
+narrow = css[css.index("@media (max-width: 900px), (orientation: portrait) {"):]
+check("on a narrow screen the log's type scales with the width, so whole lines fit",
+      ".lab__log { font-size: clamp(.5625rem, 2.4vw, .75rem); }" in narrow and ".lab__log b { width: 9ch; }" in narrow)
+check("upright, it ends above where the wordmark forms",
+      "@media (orientation: portrait) {\n  .lab__term { height: max(88px, calc(var(--lab-word, 47svh - 12vw) - max(16px, env(safe-area-inset-top)) - 122px)); }" in css)
+check("the page tells the CSS where the wordmark's letters begin, and again once the letters are measured",
+      "termEl.style.setProperty('--lab-word', `${Math.round(cos.wordTop())}px`);" in lab
+      and "wordTop() { return cyW + wTop * WW; }" in lab and "wTop = (top - w.ch / 2) / w.cw;" in lab
+      and "cos.setWord(sampleWord()); measure();" in lab)
+check("the desktop log is as it was", ".lab__log { font: 400 .75rem/1.62 var(--mono); color: var(--ink); }" in css
+      and "width: min(48vw, 640px); height: min(40svh, 380px);" in css)
+
 print("\n== Following another song is a move, not a cut")
 check("the system keeps the angle it is at and turns the short way round to the new song",
       "+ drag * 0.5 + swingNow;" in lab and "swing0 = ((d + Math.PI) % TAU + TAU) % TAU - Math.PI;" in lab

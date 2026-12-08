@@ -139,6 +139,7 @@
     // geometry, set by resize()
     let RG = 300, cxG = 0, cyG = 0, ct = 1, st = 0, FG = 1000;
     let WW = 800, cxW = 0, cyW = 0;
+    let wTop = -0.094;   // the top of the wordmark's letters, from its middle, in widths of its strip (setWord measures it)
     let RS = 800, cxA = 0, cyA = 0, FA = 2000;
     let oE = 0, sA = 0.4, cA = Math.sqrt(1 - sA * sA), RSe = RS;   // how ordered the system is this frame, and its tilt
     function resize() {
@@ -473,8 +474,12 @@
         if (!w || !w.pts.length) return;
         const n = w.pts.length / 2;
         for (let i = 0; i < M; i++) { const j = Math.floor(rnd() * n) * 2; wx[i] = (w.pts[j] + rnd() * 2 - w.cw / 2) / w.cw; wy[i] = (w.pts[j + 1] + rnd() * 2 - w.ch / 2) / w.cw; wd[i] = w.pts[j] / w.cw; }
+        let top = w.ch; for (let j = 1; j < w.pts.length; j += 2) if (w.pts[j] < top) top = w.pts[j];
+        wTop = (top - w.ch / 2) / w.cw;
         hasWord = true; dirty = true;
       },
+      // how far down the canvas the wordmark's letters begin
+      wordTop() { return cyW + wTop * WW; },
       setIntro(v) { intro = v; dirty = true; },
       setMorph(v) { morph = set(morph, v); },
       setOpen(v) { if (v !== open) { open = v; dirty = true; if (v > 0.05 && pickMode !== 'marks') setHover(-1); } },
@@ -803,6 +808,8 @@
         const cov = albumEl.querySelector('.lab__cover');
         { const b = atRest(countEl, () => countEl.getBoundingClientRect()); countBox = [b.left - c.left - 24, b.top - c.top - 24, b.right - c.left + 24, b.bottom - c.top + 24]; }
         if (cov) { const b = atRest(cov, () => cov.getBoundingClientRect()); coverBox = { cx: b.left + b.width / 2 - c.left, cy: b.top + b.height / 2 - c.top }; }
+        // on a narrow screen the log runs the full width, so it stops above where the wordmark forms (the CSS reads this)
+        termEl.style.setProperty('--lab-word', `${Math.round(cos.wordTop())}px`);
         if (dockMode === 'album') dockAlbum();
       }
       /* where songs fly to: the socket at the start of each row */
@@ -1077,7 +1084,7 @@
         const o = { v: 0 };
         const start = () => {
           if (!lab.isConnected) return;
-          try { cos.setWord(sampleWord()); } catch (e) { /* no canvas text: the map fades in instead */ }
+          try { cos.setWord(sampleWord()); measure(); } catch (e) { /* no canvas text: the map fades in instead */ }
           introTween = gsap.to(o, { v: 1, duration: seen ? 2 : 3.8, ease: 'none', onUpdate() { introV = o.v; cos.setIntro(o.v); paint(); }, onComplete() { introDone = true; introV = 1; paint(); } });
           if (p > 0.02) introTween.timeScale(5);
         };

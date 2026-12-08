@@ -92,3 +92,29 @@ window as it takes the picture, the canvas's resize handler measured again, by t
 
 A lesson for the next look at this page: a picture taken by headless Chrome is taken after a resize, so anything
 measured once and kept has to be checked some other way.
+
+## term1, Dec 8: the log is scaled to a phone (app 0.6.33)
+
+Joey sent a picture from his phone (393 wide, 654 of page showing): the log kept the desktop's 12px type and ran
+the full width, so lines were cut ("Electric Light Orche…") and its last three lines ran through the dotted
+wordmark as it formed. He asked whether detecting a phone would scale it. It is scaled by the screen, not by
+detecting the device.
+
+- On the narrow layout (`@media (max-width: 900px), (orientation: portrait)`) the log's type is
+  `clamp(.5625rem, 2.4vw, .75rem)` and the service column is 9ch, so about sixty characters fit across at any
+  phone width. 500px and wider is 12px again; the desktop is untouched.
+- Upright, the log ends 18px above where the wordmark's letters begin. `Cosmos.wordTop()` gives that place
+  (`setWord` measures the top of the letters), `measure()` hands it to the CSS as `--lab-word` on `.lab__term`,
+  and the CSS falls back to `47svh - 12vw` until then. Never shorter than 88px.
+- A phone held sideways is as it was: the screen is too short for the log to clear the wordmark there.
+- Checked with the opening held at the wordmark (`intro_run.sh` in the session's scratchpad finds the opening's
+  tween, pauses it at 0.4 and reads the log's box and the canvas's pixels). At 393 by 654, before: log 120 to
+  316, wordmark from 251, four lines cut. After: log 120 to 233, none cut. Also 360 by 640, 320 by 568, 430 by
+  932, 768 by 1024; 1440 by 900 unchanged.
+
+Headless Chrome will not make a window narrower than 500px, so the "390 by 844" checks before this one were
+really 500 wide. A true phone width needs the page in a frame of that size (`shot.html?fw=393&fh=654`). dock1's
+dots were checked again that way: within 2px at 393 by 654.
+
+Seen and left alone: on a short phone the followed song's tag can sit on top of "Every dot is a song" when that
+song is low in the constellation.

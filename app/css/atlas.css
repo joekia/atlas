@@ -1317,7 +1317,10 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .lab__hist ::selection, .lab__footer ::selection { background: #0B0B0B; color: #F2F2F0; }
 @media (max-width: 900px), (orientation: portrait) {
   .lab__read { display: none; }
+  /* the log on a phone is the desktop's, scaled to the screen: about sixty characters across whatever the width */
   .lab__term { width: calc(100vw - var(--pad) * 2); height: 30svh; }
+  .lab__log { font-size: clamp(.5625rem, 2.4vw, .75rem); }
+  .lab__log b { width: 9ch; }
   .lab__album { left: var(--pad); right: var(--pad); top: auto; bottom: 84px; translate: none; width: auto; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; }
   .lab__tracks { margin-top: 12px; }
   .lab__tracks li { padding: 5px 0; }
@@ -1338,6 +1341,10 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
   .lab__songs li { grid-template-columns: 4ch minmax(0, 1fr) auto; }
   .lab__songs .lab__by { grid-column: 2; grid-row: 2; }
   .lab__songs .lab__at { grid-column: 3; grid-row: 1; }
+}
+/* upright, the log is as wide as the wordmark, so it ends just above where the letters form (--lab-word, set by lab.js) */
+@media (orientation: portrait) {
+  .lab__term { height: max(88px, calc(var(--lab-word, 47svh - 12vw) - max(16px, env(safe-area-inset-top)) - 122px)); }
 }
 @media (prefers-reduced-motion: reduce) { .lab__log::after { animation: none; } }
 
