@@ -121,6 +121,23 @@ def add_tree(tar, path, arc):
                 tar.addfile(info, f)
 
 
+def live_leftovers(root):
+    """Files in app/ that still carry Impeccable's live mode: its script tag for the helper on localhost (in a page),
+    or a variant wrapper (data-impeccable-variant) left in the source. Live mode adds them while it runs and takes
+    them out when it ends or a variant is accepted; a release must never ship them."""
+    out = []
+    for dirpath, _, files in os.walk(os.path.join(root, "app")):
+        for f in files:
+            if not f.endswith((".html", ".js", ".css")) or "/vendor" in dirpath.replace(os.sep, "/"):
+                continue
+            p = os.path.join(dirpath, f)
+            with open(p, encoding="utf-8", errors="replace") as fh:
+                t = fh.read().lower()
+            if ("impeccable" in t and "localhost" in t and f.endswith(".html")) or "data-impeccable-variant" in t:
+                out.append(os.path.relpath(p, root))
+    return sorted(out)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("name")
@@ -147,6 +164,9 @@ def main():
     dirty = git("status", "--porcelain")
     if dirty and not a.allow_dirty:
         die("there are uncommitted changes; commit first so the package matches a commit:\n" + dirty)
+    left = live_leftovers(ROOT)
+    if left:
+        die("Impeccable's live mode is still in " + ", ".join(left) + ". End live mode (it takes itself out), then build.")
     commit = git("rev-parse", "HEAD")
 
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "build.py"), targets["app"]["build"]],

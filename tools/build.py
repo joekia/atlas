@@ -10,8 +10,8 @@ VENDOR = [
     ('js/vendor/ScrollTrigger.min.js', 'https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/ScrollTrigger.min.js', 'sha384-H2WL1iy/jKQQ7MTHU2hskZKNHTYWWD/KgKE1vCNnaWY8An2ESTh23KN/fTp8XS3j'),
     ('js/vendor/lenis.min.js', 'https://cdn.jsdelivr.net/npm/lenis@1.3.29/dist/lenis.min.js', 'sha384-OHGPFWKcc+jP8Q7LpOJtmcyBSz6L1L/nH2wKWNQ456cvisoFPacxtBsDQPmwEjLu'),
 ]
-OWN_JS = ['sample', 'core', 'api', 'doctor', 'sky', 'home', 'pages', 'stats', 'connections', 'inbox', 'playlists', 'main']
-VERSION = '0.6.25'
+OWN_JS = ['sample', 'core', 'api', 'doctor', 'sky', 'home', 'lab', 'pages', 'stats', 'connections', 'inbox', 'playlists', 'main']
+VERSION = '0.6.26'
 SITE = 'https://music.tail37e969.ts.net/atlas/'
 
 def build(kind):

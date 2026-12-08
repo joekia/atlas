@@ -128,5 +128,10 @@ the normal way from then on.
   rest (`atlas_beets.py artist`). Atlas shows "Last, First" sort names as "First Last". engtitles carries a name over
   to a new album by the same artist on import, never when two artists share the name. A MusicBrainz retag puts
   MusicBrainz's spelling back on that album. Don't turn on Navidrome's PreferSortTags without asking Joey.
+- The new home is being drafted beside the old one (Joey, Dec 7): `app/js/lab.js`, at `#lab` (`#lab-a`, `#lab-b`,
+  `#lab-c`), three shapes for what the constellation becomes. The daily home (`home.js`, `sky.js`) stays as it is
+  until Joey picks one; then the pick moves onto the home page and the Lab goes. Its rules: the page is grey
+  (`[data-time='void']` and `'paper'` in the CSS, not in `HOURS`), only songs carry colour, Agency FB large with
+  Plex Mono detail beneath it, nothing from the internet. `tests/test_lab.py` holds those. docs/history/lab1-NOTES.md.
 - The wishlist follows a download after deepcrate by reading Doctor's `intake.json` and `inbox/history.json` and
   looking in `/music/review` (all read-only from Atlas). Change those formats and `dc_follow` has to follow.

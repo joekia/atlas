@@ -267,7 +267,7 @@
     [/^(?:home)?$/, 'home'], [/^explore(?:-([\w-]+))?$/, 'explore'], [/^library$/, 'library'], [/^album-([\w-]+)$/, 'album'],
     [/^people$/, 'people'], [/^person-([\w-]+)$/, 'person'], [/^connections(?:-([\w-]+))?$/, 'connections'],
     [/^wishlist$/, 'wishlist'], [/^doctor(?:-([a-z]+))?(?:-([\w-]+))?$/, 'doctor'], [/^stats$/, 'stats'], [/^inbox(?:-([\w-]+))?$/, 'inbox'],
-    [/^playlists$/, 'playlists'], [/^playlist-([\w-]+)$/, 'playlist'],
+    [/^playlists$/, 'playlists'], [/^playlist-([\w-]+)$/, 'playlist'], [/^lab(?:-([abc]))?$/, 'lab'],
   ];
   let current = null, ctx = null, cleanup = null, busy = false, firstLoad = true;
   const main = () => $('#main');
