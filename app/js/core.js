@@ -258,9 +258,31 @@
     return `<p class="hour" aria-hidden="true"><span class="hour__bar"><i style="left:${h.at}%"></i></span><span>${h.name}</span></p>`;
   };
   A.pages = {};
+  /* The grey draft of the redesign: one switch for the whole app (bottom right), kept on this device. With it on, every
+     page colour is one of two greys (atlas.css [data-skin='mono']) and Home is the new home (lab.js). */
+  const DARK = ['midnight', 'small', 'blue', 'void'];
+  A.skin = () => document.documentElement.dataset.skin || '';
+  try { if (!A.skin() && localStorage.getItem('atlas-skin') === 'mono') document.documentElement.dataset.skin = 'mono'; } catch (e) { /* no storage: the switch still works until the page is closed */ }
+  const tone = (theme) => {
+    if (theme === 'void' || theme === 'paper' || A.skin() === 'mono') return DARK.includes(theme) ? { name: '', ground: '#0A0A0A', ink: '#EDEDED' } : { name: '', ground: '#F2F2F0', ink: '#0B0B0B' };
+    return HOURS[theme] || HOURS.midnight;
+  };
   A.setTheme = (theme) => {
     document.documentElement.dataset.time = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', (HOURS[theme] || HOURS.midnight).ground);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', tone(theme).ground);
+  };
+  const paintSkin = () => {
+    const b = $('#skin'), on = A.skin() === 'mono'; if (!b) return;
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.innerHTML = `New design <b>${on ? 'On' : 'Off'}</b>`;
+  };
+  // quiet: only change the setting (the caller is about to go to another page anyway)
+  A.setSkin = (v, quiet) => {
+    const html = document.documentElement;
+    if (v) html.dataset.skin = v; else delete html.dataset.skin;
+    try { if (v) localStorage.setItem('atlas-skin', v); else localStorage.removeItem('atlas-skin'); } catch (e) { /* as above */ }
+    paintSkin();
+    if (!quiet && current) { current = null; go(); }   // draw this page again in the other design
   };
   // Plain hash names (#library, #album-a4, #doctor-album-a4), so a view can be bookmarked or sent.
   const routes = [
@@ -273,8 +295,10 @@
   const main = () => $('#main');
   function match(hash) {
     const path = decodeURIComponent(hash.replace(/^#/, ''));
-    for (const [re, name] of routes) { const m = path.match(re); if (m) return { name, params: m.slice(1), path, key: path || 'home' }; }
-    return { name: 'home', params: [], path: '', key: 'home' };
+    // with the grey draft on, Home is the new home
+    const named = (name) => (name === 'home' && A.skin() === 'mono' && A.pages.lab ? 'lab' : name);
+    for (const [re, name] of routes) { const m = path.match(re); if (m) return { name: named(name), params: m.slice(1), path, key: path || 'home' }; }
+    return { name: named('home'), params: [], path: '', key: 'home' };
   }
   const titleOf = (r) => { const t = A.pages[r.name]?.title; return (typeof t === 'function' ? t(r) : t) || 'Atlas'; };
   // Home and Stats read the whole listening history, which comes in after the library (real.js: window.ATLAS_LISTENS).
@@ -292,7 +316,8 @@
     });
     document.title = (page.title ? (typeof page.title === 'function' ? page.title(r) : page.title) + ' · ' : '') + 'Atlas';
     document.documentElement.dataset.page = r.name;
-    $$('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', a.dataset.nav === r.name || (r.name === 'album' && a.dataset.nav === 'library') || (r.name === 'person' && a.dataset.nav === 'people') || (r.name === 'playlist' && a.dataset.nav === 'playlists')));
+    { const mh = $('#mhead span'), t = titleOf(r); if (mh) mh.innerHTML = t && t !== 'Atlas' ? `<i>/</i> ${esc(t)}` : ''; }
+    $$('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', a.dataset.nav === r.name || (r.name === 'lab' && a.dataset.nav === 'home') || (r.name === 'album' && a.dataset.nav === 'library') || (r.name === 'person' && a.dataset.nav === 'people') || (r.name === 'playlist' && a.dataset.nav === 'playlists')));
     A.menuVisible(true);
     requestAnimationFrame(() => ScrollTrigger.refresh());
   }
@@ -337,15 +362,15 @@
       await gsap.to(main(), { autoAlpha: 0, duration: 0.15 });
       unmount(); A.setTheme(theme); mount(r); A.landScroll();
       await gsap.to(main(), { autoAlpha: 1, duration: 0.2 });
-    } else if (prevTheme !== theme) {
+    } else if (prevTheme !== theme && tone(prevTheme).ground !== tone(theme).ground) {
       // Going later in the night (towards morning) the light rises from the horizon; going back, night falls from
       // the top. The page's name, and the hour it sits at, ride in on the light and dissolve into the page.
       const curtain = $('#curtain'), disc = $('.curtain__disc', curtain), label = $('.curtain__label', curtain);
       const rise = HOUR_ORDER.indexOf(theme) > HOUR_ORDER.indexOf(prevTheme);
       const d = Math.hypot(innerWidth / 2, innerHeight) * 2.08;
       gsap.killTweensOf([curtain, label]); gsap.set(curtain, { clearProps: 'opacity,visibility' });
-      Object.assign(disc.style, { width: d + 'px', height: d + 'px', left: (innerWidth - d) / 2 + 'px', top: (rise ? innerHeight - d / 2 : -d / 2) + 'px', background: (HOURS[theme] || HOURS.midnight).ground });
-      if (label) { label.innerHTML = `${esc(titleOf(r))}<small>${(HOURS[theme] || HOURS.midnight).name}</small>`; label.style.color = (HOURS[theme] || HOURS.midnight).ink; gsap.fromTo(label, { autoAlpha: 0, y: rise ? 40 : -40 }, { autoAlpha: 1, y: 0, duration: 0.6, delay: 0.42, ease: 'expo.out' }); }
+      Object.assign(disc.style, { width: d + 'px', height: d + 'px', left: (innerWidth - d) / 2 + 'px', top: (rise ? innerHeight - d / 2 : -d / 2) + 'px', background: tone(theme).ground });
+      if (label) { label.innerHTML = `${esc(titleOf(r))}<small>${tone(theme).name}</small>`; label.style.color = tone(theme).ink; gsap.fromTo(label, { autoAlpha: 0, y: rise ? 40 : -40 }, { autoAlpha: 1, y: 0, duration: 0.6, delay: 0.42, ease: 'expo.out' }); }
       curtain.hidden = false;
       await gsap.fromTo(disc, { scale: 0 }, { scale: 1, duration: 0.95, ease: 'expo.inOut' });
       unmount(); A.setTheme(theme); mount(r); A.landScroll();
@@ -354,7 +379,7 @@
       gsap.from(main().children, { y: 36, autoAlpha: 0, duration: 1.1, ease: 'expo.out', stagger: 0.06, clearProps: 'transform,opacity,visibility' });
     } else {
       await gsap.to(main(), { autoAlpha: 0, y: -12, duration: 0.22, ease: 'power2.in' });
-      unmount(); mount(r); A.landScroll();
+      unmount(); A.setTheme(theme); mount(r); A.landScroll();
       gsap.fromTo(main(), { autoAlpha: 0, y: 22 }, { autoAlpha: 1, y: 0, duration: 0.8, ease: 'expo.out', clearProps: 'transform' });
     }
     current = r; busy = false; saving = true; A.startScroll();
@@ -531,6 +556,12 @@
   A.boot = function () {
     $('#menuBtn').addEventListener('click', () => (menuOpen ? A.closeMenu() : A.openMenu()));
     $('#searchBtn').addEventListener('click', () => A.openSearch());
+    const sk = document.createElement('button');
+    sk.id = 'skin'; sk.className = 'skinsw'; sk.type = 'button';
+    sk.addEventListener('click', () => A.setSkin(A.skin() ? '' : 'mono'));
+    document.body.appendChild(sk); paintSkin();
+    // shown by the grey draft only: the wordmark and the page's name at the top of every page (atlas.css .mhead)
+    document.body.insertAdjacentHTML('beforeend', '<a class="mhead" id="mhead" href="#home"><b>Atlas</b><span class="lab__mono"></span></a><div class="mrule" aria-hidden="true"></div>');
     go();
   };
 })();

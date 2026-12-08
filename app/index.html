@@ -33,6 +33,8 @@
   /* A link straight to an inner page (#library, #album-…) draws that page's colours and heading right away, while the
      library loads, instead of the home splash. Mirrors each page's theme in js/ (A.pages.*.theme). */
   (function () {
+    // the grey draft of the redesign, if it was left on (js/core.js A.setSkin)
+    try { if (localStorage.getItem('atlas-skin') === 'mono') document.documentElement.setAttribute('data-skin', 'mono'); } catch (e) {}
     var name = decodeURIComponent(location.hash.replace(/^#/, '')).split('-')[0];
     var P = { library: ['sunrise', 'Library'], album: ['sunrise', ''], people: ['blue', 'People'], person: ['blue', ''],
       connections: ['blue', 'Connections'], wishlist: ['small', 'Wishlist'], doctor: ['morning', 'Doctor'], stats: ['morning', 'Stats'],

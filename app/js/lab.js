@@ -1,8 +1,11 @@
 'use strict';
-/* Lab: three drafts of the new home page on one switch. The library opens as the Atlas wordmark, lets go into the
-   constellation, and on the way down settles into one of three big shapes: an ordered system of decade orbits (A),
-   the cap of a giant dotted globe (B) or a field that runs to the horizon (C). One song is followed all the way
-   (the most played this week, or the dot you click) and opens into its album. The current home page is untouched. */
+/* Lab: the draft of the new home page, beside the current one until Joey says to swap them.
+   The library opens as the Atlas wordmark, lets go into the constellation, and settles into one system: a band of
+   orbits per decade, oldest in the middle. That system stays behind the whole page and gets more ordered on the
+   way down: the albums that need a fix come out of it as rows you can deal with, the wishlist waits on an orbit
+   outside it, the people light up their part of it, and at the end every song drops onto the day it was last
+   played in the listening calendar, where the page turns from black to white. One song is followed all the way
+   (the most played this week, or the dot you click): it opens into its album and lands on its own day. */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc, L = S.listens;
   const TAU = Math.PI * 2, DAY = 86400;
@@ -13,20 +16,15 @@
   const lerp = (a, b, t) => a + (b - a) * t;
   const hexRgb = (h) => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
   const INK = [237, 237, 237], GROUND = '#0A0A0A';
+  const WARN = '242,196,107';   // Doctor's amber: a status colour, the same one the rest of the app uses
   const MONO = '"IBM Plex Mono", ui-monospace, "SF Mono", monospace';
-  const SHAPES = {
-    a: { name: 'Ordered system', short: 'System', note: 'Orbits by decade, oldest at the centre' },
-    b: { name: 'Giant globe', short: 'Globe', note: 'Placed by sound, raised by plays' },
-    c: { name: 'Field', short: 'Field', note: 'Placed by sound, raised by plays' },
-  };
-  A.LAB_SHAPES = SHAPES;
 
   /* ---------------------------------------------------------------- the renderer: one canvas, every formation */
   function Cosmos(canvas, opts) {
     const ctx = canvas.getContext('2d', { alpha: false });
     const small = Math.min(innerWidth, innerHeight) < 600, still = A.reduced;
     const tracks = A.skySample('home', opts.keep), N = tracks.length;
-    // DG dust points draw the constellation's arms; the rest only light up once a big shape forms (its grid, its rings)
+    // DG dust points draw the constellation's arms; the rest only light up once the system forms (its orbits)
     const DG = small ? 1300 : 2400, D = small ? 2600 : 5600, M = N + D, NG = N + DG;
     let s0 = 977;
     const rnd = () => ((s0 = Math.imul(s0 ^ (s0 >>> 15), 2246822507) ^ Math.imul(s0 ^ (s0 >>> 13), 3266489909), (s0 ^= s0 >>> 16) >>> 0) / 4294967296);
@@ -34,9 +32,7 @@
     const F = (n = M) => new Float32Array(n);
     const gx = F(), gy = F(), gz = F();               // the constellation (the sound map)
     const wx = F(), wy = F(), wd = F();               // the wordmark
-    const ar = F(), aa = F(), aw = F();               // A: orbit radius, angle, speed
-    const bth = F(), bph = F(), bh = F();             // B: longitude, distance from the pole, height
-    const fx = F(), fu = F(), fg = F(), fh = F();     // C: across, depth, ground, height
+    const ar = F(), ar2 = F(), aa = F(), aw = F();    // the system: orbit radius (loose, then exact), angle, speed
     const delay = F(), size = F(), base = F(), ph = F();
     const slot = new Uint8Array(M);
     const px = F(N), py = F(N), pa = F(N);
@@ -44,7 +40,7 @@
     const DUST = famPal.length, palette = famPal.concat([[205, 205, 205]]);
     const playsOf = opts.plays || ((t) => t.plays || 0), pl = Float32Array.from(tracks, (t) => playsOf(t) || 0);
     let maxPlays = 1; for (let i = 0; i < N; i++) if (pl[i] > maxPlays) maxPlays = pl[i];
-    // Most songs have a few plays and a handful have hundreds, so sizes and heights go by the logarithm.
+    // Most songs have a few plays and a handful have hundreds, so sizes go by the logarithm.
     const heat = (i) => Math.log1p(pl[i]) / Math.log1p(maxPlays);
 
     // the constellation: songs where the sound map puts them, then dust for the arms and the halo
@@ -65,7 +61,7 @@
     }
     for (let i = 0; i < M; i++) { delay[i] = clamp01(0.7 * Math.min(1, Math.hypot(gx[i], gz[i]) / 1.3) + 0.3 * rnd()); ph[i] = rnd(); }
 
-    // The big shapes lay the map out flat. A real sound map is long and thin and bunched up, so they use its two
+    // The system lays the map out flat. A real sound map is long and thin and bunched up, so it uses the map's two
     // widest directions, each spread out: half by rank (even), half by position (so clusters stay clusters).
     const spread = (vals) => {
       const n = vals.length, idx = Array.from({ length: n }, (_, i) => i).sort((p, q) => vals[p] - vals[q]), out = F(n);
@@ -77,56 +73,34 @@
     const wide = [0, 1, 2].map((k) => { let m = 0, v = 0; for (const t of tracks) m += t.g[k]; m /= N || 1; for (const t of tracks) v += (t.g[k] - m) ** 2; return [v, k]; }).sort((p, q) => q[0] - p[0]);
     const mu = spread(Float32Array.from(tracks, (t) => t.g[wide[0][1]])), mv = spread(Float32Array.from(tracks, (t) => t.g[wide[1][1]]));
 
-    // A: a band of orbits per decade, oldest in the middle, and a busy decade gets a wider band. Along the band a
-    // song sits in the order of its direction on the map, evenly spaced: every band is a full ring, and a sound is
-    // an arc of colour on it.
+    // A band of orbits per decade, oldest in the middle, and a busy decade gets a wider band. Along the band a song
+    // sits in the order of its direction on the map, evenly spaced: every band is a full ring, and a sound is an
+    // arc of colour on it. Loose at first (ar); once the page asks for order, each year is its own orbit (ar2).
     const decs = [...new Set(tracks.filter((t) => t.year > 0).map((t) => Math.floor(t.year / 10) * 10))].sort((p, q) => p - q);
     const rings = decs.map((d) => d + 's');
     if (tracks.some((t) => !(t.year > 0)) || !rings.length) rings.push('Undated');
     const K = rings.length, R0 = 0.16;
+    const ringOf = (t) => (t.year > 0 ? decs.indexOf(Math.floor(t.year / 10) * 10) : K - 1);
     const inRing = Array.from({ length: K }, () => []);
-    for (let i = 0; i < N; i++) { const y = tracks[i].year; inRing[y > 0 ? decs.indexOf(Math.floor(y / 10) * 10) : K - 1].push(i); }
+    for (let i = 0; i < N; i++) inRing[ringOf(tracks[i])].push(i);
     const wts = inRing.map((r) => Math.sqrt(r.length)), wMax = Math.max(1, ...wts);
     const wid = wts.map((w) => Math.max(w, wMax * 0.3)), wSum = wid.reduce((p, q) => p + q, 0);
     const edge = [R0]; for (let k = 0; k < K; k++) edge.push(edge[k] + wid[k] / wSum * (1 - R0));
+    const yearR = (k, y) => edge[k] + (edge[k + 1] - edge[k]) * (0.08 + 0.84 * (y + 0.5) / 10);
     for (let k = 0; k < K; k++) {
       const r = inRing[k], n = r.length, lo = edge[k], w = edge[k + 1] - lo, dir = new Map(r.map((i) => [i, Math.atan2(mv[i], mu[i])]));
       r.sort((p, q) => dir.get(p) - dir.get(q));
       r.forEach((i, j) => {
         const y = tracks[i].year;
         ar[i] = lo + w * (0.08 + 0.84 * (y > 0 ? ((y % 10) + rnd()) / 10 : rnd()));   // the year within the decade, inside to outside
+        ar2[i] = y > 0 ? yearR(k, y % 10) : ar[i];
         aa[i] = (j + 0.5 + (rnd() - 0.5) * 0.9) / n * TAU;
       });
     }
-    for (let i = N; i < M; i++) { ar[i] = 0.1 + Math.floor(rnd() * 84) / 84 * 1.22 + gauss() * 0.0012; aa[i] = rnd() * TAU; }
+    for (let i = N; i < M; i++) { ar[i] = 0.1 + Math.floor(rnd() * 84) / 84 * 1.22 + gauss() * 0.0012; ar2[i] = ar[i]; aa[i] = rnd() * TAU; }
     for (let i = 0; i < M; i++) aw[i] = Math.min(9, Math.pow(Math.max(0.08, ar[i]), -1.5));
 
-    // B: the map laid over the pole of a globe; the dust becomes an even dot matrix on its surface.
-    {
-      for (let i = 0; i < N; i++) {
-        const rg = Math.min(1, Math.hypot(mu[i], mv[i]) / 1.25);
-        bth[i] = Math.atan2(mv[i], mu[i]); bph[i] = 0.03 + 0.55 * Math.pow(rg, 0.85); bh[i] = 0.004 + 0.075 * Math.pow(heat(i), 1.5);
-      }
-      const PHM = 0.8, dphi = Math.sqrt(TAU * (1 - Math.cos(PHM)) / D);
-      let i = N, row = 0;
-      for (let p = dphi * 0.5; i < M && p < PHM + dphi; p += dphi, row++) {
-        const n = Math.max(1, Math.round(TAU * Math.sin(p) / dphi));
-        for (let k = 0; k < n && i < M; k++, i++) { bth[i] = (k + (row % 2) * 0.5) / n * TAU; bph[i] = p; }
-      }
-      for (; i < M; i++) { bth[i] = rnd() * TAU; bph[i] = rnd() * PHM; }
-    }
-
-    // C: the map laid flat; the dust becomes rows across it, and plays lift a song off the ground.
-    const XW = 6.5, Z0 = 0.7, Z1 = 7, CAM = 0.55;
-    const ground = (x, u) => 0.16 * Math.sin(x * 0.9 + u * TAU) * Math.sin(u * TAU * 2 + 1) + 0.07 * Math.sin(x * 2.3 - u * TAU * 3);
-    {
-      for (let i = 0; i < N; i++) { fx[i] = mu[i] * XW * 0.9; fu[i] = clamp01(0.5 + mv[i] * 0.46); fh[i] = 0.02 + 0.55 * Math.pow(heat(i), 1.5); }
-      const cols = 112, rows = Math.max(1, Math.floor(D / cols));
-      for (let k = 0; k < D; k++) { const i = N + k; fx[i] = ((k % cols) + 0.5) / cols * 2 * XW - XW; fu[i] = ((Math.floor(k / cols) % rows) + 0.5) / rows; }
-      for (let i = 0; i < M; i++) fg[i] = ground(fx[i], fu[i]);
-    }
-
-    // The most played songs are marked sites on every big shape.
+    // The most played songs are marked sites on the system.
     const sites = Array.from({ length: N }, (_, i) => i).sort((p, q) => pl[q] - pl[p]).slice(0, 7).filter((i) => pl[i] > 0);
     const BG = Array.from({ length: 130 }, () => [rnd(), rnd(), 0.5 + rnd() * 0.8, 0.1 + rnd() * 0.3, rnd() * TAU]);
 
@@ -145,16 +119,21 @@
     // state
     let W = 0, H = 0, dpr = 1, time = 0, last = performance.now();
     let rot = 0.6, rotV = 0, drag = 0, intro = still ? 1 : 0, morph = 0, open = 0, lead = 0;
-    let shape = SHAPES[opts.shape] ? opts.shape : 'a', from = shape, mix = 1, mixTween = null;
+    let order = 0, veil = 0, sitesA = 1;
     let star = Math.max(0, tracks.indexOf(opts.star)), hover = -1, hasWord = false;
-    const bIdx = new Int16Array(N).fill(-1); let bX = [], bY = [];
+    // docks: places on the page that some songs fly to (an album's rows, the issue rows, the calendar's days)
+    const dIdx = new Int32Array(N).fill(-1);
+    let dX = F(0), dY = F(0), dN = 0, dock = { lag: 0, span: 1, step: 0, spread: 0, size: 5, others: 'dim' };
+    // marks (a ring round some songs), a spotlight (some songs lit, the rest dimmed), the wishlist's orbit
+    let marks = [], markA = 0, pickMode = 'all';
+    const spot = new Uint8Array(N); let spotAny = false;
+    let wantN = 0, wantA = 0;
     let running = false, dirty = true, visible = true;
     // geometry, set by resize()
     let RG = 300, cxG = 0, cyG = 0, ct = 1, st = 0, FG = 1000;
     let WW = 800, cxW = 0, cyW = 0;
-    let RS = 800, cxA = 0, cyA = 0, FA = 2000; const sA = 0.4, cA = Math.sqrt(1 - sA * sA);
-    let RB = 1200, cxB = 0, cyB = 0; const TILT = 0.42, sT = Math.sin(TILT), cT = Math.cos(TILT);
-    let Yh = 300, FXs = 800, FY = 800, cxC = 0;
+    let RS = 800, cxA = 0, cyA = 0, FA = 2000;
+    let oE = 0, sA = 0.4, cA = Math.sqrt(1 - sA * sA), RSe = RS;   // how ordered the system is this frame, and its tilt
     function resize() {
       const r = canvas.getBoundingClientRect();
       W = Math.max(1, r.width); H = Math.max(1, r.height);
@@ -165,8 +144,6 @@
       RG = Math.min(W * (portrait ? 0.56 : 0.42), H * 0.62) / 0.9; cxG = W * 0.5; cyG = H * 0.5; FG = RG * 3.4;
       WW = Math.min(W * (portrait ? 1.24 : 0.84), 1500); cxW = W / 2; cyW = H * 0.47;
       RS = portrait ? Math.max(W * 1.2, H * 0.62) : Math.max(W * 0.52, H * 0.74); cxA = W * (portrait ? 0.5 : 0.58); cyA = H * (portrait ? 0.44 : 0.5); FA = RS * 2.6;
-      RB = portrait ? Math.max(W * 1.5, H * 1.05) : Math.max(W * 0.95, H * 1.45); cxB = W / 2; cyB = H * (portrait ? 0.34 : 0.3) + RB;
-      Yh = H * (portrait ? 0.38 : 0.34); FXs = W * (portrait ? 1.15 : 0.62); FY = H * (portrait ? 0.62 : 0.95); cxC = W / 2;
       dirty = true;
     }
     // a resize wipes a canvas, so draw again straight away instead of leaving it blank until the next frame
@@ -174,56 +151,45 @@
     ro.observe(canvas);
     resize();
 
-    /* Each formation projects a point to the screen: oX, oY, size, alpha and (the field only) a spike length. */
-    let oX = 0, oY = 0, oS = 0, oA = 0, oH = 0;
-    let cr = 1, sr = 0, sysRot = 0, spin = 0, pan = 0, fly = 0;
+    /* Each formation projects a point to the screen: oX, oY, size and alpha. */
+    let oX = 0, oY = 0, oS = 0, oA = 0;
+    let cr = 1, sr = 0, sysRot = 0;
     function pGal(i) {
       const x = gx[i] * RG, y = gy[i] * RG, z = gz[i] * RG;
       const x1 = x * cr - z * sr, z1 = x * sr + z * cr, y1 = y * ct - z1 * st, z2 = y * st + z1 * ct;
       const s = FG / (FG - z2);
-      oX = cxG + x1 * s; oY = cyG - y1 * s; oS = size[i] * s; oA = base[i] * (0.55 + 0.45 * smooth(-RG, RG * 0.6, z2)); oH = 0;
+      oX = cxG + x1 * s; oY = cyG - y1 * s; oS = size[i] * s; oA = base[i] * (0.55 + 0.45 * smooth(-RG, RG * 0.6, z2));
     }
     function pSys(i) {
-      const ang = aa[i] + sysRot + (still ? 0 : time * 0.012 * aw[i]), r = ar[i] * RS;
+      const ang = aa[i] + sysRot + (still ? 0 : time * 0.012 * aw[i]), r = (ar[i] + (ar2[i] - ar[i]) * oE) * RSe;
       const x = Math.cos(ang) * r, z = Math.sin(ang) * r, z2 = z * cA;
-      oH = 0;
       if (z2 > FA * 0.8) { oX = oY = -99; oS = oA = 0; return; }
       const s = FA / (FA - z2);
-      oX = cxA + x * s; oY = cyA + z * sA * s; oS = size[i] * (0.5 + 0.62 * s); oA = (i < N ? base[i] : 0.42) * (0.5 + 0.5 * smooth(-RS, RS * 0.4, z2));
+      oX = cxA + x * s; oY = cyA + z * sA * s; oS = size[i] * (0.5 + 0.62 * s);
+      // once the system is in order every song is a clear mark on its year, the unplayed ones too
+      const b0 = i < N ? (base[i] < 0.6 ? base[i] + (0.6 - base[i]) * 0.6 * oE : base[i]) : 0.42 * (1 - 0.4 * oE);
+      oA = b0 * (0.5 + 0.5 * smooth(-RSe, RSe * 0.4, z2));
     }
-    const terrain = (th, p) => { const v = Math.sin(th * 6 + time * 0.2) * Math.sin(p * 21 - time * 0.3) + 0.6 * Math.sin(th * 13 - p * 17 + 1.3); return v > 0 ? 0.018 * v * v : 0; };
-    function pGlobe(i) {
-      const th = bth[i] + spin, p = bph[i], sp = Math.sin(p);
-      const x = sp * Math.cos(th), y = Math.cos(p), z = sp * Math.sin(th);
-      const y1 = y * cT - z * sT, z1 = y * sT + z * cT;
-      const h = i < N ? bh[i] * (still ? 1 : 0.82 + 0.18 * Math.sin(time * 1.5 + ph[i] * TAU)) : terrain(th, p);
-      const R = RB * (1 + h), rim = 1 - clamp01(z1);
-      oX = cxB + x * R; oY = cyB - y1 * R; oH = 0;
-      const vis = smooth(-0.05, 0.06, z1) * (0.3 + 0.7 * rim * rim);
-      if (i < N) { oA = base[i] * vis * 1.15; oS = size[i] * 1.05; } else { oA = 0.62 * vis; oS = 1.45; }
-    }
-    function pField(i) {
-      let u = fu[i] - fly; u -= Math.floor(u);
-      let x = fx[i] + pan; x -= Math.floor((x + XW) / (2 * XW)) * 2 * XW;
-      const k = 1 / (Z0 + u * (Z1 - Z0));
-      oX = cxC + x * FXs * k; oY = Yh + (CAM - fg[i]) * FY * k;
-      oH = i < N ? Math.min(H * 0.42, fh[i] * FY * k * (still ? 1 : 0.9 + 0.1 * Math.sin(time * 1.3 + ph[i] * TAU))) : 0;
-      const fog = smooth(1, 0.5, u) * smooth(0, 0.07, u);
-      if (i < N) { oS = Math.min(7, size[i] * (0.5 + 1.9 * k)); oA = base[i] * fog; } else { oS = Math.min(3.2, 0.7 + 2.2 * k); oA = 0.5 * fog; }
-    }
-    const P = { a: pSys, b: pGlobe, c: pField };
     // the page's own words: canvas labels stay out of that box
     const inKeep = (X, Y) => { const k = opts.keepOut?.(); return !!k && X > k[0] && X < k[2] && Y > k[1] && Y < k[3]; };
     function ringPoint(r, ang) {
-      const x = Math.cos(ang) * r * RS, z = Math.sin(ang) * r * RS, z2 = z * cA;
+      const x = Math.cos(ang) * r * RSe, z = Math.sin(ang) * r * RSe, z2 = z * cA;
       if (z2 > FA * 0.8) return false;
       const s = FA / (FA - z2); oX = cxA + x * s; oY = cyA + z * sA * s; return true;
+    }
+    function ringPath(c, r, steps) {
+      c.beginPath();
+      let pen = false;
+      for (let j = 0; j <= steps; j++) {
+        if (!ringPoint(r, j / steps * TAU)) { pen = false; continue; }
+        if (pen) c.lineTo(oX, oY); else { c.moveTo(oX, oY); pen = true; }
+      }
+      c.stroke();
     }
 
     const keyOf = new Int32Array(M), xs = F(), ys = F(), ss = F();
     const KMAX = palette.length * (STEPS + 1) * ALEV;
     const counts = new Int32Array(KMAX + 1), orderBuf = new Int32Array(M);
-    const spX = F(N), spY = F(N), spH = F(N);
 
     function frame() {
       const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -239,51 +205,46 @@
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
       c.globalCompositeOperation = 'source-over';
       c.fillStyle = GROUND; c.fillRect(0, 0, W, H);
-      const mE = easeIO(clamp01(morph)), xE = easeIO(clamp01(mix));
-      const wOf = (id) => mE * ((shape === id ? xE : 0) + (from === id ? 1 - xE : 0));
-      const wA = wOf('a'), wB = wOf('b'), wC = wOf('c');
-      const dim = 1 - 0.8 * smooth(0.08, 0.6, open);
+      const mE = easeIO(clamp01(morph));
+      oE = easeIO(clamp01(order));
+      sA = lerp(0.4, 0.68, oE); cA = Math.sqrt(1 - sA * sA); RSe = RS * lerp(1, H > W * 1.15 ? 0.72 : 0.9, oE);
+      // what the songs that stay behind do while others fly to the page: dim (an album opens), fade (the calendar)
+      const away = dock.others === 'fade' ? 1 - smooth(0.05, 0.7, open) : dock.others === 'dim' ? 1 - 0.8 * smooth(0.08, 0.6, open) : 1;
+      const dim = away * (1 - veil);
       const sp = star;
       cr = Math.cos(rot); sr = Math.sin(rot);
-      // every shape keeps the followed song where it can be seen
       // the followed song is held up and to the right; on a tall screen nearer straight up, so it never leaves the side
       sysRot = (H > W * 1.15 ? -1.34 : -0.97) - aa[sp] - (still ? 0 : time * 0.012 * aw[sp]) + drag * 0.5;
-      {
-        // turn the globe so the song sits on the near side, about a quarter of the way down and never off to the edge
-        const tall = H > W * 1.15, sq = Math.sin(bph[sp]), sp2 = sq * sT, lim = (tall ? 0.16 : 0.36) * W / RB;
-        const yT = 1 - (H * (tall ? 0.2 : 0.27)) / RB, vmin = sq > lim ? Math.sqrt(1 - (lim / sq) * (lim / sq)) : 0;
-        const v = sp2 > 0.001 ? Math.max(vmin, Math.min(1, (Math.cos(bph[sp]) * cT - yT) / sp2)) : 1;
-        spin = Math.asin(v) - bth[sp] + drag * 0.5 + (still ? 0 : 0.22 * Math.sin(time * 0.05));
-      }
-      fly = fu[sp] - lerp(0.72, 0.3, mE) + (still ? 0 : 0.012 * Math.sin(time * 0.15));
-      pan = -fx[sp] + (H > W * 1.15 ? 0.25 : 0.9) + drag * 1.2;
 
-      // a few fixed stars: space above a horizon, never inside a planet or under the ground
+      // a few fixed stars
       const introA = smooth(0.5, 0.9, intro);
       c.fillStyle = ink(1);
       for (const [u, v, s, a, p] of BG) {
-        const X = u * W, Y = v * H;
-        let k = 1;
-        if (wB > 0.01 && Math.hypot(X - cxB, Y - cyB) < RB) k -= wB;
-        if (wC > 0.01 && Y > Yh) k -= wC;
-        if (k <= 0.02) continue;
-        c.globalAlpha = a * k * introA * (still ? 1 : 0.75 + 0.25 * Math.sin(time * 0.8 + p));
-        c.fillRect(X, Y, s, s);
+        c.globalAlpha = a * away * introA * (still ? 1 : 0.75 + 0.25 * Math.sin(time * 0.8 + p));
+        c.fillRect(u * W, v * H, s, s);
       }
       c.globalAlpha = 1;
 
-      // what each shape is drawn on: the decade bands, the limb, the horizon
+      // what the system is drawn on: the decade bands, and once it is ordered the year orbits, the axes and a scale
       c.lineWidth = 1;
-      if (wA > 0.02) {
-        const al = wA * wA * dim;
-        c.strokeStyle = ink(0.11 * al);
-        for (let k = 0; k <= K; k++) {
-          const r = edge[k];
+      if (mE > 0.02) {
+        const al = mE * mE * away * (1 - veil * 0.45);   // the structure stays clearer than the songs behind a column
+        c.strokeStyle = ink(lerp(0.11, 0.2, oE) * al);
+        for (let k = 0; k <= K; k++) ringPath(c, edge[k], 160);
+        if (oE > 0.02) {
+          c.strokeStyle = ink(0.07 * oE * al);
+          for (let k = 0; k < K; k++) for (let y = 0; y < 10; y++) ringPath(c, yearR(k, y), 96);
+          c.strokeStyle = ink(0.1 * oE * al);
           c.beginPath();
-          let pen = false;
-          for (let j = 0; j <= 160; j++) {
-            if (!ringPoint(r, j / 160 * TAU)) { pen = false; continue; }
-            if (pen) c.lineTo(oX, oY); else { c.moveTo(oX, oY); pen = true; }
+          for (const ang of [0, TAU / 4]) { if (ringPoint(1.12, ang)) { c.moveTo(oX, oY); if (ringPoint(1.12, ang + Math.PI)) c.lineTo(oX, oY); } }
+          c.stroke();
+          c.strokeStyle = ink(0.34 * oE * al);
+          c.beginPath();
+          for (let j = 0; j < 72; j++) {
+            const ang = j / 72 * TAU;
+            if (!ringPoint(1.012, ang)) continue;
+            const X0 = oX, Y0 = oY;
+            if (ringPoint(j % 6 ? 1.03 : 1.055, ang)) { c.moveTo(X0, Y0); c.lineTo(oX, oY); }
           }
           c.stroke();
         }
@@ -292,23 +253,32 @@
         for (let k = 0; k < K; k++) {
           if (!ringPoint(edge[k], TAU / 4)) continue;
           if (oX < 70 || oX > W - 20 || oY < 100 || oY > H - 96 || inKeep(oX, oY)) continue;
-          c.fillStyle = ink(0.62 * al); c.fillText(rings[k].toUpperCase(), oX - 12, oY);
+          c.fillStyle = ink(lerp(0.62, 0.8, oE) * al); c.fillText(rings[k].toUpperCase(), oX - 12, oY);
           c.fillStyle = ink(0.5 * al); c.fillRect(oX - 7, oY, 7, 1);
         }
         if (ringPoint(0, 0)) { c.fillStyle = ink(0.5 * al); c.fillRect(oX - 6, oY, 13, 1); c.fillRect(oX, oY - 6, 1, 13); }
+        // the wishlist: not in the library yet, so it waits on an orbit outside the newest decade
+        if (wantA > 0.01 && wantN > 0) {
+          const wa = wantA * away * mE;
+          c.strokeStyle = ink(0.3 * wa);
+          c.beginPath();
+          for (let j = 0; j < 120; j += 2) {
+            if (!ringPoint(1.2, j / 120 * TAU)) continue;
+            const X0 = oX, Y0 = oY;
+            if (ringPoint(1.2, (j + 1) / 120 * TAU)) { c.moveTo(X0, Y0); c.lineTo(oX, oY); }
+          }
+          c.stroke();
+          c.strokeStyle = ink(0.85 * wa);
+          const n = Math.min(wantN, 40);
+          for (let k = 0; k < n; k++) if (ringPoint(1.2, (k + 0.5) / n * TAU + (still ? 0 : time * 0.008))) c.strokeRect(Math.round(oX) - 3.5, Math.round(oY) - 3.5, 7, 7);
+        }
       }
-      if (wB > 0.02) {
-        c.strokeStyle = ink(0.16 * wB * dim); c.beginPath(); c.arc(cxB, cyB, RB, Math.PI * 1.08, Math.PI * 1.92); c.stroke();
-        c.strokeStyle = ink(0.06 * wB * dim); c.beginPath(); c.arc(cxB, cyB, RB * 1.022, Math.PI * 1.08, Math.PI * 1.92); c.stroke();
-      }
-      if (wC > 0.02) { c.fillStyle = ink(0.2 * wC * dim); c.fillRect(0, Math.round(Yh), W, 1); }
 
       // the points
       counts.fill(0);
-      let n = 0, ns = 0, sX0 = -99, sY0 = -99, starE = 0;
-      const pShape = P[shape], pFrom = P[from];
+      let n = 0, sX0 = -99, sY0 = -99, starE = 0;
       for (let i = 0; i < M; i++) {
-        let X = 0, Y = 0, sz = 0, a = 0, hgt = 0, white = 0;
+        let X = 0, Y = 0, sz = 0, a = 0, white = 0;
         const eM = morph <= 0 ? 0 : easeIO(clamp01((morph - delay[i] * 0.42) / 0.58));
         if (eM < 1) {
           pGal(i); X = oX; Y = oY; sz = oS; a = i < NG ? oA : 0;
@@ -322,37 +292,30 @@
           }
         }
         if (eM > 0) {
-          pShape(i);
-          let X1 = oX, Y1 = oY, s1 = oS, a1 = oA, h1 = oH;
-          if (mix < 1) {
-            const eX = easeIO(clamp01(mix * 1.35 - delay[i] * 0.35));
-            if (eX < 1) {
-              pFrom(i);
-              const dx = X1 - oX, dy = Y1 - oY, k = Math.sin(Math.PI * eX) * 0.16;
-              X1 = oX + dx * eX - dy * k; Y1 = oY + dy * eX + dx * k; s1 = lerp(oS, s1, eX); a1 = lerp(oA, a1, eX); h1 = lerp(oH, h1, eX);
-            }
-          }
+          pSys(i);
           if (eM < 1) {
-            const dx = X1 - X, dy = Y1 - Y, k = Math.sin(Math.PI * eM) * 0.2;
-            X += dx * eM - dy * k; Y += dy * eM + dx * k; sz = lerp(sz, s1, eM); a = lerp(a, a1, eM); hgt = h1 * eM;
-          } else { X = X1; Y = Y1; sz = s1; a = a1; hgt = h1; }
+            const dx = oX - X, dy = oY - Y, k = Math.sin(Math.PI * eM) * 0.2;
+            X += dx * eM - dy * k; Y += dy * eM + dx * k; sz = lerp(sz, oS, eM); a = lerp(a, oA, eM);
+          } else { X = oX; Y = oY; sz = oS; a = oA; }
         }
         if (i < N) {
-          if (i === sp) { sX0 = X; sY0 = Y - hgt; sz = Math.max(sz, 3.6); if (intro >= 1) a = Math.max(a, 0.95); }
-          const b = bIdx[i];
-          if (open > 0 && b >= 0) {
-            const eo = easeIO(clamp01((open - 0.32 - b * 0.012) / 0.5));
-            X = lerp(X, bX[b], eo); Y = lerp(Y, bY[b] + hgt * (1 - eo), eo); sz = lerp(sz, 5, eo); a = lerp(a, 1, eo); hgt *= 1 - eo;
+          if (i === sp) { sX0 = X; sY0 = Y; sz = Math.max(sz, 3.6); if (intro >= 1) a = Math.max(a, 0.95); }
+          let lit = 1;
+          if (spotAny) { if (spot[i]) { a = Math.max(a, 0.92); sz *= 1.3; } else lit = 0.28; }
+          const b = dIdx[i];
+          let eo = 0;
+          if (open > 0 && b >= 0) eo = easeIO(clamp01((open - dock.lag - (dock.spread ? ph[i] * dock.spread : b * dock.step)) / dock.span));
+          if (eo > 0) {
+            X = lerp(X, dX[b], eo); Y = lerp(Y, dY[b], eo); sz = lerp(sz, dock.size, eo); a = lerp(a, 1, eo);
             if (i === sp) starE = eo;
-          } else if (i !== sp) a *= dim;
-          px[i] = X; py[i] = Y - hgt; pa[i] = a;
+          } else if (i !== sp) a *= (b >= 0 ? 1 - veil * 0.4 : dim) * lit;
+          else if (dock.others === 'fade') a *= away;
+          px[i] = X; py[i] = Y; pa[i] = a;
         } else a *= dim;
-        if (a < 0.03 || X < -8 || Y - hgt < -8 || X > W + 8 || Y - hgt > H + 8) continue;
-        if (hgt > 1.5 && ns < N) { spX[ns] = X; spY[ns] = Y - hgt; spH[ns] = hgt; ns++; }
+        if (a < 0.03 || X < -8 || Y < -8 || X > W + 8 || Y > H + 8) continue;
         const k = (slot[i] * (STEPS + 1) + Math.round(white * STEPS)) * ALEV + Math.max(0, Math.min(ALEV - 1, Math.round(a * ALEV) - 1));
-        keyOf[n] = k; xs[n] = X; ys[n] = Y - hgt; ss[n] = sz; counts[k + 1]++; n++;
+        keyOf[n] = k; xs[n] = X; ys[n] = Y; ss[n] = sz; counts[k + 1]++; n++;
       }
-      if (ns) { c.fillStyle = ink(0.13 * dim); for (let j = 0; j < ns; j++) c.fillRect(spX[j] - 0.5, spY[j], 1, spH[j]); }
       c.globalCompositeOperation = small ? 'source-over' : 'lighter';
       for (let k = 1; k <= KMAX; k++) counts[k] += counts[k - 1];
       for (let j = 0; j < n; j++) orderBuf[counts[keyOf[j]]++] = j;
@@ -364,6 +327,12 @@
         c.fillRect(xs[j] - h / 2, ys[j] - h / 2, h, h);
       }
       c.globalCompositeOperation = 'source-over';
+
+      // the albums Doctor has a problem with: an amber ring round their dot
+      if (markA > 0.01 && marks.length) {
+        c.strokeStyle = `rgba(${WARN},${(0.95 * markA).toFixed(2)})`; c.lineWidth = 1;
+        for (const i of marks) { if (pa[i] > 0.05) c.strokeRect(Math.round(px[i]) - 6.5, Math.round(py[i]) - 6.5, 13, 13); }
+      }
 
       // the followed song: a bracket around it and a leader out to its tag (the tag itself is on the page)
       const sx = px[sp], sy = py[sp], seen = pa[sp] > 0.05 && sx > -20 && sx < W + 20 && sy > -20 && sy < H + 20;
@@ -380,9 +349,9 @@
         }
       }
 
-      // the most played songs as marked sites, once a big shape has formed
-      if (mE > 0.85 && open < 0.3) {
-        const al = smooth(0.85, 1, mE) * (1 - smooth(0.05, 0.3, open));
+      // the most played songs as marked sites, once the system has formed
+      const sa = smooth(0.85, 1, mE) * (1 - smooth(0.05, 0.3, open)) * sitesA;
+      if (sa > 0.02) {
         c.font = `10.5px ${MONO}`; c.textBaseline = 'middle'; c.textAlign = 'left';
         const placed = [{ X: sx + dx * 160, Y: sy + dy * 40, w: 380, h: 110 }];
         for (const i of sites) {
@@ -392,9 +361,9 @@
           if (placed.some((p) => Math.abs(p.X - X) < p.w && Math.abs(p.Y - Y) < p.h)) continue;
           placed.push({ X, Y, w: 240, h: 22 });
           const title = tracks[i].title.length > 26 ? tracks[i].title.slice(0, 25) + '…' : tracks[i].title;
-          c.strokeStyle = ink(0.7 * al); c.beginPath(); c.arc(X, Y, 5.5, 0, TAU); c.stroke();
-          c.fillStyle = ink(0.32 * al); c.fillRect(X + 8, Y, 34, 1);
-          c.fillStyle = ink(0.72 * al); c.fillText(title.toUpperCase(), X + 48, Y);
+          c.strokeStyle = ink(0.7 * sa); c.beginPath(); c.arc(X, Y, 5.5, 0, TAU); c.stroke();
+          c.fillStyle = ink(0.32 * sa); c.fillRect(X + 8, Y, 34, 1);
+          c.fillStyle = ink(0.72 * sa); c.fillText(title.toUpperCase(), X + 48, Y);
         }
       }
       if (hover >= 0 && hover !== sp && pa[hover] > 0.05) { c.strokeStyle = ink(0.8); c.beginPath(); c.arc(px[hover], py[hover], 8, 0, TAU); c.stroke(); }
@@ -402,16 +371,13 @@
       opts.onFrame?.({ x: sx, y: sy, seen, ax: sx + dx * (r + 60), ay: sy + dy * (r + 20), flipX, flipY, x0: sX0, y0: sY0 });
     }
 
-    /* ---------------------------------------------------------------- input: drag turns it, a click follows a song */
+    /* ---------------------------------------------------------------- input: drag turns it, a click picks a song */
     let down = null;
     const local = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     function nearest(x, y, maxD) {
       let best = -1, bd = maxD * maxD;
-      for (let i = 0; i < N; i++) {
-        if (pa[i] < 0.08) continue;
-        const ddx = px[i] - x, ddy = py[i] - y, d = ddx * ddx + ddy * ddy;
-        if (d < bd) { bd = d; best = i; }
-      }
+      const test = (i) => { if (pa[i] < 0.08) return; const ddx = px[i] - x, ddy = py[i] - y, d = ddx * ddx + ddy * ddy; if (d < bd) { bd = d; best = i; } };
+      if (pickMode === 'marks') marks.forEach(test); else for (let i = 0; i < N; i++) test(i);
       return best;
     }
     function placeTip(i) { opts.tip.style.transform = `translate(${px[i]}px, ${py[i]}px) translate(-50%, calc(-100% - 16px))`; }
@@ -420,10 +386,10 @@
       hover = i; dirty = true;
       const tip = opts.tip; if (!tip) return;
       if (i < 0) { tip.style.opacity = '0'; canvas.style.cursor = ''; return; }
-      tip.innerHTML = `${esc(tracks[i].title)} <span>/ ${esc(tracks[i].artist)}</span>`;
+      tip.innerHTML = opts.tipText ? opts.tipText(tracks[i], pickMode) : `${esc(tracks[i].title)} <span>/ ${esc(tracks[i].artist)}</span>`;
       tip.style.opacity = '1'; canvas.style.cursor = 'pointer'; placeTip(i);
     }
-    const pickable = () => intro >= 1 && open < 0.05;
+    const pickable = () => intro >= 1 && pickMode !== 'none' && (pickMode === 'marks' || open < 0.05);
     function onDown(e) { const [x, y] = local(e); down = { x, y, lx: x, t: performance.now(), moved: false, id: e.pointerId }; rotV = 0; }
     function onMove(e) {
       const [x, y] = local(e);
@@ -432,13 +398,13 @@
         if (down.moved) { const k = (x - down.lx) * 0.006; rot += k; drag += k; rotV = k; down.lx = x; dirty = true; setHover(-1); }
         return;
       }
-      if (e.pointerType === 'mouse') setHover(pickable() ? nearest(x, y, 12) : -1);
+      if (e.pointerType === 'mouse') setHover(pickable() ? nearest(x, y, pickMode === 'marks' ? 16 : 12) : -1);
     }
     function onUp(e) {
       canvas.classList.remove('dragging');
       if (!down || down.id !== e.pointerId) return;
       const tap = !down.moved && performance.now() - down.t < 500, { x, y } = down; down = null;
-      if (tap && pickable()) { const i = nearest(x, y, e.pointerType === 'mouse' ? 14 : 24); if (i >= 0) { setHover(-1); opts.onPick?.(tracks[i], i); } }
+      if (tap && pickable()) { const i = nearest(x, y, e.pointerType === 'mouse' ? 16 : 26); if (i >= 0) { setHover(-1); opts.onPick?.(tracks[i], i, pickMode, [px[i], py[i]]); } }
     }
     canvas.addEventListener('pointerdown', onDown);
     canvas.addEventListener('pointermove', onMove);
@@ -458,8 +424,9 @@
     sync();
     draw();
 
+    const set = (cur, v) => { if (cur !== v) dirty = true; return v; };
     return {
-      tracks, count: N, dust: D, rings, decades: decs.length,
+      tracks, count: N, dust: D, rings, decs, decades: decs.length,
       setWord(w) {
         if (!w || !w.pts.length) return;
         const n = w.pts.length / 2;
@@ -467,23 +434,29 @@
         hasWord = true; dirty = true;
       },
       setIntro(v) { intro = v; dirty = true; },
-      setMorph(v) { if (v !== morph) { morph = v; dirty = true; } },
-      setOpen(v) { if (v !== open) { open = v; dirty = true; if (v > 0.05) setHover(-1); } },
-      setLead(v) { if (v !== lead) { lead = v; dirty = true; } },
-      setShape(id) {
-        if (!SHAPES[id] || id === shape) return;
-        from = shape; shape = id; mixTween?.kill();
-        if (still) { mix = 1; from = id; dirty = true; return; }
-        const o = { v: 0 }; mix = 0;
-        mixTween = gsap.to(o, { v: 1, duration: 1.7, ease: 'none', onUpdate: () => { mix = o.v; }, onComplete: () => { mix = 1; from = shape; } });
-      },
-      shape: () => shape,
+      setMorph(v) { morph = set(morph, v); },
+      setOpen(v) { if (v !== open) { open = v; dirty = true; if (v > 0.05 && pickMode !== 'marks') setHover(-1); } },
+      setLead(v) { lead = set(lead, v); },
+      setOrder(v) { order = set(order, v); },
+      setVeil(v) { veil = set(veil, v); },
+      setSites(v) { sitesA = set(sitesA, v); },
       setStar(i) { if (i >= 0 && i < N) { star = i; dirty = true; } },
       star: () => star,
       indexOf: (t) => tracks.indexOf(t),
-      setBullets(list) { bIdx.fill(-1); bX = []; bY = []; list.forEach(([i, x, y], k) => { if (i >= 0 && i < N) { bIdx[i] = k; bX[k] = x; bY[k] = y; } else { bX[k] = x; bY[k] = y; } }); dirty = true; },
+      // idx[k] is a song (or -1), xs2/ys2 where it goes on the stage; how: when it leaves and what the others do
+      setDocks(idx, xs2, ys2, how) {
+        dIdx.fill(-1); dN = idx.length; dX = xs2; dY = ys2;
+        for (let k = 0; k < dN; k++) if (idx[k] >= 0 && idx[k] < N) dIdx[idx[k]] = k;
+        dock = Object.assign({ lag: 0, span: 1, step: 0, spread: 0, size: 5, others: 'dim' }, how);
+        dirty = true;
+      },
+      setMarks(list) { marks = list.filter((i) => i >= 0 && i < N); dirty = true; },
+      setMarkAlpha(v) { markA = set(markA, v); },
+      setSpot(list) { spot.fill(0); spotAny = !!(list && list.length); if (spotAny) for (const i of list) if (i >= 0 && i < N) spot[i] = 1; dirty = true; },
+      setWanted(n, a) { if (n !== wantN || a !== wantA) { wantN = n; wantA = a; dirty = true; } },
+      setPick(mode) { if (mode !== pickMode) { pickMode = mode; setHover(-1); } },
       redraw() { dirty = true; },
-      destroy() { mixTween?.kill(); running = false; gsap.ticker.remove(frame); io.disconnect(); ro.disconnect(); document.removeEventListener('visibilitychange', onVis); },
+      destroy() { running = false; gsap.ticker.remove(frame); io.disconnect(); ro.disconnect(); document.removeEventListener('visibilitychange', onVis); },
     };
   }
 
@@ -516,8 +489,9 @@
     }
     return Math.max(t.plays || 0, heard.by.get(t) || 0);
   }
-  // "This week" ends at the newest listen, which can be later than the library's last build.
-  const weekStart = () => Math.max(S.now, L.ts.length ? L.ts[L.ts.length - 1] : 0) - 7 * DAY;
+  // "Now" is the newest listen, which can be later than the library's last build.
+  const latest = () => Math.max(S.now, L.ts.length ? L.ts[L.ts.length - 1] : 0);
+  const weekStart = () => latest() - 7 * DAY;
   function pickStar() {
     const from = weekStart(), c = new Map();
     for (let i = L.ts.length - 1; i >= 0 && L.ts[i] > from; i--) {
@@ -565,64 +539,133 @@
     return { boot: out, tail: tail.reverse() };
   }
 
+  /* ---------------------------------------------------------------- what a stretch of the listening history holds */
+  const dkey = (ts) => { const d = new Date(ts * 1000); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+  function stretch(from, to) {
+    const [a, b] = A.listenRange(from, to), songs = new Map(), arts = new Map(), fams = new Map(), hours = new Array(24).fill(0);
+    let secs = 0, outside = 0;
+    for (let i = a; i < b; i++) {
+      const lib = L.ti[i] >= 0, s = lib ? db.tracks[L.ti[i]] : L.outside[L.to[i]];
+      if (!s) continue;
+      const k = lib ? 't' + L.ti[i] : 'o' + L.to[i], e = songs.get(k);
+      if (e) e.n++; else songs.set(k, { s, n: 1, first: L.ts[i], lib });
+      arts.set(s.artist, (arts.get(s.artist) || 0) + 1);
+      if (lib) { fams.set(s.fam, (fams.get(s.fam) || 0) + 1); secs += s.len || 0; } else outside++;
+      hours[new Date(L.ts[i] * 1000).getHours()]++;
+    }
+    const desc = (x, y) => y[1] - x[1];
+    return { n: b - a, songs: [...songs.values()].sort((x, y) => y.n - x.n || x.first - y.first), arts: [...arts].sort(desc), fams: [...fams].sort(desc), hours, secs, outside };
+  }
+
   /* ---------------------------------------------------------------- the page */
-  function html(t, shape) {
-    const sw = Object.entries(SHAPES).map(([id, s]) => `<button type="button" data-shape="${id}" aria-pressed="${id === shape}"><i>${id.toUpperCase()}</i>${s.short}</button>`).join('');
-    return `<section class="lab" id="lab" data-shape="${shape}" aria-label="The new home page, three drafts">
-      <div class="lab__stage">
+  const CHAPTERS = ['Constellation', 'System', 'Album', 'Issues', 'Wanted', 'People', 'Listening'];
+  const SVG_PLUS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  const SVG_FIND = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
+  function html(t, cal, tiles) {
+    const people = db.whoList.filter((w) => w.kind === 'person').length, r = S.doctor.run;
+    return `<div class="lab" id="lab" data-time="void">
+      <div class="lab__sky" id="labSky">
         <canvas class="lab__canvas" aria-label="A map of ${A.fmtN(t.songs)} songs, one dot each. Drag sideways to turn it, click a dot to follow that song."></canvas>
         <div class="lab__term" aria-hidden="true"><div class="lab__log" id="labLog"></div></div>
         <div class="lab__rule" aria-hidden="true"></div>
-        <header class="lab__mark" id="labMark"><h1>Atlas</h1><p class="lab__mono">Draft <b id="labShapeTag"></b></p></header>
         <dl class="lab__read lab__mono" id="labRead" aria-hidden="true"></dl>
         <div class="lab__tip" aria-hidden="true"></div>
         <div class="lab__tag" id="labTag" aria-hidden="true"></div>
-        <p class="sr-only" id="labFollow" role="status"></p>
-        <div class="lab__cap" id="labHero"><h2 class="lab__h">Every dot is a song</h2><p class="lab__mono">Drag to turn <b>/</b> ${A.touch ? 'Tap' : 'Click'} a dot to follow it <b>/</b> Scroll to go with it</p></div>
-        <div class="lab__cap lab__cap--count" id="labCount"><p class="lab__mega num">${A.fmtN(t.songs)}</p><h2 class="lab__h">Songs</h2>
-          <p class="lab__mono"><b>${A.fmtN(t.albums)}</b> albums <i>/</i> <b>${A.fmtN(t.artists)}</b> artists <i>/</i> <b>${t.genres}</b> genres <i>/</i> <b>${A.fmtN(Math.round(t.hours))}</b> hours</p>
-          <p class="lab__mono lab__note" id="labNote"></p></div>
-        <div class="lab__cap lab__cap--song" id="labSong"></div>
-        <div class="lab__album" id="labAlbum"></div>
-        <div class="lab__stagebar" aria-hidden="true"><span class="lab__mono" id="labStage"></span><span class="lab__dashes" id="labDashes"><i></i><i></i><i></i></span></div>
-        <div class="lab__switch" role="group" aria-label="Which draft to show"><span class="lab__mono">Draft</span>${sw}</div>
+        <div class="lab__stagebar" aria-hidden="true"><span class="lab__mono" id="labStage"></span><span class="lab__dashes" id="labDashes">${'<i></i>'.repeat(CHAPTERS.length)}</span></div>
+      </div>
+      <div class="lab__hud"><header class="lab__mark" id="labMark"><h1>Atlas</h1><p class="lab__mono">Draft <b>/ The new home</b></p></header></div>
+      <div class="lab__turn" id="labTurn" aria-hidden="true"></div>
+      <div class="lab__flow">
+        <section class="lab__act" id="labAct" aria-label="Your library as one system, and one song in it">
+          <div class="lab__stage">
+            <p class="sr-only" id="labFollow" role="status"></p>
+            <div class="lab__cap" id="labHero"><h2 class="lab__h">Every dot is a song</h2><p class="lab__mono">Drag to turn <b>/</b> ${A.touch ? 'Tap' : 'Click'} a dot to follow it <b>/</b> Scroll to go with it</p></div>
+            <div class="lab__cap lab__cap--count" id="labCount"><p class="lab__mega num">${A.fmtN(t.songs)}</p><h2 class="lab__h">Songs</h2>
+              <p class="lab__mono"><b>${A.fmtN(t.albums)}</b> albums <i>/</i> <b>${A.fmtN(t.artists)}</b> artists <i>/</i> <b>${t.genres}</b> genres <i>/</i> <b>${A.fmtN(Math.round(t.hours))}</b> hours</p>
+              <p class="lab__mono lab__note">Orbits by decade, oldest at the centre</p></div>
+            <div class="lab__cap lab__cap--song" id="labSong"></div>
+            <div class="lab__album" id="labAlbum"></div>
+          </div>
+        </section>
+        <section class="lab__sec" id="labIssues" aria-labelledby="labIssuesT"><div class="lab__col" id="labIssuesCol"></div></section>
+        <section class="lab__sec" id="labWish" aria-labelledby="labWishT"><div class="lab__col" id="labWishCol">
+          <h2 class="lab__h" id="labWishT">Wanted</h2>
+          <p class="lab__mono" id="labWishLine"></p>
+          <p class="lab__lede">Not in the library yet, so they wait on an orbit outside it. Add one here and Doctor checks the download when it lands.</p>
+          <ul class="lab__wants" id="labWants"></ul>
+          <div class="field" id="labWishField">${SVG_PLUS}<input id="labWishQ" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Type an album or an artist" aria-label="Album to add to the wishlist" role="combobox" aria-expanded="false" aria-controls="labWishRes" aria-autocomplete="list"></div>
+          <div class="wish__res" id="labWishRes" role="listbox" aria-label="Matches from MusicBrainz"></div>
+          <p class="lab__mono lab__note">Matches come from MusicBrainz</p>
+          <div class="lab__acts"><a class="lab__open" href="#wishlist">Open the wishlist</a></div>
+        </div></section>
+        <section class="lab__sec" id="labPeople" aria-labelledby="labPeopleT"><div class="lab__col" id="labPeopleCol">
+          <h2 class="lab__h" id="labPeopleT">The people behind your records</h2>
+          <p class="lab__mono"><b>${A.fmtN(S.artists.length)}</b> artists <i>/</i> <b>${A.fmtN(people)}</b> producers, engineers and players <i>/</i> <b>${A.fmtN(S.albums.length)}</b> albums</p>
+          <p class="lab__lede">${A.touch ? 'Each has a part of the system: the albums they worked on, by decade.' : 'Point at someone and their part of the system lights up.'}</p>
+          <ul class="lab__people" id="labPeopleList"></ul>
+          <div class="field" id="labPField">${SVG_FIND}<input id="labPQ" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Search for someone" aria-label="Search for someone"></div>
+          <div class="lab__found" id="labPRes"></div>
+          <div class="lab__acts"><a class="lab__open" href="#connections">Open the connections map</a><a class="lab__open lab__open--quiet" href="#people">Everyone</a></div>
+        </div></section>
+        <section class="lab__listen" id="labListen" aria-labelledby="labListenT">
+          <div class="lab__lstage" id="labCalStage">
+            <h2 class="lab__h" id="labListenT">Your listening</h2>
+            <p class="lab__mono"><b>${A.fmtN(cal.total)}</b> listens in the last year <i>/</i> each song lands on the day you last played it</p>
+            <div class="cal" id="labCal" tabindex="0" role="group" aria-label="Listening calendar. Arrow keys move the day; what you played shows below.">${cal.html}</div>
+            <div class="lab__lfoot"><p class="lab__mono lab__starnote" id="labStarNote"></p>
+              <div class="cal__legend" aria-hidden="true">Fewer <i style="background:var(--heat0)"></i><i style="background:var(--heat1)"></i><i style="background:var(--heat2)"></i><i style="background:var(--heat3)"></i><i style="background:var(--heat4)"></i> More</div></div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <section class="lab__hist" data-time="paper" id="labHist" aria-label="What you listened to">
+      <div class="lab__in">
+        <div class="lab__detail" id="labDetail"></div>
+        <div class="lab__tiles">${tiles.map(([b, s]) => `<div><b class="lab__h">${b}</b><span class="lab__mono">${s}</span></div>`).join('')}</div>
+        <div class="lab__acts"><a class="lab__open" href="#stats">See all your stats</a></div>
       </div>
     </section>
-    <div class="lab__dawn" aria-hidden="true"></div>
-    <section class="lab__end" data-time="paper" id="labEnd">
-      <div class="lab__endin">
-        <h2 class="lab__h lab__h--end">Which one?</h2>
-        <p class="lab__lede">The rest of the page gets built on the shape you pick. The albums that need a fix rise out of it, the wishlist and the people settle around it, and at the bottom every dot drops into your listening calendar, where the page turns white like this.</p>
-        <div class="lab__again">${Object.entries(SHAPES).map(([id, s]) => `<button type="button" class="lab__pick" data-again="${id}"><i>${id.toUpperCase()}</i><b>${s.name}</b><span>${s.note}</span></button>`).join('')}</div>
-        <p class="lab__mono lab__foot"><a href="#home">Back to the current home</a></p>
-      </div>
-    </section>`;
+    <footer class="lab__footer" data-time="paper"><div class="lab__in lab__feet">
+      <div><h3 class="lab__mono">This build</h3>${A.live
+        ? `<p>Atlas 0.6 on your NAS.${S.generated ? ` Library built ${A.when(Date.parse(S.generated) / 1000)}.` : ''}</p><p>${S.hasMap ? 'The map places songs by how they sound.' : 'Songs sit by genre until the sound analysis reaches them.'}</p>`
+        : '<p>Atlas 0.6, a prototype running on a sample library.</p><p>Covers are drawn for the demo. Names are real, the numbers are made up.</p>'}</div>
+      <div><h3 class="lab__mono">Doctor</h3><p>${S.doctor.offline ? 'Doctor is not answering.' : r.finished ? `Checked ${A.fmtN(A.live ? r.files || r.checked : r.checked)} ${A.live ? 'songs' : 'albums'} ${A.when(r.finished)}.` : 'No check finished yet.'}</p>${r.next ? `<p>Next check at ${esc(r.next)}.</p>` : ''}<p><a href="#doctor">Open Doctor</a></p></div>
+      <div><h3 class="lab__mono">Pages</h3><ul>${A.PAGES.filter(([id]) => id !== 'home').map(([, label, href]) => `<li><a href="${href}">${label}</a></li>`).join('')}</ul></div>
+      <div><h3 class="lab__mono">Elsewhere</h3><ul><li><a href="https://music.tail37e969.ts.net/">Navidrome</a></li><li><a href="https://music.tail37e969.ts.net/doctor/">Doctor’s old pages</a></li><li><button type="button" id="labRebuild">Rebuild the map</button></li><li><button type="button" id="labOld">The current home</button></li></ul></div>
+    </div></footer>`;
   }
 
   A.pages.lab = {
     theme: 'void',
-    title: 'New home, three drafts',
+    title: 'The new home, a draft',
     needs: 'listens',
-    render(main, r) {
-      if (!db.tracks.length) { main.innerHTML = '<div class="page wrap"><div class="empty"><b>No songs yet</b><span>The drafts need a library to draw.</span><a class="btn" href="#home">Back to home</a></div></div>'; return null; }
-      let saved = null; try { saved = localStorage.getItem('atlas-lab-shape'); } catch (e) { /* private mode */ }
-      let shape = SHAPES[r.params[0]] ? r.params[0] : SHAPES[saved] ? saved : 'a';
+    render(main) {
+      if (!db.tracks.length) { main.innerHTML = '<div class="page wrap"><div class="empty"><b>No songs yet</b><span>The draft needs a library to draw.</span><a class="btn" href="#home">Back to home</a></div></div>'; return null; }
       let pick = pickStar();
-      const t = db.totals();
+      const t = db.totals(), cal = A.calendar(latest());
       const mates = (tr) => (db.album[tr.album]?.tracks || []).map((k) => db.track[k]).filter(Boolean);
-      main.innerHTML = html(t, shape);
+      const issueKeys = () => [...A.doc.byAlbum().keys()].filter((k) => db.album[k] && !db.album[k].stub);
+      main.innerHTML = html(t, cal, A.historyTiles ? A.historyTiles(cal) : []);
       const $ = (s) => main.querySelector(s);
-      const sec = $('#lab'), stage = $('.lab__stage'), canvas = $('.lab__canvas'), tagEl = $('#labTag'), albumEl = $('#labAlbum');
-      const heroEl = $('#labHero'), countEl = $('#labCount'), markEl = $('#labMark'), termEl = $('.lab__term'), logEl = $('#labLog'), readEl = $('#labRead');
-      const songEl = $('#labSong');
+      const lab = $('#lab'), sky = $('#labSky'), canvas = $('.lab__canvas'), tagEl = $('#labTag'), albumEl = $('#labAlbum');
+      const heroEl = $('#labHero'), countEl = $('#labCount'), termEl = $('.lab__term'), logEl = $('#labLog'), readEl = $('#labRead'), songEl = $('#labSong');
+      const actEl = $('#labAct'), issuesEl = $('#labIssues'), wishEl = $('#labWish'), peopleEl = $('#labPeople'), listenEl = $('#labListen');
+      const issuesCol = $('#labIssuesCol'), wishCol = $('#labWishCol'), calStage = $('#labCalStage'), calBox = $('#labCal'), turnEl = $('#labTurn'), detailEl = $('#labDetail');
       let tagW = 0, stageW = innerWidth;
-      let p = 0, introV = A.reduced ? 1 : 0, introDone = A.reduced, openV = 0, tagA = 0, coverBox = null, lastStage = -1, keep = null, countBox = null;
+      let p = 0, introV = A.reduced ? 1 : 0, introDone = A.reduced, openV = 0, tagA = 0, coverBox = null, lastChap = -1, keep = null, countBox = null;
+      let geo = null, veil = 0, order = 0, issA = 0, wantA = 0, q = 0, dockMode = '', calDirty = true, theme = 'void', turnAt = null;
 
       const cos = Cosmos(canvas, {
-        shape, star: pick.t, keep: [pick.t, ...mates(pick.t)], tip: $('.lab__tip'), plays: playsOf,
-        onResize: () => measure(),
+        star: pick.t, tip: $('.lab__tip'), plays: playsOf,
+        // the followed song's album and one song of every album with a problem are always among the dots drawn
+        keep: [pick.t, ...mates(pick.t), ...issueKeys().map((k) => db.track[db.album[k].tracks[0]]).filter(Boolean)],
+        onResize: () => { measure(); calDirty = true; if (dockMode === 'cal') dockCal(); else if (dockMode === 'issues') dockIssues(); },
         keepOut: () => keep,
-        onPick(tr, i) { const n = playsOf(tr); pick = { t: tr, why: `${A.fmtN(n)} ${n === 1 ? 'play' : 'plays'}`, tag: 'You picked this' }; cos.setStar(i); follow(); say('follow', `${tr.title} / ${tr.artist}`); },
+        tipText: (tr, mode) => (mode === 'marks' && db.album[tr.album] ? `${esc(db.album[tr.album].title)} <span>/ ${esc(A.doc.summaryParts(tr.album)[0] || 'needs a fix')}</span>` : `${esc(tr.title)} <span>/ ${esc(tr.artist)}</span>`),
+        onPick(tr, i, mode, at) {
+          if (mode === 'marks') { const c = canvas.getBoundingClientRect(); issuePop(tr.album, c.left + at[0], c.top + at[1]); return; }
+          const n = playsOf(tr); pick = { t: tr, why: `${A.fmtN(n)} ${n === 1 ? 'play' : 'plays'}`, tag: 'You picked this' }; cos.setStar(i); follow(); say('follow', `${tr.title} / ${tr.artist}`);
+        },
         onFrame(s) {
           // the tag rides beside the followed song; the cover grows out of the spot the song was at
           tagEl.style.opacity = s.seen ? tagA : 0;
@@ -638,8 +681,23 @@
           }
         },
       });
+      const idxOf = new Map(cos.tracks.map((x, i) => [x, i]));
+      const byAlbum = new Map();   // album key -> the dots that are its songs
+      cos.tracks.forEach((x, i) => { const l = byAlbum.get(x.album); if (l) l.push(i); else byAlbum.set(x.album, [i]); });
 
-      /* the followed song: its tag, its readout, its album */
+      /* ---- the followed song: its tag, its readout, its album, its day */
+      // the day each drawn song was last played, as a cell of the calendar (-1: not in the last year)
+      const cellOf = new Map(cal.days.map((d, i) => [dkey(d.ts), i]));
+      const lastCell = new Int32Array(cos.count).fill(-1);
+      {
+        const [a, b] = A.listenRange(cal.days[0].ts, latest() + 1);
+        for (let i = a; i < b; i++) {
+          const j = L.ti[i] >= 0 ? idxOf.get(db.tracks[L.ti[i]]) : undefined; if (j === undefined) continue;
+          const c = cellOf.get(dkey(L.ts[i])); if (c !== undefined) lastCell[j] = c;
+        }
+      }
+      const cIdx = new Int32Array(cos.count), cX = new Float32Array(cos.count), cY = new Float32Array(cos.count);
+      const today = Math.max(0, cal.days.findIndex((d) => d.today));
       function follow() {
         const tr = pick.t, al = db.album[tr.album], fam = db.fam(tr.fam);
         tagEl.innerHTML = `<b>${esc(tr.title)}</b><span>${esc(tr.artist)}</span><span class="lab__mono">[ ${esc(pick.tag)} ] ${esc(pick.why)}</span>`;
@@ -665,23 +723,58 @@
             <ol class="lab__tracks">${rows.map((x) => `<li data-key="${esc(x.key)}"${x === tr ? ' class="is-star"' : ''}><i class="lab__dot"></i><span>${String(x.n).padStart(2, '0')}</span><span class="lab__tt">${esc(x.title)}</span><span>${A.dur(x.len)}</span></li>`).join('')}</ol>
             ${more > 0 ? `<p class="lab__mono lab__more">+ ${more} more</p>` : ''}
             <a class="lab__open" href="#album-${esc(al.key)}">Open the album</a></div>`;
+        // where this song lands at the end: the day it was last played
+        const cell = lastCell[idxOf.get(tr) ?? -1] ?? -1;
+        calBox.querySelectorAll('.cal__grid i.is-star').forEach((c) => c.classList.remove('is-star'));
+        if (cell >= 0) calBox.querySelector(`.cal__grid i[data-i="${cell}"]`)?.classList.add('is-star');
+        $('#labStarNote').innerHTML = cell >= 0
+          ? `<i style="background:${fam[1]}"></i><b>${esc(tr.title)}</b> landed on ${new Date(cal.days[cell].ts * 1000).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}, the last day you played it`
+          : `<i style="background:${fam[1]}"></i><b>${esc(tr.title)}</b> has not been played in the last year, so it stays in the system`;
         measure();
+        if (dockMode === 'album') dockAlbum();
       }
-      /* where the album's dots land: the socket at the start of each row */
+      /* sizes the canvas needs from the page */
       function measure() {
-        const c = canvas.getBoundingClientRect(), list = [];
+        const c = canvas.getBoundingClientRect();
         stageW = c.width; tagW = tagEl.offsetWidth;
-        albumEl.querySelectorAll('.lab__tracks li').forEach((li) => {
-          const b = li.querySelector('.lab__dot').getBoundingClientRect();
-          list.push([cos.indexOf(db.track[li.dataset.key]), b.left + b.width / 2 - c.left, b.top + b.height / 2 - c.top]);
-        });
-        cos.setBullets(list);
         const cov = albumEl.querySelector('.lab__cover');
         { const b = countEl.getBoundingClientRect(); countBox = [b.left - c.left - 24, b.top - c.top - 24, b.right - c.left + 24, b.bottom - c.top + 24]; }
         if (cov) { const old = cov.style.transform; cov.style.transform = 'none'; const b = cov.getBoundingClientRect(); cov.style.transform = old; coverBox = { cx: b.left + b.width / 2 - c.left, cy: b.top + b.height / 2 - c.top }; }
+        if (dockMode === 'album') dockAlbum();
+      }
+      /* where songs fly to: the socket at the start of each row */
+      function sockets(rows, idxFor) {
+        const c = canvas.getBoundingClientRect(), idx = [], xs = [], ys = [];
+        rows.forEach((li) => {
+          const b = li.querySelector('.lab__dot').getBoundingClientRect();
+          idx.push(idxFor(li.dataset.key)); xs.push(b.left + b.width / 2 - c.left); ys.push(b.top + b.height / 2 - c.top);
+        });
+        return [idx, xs, ys];
+      }
+      function dockAlbum() { cos.setDocks(...sockets(albumEl.querySelectorAll('.lab__tracks li'), (k) => idxOf.get(db.track[k]) ?? -1), { lag: 0.32, span: 0.5, step: 0.012, size: 5, others: 'dim' }); }
+      function dockIssues() { cos.setDocks(...sockets(issuesCol.querySelectorAll('.lab__rows li'), (k) => issueDot.get(k) ?? -1), { lag: 0, span: 0.7, step: 0.05, size: 6, others: 'keep' }); }
+      function dockCal() {
+        const grid = calBox.querySelector('.cal__grid');
+        if (!grid || grid.children.length < 9) return;
+        const c = canvas.getBoundingClientRect(), a0 = grid.children[0].getBoundingClientRect(), a8 = grid.children[8].getBoundingClientRect(), box = calBox.getBoundingClientRect();
+        const pitch = a8.left - a0.left, x0 = a0.left + a0.width / 2 - c.left, y0 = a0.top + a0.height / 2 - c.top;
+        let n = 0;
+        for (let j = 0; j < lastCell.length; j++) {
+          const cell = lastCell[j]; if (cell < 0) continue;
+          const x = x0 + Math.floor(cell / 7) * pitch;
+          if (x + c.left < box.left + 2 || x + c.left > box.right - 2) continue;   // a day scrolled out of the calendar's box
+          cIdx[n] = j; cX[n] = x; cY[n] = y0 + (cell % 7) * pitch; n++;
+        }
+        cos.setDocks(cIdx.subarray(0, n), cX, cY, { lag: 0, span: 0.6, spread: 0.4, size: a0.width * 0.84, others: 'fade' });
+        // the white page grows out of the followed song's day (today's, if it has none in the last year)
+        let from = lastCell[idxOf.get(pick.t) ?? -1] ?? -1;
+        if (from >= 0) { const x = x0 + Math.floor(from / 7) * pitch + c.left; if (x < box.left + 2 || x > box.right - 2) from = -1; }
+        if (from < 0) from = today;
+        turnAt = [x0 + Math.floor(from / 7) * pitch, y0 + (from % 7) * pitch];
+        calDirty = false;
       }
 
-      /* the log */
+      /* ---- the log */
       const lines = logLines(cos);
       let logT = 0, logI = 0;
       function say(svc, msg) {
@@ -698,61 +791,228 @@
       }
       if (A.reduced) { lines.boot.concat(lines.tail.slice(-8)).forEach(([a, b]) => say(a, b)); } else tick();
 
-      /* draft switch */
-      function setShape(id, quiet) {
-        if (!SHAPES[id]) return;
-        shape = id; sec.dataset.shape = id; cos.setShape(id);
-        main.querySelectorAll('.lab__switch [data-shape]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.shape === id)));
-        $('#labShapeTag').textContent = `${id.toUpperCase()} / ${SHAPES[id].name}`;
-        $('#labNote').textContent = SHAPES[id].note;
-        lastStage = -1; paint();
-        if (quiet) return;
-        try { localStorage.setItem('atlas-lab-shape', id); } catch (e) { /* private mode */ }
-        try { history.replaceState(history.state, '', '#lab-' + id); } catch (e) { /* fine */ }
-        say('render', `draft ${id}: ${SHAPES[id].name.toLowerCase()}`);
+      /* ---- issues: the albums Doctor has a problem with come out of the system as rows */
+      const issueDot = new Map();   // album key -> the dot that stands for it
+      const issueRow = (k) => {
+        const a = db.album[k], clean = A.doc.hasClean(k);
+        return `<li data-key="${esc(k)}"><i class="lab__dot"></i><span class="lab__tt">${esc(a.title)}</span><span class="lab__by">${esc(a.artist)}</span>
+          <span class="lab__why">${esc(A.doc.summaryParts(k).join(' / ') || 'Needs a look')}</span>
+          <span class="lab__rowacts"><a href="#doctor-album-${esc(k)}">Fix</a><button type="button" data-fine>It’s fine</button>${clean ? '<em>Clean copy wanted</em>' : '<button type="button" data-clean>Clean copy</button>'}</span></li>`;
+      };
+      function paintIssues() {
+        const keys = issueKeys(), n = A.doc.albumCount(), room = innerWidth < 760 ? 4 : 6, rows = keys.slice(0, room), more = keys.length - rows.length;
+        const D = S.doctor, r = D.run;
+        const line = D.offline ? 'not answering' : r.finished ? `checked ${A.fmtN(A.live ? r.files || r.checked : r.checked)} ${A.live ? 'songs' : 'albums'} ${A.when(r.finished)}${r.next ? ` <i>/</i> next check at ${esc(r.next)}` : ''}` : 'no check finished yet';
+        // with Doctor out of reach there is no count to show: say so instead of "nothing needs a fix"
+        issuesCol.innerHTML = `${D.offline ? '' : `<p class="lab__mega num">${n}</p>`}
+          <h2 class="lab__h" id="labIssuesT">${D.offline ? 'Doctor is not answering' : n === 1 ? 'Album needs a fix' : n ? 'Albums need a fix' : 'Nothing needs a fix'}</h2>
+          <p class="lab__mono">[ Doctor ] ${line}</p>
+          ${D.offline ? `<p class="lab__lede">Atlas couldn’t reach Doctor (${esc(D.offline)}), so it can’t say which albums need a fix. The old Doctor pages are at <a href="/doctor/">/doctor/</a>.</p>` : ''}
+          ${rows.length ? `<p class="lab__lede">Each one is a dot in the system, ringed in amber. Deal with it here, or ${A.touch ? 'tap' : 'click'} its ring.</p>
+          <ol class="lab__rows">${rows.map(issueRow).join('')}</ol>${more > 0 ? `<p class="lab__mono lab__more">+ ${more} more</p>` : ''}` : ''}
+          <p class="lab__tally lab__mono">${A.doc.tiles(false).filter(([, v]) => v).map(([tab, v, label]) => `<a href="#doctor-${tab}"><b>${v}</b> ${esc(label)}</a>`).join('')}</p>
+          <div class="lab__acts"><a class="lab__open" href="#doctor-list">Open the full list</a><button class="lab__open lab__open--quiet" type="button" data-report>Report a problem</button></div>`;
+        issueDot.clear();
+        for (const k of keys) { const i = (byAlbum.get(k) || [])[0]; if (i !== undefined) issueDot.set(k, i); }
+        cos.setMarks([...issueDot.values()]);
+        if (dockMode === 'issues') dockIssues();
       }
-      main.querySelector('.lab__switch').addEventListener('click', (e) => { const b = e.target.closest('[data-shape]'); if (b) setShape(b.dataset.shape); });
-      main.querySelector('.lab__again').addEventListener('click', (e) => {
-        const b = e.target.closest('[data-again]'); if (!b) return;
-        setShape(b.dataset.again);
-        A.scrollTo(sec.offsetTop + (sec.offsetHeight - innerHeight) * 0.5, { duration: 1.6 });
+      function issueAct(k, what) {
+        const a = db.album[k]; if (!a) return;
+        if (what === 'fine') { A.doc.fine(k); say('doctor', `marked fine: ${a.title}`); }
+        else if (what === 'clean') { const r2 = A.doc.wantClean(k); A.toast(`Added a clean copy of ${a.title} to the wishlist`, { label: 'Undo', run: r2.undo }); say('wishlist', `clean copy wanted: ${a.title}`); }
+      }
+      function issuePop(k, x, y) {
+        const a = db.album[k]; if (!a || !A.doc.issuesFor(k).length) return;
+        const pop = A.pop(x, y, `<h3>${esc(a.title)}</h3><p>${esc(a.artist)} · ${esc(A.doc.summaryParts(k).join(' · '))}</p>
+          <div class="pop__acts"><a class="btn" href="#doctor-album-${esc(k)}" data-go>Fix it</a><button class="btn btn--soft" type="button" data-fine>It’s fine</button>
+          ${A.doc.hasClean(k) ? `<span style="justify-self:start">${A.doc.cleanPill(k)}</span>` : '<button class="btn btn--ghost" type="button" data-clean>Get a clean copy</button>'}</div>`);
+        pop.panel.onclick = (e) => {
+          if (e.target.closest('[data-go]')) { pop.close('go'); return; }
+          if (e.target.closest('[data-fine]')) { pop.close('fine'); issueAct(k, 'fine'); }
+          if (e.target.closest('[data-clean]')) { pop.close('clean'); issueAct(k, 'clean'); }
+        };
+      }
+      issuesCol.addEventListener('click', (e) => {
+        if (e.target.closest('[data-report]')) { A.openReport(); return; }
+        const li = e.target.closest('li[data-key]'); if (!li) return;
+        if (e.target.closest('[data-fine]')) issueAct(li.dataset.key, 'fine');
+        else if (e.target.closest('[data-clean]')) issueAct(li.dataset.key, 'clean');
       });
 
-      /* everything on the stage that follows the scroll */
-      const STAGES = ['Constellation', '', 'Album'];
-      function paint() {
-        const m = introDone ? clamp01((p - 0.1) / 0.3) : 0, o = introDone ? clamp01((p - 0.58) / 0.24) : 0;
+      /* ---- the wishlist */
+      function paintWish() {
+        const open = A.want.open();
+        $('#labWishLine').innerHTML = `[ <b>${S.wants.length}</b> on the list ] <b>${open.length}</b> still to get`;
+        $('#labWants').innerHTML = open.slice(0, 6).map((w) => `<li><img src="${A.wantCover(w)}" alt="" loading="lazy"><b>${esc(w.title)}</b><span>${esc(w.artist)}</span></li>`).join('');
+      }
+      A.quickAdd(wishCol, { onAdded(w) { paintWish(); say('wishlist', `added: ${w.title} / ${w.artist}`); } });
+
+      /* ---- the people: each has a part of the system */
+      const who = db.whoList.filter((w) => w.kind !== 'artist').concat(db.whoList.filter((w) => w.kind === 'artist')).slice(0, innerWidth < 760 ? 5 : 7);
+      const glyph = (w) => {
+        const K = Math.max(1, cos.decs.length), R = (k) => 5 + (K > 1 ? k / (K - 1) : 1) * 15;
+        const dots = w.albums.slice(0, 30).map((key) => {
+          const y = db.album[key]?.year || 0, k = y ? Math.max(0, cos.decs.indexOf(Math.floor(y / 10) * 10)) : K - 1, a = (A.hash(key) % 360) * Math.PI / 180;
+          return `<rect x="${(22 + Math.cos(a) * R(k) - 1.5).toFixed(1)}" y="${(22 + Math.sin(a) * R(k) - 1.5).toFixed(1)}" width="3" height="3"/>`;
+        }).join('');
+        return `<svg class="lab__glyph" viewBox="0 0 44 44" aria-hidden="true"><g>${Array.from({ length: K }, (_, k) => `<circle cx="22" cy="22" r="${R(k).toFixed(1)}"/>`).join('')}</g>${dots}</svg>`;
+      };
+      $('#labPeopleList').innerHTML = who.map((w) => `<li><a href="#person-${esc(w.id)}" data-who="${esc(w.id)}">${glyph(w)}<span class="lab__tt">${esc(w.name)}</span><span class="lab__by">${esc(w.role || '')}</span><span class="lab__num">${w.albums.length} ${w.albums.length === 1 ? 'album' : 'albums'} <i>/</i> ${A.fmtN(w.tracks)} songs</span></a></li>`).join('');
+      const light = (e) => {
+        const a = e.target.closest?.('[data-who]'), w = a && db.whoList.find((x) => String(x.id) === a.dataset.who);
+        cos.setSpot(w ? w.albums.flatMap((k) => byAlbum.get(k) || []) : null);
+      };
+      const pList = $('#labPeopleList'), pQ = $('#labPQ'), pRes = $('#labPRes');
+      pList.addEventListener('pointerover', light); pList.addEventListener('focusin', light);
+      pList.addEventListener('pointerleave', () => cos.setSpot(null)); pList.addEventListener('focusout', () => cos.setSpot(null));
+      pQ.addEventListener('input', () => {
+        const s = A.fold(pQ.value.trim());
+        if (!s) { pRes.innerHTML = ''; return; }
+        const hits = db.whoList.filter((w) => A.fold(w.name).includes(s)).slice(0, 6);
+        pRes.innerHTML = hits.length ? hits.map((w) => `<a href="#person-${esc(w.id)}"><span class="lab__tt">${esc(w.name)}</span><span class="lab__by">${esc(w.role || '')} <i>/</i> ${w.albums.length} ${w.albums.length === 1 ? 'album' : 'albums'}</span></a>`).join('') : '<p class="lab__mono">Nobody by that name in the credits</p>';
+      });
+      pQ.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const a = pRes.querySelector('a'); if (a) { e.preventDefault(); location.hash = a.getAttribute('href'); } } });
+
+      /* ---- the listening calendar: pick a day or a week, see what was in it */
+      const sel = { mode: 'day', i: today };
+      for (let i = today; i >= 0; i--) if (cal.days[i].n) { sel.i = i; break; }
+      const endOf = (i) => (cal.days[i + 1] ? cal.days[i + 1].ts : cal.days[i].ts + DAY);
+      const fmtDay = (ts, o) => new Date(ts * 1000).toLocaleDateString('en-US', o);
+      function paintDetail() {
+        const wk = sel.mode === 'week', a = wk ? sel.i - (sel.i % 7) : sel.i, b = wk ? Math.min(today, a + 6) : sel.i;
+        const st = stretch(cal.days[a].ts, endOf(b)), room = innerWidth < 760 ? 6 : 10;
+        calBox.querySelectorAll('.cal__grid i.is-sel').forEach((c) => c.classList.remove('is-sel'));
+        for (let i = a; i <= b; i++) calBox.querySelector(`.cal__grid i[data-i="${i}"]`)?.classList.add('is-sel');
+        const mins = Math.round(st.secs / 60), time = mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`;
+        const libN = st.n - st.outside, bars = wk ? Array.from({ length: 7 }, (_, j) => (a + j <= today ? cal.days[a + j].n : 0)) : st.hours, top = Math.max(1, ...bars);
+        detailEl.innerHTML = `<div class="lab__dhead">
+            <div><h2 class="lab__h">${wk ? `Week of ${fmtDay(cal.days[a].ts, { month: 'short', day: 'numeric' })}` : fmtDay(cal.days[a].ts, { weekday: 'long', month: 'short', day: 'numeric' })}</h2>
+              <p class="lab__mono lab__facts"><span>${fmtDay(cal.days[a].ts, { year: 'numeric' })}</span><span>[ <b>${A.fmtN(st.n)}</b> ${st.n === 1 ? 'listen' : 'listens'} ]</span>${st.n ? `<span>[ <b>${st.songs.length}</b> ${st.songs.length === 1 ? 'song' : 'songs'} ]</span><span>[ <b>${st.arts.length}</b> ${st.arts.length === 1 ? 'artist' : 'artists'} ]</span>${mins ? `<span>[ ${time} of your library ]</span>` : ''}` : ''}</p></div>
+            <div class="lab__dnav lab__mono" role="group" aria-label="What to show">
+              <button type="button" data-mode="day" aria-pressed="${!wk}">Day</button><button type="button" data-mode="week" aria-pressed="${wk}">Week</button>
+              <button type="button" data-step="-1" ${a <= 0 ? 'disabled' : ''}>Earlier</button><button type="button" data-step="1" ${b >= today ? 'disabled' : ''}>Later</button></div></div>
+          ${st.n ? `<div class="lab__dgrid">
+            <div>
+              <h3 class="lab__mono">Genres</h3>
+              <div class="lab__gbar" role="img" aria-label="Share of listens by genre">${st.fams.map(([f, n]) => `<i style="flex:${n};background:${db.fam(f)[1]}"></i>`).join('')}${st.outside ? `<i class="out" style="flex:${st.outside}"></i>` : ''}</div>
+              <ul class="lab__glist lab__mono">${st.fams.slice(0, 6).map(([f, n]) => `<li><i style="background:${db.fam(f)[1]}"></i>${esc(db.fam(f)[0])} <b>${n}</b></li>`).join('')}${st.outside ? `<li><i class="out"></i>Not in the library <b>${st.outside}</b></li>` : ''}</ul>
+              <h3 class="lab__mono">${wk ? 'By day' : 'By hour'}</h3>
+              <div class="lab__bars${wk ? ' lab__bars--wk' : ''}" role="img" aria-label="${wk ? 'Listens on each day of the week' : 'Listens in each hour of the day'}">${bars.map((n) => `<i style="height:${n ? Math.max(4, Math.round(n / top * 100)) : 0}%"${n ? '' : ' class="nil"'}></i>`).join('')}</div>
+              <p class="lab__ticks lab__mono" aria-hidden="true">${wk ? ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d) => `<span>${d}</span>`).join('') : '<span>12 am</span><span>6 am</span><span>noon</span><span>6 pm</span>'}</p>
+              ${wk && st.arts.length ? `<h3 class="lab__mono">Artists</h3><ol class="lab__arts">${st.arts.slice(0, 5).map(([name, n]) => `<li><b class="num">${n}</b><span class="lab__tt">${esc(name)}</span></li>`).join('')}</ol>` : ''}
+            </div>
+            <div>
+              <h3 class="lab__mono">Songs <i>/</i> ${libN} of ${st.n} from your library</h3>
+              <ol class="lab__songs">${st.songs.slice(0, room).map((e) => `<li${e.lib ? '' : ' class="is-out"'}><b class="num">${e.n}×</b>${e.lib ? `<a class="lab__tt" href="#album-${esc(e.s.album)}">${esc(e.s.title)}</a>` : `<span class="lab__tt">${esc(e.s.title)}</span>`}<span class="lab__by">${esc(e.s.artist)}</span><span class="lab__at">${wk ? fmtDay(e.first, { weekday: 'short' }) : new Date(e.first * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span></li>`).join('')}</ol>
+              ${st.songs.length > room ? `<p class="lab__mono lab__more">+ ${st.songs.length - room} more</p>` : ''}
+            </div></div>` : '<p class="lab__lede">Nothing was played.</p>'}`;
+      }
+      function select(i, mode, show) {
+        sel.i = Math.max(0, Math.min(today, i)); if (mode) sel.mode = mode;
+        paintDetail();
+        if (show) { const r = detailEl.getBoundingClientRect(); if (r.top > innerHeight * 0.72) A.scrollTo(window.scrollY + r.top - innerHeight * 0.5, { duration: 1.1 }); }
+      }
+      calBox.addEventListener('click', (e) => { const c = e.target.closest('.cal__grid i[data-i]'); if (c && !c.classList.contains('blank')) select(+c.dataset.i, null, true); });
+      calBox.addEventListener('keydown', (e) => {
+        const step = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 }[e.key];
+        if (step) { e.preventDefault(); select(sel.i + step); } else if (e.key === 'Enter') select(sel.i, null, true);
+      });
+      calBox.addEventListener('scroll', () => { calDirty = true; update(); }, { passive: true });
+      detailEl.addEventListener('click', (e) => {
+        const b = e.target.closest('button'); if (!b) return;
+        if (b.dataset.mode) select(sel.i, b.dataset.mode);
+        else if (b.dataset.step) select(sel.i + (+b.dataset.step) * (sel.mode === 'week' ? 7 : 1));
+        detailEl.querySelector(b.dataset.mode ? `[data-mode="${sel.mode}"]` : `[data-step="${b.dataset.step}"]`)?.focus({ preventScroll: true });   // the buttons were redrawn: keep the keyboard where it was
+      });
+      const offTips = A.bindCalTips(calBox, cal.days);
+      // the old home: turn the grey draft off if it is on (with it on, Home is this page)
+      $('#labOld').onclick = () => {
+        if (/^#?(home)?$/.test(location.hash)) A.setSkin('');
+        else { A.setSkin('', true); location.hash = '#home'; }
+      };
+      $('#labRebuild').onclick = () => {
+        if (!A.live) { A.toast('Rebuilding the map. It takes about a minute on the NAS.'); return; }
+        fetch('api/rebuild', { method: 'POST', credentials: 'same-origin' }).then((r) => A.toast(r.status === 409 ? 'Atlas is already rebuilding.' : r.ok ? 'Rebuilding. Reload the page when it’s done (a minute or two).' : `Atlas answered ${r.status}`), (e) => A.fail(e));
+      };
+
+      /* ---- everything that follows the scroll */
+      function layout() {
+        const sy = window.scrollY, top = (el) => el.getBoundingClientRect().top + sy, pad = parseFloat(getComputedStyle(listenEl).paddingTop) || 0;
+        const stick = parseFloat(getComputedStyle(calStage).top) || 0, lis = top(listenEl);
+        geo = { vh: innerHeight, act: top(actEl), actH: actEl.offsetHeight, iss: top(issuesEl), wish: top(wishEl), ppl: top(peopleEl), lis,
+          pin0: lis + pad - stick, pin1: lis + listenEl.offsetHeight - calStage.offsetHeight - stick };
+        calDirty = true;
+        measure(); update();
+      }
+      function update() {
+        if (!geo) return;
+        const y = window.scrollY, vh = geo.vh;
+        p = clamp01((y - geo.act) / Math.max(1, geo.actH - vh));
+        const vIn = smooth(geo.iss - vh * 0.8, geo.iss - vh * 0.2, y);
+        veil = 0.3 * vIn * (1 - smooth(geo.pin0 - vh * 0.2, geo.pin0 + vh * 0.2, y));
+        order = smooth(geo.iss - vh * 0.7, geo.ppl + vh * 0.2, y);
+        issA = smooth(geo.iss - vh * 0.62, geo.iss - vh * 0.04, y) * (1 - smooth(geo.wish - vh * 0.95, geo.wish - vh * 0.4, y));
+        wantA = smooth(geo.wish - vh * 0.7, geo.wish - vh * 0.2, y) * (1 - smooth(geo.ppl - vh * 0.6, geo.ppl, y));
+        q = clamp01((y - geo.pin0) / Math.max(1, geo.pin1 - geo.pin0));
+        paint(y);
+      }
+      function paint(y = window.scrollY) {
+        const m = introDone ? clamp01((p - 0.08) / 0.26) : 0, o = introDone ? clamp01((p - 0.52) / 0.22) * (1 - smooth(0.9, 0.985, p)) : 0;
         openV = o;
-        cos.setMorph(m); cos.setOpen(o);
-        const inA = smooth(0.8, 0.98, introV);
-        const hero = inA * (1 - smooth(0.03, 0.1, p)), count = smooth(0.3, 0.42, p) * (1 - smooth(0.54, 0.62, p)), alb = smooth(0.42, 0.8, o);
-        tagA = smooth(0.9, 1, introV) * (1 - smooth(0.02, 0.3, o));
+        cos.setMorph(m); cos.setOrder(order); cos.setVeil(veil);
+        const mode = q > 0 ? 'cal' : issA > 0.001 ? 'issues' : 'album';
+        if (mode !== dockMode) { dockMode = mode; calDirty = true; if (mode === 'album') dockAlbum(); }
+        if (mode === 'issues') dockIssues(); else if (mode === 'cal' && calDirty) dockCal();
+        cos.setOpen(mode === 'cal' ? smooth(0.03, 0.5, q) : mode === 'issues' ? issA : o);
+        cos.setMarkAlpha(smooth(geo ? geo.iss - geo.vh * 0.9 : 1e9, geo ? geo.iss - geo.vh * 0.4 : 1e9 + 1, y) * (1 - smooth(geo ? geo.wish - geo.vh * 0.5 : 1e9, geo ? geo.wish : 1e9 + 1, y)));
+        cos.setWanted(A.want.open().length, wantA);
+        cos.setPick(issA > 0.5 ? 'marks' : q > 0.02 || veil > 0.2 ? 'none' : 'all');
+        // past the album the sky is a backdrop: its labels, the log and the followed song's tag step back for good
+        const inA = smooth(0.8, 0.98, introV), far = geo ? smooth(geo.iss - geo.vh * 0.9, geo.iss - geo.vh * 0.3, y) : 0;
+        cos.setSites(1 - far);
+        const hero = inA * (1 - smooth(0.03, 0.08, p)), count = smooth(0.26, 0.36, p) * (1 - smooth(0.44, 0.52, p)), alb = smooth(0.42, 0.8, o);
+        tagA = smooth(0.9, 1, introV) * (1 - smooth(0.02, 0.3, o)) * (1 - far) * (q > 0 ? 0 : 1);
         cos.setLead(tagA);
-        heroEl.style.opacity = hero; heroEl.style.transform = `translateY(${(1 - inA) * 24 - smooth(0.03, 0.1, p) * 30}px)`; heroEl.style.visibility = hero > 0.01 ? 'visible' : 'hidden';
-        countEl.style.opacity = count; countEl.style.transform = `translateY(${(1 - smooth(0.3, 0.42, p)) * 50 - smooth(0.54, 0.62, p) * 30}px)`; countEl.style.visibility = count > 0.01 ? 'visible' : 'hidden';
+        heroEl.style.opacity = hero; heroEl.style.transform = `translateY(${(1 - inA) * 24 - smooth(0.03, 0.08, p) * 30}px)`; heroEl.style.visibility = hero > 0.01 ? 'visible' : 'hidden';
+        countEl.style.opacity = count; countEl.style.transform = `translateY(${(1 - smooth(0.26, 0.36, p)) * 50 - smooth(0.44, 0.52, p) * 30}px)`; countEl.style.visibility = count > 0.01 ? 'visible' : 'hidden';
         const body = albumEl.querySelector('.lab__albody');
         if (body) { body.style.opacity = alb; body.style.transform = `translateY(${(1 - alb) * 22}px)`; }
         albumEl.style.visibility = o > 0.01 ? 'visible' : 'hidden';
         songEl.style.opacity = alb; songEl.style.transform = `translateY(${(1 - alb) * 30}px)`; songEl.style.visibility = alb > 0.01 ? 'visible' : 'hidden';
         keep = count > 0.05 ? countBox : null;
-        markEl.style.opacity = smooth(0.6, 0.8, introV);
-        readEl.style.opacity = smooth(0.9, 1, introV) * (1 - smooth(0.3, 0.6, o));
-        termEl.style.opacity = lerp(0.62, 0.24, smooth(0.5, 1, introV)) * (1 - 0.55 * smooth(0.26, 0.4, p));
-        const sg = p < 0.1 ? 0 : p < 0.58 ? 1 : 2;
-        if (sg !== lastStage) {
-          lastStage = sg;
-          $('#labStage').innerHTML = `<b>0${sg + 1}</b> / 03 <i>/</i> ${esc(sg === 1 ? SHAPES[shape].name : STAGES[sg])}`;
-          main.querySelectorAll('#labDashes i').forEach((d, i) => d.classList.toggle('on', i === sg));
+        readEl.style.opacity = smooth(0.9, 1, introV) * (1 - smooth(0.3, 0.6, o)) * (1 - 0.5 * far);
+        termEl.style.opacity = lerp(0.62, 0.24, smooth(0.5, 1, introV)) * (1 - 0.55 * smooth(0.24, 0.36, p)) * (1 - far);
+        // the end: the songs are in the calendar, and the page turns white from the followed song's day outward
+        const turn = easeIO(smooth(0.52, 0.86, q));
+        sky.style.opacity = 1 - smooth(0.54, 0.8, q);
+        calBox.style.setProperty('--cells', smooth(0.4, 0.62, q));
+        // once the disc covers the screen the section is simply white, in its own colours (an inverted genre colour is the wrong colour)
+        const white = turn >= 1 || !turnAt && turn > 0.5;
+        if (lab.dataset.time !== (white ? 'paper' : 'void')) lab.dataset.time = white ? 'paper' : 'void';
+        if (turn > 0.001 && !white) {
+          const W = stageW, H = canvas.clientHeight, [x, y2] = turnAt, R = Math.hypot(Math.max(x, W - x), Math.max(y2, H - y2)) + 4;
+          turnEl.style.clipPath = `circle(${(R * turn).toFixed(1)}px at ${x.toFixed(1)}px ${y2.toFixed(1)}px)`;
+          turnEl.style.visibility = 'visible';
+        } else turnEl.style.visibility = 'hidden';
+        lab.style.setProperty('--fade', Math.max(far, geo ? smooth(geo.lis - geo.vh, geo.lis - geo.vh * 0.5, y) : 0).toFixed(3));
+        const th = turn > 0.55 ? 'paper' : 'void';
+        if (th !== theme) { theme = th; A.setTheme(th); }
+        const ch = q > 0 || (geo && y > geo.lis - geo.vh * 0.5) ? 6 : geo && y > geo.ppl - geo.vh * 0.5 ? 5 : geo && y > geo.wish - geo.vh * 0.5 ? 4 : geo && y > geo.iss - geo.vh * 0.5 ? 3 : p < 0.08 ? 0 : p < 0.52 ? 1 : 2;
+        if (ch !== lastChap) {
+          lastChap = ch;
+          $('#labStage').innerHTML = `<b>0${ch + 1}</b> / 0${CHAPTERS.length} <i>/</i> ${CHAPTERS[ch]}`;
+          main.querySelectorAll('#labDashes i').forEach((d, i) => d.classList.toggle('on', i === ch));
         }
       }
 
-      /* the opening: the wordmark is the library, then it lets go */
+      /* ---- the opening: the wordmark is the library, then it lets go */
       let introTween = null;
       if (!A.reduced) {
         let seen = false; try { seen = sessionStorage.getItem('atlas-lab-seen') === '1'; sessionStorage.setItem('atlas-lab-seen', '1'); } catch (e) { /* private mode */ }
         const o = { v: 0 };
         const start = () => {
-          if (!sec.isConnected) return;
+          if (!lab.isConnected) return;
           try { cos.setWord(sampleWord()); } catch (e) { /* no canvas text: the map fades in instead */ }
           introTween = gsap.to(o, { v: 1, duration: seen ? 2 : 3.8, ease: 'none', onUpdate() { introV = o.v; cos.setIntro(o.v); paint(); }, onComplete() { introDone = true; introV = 1; paint(); } });
           if (p > 0.02) introTween.timeScale(5);
@@ -761,13 +1021,17 @@
         Promise.race([fonts, new Promise((res) => setTimeout(res, 900))]).then(start);
       }
 
-      follow();
-      setShape(shape, true);
-      const trig = ScrollTrigger.create({ trigger: sec, start: 'top top', end: 'bottom bottom', onUpdate(self) { p = self.progress; if (!introDone && p > 0.02) introTween?.timeScale(5); paint(); } });
-      const dawn = ScrollTrigger.create({ trigger: $('#labEnd'), start: 'top 45%', onEnter: () => A.setTheme('paper'), onLeaveBack: () => A.setTheme('void') });
-      const offFonts = A.on('fonts', () => measure());
-      paint();
-      return () => { clearTimeout(logT); introTween?.kill(); trig.kill(); dawn.kill(); offFonts?.(); cos.destroy(); };
+      follow(); paintIssues(); paintWish(); paintDetail();
+      calBox.scrollLeft = calBox.scrollWidth;   // a narrow screen starts at this week
+      const onScroll = () => { if (!introDone && p > 0.02) introTween?.timeScale(5); update(); };
+      addEventListener('scroll', onScroll, { passive: true });
+      const ro = new ResizeObserver(() => layout());
+      ro.observe($('.lab__flow'));
+      const offs = [A.on('fonts', layout), A.on('doctor', () => { paintIssues(); layout(); }), A.on('wants', () => { paintWish(); paintIssues(); })];
+      layout();
+      return () => {
+        clearTimeout(logT); introTween?.kill(); removeEventListener('scroll', onScroll); ro.disconnect(); offs.forEach((f) => f?.()); offTips?.(); cos.destroy();
+      };
     },
   };
 })();

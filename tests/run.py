@@ -13,7 +13,7 @@
    and mass wishlist (tests/test_playlists.py), how Atlas serves the app (tests/test_serve.py), and the readable
    names Doctor gives AudioMuse's mood playlists (tests/test_moodlists.py), English names reaching Doctor
    (tests/test_english_api.py), releases refusing Impeccable's live mode (tests/test_release_guard.py), and the
-   Lab page with the new home's drafts (tests/test_lab.py).
+   Lab page with the new home's draft and the grey draft of the other pages (tests/test_lab.py).
 6. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
 """
 import glob
@@ -109,7 +109,7 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Readable names for AudioMuse's mood playlists", "test_moodlists.py"),
                     ("English names reach Doctor from the app", "test_english_api.py"),
                     ("Releases refuse to ship Impeccable's live mode", "test_release_guard.py"),
-                    ("The Lab page: three drafts beside the current home", "test_lab.py")):
+                    ("The new home's draft and the grey draft of the other pages", "test_lab.py")):
     step(title)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", test)], cwd=ROOT)
     bad += 1 if r.returncode else 0

@@ -1080,28 +1080,41 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .phero__en + .phero__roles { margin-top: 8px; }
 .prow div > span.prow__en { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ------------------------------------------------------------------ lab: three drafts of the new home (js/lab.js)
-   Greyscale like a terminal: the only colour on the stage is the songs. Black at the top, paper white at the end. */
-[data-time='void'] {
+/* ------------------------------------------------------------------ lab: the new home, a draft (js/lab.js)
+   Greyscale like a terminal: the only colour on the stage is the songs. Black at the top, paper white at the end.
+   The same two greys stand in for the five page colours when the grey draft is switched on (further down). */
+[data-time='void'],
+[data-skin='mono']:is([data-time='midnight'], [data-time='small'], [data-time='blue']),
+[data-skin='mono'] :is([data-time='midnight'], [data-time='small'], [data-time='blue']) {
   --ground: #0A0A0A; --raised: #111111; --card: #171717; --ink: #EDEDED; --muted: #9C9C9C;
   --line: rgb(237 237 237 / .10); --line2: rgb(237 237 237 / .22); --accent: #EDEDED; --on-accent: #0A0A0A;
   --glass: rgb(17 17 17 / .72); --glass2: rgb(23 23 23 / .88);
   --bad: #FF8E80; --warn: #F2C46B; --ok: #6FD6A6;
   --heat0: rgb(237 237 237 / .06); --heat1: #2B2B2B; --heat2: #4F4F4F; --heat3: #8C8C8C; --heat4: #EDEDED;
-  --shadow: 0 30px 70px -30px rgb(0 0 0 / .85);
+  --shadow: none;
   color-scheme: dark; color: var(--ink);
 }
-[data-time='paper'] {
+[data-time='paper'],
+[data-skin='mono']:is([data-time='sunrise'], [data-time='morning']),
+[data-skin='mono'] :is([data-time='sunrise'], [data-time='morning']) {
   --ground: #F2F2F0; --raised: #F8F8F6; --card: #FFFFFF; --ink: #0B0B0B; --muted: #5A5A58;
   --line: rgb(11 11 11 / .12); --line2: rgb(11 11 11 / .26); --accent: #0B0B0B; --on-accent: #FFFFFF;
   --glass: rgb(248 248 246 / .8); --glass2: rgb(255 255 255 / .92);
   --bad: #A82E23; --warn: #7A5000; --ok: #17663F;
   --heat0: rgb(11 11 11 / .07); --heat1: #D6D6D3; --heat2: #A5A5A2; --heat3: #686866; --heat4: #0B0B0B;
-  --shadow: 0 1px 2px rgb(11 11 11 / .06), 0 24px 50px -28px rgb(11 11 11 / .32);
+  --shadow: none;
   color-scheme: light; color: var(--ink);
 }
-.lab { position: relative; height: 560svh; background: #0A0A0A; }
-.lab__stage { position: sticky; top: 0; height: 100svh; overflow: clip; background: #0A0A0A; color: #EDEDED; --ink: #EDEDED; --muted: #9C9C9C; --line: rgb(237 237 237 / .10); --line2: rgb(237 237 237 / .22); }
+/* The new home: one sky that stays put behind everything dark, and the chapters scrolling over it. */
+.lab { position: relative; isolation: isolate; background: var(--ground); color: var(--ink); }
+.lab__sky { position: sticky; top: 0; height: 100svh; overflow: clip; z-index: 0; }
+.lab__hud, .lab__turn { position: sticky; top: 0; height: 100svh; margin-top: -100svh; pointer-events: none; }
+.lab__hud { z-index: 3; }
+/* content scrolls up under the wordmark: a little of the ground colour to fade it out there */
+.lab__hud::before { content: ''; position: absolute; inset: 0 0 auto; height: 150px; background: linear-gradient(var(--ground) 38%, transparent); opacity: var(--fade, 0); }
+/* the end of the page turns white: one layer that inverts what is under it, opened as a disc from the followed song's day */
+.lab__turn { z-index: 4; background: rgb(252 252 250); mix-blend-mode: difference; clip-path: circle(0 at 50% 50%); visibility: hidden; }
+.lab__flow { position: relative; z-index: 1; margin-top: -100svh; pointer-events: none; }
 .lab__canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; }
 .lab__canvas.dragging { cursor: grabbing; }
 .lab__mono { font: 400 .6875rem/1.55 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
@@ -1110,8 +1123,13 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .lab__mono a { color: var(--ink); text-underline-offset: 4px; text-decoration-thickness: 1px; }
 .lab__h { font: 700 clamp(2.5rem, 1.3rem + 3.6vw, 5.25rem)/.9 var(--display); letter-spacing: .012em; text-transform: uppercase; text-wrap: balance; }
 .lab__mega { font-size: clamp(6rem, 1.5rem + 16vw, 17rem); line-height: .78; letter-spacing: -.01em; }
+.lab__lede { margin-top: 18px; max-width: 54ch; font-size: 1.0625rem; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+.lab__tt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lab__by { color: var(--muted); font-size: .8125rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lab__by i { font-style: normal; opacity: .55; margin-inline: .3em; }
+.lab__more { margin-top: 8px; }
 /* the wordmark, with the draft's name set small beneath it */
-.lab__mark { position: absolute; left: calc(max(16px, env(safe-area-inset-left)) + 76px); top: calc(max(16px, env(safe-area-inset-top)) + 7px); z-index: 2; }
+.lab__mark { position: absolute; left: calc(max(16px, env(safe-area-inset-left)) + 76px); top: calc(max(16px, env(safe-area-inset-top)) + 7px); }
 .lab__mark h1 { font: 700 2.125rem/.86 var(--display); letter-spacing: .06em; text-transform: uppercase; }
 .lab__mark p { margin-top: 5px; }
 /* a hairline across the top with one register mark on it */
@@ -1131,7 +1149,8 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .lab__read div { display: flex; gap: 14px; justify-content: flex-end; }
 .lab__read dt { opacity: .7; }
 .lab__read dd { margin: 0; color: var(--ink); min-width: 0; font-variant-numeric: tabular-nums; }
-.lab__read dd i { display: inline-block; width: 7px; height: 7px; margin: 0 8px 0 0; opacity: 1; vertical-align: 1px; }
+/* a genre's colour, as a small square beside its name */
+.lab__read dd i, .lab__glist li i, .lab__starnote i { display: inline-block; width: 7px; height: 7px; margin: 0 8px 0 0; opacity: 1; vertical-align: 1px; }
 .lab__tip { position: absolute; left: 0; top: 0; pointer-events: none; padding: 7px 11px; background: rgb(10 10 10 / .92); border: 1px solid var(--line2); color: var(--ink); font: 400 .6875rem/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; opacity: 0; transition: opacity .2s; }
 .lab__tip span { color: var(--muted); }
 /* the followed song's tag: its name large, the detail small beneath */
@@ -1142,8 +1161,11 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .lab__tag b { display: block; font: 700 1.75rem/.95 var(--display); letter-spacing: .02em; text-transform: uppercase; overflow-wrap: anywhere; }
 .lab__tag span { display: block; margin-top: 5px; font: 400 .8125rem/1.3 var(--body); color: var(--muted); }
 .lab__tag span.lab__mono { font: 400 .6875rem/1.55 var(--mono); margin-top: 6px; white-space: nowrap; }
-/* the words for each part of the way down */
-.lab__cap { position: absolute; left: var(--pad); bottom: clamp(92px, 14svh, 150px); max-width: min(calc(100vw - var(--pad) * 2), 860px); pointer-events: none; }
+
+/* 01 to 03: the constellation, the system, one song opening into its album. Words only; the sky does the rest */
+.lab__act { height: 440svh; }
+.lab__stage { position: sticky; top: 0; height: 100svh; overflow: clip; pointer-events: none; }
+.lab__cap { position: absolute; left: var(--pad); bottom: clamp(92px, 14svh, 150px); max-width: min(calc(100vw - var(--pad) * 2), 860px); }
 .lab__cap .lab__mono { margin-top: 16px; }
 .lab__cap--count .lab__h { margin-top: 4px; }
 .lab__cap--count .lab__note { margin-top: 4px; }
@@ -1152,61 +1174,234 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .lab__facts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px !important; }
 /* the song opens into its album: the cover grows out of the dot, the album's dots land on the track rows */
 .lab__album { position: absolute; right: var(--pad); top: 50%; translate: 0 -50%; width: min(47vw, 660px); display: grid; grid-template-columns: minmax(120px, 230px) minmax(0, 1fr); gap: clamp(18px, 2.4vw, 34px); align-items: start; visibility: hidden; }
+.lab__album a { pointer-events: auto; }
 .lab__cover { width: 100%; aspect-ratio: 1; object-fit: cover; background: #171717; opacity: 0; will-change: transform; }
 .lab__h--album { font-size: clamp(2rem, 1.1rem + 2.3vw, 3.5rem); overflow-wrap: anywhere; }
 .lab__albody > .lab__mono { margin-top: 10px; }
+.lab__albody > .lab__open { margin-top: 14px; }
 .lab__tracks { list-style: none; margin: 18px 0 0; padding: 0; }
 .lab__tracks li { display: grid; grid-template-columns: 14px 2.4ch minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); font: 400 .75rem/1.25 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); font-variant-numeric: tabular-nums; }
 .lab__tracks li:last-child { border-bottom: 1px solid var(--line); }
 .lab__tracks li.is-star { color: var(--ink); }
-.lab__tt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lab__dot { width: 9px; height: 9px; justify-self: center; border: 1px solid var(--line2); border-radius: 50%; }
-.lab__more { margin-top: 8px; }
-.lab__open { display: inline-flex; align-items: center; min-height: 44px; margin-top: 14px; padding: 0 18px; border: 1px solid var(--line2); color: var(--ink); font: 400 .6875rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; text-decoration: none; transition: background-color .25s, color .25s; }
-.lab__open:hover, .lab__open:focus-visible { background: var(--ink); color: #0A0A0A; }
+/* a socket: where a song's dot comes to rest beside its row */
+.lab__dot { width: 9px; height: 9px; justify-self: center; border: 1px solid var(--line2); }
+.lab__open { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border: 1px solid var(--line2); background: transparent; color: var(--ink); font: 400 .6875rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; text-decoration: none; cursor: pointer; transition: background-color .25s, color .25s; }
+.lab__open:hover, .lab__open:focus-visible { background: var(--ink); color: var(--ground); }
+.lab__open--quiet { border-color: transparent; color: var(--muted); }
+.lab__acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.lab :focus-visible, .lab__hist :focus-visible, .lab__footer :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 /* where you are, bottom right */
-.lab__stagebar { position: absolute; right: var(--pad); bottom: 30px; display: flex; align-items: center; gap: 16px; pointer-events: none; }
+.lab__stagebar { position: absolute; right: var(--pad); bottom: 58px; display: flex; align-items: center; gap: 16px; pointer-events: none; }
 .lab__dashes { display: flex; gap: 6px; }
 .lab__dashes i { width: 22px; height: 2px; background: var(--line2); }
 .lab__dashes i.on { background: var(--ink); }
-/* the draft switch */
-.lab__switch { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; z-index: 3; display: flex; align-items: center; gap: 2px; padding: 3px; background: rgb(10 10 10 / .9); border: 1px solid var(--line2); }
-.lab__switch > span { padding: 0 12px 0 10px; }
-.lab__switch button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 0; background: transparent; color: var(--muted); font: 400 .6875rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; transition: background-color .25s, color .25s; }
-.lab__switch button i { font-style: normal; opacity: .6; }
-.lab__switch button:hover { color: var(--ink); }
-.lab__switch button[aria-pressed='true'] { background: var(--ink); color: #0A0A0A; }
-.lab__switch button:focus-visible, .lab__pick:focus-visible, .lab__open:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-/* black to paper */
-.lab__dawn { height: 64svh; background: linear-gradient(180deg, #0A0A0A 0%, #1B1B1B 28%, #5F5F5E 58%, #BDBDBA 80%, #F2F2F0 100%); }
-.lab__end { background: var(--ground); color: var(--ink); padding: 12svh var(--pad) 18svh; }
-.lab__endin { max-width: var(--maxw); margin-inline: auto; }
-.lab__h--end { font-size: var(--t-xl); }
-.lab__lede { margin-top: 22px; max-width: 62ch; font-size: clamp(1.0625rem, 1rem + .3vw, 1.25rem); line-height: 1.55; color: var(--muted); text-wrap: pretty; }
-.lab__again { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 44px; border-top: 1px solid var(--ink); }
-.lab__pick { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; row-gap: 8px; align-content: start; align-items: baseline; padding: 20px 20px 26px 0; border: 0; border-bottom: 1px solid var(--line2); background: transparent; color: var(--ink); text-align: left; cursor: pointer; transition: background-color .25s, color .25s, box-shadow .25s; }
-.lab__pick i { font: 400 .75rem/1 var(--mono); letter-spacing: .1em; font-style: normal; color: var(--muted); }
-.lab__pick b { font: 700 clamp(1.75rem, 1.2rem + 1.6vw, 2.75rem)/.95 var(--display); letter-spacing: .015em; text-transform: uppercase; }
-.lab__pick span { grid-column: 2; font-size: .9375rem; color: var(--muted); }
-.lab__pick:hover { background: var(--ink); color: var(--ground); box-shadow: -16px 0 0 var(--ink); }
-.lab__pick:hover i, .lab__pick:hover span { color: inherit; opacity: .75; }
-.lab__foot { margin-top: 36px; }
-[data-page='lab'] ::selection { background: #EDEDED; color: #0A0A0A; }
-[data-page='lab'][data-time='paper'] ::selection { background: #0B0B0B; color: #F2F2F0; }
+
+/* 04 to 06: issues, wanted, people. Each is a column that comes up over the system, which stays where it is */
+.lab__sec { min-height: 150svh; padding: 26svh var(--pad) 34svh; }
+.lab__col { position: relative; isolation: isolate; width: min(100%, 640px); padding: 30px 30px 34px 0; pointer-events: auto; }
+.lab__col::before { content: ''; position: absolute; z-index: -1; inset: 0 0 0 calc(var(--pad) * -1); background: color-mix(in srgb, var(--ground) 84%, transparent); border-right: 1px solid var(--line); }
+.lab__col .lab__mega { font-size: clamp(5.5rem, 2rem + 10vw, 11rem); }
+.lab__col > .lab__h { font-size: clamp(2.25rem, 1.3rem + 2.6vw, 4rem); }
+.lab__col > .lab__mega + .lab__h { margin-top: 6px; }
+.lab__col > .lab__mono { margin-top: 14px; }
+.lab__col > .lab__note { margin-top: 10px; }
+/* issues: one row an album, its dot flies to the socket at the start of the row */
+.lab__rows { list-style: none; margin: 22px 0 0; padding: 0; }
+.lab__rows li { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; grid-template-areas: 'dot tt acts' 'dot by acts' 'dot why acts'; column-gap: 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.lab__rows li:last-child { border-bottom: 1px solid var(--line); }
+.lab__rows .lab__dot { grid-area: dot; border-color: var(--warn); }
+.lab__rows .lab__tt { grid-area: tt; font-weight: 500; }
+.lab__rows .lab__by { grid-area: by; }
+.lab__why { grid-area: why; margin-top: 3px; font: 400 .6875rem/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lab__rowacts { grid-area: acts; display: flex; align-items: center; }
+.lab__rowacts a, .lab__rowacts button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 11px; border: 0; background: transparent; color: var(--ink); font: 400 .6875rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 5px; cursor: pointer; white-space: nowrap; }
+.lab__rowacts a:hover, .lab__rowacts button:hover { text-decoration-color: currentColor; }
+.lab__rowacts em { padding: 0 11px; font: 400 .6875rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; font-style: normal; color: var(--muted); white-space: nowrap; }
+.lab__tally { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 20px !important; }
+.lab__tally a { color: var(--muted); text-decoration: none; }
+.lab__tally a:hover b { text-decoration: underline; text-underline-offset: 4px; }
+/* wanted: covers of what is still to get, and the field to add one */
+.lab__wants { list-style: none; margin: 22px 0 24px; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.lab__wants img { width: 100%; aspect-ratio: 1; object-fit: cover; background: var(--card); }
+.lab__wants b { display: block; margin-top: 7px; font: 500 .75rem/1.25 var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lab__wants span { display: block; font-size: .6875rem; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* people: a name, what they did, and their part of the system drawn small */
+.lab__people { list-style: none; margin: 22px 0 24px; padding: 0; }
+.lab__people a { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; grid-template-areas: 'g tt num' 'g by num'; column-gap: 14px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; transition: background-color .2s; }
+.lab__people li:last-child a { border-bottom: 1px solid var(--line); }
+.lab__people a:hover, .lab__people a:focus-visible { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.lab__people .lab__tt { grid-area: tt; align-self: end; font-weight: 500; }
+.lab__people .lab__by { grid-area: by; align-self: start; }
+.lab__num { grid-area: num; font: 400 .6875rem/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); text-align: right; white-space: nowrap; }
+.lab__num i { font-style: normal; opacity: .55; margin-inline: .3em; }
+.lab__glyph { grid-area: g; width: 44px; height: 44px; }
+.lab__glyph circle { fill: none; stroke: var(--line2); stroke-width: .6; }
+.lab__glyph rect { fill: var(--ink); }
+.lab__found { margin-top: 6px; }
+.lab__found a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: baseline; min-height: 44px; padding: 10px 0; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; }
+.lab__found a:hover .lab__tt { text-decoration: underline; text-underline-offset: 4px; }
+.lab__found p { padding: 12px 0; }
+
+/* 07: the songs come down into the calendar, and the page turns white around it */
+.lab__listen { min-height: 270svh; padding: 36svh var(--pad) 0; }
+.lab__lstage { position: sticky; top: clamp(98px, 14svh, 150px); max-width: var(--maxw); margin-inline: auto; padding-bottom: 26px; pointer-events: auto; }
+.lab__lstage > .lab__h { font-size: clamp(2.25rem, 1.3rem + 2.6vw, 4rem); }
+.lab__lstage > .lab__mono { margin-top: 12px; }
+.lab__lstage .cal { margin-top: 26px; }
+.lab .cal__inner { margin-inline: 0; }
+.lab .cal__months, .lab .cal__days { font-family: var(--mono); font-size: .625rem; letter-spacing: .08em; text-transform: uppercase; }
+/* square days. Empty until the songs land: the level fades in over the socket */
+.lab .cal__grid i { position: relative; border-radius: 0; cursor: pointer; }
+.lab .cal__grid i[data-l] { background: var(--heat0); }
+.lab .cal__grid i[data-l]::after { content: ''; position: absolute; inset: 0; background: var(--lv, transparent); opacity: var(--cells, 1); }
+.lab .cal__grid i[data-l='1'] { --lv: var(--heat1); } .lab .cal__grid i[data-l='2'] { --lv: var(--heat2); } .lab .cal__grid i[data-l='3'] { --lv: var(--heat3); } .lab .cal__grid i[data-l='4'] { --lv: var(--heat4); }
+.lab .cal__grid i.today { box-shadow: none; }
+.lab .cal__grid i.is-star { outline: 1px solid var(--ink); outline-offset: 1px; }
+.lab .cal__grid i.is-sel { box-shadow: 0 0 0 1px var(--ground), 0 0 0 2.5px var(--ink); z-index: 1; }
+.lab__lfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; margin-top: 12px; }
+.lab .cal__legend { margin-top: 0; font: 400 .625rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.lab .cal__legend i { width: 11px; height: 11px; border-radius: 0; }
+
+/* what was in a day or a week, on the white page */
+.lab__hist { background: var(--ground); color: var(--ink); padding: 6px var(--pad) 12svh; }
+.lab__in { max-width: var(--maxw); margin-inline: auto; }
+.lab__dhead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 32px; padding-top: 22px; border-top: 1px solid var(--ink); }
+.lab__dhead .lab__h { font-size: clamp(2.25rem, 1.3rem + 2.6vw, 4rem); }
+.lab__dnav { display: flex; }
+.lab__dnav button { min-height: 44px; padding: 0 15px; margin-left: -1px; border: 1px solid var(--line2); background: transparent; color: var(--ink); font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; transition: background-color .2s, color .2s; }
+.lab__dnav button[aria-pressed='true'] { background: var(--ink); color: var(--ground); border-color: var(--ink); }
+.lab__dnav button:not([aria-pressed='true']):not(:disabled):hover { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.lab__dnav button:disabled { color: var(--muted); opacity: .5; cursor: default; }
+.lab__dnav button[data-step='-1'] { margin-left: 14px; }
+.lab__dgrid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(28px, 5vw, 80px); margin-top: 34px; }
+.lab__dgrid h3 { margin: 28px 0 10px; }
+.lab__dgrid h3:first-child { margin-top: 0; }
+/* shares by genre: the one place the white page has colour */
+.lab__gbar { display: flex; gap: 2px; height: 16px; }
+.lab__gbar i { min-width: 2px; }
+/* listens to songs that are not in the library: an empty outline, since they have no genre here */
+.lab__gbar i.out, .lab__glist i.out { background: transparent; box-shadow: inset 0 0 0 1px var(--muted); }
+.lab__glist { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 3px 18px; }
+.lab__bars { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; align-items: end; height: 92px; border-bottom: 1px solid var(--line2); }
+.lab__bars i { background: var(--ink); }
+.lab__bars--wk { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.lab__ticks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 6px; }
+.lab__bars--wk + .lab__ticks { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; text-align: center; }
+.lab__songs, .lab__arts { list-style: none; margin: 0; padding: 0; }
+.lab__songs li { display: grid; grid-template-columns: 4ch minmax(0, 1.25fr) minmax(0, 1fr) 9ch; gap: 14px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); }
+.lab__songs li:last-child, .lab__arts li:last-child { border-bottom: 1px solid var(--line); }
+.lab__songs b, .lab__arts b { font: 400 .75rem/1.4 var(--mono); color: var(--muted); }
+.lab__songs .lab__tt { font-weight: 500; color: var(--ink); text-decoration: none; }
+.lab__songs a.lab__tt:hover { text-decoration: underline; text-underline-offset: 4px; }
+.lab__songs li.is-out .lab__tt { font-weight: 400; color: var(--muted); }
+.lab__at { font: 400 .6875rem/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); text-align: right; white-space: nowrap; }
+.lab__arts li { display: grid; grid-template-columns: 4ch minmax(0, 1fr); gap: 14px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); }
+.lab__tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: clamp(56px, 9svh, 96px); border-top: 1px solid var(--ink); }
+.lab__tiles div { padding: 20px 20px 24px 0; border-bottom: 1px solid var(--line2); min-width: 0; }
+.lab__tiles b { display: block; font-size: clamp(1.875rem, 1.2rem + 1.7vw, 3rem); overflow-wrap: anywhere; }
+.lab__tiles span { display: block; margin-top: 10px; }
+.lab__footer { background: var(--ground); color: var(--ink); padding: 0 var(--pad) 14svh; }
+.lab__feet { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px clamp(20px, 3vw, 48px); padding-top: 26px; border-top: 1px solid var(--line2); }
+.lab__feet h3 { margin-bottom: 12px; }
+.lab__feet p, .lab__feet li { font-size: .9375rem; line-height: 1.5; color: var(--muted); }
+.lab__feet p + p { margin-top: 6px; }
+.lab__feet ul { list-style: none; margin: 0; padding: 0; }
+.lab__feet a, .lab__feet button { display: inline-block; padding: 4px 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 4px; cursor: pointer; }
+.lab__feet a:hover, .lab__feet button:hover { text-decoration-color: currentColor; }
+.lab ::selection { background: #EDEDED; color: #0A0A0A; }
+.lab__hist ::selection, .lab__footer ::selection { background: #0B0B0B; color: #F2F2F0; }
 @media (max-width: 900px), (orientation: portrait) {
   .lab__read { display: none; }
   .lab__term { width: calc(100vw - var(--pad) * 2); height: 30svh; }
   .lab__album { left: var(--pad); right: var(--pad); top: auto; bottom: 84px; translate: none; width: auto; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; }
   .lab__tracks { margin-top: 12px; }
   .lab__tracks li { padding: 5px 0; }
-  .lab__open { margin-top: 10px; }
+  .lab__albody > .lab__open { margin-top: 10px; }
   .lab__stagebar { bottom: auto; top: calc(max(16px, env(safe-area-inset-top)) + 92px); }
   .lab__dashes { display: none; }
   .lab__cap { bottom: 96px; }
   .lab__cap--song { display: none; }
-  .lab__switch { width: calc(100vw - 24px); justify-content: space-between; bottom: 12px; }
-  .lab__switch > span { display: none; }
-  .lab__switch button { flex: 1; justify-content: center; padding: 0 6px; }
-  .lab__again { grid-template-columns: 1fr; }
+  .lab__sec { padding-top: 22svh; }
+  .lab__col { width: 100%; padding-right: 0; }
+  .lab__col::before { right: calc(var(--pad) * -1); border-right: 0; }
+  .lab__rows li { grid-template-columns: 14px minmax(0, 1fr); grid-template-areas: 'dot tt' 'dot by' 'dot why' 'dot acts'; }
+  .lab__rowacts { margin-left: -11px; }
+  .lab__wants { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lab__dgrid { grid-template-columns: minmax(0, 1fr); }
+  .lab__tiles, .lab__feet { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lab__dnav button[data-step='-1'] { margin-left: 8px; }
+  .lab__songs li { grid-template-columns: 4ch minmax(0, 1fr) auto; }
+  .lab__songs .lab__by { grid-column: 2; grid-row: 2; }
+  .lab__songs .lab__at { grid-column: 3; grid-row: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .lab__log::after { animation: none; } }
+
+/* ------------------------------------------------------------------ the grey draft
+   One look for every page, drawn from the new home: two greys, square corners, Agency in capitals, mono for labels and data.
+   It is a skin over the pages as they are (the switch is bottom right, js/core.js A.setSkin); the new home always wears it. */
+:is([data-skin='mono'], [data-page='lab']) { --r-s: 0px; --r-m: 0px; --r-l: 0px; --r-xl: 0px; }
+:is([data-skin='mono'], [data-page='lab']) *:not(.face, :is([data-skin='mono'], [data-page='lab']) .face *, :is([data-skin='mono'], [data-page='lab']) .dot, :is([data-skin='mono'], [data-page='lab']) .mb__spin, :is([data-skin='mono'], [data-page='lab']) .ibx__spin, :is([data-skin='mono'], [data-page='lab']) .curtain__disc, :is([data-skin='mono'], [data-page='lab']) .spn__ring, :is([data-skin='mono'], [data-page='lab']) .tn__ring, :is([data-skin='mono'], [data-page='lab']) .legend i, :is([data-skin='mono'], [data-page='lab']) .chip i), :is([data-skin='mono'], [data-page='lab']) *:not(.spn__b)::before, :is([data-skin='mono'], [data-page='lab']) *::after { border-radius: 0 !important; }
+:is([data-skin='mono'], [data-page='lab']) .phead h1, :is([data-skin='mono'], [data-page='lab']) .sec__head h2, :is([data-skin='mono'], [data-page='lab']) .xl, :is([data-skin='mono'], [data-page='lab']) .l, :is([data-skin='mono'], [data-page='lab']) .tile__label, :is([data-skin='mono'], [data-page='lab']) .curtain__label, :is([data-skin='mono'], [data-page='lab']) .empty b, :is([data-skin='mono'], [data-page='lab']) .pop__panel h3, :is([data-skin='mono'], [data-page='lab']) .sheet__body h2, :is([data-skin='mono'], [data-page='lab']) .ahero h1, :is([data-skin='mono'], [data-page='lab']) .phero h1, :is([data-skin='mono'], [data-page='lab']) .dhero h2, :is([data-skin='mono'], [data-page='lab']) .dgroup__head h2, :is([data-skin='mono'], [data-page='lab']) .conn__top h1, :is([data-skin='mono'], [data-page='lab']) .tree__bar h1, :is([data-skin='mono'], [data-page='lab']) .explore__top h1, :is([data-skin='mono'], [data-page='lab']) .conn__card h2, :is([data-skin='mono'], [data-page='lab']) .sp__card h2, :is([data-skin='mono'], [data-page='lab']) .lyr h2 { text-transform: uppercase; letter-spacing: .012em; }
+:is([data-skin='mono'], [data-page='lab']) .label, :is([data-skin='mono'], [data-page='lab']) .srow__k, :is([data-skin='mono'], [data-page='lab']) .chip, :is([data-skin='mono'], [data-page='lab']) .seg button, :is([data-skin='mono'], [data-page='lab']) .dtab, :is([data-skin='mono'], [data-page='lab']) .selwrap select, :is([data-skin='mono'], [data-page='lab']) .check, :is([data-skin='mono'], [data-page='lab']) .pill, :is([data-skin='mono'], [data-page='lab']) .cal__tip, :is([data-skin='mono'], [data-page='lab']) .toast, :is([data-skin='mono'], [data-page='lab']) .toast__act, :is([data-skin='mono'], [data-page='lab']) .proto, :is([data-skin='mono'], [data-page='lab']) .acard__flag, :is([data-skin='mono'], [data-page='lab']) .trk__n, :is([data-skin='mono'], [data-page='lab']) .trk__l, :is([data-skin='mono'], [data-page='lab']) .lib__count, :is([data-skin='mono'], [data-page='lab']) .meta, :is([data-skin='mono'], [data-page='lab']) .kv dt, :is([data-skin='mono'], [data-page='lab']) .bars__v, :is([data-skin='mono'], [data-page='lab']) .bars__n, :is([data-skin='mono'], [data-page='lab']) .wrow__meta, :is([data-skin='mono'], [data-page='lab']) .menu__search, :is([data-skin='mono'], [data-page='lab']) .menu__tile[aria-current]::after, :is([data-skin='mono'], [data-page='lab']) .tile__sub, :is([data-skin='mono'], [data-page='lab']) .curtain__label small { font-family: var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+:is([data-skin='mono'], [data-page='lab']) .label, :is([data-skin='mono'], [data-page='lab']) .srow__k { font-weight: 400; font-size: .6875rem; line-height: 1.4; letter-spacing: .1em; }
+:is([data-skin='mono'], [data-page='lab']) .chip, :is([data-skin='mono'], [data-page='lab']) .seg button, :is([data-skin='mono'], [data-page='lab']) .dtab, :is([data-skin='mono'], [data-page='lab']) .selwrap select, :is([data-skin='mono'], [data-page='lab']) .check { font-weight: 400; font-size: .6875rem; }
+:is([data-skin='mono'], [data-page='lab']) .meta, :is([data-skin='mono'], [data-page='lab']) .lib__count, :is([data-skin='mono'], [data-page='lab']) .wrow__meta, :is([data-skin='mono'], [data-page='lab']) .tile__sub, :is([data-skin='mono'], [data-page='lab']) .proto { font-size: .6875rem; line-height: 1.5; }
+:is([data-skin='mono'], [data-page='lab']) .btn { min-height: 48px; padding: 0 20px; font: 400 .75rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+:is([data-skin='mono'], [data-page='lab']) .btn--sm { min-height: 44px; padding: 0 15px; font-size: .6875rem; }
+:is([data-skin='mono'], [data-page='lab']) .btn--lg { min-height: 56px; padding: 0 26px; font-size: .8125rem; }
+:is([data-skin='mono'], [data-page='lab']) .btn--soft { background: transparent; border-color: var(--line2); }
+:is([data-skin='mono'], [data-page='lab']) .btn--quiet { padding-inline: 10px; }
+:is([data-skin='mono'], [data-page='lab']) .btn:not(.btn--soft, :is([data-skin='mono'], [data-page='lab']) .btn--ghost, :is([data-skin='mono'], [data-page='lab']) .btn--bad, :is([data-skin='mono'], [data-page='lab']) .btn--quiet):hover { background: var(--ground); color: var(--ink); border-color: var(--ink); }
+:is([data-skin='mono'], [data-page='lab']) :is(.btn--soft, :is([data-skin='mono'], [data-page='lab']) .btn--ghost):hover { background: var(--ink); color: var(--ground); border-color: var(--ink); }
+:is([data-skin='mono'], [data-page='lab']) .iconbtn, :is([data-skin='mono'], [data-page='lab']) .menubtn { background: var(--ground); border-color: var(--line2); -webkit-backdrop-filter: none; backdrop-filter: none; }
+:is([data-skin='mono'], [data-page='lab']) .field { height: 52px; padding: 0 16px; background: transparent; border-color: var(--line2); }
+:is([data-skin='mono'], [data-page='lab']) .field--xl { height: 64px; padding: 0 20px; }
+:is([data-skin='mono'], [data-page='lab']) .field input, :is([data-skin='mono'], [data-page='lab']) .field textarea { font: 400 .875rem/1.3 var(--mono); letter-spacing: .02em; caret-color: var(--ink); }
+:is([data-skin='mono'], [data-page='lab']) .field--xl input { font-size: 1rem; }
+:is([data-skin='mono'], [data-page='lab']) .field:focus-within { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+:is([data-skin='mono'], [data-page='lab']) .pulse::after { display: none; }
+:is([data-skin='mono'], [data-page='lab']) .seg { padding: 0; gap: 0; background: transparent; border-color: var(--line2); }
+:is([data-skin='mono'], [data-page='lab']) .chip { min-height: 40px; padding: 0 14px; }
+:is([data-skin='mono'], [data-page='lab']) .pill { min-height: 22px; padding: 0 8px; font-weight: 400; font-size: .625rem; background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 60%, transparent); }
+:is([data-skin='mono'], [data-page='lab']) .check:has(input:checked) { border-color: var(--ink); background: transparent; }
+:is([data-skin='mono'], [data-page='lab']) .card, :is([data-skin='mono'], [data-page='lab']) .sheet__panel, :is([data-skin='mono'], [data-page='lab']) .pop__panel, :is([data-skin='mono'], [data-page='lab']) .cal__tip, :is([data-skin='mono'], [data-page='lab']) .sky__card, :is([data-skin='mono'], [data-page='lab']) .conn__card, :is([data-skin='mono'], [data-page='lab']) .sp__card { box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:is([data-skin='mono'], [data-page='lab']) .card { background: transparent; border-color: var(--line2); }
+:is([data-skin='mono'], [data-page='lab']) .pop__panel, :is([data-skin='mono'], [data-page='lab']) .cal__tip, :is([data-skin='mono'], [data-page='lab']) .sky__card, :is([data-skin='mono'], [data-page='lab']) .conn__card, :is([data-skin='mono'], [data-page='lab']) .sp__card { background: var(--raised); border-color: var(--line2); }
+:is([data-skin='mono'], [data-page='lab']) .cal__tip { padding: 9px 12px; font-size: .6875rem; line-height: 1.5; }
+:is([data-skin='mono'], [data-page='lab']) .toast { min-height: 48px; padding: 6px 8px 6px 18px; background: var(--ink); color: var(--ground); font-size: .6875rem; box-shadow: none; }
+:is([data-skin='mono'], [data-page='lab']) .toast__act { background: var(--ground); color: var(--ink); font-size: .6875rem; font-weight: 400; }
+:is([data-skin='mono'], [data-page='lab']) .sheet__scrim { background: rgb(0 0 0 / .7); -webkit-backdrop-filter: none; backdrop-filter: none; }
+:is([data-skin='mono'], [data-page='lab']) .hour, :is([data-skin='mono'], [data-page='lab']) .menu__scale { display: none; }
+:is([data-skin='mono'], [data-page='lab']) .face:not(.face--photo) { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line2); }
+:is([data-skin='mono'], [data-page='lab']) .face--photo img { filter: grayscale(1); }
+:is([data-skin='mono'], [data-page='lab']) .menu__panel { background: #0A0A0A; }
+:is([data-skin='mono'], [data-page='lab']) .menu__search { background: transparent; border-color: rgb(237 237 237 / .22); color: #9C9C9C; font-size: .75rem; }
+:is([data-skin='mono'], [data-page='lab']) .menu__tile { background: #121212; color: #EDEDED; border-color: rgb(237 237 237 / .16); }
+:is([data-skin='mono'], [data-page='lab']) .menu__tile:is([data-hour='small'], :is([data-skin='mono'], [data-page='lab']) [data-hour='blue']) { background: #1B1B1B; color: #EDEDED; }
+:is([data-skin='mono'], [data-page='lab']) .menu__tile:is([data-hour='sunrise'], :is([data-skin='mono'], [data-page='lab']) [data-hour='morning']) { background: #F2F2F0; color: #0B0B0B; border-color: transparent; }
+:is([data-skin='mono'], [data-page='lab']) .menu__tile .tile__num, :is([data-skin='mono'], [data-page='lab']) .menu__tile .tile__num.small { color: inherit; }
+:is([data-skin='mono'], [data-page='lab']) .tile__spark i { background: currentColor; }
+:is([data-skin='mono'], [data-page='lab']) .tile__dots { background: radial-gradient(circle, currentColor 1.4px, transparent 1.8px) 0 0 / 13px 13px; }
+:is([data-skin='mono'], [data-page='lab']) .tile__faces .face { background: transparent; color: inherit; box-shadow: inset 0 0 0 1px currentColor; }
+:is([data-skin='mono'], [data-page='lab']) .sky__stage { background: #0A0A0A; }
+:is([data-skin='mono'], [data-page='lab']) .acard__flag.pill, :is([data-skin='mono'], [data-page='lab']) .fly__badge { background: var(--ground); box-shadow: inset 0 0 0 1px var(--c); }
+:is([data-skin='mono'], [data-page='lab']) .cov, :is([data-skin='mono'], [data-page='lab']) .acard__art, :is([data-skin='mono'], [data-page='lab']) .acard__art .cov, :is([data-skin='mono'], [data-page='lab']) .ahero__art .cov, :is([data-skin='mono'], [data-page='lab']) .tile__covers .cov { box-shadow: none; }
+:is([data-skin='mono'], [data-page='lab']) :is(.conn, .tree, .sp) .face:not(.face--photo) { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line2); }
+:is([data-skin='mono'], [data-page='lab']) :is(.conn, .tree, .sp) .face--photo { box-shadow: 0 0 0 1px var(--line2); }
+:is([data-skin='mono'], [data-page='lab']) :is(.mb, .drow, .shero div, .acard__art, .ahero__art, .plcard__art, .spn__cov, .wish__covers .cov, .flyer, .ibx__cov, .ibx__selbar, .tn--root, .status, .stile, .ctile) { box-shadow: none; }
+:is([data-skin='mono'], [data-page='lab']) .acard:hover .acard__art { box-shadow: none; }
+/* every page starts as the new home does: the wordmark, where you are, and a hairline with one register mark */
+.mhead, .mrule { display: none; }
+[data-skin='mono'].menu-on:not([data-page='lab'], [data-page='explore'], [data-page='connections']) .mhead { display: block; position: absolute; left: calc(max(16px, env(safe-area-inset-left)) + 76px); top: calc(max(16px, env(safe-area-inset-top)) + 7px); z-index: 40; max-width: calc(100vw - 190px); color: var(--ink); text-decoration: none; }
+.mhead b { display: block; font: 700 2.125rem/.86 var(--display); letter-spacing: .06em; text-transform: uppercase; }
+.mhead span { display: block; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-skin='mono'].menu-on:not([data-page='lab'], [data-page='explore'], [data-page='connections']) .mrule { display: block; position: absolute; z-index: 1; left: var(--pad); right: var(--pad); top: calc(max(16px, env(safe-area-inset-top)) + 80px); height: 1px; background: var(--line); pointer-events: none; }
+.mrule::before, .mrule::after { content: ''; position: absolute; left: 38%; background: var(--ink); opacity: .8; }
+.mrule::before { top: -7px; width: 1px; height: 15px; }
+.mrule::after { top: 0; margin-left: -7px; width: 15px; height: 1px; }
+/* the switch itself: small, bottom right, out of the way */
+.skinsw { position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); z-index: 50; min-height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 0; background: color-mix(in srgb, var(--ground) 72%, transparent); color: var(--muted); font: 400 .625rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; opacity: .62; transition: opacity .2s, border-color .2s; }
+.skinsw::before { content: ''; position: absolute; inset: -9px -6px; }
+.skinsw b { margin-left: .7em; font-weight: 400; color: var(--ink); }
+.skinsw:hover, .skinsw:focus-visible { opacity: 1; border-color: var(--line2); }
+html:not(.menu-on) .skinsw, html.menu-open .skinsw { opacity: 0; visibility: hidden; pointer-events: none; }

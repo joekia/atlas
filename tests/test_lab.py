@@ -1,13 +1,16 @@
-"""The Lab page: three drafts of the new home (app/js/lab.js), beside the current home, not instead of it.
+"""The redesign, as drafts beside the app as it is: the new home (app/js/lab.js, at #lab) and the grey draft of
+every other page (a skin, switched on bottom right).
 
   python3 tests/test_lab.py
 
 What has to stay true while the drafts are out:
 - lab.js is loaded everywhere the other scripts are (the page, the build's list, the NAS loader's list);
-- #lab, #lab-a, #lab-b and #lab-c reach it, and the plain address still opens the current home;
-- its colours are grey (the songs are the only colour), from black at the top to paper white at the end;
-- the shapes are laid out, and plays counted, in the ways a real library needs (see docs/history/lab1-NOTES.md);
-- it loads nothing from the internet.
+- #lab reaches the new home, and the plain address still opens the current home unless the grey draft is on;
+- the new home is one page from the constellation to the listening calendar, with the system behind all of it;
+- its colours are grey (music is the only colour), from black at the top to paper white at the end;
+- the system is laid out, and plays counted, in the ways a real library needs (docs/history/lab1-NOTES.md);
+- the grey draft is a switch, off until asked for, and turns every page colour into one of the two greys;
+- nothing is loaded from the internet.
 Standard library only.
 """
 import os
@@ -30,7 +33,7 @@ def read(*parts):
 lab, core, home, real = read("app", "js", "lab.js"), read("app", "js", "core.js"), read("app", "js", "home.js"), read("app", "js", "real.js")
 page, css, build = read("app", "index.html"), read("app", "css", "atlas.css"), read("tools", "build.py")
 
-print("\n== The Lab page is loaded wherever the others are")
+print("\n== The new home's script is loaded wherever the others are")
 tags = re.findall(r'<script src="js/(\w+)\.js"></script>', page)
 check("the page loads lab.js after home.js and before main.js", "lab" in tags and tags.index("home") < tags.index("lab") < tags.index("main"), tags)
 own = [x.strip().strip("'") for x in re.search(r"OWN_JS = \[([^\]]+)\]", build).group(1).split(",")]
@@ -41,26 +44,39 @@ check("the page's own list matches the build's", tags == own, (tags, own))
 
 print("\n== Addresses")
 m = re.search(r"\[(/\^lab[^,]+), 'lab'\]", core)
-check("core.js has a route for the Lab", bool(m))
+check("core.js has a route for the new home's draft", bool(m))
 route = re.compile(m.group(1).strip("/").replace("\\\\", "\\")) if m else None
-for path, want in (("lab", None), ("lab-a", "a"), ("lab-b", "b"), ("lab-c", "c")):
-    got = route.match(path) if route else None
-    check("#%s opens it" % path, bool(got) and got.group(1) == want, got and got.groups())
+check("#lab opens it, and so do the old three-draft links", route is not None and all(route.match(p) for p in ("lab", "lab-a", "lab-b", "lab-c")))
 check("#lab-d and #label do not", route is not None and not route.match("lab-d") and not route.match("label"))
 check("the plain address is still the current home", "[/^(?:home)?$/, 'home']" in core and "A.pages.home = {" in home)
-check("the current home links to the drafts", 'href="#lab"' in home)
-check("the Lab registers itself as a page", "A.pages.lab = {" in lab and "theme: 'void'" in lab)
+check("the current home links to the draft", 'href="#lab"' in home)
+check("the new home registers itself as a page", "A.pages.lab = {" in lab and "theme: 'void'" in lab)
+check("it needs the listening history, like the current home", re.search(r"A\.pages\.lab = \{\s+theme: 'void',\s+title: [^\n]+\n\s+needs: 'listens',", lab) is not None)
 
-print("\n== Three drafts on one switch")
-shapes = re.search(r"const SHAPES = \{(.*?)\n  \};", lab, re.S)
-check("drafts a, b and c are named", bool(shapes) and re.findall(r"^\s+([abc]): \{ name:", shapes.group(1), re.M) == ["a", "b", "c"])
-check("each has its own formation", "const P = { a: pSys, b: pGlobe, c: pField };" in lab)
-check("the switch does not reload the page (the address is replaced, not navigated)", "history.replaceState(history.state, '', '#lab-' + id)" in lab)
+print("\n== One page, the system behind all of it")
+chapters = re.search(r"const CHAPTERS = \[([^\]]+)\]", lab)
+check("seven chapters, from the constellation to the listening calendar",
+      bool(chapters) and [c.strip().strip("'") for c in chapters.group(1).split(",")] == ["Constellation", "System", "Album", "Issues", "Wanted", "People", "Listening"])
+check("one shape only: the system", "function pSys(" in lab and "pGlobe" not in lab and "pField" not in lab and "lab__switch" not in lab + css)
+order = [lab.find(x) for x in ('class="lab__sky"', 'class="lab__hud"', 'class="lab__turn"', 'class="lab__flow"', 'id="labAct"', 'id="labIssues"', 'id="labWish"', 'id="labPeople"', 'id="labListen"', 'id="labHist"')]
+check("the sky comes first and every chapter scrolls over it, in order", -1 not in order and order == sorted(order), order)
+check("the sky stays put (sticky) while the chapters pass", re.search(r"\.lab__sky \{ position: sticky; top: 0; height: 100svh;", css) is not None
+      and re.search(r"\.lab__flow \{[^}]*margin-top: -100svh;", css) is not None)
+check("the albums that need a fix can be dealt with where they come up", all(x in lab for x in ("A.doc.fine(k)", "A.doc.wantClean(k)", 'href="#doctor-album-${esc(k)}"', "cos.setMarks(")))
+check("with Doctor out of reach it says so instead of 'nothing needs a fix'", "D.offline ? 'Doctor is not answering'" in lab)
+check("an album can be added to the wishlist from the page", "A.quickAdd(wishCol" in lab)
+check("pointing at a person lights their songs in the system", "cos.setSpot(w ? w.albums.flatMap(" in lab)
+check("every song drops onto the day it was last played", "const lastCell = new Int32Array(cos.count).fill(-1);" in lab and "others: 'fade'" in lab)
+check("a day or a week can be opened: songs, artists, genres, hours", all(x in lab for x in ("function stretch(from, to)", 'data-mode="day"', 'data-mode="week"', "st.fams", "st.hours", "st.songs")))
+check("the calendar can be driven from the keyboard", "ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1" in lab and 'id="labCal" tabindex="0"' in lab)
+check("the page turns white from the followed song's day outward", "circle(${(R * turn).toFixed(1)}px at" in lab
+      and re.search(r"\.lab__turn \{[^}]*mix-blend-mode: difference;", css) is not None)
 check("reduced motion skips the opening and the drift", "intro = still ? 1 : 0" in lab and "if (A.reduced)" in lab)
 
 print("\n== Grey, black to paper")
-block = css[css.index("lab: three drafts of the new home"):]
-check("the night and paper colour sets exist", "[data-time='void'] {" in block and "[data-time='paper'] {" in block)
+start = css.index("lab: the new home, a draft")
+block = css[start:]
+check("the night and paper colour sets exist", "[data-time='void']," in block and "[data-time='paper']," in block)
 tinted = []
 for line in block.splitlines():
     if any(k in line for k in ("--bad", "--warn", "--ok")):
@@ -69,28 +85,49 @@ for line in block.splitlines():
         r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
         if max(r, g, b) - min(r, g, b) > 12:
             tinted.append("#" + h)
-check("every colour in the Lab's styles is a grey", not tinted, tinted)
+check("every colour in the drafts' styles is a grey", not tinted, tinted)
 ink = re.search(r"const INK = \[(\d+), (\d+), (\d+)\], GROUND = '#([0-9A-Fa-f]{6})'", lab)
 check("the canvas ink and ground are greys", bool(ink) and len({ink.group(1), ink.group(2), ink.group(3)}) == 1 and len({ink.group(4)[0:2], ink.group(4)[2:4], ink.group(4)[4:6]}) == 1)
 check("songs keep their genre colours", "const famPal = db.families.map(([, hex]) => hexRgb(hex));" in lab)
+check("genre shares in the listening detail use the genres' own colours", "background:${db.fam(f)[1]}" in lab)
 
 print("\n== Holds up with a real library (lab2)")
 # A real sound map is long, thin and bunched up, most songs are recent, and Navidrome's play count is mostly zero.
-check("the big shapes lay songs out by the map's two widest directions, spread out",
-      "const spread = (vals) =>" in lab and "Math.atan2(mv[i], mu[i])" in lab and "fx[i] = mu[i] * XW" in lab
-      and "Math.atan2(gz[i], gx[i])" not in lab)
+check("songs sit round their decade by the map's two widest directions, spread out",
+      "const spread = (vals) =>" in lab and "Math.atan2(mv[i], mu[i])" in lab and "Math.atan2(gz[i], gx[i])" not in lab)
 check("a busy decade gets a wider band", "inRing.map((r) => Math.sqrt(r.length))" in lab)
 check("plays come from the listening history where it knows more", "plays: playsOf," in lab
       and "Math.max(t.plays || 0, heard.by.get(t) || 0)" in lab)
-check("sizes and heights go by the logarithm of plays", "Math.log1p(pl[i]) / Math.log1p(maxPlays)" in lab
+check("brightness goes by the logarithm of plays", "Math.log1p(pl[i]) / Math.log1p(maxPlays)" in lab
       and "tracks[i].plays / maxPlays" not in lab)
 check("the week is counted back from the newest listen, for the pick and for the song's facts",
       lab.count("from = weekStart()") == 2 and "S.now - 7 * DAY" not in lab)
+check("the calendar ends on the newest listen, not on the library's build time", "cal = A.calendar(latest())" in lab)
 check("the log says so when Doctor can't be reached", "if (D && D.offline) p('doctor', 'not answering');" in lab)
 
+print("\n== The grey draft of the other pages is a switch")
+check("it is off unless this browser was told otherwise", '<html lang="en" data-time="midnight">' in page and "localStorage.getItem('atlas-skin') === 'mono'" in page
+      and "localStorage.getItem('atlas-skin') === 'mono'" in core)
+check("the switch is a button, bottom right, that says which way it is", "sk.className = 'skinsw'" in core and "aria-pressed" in core
+      and re.search(r"\.skinsw \{ position: fixed; right: [^;]+; bottom: ", css) is not None)
+check("switching draws the page again in the other design", re.search(r"A\.setSkin = \(v, quiet\) => \{.*?if \(!quiet && current\) \{ current = null; go\(\); \}", core, re.S) is not None)
+check("with it on, Home is the new home", "name === 'home' && A.skin() === 'mono' && A.pages.lab ? 'lab' : name" in core)
+check("the new home can send you back to the current one", "A.setSkin('', true); location.hash = '#home';" in lab)
+dark = "[data-skin='mono']:is([data-time='midnight'], [data-time='small'], [data-time='blue'])"
+light = "[data-skin='mono']:is([data-time='sunrise'], [data-time='morning'])"
+check("all five page colours become one of the two greys", dark in css and light in css
+      and css.index("[data-time='void'],") < css.index(dark) < css.index("--ground: #0A0A0A") and css.index("[data-time='paper'],") < css.index(light) < css.index("--ground: #F2F2F0"))
+skin = css[css.index("the grey draft\n") + len("the grey draft\n"):]
+check("its rules apply only with the switch on, or on the new home", all(l.startswith(":is([data-skin='mono'], [data-page='lab'])") or l.startswith("[data-skin='mono']")
+      or l.startswith((".skinsw", ".mhead", ".mrule", "html", "/*", "   ")) for l in skin.splitlines() if l.strip()),
+      [l[:60] for l in skin.splitlines() if l.strip() and not (l.startswith(":is([data-skin='mono'], [data-page='lab'])") or l.startswith("[data-skin='mono']") or l.startswith((".skinsw", ".mhead", ".mrule", "html", "/*", "   ")))][:3])
+check("the sky bar of the old page colours is not shown in it", ".hour, :is([data-skin='mono'], [data-page='lab']) .menu__scale { display: none; }" in skin)
+check("page changes between two pages of the same grey skip the curtain", "tone(prevTheme).ground !== tone(theme).ground" in core)
+
 print("\n== Nothing from the internet")
-check("lab.js names no outside address", not re.search(r"https?://", lab))
-check("the Lab's styles name no outside address", not re.search(r"https?://|url\(", block))
+outside = [u for u in re.findall(r"https?://[^\s\"'<)]+", lab) if not u.startswith("https://music.tail37e969.ts.net/")]
+check("lab.js names no address but the NAS's own", not outside, outside)
+check("the drafts' styles name no outside address", not re.search(r"https?://|url\(", block))
 
 print()
 print("%d passed, %d failed" % (len(PASSED), len(FAILED)))
