@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "lab2",
+  "release": "lab3",
   "installed": "2026-12-07",
   "versions": {
     "atlas_server": "0.6.16",
-    "atlas_app": "0.6.27",
+    "atlas_app": "0.6.28",
     "doctor": "2.17.0",
     "inbox": "2.8.4",
     "intake": "2.5"
@@ -19,7 +19,7 @@
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
     "plugins/engtitles.py": "7085810c452c66435726c258dc8ced80efcf13734a1d7b9af036afaaebaf7aa2"
   },
-  "app": "aa0f127269a7a68985077e825be0915f892bab9e504b4485695b59ff8613c4e0",
+  "app": "03505cf8fe8393abda7f869e6a5b4f93483c04430e799544f846b1e62965c7b2",
   "history": [
     {
       "release": "doctor-2.0",
@@ -308,6 +308,14 @@
       "commit": "bc69602af8d933118f6016ac05368501a838e609",
       "sha256": "16e19fa52473ba4b2f8d1fcfe1ed667d3e678b354e76a42e8f316e8687bbdc94",
       "note": "The three drafts at #lab now hold up with the real library: even rings by decade, songs spread over the globe and the field, plays from the listening history."
+    },
+    {
+      "release": "lab3",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "89bafd6332371f369a181f836e8ea1ce45f20b3b",
+      "sha256": "d066b629d4320ed41a2df1476fbd0a778a85c879841ed4ddcdba691ce0558252",
+      "note": "The System home as one page at #lab, and a grey draft of the other pages on a switch (bottom right). App 0.6.28."
     }
   ]
 }
