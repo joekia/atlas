@@ -121,6 +121,10 @@ the normal way from then on.
   musicbrainz plugin, takes any Latin-script pseudo-release (romaji too), and skips ones with no script set. Not
   `import.languages: en` either: it swaps artist names for English aliases on import, which renames folders.
   An English name on an album without a MusicBrainz ID changes its Navidrome ID (albumversion is in PID.Album).
+  One exception to "never by changing `$title`" (Joey, Dec 8: "both"): titles MusicBrainz lists with the English
+  run on after the original (告五人's "爱人错过 Somewhere In Time") were split by the one-off
+  `docs/examples/split1-titles.py`; a MusicBrainz retag puts them back. docs/history/split1-NOTES.md, which also
+  says where the draft of English names for everything else is waiting for his approval.
 - Artists' English names (Joey, Dec 7): the artist's sort name (artist_sort, artists_sort, albumartist_sort,
   albumartists_sort), never the artist tag (beets would move folders, Navidrome would make a new artist, scrobbles
   would stop matching). Navidrome searches sort names, so Narjo and Feishin find 草東沒有派對 by "No Party"; it has no
