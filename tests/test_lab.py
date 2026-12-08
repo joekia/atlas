@@ -71,6 +71,7 @@ check("a day or a week can be opened: songs, artists, genres, hours", all(x in l
 check("the calendar can be driven from the keyboard", "ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1" in lab and 'id="labCal" tabindex="0"' in lab)
 check("the page turns white from the followed song's day outward", "circle(${(R * turn).toFixed(1)}px at" in lab
       and re.search(r"\.lab__turn \{[^}]*mix-blend-mode: difference;", css) is not None)
+check("the followed song's colour is hidden while the disc inverts it", "lab.style.setProperty('--sw', turn > 0.001 && !white ? '0' : '1')" in lab and ".lab__starnote i { opacity: var(--sw, 1); }" in css)
 check("reduced motion skips the opening and the drift", "intro = still ? 1 : 0" in lab and "if (A.reduced)" in lab)
 
 print("\n== Grey, black to paper")

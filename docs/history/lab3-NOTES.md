@@ -31,7 +31,8 @@ Things that were decided on the way:
 - The white turn is one layer with `mix-blend-mode: difference` clipped to a growing circle (`.lab__turn`), not a
   fade. A fade from black to white goes through mid-grey, where the calendar disappears. The two greys were
   already near inverses of each other, so the inverted black page and the real white page match; when the disc
-  covers the screen the section switches to its real white colours (an inverted genre colour is the wrong colour).
+  covers the screen the section switches to its real white colours (an inverted genre colour is the wrong colour;
+  lab4 also hides the followed song's colour chip while the disc is passing over it).
 - The sticky layers are pulled over each other with `margin-top: -100svh` on the later one, never
   `margin-bottom` on the earlier one: a sticky box is kept inside its parent by its margin box, and a negative
   bottom margin lets it hang out below the page's dark part.

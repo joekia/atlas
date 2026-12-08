@@ -995,6 +995,7 @@
           turnEl.style.clipPath = `circle(${(R * turn).toFixed(1)}px at ${x.toFixed(1)}px ${y2.toFixed(1)}px)`;
           turnEl.style.visibility = 'visible';
         } else turnEl.style.visibility = 'hidden';
+        lab.style.setProperty('--sw', turn > 0.001 && !white ? '0' : '1');   // a genre colour under the inverting disc would be the wrong colour: hide it until the page is white
         lab.style.setProperty('--fade', Math.max(far, geo ? smooth(geo.lis - geo.vh, geo.lis - geo.vh * 0.5, y) : 0).toFixed(3));
         const th = turn > 0.55 ? 'paper' : 'void';
         if (th !== theme) { theme = th; A.setTheme(th); }
