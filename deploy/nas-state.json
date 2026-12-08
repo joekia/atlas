@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "follow1",
+  "release": "dock1",
   "installed": "2026-12-08",
   "versions": {
     "atlas_server": "0.6.16",
-    "atlas_app": "0.6.31",
+    "atlas_app": "0.6.32",
     "doctor": "2.17.0",
     "inbox": "2.8.4",
     "intake": "2.5"
@@ -19,7 +19,7 @@
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
     "plugins/engtitles.py": "7085810c452c66435726c258dc8ced80efcf13734a1d7b9af036afaaebaf7aa2"
   },
-  "app": "7d13ec5894ce7c57e42d98cd071e79b2b9863ae2f1eeb6be295f5c165e35188f",
+  "app": "eac1d0bc7ad1f711739a64667fca7155075940ee893228d9cd5b86c0690433eb",
   "history": [
     {
       "release": "doctor-2.0",
@@ -340,6 +340,14 @@
       "commit": "eca75c2a2c51be7eccf44d7d677e91281119ae4f",
       "sha256": "8e8d841ac6646142cb1a4e0c417161d0e548a386c73dc73d936eaf42fee2e6f5",
       "note": "Clicking another song on Home no longer jumps: the system turns smoothly to it, the bracket glides or closes on it, the label fades over (app 0.6.31)"
+    },
+    {
+      "release": "dock1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "e0b34f13bcd2293382c09912c72bded8eec69c0c",
+      "sha256": "9556102db680638e6b6d74a53f6a6399111ea0fb4fd0cde4a45d3059b3893672",
+      "note": "The album's dots land on their rows on Home (they were 22px low) (app 0.6.32)"
     }
   ]
 }
