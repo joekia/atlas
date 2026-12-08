@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "home1",
-  "installed": "2026-12-07",
+  "release": "follow1",
+  "installed": "2026-12-08",
   "versions": {
     "atlas_server": "0.6.16",
-    "atlas_app": "0.6.30",
+    "atlas_app": "0.6.31",
     "doctor": "2.17.0",
     "inbox": "2.8.4",
     "intake": "2.5"
@@ -19,7 +19,7 @@
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
     "plugins/engtitles.py": "7085810c452c66435726c258dc8ced80efcf13734a1d7b9af036afaaebaf7aa2"
   },
-  "app": "7997a2a9cb04d24a80bcea9c2f4989dafed61da911f204d1e1154b1738db0a1f",
+  "app": "7d13ec5894ce7c57e42d98cd071e79b2b9863ae2f1eeb6be295f5c165e35188f",
   "history": [
     {
       "release": "doctor-2.0",
@@ -332,6 +332,14 @@
       "commit": "052d09ec116186c472fbe9a6b6798b024cf75147",
       "sha256": "5b7ae5510a504b529c0786b6fc09350144e13a4265c258ba323ec2ab63c82f70",
       "note": "The System home is the home page for everyone (plain address, #home, #lab); the previous home is at #home-old; the loading splash matches the new home (app 0.6.30)"
+    },
+    {
+      "release": "follow1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "eca75c2a2c51be7eccf44d7d677e91281119ae4f",
+      "sha256": "8e8d841ac6646142cb1a4e0c417161d0e548a386c73dc73d936eaf42fee2e6f5",
+      "note": "Clicking another song on Home no longer jumps: the system turns smoothly to it, the bracket glides or closes on it, the label fades over (app 0.6.31)"
     }
   ]
 }
