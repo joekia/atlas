@@ -710,6 +710,7 @@
       let p = 0, introV = A.reduced ? 1 : 0, introDone = A.reduced, openV = 0, tagA = 0, coverBox = null, lastChap = -1, keep = null, countBox = null;
       let geo = null, veil = 0, order = 0, issA = 0, wantA = 0, q = 0, dockMode = '', calDirty = true, theme = 'void', turnAt = null;
       let tagNext = null;   // the tag's words for the song just picked, put in once the bracket has left the old one
+      let albumFresh = false;   // the album's rows have been measured for this opening
 
       const cos = Cosmos(canvas, {
         star: pick.t, tip: $('.lab__tip'), plays: playsOf,
@@ -793,12 +794,15 @@
         if (dockMode === 'album') dockAlbum();
       }
       /* sizes the canvas needs from the page */
+      // paint() slides the captions, the cover and the album's rows into place as you scroll: whatever the canvas
+      // has to line up with is measured where it comes to rest, not where it is on the way
+      const atRest = (el, fn) => { if (!el) return fn(); const was = el.style.transform; el.style.transform = 'none'; try { return fn(); } finally { el.style.transform = was; } };
       function measure() {
         const c = canvas.getBoundingClientRect();
         stageW = c.width; tagW = tagEl.offsetWidth;
         const cov = albumEl.querySelector('.lab__cover');
-        { const b = countEl.getBoundingClientRect(); countBox = [b.left - c.left - 24, b.top - c.top - 24, b.right - c.left + 24, b.bottom - c.top + 24]; }
-        if (cov) { const old = cov.style.transform; cov.style.transform = 'none'; const b = cov.getBoundingClientRect(); cov.style.transform = old; coverBox = { cx: b.left + b.width / 2 - c.left, cy: b.top + b.height / 2 - c.top }; }
+        { const b = atRest(countEl, () => countEl.getBoundingClientRect()); countBox = [b.left - c.left - 24, b.top - c.top - 24, b.right - c.left + 24, b.bottom - c.top + 24]; }
+        if (cov) { const b = atRest(cov, () => cov.getBoundingClientRect()); coverBox = { cx: b.left + b.width / 2 - c.left, cy: b.top + b.height / 2 - c.top }; }
         if (dockMode === 'album') dockAlbum();
       }
       /* where songs fly to: the socket at the start of each row */
@@ -810,7 +814,10 @@
         });
         return [idx, xs, ys];
       }
-      function dockAlbum() { cos.setDocks(...sockets(albumEl.querySelectorAll('.lab__tracks li'), (k) => idxOf.get(db.track[k]) ?? -1), { lag: 0.32, span: 0.5, step: 0.012, size: 5, others: 'dim' }); }
+      function dockAlbum() {
+        const at = atRest(albumEl.querySelector('.lab__albody'), () => sockets(albumEl.querySelectorAll('.lab__tracks li'), (k) => idxOf.get(db.track[k]) ?? -1));
+        cos.setDocks(...at, { lag: 0.32, span: 0.5, step: 0.012, size: 5, others: 'dim' });
+      }
       function dockIssues() { cos.setDocks(...sockets(issuesCol.querySelectorAll('.lab__rows li'), (k) => issueDot.get(k) ?? -1), { lag: 0, span: 0.7, step: 0.05, size: 6, others: 'keep' }); }
       function dockCal() {
         const grid = calBox.querySelector('.cal__grid');
@@ -1016,7 +1023,9 @@
         openV = o;
         cos.setMorph(m); cos.setOrder(order); cos.setVeil(veil);
         const mode = q > 0 ? 'cal' : issA > 0.001 ? 'issues' : 'album';
-        if (mode !== dockMode) { dockMode = mode; calDirty = true; if (mode === 'album') dockAlbum(); }
+        if (mode !== dockMode) { dockMode = mode; calDirty = true; albumFresh = false; }
+        // the album's rows are measured again each time it starts to open: a font or a cover may have come in since the last time
+        if (mode === 'album') { if (o <= 0) albumFresh = false; else if (!albumFresh) { albumFresh = true; dockAlbum(); } }
         if (mode === 'issues') dockIssues(); else if (mode === 'cal' && calDirty) dockCal();
         cos.setOpen(mode === 'cal' ? smooth(0.03, 0.5, q) : mode === 'issues' ? issA : o);
         cos.setMarkAlpha(smooth(geo ? geo.iss - geo.vh * 0.9 : 1e9, geo ? geo.iss - geo.vh * 0.4 : 1e9 + 1, y) * (1 - smooth(geo ? geo.wish - geo.vh * 0.5 : 1e9, geo ? geo.wish : 1e9 + 1, y)));

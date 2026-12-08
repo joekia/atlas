@@ -120,6 +120,14 @@ check("the week is counted back from the newest listen, for the pick and for the
 check("the calendar ends on the newest listen, not on the library's build time", "cal = A.calendar(latest())" in lab)
 check("the log says so when Doctor can't be reached", "if (D && D.offline) p('doctor', 'not answering');" in lab)
 
+print("\n== The songs land on the album's rows")
+check("the rows are measured where they come to rest, not while they slide into place",
+      "const at = atRest(albumEl.querySelector('.lab__albody'), () => sockets(albumEl.querySelectorAll('.lab__tracks li')" in lab
+      and "body.style.transform = `translateY(${(1 - alb) * 22}px)`" in lab
+      and "const atRest = (el, fn) => { if (!el) return fn(); const was = el.style.transform; el.style.transform = 'none';" in lab)
+check("and measured again each time the album starts to open", "if (o <= 0) albumFresh = false; else if (!albumFresh) { albumFresh = true; dockAlbum(); }" in lab)
+check("so are the cover and the count's box", "atRest(cov, () => cov.getBoundingClientRect())" in lab and "atRest(countEl, () => countEl.getBoundingClientRect())" in lab)
+
 print("\n== Following another song is a move, not a cut")
 check("the system keeps the angle it is at and turns the short way round to the new song",
       "+ drag * 0.5 + swingNow;" in lab and "swing0 = ((d + Math.PI) % TAU + TAU) % TAU - Math.PI;" in lab

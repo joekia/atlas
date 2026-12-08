@@ -74,3 +74,21 @@ Checked in headless Chrome with motion on, clicking a real dot and writing down 
 16ms (constellation, system, phone size): no step at the click, the words change at opacity 0. One trap worth
 knowing: `requestAnimationFrame` does not tick under `--virtual-time-budget`, so the test drives the clock itself
 (`setTimeout` 16ms, then `gsap.ticker.tick()`). Not checked with a real pointer or on a real phone.
+
+## dock1, Dec 8: the album's dots sit on their rows (app 0.6.32)
+
+Joey sent a picture of the album chapter: every song's dot was a little below the socket at the start of its row.
+The rows slide up 22px as the album opens (`paint`: `.lab__albody` gets `translateY((1 - alb) * 22px)`), and the
+places the dots fly to were measured with `getBoundingClientRect` while that slide was still to come, so every dot
+landed 22px low. It has been wrong since lab3. The pictures taken then did not show it: headless Chrome resizes the
+window as it takes the picture, the canvas's resize handler measured again, by then with the album open.
+
+- `atRest(el, fn)` in `app/js/lab.js` measures with the element's own slide taken off. The album's rows, the
+  cover and the count's box (which was up to 50px out, for the labels the canvas keeps clear of it) all use it.
+- The rows are measured again each time the album starts to open, in case a font or a cover came in since.
+- Checked without that resize: motion on, scrolled to the open album, then the canvas's own pixels read at the
+  middle of each socket (`dock_test.js` in the session's scratchpad, the same clock trick as follow1). Before:
+  dots 20 to 23px below. After: within 2px, at 1440 by 900, 1024 by 768 and 390 by 844.
+
+A lesson for the next look at this page: a picture taken by headless Chrome is taken after a resize, so anything
+measured once and kept has to be checked some other way.
