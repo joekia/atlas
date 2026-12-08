@@ -42,11 +42,14 @@
     const px = F(N), py = F(N), pa = F(N);
     const famPal = db.families.map(([, hex]) => hexRgb(hex));
     const DUST = famPal.length, palette = famPal.concat([[205, 205, 205]]);
-    let maxPlays = 1; for (const t of tracks) if (t.plays > maxPlays) maxPlays = t.plays;
+    const playsOf = opts.plays || ((t) => t.plays || 0), pl = Float32Array.from(tracks, (t) => playsOf(t) || 0);
+    let maxPlays = 1; for (let i = 0; i < N; i++) if (pl[i] > maxPlays) maxPlays = pl[i];
+    // Most songs have a few plays and a handful have hundreds, so sizes and heights go by the logarithm.
+    const heat = (i) => Math.log1p(pl[i]) / Math.log1p(maxPlays);
 
     // the constellation: songs where the sound map puts them, then dust for the arms and the halo
     for (let i = 0; i < N; i++) {
-      const t = tracks[i], q = Math.sqrt(t.plays / maxPlays);
+      const t = tracks[i], q = Math.pow(heat(i), 1.6);
       gx[i] = t.g[0]; gy[i] = t.g[1] * 0.8; gz[i] = t.g[2];
       size[i] = 1.3 + 2.4 * q; base[i] = 0.66 + 0.34 * q; slot[i] = Math.min(DUST - 1, t.fam);
     }
@@ -62,16 +65,38 @@
     }
     for (let i = 0; i < M; i++) { delay[i] = clamp01(0.7 * Math.min(1, Math.hypot(gx[i], gz[i]) / 1.3) + 0.3 * rnd()); ph[i] = rnd(); }
 
-    // A: one orbit per decade. A song keeps the direction it had on the map, so a sound stays an arc of colour.
+    // The big shapes lay the map out flat. A real sound map is long and thin and bunched up, so they use its two
+    // widest directions, each spread out: half by rank (even), half by position (so clusters stay clusters).
+    const spread = (vals) => {
+      const n = vals.length, idx = Array.from({ length: n }, (_, i) => i).sort((p, q) => vals[p] - vals[q]), out = F(n);
+      if (!n) return out;
+      const lo = vals[idx[Math.floor(n * 0.02)]], hi = vals[idx[Math.min(n - 1, Math.floor(n * 0.98))]], span = hi - lo || 1;
+      idx.forEach((i, k) => { out[i] = 0.55 * (n > 1 ? k / (n - 1) * 2 - 1 : 0) + 0.45 * Math.max(-1.15, Math.min(1.15, (vals[i] - lo) / span * 2 - 1)); });
+      return out;
+    };
+    const wide = [0, 1, 2].map((k) => { let m = 0, v = 0; for (const t of tracks) m += t.g[k]; m /= N || 1; for (const t of tracks) v += (t.g[k] - m) ** 2; return [v, k]; }).sort((p, q) => q[0] - p[0]);
+    const mu = spread(Float32Array.from(tracks, (t) => t.g[wide[0][1]])), mv = spread(Float32Array.from(tracks, (t) => t.g[wide[1][1]]));
+
+    // A: a band of orbits per decade, oldest in the middle, and a busy decade gets a wider band. Along the band a
+    // song sits in the order of its direction on the map, evenly spaced: every band is a full ring, and a sound is
+    // an arc of colour on it.
     const decs = [...new Set(tracks.filter((t) => t.year > 0).map((t) => Math.floor(t.year / 10) * 10))].sort((p, q) => p - q);
     const rings = decs.map((d) => d + 's');
     if (tracks.some((t) => !(t.year > 0)) || !rings.length) rings.push('Undated');
-    const K = rings.length, R0 = 0.2, band = K > 1 ? (1 - R0) / (K - 1) : 0.3;
-    const ringR = (k) => (K > 1 ? R0 + k * band : 0.6);
-    for (let i = 0; i < N; i++) {
-      const t = tracks[i], k = t.year > 0 ? decs.indexOf(Math.floor(t.year / 10) * 10) : K - 1;
-      ar[i] = ringR(k) + (t.year > 0 ? ((t.year % 10) / 9 - 0.5) * band * 0.62 : 0) + gauss() * band * 0.035;
-      aa[i] = Math.atan2(gz[i], gx[i]) + gauss() * 0.11;
+    const K = rings.length, R0 = 0.16;
+    const inRing = Array.from({ length: K }, () => []);
+    for (let i = 0; i < N; i++) { const y = tracks[i].year; inRing[y > 0 ? decs.indexOf(Math.floor(y / 10) * 10) : K - 1].push(i); }
+    const wts = inRing.map((r) => Math.sqrt(r.length)), wMax = Math.max(1, ...wts);
+    const wid = wts.map((w) => Math.max(w, wMax * 0.3)), wSum = wid.reduce((p, q) => p + q, 0);
+    const edge = [R0]; for (let k = 0; k < K; k++) edge.push(edge[k] + wid[k] / wSum * (1 - R0));
+    for (let k = 0; k < K; k++) {
+      const r = inRing[k], n = r.length, lo = edge[k], w = edge[k + 1] - lo, dir = new Map(r.map((i) => [i, Math.atan2(mv[i], mu[i])]));
+      r.sort((p, q) => dir.get(p) - dir.get(q));
+      r.forEach((i, j) => {
+        const y = tracks[i].year;
+        ar[i] = lo + w * (0.08 + 0.84 * (y > 0 ? ((y % 10) + rnd()) / 10 : rnd()));   // the year within the decade, inside to outside
+        aa[i] = (j + 0.5 + (rnd() - 0.5) * 0.9) / n * TAU;
+      });
     }
     for (let i = N; i < M; i++) { ar[i] = 0.1 + Math.floor(rnd() * 84) / 84 * 1.22 + gauss() * 0.0012; aa[i] = rnd() * TAU; }
     for (let i = 0; i < M; i++) aw[i] = Math.min(9, Math.pow(Math.max(0.08, ar[i]), -1.5));
@@ -79,8 +104,8 @@
     // B: the map laid over the pole of a globe; the dust becomes an even dot matrix on its surface.
     {
       for (let i = 0; i < N; i++) {
-        const rg = Math.min(1.35, Math.hypot(gx[i], gz[i])) / 1.35;
-        bth[i] = Math.atan2(gz[i], gx[i]); bph[i] = 0.03 + 0.55 * Math.pow(rg, 0.85); bh[i] = 0.004 + 0.075 * Math.sqrt(tracks[i].plays / maxPlays);
+        const rg = Math.min(1, Math.hypot(mu[i], mv[i]) / 1.25);
+        bth[i] = Math.atan2(mv[i], mu[i]); bph[i] = 0.03 + 0.55 * Math.pow(rg, 0.85); bh[i] = 0.004 + 0.075 * Math.pow(heat(i), 1.5);
       }
       const PHM = 0.8, dphi = Math.sqrt(TAU * (1 - Math.cos(PHM)) / D);
       let i = N, row = 0;
@@ -95,14 +120,14 @@
     const XW = 6.5, Z0 = 0.7, Z1 = 7, CAM = 0.55;
     const ground = (x, u) => 0.16 * Math.sin(x * 0.9 + u * TAU) * Math.sin(u * TAU * 2 + 1) + 0.07 * Math.sin(x * 2.3 - u * TAU * 3);
     {
-      for (let i = 0; i < N; i++) { fx[i] = gx[i] / 1.35 * XW * 0.92; fu[i] = clamp01(gz[i] / 2.7 + 0.5); fh[i] = 0.02 + 0.55 * Math.sqrt(tracks[i].plays / maxPlays); }
+      for (let i = 0; i < N; i++) { fx[i] = mu[i] * XW * 0.9; fu[i] = clamp01(0.5 + mv[i] * 0.46); fh[i] = 0.02 + 0.55 * Math.pow(heat(i), 1.5); }
       const cols = 112, rows = Math.max(1, Math.floor(D / cols));
       for (let k = 0; k < D; k++) { const i = N + k; fx[i] = ((k % cols) + 0.5) / cols * 2 * XW - XW; fu[i] = ((Math.floor(k / cols) % rows) + 0.5) / rows; }
       for (let i = 0; i < M; i++) fg[i] = ground(fx[i], fu[i]);
     }
 
     // The most played songs are marked sites on every big shape.
-    const sites = Array.from({ length: N }, (_, i) => i).sort((p, q) => tracks[q].plays - tracks[p].plays).slice(0, 7).filter((i) => tracks[i].plays > 0);
+    const sites = Array.from({ length: N }, (_, i) => i).sort((p, q) => pl[q] - pl[p]).slice(0, 7).filter((i) => pl[i] > 0);
     const BG = Array.from({ length: 130 }, () => [rnd(), rnd(), 0.5 + rnd() * 0.8, 0.1 + rnd() * 0.3, rnd() * TAU]);
 
     const STEPS = 6, ALEV = 10, styleCache = new Map();
@@ -127,7 +152,7 @@
     // geometry, set by resize()
     let RG = 300, cxG = 0, cyG = 0, ct = 1, st = 0, FG = 1000;
     let WW = 800, cxW = 0, cyW = 0;
-    let RS = 800, cxA = 0, cyA = 0, FA = 2000; const sA = 0.34, cA = Math.sqrt(1 - sA * sA);
+    let RS = 800, cxA = 0, cyA = 0, FA = 2000; const sA = 0.4, cA = Math.sqrt(1 - sA * sA);
     let RB = 1200, cxB = 0, cyB = 0; const TILT = 0.42, sT = Math.sin(TILT), cT = Math.cos(TILT);
     let Yh = 300, FXs = 800, FY = 800, cxC = 0;
     function resize() {
@@ -139,7 +164,7 @@
       ct = Math.cos(tilt); st = Math.sin(tilt);
       RG = Math.min(W * (portrait ? 0.56 : 0.42), H * 0.62) / 0.9; cxG = W * 0.5; cyG = H * 0.5; FG = RG * 3.4;
       WW = Math.min(W * (portrait ? 1.24 : 0.84), 1500); cxW = W / 2; cyW = H * 0.47;
-      RS = portrait ? Math.max(W * 1.2, H * 0.62) : Math.max(W * 0.62, H * 0.8); cxA = W * (portrait ? 0.5 : 0.58); cyA = H * (portrait ? 0.44 : 0.5); FA = RS * 2.6;
+      RS = portrait ? Math.max(W * 1.2, H * 0.62) : Math.max(W * 0.52, H * 0.74); cxA = W * (portrait ? 0.5 : 0.58); cyA = H * (portrait ? 0.44 : 0.5); FA = RS * 2.6;
       RB = portrait ? Math.max(W * 1.5, H * 1.05) : Math.max(W * 0.95, H * 1.45); cxB = W / 2; cyB = H * (portrait ? 0.34 : 0.3) + RB;
       Yh = H * (portrait ? 0.38 : 0.34); FXs = W * (portrait ? 1.15 : 0.62); FY = H * (portrait ? 0.62 : 0.95); cxC = W / 2;
       dirty = true;
@@ -221,7 +246,8 @@
       const sp = star;
       cr = Math.cos(rot); sr = Math.sin(rot);
       // every shape keeps the followed song where it can be seen
-      sysRot = -0.97 - aa[sp] - (still ? 0 : time * 0.012 * aw[sp]) + drag * 0.5;
+      // the followed song is held up and to the right; on a tall screen nearer straight up, so it never leaves the side
+      sysRot = (H > W * 1.15 ? -1.34 : -0.97) - aa[sp] - (still ? 0 : time * 0.012 * aw[sp]) + drag * 0.5;
       {
         // turn the globe so the song sits on the near side, about a quarter of the way down and never off to the edge
         const tall = H > W * 1.15, sq = Math.sin(bph[sp]), sp2 = sq * sT, lim = (tall ? 0.16 : 0.36) * W / RB;
@@ -252,7 +278,7 @@
         const al = wA * wA * dim;
         c.strokeStyle = ink(0.11 * al);
         for (let k = 0; k <= K; k++) {
-          const r = K > 1 ? ringR(k) - band / 2 : (k ? 0.75 : 0.45);
+          const r = edge[k];
           c.beginPath();
           let pen = false;
           for (let j = 0; j <= 160; j++) {
@@ -264,7 +290,7 @@
         c.font = `10.5px ${MONO}`; c.textBaseline = 'middle'; c.textAlign = 'right';
         try { c.letterSpacing = '0.08em'; } catch (e) { /* older browsers draw it unspaced */ }
         for (let k = 0; k < K; k++) {
-          if (!ringPoint(ringR(k), 3.42)) continue;
+          if (!ringPoint(edge[k], TAU / 4)) continue;
           if (oX < 70 || oX > W - 20 || oY < 100 || oY > H - 96 || inKeep(oX, oY)) continue;
           c.fillStyle = ink(0.62 * al); c.fillText(rings[k].toUpperCase(), oX - 12, oY);
           c.fillStyle = ink(0.5 * al); c.fillRect(oX - 7, oY, 7, 1);
@@ -433,7 +459,7 @@
     draw();
 
     return {
-      tracks, count: N, dust: D, rings,
+      tracks, count: N, dust: D, rings, decades: decs.length,
       setWord(w) {
         if (!w || !w.pts.length) return;
         const n = w.pts.length / 2;
@@ -480,12 +506,30 @@
   }
 
   /* ---------------------------------------------------------------- which song to follow */
+  // Plays come from the listening history where it knows more than Navidrome's own count (an imported history does).
+  let heard = null;
+  function playsOf(t) {
+    if (!heard || heard.n !== L.ts.length) {
+      const by = new Map();
+      for (let i = 0; i < L.ti.length; i++) { const x = L.ti[i] >= 0 && db.tracks[L.ti[i]]; if (x) by.set(x, (by.get(x) || 0) + 1); }
+      heard = { n: L.ts.length, by };
+    }
+    return Math.max(t.plays || 0, heard.by.get(t) || 0);
+  }
+  // "This week" ends at the newest listen, which can be later than the library's last build.
+  const weekStart = () => Math.max(S.now, L.ts.length ? L.ts[L.ts.length - 1] : 0) - 7 * DAY;
   function pickStar() {
-    const top = A.topThisWeek();
-    if (top && db.track[top.key]) return { t: db.track[top.key], why: `${top.n} ${top.n === 1 ? 'play' : 'plays'}`, tag: 'Most played this week' };
+    const from = weekStart(), c = new Map();
+    for (let i = L.ts.length - 1; i >= 0 && L.ts[i] > from; i--) {
+      const k = L.ti[i]; if (k < 0 || !db.tracks[k]) continue;
+      const e = c.get(k); if (e) e[0]++; else c.set(k, [1, L.ts[i]]);   // newest first, so [1] is its latest play
+    }
+    let best = -1, bn = 0, bl = 0;
+    for (const [k, [n, at]] of c) if (n > bn || (n === bn && at > bl)) { best = k; bn = n; bl = at; }
+    if (best >= 0) return { t: db.tracks[best], why: `${bn} ${bn === 1 ? 'play' : 'plays'}`, tag: 'Most played this week' };
     for (let i = L.ts.length - 1; i >= 0; i--) if (L.ti[i] >= 0 && db.tracks[L.ti[i]]) return { t: db.tracks[L.ti[i]], why: A.when(L.ts[i]), tag: 'Last played' };
-    let best = db.tracks[0]; for (const t of db.tracks) if (t.plays > best.plays) best = t;
-    return { t: best, why: `${A.fmtN(best.plays)} plays`, tag: 'Most played' };
+    let top = db.tracks[0]; for (const t of db.tracks) if (playsOf(t) > playsOf(top)) top = t;
+    return { t: top, why: `${A.fmtN(playsOf(top))} plays`, tag: 'Most played' };
   }
 
   /* ---------------------------------------------------------------- the log: what the services behind Atlas last did */
@@ -498,16 +542,21 @@
     const fresh = S.albums.filter((a) => a.added > S.now - 30 * DAY).sort((x, y) => y.added - x.added);
     if (fresh.length) {
       p('beets', `${fresh.length} ${fresh.length === 1 ? 'album' : 'albums'} imported in the last 30 days`);
-      fresh.slice(0, 4).reverse().forEach((a) => p('beets', `${stamp(a.added)}  ${a.title} / ${a.artist}`));
+      // an album's import date is kept to the day (UTC), so no time of day is shown for it
+      const day = (ts) => { const d = new Date(ts * 1000); return `${A.MONTHS[d.getUTCMonth()]} ${String(d.getUTCDate()).padStart(2, '0')}`; };
+      fresh.slice(0, 4).reverse().forEach((a) => p('beets', `${day(a.added)}  ${a.title} / ${a.artist}`));
     }
-    const r = S.doctor && S.doctor.run;
-    if (r) {
-      p('doctor', r.finished ? `checked ${A.fmtN(A.live ? r.files || r.checked : r.checked)} ${A.live ? 'songs' : 'albums'} ${A.when(r.finished)}` : 'no nightly check yet');
-      p('doctor', `${A.doc.albumCount()} albums need a fix, next check at ${r.next}`);
+    const D = S.doctor, r = D && D.run;
+    if (D && D.offline) p('doctor', 'not answering');
+    else if (r) {
+      if (r.running) p('doctor', 'checking the library now');
+      p('doctor', r.finished ? `checked ${A.fmtN(A.live ? r.files || r.checked : r.checked)} ${A.live ? 'songs' : 'albums'} ${A.when(r.finished)}` : 'no check finished yet');
+      const n = A.doc.albumCount();
+      p('doctor', `${n} ${n === 1 ? 'album needs' : 'albums need'} a fix${r.next ? `, next check at ${r.next}` : ''}`);
     }
-    p('wishlist', `${A.want.open().length} wanted`);
+    p('wishlist', `${S.wants.length} on the list, ${A.want.open().length} still wanted`);
     if (L.ts.length) p('listens', `${A.fmtN(L.ts.length)} loaded, the first on ${stamp(L.ts[0])} ${new Date(L.ts[0] * 1000).getFullYear()}`);
-    p('render', `${A.fmtN(cos.count)} songs drawn of ${A.fmtN(t.songs)}, ${cos.rings.length} decades`);
+    p('render', `${A.fmtN(cos.count)} songs drawn of ${A.fmtN(t.songs)}, ${cos.decades} ${cos.decades === 1 ? 'decade' : 'decades'}`);
     const tail = [];
     for (let i = L.ts.length - 1; i >= 0 && tail.length < 48; i--) {
       const s = L.ti[i] >= 0 ? db.tracks[L.ti[i]] : L.outside[L.to[i]];
@@ -570,10 +619,10 @@
       let p = 0, introV = A.reduced ? 1 : 0, introDone = A.reduced, openV = 0, tagA = 0, coverBox = null, lastStage = -1, keep = null, countBox = null;
 
       const cos = Cosmos(canvas, {
-        shape, star: pick.t, keep: [pick.t, ...mates(pick.t)], tip: $('.lab__tip'),
+        shape, star: pick.t, keep: [pick.t, ...mates(pick.t)], tip: $('.lab__tip'), plays: playsOf,
         onResize: () => measure(),
         keepOut: () => keep,
-        onPick(tr, i) { pick = { t: tr, why: `${A.fmtN(tr.plays)} ${tr.plays === 1 ? 'play' : 'plays'}`, tag: 'You picked this' }; cos.setStar(i); follow(); say('follow', `${tr.title} / ${tr.artist}`); },
+        onPick(tr, i) { const n = playsOf(tr); pick = { t: tr, why: `${A.fmtN(n)} ${n === 1 ? 'play' : 'plays'}`, tag: 'You picked this' }; cos.setStar(i); follow(); say('follow', `${tr.title} / ${tr.artist}`); },
         onFrame(s) {
           // the tag rides beside the followed song; the cover grows out of the spot the song was at
           tagEl.style.opacity = s.seen ? tagA : 0;
@@ -601,8 +650,8 @@
           <div><dt>Genre</dt><dd><i style="background:${fam[1]}"></i>${esc(fam[0])}</dd></div>
           <div><dt>Year</dt><dd>${tr.year || 'undated'}</dd></div>`;
         // what the listening history says about this one song
-        const ti = db.tracks.indexOf(tr); let n = 0, wk = 0, first = 0, lastTs = 0;
-        for (let i = 0; i < L.ts.length; i++) if (L.ti[i] === ti) { n++; if (!first) first = L.ts[i]; lastTs = L.ts[i]; if (L.ts[i] > S.now - 7 * DAY) wk++; }
+        const ti = db.tracks.indexOf(tr), from = weekStart(); let n = 0, wk = 0, first = 0, lastTs = 0;
+        for (let i = 0; i < L.ts.length; i++) if (L.ti[i] === ti) { n++; if (!first) first = L.ts[i]; lastTs = L.ts[i]; if (L.ts[i] > from) wk++; }
         const day = (ts) => { const d = new Date(ts * 1000); return `${A.MONTHS[d.getMonth()]} ${d.getDate()} ${d.getFullYear()}`; };
         songEl.innerHTML = `<h2 class="lab__h">${esc(tr.title)}</h2>
           <p class="lab__mono"><b>${esc(tr.artist)}</b> <i>/</i> Track ${String(tr.n).padStart(2, '0')} <i>/</i> ${A.dur(tr.len)}${tr.bpm ? ` <i>/</i> ${Math.round(tr.bpm)} bpm` : ''}</p>

@@ -6,6 +6,7 @@ What has to stay true while the drafts are out:
 - lab.js is loaded everywhere the other scripts are (the page, the build's list, the NAS loader's list);
 - #lab, #lab-a, #lab-b and #lab-c reach it, and the plain address still opens the current home;
 - its colours are grey (the songs are the only colour), from black at the top to paper white at the end;
+- the shapes are laid out, and plays counted, in the ways a real library needs (see docs/history/lab1-NOTES.md);
 - it loads nothing from the internet.
 Standard library only.
 """
@@ -72,6 +73,20 @@ check("every colour in the Lab's styles is a grey", not tinted, tinted)
 ink = re.search(r"const INK = \[(\d+), (\d+), (\d+)\], GROUND = '#([0-9A-Fa-f]{6})'", lab)
 check("the canvas ink and ground are greys", bool(ink) and len({ink.group(1), ink.group(2), ink.group(3)}) == 1 and len({ink.group(4)[0:2], ink.group(4)[2:4], ink.group(4)[4:6]}) == 1)
 check("songs keep their genre colours", "const famPal = db.families.map(([, hex]) => hexRgb(hex));" in lab)
+
+print("\n== Holds up with a real library (lab2)")
+# A real sound map is long, thin and bunched up, most songs are recent, and Navidrome's play count is mostly zero.
+check("the big shapes lay songs out by the map's two widest directions, spread out",
+      "const spread = (vals) =>" in lab and "Math.atan2(mv[i], mu[i])" in lab and "fx[i] = mu[i] * XW" in lab
+      and "Math.atan2(gz[i], gx[i])" not in lab)
+check("a busy decade gets a wider band", "inRing.map((r) => Math.sqrt(r.length))" in lab)
+check("plays come from the listening history where it knows more", "plays: playsOf," in lab
+      and "Math.max(t.plays || 0, heard.by.get(t) || 0)" in lab)
+check("sizes and heights go by the logarithm of plays", "Math.log1p(pl[i]) / Math.log1p(maxPlays)" in lab
+      and "tracks[i].plays / maxPlays" not in lab)
+check("the week is counted back from the newest listen, for the pick and for the song's facts",
+      lab.count("from = weekStart()") == 2 and "S.now - 7 * DAY" not in lab)
+check("the log says so when Doctor can't be reached", "if (D && D.offline) p('doctor', 'not answering');" in lab)
 
 print("\n== Nothing from the internet")
 check("lab.js names no outside address", not re.search(r"https?://", lab))
