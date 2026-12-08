@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "dock1",
+  "release": "term1",
   "installed": "2026-12-08",
   "versions": {
     "atlas_server": "0.6.16",
-    "atlas_app": "0.6.32",
+    "atlas_app": "0.6.33",
     "doctor": "2.17.0",
     "inbox": "2.8.4",
     "intake": "2.5"
@@ -19,7 +19,7 @@
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
     "plugins/engtitles.py": "7085810c452c66435726c258dc8ced80efcf13734a1d7b9af036afaaebaf7aa2"
   },
-  "app": "eac1d0bc7ad1f711739a64667fca7155075940ee893228d9cd5b86c0690433eb",
+  "app": "0f94da50d071ce6993405c149bd22011b709c7dfb8eb062f4692f42ca15a1d03",
   "history": [
     {
       "release": "doctor-2.0",
@@ -348,6 +348,14 @@
       "commit": "e0b34f13bcd2293382c09912c72bded8eec69c0c",
       "sha256": "9556102db680638e6b6d74a53f6a6399111ea0fb4fd0cde4a45d3059b3893672",
       "note": "The album's dots land on their rows on Home (they were 22px low) (app 0.6.32)"
+    },
+    {
+      "release": "term1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "ce5d132d2ed4b009a670896204293b0c79003a0c",
+      "sha256": "52a81a1bc71eff93c1d133c41d3112a6b3df575f7ca2b948e17abc39799a0111",
+      "note": "Home: the log is scaled to a phone's width and ends above the wordmark (app 0.6.33)"
     }
   ]
 }
