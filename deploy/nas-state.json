@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "lab3",
+  "release": "lab4",
   "installed": "2026-12-07",
   "versions": {
     "atlas_server": "0.6.16",
-    "atlas_app": "0.6.28",
+    "atlas_app": "0.6.29",
     "doctor": "2.17.0",
     "inbox": "2.8.4",
     "intake": "2.5"
@@ -19,7 +19,7 @@
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
     "plugins/engtitles.py": "7085810c452c66435726c258dc8ced80efcf13734a1d7b9af036afaaebaf7aa2"
   },
-  "app": "03505cf8fe8393abda7f869e6a5b4f93483c04430e799544f846b1e62965c7b2",
+  "app": "c3ac60921268e96b5eb84aae49dd67c68342e512e210dbd91d31408c2ba4f68d",
   "history": [
     {
       "release": "doctor-2.0",
@@ -316,6 +316,14 @@
       "commit": "89bafd6332371f369a181f836e8ea1ce45f20b3b",
       "sha256": "d066b629d4320ed41a2df1476fbd0a778a85c879841ed4ddcdba691ce0558252",
       "note": "The System home as one page at #lab, and a grey draft of the other pages on a switch (bottom right). App 0.6.28."
+    },
+    {
+      "release": "lab4",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "5b83abb5a5f6d1d653c5ee1b78cff1802d3b6bc7",
+      "sha256": "4fd756ca2bbffcdb29016fda005deebbedef566b522dd180a686fcdf7d7c4dba",
+      "note": "New home: the followed song's colour chip no longer shows inverted during the white turn. App 0.6.29."
     }
   ]
 }
