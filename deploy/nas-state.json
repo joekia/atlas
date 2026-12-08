@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "term1",
+  "release": "tag1",
   "installed": "2026-12-08",
   "versions": {
     "atlas_server": "0.6.16",
-    "atlas_app": "0.6.33",
+    "atlas_app": "0.6.34",
     "doctor": "2.17.0",
     "inbox": "2.8.4",
     "intake": "2.5"
@@ -19,7 +19,7 @@
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
     "plugins/engtitles.py": "7085810c452c66435726c258dc8ced80efcf13734a1d7b9af036afaaebaf7aa2"
   },
-  "app": "0f94da50d071ce6993405c149bd22011b709c7dfb8eb062f4692f42ca15a1d03",
+  "app": "a54227f2f4e78b2c58671071f6d76be0b9410c324e1969cdcc21bb7acf91fd95",
   "history": [
     {
       "release": "doctor-2.0",
@@ -356,6 +356,14 @@
       "commit": "ce5d132d2ed4b009a670896204293b0c79003a0c",
       "sha256": "52a81a1bc71eff93c1d133c41d3112a6b3df575f7ca2b948e17abc39799a0111",
       "note": "Home: the log is scaled to a phone's width and ends above the wordmark (app 0.6.33)"
+    },
+    {
+      "release": "tag1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "f65fdb20e2257b1c2de4a37d19d521cc421d5512",
+      "sha256": "6e6e032a12999ce8297e45c981cd994525e24dbaea499c8e231c1edf981808a3",
+      "note": "Home: the followed song's tag stays off the headline and the count (app 0.6.34)"
     }
   ]
 }
