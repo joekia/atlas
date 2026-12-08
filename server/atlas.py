@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.15"
+VERSION = "0.6.16"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -177,6 +177,63 @@ def fold(name):
 
 def hid(prefix, s):
     return prefix + hashlib.sha1(s.encode("utf-8")).hexdigest()[:16]
+
+
+def multi_raw(v):
+    """A beets multi-value field as its list, keeping empty entries so a sort-name list lines up with its names."""
+    s = text(v)
+    if not s.strip():
+        return []
+    return [p.strip().strip("\\").strip() for p in re.split(r"\\?\u2400", s)]
+
+
+def foreign(s):
+    """A letter that isn't Latin: 草東沒有派對, Молчат Дома. Symbols and digits don't count."""
+    return any(ch.isalpha() and not unicodedata.name(ch, "").startswith("LATIN") for ch in text(s))
+
+
+def english_name(name, sort):
+    """An artist's English name (0.6.16): their sort name, when the name isn't in Latin letters and the sort name is.
+    MusicBrainz writes people's as "Kitadani, Mitsuhiro"; that reads as "Mitsuhiro Kitadani"."""
+    sort = text(sort).strip()
+    if not sort or not foreign(name) or foreign(sort) or fold(sort) == fold(name):
+        return ""
+    parts = sort.split(", ")
+    if len(parts) == 2 and parts[0].strip() and parts[1].strip() and "," not in parts[1]:
+        sort = parts[1].strip() + " " + parts[0].strip()
+    return sort
+
+
+SORT_LEVELS = (("artist", "artist_sort", "mb_artistid", "artists", "artists_sort", "mb_artistids"),
+               ("albumartist", "albumartist_sort", "mb_albumartistid", "albumartists", "albumartists_sort",
+                "mb_albumartistids"))
+
+
+def artist_english_names(rows, artists, name_mbid):
+    """{artist id: English name} from beets rows (items and albums): each artist's most used sort name, which
+    MusicBrainz fills and Atlas's English-name field sets, counted per artist the way _build groups the credits."""
+    seen = defaultdict(Counter)
+    for row in rows:
+        for f_one, f_sort, f_id, f_names, f_sorts, f_ids in SORT_LEVELS:
+            names, sorts, ids = multi_raw(row.get(f_names)), multi_raw(row.get(f_sorts)), multi_raw(row.get(f_ids))
+            pairs = []
+            if names and len(sorts) == len(names):
+                pairs += [(n, sorts[k], ids[k] if len(ids) == len(names) else "", False) for k, n in enumerate(names)]
+            if text(row.get(f_one)).strip():
+                pairs.append((text(row.get(f_one)).strip(), text(row.get(f_sort)), text(row.get(f_id)), True))
+            for n, srt, i, single in pairs:
+                if not srt.strip() or not n:
+                    continue
+                mbid = i.lower() if is_uuid(i) and i.lower() != VA_MBID else name_mbid.get(fold(n))
+                aid = mbid or hid("x", fold(n))
+                # a single field like "A feat. B" carries A's id: only a credit with the artist's own name counts
+                if aid in artists and (not single or fold(n) == fold(artists[aid]["name"])):
+                    seen[aid][srt.strip()] += 1
+    out = {}
+    for aid, ar in artists.items():
+        top = seen[aid].most_common(1)
+        out[aid] = english_name(ar["name"], top[0][0]) if top else ""
+    return out
 
 
 def is_uuid(s):
@@ -790,7 +847,8 @@ def build_lib():
                        a.get("fmt") or "", a.get("cover"), a.get("mb") or "", credits, a.get("accent") or "",
                        a.get("type") or "", a.get("nd") or ""])
     artist_ids = {r[0] for r in idx["artists"]}
-    artists = [[r[0], r[1], r[4], r[2], r[6], r[5], own.get(r[0], [])] for r in idx["artists"]]
+    artists = [[r[0], r[1], r[4], r[2], r[6], r[5], own.get(r[0], []), r[7] if len(r) > 7 else ""]
+               for r in idx["artists"]]                     # 0.6.16: then the English name
     people = []
     for r in idx["people"]:
         x = pacc.get(r[0])
@@ -2999,6 +3057,10 @@ def _build():
         first = tracks[a["tracks"][0]]["path"] if a["tracks"] else ""
         a["cover"], a["accent"] = thumb(find_cover(a["_raw"], first), a["key"], cache)
 
+    # ---- artists' English names (0.6.16): their sort names (plugins/engtitles.py)
+    for aid, en in artist_english_names(list(items_raw.values()) + list(albums_raw.values()), artists, name_mbid).items():
+        artists[aid]["en"] = en
+
     # ---- wishlist
     set_status(step="Wishlist")
     wish, check = read_wishlist()
@@ -3124,7 +3186,8 @@ def _build():
                 ppl.append([pid, p["name"], p["roles"].most_common(1)[0][0], c, sorted(ar["palb"].get(pid, ()))[:12],
                             p.get("photo")])
         write_json(out, "artist/%s.json" % ar["id"], {
-            "id": ar["id"], "name": ar["name"], "mb": ar["mb"], "picture": picture, "fam": ar["fam"],
+            "id": ar["id"], "name": ar["name"], "en": ar.get("en") or "", "mb": ar["mb"], "picture": picture,
+            "fam": ar["fam"],
             "photo": ar.get("photo"), "photoBy": ar.get("photoBy"),
             "tracks": len(ar["tracks"]), "plays": ar["plays"],
             "genres": ar["genres"].most_common(8), "albums": [album_row(k) for k in own],
@@ -3135,7 +3198,8 @@ def _build():
             "wish": ({"verified": wish_entry["verified"], "owned": wish_entry["owned"],
                       "songs": [{k: s[k] for k in ("rank", "title", "album", "owned", "dz", "link", "cover")}
                                 for s in wish_entry["songs"]]} if wish_entry else None)})
-        artist_list.append([ar["id"], ar["name"], len(ar["tracks"]), len(own), ar["fam"], picture, ar["plays"]])
+        artist_list.append([ar["id"], ar["name"], len(ar["tracks"]), len(own), ar["fam"], picture, ar["plays"],
+                            ar.get("en") or ""])            # 0.6.16: the English name
 
     # person pages
     people_list = []

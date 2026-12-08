@@ -452,7 +452,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.16.1"
+DOCTOR_VERSION = "2.17.0"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1517,6 +1517,36 @@ def album_english(aid, english=None, tracks=None):
     return msg, after
 
 
+def artist_english(name, mbid=None, english=None):
+    """Atlas's English name for an artist (2.17): their sort name, which beets writes on every album and song that
+    credits them and which Navidrome searches, so Narjo and Feishin find the artist by it. The artist's name, the
+    folders and the plays stay as they are. mbid: Atlas's id for an artist that has a MusicBrainz id. Returns
+    (message, {"name", "english"} or None)."""
+    name = re.sub(r"\s+", " ", str(name or "")).strip()
+    if not name:
+        return "Couldn't save the English name: Atlas didn't say which artist.", None
+    if english is None:                 # never read a missing field as "take it off"
+        return "Couldn't save the English name: Atlas didn't send one.", None
+    mbid = str(mbid or "").strip().lower()
+    if mbid and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", mbid):
+        mbid = ""                       # Atlas's own id for an artist without one
+    args = ["artist", f"--english={english}"] + ([f"--mbid={mbid}"] if mbid else []) + ["--", name]
+    out = inbox.helper(args, 600)
+    if not out.get("ok"):
+        return f"Couldn't save the English name: {out.get('error') or 'beets stopped without an answer.'}", None
+    after = {"name": name, "english": out.get("after") or "", "before": out.get("before") or ""}
+    if not out.get("changed"):
+        return "Nothing to change.", after
+    nd_rescan_async()
+    atlas_rebuild()
+    msg = ("English name saved. Narjo and Feishin find the artist by it after Navidrome's rescan." if after["english"]
+           else "English name taken off.")
+    n = int(out.get("n_unwritten") or 0)
+    if n:
+        msg += f" beets couldn't write it into {n} file{'s' if n != 1 else ''}, so other apps won't find it there."
+    return msg, after
+
+
 def atlas_rebuild():
     """Ask Atlas to rebuild now rather than when it next notices beets changed. Best effort, in the background."""
     def go():
@@ -2226,6 +2256,8 @@ def do_action(f):
         return album_rename(int(f.get("aid") or 0), f.get("title"), f.get("disambig"))[0]
     if op == "album_english":
         return album_english(int(f.get("aid") or 0), f.get("english"), f.get("tracks"))[0]
+    if op == "artist_english":
+        return artist_english(f.get("name"), f.get("mbid"), f.get("english"))[0]
     if op == "nd_rescan":
         if not nd_on():
             return "Navidrome login isn't set up."
@@ -3370,6 +3402,9 @@ class Handler(BaseHTTPRequestHandler):
                 elif op == "album_english":
                     msg, after = album_english(int(f.get("aid") or 0), f.get("english"), api_tracks(body.get("tracks")))
                     extra = {"album": after} if after else {}
+                elif op == "artist_english":
+                    msg, after = artist_english(f.get("name"), f.get("mbid"), f.get("english"))
+                    extra = {"artist": after} if after else {}
                 else:
                     msg = do_action(f)
             if isinstance(msg, tuple):

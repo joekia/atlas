@@ -69,6 +69,12 @@ print("Doctor's API hands the object over")
 src = open(DOC, encoding="utf-8").read()
 check("the album_english branch reads tracks from the JSON body",
       re.search(r'album_english\(int\(f\.get\("aid"\) or 0\), f\.get\("english"\), api_tracks\(body\.get\("tracks"\)\)\)', src) is not None)
+api = src[src.index("    def api_post(self):"):src.index("    def do_POST(self):")]
+check("the artist_english branch (2.17) hands Atlas the name back as 'artist'",
+      re.search(r'msg, after = artist_english\(f\.get\("name"\), f\.get\("mbid"\), f\.get\("english"\)\)\n\s+extra = \{"artist": after\}', api) is not None)
+fn = src[src.index("def artist_english("):src.index("def atlas_rebuild(")]
+check("a missing English name is refused, never read as 'take it off'", "if english is None:" in fn and "Couldn't" in fn)
+check("the artist's name goes after --, so a name starting with a dash is a name", '+ ["--", name]' in fn)
 
 print()
 print("%d passed, %d failed" % (len(PASSED), len(FAILED)))

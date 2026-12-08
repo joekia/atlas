@@ -69,6 +69,39 @@ check("GET /api/lib: column 16 is the album's English name", rows["a2"][16] == "
 check("GET /api/lib: a song's English name is its column 11", [len(r) for r in built["tracks"]] == [12, 12]
       and trows["t1"][11] == "Grisly Me" and trows["t2"][11] == "", built["tracks"])
 
+print("Artists' English names (0.6.16)")
+check("GET /api/lib: an artist row from before 0.6.16 gets an empty English name", built["artists"][0][7:] == [""], built["artists"])
+json.dump({"albums": [["a1", "醜奴兒", "草東沒有派對", "ar1"]], "artists": [["ar1", "草東沒有派對", 0, 0, 1, None, 0, "No Party For Cao Dong"]],
+           "people": [], "families": []}, open(os.path.join(atlas.DATA_DIR, "index.json"), "w"))
+check("GET /api/lib: column 7 is the artist's English name", atlas.build_lib()["artists"][0][7] == "No Party For Cao Dong")
+en = atlas.english_name
+check("a sort name is the English name of a foreign name", en("草東沒有派對", "No Party For Cao Dong") == "No Party For Cao Dong"
+      and en("ミフメイ", "mifumei") == "mifumei")
+check("MusicBrainz's 'Last, First' reads the right way round", en("北谷光浩", "Kitadani, Mitsuhiro") == "Mitsuhiro Kitadani"
+      and en("عمر سليمان", "Souleyman, Omar") == "Omar Souleyman")
+check("a Latin name has none, whatever its sort name", en("Weezer", "Weezer, The") == "" and en("Kendrick Lamar", "Lamar, Kendrick") == "")
+check("a sort name in the same script, or the name itself, isn't one", en("Молчат Дома", "Молчат Дома") == ""
+      and en("宇多田ヒカル", "うただひかる") == "" and en("上山", "") == "")
+SEP = "\\␀"
+X = "11111111-1111-4111-8111-111111111111"
+arts = {X: {"name": "草東沒有派對"}, atlas.hid("x", atlas.fold("上山")): {"name": "上山"},
+        atlas.hid("x", atlas.fold("досвидошь")): {"name": "досвидошь"}, atlas.hid("x", atlas.fold("某人")): {"name": "某人"}}
+rows = [
+    {"artist": "草東沒有派對", "artist_sort": "No Party For Cao Dong", "mb_artistid": X},
+    {"artist": "草東", "artists": "草東", "artists_sort": "NPFCD", "mb_artistids": X},
+] + [{"artist": "草東沒有派對 feat. 某人", "artist_sort": "Joined, Credit", "mb_artistid": X}] * 3 + [
+    {"artist": "草東沒有派對", "artist_sort": "No Party For Cao Dong", "mb_artistid": X},
+    {"albumartist": "上山", "albumartist_sort": "", "albumartists": "上山", "albumartists_sort": ""},
+    {"artist": "досвидошь, 某人", "artists": "досвидошь" + SEP + "某人", "artists_sort": "dosvidosh" + SEP},
+    {"artist": "досвидошь", "artist_sort": ""},
+]
+names = atlas.artist_english_names(rows, arts, {})
+check("names per artist: the most used sort name, a joined credit's left out", names[X] == "No Party For Cao Dong", names)
+check("names per artist: an empty entry in a list keeps the list lined up", names[atlas.hid("x", atlas.fold("досвидошь"))] == "dosvidosh"
+      and names[atlas.hid("x", atlas.fold("某人"))] == "", names)
+check("names per artist: none set, none shown", names[atlas.hid("x", atlas.fold("上山"))] == "", names)
+check("multi_raw keeps empty entries", atlas.multi_raw("a" + SEP + SEP + "b") == ["a", "", "b"] and atlas.multi_raw("") == [])
+
 print("The library and the listens, apart")
 LIS = {"ts": [1700000000, 1700000060, 1700000060, 1700009000], "ti": [0, -1, 1, 0], "to": [-1, 0, -1, -1],
        "outside": [["Peach Scone", "Hobo Johnson", "Peach Scone"]]}

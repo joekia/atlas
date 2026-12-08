@@ -121,5 +121,12 @@ the normal way from then on.
   musicbrainz plugin, takes any Latin-script pseudo-release (romaji too), and skips ones with no script set. Not
   `import.languages: en` either: it swaps artist names for English aliases on import, which renames folders.
   An English name on an album without a MusicBrainz ID changes its Navidrome ID (albumversion is in PID.Album).
+- Artists' English names (Joey, Dec 7): the artist's sort name (artist_sort, artists_sort, albumartist_sort,
+  albumartists_sort), never the artist tag (beets would move folders, Navidrome would make a new artist, scrobbles
+  would stop matching). Navidrome searches sort names, so Narjo and Feishin find 草東沒有派對 by "No Party"; it has no
+  setting to show them in brackets. MusicBrainz fills most; Atlas's English-name button on an artist's page sets the
+  rest (`atlas_beets.py artist`). Atlas shows "Last, First" sort names as "First Last". engtitles carries a name over
+  to a new album by the same artist on import, never when two artists share the name. A MusicBrainz retag puts
+  MusicBrainz's spelling back on that album. Don't turn on Navidrome's PreferSortTags without asking Joey.
 - The wishlist follows a download after deepcrate by reading Doctor's `intake.json` and `inbox/history.json` and
   looking in `/music/review` (all read-only from Atlas). Change those formats and `dc_follow` has to follow.

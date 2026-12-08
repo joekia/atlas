@@ -8,7 +8,7 @@
               disambiguation (beets' albumdisambig, Atlas 0.6.13)]
      tracks  [key, title, albumKey, artistId (null = the album's), artist (null = the album's), n, seconds, plays, bpm,
               disc, [x, y, z] or null (no spot on the sound map yet)]
-     artists [id, name, fam, songs, plays, picture, own album keys]
+     artists [id, name, fam, songs, plays, picture, own album keys, English name]
      people  [id, name, {role: songs}, album keys, songs, {artistId: songs}, artistId (same person), top role, family, photo]
      listensN how many listens GET api/listens has
    GET api/listens: {dt[] (gaps between timestamps: add them up), ti[] (index into tracks or -1), to[] (index into
@@ -64,7 +64,7 @@
         len: r[6] || 0, fam: a.fam, plays: r[7] || 0, bpm: r[8] || 0, year: a.year, disc: r[9] || 1, g, en: r[11] || '' };
       tracks.push(t); a.tracks.push(t.key); a.plays += t.plays; a.len += t.len;
     }
-    const artists = lib.artists.map((r) => ({ id: r[0], name: r[1], fam: r[2] ?? 8, tracks: r[3] || 0, plays: r[4] || 0, picture: r[5], albums: (r[6] || []).filter((k) => byAlbum[k]) }));
+    const artists = lib.artists.map((r) => ({ id: r[0], name: r[1], fam: r[2] ?? 8, tracks: r[3] || 0, plays: r[4] || 0, picture: r[5], albums: (r[6] || []).filter((k) => byAlbum[k]), en: r[7] || '' }));
     const haveArtist = new Set(artists.map((a) => a.id));
     for (const a of albums) if (!haveArtist.has(a.artistId)) { haveArtist.add(a.artistId); artists.push({ id: a.artistId, name: a.artist, fam: a.fam, tracks: a.tracks.length, plays: a.plays, albums: [a.key] }); }
     const people = lib.people.map((r) => {

@@ -92,7 +92,7 @@
       q.addEventListener('input', () => {
         const f = A.fold(q.value.trim());
         if (!f) { sky.setFilter(null); sub.textContent = allLine(); lastMatch = null; return; }
-        const m = (t) => { const al = db.album[t.album]; return A.fold(t.title + ' ' + t.artist + ' ' + al.title + ' ' + (t.en || '') + ' ' + (al.en || '')).includes(f); };
+        const m = (t) => { const al = db.album[t.album]; return A.fold(t.title + ' ' + t.artist + ' ' + al.title + ' ' + (t.en || '') + ' ' + (al.en || '') + ' ' + (db.artist[t.artistId]?.en || '')).includes(f); };
         sky.setFilter(m); lastMatch = m;
         const n = db.tracks.filter(m).length;
         sub.textContent = n ? `${plural(n, 'song')} match “${q.value.trim()}”. Press Enter to fly there.` : `Nothing matches “${q.value.trim()}”`;
@@ -126,7 +126,7 @@
       let first = true;
       const paint = () => {
         const f = A.fold(lib.q.trim());
-        let list = db.albums.filter((a) => (lib.fam < 0 || a.fam === lib.fam) && (!f || A.fold(a.title + ' ' + a.artist + ' ' + (a.en || '')).includes(f)));
+        let list = db.albums.filter((a) => (lib.fam < 0 || a.fam === lib.fam) && (!f || A.fold(a.title + ' ' + a.artist + ' ' + (a.en || '') + ' ' + (db.artist[a.artistId]?.en || '')).includes(f)));
         const by = { added: (a, b) => b.added - a.added, artist: (a, b) => a.artist.localeCompare(b.artist) || a.year - b.year, title: (a, b) => a.title.localeCompare(b.title), year: (a, b) => b.year - a.year, plays: (a, b) => b.plays - a.plays }[lib.sort];
         list = list.sort(by);
         count.textContent = list.length === db.albums.length ? '' : list.length ? `${plural(list.length, 'album')}` : '';
@@ -352,8 +352,8 @@
       const listEl = main.querySelector('#plist');
       const paint = () => {
         const f = A.fold(ppl.q.trim());
-        const list = db.whoList.filter((w) => (ppl.role === 'all' || (ppl.role === 'artist' ? w.kind !== 'person' : w.family === ppl.role || (w.creditRoles && Object.keys(w.creditRoles).some((r) => S.ROLE_FAMILY[r] === ppl.role)))) && (!f || A.fold(w.name).includes(f)));
-        paged(listEl, list, (w) => `<li><a class="prow" href="#person-${w.id}">${A.face(w)}<div><b>${esc(w.name)}</b><span>${esc(roleLine(w))}</span><span>${plural(w.tracks, 'song')}</span></div></a></li>`, `<li class="empty" style="grid-column:1/-1"><b>Nobody by that name</b><span>The credits come from MusicBrainz when an album is imported.</span></li>`);
+        const list = db.whoList.filter((w) => (ppl.role === 'all' || (ppl.role === 'artist' ? w.kind !== 'person' : w.family === ppl.role || (w.creditRoles && Object.keys(w.creditRoles).some((r) => S.ROLE_FAMILY[r] === ppl.role)))) && (!f || A.fold(w.name + ' ' + (w.en || '')).includes(f)));
+        paged(listEl, list, (w) => `<li><a class="prow" href="#person-${w.id}">${A.face(w)}<div><b>${esc(w.name)}</b>${w.en ? `<span class="prow__en" lang="en">${esc(w.en)}</span>` : ''}<span>${esc(roleLine(w))}</span><span>${plural(w.tracks, 'song')}</span></div></a></li>`, `<li class="empty" style="grid-column:1/-1"><b>Nobody by that name</b><span>The credits come from MusicBrainz when an album is imported.</span></li>`);
       };
       paint();
       main.querySelector('#pplQ').addEventListener('input', (e) => { ppl.q = e.target.value; paint(); });
@@ -369,22 +369,90 @@
     render(main, r) {
       const w = db.who[r.params[0]];
       if (!w) { main.innerHTML = `<div class="page wrap"><div class="empty"><b>Nobody here</b><a class="btn" href="#people">Back to people</a></div></div>`; return; }
-      const albums = w.albums.map((k) => db.album[k]).sort((a, b) => a.year - b.year);
-      const plays = albums.reduce((s, a) => s + a.plays, 0);
-      const nb = db.neighbours(w.id);
-      const roleOn = (a) => (a.artistId === w.id ? String(a.year) : `${a.credits.filter(([n]) => n === w.name).map(([, role]) => role).join(', ') || 'Credited'} · ${esc(a.artist)}`);
-      const topSongs = w.kind !== 'person' ? db.tracks.filter((t) => t.artistId === w.id).sort((a, b) => b.plays - a.plays).slice(0, 5) : [];
-      const maxP = Math.max(1, ...topSongs.map((t) => t.plays));
-      main.innerHTML = `<div class="page wrap">
-        <div class="phero">${A.face(w)}<div>${A.hour()}<h1>${esc(w.name)}</h1><p class="phero__roles">${esc(roleLine(w))}</p>
-          <div class="nums"><div><b>${albums.length}</b><span>${albums.length === 1 ? 'album' : 'albums'}</span></div><div><b>${A.fmtN(w.tracks)}</b><span>songs</span></div><div><b>${A.fmtN(plays)}</b><span>plays of those albums</span></div><div><b>${nb.length}</b><span>${nb.length === 1 ? 'person' : 'people'} they worked with</span></div></div>
-          <div class="acts"><a class="btn" href="#connections-${w.id}">${SVG.orbit} See their connections</a>${w.kind !== 'person' ? `<a class="btn btn--soft" href="#explore-${w.id}">${SVG.map} Find on the map</a>` : ''}</div></div></div>
-        ${topSongs.length ? `<section class="sec"><div class="sec__head"><h2>Most played</h2></div><ol class="bars" role="list">${topSongs.map((t, i) => `<li><span class="bars__n">${i + 1}</span><a class="bars__b" href="#album-${t.album}" style="--w:${(t.plays / maxP) * 100}%;--c:${db.fam(t.fam)[1]}">${A.coverImg(db.album[t.album])}<span>${esc(t.title)} <small>· ${esc(db.album[t.album].title)}</small></span></a><span class="bars__v">${t.plays}</span></li>`).join('')}</ol></section>` : ''}
-        <section class="sec"><div class="sec__head"><h2>Records</h2><p>${plural(albums.length, 'album')} in the library.</p></div><div class="agrid">${albums.map((a) => acard(a, roleOn(a))).join('')}</div></section>
-        ${nb.length ? `<section class="sec"><div class="sec__head"><h2>Worked with</h2><p>Sorted by songs made together.</p></div><div class="withlist">${nb.slice(0, 24).map((n) => { const o = db.who[n.id]; return `<a class="credit" href="#person-${o.id}">${A.face(o)}<span><b>${esc(o.name)}</b><span>${plural(n.w, 'song')} together</span></span></a>`; }).join('')}</div></section>` : ''}
-      </div>`;
+      // 0.6.25: an artist whose name isn't in Latin letters (or that has an English name) gets an English-name button
+      const canEn = w.kind !== 'person' && (foreign(w.name) || !!w.en);
+      const paint = () => {
+        const fb = main.contains(document.activeElement) && document.activeElement.hasAttribute('data-en');
+        const albums = w.albums.map((k) => db.album[k]).sort((a, b) => a.year - b.year);
+        const plays = albums.reduce((s, a) => s + a.plays, 0);
+        const nb = db.neighbours(w.id);
+        const roleOn = (a) => (a.artistId === w.id ? String(a.year) : `${a.credits.filter(([n]) => n === w.name).map(([, role]) => role).join(', ') || 'Credited'} · ${esc(a.artist)}`);
+        const topSongs = w.kind !== 'person' ? db.tracks.filter((t) => t.artistId === w.id).sort((a, b) => b.plays - a.plays).slice(0, 5) : [];
+        const maxP = Math.max(1, ...topSongs.map((t) => t.plays));
+        main.innerHTML = `<div class="page wrap">
+          <div class="phero">${A.face(w)}<div>${A.hour()}<h1>${esc(w.name)}</h1>${w.en ? `<p class="phero__en" lang="en">${esc(w.en)}</p>` : ''}<p class="phero__roles">${esc(roleLine(w))}</p>
+            <div class="nums"><div><b>${albums.length}</b><span>${albums.length === 1 ? 'album' : 'albums'}</span></div><div><b>${A.fmtN(w.tracks)}</b><span>songs</span></div><div><b>${A.fmtN(plays)}</b><span>plays of those albums</span></div><div><b>${nb.length}</b><span>${nb.length === 1 ? 'person' : 'people'} they worked with</span></div></div>
+            <div class="acts"><a class="btn" href="#connections-${w.id}">${SVG.orbit} See their connections</a>${w.kind !== 'person' ? `<a class="btn btn--soft" href="#explore-${w.id}">${SVG.map} Find on the map</a>` : ''}${canEn ? `<button class="btn btn--soft" type="button" data-en>${SVG.pen} English name</button>` : ''}</div></div></div>
+          ${topSongs.length ? `<section class="sec"><div class="sec__head"><h2>Most played</h2></div><ol class="bars" role="list">${topSongs.map((t, i) => `<li><span class="bars__n">${i + 1}</span><a class="bars__b" href="#album-${t.album}" style="--w:${(t.plays / maxP) * 100}%;--c:${db.fam(t.fam)[1]}">${A.coverImg(db.album[t.album])}<span>${esc(t.title)} <small>· ${esc(db.album[t.album].title)}</small></span></a><span class="bars__v">${t.plays}</span></li>`).join('')}</ol></section>` : ''}
+          <section class="sec"><div class="sec__head"><h2>Records</h2><p>${plural(albums.length, 'album')} in the library.</p></div><div class="agrid">${albums.map((a) => acard(a, roleOn(a))).join('')}</div></section>
+          ${nb.length ? `<section class="sec"><div class="sec__head"><h2>Worked with</h2><p>Sorted by songs made together.</p></div><div class="withlist">${nb.slice(0, 24).map((n) => { const o = db.who[n.id]; return `<a class="credit" href="#person-${o.id}">${A.face(o)}<span><b>${esc(o.name)}</b><span>${plural(n.w, 'song')} together</span></span></a>`; }).join('')}</div></section>` : ''}
+        </div>`;
+        if (canEn) main.querySelector('[data-en]').onclick = () => englishArtist(w);
+        if (fb) main.querySelector('[data-en]')?.focus({ preventScroll: true });
+      };
+      paint();
+      const off = A.on('artist', (id) => { if (id === w.id) { document.title = `${w.name} · Atlas`; paint(); } });
+      return off;
     },
   };
+
+  /* An artist's English name (0.6.25): their sort name, which MusicBrainz already gives most artists and Navidrome
+     searches, so Narjo and Feishin find 草東沒有派對 by "No Party". Doctor's artist_english has beets write it on every
+     album and song that credits them. The artist's name, the folders and the plays stay as they are. The page shows
+     it the way the server does (english_name in server/atlas.py): "Kitadani, Mitsuhiro" reads "Mitsuhiro Kitadani". */
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  const enName = (name, sort) => {
+    let v = oneLine(sort);
+    if (!v || !foreign(name) || foreign(v) || A.fold(v) === A.fold(name)) return '';
+    const parts = v.split(', ');
+    if (parts.length === 2 && parts[0].trim() && parts[1].trim() && !parts[1].includes(',')) v = `${parts[1].trim()} ${parts[0].trim()}`;
+    return v;
+  };
+  function englishArtist(w) {
+    const was = w.en || '', mb = UUID_RE.test(w.id);
+    const s = A.sheet(`<form class="form" id="aen" novalidate>
+        <div><h2>English name</h2><p class="muted">For ${esc(w.name)}. Narjo and Feishin find the artist when you search for it. The artist’s name, folders and plays stay as they are.</p></div>
+        <div><label class="label" for="aenE">English name</label><div class="field"><input id="aenE" name="en" type="text" maxlength="300" autocomplete="off" lang="en" enterkeyhint="done" placeholder="For example: No Party For Cao Dong" aria-describedby="aenHint" value="${esc(was)}"></div>
+          <p class="form__hint small muted" id="aenHint">beets saves it as the artist’s sort name in every song’s tags. Leave it empty to take it off.</p></div>
+        ${mb ? '<p class="form__note small"><b>From MusicBrainz.</b> Retagging one of their albums from MusicBrainz in Doctor puts MusicBrainz’s spelling back on that album.</p>' : ''}
+        <p class="form__err small" role="alert" hidden></p>
+        <div class="row"><button class="btn btn--accent btn--lg" type="submit" id="aenGo" disabled>Save</button><button class="btn btn--quiet" type="button" data-close>Cancel</button></div>
+      </form>`, { theme: 'sunrise', label: 'English name' });
+    const form = s.root.querySelector('#aen'), e = form.elements.en, go = form.querySelector('#aenGo'), err = form.querySelector('.form__err');
+    const check = () => { const v = oneLine(e.value); go.disabled = v === was; return v; };
+    form.oninput = () => { err.hidden = true; check(); };
+    setTimeout(() => { e.focus(); e.select(); }, 120);
+    const busy = (on) => { e.disabled = on; go.textContent = on ? 'Saving…' : 'Save'; on ? form.setAttribute('aria-busy', 'true') : form.removeAttribute('aria-busy'); };
+    form.onsubmit = (ev) => {
+      ev.preventDefault();
+      const v = check();
+      if (go.disabled) return;
+      busy(true); go.disabled = true;
+      setArtistEnglish(w, v).then((j) => {
+        s.close();
+        setTimeout(() => document.querySelector('.phero [data-en]')?.focus({ preventScroll: true }), A.reduced ? 60 : 450);
+        const before = j.artist ? j.artist.before || '' : was;
+        const undo = () => setArtistEnglish(w, before).then(() => A.toast(before ? 'English name put back.' : 'English name taken off.'), (er) => A.fail(er, 'Couldn’t undo that'));
+        if (j.msg === 'Nothing to change.') A.toast(j.msg); else A.toast(j.msg || 'English name saved.', { label: 'Undo', run: undo });
+      }, (er) => {
+        busy(false); check();
+        err.textContent = A.api.errText(er); err.hidden = false;
+        e.focus();
+      });
+    };
+  }
+  // Doctor answers with the name as beets now has it; the page, search and lists show it at once
+  function setArtistEnglish(w, en) {
+    const body = { name: db.artist[w.id]?.name || w.name, english: en };
+    if (UUID_RE.test(w.id)) body.mbid = w.id;
+    return A.api.doctor('artist_english', body).then((j) => {
+      const v = enName(w.name, j.artist ? j.artist.english : en);
+      w.en = v;
+      if (db.artist[w.id]) db.artist[w.id].en = v;
+      A.emit('artist', w.id);
+      return j;
+    });
+  }
 
   /* ---------------------------------------------------------------- Wishlist (night) */
   A.pages.wishlist = {

@@ -16,6 +16,10 @@ English name field per album and per song, which writes the same tags through be
 
 On import: an album whose title or song titles aren't in Latin letters gets its English names, when MusicBrainz has
 them. A name already set is never replaced, and a MusicBrainz hiccup never stops an import.
+
+Artists: their English name is their sort name (ARTISTSORT and friends), which MusicBrainz already gives most of them
+and Navidrome searches; Atlas's English-name field on an artist's page sets it for the rest. On import, a new album by
+an artist the library already has one for gets the same one where it has none (fill_artist_sorts).
 By hand:
   beet engtitles -p QUERY   preview only
   beet engtitles QUERY      fill in what's missing and write the tags
@@ -180,6 +184,178 @@ def apply(album, changes):
     return list(touched.values())
 
 
+# ---------------------------------------------------------------- artists' English names
+# An artist's English name lives in their sort name (ARTISTSORT / ALBUMARTISTSORT and the multi-value ARTISTS_SORT /
+# ALBUMARTISTS_SORT), which beets fills from MusicBrainz: 草東沒有派對 -> "No Party For Cao Dong". Navidrome searches
+# it, so Narjo and Feishin find the artist by it, and it isn't in beets' path format, so nothing moves. The name
+# itself never changes. Atlas's English-name field on an artist's page sets it (atlas_beets.py artist), and a new
+# album by an artist the library already has one for gets the same one (fill_artist_sorts, on import).
+
+LEVELS = {False: ("artist", "artist_sort", "mb_artistid", "artists", "artists_sort", "mb_artistids"),
+          True: ("albumartist", "albumartist_sort", "mb_albumartistid", "albumartists", "albumartists_sort",
+                 "mb_albumartistids")}
+SORT_FIELDS = ("artist_sort", "artists_sort", "albumartist_sort", "albumartists_sort")
+
+
+def fold(s):
+    """Atlas's fold: one artist whatever the case, accents or punctuation."""
+    s0 = s or ""
+    s = unicodedata.normalize("NFKD", s0)
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower().replace("&", "and")
+    s = re.sub(r"[\W_]+", "", s)
+    return s or s0.strip().lower()
+
+
+def _uuid(v):
+    v = (v or "").strip().lower() if isinstance(v, str) else ""
+    return v if UUID.match(v) else ""
+
+
+def _list(obj, key):
+    v = obj.get(key)
+    return [x or "" for x in v] if isinstance(v, (list, tuple)) else []
+
+
+def credits(obj, album=False):
+    """(name, sort name, id) for each artist an item (album=False: its track artists) or album credits, the
+    multi-value list first, then the single field."""
+    f_name, f_sort, f_id, f_names, f_sorts, f_ids = LEVELS[album]
+    names, sorts, ids = _list(obj, f_names), _list(obj, f_sorts), _list(obj, f_ids)
+    out = []
+    if names:
+        for k, n in enumerate(names):
+            out.append((n, sorts[k] if len(sorts) == len(names) else "", ids[k] if len(ids) == len(names) else ""))
+    if obj.get(f_name):
+        out.append((obj.get(f_name) or "", obj.get(f_sort) or "", obj.get(f_id) or ""))
+    return out
+
+
+def _credit(n, i, name, mbid):
+    """Is the credit (name n, id i) the artist `name`? A MusicBrainz id decides when the credit has one (an artist
+    credited under another spelling is still them); otherwise the name does, as Atlas groups artists."""
+    i = _uuid(i)
+    if i:
+        return bool(mbid) and i == mbid
+    return fold(n) == fold(name)
+
+
+def artist_matches(obj, name, mbid="", album=False):
+    """Where obj credits the artist: (single field?, [indexes in the multi-value list])."""
+    f_name, f_sort, f_id, f_names, f_sorts, f_ids = LEVELS[album]
+    mbid = _uuid(mbid)
+    names, ids = _list(obj, f_names), _list(obj, f_ids)
+    if len(ids) != len(names):
+        ids = [""] * len(names)
+    idx = [k for k, (n, i) in enumerate(zip(names, ids)) if _credit(n, i, name, mbid)]
+    one, sid = obj.get(f_name) or "", _uuid(obj.get(f_id))
+    single = bool(one) and ((fold(one) == fold(name) and (sid == mbid if sid else True))
+                            or any(fold(names[k]) == fold(one) for k in idx))
+    return single, idx
+
+
+def set_artist_sort(obj, name, english, mbid="", album=False, only_empty=False):
+    """Make `english` the artist's sort name wherever obj (an item, or an album with album=True) credits them. Other
+    artists' sort names stay. only_empty: leave sort names that are already there (import). True when obj changed;
+    the caller stores it."""
+    f_name, f_sort, f_id, f_names, f_sorts, f_ids = LEVELS[album]
+    single, idx = artist_matches(obj, name, mbid, album)
+    changed = False
+    if single:
+        cur = obj.get(f_sort) or ""
+        if cur != english and not (only_empty and cur):
+            obj[f_sort] = english
+            changed = True
+    if idx:
+        names, old = _list(obj, f_names), _list(obj, f_sorts)
+        sorts = list(old)
+        if len(sorts) != len(names):
+            if only_empty and sorts:
+                return changed                       # a list that doesn't line up with the names: not on import
+            one, one_sort = obj.get(f_name) or "", obj.get(f_sort) or ""
+            sorts = [one_sort if fold(n) == fold(one) else "" for n in names]
+        for k in idx:
+            if sorts[k] != english and not (only_empty and sorts[k]):
+                sorts[k] = english
+        if not any(sorts):
+            sorts = []
+        if sorts != old:
+            obj[f_sorts] = sorts
+            changed = True
+    return changed
+
+
+def known_sorts(lib, names, skip_album=None):
+    """The English sort names the library already has for these artists, per artist: {fold(name): {MusicBrainz id,
+    or "" for credits without one: Counter of sort names}}. An id with no English name still shows up (an empty
+    Counter), so two artists with the same name are told apart. Only English (Latin) sort names that differ from
+    the name count."""
+    from collections import Counter
+    from beets.dbcore import query as Q
+    out = {}
+    for name in names:
+        q = Q.OrQuery([Q.SubstringQuery("artist", name), Q.SubstringQuery("albumartist", name)])
+        groups = {}
+        for it in lib.items(q):
+            if skip_album and it.album_id == skip_album:
+                continue
+            for lvl in (False, True):
+                for n, s, i in credits(it, lvl):
+                    if fold(n) != fold(name):
+                        continue
+                    c = groups.setdefault(_uuid(i), Counter())
+                    if s and not same(s, n) and not foreign(s):
+                        c[s] += 1
+        if groups:
+            out[fold(name)] = groups
+    return out
+
+
+def _carry(groups, ident):
+    """The sort name to carry over to a new credit (MusicBrainz id ident, or ""), or None when it isn't clear."""
+    if not groups:
+        return None
+    if ident:
+        c = groups.get(ident)
+    else:
+        c = next(iter(groups.values())) if len(groups) == 1 else None   # two artists with this name: don't guess
+    return c.most_common(1)[0][0] if c else None
+
+
+def fill_artist_sorts(lib, album, items):
+    """A new album by an artist the library already has an English (sort) name for, from MusicBrainz or typed in
+    Atlas: the new files get the same one where they have none. Only names that aren't in Latin letters, and never
+    when two different artists in the library share the name. Returns the items whose tags need writing."""
+    todo = []
+    for obj, lvl in [(album, True)] + [(it, False) for it in items]:
+        for n, s, i in credits(obj, lvl):
+            if n and not s and foreign(n):
+                todo.append((obj, lvl, n, _uuid(i)))
+    if not todo:
+        return []
+    known = known_sorts(lib, sorted({n for _, _, n, _ in todo}), skip_album=album.id)
+    jobs = []
+    for obj, lvl, n, ident in todo:
+        srt = _carry(known.get(fold(n)), ident)
+        if srt:
+            jobs.append((obj, lvl, n, srt, ident))
+    if not jobs:
+        return []
+    touched = {}
+    if any([set_artist_sort(album, n, srt, ident, album=True, only_empty=True)
+            for obj, lvl, n, srt, ident in jobs if obj is album]):
+        album.store(inherit=True)
+        touched = {i.id: i for i in album.items()}
+    for it in items:
+        mine = [(n, srt, ident) for obj, lvl, n, srt, ident in jobs if obj is it]
+        if not mine:
+            continue
+        it.load()
+        if any([set_artist_sort(it, n, srt, ident, album=False, only_empty=True) for n, srt, ident in mine]):
+            it.store()
+            touched[it.id] = it
+    return list(touched.values())
+
+
 class EngTitlesPlugin(BeetsPlugin):
     def __init__(self):
         super().__init__()
@@ -200,34 +376,42 @@ class EngTitlesPlugin(BeetsPlugin):
 
     def imported(self, session, task):
         """Import stage: after beets has added the album, before it writes the files, so the names land in the
-        tags with everything else."""
+        tags with everything else. Neither part can stop an import."""
         album = getattr(task, "album", None) if task.is_album else None
         if album is None:
             return
+        fields = set()
         try:
             items = list(album.items())
             found, changes = self.lookup(album, items)
+            if changes["album"] or changes["items"]:
+                apply(album, changes)
+                fields.update(FIELDS)
+                self._log.info("English names from MusicBrainz for {}: {} album, {} song(s)",
+                               album.album, 1 if changes["album"] else 0, len(changes["items"]))
         except Exception as e:
             self._log.info("couldn't ask MusicBrainz for English names: {}", e)
-            return
-        if not (changes["album"] or changes["items"]):
-            return
-        apply(album, changes)
-        self._log.info("English names from MusicBrainz for {}: {} album, {} song(s)",
-                       album.album, 1 if changes["album"] else 0, len(changes["items"]))
-        if not task.apply:
-            task.engtitles_write = True
+        try:
+            filled = fill_artist_sorts(session.lib, album, list(album.items()))
+            if filled:
+                fields.update(SORT_FIELDS)
+                self._log.info("artist's English name for {} from the library: {} song(s)", album.album, len(filled))
+        except Exception as e:
+            self._log.info("couldn't carry the artist's English name over: {}", e)
+        if fields and not task.apply:
+            task.engtitles_write = sorted(fields)
 
     def write_asis(self, session, task):
-        """An as-is import (beets writes no tags then): write just the English-name tags."""
+        """An as-is import (beets writes no tags then): write just the English-name tags (and artists' sort names)."""
         if not getattr(task, "engtitles_write", False) or not session.config["write"].get(bool):
             return
         from mediafile import MediaFile
+        keys = task.engtitles_write if isinstance(task.engtitles_write, (list, tuple)) else FIELDS
         for item in task.imported_items():
             item.load()
             try:
                 f = MediaFile(item.path)
-                for k in FIELDS:
+                for k in keys:
                     v = item.get(k) or ""
                     if v:
                         setattr(f, k, v)

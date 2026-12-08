@@ -1074,3 +1074,8 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .form__list { display: grid; gap: 14px; padding: 4px 0 20px; }
 .form__list label.label { display: flex; gap: 10px; overflow-wrap: anywhere; text-transform: none; letter-spacing: normal; font: 500 .95rem/1.35 var(--body); }
 @media (prefers-reduced-motion: reduce) { .form__songs > summary::after { transition: none; } }
+
+/* ------------------------------------------------------------------ 0.6.25: artists' English names */
+.phero__en { margin-top: 12px; font-size: 1.5rem; font-weight: 500; text-wrap: balance; }
+.phero__en + .phero__roles { margin-top: 8px; }
+.prow div > span.prow__en { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

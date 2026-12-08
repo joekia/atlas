@@ -109,6 +109,14 @@ cd /mnt/Main/documents/code/atlas && grep -n "def album_fine\|def unignore\|def 
    those tags. Navidrome adds them to the title in brackets ("ラブソング (Love Song)"), so Narjo and Feishin show them.
    Nothing moves: neither is in beets' path format. `plugins/engtitles.py` teaches beets the `albumversion` tag (and
    the M4A subtitle tag), and on import fills both from a MusicBrainz pseudo-release when one exists.
+6. An artist's English name (0.6.25) is their sort name, not a bracket: Navidrome has no setting to append one, but it
+   searches sort names, so Narjo and Feishin find the artist by it. The English name button on an artist's page
+   (artists whose name isn't in Latin letters) runs `setArtistEnglish` → `A.api.doctor('artist_english', { name,
+   mbid, english })` → Doctor's `artist_english` → `atlas_beets.py artist`, which uses `set_artist_sort` from
+   `plugins/engtitles.py` on every album and song that credits them (by MusicBrainz id when there is one, else by
+   name) and writes the tags. Atlas reads the most used sort name back (`artist_english_names` in `server/atlas.py`,
+   column 7 of the artist rows in `GET /api/lib`). On import, `fill_artist_sorts` gives a new album the name the
+   library already has for that artist.
 
 ## What the wishlist's download line means
 
@@ -217,7 +225,7 @@ Each test makes up a small fake world and checks what the code does in it:
 - `tests/test_wishlist.py`: a fake deepcrate that behaves like the real one, checking each wishlist state.
 - `tests/test_deploy.py`: a fake NAS in a temp folder, running a whole release, install and rollback.
 - `tests/beets/*.sh` (run by `tools/nas-check.sh`): real beets in a throwaway copy of Doctor's container, for
-  imports, delete and restore, Rename, and English names (with a stand-in for MusicBrainz).
+  imports, delete and restore, Rename, English names (with a stand-in for MusicBrainz) and artists' English names.
 
 Doctor's file only imports on the NAS (it needs beets and Python 3.12), so its tests lift single functions out of
 the file (`tests/pyextract.py`) and give them stand-ins for everything else. Reading a test is often the quickest

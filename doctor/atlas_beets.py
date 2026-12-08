@@ -28,6 +28,9 @@ or a MusicBrainz hiccup can never take Doctor down:
       Atlas's English names: the album's (albumversion) and its songs' (subtitle), which Navidrome shows in brackets
       after the title. The title, the folder and the files' names stay as they are; only those two tags change. An
       empty TEXT takes the name off. Needs plugins/engtitles.py in beets' pluginpath (switched on or not).
+  atlas_beets.py artist NAME [--mbid=MBID] --english=TEXT
+      Atlas's English name for an artist: their sort name on every album and song that credits them, which Navidrome
+      searches. The artist's name and the folders stay as they are. An empty TEXT takes it off.
 
 The last line of stdout is one JSON object. Exit code 0 when it has "ok": true, 1 otherwise.
 """
@@ -683,12 +686,12 @@ def cmd_rename(a):
           "moved": new_dirs != old_dirs, "wrote": write, "unwritten": unwritten, "carried": carried, "left": left})
 
 
-def english_fields(config):
-    """Teach beets the English-name tags (plugins/engtitles.py's register_fields), loaded from beets' pluginpath when
-    the plugin isn't switched on in the config. False when the plugin file isn't there."""
-    from beets.library import Item
-    if "albumversion" in Item._media_fields:
-        return True
+def engtitles_mod(config):
+    """plugins/engtitles.py as a module: the one beets loaded when the plugin is switched on, else loaded from beets'
+    pluginpath. None when the plugin file isn't there."""
+    mod = sys.modules.get("beetsplug.engtitles") or sys.modules.get("atlas_engtitles")
+    if mod is not None:
+        return mod
     import importlib.util
     dirs = config["pluginpath"].as_str_seq() if config["pluginpath"].exists() else []
     for d in dirs + [os.path.join(os.environ.get("BEETSDIR", "/config/beets"), "plugins")]:
@@ -697,9 +700,22 @@ def english_fields(config):
             spec = importlib.util.spec_from_file_location("atlas_engtitles", path)
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
-            mod.register_fields()
-            return "albumversion" in Item._media_fields
-    return False
+            sys.modules["atlas_engtitles"] = mod
+            return mod
+    return None
+
+
+def english_fields(config):
+    """Teach beets the English-name tags (plugins/engtitles.py's register_fields), loaded from beets' pluginpath when
+    the plugin isn't switched on in the config. False when the plugin file isn't there."""
+    from beets.library import Item
+    if "albumversion" in Item._media_fields:
+        return True
+    mod = engtitles_mod(config)
+    if mod is None:
+        return False
+    mod.register_fields()
+    return "albumversion" in Item._media_fields
 
 
 def cmd_english(a):
@@ -762,6 +778,74 @@ def cmd_english(a):
           "unwritten": unwritten})
 
 
+def cmd_artist(a):
+    """An artist's English name: their sort name (artist_sort, artists_sort, albumartist_sort, albumartists_sort) on
+    every album and song that credits them, written into the files. Navidrome searches it, so Narjo and Feishin find
+    the artist by it. The name, the folders and the files' names stay as they are: no sort name is in the path
+    format. With --mbid, credits that carry that MusicBrainz id count whatever spelling they use."""
+    config, lib = setup()
+    from collections import Counter
+    from beets import ui
+    mod = engtitles_mod(config)
+    if mod is None or not hasattr(mod, "set_artist_sort"):
+        fail("beets can't write artists' English names yet: plugins/engtitles.py is missing or out of date.")
+    name = one_line(a.name)[:300]
+    if not name:
+        fail("Which artist?")
+    mbid = (a.mbid or "").strip().lower()
+    if mbid and not mod.UUID.match(mbid):
+        fail("That isn't a MusicBrainz artist id.")
+    english = one_line(a.english or "")[:300]
+
+    def matched(obj, lvl):
+        single, idx = mod.artist_matches(obj, name, mbid, lvl)
+        return single or bool(idx)
+
+    albums = [al for al in lib.albums() if matched(al, True)]
+    items = [it for it in lib.items() if matched(it, False) or (not it.album_id and matched(it, True))]
+    if not albums and not items:
+        fail("No songs by that artist are in beets.")
+    seen = Counter()
+    for obj, lvl in [(al, True) for al in albums] + [(it, False) for it in items]:
+        f_sort, f_sorts = mod.LEVELS[lvl][1], mod.LEVELS[lvl][4]
+        single, idx = mod.artist_matches(obj, name, mbid, lvl)
+        sorts = list(obj.get(f_sorts) or [])
+        if single:
+            seen[obj.get(f_sort) or ""] += 1
+        for k in idx:
+            seen[sorts[k] if k < len(sorts) else ""] += 1
+    filled = [v for v, _ in seen.most_common() if v]
+    before = filled[0] if filled else ""
+    touched, n_albums = set(), 0
+    with lib.transaction():
+        for al in albums:
+            if mod.set_artist_sort(al, name, english, mbid, album=True):
+                al.store(inherit=True)                   # albumartist_sort is on the album's songs too
+                touched |= {i.id for i in al.items()}
+                n_albums += 1
+        for it0 in items:
+            it = lib.get_item(it0.id)                    # fresh: an album store above may have changed it
+            ch = mod.set_artist_sort(it, name, english, mbid, album=False)
+            if not it.album_id:
+                ch = mod.set_artist_sort(it, name, english, mbid, album=True) or ch
+            if ch:
+                it.store()
+                touched.add(it.id)
+    if not touched:
+        done({"ok": True, "changed": False, "before": before, "after": english, "albums": 0, "songs": 0})
+    unwritten = []
+    if ui.should_write():
+        for iid in sorted(touched):
+            it = lib.get_item(iid)
+            if not it.try_write():
+                unwritten.append(os.path.basename(text(it.path)))
+            else:
+                it.mtime = it.current_mtime()
+                it.store()
+    done({"ok": True, "changed": True, "before": before, "after": english, "albums": n_albums, "songs": len(touched),
+          "wrote": ui.should_write(), "unwritten": unwritten[:20], "n_unwritten": len(unwritten)})
+
+
 def main():
     p = argparse.ArgumentParser(prog="atlas_beets.py")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -790,6 +874,10 @@ def main():
     e.add_argument("album_id")
     e.add_argument("--english")
     e.add_argument("--track", action="append")
+    r2 = sub.add_parser("artist")
+    r2.add_argument("name")
+    r2.add_argument("--mbid")
+    r2.add_argument("--english", required=True)
     sub.add_parser("check")
     b = sub.add_parser("backfill")
     b.add_argument("--no-bpm", action="store_true")
@@ -798,7 +886,8 @@ def main():
     a = p.parse_args()
     try:
         {"lookup": cmd_lookup, "import": cmd_import, "unimport": cmd_unimport, "readd": cmd_readd, "check": cmd_check,
-         "backfill": cmd_backfill, "rename": cmd_rename, "english": cmd_english}[a.cmd](a)
+         "backfill": cmd_backfill, "rename": cmd_rename, "english": cmd_english,
+         "artist": cmd_artist}[a.cmd](a)
     except SystemExit:
         raise
     except Exception as ex:
