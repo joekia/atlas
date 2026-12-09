@@ -35,3 +35,9 @@ were different editions, and there was no Merge button.
 
 With the new rule run against the library's database (read-only): one duplicate group exists, 353-360, and it is the
 only one whose answer changes (each copy lacked one song, now neither does).
+
+## Checked after installing
+
+Doctor 2.19.1 answers for group 353-360: nothing lacking on either side, nothing lost, nothing to merge. The
+Duplicates tab (headless, installed app 0.6.44) shows one card with "Both copies have the same songs, so there's
+nothing to merge", Keep this one on each side, and no warning lines.
