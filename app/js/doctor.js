@@ -464,7 +464,7 @@
     const open = A.doc.englishOpen(), e = D.english || {};
     const line = (title, s) => `<li><b>${esc(title)}</b><span>${esc(s.name)} · ${esc(A.doc.from(s.src))}</span></li>`;
     const look = A.live ? `<div class="acts" style="margin:0 0 16px"><button class="btn btn--soft btn--sm" type="button" data-act="en-find"${e.running ? ' disabled' : ''}>${ICON.refresh} ${e.running ? 'Looking now…' : 'Look again'}</button></div>` : '';
-    return group('English names', 'For titles in another alphabet. Doctor looks each night on MusicBrainz and in Apple’s catalogue, and falls back to how the title is read. Nothing is written until you use a suggestion; Narjo and Feishin then show it in brackets after the title.',
+    return group('English names', 'For titles in another alphabet. Doctor looks each night on MusicBrainz and in Apple’s catalogue; for Russian, Greek and Korean it falls back to how the title is read. Nothing is written until you use a suggestion; Narjo and Feishin then show it in brackets after the title.',
       look + (open.length ? `<div class="dlist">${open.map((x) => albumRow(x.album.key, {
         extra: `<ul class="files" style="margin-top:12px">${x.name ? line('Album: ' + x.album.title, x.name) : ''}${x.songs.map((s) => line(`${s.t.n}. ${s.t.title}`, s)).join('')}</ul>`,
         acts: `<button class="btn btn--sm" type="button" data-act="en-use" data-album="${x.album.key}">Use ${x.songs.length + (x.name ? 1 : 0) === 1 ? 'it' : 'them'}</button><button class="btn btn--soft btn--sm" type="button" data-act="en-review" data-album="${x.album.key}">Change first</button><button class="btn btn--ghost btn--sm" type="button" data-act="en-skip" data-album="${x.album.key}">Skip</button>`,

@@ -452,7 +452,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.18.0"
+DOCTOR_VERSION = "2.18.1"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1137,7 +1137,7 @@ def health_worker():
         _health["kick"].wait(90)
         _health["kick"].clear()
         run_health()
-    if not os.path.exists(ENGLISH_FILE):
+    if not english_data()["run"]:               # never looked, or not the way this Doctor looks
         run_english()
     while True:
         _health["kick"].wait(seconds_until(CHECK_AT))
@@ -1523,18 +1523,23 @@ def album_english(aid, english=None, tracks=None):
 # ---------------------------------------------------------------- English names found for you (2.18)
 # After the nightly check Doctor asks the beets helper which albums still lack an English name (their own or a
 # song's) and has plugins/engtitles.py look: MusicBrainz's English edition and alternate names, Apple's US catalogue,
-# then a reading in Latin letters. What it finds waits in english.json; Atlas shows it as suggestions, and nothing is
-# written until one is accepted there (album_english). Skipping an album in Atlas is the ignore key english:<id>.
-# An album is asked about again after 30 days, or the next night when a source didn't answer.
+# then, for Cyrillic, Greek and Korean, a reading in Latin letters. What it finds waits in english.json; Atlas shows
+# it as suggestions, and nothing is written until one is accepted there (album_english). Skipping an album in Atlas
+# is the ignore key english:<id>. An album is asked about again after 30 days, or the next night when a source
+# didn't answer.
 
 ENGLISH_FILE = os.path.join(DATA_DIR, "english.json")
 ENGLISH_AGAIN = 30 * 86400
+ENGLISH_V = 2           # bump when the way names are found changes, so every album is looked up again (2: 2.18.1)
 _english = {"lock": threading.Lock(), "running": False}
 
 
 def english_data():
+    """What the last look found. Anything found the way an older Doctor looked counts as nothing."""
     d = inbox.read_json(ENGLISH_FILE, None)
-    return d if isinstance(d, dict) and isinstance(d.get("albums"), dict) else {"albums": {}, "run": 0}
+    if isinstance(d, dict) and isinstance(d.get("albums"), dict) and d.get("v") == ENGLISH_V:
+        return d
+    return {"albums": {}, "run": 0, "v": ENGLISH_V}
 
 
 def run_english(force=False):

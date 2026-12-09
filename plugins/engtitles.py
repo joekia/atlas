@@ -13,7 +13,8 @@ Where the English names come from: a MusicBrainz pseudo-release, a translated tr
 album's release ("transl-tracklisting"). One in English, or in Latin letters with no language set, counts; a
 transliteration into another language (romaji, say) doesn't. For albums without one, Atlas's Rename sheet has an
 English name field per album and per song, which writes the same tags through beets, and Doctor looks further each
-night (suggest, below): MusicBrainz's alternate names, Apple's catalogue, then a reading in Latin letters. Those are
+night (suggest, below): MusicBrainz's alternate names, Apple's catalogue, then, for Cyrillic, Greek and Korean, a
+reading in Latin letters. Those are
 only ever suggestions in Atlas; this plugin never writes them.
 
 On import: an album whose title or song titles aren't in Latin letters gets its English names, when MusicBrainz has
@@ -195,12 +196,11 @@ def apply(album, changes):
 #   1. MusicBrainz's English edition (what an import already uses)
 #   2. MusicBrainz's alternate names (aliases) for the album and each recording
 #   3. Apple's US catalogue, which keeps the album's own name and often translates the songs
-#   4. a reading in Latin letters (pinyin, romanised Cyrillic, Greek or Korean), which is not a translation
+#   4. a reading in Latin letters for Cyrillic, Greek and Korean, which is not a translation
 # Apple is sent the artist and the album name, nothing else, from a browser-like User-Agent with no contact in it.
 
 APPLE_UA = "Mozilla/5.0 (compatible; music-library-tool)"
 APPLE_GAP = float(os.environ.get("ENGTITLES_APPLE_GAP", "3.1"))   # seconds between requests: Apple allows about 20 a minute
-KANA = re.compile("[\u3040-\u30ff\uff66-\uff9f]")
 EDITION = re.compile(r"\s+-\s+(EP|Single)$", re.I)
 _apple_last = [0.0]
 
@@ -243,10 +243,36 @@ def english_alias(aliases, original):
     return best[1] if best else None
 
 
+def line_up(mine, theirs, slack=3.0):
+    """Which of my songs is which of theirs, going by length alone: the longest run of pairs, in order, that are
+    within slack seconds of each other (as a diff lines up two texts). mine, theirs: lengths in seconds, 0 unknown."""
+    n, m = len(mine), len(theirs)
+
+    def alike(i, j):
+        return bool(mine[i] and theirs[j]) and abs(mine[i] - theirs[j]) <= slack
+
+    best = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n - 1, -1, -1):
+        for j in range(m - 1, -1, -1):
+            best[i][j] = max(best[i + 1][j], best[i][j + 1], best[i + 1][j + 1] + 1 if alike(i, j) else 0)
+    pairs, i, j = [], 0, 0
+    while i < n and j < m:
+        if alike(i, j) and best[i][j] == best[i + 1][j + 1] + 1:
+            pairs.append((i, j))
+            i, j = i + 1, j + 1
+        elif best[i + 1][j] >= best[i][j + 1]:
+            i += 1
+        else:
+            j += 1
+    return pairs
+
+
 def apple_names(album, items):
     """What Apple's US catalogue calls this album and its songs: {"album": name or None, "tracks": {item id: name}}.
-    The album is searched for by artist and name and must have the same name there; a song is matched by its place
-    on the album and must be about as long."""
+    The album is searched for by artist and name and must have the same name there. Its songs must then line up
+    with the library's by length: four in five of the shorter tracklist, in order, each within 3 seconds. Another
+    album of the same name, or an edition with another running order, gives nothing rather than the wrong names
+    (Apple's Summer Paradise has no intro, so going by track number named every song after the next one)."""
     out = {"album": None, "tracks": {}}
     want = album_key(album.album)
     if not want:
@@ -255,36 +281,37 @@ def apple_names(album, items):
     res = apple_get("search", {"term": ("%s %s" % (artist, album.album)).strip(), "entity": "album", "country": "us",
                                "limit": 10}).get("results") or []
     res = [r for r in res if r.get("collectionId") and album_key(r.get("collectionName")) == want]
-    if not res:
-        return out
-    hit = min(res, key=lambda r: abs((r.get("trackCount") or 0) - len(items)))
-    rows = apple_get("lookup", {"id": hit["collectionId"], "entity": "song", "country": "us",
-                                "limit": 200}).get("results") or []
-    songs = {}
-    for r in rows:
-        if r.get("wrapperType") == "collection":
-            out["album"] = EDITION.sub("", (r.get("collectionName") or "").strip()) or None
-        elif r.get("wrapperType") == "track":
-            songs[(r.get("discNumber") or 1, r.get("trackNumber") or 0)] = r
-    order, mine = sorted(songs), sorted(items, key=lambda i: (i.disc or 1, i.track or 0))
-    for n, it in enumerate(mine):          # the same place in the tracklist, or the same disc and number
-        r = songs[order[n]] if len(order) == len(mine) else songs.get((it.disc or 1, it.track or 0))
-        secs = ((r or {}).get("trackTimeMillis") or 0) / 1000
-        if r and (not secs or not it.length or abs(secs - it.length) <= 10):
-            out["tracks"][it.id] = (r.get("trackName") or "").strip()
+    res.sort(key=lambda r: abs((r.get("trackCount") or 0) - len(items)))
+    mine = sorted(items, key=lambda i: (i.disc or 1, i.track or 0))
+    for hit in res[:3]:
+        rows = apple_get("lookup", {"id": hit["collectionId"], "entity": "song", "country": "us",
+                                    "limit": 200}).get("results") or []
+        songs = sorted((r for r in rows if r.get("wrapperType") == "track"),
+                       key=lambda r: (r.get("discNumber") or 1, r.get("trackNumber") or 0))
+        pairs = line_up([i.length or 0 for i in mine], [(r.get("trackTimeMillis") or 0) / 1000 for r in songs])
+        if songs and len(pairs) * 5 >= min(len(mine), len(songs)) * 4:
+            head = next((r for r in rows if r.get("wrapperType") == "collection"), {})
+            out["album"] = EDITION.sub("", (head.get("collectionName") or "").strip()) or None
+            out["tracks"] = {mine[i].id: (songs[j].get("trackName") or "").strip() for i, j in pairs}
+            break
     return out
 
 
-def reading(s, japanese=False):
-    """How a name is read, in Latin letters: pinyin for Chinese, romanised Cyrillic, Greek or Korean. Not a
-    translation. None for Japanese, whose kanji would come out in their Chinese reading."""
-    if japanese or KANA.search(s or ""):
+SPELLED = ("LATIN", "CYRILLIC", "GREEK", "HANGUL")
+
+
+def reading(s):
+    """How a name is read, in Latin letters, for the alphabets that spell a word out: Cyrillic, Greek and Korean.
+    Not a translation. None for Chinese and Japanese, where a character has several readings and a table of first
+    readings gets real titles wrong (万能 came out as "Mo Neng", a Japanese name in its Chinese reading)."""
+    names = [unicodedata.name(ch, "") for ch in s or "" if ch.isalpha()]
+    if not all(n.startswith(SPELLED) for n in names) or all(n.startswith("LATIN") for n in names):
         return None
     try:
         from unidecode import unidecode        # beets depends on it
     except ImportError:
         return None
-    out = " ".join(unidecode(s or "").split())
+    out = " ".join(unidecode(s).split())
     return out if any(ch.isalpha() for ch in out) else None
 
 
@@ -310,12 +337,10 @@ def suggest(album, items):
 
     if not missing():
         return out
-    japanese = any(KANA.search(x or "") for x in [album.album] + [i.title for i in items])
     mbid = (album.mb_albumid or "").strip()
     if UUID.match(mbid):
         try:
             rel = mb_get("/release/%s?inc=release-rels+release-groups+recordings+aliases&fmt=json" % mbid) or {}
-            japanese = japanese or (rel.get("text-representation") or {}).get("language") == "jpn"
             changes = plan(album, items, english_release(mbid, rel))
             offer(None, changes["album"], "musicbrainz")
             for item, name in changes["items"]:
@@ -336,10 +361,10 @@ def suggest(album, items):
         except Exception:
             out["failed"].append("apple")
     if need_album and out["album"] is None:
-        offer(None, reading(album.album, japanese), "reading")
+        offer(None, reading(album.album), "reading")
     for i in need:
         if str(i.id) not in out["tracks"]:
-            offer(i, reading(i.title, japanese), "reading")
+            offer(i, reading(i.title), "reading")
     return out
 
 

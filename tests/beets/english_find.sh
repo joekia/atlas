@@ -19,8 +19,9 @@ import:
   duplicate_action: keep
 CFG
 mkdir -p $T/in/A $T/in/B $T/in/C $T/in/D $T/data $T/review
-for n in 1 2 3 4; do ffmpeg -loglevel error -f lavfi -i anullsrc=r=44100:cl=stereo -t 1 $T/in/A/0$n.flac; done
-for d in B C; do for n in 1 2; do ffmpeg -loglevel error -f lavfi -i anullsrc=r=44100:cl=stereo -t 1 $T/in/$d/0$n.flac; done; done
+# songs of different lengths (4, 8, 12... seconds): Apple's are matched by length
+for n in 1 2 3 4 5; do ffmpeg -loglevel error -f lavfi -i anullsrc=r=8000:cl=mono -t $((n * 4)) $T/in/A/0$n.flac; done
+for d in B C; do for n in 1 2; do ffmpeg -loglevel error -f lavfi -i anullsrc=r=8000:cl=mono -t $((n * 4)) $T/in/$d/0$n.flac; done; done
 ffmpeg -loglevel error -f lavfi -i anullsrc=r=44100:cl=stereo -t 1 $T/in/D/01.flac
 /venv/bin/python - "$T" <<'PY'
 import sys, mutagen
@@ -31,7 +32,7 @@ def tag(d, n, **kw):
     f.save()
 A = "11111111-1111-4111-8111-111111111111"
 B = "22222222-2222-4222-8222-222222222222"
-for n, title in ((1, "醜"), (2, "苦難精算師"), (3, "Intro"), (4, "缸")):
+for n, title in ((1, "醜"), (2, "苦難精算師"), (3, "Intro"), (4, "缸"), (5, "山")):
     tag("A", n, album="醜奴兒", albumartist="草東沒有派對", artist="草東沒有派對", title=title, date="2016",
         musicbrainz_albumid=A, musicbrainz_trackid="aaaaaaaa-0000-4000-8000-00000000000%d" % n)
 for n, title in ((1, "ラブソング"), (2, "夜")):
@@ -55,16 +56,24 @@ REL = {
                                                    {"name": "The Servile (deluxe)", "locale": None}, {"name": "The Servile", "locale": "en", "primary": True},
                                                    {"name": "Der Diener", "locale": "de"}]},
         "media": [{"position": 1, "tracks": [rec(1, "醜", [{"name": "Grisly Me", "locale": "en"}]), rec(2, "苦難精算師"),
-                                             rec(3, "Intro", [{"name": "Opening", "locale": "en"}]), rec(4, "缸", [{"name": "かめ", "locale": "ja"}])]}]},
+                                             rec(3, "Intro", [{"name": "Opening", "locale": "en"}]), rec(4, "缸", [{"name": "かめ", "locale": "ja"}]), rec(5, "山")]}]},
     B: {"id": B, "title": "ワールド", "text-representation": {"script": "Jpan", "language": "jpn"}, "relations": [],
         "release-group": {"id": "rg-b", "aliases": []}, "media": [{"position": 1, "tracks": [rec(1, "ラブソング"), rec(2, "夜")]}]},
 }
-song = lambda n, name, ms=1000: {"wrapperType": "track", "kind": "song", "discNumber": 1, "trackNumber": n, "trackName": name, "trackTimeMillis": ms}
-APPLE = {"search": {"草東沒有派對 醜奴兒": [{"collectionId": 1, "collectionName": "Other Album", "trackCount": 4},
-                                         {"collectionId": 77, "collectionName": "醜奴兒 - EP", "trackCount": 4}],
-                    "Z Монолит": [{"collectionId": 5, "collectionName": "Монолит 2", "trackCount": 2}]},
-         "lookup": {"77": [{"wrapperType": "collection", "collectionId": 77, "collectionName": "醜奴兒 - EP"},
-                           song(1, "Ugly (Apple)"), song(2, "Wimpish", 1500), song(3, "Intro"), song(4, "Pool", 200000)]}}
+song = lambda n, name, secs: {"wrapperType": "track", "kind": "song", "discNumber": 1, "trackNumber": n, "trackName": name, "trackTimeMillis": int(secs * 1000)}
+# Apple has two albums called 醜奴兒: somebody else's with five songs (asked first, its songs are other lengths), and
+# the right one as an EP without the first song, so every song there is one place earlier than in the library.
+APPLE = {"search": {"草東沒有派對 醜奴兒": [{"collectionId": 1, "collectionName": "Other Album", "trackCount": 5},
+                                         {"collectionId": 77, "collectionName": "醜奴兒 - EP", "trackCount": 3},
+                                         {"collectionId": 76, "collectionName": "醜奴兒", "trackCount": 5}],
+                    "Z Монолит": [{"collectionId": 5, "collectionName": "Монолит 2", "trackCount": 2},
+                                  {"collectionId": 6, "collectionName": "Монолит", "trackCount": 2}]},
+         "lookup": {"76": [{"wrapperType": "collection", "collectionId": 76, "collectionName": "醜奴兒"}]
+                          + [song(n, "Somebody Else %d" % n, 100 + n * 30) for n in (1, 2, 3, 4, 5)],
+                    "77": [{"wrapperType": "collection", "collectionId": 77, "collectionName": "醜奴兒 - EP"},
+                           song(1, "Wimpish", 8.4), song(2, "Intro", 12), song(3, "Pool", 15.1)],
+                    "6": [{"wrapperType": "collection", "collectionId": 6, "collectionName": "Монолит"},
+                          song(1, "Wrong One", 200), song(2, "Wrong Two", 300)]}}
 asked = []
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
@@ -117,7 +126,7 @@ a, b, c, d = album("醜奴兒"), album("ワールド"), album("Монолит"),
 ai, bi, ci = tracks(a), tracks(b), tracks(c)
 need = ld.inbox.helper(["english-find"], 120)
 check("what lacks a name: the three foreign albums, each with its foreign songs", need.get("need") == {
-    str(a.id): [True, [ai[0].id, ai[1].id, ai[3].id]], str(b.id): [True, [bi[0].id, bi[1].id]], str(c.id): [True, [ci[0].id, ci[1].id]]}, need)
+    str(a.id): [True, [ai[0].id, ai[1].id, ai[3].id, ai[4].id]], str(b.id): [True, [bi[0].id, bi[1].id]], str(c.id): [True, [ci[0].id, ci[1].id]]}, need)
 check("finding that out asks nothing of the internet", asked == [], asked)
 
 ld.run_english()
@@ -126,14 +135,17 @@ A_ = st.get(str(a.id), {})
 check("the album's name: MusicBrainz's English alias, not a search hint or another language's",
       A_.get("album") == ["The Servile", "musicbrainz"], A_)
 check("a song with an English alias on MusicBrainz gets that, ahead of Apple's", A_.get("tracks", {}).get(str(ai[0].id)) == ["Grisly Me", "musicbrainz"], A_)
-check("a song MusicBrainz has no name for gets Apple's", A_.get("tracks", {}).get(str(ai[1].id)) == ["Wimpish", "apple"], A_)
+check("songs MusicBrainz has no name for get Apple's, matched by length: its EP lacks the first song and still lines up",
+      A_.get("tracks", {}).get(str(ai[1].id)) == ["Wimpish", "apple"] and A_.get("tracks", {}).get(str(ai[3].id)) == ["Pool", "apple"], A_)
+check("the album of the same name whose songs are other lengths was looked at and passed over",
+      any(p.startswith("/lookup") and "id=76" in p for p in asked) and not any("Somebody Else" in str(v) for v in A_.get("tracks", {}).values()), asked)
 check("a song with a Latin title is left alone", str(ai[2].id) not in A_.get("tracks", {}), A_)
-check("Apple's song of another length isn't trusted: the reading (pinyin) stands in", A_.get("tracks", {}).get(str(ai[3].id)) == ["Gang", "reading"], A_)
+check("a Chinese title nobody has a name for gets none: no reading is made up for it", str(ai[4].id) not in A_.get("tracks", {}), A_)
 C_ = st.get(str(c.id), {})
-check("an album Apple has under another name, with no MusicBrainz ID: readings only",
+check("Apple's album of the same name doesn't line up, and there is no MusicBrainz ID: readings of the Cyrillic",
       C_.get("album") == ["Monolit", "reading"] and C_.get("tracks") == {str(ci[0].id): ["Khloroforma", "reading"], str(ci[1].id): ["Kapel'ki", "reading"]}, C_)
 B_ = st.get(str(b.id), {})
-check("Japanese gets no reading (its kanji would come out as Chinese), and a source that failed is remembered",
+check("Japanese gets no reading either, and a source that failed is remembered",
       B_.get("album") is None and B_.get("tracks") == {} and B_.get("failed") == ["apple"], B_)
 check("the album with nothing foreign was never looked up", str(d.id) not in st and not any("Plain" in p for p in asked), st.keys())
 terms = sorted(urllib.parse.parse_qs(urllib.parse.urlsplit(p).query).get("term", [""])[0] for p in asked if p.startswith("/search"))
@@ -165,10 +177,19 @@ ld.do_action({"op": "unignore", "_multi": {"keys": ["english:%d" % c.id]}})
 check("Undo brings them back", sorted(rows()) == sorted([a.id, c.id]), rows())
 
 # accepting: Atlas saves through album_english; an album with every name set drops out on the next look
-msg, after = ld.album_english(a.id, "The Servile", {str(ai[0].id): "Grisly Me", str(ai[1].id): "Wimpish", str(ai[3].id): "Pool"})
+msg, after = ld.album_english(a.id, "The Servile", {str(ai[0].id): "Grisly Me", str(ai[1].id): "Wimpish", str(ai[3].id): "Pool", str(ai[4].id): "Mountain"})
 check("accepting saves through the usual editor", msg.startswith("English names saved.") and album("醜奴兒").get("albumversion") == "The Servile", msg)
 ld.run_english()
 check("an album with all its names is forgotten", str(a.id) not in stored() and sorted(rows()) == [c.id], stored().keys())
+# what an older Doctor found another way is not shown, and everything is looked up again
+old = json.load(open(os.path.join(T, "data", "english.json")))
+old["v"] = 1
+old["albums"][str(c.id)]["tracks"][str(ci[0].id)] = ["Found The Old Way", "reading"]
+json.dump(old, open(os.path.join(T, "data", "english.json"), "w"))
+check("names found the way an older Doctor looked are not shown", rows() == {}, rows())
+ld.do_action({"op": "unignore", "_multi": {"keys": ["english:%d" % c.id]}})
+ld.run_english()
+check("and the next look starts over", stored()[str(c.id)]["tracks"][str(ci[0].id)] == ["Khloroforma", "reading"], stored())
 msg = ld.do_action({"op": "english_find"})
 check("Atlas can ask for a look now", msg.startswith("Looking for English names"), msg)
 srv.shutdown()
