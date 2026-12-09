@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "wish1",
+  "release": "lean1",
   "installed": "2026-12-08",
   "versions": {
     "atlas_server": "0.6.17",
-    "atlas_app": "0.6.35",
+    "atlas_app": "0.6.36",
     "doctor": "2.17.0",
     "inbox": "2.8.4",
     "intake": "2.5"
@@ -19,7 +19,7 @@
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
     "plugins/engtitles.py": "7085810c452c66435726c258dc8ced80efcf13734a1d7b9af036afaaebaf7aa2"
   },
-  "app": "cf54fb8c1c3cb23b6b70a009d4e9635147f9ab170e368ad7e58ca5ea307dc341",
+  "app": "7e74d8515d17f600b4c756e62997c9189a73a367d81f1ec8e2c32eacadf9af22",
   "history": [
     {
       "release": "doctor-2.0",
@@ -372,6 +372,14 @@
       "commit": "7e8f027bb27e2dec934ed74d11d6d392147c8860",
       "sha256": "d57d2936bd72c707c15a61d0a69afe67d16244a5b405c6690a0faa81a287047d",
       "note": "The new design on every page, Wanted before the fixes, covers and coloured actions on fix rows, Your listening centred, deepcrate's off switch and hold, incomplete albums in the wishlist"
+    },
+    {
+      "release": "lean1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "b1faf2646849d45885de7c3a7b6eecedd9779194",
+      "sha256": "1f99e7df2a56cbac870bc9abe66ede49a94cf10378ecd92b8955db5138c0b211",
+      "note": "The cleanup pass: the old home page, the five old page colours, the skin switch, an unused scroll library and dead CSS are gone; nothing should look different except the menu's black tiles being one shade"
     }
   ]
 }
