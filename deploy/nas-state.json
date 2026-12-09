@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "mbid1",
+  "release": "mbid2",
   "installed": "2026-12-08",
   "versions": {
-    "atlas_server": "0.6.19",
+    "atlas_server": "0.6.20",
     "atlas_app": "0.6.38",
     "doctor": "2.17.0",
     "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "fef7d592d4877d56cadb2a4ef5fb265caaa34ee9e6dbee28b2b5646f1ab0b598",
+    "scripts/atlas.py": "eac5ea1f9843c6c5149f677ec572c87cf37185bdda096bdf10c1f787a1953d5c",
     "scripts/library_doctor.py": "31e629ee4c54c766e6dc1a455e498e7b828ef534d02c5c7ce938579cd2cb628e",
     "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -396,6 +396,14 @@
       "commit": "3d2b49084141b527d2bdecf04b36029dedff8c6c",
       "sha256": "dd466b8e9f309c6eefabf686fd18ce0b89a550a7526339d66781ea3b0358ef7e",
       "note": "The quick add takes a MusicBrainz ID or link and shows that album, song or artist (server 0.6.19, app 0.6.38)"
+    },
+    {
+      "release": "mbid2",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "08ac6d6fb07930360f35297c3777c28427c15ff3",
+      "sha256": "73ad62507617be337aa0adf52e3e6c53ec3aa9fe7f9eaf06a20deae13f70e88b",
+      "note": "An ID lookup no longer reuses the kept answer of a name search for the same text (server 0.6.20)"
     }
   ]
 }
