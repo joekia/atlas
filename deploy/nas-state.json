@@ -1,25 +1,26 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "english3",
-  "installed": "2026-12-08",
+  "release": "live1",
+  "installed": "2026-12-09",
   "versions": {
     "atlas_server": "0.6.20",
-    "atlas_app": "0.6.40",
-    "doctor": "2.18.2",
+    "atlas_app": "0.6.41",
+    "doctor": "2.19.0",
     "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
     "scripts/atlas.py": "eac5ea1f9843c6c5149f677ec572c87cf37185bdda096bdf10c1f787a1953d5c",
-    "scripts/library_doctor.py": "97ee6086ee834e7e58f92d4ad23186b559abc135c3bfef062f75b810778a4e4b",
+    "scripts/library_doctor.py": "f0432f871afee2b297a13e6c437eba6f91bd4838bde9c02a6edcac64ecf4c5a7",
     "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "60c0adc60730ca8f17cd264d5964716964ec231da36b5dece1cd379ff4a250c4",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
-    "plugins/engtitles.py": "38077131205f29c1b530630746669407d3d720244cd277e85b4d644d9b802b75"
+    "plugins/engtitles.py": "38077131205f29c1b530630746669407d3d720244cd277e85b4d644d9b802b75",
+    "scripts/doctor_lyrics.py": "69dce44a0a6ead5fa9888097734d81034a953fcc4555c6b488e93bb1da05f688"
   },
-  "app": "fe6e663fe6755601d0eae22d5ece86f417fb33606591883eff63a87d33b05ea6",
+  "app": "892d9c9c7f0014fd4ee9de7ee5224c5971af0702d76ba4f23e8bfc61ce41f06e",
   "history": [
     {
       "release": "doctor-2.0",
@@ -428,6 +429,14 @@
       "commit": "2ab5bd2c60d9c3d87b965f838f7e5e3d246f76dd",
       "sha256": "9b5b5e3e3189bddfcda9ed78d4e0be31dfed428bde222a41d934fe724770092a",
       "note": "English names: a reading only when most of the title is in that alphabet; Doctor looks again (Doctor 2.18.2)"
+    },
+    {
+      "release": "live1",
+      "action": "installed",
+      "date": "2026-12-09",
+      "commit": "a8609303dded82cf90ca08bd2e03c5392c3ec254",
+      "sha256": "39789b98613c75425638420636895926f32665820251c4b0df808ccd43f3b793",
+      "note": "Live lyrics: a Lyrics page that follows what is playing in Feishin or Narjo, word by word (Doctor 2.19.0, app 0.6.41)"
     }
   ]
 }
