@@ -16,7 +16,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pyextract import lift  # noqa: E402
 
 ns = lift(os.path.join(ROOT, "doctor", "library_doctor.py"),
-          ["norm", "has_suffix", "fill_ins", "keep_score", "edition_score", "song_keys", "has_song", "songs_lacking",
+          ["norm", "has_suffix", "fill_ins", "keep_score", "edition_score", "title_scripts", "song_keys", "has_song",
+           "songs_lacking",
            "pick_keep", "group_choice"],
           {"re": re, "unicodedata": unicodedata, "defaultdict": defaultdict, "os": os})
 group_choice = ns["group_choice"]
@@ -30,10 +31,11 @@ def check(name, cond, detail=""):
 
 
 def album(aid, songs, total=None, bits=16, rate=44100, release="", folder=None, absent=()):
-    """songs: list of (title, recording id or ""). Returns (summary, items)."""
+    """songs: list of (title, recording id or "") or (title, recording id, seconds). Returns (summary, items)."""
     its = []
-    for n, (title, rid) in enumerate(songs, 1):
+    for n, (title, rid, *secs) in enumerate(songs, 1):
         its.append({"id": aid * 100 + n, "album_id": aid, "title": title, "mb_trackid": rid, "track": n, "disc": 1,
+                    "length": secs[0] if secs else 200.0 + n,
                     "exists": n not in absent, "mb_releasetrackid": (release + "-%d" % n) if release else ""})
     total = total or len(songs)
     missing = [str(n) for n in range(1, total + 1) if n > len(songs)]
@@ -112,6 +114,37 @@ c = album(15, [("D", "rd")])
 g = run(a, b, c)
 check("keeps the copy that has another copy's songs whole", g["keep"] == 14, g["keep"])
 check("the song only the third copy has is reported once", g["lost"] == ["D"], g["lost"])
+
+print("The same album with its titles in two alphabets (Монумент / Monument)")
+cyr = album(353, [("Утонуть", "r1", 344.0), ("Обречен", "r2", 249.0), ("Звезды", "z-cyr", 226.0)], bits=24, rate=96000,
+            release="cyr", folder="(2020) Монумент")
+lat = album(360, [("Utonut’", "r1", 344.0), ("Obrechen", "r2", 249.0), ("Zvezdy", "z-lat", 226.0)], bits=24, rate=96000,
+            release="lat", folder="(2020) Monument")
+g = run(cyr, lat)
+check("a track with its own recording id, the same number and length, is the same song",
+      g["lack"] == {353: [], 360: []} and g["lost"] == [], g)
+check("nothing to merge, and the pick is safe for Do all", g["fill"] == [] and g["keep"] == 353, g)
+lat2 = album(360, [("Utonut’", "r1", 344.0), ("Obrechen", "r2", 249.0), ("Zvezdy", "z-lat", 231.5)], release="lat")
+g = run(cyr, lat2)
+check("a different length is a different song", g["lack"] == {353: ["Zvezdy"], 360: ["Звезды"]} and bool(g["lost"]), g)
+lat3 = album(360, [("Utonut’", "r1", 344.0), ("Zvezdy", "z-lat", 226.0), ("Obrechen", "r2", 249.0)], release="lat")
+g = run(cyr, lat3)
+check("a different track number is a different song", g["lack"][353] == ["Zvezdy"] and bool(g["lost"]), g)
+noid = album(360, [("Utonut’", "", 344.2), ("Obrechen", "", 249.0), ("Zvezdy", "", 226.4)], release="")
+g = run(cyr, noid)
+check("the same with no recording ids on one side", g["lack"] == {353: [], 360: []} and g["lost"] == [], g)
+clean = album(21, [("Intro", "i1", 60.0), ("Loud", "l-clean", 200.0)], release="clean")
+dirty = album(22, [("Intro", "i1", 60.0), ("Loud", "l-explicit", 200.0)], release="explicit")
+g = run(clean, dirty)
+check("the same alphabet stays as it was: two recordings of one title are two songs (clean and explicit)",
+      g["lack"] == {21: ["Loud"], 22: ["Loud"]} and g["lost"] == ["Loud"], g)
+mixed = album(360, [("Utonut’", "r1", 344.0), ("Obrechen", "r2", 249.0), ("DJ Звезды", "z-mix", 226.0)], release="mix")
+g = run(cyr, mixed)
+check("titles that share an alphabet are compared the old way", bool(g["lost"]), g)
+nolen = album(360, [("Utonut’", "r1", 0), ("Obrechen", "r2", 0), ("Zvezdy", "z-lat", 0)], release="lat")
+cyr0 = album(353, [("Утонуть", "r1", 0), ("Обречен", "r2", 0), ("Звезды", "z-cyr", 0)], release="cyr")
+g = run(cyr0, nolen)
+check("no lengths, no match", bool(g["lost"]), g)
 
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))
 sys.exit(1 if FAILED else 0)

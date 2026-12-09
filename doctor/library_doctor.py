@@ -353,22 +353,35 @@ def edition_score(s):
             not has_suffix(s["folder"]), s["size"], -s["id"])
 
 
+def title_scripts(s):
+    """The writing systems a title's letters are in: {"LATIN"}, {"CYRILLIC"}, {"CJK", "HIRAGANA"}."""
+    return {unicodedata.name(c, "?").split()[0] for c in s or "" if c.isalpha()}
+
+
 def song_keys(its):
-    """The songs one copy has: MusicBrainz recording ids, plus titles (all, and those without a recording id)."""
+    """The songs one copy has: MusicBrainz recording ids, titles (all, and those without a recording id), and the
+    song at each disc and track number."""
     here = [i for i in its if i["exists"]]
     return ({i["mb_trackid"] for i in here if i["mb_trackid"]},
             {norm(i["title"]) for i in here if norm(i["title"])},
-            {norm(i["title"]) for i in here if not i["mb_trackid"] and norm(i["title"])})
+            {norm(i["title"]) for i in here if not i["mb_trackid"] and norm(i["title"])},
+            {(i["disc"], i["track"]): i for i in here if i["track"]})
 
 
 def has_song(keys, i):
     """Whether a copy (song_keys) has song i. Recording ids decide when both sides have one; titles only when one
-    side doesn't, since two editions can share a title with different recordings."""
-    ids, titles, bare = keys
+    side doesn't, since two editions can share a title with different recordings. Titles in two alphabets can't be
+    compared at all (Звезды / Zvezdy), and MusicBrainz sometimes gives such a release's track a recording id of its
+    own; there, the same track number with the same length (within a second) is the same song."""
+    ids, titles, bare, at = keys
     t = norm(i["title"])
-    if i["mb_trackid"]:
-        return i["mb_trackid"] in ids or bool(t and t in bare)
-    return bool(t and t in titles)
+    if (i["mb_trackid"] in ids or bool(t and t in bare)) if i["mb_trackid"] else bool(t and t in titles):
+        return True
+    o = at.get((i["disc"], i["track"]))
+    if not o or not o["length"] or abs(o["length"] - i["length"]) > 1:
+        return False
+    a, b = title_scripts(i["title"]), title_scripts(o["title"])
+    return bool(a and b and not a & b)
 
 
 def songs_lacking(m, members, by_album):
@@ -453,7 +466,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.19.0"
+DOCTOR_VERSION = "2.19.1"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
