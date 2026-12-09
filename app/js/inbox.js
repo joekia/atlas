@@ -37,7 +37,7 @@
   const DUP_TXT = {
     replace: ['Replace the copy you have', 'The old copy goes to the trash for 14 days. Undo puts it back.'],
     keep: ['Keep both', 'Both copies stay in the library.'],
-    merge: ['Merge them', 'beets puts the old and new files together as one album.'],
+    merge: ['Merge into the album you have', 'The songs your album is missing are added to it, tagged as the release you have. Songs it already has go to the trash for 14 days. A merge has no Undo.'],
     skip: ['Skip', 'Leave this folder in the Inbox.'],
   };
 
@@ -142,9 +142,11 @@
       a.files.map((f) => `<tr><td class="num">${f.track || ''}</td><td>${esc(f.title || '')}</td><td>${esc(f.artist || '')}</td><td>${esc(f.file)}</td><td class="num">${A.dur(f.length)}</td></tr>`).join('')}</tbody></table></div>`;
   }
 
+  // A folder with fewer songs than the copy you have is a part of that album: merge it by default, don't replace.
+  const dupDefault = (a, dups) => (a.files.length < Math.max(...dups.map((d) => d.tracks || 0)) ? 'merge' : 'replace');
   function dupBlock(key, a, dups) {
     if (!dups?.length) return '';
-    const cur = st.dup[key] || 'replace';
+    const cur = st.dup[key] || dupDefault(a, dups);
     const d0 = dups[0];
     return `<div class="ibx__dup"><h3>You already have this album</h3>
       <ul class="ibx__have">${dups.map((d) => `<li>${db.album['a' + d.id] ? `<a class="link" href="#album-a${d.id}"><b>${esc(d.albumartist)} — ${esc(d.album)}</b></a>` : `<b>${esc(d.albumartist)} — ${esc(d.album)}</b>`}${d.year ? ' · ' + d.year : ''} · ${d.tracks} tracks${d.format ? ' · ' + esc(qual(d)) : ''}${d.path ? `<small class="ibx__where">Library / ${esc(libPath(d))}</small>` : ''}</li>`).join('')}</ul>
@@ -320,10 +322,11 @@
           const I = st.item[key]; if (!I?.lookup) return;
           const albums = I.lookup.albums || [];
           const choice = albums.map((x) => `${x.n}=${st.pick[key + ':' + x.n] ?? (x.candidates[0]?.info.id || 'asis')}`);
-          const anyDup = albums.some((x) => { const ch = st.pick[key + ':' + x.n] ?? (x.candidates[0]?.info.id || 'asis'); const c = x.candidates.find((y) => y.info.id === ch); return (c ? c.dups : x.asisDups)?.length; });
+          const dupsOf = (x) => { const ch = st.pick[key + ':' + x.n] ?? (x.candidates[0]?.info.id || 'asis'); const c = x.candidates.find((y) => y.info.id === ch); return (c ? c.dups : x.asisDups) || []; };
+          const withDup = albums.find((x) => dupsOf(x).length);
           const edits = st.open[key + ':edit'] || {};
           const set = Object.entries(edits).filter(([k, v]) => k !== '_open' && String(v).trim() !== '').map(([k, v]) => `${k}=${String(v).trim()}`);
-          after(act('inbox_import', { key, choice, dup: anyDup ? st.dup[key] || 'replace' : 'skip', set }), 'Importing…');
+          after(act('inbox_import', { key, choice, dup: withDup ? st.dup[key] || dupDefault(withDup, dupsOf(withDup)) : 'skip', set }), 'Importing…');
           return;
         }
         if (a === 'restore') { after(act('bin_restore', { id: b.dataset.id }), 'Restoring…'); return; }

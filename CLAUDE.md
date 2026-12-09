@@ -103,6 +103,12 @@ the normal way from then on.
   (`task_is_old`, `dc_forget_old`, `wants_retry` in `server/atlas.py`).
 - Doctor's container has `/venv/bin` off its PATH, so a bare `python3` there is the system Python (no requests, no
   beets). The Inbox helper puts `/venv/bin` first, because beets' hook runs `python3 animated_cover.py`.
+- The Inbox's "you already have this album" (replace, keep both, merge, skip) is asked of the library each time a
+  lookup is read (`have_already` in `doctor/doctor_inbox.py`), never saved with the lookup: a folder looked up
+  before its album came in used to get no choice at all, and beets then skipped it. Merge is Doctor's, not beets':
+  the folder is imported as the release of the album you have (`--same-titles` makes the helper refuse a file whose
+  title isn't that track's), then `merge_songs` moves the songs the album lacks into it and trashes the rest. A
+  merge has no Undo in the history. Tested with real beets in `tests/beets/inbox_merge.sh`.
 - Apple Music's web token is found by scraping music.apple.com. Its form changes: in late Nov 2026 the JWT header
   started `eyJ0` instead of `eyJh`. If animated covers stop, run the script by hand and read its first line.
 - AudioMuse's clustering deletes every Navidrome playlist ending in `_automatic` and makes a new set. Doctor 2.14

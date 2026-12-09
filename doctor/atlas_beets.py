@@ -5,9 +5,10 @@ or a MusicBrainz hiccup can never take Doctor down:
 
   atlas_beets.py lookup DIR [--id MBID_OR_URL] [--artist A] [--album T] [--limit 6]
       Every album beets finds in DIR, each with its candidate matches: percent, release details, track-by-track
-      comparison (which file went to which track, missing tracks, files left over) and the albums already in the
-      library that would count as duplicates.
-  atlas_beets.py import DIR [--choice N=MBID|N=asis|N=skip ...] [--dup keep|remove|merge|skip] [--set FIELD=VALUE ...]
+      comparison (which file went to which track, missing tracks, files left over). Which albums are already in the
+      library is Doctor's to say (doctor_inbox.have_already), asked each time the Inbox is read.
+  atlas_beets.py import DIR [--choice N=MBID|N=asis|N=skip ...] [--dup keep|remove|skip] [--set FIELD=VALUE ...]
+                        [--same-titles]
       Imports DIR the way beets would, but with the choices made in Atlas instead of at a prompt. Albums without a
       --choice get beets' best match when beets would apply it on its own (strong recommendation), otherwise skip.
   atlas_beets.py unimport ALBUM_ID DEST_DIR
@@ -45,6 +46,7 @@ import shutil
 import sys
 import time
 import traceback
+import unicodedata
 
 OUT = sys.stdout
 sys.stdout = sys.stderr          # anything beets or a plugin prints goes to stderr; stdout carries only our JSON
@@ -60,7 +62,7 @@ os.environ.setdefault("NUMBA_CACHE_DIR", "/tmp/numba-cache")
 RETRY_DAYS = 30
 
 MBID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
-DUP = {"keep": "KEEP", "remove": "REMOVE", "merge": "MERGE", "skip": "SKIP"}
+DUP = {"keep": "KEEP", "remove": "REMOVE", "skip": "SKIP"}
 SET_FIELDS = {"album", "albumartist", "artist", "year", "original_year", "genre", "label", "catalognum", "comments",
               "albumtype", "albumdisambig", "country", "media", "composer", "grouping"}
 
@@ -274,31 +276,10 @@ def compare(match, items):
     return rows, extra
 
 
-def duplicates(lib, info=None, albumartist=None, album=None, mbid=None):
-    """Albums already in the library that beets would call duplicates of this one: same release, or same album
-    artist and album name (beets' default duplicate keys)."""
-    from beets import dbcore
-    seen, out = set(), []
-    qs = []
-    if mbid:
-        qs.append(dbcore.query.MatchQuery("mb_albumid", mbid))
-    aa = albumartist or (getattr(info, "artist", None) if info else None)
-    al = album or (getattr(info, "album", None) if info else None)
-    if aa and al:
-        qs.append(dbcore.query.AndQuery([dbcore.query.MatchQuery("albumartist", aa), dbcore.query.MatchQuery("album", al)]))
-    for q in qs:
-        for a in lib.albums(q):
-            if a.id in seen:
-                continue
-            seen.add(a.id)
-            items = list(a.items())
-            first = items[0] if items else None
-            out.append({"id": a.id, "albumartist": a.albumartist, "album": a.album, "year": a.year, "mbid": a.mb_albumid,
-                        "tracks": len(items), "path": text(os.path.dirname(first.path)) if first else None,
-                        "format": first.get("format") if first else None, "bitdepth": first.get("bitdepth") if first else None,
-                        "samplerate": first.get("samplerate") if first else None,
-                        "added": a.get("added")})
-    return out
+def same_title(a, b):
+    """Two titles that name the same song: case, punctuation and a bracketed note (Remastered, feat. X) aside."""
+    n = lambda s: re.sub(r"[\W_]+", "", re.sub(r"[\(\[][^\)\]]*[\)\]]", "", unicodedata.normalize("NFKC", s or "").casefold()))
+    return bool(n(a)) and n(a) == n(b)
 
 
 class _Session:
@@ -311,14 +292,14 @@ def make_session_class():
     class AtlasSession(importer.ImportSession):
         """Answers every question beets would ask with what was chosen in Atlas."""
 
-        def __init__(self, lib, paths, choices=None, dup="skip", auto_best=False):
+        def __init__(self, lib, paths, choices=None, dup="skip", auto_best=False, same_titles=False):
             super().__init__(lib, None, paths, None)
             self.choices = choices or {}
             self.dup = dup
             self.auto_best = auto_best
+            self.same_titles = same_titles
             self.tasks = []
             self.n = 0
-            self.last_choice = None
 
         def should_resume(self, path):
             return False
@@ -334,10 +315,6 @@ def make_session_class():
             from beets import autotag
             n = self._index(task)
             want = self.choices.get(n)
-            if want is None and self.dup == "merge" and self.last_choice:
-                want = self.last_choice      # the album beets rebuilt from your copy plus the old one: same release
-            if want:
-                self.last_choice = want
             if want == "skip":
                 return importer.Action.SKIP
             if want == "asis":
@@ -345,18 +322,29 @@ def make_session_class():
             if want:
                 for m in task.candidates:
                     if (getattr(m.info, "album_id", "") or "").lower() == want.lower():
-                        return m
+                        return self.checked(task, m)
                 # The chosen release wasn't among the candidates found from the tags: look it up by id.
                 task.lookup_candidates([want])
                 for m in task.candidates:
                     if (getattr(m.info, "album_id", "") or "").lower() == want.lower():
-                        return m
+                        return self.checked(task, m)
                 task._atlas_error = f"MusicBrainz didn't return release {want}"
                 return importer.Action.SKIP
             if self.auto_best and task.candidates and task.rec == autotag.Recommendation.strong:
                 return task.candidates[0]
             task._atlas_error = "no choice made and beets wasn't sure enough to pick on its own"
             return importer.Action.SKIP
+
+        def checked(self, task, m):
+            """--same-titles (a merge into an album you have, matched to that album's release whatever the files
+            looked like): a file only goes onto a track that has its title. Otherwise beets would rename any file to
+            fit the release, and the merge would then take it for a song you already have."""
+            if self.same_titles:
+                odd = [(it.title, t.title) for it, t in m.mapping.items() if not same_title(it.title, t.title)]
+                if odd:
+                    task._atlas_error = "“%s” isn’t on the release you have under that name (the nearest track is “%s”)" % odd[0]
+                    return importer.Action.SKIP
+            return m
 
         def choose_item(self, task):
             return importer.Action.ASIS
@@ -419,14 +407,12 @@ def cmd_lookup(a):
                 "pct": pct(m.distance), "distance": round(float(m.distance), 4), "penalties": penalties(m.distance),
                 "info": album_summary(m.info, len(items)), "rows": rows, "extra": extra,
                 "missing": sum(1 for r in rows if r["file"] is None),
-                "dups": duplicates(lib, m.info, mbid=getattr(m.info, "album_id", None)),
             })
         first_dir = os.path.dirname(text(items[0].path)) if items else path
         albums.append({
             "n": len(albums), "dir": os.path.relpath(first_dir, path) if first_dir != path else ".",
             "files": [item_row(i) for i in items], "tags": {"artist": cur_artist, "album": cur_album},
             "rec": getattr(rec, "name", str(rec)).lower(), "candidates": out_c,
-            "asisDups": duplicates(lib, albumartist=cur_artist, album=cur_album),
         })
     if not albums:
         fail("beets found no music it can import in this folder.")
@@ -486,7 +472,7 @@ def cmd_import(a):
     if sets:
         config["import"]["set_fields"] = sets
     S = make_session_class()
-    session = S(lib, [path], choices=choices, dup=a.dup, auto_best=a.auto_best)
+    session = S(lib, [path], choices=choices, dup=a.dup, auto_best=a.auto_best, same_titles=a.same_titles)
     try:
         session.run()
     except Exception as ex:
@@ -503,10 +489,8 @@ def cmd_import(a):
                            "mbid": alb.mb_albumid, "dir": text(os.path.dirname(items[0].path)) if items else None,
                            "paths": [text(i.path) for i in items], "art": text(alb.artpath) if alb.artpath else None,
                            "dups": getattr(task, "_atlas_dups", []), "dupAction": a.dup if getattr(task, "_atlas_dups", None) else None})
-        elif str(getattr(task, "duplicate_action", "")) in ("m", "DuplicateAction.MERGE") or getattr(getattr(task, "duplicate_action", None), "name", "") == "MERGE":
-            continue                          # folded into the merged album that follows
         else:
-            why = err or ("it duplicates an album you already have and you chose to skip it" if getattr(task, "_atlas_dups", None) else "beets skipped it")
+            why = err or ("you already have this album, so it was skipped" if getattr(task, "_atlas_dups", None) else "beets skipped it")
             problems.append({"n": n, "why": why})
     if not result and problems:
         fail("Nothing was imported: " + "; ".join(p["why"] for p in problems), skipped=problems)
@@ -889,6 +873,7 @@ def main():
     i.add_argument("dir")
     i.add_argument("--choice", action="append")
     i.add_argument("--dup", choices=sorted(DUP), default="skip")
+    i.add_argument("--same-titles", action="store_true")
     i.add_argument("--set", action="append")
     i.add_argument("--auto-best", action="store_true")
     u = sub.add_parser("unimport")

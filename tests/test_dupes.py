@@ -146,5 +146,24 @@ cyr0 = album(353, [("Утонуть", "r1", 0), ("Обречен", "r2", 0), ("�
 g = run(cyr0, nolen)
 check("no lengths, no match", bool(g["lost"]), g)
 
+print("Merging a folder from the Inbox into an album you have")
+same_title = lift(os.path.join(ROOT, "doctor", "atlas_beets.py"), ["same_title"], {"re": re, "unicodedata": unicodedata})["same_title"]
+check("the same title, whatever the case, punctuation or bracketed note",
+      same_title("Sweater Weather", "sweater weather") and same_title("Flawless", "Flawless.")
+      and same_title("Song (Remastered 2011)", "Song") and same_title("Don’t Stop", "Dont Stop [feat. X]"))
+check("another title, an empty one, or one in another alphabet isn't the same",
+      not same_title("Something Else", "Song 4") and not same_title("", "") and not same_title(None, "Song")
+      and not same_title("Звезды", "Zvezdy"))
+read = lambda *parts: open(os.path.join(ROOT, *parts), encoding="utf-8").read()
+inbox_py, helper_py, inbox_js = read("doctor", "doctor_inbox.py"), read("doctor", "atlas_beets.py"), read("app", "js", "inbox.js")
+check("the copies you have are asked for on every read of a lookup, and only by Doctor",
+      inbox_py.count("have_already(") == 3 and "def duplicates(" not in helper_py and "asisDups" not in helper_py)
+check("a merge passes --same-titles and never beets' own merge", 'args += ["--same-titles"]' in inbox_py
+      and "MERGE" not in helper_py and '"merge"' not in helper_py)
+check("a merged import has no Undo", 'not r.get("merged")' in inbox_py)
+check("the page merges by default when the folder is a part of the album you have",
+      "a.files.length < Math.max(...dups.map((d) => d.tracks || 0)) ? 'merge' : 'replace'" in inbox_js
+      and inbox_js.count("dupDefault(") == 2 and "|| 'replace'" not in inbox_js)
+
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))
 sys.exit(1 if FAILED else 0)

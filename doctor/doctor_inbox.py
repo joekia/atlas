@@ -34,7 +34,7 @@ import threading
 import time
 import traceback
 
-INBOX_VERSION = "2.8.4"
+INBOX_VERSION = "2.9.0"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -145,11 +145,38 @@ def lookup_file(key):
     return os.path.join(data_dir(), "lookups", key + ".json")
 
 
+def have_already(artist, album, mbid=None):
+    """Albums already in the library that beets would call duplicates of this one: the same release, or the same album
+    artist and album name (beets' duplicate keys)."""
+    from beets.dbcore import query as Q
+    qs = [Q.MatchQuery("mb_albumid", mbid)] if mbid else []
+    if artist and album:
+        qs.append(Q.AndQuery([Q.MatchQuery("albumartist", artist), Q.MatchQuery("album", album)]))
+    out = {}
+    for q in qs:
+        for a in D().LIB.albums(q):
+            its = list(a.items()) if a.id not in out else []
+            if its:
+                f = its[0]
+                out[a.id] = {"id": a.id, "albumartist": a.albumartist, "album": a.album, "year": a.year,
+                             "mbid": a.mb_albumid, "tracks": len(its), "path": os.path.dirname(D().p(f.path)),
+                             "format": f.get("format"), "bitdepth": f.get("bitdepth"),
+                             "samplerate": f.get("samplerate"), "added": a.get("added")}
+    return list(out.values())
+
+
 def lookup_of(e):
     rec = read_json(lookup_file(e["key"]), None)
     if not rec:
         return None
     rec["stale"] = rec.get("sig") != e["sig"]
+    # The copies you already have are asked for now, not when the folder was looked up: the album may have come in
+    # since, and then the page never offered replace, keep both or merge and beets skipped the import.
+    for a in (rec.get("result") or {}).get("albums") or []:
+        t = a.get("tags") or {}
+        a["asisDups"] = have_already(t.get("artist"), t.get("album"))
+        for c in a.get("candidates") or []:
+            c["dups"] = have_already(c["info"].get("artist"), c["info"].get("album"), c["info"].get("id"))
     return rec
 
 
@@ -648,7 +675,7 @@ def api_history():
     out = []
     for r in reversed(h):
         r = dict(r)
-        r["undoable"] = (not r.get("undone")) and now() - r.get("at", 0) < TRASH_DAYS * 86400
+        r["undoable"] = not r.get("undone") and not r.get("merged") and now() - r.get("at", 0) < TRASH_DAYS * 86400
         out.append(r)
     return {"days": TRASH_DAYS, "imports": out[:100]}
 
@@ -719,19 +746,20 @@ def run_import(job):
     choices = list(job.get("choices") or [])
     dup = job.get("dup") or "skip"
     replaced = None
+    had = {}        # album number in the folder -> the copies of it you already have, for the match that was picked
+    for c in choices:
+        n, _, v = c.partition("=")
+        for a in res.get("albums") or []:
+            if str(a["n"]) != n:
+                continue
+            if v == "asis":
+                had[n] = a.get("asisDups") or []
+            for cand in a.get("candidates") or []:
+                if (cand["info"].get("id") or "").lower() == v.lower():
+                    had[n] = cand.get("dups") or []
+    old = {d["id"] for ds in had.values() for d in ds}
     # "Replace the copy you have": the old album goes to the trash first (restorable), then the new one comes in.
     if dup == "replace":
-        old = set()
-        for c in choices:
-            n, _, v = c.partition("=")
-            for a in res.get("albums") or []:
-                if str(a["n"]) != n:
-                    continue
-                if v == "asis":
-                    old |= {d["id"] for d in a.get("asisDups") or []}
-                for cand in a.get("candidates") or []:
-                    if (cand["info"].get("id") or "").lower() == v.lower():
-                        old |= {d["id"] for d in cand.get("dups") or []}
         if old:
             D_ = D()
             first = D_.LIB.get_album(sorted(old)[0])
@@ -744,6 +772,17 @@ def run_import(job):
             replaced = batch_id(batch)
             D_._nd["kick"].set()
         dup = "keep"
+    # "Merge": the folder comes in as that album's own release, so the track numbers line up, and then the songs the
+    # album is missing move into it (merge_songs). beets' own merge re-tags both copies as whatever was picked for
+    # the folder, which for two songs is rarely the edition you have.
+    into = {}
+    if dup == "merge":
+        if any(len(ds) > 1 for ds in had.values()):
+            return "You have more than one copy of this album already. Settle those under Doctor’s Duplicates first, then merge."
+        into = {n: ds[0] for n, ds in had.items() if ds}
+        choices = [f"{n}={into[n]['mbid']}" if n in into and CHOICE.match(f"{n}={into[n]['mbid']}") else f"{n}={v}"
+                   for n, _, v in (c.partition("=") for c in choices)]
+        dup = "keep" if into else "skip"
     args = ["import", e["path"], "--dup", dup]
     for c in choices:
         args += ["--choice", c]
@@ -751,6 +790,8 @@ def run_import(job):
         args += ["--set", s]
     if job.get("auto"):
         args += ["--auto-best"]
+    if into:
+        args += ["--same-titles"]
     out = helper(args, IMPORT_TIMEOUT)
     if not out.get("ok"):
         if replaced:
@@ -782,6 +823,15 @@ def run_import(job):
     except OSError:
         pass
     carried = carry_covers(replaced, imp) if replaced else 0
+    if into:
+        h[-1]["merged"], msg = merge_songs(imp, into)
+        for m in h[-1]["merged"]:            # the history names the album the songs went into, not one that's gone
+            for a in h[-1]["albums"]:
+                if a.get("albumId") == m["from"] and not m["kept"]:
+                    a["albumId"] = m["into"]
+        history_save(h)
+        D().nd_rescan_async()
+        return msg
     D().nd_rescan_async()
     names = ", ".join(f"{a.get('albumartist')} – {a.get('album')}" for a in imp)
     extra = f" ({len(out.get('skipped'))} album(s) in the folder skipped)" if out.get("skipped") else ""
@@ -790,6 +840,52 @@ def run_import(job):
 
 
 ANIMATED = "cover.webp"
+
+
+def merge_songs(imported, into):
+    """The second half of a merge. Each album that just came in (imported, from the helper) next to the copy you had
+    (into: album number in the folder -> that copy): the songs the copy lacks move into it, as on Doctor's Duplicates
+    page, and what is left of the new one goes to the trash. If a song the copy lacks can't be placed (the two don't
+    share a track layout), nothing is trashed and both stay. Returns (what happened, for the history; the message)."""
+    D_ = D()
+    did, said = [], []
+    with D_._action_lock:
+        D_.invalidate()
+        r = D_.report()
+        by = D_.items_by_album(r)
+        for a in imported:
+            t = into.get(str(a.get("n")))
+            old, new = r["albums"].get(t["id"]) if t else None, r["albums"].get(a.get("albumId"))
+            if not old or not new or old["id"] == new["id"]:
+                continue
+            name = f"{old['albumartist']} – {old['album']}"
+            fill = D_.fill_ins(old, [new], by)
+            left = [i for i in D_.songs_lacking(old, [old, new], by) if i["id"] not in fill]
+            batch = D_.new_batch(f"merged into {old['albumartist']} - {old['album']}")
+            moved, problems = D_.merge_into(old["id"], fill, batch) if fill else (0, [])
+            extra = 0
+            if not left and D_.LIB.get_album(new["id"]):
+                extra = new["tracks"] - moved
+                D_.trash_album(new["id"], batch)
+            if os.listdir(batch) == [META]:
+                shutil.rmtree(batch, ignore_errors=True)
+            did.append({"from": new["id"], "into": old["id"], "items": fill, "moved": moved, "trashed": extra,
+                        "kept": len(left)})
+            now_has = f"it now has {old['tracks'] + moved}" + (f" of {old['expected']}" if old["expected"] else "") + " songs"
+            if left:
+                msg = (f"Added {moved} to {name}, but " if moved else f"Nothing could be added to {name}: ") + \
+                    f"{len(left)} song{'s' if len(left) != 1 else ''} in the folder {'don’t' if len(left) != 1 else 'doesn’t'} " \
+                    "line up with its tracks. The rest came in as a second copy; Doctor’s Duplicates shows both."
+            elif moved:
+                msg = f"Added {moved} song{'s' if moved != 1 else ''} to {name}: {now_has}."
+            else:
+                msg = f"{name} already has every song in this folder, so nothing was added."
+            if extra:
+                msg += f" The {extra} it already had went to the trash, kept {TRASH_DAYS:g} days." if extra > 1 else \
+                    f" The one it already had went to the trash, kept {TRASH_DAYS:g} days."
+            said.append(msg + (" " + "; ".join(problems) if problems else ""))
+        D_.invalidate()
+    return did, " ".join(said) or "Imported. Nothing in it matched an album you have, so there was nothing to merge."
 
 
 def carry_covers(bid, imported):
