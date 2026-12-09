@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "onefile1",
+  "release": "still1",
   "installed": "2026-12-09",
   "versions": {
-    "atlas_server": "0.6.24",
+    "atlas_server": "0.6.25",
     "atlas_app": "0.6.45",
     "doctor": "2.19.2",
     "inbox": "2.9.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "46237b541785bdf64cc8c1f4bd48dd39d537c6a561833209fc2eeb56e9662de0",
+    "scripts/atlas.py": "820b99b6d98933dd258272a0fff8b3f08cc740d5e225d92ca2b622bb9fcdd268",
     "scripts/library_doctor.py": "2355fae0f6e47407d795300195febdf1032198944dfc353d73801062de651a23",
     "scripts/doctor_inbox.py": "c5f52aca31d2af68630e78a2b5b0025ede49118d746e0e0bb3d174bc40b9aa51",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -485,6 +485,14 @@
       "commit": "0726fd3d62bdbd759c8975212744d2b5bab6e963",
       "sha256": "d914969b8ad6d07af5541738ca1d68df10d6002a9794fe616a98116ac8805b41",
       "note": "A build writes one file (atlas/lib.json) instead of the 0.5 app's 2,000; the app's library is unchanged"
+    },
+    {
+      "release": "still1",
+      "action": "installed",
+      "date": "2026-12-09",
+      "commit": "06a57d5aff01f84037b422116fdb8ae5e832f988",
+      "sha256": "dd9d661a1c2ec17a6c7a4f55829d2d65d5f7fbbab849ceca08ef1a33d04d815f",
+      "note": "The sound map holds still: a build keeps every song's place and only places new songs (Atlas server 0.6.25)"
     }
   ]
 }

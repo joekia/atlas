@@ -56,3 +56,13 @@ Tests: `tests/test_serve.py` 75 passed in the Atlas image (8 new: the map), 66 w
 - Rolling back to 0.6.24 lays the map out afresh once, because its `layout.json` is gone.
 - New songs are placed from their neighbours and never by a full layout, so a map that grows a lot from a small
   start is less finely arranged than one laid out whole. That is the price of holding still.
+
+## Checked after installing (Dec 9)
+
+- Installed with the release path (`Done: still1`); Atlas answers as 0.6.25, Doctor 2.19.2.
+- Two rebuilds on the NAS, compared with `GET api/lib` taken just before installing: 4,128 of 4,128 songs in the
+  same place both times (3,406 of them on the map). The only columns that differ are play counts and last played,
+  from listening in between. `lib.json` holds 3,406 fingerprints; `layout.json` is gone.
+- The builds took 6.2 s and 3.4 s (8 to 14 s before). Nothing in Atlas's log but the two "build done" lines.
+- Not checked: the Explore page's 3D map in a real browser (the headless rig can't draw it). The places the app
+  gets are the same numbers as before.
