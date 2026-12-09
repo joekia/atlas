@@ -51,3 +51,19 @@ the files that app read.
 ```
 sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-onefile1.sh
 ```
+
+## Checked after installing (Dec 9)
+
+- Installed as Atlas 0.6.24; the first start found no `lib.json`, built in 14 s and wrote it (832 KB). No errors in
+  the log.
+- `GET api/lib` saved just before installing against the same call just after: albums (318), people (1,476), the
+  counts, the missing songs and the number of listens identical. Four tied artists changed family (Boyscott, Beck,
+  Lil Yachty, MF DOOM), as expected from `top_family`, and stayed the same across two more builds.
+- Every song on the sound map (3,406) had a slightly different position. That is not this release: the positions
+  served equal the old formula applied to the points the build saved, and two builds of the new code minutes apart
+  differ by about as much (0.06 to 0.09 of the map's radius on average). The map is fitted again on every build,
+  starting from the last one, and has always drifted a little each time. Left as it was; worth its own look.
+- `/atlas/data/index.json`, `/atlas/data/home.json` and `/atlas/lib.json` answer 404; the app, `api/lib`,
+  `api/listens` answer 200. The home page drew 4,128 of 4,128 songs and loaded the listens (headless screenshot).
+- Not checked: the Explore page's 3D map in a real browser. The headless browser here has never been able to draw
+  it (it was black on Dec 8 too); only its data was checked.
