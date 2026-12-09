@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "live3",
+  "release": "live4",
   "installed": "2026-12-09",
   "versions": {
-    "atlas_server": "0.6.22",
+    "atlas_server": "0.6.23",
     "atlas_app": "0.6.43",
     "doctor": "2.19.0",
     "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "471ea0fe1c1137f80b4793e5d5fba6d033e1565eb83b50623c98ada1106d778c",
+    "scripts/atlas.py": "2c3a660f110ac09dadf17cd81e3201f2ca0657bd75a29c38d59685c48220602b",
     "scripts/library_doctor.py": "f0432f871afee2b297a13e6c437eba6f91bd4838bde9c02a6edcac64ecf4c5a7",
     "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -453,6 +453,14 @@
       "commit": "e99bdfd96ebcade6cc0ab464f1cf4c4a0030522d",
       "sha256": "1e465c7600c70c784553ca83b49ce0b9d40808e987c7a907afaf81e388e3ed91",
       "note": "Animated covers wherever a cover is shown (server 0.6.22, app 0.6.43)"
+    },
+    {
+      "release": "live4",
+      "action": "installed",
+      "date": "2026-12-09",
+      "commit": "68e4aae9bf6517f836f094e96ab19fc266bc2240",
+      "sha256": "3fd2ed275380065ad9195befa7bd568e25b0ad65915f39b9282eb80d1ce3737c",
+      "note": "Animated covers: small copies stay under 2 MB (server 0.6.23)"
     }
   ]
 }
