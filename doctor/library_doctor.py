@@ -452,7 +452,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.18.1"
+DOCTOR_VERSION = "2.18.2"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1530,7 +1530,7 @@ def album_english(aid, english=None, tracks=None):
 
 ENGLISH_FILE = os.path.join(DATA_DIR, "english.json")
 ENGLISH_AGAIN = 30 * 86400
-ENGLISH_V = 2           # bump when the way names are found changes, so every album is looked up again (2: 2.18.1)
+ENGLISH_V = 3           # bump when the way names are found changes, so every album is looked up again (3: 2.18.2)
 _english = {"lock": threading.Lock(), "running": False}
 
 

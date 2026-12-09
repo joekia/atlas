@@ -1,10 +1,10 @@
-# english1 and english2 (Dec 8): English names Doctor finds by itself
+# english1, english2 and english3 (Dec 8): English names Doctor finds by itself
 
 Joey asked whether English names could fill in without an agent's help, then chose "Also ask Apple". Until now a name
 came from MusicBrainz's English edition on import (rare) or was typed in the Rename sheet.
 
-english1: Doctor 2.18.0, app 0.6.39. english2 (the two fixes at the end): Doctor 2.18.1, app 0.6.40. The Atlas
-server is unchanged.
+english1: Doctor 2.18.0, app 0.6.39. english2 (the two fixes at the end): Doctor 2.18.1, app 0.6.40. english3 (one
+more): Doctor 2.18.2. The Atlas server is unchanged.
 
 ## What happens now
 
@@ -66,6 +66,11 @@ Doctor's first look (21 albums, 105 names) was read through before telling Joey 
 Doctor keeps a version with what it found (`ENGLISH_V`); english2 bumps it, so the first look's results are dropped
 and every album is looked up again.
 
+## english3: no reading for a title that only borrows a letter
+
+Blank Banshee's "D ☰ ☰ P $ P Λ C E" was offered the reading "D P $ P L C E" because of its one Greek letter. A
+reading is now made only when most of a title's letters are in that alphabet.
+
 ## Not done
 
 - Chinese and Japanese titles that neither MusicBrainz nor Apple has a name for get no suggestion. For the albums in
@@ -77,5 +82,6 @@ and every album is looked up again.
 
 ## Undo
 
+    sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-english3.sh
     sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-english2.sh
     sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-english1.sh

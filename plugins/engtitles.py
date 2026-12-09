@@ -303,9 +303,11 @@ SPELLED = ("LATIN", "CYRILLIC", "GREEK", "HANGUL")
 def reading(s):
     """How a name is read, in Latin letters, for the alphabets that spell a word out: Cyrillic, Greek and Korean.
     Not a translation. None for Chinese and Japanese, where a character has several readings and a table of first
-    readings gets real titles wrong (万能 came out as "Mo Neng", a Japanese name in its Chinese reading)."""
+    readings gets real titles wrong (万能 came out as "Mo Neng", a Japanese name in its Chinese reading). None too
+    for a title that is mostly Latin with a letter borrowed for its looks ("D ☰ ☰ P $ P Λ C E")."""
     names = [unicodedata.name(ch, "") for ch in s or "" if ch.isalpha()]
-    if not all(n.startswith(SPELLED) for n in names) or all(n.startswith("LATIN") for n in names):
+    other = [n for n in names if not n.startswith("LATIN")]
+    if not all(n.startswith(SPELLED) for n in names) or len(other) * 2 <= len(names):
         return None
     try:
         from unidecode import unidecode        # beets depends on it

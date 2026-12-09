@@ -122,6 +122,15 @@ def stored():
 def rows():
     return {x["album"]: x for x in ld.api_english(ld.report(True), lambda aid: aid)["albums"]}
 
+spec = importlib.util.spec_from_file_location("eng_check", "/plugins/engtitles.py")
+eng = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(eng)
+check("a reading is made for Cyrillic, Greek and Korean, and for nothing else",
+      [eng.reading(x) for x in ("кино", "Ελληνικά", "안녕", "万能青年旅店", "祝おう", "D ☰ ☰ P $ P Λ C E", "Plain", "")]
+      == ["kino", "Ellenika", "annyeong", None, None, None, None, None], [eng.reading(x) for x in ("кино", "Ελληνικά", "안녕", "万能青年旅店", "祝おう", "D ☰ ☰ P $ P Λ C E", "Plain", "")])
+check("songs line up by length: an intro the other side lacks moves every pair by one, a stranger's album gives no pairs",
+      eng.line_up([26, 120, 70, 96, 101], [120, 70, 96, 101]) == [(1, 0), (2, 1), (3, 2), (4, 3)]
+      and eng.line_up([4, 8, 12], [130, 160, 190]) == [] and eng.line_up([0, 0], [0, 0]) == [], eng.line_up([26, 120, 70, 96, 101], [120, 70, 96, 101]))
 a, b, c, d = album("醜奴兒"), album("ワールド"), album("Монолит"), album("Plain")
 ai, bi, ci = tracks(a), tracks(b), tracks(c)
 need = ld.inbox.helper(["english-find"], 120)
@@ -183,7 +192,7 @@ ld.run_english()
 check("an album with all its names is forgotten", str(a.id) not in stored() and sorted(rows()) == [c.id], stored().keys())
 # what an older Doctor found another way is not shown, and everything is looked up again
 old = json.load(open(os.path.join(T, "data", "english.json")))
-old["v"] = 1
+old["v"] = ld.ENGLISH_V - 1
 old["albums"][str(c.id)]["tracks"][str(ci[0].id)] = ["Found The Old Way", "reading"]
 json.dump(old, open(os.path.join(T, "data", "english.json"), "w"))
 check("names found the way an older Doctor looked are not shown", rows() == {}, rows())
