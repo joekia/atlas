@@ -240,6 +240,14 @@ if os.path.exists(built):
 check("the claude.ai copy has no component and says it has no player", not os.path.exists(os.path.join(ROOT, "dist-artifact", "js", "vendor"))
       and "if (!A.live) {" in lyr and "no player" in lyr)
 
+check("an album's animated cover shows on the Lyrics page: the still one first, the moving one once it has arrived",
+      "live: r[17] || 0" in real_js and "'live/' + encodeURIComponent(k) + '.webp'" in lyr
+      and "im.onload = () => { if (moving === im && coverFor === k) box.replaceChildren(im); };" in lyr)
+check("and not with reduced motion, when the browser saves data, on the small phone cover, or in the sample copy",
+      "!a.live || !A.live || A.reduced || box.clientWidth < 120 || (navigator.connection && navigator.connection.saveData)" in lyr)
+check("a song from the same album leaves the cover running; another album drops the one still loading",
+      "if (k === coverFor) return;" in lyr and "moving.removeAttribute('src')" in lyr)
+
 print("\n== Nothing from the internet")
 outside = [u for u in re.findall(r"https?://[^\s\"'<)]+", lab) if not u.startswith("https://music.tail37e969.ts.net/")]
 check("lab.js names no address but the NAS's own", not outside, outside)

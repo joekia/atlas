@@ -39,7 +39,7 @@
     lib.albums.forEach((r, i) => {
       const a = { key: r[0], n: i + 1, title: r[1], artist: r[2], artistId: r[3] || 'ar-' + hash(r[2]).toString(36), year: r[4] || 0, fam: r[5] ?? 8,
         added: r[6] || 0, format: r[7] || '', cover: r[8] || null, mb: r[9] || '', credits: r[10] || [], accent: r[11] || '', type: r[12] || '',
-        nd: r[13] || '', last: r[14] || 0, dis: r[15] || '', en: r[16] || '', tracks: [], plays: 0, len: 0 };
+        nd: r[13] || '', last: r[14] || 0, dis: r[15] || '', en: r[16] || '', live: r[17] || 0, tracks: [], plays: 0, len: 0 };
       albums.push(a); byAlbum[a.key] = a;
     });
     // songs without a spot on the sound map sit near their album, or near their genre's region of the sky

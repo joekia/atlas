@@ -188,7 +188,16 @@ Live lyrics (live1, Dec 9; Joey: "an Apple Music-style live lyrics view in Atlas
   build takes its `fetch` away (Atlas's CSP blocks outside requests as well); the page can follow a player, never
   move it. A player that sends OpenSubsonic's reportPlayback (Feishin does, checked Dec 9) is followed exactly,
   pause and seek included. One that doesn't is timed from when its song was first seen and the page must keep saying
-  that a pause or a seek isn't followed. Whether Narjo reports was not checked (it wasn't playing): the page's
-  status line tells. Lyrics come from whatever Navidrome picks (ND_LYRICSPRIORITY: nd-lyrics before the files'
+  that a pause or a seek isn't followed. Narjo: Joey played a song with the page open and said "It follows" (Dec 9);
+  I never saw its `positionMs` myself. Lyrics come from whatever Navidrome picks (ND_LYRICSPRIORITY: nd-lyrics before the files'
   own); Atlas doesn't choose or store them. To move to a newer am-lyrics, read its source again for new network
   paths, replace the file, and update `AM_LYRICS` and the NOTICE.
+
+Animated covers on the Lyrics page (live2, Dec 9; Joey: "also intergrate live album covers"). The build marks an
+  album whose folder has an animated `cover.webp` (`live_cover` in `server/atlas.py` reads the WebP header's
+  animation flag): column 17 of an album's row in `GET api/lib`, and `atlas/live.json` ({album key: path}, beside
+  `data/`, never inside it, because `data/` is served). `GET live/<album key>.webp` passes that one file on in
+  pieces and nothing else: the path must be in live.json, be named cover.webp and sit under the music folder. The
+  files are big (59 albums, 15 MB on average, 76 MB the largest, Dec 9), so the page shows the still cover first and
+  swaps when the animated one has arrived, and doesn't ask for it with reduced motion, when the browser saves data,
+  or for the 64 px cover on a phone. Only the Lyrics page uses them; the album page and the grids don't.

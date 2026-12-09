@@ -145,9 +145,27 @@
         const chips = rows.length < 2 ? '' : rows.map((r) => `<button class="chip" type="button" data-player="${esc(r.key)}" aria-pressed="${r.key === row.key}">${esc(r.player)}${r.state === 'playing' ? '' : ' · ' + esc(r.state)}</button>`).join('');
         if (box.innerHTML !== chips) box.innerHTML = chips;
       }
+      // The cover. An album with an animated cover (a.live; GET live/<key>.webp, 15 MB on average) shows its still one
+      // until the animated one has arrived, and keeps it running while the songs stay on that album. Not with
+      // reduced motion, not when the browser asks to save data, and not for the small cover on a phone.
+      let coverFor = null, moving = null;
+      function paintCover(a) {
+        const k = a ? a.key : '';
+        if (k === coverFor) return;
+        coverFor = k;
+        if (moving) { moving.onload = moving.onerror = null; moving.removeAttribute('src'); moving = null; }
+        const box = $('liveCover');
+        box.innerHTML = a ? A.coverImg(a) : '';
+        if (!a || !a.live || !A.live || A.reduced || box.clientWidth < 120 || (navigator.connection && navigator.connection.saveData)) return;
+        const im = moving = new Image();
+        im.className = 'cov'; im.alt = ''; im.decoding = 'async';
+        im.onload = () => { if (moving === im && coverFor === k) box.replaceChildren(im); };
+        im.onerror = () => { if (moving === im) moving = null; };
+        im.src = 'live/' + encodeURIComponent(k) + '.webp';
+      }
       function idle(title, text) {
         row = null; songKey = ''; el = null; root.dataset.state = 'idle'; delete root.dataset.sync;
-        $('liveTitle').textContent = 'Lyrics'; $('liveBy').textContent = ''; $('liveCover').innerHTML = ''; $('liveTime').textContent = '';
+        $('liveTitle').textContent = 'Lyrics'; $('liveBy').textContent = ''; paintCover(null); $('liveTime').textContent = '';
         $('liveSync').textContent = ''; $('livePlayers').hidden = true; paintNudge();
         empty(title, text);
       }
@@ -174,7 +192,7 @@
           const a = byNd.get(next.albumId);
           $('liveTitle').textContent = next.title || 'Untitled';
           $('liveBy').innerHTML = `${esc(next.artist)}${next.album ? ` · ${a ? `<a class="link" href="#album-${esc(a.key)}">${esc(next.album)}</a>` : esc(next.album)}` : ''}`;
-          $('liveCover').innerHTML = a ? A.coverImg(a) : '';
+          paintCover(a);
           showLyrics(next);
         }
         show(rows); paintSync(); tick();

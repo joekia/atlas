@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.20"
+VERSION = "0.6.21"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -49,6 +49,7 @@ TMP = os.environ.get("ATLAS_TMP", "/tmp/atlas")
 APP6_DIR = os.path.join(HOME, "app6")
 DATA_DIR = os.path.join(HOME, "data")
 COVER_DIR = os.path.join(HOME, "covers")
+LIVE_FILE = os.path.join(HOME, "live.json")   # {album key: its animated cover's path}; kept out of data/, which is served
 MB_DIR = os.path.join(HOME, "mb")
 MBS_DIR = os.path.join(HOME, "mbsearch")
 CAA_DIR = os.path.join(HOME, "caa")
@@ -893,7 +894,7 @@ def build_lib():
             if aid:
                 x["artists"][aid] += n
         own[aid].append(key)
-        dis[key] = (a.get("dis") or "", a.get("en") or "")
+        dis[key] = (a.get("dis") or "", a.get("en") or "", 1 if a.get("live") else 0)
         albums.append([key, title, artist, aid, a.get("year") or 0, a.get("fam", 8), day_ts(a.get("added")),
                        a.get("fmt") or "", a.get("cover"), a.get("mb") or "", credits, a.get("accent") or "",
                        a.get("type") or "", a.get("nd") or ""])
@@ -928,7 +929,8 @@ def build_lib():
                 lis["to"].append(oix[ok])
     last_played(albums, tracks, lis)
     for row in albums:                  # 0.6.13: the disambiguation (beets' albumdisambig), after last played;
-        row.extend(dis.get(row[0], ("", "")))   # 0.6.15: then the English name (albumversion)
+        row.extend(dis.get(row[0], ("", "", 0)))   # 0.6.15: then the English name (albumversion); 0.6.21: then 1
+                                                   # when the album has an animated cover (GET live/<key>.webp)
     wish = load_json(os.path.join(DATA_DIR, "wishlist.json"), {})
     top = [[s["rank"], w["name"], s["title"], s.get("album") or "", w.get("artistId")]
            for w in wish.get("artists", []) for s in w.get("songs", []) if not s.get("owned")]
@@ -2717,6 +2719,35 @@ def find_cover(album, first_item_path):
     return ap if ap and os.path.exists(ap) else ""
 
 
+def live_cover(first_item_path):
+    """The album folder's animated cover (cover.webp, made by scripts/animated_cover.py), or "" when it has none.
+    A still cover.webp doesn't count: only a WebP whose header says it is animated."""
+    if not first_item_path:
+        return ""
+    p = os.path.join(os.path.dirname(abs_path(first_item_path)), "cover.webp")
+    try:
+        with open(p, "rb") as f:
+            head = f.read(21)
+    except OSError:
+        return ""
+    return p if len(head) == 21 and head[:4] == b"RIFF" and head[8:16] == b"WEBPVP8X" and head[20] & 0x02 else ""
+
+
+_live = {"at": None, "map": {}}
+
+
+def live_covers():
+    """{album key: path} from the last build, read again when the file changes."""
+    try:
+        at = os.path.getmtime(LIVE_FILE)
+    except OSError:
+        return {}
+    if _live["at"] != at:
+        got = load_json(LIVE_FILE, {})
+        _live.update(at=at, map=got if isinstance(got, dict) else {})
+    return _live["map"]
+
+
 # ---------------------------------------------------------------- layout
 
 def sound_layout(ids, vecs, prev):
@@ -3027,9 +3058,13 @@ def _build():
 
     # ---- covers and accent colours
     set_status(step="Covers")
+    live = {}
     for n, a in enumerate(albums.values()):
         first = tracks[a["tracks"][0]]["path"] if a["tracks"] else ""
         a["cover"], a["accent"] = thumb(find_cover(a["_raw"], first), a["key"], cache)
+        a["live"] = live_cover(first)
+        if a["live"]:
+            live[a["key"]] = a["live"]
 
     # ---- artists' English names (0.6.16): their sort names (plugins/engtitles.py)
     for aid, en in artist_english_names(list(items_raw.values()) + list(albums_raw.values()), artists, name_mbid).items():
@@ -3130,7 +3165,7 @@ def _build():
             "key": a["key"], "title": a["title"], "artist": a["artist"], "artists": a["artists"], "comp": a["comp"],
             "year": a["year"], "date": a["date"], "added": a["added"], "genres": a["genres"], "fam": a["fam"],
             "label": a["label"], "mb": a["mb"], "type": a["type"], "dis": a["dis"], "en": a["en"], "cover": a["cover"],
-            "accent": a["accent"], "nd": a["nd"], "fmt": fmts.most_common(1)[0][0] if fmts else "",
+            "accent": a["accent"], "nd": a["nd"], "live": 1 if a["live"] else 0, "fmt": fmts.most_common(1)[0][0] if fmts else "",
             "len": round(sum(t["len"] for t in ts)), "plays": sum(t["plays"] for t in ts),
             "tracks": rows, "people": people_rows})
 
@@ -3345,6 +3380,7 @@ def _build():
             os.rename(DATA_DIR, old)
         os.rename(out, DATA_DIR)
     shutil.rmtree(old, ignore_errors=True)
+    write_json_atomic(HOME, os.path.basename(LIVE_FILE), live)
     for f in list(STALE):
         if f.endswith(".webp") and "/" not in f:
             try:
@@ -3453,6 +3489,29 @@ class Handler(BaseHTTPRequestHandler):
                 body = f.read()
         self.send(200, body, TYPES.get(ext, "application/octet-stream"), cache, extra)
 
+    def live(self, name):
+        """An album's animated cover, straight from its folder. They run to tens of MB, so it is passed on in pieces."""
+        name = urllib.parse.unquote(name)
+        path = live_covers().get(name[:-5]) if name.endswith(".webp") else None
+        root = os.path.realpath(MUSIC_ROOT) + os.sep
+        if not path or os.path.basename(path) != "cover.webp" or not os.path.realpath(path).startswith(root) or not os.path.isfile(path):
+            return self.send(404, '{"error":"no animated cover"}')
+        etag = '"%x-%x"' % (int(os.path.getmtime(path)), os.path.getsize(path))
+        if self.headers.get("If-None-Match") == etag:
+            return self.not_modified({"ETag": etag})
+        self.send_response(200)
+        for k, v in (("Content-Type", "image/webp"), ("Content-Length", str(os.path.getsize(path))), ("ETag", etag),
+                     ("Cache-Control", "no-cache"), ("Content-Security-Policy", CSP),
+                     ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer")):
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            try:
+                with open(path, "rb") as f:
+                    shutil.copyfileobj(f, self.wfile, 256 * 1024)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                       # the page moved on before the file was all there
+
     def do_HEAD(self):
         self.do_GET()
 
@@ -3478,6 +3537,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(DATA_DIR, path[6:], "no-cache")
             if path.startswith("/covers/"):
                 return self.file(COVER_DIR, path[8:], "public, max-age=604800")
+            if path.startswith("/live/"):
+                return self.live(path[6:])
             if path.startswith("/fonts/"):
                 for d in [os.path.join(APP6_DIR, "fonts")] + FONT_DIRS:
                     p = safe_join(d, path[7:])

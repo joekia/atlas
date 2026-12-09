@@ -56,7 +56,8 @@ this release's.
 
 ## Not done, not checked
 
-- Narjo: whether it reports its position (see above).
+- Narjo: whether it reports its position (see above). Later that day Joey played a song in Narjo with the page open
+  and said "It follows". I didn't see its `positionMs` myself.
 - The motion was looked at in a headless browser, which doesn't run the component's animations: still frames showed
   the right line, the lit words, backing vocals and the right-hand singer. See it move in a real browser.
 - The claude.ai copy has no player and no component; its Lyrics page says so.

@@ -61,13 +61,38 @@ json.dump({"key": "a2", "year": 1996, "en": "The Servile", "tracks": [
 built = atlas.build_lib()
 rows = {r[0]: r for r in built["albums"]}
 check("GET /api/lib: column 15 is the disambiguation, after last played",
-      [len(r) for r in built["albums"]] == [17, 17] and rows["a1"][14] == 0 and rows["a1"][15] == "blue album" and rows["a2"][15] == "",
+      [len(r) for r in built["albums"]] == [18, 18] and rows["a1"][14] == 0 and rows["a1"][15] == "blue album" and rows["a2"][15] == "",
       built["albums"])
 print("English names (0.6.15)")
 trows = {r[0]: r for r in built["tracks"]}
 check("GET /api/lib: column 16 is the album's English name", rows["a2"][16] == "The Servile" and rows["a1"][16] == "", built["albums"])
 check("GET /api/lib: a song's English name is its column 11", [len(r) for r in built["tracks"]] == [12, 12]
       and trows["t1"][11] == "Grisly Me" and trows["t2"][11] == "", built["tracks"])
+
+print("Animated covers (0.6.21)")
+check("GET /api/lib: column 17 is 0 for an album without an animated cover", rows["a1"][17] == 0 and rows["a2"][17] == 0, built["albums"])
+MUSIC = os.path.join(TMP, "music")
+atlas.MUSIC_ROOT = MUSIC
+MOVING = b"RIFF" + (9000).to_bytes(4, "little") + b"WEBPVP8X" + (10).to_bytes(4, "little") + bytes([0x02]) + bytes(9) + b"frames " * 9000
+STILL = b"RIFF" + (60).to_bytes(4, "little") + b"WEBPVP8X" + (10).to_bytes(4, "little") + bytes([0x00]) + bytes(9) + b"one frame"
+for folder, body in (("Weezer/Weezer", MOVING), ("Weezer/Pinkerton", STILL), ("Weezer/Maladroit", b"RIFF")):
+    os.makedirs(os.path.join(MUSIC, folder))
+    open(os.path.join(MUSIC, folder, "cover.webp"), "wb").write(body)
+os.makedirs(os.path.join(MUSIC, "Weezer/Make Believe"))
+blue = os.path.join(MUSIC, "Weezer/Weezer/cover.webp")
+check("an animated cover.webp in the album's folder is its animated cover", atlas.live_cover("Weezer/Weezer/01 My Name Is Jonas.flac") == blue
+      and atlas.live_cover(os.path.join(MUSIC, "Weezer/Weezer/02 No One Else.flac")) == blue)
+check("a still cover.webp, a broken one, no cover and no songs are not",
+      [atlas.live_cover(p) for p in ("Weezer/Pinkerton/01.flac", "Weezer/Maladroit/01.flac", "Weezer/Make Believe/01.flac", "")] == [""] * 4)
+json.dump({"key": "a1", "year": 1994, "dis": "blue album", "live": 1, "tracks": []}, open(os.path.join(atlas.DATA_DIR, "album", "a1.json"), "w"))
+check("GET /api/lib: and 1 for an album that has one", {r[0]: r[17] for r in atlas.build_lib()["albums"]} == {"a1": 1, "a2": 0})
+json.dump({"key": "a1", "year": 1994, "dis": "blue album", "tracks": []}, open(os.path.join(atlas.DATA_DIR, "album", "a1.json"), "w"))
+outside = os.path.join(TMP, "elsewhere")
+os.makedirs(outside)
+open(os.path.join(outside, "cover.webp"), "wb").write(MOVING)
+open(os.path.join(MUSIC, "Weezer/Weezer/notes.webp"), "wb").write(MOVING)
+json.dump({"a1": blue, "out": os.path.join(outside, "cover.webp"), "other": os.path.join(MUSIC, "Weezer/Weezer/notes.webp"),
+           "gone": os.path.join(MUSIC, "Weezer/Make Believe/cover.webp")}, open(atlas.LIVE_FILE, "w"))
 
 print("Artists' English names (0.6.16)")
 check("GET /api/lib: an artist row from before 0.6.16 gets an empty English name", built["artists"][0][7:] == [""], built["artists"])
@@ -170,6 +195,20 @@ check("GET /api/lib through the server: 200, then 304 with its ETag", code == 20
 gone = [get(u)[0] for u in ("/atlas/v5/", "/atlas/v5/index.html", "/atlas/api/ego?id=x", "/atlas/api/path?a=x&b=y", "/atlas/api/preview?id=1")]
 check("the 0.5 app is gone: its page, its connections and its previews all answer 404", gone == [404] * 5, gone)
 check("and nothing may play from outside any more", "dzcdn" not in atlas.CSP and "media-src 'self';" in atlas.CSP)
+code, h, body = get("/atlas/live/a1.webp")
+check("GET live/<album>.webp: the album's animated cover, whole", code == 200 and body == MOVING and h["content-type"] == "image/webp"
+      and h["content-length"] == str(len(MOVING)) and h["cache-control"] == "no-cache", (code, h, len(body)))
+code2, h2, body2 = get("/atlas/live/a1.webp", {"If-None-Match": h["etag"]})
+check("asked again with its ETag: 304, nothing sent", code2 == 304 and body2 == b"", code2)
+c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+c.request("HEAD", "/atlas/live/a1.webp")
+r = c.getresponse()
+check("HEAD says how big it is and sends nothing", r.status == 200 and r.getheader("Content-Length") == str(len(MOVING)) and r.read() == b"")
+codes = [get(u)[0] for u in ("/atlas/live/a2.webp", "/atlas/live/out.webp", "/atlas/live/other.webp", "/atlas/live/gone.webp",
+                             "/atlas/live/a1", "/atlas/live/..%2Fa1.webp", "/atlas/live/")]
+check("an album without one, a file outside the music folder, a file that isn't cover.webp, one that has gone: all 404", codes == [404] * 7, codes)
+check("the list of animated covers is not in the folder Atlas serves", not atlas.LIVE_FILE.startswith(atlas.DATA_DIR + os.sep)
+      and get("/atlas/data/live.json")[0] == 404)
 code, h, body = get("/atlas/api/listens", {"Accept-Encoding": "gzip"})
 check("GET /api/listens through the server", code == 200 and "dt" in json.loads(gzip.decompress(body)))
 code, h, body = get("/atlas/api/audiomuse/clustering")
