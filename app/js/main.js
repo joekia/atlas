@@ -3,5 +3,5 @@
 (function () {
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   window.Atlas.boot();
-  document.fonts?.ready?.then(() => { window.Atlas.emit?.('fonts'); ScrollTrigger.refresh(); });
+  document.fonts?.ready?.then(() => { window.Atlas.emit?.('fonts'); });
 })();

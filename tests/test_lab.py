@@ -1,16 +1,16 @@
-"""The redesign: the home page (app/js/lab.js, swapped in for app/js/home.js, which stays at #home-old) and the
-same two greys on every other page (Joey, Dec 8: "push the new format to ATLAS"; it was a switch before that).
+"""The redesign: the home page (app/js/lab.js) and the same two greys on every other page (Joey, Dec 8: "push the
+new format to ATLAS", then "less bloat": the home before it, the five page colours and the switch are gone).
 
   python3 tests/test_lab.py
 
 What has to stay true:
 - lab.js is loaded everywhere the other scripts are (the page, the build's list, the NAS loader's list);
-- the plain address, #home and #lab all open the new home, for everyone; the home before it is at #home-old;
+- the plain address, #home and #lab all open the home, for everyone; the home before it is gone;
 - the loading splash is the new home's black ground and wordmark, so the page does not jump when it arrives;
 - the new home is one page from the constellation to the listening calendar, with the system behind all of it;
 - its colours are grey (music is the only colour), from black at the top to paper white at the end;
 - the system is laid out, and plays counted, in the ways a real library needs (docs/history/lab1-NOTES.md);
-- every page wears the new design, with no switch: each page colour is one of the two greys;
+- every page wears the design, with no switch: a page is black ('void') or paper white ('paper');
 - nothing is loaded from the internet.
 Standard library only.
 """
@@ -31,12 +31,14 @@ def read(*parts):
     return open(os.path.join(ROOT, *parts), encoding="utf-8").read()
 
 
-lab, core, home, real = read("app", "js", "lab.js"), read("app", "js", "core.js"), read("app", "js", "home.js"), read("app", "js", "real.js")
+lab, core, real = read("app", "js", "lab.js"), read("app", "js", "core.js"), read("app", "js", "real.js")
+JS = os.path.join(ROOT, "app", "js")
+scripts = {f: read("app", "js", f) for f in sorted(os.listdir(JS)) if f.endswith(".js") and f != "sample.js"}
 page, css, build = read("app", "index.html"), read("app", "css", "atlas.css"), read("tools", "build.py")
 
 print("\n== The new home's script is loaded wherever the others are")
 tags = re.findall(r'<script src="js/(\w+)\.js"></script>', page)
-check("the page loads lab.js after home.js and before main.js", "lab" in tags and tags.index("home") < tags.index("lab") < tags.index("main"), tags)
+check("the page loads lab.js after wish.js and stats.js's helpers are there before a page is drawn", "lab" in tags and tags.index("wish") < tags.index("lab") < tags.index("stats") < tags.index("main"), tags)
 own = [x.strip().strip("'") for x in re.search(r"OWN_JS = \[([^\]]+)\]", build).group(1).split(",")]
 nas = [x.strip().strip("'") for x in re.search(r"const SCRIPTS = \[([^\]]+)\]", real).group(1).split(",")]
 check("the build copies it", "lab" in own, own)
@@ -48,12 +50,14 @@ m = re.search(r"\[(/\^\(\?:home\|lab[^,]+), 'lab'\]", core)
 check("core.js has one route for the home page", bool(m))
 route = re.compile(m.group(1).strip("/").replace("\\\\", "\\")) if m else None
 check("the plain address and #home open it", route is not None and all(route.match(p) for p in ("", "home")))
-check("#lab opens it too, and so do the old three-draft links", route is not None and all(route.match(p) for p in ("lab", "lab-a", "lab-b", "lab-c")))
+check("#lab opens it too", route is not None and bool(route.match("lab")))
 check("#lab-d, #label and #home-old do not", route is not None and not any(route.match(p) for p in ("lab-d", "label", "home-old", "homes")))
 check("an address nobody knows opens it as well", "return { name: 'lab', params: [], path: '', key: 'home' };" in core)
-check("it is the home whether the grey draft is on or off", "A.skin() === 'mono' && A.pages.lab" not in core)
-check("the home before it is still there, at #home-old", "[/^home-old$/, 'home']" in core and "A.pages.home = {" in home and 'href="#home-old"' in lab)
-check("the previous home links back to the new one", '<a class="ulink" href="#home">The new home</a>' in home and "title: 'The previous home'" in home)
+check("the home before it is gone: no file, no page, no address", not os.path.exists(os.path.join(JS, "home.js"))
+      and not any("A.pages.home" in t or "home-old" in t for t in scripts.values()) and "home.js" not in page)
+check("what it shared has a home: the quick add and a wanted cover (wish.js), the calendar and the year's facts (stats.js)",
+      all(x in scripts["wish.js"] for x in ("A.quickAdd = function", "A.wantCover = ", "A.flyCover = function"))
+      and all(x in scripts["stats.js"] for x in ("A.calendar = function", "A.bindCalTips = function", "A.historyTiles = function", "A.listenRange = ")))
 check("the new home registers itself as a page", "A.pages.lab = {" in lab and "theme: 'void'" in lab)
 check("it needs the listening history, and its tab is plain Atlas", re.search(r"A\.pages\.lab = \{\s+theme: 'void',\s+title: '',\s+needs: 'listens',", lab) is not None)
 check("nothing on it calls it a draft any more", not re.search(r"[Dd]raft", lab.split("(function () {", 1)[1]))
@@ -61,7 +65,7 @@ check("Home in the menu is lit on it, and not on the previous home", "(a.dataset
 check("live mode asks for the listening history straight away on it", "firstPage === 'home' || firstPage === 'lab' || firstPage === 'stats'" in real)
 
 print("\n== The loading splash")
-check("it is the home's black ground", '<html lang="en" data-time="void" data-skin="mono">' in page and '<meta name="theme-color" content="#0A0A0A">' in page)
+check("it is the home's black ground", '<html lang="en" data-time="void">' in page and '<meta name="theme-color" content="#0A0A0A">' in page)
 check("and its wordmark, with the loading line beneath", '<section class="lab lab--boot boot" aria-hidden="true"><div class="lab__mark"><p class="lab__wm">Atlas</p>' in page
       and ".lab__mark h1, .lab__wm {" in css and ".lab--boot .sky__proto { position: static;" in css)
 check("the line the build turns into the loading message is still there", '<p class="sky__proto proto">Prototype · sample library</p>' in page)
@@ -91,7 +95,7 @@ check("reduced motion skips the opening and the drift", "intro = still ? 1 : 0" 
 print("\n== Grey, black to paper")
 start = css.index("lab: the home page")
 block = css[start:]
-check("the night and paper colour sets exist", "[data-time='void']," in block and "[data-time='paper']," in block)
+check("the night and paper colour sets exist", "[data-time='void'] {" in css and "[data-time='paper'] {" in css)
 tinted = []
 for line in block.splitlines():
     if any(k in line for k in ("--bad", "--warn", "--ok")):
@@ -178,18 +182,14 @@ check("with reduced motion it is still a plain cut", re.search(r"setStar\(i\) \{
       and "if (moving && !A.reduced) tagNext = tagHTML; else { tagNext = null; tagEl.innerHTML = tagHTML; }" in lab)
 
 print("\n== Every page wears the new design")
-check("it is on for everyone, from the first paint", '<html lang="en" data-time="void" data-skin="mono">' in page and "document.documentElement.dataset.skin = 'mono';" in core)
-check("there is no switch any more", "atlas-skin" not in page + core + lab and "skinsw" not in core + css and "setSkin" not in core + lab)
-check("a page opened by its own link starts in its grey, not its old colour", "var G = { small: '#0A0A0A', blue: '#0A0A0A', sunrise: '#F2F2F0', morning: '#F2F2F0' };" in page)
-dark = "[data-skin='mono']:is([data-time='midnight'], [data-time='small'], [data-time='blue'])"
-light = "[data-skin='mono']:is([data-time='sunrise'], [data-time='morning'])"
-check("all five page colours become one of the two greys", dark in css and light in css
-      and css.index("[data-time='void'],") < css.index(dark) < css.index("--ground: #0A0A0A") and css.index("[data-time='paper'],") < css.index(light) < css.index("--ground: #F2F2F0"))
-skin = css[css.index("the grey draft\n") + len("the grey draft\n"):]
-check("its rules are all under the skin, or the new home", all(l.startswith(":is([data-skin='mono'], [data-page='lab'])") or l.startswith("[data-skin='mono']")
-      or l.startswith((".skinsw", ".mhead", ".mrule", "html", "/*", "   ")) for l in skin.splitlines() if l.strip()),
-      [l[:60] for l in skin.splitlines() if l.strip() and not (l.startswith(":is([data-skin='mono'], [data-page='lab'])") or l.startswith("[data-skin='mono']") or l.startswith((".skinsw", ".mhead", ".mrule", "html", "/*", "   ")))][:3])
-check("the sky bar of the old page colours is not shown in it", ".hour, :is([data-skin='mono'], [data-page='lab']) .menu__scale { display: none; }" in skin)
+themes = sorted(set(re.findall(r"theme: '(\w+)'", "".join(scripts.values()))))
+check("a page is black or paper white, nothing else", themes == ["paper", "void"], themes)
+check("the stylesheet knows those two and no others", sorted(set(re.findall(r"data-(?:time|hour)='(\w+)'", css))) == ["paper", "void"]
+      and css.index("[data-time='void'] {") < css.index("--ground: #0A0A0A") and css.index("[data-time='paper'] {") < css.index("--ground: #F2F2F0"))
+check("there is no switch, and no skin to switch", not any(x in page + css + "".join(scripts.values()) for x in ("data-skin", "dataset.skin", "atlas-skin", "skinsw", "setSkin")))
+check("a page opened by its own link starts in its grey", "library: ['paper', 'Library']" in page and "wishlist: ['void', 'Wishlist']" in page
+      and sorted(set(re.findall(r"\['(\w+)', '", page[page.index("var P = {"):page.index("var p = P[name]")]))) == ["paper", "void"])
+check("the night-to-morning scale is gone with the five colours", not any(x in css + "".join(scripts.values()) for x in ("dawn-stops", "menu__scale", "HOUR_ORDER", "A.hour(")))
 check("page changes between two pages of the same grey skip the curtain", "tone(prevTheme).ground !== tone(theme).ground" in core)
 
 print("\n== Nothing from the internet")

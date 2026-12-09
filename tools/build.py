@@ -7,11 +7,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 APP = ROOT / 'app'
 VENDOR = [
     ('js/vendor/gsap.min.js', 'https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/gsap.min.js', 'sha384-3vCAhD+a3BOliP3QqjQINn6ZWiZxoqu0WFxX5ZQZgqekDZuSb1mJBrrLMmu94H8f'),
-    ('js/vendor/ScrollTrigger.min.js', 'https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/ScrollTrigger.min.js', 'sha384-H2WL1iy/jKQQ7MTHU2hskZKNHTYWWD/KgKE1vCNnaWY8An2ESTh23KN/fTp8XS3j'),
     ('js/vendor/lenis.min.js', 'https://cdn.jsdelivr.net/npm/lenis@1.3.29/dist/lenis.min.js', 'sha384-OHGPFWKcc+jP8Q7LpOJtmcyBSz6L1L/nH2wKWNQ456cvisoFPacxtBsDQPmwEjLu'),
 ]
-OWN_JS = ['sample', 'core', 'api', 'doctor', 'sky', 'home', 'lab', 'pages', 'stats', 'connections', 'inbox', 'playlists', 'main']
-VERSION = '0.6.35'
+OWN_JS = ['sample', 'core', 'api', 'doctor', 'sky', 'wish', 'lab', 'pages', 'stats', 'connections', 'inbox', 'playlists', 'main']
+VERSION = '0.6.36'
 SITE = 'https://music.tail37e969.ts.net/atlas/'
 
 def build(kind):
@@ -32,7 +31,8 @@ def build(kind):
             '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">')
         html = html.replace('<link rel="preload" href="fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin>\n', '')
         css = re.sub(r"@font-face \{ font-family: 'IBM Plex (Sans|Mono)';[^\n]*\n", '', css)
-        css = css.replace("src: url(../fonts/AgencyFB-Bold.woff2) format('woff2'), url(../fonts/AgencyFB-Bold.ttf) format('truetype');", "src: url(../fonts/AgencyFB-Bold.ttf) format('truetype');")
+        css = css.replace("src: url(../fonts/AgencyFB-Bold.woff2) format('woff2');", "src: url(../fonts/AgencyFB-Bold.ttf) format('truetype');")
+        assert 'AgencyFB-Bold.ttf' in css
         assert 'js/vendor' not in html and 'IBM Plex Sans\'; src' not in css
     else:
         (out / 'js/vendor').mkdir(); (out / 'fonts').mkdir()
@@ -57,7 +57,8 @@ def build(kind):
             '<meta name="twitter:card" content="summary_large_image">']))
         assert 'sample.js' not in html and 'boot__msg' in html and 'og:image' in html
         for local, _, _ in VENDOR: shutil.copy(APP / local, out / local)
-        for f in (APP / 'fonts').iterdir(): shutil.copy(f, out / 'fonts' / f.name)
+        for f in (APP / 'fonts').iterdir():
+            if f.suffix != '.ttf': shutil.copy(f, out / 'fonts' / f.name)   # the .ttf is the prototype's
         shutil.copy(APP / '404.html', out / '404.html')
         (out / 'img').mkdir(); shutil.copy(APP / 'img/og.png', out / 'img/og.png')
     (out / 'index.html').write_text(html); (out / 'css/atlas.css').write_text(css)

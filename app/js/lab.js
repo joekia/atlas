@@ -1,5 +1,5 @@
 'use strict';
-/* Lab: the home page (it began as a draft beside the old home, js/home.js, which is still at #home-old).
+/* Lab: the home page (it began as a draft beside the home before it, which is gone since Dec 8).
    The library opens as the Atlas wordmark, lets go into the constellation, and settles into one system: a band of
    orbits per decade, oldest in the middle. That system stays behind the whole page and gets more ordered on the
    way down: the wishlist waits on an orbit outside it, the albums that need a fix come out of it as rows you can
@@ -709,7 +709,7 @@
         : '<p>Atlas 0.6, a prototype running on a sample library.</p><p>Covers are drawn for the demo. Names are real, the numbers are made up.</p>'}</div>
       <div><h3 class="lab__mono">Doctor</h3><p>${S.doctor.offline ? 'Doctor is not answering.' : r.finished ? `Checked ${A.fmtN(A.live ? r.files || r.checked : r.checked)} ${A.live ? 'songs' : 'albums'} ${A.when(r.finished)}.` : 'No check finished yet.'}</p>${r.next ? `<p>Next check at ${esc(r.next)}.</p>` : ''}<p><a href="#doctor">Open Doctor</a></p></div>
       <div><h3 class="lab__mono">Pages</h3><ul>${A.PAGES.filter(([id]) => id !== 'home').map(([, label, href]) => `<li><a href="${href}">${label}</a></li>`).join('')}</ul></div>
-      <div><h3 class="lab__mono">Elsewhere</h3><ul><li><a href="https://music.tail37e969.ts.net/">Navidrome</a></li><li><a href="https://music.tail37e969.ts.net/doctor/">Doctor’s old pages</a></li><li><button type="button" id="labRebuild">Rebuild the map</button></li><li><a href="#home-old">The previous home</a></li></ul></div>
+      <div><h3 class="lab__mono">Elsewhere</h3><ul><li><a href="https://music.tail37e969.ts.net/">Navidrome</a></li><li><a href="https://music.tail37e969.ts.net/doctor/">Doctor’s old pages</a></li><li><button type="button" id="labRebuild">Rebuild the map</button></li></ul></div>
     </div></footer>`;
   }
 

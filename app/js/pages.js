@@ -1,6 +1,5 @@
 'use strict';
-/* Inner pages: Explore (midnight), Wishlist (small hours), People and person pages (blue hour), Library and album
-   pages (sunrise). */
+/* Inner pages: Explore, the Wishlist, People and person pages (black), the Library and album pages (white). */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc;
   const SVG = {
@@ -35,7 +34,7 @@
 
   /* ---------------------------------------------------------------- Explore */
   A.pages.explore = {
-    theme: 'midnight', title: 'Explore',
+    theme: 'void', title: 'Explore',
     render(main, r) {
       const L = A.SKY_LAYERS;
       main.innerHTML = `<section class="explore">
@@ -67,7 +66,7 @@
       addEventListener('resize', onResize);
       const safeRo = new ResizeObserver(onResize);
       ['#exSub', '.explore__ui', '.explore__zoom'].forEach((q) => safeRo.observe(sec.querySelector(q)));
-      const sky = A.Sky(sec.querySelector('canvas'), { mode: 'explore', tip: sec.querySelector('.sky__tip'), onPick: show, keep, safe });
+      const sky = A.Sky(sec.querySelector('canvas'), { tip: sec.querySelector('.sky__tip'), onPick: show, keep, safe });
       const sampled = sky.count() < db.tracks.length;
       const how = matchMedia('(pointer: coarse)').matches ? 'Drag to turn, two fingers to move and zoom, tap a song to fly to it.' : 'Drag to turn, Shift-drag to move, scroll to zoom, click a song to fly to it.';
       const allLine = () => `${A.fmtN(db.tracks.length)} songs${sampled ? `, ${A.fmtN(sky.count())} of them drawn` : ''}. ${how}`;
@@ -111,12 +110,12 @@
   const acard = (a, sub) => `<a class="acard" href="#album-${a.key}"><div class="acard__art">${A.art(a, 'cov')}${A.doc.issuesFor(a.key).length ? '<span class="pill pill--bad acard__flag">Needs a fix</span>' : ''}</div><b>${esc(a.title)}</b><span>${sub ?? `${esc(a.artist)}${A.yr(a.year)}`}</span></a>`;
   A.acard = acard;
   A.pages.library = {
-    theme: 'sunrise', title: 'Library',
+    theme: 'paper', title: 'Library',
     render(main) {
       const t = db.totals();
       const fams = db.families.map(([n, c], i) => [i, n, c, db.albums.filter((a) => a.fam === i).length]).filter((f) => f[3]);
       main.innerHTML = `<div class="page wrap">
-        <header class="phead"><div>${A.hour()}<h1>Library</h1><p class="phead__sub">${t.albums} albums, ${A.fmtN(t.songs)} songs, about ${A.fmtN(Math.round(t.hours))} hours of music.</p></div>
+        <header class="phead"><div><h1>Library</h1><p class="phead__sub">${t.albums} albums, ${A.fmtN(t.songs)} songs, about ${A.fmtN(Math.round(t.hours))} hours of music.</p></div>
           <div class="row"><a class="btn btn--soft" href="#wishlist">Wishlist</a><button class="btn btn--ghost" type="button" data-report>${SVG.flag} Report a problem</button></div></header>
         <div class="bar"><div class="field">${SVG.search}<input id="libQ" type="search" autocomplete="off" placeholder="Find an album or artist" aria-label="Find an album or artist" value="${esc(lib.q)}"></div>
           <label class="selwrap"><span class="sr-only">Sort albums</span><select id="libSort">${SORTS.map(([k, l]) => `<option value="${k}" ${lib.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${SVG.chev}</label>
@@ -133,7 +132,7 @@
         paged(grid, list, (a) => acard(a), `<div class="empty" style="grid-column:1/-1"><b>No albums match</b><span>Try another word, or add it to the wishlist.</span><a class="btn" href="#wishlist">Open the wishlist</a></div>`, 180);
         if (first && !A.reduced) {
           first = false;
-          ScrollTrigger.batch(grid.querySelectorAll('.acard'), { start: 'top 95%', once: true, onEnter: (els) => gsap.from(els, { y: 40, autoAlpha: 0, duration: 1, ease: 'expo.out', stagger: 0.05, clearProps: 'transform,opacity,visibility' }) });
+          A.reveal(grid.querySelectorAll('.acard'));
         }
       };
       paint();
@@ -151,7 +150,7 @@
 
   /* ---------------------------------------------------------------- Album (paper) */
   A.pages.album = {
-    theme: 'sunrise',
+    theme: 'paper',
     title: (r) => db.album[r.params[0]]?.title || 'Album',
     render(main, r) {
       const a = db.album[r.params[0]];
@@ -173,7 +172,7 @@
         let lastPlay = a.last || 0; if (!A.live) { const L = S.listens; for (let i = L.ts.length - 1; i >= 0 && i > L.ts.length - 8000; i--) if (L.ti[i] >= 0 && db.tracks[L.ti[i]].album === a.key) { lastPlay = L.ts[i]; break; } }
         main.innerHTML = `<div class="page wrap">
           <div class="ahero"><div class="ahero__art">${A.art(a, 'cov')}</div>
-            <div>${A.hour()}<a class="ahero__by link" href="#person-${a.artistId}">${esc(a.artist)}</a><h1>${esc(a.title)}</h1>${a.en ? `<p class="ahero__en" lang="en">${esc(a.en)}</p>` : ''}${a.dis ? `<p class="ahero__dis">${esc(a.dis)}</p>` : ''}
+            <div><a class="ahero__by link" href="#person-${a.artistId}">${esc(a.artist)}</a><h1>${esc(a.title)}</h1>${a.en ? `<p class="ahero__en" lang="en">${esc(a.en)}</p>` : ''}${a.dis ? `<p class="ahero__dis">${esc(a.dis)}</p>` : ''}
               <div class="meta">${a.year ? `<span>${a.year}</span>` : ''}<span>${plural(tracks.length, 'song')}</span><span>${hm(a.len)}</span><span>${esc(a.format)}</span><span>${plural(a.plays, 'play')}</span>${lastPlay ? `<span>Last played ${A.when(lastPlay)}</span>` : ''}</div>
               <div class="acts"><a class="btn" href="#explore-${a.key}">${SVG.map} Find on the map</a><button class="btn btn--soft" type="button" data-rename>${SVG.pen} Rename</button><button class="btn btn--soft" type="button" data-report>${SVG.flag} Report a problem</button><button class="btn btn--bad" type="button" data-delete>${SVG.trash} Delete album</button></div>
               ${issues.length ? `<div class="alert"><p><b>Doctor found ${issues.length === 1 ? 'a problem' : issues.length + ' problems'}.</b> ${esc(A.doc.summary(a.key))}</p><a class="btn btn--sm" href="#doctor-album-${a.key}">Fix it</a></div>` : ''}
@@ -228,7 +227,7 @@
         ${a.mb ? '' : '<p class="form__note small"><b>No MusicBrainz ID.</b> Navidrome knows this album by its name, so after a rename or a new English name it may count it as a new album and start its plays and stars over.</p>'}
         <p class="form__err small" role="alert" hidden></p>
         <div class="row"><button class="btn btn--accent btn--lg" type="submit" id="renGo" disabled>Save</button><button class="btn btn--quiet" type="button" data-close>Cancel</button></div>
-      </form>`, { theme: 'sunrise', label: 'Rename album' });
+      </form>`, { theme: 'paper', label: 'Rename album' });
     const form = s.root.querySelector('#ren'), t = form.elements.title, d = form.elements.dis, e = form.elements.en, go = form.querySelector('#renGo'), err = form.querySelector('.form__err');
     const songInputs = [...form.querySelectorAll('[data-tk]')];
     const wanted = () => {
@@ -340,11 +339,11 @@
   };
   A.roleLine = roleLine;
   A.pages.people = {
-    theme: 'blue', title: 'People',
+    theme: 'void', title: 'People',
     render(main) {
       const count = (k) => (k === 'all' ? db.whoList.length : db.whoList.filter((w) => (k === 'artist' ? w.kind !== 'person' : w.family === k || (w.creditRoles && Object.keys(w.creditRoles).some((r) => S.ROLE_FAMILY[r] === k)))).length);
       main.innerHTML = `<div class="page wrap">
-        <header class="phead"><div>${A.hour()}<h1>People</h1><p class="phead__sub">Every artist in the library and everyone credited on the records: producers, engineers, writers and players.</p></div>
+        <header class="phead"><div><h1>People</h1><p class="phead__sub">Every artist in the library and everyone credited on the records: producers, engineers, writers and players.</p></div>
           <a class="btn btn--soft" href="#connections">${SVG.orbit} Open the connections map</a></header>
         <div class="bar"><div class="field">${SVG.search}<input id="pplQ" type="search" autocomplete="off" placeholder="Search for someone" aria-label="Search for someone" value="${esc(ppl.q)}"></div>
           <div class="chips" role="group" aria-label="Role">${ROLES.map(([k, l]) => `<button class="chip" type="button" data-role="${k}" aria-pressed="${ppl.role === k}">${l} <b>${count(k)}</b></button>`).join('')}</div></div>
@@ -358,13 +357,13 @@
       paint();
       main.querySelector('#pplQ').addEventListener('input', (e) => { ppl.q = e.target.value; paint(); });
       main.querySelector('.chips').addEventListener('click', (e) => { const b = e.target.closest('[data-role]'); if (!b) return; ppl.role = b.dataset.role; main.querySelectorAll('[data-role]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); paint(); });
-      if (!A.reduced) ScrollTrigger.batch(listEl.querySelectorAll('li'), { start: 'top 96%', once: true, onEnter: (els) => gsap.from(els, { y: 30, autoAlpha: 0, duration: 0.9, ease: 'expo.out', stagger: 0.03, clearProps: 'transform,opacity,visibility' }) });
+      A.reveal(listEl.querySelectorAll('li'), { y: 30, duration: 0.9, stagger: 0.03 });
     },
   };
 
   /* ---------------------------------------------------------------- Person (night) */
   A.pages.person = {
-    theme: 'blue',
+    theme: 'void',
     title: (r) => db.who[r.params[0]]?.name || 'Person',
     render(main, r) {
       const w = db.who[r.params[0]];
@@ -380,7 +379,7 @@
         const topSongs = w.kind !== 'person' ? db.tracks.filter((t) => t.artistId === w.id).sort((a, b) => b.plays - a.plays).slice(0, 5) : [];
         const maxP = Math.max(1, ...topSongs.map((t) => t.plays));
         main.innerHTML = `<div class="page wrap">
-          <div class="phero">${A.face(w)}<div>${A.hour()}<h1>${esc(w.name)}</h1>${w.en ? `<p class="phero__en" lang="en">${esc(w.en)}</p>` : ''}<p class="phero__roles">${esc(roleLine(w))}</p>
+          <div class="phero">${A.face(w)}<div><h1>${esc(w.name)}</h1>${w.en ? `<p class="phero__en" lang="en">${esc(w.en)}</p>` : ''}<p class="phero__roles">${esc(roleLine(w))}</p>
             <div class="nums"><div><b>${albums.length}</b><span>${albums.length === 1 ? 'album' : 'albums'}</span></div><div><b>${A.fmtN(w.tracks)}</b><span>songs</span></div><div><b>${A.fmtN(plays)}</b><span>plays of those albums</span></div><div><b>${nb.length}</b><span>${nb.length === 1 ? 'person' : 'people'} they worked with</span></div></div>
             <div class="acts"><a class="btn" href="#connections-${w.id}">${SVG.orbit} See their connections</a>${w.kind !== 'person' ? `<a class="btn btn--soft" href="#explore-${w.id}">${SVG.map} Find on the map</a>` : ''}${canEn ? `<button class="btn btn--soft" type="button" data-en>${SVG.pen} English name</button>` : ''}</div></div></div>
           ${topSongs.length ? `<section class="sec"><div class="sec__head"><h2>Most played</h2></div><ol class="bars" role="list">${topSongs.map((t, i) => `<li><span class="bars__n">${i + 1}</span><a class="bars__b" href="#album-${t.album}" style="--w:${(t.plays / maxP) * 100}%;--c:${db.fam(t.fam)[1]}">${A.coverImg(db.album[t.album])}<span>${esc(t.title)} <small>· ${esc(db.album[t.album].title)}</small></span></a><span class="bars__v">${t.plays}</span></li>`).join('')}</ol></section>` : ''}
@@ -417,7 +416,7 @@
         ${mb ? '<p class="form__note small"><b>From MusicBrainz.</b> Retagging one of their albums from MusicBrainz in Doctor puts MusicBrainz’s spelling back on that album.</p>' : ''}
         <p class="form__err small" role="alert" hidden></p>
         <div class="row"><button class="btn btn--accent btn--lg" type="submit" id="aenGo" disabled>Save</button><button class="btn btn--quiet" type="button" data-close>Cancel</button></div>
-      </form>`, { theme: 'sunrise', label: 'English name' });
+      </form>`, { theme: 'paper', label: 'English name' });
     const form = s.root.querySelector('#aen'), e = form.elements.en, go = form.querySelector('#aenGo'), err = form.querySelector('.form__err');
     const check = () => { const v = oneLine(e.value); go.disabled = v === was; return v; };
     form.oninput = () => { err.hidden = true; check(); };
@@ -457,11 +456,11 @@
   /* ---------------------------------------------------------------- Wishlist */
   const WL_MISS = 'atlas-wl-miss';   // "Top songs you're missing" shows only when switched on here (kept in this browser)
   A.pages.wishlist = {
-    theme: 'small', title: 'Wishlist',
+    theme: 'void', title: 'Wishlist',
     render(main) {
       let showMiss = false; try { showMiss = localStorage.getItem(WL_MISS) === '1'; } catch (e) { /* no storage: it stays off */ }
       main.innerHTML = `<div class="page wrap">
-        <header class="phead"><div>${A.hour()}<h1>Wishlist</h1><p class="phead__sub" id="wlSub"></p><p class="phead__sub wl__dcnote" id="wlDc" hidden></p>
+        <header class="phead"><div><h1>Wishlist</h1><p class="phead__sub" id="wlSub"></p><p class="phead__sub wl__dcnote" id="wlDc" hidden></p>
           <div class="wl__sw" id="wlSw"></div></div>
           <button class="btn btn--soft" type="button" id="wlCopy">${SVG.copy} Copy the list for slskd</button></header>
         <section class="wish wish--page" id="wlAdd"><label class="label" for="wlQ" style="display:block;margin-bottom:12px">Add an album</label>

@@ -272,7 +272,7 @@
         <div><label class="label" for="repNote">Anything Doctor should know</label>
           <div class="field field--area"><textarea id="repNote" rows="3" placeholder="For example: track 4 skips at 2:10"></textarea></div></div>
         <div class="row"><button class="btn btn--accent btn--lg" type="button" id="repSend" disabled>Send to Doctor</button><button class="btn btn--quiet" type="button" data-close>Cancel</button></div>
-      </div>`, { theme: 'morning', label: 'Report a problem' });
+      </div>`, { theme: 'paper', label: 'Report a problem' });
     const root = s.root, slot = root.querySelector('#repAlbum'), send = root.querySelector('#repSend');
     const check = () => { send.disabled = !(album && kinds.size); };
     function showAlbum() {
@@ -481,7 +481,7 @@
     if (a.stub) return `<div class="sec">${albumRow(key)}</div>`;
     const is = A.doc.issuesFor(key);
     const hero = `<div class="ahero" style="align-items:center"><div class="ahero__art" style="max-width:320px">${A.art(a, 'cov')}</div>
-      <div>${A.hour()}<a class="ahero__by link" href="#person-${a.artistId}">${esc(a.artist)}</a><h1>${esc(a.title)}</h1>
+      <div><a class="ahero__by link" href="#person-${a.artistId}">${esc(a.artist)}</a><h1>${esc(a.title)}</h1>
       <div class="meta">${a.year ? `<span>${a.year}</span>` : ''}<span>${a.tracks.length} songs</span><span>${esc(a.format)}</span></div>
       <div class="acts"><a class="btn btn--soft" href="#album-${key}">Open in the library</a><button class="btn btn--ghost" type="button" data-act="report" data-album="${key}">${ICON.flag} Report something else</button></div></div></div>`;
     if (!is.length) return hero + `<div class="sec">${allClear(`Nothing left to fix on ${esc(a.title)}.`)}<div class="row" style="justify-content:center;margin-top:20px"><a class="btn" href="#doctor-list">Back to the list</a></div></div>`;
@@ -628,12 +628,12 @@
 
   /* ---------------------------------------------------------------- the page */
   A.pages.doctor = {
-    theme: 'morning',
+    theme: 'paper',
     title: (r) => (r.params[0] === 'album' ? `${db.album[r.params[1]]?.title || 'Album'} · Doctor` : 'Doctor'),
     render(main, r) {
       const tab = r.params[0] || '', key = r.params[1];
       main.innerHTML = `<div class="page wrap doctor">
-        <header class="phead"><div>${A.hour()}<div class="row" style="align-items:center;gap:16px;flex-wrap:wrap"><h1>Doctor</h1>${A.live ? '<a class="btn btn--soft btn--sm phead__legacy" href="/doctor/">Legacy Library Doctor ↗</a>' : ''}</div><p class="phead__sub">Checks every album each night, holds bad downloads, and keeps Navidrome in step with the files. Everything it finds can be fixed from here.</p></div>
+        <header class="phead"><div><div class="row" style="align-items:center;gap:16px;flex-wrap:wrap"><h1>Doctor</h1>${A.live ? '<a class="btn btn--soft btn--sm phead__legacy" href="/doctor/">Legacy Library Doctor ↗</a>' : ''}</div><p class="phead__sub">Checks every album each night, holds bad downloads, and keeps Navidrome in step with the files. Everything it finds can be fixed from here.</p></div>
           <div class="row"><button class="btn btn--soft" type="button" data-act="report">${ICON.flag} Report a problem</button></div></header>
         <nav class="dtabs" aria-label="Doctor pages" id="dtabs"></nav>
         ${A.live ? '' : '<p class="proto-note">Prototype: these buttons change the sample library only. On the NAS each one asks Doctor.</p>'}

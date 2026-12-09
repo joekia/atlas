@@ -1,9 +1,86 @@
 'use strict';
-/* Stats (sky, a pale morning): the whole listening history, for any stretch of time. */
+/* Stats: the whole listening history, for any stretch of time, and the listening helpers the home page shares
+   (the calendar, its tips, a stretch of listens). */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc, L = S.listens;
   const DAY = 86400;
   const PERIODS = [['28', '4 weeks', 28], ['182', '6 months', 182], ['365', 'This year', 365], ['all', 'All time', 0]];
+  /* ---------------------------------------------------------------- listening helpers (the home page uses them too) */
+  const dayKey = (ts) => { const d = new Date(ts * 1000); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+  A.listenRange = (from, to) => {
+    const ts = L.ts; let lo = 0, hi = ts.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (ts[m] < from) lo = m + 1; else hi = m; }
+    const start = lo; hi = ts.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (ts[m] < to) lo = m + 1; else hi = m; }
+    return [start, lo];
+  };
+  A.listenArtist = (i) => (L.ti[i] >= 0 ? db.tracks[L.ti[i]].artist : L.outside[L.to[i]].artist);
+  /* The calendar: 53 weeks, Sunday on top, like the one on GitHub. */
+  A.calendar = function (endTs = S.now, weeks = 53) {
+    const end = new Date(endTs * 1000); end.setHours(0, 0, 0, 0);
+    const start = new Date(end); start.setDate(end.getDate() - end.getDay() - (weeks - 1) * 7);
+    const [a, b] = A.listenRange(start.getTime() / 1000, endTs + 1);
+    const counts = new Map();
+    for (let i = a; i < b; i++) { const k = dayKey(L.ts[i]); counts.set(k, (counts.get(k) || 0) + 1); }
+    const vals = [...counts.values()].sort((x, y) => x - y);
+    const q = (p) => vals[Math.min(vals.length - 1, Math.floor(p * vals.length))] || 1;
+    const t1 = q(0.25), t2 = q(0.5), t3 = q(0.8);
+    const days = [], months = [];
+    let lastMonth = -1, total = 0;
+    for (let w = 0; w < weeks; w++) for (let d = 0; d < 7; d++) {
+      const dt = new Date(start); dt.setDate(start.getDate() + w * 7 + d);
+      const k = dayKey(dt.getTime() / 1000), n = counts.get(k) || 0, future = dt > end;
+      if (d === 0 && dt.getMonth() !== lastMonth && dt.getDate() <= 7) { months.push([w, A.MONTHS[dt.getMonth()]]); lastMonth = dt.getMonth(); }
+      if (!future) total += n;
+      days.push({ ts: dt.getTime() / 1000, n, future, l: n === 0 ? 0 : n <= t1 ? 1 : n <= t2 ? 2 : n <= t3 ? 3 : 4, today: +dt === +end });
+    }
+    const html = `<div class="cal__inner"><div></div><div class="cal__months">${months.map(([w, m]) => `<span style="left:calc(${w} * (var(--cs) + var(--cg)))">${m}</span>`).join('')}</div>
+      <div class="cal__days" aria-hidden="true"><span></span><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span></div>
+      <div class="cal__grid" role="img" aria-label="Listens per day for the last ${weeks} weeks">${days.map((d, i) => `<i data-i="${i}" ${d.future ? 'class="blank"' : `data-l="${d.l}"${d.today ? ' class="today"' : ''}`}></i>`).join('')}</div></div>`;
+    return { html, days, total };
+  };
+  A.bindCalTips = function (root, days) {
+    let tip = document.querySelector('.cal__tip');
+    if (!tip) { tip = document.createElement('div'); tip.className = 'cal__tip'; document.body.appendChild(tip); }
+    const show = (cell) => {
+      const d = days[+cell.dataset.i]; if (!d || d.future) return;
+      const dt = new Date(d.ts * 1000);
+      let top = '';
+      if (d.n) {
+        const [a, b] = A.listenRange(d.ts, d.ts + DAY), c = new Map();
+        for (let i = a; i < b; i++) { const ar = A.listenArtist(i); c.set(ar, (c.get(ar) || 0) + 1); }
+        top = [...c].sort((x, y) => y[1] - x[1])[0]?.[0] || '';
+      }
+      tip.innerHTML = `<b>${dt.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</b><span>${d.n ? `${d.n} listens${top ? ', mostly ' + esc(top) : ''}` : 'No listens'}</span>`;
+      const r = cell.getBoundingClientRect();
+      tip.style.opacity = '1';
+      const tw = tip.offsetWidth, th = tip.offsetHeight;
+      tip.style.left = Math.max(8, Math.min(innerWidth - tw - 8, r.left + r.width / 2 - tw / 2)) + 'px';
+      tip.style.top = (r.top - th - 10 < 8 ? r.bottom + 10 : r.top - th - 10) + 'px';
+    };
+    const hide = () => { tip.style.opacity = '0'; };
+    root.addEventListener('pointerover', (e) => { const c = e.target.closest('.cal__grid i'); if (c) show(c); });
+    root.addEventListener('pointerleave', hide);
+    root.addEventListener('scroll', hide, { passive: true });
+    addEventListener('scroll', hide, { passive: true });
+    return () => { removeEventListener('scroll', hide); tip.remove(); };
+  };
+
+  /* Scatter things (covers, faces) around a block of text without covering it. */
+  // four facts about the last year, under the home page's calendar
+  A.historyTiles = function (cal) {
+    const [a, b] = A.listenRange(S.now - 365 * DAY, S.now + 1);
+    const hours = new Array(24).fill(0), wd = new Array(7).fill(0), art = new Map();
+    for (let i = a; i < b; i++) { const d = new Date(L.ts[i] * 1000); hours[d.getHours()]++; wd[d.getDay()]++; const ar = A.listenArtist(i); art.set(ar, (art.get(ar) || 0) + 1); }
+    const h = hours.indexOf(Math.max(...hours)), day = wd.indexOf(Math.max(...wd));
+    let streak = 0, run = 0; for (const d of cal.days) { if (d.future) break; run = d.n ? run + 1 : 0; streak = Math.max(streak, run); }
+    const topA = [...art].sort((x, y) => y[1] - x[1])[0];
+    const hh = h % 12 === 0 ? 12 : h % 12;
+    return [[`${hh} ${h < 12 ? 'am' : 'pm'}`, 'Busiest hour of the day'], [['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'][day], 'Your biggest day of the week'],
+      [`${streak} days`, 'Longest run of days with music'], [esc(topA?.[0] || '—'), `Most played this year, ${A.fmtN(topA?.[1] || 0)} listens`]];
+  };
+
+  /* ---------------------------------------------------------------- the Stats page */
   let period = '365';
   const plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
   const firstHeard = new Map();
@@ -96,10 +173,10 @@
   }
 
   A.pages.stats = {
-    theme: 'morning', title: 'Stats', needs: 'listens',
+    theme: 'paper', title: 'Stats', needs: 'listens',
     render(main) {
       main.innerHTML = `<div class="page wrap">
-        <header class="phead"><div>${A.hour()}<h1>Stats</h1><p class="phead__sub">Every listen since ${new Date(L.ts[0] * 1000).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}, counted on the NAS. ${A.fmtN(L.ts.length)} so far.</p></div>
+        <header class="phead"><div><h1>Stats</h1><p class="phead__sub">Every listen since ${new Date(L.ts[0] * 1000).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}, counted on the NAS. ${A.fmtN(L.ts.length)} so far.</p></div>
           <div class="seg" role="group" aria-label="Period" id="per">${PERIODS.map(([k, l]) => `<button type="button" data-p="${k}" aria-pressed="${k === period}">${l}</button>`).join('')}</div></header>
         <div id="sbody"></div></div>`;
       const body = main.querySelector('#sbody');

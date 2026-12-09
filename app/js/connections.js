@@ -115,7 +115,7 @@
   }
 
   A.pages.connections = {
-    theme: 'blue', title: 'Connections',
+    theme: 'void', title: 'Connections',
     render(main, r) {
       const p = r.params[0] || '';
       if (p === 'list') return renderList(main);
@@ -127,7 +127,7 @@
       main.innerHTML = `<section class="conn" aria-label="Connections">
         <canvas class="conn__lines" aria-hidden="true"></canvas>
         <div class="conn__nodes" id="cnodes"></div>
-        <div class="conn__top">${A.hour()}<h1>Everyone</h1><p>${layout.total > nodes.length ? `The ${nodes.length} best-connected of ${A.fmtN(layout.total)} people. Find anyone below.` : `${nodes.length} people, ${edges.length} working ties.`} Drag, zoom, tap someone.</p></div>
+        <div class="conn__top"><h1>Everyone</h1><p>${layout.total > nodes.length ? `The ${nodes.length} best-connected of ${A.fmtN(layout.total)} people. Find anyone below.` : `${nodes.length} people, ${edges.length} working ties.`} Drag, zoom, tap someone.</p></div>
         <aside class="conn__card" id="ccard" aria-live="polite"></aside>
         <div class="conn__ui"><div class="field" style="position:relative"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
             <input id="cQ" type="search" autocomplete="off" placeholder="Find someone" aria-label="Find someone on the map"><div class="conn__find mb" id="cRes" hidden></div></div>
@@ -402,7 +402,7 @@
   function renderTree(main, rootId) {
     const root = rootId ? db.who[rootId] : null;
     main.innerHTML = `<section class="tree" aria-label="Connections">
-      <header class="tree__head">${A.hour()}
+      <header class="tree__head">
         <div class="tree__bar"><h1>Connections</h1>
           <div class="seg" role="group" aria-label="View"><button type="button" aria-pressed="true">Tree</button><button type="button" data-view="map">Everyone</button><button type="button" data-view="list">List</button></div></div>
         <div class="tree__findwrap"><div class="field field--xl tree__find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
@@ -855,7 +855,7 @@
 
   function renderList(main) {
     const sorted = db.links.filter((l) => db.who[l.a] && db.who[l.b]).map((l) => ({ a: { w: db.who[l.a] }, b: { w: db.who[l.b] }, w: l.w })).sort((a, b) => b.w - a.w);
-    main.innerHTML = `<div class="page wrap"><header class="phead"><div>${A.hour()}<h1>Connections</h1><p class="phead__sub">Who worked with whom, by songs made together. ${sorted.length} ties.</p></div>
+    main.innerHTML = `<div class="page wrap"><header class="phead"><div><h1>Connections</h1><p class="phead__sub">Who worked with whom, by songs made together. ${sorted.length} ties.</p></div>
       <a class="btn btn--soft" href="#connections">Back to the tree</a></header>
       <div class="bar"><div class="field"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="clQ" type="search" placeholder="Find someone" aria-label="Find someone"></div></div>
       <div id="clist"></div></div>`;

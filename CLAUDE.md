@@ -140,6 +140,14 @@ the normal way from then on.
   (on a fix row: Fix blue `--info`, It's fine green, Clean copy red, as he asked), Agency FB in capitals with Plex
   Mono detail beneath it, square corners, nothing from the internet. `tests/test_lab.py` holds those.
   docs/history/lab1-NOTES.md, lab3-NOTES.md, home1-NOTES.md, wish1-NOTES.md.
+- The Dec 8 cleanup (lean1; Joey: "less bloat… I know we keep stapling things on"). Gone: the home before this
+  one (`home.js`, `#home-old`), the five old page colours and their night-to-morning scale (a page's `theme` is
+  `'void'` or `'paper'`, nothing else), the skin switch (`data-skin`), ScrollTrigger (`A.reveal` in `core.js`
+  does the one thing it was still used for), the moon in `sky.js` (it is Explore's sky only now). What the old
+  home shared lives in `wish.js` (quick add, a wanted cover) and `stats.js` (the calendar, the year's facts).
+  Before adding a rule or a helper, look for the one that is already there; before keeping an old one "for now",
+  ask whether anything still uses it. Still to cut, waiting for his yes: the 0.5 app at `/atlas/v5/` and what the
+  server only does for it (docs/history/lean1-NOTES.md).
 - deepcrate's off switch (Joey, Dec 8). The switch at the top of the Wishlist page (`settings.json`
   `deepcrate_off`) stops everything going to deepcrate; one item's "I'll find it" (`hold` in `wants.json`) keeps
   that item his. Either way `dc_take_back` stops what deepcrate hasn't finished and drops its entry; a download

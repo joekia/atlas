@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-time="void" data-skin="mono">
+<html lang="en" data-time="void">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -35,15 +35,13 @@
      theme in js/ (A.pages.*.theme). */
   (function () {
     var name = decodeURIComponent(location.hash.replace(/^#/, '')).split('-')[0];
-    var P = { library: ['sunrise', 'Library'], album: ['sunrise', ''], people: ['blue', 'People'], person: ['blue', ''],
-      connections: ['blue', 'Connections'], wishlist: ['small', 'Wishlist'], doctor: ['morning', 'Doctor'], stats: ['morning', 'Stats'],
-      inbox: ['sunrise', 'Inbox'], playlists: ['small', 'Playlists'], playlist: ['small', ''] };
-    var G = { small: '#0A0A0A', blue: '#0A0A0A', sunrise: '#F2F2F0', morning: '#F2F2F0' };
+    var P = { library: ['paper', 'Library'], album: ['paper', ''], people: ['void', 'People'], person: ['void', ''],
+      connections: ['void', 'Connections'], wishlist: ['void', 'Wishlist'], doctor: ['paper', 'Doctor'], stats: ['paper', 'Stats'],
+      inbox: ['paper', 'Inbox'], playlists: ['void', 'Playlists'], playlist: ['void', ''] };
     var p = P[name], boot = document.querySelector('#main .boot');
     if (!p || !boot) return;
     document.documentElement.setAttribute('data-time', p[0]);
-    var g = G[p[0]];
-    document.querySelector('meta[name="theme-color"]').setAttribute('content', g);
+    document.querySelector('meta[name="theme-color"]').setAttribute('content', p[0] === 'paper' ? '#F2F2F0' : '#0A0A0A');
     var page = document.createElement('div'), msg = boot.querySelector('.sky__proto');
     page.className = 'page wrap boot boot--page';
     page.innerHTML = '<header class="phead"><div>' + (p[1] ? '<h1>' + p[1] + '</h1>' : '<span class="skel skel--h1"></span>') + '</div></header>'
@@ -62,14 +60,13 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script src="js/vendor/gsap.min.js"></script>
-<script src="js/vendor/ScrollTrigger.min.js"></script>
 <script src="js/vendor/lenis.min.js"></script>
 <script src="js/sample.js"></script>
 <script src="js/core.js"></script>
 <script src="js/api.js"></script>
 <script src="js/doctor.js"></script>
 <script src="js/sky.js"></script>
-<script src="js/home.js"></script>
+<script src="js/wish.js"></script>
 <script src="js/lab.js"></script>
 <script src="js/pages.js"></script>
 <script src="js/stats.js"></script>

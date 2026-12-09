@@ -138,15 +138,12 @@
     : `<span class="face ${cls}" style="--c:${A.tint(w)}${fs ? `;--fs:${fs}px` : ''}" aria-hidden="true">${esc(A.initials(w.name))}</span>`);
 
   /* ---------------------------------------------------------------- smooth scroll on one clock */
-  gsap.registerPlugin(ScrollTrigger);
   let lenis = null;
   if (!A.reduced) {
     lenis = new Lenis({ lerp: 0.1, smoothWheel: true, syncTouch: false, anchors: false });
-    lenis.on('scroll', ScrollTrigger.update);
     gsap.ticker.add((t) => lenis.raf(t * 1000));
     gsap.ticker.lagSmoothing(0);
   }
-  A.lenis = () => lenis;
   A.scrollTo = (target, opts = {}) => {
     if (lenis) lenis.scrollTo(target, Object.assign({ duration: 1.3, easing: (t) => 1 - Math.pow(1 - t, 4) }, opts));
     else if (typeof target === 'number') scrollTo(0, target);
@@ -167,7 +164,19 @@
     if (y <= 0) return;
     // lenis still has the last page's height until its observer runs: measure first, or it stops short
     const to = () => { lenis?.resize?.(); const max = document.documentElement.scrollHeight - innerHeight; if (lenis) lenis.scrollTo(Math.min(y, max), { immediate: true, force: true }); else scrollTo(0, Math.min(y, max)); };
-    to(); requestAnimationFrame(() => { ScrollTrigger.refresh(); to(); });
+    to(); requestAnimationFrame(to);
+  };
+  /* Cards and rows rise into place the first time they scroll into view. The page's observers end with the page. */
+  const reveals = [];
+  A.reveal = (els, { y = 40, duration = 1, stagger = 0.05 } = {}) => {
+    if (A.reduced) return;
+    const io = new IntersectionObserver((ents) => {
+      const on = ents.filter((e) => e.isIntersecting).map((e) => e.target);
+      on.forEach((el) => io.unobserve(el));
+      if (on.length) gsap.from(on, { y, autoAlpha: 0, duration, ease: 'expo.out', stagger, clearProps: 'transform,opacity,visibility' });
+    }, { rootMargin: '0px 0px -5% 0px' });
+    els.forEach((el) => io.observe(el));
+    reveals.push(io);
   };
 
   /* Phones: the corner buttons step out of the way while you scroll down, and come back as soon as you scroll up. */
@@ -241,35 +250,17 @@
   };
 
   /* ---------------------------------------------------------------- router + day/night transitions */
-  // The page colours are points on one night-to-morning sky (atlas.css --dawn-stops), in this order. `at` is where
-  // each point sits along the sky bar, in %.
-  const HOURS = {
-    midnight: { name: 'Midnight', at: 3, ground: '#07090D', ink: '#E9ECF0' },
-    small: { name: 'Small hours', at: 14, ground: '#0A111C', ink: '#E9ECF0' },
-    blue: { name: 'Blue hour', at: 30, ground: '#132238', ink: '#EEF2F6' },
-    sunrise: { name: 'Sunrise', at: 80, ground: '#F1EBE3', ink: '#19140F' },
-    morning: { name: 'Morning', at: 97, ground: '#E7EEF5', ink: '#0F1824' },
-  };
-  const HOUR_ORDER = Object.keys(HOURS);
-  A.HOURS = HOURS;
-  // the small sky bar above a page's title: where this page's colours sit between night and morning
-  A.hour = (t = document.documentElement.dataset.time) => {
-    const h = HOURS[t]; if (!h || t === 'midnight') return '';
-    return `<p class="hour" aria-hidden="true"><span class="hour__bar"><i style="left:${h.at}%"></i></span><span>${h.name}</span></p>`;
-  };
   A.pages = {};
-  /* The redesign is the design of every page (Joey, Dec 8: "push the new format to ATLAS"): two greys stand in for
-     the five page colours (atlas.css [data-skin='mono']), and only music carries colour. */
-  const DARK = ['midnight', 'small', 'blue', 'void'];
-  document.documentElement.dataset.skin = 'mono';
-  const tone = (theme) => (DARK.includes(theme) ? { ground: '#0A0A0A', ink: '#EDEDED' } : { ground: '#F2F2F0', ink: '#0B0B0B' });
+  /* Two page colours: 'void' (black: listening and exploring) and 'paper' (white: looking after the library).
+     atlas.css [data-time]. Only music carries colour. */
+  const tone = (theme) => (theme === 'paper' ? { ground: '#F2F2F0', ink: '#0B0B0B' } : { ground: '#0A0A0A', ink: '#EDEDED' });
   A.setTheme = (theme) => {
     document.documentElement.dataset.time = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', tone(theme).ground);
   };
   // Plain hash names (#library, #album-a4, #doctor-album-a4), so a view can be bookmarked or sent.
   const routes = [
-    [/^(?:home|lab(?:-[abc])?)?$/, 'lab'], [/^home-old$/, 'home'], [/^explore(?:-([\w-]+))?$/, 'explore'], [/^library$/, 'library'], [/^album-([\w-]+)$/, 'album'],
+    [/^(?:home|lab)?$/, 'lab'], [/^explore(?:-([\w-]+))?$/, 'explore'], [/^library$/, 'library'], [/^album-([\w-]+)$/, 'album'],
     [/^people$/, 'people'], [/^person-([\w-]+)$/, 'person'], [/^connections(?:-([\w-]+))?$/, 'connections'],
     [/^wishlist$/, 'wishlist'], [/^doctor(?:-([a-z]+))?(?:-([\w-]+))?$/, 'doctor'], [/^stats$/, 'stats'], [/^inbox(?:-([\w-]+))?$/, 'inbox'],
     [/^playlists$/, 'playlists'], [/^playlist-([\w-]+)$/, 'playlist'],
@@ -278,14 +269,14 @@
   const main = () => $('#main');
   function match(hash) {
     const path = decodeURIComponent(hash.replace(/^#/, ''));
-    // Home is js/lab.js (page 'lab'; #lab and the drafts' #lab-a/b/c still open it). The home before it is page 'home', at #home-old.
+    // Home is js/lab.js (page 'lab'); an address nobody knows opens it too.
     for (const [re, name] of routes) { const m = path.match(re); if (m) return { name, params: m.slice(1), path, key: path || 'home' }; }
     return { name: 'lab', params: [], path: '', key: 'home' };
   }
   const titleOf = (r) => { const t = A.pages[r.name]?.title; return (typeof t === 'function' ? t(r) : t) || 'Atlas'; };
   // Home and Stats read the whole listening history, which comes in after the library (real.js: window.ATLAS_LISTENS).
   const waitsForListens = (r) => A.pages[r.name]?.needs === 'listens' && window.ATLAS_LISTENS && !window.SAMPLE?.listens?.ready;
-  function themeOf(r) { return (A.pages[r.name] && (typeof A.pages[r.name].theme === 'function' ? A.pages[r.name].theme(r) : A.pages[r.name].theme)) || 'midnight'; }
+  function themeOf(r) { return (A.pages[r.name] && (typeof A.pages[r.name].theme === 'function' ? A.pages[r.name].theme(r) : A.pages[r.name].theme)) || 'void'; }
   function mount(r) {
     ctx = gsap.context(() => {});
     const page = A.pages[r.name];
@@ -301,12 +292,11 @@
     { const mh = $('#mhead span'), t = titleOf(r); if (mh) mh.innerHTML = t && t !== 'Atlas' ? `<i>/</i> ${esc(t)}` : ''; }
     $$('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', (a.dataset.nav === 'home' ? r.name === 'lab' : a.dataset.nav === r.name) || (r.name === 'album' && a.dataset.nav === 'library') || (r.name === 'person' && a.dataset.nav === 'people') || (r.name === 'playlist' && a.dataset.nav === 'playlists')));
     A.menuVisible(true);
-    requestAnimationFrame(() => ScrollTrigger.refresh());
   }
   function unmount() {
     try { cleanup?.(); } catch (e) { console.error(e); }
     cleanup = null; ctx?.revert(); ctx = null;
-    ScrollTrigger.getAll().forEach((s) => s.kill());
+    reveals.splice(0).forEach((io) => io.disconnect());
   }
   async function go() {
     // the browser's own scroll restore is set per history entry, and each new #page entry starts on 'auto'
@@ -345,10 +335,10 @@
       unmount(); A.setTheme(theme); mount(r); A.landScroll();
       await gsap.to(main(), { autoAlpha: 1, duration: 0.2 });
     } else if (prevTheme !== theme && tone(prevTheme).ground !== tone(theme).ground) {
-      // Going later in the night (towards morning) the light rises from the horizon; going back, night falls from
-      // the top. The page's name, and the hour it sits at, ride in on the light and dissolve into the page.
+      // Going to a white page the light rises from the horizon; going back, the black falls from the top. The
+      // page's name rides in on it and dissolves into the page.
       const curtain = $('#curtain'), disc = $('.curtain__disc', curtain), label = $('.curtain__label', curtain);
-      const rise = HOUR_ORDER.indexOf(theme) > HOUR_ORDER.indexOf(prevTheme);
+      const rise = theme === 'paper';
       const d = Math.hypot(innerWidth / 2, innerHeight) * 2.08;
       gsap.killTweensOf([curtain, label]); gsap.set(curtain, { clearProps: 'opacity,visibility' });
       Object.assign(disc.style, { width: d + 'px', height: d + 'px', left: (innerWidth - d) / 2 + 'px', top: (rise ? innerHeight - d / 2 : -d / 2) + 'px', background: tone(theme).ground });
@@ -370,13 +360,11 @@
   }
   let pending = false;
   A.go = (href) => { if (location.hash === href) return; location.hash = href; };
-  A.current = () => current;
-  A.refresh = () => { if (!current) return; unmount(); mount(current); };
   addEventListener('hashchange', go);
 
   /* ---------------------------------------------------------------- menu */
   const PAGES = [
-    // in the order of their colours, from midnight to morning
+    // the black pages first, then the white ones
     ['home', 'Home', '#home', 'Map, wishlist, issues, people'],
     ['explore', 'Explore', '#explore', 'The whole map, by layer'],
     ['playlists', 'Playlists', '#playlists', 'Your Apple Music playlists'],
@@ -408,8 +396,6 @@
     const nav = $('#menu');
     nav.innerHTML = `<div class="menu__panel" data-lenis-prevent>
       <button class="menu__search" type="button" data-search><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Search the library</span><kbd>/</kbd></button>
-      <div class="menu__scale" aria-hidden="true"><p>Pages run from night to morning: night for listening, morning for looking after the library.</p><div class="menu__bar"></div>
-        ${HOUR_ORDER.map((t, i) => `<span${i && i < HOUR_ORDER.length - 1 ? ' class="mid"' : ''} style="left:${i ? (i === HOUR_ORDER.length - 1 ? 100 : HOURS[t].at) : 0}%">${HOURS[t].name}</span>`).join('')}</div>
       <ul class="menu__tiles">${PAGES.map(([id, label, href, sub]) => `<li><a class="tile menu__tile" data-nav="${id}" data-hour="${themeOf({ name: id, params: [] })}" href="${href}" ${navOf(current?.name) === id ? 'aria-current="page"' : ''}>
         <span class="tile__label">${label}</span><span class="tile__sub">${sub}</span>${tileExtra(id)}</a></li>`).join('')}</ul></div>`;
   }

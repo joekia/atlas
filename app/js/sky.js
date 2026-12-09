@@ -1,15 +1,13 @@
 'use strict';
-/* The sky: every song is a star, coloured by its genre family. On the home page the stars gather
-   into a dotted moon as you scroll; on Explore the same sky fills the screen with colour layers.
-   One canvas, drawn on the GSAP ticker only while it is on screen. */
+/* The sky of the Explore page: every song is a star, coloured by its genre family or another layer. One canvas,
+   drawn on the GSAP ticker only while it is on screen. (The home page draws its own, js/lab.js, from the same
+   sample of songs.) */
 (function () {
   const A = window.Atlas, db = A.db;
   const TAU = Math.PI * 2;
-  const MOON = [214, 229, 245];
   const hexRgb = (h) => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
   const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
   const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-  const easeIO = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   const lerp = (a, b, t) => a + (b - a) * t;
   A.smooth = smooth;
 
@@ -51,19 +49,17 @@
   };
 
   A.Sky = function (canvas, opts = {}) {
-    const mode = opts.mode || 'home';
     const ctx = canvas.getContext('2d', { alpha: false });
-    const tracks = A.skySample(mode, opts.keep), N = tracks.length;
+    const tracks = A.skySample('explore', opts.keep), N = tracks.length;
     const rnd = (() => { let s = 977; return () => ((s = Math.imul(s ^ (s >>> 15), 2246822507) ^ Math.imul(s ^ (s >>> 13), 3266489909), (s ^= s >>> 16) >>> 0) / 4294967296); })();
     const gauss = () => { let u = 0, v = 0; while (!u) u = rnd(); while (!v) v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(TAU * v); };
 
     // Points: the songs first, then dust that gives the galaxy its arms (dust is not clickable).
     const small = Math.min(innerWidth, innerHeight) < 600;
-    const D = mode === 'home' ? Math.round(Math.min(small ? 1300 : 2200, Math.max(small ? 800 : 1100, 2600 - N))) : (small ? 600 : 900);
+    const D = small ? 600 : 900;
     const M = N + D;
     const gx = new Float32Array(M), gy = new Float32Array(M), gz = new Float32Array(M);
-    const mx = new Float32Array(M), my = new Float32Array(M), mz = new Float32Array(M);
-    const delay = new Float32Array(M), size = new Float32Array(M), base = new Float32Array(M), dith = new Float32Array(M);
+    const size = new Float32Array(M), base = new Float32Array(M);
     const slot = new Uint8Array(M);
     const px = new Float32Array(N), py = new Float32Array(N), pa = new Float32Array(N);
     for (let i = 0; i < N; i++) {
@@ -84,28 +80,7 @@
         size[i] = 0.6 + rnd() * 0.75; base[i] = 0.2 + rnd() * 0.32;
       }
     }
-    for (let i = 0; i < M; i++) {
-      const r = Math.hypot(gx[i], gz[i]);
-      delay[i] = clamp01(0.7 * Math.min(1, r / 1.3) + 0.3 * rnd());
-      dith[i] = rnd();
-    }
-
-    // The moon: a Fibonacci sphere. Bands of equal count keep the flow tidy (no criss-crossing).
-    (function moonMap() {
-      const order = Array.from({ length: M }, (_, i) => i).sort((a, b) => gy[b] - gy[a]);
-      const B = Math.max(8, Math.round(Math.sqrt(M / 3))), per = M / B;
-      const ga = Math.PI * (3 - Math.sqrt(5));
-      for (let b = 0; b < B; b++) {
-        const lo = Math.round(b * per), hi = Math.round((b + 1) * per);
-        const gal = order.slice(lo, hi).sort((p, q) => Math.atan2(gz[p], gx[p]) - Math.atan2(gz[q], gx[q]));
-        const fib = [];
-        for (let k = lo; k < hi; k++) { const y = 1 - 2 * (k + 0.5) / M, r = Math.sqrt(1 - y * y), th = k * ga; fib.push([Math.cos(th) * r, y, Math.sin(th) * r]); }
-        fib.sort((p, q) => Math.atan2(p[2], p[0]) - Math.atan2(q[2], q[0]));
-        gal.forEach((i, k) => { mx[i] = fib[k][0]; my[i] = fib[k][1]; mz[i] = fib[k][2]; });
-      }
-    })();
-
-    // A few fixed background stars that stay when the songs leave for the moon.
+    // A few fixed background stars.
     const BG = Array.from({ length: 150 }, () => [rnd(), rnd(), 0.4 + rnd() * 0.9, 0.12 + rnd() * 0.35, rnd() * TAU]);
     const famCenters = db.families.map((_, f) => {
       let x = 0, y = 0, z = 0, n = 0;
@@ -124,25 +99,24 @@
     }
     let palette = [], DUST = 0;
     const styleCache = new Map();
-    const STEPS = 6, ALEV = 10;
+    const ALEV = 10;   // a fill style per palette slot and opacity step
     function style(key) {
       let s = styleCache.get(key);
       if (s) return s;
-      const a = key % ALEV, st = ((key / ALEV) | 0) % (STEPS + 1), p = (key / ALEV / (STEPS + 1)) | 0;
-      const c = palette[p] || palette[DUST], f = st / STEPS;
-      s = `rgba(${Math.round(lerp(c[0], MOON[0], f))},${Math.round(lerp(c[1], MOON[1], f))},${Math.round(lerp(c[2], MOON[2], f))},${((a + 1) / ALEV).toFixed(2)})`;
+      const c = palette[(key / ALEV) | 0] || palette[DUST];
+      s = `rgba(${c[0]},${c[1]},${c[2]},${((key % ALEV + 1) / ALEV).toFixed(2)})`;
       styleCache.set(key, s);
       return s;
     }
     applyLayer();
 
-    // View state. On Explore the camera orbits a target point (cam.tx/ty/tz, in map units) at a zoom; panning
-    // moves the target in the screen plane and flying to a song tweens target and zoom together.
-    let W = 0, H = 0, dpr = 1, Rg = 300, Rm = 120, moonCy = 200;
-    let morph = 0, rot = 0.6, rotV = 0, tilt = mode === 'home' ? 0.5 : 0.62, tiltV = 0, last = performance.now(), time = 0;
+    // View state. The camera orbits a target point (cam.tx/ty/tz, in map units) at a zoom; panning moves the
+    // target in the screen plane and flying to a song tweens target and zoom together.
+    let W = 0, H = 0, dpr = 1, Rg = 300;
+    let rot = 0.6, rotV = 0, tilt = 0.62, tiltV = 0, last = performance.now(), time = 0;
     const cam = { tx: 0, ty: 0, tz: 0, zoom: 1 };
-    const ZMIN = 0.55, ZMAX = mode === 'explore' ? 40 : 3.2;
-    let running = false, dirty = true, visible = true, resized = false, halo = null, flight = null;
+    const ZMIN = 0.55, ZMAX = 40;
+    let running = false, dirty = true, visible = true, resized = false, flight = null;
     const reduced = A.reduced;
 
     function resize() {
@@ -151,10 +125,8 @@
       dpr = Math.min(small ? 1.75 : 2, window.devicePixelRatio || 1);
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
       const portrait = H > W * 1.15;
-      Rg = (mode === 'home' ? Math.min(W * (portrait ? 0.56 : 0.42), H * 0.62) : Math.min(W * (portrait ? 0.5 : 0.4), H * 0.56)) / 0.9;
+      Rg = Math.min(W * (portrait ? 0.5 : 0.4), H * 0.56) / 0.9;
       if (!resized) { tilt = portrait ? 0.95 : tilt; resized = true; }
-      Rm = Math.max(86, Math.min(W * 0.25, H * 0.16, 168));
-      moonCy = Math.max(Rm + 56, H * 0.24);
       dirty = true;
     }
     const ro = new ResizeObserver(() => { resize(); opts.onResize?.(); });
@@ -163,13 +135,13 @@
 
     // Batching: a counting sort by fill style keeps style changes to a few dozen per frame.
     const keyOf = new Int32Array(M), xs = new Float32Array(M), ys = new Float32Array(M), ss = new Float32Array(M);
-    const KMAX = (16 + 1) * (STEPS + 1) * ALEV;
+    const KMAX = (16 + 1) * ALEV;
     const counts = new Int32Array(KMAX + 1), orderBuf = new Int32Array(M);
 
     function frame(nowMs) {
       const now = nowMs ?? performance.now();
       const dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt;
-      if (!reduced) rot += dt * (mode === 'home' ? lerp(0.045, 0.09, morph) : 0.025 / Math.max(1, cam.zoom));
+      if (!reduced) rot += dt * 0.025 / Math.max(1, cam.zoom);
       if (Math.abs(rotV) > 0.00005) { rot += rotV; rotV *= 0.94; dirty = true; }
       if (Math.abs(tiltV) > 0.00005) { tilt = Math.max(0.05, Math.min(1.45, tilt + tiltV)); tiltV *= 0.9; dirty = true; }
       if (reduced && !dirty) return;
@@ -182,12 +154,11 @@
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
       c.globalCompositeOperation = 'source-over';
       c.fillStyle = '#07090D'; c.fillRect(0, 0, W, H);
-      const mt = easeIO(clamp01(morph));
-      const cx = W / 2, cy = lerp(H * (mode === 'home' ? 0.5 : 0.48), moonCy, mt);
+      const cx = W / 2, cy = H * 0.48;
       const RG = Rg * cam.zoom, TX = cam.tx * RG, TY = cam.ty * RG, TZ = cam.tz * RG;
-      const tl = lerp(tilt, 0.28, mt), ct = Math.cos(tl), st = Math.sin(tl), cr = Math.cos(rot), sr = Math.sin(rot);
+      const ct = Math.cos(tilt), st = Math.sin(tilt), cr = Math.cos(rot), sr = Math.sin(rot);
       const F = RG * 3.4, NEAR = F * 0.8;
-      const grow = mode === 'explore' ? Math.min(2.4, 1 + 0.32 * Math.log2(Math.max(1, cam.zoom))) : 1;
+      const grow = Math.min(2.4, 1 + 0.32 * Math.log2(Math.max(1, cam.zoom)));
 
       // background stars (fixed, faintly twinkling)
       c.fillStyle = '#E9ECF0';
@@ -195,8 +166,8 @@
       c.globalAlpha = 1;
       c.globalCompositeOperation = small ? 'source-over' : 'lighter';
 
-      // nebulae: one soft glow per genre family, fading as the moon forms
-      if (mt < 0.98 && layer === 'genre' && !small) {
+      // nebulae: one soft glow per genre family
+      if (layer === 'genre' && !small) {
         for (let f = 0; f < famCenters.length; f++) {
           const fc = famCenters[f]; if (!fc) continue;
           const x = fc[0] * RG - TX, y = fc[1] * RG - TY, z = fc[2] * RG - TZ;
@@ -205,51 +176,28 @@
           const s = F / (F - z2), X = cx + x1 * s, Y = cy - y1 * s, r = RG * 0.27 * s;
           if (X + r < 0 || Y + r < 0 || X - r > W || Y - r > H) continue;
           const col = famPal[f], g = c.createRadialGradient(X, Y, 0, X, Y, r);
-          g.addColorStop(0, `rgba(${col[0]},${col[1]},${col[2]},${0.075 * (1 - mt)})`); g.addColorStop(1, `rgba(${col[0]},${col[1]},${col[2]},0)`);
+          g.addColorStop(0, `rgba(${col[0]},${col[1]},${col[2]},0.075)`); g.addColorStop(1, `rgba(${col[0]},${col[1]},${col[2]},0)`);
           c.fillStyle = g; c.fillRect(X - r, Y - r, r * 2, r * 2);
         }
       }
-      // moonlight halo (drawn once per size, then stamped)
-      if (mt > 0.02) {
-        if (!halo || halo.R !== Rm) {
-          halo = document.createElement('canvas'); halo.R = Rm;
-          const sz = Math.ceil(Rm * 4.8); halo.width = halo.height = sz;
-          const h = halo.getContext('2d'), g = h.createRadialGradient(sz / 2, sz / 2, Rm * 0.6, sz / 2, sz / 2, Rm * 2.3);
-          g.addColorStop(0, 'rgba(142,195,242,0.13)'); g.addColorStop(1, 'rgba(142,195,242,0)');
-          h.fillStyle = g; h.fillRect(0, 0, sz, sz);
-        }
-        c.globalAlpha = mt; c.drawImage(halo, cx - halo.width / 2, cy - halo.height / 2); c.globalAlpha = 1;
-      }
-
       // points
-      const Lx = -0.52, Ly = 0.5, Lz = 0.69;
-      const moonDot = Math.max(1.35, Math.min(2.5, Rm / 62));
       counts.fill(0);
       let n = 0;
       for (let i = 0; i < M; i++) {
-        const e = mode === 'home' ? easeIO(clamp01((morph - delay[i] * 0.42) / 0.58)) : 0;
-        const x = lerp(gx[i] * RG - TX, mx[i] * Rm, e), y = lerp(gy[i] * RG - TY, my[i] * Rm, e), z = lerp(gz[i] * RG - TZ, mz[i] * Rm, e);
+        const x = gx[i] * RG - TX, y = gy[i] * RG - TY, z = gz[i] * RG - TZ;
         const x1 = x * cr - z * sr, z1 = x * sr + z * cr;
         const y1 = y * ct - z1 * st, z2 = y * st + z1 * ct;
         if (z2 > NEAR) { if (i < N) pa[i] = 0; continue; }
         const s = F / (F - z2);
         const X = cx + x1 * s, Y = cy - y1 * s;
         let a = base[i] * (0.55 + 0.45 * smooth(-RG, RG * 0.6, z2));
-        let sz = Math.min(9, size[i] * s * grow);
-        if (e > 0) {
-          // on the moon: light from the upper left, dots dithered across the terminator, back side hidden
-          const nx = mx[i] * cr - mz[i] * sr, nz1 = mx[i] * sr + mz[i] * cr, ny = my[i] * ct - nz1 * st, nz = my[i] * st + nz1 * ct;
-          const lit = Math.max(0, nx * Lx + ny * Ly + nz * Lz);
-          const am = (lit > dith[i] * 0.92 ? 0.55 + 0.45 * lit : 0.07) * smooth(-0.1, 0.12, nz);
-          a = lerp(a, am, e);
-          sz = lerp(sz, moonDot, e);
-        }
+        const sz = Math.min(9, size[i] * s * grow);
         if (i < N) {
           if (filter && !filter[i]) a *= 0.12;
           px[i] = X; py[i] = Y; pa[i] = a;
         }
         if (a < 0.03 || X < -8 || Y < -8 || X > W + 8 || Y > H + 8) continue;
-        const k = (slot[i] * (STEPS + 1) + Math.round(e * STEPS)) * ALEV + Math.max(0, Math.min(ALEV - 1, Math.round(a * ALEV) - 1));
+        const k = slot[i] * ALEV + Math.max(0, Math.min(ALEV - 1, Math.round(a * ALEV) - 1));
         keyOf[n] = k; xs[n] = X; ys[n] = Y; ss[n] = sz; counts[k + 1]++; n++;
       }
       for (let k = 1; k <= KMAX; k++) counts[k] += counts[k - 1];
@@ -263,34 +211,10 @@
       }
       c.globalCompositeOperation = 'source-over';
 
-      // orbit and its satellite (the most played song this week), once the moon has formed
-      if (mode === 'home' && mt > 0.75) {
-        const oa = smooth(0.75, 1, mt);
-        const rx = Rm * 1.8, ry = Rm * 0.36, rotE = -0.2;
-        c.save(); c.translate(cx, cy);
-        // the far half of the orbit passes behind the moon
-        c.save(); c.beginPath(); c.rect(-W, -H, W * 2, H * 2); c.arc(0, 0, Rm * 1.01, 0, TAU); c.clip('evenodd');
-        c.rotate(rotE); c.strokeStyle = `rgba(233,236,240,${0.13 * oa})`; c.lineWidth = 1;
-        c.beginPath(); c.ellipse(0, 0, rx, ry, 0, Math.PI, TAU); c.stroke(); c.restore();
-        c.rotate(rotE);
-        c.strokeStyle = `rgba(233,236,240,${0.22 * oa})`;
-        c.beginPath(); c.ellipse(0, 0, rx, ry, 0, 0, Math.PI); c.stroke();
-        const ang = reduced ? 0.6 : time * 0.35;
-        const sx = Math.cos(ang) * rx, sy = Math.sin(ang) * ry;
-        const behind = Math.sin(ang) < 0 && Math.hypot(sx, sy) < Rm;
-        if (!behind) {
-          const g = c.createRadialGradient(sx, sy, 0, sx, sy, 12);
-          g.addColorStop(0, `rgba(255,236,200,${0.9 * oa})`); g.addColorStop(1, 'rgba(255,236,200,0)');
-          c.fillStyle = g; c.fillRect(sx - 12, sy - 12, 24, 24);
-          c.fillStyle = `rgba(255,246,230,${oa})`; c.beginPath(); c.arc(sx, sy, 2.6, 0, TAU); c.fill();
-        }
-        c.restore();
-      }
-
       // labels stay clear of the page's own header, controls and buttons (opts.safe() gives that box)
       const safe = Object.assign({ top: 132, bottom: H - 210, right: W }, opts.safe ? opts.safe() : null);
-      // genre names on Explore, fading out as you zoom in past them
-      const genreA = mode === 'explore' ? 1 - smooth(2.2, 4, cam.zoom) : 0;
+      // genre names, fading out as you zoom in past them
+      const genreA = 1 - smooth(2.2, 4, cam.zoom);
       const placed = [];
       if (genreA > 0.02 && layer === 'genre' && opts.labels !== false) {
         c.font = '500 12.5px "IBM Plex Sans", system-ui, sans-serif'; c.textAlign = 'center';
@@ -314,7 +238,7 @@
         }
       }
       // close up, the songs name themselves: the biggest ones on screen first, never overlapping
-      const songA = mode === 'explore' ? smooth(2.6, 4.5, cam.zoom) : 0;
+      const songA = smooth(2.6, 4.5, cam.zoom);
       if (songA > 0.02) {
         c.textBaseline = 'alphabetic';
         c.font = '500 12px "IBM Plex Sans", system-ui, sans-serif'; c.textAlign = 'left';
@@ -346,8 +270,8 @@
     }
 
     /* ---------------------------------------------------------------- input
-       Drag turns the map. On Explore: Shift-drag (or the right or middle button) moves it, the wheel or a pinch
-       zooms toward the pointer, two fingers move and zoom together, and a tap on a song flies to it. */
+       Drag turns the map, Shift-drag (or the right or middle button) moves it, the wheel or a pinch zooms toward
+       the pointer, two fingers move and zoom together, and a tap on a song flies to it. */
     let down = null, pinch = null;
     const pointers = new Map();
     const clampZ = (z) => Math.max(ZMIN, Math.min(ZMAX, z));
@@ -389,15 +313,14 @@
     }
     const songAt = (i) => ({ tx: gx[i], ty: gy[i], tz: gz[i] });
     const local = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-    const explore = mode === 'explore';
     function onDown(e) {
       pointers.set(e.pointerId, local(e));
-      if (pointers.size === 2 && explore) {
+      if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 }; down = null; stopFlight(); return;
       }
       const [x, y] = local(e);
-      const pan = explore && (e.shiftKey || e.button === 1 || e.button === 2);
+      const pan = e.shiftKey || e.button === 1 || e.button === 2;
       down = { x, y, t: performance.now(), lx: x, ly: y, moved: false, id: e.pointerId, pan };
       rotV = 0; tiltV = 0;
       if (pan) e.preventDefault();
@@ -421,14 +344,14 @@
           else {
             const k = 0.006 / Math.sqrt(Math.max(1, cam.zoom));
             rot += dx * k; rotV = dx * k;
-            if (explore) { tilt = Math.max(0.05, Math.min(1.45, tilt + dy * k * 0.66)); tiltV = dy * k * 0.66; }
+            tilt = Math.max(0.05, Math.min(1.45, tilt + dy * k * 0.66)); tiltV = dy * k * 0.66;
           }
           down.lx = p[0]; down.ly = p[1]; dirty = true;
           setHover(-1);
         }
         return;
       }
-      if (e.pointerType === 'mouse' && morph < 0.2) { setHover(nearest(p[0], p[1], 12), p); canvas.classList.toggle('can-pan', explore && e.shiftKey); }
+      if (e.pointerType === 'mouse') { setHover(nearest(p[0], p[1], 12), p); canvas.classList.toggle('can-pan', e.shiftKey); }
     }
     function onUp(e) {
       pointers.delete(e.pointerId);
@@ -437,10 +360,10 @@
       if (!down || down.id !== e.pointerId) return;
       const tap = !down.moved && performance.now() - down.t < 500 && !down.pan;
       const { x, y } = down; down = null;
-      if (tap && morph < 0.25) {
+      if (tap) {
         const i = nearest(x, y, e.pointerType === 'mouse' ? 14 : 24);
         picked = i; dirty = true;
-        if (i >= 0 && explore) { setHover(-1); flyTo(songAt(i), Math.max(cam.zoom, 7)); }
+        if (i >= 0) { setHover(-1); flyTo(songAt(i), Math.max(cam.zoom, 7)); }
         opts.onPick?.(i >= 0 ? tracks[i] : null, i);
       }
     }
@@ -458,7 +381,6 @@
     function placeTip(i) { const tip = opts.tip; if (tip) tip.style.transform = `translate(${px[i]}px, ${py[i]}px) translate(-50%, calc(-100% - 16px))`; }
     function onLeave() { if (!down) setHover(-1); }
     function onWheel(e) {
-      if (!explore) return;
       e.preventDefault();
       stopFlight();
       const [x, y] = local(e);
@@ -466,7 +388,7 @@
       zoomAt(Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)), x, y);
     }
     function onKey(e) {
-      if (!explore || e.altKey || e.metaKey || e.ctrlKey) return;
+      if (e.altKey || e.metaKey || e.ctrlKey) return;
       const step = 60, k = e.key;
       if (k === 'ArrowLeft') panBy(step, 0); else if (k === 'ArrowRight') panBy(-step, 0);
       else if (k === 'ArrowUp') panBy(0, step); else if (k === 'ArrowDown') panBy(0, -step);
@@ -481,11 +403,9 @@
     canvas.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); down = null; pinch = null; canvas.classList.remove('dragging', 'panning'); });
     canvas.addEventListener('pointerleave', onLeave);
     canvas.addEventListener('wheel', onWheel, { passive: false });
-    if (explore) {
-      canvas.tabIndex = 0;
-      canvas.addEventListener('keydown', onKey);
-      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    }
+    canvas.tabIndex = 0;
+    canvas.addEventListener('keydown', onKey);
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     /* ---------------------------------------------------------------- run only while visible */
     const io = new IntersectionObserver(([en]) => { visible = en.isIntersecting; sync(); }, { threshold: 0 });
@@ -502,14 +422,12 @@
     draw();
 
     return {
-      setMorph(t) { if (t !== morph) { morph = t; dirty = true; if (t > 0.2) setHover(-1); } },
       setLayer(name) { if (LAYERS[name] && name !== layer) { layer = name; applyLayer(); dirty = true; } },
       layer: () => layer,
       setFilter(fn) { filter = fn ? Uint8Array.from(tracks, (t) => (fn(t) ? 1 : 0)) : null; dirty = true; },
       pick(i) { picked = i; dirty = true; },
       indexOf: (t) => tracks.indexOf(t),
       count: () => N,
-      geometry: () => ({ W, H, Rm, moonCy }),
       zoomBy(f) { stopFlight(); zoomAt(f, W / 2, H * 0.48); },
       flyToSong(i, z = 7) { if (i >= 0 && i < N) flyTo(songAt(i), Math.max(cam.zoom, z)); },
       flyToSet(list) {
