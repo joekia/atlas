@@ -454,21 +454,25 @@
     });
   }
 
-  /* ---------------------------------------------------------------- Wishlist (night) */
+  /* ---------------------------------------------------------------- Wishlist */
+  const WL_MISS = 'atlas-wl-miss';   // "Top songs you're missing" shows only when switched on here (kept in this browser)
   A.pages.wishlist = {
     theme: 'small', title: 'Wishlist',
     render(main) {
+      let showMiss = false; try { showMiss = localStorage.getItem(WL_MISS) === '1'; } catch (e) { /* no storage: it stays off */ }
       main.innerHTML = `<div class="page wrap">
-        <header class="phead"><div>${A.hour()}<h1>Wishlist</h1><p class="phead__sub" id="wlSub"></p><p class="phead__sub wl__dcnote" id="wlDc" hidden></p></div>
+        <header class="phead"><div>${A.hour()}<h1>Wishlist</h1><p class="phead__sub" id="wlSub"></p><p class="phead__sub wl__dcnote" id="wlDc" hidden></p>
+          <div class="wl__sw" id="wlSw"></div></div>
           <button class="btn btn--soft" type="button" id="wlCopy">${SVG.copy} Copy the list for slskd</button></header>
         <section class="wish wish--page" id="wlAdd"><label class="label" for="wlQ" style="display:block;margin-bottom:12px">Add an album</label>
           <div class="field field--xl pulse">${SVG.plus}<input id="wlQ" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Type an album or an artist" aria-label="Add to the wishlist: an album or an artist" role="combobox" aria-expanded="false" aria-controls="wlRes" aria-autocomplete="list"></div>
           <div class="wish__res" id="wlRes" role="listbox" aria-label="Matches from MusicBrainz"></div><p class="wish__foot">Matches come from MusicBrainz.</p></section>
-        <section class="sec"><div class="sec__head"><h2>To get</h2><p id="wlN"></p></div><div class="wl" id="wlOpen"></div></section>
-        <section class="sec"><div class="sec__head"><h2>Top songs you’re missing</h2><p>Songs you play elsewhere that aren’t in the library.</p></div><div class="wl" id="wlMiss"></div></section>
+        <section class="sec"><div class="sec__head"><h2>To get</h2><p id="wlN"></p></div><div id="wlOpen"></div></section>
+        <section class="sec" id="wlIncSec"><div class="sec__head"><h2>Incomplete albums</h2><p>In the library with songs missing. Drag one onto the list above, or press Get the album.</p></div><div class="wl" id="wlInc"></div></section>
+        <section class="sec" id="wlMissSec"><div class="sec__head"><h2>Top songs you’re missing</h2><p>Songs you play elsewhere that aren’t in the library.</p></div><div class="wl" id="wlMiss"></div></section>
         <section class="sec" id="wlGotSec"><div class="sec__head"><h2>Got lately</h2></div><div class="wl" id="wlGot"></div></section></div>`;
-      const openEl = main.querySelector('#wlOpen'), missEl = main.querySelector('#wlMiss'), gotEl = main.querySelector('#wlGot');
-      const dcOn = () => !!(S.dc && S.dc.on);
+      const openEl = main.querySelector('#wlOpen'), incEl = main.querySelector('#wlInc'), missEl = main.querySelector('#wlMiss'), gotEl = main.querySelector('#wlGot');
+      const dcOn = () => !!(S.dc && S.dc.on), paused = () => dcOn() && !!S.dc.paused;
       const TONE = { failed: 'bad', held: 'bad', gone: 'warn', lost: 'warn', dropped: 'warn', partial: 'warn', stuck: 'warn', choose: 'accent', inbox: 'accent', imported: 'ok' };
       const dlLine = (w) => {
         if (!w.dl || w.status === 'got') return '';
@@ -480,30 +484,54 @@
         if (w.dl.state === 'choose' && S.dc.link) return `<a class="btn btn--soft btn--sm" href="${esc(S.dc.link)}" target="_blank" rel="noopener">Open deepcrate</a>`;
         const go = { inbox: ['#inbox', 'Open the Inbox'], held: ['#doctor-intake', 'See it in Doctor'], partial: ['#doctor-intake', 'See it in Doctor'], stuck: ['#doctor-intake', 'Send it on in Doctor'] }[w.dl.state];
         return (go ? `<a class="btn btn--sm" href="${go[0]}">${go[1]}</a>` : '') +
-          (w.dl.retry ? `<button class="btn btn--soft btn--sm" type="button" data-w="retry">${esc(w.dl.retry)}</button>` : '');
+          (w.dl.retry && !paused() && !w.hold ? `<button class="btn btn--soft btn--sm" type="button" data-w="retry">${esc(w.dl.retry)}</button>` : '');
       };
+      const sw = (id, label, on) => `<button class="swt" type="button" role="switch" aria-checked="${on}" data-sw="${id}"><i aria-hidden="true"></i>${label} <b>${on ? 'On' : 'Off'}</b></button>`;
       const head = () => {
         const sub = main.querySelector('#wlSub'), note = main.querySelector('#wlDc');
-        sub.innerHTML = dcOn()
-          ? `What you want next. deepcrate downloads everything here on its own with your quality filters. Each download goes through Doctor’s check, then waits in the Inbox for you to import it, and this list follows it the whole way.${S.dc.link ? ` <a class="ulink" href="${esc(S.dc.link)}" target="_blank" rel="noopener">Open deepcrate</a>` : ''}`
-          : 'What you want next. Doctor and slskd work from this list, and every download still goes through Doctor’s check.';
-        const down = dcOn() && S.dc.ok === false;
+        sub.innerHTML = paused()
+          ? 'What you want next. deepcrate is switched off: nothing here is sent to it, and what it hadn’t finished has come back. A download that already arrived still goes through Doctor’s check and the Inbox.'
+          : dcOn()
+            ? `What you want next. deepcrate downloads everything in its list below on its own, with your quality filters. Each download goes through Doctor’s check, then waits in the Inbox for you to import it, and this page follows it the whole way.${S.dc.link ? ` <a class="ulink" href="${esc(S.dc.link)}" target="_blank" rel="noopener">Open deepcrate</a>` : ''}`
+            : 'What you want next. Doctor and slskd work from this list, and every download still goes through Doctor’s check.';
+        const down = dcOn() && !paused() && S.dc.ok === false;
         note.hidden = !down;
         if (down) note.textContent = `deepcrate isn’t answering right now (${S.dc.error || 'no answer'}). New items wait here until it’s back.`;
+        main.querySelector('#wlSw').innerHTML = (dcOn() ? sw('dc', 'deepcrate', !paused()) : '') + sw('miss', 'Top songs you’re missing', showMiss);
       };
-      const row = (w) => `<article class="wrow ${w.status === 'got' ? 'got' : ''}" data-id="${w.id}"><img class="cov" alt="" src="${A.wantCover(w)}">
+      // With deepcrate set up, a wanted item is either deepcrate's to find or yours (hold): two lists, and a row can be dragged from one to the other.
+      const row = (w) => `<article class="wrow ${w.status === 'got' ? 'got' : ''}" data-id="${w.id}"${dcOn() && w.status !== 'got' ? ' draggable="true"' : ''}><img class="cov" alt="" src="${A.wantCover(w)}" draggable="false">
         <div style="min-width:0"><b>${esc(w.title)}</b><span class="muted">${esc(w.artist)}${w.year ? ' · ' + esc(w.year) : ''}${w.kind === 'song' ? ' · song' : ''}</span>
           <div class="wrow__meta"><span class="pill ${w.why === 'replace' ? 'pill--warn' : ''}">${esc(A.wantLabel(w))}</span><span>Added ${A.when(Date.parse(w.added) / 1000)}</span>${w.note ? `<span>${esc(w.note)}</span>` : ''}</div>
           ${dlLine(w) ? `<div class="wrow__meta wrow__dl">${dlLine(w)}</div>` : ''}</div>
-        <div class="wrow__acts">${w.status === 'got' ? `<button class="btn btn--ghost btn--sm" type="button" data-w="undo-got">Still need it</button>` : `${dlActs(w)}${dcOn() ? '' : `<button class="btn btn--soft btn--sm" type="button" data-w="copy">${SVG.copy} Copy</button>`}<button class="btn btn--soft btn--sm" type="button" data-w="got">${SVG.check} Got it</button><button class="btn btn--ghost btn--sm" type="button" data-w="remove">Remove</button>`}</div></article>`;
+        <div class="wrow__acts">${w.status === 'got' ? `<button class="btn btn--ghost btn--sm" type="button" data-w="undo-got">Still need it</button>` : `${dlActs(w)}${dcOn() ? `<button class="btn btn--soft btn--sm" type="button" data-w="hold">${w.hold ? 'Send to deepcrate' : 'I’ll find it'}</button>` : ''}${dcOn() && !w.hold ? '' : `<button class="btn btn--soft btn--sm" type="button" data-w="copy">${SVG.copy} Copy</button>`}<button class="btn btn--soft btn--sm" type="button" data-w="got">${SVG.check} Got it</button><button class="btn btn--ghost btn--sm" type="button" data-w="remove">Remove</button>`}</div></article>`;
+      const zone = (id, title, items) => `<div class="wl__zone" data-zone="${id}"><h3 class="label">${title} <span>${items.length}</span></h3>
+        <div class="wl">${items.map(row).join('') || '<p class="wl__drop">Nothing here. Drag one in.</p>'}</div></div>`;
+      const incRow = ({ album: k, x }) => {
+        const a = db.album[k], gone = x.of - x.have;
+        return `<article class="wrow" data-inc="${esc(k)}" draggable="true"><img class="cov" alt="" src="${A.cover(a)}" loading="lazy" draggable="false">
+          <div style="min-width:0"><b>${esc(a.title)}</b><span class="muted">${esc(a.artist)}${a.year ? ' · ' + a.year : ''}</span>
+            <div class="wrow__meta"><span class="pill pill--warn">${x.have} of ${x.of} songs here</span><span>Missing: ${x.missing.slice(0, 4).map(esc).join(', ')}${gone > 4 ? ` and ${gone - 4} more` : ''}</span></div></div>
+          <div class="wrow__acts"><button class="btn btn--sm" type="button" data-inc-get>Get the album</button><a class="btn btn--ghost btn--sm" href="#album-${esc(k)}">Open</a></div></article>`;
+      };
+      let dragging = null, stale = false;   // what is being dragged: {id} a wishlist row, {inc} an incomplete album
       const paint = () => {
+        if (dragging) { stale = true; return; }   // a redraw would take the row out from under the pointer
         head();
         const open = A.want.open(), got = S.wants.filter((w) => w.status === 'got');
         main.querySelector('#wlN').textContent = open.length ? plural(open.length, 'item') : '';
-        openEl.innerHTML = open.length ? open.map(row).join('') : '<div class="empty"><b>Nothing on the list</b><span>Add an album above.</span></div>';
-        const miss = S.topMissing.filter((m) => !A.want.find(m.artist, m.title));
-        missEl.innerHTML = miss.length ? miss.map((m) => `<article class="wrow"><img class="cov" alt="" src="${A.wantCover(m)}"><div style="min-width:0"><b>${esc(m.title)}</b><span class="muted">${esc(m.artist)} · ${esc(m.album)}</span><div class="wrow__meta"><span>Top ${m.rank} for ${esc(m.artist)}</span></div></div>
-          <div class="wrow__acts"><button class="btn btn--sm" type="button" data-miss="${esc(m.artist)}|${esc(m.title)}|${esc(m.album)}">${SVG.plus} Add</button></div></article>`).join('') : '<div class="empty"><b>None missing</b></div>';
+        openEl.innerHTML = dcOn()
+          ? zone('dc', paused() ? 'Waiting: deepcrate is switched off' : 'deepcrate looks for these', open.filter((w) => !w.hold)) + zone('me', 'You look for these', open.filter((w) => w.hold))
+          : open.length ? `<div class="wl">${open.map(row).join('')}</div>` : '<div class="empty"><b>Nothing on the list</b><span>Add an album above.</span></div>';
+        const inc = A.doc.open().filter((i) => i.kind === 'incomplete' && db.album[i.album] && !A.doc.hasClean(i.album));
+        incEl.innerHTML = inc.map(incRow).join('');
+        main.querySelector('#wlIncSec').hidden = !inc.length;
+        main.querySelector('#wlMissSec').hidden = !showMiss;
+        if (showMiss) {
+          const miss = S.topMissing.filter((m) => !A.want.find(m.artist, m.title));
+          missEl.innerHTML = miss.length ? miss.map((m) => `<article class="wrow"><img class="cov" alt="" src="${A.wantCover(m)}"><div style="min-width:0"><b>${esc(m.title)}</b><span class="muted">${esc(m.artist)} · ${esc(m.album)}</span><div class="wrow__meta"><span>Top ${m.rank} for ${esc(m.artist)}</span></div></div>
+            <div class="wrow__acts"><button class="btn btn--sm" type="button" data-miss="${esc(m.artist)}|${esc(m.title)}|${esc(m.album)}">${SVG.plus} Add</button></div></article>`).join('') : '<div class="empty"><b>None missing</b></div>';
+        }
         gotEl.innerHTML = got.map(row).join('');
         main.querySelector('#wlGotSec').hidden = !got.length;
       };
@@ -512,23 +540,55 @@
         const target = openEl.querySelector(`[data-id="${w.id}"] .cov`);
         if (target && from) { target.style.visibility = 'hidden'; A.flyCover(src, from, target, () => { target.style.visibility = ''; }); }
       } });
+      // An incomplete album can't be completed song by song, so it goes on the list as a fresh copy of the whole album.
+      const getAlbum = (k, hold) => { const r = A.doc.wantClean(k, hold); A.toast(`Added ${db.album[k].title} to the wishlist`, { label: 'Undo', run: r.undo }); };
       main.addEventListener('click', async (e) => {
-        const b = e.target.closest('[data-w]'), m = e.target.closest('[data-miss]');
+        const s = e.target.closest('[data-sw]');
+        if (s && s.dataset.sw === 'dc') { const off = !paused(); A.want.pause(off); A.toast(off ? 'deepcrate is off: nothing on the wishlist goes to it' : 'deepcrate is on again'); return; }
+        if (s) { showMiss = !showMiss; try { localStorage.setItem(WL_MISS, showMiss ? '1' : '0'); } catch (err) { /* it lasts until the page is closed */ } paint(); return; }
+        const b = e.target.closest('[data-w]'), m = e.target.closest('[data-miss]'), g = e.target.closest('[data-inc-get]');
+        if (g) { getAlbum(g.closest('[data-inc]').dataset.inc, false); return; }
         if (m) { const [artist, title, album] = m.dataset.miss.split('|'); const w = A.want.add({ kind: 'song', artist, title, album, source: 'stats' }); A.toast(`Added ${title} to the wishlist`, { label: 'Undo', run: () => A.want.remove(w.id) }); return; }
         if (!b) return;
         const id = b.closest('[data-id]').dataset.id, w = S.wants.find((x) => x.id === id);
         if (b.dataset.w === 'copy') { const ok = await A.copyText(`${w.artist} - ${w.title}`); A.toast(ok ? `Copied “${w.artist} - ${w.title}”` : 'Couldn’t reach the clipboard'); }
+        if (b.dataset.w === 'hold') A.want.hold(id, !w.hold);
         if (b.dataset.w === 'got') { A.want.got(id); A.toast(`Marked ${w.title} as got`, { label: 'Undo', run: () => A.want.got(id, false) }); }
         if (b.dataset.w === 'undo-got') A.want.got(id, false);
         if (b.dataset.w === 'retry') { b.disabled = true; A.want.retry(id).catch((err) => { b.disabled = false; A.fail(err, 'deepcrate didn’t take it'); }); }
         if (b.dataset.w === 'remove') { const undo = A.want.remove(id); A.toast(`Removed ${w.title}`, { label: 'Undo', run: undo }); }
+      });
+      /* Dragging: a wishlist row between the two lists, or an incomplete album onto either. The buttons do the same. */
+      const overOff = () => main.querySelectorAll('.is-over').forEach((x) => x.classList.remove('is-over'));
+      main.addEventListener('dragstart', (e) => {
+        const r = e.target.closest?.('.wrow[draggable="true"]'); if (!r) return;
+        dragging = r.dataset.inc ? { inc: r.dataset.inc } : { id: r.dataset.id };
+        e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', r.querySelector('b').textContent);
+        r.classList.add('is-drag');
+      });
+      main.addEventListener('dragend', () => { dragging = null; overOff(); main.querySelectorAll('.is-drag').forEach((x) => x.classList.remove('is-drag')); if (stale) { stale = false; paint(); } });
+      openEl.addEventListener('dragover', (e) => {
+        if (!dragging) return;
+        e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+        const z = e.target.closest('[data-zone]') || openEl;
+        if (!z.classList.contains('is-over')) { overOff(); z.classList.add('is-over'); }
+      });
+      openEl.addEventListener('dragleave', (e) => { if (!openEl.contains(e.relatedTarget)) overOff(); });
+      openEl.addEventListener('drop', (e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        const z = e.target.closest('[data-zone]'), hold = !!z && z.dataset.zone === 'me', d = dragging;
+        dragging = null; overOff();
+        if (d.inc) getAlbum(d.inc, hold);
+        else { const w = S.wants.find((x) => x.id === d.id); if (w && z && !!w.hold !== hold) A.want.hold(w.id, hold); }
       });
       main.querySelector('#wlCopy').onclick = async () => {
         const lines = A.want.open().map((w) => `${w.artist} - ${w.title}`);
         const ok = await A.copyText(lines.join('\n'));
         A.toast(ok ? `Copied ${plural(lines.length, 'line')} for slskd` : 'Couldn’t reach the clipboard');
       };
-      const off = A.on('wants', paint);
+      const offs = [A.on('wants', paint), A.on('doctor', paint)];
+      const off = () => offs.forEach((f) => f());
       if (!A.live) return off;
       A.want.reload();
       const poll = setInterval(() => { if (!document.hidden) A.want.reload(); }, 20000);

@@ -132,14 +132,20 @@ the normal way from then on.
   rest (`atlas_beets.py artist`). Atlas shows "Last, First" sort names as "First Last". engtitles carries a name over
   to a new album by the same artist on import, never when two artists share the name. A MusicBrainz retag puts
   MusicBrainz's spelling back on that album. Don't turn on Navidrome's PreferSortTags without asking Joey.
-- The redesign (Joey, Dec 7; he picked the System shape). The home page is the new one for everyone: he said
-  "Yes, swap it in" (home1). It is `app/js/lab.js`, page `lab`, at the plain address, `#home` and `#lab`; the
-  loading splash in `index.html` is its black ground and wordmark. The home before it (`home.js`, `sky.js`'s
-  planet) is kept at `#home-old` until he says it can go. Every other page still waits for his yes: the grey
-  draft is a skin switched on and off bottom right (`A.setSkin`, `html[data-skin='mono']`, kept in the browser),
-  and the five page colours stay until he says. Its rules: two greys (`[data-time='void']` and `'paper'` in the
-  CSS, not in `HOURS`), only music carries colour (songs, genres, covers), Agency FB in capitals with Plex Mono
-  detail beneath it, square corners, nothing from the internet. `tests/test_lab.py` holds those.
-  docs/history/lab1-NOTES.md, lab3-NOTES.md, home1-NOTES.md.
+- The redesign (Joey, Dec 7; he picked the System shape) is the design of every page since Dec 8 ("push the new
+  format to ATLAS"; it had been a switch). The home page is `app/js/lab.js`, page `lab`, at the plain address,
+  `#home` and `#lab`; the loading splash in `index.html` is its black ground and wordmark. Its order since Dec 8:
+  the song, Wanted, the albums that need a fix, the people, the listening calendar (centred). Its rules: two greys
+  (`[data-time='void']` and `'paper'`), only music carries colour (songs, genres, covers) plus the status colours
+  (on a fix row: Fix blue `--info`, It's fine green, Clean copy red, as he asked), Agency FB in capitals with Plex
+  Mono detail beneath it, square corners, nothing from the internet. `tests/test_lab.py` holds those.
+  docs/history/lab1-NOTES.md, lab3-NOTES.md, home1-NOTES.md, wish1-NOTES.md.
+- deepcrate's off switch (Joey, Dec 8). The switch at the top of the Wishlist page (`settings.json`
+  `deepcrate_off`) stops everything going to deepcrate; one item's "I'll find it" (`hold` in `wants.json`) keeps
+  that item his. Either way `dc_take_back` stops what deepcrate hasn't finished and drops its entry; a download
+  that already finished is still followed. The Wishlist shows two lists (deepcrate's, his) and rows drag between
+  them. Incomplete albums show there too: completing one is a fresh copy of the whole album (`why: replace`, like a
+  clean copy), because Doctor only knows a few of the missing songs' names and an album want by name would read as
+  already in the library. "Top songs you're missing" is off unless switched on (kept in the browser).
 - The wishlist follows a download after deepcrate by reading Doctor's `intake.json` and `inbox/history.json` and
   looking in `/music/review` (all read-only from Atlas). Change those formats and `dc_follow` has to follow.

@@ -1,5 +1,5 @@
 """The redesign: the home page (app/js/lab.js, swapped in for app/js/home.js, which stays at #home-old) and the
-grey draft of every other page (a skin, switched on bottom right).
+same two greys on every other page (Joey, Dec 8: "push the new format to ATLAS"; it was a switch before that).
 
   python3 tests/test_lab.py
 
@@ -10,7 +10,7 @@ What has to stay true:
 - the new home is one page from the constellation to the listening calendar, with the system behind all of it;
 - its colours are grey (music is the only colour), from black at the top to paper white at the end;
 - the system is laid out, and plays counted, in the ways a real library needs (docs/history/lab1-NOTES.md);
-- the grey draft is a switch, off until asked for, and turns every page colour into one of the two greys;
+- every page wears the new design, with no switch: each page colour is one of the two greys;
 - nothing is loaded from the internet.
 Standard library only.
 """
@@ -61,7 +61,7 @@ check("Home in the menu is lit on it, and not on the previous home", "(a.dataset
 check("live mode asks for the listening history straight away on it", "firstPage === 'home' || firstPage === 'lab' || firstPage === 'stats'" in real)
 
 print("\n== The loading splash")
-check("it is the home's black ground", '<html lang="en" data-time="void">' in page and '<meta name="theme-color" content="#0A0A0A">' in page)
+check("it is the home's black ground", '<html lang="en" data-time="void" data-skin="mono">' in page and '<meta name="theme-color" content="#0A0A0A">' in page)
 check("and its wordmark, with the loading line beneath", '<section class="lab lab--boot boot" aria-hidden="true"><div class="lab__mark"><p class="lab__wm">Atlas</p>' in page
       and ".lab__mark h1, .lab__wm {" in css and ".lab--boot .sky__proto { position: static;" in css)
 check("the line the build turns into the loading message is still there", '<p class="sky__proto proto">Prototype · sample library</p>' in page)
@@ -70,9 +70,9 @@ check("the home is not faded in over it", "(r.name === 'lab' || !!main().querySe
 print("\n== One page, the system behind all of it")
 chapters = re.search(r"const CHAPTERS = \[([^\]]+)\]", lab)
 check("seven chapters, from the constellation to the listening calendar",
-      bool(chapters) and [c.strip().strip("'") for c in chapters.group(1).split(",")] == ["Constellation", "System", "Album", "Issues", "Wanted", "People", "Listening"])
+      bool(chapters) and [c.strip().strip("'") for c in chapters.group(1).split(",")] == ["Constellation", "System", "Album", "Wanted", "Issues", "People", "Listening"])
 check("one shape only: the system", "function pSys(" in lab and "pGlobe" not in lab and "pField" not in lab and "lab__switch" not in lab + css)
-order = [lab.find(x) for x in ('class="lab__sky"', 'class="lab__hud"', 'class="lab__turn"', 'class="lab__flow"', 'id="labAct"', 'id="labIssues"', 'id="labWish"', 'id="labPeople"', 'id="labListen"', 'id="labHist"')]
+order = [lab.find(x) for x in ('class="lab__sky"', 'class="lab__hud"', 'class="lab__turn"', 'class="lab__flow"', 'id="labAct"', 'id="labWish"', 'id="labIssues"', 'id="labPeople"', 'id="labListen"', 'id="labHist"')]
 check("the sky comes first and every chapter scrolls over it, in order", -1 not in order and order == sorted(order), order)
 check("the sky stays put (sticky) while the chapters pass", re.search(r"\.lab__sky \{ position: sticky; top: 0; height: 100svh;", css) is not None
       and re.search(r"\.lab__flow \{[^}]*margin-top: -100svh;", css) is not None)
@@ -137,9 +137,9 @@ check("the page says which words are showing (the headline, then the count) and 
 check("the tag moves up or down clear of them, whichever is nearer and still on the screen",
       "const up = k[1] - m - room.h - top, down = k[3] + m - top;" in lab
       and "liftTo = upOk && (!downOk || -up <= down) ? up : downOk ? down : up;" in lab)
-check("going down, it stops short of the design switch in the corner",
+check("going down, it stays on the screen",
       "const upOk = top + up > 96, downOk = top + down + room.h < Math.min(H - 8, room.floor ?? H);" in lab
-      and "tagFloor = (b && b.height ? Math.min(c.height, b.top - c.top) : c.height) - 8;" in lab)
+      and "tagFloor = c.height - 8;" in lab)
 check("it is tested where the page puts it, kept on the screen sideways",
       "const X0 = Math.max(10, Math.min(W - room.w - 10, flipX ? ax0 - room.w : ax0));" in lab
       and "const tx = Math.max(10, Math.min(stageW - tagW - 10, s.flipX ? s.ax - tagW : s.ax));" in lab)
@@ -177,20 +177,16 @@ check("and picks the side it will end on, so it does not change sides on the way
 check("with reduced motion it is still a plain cut", re.search(r"setStar\(i\) \{\s+if \(i < 0 \|\| i >= N \|\| i === star\) return;\s+if \(!still\) \{", lab) is not None
       and "if (moving && !A.reduced) tagNext = tagHTML; else { tagNext = null; tagEl.innerHTML = tagHTML; }" in lab)
 
-print("\n== The grey draft of the other pages is a switch")
-check("it is off unless this browser was told otherwise", '<html lang="en" data-time="void">' in page and "localStorage.getItem('atlas-skin') === 'mono'" in page
-      and "localStorage.getItem('atlas-skin') === 'mono'" in core)
-check("the switch is a button, bottom right, that says which way it is", "sk.className = 'skinsw'" in core and "aria-pressed" in core
-      and re.search(r"\.skinsw \{ position: fixed; right: [^;]+; bottom: ", css) is not None)
-check("switching draws the page again in the other design", re.search(r"A\.setSkin = \(v, quiet\) => \{.*?if \(!quiet && current\) \{ current = null; go\(\); \}", core, re.S) is not None)
-check("on Home, which wears it either way, the switch says it is for the other tabs", "'Other tabs, new design' : 'New design'" in core)
-check("and there it does not draw the page again", "A.setSkin(on ? 'mono' : '', home);" in core and "A.setSkin(" not in lab)
+print("\n== Every page wears the new design")
+check("it is on for everyone, from the first paint", '<html lang="en" data-time="void" data-skin="mono">' in page and "document.documentElement.dataset.skin = 'mono';" in core)
+check("there is no switch any more", "atlas-skin" not in page + core + lab and "skinsw" not in core + css and "setSkin" not in core + lab)
+check("a page opened by its own link starts in its grey, not its old colour", "var G = { small: '#0A0A0A', blue: '#0A0A0A', sunrise: '#F2F2F0', morning: '#F2F2F0' };" in page)
 dark = "[data-skin='mono']:is([data-time='midnight'], [data-time='small'], [data-time='blue'])"
 light = "[data-skin='mono']:is([data-time='sunrise'], [data-time='morning'])"
 check("all five page colours become one of the two greys", dark in css and light in css
       and css.index("[data-time='void'],") < css.index(dark) < css.index("--ground: #0A0A0A") and css.index("[data-time='paper'],") < css.index(light) < css.index("--ground: #F2F2F0"))
 skin = css[css.index("the grey draft\n") + len("the grey draft\n"):]
-check("its rules apply only with the switch on, or on the new home", all(l.startswith(":is([data-skin='mono'], [data-page='lab'])") or l.startswith("[data-skin='mono']")
+check("its rules are all under the skin, or the new home", all(l.startswith(":is([data-skin='mono'], [data-page='lab'])") or l.startswith("[data-skin='mono']")
       or l.startswith((".skinsw", ".mhead", ".mrule", "html", "/*", "   ")) for l in skin.splitlines() if l.strip()),
       [l[:60] for l in skin.splitlines() if l.strip() and not (l.startswith(":is([data-skin='mono'], [data-page='lab'])") or l.startswith("[data-skin='mono']") or l.startswith((".skinsw", ".mhead", ".mrule", "html", "/*", "   ")))][:3])
 check("the sky bar of the old page colours is not shown in it", ".hour, :is([data-skin='mono'], [data-page='lab']) .menu__scale { display: none; }" in skin)

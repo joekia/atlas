@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-time="void">
+<html lang="en" data-time="void" data-skin="mono">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -34,21 +34,19 @@
      library loads, instead of the home splash (the home's black ground and wordmark, js/lab.js). Mirrors each page's
      theme in js/ (A.pages.*.theme). */
   (function () {
-    // the grey draft of the redesign, if it was left on (js/core.js A.setSkin)
-    try { if (localStorage.getItem('atlas-skin') === 'mono') document.documentElement.setAttribute('data-skin', 'mono'); } catch (e) {}
     var name = decodeURIComponent(location.hash.replace(/^#/, '')).split('-')[0];
     var P = { library: ['sunrise', 'Library'], album: ['sunrise', ''], people: ['blue', 'People'], person: ['blue', ''],
       connections: ['blue', 'Connections'], wishlist: ['small', 'Wishlist'], doctor: ['morning', 'Doctor'], stats: ['morning', 'Stats'],
       inbox: ['sunrise', 'Inbox'], playlists: ['small', 'Playlists'], playlist: ['small', ''] };
-    var G = { small: ['#0A111C', 'Small hours', 14], blue: ['#132238', 'Blue hour', 30], sunrise: ['#F1EBE3', 'Sunrise', 80], morning: ['#E7EEF5', 'Morning', 97] };
+    var G = { small: '#0A0A0A', blue: '#0A0A0A', sunrise: '#F2F2F0', morning: '#F2F2F0' };
     var p = P[name], boot = document.querySelector('#main .boot');
     if (!p || !boot) return;
     document.documentElement.setAttribute('data-time', p[0]);
     var g = G[p[0]];
-    document.querySelector('meta[name="theme-color"]').setAttribute('content', g[0]);
+    document.querySelector('meta[name="theme-color"]').setAttribute('content', g);
     var page = document.createElement('div'), msg = boot.querySelector('.sky__proto');
     page.className = 'page wrap boot boot--page';
-    page.innerHTML = '<header class="phead"><div><p class="hour" aria-hidden="true"><span class="hour__bar"><i style="left:' + g[2] + '%"></i></span><span>' + g[1] + '</span></p>' + (p[1] ? '<h1>' + p[1] + '</h1>' : '<span class="skel skel--h1"></span>') + '</div></header>'
+    page.innerHTML = '<header class="phead"><div>' + (p[1] ? '<h1>' + p[1] + '</h1>' : '<span class="skel skel--h1"></span>') + '</div></header>'
       + '<div class="skel__rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
     if (msg) { msg.className = 'phead__sub' + (/boot__msg/.test(msg.className) ? ' boot__msg' : ''); page.querySelector('.phead > div').appendChild(msg); }
     boot.parentNode.replaceChild(page, boot);

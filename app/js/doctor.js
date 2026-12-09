@@ -13,7 +13,7 @@
   /* ---------------------------------------------------------------- the wishlist */
   let wseq = 100;
   // On the NAS every change goes to Atlas's wishlist file at once; the page changes first and puts itself back if Atlas says no.
-  const WANT_FIELDS = ['kind', 'artist', 'title', 'album', 'type', 'why', 'year', 'mbid', 'note', 'ref', 'source'];
+  const WANT_FIELDS = ['kind', 'artist', 'title', 'album', 'type', 'why', 'year', 'mbid', 'note', 'ref', 'source', 'hold'];
   const saveWant = (item) => {
     const body = { action: 'add' };
     for (const k of WANT_FIELDS) if (item[k] != null && item[k] !== '') body[k] = String(item[k]);
@@ -53,6 +53,18 @@
     retry(id) {
       if (!A.live) return Promise.resolve();
       return A.api.wants({ action: 'retry', id }).then((r) => { A.toast(r.msg || 'Asked deepcrate to try again'); return A.want.reload(); });
+    },
+    // Keep one item from deepcrate (yours to find) or let it go there again.
+    hold(id, on = true) {
+      const w = S.wants.find((x) => x.id === id); if (!w) return;
+      w.hold = on; if (on && !(w.dl && w.dl.finished)) delete w.dl;
+      A.emit('wants');
+      if (A.live) w._p = (w._p || Promise.resolve()).then(() => A.api.wants({ action: 'hold', id: w.id, on })).then(() => A.want.reload()).catch((e) => { w.hold = !on; A.emit('wants'); A.fail(e, 'Couldn’t change it'); });
+    },
+    // The switch at the top of the Wishlist page: off, nothing goes to deepcrate and what it hasn't finished comes back.
+    pause(off) {
+      S.dc = Object.assign({}, S.dc, { paused: off }); A.emit('wants');
+      if (A.live) A.api.wants({ action: 'deepcrate', on: !off }).then(() => A.want.reload()).catch((e) => { S.dc.paused = !off; A.emit('wants'); A.fail(e, 'Couldn’t switch deepcrate'); });
     },
     got(id, on = true) {
       const w = S.wants.find((x) => x.id === id); if (!w) return;
@@ -212,11 +224,12 @@
       const undo = A.doc.markFine(key);
       A.toast(clean ? `Marked ${title} as fine and took its clean copy off the wishlist` : `Marked ${title} as fine`, { label: 'Undo', run: undo });
     },
-    wantClean(key) {
+    // A fresh copy of an album that is already in the library (damaged, or with songs missing). hold: his to find, not deepcrate's.
+    wantClean(key, hold) {
       const a = db.album[key];
       const ex = S.wants.find((w) => w.why === 'replace' && w.ref === key && w.status === 'wanted');
       if (ex) return { item: ex, existed: true, undo: () => {} };
-      const item = A.want.add({ kind: 'album', artist: a.artist, title: a.title, year: String(a.year), why: 'replace', ref: key, source: 'doctor', note: 'Clean copy: ' + (summaryParts(key)[0] || 'replace this copy') });
+      const item = A.want.add(Object.assign({ kind: 'album', artist: a.artist, title: a.title, year: a.year ? String(a.year) : '', why: 'replace', ref: key, source: 'doctor', note: 'Clean copy: ' + (summaryParts(key)[0] || 'replace this copy') }, hold ? { hold: true } : null));
       A.emit('doctor');
       return { item, undo: () => { A.want.remove(item.id); A.emit('doctor'); } };
     },
@@ -418,11 +431,14 @@
         : `<button class="btn btn--sm" type="button" data-act="tdupe-album" data-i="${i}">Keep the album version</button><button class="btn btn--soft btn--sm" type="button" data-act="tdupe-both" data-i="${i}">Keep both</button>`) : '').join('');
     return group('Duplicate songs', 'The same song in two places, usually a single and the album it’s on.', rows ? `<div class="dlist">${rows}</div>` : allClear('No duplicate songs.'));
   }
+  // The songs that are missing can't be asked for one by one (Doctor knows a few of their names at most), so the
+  // way to complete an album is a fresh copy of all of it: the same wishlist item as a clean copy.
+  const incWant = (k, cls) => (A.doc.hasClean(k) ? A.doc.cleanPill(k) : `<button class="${cls}" type="button" data-act="inc-want" data-album="${k}">Get the whole album</button>`);
   function incomplete() {
     const open = D.incomplete.filter((x) => isOpen('inc:' + x.album) && !fine.has(x.album));
     return group('Incomplete albums', 'Songs MusicBrainz lists that aren’t on disk.', open.length ? `<div class="dlist">${open.map((x) => albumRow(x.album, {
       sub: `Have ${x.have} of ${x.of}. Missing: ${x.missing.map(esc).join(', ')}`,
-      acts: `<button class="btn btn--sm" type="button" data-act="inc-want" data-album="${x.album}">Add the missing songs to the wishlist</button><button class="btn btn--soft btn--sm" type="button" data-act="inc-ok" data-album="${x.album}">It’s complete</button>`,
+      acts: `${incWant(x.album, 'btn btn--sm')}<button class="btn btn--soft btn--sm" type="button" data-act="inc-ok" data-album="${x.album}">It’s complete</button>`,
     })).join('')}</div>` : allClear('Every album is complete.'));
   }
   function covers() {
@@ -478,7 +494,7 @@
     if (du) parts.push(group('There’s a second copy', 'Pick the one to keep.', dupeCard(du.g)));
     const inc = is.find((i) => i.kind === 'incomplete');
     if (inc) parts.push(group(`Missing ${inc.x.of - inc.x.have} of ${inc.x.of} songs`, esc(inc.x.missing.join(', ')),
-      `<div class="acts" style="margin-top:0"><button class="btn" type="button" data-act="inc-want" data-album="${key}">Add the missing songs to the wishlist</button><button class="btn btn--soft" type="button" data-act="inc-ok" data-album="${key}">It’s complete</button></div>`));
+      `<div class="acts" style="margin-top:0">${incWant(key, 'btn')}<button class="btn btn--soft" type="button" data-act="inc-ok" data-album="${key}">It’s complete</button></div>`));
     is.filter((i) => i.kind === 'other').forEach((i) => parts.push(group(esc(OTHER[i.o.kind] || i.o.label), esc(i.o.label),
       `${i.o.items.length ? `<ul class="files">${i.o.items.slice(0, 12).map((t) => `<li><b>${t.track || '?'}. ${esc(t.title || '')}</b><span class="mono">${esc((t.path || '').split('/').pop())}</span></li>`).join('')}</ul>` : ''}
        <div class="acts"><button class="btn btn--ghost" type="button" data-act="fine" data-album="${key}">It’s fine</button></div>`)));
@@ -518,7 +534,7 @@
     },
     'tdupe-album'(el) { undoToast('Kept the album version', A.doc.resolve('tdupe:' + el.dataset.i)); },
     'tdupe-both'(el) { undoToast('Kept both', A.doc.resolve('tdupe:' + el.dataset.i)); },
-    'inc-want'(el) { const k = el.dataset.album, a = db.album[k], x = D.incomplete.find((i) => i.album === k); const w = A.want.add({ kind: 'album', artist: a.artist, title: a.title, year: String(a.year), source: 'doctor', note: `Missing: ${x.missing.join(', ')}` }); const u = A.doc.resolve('inc:' + k, 'Missing songs wanted', k); undoToast(`Added the missing songs of ${a.title} to the wishlist`, () => { A.want.remove(w.id); u(); }); },
+    'inc-want'(el) { const k = el.dataset.album, r = A.doc.wantClean(k); undoToast(`Added ${db.album[k].title} to the wishlist`, r.undo); },
     'inc-ok'(el) { const k = el.dataset.album; undoToast(`Marked ${db.album[k].title} as complete`, A.doc.resolve('inc:' + k, 'Marked complete', k)); },
     'cover-use'(el) { const k = el.dataset.album; undoToast(`Saved the cover to ${db.album[k].title}`, A.doc.resolve('cov:' + k, 'Cover added', k)); },
     'miss-remove'(el) { undoToast('Removed from the library', A.doc.resolve('miss:' + el.dataset.i)); },
@@ -592,7 +608,7 @@
       if (!(await ask(el, 'Trash this copy?', `${esc(t.title)} on ${esc(it[0])} goes to Doctor’s trash.`, 'Move to trash'))) return;
       A.doc.resolve('tdupe:' + el.dataset.i, null, null, { call: call('trash_item', { id: it[2] }), ok: said });
     },
-    'inc-want'(el) { const k = el.dataset.album, a = db.album[k], x = D.incomplete.find((i) => i.album === k); const w = A.want.add({ kind: 'album', artist: a.artist, title: a.title, year: a.year ? String(a.year) : '', ref: k, source: 'doctor', note: `Missing: ${x.missing.join(', ')}` }); const u = A.doc.resolve('inc:' + k, 'Missing songs wanted', k, inc(k)); undoToast(`Added the missing songs of ${a.title} to the wishlist`, () => { A.want.remove(w.id); u && u(); }); },
+    'inc-want'(el) { const k = el.dataset.album, r = A.doc.wantClean(k); undoToast(`Added ${db.album[k].title} to the wishlist`, r.undo); },
     'inc-ok'(el) { const k = el.dataset.album; undoToast(`Marked ${db.album[k].title} as complete`, A.doc.resolve('inc:' + k, 'Marked complete', k, inc(k))); },
     'cover-use'(el) { const k = el.dataset.album; A.doc.resolve('cov:' + k, 'Cover added', k, { call: call('cover_add', { aid: aidOf(k) }), ok: said }); },
     async 'miss-remove'(el) { const x = D.missing[+el.dataset.i]; if (!(await ask(el, 'Remove it from beets?', `${esc(x.title)} is listed but the file is gone. This only removes the listing.`, 'Remove'))) return; A.doc.resolve('miss:' + el.dataset.i, null, null, { call: call('forget_item', { id: x.id }), ok: said }); },

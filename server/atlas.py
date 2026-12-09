@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.16"
+VERSION = "0.6.17"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -1326,16 +1326,22 @@ def want_have(w, idx):
 
 def wants_view():
     idx = have_index()
+    paused = dc_paused()
     out = []
     for w in load_wants():
         w = dict(w)
         w["key"] = want_key(w["kind"], w["artist"], w["title"])
         w["have"] = want_have(w, idx)
         if DC["on"] and not w["have"]:
-            w["dl"] = DC["states"].get(w["id"]) or {"state": "sending", "label": "Waiting to go to deepcrate"}
+            s = DC["states"].get(w["id"])
+            if kept_back(w, paused):
+                s = s if s and s.get("finished") else None   # only a download that already came in is still followed
+            if s or not kept_back(w, paused):
+                w["dl"] = s or {"state": "sending", "label": "Waiting to go to deepcrate"}
         w.pop("dc", None)
         out.append(w)
-    dc = {"on": DC["on"], "ok": DC["ok"], "error": DC["error"], "checked": DC["checked"], "link": DC["link"]}
+    dc = {"on": DC["on"], "ok": DC["ok"], "error": DC["error"], "checked": DC["checked"], "link": DC["link"],
+          "paused": paused}
     return {"items": out, "count": sum(1 for w in out if not w["have"]), "deepcrate": dc}
 
 
@@ -1367,6 +1373,8 @@ def want_item(body):
         w.pop("ref")
     src = text(body.get("source")).strip().lower()
     w["source"] = src if src in WANT_SOURCES else "manual"
+    if body.get("hold") in (True, "true"):
+        w["hold"] = True
     return w
 
 
@@ -1465,6 +1473,48 @@ def wants_remove(body):
     if gone:
         DC_KICK.set()
     return len(gone)
+
+
+# deepcrate's off switch (server 0.6.17). Two ways to keep the wishlist from deepcrate, both on the Wishlist page:
+# the switch at the top (settings.json "deepcrate_off": nothing goes while it is off) and one item's hold (wants.json
+# "hold": that item is Joey's to find himself). Either way dc_sync takes back what deepcrate hasn't finished.
+
+def dc_paused():
+    return bool(settings().get("deepcrate_off"))
+
+
+def kept_back(w, paused):
+    return bool(paused or w.get("hold"))
+
+
+def wants_hold(body):
+    """{id, on}: keep one item from deepcrate (on) or let it go there again (off). Returns the item."""
+    wid, on = text(body.get("id")).strip(), bool(body.get("on"))
+    with WANTS_LOCK:
+        items = load_wants(strict=True)
+        w = next((x for x in items if x.get("id") == wid), None)
+        if not w:
+            raise ValueError("that item isn't on the wishlist")
+        if on:
+            w["hold"] = True
+        else:
+            w.pop("hold", None)
+        save_wants(items)
+    DC_KICK.set()
+    return w
+
+
+def wants_deepcrate(body):
+    """{on}: the switch at the top of the Wishlist page."""
+    on = bool(body.get("on"))
+    s = settings()
+    if on:
+        s.pop("deepcrate_off", None)
+    else:
+        s["deepcrate_off"] = True
+    save_settings(s)
+    log("deepcrate: switched %s on the Wishlist page" % ("on" if on else "off"))
+    DC_KICK.set()
 
 
 # ---------------------------------------------------------------- imported playlists (0.6.11)
@@ -2094,6 +2144,38 @@ def dc_forget_old(conf, tasks, wants):
     return again
 
 
+def dc_take_back(conf, tasks, paused):
+    """Items kept from deepcrate (the switch is off, or the item is held) that it still has: stop a download still
+    working on one, drop its wishlist entry, and forget it was sent, so it goes again once it is let through. A
+    download that finished is left alone: it is still followed into the Inbox. Returns how many came back."""
+    back, stop = {}, []
+    for w in load_wants():
+        d = w.get("dc") or {}
+        if not d.get("id") or not kept_back(w, paused):
+            continue
+        t = tasks.get(dc_key(w))
+        if t and task_is_old(t, w):
+            t = None
+        if t and t.get("status") == "completed":
+            continue
+        if t and t.get("status") != "failed":
+            stop.append(t["id"])
+            tasks.pop(dc_key(w), None)
+        back[w["id"]] = d["id"]
+    if stop:
+        dc_call(conf, "DELETE", "/api/v1/downloads", {"ids": sorted(stop)})
+    for did in back.values():
+        try:
+            dc_call(conf, "DELETE", "/api/v1/wishlist/" + urllib.parse.quote(did, safe=""))
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+    if back:
+        dc_resend(set(back))
+        log("deepcrate: took back %d item%s it hadn't finished" % (len(back), "" if len(back) == 1 else "s"))
+    return len(back)
+
+
 def dc_sync():
     conf = dc_conf()
     if not conf:
@@ -2115,12 +2197,14 @@ def dc_sync():
         DC_DELETE.discard(did)
     # 2. Old downloads of the same name would make deepcrate skip a new request.
     idx = have_index()
+    paused = dc_paused()
     tasks = dc_tasks(conf)
-    dc_forget_old(conf, tasks, [w for w in load_wants() if not want_have(w, idx)])
-    # 3. Send what deepcrate doesn't have yet.
+    dc_take_back(conf, tasks, paused)
+    dc_forget_old(conf, tasks, [w for w in load_wants() if not want_have(w, idx) and not kept_back(w, paused)])
+    # 3. Send what deepcrate doesn't have yet. Nothing goes while the switch is off, and a held item never does.
     sent = {}
     for w in load_wants():
-        if w.get("dc") or want_have(w, idx):
+        if w.get("dc") or want_have(w, idx) or kept_back(w, paused):
             continue
         entry = (dc_call(conf, "POST", "/api/v1/wishlist", dc_payload(w)) or {}).get("entry") or {}
         if entry.get("id"):
@@ -2144,7 +2228,8 @@ def dc_sync():
             continue
         d = w.get("dc") or {}
         if not d.get("id"):
-            states[w["id"]] = {"state": "sending", "label": "Waiting to go to deepcrate"}
+            if not kept_back(w, paused):
+                states[w["id"]] = {"state": "sending", "label": "Waiting to go to deepcrate"}
             continue
         e, t = entries.get(d["id"]), tasks.get(dc_key(w))
         if t and task_is_old(t, w):
@@ -2200,6 +2285,8 @@ def wants_retry(body):
     w = next((x for x in load_wants() if x.get("id") == wid), None)
     if not w:
         raise ValueError("that item isn't on the wishlist")
+    if kept_back(w, dc_paused()):
+        raise ValueError("deepcrate is switched off on the Wishlist page" if dc_paused() else "this one is yours to find: send it to deepcrate first")
     s = DC["states"].get(wid) or {}
     d = w.get("dc") or {}
     if s.get("state") == "failed" and s.get("task"):
@@ -3617,6 +3704,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps({"ok": True, "removed": wants_remove(body)}))
             if action == "retry":
                 return self.send(200, json.dumps({"ok": True, "msg": wants_retry(body)}, ensure_ascii=False))
+            if action == "hold":
+                item = dict(wants_hold(body))
+                item.pop("dc", None)
+                return self.send(200, json.dumps({"ok": True, "item": item}, ensure_ascii=False))
+            if action == "deepcrate":
+                wants_deepcrate(body)
+                return self.send(200, json.dumps({"ok": True, "paused": dc_paused()}))
         except urllib.error.HTTPError as e:
             return self.send(502, json.dumps({"error": "deepcrate answered %d" % e.code}))
         except (urllib.error.URLError, TimeoutError):

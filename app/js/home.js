@@ -255,6 +255,9 @@
       });
     }
     const rows = () => [...res.querySelectorAll('.mbrow')];
+    // Nothing came back: say so, with a link to the same search on musicbrainz.org itself (Joey, Dec 8)
+    const MB_TYPE = { album: 'release_group', song: 'recording', artist: 'artist' };
+    const none = (msg) => `<div class="mb__status"><span>${msg}</span> <a class="ulink" href="https://musicbrainz.org/search?query=${encodeURIComponent(q)}&type=${MB_TYPE[mode]}&method=indexed" target="_blank" rel="noopener">Look it up on MusicBrainz</a></div>`;
     const tagOf = (r, add = `<span class="mbrow__add">${SVG.plus}Add</span>`) => (r.owned ? '<span class="pill">In your library</span>' : r.wanted ? '<span class="pill pill--ok">On the wishlist</span>' : add);
     const typedRow = () => `<button type="button" class="mbrow mbrow--typed" role="option" id="mbT" aria-selected="false" data-typed="1"><span class="mbrow__blank">${SVG.plus}</span><span class="mbrow__t"><b>Add “${esc(q)}” as typed</b><span>${mode === 'song' ? 'Saved as a song; write it as Artist - Song' : 'Doctor looks for the closest match on its next run'}</span></span></button>`;
     function renderSongs() {
@@ -264,7 +267,7 @@
         return `<button type="button" class="mbrow" role="option" id="mb${i}" aria-selected="false" data-i="${i}" ${r.owned || r.wanted ? 'aria-disabled="true"' : ''}>
           <img class="cov" alt="" src="${img}" loading="lazy"><span class="mbrow__t"><b>${esc(r.title)}</b><span>${esc(r.artist)}${r.album ? ' · ' + esc(r.album) : ''}${r.year ? ' · ' + r.year : ''}</span></span>${tagOf(r)}</button>`;
       }).join('');
-      res.innerHTML = `<div class="mb">${items || `<div class="mb__status">No song by that name on MusicBrainz.</div>`}${typedRow()}</div>`;
+      res.innerHTML = `<div class="mb">${items || none('No song by that name came back.')}${typedRow()}</div>`;
       sel = -1; input.setAttribute('aria-expanded', 'true');
     }
     function renderArtists() {
@@ -273,7 +276,7 @@
         return `<button type="button" class="mbrow mbrow--artist" role="option" id="mb${i}" aria-selected="false" data-i="${i}" data-artist="1">
           ${A.face(who || { name: r.name, kind: 'artist', family: 'artist' }, 'mbrow__face')}<span class="mbrow__t"><b>${esc(r.name)}</b><span>${esc(about || r.type || 'Artist')}${r.albums ? ` · ${plural(r.albums, 'album')} in your library` : ''}</span></span><span class="mbrow__add">Albums ${SVG.arrow}</span></button>`;
       }).join('');
-      res.innerHTML = `<div class="mb">${items || `<div class="mb__status">No artist by that name on MusicBrainz.</div>`}</div>`;
+      res.innerHTML = `<div class="mb">${items || none('No artist by that name came back.')}</div>`;
       sel = -1; input.setAttribute('aria-expanded', 'true');
     }
     const TYPE = (g) => [g.type ? g.type[0].toUpperCase() + g.type.slice(1) : 'Release', ...g.secondary].join(' · ').replace('Ep', 'EP');
@@ -335,7 +338,7 @@
         return `<button type="button" class="mbrow" role="option" id="mb${i}" aria-selected="false" data-i="${i}" ${r.owned || r.wanted ? 'aria-disabled="true"' : ''}>
           <img class="cov" alt="" src="${A.wantCover(r)}" loading="lazy"><span class="mbrow__t"><b>${esc(r.title)}</b><span>${esc(r.artist)}${r.year ? ' · ' + r.year : ''} · ${esc(r.type)}</span></span>${tag}</button>`;
       }).join('');
-      res.innerHTML = `<div class="mb">${items || `<div class="mb__status">No match on MusicBrainz for “${esc(q)}”.</div>`}
+      res.innerHTML = `<div class="mb">${items || none(`No album came back for “${esc(q)}”.`)}
         <button type="button" class="mbrow mbrow--typed" role="option" id="mbT" aria-selected="false" data-typed="1"><span class="mbrow__blank">${SVG.plus}</span><span class="mbrow__t"><b>Add “${esc(q)}” as typed</b><span>Doctor looks for the closest match on its next run</span></span></button></div>`;
       sel = -1; input.setAttribute('aria-expanded', 'true');
     }
@@ -351,7 +354,7 @@
         const kind = mode;
         timer = setTimeout(() => {
           A.api.search(q, kind).then((rs) => { if (my !== seq) return; results = rs.map((r) => (kind === 'artist' ? r : Object.assign(r, { wanted: !!(r.wanted || A.want.find(r.artist, r.title)) }))); render(); },
-            (e) => { if (my !== seq) return; results = []; render(); res.querySelector('.mb__status')?.replaceChildren(document.createTextNode(A.api.errText(e))); });
+            (e) => { if (my !== seq) return; results = []; render(); const st = res.querySelector('.mb__status span'); if (st) st.textContent = A.api.errText(e); });
         }, 450);
         return;
       }

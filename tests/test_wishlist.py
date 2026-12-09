@@ -262,6 +262,68 @@ print("Still need it, on a clean copy that came in")
 item, already = atlas.wants_add({"kind": "album", "artist": "The Black Keys", "title": "El Camino", "why": "replace", "ref": "a210"})
 check("asks for another: got and the deepcrate link are cleared", already and not item.get("got") and not item.get("dc"), item)
 
+print("The off switch: nothing goes to deepcrate, and what it hasn't finished comes back")
+w5 = want("Slowdive", "Souvlaki")
+atlas.dc_sync()
+dc.hourly_run()
+t5 = next(t for t in dc.tasks.values() if t["album"] == "Souvlaki")
+t5["status"] = "downloading"
+w6 = want("Can", "Tago Mago")
+atlas.dc_sync()
+dc.hourly_run()
+t6 = next(t for t in dc.tasks.values() if t["album"] == "Tago Mago")
+t6.update(status="completed", completedAt=iso(time.time()))
+os.makedirs(os.path.join(TMP, "review", "Tago Mago"))
+write_doctor(passed=[rec("Tago Mago", "Can", "Tago Mago", time.time())])
+atlas.dc_sync()
+check("before: one is downloading, one is in the Inbox", (state(w5).get("state"), state(w6).get("state")) == ("downloading", "inbox"), (state(w5), state(w6)))
+atlas.wants_deepcrate({"on": False})
+check("the switch is kept in the settings file", atlas.dc_paused() and atlas.settings().get("deepcrate_off") is True)
+view = {w["id"]: w for w in atlas.wants_view()["items"]}
+check("the list says so at once: the unfinished one has no download line, the finished one keeps its own",
+      "dl" not in view[w5] and view[w6]["dl"]["state"] == "inbox" and atlas.wants_view()["deepcrate"]["paused"] is True, view[w5])
+w7 = want("Broadcast", "Tender Buttons")
+atlas.dc_sync()
+check("the running download is stopped and its entry is gone", t5["id"] not in dc.tasks and not any(e["title"] == "Souvlaki" for e in dc.wishlist.values()))
+check("the finished download is left alone and still followed", t6["id"] in dc.tasks and state(w6).get("state") == "inbox", state(w6))
+check("a new item is not sent", not any(e["title"] == "Tender Buttons" for e in dc.wishlist.values()))
+by_id = {w["id"]: w for w in atlas.load_wants()}
+check("the items stay on the wishlist, and the one taken back forgets it was sent", w5 in by_id and w7 in by_id and not by_id[w5].get("dc"))
+check("nothing kept back shows as waiting to go", not state(w5) and not state(w7), (state(w5), state(w7)))
+try:
+    atlas.wants_retry({"id": w6})
+    check("Get another copy is refused while it is off", False)
+except ValueError as e:
+    check("Get another copy is refused while it is off", "switched off" in str(e), e)
+atlas.wants_deepcrate({"on": True})
+atlas.dc_sync()
+check("switched on again: both go to deepcrate", {"Souvlaki", "Tender Buttons"} <= {e["title"] for e in dc.wishlist.values()}
+      and not atlas.dc_paused() and "deepcrate_off" not in atlas.settings())
+
+print("One item held: his to find himself")
+dc.hourly_run()
+t7 = next(t for t in dc.tasks.values() if t["album"] == "Tender Buttons")
+t7["status"] = "searching"
+atlas.dc_sync()
+held = atlas.wants_hold({"id": w7, "on": True})
+check("the hold is on the item", held.get("hold") is True and next(w for w in atlas.load_wants() if w["id"] == w7).get("hold") is True)
+atlas.dc_sync()
+check("deepcrate stops looking for it", t7["id"] not in dc.tasks and not any(e["title"] == "Tender Buttons" for e in dc.wishlist.values()))
+check("the others are untouched", any(e["title"] == "Souvlaki" for e in dc.wishlist.values()))
+check("and it has no download line", "dl" not in next(w for w in atlas.wants_view()["items"] if w["id"] == w7))
+item, _ = atlas.wants_add({"kind": "album", "artist": "Stereolab", "title": "Dots and Loops", "hold": True})
+atlas.dc_sync()
+check("an item added as held is never sent", item.get("hold") is True and not any(e["title"] == "Dots and Loops" for e in dc.wishlist.values()))
+atlas.wants_hold({"id": w7, "on": False})
+atlas.dc_sync()
+check("let go again: it is sent", any(e["title"] == "Tender Buttons" for e in dc.wishlist.values())
+      and not next(w for w in atlas.load_wants() if w["id"] == w7).get("hold"))
+try:
+    atlas.wants_hold({"id": "nope", "on": True})
+    check("an unknown id is refused", False)
+except ValueError:
+    check("an unknown id is refused", True)
+
 print("Nothing old about")
 fresh = {"status": "completed", "queuedAt": iso(NOW + 100), "startedAt": iso(NOW + 100), "completedAt": iso(NOW + 200)}
 sent = {"dc": {"id": "x", "sent": iso(NOW)}, "added": iso(NOW - 10)}

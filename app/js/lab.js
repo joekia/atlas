@@ -2,8 +2,8 @@
 /* Lab: the home page (it began as a draft beside the old home, js/home.js, which is still at #home-old).
    The library opens as the Atlas wordmark, lets go into the constellation, and settles into one system: a band of
    orbits per decade, oldest in the middle. That system stays behind the whole page and gets more ordered on the
-   way down: the albums that need a fix come out of it as rows you can deal with, the wishlist waits on an orbit
-   outside it, the people light up their part of it, and at the end every song drops onto the day it was last
+   way down: the wishlist waits on an orbit outside it, the albums that need a fix come out of it as rows you can
+   deal with, the people light up their part of it, and at the end every song drops onto the day it was last
    played in the listening calendar, where the page turns from black to white. One song is followed all the way
    (the most played this week, or the dot you click): it opens into its album and lands on its own day. */
 (function () {
@@ -636,7 +636,7 @@
   }
 
   /* ---------------------------------------------------------------- the page */
-  const CHAPTERS = ['Constellation', 'System', 'Album', 'Issues', 'Wanted', 'People', 'Listening'];
+  const CHAPTERS = ['Constellation', 'System', 'Album', 'Wanted', 'Issues', 'People', 'Listening'];
   const SVG_PLUS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
   const SVG_FIND = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
   function html(t, cal, tiles) {
@@ -665,7 +665,6 @@
             <div class="lab__album" id="labAlbum"></div>
           </div>
         </section>
-        <section class="lab__sec" id="labIssues" aria-labelledby="labIssuesT"><div class="lab__col" id="labIssuesCol"></div></section>
         <section class="lab__sec" id="labWish" aria-labelledby="labWishT"><div class="lab__col" id="labWishCol">
           <h2 class="lab__h" id="labWishT">Wanted</h2>
           <p class="lab__mono" id="labWishLine"></p>
@@ -676,6 +675,7 @@
           <p class="lab__mono lab__note">Matches come from MusicBrainz</p>
           <div class="lab__acts"><a class="lab__open" href="#wishlist">Open the wishlist</a></div>
         </div></section>
+        <section class="lab__sec" id="labIssues" aria-labelledby="labIssuesT"><div class="lab__col" id="labIssuesCol"></div></section>
         <section class="lab__sec" id="labPeople" aria-labelledby="labPeopleT"><div class="lab__col" id="labPeopleCol">
           <h2 class="lab__h" id="labPeopleT">The people behind your records</h2>
           <p class="lab__mono"><b>${A.fmtN(S.artists.length)}</b> artists <i>/</i> <b>${A.fmtN(people)}</b> producers, engineers and players <i>/</i> <b>${A.fmtN(S.albums.length)}</b> albums</p>
@@ -828,8 +828,7 @@
         const cov = albumEl.querySelector('.lab__cover');
         { const b = atRest(countEl, () => countEl.getBoundingClientRect()); countBox = [b.left - c.left - 24, b.top - c.top - 24, b.right - c.left + 24, b.bottom - c.top + 24]; }
         { const b = atRest(heroEl, () => heroEl.getBoundingClientRect()); heroBox = [b.left - c.left, b.top - c.top, b.right - c.left, b.bottom - c.top]; }
-        // the tag may not go lower than the design switch in the corner, where there is one
-        { const sk = document.getElementById('skin'), b = sk && sk.getBoundingClientRect(); tagFloor = (b && b.height ? Math.min(c.height, b.top - c.top) : c.height) - 8; }
+        tagFloor = c.height - 8;
         if (cov) { const b = atRest(cov, () => cov.getBoundingClientRect()); coverBox = { cx: b.left + b.width / 2 - c.left, cy: b.top + b.height / 2 - c.top }; }
         // on a narrow screen the log runs the full width, so it stops above where the wordmark forms (the CSS reads this)
         termEl.style.setProperty('--lab-word', `${Math.round(cos.wordTop())}px`);
@@ -891,9 +890,9 @@
       const issueDot = new Map();   // album key -> the dot that stands for it
       const issueRow = (k) => {
         const a = db.album[k], clean = A.doc.hasClean(k);
-        return `<li data-key="${esc(k)}"><i class="lab__dot"></i><span class="lab__tt">${esc(a.title)}</span><span class="lab__by">${esc(a.artist)}</span>
+        return `<li data-key="${esc(k)}"><i class="lab__dot"></i><img class="lab__rcov" src="${A.cover(a)}" alt="" loading="lazy"><span class="lab__tt">${esc(a.title)}</span><span class="lab__by">${esc(a.artist)}</span>
           <span class="lab__why">${esc(A.doc.summaryParts(k).join(' / ') || 'Needs a look')}</span>
-          <span class="lab__rowacts"><a href="#doctor-album-${esc(k)}">Fix</a><button type="button" data-fine>It’s fine</button>${clean ? '<em>Clean copy wanted</em>' : '<button type="button" data-clean>Clean copy</button>'}</span></li>`;
+          <span class="lab__rowacts"><a class="is-fix" href="#doctor-album-${esc(k)}">Fix</a><button class="is-fine" type="button" data-fine>It’s fine</button>${clean ? '<em>Clean copy wanted</em>' : '<button class="is-clean" type="button" data-clean>Clean copy</button>'}</span></li>`;
       };
       function paintIssues() {
         const keys = issueKeys(), n = A.doc.albumCount(), room = innerWidth < 760 ? 4 : 6, rows = keys.slice(0, room), more = keys.length - rows.length;
@@ -1040,11 +1039,12 @@
         if (!geo) return;
         const y = window.scrollY, vh = geo.vh;
         p = clamp01((y - geo.act) / Math.max(1, geo.actH - vh));
-        const vIn = smooth(geo.iss - vh * 0.8, geo.iss - vh * 0.2, y);
+        // the sections after the album, in page order: the wishlist, the albums that need a fix, the people
+        const vIn = smooth(geo.wish - vh * 0.8, geo.wish - vh * 0.2, y);
         veil = 0.3 * vIn * (1 - smooth(geo.pin0 - vh * 0.2, geo.pin0 + vh * 0.2, y));
-        order = smooth(geo.iss - vh * 0.7, geo.ppl + vh * 0.2, y);
-        issA = smooth(geo.iss - vh * 0.62, geo.iss - vh * 0.04, y) * (1 - smooth(geo.wish - vh * 0.95, geo.wish - vh * 0.4, y));
-        wantA = smooth(geo.wish - vh * 0.7, geo.wish - vh * 0.2, y) * (1 - smooth(geo.ppl - vh * 0.6, geo.ppl, y));
+        order = smooth(geo.wish - vh * 0.7, geo.ppl + vh * 0.2, y);
+        wantA = smooth(geo.wish - vh * 0.7, geo.wish - vh * 0.2, y) * (1 - smooth(geo.iss - vh * 0.6, geo.iss, y));
+        issA = smooth(geo.iss - vh * 0.62, geo.iss - vh * 0.04, y) * (1 - smooth(geo.ppl - vh * 0.95, geo.ppl - vh * 0.4, y));
         q = clamp01((y - geo.pin0) / Math.max(1, geo.pin1 - geo.pin0));
         paint(y);
       }
@@ -1058,11 +1058,11 @@
         if (mode === 'album') { if (o <= 0) albumFresh = false; else if (!albumFresh) { albumFresh = true; dockAlbum(); } }
         if (mode === 'issues') dockIssues(); else if (mode === 'cal' && calDirty) dockCal();
         cos.setOpen(mode === 'cal' ? smooth(0.03, 0.5, q) : mode === 'issues' ? issA : o);
-        cos.setMarkAlpha(smooth(geo ? geo.iss - geo.vh * 0.9 : 1e9, geo ? geo.iss - geo.vh * 0.4 : 1e9 + 1, y) * (1 - smooth(geo ? geo.wish - geo.vh * 0.5 : 1e9, geo ? geo.wish : 1e9 + 1, y)));
+        cos.setMarkAlpha(smooth(geo ? geo.iss - geo.vh * 0.9 : 1e9, geo ? geo.iss - geo.vh * 0.4 : 1e9 + 1, y) * (1 - smooth(geo ? geo.ppl - geo.vh * 0.5 : 1e9, geo ? geo.ppl : 1e9 + 1, y)));
         cos.setWanted(A.want.open().length, wantA);
         cos.setPick(issA > 0.5 ? 'marks' : q > 0.02 || veil > 0.2 ? 'none' : 'all');
         // past the album the sky is a backdrop: its labels, the log and the followed song's tag step back for good
-        const inA = smooth(0.8, 0.98, introV), far = geo ? smooth(geo.iss - geo.vh * 0.9, geo.iss - geo.vh * 0.3, y) : 0;
+        const inA = smooth(0.8, 0.98, introV), far = geo ? smooth(geo.wish - geo.vh * 0.9, geo.wish - geo.vh * 0.3, y) : 0;
         cos.setSites(1 - far);
         const hero = inA * (1 - smooth(0.03, 0.08, p)), count = smooth(0.26, 0.36, p) * (1 - smooth(0.44, 0.52, p)), alb = smooth(0.42, 0.8, o);
         tagA = smooth(0.9, 1, introV) * (1 - smooth(0.02, 0.3, o)) * (1 - far) * (q > 0 ? 0 : 1);
@@ -1092,7 +1092,7 @@
         lab.style.setProperty('--fade', Math.max(far, geo ? smooth(geo.lis - geo.vh, geo.lis - geo.vh * 0.5, y) : 0).toFixed(3));
         const th = turn > 0.55 ? 'paper' : 'void';
         if (th !== theme) { theme = th; A.setTheme(th); }
-        const ch = q > 0 || (geo && y > geo.lis - geo.vh * 0.5) ? 6 : geo && y > geo.ppl - geo.vh * 0.5 ? 5 : geo && y > geo.wish - geo.vh * 0.5 ? 4 : geo && y > geo.iss - geo.vh * 0.5 ? 3 : p < 0.08 ? 0 : p < 0.52 ? 1 : 2;
+        const ch = q > 0 || (geo && y > geo.lis - geo.vh * 0.5) ? 6 : geo && y > geo.ppl - geo.vh * 0.5 ? 5 : geo && y > geo.iss - geo.vh * 0.5 ? 4 : geo && y > geo.wish - geo.vh * 0.5 ? 3 : p < 0.08 ? 0 : p < 0.52 ? 1 : 2;
         if (ch !== lastChap) {
           lastChap = ch;
           $('#labStage').innerHTML = `<b>0${ch + 1}</b> / 0${CHAPTERS.length} <i>/</i> ${CHAPTERS[ch]}`;

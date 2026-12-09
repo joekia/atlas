@@ -258,32 +258,14 @@
     return `<p class="hour" aria-hidden="true"><span class="hour__bar"><i style="left:${h.at}%"></i></span><span>${h.name}</span></p>`;
   };
   A.pages = {};
-  /* The grey draft of the redesign for every page but Home (Home wears it for good): one switch (bottom right), kept on this device. With it on, every
-     page colour is one of two greys (atlas.css [data-skin='mono']) and Home is the new home (lab.js). */
+  /* The redesign is the design of every page (Joey, Dec 8: "push the new format to ATLAS"): two greys stand in for
+     the five page colours (atlas.css [data-skin='mono']), and only music carries colour. */
   const DARK = ['midnight', 'small', 'blue', 'void'];
-  A.skin = () => document.documentElement.dataset.skin || '';
-  try { if (!A.skin() && localStorage.getItem('atlas-skin') === 'mono') document.documentElement.dataset.skin = 'mono'; } catch (e) { /* no storage: the switch still works until the page is closed */ }
-  const tone = (theme) => {
-    if (theme === 'void' || theme === 'paper' || A.skin() === 'mono') return DARK.includes(theme) ? { name: '', ground: '#0A0A0A', ink: '#EDEDED' } : { name: '', ground: '#F2F2F0', ink: '#0B0B0B' };
-    return HOURS[theme] || HOURS.midnight;
-  };
+  document.documentElement.dataset.skin = 'mono';
+  const tone = (theme) => (DARK.includes(theme) ? { ground: '#0A0A0A', ink: '#EDEDED' } : { ground: '#F2F2F0', ink: '#0B0B0B' });
   A.setTheme = (theme) => {
     document.documentElement.dataset.time = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', tone(theme).ground);
-  };
-  const paintSkin = () => {
-    const b = $('#skin'), on = A.skin() === 'mono'; if (!b) return;
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    // Home is the new design either way, so there the switch says what it is for
-    b.innerHTML = `${document.documentElement.dataset.page === 'lab' ? 'Other tabs, new design' : 'New design'} <b>${on ? 'On' : 'Off'}</b>`;
-  };
-  // quiet: only change the setting (the caller is about to go to another page anyway)
-  A.setSkin = (v, quiet) => {
-    const html = document.documentElement;
-    if (v) html.dataset.skin = v; else delete html.dataset.skin;
-    try { if (v) localStorage.setItem('atlas-skin', v); else localStorage.removeItem('atlas-skin'); } catch (e) { /* as above */ }
-    paintSkin();
-    if (!quiet && current) { current = null; go(); }   // draw this page again in the other design
   };
   // Plain hash names (#library, #album-a4, #doctor-album-a4), so a view can be bookmarked or sent.
   const routes = [
@@ -316,7 +298,6 @@
     });
     document.title = (page.title ? (typeof page.title === 'function' ? page.title(r) : page.title) + ' · ' : '') + 'Atlas';
     document.documentElement.dataset.page = r.name;
-    paintSkin();
     { const mh = $('#mhead span'), t = titleOf(r); if (mh) mh.innerHTML = t && t !== 'Atlas' ? `<i>/</i> ${esc(t)}` : ''; }
     $$('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', (a.dataset.nav === 'home' ? r.name === 'lab' : a.dataset.nav === r.name) || (r.name === 'album' && a.dataset.nav === 'library') || (r.name === 'person' && a.dataset.nav === 'people') || (r.name === 'playlist' && a.dataset.nav === 'playlists')));
     A.menuVisible(true);
@@ -371,7 +352,7 @@
       const d = Math.hypot(innerWidth / 2, innerHeight) * 2.08;
       gsap.killTweensOf([curtain, label]); gsap.set(curtain, { clearProps: 'opacity,visibility' });
       Object.assign(disc.style, { width: d + 'px', height: d + 'px', left: (innerWidth - d) / 2 + 'px', top: (rise ? innerHeight - d / 2 : -d / 2) + 'px', background: tone(theme).ground });
-      if (label) { label.innerHTML = `${esc(titleOf(r))}<small>${tone(theme).name}</small>`; label.style.color = tone(theme).ink; gsap.fromTo(label, { autoAlpha: 0, y: rise ? 40 : -40 }, { autoAlpha: 1, y: 0, duration: 0.6, delay: 0.42, ease: 'expo.out' }); }
+      if (label) { label.textContent = titleOf(r); label.style.color = tone(theme).ink; gsap.fromTo(label, { autoAlpha: 0, y: rise ? 40 : -40 }, { autoAlpha: 1, y: 0, duration: 0.6, delay: 0.42, ease: 'expo.out' }); }
       curtain.hidden = false;
       await gsap.fromTo(disc, { scale: 0 }, { scale: 1, duration: 0.95, ease: 'expo.inOut' });
       unmount(); A.setTheme(theme); mount(r); A.landScroll();
@@ -557,16 +538,7 @@
   A.boot = function () {
     $('#menuBtn').addEventListener('click', () => (menuOpen ? A.closeMenu() : A.openMenu()));
     $('#searchBtn').addEventListener('click', () => A.openSearch());
-    const sk = document.createElement('button');
-    sk.id = 'skin'; sk.className = 'skinsw'; sk.type = 'button';
-    sk.addEventListener('click', () => {
-      // on Home nothing changes to look at, so it is not drawn again: say what the switch did instead
-      const home = current?.name === 'lab', on = !A.skin();
-      A.setSkin(on ? 'mono' : '', home);
-      if (home) A.toast(on ? 'The other tabs now wear the new design' : 'The other tabs are back to how they were');
-    });
-    document.body.appendChild(sk); paintSkin();
-    // shown by the grey draft only: the wordmark and the page's name at the top of every page (atlas.css .mhead)
+    // the wordmark and the page's name at the top of every page but Home (atlas.css .mhead)
     document.body.insertAdjacentHTML('beforeend', '<a class="mhead" id="mhead" href="#home"><b>Atlas</b><span class="lab__mono"></span></a><div class="mrule" aria-hidden="true"></div>');
     go();
   };
