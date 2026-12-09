@@ -1,25 +1,25 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "mbid2",
+  "release": "english1",
   "installed": "2026-12-08",
   "versions": {
     "atlas_server": "0.6.20",
-    "atlas_app": "0.6.38",
-    "doctor": "2.17.0",
+    "atlas_app": "0.6.39",
+    "doctor": "2.18.0",
     "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
     "scripts/atlas.py": "eac5ea1f9843c6c5149f677ec572c87cf37185bdda096bdf10c1f787a1953d5c",
-    "scripts/library_doctor.py": "31e629ee4c54c766e6dc1a455e498e7b828ef534d02c5c7ce938579cd2cb628e",
+    "scripts/library_doctor.py": "d1173a19a4e5c22fe662cbfcc26d6b4e51d86b0128c197020bfb802fda85678f",
     "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
-    "scripts/atlas_beets.py": "2c89b0dd4f56715b1c26c58909229e0481f9e1e0196f06c309c2d03e67e5271c",
+    "scripts/atlas_beets.py": "60c0adc60730ca8f17cd264d5964716964ec231da36b5dece1cd379ff4a250c4",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
-    "plugins/engtitles.py": "7085810c452c66435726c258dc8ced80efcf13734a1d7b9af036afaaebaf7aa2"
+    "plugins/engtitles.py": "f7ae1d4fbfb66e0f1ca6d9e64a400af466d831a44a6e6d83db2384f697d070d9"
   },
-  "app": "f9b0fbea2fee3bbe8d854a2c28b68874dcb9073eaf8d27510be751c92f725c54",
+  "app": "647d9b4caa625ae35475e13b50f800242f1663d562d56993ed39d1e7c0d37288",
   "history": [
     {
       "release": "doctor-2.0",
@@ -404,6 +404,14 @@
       "commit": "08ac6d6fb07930360f35297c3777c28427c15ff3",
       "sha256": "73ad62507617be337aa0adf52e3e6c53ec3aa9fe7f9eaf06a20deae13f70e88b",
       "note": "An ID lookup no longer reuses the kept answer of a name search for the same text (server 0.6.20)"
+    },
+    {
+      "release": "english1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "7cae82b81e1e47596feb7481ed5b7279249855b4",
+      "sha256": "18a3556321e701908d0b06fb4fcc595227e6e0cf54e2661b59d00e93e80ebc24",
+      "note": "Doctor looks for English names each night (MusicBrainz, Apple, readings); Atlas shows them as suggestions (Doctor 2.18.0, app 0.6.39)"
     }
   ]
 }
