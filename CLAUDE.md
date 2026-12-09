@@ -199,8 +199,9 @@ Animated covers (live2 and live3, Dec 9; Joey: "also intergrate live album cover
   `atlas/live.json` ({album key: path}, beside `data/`, never inside it, because `data/` is served).
   `GET live/<album key>.webp` passes that one file on in pieces: the path must be in live.json, be named cover.webp
   and sit under the music folder. The files are big (56 albums, 15 MB on average, 76 MB the largest), so Atlas also
-  makes a small copy of each (`live_small`: 400 px, every other frame, about 1 MB; `atlas/live/<key>.webp`,
-  `?s=1` on the same address), in the background when it starts and after each build. In the app one piece of
+  makes a small copy of each (`live_small`: 400 px and at most 12 frames a second, stepping down `LIVE_SMALL` until
+  it is under 2 MB; `atlas/live/<key>.v<LIVE_SMALL_V>.webp`, `?s=1` on the same address), in the background when it
+  starts and after each build. Raise `LIVE_SMALL_V` when the recipe changes and the copies are made again. In the app one piece of
   `core.js` does all of it (`A.liveAttr`, `liveWatch`): a cover of such an album carries `data-live`, and while it
   is on screen it swaps to the animated one once that has fully arrived, and goes back to the still one off screen.
   Only the big cover on the album page and the Lyrics page asks for the album's own file; every other cover gets the

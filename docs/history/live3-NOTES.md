@@ -33,6 +33,15 @@ Joey, after live2 put them on the Lyrics page: "Album page too", then "And whene
 (17 checks, run by `tools/nas-check.sh`), `tests/test_serve.py` (9 more checks; the one that makes a real small
 copy needs Pillow, which is in Atlas's volume, not its image), `tests/test_lab.py`.
 
+## live4, the same day: a cap on the small copies
+
+live3's copies were made in 282 s, but grainy covers compress badly: 22 of the 56 came out over 2 MB and the largest
+at 11.4 MB (300 frames at 39 KB each), too much for a grid. Server 0.6.23: `live_small` now tries a list of recipes
+(`LIVE_SMALL`: 400 px q60, 400 q45, 320 q45, 320 q40 with every other frame, 256 q35, 256 q30 with every third)
+and stops at the first that is under 2 MB (`LIVE_SMALL_MAX`). The seven heaviest came out at 1.2 to 1.7 MB; the
+worst one ends at 256 px. The copies' names now carry a recipe version (`<key>.v2.webp`), so live3's were made
+again and removed.
+
 ## Not done, not checked
 
 - The album page on a phone asks for the album's own file (its cover there is up to 360 px wide): 15 MB on

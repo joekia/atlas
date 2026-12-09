@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.22"
+VERSION = "0.6.23"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -50,7 +50,7 @@ APP6_DIR = os.path.join(HOME, "app6")
 DATA_DIR = os.path.join(HOME, "data")
 COVER_DIR = os.path.join(HOME, "covers")
 LIVE_FILE = os.path.join(HOME, "live.json")   # {album key: its animated cover's path}; kept out of data/, which is served
-LIVE_DIR = os.path.join(HOME, "live")         # a small copy of each animated cover, <album key>.webp (0.6.22)
+LIVE_DIR = os.path.join(HOME, "live")         # a small copy of each animated cover (0.6.22; live_small_path)
 MB_DIR = os.path.join(HOME, "mb")
 MBS_DIR = os.path.join(HOME, "mbsearch")
 CAA_DIR = os.path.join(HOME, "caa")
@@ -2749,16 +2749,28 @@ def live_covers():
     return _live["map"]
 
 
-def live_small(src, dst, size=400, quality=60, fps=12.5, most=300):
-    """A small copy of an animated cover, for wherever a cover is drawn small: 400 px and every other frame, about
-    1 MB where the cover itself is 15. It gets the cover's own mtime, which is how make_live_small knows it is current."""
+# A small copy is tried at each of these in turn until it fits in LIVE_SMALL_MAX: px, quality, keep every nth frame.
+# Most covers fit at the first; grainy ones (40 KB a frame at 400 px) go down a few. The last is kept whatever its size.
+LIVE_SMALL = [(400, 60, 1), (400, 45, 1), (320, 45, 1), (320, 40, 2), (256, 35, 2), (256, 30, 3)]
+LIVE_SMALL_MAX = 2 * 1024 * 1024
+LIVE_SMALL_V = 2      # in the file's name: raise it when the recipe changes, and the copies are made again
+
+
+def live_small_path(key):
+    return os.path.join(LIVE_DIR, "%s.v%d.webp" % (key, LIVE_SMALL_V))
+
+
+def live_small(src, dst, ladder=LIVE_SMALL, most=LIVE_SMALL_MAX, fps=12.5, frames_most=300):
+    """A small copy of an animated cover, for wherever a cover is drawn small: 400 px and at most 12 frames a second,
+    1 to 2 MB where the cover itself is 15. It gets the cover's own mtime, which is how make_live_small knows it is
+    current."""
     from PIL import Image
     with Image.open(src) as im:
         n = getattr(im, "n_frames", 1)
         im.seek(0)
         im.load()
         d0 = im.info.get("duration") or 42
-        step = max(1, round(1000 / fps / d0), -(-n // most))
+        step = max(1, round(1000 / fps / d0), -(-n // frames_most))
         frames, durs, acc = [], [], 0
         for i in range(n):
             im.seek(i)
@@ -2766,12 +2778,19 @@ def live_small(src, dst, size=400, quality=60, fps=12.5, most=300):
             acc += im.info.get("duration") or d0
             if i % step == step - 1 or i == n - 1:
                 f = im.convert("RGB")
-                f.thumbnail((size, size), Image.BILINEAR, reducing_gap=2.0)
+                f.thumbnail((ladder[0][0],) * 2, Image.BILINEAR, reducing_gap=2.0)
                 frames.append(f)
                 durs.append(acc)
                 acc = 0
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    frames[0].save(dst + ".tmp", "WEBP", save_all=True, append_images=frames[1:], duration=durs, loop=0, quality=quality, method=4)
+    for size, quality, nth in ladder:
+        fs = frames[::nth]
+        if size < fs[0].width:
+            fs = [f.resize((size, max(1, round(size * f.height / f.width))), Image.BILINEAR) for f in fs]
+        fs[0].save(dst + ".tmp", "WEBP", save_all=True, append_images=fs[1:], loop=0, quality=quality, method=4,
+                   duration=[sum(durs[i:i + nth]) for i in range(0, len(durs), nth)])
+        if os.path.getsize(dst + ".tmp") <= most:
+            break
     m = os.path.getmtime(src)
     os.utime(dst + ".tmp", (m, m))
     os.replace(dst + ".tmp", dst)
@@ -2792,7 +2811,7 @@ def make_live_small():
             covers = {k: p for k, p in live_covers().items() if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", k)}
             made, t0 = 0, time.time()
             for key, src in covers.items():
-                dst = os.path.join(LIVE_DIR, key + ".webp")
+                dst = live_small_path(key)
                 try:
                     m = int(os.path.getmtime(src))
                     if _small["bad"].get(key) == m or (os.path.exists(dst) and int(os.path.getmtime(dst)) == m):
@@ -2805,8 +2824,9 @@ def make_live_small():
                     return
                 except Exception as e:
                     log("animated cover: no small copy for", key, type(e).__name__, e)
+            keep = {os.path.basename(live_small_path(k)) for k in covers}
             for f in os.listdir(LIVE_DIR) if os.path.isdir(LIVE_DIR) else []:
-                if not (f.endswith(".webp") and f[:-5] in covers):
+                if f not in keep:
                     os.remove(os.path.join(LIVE_DIR, f))
             if made:
                 log("animated covers: %d small copies made in %.0fs" % (made, time.time() - t0))
@@ -3568,7 +3588,7 @@ class Handler(BaseHTTPRequestHandler):
         if not path or os.path.basename(path) != "cover.webp" or not os.path.realpath(path).startswith(root) or not os.path.isfile(path):
             return self.send(404, '{"error":"no animated cover"}')
         if small:
-            path = os.path.join(LIVE_DIR, key + ".webp")     # key is one of live.json's own keys here
+            path = live_small_path(key)                      # key is one of live.json's own keys here
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key) or not os.path.isfile(path):
                 return self.send(404, '{"error":"no small copy yet"}')
         etag = '"%x-%x"' % (int(os.path.getmtime(path)), os.path.getsize(path))
