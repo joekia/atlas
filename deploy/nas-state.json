@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "tag1",
+  "release": "wish1",
   "installed": "2026-12-08",
   "versions": {
-    "atlas_server": "0.6.16",
-    "atlas_app": "0.6.34",
+    "atlas_server": "0.6.17",
+    "atlas_app": "0.6.35",
     "doctor": "2.17.0",
     "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "71a1ccbc7408b34a18d70882b78cb256e85a82d13b4cb38e80017b8fd20a4f0e",
+    "scripts/atlas.py": "a7b4bdcfbe5a6961d2e336246f003717df642766ccf3bf8085bda3f803c524a7",
     "scripts/library_doctor.py": "31e629ee4c54c766e6dc1a455e498e7b828ef534d02c5c7ce938579cd2cb628e",
     "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -19,7 +19,7 @@
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
     "plugins/engtitles.py": "7085810c452c66435726c258dc8ced80efcf13734a1d7b9af036afaaebaf7aa2"
   },
-  "app": "a54227f2f4e78b2c58671071f6d76be0b9410c324e1969cdcc21bb7acf91fd95",
+  "app": "cf54fb8c1c3cb23b6b70a009d4e9635147f9ab170e368ad7e58ca5ea307dc341",
   "history": [
     {
       "release": "doctor-2.0",
@@ -364,6 +364,14 @@
       "commit": "f65fdb20e2257b1c2de4a37d19d521cc421d5512",
       "sha256": "6e6e032a12999ce8297e45c981cd994525e24dbaea499c8e231c1edf981808a3",
       "note": "Home: the followed song's tag stays off the headline and the count (app 0.6.34)"
+    },
+    {
+      "release": "wish1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "7e8f027bb27e2dec934ed74d11d6d392147c8860",
+      "sha256": "d57d2936bd72c707c15a61d0a69afe67d16244a5b405c6690a0faa81a287047d",
+      "note": "The new design on every page, Wanted before the fixes, covers and coloured actions on fix rows, Your listening centred, deepcrate's off switch and hold, incomplete albums in the wishlist"
     }
   ]
 }
