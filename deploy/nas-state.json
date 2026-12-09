@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "merge1",
+  "release": "onefile1",
   "installed": "2026-12-09",
   "versions": {
-    "atlas_server": "0.6.23",
+    "atlas_server": "0.6.24",
     "atlas_app": "0.6.45",
     "doctor": "2.19.2",
     "inbox": "2.9.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "2c3a660f110ac09dadf17cd81e3201f2ca0657bd75a29c38d59685c48220602b",
+    "scripts/atlas.py": "46237b541785bdf64cc8c1f4bd48dd39d537c6a561833209fc2eeb56e9662de0",
     "scripts/library_doctor.py": "2355fae0f6e47407d795300195febdf1032198944dfc353d73801062de651a23",
     "scripts/doctor_inbox.py": "c5f52aca31d2af68630e78a2b5b0025ede49118d746e0e0bb3d174bc40b9aa51",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -477,6 +477,14 @@
       "commit": "554cd1a553c7bdb27635f8ac276e463b81a7ad39",
       "sha256": "1c22a634e8bf98d9b6d3e6397cabd360da3ad06dbeec22aad3d0dea653dc344f",
       "note": "Inbox: merge a folder into the album you already have; the already-have choice is checked live (Doctor 2.19.2, Inbox 2.9.0, app 0.6.45)"
+    },
+    {
+      "release": "onefile1",
+      "action": "installed",
+      "date": "2026-12-09",
+      "commit": "0726fd3d62bdbd759c8975212744d2b5bab6e963",
+      "sha256": "d914969b8ad6d07af5541738ca1d68df10d6002a9794fe616a98116ac8805b41",
+      "note": "A build writes one file (atlas/lib.json) instead of the 0.5 app's 2,000; the app's library is unchanged"
     }
   ]
 }
