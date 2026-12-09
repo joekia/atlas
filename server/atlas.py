@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.17"
+VERSION = "0.6.18"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -46,7 +46,6 @@ REBUILD_GAP = int(os.environ.get("ATLAS_REBUILD_GAP", "600"))
 MB_BUDGET = int(os.environ.get("ATLAS_MB_BUDGET", "2000"))
 TMP = os.environ.get("ATLAS_TMP", "/tmp/atlas")
 
-APP_DIR = os.path.join(HOME, "app")
 APP6_DIR = os.path.join(HOME, "app6")
 DATA_DIR = os.path.join(HOME, "data")
 COVER_DIR = os.path.join(HOME, "covers")
@@ -2726,170 +2725,6 @@ def neighbours(ids, vecs, k=8):
 
 # ---------------------------------------------------------------- build
 
-def build_graph(tracks, albums, artists, people):
-    """Artists and people as one graph. Two of them are linked when they share a song;
-    the weight is how many songs, and the label is the album they share most."""
-    nodes, edges = {}, {}
-    for t in tracks.values():
-        a = albums.get(t["album"]) if t["album"] else None
-        year = a["year"] if a else 0
-        ents = {}
-        for aid, name in t["artists"] + (a["artists"] if a else []):
-            ents.setdefault(aid, [name, set()])[1].add("artist")
-        for pid, name, role, detail in t["credits"]:
-            ents.setdefault(pid, [name, set()])[1].add("person")
-        for nid, (name, kinds) in ents.items():
-            nd = nodes.get(nid)
-            if not nd:
-                nd = nodes[nid] = {"name": name, "kinds": set(), "tracks": 0, "y0": 0, "y1": 0}
-            nd["kinds"] |= kinds
-            nd["tracks"] += 1
-            if year:
-                nd["y0"] = min(nd["y0"] or year, year)
-                nd["y1"] = max(nd["y1"], year)
-        ids = sorted(ents)
-        for x in range(len(ids)):
-            for y in range(x + 1, len(ids)):
-                e = edges.get((ids[x], ids[y]))
-                if e is None:
-                    e = edges[(ids[x], ids[y])] = [0, Counter()]
-                e[0] += 1
-                if t["album"]:
-                    e[1][t["album"]] += 1
-    order = sorted(nodes)
-    ix = {nid: i for i, nid in enumerate(order)}
-    adj = defaultdict(dict)
-    for (x, y), (w, _) in edges.items():
-        adj[x][y] = w
-        adj[y][x] = w
-    # scenes: weighted label propagation; hubs (a mastering engineer on everything) count for less
-    label = {nid: nid for nid in order}
-    damp = {nid: 1.0 / math.log(2 + len(adj[nid])) for nid in order}
-    for _ in range(20):
-        changed = 0
-        for nid in order:
-            if not adj[nid]:
-                continue
-            score = Counter()
-            for m, w in adj[nid].items():
-                score[label[m]] += w * damp[m]
-            best = max(score.items(), key=lambda kv: (kv[1], kv[0]))[0]
-            if best != label[nid]:
-                label[nid] = best
-                changed += 1
-        if not changed:
-            break
-    groups = defaultdict(list)
-    for nid in order:
-        groups[label[nid]].append(nid)
-    scenes, scene_of = [], {}
-    for members in sorted(groups.values(), key=lambda m: -sum(nodes[x]["tracks"] for x in m)):
-        if len(members) < 3:
-            continue
-        members.sort(key=lambda x: -nodes[x]["tracks"])
-        for x in members:
-            scene_of[x] = len(scenes)
-        scenes.append([" & ".join(nodes[x]["name"] for x in members[:2]), [ix[x] for x in members[:16]], len(members)])
-    out_nodes = []
-    for nid in order:
-        nd = nodes[nid]
-        kind = "both" if len(nd["kinds"]) > 1 else next(iter(nd["kinds"]))
-        role = people[nid]["roles"].most_common(1)[0][0] if nid in people else ""
-        fam = artists[nid]["fam"] if nid in artists else OTHER
-        out_nodes.append([nid, nd["name"], kind, nd["tracks"], nd["y0"], nd["y1"], scene_of.get(nid, -1), role, fam])
-    out_edges = [[ix[x], ix[y], w, (al.most_common(1)[0][0] if al else None)] for (x, y), (w, al) in edges.items()]
-    log("connections:", len(out_nodes), "nodes,", len(out_edges), "links,", len(scenes), "scenes")
-    return {"nodes": out_nodes, "edges": out_edges, "scenes": scenes}
-
-
-_graph = {"mtime": None}
-_graph_lock = threading.Lock()
-
-
-def load_graph():
-    path = os.path.join(DATA_DIR, "graph.json")
-    try:
-        m = os.path.getmtime(path)
-    except OSError:
-        return None
-    with _graph_lock:
-        if _graph["mtime"] != m:
-            g = load_json(path, None)
-            if not g:
-                return None
-            adj = [[] for _ in g["nodes"]]
-            for i, j, w, al in g["edges"]:
-                adj[i].append((j, w, al))
-                adj[j].append((i, w, al))
-            for a in adj:
-                a.sort(key=lambda x: -x[1])
-            _graph.update(mtime=m, g=g, adj=adj, ids={n[0]: i for i, n in enumerate(g["nodes"])})
-        return _graph
-
-
-def gnode(G, i):
-    n = G["g"]["nodes"][i]
-    return {"id": n[0], "name": n[1], "kind": n[2], "tracks": n[3], "years": [n[4], n[5]], "scene": n[6], "role": n[7], "fam": n[8]}
-
-
-def api_ego(q):
-    G = load_graph()
-    if not G:
-        return 503, {"error": "no graph yet"}
-    i = G["ids"].get((q.get("id") or [""])[0])
-    if i is None:
-        return 404, {"error": "unknown"}
-    limit = max(1, min(200, num((q.get("limit") or ["40"])[0], int, 40)))
-    fams = set(filter(None, (q.get("roles") or [""])[0].split(",")))
-    out = []
-    for j, w, al in G["adj"][i]:
-        n = G["g"]["nodes"][j]
-        if fams and n[2] == "person" and ROLE_FAMILY.get(n[7], "production") not in fams:
-            continue
-        out.append(dict(gnode(G, j), w=w, album=al))
-        if len(out) >= limit:
-            break
-    node = gnode(G, i)
-    scene = None
-    if node["scene"] >= 0:
-        s = G["g"]["scenes"][node["scene"]]
-        scene = {"name": s[0], "size": s[2], "members": [gnode(G, k) for k in s[1]]}
-    return 200, {"node": node, "degree": len(G["adj"][i]), "nbrs": out, "scene": scene}
-
-
-def api_path(q):
-    from collections import deque
-    G = load_graph()
-    if not G:
-        return 503, {"error": "no graph yet"}
-    a = G["ids"].get((q.get("a") or [""])[0])
-    b = G["ids"].get((q.get("b") or [""])[0])
-    if a is None or b is None:
-        return 404, {"error": "unknown"}
-    prev, dq = {a: None}, deque([a])
-    while dq:
-        u = dq.popleft()
-        if u == b:
-            break
-        for v, w, al in G["adj"][u]:
-            if v not in prev:
-                prev[v] = (u, al)
-                dq.append(v)
-    if b not in prev:
-        return 404, {"error": "no path"}
-    nodes, albums, v = [], [], b
-    while v is not None:
-        nodes.append(gnode(G, v))
-        p = prev[v]
-        if p is None:
-            break
-        albums.append(p[1])
-        v = p[0]
-    nodes.reverse()
-    albums.reverse()
-    return 200, {"nodes": nodes, "albums": albums}
-
-
 def build():
     if not BUILD_LOCK.acquire(blocking=False):
         log("build already running")
@@ -3410,10 +3245,6 @@ def _build():
             "title": [tracks[k]["title"] for k in keys], "artist": [tracks[k]["artist"] for k in keys],
             "year": years, "bpm": bpms, "last": lasts, "aids": aids, "artists": art_ids, "gen": gens, "genres": gen_names})
 
-    # connections between artists and people
-    set_status(step="Connections")
-    write_json(out, "graph.json", build_graph(tracks, albums, artists, people))
-
     # home
     n_tracks = len(tracks)
     pct = lambda n: round(100.0 * n / n_tracks, 1) if n_tracks else 0
@@ -3482,10 +3313,9 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
          ".json": "application/json; charset=utf-8", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg",
          ".svg": "image/svg+xml", ".ttf": "font/ttf", ".otf": "font/otf", ".woff": "font/woff", ".woff2": "font/woff2",
          ".ico": "image/x-icon"}
-CSP = ("default-src 'self'; img-src 'self' data:; media-src 'self' https://*.dzcdn.net; "
+CSP = ("default-src 'self'; img-src 'self' data:; media-src 'self'; "
        "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; "
        "font-src 'self'; base-uri 'self'; frame-ancestors 'self'")
-_previews = {}
 GZIP_TYPES = {".js", ".css", ".html", ".json", ".svg", ".txt"}
 _gz_files = {}   # (path, mtime, size) -> gzipped bytes, for the app's text files
 
@@ -3577,18 +3407,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path, q = self.route()
         try:
-            if path == "/v5" or urllib.parse.urlsplit(self.path).path == "/atlas":
+            if urllib.parse.urlsplit(self.path).path == "/atlas":
                 self.send_response(301)
-                self.send_header("Location", "/atlas/v5/" if path == "/v5" else "/atlas/")
+                self.send_header("Location", "/atlas/")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            old = path.startswith("/v5/")
-            if old:
-                path = path[3:]
-                if not path.startswith(("/data/", "/covers/", "/fonts/", "/api/")):
-                    return self.file(APP_DIR, "index.html" if path == "/" else path, "no-cache")
-            app = APP6_DIR if os.path.isfile(os.path.join(APP6_DIR, "index.html")) else APP_DIR
+            app = APP6_DIR
             if path in ("/", "/index.html"):
                 return self.file(app, "index.html", "no-cache")
             if path in ("/api/lib", "/api/listens"):
@@ -3618,8 +3443,6 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/playlists/"):
                 one = playlists_view(urllib.parse.unquote(path[len("/api/playlists/"):]))
                 return self.send(200 if one else 404, json.dumps(one or {"error": "That playlist isn't there."}, ensure_ascii=False))
-            if path == "/api/preview":
-                return self.preview((q.get("id") or [""])[0])
             if path == "/api/audiomuse/clustering":
                 return self.send(200, json.dumps(audiomuse_clustering()))
             if path == "/api/lyrics" or path.startswith("/api/lyrics/"):
@@ -3637,9 +3460,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(code, json.dumps(body, ensure_ascii=False), cache="private, max-age=300" if code == 200 else "no-cache")
             if path.startswith("/api/caa/"):
                 return self.caa(path[9:].lower())
-            if path in ("/api/ego", "/api/path"):
-                code, body = (api_ego if path == "/api/ego" else api_path)(q)
-                return self.send(code, json.dumps(body, ensure_ascii=False))
             return self.file(app, path, "no-cache")
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -3772,24 +3592,6 @@ class Handler(BaseHTTPRequestHandler):
         STATUS["listens"] = {"state": "syncing", "user": user}
         threading.Thread(target=refresh_listens, daemon=True).start()
         return self.send(200, json.dumps({"ok": True, "count": count}))
-
-    def preview(self, dz):
-        """A fresh 30-second Deezer preview link (they expire), cached for an hour."""
-        if not dz.isdigit():
-            return self.send(400, '{"error":"bad id"}')
-        hit = _previews.get(dz)
-        if not hit or hit[1] < time.time():
-            try:
-                data = json.loads(http_get("https://api.deezer.com/track/" + dz, timeout=10))
-                url = data.get("preview") or ""
-            except Exception:
-                url = ""
-            hit = (url, time.time() + 3600)
-            _previews[dz] = hit
-        if not hit[0].startswith("https://"):
-            return self.send(404, '{"error":"no preview"}')
-        self.send(302, b"", "text/plain", "no-store", {"Location": hit[0]})
-
 
 def scheduler():
     if not os.path.exists(os.path.join(DATA_DIR, "home.json")):

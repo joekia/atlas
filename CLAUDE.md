@@ -146,8 +146,9 @@ the normal way from then on.
   does the one thing it was still used for), the moon in `sky.js` (it is Explore's sky only now). What the old
   home shared lives in `wish.js` (quick add, a wanted cover) and `stats.js` (the calendar, the year's facts).
   Before adding a rule or a helper, look for the one that is already there; before keeping an old one "for now",
-  ask whether anything still uses it. Still to cut, waiting for his yes: the 0.5 app at `/atlas/v5/` and what the
-  server only does for it (docs/history/lean1-NOTES.md).
+  ask whether anything still uses it. The 0.5 app at `/atlas/v5/` went the same day (v5off1: "Remove .5"), with
+  its connections graph and Deezer previews. Still stapled on: the nightly build writes the 0.5 app's files and
+  `build_lib` assembles the library from them, two stages where one would do (docs/history/lean1-NOTES.md).
 - deepcrate's off switch (Joey, Dec 8). The switch at the top of the Wishlist page (`settings.json`
   `deepcrate_off`) stops everything going to deepcrate; one item's "I'll find it" (`hold` in `wants.json`) keeps
   that item his. Either way `dc_take_back` stops what deepcrate hasn't finished and drops its entry; a download

@@ -1003,6 +1003,7 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .lab__open--quiet { border-color: transparent; color: var(--muted); }
 .lab__acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 .lab :focus-visible, .lab__hist :focus-visible, .lab__footer :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.lab .field :is(input, textarea):focus-visible { outline: 0; }   /* the field's border is the ring: one box, not two */
 /* where you are, bottom right */
 .lab__stagebar { position: absolute; right: var(--pad); bottom: 58px; display: flex; align-items: center; gap: 16px; pointer-events: none; }
 .lab__dashes { display: flex; gap: 6px; }

@@ -167,6 +167,9 @@ check("a missing file: JSON 404, not the page", code == 404 and h["content-type"
 code, h, body = get("/atlas/api/lib", {"Accept-Encoding": "gzip"})
 code2, h2, _ = get("/atlas/api/lib", {"Accept-Encoding": "gzip", "If-None-Match": h["etag"]})
 check("GET /api/lib through the server: 200, then 304 with its ETag", code == 200 and code2 == 304 and h2.get("etag") == h["etag"], (code, code2))
+gone = [get(u)[0] for u in ("/atlas/v5/", "/atlas/v5/index.html", "/atlas/api/ego?id=x", "/atlas/api/path?a=x&b=y", "/atlas/api/preview?id=1")]
+check("the 0.5 app is gone: its page, its connections and its previews all answer 404", gone == [404] * 5, gone)
+check("and nothing may play from outside any more", "dzcdn" not in atlas.CSP and "media-src 'self';" in atlas.CSP)
 code, h, body = get("/atlas/api/listens", {"Accept-Encoding": "gzip"})
 check("GET /api/listens through the server", code == 200 and "dt" in json.loads(gzip.decompress(body)))
 code, h, body = get("/atlas/api/audiomuse/clustering")
