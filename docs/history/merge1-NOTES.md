@@ -45,3 +45,11 @@ you already have and you chose to skip it", and: "Give me an option to merge on 
   the live check for copies, the skip without a choice, a merge that fills the gap and tags it as the release you
   have, a merge with nothing new, the refusal by title, two copies already. tools/nas-check.sh runs it.
 - tests/test_dupes.py: 6 new checks (same_title, and that the pieces are wired as above).
+
+## Checked after installing
+
+Doctor 2.19.2, Inbox 2.9.0, app 0.6.45. The Inbox lists all three folders as "Already in your library" (the two above,
+and "12 Vinyl 01", 8 files against a 6-song Modal Soul). In the installed app (headless) the Review page of the M83
+and The Neighbourhood folders shows the panel with "Merge into the album you have" chosen; "12 Vinyl 01" starts on
+"Replace the copy you have", as it has more songs than the copy. No merge was run on the real library: that is
+Joey's to press.
