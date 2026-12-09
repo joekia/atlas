@@ -42,6 +42,15 @@ and stops at the first that is under 2 MB (`LIVE_SMALL_MAX`). The seven heaviest
 worst one ends at 256 px. The copies' names now carry a recipe version (`<key>.v2.webp`), so live3's were made
 again and removed.
 
+## Checked after live4 was installed (Dec 9)
+
+- Atlas remade the 56 small copies in 359 s: 0.2 to 1.99 MB, 1.37 MB the middle one, 71 MB together, none over
+  2 MB, and live3's files were gone from `atlas/live/`.
+- The pages, headless, against the installed Atlas: the library at 1440 px had 30 marked covers, the 5 on screen all
+  on the small copy (drawn 234 px wide) and none of the off-screen ones; at 390 px, the 2 on screen. The album page
+  used the album's own file for its big cover (440 px wide on a desktop, 360 px on a phone). The Lyrics page on a
+  phone used the small copy for its 64 px cover.
+
 ## Not done, not checked
 
 - The album page on a phone asks for the album's own file (its cover there is up to 360 px wide): 15 MB on
