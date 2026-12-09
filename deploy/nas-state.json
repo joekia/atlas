@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "live2",
+  "release": "live3",
   "installed": "2026-12-09",
   "versions": {
-    "atlas_server": "0.6.21",
-    "atlas_app": "0.6.42",
+    "atlas_server": "0.6.22",
+    "atlas_app": "0.6.43",
     "doctor": "2.19.0",
     "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "650a33efe2903be2738941611401ea9093ecd56fec7467329db41b2481694287",
+    "scripts/atlas.py": "471ea0fe1c1137f80b4793e5d5fba6d033e1565eb83b50623c98ada1106d778c",
     "scripts/library_doctor.py": "f0432f871afee2b297a13e6c437eba6f91bd4838bde9c02a6edcac64ecf4c5a7",
     "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -20,7 +20,7 @@
     "plugins/engtitles.py": "38077131205f29c1b530630746669407d3d720244cd277e85b4d644d9b802b75",
     "scripts/doctor_lyrics.py": "69dce44a0a6ead5fa9888097734d81034a953fcc4555c6b488e93bb1da05f688"
   },
-  "app": "c7fcf296d29a5caf2b1207bc37ae3aa226f7ffdf8be980c44491b7b37c9c938b",
+  "app": "05b8f4cf39ca9b201623589f875d3fb23fccc0770d905c1f14e813bb5f2b3589",
   "history": [
     {
       "release": "doctor-2.0",
@@ -445,6 +445,14 @@
       "commit": "62ab58604d5e3b3c10d145d757eb74dd8c3a2c38",
       "sha256": "afe4e1456601dce837bf6b28f3559ba4dac73670e22667b9d4c9893ab8703210",
       "note": "Animated covers on the Lyrics page (server 0.6.21, app 0.6.42)"
+    },
+    {
+      "release": "live3",
+      "action": "installed",
+      "date": "2026-12-09",
+      "commit": "e99bdfd96ebcade6cc0ab464f1cf4c4a0030522d",
+      "sha256": "1e465c7600c70c784553ca83b49ce0b9d40808e987c7a907afaf81e388e3ed91",
+      "note": "Animated covers wherever a cover is shown (server 0.6.22, app 0.6.43)"
     }
   ]
 }
