@@ -94,6 +94,53 @@ open(os.path.join(MUSIC, "Weezer/Weezer/notes.webp"), "wb").write(MOVING)
 json.dump({"a1": blue, "out": os.path.join(outside, "cover.webp"), "other": os.path.join(MUSIC, "Weezer/Weezer/notes.webp"),
            "gone": os.path.join(MUSIC, "Weezer/Make Believe/cover.webp")}, open(atlas.LIVE_FILE, "w"))
 
+print("Small copies of the animated covers (0.6.22)")
+real_small, made = atlas.live_small, []
+
+
+def fake_small(src, dst):
+    made.append(os.path.basename(dst))
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    open(dst, "wb").write(b"small copy of " + src.encode())
+    os.utime(dst, (os.path.getmtime(src),) * 2)
+
+
+atlas.live_small = fake_small
+small = os.path.join(atlas.LIVE_DIR, "a1.webp")
+os.utime(blue, (1700000000, 1700000000))
+atlas.make_live_small()
+check("each album's animated cover gets a small copy, dated as the cover is", "a1.webp" in made and os.path.getmtime(small) == 1700000000, made)
+check("a cover that has gone gets none, and the rest still get theirs", "gone.webp" not in made and len(made) == 3, made)
+del made[:]
+atlas.make_live_small()
+check("a second pass makes nothing again", made == [], made)
+os.utime(blue, (1700000500, 1700000500))
+open(os.path.join(atlas.LIVE_DIR, "zz.webp"), "wb").write(b"an album that lost its cover")
+open(os.path.join(atlas.LIVE_DIR, "a1.webp.tmp"), "wb").write(b"half written")
+atlas.make_live_small()
+check("a cover that changed gets a new small copy", made == ["a1.webp"] and os.path.getmtime(small) == 1700000500, made)
+check("small copies nobody needs, and half-written ones, are removed", sorted(os.listdir(atlas.LIVE_DIR)) == ["a1.webp", "other.webp", "out.webp"],
+      os.listdir(atlas.LIVE_DIR))
+atlas.live_small = real_small
+try:
+    from PIL import Image
+    src, out = os.path.join(TMP, "moving.webp"), os.path.join(TMP, "small", "moving.webp")
+    frames = [Image.new("RGB", (96, 96), (30 * i, 255 - 30 * i, 128)) for i in range(8)]
+    frames[0].save(src, "WEBP", save_all=True, append_images=frames[1:], duration=40, loop=0, lossless=True)
+    os.utime(src, (1700000900, 1700000900))
+    atlas.live_small(src, out, size=48)
+    with Image.open(out) as im:
+        got, n, ms = im.size, im.n_frames, 0
+        for i in range(n):
+            im.seek(i)
+            im.load()
+            ms += im.info.get("duration") or 0
+    check("the small copy is smaller, keeps every other frame, runs as long and still loops",
+          got == (48, 48) and n == 4 and ms == 320 and os.path.getmtime(out) == 1700000900 and atlas.live_cover(os.path.join(TMP, "small", "x")) == ""
+          and open(out, "rb").read(21)[20] & 0x02 == 2 and not os.path.exists(out + ".tmp"), (got, n, ms))
+except ImportError:
+    print("  skipped: making a real small copy needs Pillow")
+
 print("Artists' English names (0.6.16)")
 check("GET /api/lib: an artist row from before 0.6.16 gets an empty English name", built["artists"][0][7:] == [""], built["artists"])
 json.dump({"albums": [["a1", "醜奴兒", "草東沒有派對", "ar1"]], "artists": [["ar1", "草東沒有派對", 0, 0, 1, None, 0, "No Party For Cao Dong"]],
@@ -207,6 +254,14 @@ check("HEAD says how big it is and sends nothing", r.status == 200 and r.gethead
 codes = [get(u)[0] for u in ("/atlas/live/a2.webp", "/atlas/live/out.webp", "/atlas/live/other.webp", "/atlas/live/gone.webp",
                              "/atlas/live/a1", "/atlas/live/..%2Fa1.webp", "/atlas/live/")]
 check("an album without one, a file outside the music folder, a file that isn't cover.webp, one that has gone: all 404", codes == [404] * 7, codes)
+code, hs, body = get("/atlas/live/a1.webp?s=1")
+check("GET live/<album>.webp?s=1: the small copy, with its own ETag", code == 200 and body == b"small copy of " + blue.encode()
+      and hs["content-type"] == "image/webp" and hs["etag"] != h["etag"], (code, hs, body[:40]))
+codes = [get(u)[0] for u in ("/atlas/live/a2.webp?s=1", "/atlas/live/out.webp?s=1", "/atlas/live/zz.webp?s=1", "/atlas/live/..%2Fa1.webp?s=1")]
+check("no small copy for an album without an animated cover, or one whose cover is outside the music folder", codes == [404] * 4, codes)
+os.remove(small)
+code, hs, body = get("/atlas/live/a1.webp?s=1")
+check("a small copy that isn't made yet: 404, and the big cover is not sent in its place", code == 404 and b"no small copy yet" in body, (code, body))
 check("the list of animated covers is not in the folder Atlas serves", not atlas.LIVE_FILE.startswith(atlas.DATA_DIR + os.sep)
       and get("/atlas/data/live.json")[0] == 404)
 code, h, body = get("/atlas/api/listens", {"Accept-Encoding": "gzip"})

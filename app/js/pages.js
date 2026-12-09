@@ -516,7 +516,7 @@
         <div class="wl">${items.map(row).join('') || '<p class="wl__drop">Nothing here. Drag one in.</p>'}</div></div>`;
       const incRow = ({ album: k, x }) => {
         const a = db.album[k], gone = x.of - x.have;
-        return `<article class="wrow" data-inc="${esc(k)}" draggable="true"><img class="cov" alt="" src="${A.cover(a)}" loading="lazy" draggable="false">
+        return `<article class="wrow" data-inc="${esc(k)}" draggable="true"><img class="cov" alt="" src="${A.cover(a)}"${A.liveAttr(a)} loading="lazy" draggable="false">
           <div style="min-width:0"><b>${esc(a.title)}</b><span class="muted">${esc(a.artist)}${a.year ? ' · ' + a.year : ''}</span>
             <div class="wrow__meta"><span class="pill pill--warn">${x.have} of ${x.of} songs here</span><span>Missing: ${x.missing.slice(0, 4).map(esc).join(', ')}${gone > 4 ? ` and ${gone - 4} more` : ''}</span></div></div>
           <div class="wrow__acts"><button class="btn btn--sm" type="button" data-inc-get>Get the album</button><a class="btn btn--ghost btn--sm" href="#album-${esc(k)}">Open</a></div></article>`;

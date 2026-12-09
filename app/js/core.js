@@ -130,7 +130,38 @@
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">${body}<rect width="200" height="200" fill="url(#g)" opacity=".18"/><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient></defs></svg>`;
     return (coverCache[key] = 'data:image/svg+xml,' + encodeURIComponent(svg));
   };
-  A.coverImg = (item, cls = '') => `<img class="cov ${cls}" src="${A.cover(item)}"${item.fam != null ? ` data-fam="${item.fam}"` : ''} alt="" loading="lazy" decoding="async">`;
+  A.coverImg = (item, cls = '') => `<img class="cov ${cls}" src="${A.cover(item)}"${item.fam != null ? ` data-fam="${item.fam}"` : ''}${A.liveAttr(item)} alt="" loading="lazy" decoding="async">`;
+
+  /* Animated covers (0.6.43). An album that has one (album.live, from the NAS) gets data-live on its cover wherever
+     it is drawn, and a cover that is on screen swaps to the animated one once that has all arrived; off screen it
+     goes back to the still one. The big cover on the album page and the Lyrics page gets the album's own file
+     (GET live/<key>.webp, 15 MB on average); every other cover gets the small copy Atlas makes of it (?s=1, 400 px,
+     about 1 MB), and stays still while that copy isn't made yet. Not with reduced motion, nor when the browser asks
+     to save data. */
+  const LIVE_OK = !A.reduced && !(navigator.connection && navigator.connection.saveData) && 'IntersectionObserver' in window;
+  let liveSeen = null;
+  A.liveAttr = (album) => {
+    if (!album || !album.live || !LIVE_OK) return '';
+    if (!liveSeen) liveWatch();
+    return ` data-live="${esc(album.key)}"`;
+  };
+  function liveWatch() {
+    const still = new WeakMap(), loading = new WeakMap();
+    const drop = (img) => { const im = loading.get(img); if (im) { im.onload = im.onerror = null; im.removeAttribute('src'); loading.delete(img); } };
+    liveSeen = new IntersectionObserver((ents) => ents.forEach(({ target: img, isIntersecting }) => {
+      drop(img);
+      if (!isIntersecting) { if (still.has(img)) { img.src = still.get(img); still.delete(img); } return; }
+      if (still.has(img)) return;
+      const big = img.clientWidth >= 200 && img.closest('.ahero__art, .live__cover');
+      const url = 'live/' + encodeURIComponent(img.dataset.live) + '.webp' + (big ? '' : '?s=1'), im = new Image();
+      loading.set(img, im);
+      im.onload = () => { if (loading.get(img) !== im) return; loading.delete(img); if (img.isConnected) { still.set(img, img.getAttribute('src')); img.src = url; } };
+      im.onerror = () => { if (loading.get(img) === im) loading.delete(img); };
+      im.src = url;
+    }), { rootMargin: '120px' });
+    const add = (n) => { if (n.nodeType === 1) (n.matches('img[data-live]') ? [n] : n.querySelectorAll('img[data-live]')).forEach((img) => liveSeen.observe(img)); };
+    new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach(add))).observe(document.documentElement, { childList: true, subtree: true });
+  }
   const ROLE_TINT = { artist: '#8EC3F2', production: '#4C9BE0', engineering: '#2BC4A5', writing: '#B98CF5', performance: '#E7A9C6' };
   A.tint = (w) => (w.fam != null && w.kind !== 'person' ? db.fam(w.fam)[1] : ROLE_TINT[w.family] || '#8EC3F2');
   A.face = (w, cls = '', fs) => (window.ATLAS_LIVE && w.photo

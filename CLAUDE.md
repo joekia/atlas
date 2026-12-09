@@ -193,11 +193,17 @@ Live lyrics (live1, Dec 9; Joey: "an Apple Music-style live lyrics view in Atlas
   own); Atlas doesn't choose or store them. To move to a newer am-lyrics, read its source again for new network
   paths, replace the file, and update `AM_LYRICS` and the NOTICE.
 
-Animated covers on the Lyrics page (live2, Dec 9; Joey: "also intergrate live album covers"). The build marks an
-  album whose folder has an animated `cover.webp` (`live_cover` in `server/atlas.py` reads the WebP header's
-  animation flag): column 17 of an album's row in `GET api/lib`, and `atlas/live.json` ({album key: path}, beside
-  `data/`, never inside it, because `data/` is served). `GET live/<album key>.webp` passes that one file on in
-  pieces and nothing else: the path must be in live.json, be named cover.webp and sit under the music folder. The
-  files are big (59 albums, 15 MB on average, 76 MB the largest, Dec 9), so the page shows the still cover first and
-  swaps when the animated one has arrived, and doesn't ask for it with reduced motion, when the browser saves data,
-  or for the 64 px cover on a phone. Only the Lyrics page uses them; the album page and the grids don't.
+Animated covers (live2 and live3, Dec 9; Joey: "also intergrate live album covers", then "Album page too" and
+  "whenever the cover is shown"). The build marks an album whose folder has an animated `cover.webp` (`live_cover`
+  in `server/atlas.py` reads the WebP header's animation flag): column 17 of an album's row in `GET api/lib`, and
+  `atlas/live.json` ({album key: path}, beside `data/`, never inside it, because `data/` is served).
+  `GET live/<album key>.webp` passes that one file on in pieces: the path must be in live.json, be named cover.webp
+  and sit under the music folder. The files are big (56 albums, 15 MB on average, 76 MB the largest), so Atlas also
+  makes a small copy of each (`live_small`: 400 px, every other frame, about 1 MB; `atlas/live/<key>.webp`,
+  `?s=1` on the same address), in the background when it starts and after each build. In the app one piece of
+  `core.js` does all of it (`A.liveAttr`, `liveWatch`): a cover of such an album carries `data-live`, and while it
+  is on screen it swaps to the animated one once that has fully arrived, and goes back to the still one off screen.
+  Only the big cover on the album page and the Lyrics page asks for the album's own file; every other cover gets the
+  small copy, never the big one (a grid of 15 MB files would be hundreds of MB). Nothing is asked for with reduced
+  motion or when the browser saves data. A new place that draws an album's cover by hand adds `${A.liveAttr(album)}`
+  to its `<img>`; `A.coverImg` and `A.art` already do. The 3D pages don't draw covers.

@@ -60,7 +60,7 @@
         const own = r.ownedAlbum && db.album[r.ownedAlbum];
         const img = own ? A.cover(own) : r.rg ? A.cover({ mbid: r.rg, kind: 'album' }) : A.drawCover({ key: r.artist + '|' + r.album });
         return `<button type="button" class="mbrow" role="option" id="mb${i}" aria-selected="false" data-i="${i}" ${r.owned || r.wanted ? 'aria-disabled="true"' : ''}>
-          <img class="cov" alt="" src="${img}" loading="lazy"><span class="mbrow__t"><b>${esc(r.title)}</b><span>${esc(r.artist)}${r.album ? ' · ' + esc(r.album) : ''}${r.year ? ' · ' + r.year : ''}</span></span>${tagOf(r)}</button>`;
+          <img class="cov" alt="" src="${img}"${A.liveAttr(own)} loading="lazy"><span class="mbrow__t"><b>${esc(r.title)}</b><span>${esc(r.artist)}${r.album ? ' · ' + esc(r.album) : ''}${r.year ? ' · ' + r.year : ''}</span></span>${tagOf(r)}</button>`;
       }).join('');
       res.innerHTML = `<div class="mb">${items || none('No song by that name came back.')}${typedRow()}</div>`;
       sel = -1; input.setAttribute('aria-expanded', 'true');
@@ -86,7 +86,7 @@
           <button type="button" data-show="singles" aria-pressed="${show.singles}">Singles ${n((g) => g.type === 'single')}</button><button type="button" data-show="other" aria-pressed="${show.other}">Live, compilations ${n((g) => g.secondary.length)}</button></div>
           ${missing.length > 1 ? `<button type="button" class="btn btn--soft btn--sm" data-addall>Add all ${missing.length} you don’t have</button>` : ''}</div>
         ${gs.map((g) => { const i = disc.groups.indexOf(g); return `<button type="button" class="mbrow" role="option" id="mbg${i}" aria-selected="false" data-g="${i}" ${g.owned || g.wanted ? 'aria-disabled="true"' : ''}>
-          <img class="cov" alt="" src="${g.owned && db.album[g.owned] ? A.cover(db.album[g.owned]) : A.cover({ mbid: g.mbid, kind: 'album' })}" loading="lazy"><span class="mbrow__t"><b>${esc(g.title)}</b><span>${g.year ? g.year + ' · ' : ''}${esc(TYPE(g))}</span></span>${tagOf(g)}</button>`; }).join('') || '<div class="mb__status">Nothing to show with these filters.</div>'}</div>`;
+          <img class="cov" alt="" src="${g.owned && db.album[g.owned] ? A.cover(db.album[g.owned]) : A.cover({ mbid: g.mbid, kind: 'album' })}"${A.liveAttr(g.owned && db.album[g.owned])} loading="lazy"><span class="mbrow__t"><b>${esc(g.title)}</b><span>${g.year ? g.year + ' · ' : ''}${esc(TYPE(g))}</span></span>${tagOf(g)}</button>`; }).join('') || '<div class="mb__status">Nothing to show with these filters.</div>'}</div>`;
       sel = -1; input.setAttribute('aria-expanded', 'true');
     }
     function openArtist(r) {

@@ -802,7 +802,7 @@
         const all = mates(tr).sort((x, y) => (x.disc - y.disc) || (x.n - y.n)), at = Math.max(0, all.indexOf(tr));
         const room = innerHeight < 720 || innerWidth < 760 ? 6 : 10, lo = Math.max(0, Math.min(all.length - room, at - Math.floor(room / 2)));
         const rows = all.slice(lo, lo + room), more = all.length - rows.length;
-        albumEl.innerHTML = `<img class="lab__cover" src="${A.cover(al)}" alt="">
+        albumEl.innerHTML = `<img class="lab__cover" src="${A.cover(al)}"${A.liveAttr(al)} alt="">
           <div class="lab__albody"><h2 class="lab__h lab__h--album">${esc(al.title)}</h2>
             <p class="lab__mono"><b>${esc(al.artist)}</b>${al.year ? ` <i>/</i> ${al.year}` : ''} <i>/</i> ${all.length} ${all.length === 1 ? 'track' : 'tracks'} <i>/</i> ${Math.round(al.len / 60)} min</p>
             <ol class="lab__tracks">${rows.map((x) => `<li data-key="${esc(x.key)}"${x === tr ? ' class="is-star"' : ''}><i class="lab__dot"></i><span>${String(x.n).padStart(2, '0')}</span><span class="lab__tt">${esc(x.title)}</span><span>${A.dur(x.len)}</span></li>`).join('')}</ol>
@@ -890,7 +890,7 @@
       const issueDot = new Map();   // album key -> the dot that stands for it
       const issueRow = (k) => {
         const a = db.album[k], clean = A.doc.hasClean(k);
-        return `<li data-key="${esc(k)}"><i class="lab__dot"></i><img class="lab__rcov" src="${A.cover(a)}" alt="" loading="lazy"><span class="lab__tt">${esc(a.title)}</span><span class="lab__by">${esc(a.artist)}</span>
+        return `<li data-key="${esc(k)}"><i class="lab__dot"></i><img class="lab__rcov" src="${A.cover(a)}"${A.liveAttr(a)} alt="" loading="lazy"><span class="lab__tt">${esc(a.title)}</span><span class="lab__by">${esc(a.artist)}</span>
           <span class="lab__why">${esc(A.doc.summaryParts(k).join(' / ') || 'Needs a look')}</span>
           <span class="lab__rowacts"><a class="is-fix" href="#doctor-album-${esc(k)}">Fix</a><button class="is-fine" type="button" data-fine>It’s fine</button>${clean ? '<em>Clean copy wanted</em>' : '<button class="is-clean" type="button" data-clean>Clean copy</button>'}</span></li>`;
       };

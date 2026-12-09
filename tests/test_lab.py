@@ -240,13 +240,18 @@ if os.path.exists(built):
 check("the claude.ai copy has no component and says it has no player", not os.path.exists(os.path.join(ROOT, "dist-artifact", "js", "vendor"))
       and "if (!A.live) {" in lyr and "no player" in lyr)
 
-check("an album's animated cover shows on the Lyrics page: the still one first, the moving one once it has arrived",
-      "live: r[17] || 0" in real_js and "'live/' + encodeURIComponent(k) + '.webp'" in lyr
-      and "im.onload = () => { if (moving === im && coverFor === k) box.replaceChildren(im); };" in lyr)
-check("and not with reduced motion, when the browser saves data, on the small phone cover, or in the sample copy",
-      "!a.live || !A.live || A.reduced || box.clientWidth < 120 || (navigator.connection && navigator.connection.saveData)" in lyr)
-check("a song from the same album leaves the cover running; another album drops the one still loading",
-      "if (k === coverFor) return;" in lyr and "moving.removeAttribute('src')" in lyr)
+check("every cover drawn for an album with an animated cover is marked, from one place",
+      "live: r[17] || 0" in real_js and "${A.liveAttr(item)} alt=" in core and 'return ` data-live="${esc(album.key)}"`;' in core)
+check("and the covers the pages draw by hand are marked too",
+      [scripts[f].count("A.liveAttr(") for f in ("pages.js", "lab.js", "wish.js")] == [1, 2, 2], [scripts[f].count("A.liveAttr(") for f in ("pages.js", "lab.js", "wish.js")])
+check("not with reduced motion or when the browser saves data; the sample copy has no album with one",
+      "const LIVE_OK = !A.reduced && !(navigator.connection && navigator.connection.saveData) && 'IntersectionObserver' in window;" in core
+      and "if (!album || !album.live || !LIVE_OK) return '';" in core and "live:" not in read("app", "js", "sample.js"))
+check("the album's own file only for the big cover on the album and Lyrics pages, the small copy everywhere else",
+      "const big = img.clientWidth >= 200 && img.closest('.ahero__art, .live__cover');" in core and "'.webp' + (big ? '' : '?s=1')" in core)
+check("the Lyrics page repaints its cover when the album changes, not the song, and loads nothing itself",
+      "if (k === coverFor) return;" in lyr and "new Image" not in lyr and "live/" not in lyr)
+check("the app's animated-cover test is run by the NAS check", "live_cover.js /js/core.js" in read("tools", "nas-check.sh"))
 
 print("\n== Nothing from the internet")
 outside = [u for u in re.findall(r"https?://[^\s\"'<)]+", lab) if not u.startswith("https://music.tail37e969.ts.net/")]

@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.21"
+VERSION = "0.6.22"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -50,6 +50,7 @@ APP6_DIR = os.path.join(HOME, "app6")
 DATA_DIR = os.path.join(HOME, "data")
 COVER_DIR = os.path.join(HOME, "covers")
 LIVE_FILE = os.path.join(HOME, "live.json")   # {album key: its animated cover's path}; kept out of data/, which is served
+LIVE_DIR = os.path.join(HOME, "live")         # a small copy of each animated cover, <album key>.webp (0.6.22)
 MB_DIR = os.path.join(HOME, "mb")
 MBS_DIR = os.path.join(HOME, "mbsearch")
 CAA_DIR = os.path.join(HOME, "caa")
@@ -2748,6 +2749,73 @@ def live_covers():
     return _live["map"]
 
 
+def live_small(src, dst, size=400, quality=60, fps=12.5, most=300):
+    """A small copy of an animated cover, for wherever a cover is drawn small: 400 px and every other frame, about
+    1 MB where the cover itself is 15. It gets the cover's own mtime, which is how make_live_small knows it is current."""
+    from PIL import Image
+    with Image.open(src) as im:
+        n = getattr(im, "n_frames", 1)
+        im.seek(0)
+        im.load()
+        d0 = im.info.get("duration") or 42
+        step = max(1, round(1000 / fps / d0), -(-n // most))
+        frames, durs, acc = [], [], 0
+        for i in range(n):
+            im.seek(i)
+            im.load()
+            acc += im.info.get("duration") or d0
+            if i % step == step - 1 or i == n - 1:
+                f = im.convert("RGB")
+                f.thumbnail((size, size), Image.BILINEAR, reducing_gap=2.0)
+                frames.append(f)
+                durs.append(acc)
+                acc = 0
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    frames[0].save(dst + ".tmp", "WEBP", save_all=True, append_images=frames[1:], duration=durs, loop=0, quality=quality, method=4)
+    m = os.path.getmtime(src)
+    os.utime(dst + ".tmp", (m, m))
+    os.replace(dst + ".tmp", dst)
+
+
+_small = {"lock": threading.Lock(), "again": False, "bad": {}}
+
+
+def make_live_small():
+    """Makes the small copies that are missing or older than their cover, one at a time, and removes those whose album
+    no longer has one. Runs in the background when Atlas starts and after each build (about 5 s an album)."""
+    _small["again"] = True
+    if not _small["lock"].acquire(blocking=False):
+        return
+    try:
+        while _small["again"]:
+            _small["again"] = False
+            covers = {k: p for k, p in live_covers().items() if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", k)}
+            made, t0 = 0, time.time()
+            for key, src in covers.items():
+                dst = os.path.join(LIVE_DIR, key + ".webp")
+                try:
+                    m = int(os.path.getmtime(src))
+                    if _small["bad"].get(key) == m or (os.path.exists(dst) and int(os.path.getmtime(dst)) == m):
+                        continue
+                    _small["bad"][key] = m      # a cover that can't be read is tried once, not on every build
+                    live_small(src, dst)
+                    del _small["bad"][key]
+                    made += 1
+                except ImportError:
+                    return
+                except Exception as e:
+                    log("animated cover: no small copy for", key, type(e).__name__, e)
+            for f in os.listdir(LIVE_DIR) if os.path.isdir(LIVE_DIR) else []:
+                if not (f.endswith(".webp") and f[:-5] in covers):
+                    os.remove(os.path.join(LIVE_DIR, f))
+            if made:
+                log("animated covers: %d small copies made in %.0fs" % (made, time.time() - t0))
+    except OSError as e:
+        log("animated covers: small copies stopped,", e)
+    finally:
+        _small["lock"].release()
+
+
 # ---------------------------------------------------------------- layout
 
 def sound_layout(ids, vecs, prev):
@@ -3381,6 +3449,7 @@ def _build():
         os.rename(out, DATA_DIR)
     shutil.rmtree(old, ignore_errors=True)
     write_json_atomic(HOME, os.path.basename(LIVE_FILE), live)
+    threading.Thread(target=make_live_small, daemon=True).start()
     for f in list(STALE):
         if f.endswith(".webp") and "/" not in f:
             try:
@@ -3489,13 +3558,19 @@ class Handler(BaseHTTPRequestHandler):
                 body = f.read()
         self.send(200, body, TYPES.get(ext, "application/octet-stream"), cache, extra)
 
-    def live(self, name):
-        """An album's animated cover, straight from its folder. They run to tens of MB, so it is passed on in pieces."""
+    def live(self, name, small):
+        """An album's animated cover, straight from its folder, or with ?s=1 the small copy Atlas made of it.
+        The covers run to tens of MB, so the file is passed on in pieces."""
         name = urllib.parse.unquote(name)
-        path = live_covers().get(name[:-5]) if name.endswith(".webp") else None
+        key = name[:-5] if name.endswith(".webp") else ""
+        path = live_covers().get(key)
         root = os.path.realpath(MUSIC_ROOT) + os.sep
         if not path or os.path.basename(path) != "cover.webp" or not os.path.realpath(path).startswith(root) or not os.path.isfile(path):
             return self.send(404, '{"error":"no animated cover"}')
+        if small:
+            path = os.path.join(LIVE_DIR, key + ".webp")     # key is one of live.json's own keys here
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key) or not os.path.isfile(path):
+                return self.send(404, '{"error":"no small copy yet"}')
         etag = '"%x-%x"' % (int(os.path.getmtime(path)), os.path.getsize(path))
         if self.headers.get("If-None-Match") == etag:
             return self.not_modified({"ETag": etag})
@@ -3538,7 +3613,7 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/covers/"):
                 return self.file(COVER_DIR, path[8:], "public, max-age=604800")
             if path.startswith("/live/"):
-                return self.live(path[6:])
+                return self.live(path[6:], bool(q.get("s")))
             if path.startswith("/fonts/"):
                 for d in [os.path.join(APP6_DIR, "fonts")] + FONT_DIRS:
                     p = safe_join(d, path[7:])
@@ -3759,6 +3834,7 @@ def serve():
     threading.Thread(target=listens_loop, daemon=True).start()
     threading.Thread(target=lib_warmer, daemon=True).start()
     threading.Thread(target=dc_loop, daemon=True).start()
+    threading.Thread(target=make_live_small, daemon=True).start()
     httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     httpd.daemon_threads = True
     log("Atlas %s listening on 127.0.0.1:%d, nightly build at %s UTC · User-Agent %s" % (VERSION, PORT, BUILD_AT_UTC, UA))
