@@ -62,6 +62,19 @@ check("a MusicBrainz ID or link in the quick add is looked up as itself: no 'as 
       "const isId = () => A.live &&" in scripts["wish.js"] and "const typedRow = () => (isId() ? '' :" in scripts["wish.js"]
       and "if (rs.is && rs.is !== kind) { setMode(rs.is); return; }" in scripts["wish.js"] and "if (j.is) rows.is = j.is;" in scripts["api.js"]
       and "MusicBrainz has no album, song or artist with that ID." in scripts["wish.js"])
+doctor_js, pages_js, real_js = scripts["doctor.js"], scripts["pages.js"], scripts["real.js"]
+check("English names Doctor found: a tab on Doctor's page, counted on Home, offered only where a name is still empty",
+      "['english', 'English names']" in doctor_js and "['english', c.english, 'English names to check']" in doctor_js
+      and "const name = !a.en && x.name ?" in doctor_js and "filter((t) => t && !t.en && x.tracks[t.key])" in doctor_js
+      and "D.english = { running: !!en.running" in real_js)
+check("using a suggestion saves through the Rename sheet's own call, skipping is Doctor's ignore key, both with Undo",
+      "A.setEnglish(x.album, x.name ? x.name.name : null, songs)" in doctor_js and "key = 'english:' + aidOf(k)" in doctor_js
+      and "call('ignore', { key }), undo: () => A.api.doctor('unignore', { keys: [key] })" in doctor_js
+      and "A.renameAlbum = renameAlbum; A.setEnglish = setEnglish;" in pages_js)
+check("the Rename sheet fills suggestions into empty fields only, says where each came from, and saves nothing by itself",
+      "value=\"${esc(was.en || sug?.name?.name || '')}\"" in pages_js and "value=\"${esc(t.en || sugSong[t.key]?.name || '')}\"" in pages_js
+      and "· suggested, ${esc(A.doc.from(x.src))}" in pages_js and "nothing is saved until you press Save" in pages_js
+      and "reading: 'a reading, not a translation'" in doctor_js)
 check("the new home registers itself as a page", "A.pages.lab = {" in lab and "theme: 'void'" in lab)
 check("it needs the listening history, and its tab is plain Atlas", re.search(r"A\.pages\.lab = \{\s+theme: 'void',\s+title: '',\s+needs: 'listens',", lab) is not None)
 check("nothing on it calls it a draft any more", not re.search(r"[Dd]raft", lab.split("(function () {", 1)[1]))

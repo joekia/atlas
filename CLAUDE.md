@@ -163,3 +163,13 @@ The quick add also takes a MusicBrainz ID or a musicbrainz.org link (mbid1, Dec 
   musicbrainz and populate the data"): `mb_id_rows` in `server/atlas.py` looks it up as what the tab asks for (under
   Albums a release's ID gives its album) and answers `"is": kind` when the page should switch tabs. A not-found ID
   must stay different from MusicBrainz being busy.
+
+English names Doctor finds by itself (english1, Dec 8; Joey: "Can I not build it to pull from something automatically
+  without agent help?", then "Also ask Apple"). After the nightly check Doctor (`run_english`) asks the beets helper
+  (`atlas_beets.py english-find`) which albums still lack an English name and has `plugins/engtitles.py`'s `suggest`
+  look, per name: MusicBrainz's English edition, MusicBrainz aliases, Apple's US catalogue, then a reading in Latin
+  letters (unidecode; never for Japanese). Results wait in Doctor's `english.json` and reach Atlas as
+  `state.english`; Doctor's "English names" tab and the Rename sheet show them. Rules: they are suggestions and are
+  never written until Joey uses one (through the existing `album_english`); Apple is sent the artist and album name
+  and nothing else, with a User-Agent that has no contact in it; a suggestion counts only while its name is still
+  empty; Skip is the ignore key `english:<album id>`. Don't add a source that needs an account or sends more.

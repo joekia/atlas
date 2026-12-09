@@ -28,6 +28,9 @@ or a MusicBrainz hiccup can never take Doctor down:
       Atlas's English names: the album's (albumversion) and its songs' (subtitle), which Navidrome shows in brackets
       after the title. The title, the folder and the files' names stay as they are; only those two tags change. An
       empty TEXT takes the name off. Needs plugins/engtitles.py in beets' pluginpath (switched on or not).
+  atlas_beets.py english-find [ALBUM_ID ...]
+      English names to suggest, for Doctor's nightly look. No album: the albums that still lack one. With albums: what
+      MusicBrainz, Apple's catalogue and a reading in Latin letters offer for each. Writes nothing.
   atlas_beets.py artist NAME [--mbid=MBID] --english=TEXT
       Atlas's English name for an artist: their sort name on every album and song that credits them, which Navidrome
       searches. The artist's name and the folders stay as they are. An empty TEXT takes it off.
@@ -778,6 +781,33 @@ def cmd_english(a):
           "unwritten": unwritten})
 
 
+def cmd_english_find(a):
+    """English names to suggest (plugins/engtitles.py's suggest). With no album: which albums still lack one, for
+    their own name or a song's, which asks nothing of the internet. With albums: what MusicBrainz, Apple's catalogue
+    and a reading in Latin letters offer for each. Nothing is written either way."""
+    config, lib = setup()
+    mod = engtitles_mod(config)
+    if mod is None or not hasattr(mod, "suggest"):
+        fail("beets can't look for English names yet: plugins/engtitles.py is missing or older than this helper.")
+    if not a.album_id:
+        songs = {}
+        for i in lib.items():
+            if i.album_id and mod.foreign(text(i.title)) and not (text(i.get("subtitle")) or "").strip():
+                songs.setdefault(i.album_id, []).append(i.id)
+        need = {}
+        for alb in lib.albums():
+            own = mod.foreign(text(alb.album)) and not (text(alb.get("albumversion")) or "").strip()
+            if own or alb.id in songs:
+                need[str(alb.id)] = [own, sorted(songs.get(alb.id, []))]
+        done({"ok": True, "need": need})
+    found = {}
+    for aid in a.album_id:
+        alb = lib.get_album(int(aid)) if str(aid).isdigit() else None
+        if alb is not None:
+            found[str(aid)] = mod.suggest(alb, list(alb.items()))
+    done({"ok": True, "found": found})
+
+
 def cmd_artist(a):
     """An artist's English name: their sort name (artist_sort, artists_sort, albumartist_sort, albumartists_sort) on
     every album and song that credits them, written into the files. Navidrome searches it, so Narjo and Feishin find
@@ -874,6 +904,8 @@ def main():
     e.add_argument("album_id")
     e.add_argument("--english")
     e.add_argument("--track", action="append")
+    ef = sub.add_parser("english-find")
+    ef.add_argument("album_id", nargs="*")
     r2 = sub.add_parser("artist")
     r2.add_argument("name")
     r2.add_argument("--mbid")
@@ -887,7 +919,7 @@ def main():
     try:
         {"lookup": cmd_lookup, "import": cmd_import, "unimport": cmd_unimport, "readd": cmd_readd, "check": cmd_check,
          "backfill": cmd_backfill, "rename": cmd_rename, "english": cmd_english,
-         "artist": cmd_artist}[a.cmd](a)
+         "english-find": cmd_english_find, "artist": cmd_artist}[a.cmd](a)
     except SystemExit:
         raise
     except Exception as ex:

@@ -208,22 +208,27 @@
      folder to match, as `beet modify -a` would; Navidrome rescans and Atlas rebuilds. Undo renames it back.
      0.6.23: English names in the same sheet, for the album and each song. Doctor's album_english has beets write
      them into their own tags (albumversion, subtitle), which Narjo and Feishin show in brackets after the title:
-     ラブソング (Love Song). The title and the folder stay as they are. */
+     ラブソング (Love Song). The title and the folder stay as they are.
+     0.6.39: names Doctor found (A.doc.english) are filled into the empty fields, each marked with where it came
+     from. They are saved like typed ones, only when Save is pressed. */
   const oneLine = (v) => String(v || '').replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
   const foreign = (v) => /(?!\p{Script=Latin})\p{L}/u.test(v || '');
   function renameAlbum(a) {
     const tracks = a.tracks.map((k) => db.track[k]).filter(Boolean);
     const was = { title: a.title, dis: a.dis || '', en: a.en || '', songs: Object.fromEntries(tracks.map((t) => [t.key, t.en || ''])) };
     const named = tracks.filter((t) => t.en).length, openSongs = named > 0 || tracks.some((t) => foreign(t.title));
+    const sug = A.doc.english(a.key), sugSong = Object.fromEntries((sug?.songs || []).map((x) => [x.t.key, x]));
+    const found = (x) => (x ? ` <span class="muted">· suggested, ${esc(A.doc.from(x.src))}</span>` : '');
     const s = A.sheet(`<form class="form" id="ren" novalidate>
         <div><h2>Rename album</h2><p class="muted">beets writes the new name into the files and renames the album’s folder to match. Navidrome and the Library catch up within a few minutes.</p></div>
         <div><label class="label" for="renT">Title</label><div class="field"><input id="renT" name="title" type="text" maxlength="300" autocomplete="off" spellcheck="false" enterkeyhint="done" value="${esc(was.title)}"></div></div>
         <div><label class="label" for="renD">Disambiguation</label><div class="field"><input id="renD" name="dis" type="text" maxlength="300" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="For example: Blue Album, or 2016 remaster" aria-describedby="renDHint" value="${esc(was.dis)}"></div>
           <p class="form__hint small muted" id="renDHint">Tells albums with the same name apart. Leave it empty if this one doesn’t need it. beets adds it to the folder name in brackets when another album has the same title, and Navidrome shows it as the album’s version unless the album has an English name.</p></div>
-        <div><label class="label" for="renE">English name</label><div class="field"><input id="renE" name="en" type="text" maxlength="300" autocomplete="off" lang="en" enterkeyhint="done" placeholder="For example: Love Song" aria-describedby="renEHint" value="${esc(was.en)}"></div>
+        ${sug ? '<p class="form__note small"><b>Doctor found English names for this album.</b> They are filled in below. Change or clear any you don’t want; nothing is saved until you press Save.</p>' : ''}
+        <div><label class="label" for="renE">English name${found(sug?.name)}</label><div class="field"><input id="renE" name="en" type="text" maxlength="300" autocomplete="off" lang="en" enterkeyhint="done" placeholder="For example: Love Song" aria-describedby="renEHint" value="${esc(was.en || sug?.name?.name || '')}"></div>
           <p class="form__hint small muted" id="renEHint">For a title in another language or alphabet. Narjo and Feishin show it in brackets after the title, like ラブソング (Love Song). The title and the folder stay as they are.</p></div>
         ${tracks.length ? `<details class="form__songs"${openSongs ? ' open' : ''}><summary>English names for songs <span class="muted">${named ? `${named} of ${tracks.length} set` : plural(tracks.length, 'song')}</span></summary>
-          <ol class="form__list" role="list">${tracks.map((t, i) => `<li><label class="label small" for="renS${i}"><span class="muted">${t.n}</span> ${esc(t.title)}</label><div class="field"><input id="renS${i}" data-tk="${t.key}" type="text" maxlength="300" autocomplete="off" lang="en" enterkeyhint="next" value="${esc(t.en || '')}"></div></li>`).join('')}</ol></details>` : ''}
+          <ol class="form__list" role="list">${tracks.map((t, i) => `<li><label class="label small" for="renS${i}"><span class="muted">${t.n}</span> ${esc(t.title)}${found(sugSong[t.key])}</label><div class="field"><input id="renS${i}" data-tk="${t.key}" type="text" maxlength="300" autocomplete="off" lang="en" enterkeyhint="next" value="${esc(t.en || sugSong[t.key]?.name || '')}"></div></li>`).join('')}</ol></details>` : ''}
         ${a.mb ? '' : '<p class="form__note small"><b>No MusicBrainz ID.</b> Navidrome knows this album by its name, so after a rename or a new English name it may count it as a new album and start its plays and stars over.</p>'}
         <p class="form__err small" role="alert" hidden></p>
         <div class="row"><button class="btn btn--accent btn--lg" type="submit" id="renGo" disabled>Save</button><button class="btn btn--quiet" type="button" data-close>Cancel</button></div>
@@ -239,7 +244,8 @@
     };
     const check = () => { const w = wanted(); go.disabled = !w.title || !(w.rename || w.english); return w; };
     form.oninput = () => { err.hidden = true; check(); };
-    setTimeout(() => { t.focus(); t.select(); }, 120);
+    check();                             // suggestions are already a change: Save is ready
+    setTimeout(() => { if (sug) e.focus(); else { t.focus(); t.select(); } }, 120);
     const busy = (on) => { for (const x of [t, d, e, ...songInputs]) x.disabled = on; go.textContent = on ? 'Saving…' : 'Save'; on ? form.setAttribute('aria-busy', 'true') : form.removeAttribute('aria-busy'); };
     form.onsubmit = (ev) => {
       ev.preventDefault();
@@ -294,6 +300,8 @@
       return j.msg;
     });
   }
+
+  A.renameAlbum = renameAlbum; A.setEnglish = setEnglish;   // Doctor's English-names page uses both
 
   /* Delete an album: Doctor moves its files into the library trash and takes it out of beets (its trash_album), and
      Navidrome drops it on its next look. The trash keeps it 14 days; Inbox → Trash puts it back. The Library drops it

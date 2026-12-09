@@ -62,6 +62,9 @@ else
   echo "  beets in Doctor's image: English names (engtitles plugin, Atlas's editor)"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" -v "$R/plugins:/plugins:ro" \
     -v "$R/tests/beets/english.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
+  echo "  beets in Doctor's image: English names Doctor finds by itself (MusicBrainz aliases, Apple, readings)"
+  sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" -v "$R/plugins:/plugins:ro" \
+    -v "$R/tests/beets/english_find.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
   echo "  beets in Doctor's image: artists' English names (Atlas's editor, carried over on import)"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" -v "$R/plugins:/plugins:ro" \
     -v "$R/tests/beets/artist_english.sh:/check.sh:ro" "$DOC" /check.sh || bad=1

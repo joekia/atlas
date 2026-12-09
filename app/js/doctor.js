@@ -128,6 +128,19 @@
   }
   const isOpen = (id) => !done.has(id);
 
+  /* English names Doctor found for titles in another alphabet (Doctor 2.18): MusicBrainz, Apple's catalogue, or how
+     the title is read. Suggestions only. One counts while the name it is for is still empty, so a name that was
+     saved or typed by hand drops out by itself; Skip is Doctor's ignore key english:<album id>. */
+  const FROM = { musicbrainz: 'from MusicBrainz', apple: 'from Apple', reading: 'a reading, not a translation' };
+  function englishFor(key) {
+    const x = (D.english?.albums || []).find((e) => e.album === key), a = db.album[key];
+    if (!x || !a || a.gone || !isOpen('en:' + key)) return null;
+    const name = !a.en && x.name ? { name: x.name[0], src: x.name[1] } : null;
+    const songs = (a.tracks || []).map((k) => db.track[k]).filter((t) => t && !t.en && x.tracks[t.key])
+      .map((t) => ({ t, name: x.tracks[t.key][0], src: x.tracks[t.key][1] }));
+    return name || songs.length ? { album: a, name, songs } : null;
+  }
+
   // Doctor calls still running: their issues stay hidden while a fresh copy of Doctor's state comes in.
   const pend = new Set();
   const aidOf = (key) => +String(key).replace(/^a/, '');
@@ -137,6 +150,8 @@
   }
   A.doc = {
     open: albumIssues,
+    english: englishFor, from: (src) => FROM[src] || src,
+    englishOpen: () => (D.english?.albums || []).map((e) => englishFor(e.album)).filter(Boolean),
     _settle() {
       for (const id of [...done]) if (![].concat(id).some((x) => pend.has(x))) done.delete(id);
       for (const k of [...fine]) if (!pend.has('fine:' + k)) fine.delete(k);
@@ -160,7 +175,7 @@
         orphans: D.orphans.filter((o, i) => isOpen('orph:' + i)).length + D.leftovers.filter((l, i) => isOpen('left:' + i)).length,
         navidrome: D.navidrome.ghosts.filter((g) => isOpen('ghost:' + g.id)).length,
         tracks: D.trackDupes.filter((t, i) => isOpen('tdupe:' + i)).length,
-        trash: D.trash.length,
+        trash: D.trash.length, english: A.doc.englishOpen().length,
       };
     },
     tiles(all) {
@@ -168,7 +183,7 @@
       const t = [
         ['damaged', c.damaged, 'Damaged songs'], ['dupes', c.dupes, 'Duplicate albums'], ['incomplete', c.incomplete, 'Incomplete albums'],
         ['covers', c.covers, 'No cover'], ['reports', c.reports, 'Your reports'], ['intake', c.held + c.stuck, 'Downloads to sort'],
-        ['missing', c.missing, 'Missing files'], ['orphans', c.orphans, 'Not in beets'],
+        ['missing', c.missing, 'Missing files'], ['orphans', c.orphans, 'Not in beets'], ['english', c.english, 'English names to check'],
       ];
       if (all) t.push(['navidrome', c.navidrome, 'Navidrome cleanup'], ['tracks', c.tracks, 'Duplicate songs']);
       return t;
@@ -309,10 +324,10 @@
   /* ---------------------------------------------------------------- Doctor pages */
   const TABS = [
     ['', 'Overview'], ['list', 'Everything to fix'], ['reports', 'Your reports'], ['intake', 'Downloads'], ['dupes', 'Duplicates'],
-    ['tracks', 'Duplicate songs'], ['incomplete', 'Incomplete'], ['covers', 'No cover'], ['damaged', 'Damaged audio'],
+    ['tracks', 'Duplicate songs'], ['incomplete', 'Incomplete'], ['covers', 'No cover'], ['english', 'English names'], ['damaged', 'Damaged audio'],
     ['missing', 'Missing files'], ['orphans', 'Not in beets'], ['navidrome', 'Navidrome'], ['trash', 'Trash'],
   ];
-  const tabCount = (id, c) => ({ list: A.doc.albumCount() + c.held + c.stuck + c.missing + c.orphans + c.navidrome + c.tracks, reports: c.reports, intake: c.held + c.stuck, dupes: c.dupes, tracks: c.tracks, incomplete: c.incomplete, covers: c.covers, damaged: c.damaged, missing: c.missing, orphans: c.orphans, navidrome: c.navidrome, trash: c.trash })[id];
+  const tabCount = (id, c) => ({ list: A.doc.albumCount() + c.held + c.stuck + c.missing + c.orphans + c.navidrome + c.tracks, reports: c.reports, intake: c.held + c.stuck, dupes: c.dupes, tracks: c.tracks, incomplete: c.incomplete, covers: c.covers, english: c.english, damaged: c.damaged, missing: c.missing, orphans: c.orphans, navidrome: c.navidrome, trash: c.trash })[id];
   const ICON = {
     check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     arrow: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
@@ -445,6 +460,16 @@
     const open = D.nocover.filter((k) => isOpen('cov:' + k) && !fine.has(k));
     return group('No cover', 'Albums without front art. Pick one from the Cover Art Archive.', open.length ? `<div class="dlist">${open.map((k) => albumRow(k, { acts: `<a class="btn btn--sm" href="#doctor-album-${k}">Find a cover</a><button class="btn btn--soft btn--sm" type="button" data-act="fine" data-album="${k}">It’s fine</button>` })).join('')}</div>` : allClear('Every album has a cover.'));
   }
+  function english() {
+    const open = A.doc.englishOpen(), e = D.english || {};
+    const line = (title, s) => `<li><b>${esc(title)}</b><span>${esc(s.name)} · ${esc(A.doc.from(s.src))}</span></li>`;
+    const look = A.live ? `<div class="acts" style="margin:0 0 16px"><button class="btn btn--soft btn--sm" type="button" data-act="en-find"${e.running ? ' disabled' : ''}>${ICON.refresh} ${e.running ? 'Looking now…' : 'Look again'}</button></div>` : '';
+    return group('English names', 'For titles in another alphabet. Doctor looks each night on MusicBrainz and in Apple’s catalogue, and falls back to how the title is read. Nothing is written until you use a suggestion; Narjo and Feishin then show it in brackets after the title.',
+      look + (open.length ? `<div class="dlist">${open.map((x) => albumRow(x.album.key, {
+        extra: `<ul class="files" style="margin-top:12px">${x.name ? line('Album: ' + x.album.title, x.name) : ''}${x.songs.map((s) => line(`${s.t.n}. ${s.t.title}`, s)).join('')}</ul>`,
+        acts: `<button class="btn btn--sm" type="button" data-act="en-use" data-album="${x.album.key}">Use ${x.songs.length + (x.name ? 1 : 0) === 1 ? 'it' : 'them'}</button><button class="btn btn--soft btn--sm" type="button" data-act="en-review" data-album="${x.album.key}">Change first</button><button class="btn btn--ghost btn--sm" type="button" data-act="en-skip" data-album="${x.album.key}">Skip</button>`,
+      })).join('')}</div>` : allClear(e.running ? 'Doctor is looking now. Names show up here as they come in.' : e.run ? 'No names are waiting for you.' : 'Doctor hasn’t looked yet. It does after tonight’s check.')));
+  }
   function damaged() {
     const m = new Map();
     for (const i of albumIssues().filter((x) => x.kind === 'damaged')) { if (!m.has(i.album)) m.set(i.album, []); m.get(i.album).push(i.d); }
@@ -514,6 +539,19 @@
   const ACTIONS = {
     report: (el) => A.openReport(el.dataset.album),
     fine(el) { A.doc.fine(el.dataset.album); },
+    // English names: use what Doctor found as it is, open the Rename sheet with it filled in, or never ask again
+    'en-use'(el) {
+      const x = A.doc.english(el.dataset.album); if (!x) return;
+      const songs = Object.fromEntries(x.songs.map((s) => [s.t.key, s.name])), back = Object.fromEntries(x.songs.map((s) => [s.t.key, '']));
+      const undo = () => A.setEnglish(x.album, x.name ? '' : null, back).then(() => A.toast('English names taken off again.'), (e) => A.fail(e, 'Couldn’t undo that'));
+      A.setEnglish(x.album, x.name ? x.name.name : null, songs).then((msg) => { A.toast(msg || 'English names saved.', { label: 'Undo', run: undo }); }, (e) => A.fail(e, 'Couldn’t save the English names'));
+    },
+    'en-review'(el) { A.renameAlbum(db.album[el.dataset.album]); },
+    'en-skip'(el) {
+      const k = el.dataset.album, key = 'english:' + aidOf(k);
+      undoToast(`Skipped ${db.album[k].title}. Doctor won’t suggest names for it again.`, A.doc.resolve('en:' + k, null, null, { call: call('ignore', { key }), undo: () => A.api.doctor('unignore', { keys: [key] }) }));
+    },
+    'en-find'() { A.toast('Doctor looks for English names on the NAS.'); },
     clean(el) { const k = el.dataset.album, r = A.doc.wantClean(k); undoToast(r.existed ? 'A clean copy is already on the wishlist' : `Added a clean copy of ${db.album[k].title} to the wishlist`, r.existed ? null : r.undo); },
     recheck(el) { A.toast(`Checked ${db.album[el.dataset.album].title} again. Same result.`); },
     'dmg-fine'(el) { const k = el.dataset.album; const undos = A.doc.issuesFor(k).filter((i) => i.kind === 'damaged').map((i) => A.doc.resolve(i.id, 'Marked as playing fine', k)); undoToast('Marked the songs as playing fine', () => undos.forEach((u) => u())); },
@@ -565,6 +603,7 @@
   const said = (r) => r && r.msg && A.toast(r.msg);
   const inc = (k) => ({ call: call('ignore', { key: 'inc:' + aidOf(k) }), undo: () => A.api.doctor('unignore', { keys: ['inc:' + aidOf(k)] }) });
   const LIVE = {
+    'en-find'() { A.api.doctor('english_find').then(said, (e) => A.fail(e)); },
     recheck() { A.api.doctor('health_run').then(said, (e) => A.fail(e)); },
     checknow() { A.api.doctor('health_run').then(said, (e) => A.fail(e)); },
     'dmg-fine'(el) {
@@ -645,11 +684,15 @@
           const n = tabCount(id, c), cur = tab === id || (tab === 'album' && id === 'list');
           return `<a class="dtab" href="#doctor${id ? '-' + id : ''}" ${cur ? 'aria-current="page"' : ''} ${n && ['list', 'damaged', 'intake', 'reports'].includes(id) ? 'data-hot' : ''}>${label}${n != null ? ` <b>${n}</b>` : ''}</a>`;
         }).join('');
-        const view = { '': overview, list, reports, intake, dupes, tracks, incomplete, covers, damaged, missing, orphans, navidrome, trash }[tab];
+        const view = { '': overview, list, reports, intake, dupes, tracks, incomplete, covers, english, damaged, missing, orphans, navidrome, trash }[tab];
         body.innerHTML = tab === 'album' ? albumPage(key) : view ? view() : overview();
         const cur = tabsEl.querySelector('[aria-current]');
         if (cur) tabsEl.scrollLeft = Math.max(0, cur.offsetLeft - tabsEl.clientWidth / 2 + cur.offsetWidth / 2);
+        // while Doctor is looking for English names, read its state again so the names show up as they come in
+        clearTimeout(poll);
+        if (A.live && tab === 'english' && D.english?.running) poll = setTimeout(() => A.api.refreshDoctor(), 8000);
       };
+      let poll = 0;
       paint();
       main.onclick = (e) => {
         const cp = e.target.closest('[data-copy]');
@@ -659,8 +702,8 @@
         const c = e.target.closest('#cpick button');
         if (c) c.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === c)));
       };
-      const off = A.on('doctor', paint), off2 = A.on('wants', paint);
-      return () => { off(); off2(); };
+      const off = A.on('doctor', paint), off2 = A.on('wants', paint), off3 = A.on('album', paint);   // album: an English name was saved
+      return () => { off(); off2(); off3(); clearTimeout(poll); };
     },
   };
 })();

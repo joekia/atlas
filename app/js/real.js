@@ -161,6 +161,10 @@
       files: ik.checked || 0, held: (ik.held || []).map((h) => Object.assign({}, h, { id: String(h.id) })), passed: ik.passed || [],
       stuck: (ik.stuck || []).map((x) => Object.assign({}, x, { size: mb(x.size) })) };
     D.problemFiles = D.damaged.map((d) => Object.assign({ fid: 'f' + d.id }, d));
+    // English names Doctor found (Doctor 2.18), as suggestions: [name, source] for the album and per song key
+    const en = st.english || {};
+    D.english = { running: !!en.running, run: en.run || 0,
+      albums: (en.albums || []).map((x) => ({ album: albumKey(x.album), name: x.name || null, tracks: x.tracks || {} })) };
     D.atlasReachable = st.atlasReachable;
     return D;
   }

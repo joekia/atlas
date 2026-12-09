@@ -452,7 +452,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.17.0"
+DOCTOR_VERSION = "2.18.0"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1137,10 +1137,13 @@ def health_worker():
         _health["kick"].wait(90)
         _health["kick"].clear()
         run_health()
+    if not os.path.exists(ENGLISH_FILE):
+        run_english()
     while True:
         _health["kick"].wait(seconds_until(CHECK_AT))
         _health["kick"].clear()
         run_health()
+        run_english()
 
 
 def clear_finding(aid, kind):
@@ -1515,6 +1518,74 @@ def album_english(aid, english=None, tracks=None):
         n = len(out["unwritten"])
         msg += f" beets couldn't write them into {n} file{'s' if n != 1 else ''}, so other apps won't show them there."
     return msg, after
+
+
+# ---------------------------------------------------------------- English names found for you (2.18)
+# After the nightly check Doctor asks the beets helper which albums still lack an English name (their own or a
+# song's) and has plugins/engtitles.py look: MusicBrainz's English edition and alternate names, Apple's US catalogue,
+# then a reading in Latin letters. What it finds waits in english.json; Atlas shows it as suggestions, and nothing is
+# written until one is accepted there (album_english). Skipping an album in Atlas is the ignore key english:<id>.
+# An album is asked about again after 30 days, or the next night when a source didn't answer.
+
+ENGLISH_FILE = os.path.join(DATA_DIR, "english.json")
+ENGLISH_AGAIN = 30 * 86400
+_english = {"lock": threading.Lock(), "running": False}
+
+
+def english_data():
+    d = inbox.read_json(ENGLISH_FILE, None)
+    return d if isinstance(d, dict) and isinstance(d.get("albums"), dict) else {"albums": {}, "run": 0}
+
+
+def run_english(force=False):
+    """Look for English names. force: also for the albums asked about in the last 30 days."""
+    with _english["lock"]:
+        if _english["running"]:
+            return
+        _english["running"] = True
+    try:
+        out = inbox.helper(["english-find"], 300)
+        if not out.get("ok"):
+            print(time.strftime("%F %T"), "english names:", out.get("error"), flush=True)
+            return
+        need, ignore, now = out.get("need") or {}, load_ignore(), time.time()
+        d = english_data()
+        d["albums"] = {aid: e for aid, e in d["albums"].items() if aid in need}      # named or gone since: done with
+        todo = [aid for aid in need if f"english:{aid}" not in ignore
+                and (force or aid not in d["albums"] or d["albums"][aid].get("failed")
+                     or now - (d["albums"][aid].get("at") or 0) > ENGLISH_AGAIN)]
+        named = 0
+        for n in range(0, len(todo), 4):
+            res = inbox.helper(["english-find"] + todo[n:n + 4], 900)
+            if not res.get("ok"):
+                print(time.strftime("%F %T"), "english names:", res.get("error"), flush=True)
+                break
+            for aid, x in (res.get("found") or {}).items():
+                d["albums"][aid] = {"at": int(time.time()), "album": x.get("album"), "tracks": x.get("tracks") or {},
+                                    "failed": x.get("failed") or []}
+                named += bool(x.get("album")) + len(x.get("tracks") or {})
+            d["run"] = int(time.time())
+            inbox.write_json(ENGLISH_FILE, d)
+        d["run"] = int(time.time())
+        inbox.write_json(ENGLISH_FILE, d)
+        print(time.strftime("%F %T"), f"english names: {len(need)} albums lack one, looked up {len(todo)},"
+              f" {named} names to suggest", flush=True)
+    except Exception:
+        traceback.print_exc()
+    finally:
+        _english["running"] = False
+
+
+def api_english(r, album):
+    """The suggestions Atlas shows: per album, [name, source] for the album and for each song (t<item id>)."""
+    d, ignore, rows = english_data(), load_ignore(), []
+    for aid, e in d["albums"].items():
+        if not aid.isdigit() or int(aid) not in r["albums"] or f"english:{aid}" in ignore:
+            continue
+        if e.get("album") or e.get("tracks"):
+            rows.append({"album": album(int(aid)), "name": e.get("album"),
+                         "tracks": {"t" + k: v for k, v in (e.get("tracks") or {}).items()}})
+    return {"running": _english["running"], "run": d.get("run") or 0, "albums": rows}
 
 
 def artist_english(name, mbid=None, english=None):
@@ -2245,6 +2316,11 @@ def do_action(f):
             return "A check is already running."
         _health["kick"].set()
         return "Check started. It runs in the background; refresh to see progress."
+    if op == "english_find":
+        if _english["running"]:
+            return "Doctor is already looking for English names."
+        threading.Thread(target=run_english, args=(True,), daemon=True).start()
+        return "Looking for English names. It takes a few minutes; the suggestions show up here as they come in."
     if op == "file_ok":
         ids = [x for x in (f.get("ids") or "").split(",") if x.strip().isdigit()]
         return mark_files_fine(ids, r) if ids else "Nothing to mark."
@@ -3209,6 +3285,7 @@ def api_state():
         checked = d.get("files", 0)
     waiting = [e for e in (os.listdir(intake.INTAKE) if os.path.isdir(intake.INTAKE) else []) if not e.startswith(".")]
     keys = atlas_wants()
+    english = api_english(r, A)
     albums = {}
     for aid in sorted(used):
         x = api_album(r, aid)
@@ -3237,6 +3314,7 @@ def api_state():
         "atlasReachable": keys is not None,
         "inbox": inbox.summary(),
         "moods": mood_status(),
+        "english": english,
     }
 
 
