@@ -34,8 +34,9 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
 - `scripts/`: `atlas.py`, `library_doctor.py`, `doctor_inbox.py`, `doctor_intake.py`, `atlas_beets.py` (the files this
   repo deploys), plus `rollback-<release>.sh`, `set-contact.sh`, `lyrics-check.sh`, `deepcrate-check.sh` and older
   scripts (credits, top songs, history import, animated covers).
-- `atlas/app6/`: the Atlas front end (built from `app/`). `atlas/data`, `covers`, `mb`, `lineage`: Atlas's build
-  output and caches. `atlas/settings.json` (ListenBrainz user, MusicBrainz contact), `atlas/wants.json` (wishlist).
+- `atlas/app6/`: the Atlas front end (built from `app/`). `atlas/lib.json`: the last build, as the rows the app
+  loads (0.6.24; before that a `data/` folder of some 2,000 files). `covers`, `mb`, `lineage`: Atlas's caches.
+  `atlas/settings.json` (ListenBrainz user, MusicBrainz contact), `atlas/wants.json` (wishlist).
   Secrets, never print them: `atlas/deepcrate.json`, `atlas/pg.txt`.
 - `library-doctor/`: Doctor's state (health, backlog, intake, ignore, lookups, history), `pylib-3.12/` (librosa,
   resampy, beautifulsoup4 for autobpm and lyrics), `backfill.json`.

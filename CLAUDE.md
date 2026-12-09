@@ -153,8 +153,12 @@ the normal way from then on.
   home shared lives in `wish.js` (quick add, a wanted cover) and `stats.js` (the calendar, the year's facts).
   Before adding a rule or a helper, look for the one that is already there; before keeping an old one "for now",
   ask whether anything still uses it. The 0.5 app at `/atlas/v5/` went the same day (v5off1: "Remove .5"), with
-  its connections graph and Deezer previews. Still stapled on: the nightly build writes the 0.5 app's files and
-  `build_lib` assembles the library from them, two stages where one would do (docs/history/lean1-NOTES.md).
+  its connections graph and Deezer previews. Its last leftovers went Dec 9 (onefile1, v5gone1: "Yes, clean up"): a
+  build used to write some 2,000 files into `atlas/data/` for the 0.5 pages and `build_lib` put the library back
+  together from them. Now `_build` hands its tables to `lib_rows`, which writes the rows `GET api/lib` sends into one
+  file, `atlas/lib.json`; `build_lib` adds the listens and each album's last play. Nothing is served from a data
+  folder, and a build no longer asks MusicBrainz for discographies or works out nearest sounds (both fed 0.5 pages
+  only). Need a new field in the app? Add it to `lib_rows`, not to a file of its own.
 - deepcrate's off switch (Joey, Dec 8). The switch at the top of the Wishlist page (`settings.json`
   `deepcrate_off`) stops everything going to deepcrate; one item's "I'll find it" (`hold` in `wants.json`) keeps
   that item his. Either way `dc_take_back` stops what deepcrate hasn't finished and drops its entry; a download
@@ -202,7 +206,7 @@ Live lyrics (live1, Dec 9; Joey: "an Apple Music-style live lyrics view in Atlas
 Animated covers (live2 and live3, Dec 9; Joey: "also intergrate live album covers", then "Album page too" and
   "whenever the cover is shown"). The build marks an album whose folder has an animated `cover.webp` (`live_cover`
   in `server/atlas.py` reads the WebP header's animation flag): column 17 of an album's row in `GET api/lib`, and
-  `atlas/live.json` ({album key: path}, beside `data/`, never inside it, because `data/` is served).
+  `atlas/live.json` ({album key: path}; like `lib.json` it sits in Atlas's folder, none of which is served as files).
   `GET live/<album key>.webp` passes that one file on in pieces: the path must be in live.json, be named cover.webp
   and sit under the music folder. The files are big (56 albums, 15 MB on average, 76 MB the largest), so Atlas also
   makes a small copy of each (`live_small`: 400 px and at most 12 frames a second, stepping down `LIVE_SMALL` until

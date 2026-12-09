@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.23"
+VERSION = "0.6.24"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -47,9 +47,9 @@ MB_BUDGET = int(os.environ.get("ATLAS_MB_BUDGET", "2000"))
 TMP = os.environ.get("ATLAS_TMP", "/tmp/atlas")
 
 APP6_DIR = os.path.join(HOME, "app6")
-DATA_DIR = os.path.join(HOME, "data")
+LIB_FILE = os.path.join(HOME, "lib.json")     # the last build, as the rows GET /api/lib sends (lib_rows)
 COVER_DIR = os.path.join(HOME, "covers")
-LIVE_FILE = os.path.join(HOME, "live.json")   # {album key: its animated cover's path}; kept out of data/, which is served
+LIVE_FILE = os.path.join(HOME, "live.json")   # {album key: its animated cover's path}
 LIVE_DIR = os.path.join(HOME, "live")         # a small copy of each animated cover (0.6.22; live_small_path)
 MB_DIR = os.path.join(HOME, "mb")
 MBS_DIR = os.path.join(HOME, "mbsearch")
@@ -119,8 +119,7 @@ REL_ROLES = {
 STATUS = {"state": "idle", "step": "", "started": None, "finished": None, "error": None, "version": VERSION}
 BUILD_LOCK = threading.Lock()
 LISTENS_LOCK = threading.Lock()
-DATA_LOCK = threading.Lock()
-STALE = set()   # image files replaced during a build, removed once the new data is live
+STALE = set()   # image files replaced during a build, removed once the new library is written
 
 
 # ---------------------------------------------------------------- helpers
@@ -250,17 +249,6 @@ def num(v, cast=float, default=0):
         return default
 
 
-def ymd(y, m, d):
-    y, m, d = num(y, int), num(m, int), num(d, int)
-    if not y:
-        return ""
-    if m and d:
-        return "%04d-%02d-%02d" % (y, m, d)
-    if m:
-        return "%04d-%02d" % (y, m)
-    return "%04d" % y
-
-
 def epoch_day(v):
     t = num(v)
     if not t:
@@ -286,19 +274,18 @@ def family_of(labels):
     return OTHER
 
 
-def write_json(base, rel, obj):
-    path = os.path.join(base, rel)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
-
-
 def load_json(path, default):
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return default
+
+
+def top_family(fams):
+    """The family most of an artist's songs are in, from a Counter of them. A tie goes to the lower family: the songs
+    are a set, so "whichever came first" changed an artist's colour from one build to the next."""
+    return min(fams, key=lambda f: (-fams[f], f)) if fams else OTHER
 
 
 def write_json_atomic(base, rel, obj):
@@ -425,25 +412,19 @@ def read_audiomuse():
     try:
         with psycopg.connect(host=PG_HOST, dbname=PG_DB, user=PG_USER, password=pw, connect_timeout=10) as con:
             rows = con.execute(
-                "select m.provider_track_id, s.tempo, s.energy, s.key, s.scale, s.mood_vector, s.other_features, e.embedding "
+                "select m.provider_track_id, s.mood_vector, e.embedding "
                 "from track_server_map m join score s on s.item_id = m.item_id "
                 "left join embedding e on e.item_id = m.item_id").fetchall()
     except Exception as e:
         log("audiomuse not reachable:", e)
         return {}
-    for pid, tempo, energy, key, scale, moods, feats, emb in rows:
+    for pid, moods, emb in rows:
         vec = None
         if emb:
             vec = np.frombuffer(bytes(emb), dtype="<f4")
             if not np.all(np.isfinite(vec)) or float(np.abs(vec).max()) > 1e6:
                 vec = np.frombuffer(bytes(emb), dtype=">f4")
-        out[pid] = {
-            "tempo": round(num(tempo), 1), "energy": round(num(energy), 4),
-            "key": ("%s %s" % (text(key), text(scale))).strip(),
-            "moods": [k for k, _ in sorted(parse_pairs(moods), key=lambda x: -x[1])[:5]],
-            "feats": {k: round(v, 3) for k, v in parse_pairs(feats)},
-            "vec": vec,
-        }
+        out[pid] = {"moods": [k for k, _ in sorted(parse_pairs(moods), key=lambda x: -x[1])[:5]], "vec": vec}
     log("audiomuse rows:", len(out))
     return out
 
@@ -747,15 +728,13 @@ def match_now():
 
 
 def library_artists():
-    """Albums per artist id in the library, from the build's index."""
-    f = os.path.join(DATA_DIR, "index.json")
+    """Albums per artist id in the library, from the last build."""
     try:
-        mt = os.path.getmtime(f)
+        mt = os.path.getmtime(LIB_FILE)
     except OSError:
         return {}
     if _lib_artists["mt"] != mt:
-        idx = load_json(f, {})
-        n = Counter(r[3] for r in idx.get("albums", []) if r[3])
+        n = Counter(r[3] for r in load_json(LIB_FILE, {}).get("albums", []) if r[3])
         _lib_artists.update(mt=mt, n=dict(n))
     return _lib_artists["n"]
 
@@ -835,7 +814,7 @@ _lib_lock = threading.Lock()
 
 def lib_key():
     out = []
-    for f in (os.path.join(DATA_DIR, "home.json"), LISTENS_FILE, MATCH_FILE):
+    for f in (LIB_FILE, LISTENS_FILE, MATCH_FILE):
         try:
             out.append(os.path.getmtime(f))
         except OSError:
@@ -850,43 +829,37 @@ def day_ts(d):
         return 0
 
 
-def build_lib():
-    """The new app's library, from the build files on disk. Columns are documented in the app's real.js."""
-    idx = load_json(os.path.join(DATA_DIR, "index.json"), None)
-    home = load_json(os.path.join(DATA_DIR, "home.json"), {})
-    if not idx:
-        return None
+def lib_rows(albums, tracks, artists, people, wish, points, analyzed=0):
+    """What a build knows, as the rows GET /api/lib sends (their columns are documented in the app's real.js): the
+    albums newest first, each album's songs in order, the artists and the people by how many songs they have. It is
+    written to lib.json, and build_lib adds what changes between builds. The arguments are _build's own tables."""
     pos = {}
-    mp = load_json(os.path.join(DATA_DIR, "map.json"), {}) if home.get("map") else {}
-    if mp.get("ids"):
-        xyz = mp["xyz"]
-        pts = [(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]) for i in range(len(mp["ids"]))]
+    if points:
+        pts = list(points.values())
         c = [sum(p[d] for p in pts) / len(pts) for d in range(3)]
         dist = sorted(math.sqrt(sum((p[d] - c[d]) ** 2 for d in range(3))) for p in pts)
-        k = 0.85 / (dist[int(len(dist) * 0.95)] or 1)
-        for key, p in zip(mp["ids"], pts):
-            pos[key] = [round((p[d] - c[d]) * k, 4) for d in range(3)]
-    albums, tracks, tix = [], [], {}
-    pacc = {}
-    own = defaultdict(list)
-    dis = {}
-    for row in idx["albums"]:
-        key, title, artist, aid = row[0], row[1], row[2], row[3]
-        a = load_json(os.path.join(DATA_DIR, "album", key + ".json"), None)
-        if not a:
-            continue
-        for t in a.get("tracks") or []:
-            tar = t["ar"][0][0] if t.get("ar") else aid
-            tix[t["k"]] = len(tracks)
-            tracks.append([t["k"], t.get("t") or "", key, None if tar == aid else tar,
-                           None if (t.get("artist") or artist) == artist else t.get("artist"),
-                           t.get("n") or 0, round(t.get("len") or 0), t.get("plays") or 0, t.get("bpm") or 0,
-                           t.get("d") or 1, pos.get(t["k"]), t.get("en") or ""])
+        scale = 0.85 / (dist[int(len(dist) * 0.95)] or 1)
+        pos = {k: [round((p[d] - c[d]) * scale, 4) for d in range(3)] for k, p in points.items()}
+    arows, more, trows, pacc, own = [], [], [], {}, defaultdict(list)
+    for a in sorted(albums.values(), key=lambda a: -a["addedTs"]):
+        key, aid = a["key"], a["artists"][0][0] if a["artists"] else None
+        ts = sorted((tracks[k] for k in a["tracks"]), key=lambda t: (t["disc"], t["no"], t["title"]))
+        crowd = defaultdict(lambda: {"roles": Counter(), "tracks": set()})
+        for t in ts:
+            for pid, name, role, _ in t["credits"]:
+                crowd[pid]["name"] = name
+                crowd[pid]["roles"][role] += 1
+                crowd[pid]["tracks"].add(t["key"])
+            tar = t["artists"][0][0] if t["artists"] else aid
+            trows.append([t["key"], t["title"] or "", key, None if tar == aid else tar,
+                          None if (t["artist"] or a["artist"]) == a["artist"] else t["artist"],
+                          t["no"] or 0, round(t["len"] or 0), t["plays"] or 0, t["bpm"] or 0, t["disc"] or 1,
+                          pos.get(t["key"]), t["en"] or ""])
         credits = []
-        for p in a.get("people") or []:
-            pid, name, roles, n = p[0], p[1], p[2] or ["Credit"], p[3] or 0
+        for pid, v in sorted(crowd.items(), key=lambda kv: (-len(kv[1]["tracks"]), kv[1]["name"])):
+            roles, n = [r for r, _ in v["roles"].most_common()], len(v["tracks"])
             if len(credits) < 12:
-                credits.append([name, roles[0], pid])
+                credits.append([v["name"], roles[0], pid])
             x = pacc.setdefault(pid, {"roles": Counter(), "albums": [], "tracks": 0, "artists": Counter()})
             for r in roles:
                 x["roles"][r] += n
@@ -895,20 +868,50 @@ def build_lib():
             if aid:
                 x["artists"][aid] += n
         own[aid].append(key)
-        dis[key] = (a.get("dis") or "", a.get("en") or "", 1 if a.get("live") else 0)
-        albums.append([key, title, artist, aid, a.get("year") or 0, a.get("fam", 8), day_ts(a.get("added")),
-                       a.get("fmt") or "", a.get("cover"), a.get("mb") or "", credits, a.get("accent") or "",
-                       a.get("type") or "", a.get("nd") or ""])
-    artist_ids = {r[0] for r in idx["artists"]}
-    artists = [[r[0], r[1], r[4], r[2], r[6], r[5], own.get(r[0], []), r[7] if len(r) > 7 else ""]
-               for r in idx["artists"]]                     # 0.6.16: then the English name
-    people = []
-    for r in idx["people"]:
-        x = pacc.get(r[0])
-        if not x:
-            continue
-        people.append([r[0], r[1], dict(x["roles"]), x["albums"], x["tracks"], dict(x["artists"]),
-                       r[0] if r[0] in artist_ids else None, r[2], r[3], r[7]])
+        fmts = Counter(t["fmt"] for t in ts if t["fmt"])
+        arows.append([key, a["title"], a["artist"], aid, a["year"] or 0, a["fam"], day_ts(a["added"]),
+                      fmts.most_common(1)[0][0] if fmts else "", a["cover"], a["mb"] or "", credits, a["accent"] or "",
+                      a["type"] or "", a["nd"] or ""])
+        more.append([a["dis"] or "", a["en"] or "", 1 if a["live"] else 0])
+    alist = []
+    for ar in artists.values():
+        if ar["tracks"] or ar["albums"]:
+            mine = sorted(ar["albums"], key=lambda k: (albums[k]["year"] or 9999, albums[k]["title"]))
+            alist.append([ar["id"], ar["name"], ar["fam"], len(ar["tracks"]), ar["plays"],
+                          ar.get("photo") or next((albums[k]["cover"] for k in mine if albums[k]["cover"]), None),
+                          own.get(ar["id"], []), ar.get("en") or ""])
+    alist.sort(key=lambda r: (-r[3], r[1].lower()))
+    artist_ids = {r[0] for r in alist}
+    plist = []
+    for p in sorted(people.values(), key=lambda p: (-len(p["tracks"]), p["name"].lower())):
+        x = pacc.get(p["id"])
+        if x:
+            top = p["roles"].most_common(1)[0][0]
+            plist.append([p["id"], p["name"], dict(x["roles"]), x["albums"], x["tracks"], dict(x["artists"]),
+                          p["id"] if p["id"] in artist_ids else None, top, ROLE_FAMILY.get(top, "production"),
+                          p.get("photo")])
+    missing = [[s["rank"], w["name"], s["title"], s["album"] or "", w.get("artistId")]
+               for w in sorted(wish, key=lambda w: (-sum(1 for s in w["songs"] if not s["owned"]), w["name"].lower()))
+               for s in w["songs"] if not s["owned"]]
+    missing.sort(key=lambda x: (x[0], x[1].lower()))
+    return {"generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "counts": {"albums": len(albums), "tracks": len(tracks),
+                       "hours": round(sum(t["len"] for t in tracks.values()) / 3600, 1), "artists": len(alist),
+                       "people": len(people), "missing": len(missing), "analyzed": analyzed,
+                       "plays": sum(t["plays"] for t in tracks.values())},
+            "map": bool(pos), "families": [[n, col] for n, col, _ in FAMILIES],
+            "albums": arows, "more": more, "tracks": trows, "artists": alist, "people": plist,
+            "topMissing": missing[:400]}
+
+
+def build_lib():
+    """The app's library (GET /api/lib): the last build's rows (lib.json) and what changes between builds, which is
+    the listens and, from them, each album's last play."""
+    snap = load_json(LIB_FILE, None)
+    if not snap:
+        return None
+    albums, tracks = snap["albums"], snap["tracks"]
+    tix = {t[0]: i for i, t in enumerate(tracks)}
     lis = {"ts": [], "ti": [], "to": [], "outside": []}
     user = settings().get("listenbrainz") or ""
     st = load_json(LISTENS_FILE, {}) if user else {}
@@ -929,17 +932,11 @@ def build_lib():
                 lis["ti"].append(-1)
                 lis["to"].append(oix[ok])
     last_played(albums, tracks, lis)
-    for row in albums:                  # 0.6.13: the disambiguation (beets' albumdisambig), after last played;
-        row.extend(dis.get(row[0], ("", "", 0)))   # 0.6.15: then the English name (albumversion); 0.6.21: then 1
-                                                   # when the album has an animated cover (GET live/<key>.webp)
-    wish = load_json(os.path.join(DATA_DIR, "wishlist.json"), {})
-    top = [[s["rank"], w["name"], s["title"], s.get("album") or "", w.get("artistId")]
-           for w in wish.get("artists", []) for s in w.get("songs", []) if not s.get("owned")]
-    top.sort(key=lambda x: (x[0], x[1].lower()))
-    return {"v": LIB_V, "now": int(time.time()), "user": user, "generated": home.get("generated"),
-            "counts": home.get("counts"), "map": bool(pos), "families": idx.get("families"),
-            "albums": albums, "tracks": tracks, "artists": artists, "people": people, "listens": lis,
-            "topMissing": top[:400]}
+    for row, m in zip(albums, snap["more"]):    # after last played: the disambiguation (0.6.13), the English name
+        row.extend(m)                           # (0.6.15), and 1 when the album has an animated cover (0.6.21)
+    return {"v": LIB_V, "now": int(time.time()), "user": user, "generated": snap["generated"], "counts": snap["counts"],
+            "map": snap["map"], "families": snap["families"], "albums": albums, "tracks": tracks,
+            "artists": snap["artists"], "people": snap["people"], "listens": lis, "topMissing": snap["topMissing"]}
 
 
 def last_played(albums, tracks, lis):
@@ -1209,15 +1206,10 @@ def fetch_photos(people, artists, tracks, cache, budget):
         wp = (ar.get("wish") or {}).get("picture")
         e = hit(ar.get("mb") or "") or hit("dz:" + ar["id"])
         ar["photo"] = wp or (e and e["f"]) or None
-        ar["photoBy"] = {"src": "Deezer"} if wp else ({"src": e["src"], "url": e.get("url", "")} if e else None)
     for p in people.values():
         ar = artists.get(p["id"])
         e = hit(p["mb"]) if p["mb"] else None
-        if ar and ar.get("photo"):
-            p["photo"], p["photoBy"] = ar["photo"], ar["photoBy"]
-        else:
-            p["photo"] = e["f"] if e else None
-            p["photoBy"] = {"src": e["src"], "url": e.get("url", "")} if e else None
+        p["photo"] = ar["photo"] if ar and ar.get("photo") else (e["f"] if e else None)
     try:
         with open(PHOTO_FILE + ".tmp", "w", encoding="utf-8") as f:
             json.dump(store, f)
@@ -1230,63 +1222,12 @@ def fetch_photos(people, artists, tracks, cache, budget):
 
 # ---------------------------------------------------------------- discographies
 
-MB_RG_URL = "https://musicbrainz.org/ws/2/release-group?artist=%s&limit=100&offset=%d&fmt=json"
-LANES = {"album": "album", "ep": "ep", "single": "single"}
-
-
-def mb_release_groups(mbid, budget):
-    """Every release group MusicBrainz lists for an artist (up to 300), cached like the rest."""
-    groups, off, total = [], 0, 1
-    while off < min(total, 300):
-        d = mb_cached(MB_RG_URL % (mbid, off), os.path.join(MB_DIR, "rg-%s-%d.json" % (mbid, off)), budget)
-        if not d or d.get("error"):
-            break
-        groups += d.get("release-groups") or []
-        total = int(d.get("release-group-count") or 0)
-        off += 100
-    return groups
-
-
 def norm_title(s):
     """A title without the remaster / deluxe / feat. dressing, for matching."""
     s = re.sub(r"\s*[\(\[][^\)\]]*\b(remaster(ed)?|feat\.?|ft\.?|featuring|version|mono|stereo|bonus|deluxe|edition|"
                r"expanded|anniversary|edit)\b[^\)\]]*[\)\]]", "", text(s), flags=re.I)
     s = re.sub(r"\s+-\s+[^-]*\b(remaster(ed)?|version|mono|stereo|edit|live)\b.*$", "", s, flags=re.I)
     return fold(s)
-
-
-def discography(ar, albums, budget):
-    """Releases by year in three lanes. Owned ones carry their album key; the rest link to MusicBrainz."""
-    own = [albums[k] for k in ar["albums"]]
-    by_rg, by_title = {}, {}
-    for a in own:
-        rg = text(a["_raw"].get("mb_releasegroupid")).lower()
-        if rg:
-            by_rg[rg] = a["key"]
-        by_title.setdefault(norm_title(a["title"]), a["key"])
-    items, used = [], set()
-    groups = mb_release_groups(ar["mb"], budget) if is_uuid(ar.get("mb")) else []
-    for g in groups:
-        lane = LANES.get(text(g.get("primary-type")).lower())
-        key = by_rg.get(g.get("id")) or by_title.get(norm_title(g.get("title")))
-        if key in used:
-            key = None
-        if not lane or (g.get("secondary-types") and not key):
-            continue
-        year = num(text(g.get("first-release-date"))[:4], int)
-        if not year and not key:
-            continue
-        if key:
-            used.add(key)
-            year = year or albums[key]["year"]
-        items.append([text(g.get("title")), year, lane, key, g.get("id"), albums[key]["cover"] if key else None])
-    for a in own:
-        if a["key"] in used or not a["year"]:
-            continue
-        t = a["type"].lower()
-        items.append([a["title"], a["year"], LANES.get(t, "album"), a["key"], None, a["cover"]])
-    items.sort(key=lambda x: (x[1] or 0, x[0].lower()))
-    return {"items": items, "src": "MusicBrainz" if groups else ""} if items else None
 
 
 # ---------------------------------------------------------------- listening history (ListenBrainz)
@@ -2467,55 +2408,8 @@ def library_match(tracks, albums, artists):
     return m
 
 
-def write_stats(dest, m=None):
-    """data/stats.json: every listen as (time, song), the songs as a small table, and how much of the library is played."""
-    user = settings().get("listenbrainz") or ""
-    st = load_json(LISTENS_FILE, {}) if user else {}
-    if st.get("user") != user:
-        st = {}
-    m = m or load_json(MATCH_FILE, {})
-    if not m:
-        return
-    T, Tix, A, Aix, TS, TI = [], {}, [], {}, [], []
-
-    def art(name, aid):
-        key = aid or "n:" + fold(name)
-        if key not in Aix:
-            Aix[key] = len(A)
-            A.append([name, aid])
-        return Aix[key]
-
-    played = set(m.get("played", []))
-    for ts, artist, title, release, rec in st.get("rows", []):
-        k = m["rec"].get(rec) if rec else None
-        k = k or m["at"].get(fold(artist) + "|" + norm_title(title))
-        if k and k in m["t"]:
-            played.add(k)
-            key = k
-        else:
-            key = "x:" + fold(artist) + "|" + norm_title(title)
-        if key not in Tix:
-            Tix[key] = len(T)
-            if k and k in m["t"]:
-                t = m["t"][k]
-                T.append([t[0], art(t[1], t[2]), t[3], t[4], t[5], 1])
-            else:
-                T.append([title, art(artist, None), -1, None, None, 0])
-        TS.append(ts)
-        TI.append(Tix[key])
-    album_played = Counter(m["t"][k][4] for k in played if k in m["t"] and m["t"][k][4])
-    unplayed = sorted((k for k in m.get("albums", {}) if not album_played.get(k)),
-                      key=lambda k: -(m["albums"][k][4] or 0))
-    write_json_atomic(dest, "stats.json", {
-        "user": user or None, "synced": st.get("synced"), "count": st.get("count", 0), "error": st.get("error"),
-        "tracks": T, "artists": A, "ts": TS, "ti": TI,
-        "lib": {"tracks": m.get("n", 0), "played": len(played), "albums": len(m.get("albums", {})),
-                "albumsPlayed": len(album_played), "unplayed": len(unplayed),
-                "unplayedTop": [[k] + m["albums"][k][:3] for k in unplayed[:12]]}})
-
-
 def refresh_listens():
-    """Every 30 minutes, and right after the username is saved: new listens in, stats.json rewritten."""
+    """Every 30 minutes, and right after the username is saved: new listens in."""
     user = settings().get("listenbrainz")
     if not user:
         return
@@ -2530,9 +2424,6 @@ def refresh_listens():
             with open(LISTENS_FILE + ".tmp", "w", encoding="utf-8") as f:
                 json.dump(st, f, ensure_ascii=False, separators=(",", ":"))
             os.replace(LISTENS_FILE + ".tmp", LISTENS_FILE)
-    with DATA_LOCK:
-        if os.path.isdir(DATA_DIR):
-            write_stats(DATA_DIR)
 
 
 def listens_loop():
@@ -2590,35 +2481,21 @@ def release_credits(data):
 
 
 def read_wishlist():
-    data = load_json(WISHLIST, None)
-    if not data:
-        return [], []
-    artists = data.get("artists") or []
+    """The wishlist file's artists: each one's name, picture and top songs (rank, title, album, owned or not)."""
+    artists = (load_json(WISHLIST, None) or {}).get("artists") or []
     if isinstance(artists, dict):
         artists = [dict(v, name=v.get("name") or k) for k, v in artists.items()]
-    out, check = [], []
+    out = []
     for a in artists:
         if not isinstance(a, dict):
             continue
-        name = a.get("name") or a.get("artist") or ""
         songs = a.get("songs") or a.get("top") or a.get("tracks") or next(
             (v for v in a.values() if isinstance(v, list) and v and isinstance(v[0], dict) and "title" in v[0]), [])
-        rows = []
-        for s in songs:
-            if not isinstance(s, dict):
-                continue
-            link = text(s.get("deezer_link") or s.get("link"))
-            m = re.search(r"/track/(\d+)", link)
-            rows.append({"rank": num(s.get("rank"), int), "title": text(s.get("title")), "album": text(s.get("album")),
-                         "owned": bool(s.get("owned")), "dz": m.group(1) if m else "", "link": link,
-                         "coverUrl": text(s.get("cover"))})
-        entry = {"name": name, "verified": a.get("verified", True), "dzId": a.get("deezer_id"),
-                 "dzName": a.get("deezer_name"), "pictureUrl": text(a.get("picture")),
-                 "owned": num(a.get("owned_count"), int), "missing": num(a.get("missing_count"), int), "songs": rows}
-        out.append(entry)
-        if a.get("verified") is False:
-            check.append(name)
-    return out, check
+        out.append({"name": a.get("name") or a.get("artist") or "", "pictureUrl": text(a.get("picture")),
+                    "songs": [{"rank": num(s.get("rank"), int), "title": text(s.get("title")),
+                               "album": text(s.get("album")), "owned": bool(s.get("owned"))}
+                              for s in songs if isinstance(s, dict)]})
+    return out
 
 
 # ---------------------------------------------------------------- images
@@ -2877,23 +2754,6 @@ def sound_layout(ids, vecs, prev):
     return {t: [round(float(a), 4) for a in Y[i]] for i, t in enumerate(ids)}
 
 
-def neighbours(ids, vecs, k=8):
-    import numpy as np
-    X = np.vstack(vecs).astype("float32")
-    X = X / np.maximum(np.linalg.norm(X, axis=1, keepdims=True), 1e-9)
-    out = {}
-    step = 1024
-    for s in range(0, len(ids), step):
-        sims = X[s:s + step] @ X.T
-        for r in range(sims.shape[0]):
-            sims[r, s + r] = -2
-        top = np.argpartition(-sims, min(k, len(ids) - 1), axis=1)[:, :k]
-        for r in range(top.shape[0]):
-            order = top[r][np.argsort(-sims[r, top[r]])]
-            out[ids[s + r]] = [ids[j] for j in order]
-    return out
-
-
 # ---------------------------------------------------------------- build
 
 def build():
@@ -2943,8 +2803,7 @@ def _build():
         mbid = text(mbid).lower() if is_uuid(mbid) else name_mbid.get(fold(name))
         aid = mbid or hid("x", fold(name))
         if aid not in artists:
-            artists[aid] = {"id": aid, "name": name, "mb": mbid or "", "albums": [], "appears": set(), "tracks": set(),
-                            "genres": Counter(), "people": Counter(), "plays": 0, "palb": defaultdict(set)}
+            artists[aid] = {"id": aid, "name": name, "mb": mbid or "", "albums": [], "tracks": set(), "plays": 0}
         return aid
 
     def refs(names, ids, name1, id1):
@@ -2967,17 +2826,12 @@ def _build():
         aa = refs(a.get("albumartists"), a.get("mb_albumartistids"), a.get("albumartist"), a.get("mb_albumartistid"))
         comp = bool(num(a.get("comp"), int)) or text(a.get("mb_albumartistid")) == VA_MBID
         year = num(a.get("original_year"), int) or num(a.get("year"), int)
-        if num(a.get("original_year"), int):
-            date = ymd(a.get("original_year"), a.get("original_month"), a.get("original_day"))
-        else:
-            date = ymd(a.get("year"), a.get("month"), a.get("day"))
         genres = multi(a.get("genres"), True)
         albums[key] = {
-            "key": key, "beets": aid, "title": text(a.get("album")) or "Unknown album",
-            "artist": text(a.get("albumartist")) or "Unknown artist", "artists": [] if comp else aa, "comp": comp,
-            "year": year, "date": date, "md": date[5:10] if len(date) == 10 else "",
-            "added": epoch_day(a.get("added")), "addedTs": num(a.get("added")),
-            "genres": genres, "label": text(a.get("label")), "mb": text(a.get("mb_albumid")).lower(),
+            "key": key, "title": text(a.get("album")) or "Unknown album",
+            "artist": text(a.get("albumartist")) or "Unknown artist", "artists": [] if comp else aa,
+            "year": year, "added": epoch_day(a.get("added")), "addedTs": num(a.get("added")),
+            "genres": genres, "mb": text(a.get("mb_albumid")).lower(),
             "type": text(a.get("albumtype")), "dis": text(a.get("albumdisambig")) or "", "tracks": [], "nd": "",
             "en": text(a.get("albumversion")) or "",       # 0.6.15: the English name (plugins/engtitles.py)
             "cover": None, "accent": None, "_raw": a,
@@ -3000,7 +2854,7 @@ def _build():
             "no": num(it.get("track"), int), "len": round(num(it.get("length")), 1), "bpm": num(it.get("bpm"), int),
             "genres": genres, "fmt": fmt, "mbrec": text(it.get("mb_trackid")).lower(),
             "mbtrk": text(it.get("mb_releasetrackid")).lower(), "path": text(it.get("path")),
-            "credits": [], "plays": 0, "last": "", "nd": "", "am": None, "en": text(it.get("subtitle")) or "",
+            "credits": [], "plays": 0, "moods": [], "en": text(it.get("subtitle")) or "",
             "names": {r: multi(it.get(f)) for r, f in (("Composer", "composers"), ("Lyricist", "lyricists"),
                                                          ("Arranger", "arrangers"), ("Remixer", "remixers"))},
         }
@@ -3022,10 +2876,8 @@ def _build():
         if not key:
             continue
         t = tracks[key]
-        t["nd"] = ndid
         nd_to_track[ndid] = key
-        c, last = nd["plays"].get(ndid, (0, ""))
-        t["plays"], t["last"] = c, last
+        t["plays"] = nd["plays"].get(ndid, (0, ""))[0]
         if t["album"] and nd_album and not albums[t["album"]]["nd"]:
             albums[t["album"]]["nd"] = nd_album
     log("navidrome matched", len(nd_to_track), "of", len(nd["media"]))
@@ -3039,7 +2891,7 @@ def _build():
         if not key:
             continue
         t = tracks[key]
-        t["am"] = {k: info[k] for k in ("tempo", "energy", "key", "moods", "feats")}
+        t["moods"] = info["moods"]
         if info["vec"] is not None and info["vec"].size:
             vec_ids.append(key)
             vecs.append(info["vec"])
@@ -3048,8 +2900,8 @@ def _build():
     # ---- genre family per track and album
     for t in tracks.values():
         fam = family_of(t["genres"])
-        if fam == OTHER and t["am"]:
-            fam = family_of(t["am"]["moods"][:2])
+        if fam == OTHER and t["moods"]:
+            fam = family_of(t["moods"][:2])
         t["fam"] = fam
     for a in albums.values():
         fams = Counter(tracks[k]["fam"] for k in a["tracks"])
@@ -3088,39 +2940,15 @@ def _build():
 
     # ---- people
     for t in tracks.values():
-        a = albums.get(t["album"]) if t["album"] else None
-        year = a["year"] if a else 0
-        pids = set()
-        for pid, name, role, detail in t["credits"]:
+        for pid, name, role, _ in t["credits"]:
             p = people.get(pid)
             if not p:
                 p = people[pid] = {"id": pid, "name": name, "mb": pid if is_uuid(pid) else "", "roles": Counter(),
-                                   "tracks": set(), "albums": set(), "artists": Counter(), "years": defaultdict(Counter),
-                                   "credits": defaultdict(list), "collab": Counter()}
+                                   "tracks": set()}
             p["roles"][role] += 1
             p["tracks"].add(t["key"])
-            if a:
-                p["albums"].add(a["key"])
-                p["credits"][a["key"]].append([t["key"], role, detail])
-            if year:
-                p["years"][year][ROLE_FAMILY.get(role, "production")] += 1
-            pids.add(pid)
-        for pid in pids:
-            p = people[pid]
-            for aid, _ in t["artists"]:
-                if aid != pid:
-                    p["artists"][aid] += 1
-            for q in pids:
-                if q != pid:
-                    p["collab"][q] += 1
-        for aid, _ in t["artists"]:
-            for pid in pids:
-                if pid != aid:
-                    artists[aid]["people"][pid] += 1
-                    if t["album"]:
-                        artists[aid]["palb"][pid].add(t["album"])
 
-    # ---- artists: albums, appearances, genres, plays
+    # ---- artists: albums, songs, plays
     for a in albums.values():
         for aid, _ in a["artists"]:
             artists[aid]["albums"].append(a["key"])
@@ -3129,10 +2957,6 @@ def _build():
             ar = artists[aid]
             ar["tracks"].add(t["key"])
             ar["plays"] += t["plays"]
-            for g in t["genres"][:3]:
-                ar["genres"][g] += 1
-            if t["album"] and t["album"] not in ar["albums"]:
-                ar["appears"].add(t["album"])
         if not t["artists"] and t["album"]:
             for aid, _ in albums[t["album"]]["artists"]:
                 artists[aid]["tracks"].add(t["key"])
@@ -3141,8 +2965,7 @@ def _build():
             for k in a["tracks"]:
                 artists[aid]["tracks"].add(k)
     for ar in artists.values():
-        fams = Counter(tracks[k]["fam"] for k in ar["tracks"])
-        ar["fam"] = fams.most_common(1)[0][0] if fams else OTHER
+        ar["fam"] = top_family(Counter(tracks[k]["fam"] for k in ar["tracks"]))
 
     # ---- covers and accent colours
     set_status(step="Covers")
@@ -3160,13 +2983,11 @@ def _build():
 
     # ---- wishlist
     set_status(step="Wishlist")
-    wish, check = read_wishlist()
+    wish = read_wishlist()
     by_fold = {fold(ar["name"]): ar["id"] for ar in artists.values()}
     for w in wish:
         w["artistId"] = by_fold.get(fold(w["name"]))
         w["picture"] = remote_thumb(w["pictureUrl"], cache, 600)
-        for s in w["songs"]:
-            s["cover"] = remote_thumb(s["coverUrl"], cache, 300) if not s["owned"] else None
         if w["artistId"]:
             artists[w["artistId"]]["wish"] = w
 
@@ -3177,28 +2998,15 @@ def _build():
         log("photos step failed\n" + traceback.format_exc())
         for x in list(people.values()) + list(artists.values()):
             x.setdefault("photo", None)
-            x.setdefault("photoBy", None)
 
-    # ---- discographies from MusicBrainz release groups
-    order = sorted((ar for ar in artists.values() if ar["albums"]), key=lambda ar: -len(ar["tracks"]))
-    for n, ar in enumerate(order):
-        if n % 5 == 0:
-            set_status(step="Discographies %d/%d" % (n, len(order)))
-        try:
-            ar["disco"] = discography(ar, albums, budget)
-        except Exception as e:
-            log("discography failed for", ar["name"], e)
-            ar["disco"] = None
-
-    # ---- sound map and nearest sounds
-    points, near = {}, {}
+    # ---- sound map
+    points = {}
     if len(vec_ids) >= 10:
         set_status(step="Sound map")
         try:
             prev = load_json(os.path.join(HOME, "layout.json"), {})
             points = sound_layout(vec_ids, vecs, prev)
-            write_json(HOME, "layout.json", points)
-            near = neighbours(vec_ids, vecs, k=24)
+            write_json_atomic(HOME, "layout.json", points)
         except Exception as e:
             log("sound map failed:", e)
             traceback.print_exc()
@@ -3211,263 +3019,14 @@ def _build():
         except Exception as e:
             log("listenbrainz sync failed:", e)
 
-    # ---- write everything into a fresh folder, then swap it in
-    set_status(step="Writing files")
-    out = DATA_DIR + ".new"
-    shutil.rmtree(out, ignore_errors=True)
-    os.makedirs(out)
-
-    def art_row(aid):
-        ar = artists[aid]
-        return [aid, ar["name"]]
-
-    def album_row(k):
-        a = albums[k]
-        return {"k": k, "t": a["title"], "ar": a["artist"], "aid": a["artists"][0][0] if a["artists"] else None,
-                "y": a["year"], "c": a["cover"], "x": a["accent"], "f": a["fam"]}
-
-    # album pages
-    for a in albums.values():
-        ts = sorted((tracks[k] for k in a["tracks"]), key=lambda t: (t["disc"], t["no"], t["title"]))
-        crowd = defaultdict(lambda: {"roles": Counter(), "tracks": set()})
-        rows = []
-        for t in ts:
-            for pid, name, role, detail in t["credits"]:
-                crowd[pid]["name"] = name
-                crowd[pid]["roles"][role] += 1
-                crowd[pid]["tracks"].add(t["key"])
-            nb = []
-            cand = near.get(t["key"], [])
-            cand = [k for k in cand if tracks[k]["album"] != t["album"]][:8] or cand[:8]
-            for k in cand:
-                o = tracks[k]
-                oa = albums.get(o["album"]) if o["album"] else None
-                nb.append({"t": o["title"], "ar": o["artist"], "k": o["album"], "c": oa["cover"] if oa else None, "tk": k})
-            rows.append({"k": t["key"], "d": t["disc"], "n": t["no"], "t": t["title"], "ar": t["artists"] or [],
-                         "artist": t["artist"], "len": t["len"], "bpm": t["bpm"], "plays": t["plays"],
-                         "fam": t["fam"], "am": t["am"], "cr": t["credits"], "near": nb, "nd": t["nd"], "en": t["en"]})
-        people_rows = sorted(([pid, v["name"], [r for r, _ in v["roles"].most_common()], len(v["tracks"])]
-                              for pid, v in crowd.items()), key=lambda r: (-r[3], r[1]))
-        fmts = Counter(t["fmt"] for t in ts if t["fmt"])
-        write_json(out, "album/%s.json" % a["key"], {
-            "key": a["key"], "title": a["title"], "artist": a["artist"], "artists": a["artists"], "comp": a["comp"],
-            "year": a["year"], "date": a["date"], "added": a["added"], "genres": a["genres"], "fam": a["fam"],
-            "label": a["label"], "mb": a["mb"], "type": a["type"], "dis": a["dis"], "en": a["en"], "cover": a["cover"],
-            "accent": a["accent"], "nd": a["nd"], "live": 1 if a["live"] else 0, "fmt": fmts.most_common(1)[0][0] if fmts else "",
-            "len": round(sum(t["len"] for t in ts)), "plays": sum(t["plays"] for t in ts),
-            "tracks": rows, "people": people_rows})
-
-    # artist pages
-    artist_list = []
-    for ar in artists.values():
-        if not ar["tracks"] and not ar["albums"]:
-            continue
-        own = sorted(ar["albums"], key=lambda k: (albums[k]["year"] or 9999, albums[k]["title"]))
-        appears = sorted(ar["appears"], key=lambda k: (albums[k]["year"] or 9999, albums[k]["title"]))
-        feats = defaultdict(list)
-        tempos, energies = [], []
-        for k in ar["tracks"]:
-            amx = tracks[k]["am"]
-            if amx:
-                for f, v in amx["feats"].items():
-                    feats[f].append(v)
-                if amx["tempo"]:
-                    tempos.append(amx["tempo"])
-                energies.append(amx["energy"])
-        wish_entry = ar.get("wish")
-        picture = ar.get("photo") or next((albums[k]["cover"] for k in own if albums[k]["cover"]), None)
-        ppl = []
-        for pid, c in ar["people"].most_common(30):
-            p = people.get(pid)
-            if p:
-                ppl.append([pid, p["name"], p["roles"].most_common(1)[0][0], c, sorted(ar["palb"].get(pid, ()))[:12],
-                            p.get("photo")])
-        write_json(out, "artist/%s.json" % ar["id"], {
-            "id": ar["id"], "name": ar["name"], "en": ar.get("en") or "", "mb": ar["mb"], "picture": picture,
-            "fam": ar["fam"],
-            "photo": ar.get("photo"), "photoBy": ar.get("photoBy"),
-            "tracks": len(ar["tracks"]), "plays": ar["plays"],
-            "genres": ar["genres"].most_common(8), "albums": [album_row(k) for k in own],
-            "appears": [album_row(k) for k in appears], "people": ppl, "disco": ar.get("disco"),
-            "feats": {f: round(sum(v) / len(v), 3) for f, v in feats.items() if v},
-            "tempo": round(sum(tempos) / len(tempos)) if tempos else 0,
-            "energy": round(sum(energies) / len(energies), 4) if energies else 0,
-            "wish": ({"verified": wish_entry["verified"], "owned": wish_entry["owned"],
-                      "songs": [{k: s[k] for k in ("rank", "title", "album", "owned", "dz", "link", "cover")}
-                                for s in wish_entry["songs"]]} if wish_entry else None)})
-        artist_list.append([ar["id"], ar["name"], len(ar["tracks"]), len(own), ar["fam"], picture, ar["plays"],
-                            ar.get("en") or ""])            # 0.6.16: the English name
-
-    # person pages
-    people_list = []
-    for p in people.values():
-        groups = []
-        for ak in sorted(p["credits"], key=lambda k: (albums[k]["year"] or 9999, albums[k]["title"])):
-            a = albums[ak]
-            items = [[tracks[tk]["title"], role, detail, tk] for tk, role, detail in p["credits"][ak]]
-            groups.append({"k": ak, "t": a["title"], "ar": a["artist"], "aid": a["artists"][0][0] if a["artists"] else None,
-                           "y": a["year"], "c": a["cover"], "x": a["accent"], "n": len(a["tracks"]), "items": items})
-        years = sorted(y for y in p["years"])
-        drift = []
-        for tk in sorted({tk for ak in p["credits"] for tk, _, _ in p["credits"][ak]},
-                         key=lambda tk: (albums[tracks[tk]["album"]]["year"] or 9999 if tracks[tk]["album"] else 9999,
-                                         tracks[tk]["album"] or "", tracks[tk]["disc"], tracks[tk]["no"])):
-            t = tracks[tk]
-            pt = points.get(tk)
-            if not pt:
-                continue
-            am = t["am"] or {}
-            f = am.get("feats") or {}
-            drift.append([round(pt[0], 3), round(pt[1], 3), round(pt[2], 3),
-                          albums[t["album"]]["year"] if t["album"] else 0,
-                          t["bpm"] or (int(round(am["tempo"])) if am.get("tempo") else 0), t["fam"],
-                          round(am.get("energy") or 0, 3), round(f.get("happy", 0), 3), round(f.get("sad", 0), 3),
-                          round(f.get("relaxed", 0), 3), tk])
-        collab = []
-        for q, c in p["collab"].most_common(24):
-            shared_albums = len(p["albums"] & people[q]["albums"])
-            collab.append([q, people[q]["name"], people[q]["roles"].most_common(1)[0][0], c, shared_albums,
-                           people[q].get("photo")])
-        write_json(out, "person/%s.json" % p["id"], {
-            "id": p["id"], "name": p["name"], "mb": p["mb"], "roles": p["roles"].most_common(),
-            "photo": p.get("photo"), "photoBy": p.get("photoBy"),
-            "tracks": len(p["tracks"]), "albums": len(p["albums"]), "years": [years[0], years[-1]] if years else [],
-            "byYear": [[y, dict(p["years"][y])] for y in years],
-            "artists": [[aid, artists[aid]["name"], c] for aid, c in p["artists"].most_common(40) if aid in artists],
-            "collab": collab, "credits": groups, "drift": drift})
-        top_role = p["roles"].most_common(1)[0][0]
-        people_list.append([p["id"], p["name"], top_role, ROLE_FAMILY.get(top_role, "production"),
-                            len(p["tracks"]), len(p["albums"]), [r for r, _ in p["roles"].most_common(4)],
-                            p.get("photo")])
-    people_list.sort(key=lambda r: (-r[4], r[1].lower()))
-    artist_list.sort(key=lambda r: (-r[2], r[1].lower()))
-
-    # wishlist page
-    wish_rows = []
-    for w in wish:
-        missing = [s for s in w["songs"] if not s["owned"]]
-        wish_rows.append({"name": w["name"], "artistId": w["artistId"], "verified": w["verified"],
-                          "picture": w["picture"], "owned": w["owned"], "missing": len(missing),
-                          "songs": [{k: s[k] for k in ("rank", "title", "album", "owned", "dz", "link", "cover")}
-                                    for s in w["songs"]]})
-    wish_rows.sort(key=lambda w: (-w["missing"], w["name"].lower()))
-    write_json(out, "wishlist.json", {"artists": wish_rows, "check": check})
-
-    # the index used by lists and search
-    album_index = []
-    for a in sorted(albums.values(), key=lambda a: -a["addedTs"]):
-        album_index.append([a["key"], a["title"], a["artist"], a["artists"][0][0] if a["artists"] else None, a["year"],
-                            a["cover"], a["md"], a["added"], a["fam"], a["accent"], len(a["tracks"])])
-    genre_count = Counter()
-    for t in tracks.values():
-        for g in t["genres"][:3]:
-            genre_count[g] += 1
-    write_json(out, "index.json", {
-        "albums": album_index, "artists": artist_list, "people": people_list,
-        "genres": [[g, c, family_of([g])] for g, c in genre_count.most_common(200)],
-        "families": [[n, col] for n, col, _ in FAMILIES]})
-
-    # sound map
-    if points:
-        keys = list(points)
-        art_ids, art_ix, gen_names, gen_ix = [], {}, [], {}
-
-        def ix(table, index, v):
-            if v not in index:
-                index[v] = len(table)
-                table.append(v)
-            return index[v]
-
-        today = datetime.now(timezone.utc).date()
-        aids, gens, lasts, years, bpms = [], [], [], [], []
-        for k in keys:
-            t = tracks[k]
-            a = albums.get(t["album"]) if t["album"] else None
-            who = [x[0] for x in t["artists"]] + [x[0] for x in (a["artists"] if a else [])]
-            aids.append(sorted({ix(art_ids, art_ix, w) for w in who}))
-            gens.append([ix(gen_names, gen_ix, g) for g in t["genres"][:3]])
-            days = -1
-            if t["last"]:
-                try:
-                    days = (today - datetime.strptime(t["last"], "%Y-%m-%d").date()).days
-                except ValueError:
-                    pass
-            lasts.append(days)
-            years.append(a["year"] if a else 0)
-            bpms.append(t["bpm"] or (int(round(t["am"]["tempo"])) if t["am"] and t["am"]["tempo"] else 0))
-        # wishlist ghosts: faint points at the centre of their artist's cluster
-        ghosts = []
-        for w in wish:
-            ai = art_ix.get(w["artistId"]) if w["artistId"] else None
-            if ai is None:
-                continue
-            mine = [points[k] for k, a in zip(keys, aids) if ai in a]
-            if not mine:
-                continue
-            cx, cy, cz = (sum(p[d] for p in mine) / len(mine) for d in range(3))
-            for j, sng in enumerate(s for s in w["songs"] if not s["owned"]):
-                h = int(hashlib.md5((w["name"] + sng["title"]).encode()).hexdigest(), 16)
-                ang, el, rad = (h % 628) / 100.0, ((h >> 10) % 314) / 100.0 - 1.57, 0.035 + ((h >> 20) % 50) / 1000.0
-                ghosts.append([round(cx + rad * math.cos(el) * math.cos(ang), 3), round(cy + rad * math.sin(el), 3),
-                               round(cz + rad * math.cos(el) * math.sin(ang), 3), sng["title"], w["name"], w["artistId"],
-                               sng["dz"], sng["rank"], sng["cover"]])
-        step = max(1, len(keys) // 2500)
-        write_json(out, "cloud.json", {"p": [[round(v, 3) for v in points[k]] + [tracks[k]["fam"]] for k in keys[::step]]})
-        write_json(out, "map.json", {
-            "ghosts": ghosts,
-            "ids": keys, "xyz": [v for k in keys for v in points[k]], "fam": [tracks[k]["fam"] for k in keys],
-            "plays": [tracks[k]["plays"] for k in keys], "album": [tracks[k]["album"] for k in keys],
-            "title": [tracks[k]["title"] for k in keys], "artist": [tracks[k]["artist"] for k in keys],
-            "year": years, "bpm": bpms, "last": lasts, "aids": aids, "artists": art_ids, "gen": gens, "genres": gen_names})
-
-    # home
-    n_tracks = len(tracks)
-    pct = lambda n: round(100.0 * n / n_tracks, 1) if n_tracks else 0
-    missing_songs = []
-    for w in wish:
-        for s in w["songs"]:
-            if not s["owned"]:
-                missing_songs.append({"artist": w["name"], "artistId": w["artistId"], "title": s["title"],
-                                      "rank": s["rank"], "dz": s["dz"], "link": s["link"], "cover": s["cover"],
-                                      "owned": w["owned"]})
-    missing_songs.sort(key=lambda s: (s["rank"], -s["owned"]))
-    fam_count = Counter(t["fam"] for t in tracks.values())
-    write_json(out, "home.json", {
-        "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "version": VERSION,
-        "counts": {"albums": len(albums), "tracks": n_tracks,
-                   "hours": round(sum(t["len"] for t in tracks.values()) / 3600, 1),
-                   "artists": len(artist_list), "people": len(people), "missing": len(missing_songs),
-                   "analyzed": len(vec_ids), "plays": sum(t["plays"] for t in tracks.values())},
-        "recent": [album_row(r[0]) for r in album_index[:18]],
-        "people": [[r[0], r[1], r[2], r[4], r[7]] for r in people_list[:18]],
-        "families": [[FAMILIES[i][0], FAMILIES[i][1], fam_count.get(i, 0)] for i in range(len(FAMILIES))],
-        "genres": [[g, c, family_of([g])] for g, c in genre_count.most_common(12)],
-        "wishlist": missing_songs[:10],
-        "health": {
-            "credits": pct(sum(1 for t in tracks.values() if t["credits"])),
-            "bpm": pct(sum(1 for t in tracks.values() if t["bpm"])),
-            "genres": pct(sum(1 for t in tracks.values() if t["genres"])),
-            "analyzed": pct(len(vec_ids)),
-            "covers": round(100.0 * sum(1 for a in albums.values() if a["cover"]) / len(albums), 1) if albums else 0,
-            "navidrome": pct(len(nd_to_track)),
-        },
-        "map": bool(points)})
-
-    # listening stats
+    # ---- the library the app loads, and how to recognise a listen as one of its songs
+    set_status(step="Writing the library")
     match = library_match(tracks, albums, artists)
     with open(MATCH_FILE + ".tmp", "w", encoding="utf-8") as f:
         json.dump(match, f, ensure_ascii=False, separators=(",", ":"))
     os.replace(MATCH_FILE + ".tmp", MATCH_FILE)
-    with LISTENS_LOCK:
-        write_stats(out, match)
-
-    old = DATA_DIR + ".old"
-    with DATA_LOCK:
-        shutil.rmtree(old, ignore_errors=True)
-        if os.path.exists(DATA_DIR):
-            os.rename(DATA_DIR, old)
-        os.rename(out, DATA_DIR)
-    shutil.rmtree(old, ignore_errors=True)
+    rows = lib_rows(albums, tracks, artists, people, wish, points, len(vec_ids))
+    write_json_atomic(HOME, os.path.basename(LIB_FILE), rows)
     write_json_atomic(HOME, os.path.basename(LIVE_FILE), live)
     threading.Thread(target=make_live_small, daemon=True).start()
     for f in list(STALE):
@@ -3480,8 +3039,7 @@ def _build():
     with open(CACHE_FILE + ".tmp", "w") as f:
         json.dump(cache, f)
     os.replace(CACHE_FILE + ".tmp", CACHE_FILE)
-    set_status(counts={"albums": len(albums), "tracks": n_tracks, "artists": len(artist_list),
-                       "people": len(people), "analyzed": len(vec_ids)})
+    set_status(counts={k: rows["counts"][k] for k in ("albums", "tracks", "artists", "people", "analyzed")})
 
 
 # ---------------------------------------------------------------- web
@@ -3628,8 +3186,6 @@ class Handler(BaseHTTPRequestHandler):
                 if code == 304:
                     return self.not_modified(extra)
                 return self.send(code, body, cache="no-cache", extra=extra)
-            if path.startswith("/data/"):
-                return self.file(DATA_DIR, path[6:], "no-cache")
             if path.startswith("/covers/"):
                 return self.file(COVER_DIR, path[8:], "public, max-age=604800")
             if path.startswith("/live/"):
@@ -3802,7 +3358,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(200, json.dumps({"ok": True, "count": count}))
 
 def scheduler():
-    if not os.path.exists(os.path.join(DATA_DIR, "home.json")):
+    if not os.path.exists(LIB_FILE):
         build()
     while True:
         hh, mm = (int(x) for x in BUILD_AT_UTC.split(":"))

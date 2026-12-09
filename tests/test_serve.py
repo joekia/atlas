@@ -1,4 +1,4 @@
-"""How Atlas serves the app (server/atlas.py: build_lib, api_lib, last_played, Handler.file,
+"""How Atlas serves the app (server/atlas.py: lib_rows, build_lib, api_lib, last_played, Handler.file,
 Handler.missing).
 
   python3 tests/test_serve.py
@@ -17,6 +17,7 @@ import shutil
 import sys
 import tempfile
 import threading
+from collections import Counter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.mkdtemp(prefix="atlas-serve-test-")
@@ -48,25 +49,82 @@ lis = {"ts": [100, 200, 300, 400], "ti": [0, 1, -1, 2], "to": [-1, -1, 0, -1], "
 atlas.last_played(albums, tracks, lis)
 check("each album gets its latest listen", [r[-1] for r in albums] == [400, 200, 0], albums)
 
+print("One build, one file (0.6.24)")
+
+
+def album(key, title, added, tracks=(), **more):
+    return dict({"key": key, "title": title, "artist": "Weezer", "artists": [("ar1", "Weezer")], "year": 1994, "fam": 0,
+                 "added": "2026-01-%02d" % added, "addedTs": 86400.0 * added, "tracks": list(tracks), "cover": key + ".webp",
+                 "mb": "", "accent": "#123456", "type": "album", "nd": "", "dis": "", "en": "", "live": ""}, **more)
+
+
+def song(key, title, no, **more):
+    return dict({"key": key, "title": title, "artist": "Weezer", "artists": [("ar1", "Weezer")], "disc": 1, "no": no,
+                 "len": 200.4, "plays": 0, "bpm": 0, "fmt": "FLAC 16/44.1", "credits": [], "en": ""}, **more)
+
+
+def snapshot(albums, tracks, artists, people=(), wish=(), points=None):
+    """Write lib.json as a build would, from made-up build tables, and return what GET /api/lib is made from."""
+    rows = atlas.lib_rows({a["key"]: a for a in albums}, {t["key"]: t for t in tracks}, {a["id"]: a for a in artists},
+                          {p["id"]: p for p in people}, list(wish), points or {})
+    json.dump(rows, open(atlas.LIB_FILE, "w"))
+    return atlas.build_lib()
+
+
+check("no build yet: no library", atlas.build_lib() is None)
+RIC = "22222222-2222-4222-8222-222222222222"
+WEEZER = {"id": "ar1", "name": "Weezer", "fam": 0, "tracks": {"t1", "t2", "t3"}, "albums": ["a1", "a2"], "plays": 7}
+GUEST = {"id": "ar2", "name": "Guest", "fam": 3, "tracks": {"t3"}, "albums": [], "plays": 0, "photo": "guest.webp"}
+NOBODY = {"id": "ar3", "name": "Nobody", "fam": 0, "tracks": set(), "albums": [], "plays": 0}
+ALBUMS = [album("a1", "Weezer", 1, ["t3"], dis="blue album"),
+          album("a2", "Pinkerton", 2, ["t2", "t1"], year=1996, en="The Servile")]
+SONGS = [song("t1", "醜", 1, en="Grisly Me", plays=5, credits=[[RIC, "Ric Ocasek", "Producer", ""], ["p2", "Bob", "Engineer", ""]]),
+         song("t2", "Intro", 2, plays=2, credits=[[RIC, "Ric Ocasek", "Producer", ""], [RIC, "Ric Ocasek", "Mixer", ""]]),
+         song("t3", "Guest Spot", 1, artist="Weezer feat. Guest", artists=[("ar2", "Guest")], fmt="MP3")]
+PEOPLE = [{"id": RIC, "name": "Ric Ocasek", "roles": Counter({"Producer": 2, "Mixer": 1}), "tracks": {"t1", "t2"}, "photo": "ric.webp"},
+          {"id": "p2", "name": "Bob", "roles": Counter({"Engineer": 1}), "tracks": {"t1"}}]
+WISH = [{"name": "Weezer", "artistId": "ar1", "songs": [{"rank": 2, "title": "Buddy Holly", "album": "Weezer", "owned": True},
+                                                        {"rank": 3, "title": "Island in the Sun", "album": "", "owned": False}]},
+        {"name": "Ozma", "artistId": None, "songs": [{"rank": 1, "title": "Domino Effect", "album": "Rock and Roll Part Three", "owned": False}]}]
+built = snapshot(ALBUMS, SONGS, [NOBODY, GUEST, WEEZER], PEOPLE, WISH, {"t1": [1.0, 0.0, 0.0], "t2": [-1.0, 0.0, 0.0]})
+check("albums newest first, their songs in track order", [r[0] for r in built["albums"]] == ["a2", "a1"]
+      and [r[0] for r in built["tracks"]] == ["t1", "t2", "t3"], (built["albums"], built["tracks"]))
+check("an album row: title, artist, year, family, the day it was added, format, cover, credits, accent",
+      built["albums"][0][:14] == ["a2", "Pinkerton", "Weezer", "ar1", 1996, 0, 1767312000, "FLAC 16/44.1", "a2.webp", "",
+                                  [["Ric Ocasek", "Producer", RIC], ["Bob", "Engineer", "p2"]], "#123456", "album", ""], built["albums"][0])
+check("a song row: its own artist only when it isn't the album's, seconds rounded, plays, where it sits on the sound map",
+      built["tracks"][0] == ["t1", "醜", "a2", None, None, 1, 200, 5, 0, 1, [0.85, 0.0, 0.0], "Grisly Me"]
+      and built["tracks"][2][2:5] == ["a1", "ar2", "Weezer feat. Guest"] and built["tracks"][2][10] is None, built["tracks"])
+check("artists by how many songs, with their albums; one with no songs is left out; a photo beats a cover",
+      built["artists"] == [["ar1", "Weezer", 0, 3, 7, "a1.webp", ["a2", "a1"], ""], ["ar2", "Guest", 3, 1, 0, "guest.webp", [], ""]],
+      built["artists"])
+check("people by how many songs: roles and songs per album, the artists they worked with, their main role",
+      built["people"] == [[RIC, "Ric Ocasek", {"Producer": 2, "Mixer": 2}, ["a2"], 2, {"ar1": 2}, None, "Producer",
+                           atlas.ROLE_FAMILY.get("Producer", "production"), "ric.webp"],
+                          ["p2", "Bob", {"Engineer": 1}, ["a2"], 1, {"ar1": 1}, None, "Engineer",
+                           atlas.ROLE_FAMILY.get("Engineer", "production"), None]], built["people"])
+check("the songs you're missing, best ranked first", built["topMissing"] == [[1, "Ozma", "Domino Effect", "Rock and Roll Part Three", None],
+                                                                            [3, "Weezer", "Island in the Sun", "", "ar1"]], built["topMissing"])
+check("the counts and the sound map's flag", built["counts"] == {"albums": 2, "tracks": 3, "hours": 0.2, "artists": 2, "people": 2,
+                                                                  "missing": 2, "analyzed": 0, "plays": 7}
+      and built["map"] is True and built["v"] == atlas.LIB_V and len(built["families"]) == len(atlas.FAMILIES), built["counts"])
+check("the build leaves one file and no data folder", sorted(os.listdir(HOME)) == ["app6", "lib.json"], os.listdir(HOME))
+check("an artist's family is the one most of their songs are in", atlas.top_family(Counter([6, 2, 6, 0])) == 6
+      and atlas.top_family(Counter()) == atlas.OTHER)
+check("a tie goes to the lower family, whatever order the songs come in",
+      atlas.top_family(Counter([6, 5, 6, 5])) == 5 and atlas.top_family(Counter([5, 6, 5, 6])) == 5)
+
 print("The disambiguation, per album (0.6.13)")
-os.makedirs(os.path.join(atlas.DATA_DIR, "album"), exist_ok=True)
-json.dump({"albums": [["a1", "Weezer", "Weezer", "ar1"], ["a2", "Pinkerton", "Weezer", "ar1"]],
-           "artists": [["ar1", "Weezer", 0, 0, 1, None, 0]], "people": [], "families": []},
-          open(os.path.join(atlas.DATA_DIR, "index.json"), "w"))
-json.dump({}, open(os.path.join(atlas.DATA_DIR, "home.json"), "w"))
-json.dump({"key": "a1", "year": 1994, "dis": "blue album", "tracks": []}, open(os.path.join(atlas.DATA_DIR, "album", "a1.json"), "w"))
-json.dump({"key": "a2", "year": 1996, "en": "The Servile", "tracks": [
-    {"k": "t1", "t": "醜", "n": 1, "en": "Grisly Me"}, {"k": "t2", "t": "Intro", "n": 2}]},
-    open(os.path.join(atlas.DATA_DIR, "album", "a2.json"), "w"))
 built = atlas.build_lib()
 rows = {r[0]: r for r in built["albums"]}
 check("GET /api/lib: column 15 is the disambiguation, after last played",
       [len(r) for r in built["albums"]] == [18, 18] and rows["a1"][14] == 0 and rows["a1"][15] == "blue album" and rows["a2"][15] == "",
       built["albums"])
+check("asking twice doesn't grow the rows", [len(r) for r in atlas.build_lib()["albums"]] == [18, 18])
 print("English names (0.6.15)")
 trows = {r[0]: r for r in built["tracks"]}
 check("GET /api/lib: column 16 is the album's English name", rows["a2"][16] == "The Servile" and rows["a1"][16] == "", built["albums"])
-check("GET /api/lib: a song's English name is its column 11", [len(r) for r in built["tracks"]] == [12, 12]
+check("GET /api/lib: a song's English name is its column 11", [len(r) for r in built["tracks"]] == [12, 12, 12]
       and trows["t1"][11] == "Grisly Me" and trows["t2"][11] == "", built["tracks"])
 
 print("Animated covers (0.6.21)")
@@ -84,9 +142,8 @@ check("an animated cover.webp in the album's folder is its animated cover", atla
       and atlas.live_cover(os.path.join(MUSIC, "Weezer/Weezer/02 No One Else.flac")) == blue)
 check("a still cover.webp, a broken one, no cover and no songs are not",
       [atlas.live_cover(p) for p in ("Weezer/Pinkerton/01.flac", "Weezer/Maladroit/01.flac", "Weezer/Make Believe/01.flac", "")] == [""] * 4)
-json.dump({"key": "a1", "year": 1994, "dis": "blue album", "live": 1, "tracks": []}, open(os.path.join(atlas.DATA_DIR, "album", "a1.json"), "w"))
-check("GET /api/lib: and 1 for an album that has one", {r[0]: r[17] for r in atlas.build_lib()["albums"]} == {"a1": 1, "a2": 0})
-json.dump({"key": "a1", "year": 1994, "dis": "blue album", "tracks": []}, open(os.path.join(atlas.DATA_DIR, "album", "a1.json"), "w"))
+lit = snapshot([album("a1", "Weezer", 1, ["t3"], live=blue), ALBUMS[1]], SONGS, [WEEZER, GUEST])
+check("GET /api/lib: and 1 for an album that has one", {r[0]: r[17] for r in lit["albums"]} == {"a1": 1, "a2": 0}, lit["albums"])
 outside = os.path.join(TMP, "elsewhere")
 os.makedirs(outside)
 open(os.path.join(outside, "cover.webp"), "wb").write(MOVING)
@@ -149,10 +206,9 @@ except ImportError:
     print("  skipped: making a real small copy needs Pillow")
 
 print("Artists' English names (0.6.16)")
-check("GET /api/lib: an artist row from before 0.6.16 gets an empty English name", built["artists"][0][7:] == [""], built["artists"])
-json.dump({"albums": [["a1", "醜奴兒", "草東沒有派對", "ar1"]], "artists": [["ar1", "草東沒有派對", 0, 0, 1, None, 0, "No Party For Cao Dong"]],
-           "people": [], "families": []}, open(os.path.join(atlas.DATA_DIR, "index.json"), "w"))
-check("GET /api/lib: column 7 is the artist's English name", atlas.build_lib()["artists"][0][7] == "No Party For Cao Dong")
+check("GET /api/lib: an artist with no English name gets an empty one", built["artists"][0][7:] == [""], built["artists"])
+named = snapshot(ALBUMS, SONGS, [dict(WEEZER, name="草東沒有派對", en="No Party For Cao Dong")])
+check("GET /api/lib: column 7 is the artist's English name", named["artists"][0][7] == "No Party For Cao Dong", named["artists"])
 en = atlas.english_name
 check("a sort name is the English name of a foreign name", en("草東沒有派對", "No Party For Cao Dong") == "No Party For Cao Dong"
       and en("ミフメイ", "mifumei") == "mifumei")
@@ -270,8 +326,8 @@ check("no small copy for an album without an animated cover, or one whose cover 
 os.remove(small)
 code, hs, body = get("/atlas/live/a1.webp?s=1")
 check("a small copy that isn't made yet: 404, and the big cover is not sent in its place", code == 404 and b"no small copy yet" in body, (code, body))
-check("the list of animated covers is not in the folder Atlas serves", not atlas.LIVE_FILE.startswith(atlas.DATA_DIR + os.sep)
-      and get("/atlas/data/live.json")[0] == 404)
+check("Atlas's own files are not served: the old data folder's address, the library file, the list of animated covers",
+      [get(u)[0] for u in ("/atlas/data/index.json", "/atlas/data/live.json", "/atlas/lib.json", "/atlas/live.json")] == [404] * 4)
 code, h, body = get("/atlas/api/listens", {"Accept-Encoding": "gzip"})
 check("GET /api/listens through the server", code == 200 and "dt" in json.loads(gzip.decompress(body)))
 code, h, body = get("/atlas/api/audiomuse/clustering")
