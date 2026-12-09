@@ -360,8 +360,11 @@ def find(q, kind="album"):
     return atlas.api_mb_search({"q": [q], "kind": [kind]})
 
 
+os.makedirs(atlas.MBS_DIR, exist_ok=True)
+with open(os.path.join(atlas.MBS_DIR, atlas.hashlib.sha1(RG.encode("utf-8")).hexdigest() + ".json"), "w") as f:
+    f.write("[]")                               # what Atlas kept when the same text was only searched for as a name
 code, r = find(RG)
-check("an album's ID gives that album", code == 200 and [(x["mbid"], x["title"], x["artist"], x["year"], x["type"]) for x in r["results"]]
+check("an album's ID gives that album, whatever a name search for the same text kept", code == 200 and [(x["mbid"], x["title"], x["artist"], x["year"], x["type"]) for x in r["results"]]
       == [(RG, "AUGUST", "Lewis Del Mar", "2020", "album")], r)
 code, r = find(REL)
 check("a release's ID gives the album it is a pressing of", [(x["mbid"], x["title"], x["artist"]) for x in r["results"]] == [(RG, "AUGUST", "Lewis Del Mar")], r)

@@ -22,6 +22,13 @@ Server 0.6.19, app 0.6.38.
 - `app/js/wish.js`: `isId()`, `setMode()`. `app/js/api.js`: `search()` passes `is` along.
 - Tests: `tests/test_wishlist.py` ("A MusicBrainz ID in the quick add"), one check in `tests/test_lab.py`.
 
+## mbid2: the same ID still came back empty
+
+Checking mbid1 live, the ID from Joey's screenshot still gave nothing. Atlas keeps search answers for a week, and the
+"nothing" from when he first typed that ID (as a name search, before mbid1) was kept under the same key. mbid2
+(server 0.6.20) gives ID lookups their own key, so a kept name search can never answer for an ID.
+
 ## Undo
 
+    sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-mbid2.sh
     sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-mbid1.sh

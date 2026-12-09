@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.19"
+VERSION = "0.6.20"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -673,8 +673,10 @@ def mb_id_rows(ident, kind):
 def mb_search_raw(q, kind="album"):
     """Search results, kept 7 days in memory and on disk. Raises on a failed lookup."""
     norm = " ".join(q.lower().split())
-    key = hashlib.sha1((norm if kind == "album" else kind + "|" + norm).encode("utf-8")).hexdigest()
     ident = mb_id_in(q)
+    if ident:                                   # its own key: a name search for the same text may be kept as "nothing"
+        norm = "id|%s|%s|%s" % (kind, ident[0] or "", ident[1])
+    key = hashlib.sha1((norm if kind == "album" and not ident else kind + "|" + norm).encode("utf-8")).hexdigest()
 
     def fetch():
         if ident:
