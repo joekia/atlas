@@ -11,7 +11,6 @@ import calendar
 import gzip
 import hashlib
 import json
-import math
 import os
 import re
 import shutil
@@ -24,11 +23,12 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.24"
+VERSION = "0.6.25"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -47,7 +47,8 @@ MB_BUDGET = int(os.environ.get("ATLAS_MB_BUDGET", "2000"))
 TMP = os.environ.get("ATLAS_TMP", "/tmp/atlas")
 
 APP6_DIR = os.path.join(HOME, "app6")
-LIB_FILE = os.path.join(HOME, "lib.json")     # the last build, as the rows GET /api/lib sends (lib_rows)
+LIB_FILE = os.path.join(HOME, "lib.json")     # the last build, as the rows GET /api/lib sends (lib_rows), and "prints":
+                                              # the fingerprint (its crc32) each song on the sound map was placed by
 COVER_DIR = os.path.join(HOME, "covers")
 LIVE_FILE = os.path.join(HOME, "live.json")   # {album key: its animated cover's path}
 LIVE_DIR = os.path.join(HOME, "live")         # a small copy of each animated cover (0.6.22; live_small_path)
@@ -833,13 +834,6 @@ def lib_rows(albums, tracks, artists, people, wish, points, analyzed=0):
     """What a build knows, as the rows GET /api/lib sends (their columns are documented in the app's real.js): the
     albums newest first, each album's songs in order, the artists and the people by how many songs they have. It is
     written to lib.json, and build_lib adds what changes between builds. The arguments are _build's own tables."""
-    pos = {}
-    if points:
-        pts = list(points.values())
-        c = [sum(p[d] for p in pts) / len(pts) for d in range(3)]
-        dist = sorted(math.sqrt(sum((p[d] - c[d]) ** 2 for d in range(3))) for p in pts)
-        scale = 0.85 / (dist[int(len(dist) * 0.95)] or 1)
-        pos = {k: [round((p[d] - c[d]) * scale, 4) for d in range(3)] for k, p in points.items()}
     arows, more, trows, pacc, own = [], [], [], {}, defaultdict(list)
     for a in sorted(albums.values(), key=lambda a: -a["addedTs"]):
         key, aid = a["key"], a["artists"][0][0] if a["artists"] else None
@@ -854,7 +848,7 @@ def lib_rows(albums, tracks, artists, people, wish, points, analyzed=0):
             trows.append([t["key"], t["title"] or "", key, None if tar == aid else tar,
                           None if (t["artist"] or a["artist"]) == a["artist"] else t["artist"],
                           t["no"] or 0, round(t["len"] or 0), t["plays"] or 0, t["bpm"] or 0, t["disc"] or 1,
-                          pos.get(t["key"]), t["en"] or ""])
+                          points.get(t["key"]), t["en"] or ""])
         credits = []
         for pid, v in sorted(crowd.items(), key=lambda kv: (-len(kv[1]["tracks"]), kv[1]["name"])):
             roles, n = [r for r, _ in v["roles"].most_common()], len(v["tracks"])
@@ -899,7 +893,7 @@ def lib_rows(albums, tracks, artists, people, wish, points, analyzed=0):
                        "hours": round(sum(t["len"] for t in tracks.values()) / 3600, 1), "artists": len(alist),
                        "people": len(people), "missing": len(missing), "analyzed": analyzed,
                        "plays": sum(t["plays"] for t in tracks.values())},
-            "map": bool(pos), "families": [[n, col] for n, col, _ in FAMILIES],
+            "map": bool(points), "families": [[n, col] for n, col, _ in FAMILIES],
             "albums": arows, "more": more, "tracks": trows, "artists": alist, "people": plist,
             "topMissing": missing[:400]}
 
@@ -2715,43 +2709,61 @@ def make_live_small():
 
 # ---------------------------------------------------------------- layout
 
-def sound_layout(ids, vecs, prev):
-    """3D positions in [-1, 1] from AudioMuse fingerprints. Keeps last night's layout steady."""
+def sound_layout(ids, vecs, placed):
+    """Where each song sits on the sound map, as {song: [x, y, z]}: `placed` is where the songs sat after the last
+    build, `ids` and `vecs` the songs AudioMuse has a fingerprint for now. A song with a place keeps it, and a new one
+    goes among the five that sound most like it, so the map holds still from one build to the next. Only when the new
+    songs outnumber the placed ones (a new library, AudioMuse's first runs through it) is the map laid out again."""
+    new = [i for i, t in enumerate(ids) if t not in placed]
+    if not new:
+        return placed
     import numpy as np
     X = np.vstack(vecs).astype("float32")
     X = X / np.maximum(np.linalg.norm(X, axis=1, keepdims=True), 1e-9)
-    n = len(ids)
-    init = None
-    known = [i for i, t in enumerate(ids) if t in prev]
-    if prev and len(known) >= 0.6 * n:
-        P = np.zeros((n, 3), dtype="float32")
-        kidx = np.array(known)
-        P[kidx] = np.array([prev[ids[i]] for i in known], dtype="float32")
-        unknown = [i for i in range(n) if ids[i] not in prev]
-        if unknown:
-            sims = X[unknown] @ X[kidx].T
-            near = np.argsort(-sims, axis=1)[:, :5]
-            rng = np.random.default_rng(7)
-            P[unknown] = P[kidx[near]].mean(axis=1) + rng.normal(0, 0.02, (len(unknown), 3))
-        init = P
-    Y = None
+    if len(new) <= len(placed):
+        known = [i for i, t in enumerate(ids) if t in placed]
+        if len(known) < 5:
+            return placed       # too few to compare with: the new songs wait for a later build
+        near = np.argsort(-(X[new] @ X[known].T), axis=1)[:, :5]
+        Y = np.array([placed[ids[i]] for i in known], dtype="float32")[near].mean(axis=1)
+        Y = Y + np.random.default_rng(len(placed)).normal(0, 0.02, Y.shape)     # apart, when they share neighbours
+    elif len(ids) < 10:
+        return placed
+    else:
+        new = range(len(ids))
+        try:
+            import warnings
+            warnings.filterwarnings("ignore", module="umap")
+            warnings.filterwarnings("ignore", category=FutureWarning)
+            import umap
+            Y = umap.UMAP(n_components=3, n_neighbors=min(15, len(ids) - 1), min_dist=0.3, metric="cosine",
+                          random_state=42).fit_transform(X)
+        except Exception as e:
+            log("umap unavailable, using PCA:", e)
+            Xc = X - X.mean(axis=0)
+            Y = Xc @ np.linalg.svd(Xc, full_matrices=False)[2][:3].T
+        Y = Y - np.median(Y, axis=0)
+        Y = np.clip(Y / (np.percentile(np.abs(Y), 98) or 1.0), -1.25, 1.25)     # a stray island is pulled in
+        Y = Y - Y.mean(axis=0)
+        Y = Y * 0.85 / (np.percentile(np.linalg.norm(Y, axis=1), 95) or 1.0)    # 95 in 100 within 0.85 of the middle
+        placed = {}
+    return {**placed, **{ids[i]: [round(float(a), 4) for a in y] for i, y in zip(new, Y)}}
+
+
+def sound_map(last, tracks, ids, vecs):
+    """The sound map after this build, from the last build (lib.json): ({song: [x, y, z]}, {song: fingerprint}). A
+    song still in the library keeps its place while its fingerprint is the one it was placed by (beets hands a
+    removed song's number to the next one imported, so the same key can be another song), also on a night AudioMuse
+    can't be reached. The fingerprint is kept as its crc32."""
+    prints, was = {k: zlib.crc32(v.tobytes()) for k, v in zip(ids, vecs)}, last.get("prints", {})
+    points = {t[0]: t[10] for t in last.get("tracks", [])
+              if t[10] and t[0] in tracks and was.get(t[0]) in (None, prints.get(t[0], was.get(t[0])))}
     try:
-        import warnings
-        warnings.filterwarnings("ignore", module="umap")
-        warnings.filterwarnings("ignore", category=FutureWarning)
-        import umap
-        reducer = umap.UMAP(n_components=3, n_neighbors=min(15, n - 1), min_dist=0.3, metric="cosine",
-                            random_state=42, init=init if init is not None else "spectral")
-        Y = reducer.fit_transform(X)
+        points = sound_layout(ids, vecs, points)
     except Exception as e:
-        log("umap unavailable, using PCA:", e)
-        Xc = X - X.mean(axis=0)
-        _, _, vt = np.linalg.svd(Xc, full_matrices=False)
-        Y = Xc @ vt[:3].T
-    Y = Y - np.median(Y, axis=0)
-    scale = np.percentile(np.abs(Y), 98) or 1.0
-    Y = np.clip(Y / scale, -1.25, 1.25)
-    return {t: [round(float(a), 4) for a in Y[i]] for i, t in enumerate(ids)}
+        log("sound map failed:", e)
+        traceback.print_exc()
+    return points, {k: prints[k] if k in prints else was[k] for k in points if k in prints or k in was}
 
 
 # ---------------------------------------------------------------- build
@@ -2999,17 +3011,8 @@ def _build():
         for x in list(people.values()) + list(artists.values()):
             x.setdefault("photo", None)
 
-    # ---- sound map
-    points = {}
-    if len(vec_ids) >= 10:
-        set_status(step="Sound map")
-        try:
-            prev = load_json(os.path.join(HOME, "layout.json"), {})
-            points = sound_layout(vec_ids, vecs, prev)
-            write_json_atomic(HOME, "layout.json", points)
-        except Exception as e:
-            log("sound map failed:", e)
-            traceback.print_exc()
+    set_status(step="Sound map")
+    points, prints = sound_map(load_json(LIB_FILE, {}), tracks, vec_ids, vecs)
 
     # ---- listening history
     if settings().get("listenbrainz"):
@@ -3026,7 +3029,10 @@ def _build():
         json.dump(match, f, ensure_ascii=False, separators=(",", ":"))
     os.replace(MATCH_FILE + ".tmp", MATCH_FILE)
     rows = lib_rows(albums, tracks, artists, people, wish, points, len(vec_ids))
+    rows["prints"] = prints
     write_json_atomic(HOME, os.path.basename(LIB_FILE), rows)
+    if os.path.exists(os.path.join(HOME, "layout.json")):      # where 0.6.24 and before kept the map
+        os.remove(os.path.join(HOME, "layout.json"))
     write_json_atomic(HOME, os.path.basename(LIVE_FILE), live)
     threading.Thread(target=make_live_small, daemon=True).start()
     for f in list(STALE):

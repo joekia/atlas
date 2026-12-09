@@ -35,7 +35,9 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   repo deploys), plus `rollback-<release>.sh`, `set-contact.sh`, `lyrics-check.sh`, `deepcrate-check.sh` and older
   scripts (credits, top songs, history import, animated covers).
 - `atlas/app6/`: the Atlas front end (built from `app/`). `atlas/lib.json`: the last build, as the rows the app
-  loads (0.6.24; before that a `data/` folder of some 2,000 files). `covers`, `mb`, `lineage`: Atlas's caches.
+  loads (0.6.24; before that a `data/` folder of some 2,000 files), and where each song sits on the sound map
+  (0.6.25: a build keeps those places; delete the file and rebuild for a fresh map). `covers`, `mb`, `lineage`:
+  Atlas's caches.
   `atlas/settings.json` (ListenBrainz user, MusicBrainz contact), `atlas/wants.json` (wishlist).
   Secrets, never print them: `atlas/deepcrate.json`, `atlas/pg.txt`.
 - `library-doctor/`: Doctor's state (health, backlog, intake, ignore, lookups, history), `pylib-3.12/` (librosa,

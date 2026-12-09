@@ -159,6 +159,12 @@ the normal way from then on.
   file, `atlas/lib.json`; `build_lib` adds the listens and each album's last play. Nothing is served from a data
   folder, and a build no longer asks MusicBrainz for discographies or works out nearest sounds (both fed 0.5 pages
   only). Need a new field in the app? Add it to `lib_rows`, not to a file of its own.
+- The sound map holds still (Joey, Dec 9: "Stay still.", still1, Atlas 0.6.25). A build used to run the layout
+  again from the last one, so every song crept a little each night with nothing changed. Now `sound_map` keeps each
+  song's place from the last build (the places in `lib.json`), `sound_layout` puts a new song among the five that
+  sound most like it, and the whole map is laid out only when the new songs outnumber the placed ones. A place is
+  tied to the fingerprint it was made from (`prints` in `lib.json`), because beets reuses a removed song's number.
+  Don't bring back a layout that runs on every build. A fresh map on purpose: delete `atlas/lib.json`, then rebuild.
 - deepcrate's off switch (Joey, Dec 8). The switch at the top of the Wishlist page (`settings.json`
   `deepcrate_off`) stops everything going to deepcrate; one item's "I'll find it" (`hold` in `wants.json`) keeps
   that item his. Either way `dc_take_back` stops what deepcrate hasn't finished and drops its entry; a download

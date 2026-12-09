@@ -86,7 +86,7 @@ PEOPLE = [{"id": RIC, "name": "Ric Ocasek", "roles": Counter({"Producer": 2, "Mi
 WISH = [{"name": "Weezer", "artistId": "ar1", "songs": [{"rank": 2, "title": "Buddy Holly", "album": "Weezer", "owned": True},
                                                         {"rank": 3, "title": "Island in the Sun", "album": "", "owned": False}]},
         {"name": "Ozma", "artistId": None, "songs": [{"rank": 1, "title": "Domino Effect", "album": "Rock and Roll Part Three", "owned": False}]}]
-built = snapshot(ALBUMS, SONGS, [NOBODY, GUEST, WEEZER], PEOPLE, WISH, {"t1": [1.0, 0.0, 0.0], "t2": [-1.0, 0.0, 0.0]})
+built = snapshot(ALBUMS, SONGS, [NOBODY, GUEST, WEEZER], PEOPLE, WISH, {"t1": [0.85, 0.0, 0.0], "t2": [-0.85, 0.0, 0.0]})
 check("albums newest first, their songs in track order", [r[0] for r in built["albums"]] == ["a2", "a1"]
       and [r[0] for r in built["tracks"]] == ["t1", "t2", "t3"], (built["albums"], built["tracks"]))
 check("an album row: title, artist, year, family, the day it was added, format, cover, credits, accent",
@@ -113,6 +113,45 @@ check("an artist's family is the one most of their songs are in", atlas.top_fami
       and atlas.top_family(Counter()) == atlas.OTHER)
 check("a tie goes to the lower family, whatever order the songs come in",
       atlas.top_family(Counter([6, 5, 6, 5])) == 5 and atlas.top_family(Counter([5, 6, 5, 6])) == 5)
+
+print("The sound map holds still (0.6.25)")
+SPOTS = {"t%d" % i: [round(0.1 * i, 4), 0.0, -0.5] for i in range(1, 7)}
+check("no new songs: every song keeps its place, and nothing is worked out",
+      atlas.sound_layout(list(SPOTS), [None] * 6, SPOTS) == SPOTS and atlas.sound_layout([], [], SPOTS) == SPOTS)
+LAST = {"tracks": [[k, "", "a1", None, None, 1, 200, 0, 0, 1, p, ""] for k, p in SPOTS.items()] + [["t9", "", "a1", None, None, 9, 200, 0, 0, 1, None, ""]],
+        "prints": {"t1": 111, "t2": 222}}
+check("AudioMuse can't be reached: the songs still in the library keep their places and their fingerprints",
+      atlas.sound_map(LAST, {"t1", "t2", "t3", "t9"}, [], []) == ({k: SPOTS[k] for k in ("t1", "t2", "t3")}, {"t1": 111, "t2": 222}))
+try:
+    import numpy as np
+    VEC = {"t%d" % i: np.array([1.0, 0.02 * i, 0.0, 0.0], dtype="<f4") for i in range(1, 7)}
+    VEC["t7"], VEC["t8"] = np.array([1.0, 0.01, 0.0, 0.0], dtype="<f4"), np.array([0.0, 0.0, 1.0, 0.3], dtype="<f4")
+    ids = ["t7"] + list(SPOTS)
+    put = atlas.sound_layout(ids, [VEC[k] for k in ids], SPOTS)
+    mid = [sum(SPOTS["t%d" % i][d] for i in range(1, 6)) / 5 for d in range(3)]
+    check("a new song goes among the five that sound most like it, and nothing else moves",
+          {k: put[k] for k in SPOTS} == SPOTS and sorted(put) == sorted(ids)
+          and max(abs(put["t7"][d] - mid[d]) for d in range(3)) < 0.1, (put.get("t7"), mid))
+    check("the same build twice puts it in the same place", atlas.sound_layout(ids, [VEC[k] for k in ids], SPOTS) == put)
+    few = {k: SPOTS[k] for k in ("t1", "t2", "t3", "t4")}
+    check("too few placed songs with a fingerprint to compare with: the new song waits",
+          atlas.sound_layout(["t7", "t1", "t2", "t3", "t4"], [VEC[k] for k in ("t7", "t1", "t2", "t3", "t4")], few) == few)
+    crc = {k: atlas.zlib.crc32(v.tobytes()) for k, v in VEC.items()}
+    kept, prints = atlas.sound_map(dict(LAST, prints={"t1": crc["t1"], "t2": 222}), set(SPOTS), list(SPOTS), [VEC[k] for k in SPOTS])
+    check("a key that is another song now (its fingerprint changed) is placed again, the rest stay",
+          {k: kept[k] for k in SPOTS if k != "t2"} == {k: SPOTS[k] for k in SPOTS if k != "t2"} and kept["t2"] != SPOTS["t2"]
+          and prints == {k: crc[k] for k in SPOTS}, (kept, prints))
+    sys.modules["umap"] = None      # the plain layout stands in: the real one takes a while to start
+    rng = np.random.default_rng(1)
+    many = {"n%d" % i: rng.normal(size=8).astype("<f4") for i in range(40)}
+    fresh = atlas.sound_layout(list(many), list(many.values()), {"t1": SPOTS["t1"], "gone": [9.0, 9.0, 9.0]})
+    far = sorted(sum(c * c for c in p) ** 0.5 for p in fresh.values())
+    check("more new songs than placed ones: the map is laid out again, 95 in 100 within 0.85 of the middle",
+          sorted(fresh) == sorted(many) and abs(far[37] - 0.85) < 0.1 and far[-1] < 2.5, far[-5:])
+    check("fewer than ten songs make no map", atlas.sound_layout(["n1", "n2"], [many["n1"], many["n2"]], {}) == {})
+    del sys.modules["umap"]
+except ImportError:
+    print("  skipped: placing a new song needs numpy")
 
 print("The disambiguation, per album (0.6.13)")
 built = atlas.build_lib()
