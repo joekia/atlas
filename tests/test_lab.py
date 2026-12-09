@@ -58,6 +58,10 @@ check("the home before it is gone: no file, no page, no address", not os.path.ex
 check("what it shared has a home: the quick add and a wanted cover (wish.js), the calendar and the year's facts (stats.js)",
       all(x in scripts["wish.js"] for x in ("A.quickAdd = function", "A.wantCover = ", "A.flyCover = function"))
       and all(x in scripts["stats.js"] for x in ("A.calendar = function", "A.bindCalTips = function", "A.historyTiles = function", "A.listenRange = ")))
+check("a MusicBrainz ID or link in the quick add is looked up as itself: no 'as typed' row, the tab follows what it is",
+      "const isId = () => A.live &&" in scripts["wish.js"] and "const typedRow = () => (isId() ? '' :" in scripts["wish.js"]
+      and "if (rs.is && rs.is !== kind) { setMode(rs.is); return; }" in scripts["wish.js"] and "if (j.is) rows.is = j.is;" in scripts["api.js"]
+      and "MusicBrainz has no album, song or artist with that ID." in scripts["wish.js"])
 check("the new home registers itself as a page", "A.pages.lab = {" in lab and "theme: 'void'" in lab)
 check("it needs the listening history, and its tab is plain Atlas", re.search(r"A\.pages\.lab = \{\s+theme: 'void',\s+title: '',\s+needs: 'listens',", lab) is not None)
 check("nothing on it calls it a draft any more", not re.search(r"[Dd]raft", lab.split("(function () {", 1)[1]))

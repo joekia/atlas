@@ -38,18 +38,23 @@
         <button type="button" data-mode="album" aria-pressed="true">Albums</button><button type="button" data-mode="song" aria-pressed="false">Songs</button><button type="button" data-mode="artist" aria-pressed="false">Artists</button></div></div>`);
       root.querySelector('.qmode').addEventListener('click', (e) => {
         const b = e.target.closest('[data-mode]'); if (!b || b.dataset.mode === mode) return;
-        mode = b.dataset.mode; disc = null;
-        root.querySelectorAll('.qmode [data-mode]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-        input.placeholder = HINT[mode]; input.setAttribute('aria-label', { album: 'Album', song: 'Song', artist: 'Artist' }[mode] + ' to find on MusicBrainz');
-        search(); input.focus();
+        setMode(b.dataset.mode); input.focus();
       });
     }
+    function setMode(m) {
+      mode = m; disc = null;
+      root.querySelectorAll('.qmode [data-mode]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.mode === m)));
+      input.placeholder = HINT[mode]; input.setAttribute('aria-label', { album: 'Album', song: 'Song', artist: 'Artist' }[mode] + ' to find on MusicBrainz');
+      search();
+    }
+    // A MusicBrainz ID or a musicbrainz.org link is looked up as that one thing (Joey, Dec 8); it is never added "as typed".
+    const isId = () => A.live && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$|musicbrainz\.org\/(release-group|release|recording|artist)\/[0-9a-f-]{36}/i.test(q);
     const rows = () => [...res.querySelectorAll('.mbrow')];
     // Nothing came back: say so, with a link to the same search on musicbrainz.org itself (Joey, Dec 8)
     const MB_TYPE = { album: 'release_group', song: 'recording', artist: 'artist' };
-    const none = (msg) => `<div class="mb__status"><span>${msg}</span> <a class="ulink" href="https://musicbrainz.org/search?query=${encodeURIComponent(q)}&type=${MB_TYPE[mode]}&method=indexed" target="_blank" rel="noopener">Look it up on MusicBrainz</a></div>`;
+    const none = (msg) => (isId() ? '<div class="mb__status"><span>MusicBrainz has no album, song or artist with that ID.</span></div>' : `<div class="mb__status"><span>${msg}</span> <a class="ulink" href="https://musicbrainz.org/search?query=${encodeURIComponent(q)}&type=${MB_TYPE[mode]}&method=indexed" target="_blank" rel="noopener">Look it up on MusicBrainz</a></div>`);
     const tagOf = (r, add = `<span class="mbrow__add">${SVG.plus}Add</span>`) => (r.owned ? '<span class="pill">In your library</span>' : r.wanted ? '<span class="pill pill--ok">On the wishlist</span>' : add);
-    const typedRow = () => `<button type="button" class="mbrow mbrow--typed" role="option" id="mbT" aria-selected="false" data-typed="1"><span class="mbrow__blank">${SVG.plus}</span><span class="mbrow__t"><b>Add “${esc(q)}” as typed</b><span>${mode === 'song' ? 'Saved as a song; write it as Artist - Song' : 'Doctor looks for the closest match on its next run'}</span></span></button>`;
+    const typedRow = () => (isId() ? '' : `<button type="button" class="mbrow mbrow--typed" role="option" id="mbT" aria-selected="false" data-typed="1"><span class="mbrow__blank">${SVG.plus}</span><span class="mbrow__t"><b>Add “${esc(q)}” as typed</b><span>${mode === 'song' ? 'Saved as a song; write it as Artist - Song' : 'Doctor looks for the closest match on its next run'}</span></span></button>`);
     function renderSongs() {
       const items = results.map((r, i) => {
         const own = r.ownedAlbum && db.album[r.ownedAlbum];
@@ -129,7 +134,7 @@
           <img class="cov" alt="" src="${A.wantCover(r)}" loading="lazy"><span class="mbrow__t"><b>${esc(r.title)}</b><span>${esc(r.artist)}${r.year ? ' · ' + r.year : ''} · ${esc(r.type)}</span></span>${tag}</button>`;
       }).join('');
       res.innerHTML = `<div class="mb">${items || none(`No album came back for “${esc(q)}”.`)}
-        <button type="button" class="mbrow mbrow--typed" role="option" id="mbT" aria-selected="false" data-typed="1"><span class="mbrow__blank">${SVG.plus}</span><span class="mbrow__t"><b>Add “${esc(q)}” as typed</b><span>Doctor looks for the closest match on its next run</span></span></button></div>`;
+        ${isId() ? '' : `<button type="button" class="mbrow mbrow--typed" role="option" id="mbT" aria-selected="false" data-typed="1"><span class="mbrow__blank">${SVG.plus}</span><span class="mbrow__t"><b>Add “${esc(q)}” as typed</b><span>Doctor looks for the closest match on its next run</span></span></button>`}</div>`;
       sel = -1; input.setAttribute('aria-expanded', 'true');
     }
     function search() {
@@ -143,7 +148,7 @@
       if (A.live) {
         const kind = mode;
         timer = setTimeout(() => {
-          A.api.search(q, kind).then((rs) => { if (my !== seq) return; results = rs.map((r) => (kind === 'artist' ? r : Object.assign(r, { wanted: !!(r.wanted || A.want.find(r.artist, r.title)) }))); render(); },
+          A.api.search(q, kind).then((rs) => { if (my !== seq) return; if (rs.is && rs.is !== kind) { setMode(rs.is); return; } results = rs.map((r) => (kind === 'artist' ? r : Object.assign(r, { wanted: !!(r.wanted || A.want.find(r.artist, r.title)) }))); render(); },
             (e) => { if (my !== seq) return; results = []; render(); const st = res.querySelector('.mb__status span'); if (st) st.textContent = A.api.errText(e); });
         }, 450);
         return;

@@ -60,14 +60,15 @@
     return j;
   }
 
-  /* MusicBrainz search through Atlas (cached there for a week): albums, songs or artists. */
+  /* MusicBrainz search through Atlas (cached there for a week): albums, songs or artists, by name or by MusicBrainz ID. */
   async function search(q, kind = 'album') {
     const r = await fetch('api/mb/search?q=' + encodeURIComponent(q) + (kind !== 'album' ? '&kind=' + kind : ''), { credentials: 'same-origin' });
     const j = await json(r);
     if (!r.ok) throw new Error(j.error || `Atlas answered ${r.status}`);
-    if (kind !== 'album') return j.results || [];
-    return (j.results || []).map((x) => ({ mbid: x.mbid, artist: x.artist, title: x.title, year: x.year, owned: x.owned, wanted: x.wanted,
+    const rows = kind !== 'album' ? j.results || [] : (j.results || []).map((x) => ({ mbid: x.mbid, artist: x.artist, title: x.title, year: x.year, owned: x.owned, wanted: x.wanted,
       type: x.type ? x.type[0].toUpperCase() + x.type.slice(1) + (x.secondary && x.secondary.length ? ' · ' + x.secondary.join(', ') : '') : 'Release' }));
+    if (j.is) rows.is = j.is;   // a typed MusicBrainz ID that is another kind of thing (a song's ID under Albums): the quick add switches tabs
+    return rows;
   }
 
   /* An artist's albums, EPs and singles from MusicBrainz, oldest first, each marked owned / wanted. */

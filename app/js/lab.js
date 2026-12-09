@@ -672,7 +672,7 @@
           <ul class="lab__wants" id="labWants"></ul>
           <div class="field" id="labWishField">${SVG_PLUS}<input id="labWishQ" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Type an album or an artist" aria-label="Album to add to the wishlist" role="combobox" aria-expanded="false" aria-controls="labWishRes" aria-autocomplete="list"></div>
           <div class="wish__res" id="labWishRes" role="listbox" aria-label="Matches from MusicBrainz"></div>
-          <p class="lab__mono lab__note">Matches come from MusicBrainz</p>
+          <p class="lab__mono lab__note">Matches come from MusicBrainz · an ID or a link works too</p>
           <div class="lab__acts"><a class="lab__open" href="#wishlist">Open the wishlist</a></div>
         </div></section>
         <section class="lab__sec" id="labIssues" aria-labelledby="labIssuesT"><div class="lab__col" id="labIssuesCol"></div></section>

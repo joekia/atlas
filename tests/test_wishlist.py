@@ -331,6 +331,70 @@ check("a task that finished after the item was sent is this one", not atlas.task
 check("a running task is never old", not atlas.task_is_old(dict(fresh, status="downloading", queuedAt=iso(NOW - 9999)), sent))
 check("a finished task is old for an item not sent yet", atlas.task_is_old(fresh, {"added": iso(NOW)}))
 
+print("A MusicBrainz ID in the quick add")
+RG, REL, REC, ART, NONE = ("6f08439c-805d-4590-952b-4bf4e8447f88", "632db411-6199-4033-aea7-7e75fdd9c65f",
+                           "11111111-2222-4333-8444-555555555555", "99999999-2222-4333-8444-555555555555",
+                           "00000000-2222-4333-8444-555555555555")
+CREDIT = [{"name": "Lewis Del Mar", "joinphrase": ""}]
+GROUP = {"id": RG, "title": "AUGUST", "first-release-date": "2020-08-21", "primary-type": "Album", "secondary-types": [], "artist-credit": CREDIT}
+MB = {"release-group/" + RG: GROUP,
+      "release/" + REL: {"id": REL, "title": "AUGUST", "artist-credit": CREDIT, "release-group": GROUP},
+      "recording/" + REC: {"id": REC, "title": "Rosalie (CH. II)", "length": 201000, "artist-credit": CREDIT, "first-release-date": "2020-06-10",
+                           "releases": [{"title": "AUGUST", "status": "Official", "date": "2020-08-21", "release-group": {"id": RG, "primary-type": "Album"}}]},
+      "artist/" + ART: {"id": ART, "name": "Lewis Del Mar", "type": "Group", "country": "US", "disambiguation": "", "life-span": {"begin": "2014"}}}
+asked = []
+
+
+def fake_mb(url):
+    key = url.split("/ws/2/", 1)[1].split("?")[0]
+    asked.append(url.split("/ws/2/", 1)[1])
+    if key not in MB:
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+    return MB[key]
+
+
+atlas.mb_fetch = fake_mb
+
+
+def find(q, kind="album"):
+    return atlas.api_mb_search({"q": [q], "kind": [kind]})
+
+
+code, r = find(RG)
+check("an album's ID gives that album", code == 200 and [(x["mbid"], x["title"], x["artist"], x["year"], x["type"]) for x in r["results"]]
+      == [(RG, "AUGUST", "Lewis Del Mar", "2020", "album")], r)
+code, r = find(REL)
+check("a release's ID gives the album it is a pressing of", [(x["mbid"], x["title"], x["artist"]) for x in r["results"]] == [(RG, "AUGUST", "Lewis Del Mar")], r)
+check("it asked for the credits with it", any(a.startswith("release/" + REL + "?inc=release-groups+artist-credits") for a in asked), asked)
+code, r = find("https://musicbrainz.org/release/%s/cover-art" % REL.upper())
+check("a musicbrainz.org link works too", [x["mbid"] for x in r["results"]] == [RG], r)
+n = len(asked)
+find(RG)
+check("the answer is kept, like a search", len(asked) == n)
+code, r = find(REC)
+check("a song's ID under Albums says it is a song", code == 200 and r["results"] == [] and r.get("is") == "song", r)
+code, r = find(REC, "song")
+check("and under Songs gives the song", [(x["mbid"], x["title"], x["artist"], x["album"], x["rg"], x["length"]) for x in r["results"]]
+      == [(REC, "Rosalie (CH. II)", "Lewis Del Mar", "AUGUST", RG, 201)], r)
+code, r = find("https://musicbrainz.org/artist/" + ART, "album")
+check("an artist's link under Albums says it is an artist", r["results"] == [] and r.get("is") == "artist", r)
+code, r = find(ART, "artist")
+check("and under Artists gives the artist", [(x["mbid"], x["name"], x["begin"]) for x in r["results"]] == [(ART, "Lewis Del Mar", "2014")], r)
+code, r = find(NONE)
+check("an ID MusicBrainz doesn't have gives nothing", code == 200 and r["results"] == [] and "is" not in r, r)
+item, _ = atlas.wants_add({"kind": "album", "artist": "Lewis Del Mar", "title": "AUGUST", "mbid": RG})
+code, r = find("https://musicbrainz.org/release-group/" + RG + "?x=1")
+check("the row says when it is already on the wishlist", r["results"] and r["results"][0].get("wanted") == item["id"], r)
+
+
+def busy(url):
+    raise urllib.error.HTTPError(url, 503, "busy", {}, None)
+
+
+atlas.mb_fetch = busy
+code, r = find("77777777-2222-4333-8444-555555555555")
+check("MusicBrainz being busy is an error, not 'no such ID'", code == 503 and "busy" in r.get("error", ""), (code, r))
+
 shutil.rmtree(TMP, ignore_errors=True)
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))
 sys.exit(1 if FAILED else 0)

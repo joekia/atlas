@@ -158,3 +158,8 @@ the normal way from then on.
   already in the library. "Top songs you're missing" is off unless switched on (kept in the browser).
 - The wishlist follows a download after deepcrate by reading Doctor's `intake.json` and `inbox/history.json` and
   looking in `/music/review` (all read-only from Atlas). Change those formats and `dc_follow` has to follow.
+
+The quick add also takes a MusicBrainz ID or a musicbrainz.org link (mbid1, Dec 8; Joey: "use the ID to search
+  musicbrainz and populate the data"): `mb_id_rows` in `server/atlas.py` looks it up as what the tab asks for (under
+  Albums a release's ID gives its album) and answers `"is": kind` when the page should switch tabs. A not-found ID
+  must stay different from MusicBrainz being busy.

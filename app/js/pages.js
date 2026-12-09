@@ -465,7 +465,7 @@
           <button class="btn btn--soft" type="button" id="wlCopy">${SVG.copy} Copy the list for slskd</button></header>
         <section class="wish wish--page" id="wlAdd"><label class="label" for="wlQ" style="display:block;margin-bottom:12px">Add an album</label>
           <div class="field field--xl pulse">${SVG.plus}<input id="wlQ" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Type an album or an artist" aria-label="Add to the wishlist: an album or an artist" role="combobox" aria-expanded="false" aria-controls="wlRes" aria-autocomplete="list"></div>
-          <div class="wish__res" id="wlRes" role="listbox" aria-label="Matches from MusicBrainz"></div><p class="wish__foot">Matches come from MusicBrainz.</p></section>
+          <div class="wish__res" id="wlRes" role="listbox" aria-label="Matches from MusicBrainz"></div><p class="wish__foot">Matches come from MusicBrainz. A MusicBrainz ID or link works too.</p></section>
         <section class="sec"><div class="sec__head"><h2>To get</h2><p id="wlN"></p></div><div id="wlOpen"></div></section>
         <section class="sec" id="wlIncSec"><div class="sec__head"><h2>Incomplete albums</h2><p>In the library with songs missing. Drag one onto the list above, or press Get the album.</p></div><div class="wl" id="wlInc"></div></section>
         <section class="sec" id="wlMissSec"><div class="sec__head"><h2>Top songs you’re missing</h2><p>Songs you play elsewhere that aren’t in the library.</p></div><div class="wl" id="wlMiss"></div></section>

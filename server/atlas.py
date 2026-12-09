@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.18"
+VERSION = "0.6.19"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -612,44 +612,92 @@ def pick_release(rels):
     return min(rels, key=rank) if rels else None
 
 
+def rec_row(r):
+    rel = pick_release(r.get("releases"))
+    g = (rel or {}).get("release-group") or {}
+    year = (text(r.get("first-release-date")) or text((rel or {}).get("date")))[:4]
+    return {"mbid": r["id"], "title": text(r.get("title")), "artist": credit_name(r.get("artist-credit")),
+            "album": text((rel or {}).get("title")), "rg": text(g.get("id")) if is_uuid(text(g.get("id"))) else "",
+            "year": year if year.isdigit() else "", "length": round((r.get("length") or 0) / 1000), "score": int(r.get("score") or 0)}
+
+
+def artist_row(a):
+    begin = text((a.get("life-span") or {}).get("begin"))[:4]
+    return {"mbid": a["id"], "name": text(a.get("name")), "type": text(a.get("type")), "country": text(a.get("country")),
+            "about": text(a.get("disambiguation")), "begin": begin if begin.isdigit() else "", "score": int(a.get("score") or 0)}
+
+
+# A MusicBrainz ID, or a musicbrainz.org link to one, typed into the quick add (Joey, Dec 8: "use the ID to search
+# musicbrainz and populate the data"). Looked up as what the tab asks for; a release's ID gives its album.
+MB_LINK = re.compile(r"musicbrainz\.org/(release-group|release|recording|artist)/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})", re.I)
+MB_IDS = {"album": ("release-group", "release"), "song": ("recording",), "artist": ("artist",)}
+MB_INC = {"release-group": "artist-credits", "release": "release-groups+artist-credits",
+          "recording": "artist-credits+releases+release-groups", "artist": ""}
+
+
+def mb_id_in(q):
+    """(what a link says it is, or None for a bare ID; the ID), or None when q is neither."""
+    m = MB_LINK.search(q)
+    if m:
+        return m.group(1).lower(), m.group(2).lower()
+    return (None, q.strip().lower()) if is_uuid(q) else None
+
+
+def mb_by_id(entity, mbid):
+    """That one thing as a search row, or None when MusicBrainz has no such album, song or artist."""
+    try:
+        d = mb_fetch("%s/%s/%s?%sfmt=json" % (MB_WS, entity, mbid, "inc=%s&" % MB_INC[entity] if MB_INC[entity] else ""))
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 404):
+            return None
+        raise
+    if entity == "release":                     # the album this release is one pressing of
+        d = dict(d.get("release-group") or {}, **{"artist-credit": (d.get("release-group") or {}).get("artist-credit") or d.get("artist-credit")})
+    if not is_uuid(text(d.get("id"))):
+        return None
+    return dict({"release-group": rg_row, "release": rg_row, "recording": rec_row, "artist": artist_row}[entity](d), score=100)
+
+
+def mb_id_rows(ident, kind):
+    """The row for a typed ID. When it is another kind of thing than the tab asks for, {"is": that kind}, so the
+    page can show it under the right tab."""
+    entity, mbid = ident
+    mine = MB_IDS[kind]
+    for e in ([entity] if entity else mine + tuple(e for k in MB_IDS if k != kind for e in MB_IDS[k])):
+        row = mb_by_id(e, mbid)
+        if row:
+            return [row] if e in mine else {"is": next(k for k in MB_IDS if e in MB_IDS[k])}
+    return []
+
+
 def mb_search_raw(q, kind="album"):
     """Search results, kept 7 days in memory and on disk. Raises on a failed lookup."""
     norm = " ".join(q.lower().split())
     key = hashlib.sha1((norm if kind == "album" else kind + "|" + norm).encode("utf-8")).hexdigest()
+    ident = mb_id_in(q)
 
     def fetch():
+        if ident:
+            return mb_id_rows(ident, kind)
         if kind == "song":
             url = MB_WS + "/recording?" + urllib.parse.urlencode({"query": mb_two_fields(q, "artist", "recording"), "limit": 25, "fmt": "json"})
             data, res, seen = mb_fetch(url), [], set()
             for r in data.get("recordings") or []:
                 if not is_uuid(text(r.get("id"))) or r.get("video"):
                     continue
-                artist, title = credit_name(r.get("artist-credit")), text(r.get("title"))
-                k = fold(artist) + "|" + norm_title(title)
+                row = rec_row(r)
+                k = fold(row["artist"]) + "|" + norm_title(row["title"])
                 if k in seen:
                     continue
                 seen.add(k)
-                rel = pick_release(r.get("releases"))
-                g = (rel or {}).get("release-group") or {}
-                year = (text(r.get("first-release-date")) or text((rel or {}).get("date")))[:4]
-                res.append({"mbid": r["id"], "title": title, "artist": artist, "album": text((rel or {}).get("title")),
-                            "rg": text(g.get("id")) if is_uuid(text(g.get("id"))) else "", "year": year if year.isdigit() else "",
-                            "length": round((r.get("length") or 0) / 1000), "score": int(r.get("score") or 0)})
+                res.append(row)
                 if len(res) == 8:
                     break
             return res
         if kind == "artist":
             w = lucene(q)
             url = MB_WS + "/artist?" + urllib.parse.urlencode({"query": "artist:(%s) OR alias:(%s)" % (w, w), "limit": 8, "fmt": "json"})
-            res = []
-            for a in mb_fetch(url).get("artists") or []:
-                if not is_uuid(text(a.get("id"))):
-                    continue
-                begin = text((a.get("life-span") or {}).get("begin"))[:4]
-                res.append({"mbid": a["id"], "name": text(a.get("name")), "type": text(a.get("type")),
-                            "country": text(a.get("country")), "about": text(a.get("disambiguation")),
-                            "begin": begin if begin.isdigit() else "", "score": int(a.get("score") or 0)})
-            return res
+            return [artist_row(a) for a in mb_fetch(url).get("artists") or [] if is_uuid(text(a.get("id")))]
         url = MB_WS + "/release-group?" + urllib.parse.urlencode({"query": mb_query(q), "limit": 8, "fmt": "json"})
         return [rg_row(g) for g in mb_fetch(url).get("release-groups") or [] if is_uuid(text(g.get("id")))]
 
@@ -742,6 +790,8 @@ def api_mb_search(q):
         res = mb_search_raw(q, kind)
     except (BlockingIOError, urllib.error.URLError, OSError, ValueError) as e:
         return mb_error(e)
+    if isinstance(res, dict):                   # a typed ID that is another kind of thing: the page switches tabs
+        return 200, {"q": q, "kind": kind, "results": [], "is": res.get("is")}
     if kind == "album":
         return 200, {"q": q, "kind": kind, "results": mark_albums(res)}
     if kind == "artist":
