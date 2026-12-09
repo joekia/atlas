@@ -1,23 +1,23 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "english2",
+  "release": "english3",
   "installed": "2026-12-08",
   "versions": {
     "atlas_server": "0.6.20",
     "atlas_app": "0.6.40",
-    "doctor": "2.18.1",
+    "doctor": "2.18.2",
     "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
     "scripts/atlas.py": "eac5ea1f9843c6c5149f677ec572c87cf37185bdda096bdf10c1f787a1953d5c",
-    "scripts/library_doctor.py": "3e19e9b56612fc3bb9a72fb958c3628a65857294e8b1c7b2a84996df71b72dca",
+    "scripts/library_doctor.py": "97ee6086ee834e7e58f92d4ad23186b559abc135c3bfef062f75b810778a4e4b",
     "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "60c0adc60730ca8f17cd264d5964716964ec231da36b5dece1cd379ff4a250c4",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
-    "plugins/engtitles.py": "3b472bd9c61444ad513216427f4424de9f84b8fe36ebc1608233c4a09152fb0f"
+    "plugins/engtitles.py": "38077131205f29c1b530630746669407d3d720244cd277e85b4d644d9b802b75"
   },
   "app": "fe6e663fe6755601d0eae22d5ece86f417fb33606591883eff63a87d33b05ea6",
   "history": [
@@ -420,6 +420,14 @@
       "commit": "e96f5a48133a5e3db852236fe6cb697ec4f8fc92",
       "sha256": "e45325f9b0d5389f1eff2a5f38eb5392a71a8f8e8cfa7a642f4e8ef72a6c0e12",
       "note": "English names: Apple's songs matched by length, readings only for Cyrillic, Greek and Korean; Doctor looks again (Doctor 2.18.1, app 0.6.40)"
+    },
+    {
+      "release": "english3",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "2ab5bd2c60d9c3d87b965f838f7e5e3d246f76dd",
+      "sha256": "9b5b5e3e3189bddfcda9ed78d4e0be31dfed428bde222a41d934fe724770092a",
+      "note": "English names: a reading only when most of the title is in that alphabet; Doctor looks again (Doctor 2.18.2)"
     }
   ]
 }
