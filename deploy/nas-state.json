@@ -1,17 +1,17 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "live4",
+  "release": "dupes3",
   "installed": "2026-12-09",
   "versions": {
     "atlas_server": "0.6.23",
-    "atlas_app": "0.6.43",
-    "doctor": "2.19.0",
+    "atlas_app": "0.6.44",
+    "doctor": "2.19.1",
     "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
     "scripts/atlas.py": "2c3a660f110ac09dadf17cd81e3201f2ca0657bd75a29c38d59685c48220602b",
-    "scripts/library_doctor.py": "f0432f871afee2b297a13e6c437eba6f91bd4838bde9c02a6edcac64ecf4c5a7",
+    "scripts/library_doctor.py": "a798ec039859574a02aa9bb411eece039fab79e1eb765610d2dac9f246ab9841",
     "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "60c0adc60730ca8f17cd264d5964716964ec231da36b5dece1cd379ff4a250c4",
@@ -20,7 +20,7 @@
     "plugins/engtitles.py": "38077131205f29c1b530630746669407d3d720244cd277e85b4d644d9b802b75",
     "scripts/doctor_lyrics.py": "69dce44a0a6ead5fa9888097734d81034a953fcc4555c6b488e93bb1da05f688"
   },
-  "app": "05b8f4cf39ca9b201623589f875d3fb23fccc0770d905c1f14e813bb5f2b3589",
+  "app": "85d5dbad4fce4359991fb6f4812b313eb292996bf67efb1f73f94df13d0a2f87",
   "history": [
     {
       "release": "doctor-2.0",
@@ -461,6 +461,14 @@
       "commit": "68e4aae9bf6517f836f094e96ab19fc266bc2240",
       "sha256": "3fd2ed275380065ad9195befa7bd568e25b0ad65915f39b9282eb80d1ce3737c",
       "note": "Animated covers: small copies stay under 2 MB (server 0.6.23)"
+    },
+    {
+      "release": "dupes3",
+      "action": "installed",
+      "date": "2026-12-09",
+      "commit": "efab2a8839ffebd2cda1a060536bd8877671a48e",
+      "sha256": "a50c98f535eb152ce151bf0a5f768b1f835a4ad0239f37636f98fcefae799dc5",
+      "note": "Duplicates: the same album with its titles in two alphabets is no longer called different editions; the card says when there is nothing to merge (Doctor 2.19.1, app 0.6.44)"
     }
   ]
 }
