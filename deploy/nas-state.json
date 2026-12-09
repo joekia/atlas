@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "lean1",
+  "release": "v5off1",
   "installed": "2026-12-08",
   "versions": {
-    "atlas_server": "0.6.17",
-    "atlas_app": "0.6.36",
+    "atlas_server": "0.6.18",
+    "atlas_app": "0.6.37",
     "doctor": "2.17.0",
     "inbox": "2.8.4",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "a7b4bdcfbe5a6961d2e336246f003717df642766ccf3bf8085bda3f803c524a7",
+    "scripts/atlas.py": "99bb0c77d71fd542a33ab6980db1c6ea953d86eadbf5672fe8125caa5b86712a",
     "scripts/library_doctor.py": "31e629ee4c54c766e6dc1a455e498e7b828ef534d02c5c7ce938579cd2cb628e",
     "scripts/doctor_inbox.py": "b292f6ff6d33f1af985df0b7b6c8d01ad12df3c584eb2db632c42cac899a14db",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -19,7 +19,7 @@
     "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
     "plugins/engtitles.py": "7085810c452c66435726c258dc8ced80efcf13734a1d7b9af036afaaebaf7aa2"
   },
-  "app": "7e74d8515d17f600b4c756e62997c9189a73a367d81f1ec8e2c32eacadf9af22",
+  "app": "d2c25f951a4fbe8cc7ac6ae0db96c2101b06a9ed940145e89ffa44c765511e10",
   "history": [
     {
       "release": "doctor-2.0",
@@ -380,6 +380,14 @@
       "commit": "b1faf2646849d45885de7c3a7b6eecedd9779194",
       "sha256": "1f99e7df2a56cbac870bc9abe66ede49a94cf10378ecd92b8955db5138c0b211",
       "note": "The cleanup pass: the old home page, the five old page colours, the skin switch, an unused scroll library and dead CSS are gone; nothing should look different except the menu's black tiles being one shade"
+    },
+    {
+      "release": "v5off1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "96bbd6c6dd8d8b79869b9eb3ae4a4d81116e3917",
+      "sha256": "72a87d06ed07b91e57c7d787a48aa0f5ba83a58a4b6eaea4bb86a3b7358dfb82",
+      "note": "The 0.5 app is gone from the server (its page, connections graph and previews); the home page's quick add and people search show one focus box, not two"
     }
   ]
 }
