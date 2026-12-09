@@ -188,8 +188,8 @@ Live lyrics (live1, Dec 9; Joey: "an Apple Music-style live lyrics view in Atlas
   build takes its `fetch` away (Atlas's CSP blocks outside requests as well); the page can follow a player, never
   move it. A player that sends OpenSubsonic's reportPlayback (Feishin does, checked Dec 9) is followed exactly,
   pause and seek included. One that doesn't is timed from when its song was first seen and the page must keep saying
-  that a pause or a seek isn't followed. Narjo: Joey played a song with the page open and said "It follows" (Dec 9);
-  I never saw its `positionMs` myself. Lyrics come from whatever Navidrome picks (ND_LYRICSPRIORITY: nd-lyrics before the files'
+  that a pause or a seek isn't followed. Narjo sends it too: Joey said "It follows" (Dec 9), and the same evening
+  Doctor's `api/playing` showed Narjo with `reported: true`. Lyrics come from whatever Navidrome picks (ND_LYRICSPRIORITY: nd-lyrics before the files'
   own); Atlas doesn't choose or store them. To move to a newer am-lyrics, read its source again for new network
   paths, replace the file, and update `AM_LYRICS` and the NOTICE.
 
