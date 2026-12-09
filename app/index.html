@@ -37,7 +37,7 @@
     var name = decodeURIComponent(location.hash.replace(/^#/, '')).split('-')[0];
     var P = { library: ['paper', 'Library'], album: ['paper', ''], people: ['void', 'People'], person: ['void', ''],
       connections: ['void', 'Connections'], wishlist: ['void', 'Wishlist'], doctor: ['paper', 'Doctor'], stats: ['paper', 'Stats'],
-      inbox: ['paper', 'Inbox'], playlists: ['void', 'Playlists'], playlist: ['void', ''] };
+      inbox: ['paper', 'Inbox'], playlists: ['void', 'Playlists'], playlist: ['void', ''], lyrics: ['void', 'Lyrics'] };
     var p = P[name], boot = document.querySelector('#main .boot');
     if (!p || !boot) return;
     document.documentElement.setAttribute('data-time', p[0]);
@@ -73,6 +73,7 @@
 <script src="js/connections.js"></script>
 <script src="js/inbox.js"></script>
 <script src="js/playlists.js"></script>
+<script src="js/lyrics.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

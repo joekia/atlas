@@ -175,3 +175,20 @@ English names Doctor finds by itself (english1, Dec 8; Joey: "Can I not build it
   and nothing else, with a User-Agent that has no contact in it; a suggestion counts only while its name is still
   empty; Skip is the ignore key `english:<album id>`. Don't add a source that needs an account or sends more. When
   the way names are found changes, bump `ENGLISH_V` so Doctor drops what it has and looks again.
+  The names stay official (Joey, Dec 9: "Not now. Keep it official."): MusicBrainz and Apple, plus the marked
+  readings. Don't load hand-made or agent-made names into the suggestions.
+
+Live lyrics (live1, Dec 9; Joey: "an Apple Music-style live lyrics view in Atlas for whatever I'm playing in Narjo
+  or Feishin"). The Lyrics page (`app/js/lyrics.js`) asks Doctor every 1.5 s where the song is (`GET api/playing`,
+  Navidrome's getNowPlaying) and once per song for the words (`GET api/lyrics?id=`, getLyricsBySongId with
+  enhanced=true); `doctor/doctor_lyrics.py` turns the answers into rows and TTML. The words are drawn by the
+  am-lyrics web component (`app/js/vendor/am-lyrics.js`, MPL-2.0, the published file byte for byte: `tools/build.py`
+  checks its hash). Rules: no traffic sniffing and no Navidrome plugin of ours, only Navidrome's own API; the
+  component is only ever handed TTML and never a title, artist or ISRC, so it has nothing to look up, and the NAS
+  build takes its `fetch` away (Atlas's CSP blocks outside requests as well); the page can follow a player, never
+  move it. A player that sends OpenSubsonic's reportPlayback (Feishin does, checked Dec 9) is followed exactly,
+  pause and seek included. One that doesn't is timed from when its song was first seen and the page must keep saying
+  that a pause or a seek isn't followed. Whether Narjo reports was not checked (it wasn't playing): the page's
+  status line tells. Lyrics come from whatever Navidrome picks (ND_LYRICSPRIORITY: nd-lyrics before the files'
+  own); Atlas doesn't choose or store them. To move to a newer am-lyrics, read its source again for new network
+  paths, replace the file, and update `AM_LYRICS` and the NOTICE.

@@ -209,6 +209,37 @@ check("a page opened by its own link starts in its grey", "library: ['paper', 'L
 check("the night-to-morning scale is gone with the five colours", not any(x in css + "".join(scripts.values()) for x in ("dawn-stops", "menu__scale", "HOUR_ORDER", "A.hour(")))
 check("page changes between two pages of the same grey skip the curtain", "tone(prevTheme).ground !== tone(theme).ground" in core)
 
+print("\n== Live lyrics")
+lyr, build = scripts["lyrics.js"], read("tools", "build.py")
+check("the Lyrics page has an address, a place in the menu and its grey from the first paint",
+      "[/^lyrics$/, 'lyrics']" in core and "['lyrics', 'Lyrics', '#lyrics'," in core and "lyrics: ['void', 'Lyrics']" in page
+      and "A.pages.lyrics = {" in lyr and "title: 'Lyrics', theme: 'void'" in lyr)
+check("it asks Doctor where the song is and for the words, and nothing else",
+      sorted(set(re.findall(r"R\.DOC \+ '(/api/[a-z]+)", lyr))) == ["/api/lyrics", "/api/playing"] and "fetch(" not in lyr)
+check("the component is handed the words as TTML and nothing about the song to look up",
+      "c.ttml = d.ttml" in lyr and "c.setAttribute('no-auto-alternates', '')" in lyr
+      and not re.search(r"song-title|song-artist|song-album|music-id|spotify-id|isrc|\.query\b|'query'", lyr))
+check("the component is loaded only when the page opens, from the NAS, never by a tag in the page",
+      "import(new URL('js/vendor/am-lyrics.js'" in lyr and "am-lyrics" not in page)
+check("a player that reports no position is said so in plain words, with a way to line the words up",
+      "doesn’t report its place in the song" in lyr and "a pause or a seek won’t be followed" in lyr
+      and "setNudge(Math.round(at - clock.read()))" in lyr and 'data-nudge="${STEP}">Earlier' in lyr and 'data-nudge="${-STEP}">Later' in lyr)
+import base64, hashlib
+vendored = open(os.path.join(JS, "vendor", "am-lyrics.js"), "rb").read()
+sri = "sha384-" + base64.b64encode(hashlib.sha384(vendored).digest()).decode()
+check("the component in the repo is the published file, byte for byte", ("AM_LYRICS = ('js/vendor/am-lyrics.js', '%s')" % sri) in build, sri)
+check("the NAS build takes its fetch away and keeps its licence notice beside it",
+      "AM_GUARD = \"const fetch = () => Promise.reject(" in build and "write_bytes(AM_GUARD.encode() + am)" in build
+      and "am-lyrics.NOTICE.txt" in build and b"window.fetch" not in vendored and b"globalThis.fetch" not in vendored
+      and "Mozilla Public License 2.0" in read("app", "js", "vendor", "am-lyrics.NOTICE.txt"))
+built = os.path.join(ROOT, "dist-nas", "js", "vendor", "am-lyrics.js")
+if os.path.exists(built):
+    got = open(built, "rb").read()
+    check("the built copy starts with that line and is otherwise the same file",
+          got.startswith(b"const fetch = () => Promise.reject(") and got.split(b"\n", 1)[1] == vendored)
+check("the claude.ai copy has no component and says it has no player", not os.path.exists(os.path.join(ROOT, "dist-artifact", "js", "vendor"))
+      and "if (!A.live) {" in lyr and "no player" in lyr)
+
 print("\n== Nothing from the internet")
 outside = [u for u in re.findall(r"https?://[^\s\"'<)]+", lab) if not u.startswith("https://music.tail37e969.ts.net/")]
 check("lab.js names no address but the NAS's own", not outside, outside)

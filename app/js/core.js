@@ -263,7 +263,7 @@
     [/^(?:home|lab)?$/, 'lab'], [/^explore(?:-([\w-]+))?$/, 'explore'], [/^library$/, 'library'], [/^album-([\w-]+)$/, 'album'],
     [/^people$/, 'people'], [/^person-([\w-]+)$/, 'person'], [/^connections(?:-([\w-]+))?$/, 'connections'],
     [/^wishlist$/, 'wishlist'], [/^doctor(?:-([a-z]+))?(?:-([\w-]+))?$/, 'doctor'], [/^stats$/, 'stats'], [/^inbox(?:-([\w-]+))?$/, 'inbox'],
-    [/^playlists$/, 'playlists'], [/^playlist-([\w-]+)$/, 'playlist'],
+    [/^playlists$/, 'playlists'], [/^playlist-([\w-]+)$/, 'playlist'], [/^lyrics$/, 'lyrics'],
   ];
   let current = null, ctx = null, cleanup = null, busy = false, firstLoad = true;
   const main = () => $('#main');
@@ -368,6 +368,7 @@
     ['home', 'Home', '#home', 'Map, wishlist, issues, people'],
     ['explore', 'Explore', '#explore', 'The whole map, by layer'],
     ['playlists', 'Playlists', '#playlists', 'Your Apple Music playlists'],
+    ['lyrics', 'Lyrics', '#lyrics', 'The words, as they’re sung'],
     ['wishlist', 'Wishlist', '#wishlist', 'What you want next'],
     ['people', 'People', '#people', 'Artists and credits'],
     ['connections', 'Connections', '#connections', 'Who worked with whom'],

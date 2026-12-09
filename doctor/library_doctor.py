@@ -38,6 +38,7 @@ from beets import config  # noqa: E402
 from beets.library import Album, Library  # noqa: E402
 import doctor_intake as intake  # noqa: E402
 import doctor_inbox as inbox  # noqa: E402
+import doctor_lyrics as live  # noqa: E402
 
 AUDIO = {".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".aif", ".aiff",
          ".alac", ".wv", ".ape", ".dsf", ".dff", ".wma"}
@@ -452,7 +453,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.18.2"
+DOCTOR_VERSION = "2.19.0"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -672,6 +673,35 @@ def subsonic(method, **params):
     if out.get("status") != "ok":
         raise RuntimeError(out.get("error", {}).get("message", "Subsonic error"))
     return out
+
+
+# ---------------------------------------------------------------- live lyrics (2.19): doctor_lyrics.py
+_playing = {"lock": threading.Lock(), "seen": {}}
+
+
+def api_playing():
+    """What Navidrome says is playing, for Atlas's Lyrics page (asked every second or two while it is open)."""
+    if not nd_on():
+        return {"ok": False, "off": True, "msg": "Doctor has no Navidrome login (ND_USER, ND_PASS), so it can't see what is playing."}
+    try:
+        entries = subsonic("getNowPlaying").get("nowPlaying", {}).get("entry") or []
+    except Exception as e:
+        return {"ok": False, "msg": "Navidrome didn't answer: %s" % e}
+    with _playing["lock"]:
+        return {"ok": True, "players": live.players(entries, time.time(), _playing["seen"])}
+
+
+def api_song_lyrics(song_id):
+    """One song's lyrics, as doctor_lyrics.lyrics() shapes them. Navidrome picks the source (ND_LYRICSPRIORITY)."""
+    if not nd_on():
+        return {"ok": False, "off": True, "msg": "Doctor has no Navidrome login (ND_USER, ND_PASS)."}
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", song_id or ""):
+        return {"ok": False, "msg": "That isn't a song id."}
+    try:
+        got = subsonic("getLyricsBySongId", id=song_id, enhanced="true").get("lyricsList", {}).get("structuredLyrics") or []
+    except Exception as e:
+        return {"ok": False, "msg": "Navidrome didn't answer: %s" % e}
+    return dict(live.lyrics(got), ok=True, id=song_id)
 
 
 def nd_scan():
@@ -3423,6 +3453,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(slim, default=str), "application/json")
             if url.path == "/api/state":
                 return self.send_json(api_state())
+            if url.path == "/api/playing":
+                return self.send_json(api_playing())
+            if url.path == "/api/lyrics":
+                return self.send_json(api_song_lyrics(q.get("id", [""])[0]))
             if url.path == "/api/inbox":
                 return self.send_json(inbox.api_inbox())
             if url.path.startswith("/api/inbox/item/"):

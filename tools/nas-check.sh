@@ -23,6 +23,12 @@ else
     }
     console.log("  node " + process.version + ": " + n + " app scripts parse" + (bad ? ", " + bad + " FAILED" : ""));
     process.exit(bad ? 1 : 0);' || bad=1
+  # the lyrics component as the NAS build ships it (its fetch taken away) has to parse too, and the page's clock has to keep time
+  sudo -n docker run --rm --network none --entrypoint node -v "$R/app/js:/js:ro" -v "$R/tests/lyrics_clock.js:/t/lyrics_clock.js:ro" "$NODE" -e '
+    const fs = require("fs");
+    try { new Function("const fetch = 0;\n" + fs.readFileSync("/js/vendor/am-lyrics.js", "utf8")); console.log("  node: the lyrics component parses with its fetch taken away"); }
+    catch (e) { console.log("  FAIL vendor/am-lyrics.js", e.message); process.exit(1); }' || bad=1
+  sudo -n docker run --rm --network none --entrypoint node -v "$R/app/js:/js:ro" -v "$R/tests/lyrics_clock.js:/t/lyrics_clock.js:ro" "$NODE" /t/lyrics_clock.js /js/lyrics.js || bad=1
 fi
 if [ -z "$PY" ]; then
   echo "  skipped Python 3.12: Atlas's container isn't there to borrow Python from"

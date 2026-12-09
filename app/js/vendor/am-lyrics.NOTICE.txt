@@ -1,0 +1,6 @@
+am-lyrics.js is the <am-lyrics> web component, version 1.10.0, by uimaxbai / binimum.
+License: Mozilla Public License 2.0 (https://www.mozilla.org/MPL/2.0/).
+Source: https://github.com/binimum/am-lyrics at commit e97175a281f51113d5e1ab95536956237e0f4553.
+The file is dist/src/am-lyrics.js from the npm package @uimaxbai/am-lyrics@1.10.0, byte for byte (it bundles Lit,
+BSD-3-Clause, and tslib, 0BSD). Atlas's NAS build (tools/build.py) adds one line in front of the copy it serves,
+which takes `fetch` away inside the module, and changes nothing else.
