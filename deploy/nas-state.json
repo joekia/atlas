@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "still1",
-  "installed": "2026-12-09",
+  "release": "history1",
+  "installed": "2026-12-10",
   "versions": {
     "atlas_server": "0.6.25",
-    "atlas_app": "0.6.45",
+    "atlas_app": "0.6.46",
     "doctor": "2.19.2",
     "inbox": "2.9.0",
     "intake": "2.5"
@@ -20,7 +20,7 @@
     "plugins/engtitles.py": "38077131205f29c1b530630746669407d3d720244cd277e85b4d644d9b802b75",
     "scripts/doctor_lyrics.py": "69dce44a0a6ead5fa9888097734d81034a953fcc4555c6b488e93bb1da05f688"
   },
-  "app": "eac1933fe34814c53d541a60050c325974bfac57bb9475ff22d79845533370de",
+  "app": "dc120124281208e4607f0af75759351235d6047585f5574531c0b5232856af56",
   "history": [
     {
       "release": "doctor-2.0",
@@ -493,6 +493,14 @@
       "commit": "06a57d5aff01f84037b422116fdb8ae5e832f988",
       "sha256": "dd9d661a1c2ec17a6c7a4f55829d2d65d5f7fbbab849ceca08ef1a33d04d815f",
       "note": "The sound map holds still: a build keeps every song's place and only places new songs (Atlas server 0.6.25)"
+    },
+    {
+      "release": "history1",
+      "action": "installed",
+      "date": "2026-12-10",
+      "commit": "44b9bf1b91dd436e67b332215d1d6e55d6a4b955",
+      "sha256": "54060f3e7db149c1613c3ed503ebb595736aefec7aa0c71b8d8eb226e557b846",
+      "note": "A History page: every listen by day and listening session, with a search for names, dates and times (Atlas app 0.6.46)"
     }
   ]
 }

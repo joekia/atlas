@@ -55,3 +55,12 @@ listens straight away on a link to it), `app/js/lab.js` (the link), `tools/build
 
 - The headless browser runs in UTC, so its pictures show UTC times. A real browser shows local time.
 - Not checked: the page in a real browser on a phone, and how the search feels while typing there.
+
+## Checked after installing (Dec 10)
+
+- Installed with the release path (`Done: history1`): Atlas app 0.6.46, server 0.6.25 and Doctor 2.19.2 answer.
+- The page Atlas serves loads `real.js?v=0.6.46` and has History's heading for the loading screen; `js/history.js`,
+  `js/core.js`, `js/real.js` and `css/atlas.css` as served are byte for byte the build's (sha256 compared).
+- `GET api/listens` has 181,756 listens, 38,552 songs outside the library. Through the read-only preview the page
+  draws them, and "radiohead last month after 9pm" finds 16 listens in 3 sessions on 3 days.
+- Nothing in Atlas's log.
