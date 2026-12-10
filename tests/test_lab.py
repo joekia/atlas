@@ -79,7 +79,13 @@ check("the new home registers itself as a page", "A.pages.lab = {" in lab and "t
 check("it needs the listening history, and its tab is plain Atlas", re.search(r"A\.pages\.lab = \{\s+theme: 'void',\s+title: '',\s+needs: 'listens',", lab) is not None)
 check("nothing on it calls it a draft any more", not re.search(r"[Dd]raft", lab.split("(function () {", 1)[1]))
 check("Home in the menu is lit on it, and not on the previous home", "(a.dataset.nav === 'home' ? r.name === 'lab' : a.dataset.nav === r.name)" in core)
-check("live mode asks for the listening history straight away on it", "firstPage === 'home' || firstPage === 'lab' || firstPage === 'stats'" in real)
+check("live mode asks for the listening history straight away on it", "if (['home', 'lab', 'stats', 'history'].includes(firstPage)) askListens();" in real)
+
+hist = scripts.get("history.js", "")
+check("History is a page of its own: an address, a tile in the menu among the black pages, a heading while it loads, and it waits for the listens",
+      "[/^history$/, 'history']" in core and "['history', 'History', '#history'," in core and core.index("['history', 'History'") < core.index("['library', 'Library'")
+      and "history: ['void', 'History']" in page and re.search(r"A\.pages\.history = \{\s+theme: 'void', title: 'History', needs: 'listens',", hist) is not None)
+check("its search and its sessions are worked out in the browser: it asks the NAS for nothing", "fetch(" not in hist and "A.api" not in hist and "getJSON" not in hist)
 
 print("\n== The loading splash")
 check("it is the home's black ground", '<html lang="en" data-time="void">' in page and '<meta name="theme-color" content="#0A0A0A">' in page)

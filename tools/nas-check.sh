@@ -31,6 +31,8 @@ else
   sudo -n docker run --rm --network none --entrypoint node -v "$R/app/js:/js:ro" -v "$R/tests/lyrics_clock.js:/t/lyrics_clock.js:ro" "$NODE" /t/lyrics_clock.js /js/lyrics.js || bad=1
   # animated covers: which file a cover asks for, when it swaps, and when it goes back to the still one
   sudo -n docker run --rm --network none --entrypoint node -v "$R/app/js:/js:ro" -v "$R/tests/live_cover.js:/t/live_cover.js:ro" "$NODE" /t/live_cover.js /js/core.js || bad=1
+  # the History page: what its search reads as a date, a time or a name, and where a listening session ends
+  sudo -n docker run --rm --network none --entrypoint node -v "$R/app/js:/js:ro" -v "$R/tests/history_search.js:/t/history_search.js:ro" "$NODE" /t/history_search.js /js/history.js || bad=1
 fi
 if [ -z "$PY" ]; then
   echo "  skipped Python 3.12: Atlas's container isn't there to borrow Python from"

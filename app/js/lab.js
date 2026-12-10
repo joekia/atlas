@@ -700,7 +700,7 @@
       <div class="lab__in">
         <div class="lab__detail" id="labDetail"></div>
         <div class="lab__tiles">${tiles.map(([b, s]) => `<div><b class="lab__h">${b}</b><span class="lab__mono">${s}</span></div>`).join('')}</div>
-        <div class="lab__acts"><a class="lab__open" href="#stats">See all your stats</a></div>
+        <div class="lab__acts"><a class="lab__open" href="#stats">See all your stats</a><a class="lab__open" href="#history">See every listen</a></div>
       </div>
     </section>
     <footer class="lab__footer" data-time="paper"><div class="lab__in lab__feet">

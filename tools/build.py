@@ -9,14 +9,14 @@ VENDOR = [
     ('js/vendor/gsap.min.js', 'https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/gsap.min.js', 'sha384-3vCAhD+a3BOliP3QqjQINn6ZWiZxoqu0WFxX5ZQZgqekDZuSb1mJBrrLMmu94H8f'),
     ('js/vendor/lenis.min.js', 'https://cdn.jsdelivr.net/npm/lenis@1.3.29/dist/lenis.min.js', 'sha384-OHGPFWKcc+jP8Q7LpOJtmcyBSz6L1L/nH2wKWNQ456cvisoFPacxtBsDQPmwEjLu'),
 ]
-OWN_JS = ['sample', 'core', 'api', 'doctor', 'sky', 'wish', 'lab', 'pages', 'stats', 'connections', 'inbox', 'playlists', 'lyrics', 'main']
+OWN_JS = ['sample', 'core', 'api', 'doctor', 'sky', 'wish', 'lab', 'pages', 'stats', 'history', 'connections', 'inbox', 'playlists', 'lyrics', 'main']
 # The lyrics component, which js/lyrics.js loads when the Lyrics page opens (NAS only): dist/src/am-lyrics.js from
 # @uimaxbai/am-lyrics 1.10.0 on npm, byte for byte (MPL-2.0; its source is github.com/binimum/am-lyrics at e97175a).
 # The build puts one line in front of it that takes `fetch` away inside the module: Atlas only ever hands it lyrics
 # as TTML, and this way it cannot look anything up on the internet whatever it is handed.
 AM_LYRICS = ('js/vendor/am-lyrics.js', 'sha384-2+4lPT21cupkqFmrXAqhJr1oy+kiqqTNTYLSP+7gjHv8Ry7+EQHifjjxXyYC+wR6')
 AM_GUARD = "const fetch = () => Promise.reject(new Error('Atlas: the lyrics component has no network'));\n"
-VERSION = '0.6.45'
+VERSION = '0.6.46'
 SITE = 'https://music.tail37e969.ts.net/atlas/'
 
 def build(kind):

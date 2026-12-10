@@ -294,7 +294,7 @@
     [/^(?:home|lab)?$/, 'lab'], [/^explore(?:-([\w-]+))?$/, 'explore'], [/^library$/, 'library'], [/^album-([\w-]+)$/, 'album'],
     [/^people$/, 'people'], [/^person-([\w-]+)$/, 'person'], [/^connections(?:-([\w-]+))?$/, 'connections'],
     [/^wishlist$/, 'wishlist'], [/^doctor(?:-([a-z]+))?(?:-([\w-]+))?$/, 'doctor'], [/^stats$/, 'stats'], [/^inbox(?:-([\w-]+))?$/, 'inbox'],
-    [/^playlists$/, 'playlists'], [/^playlist-([\w-]+)$/, 'playlist'], [/^lyrics$/, 'lyrics'],
+    [/^playlists$/, 'playlists'], [/^playlist-([\w-]+)$/, 'playlist'], [/^lyrics$/, 'lyrics'], [/^history$/, 'history'],
   ];
   let current = null, ctx = null, cleanup = null, busy = false, firstLoad = true;
   const main = () => $('#main');
@@ -305,7 +305,7 @@
     return { name: 'lab', params: [], path: '', key: 'home' };
   }
   const titleOf = (r) => { const t = A.pages[r.name]?.title; return (typeof t === 'function' ? t(r) : t) || 'Atlas'; };
-  // Home and Stats read the whole listening history, which comes in after the library (real.js: window.ATLAS_LISTENS).
+  // Home, Stats and History read the whole listening history, which comes in after the library (real.js: window.ATLAS_LISTENS).
   const waitsForListens = (r) => A.pages[r.name]?.needs === 'listens' && window.ATLAS_LISTENS && !window.SAMPLE?.listens?.ready;
   function themeOf(r) { return (A.pages[r.name] && (typeof A.pages[r.name].theme === 'function' ? A.pages[r.name].theme(r) : A.pages[r.name].theme)) || 'void'; }
   function mount(r) {
@@ -400,6 +400,7 @@
     ['explore', 'Explore', '#explore', 'The whole map, by layer'],
     ['playlists', 'Playlists', '#playlists', 'Your Apple Music playlists'],
     ['lyrics', 'Lyrics', '#lyrics', 'The words, as they’re sung'],
+    ['history', 'History', '#history', 'Every listen, by session'],
     ['wishlist', 'Wishlist', '#wishlist', 'What you want next'],
     ['people', 'People', '#people', 'Artists and credits'],
     ['connections', 'Connections', '#connections', 'Who worked with whom'],
@@ -420,6 +421,7 @@
     if (id === 'explore' || id === 'home') return `<span class="tile__dots" aria-hidden="true"></span>`;
     if (id === 'stats') return `<span class="tile__spark" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => `<i style="height:${20 + ((A.hash('s' + i) % 80))}%"></i>`).join('')}</span>`;
     if (id === 'connections') return `<span class="tile__num small">${A.fmtN(t.people)}</span>`;
+    if (id === 'history') return `<span class="tile__num small">${A.fmtN(S.listens.n || S.listens.ts.length)}</span>`;
     if (id === 'inbox') return S.inboxCount != null ? `<span class="tile__num small">${A.fmtN(S.inboxCount)}</span>` : (A.live ? '' : '<span class="tile__num small">5</span>');
     return '';
   }

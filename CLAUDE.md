@@ -3,7 +3,7 @@
 Joey's self-hosted music companion, running on his TrueNAS NAS next to Navidrome:
 
 - **Atlas** (`server/atlas.py` + `app/`): the web app at `/atlas/`. Sound map, library, wishlist, connections,
-  stats, the Inbox, and Doctor's issues.
+  stats, the listening history, the Inbox, and Doctor's issues.
 - **Library Doctor** (`doctor/`): library health, the download check (intake), and the Inbox engine (beets lookups
   and imports). Served at `/doctor/` and through Atlas.
 
@@ -159,6 +159,12 @@ the normal way from then on.
   file, `atlas/lib.json`; `build_lib` adds the listens and each album's last play. Nothing is served from a data
   folder, and a build no longer asks MusicBrainz for discographies or works out nearest sounds (both fed 0.5 pages
   only). Need a new field in the app? Add it to `lib_rows`, not to a file of its own.
+- History (Joey, Dec 10: "Make it like Spotify's history", history1, app 0.6.46): `app/js/history.js`, `#history`.
+  Every listen, newest first, under the day its session began; a session ends after half an hour of silence
+  (`sessionsOf`). One search box reads names, dates and times (`readQuery`): each date or time it understood shows
+  as a chip, and pressing a chip puts those words in quotes, which always means words. It is all worked out in
+  the browser from the listens the app already loads: no new endpoint. A new way to write a date or a time goes
+  in `readQuery` with a case in `tests/history_search.js` (run by `tools/nas-check.sh`, in three time zones by hand).
 - The sound map holds still (Joey, Dec 9: "Stay still.", still1, Atlas 0.6.25). A build used to run the layout
   again from the last one, so every song crept a little each night with nothing changed. Now `sound_map` keeps each
   song's place from the last build (the places in `lib.json`), `sound_layout` puts a new song among the five that

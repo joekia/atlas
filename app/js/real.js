@@ -13,7 +13,7 @@
      listensN how many listens GET api/listens has
    GET api/listens: {dt[] (gaps between timestamps: add them up), ti[] (index into tracks or -1), to[] (index into
      outside or -1), outside [[title, artist, album]]}. It is most of the weight, so the first page doesn't wait for
-     it: only Home and Stats do (A.pages.*.needs = 'listens'); window.ATLAS_LISTENS (asked for on first read) says
+     it: only Home, Stats and History do (A.pages.*.needs = 'listens'); window.ATLAS_LISTENS (asked for on first read) says
      when it's in. Other pages fetch it once their covers are in.
      topMissing [rank, artist, title, album, artistId]
    GET /doctor/api/state (Doctor 2.5) is turned into S.doctor by toDoctor() below. */
@@ -186,7 +186,7 @@
     if (el) el.textContent = msg;
   }
   const V = document.currentScript?.src.split('?')[1] || '';
-  const SCRIPTS = ['core', 'api', 'doctor', 'sky', 'wish', 'lab', 'pages', 'stats', 'connections', 'inbox', 'playlists', 'lyrics', 'main'];
+  const SCRIPTS = ['core', 'api', 'doctor', 'sky', 'wish', 'lab', 'pages', 'stats', 'history', 'connections', 'inbox', 'playlists', 'lyrics', 'main'];
   // fetch the scripts while the library comes in (they run once it's here)
   for (const n of SCRIPTS) {
     const l = document.createElement('link');
@@ -200,12 +200,12 @@
       document.body.appendChild(s);
     }
   }
-  // The listening history: Home and Stats need it to draw, so a link to them asks for it now, beside the library.
+  // The listening history: Home, Stats and History need it to draw, so a link to them asks for it now, beside the library.
   // Any other page asks once its own covers are in: on a slow phone the 1.3 MB would otherwise share the line with them.
   let rawListens = null;
   const askListens = () => rawListens || (rawListens = getJSON('api/listens', 'no-cache').catch((e) => ({ _error: e })));
   const firstPage = decodeURIComponent(location.hash.replace(/^#/, '')).split('-')[0] || 'home';
-  if (firstPage === 'home' || firstPage === 'lab' || firstPage === 'stats') askListens();
+  if (['home', 'lab', 'stats', 'history'].includes(firstPage)) askListens();
   function askWhenSettled() {
     const t0 = Date.now();
     const tick = () => {
