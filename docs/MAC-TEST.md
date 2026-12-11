@@ -6,14 +6,29 @@ What to run on Joey's Mac, in order, and what to paste back. Written Dec 11 on t
 
 If a step fails, stop there and paste what it printed. Don't work around it.
 
-## Before starting: tell Claude three things
+## What is known about the Mac (Dec 11)
 
-1. Which Scarlett Solo: 2nd, 3rd or 4th generation? (The 4th has Loopback, which allows the strongest proof: step 10.)
-2. The Mac: Apple silicon or Intel, and the macOS version (Apple menu, About This Mac).
-3. What these two print in Terminal:
+- Apple silicon (M5), macOS 27.3 RC1.
+- **No Scarlett today.** The output is AirPods Max on USB-C. Audio MIDI Setup shows them as 48 kHz, 2 channels, 32-bit float.
+
+What that means for today:
+
+- **Steps 1 to 6 need no sound device.** They work as written.
+- **Steps 7 to 9 have two versions:** one for the AirPods Max, one for the Scarlett.
+- **The AirPods Max run at 48,000 Hz only,** as far as is known. Step 4 shows it. So today can't show the device changing its rate from one song to the next. That is the main thing the Scarlett is for.
+- **On the AirPods Max, `bit-perfect` covers the tool's half only.** The headphones do their own processing after that.
+
+Still to tell Claude:
+
+1. Which Scarlett Solo: 2nd, 3rd or 4th generation? (The 4th has Loopback, which allows the strongest proof: step 10.) Only needed once the Scarlett is used.
+2. What these three print in Terminal. "command not found" is an answer too:
 
 ```bash
 cargo --version
+```
+
+```bash
+rustup --version
 ```
 
 ```bash
@@ -28,7 +43,9 @@ xcode-select -p
 xcode-select --install
 ```
 
-**Rust.** If `cargo --version` printed a version, it is there. If not, install rustup, Rust's own installer. It is free, goes into your home folder (`~/.cargo` and `~/.rustup`) and asks for no admin password:
+After a macOS upgrade the folder can be there while the tools are broken. A later step then says `xcrun: error: invalid active developer path`. The same command fixes it.
+
+**Rust.** If `cargo --version` and `rustup --version` both printed a version, it is there. If neither did, install rustup, Rust's own installer. It is free, goes into your home folder (`~/.cargo` and `~/.rustup`) and asks for no admin password:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -36,15 +53,17 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 Take the default choice, then open a new Terminal window.
 
-The repo pins Rust 1.100.1 (`engine/rust-toolchain.toml`). The first `cargo` command in `engine/` fetches that version by itself.
+If `cargo` is there and `rustup` is not, Rust came from somewhere else (Homebrew, for one). Say so before going on: the repo pins a Rust version, and only rustup follows the pin.
 
 ## 2. Get the code (once)
 
-The repo has no remote yet, so the Mac takes it from the NAS share. Mount the share: Finder, Cmd+K, `smb://100.100.152.72/documents`. Check that it is where this page expects:
+The repo has no remote yet, so the Mac takes it from the NAS share. Tailscale must be on. Mount the share: Finder, Cmd+K, `smb://100.100.152.72/documents`. Check that it is where this page expects:
 
 ```bash
 ls /Volumes/documents/code/atlas_app/atlas_desktop_client
 ```
+
+The first time, macOS may ask whether Terminal may access files on a network volume. Click Allow. If it was refused, every later command that names `/Volumes/...` fails with `Operation not permitted`.
 
 Then make a copy on the Mac's own disk. Building on a network share is slow, and Mac build files should not land on the NAS.
 
@@ -52,11 +71,13 @@ Then make a copy on the Mac's own disk. Building on a network share is slow, and
 mkdir -p ~/Code && git clone /Volumes/documents/code/atlas_app/atlas_desktop_client ~/Code/atlas_desktop_client
 ```
 
-Later, to get new changes from the NAS (the share must be mounted):
+**Later, when Claude says there is a fix:** this gets it and builds the tool again (the share must be mounted). Without the build, `./target/release/audio-probe` is still the old one.
 
 ```bash
-git -C ~/Code/atlas_desktop_client pull
+cd ~/Code/atlas_desktop_client/engine && git pull && cargo build --release
 ```
+
+The copy on the Mac holds this page too. After a pull, read the new one.
 
 ## 3. Build and run the tests
 
@@ -64,9 +85,11 @@ git -C ~/Code/atlas_desktop_client pull
 cd ~/Code/atlas_desktop_client/engine && cargo test
 ```
 
-The first run downloads the libraries from crates.io and takes a few minutes. It should end with several lines that start `test result: ok` and none that say `FAILED`. Paste the `test result` lines.
+The first lines are rustup fetching Rust 1.100.1, the version the repo pins (a few hundred MB). Then the libraries download from crates.io and build. That takes a few minutes.
 
-Then build the tool itself:
+It should end with eight lines that start `test result: ok`, and none that say `FAILED`. Two of the eight say `0 passed`, and one of those says `1 ignored`. That is as it should be. Paste the eight lines.
+
+Then build the tool itself. This builds everything a second time, and takes a few minutes more:
 
 ```bash
 cargo build --release
@@ -74,25 +97,53 @@ cargo build --release
 
 Every command below is run from `~/Code/atlas_desktop_client/engine`, in the same Terminal window.
 
+**Run this once in that window.** It lets a `!` in a file's name sit inside quotes. Without it, a path such as `"…/sell, sell, sell!.flac"` fails with `event not found`.
+
+```bash
+setopt no_bang_hist
+```
+
+**The easy way to get a path right:** type the command up to the path, then drag the file from Finder into the Terminal window.
+
 ## 4. List the devices (no sound yet)
 
-Plug in the Scarlett.
+Plug in the sound device: the Scarlett, or today the AirPods Max on USB-C.
 
 ```bash
 ./target/release/audio-probe devices
 ```
 
-Paste all of it. It should name the Scarlett, the rate it is running at now, and the rates it offers.
+Paste all of it. Each device should look like this:
+
+```
+AirPods Max  (the system's default output)
+  Now running at 48000 Hz.
+  Channels: 2. Rates: 48000 Hz.
+```
+
+Look at the exact name of your device and its `Rates:` line. If the AirPods Max are listed twice (once for USB-C, once for Bluetooth), say so before going on.
 
 ## 5. Check a file (no sound yet)
 
-Mount the music: Finder, Cmd+K, `smb://100.100.152.72/Music`. Pick any FLAC under `/Volumes/Music/library/` and put its path in place of the one here:
+Mount the music: Finder, Cmd+K, `smb://100.100.152.72/Music`.
 
 ```bash
-./target/release/audio-probe verify "/Volumes/Music/library/ARTIST/ALBUM/SONG.flac"
+./target/release/audio-probe verify "/Volumes/Music/library/Architecture in Tokyo/(2013) Summer Paradise/01 INTRO.flac"
 ```
 
-It should print `Decode: exact.` That is the same check the NAS ran on the whole library, now on the Mac.
+It should print exactly what the NAS printed for that file, but for the first line's `/Volumes/Music/library`:
+
+```
+/Volumes/Music/library/Architecture in Tokyo/(2013) Summer Paradise/01 INTRO.flac
+  FLAC 16/48, 2 channels
+  Length: 1,230,054 frames (25.63 s)
+  Decode: exact. The samples match the checksum in the file's header.
+  Bytes: 2,407,363, md5 27714dda5e78efc6e79df1d91aeea942
+```
+
+That is the same check the NAS ran on the whole library, now on the Mac.
+
+Any other FLAC under `/Volumes/Music/library/` can be checked the same way. About one file in five carries no checksum, and prints `Decode: nothing wrong found, but it can't be proven exact.` That is not a failure.
 
 ## 6. Sign in to Navidrome
 
@@ -103,16 +154,22 @@ export ND_URL=https://music.tail37e969.ts.net
 Put your Navidrome user name in place of `NAME`:
 
 ```bash
-export ND_USER=NAME
+export ND_USER="NAME"
 ```
 
-This one asks for the password without showing it, and keeps it out of the shell's history:
+This one asks for the password without showing it, and keeps it out of the shell's history. Type the password only while `Navidrome password:` is waiting.
 
 ```bash
-read -s "ND_PASS?Navidrome password: " && export ND_PASS
+IFS= read -rs "ND_PASS?Navidrome password: " && export ND_PASS; echo
 ```
 
-The three settings last until that Terminal window is closed. Nothing is written to disk.
+To check it was taken, this prints only its length:
+
+```bash
+echo ${#ND_PASS}
+```
+
+The three settings last until that Terminal window is closed. Nothing is written to disk. Never paste the output of `env` or `export` from this window anywhere, to Claude included: it holds the password.
 
 ```bash
 ./target/release/audio-probe ping
@@ -122,21 +179,72 @@ It should print `Signed in to navidrome` and a version. This is the first time t
 
 **Does Navidrome send the file untouched?** Take one song both ways: its id in Navidrome, and the same song's file on the share.
 
+To find a song's id: start the song in Feishin, then open `https://music.tail37e969.ts.net/doctor/api/playing` in a browser. Use the song's `"id"`, not `"albumId"` or `"key"`. Then stop Feishin.
+
 ```bash
 ./target/release/audio-probe verify SONG-ID "/Volumes/Music/library/ARTIST/ALBUM/SONG.flac"
 ```
 
-The two `Bytes:` lines must be the same, count and md5. Paste the output.
+For the song id it prints a few lines more than for a file. The first is not an error:
 
-To find a song's id: start the song in Feishin, then open `https://music.tail37e969.ts.net/doctor/api/playing` in a browser. The song's `"id"` is in the answer.
+```
+SONG-ID
+  There is no file by that name here, so it is taken as a Navidrome song id.
+  Navidrome: "TITLE" by ARTIST
+  ...
+  Bytes: ...
+  The size matches what Navidrome lists for the file.
+```
+
+The two `Bytes:` lines, the song's and the file's, must be the same: count and md5. Paste the output.
 
 ## 7. The first sound
 
-**Turn the Scarlett's monitor knob and headphone knob down first.** The tool has no volume control. It sends the file at full level, as bit-perfect playback must. Bring the knob up once it is playing.
+The tool has no volume control. It sends the file at full level, as bit-perfect playback must. A music app may even out levels, so the same song can be louder here.
 
-Open Audio MIDI Setup (Spotlight, "Audio MIDI Setup") and click the Scarlett in the list on the left, so its Format line is in view.
+Quit Feishin and anything else that plays sound. Each song plays to its end, and there is no skipping yet. Ctrl+C stops it at any time.
 
-Pick a 16/44.1 FLAC and a 24/96 FLAC. `verify` tells which is which. Short songs are best: each plays to its end, and there is no skipping yet. Ctrl+C stops it at any time.
+### With the AirPods Max
+
+**Turn the Mac's volume down to about a quarter, and hold the headphones off your ears for the first seconds.** Bring the volume up once it is playing.
+
+Open Audio MIDI Setup (Spotlight, "Audio MIDI Setup") and click the AirPods Max in the list on the left, so their Format line is in view.
+
+Name the device, with part of the name that `devices` printed. Without `--device` the tool plays to the Mac's default output, which may be the Mac's own speakers.
+
+```bash
+./target/release/audio-probe play --device "AirPods" "/Volumes/Music/library/Architecture in Tokyo/(2013) Summer Paradise/01 INTRO.flac" "/Volumes/Music/library/Architecture in Tokyo/(2013) Summer Paradise/02 OCEAN BREEZE.flac"
+```
+
+Both are 16-bit, 48 kHz: 26 seconds, then 2 minutes. What it should print, with the AirPods' own name:
+
+```
+/Volumes/Music/library/Architecture in Tokyo/(2013) Summer Paradise/01 INTRO.flac
+  FLAC 16/48 -> AirPods Max 48000 Hz, bit-perfect
+/Volumes/Music/library/Architecture in Tokyo/(2013) Summer Paradise/02 OCEAN BREEZE.flac
+  FLAC 16/48 -> AirPods Max 48000 Hz, bit-perfect
+The device was never left waiting for samples: no gaps.
+```
+
+The second song's lines appear about two seconds before you hear it: that much sound is queued ahead.
+
+If it says more than one output device has "AirPods" in its name: make the AirPods Max the Mac's output in System Settings, Sound, and run the command again without `--device "AirPods"`.
+
+**A song at another rate is not played on the AirPods Max,** and the tool says so:
+
+```
+  Problem: FLAC 16/44.1: the device can't run at the file's rate, 44100 Hz. It offers: 48000 Hz. Not played.
+```
+
+That is the tool working: it never changes a song's rate to fit a device. 574 of the library's songs are stereo at 48 kHz. `verify` tells a file's rate.
+
+### With the Scarlett
+
+**Turn the Scarlett's monitor knob and headphone knob down first.** Bring the knob up once it is playing.
+
+Open Audio MIDI Setup and click the Scarlett in the list on the left, so its Format line is in view.
+
+Pick a 16/44.1 FLAC and a 24/96 FLAC. `verify` tells which is which. Short songs are best.
 
 ```bash
 ./target/release/audio-probe play "/Volumes/Music/library/PATH/TO/A-16-44.flac" "/Volumes/Music/library/PATH/TO/A-24-96.flac"
@@ -145,37 +253,43 @@ Pick a 16/44.1 FLAC and a 24/96 FLAC. `verify` tells which is which. Short songs
 What it should print, with the Scarlett's own name:
 
 ```
+/Volumes/Music/library/PATH/TO/A-16-44.flac
   FLAC 16/44.1 -> Scarlett Solo USB 44100 Hz, bit-perfect
+/Volumes/Music/library/PATH/TO/A-24-96.flac
   FLAC 24/96 -> Scarlett Solo USB 96000 Hz, bit-perfect
 The device was never left waiting for samples: no gaps.
 ```
 
-What to tell Claude:
+If the Scarlett is not found, the tool says so and plays to the Mac's default output. To choose a device yourself, name it with part of its name: `--device "Scarlett"`, right after `play`.
+
+When the tool ends, the Scarlett stays at the last song's rate. Other apps keep working: macOS converts their sound to that rate.
+
+### What to tell Claude, either way
 
 - Everything it printed.
 - What Audio MIDI Setup showed as the Format during each song: the rate, and the bits (for example "2 ch 24-bit Integer 96.0 kHz").
 - Did each song sound right: the right speed and pitch, no crackle?
 - Was there a click, or anything missing, at the very start, at the change from one song to the next, or at the very end?
 
-If the Scarlett is not found, the tool says so and plays to the Mac's default output. To choose a device yourself, name it with part of its name:
-
-```bash
-./target/release/audio-probe play --device "Scarlett" "/Volumes/Music/library/PATH/TO/SONG.flac"
-```
-
-When the tool ends, the Scarlett stays at the last song's rate. Other apps keep working: macOS converts their sound to that rate.
-
 ## 8. Other sound while it plays
 
 While a song plays through the tool:
 
-- Press the Mac's volume keys. Does the level change? (It should not: the Scarlett has no software volume.)
+- Press the Mac's volume keys. With the AirPods Max the level changes: they have a volume control that macOS drives. With the Scarlett it should not: the Scarlett has no software volume.
 - Play something in another app, a video in a browser will do. It will be heard on top. That is expected: without hog mode macOS mixes other apps in, so playback is untouched only while nothing else plays.
-- In System Settings, Sound, set "Play sound effects through" to the Mac's own speakers. Alert sounds then never reach the Scarlett.
+- In System Settings, Sound, set "Play sound effects through" to the Mac's own speakers. Alert sounds then never reach the device.
 
 ## 9. Two songs with no gap
 
-Pick two songs at the same rate that run into each other: two tracks in a row from a live album or a mix. Short ones, because the first plays to its end.
+Two songs at the same rate that run into each other: two tracks in a row from a live album or a mix. The first plays to its end.
+
+**With the AirPods Max,** two tracks from a live album at 48 kHz. The join comes at 1:38:
+
+```bash
+./target/release/audio-probe play --device "AirPods" "/Volumes/Music/library/flipturn/(2025) Live from Orlando/01 Intro - Live from Orlando.flac" "/Volumes/Music/library/flipturn/(2025) Live from Orlando/02 Juno - Live from Orlando.flac"
+```
+
+**With the Scarlett,** any two such tracks:
 
 ```bash
 ./target/release/audio-probe play "/Volumes/Music/library/PATH/TO/TRACK-1.flac" "/Volumes/Music/library/PATH/TO/TRACK-2.flac"
@@ -183,7 +297,7 @@ Pick two songs at the same rate that run into each other: two tracks in a row fr
 
 Listen at the join: no silence and no click. The last line should say `no gaps`.
 
-Then the same two songs from Navidrome, by their ids:
+Then the same two songs from Navidrome, by their ids (with `--device "AirPods"` after `play` for the AirPods Max). Get both ids from Feishin first, as in step 6, then stop Feishin, or both play at once.
 
 ```bash
 ./target/release/audio-probe play SONG-ID-1 SONG-ID-2
@@ -196,5 +310,8 @@ Loopback lets the Mac record exactly what the Scarlett was sent. If that recordi
 ## What this test can and can't show
 
 - The tool's `bit-perfect` means: every sample of the file was handed to the device unchanged, and the device said it was running at the file's rate. That much the tool can vouch for.
-- What macOS does between the tool and the Scarlett can't be seen from inside the tool. Audio MIDI Setup shows the rate. Only step 10 shows the samples.
+- It does not look at the device's bit depth, which the tool can't read or set. Audio MIDI Setup shows it.
+- What macOS does between the tool and the device can't be seen from inside the tool. Audio MIDI Setup shows the rate. Only step 10 shows the samples.
+- On the AirPods Max, on the Mac's own speakers, or over Bluetooth, the word says nothing about what reaches your ears: those devices process the sound themselves. It is meant for the Scarlett.
+- A run on the AirPods Max proves the build, the decoding, Navidrome, and that sound comes out whole and in order. It does not prove the change of rate, which goes another way through the sound library for a device like the Scarlett.
 - There is no hog mode in this build (`docs/PROJECT.md`, section 8). So `--hog` from `docs/PHASE0.md` is not offered yet.
