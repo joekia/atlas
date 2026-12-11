@@ -1,12 +1,12 @@
 # Project ATLAS: the knowledge base
 
-Dec 10, 2026. Updated Dec 11 with the first engine code and a check of every FLAC file in the library (sections 8 to 11). Written by Claude Code on the NAS after reading both repos (`atlas/` and `atlas_desktop_client/`), running Atlas's tests, and checking the facts Phase 0 leans on.
+Dec 10, 2026. Updated Dec 11 with the first engine code, a check of every FLAC file in the library, and the code that plays to a sound device (sections 8 to 11). Written by Claude Code on the NAS after reading both repos (`atlas/` and `atlas_desktop_client/`), running Atlas's tests, and checking the facts Phase 0 leans on.
 
 This file is the base to build from: what exists, what was decided, what the new app has to talk to, what is wrong today, and what is still open. The rules live in the three `CLAUDE.md` files; this file explains and points. If this file and the code disagree, the code is right: fix the file.
 
 Every fact in the Dec 10 text was read from a file, a test run or a primary source that day, or comes from Joey's own messages in that day's session (quoted as such; they are not saved in the repo). Where something was not checked, it says so. A second reader then checked that text against both repos, claim by claim, and its corrections are in.
 
-The Dec 11 text (section 8, group H in section 10, questions 10 and 11) comes from that day's builds, test runs and the check of the library. A reviewer and a second reader checked it as it stood at commit `320d179`, and their corrections are in. What was written after that, about the fixes that followed, has had no second reader.
+The Dec 11 text (section 8, group H in section 10, questions 10 and 11) comes from that day's builds, test runs and the check of the library. A reviewer and a second reader checked it as it stood at commit `320d179`, and their corrections are in. What was written after that, about the fixes that followed and about the playing code, has had no second reader.
 
 ## Contents
 
@@ -701,14 +701,14 @@ Prove on Joey's Mac that a small Rust program plays FLACs from Navidrome to the 
 
 ### The simple version
 
-Four commands. The first two are built and tested (Dec 11). The last two are next.
+Four commands. All four are built (Dec 11). `verify` and `ping` are tested on the NAS. `devices` and `play` are tested on the NAS as far as that goes: their logic against a pretend device, and their Mac code type-checked. **They have never run on a Mac.** `docs/MAC-TEST.md` is the test that settles them.
 
 | Command | What it does | Runs on |
 | --- | --- | --- |
 | `audio-probe verify <file or song id>…` | **Built.** Decodes a file, or a song streamed from Navidrome, and prints what it is (`FLAC 24/96, 2 channels`). For FLAC it checks the decoded samples against the checksum FLAC keeps in its own header, which proves the decode is exact. It says when audio is missing, when the file holds bytes that are not audio, and when nothing can be proven. It also prints a count and an md5 of the bytes it read. For a song it compares the count with the size Navidrome lists | NAS and Mac |
 | `audio-probe ping` | **Built.** Checks the Navidrome address and sign-in | Mac (the NAS shell can't reach Navidrome) |
-| `audio-probe devices` | Lists output devices with their current sample rate and the rates they support | Mac (later Windows) |
-| `audio-probe play <file-or-song-id> [more…]` | Plays local files or Navidrome songs one after another, setting the device's rate to each one's rate first. Prints one line per song: `FLAC 24/96 -> Scarlett Solo 96000 Hz, bit-perfect`, or what went wrong | Mac (later Windows) |
+| `audio-probe devices` | **Built, not yet run on a Mac.** Lists the output devices: which is the system's default, the rate each is running at now, and the channels and rates it offers | Mac. (Builds for Windows too.) |
+| `audio-probe play [--device <part of its name>] <file or song id>…` | **Built, not yet run on a Mac.** Plays local files or Navidrome songs one after another, setting the device's rate to each one's rate first. Prints one line per song: `FLAC 24/96 -> Scarlett Solo 96000 Hz, bit-perfect`, or `NOT bit-perfect:` and why, or what went wrong. At the end it says whether the device was ever left waiting for samples. Plays to the device with "Scarlett" in its name, or else the system's default output, unless `--device` names another | Mac. (Builds for Windows too, where it always says `NOT bit-perfect`: below.) |
 
 `verify` and `ping` are not in `docs/PHASE0.md`. `verify` is the one part of "bit-perfect" that can be proven without the Mac or the Scarlett. `ping` is the first thing to run on the Mac: it shows the address, the sign-in and HTTPS all work before any sound is tried.
 
@@ -718,7 +718,7 @@ Navidrome is reached through three settings in the environment, the ones `docs/P
 
 **Where the test files come from.** The Mac can mount the music itself: the `Music` share (`smb://100.100.152.72/Music`), with the library under `library/`. That gives `play` its local files. It is also the easy way to prove Navidrome sends a file untouched: on the Mac, compare a checksum of the `format=raw` stream with the same file on the share.
 
-The files, each small (`output.rs` is the next one):
+The files, each small:
 
 ```
 engine/
@@ -730,12 +730,19 @@ engine/
   src/source.rs     a local file or a Navidrome stream, read once, every byte counted and hashed
   src/bounds.rs     where a FLAC file's audio starts and ends, and how long each block of it really is
   src/decode.rs     what the file is (kind, rate, bits, channels) and its samples
-  src/output.rs     NEXT: open a device at a given rate and feed it samples (Mac and Windows only)
-  tests/            the tests, a pretend Navidrome, and four small FLAC files made with the reference encoder
-tools/nas-cargo.sh  runs cargo on the NAS (section 9)
+  src/play.rs       playing, all of it that needs no device: what to ask a device for, the bit-perfect verdict,
+                    the queue between the decoder and the device, and the loop that plays song after song
+  src/output.rs     the device itself, through cpal: list devices, open one, hand it samples (Mac and Windows only)
+  tests/            the tests, a pretend Navidrome, a pretend sound device, and four small FLAC files made with
+                    the reference encoder
+tools/nas-cargo.sh          runs cargo on the NAS (section 9)
+tools/nas-check-targets.sh  type-checks the engine for the Mac and for Windows, on the NAS (section 9)
+docs/MAC-TEST.md            the steps for Joey's Mac
 ```
 
-The output code will be compiled only on Mac and Windows, so the NAS can still build and test everything else.
+`output.rs` is compiled only on the Mac and on Windows. It is kept thin on purpose, because the NAS can't run it: every decision is in `play.rs`, which runs and is tested everywhere. On the NAS, `devices` and `play` say that this build has no sound output.
+
+**The Navidrome client is behind a switch** (the `navidrome` feature in `Cargo.toml`, on by default). It is switched off in one place only: the type-check for the Mac and for Windows on the NAS, because the HTTPS library compiles C code and the NAS has no C compiler for those systems. A build without it says so when asked for `ping` or a song id. A normal build on the Mac has it.
 
 ### What the engine has to play
 
@@ -786,14 +793,18 @@ Rung 1 is tried first because Phase 0 is meant to be simple. Joey's test decides
 
 ### Facts checked on Dec 11 (by building, and by reading the code in use)
 
-- **Versions in use:** Rust 1.100.1, Symphonia 0.6.1, ureq 3.6.0. cpal 0.18.2 is the one to add next.
+- **Versions in use:** Rust 1.100.1, Symphonia 0.6.1, ureq 3.6.0, cpal 0.18.2 (with coreaudio-rs 0.14.2 under it on the Mac).
 - **Symphonia's FLAC decoder** hands out 32-bit whole numbers with the sample in the top bits: a 16-bit sample is shifted up 16 places, a 24-bit one 8. Asked to verify, it keeps an MD5 of everything it decodes and says at the end whether it equals the one in the file's header. (`symphonia-bundle-flac-0.6.1/src/decoder.rs`.) The engine's tests confirm both.
 - **cpal 0.18.2 changes the device's rate on the Mac**, like master. `build_output_stream_raw` first tries to set the device's physical format (bit depth and rate together). If that fails it sets the nominal sample rate. (`src/host/coreaudio/macos/device.rs`, lines 819 to 849.)
-- **cpal 0.18.2 can send 24-bit whole numbers** (`SampleFormat::I24`), and asks the device for a matching physical format. So the engine may be able to hand the Scarlett its samples as they are, with no float in between. `docs/PHASE0.md` says 32-bit float. Try whole numbers first in the next step; float stays proven as the fallback.
-- **cpal 0.18.2 has no hog mode, and its Windows side is shared-mode only.** Both read in its source. So D10 and the `wasapi` crate plan stand.
+- **On the Mac, cpal 0.18.2 offers 32-bit floats and nothing else** (`supported_output_configs`, same file). So the engine sends floats, as `docs/PHASE0.md` says. A float holds 24 bits exactly, and the tests prove that for every 24-bit value.
+- **Corrected Dec 11: cpal's 24-bit whole numbers are no use on the Mac.** An earlier note here said to try `SampleFormat::I24` first. Its Mac code tells the system those numbers are 32 bits wide and does not shift them up (`asbd_from_config`). They would play 48 dB too quiet, with the low 8 bits lost. Not used.
+- **With floats, cpal does not set the Scarlett's bit depth.** It looks for a hardware format that is itself float (`find_matching_physical_format` in coreaudio-rs). A device like the Scarlett has only whole-number formats, so none fits, and cpal then sets the rate alone. The bit depth stays as Audio MIDI Setup has it. Joey reads it there during the test: it should say 24-bit.
+- **A device picked from cpal's list stays the device played to.** Only its "default output device" follows the system when the default changes. So the engine always picks from the list, even when it wants the default.
+- **cpal tells a playing stream when someone else changes the device's rate,** and when the device is unplugged, and when the device was left without samples. The engine stops and says why for the first two, and counts the third as a gap.
+- **cpal 0.18.2 has no hog mode, and its Windows side is shared-mode only** (it also asks Windows to convert the rate for it). Both read in its source. So D10 and the `wasapi` crate plan stand, and `play` on Windows always says `NOT bit-perfect`.
 - **cpal names a device through `description()` and `id()`.** The old `name()` is gone.
 - **The NAS can type-check Mac audio code.** cpal 0.18.2 and its Apple bindings pass `cargo check --target aarch64-apple-darwin` in the container, with no Apple SDK. The check caught a real mistake in the test code. It cannot link or run anything.
-- **But not the whole engine as it stands.** The HTTPS library (aws-lc) compiles C code for the target, and the container has no Apple C compiler. With the Navidrome client left out, the engine type-checks for the Mac and for Windows. So the next step puts the Navidrome client behind a switch, to keep that check.
+- **But not the whole engine.** The HTTPS library (aws-lc) compiles C code for the target, and the container has no Apple C compiler. With the Navidrome client left out, the engine type-checks for the Mac and for Windows. That is why the client is behind a switch, and `tools/nas-check-targets.sh` runs the check with it off (section 9).
 - **HTTPS:** ureq's default is rustls with aws-lc-rs. The other choice, ring, is marked "deprecated" by rustls 0.23.48. The default builds in the container with gcc alone. **Not checked:** HTTPS itself. The tests talk plain http to a pretend server on the same machine.
 
 ### What the library check found (Dec 11)
@@ -842,8 +853,9 @@ Each of these was seen happen, on a library file or on a file made to show it. E
 
 ### How the engine code was checked
 
-- **153 tests**, run on the NAS in the container.
-- **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails. 57 on the first code, all caught. 100 on the code as it is now. 8 of those were not caught at first, and each got a new test. 98 are caught now. The other 2 are in a backup guard that no test file can reach (below).
+- **191 tests**, run on the NAS in the container. 156 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
+- **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails. 161 on the code as it is now: 100 in the decoding and `verify` code, 61 in the playing code and the new commands. 11 were not caught at first, and each got a new test. 158 are caught now. Of the other 3, 2 are in a backup guard that no test file can reach (below). The last one switches the Navidrome client off by default in `Cargo.toml`: no test can see that from inside, and `ping` would show it at once.
+- **A fault in the breakage test itself, found and fixed Dec 11.** The tool that runs the breakages did not always rebuild a file after putting it back. So a breakage in `main.rs` could be tested on top of the breakage before it, and count as caught when it was not. Every breakage is now built from scratch, and all of them were run again that way. Two of the 100 that this file listed as caught were not: a matching checksum was taken as proof when a block was out of place, and the "end of the file is damaged" note could show for a file with more frames than it says. Both are in what `verify` decides, and both have a test now. An earlier line here said 57 breakages on the first code were all caught. That count came from the same tool, and that code has since changed, so it can't be run again and is not repeated.
 - **Five reviews** by separate reviewers who had not seen the code before. The first four: secrets and the Navidrome calls; the tool's words and the NAS tooling; exactness of the decode; the tests themselves. 42 findings. The fifth, on the code after those fixes: the end-of-audio code, what `verify` says, and this file. Each of its three reviewers was followed by a second one whose job was to disprove the findings. 28 findings.
 - **What the fifth review found.** The worst: the end of the audio was taken to be the last place where the last block's check came out right. With a damaged last block and other bytes after it, some place often fits by chance. The block was then cut to fit and its wrong samples passed as good. No library file was in that state. That is why a block is now read to its true end, and trusted only when its check is right at exactly that byte. The same reading fixed three more: bytes riding along on a block were counted as audio; a tag in front of a file switched the guards off; a cut-off copy of the last block after the audio turned a good file into a damaged one.
 - **A damage test** over 978 FLAC files that the fifth review's reviewers made with the reference encoder, in many bit depths, rates, channel counts and block sizes. About 1.1 million made cases:
@@ -855,7 +867,7 @@ Each of these was seen happen, on a library file or on a file made to show it. E
   - The files and the test program are kept outside the repo, in `~/.cache/atlas-desktop-client/damage-test/` on the NAS (249 MB; `run.sh` there runs it, about 6 minutes). It is not part of `cargo test`, and the folder can be deleted.
 - **The check of the whole library**, above, run again on the final code. Every file gets the same verdict as before, and every block of every file was read to its true end. For four files the count of bytes after the audio went up, the largest from 1,018 to 5,528: bytes that leave the last block's check as it was used to be counted as part of it.
 
-**Not checked by anyone but the tests and these runs:** the fixes made after the fifth review. No reviewer has read them. **Not tested at all:** a real Navidrome, HTTPS, the Mac, and any file kind but FLAC and WAV.
+**Not checked by anyone but the tests and these runs:** the fixes made after the fifth review, and all of the playing code (below). No reviewer has read them. **Not tested at all:** a real Navidrome, HTTPS, the Mac, a real sound device, and any file kind but FLAC and WAV.
 
 **Left as it is, on purpose:**
 
@@ -873,6 +885,52 @@ Each of these was seen happen, on a library file or on a file made to show it. E
 - The tool signs in to Navidrome as `audio-probe` (section 7). The app's name is not chosen yet.
 - A few small behaviours that no test holds: a blank setting counts as a missing one; the file's ending is passed to the decoder as a hint; and the HTTP library's own "https only" switch, a second lock behind the engine's check of the address.
 
+### The playing code (Dec 11): how `play` works
+
+For each song, in order:
+
+1. **Open it** (a file, or a Navidrome stream) and read what it is: kind, rate, bits, channels.
+2. **Ask the device what it offers, and decide what to ask of it.** The rate is the file's own or the song is not played: the device is never opened at a rate near the file's. A mono file goes to both outputs. A file with more channels than the device has is not played: nothing is mixed down.
+3. **Open the device, or keep it open.** If it is already open at that rate, the song's samples follow the last song's in the same stream, with nothing in between. That is all "gapless" is. If the rate differs, what is still queued is played out first, the device is closed, and it is opened again at the new rate. cpal sets the device's rate and waits for the change to land (up to 3 seconds). The engine waits 0.3 seconds more, then starts.
+4. **Read the device's rate back and print the readout.** It says `bit-perfect` only when all of these hold: the rate read back is the file's rate; the file's samples have no more bits than get through (24, as floats); and the output is not one that always changes the sound (Windows shared mode). Otherwise it says `NOT bit-perfect:` and the reason, and still plays.
+5. **Decode into a queue that the device empties.** The queue holds 2 seconds of sound. The decoder fills it and waits when it is full. The device takes what it wants, when it wants. It is fed nothing until a quarter of a second is waiting, so it does not start and then stall.
+6. **Count the gaps.** When the device asks and nothing is there, it gets silence. Silence with music before it and music after it is a gap. So is each time the device itself reports that it was left without samples. The last line of a run says `no gaps`, or how many.
+7. **Say what was wrong.** A song with damaged blocks, a checksum that does not match, or fewer frames than it says is played as far as it is whole, and is called a problem, with a pointer to `verify`. A dropped connection, a device that goes away, and a device whose settings something else changes all stop the song and say why. Any problem makes the tool exit with 1.
+
+**What the readout's `bit-perfect` means.** Every sample of the file was handed to the device unchanged, and the device said it was running at the file's rate. That is what the engine can vouch for. What macOS does after that can't be seen from inside the tool: the table below says how each part is proven.
+
+**How it was checked on the NAS.** There is no sound device there, so the tests play to a pretend one: a thread that asks for samples the way a device does and keeps everything it is handed.
+
+- What reaches the device is compared with the file, sample for sample: as floats and as whole numbers, for 16-bit, 24-bit and mono test files.
+- Three songs at one rate reach the device back to back, with nothing added and nothing lost, through one opening of the device.
+- 44.1 kHz, then 96 kHz, then 44.1 kHz: the device is opened three times, and each song arrives whole in its own opening.
+- A device that reports another rate than it was asked for, one that reports none, and Windows shared mode are each called `NOT bit-perfect`, in words that say why.
+- A rate the device does not offer, and too many channels: the song is skipped and said, and the next one plays.
+- A damaged song, a dropped connection, a device that goes away in the middle, and a device that asks for samples faster than they can be decoded: each is said, and no sample is lost or repeated.
+- The Mac and Windows code is type-checked on the NAS, tests included (`tools/nas-check-targets.sh`, section 9). A mistake planted in the Mac code on purpose was caught.
+
+**What only the Mac can show.** None of this has made a sound yet.
+
+- Whether cpal's change of rate works on the Scarlett, and whether Focusrite's own app fights it.
+- Whether the start of a song is swallowed after a change of rate, or its end cut off when the device closes. The two pauses (0.3 seconds before the first sample, 0.4 seconds after the last) are guesses.
+- Whether macOS hands the floats to the Scarlett untouched.
+- What `devices` prints, and whether the Scarlett's name has "Scarlett" in it.
+- Whether the device's own messages (unplugged, rate changed by something else, left without samples) arrive as cpal's source says they do.
+
+**Left as it is, on purpose:**
+
+- **No hog mode,** so no `--hog` flag yet (D10 in section 10). cpal has none.
+- **On Windows it plays but is never bit-perfect:** cpal uses shared mode, where Windows mixes and resamples. Exclusive mode needs the `wasapi` crate, and is a later step.
+- **No volume control.** The file goes out at full level, as bit-perfect playback must. `docs/MAC-TEST.md` says to turn the Scarlett's knob down first.
+- **The Scarlett's bit depth is not set,** only its rate (see the facts above). It stays as Audio MIDI Setup has it.
+- **The device is left at the last song's rate** when the tool ends.
+- **No seeking and no skipping.** Each song plays from its start to its end. Ctrl+C stops.
+- **A song is not checked before it plays.** `play` plays what decodes and says so afterwards if something was wrong. `verify` is the check.
+- **The queue takes a lock each time the device asks for samples.** That is good enough to prove the sound path, and if it ever makes the device late, the device reports it and it is counted as a gap. The app's engine will want a queue with no lock.
+- **Silence before the first sample or after the last is not a gap.** So a slow start is not reported, only a break in the middle.
+- **A device with more than two outputs** gets a mono or stereo file on its first two, and silence on the rest.
+- **Without a device named "Scarlett" it plays to the system's default output,** and says so first.
+
 ### What "bit-perfect" rests on, and how each part is proven
 
 | Claim | Why it should hold | How it is proven |
@@ -880,7 +938,8 @@ Each of these was seen happen, on a library file or on a file made to show it. E
 | Navidrome sends the file untouched | `format=raw` on the `stream` call | `verify` prints a byte count and an md5 for a song and for a file. The two lines must be equal. Built Dec 11; **still to run on the Mac** |
 | Decoding is exact | Symphonia is a lossless decoder for FLAC | `verify`: decoded samples match the FLAC header's checksum. **Proven Dec 11** for the test files (16/44.1, 24/96 and 24/48 mono; the tests also compare every sample with the numbers the files were made from), and for the 3,431 library files that carry a checksum. The other 836 library files carry none, so nothing can prove them; one of those is damaged (below) |
 | 16-bit and 24-bit samples survive the trip through 32-bit float | A 32-bit float holds 24 bits exactly | A unit test over every 24-bit value. **Passes (Dec 11).** Files stored as 32-bit integers would not survive; `verify` says so if one turns up |
-| The device runs at the file's rate | The engine sets it before playing | Audio MIDI Setup shows 44,100 then 96,000 Hz; the probe prints the rate it read back |
+| Every decoded sample is handed to the device, once and in order | The queue between the decoder and the device adds nothing and drops nothing | Tests against a pretend device compare what it was handed with the file. **Passes (Dec 11)** |
+| The device runs at the file's rate | The engine sets it before playing | Audio MIDI Setup shows 44,100 then 96,000 Hz; the probe prints the rate it read back. **Still to run on the Mac** |
 | macOS changes nothing on the way | No resampling at a matching rate; the Scarlett has no software volume; nothing else is playing | Loopback recording compared with the source (4th-gen Scarlett), or by ear and by the readout if there is no Loopback |
 
 Without hog mode, another app's sound is mixed in if it plays at the same time. That is the accepted trade: bit-perfect whenever ATLAS is the only thing playing. macOS alert sounds can be sent to the built-in speakers in System Settings so they never reach the Scarlett.
@@ -892,17 +951,18 @@ Without hog mode, another app's sound is mixed in if it plays at the same time. 
 | Signed Navidrome URLs | Yes: unit tests | |
 | Decoding and `verify` | Yes | Yes |
 | Sample conversion | Yes: unit tests | |
-| Device list, rate switching, playing | No | Yes: this is the test |
-| Type-checking the Mac and Windows output code | Yes, without linking (tried Dec 11) | Yes |
+| The logic of playing: what to ask the device for, the queue, the verdict, one song after another | Yes: against a pretend device | Yes |
+| Device list, rate switching, real sound | No | Yes: this is the test |
+| Type-checking the Mac and Windows output code | Yes, without linking: `tools/nas-check-targets.sh` | Yes |
 | Building the Mac binary | No | Yes |
 
 ### Risks
 
 1. **cpal's path may not be bit-transparent** (it plays through an AudioUnit that can convert formats). Rung 2 is the answer.
-2. **The rate change takes a moment** and may click or drop the first samples. Wait for the change to land, then start a little later.
+2. **The rate change takes a moment** and may click or drop the first samples. Wait for the change to land, then start a little later. As built: cpal waits for the change (up to 3 seconds), then the engine waits 0.3 seconds more. Whether that is enough is for the Mac test.
 3. **Focusrite's own app** can also set the sample rate. To check with Joey whether it fights the change.
 4. **Streaming and seeking.** Seeking in a stream needs HTTP range requests. Phase 0 can play from the start only; seeking comes with the real engine in Phase 2.
-5. **Mono and multichannel files.** The Scarlett has two outputs. A mono file has to be sent to both; more than two channels is out of scope for now.
+5. **Mono and multichannel files.** The Scarlett has two outputs. A mono file has to be sent to both; more than two channels is out of scope for now. As built: mono goes to both, and a file with more channels than the device has is refused in plain words.
 6. **Gapless across a rate change** has an unavoidable small gap. Accepted in the plan.
 
 ### The next step
@@ -910,9 +970,9 @@ Without hog mode, another app's sound is mixed in if it plays at the same time. 
 In order:
 
 1. **Done Dec 10.** Joey chose a Docker container for Rust on the NAS (section 9).
-2. **Done Dec 11.** `engine/` has `subsonic.rs`, `source.rs`, `bounds.rs`, `decode.rs`, `verify`, `ping` and 153 tests. `tools/nas-cargo.sh test` passes. Five reviews were run on it. What they found is fixed, or is listed under "Left as it is" above. `verify` was run on every FLAC file in the library.
-3. **Next.** Add the Mac output code (rung 1, cpal 0.18.2) and the `devices` and `play` commands. Put the Navidrome client behind a switch so the NAS can still type-check the output code for the Mac. Commit.
-4. On the Mac: install Rust and get the code there (there is no remote to pull from yet: section 11, question 9). Run `audio-probe ping`, then `verify`, then `devices`, and paste the output. Then the listening test in `docs/PHASE0.md`.
+2. **Done Dec 11.** `engine/` has `subsonic.rs`, `source.rs`, `bounds.rs`, `decode.rs`, `verify` and `ping`. `tools/nas-cargo.sh test` passes. Five reviews were run on it. What they found is fixed, or is listed under "Left as it is" above. `verify` was run on every FLAC file in the library.
+3. **Done Dec 11.** The output code (rung 1, cpal 0.18.2), `devices` and `play`, with the Navidrome client behind a switch. 191 tests pass on the NAS, and the Mac and Windows code type-checks there. It has never run on a Mac.
+4. **Next, on the Mac: `docs/MAC-TEST.md`.** Joey first says which Scarlett and which Mac (section 11, question 2). Then: get the code from the `documents` share, `cargo test`, `devices`, `verify`, `ping`, and the listening test. Expect the first run to turn up things to fix: rung 2 (our own CoreAudio code) is the answer only if cpal's way can't be made to work.
 5. Write what worked into `docs/PLAN.md`, then Phase 1.
 
 ---
@@ -953,12 +1013,16 @@ The container sees nothing else: not the music, not the home folder, not the set
 
 For a long run over many files, build once (`tools/nas-cargo.sh build --release`), copy `~/.cache/atlas-desktop-client/target/release/audio-probe` to another folder under `~/.cache/atlas-desktop-client/`, and run that copy in the same image. `cargo run` builds again whenever the source has changed, so editing during a long run breaks the rest of it. (That happened on Dec 11.) The check of the whole library takes about 12 minutes, six files at a time.
 
+**The check for the Mac and for Windows (Dec 11).** `tools/nas-check-targets.sh` type-checks the engine, tests included, for an Apple-silicon Mac and for Windows, in the same kind of throwaway container. Another system can be named: `tools/nas-check-targets.sh x86_64-apple-darwin` is an Intel Mac, and passed on Dec 11. It checks that the code is well-formed and fits the libraries it calls, cpal and through it Apple's and Microsoft's sound interfaces. It links nothing, runs nothing, and proves nothing about sound. The Navidrome client is left out of this check, because its HTTPS library needs a C compiler for the target. The script keeps two more folders under `~/.cache/atlas-desktop-client/`: `rustup` (Rust's own files for the two systems, about 420 MB, fetched on the first run) and `target-cross` (what the check builds). Both can be deleted.
+
 The NAS never plays to the Scarlett and never builds the Mac app. Those stay on the Mac. (The NAS does have onboard audio. It is not used.)
 
 ### On the Mac (to check with Joey, nothing assumed)
 
+The steps are in `docs/MAC-TEST.md`. It asks for these before anything is run:
+
 - Whether Rust is installed (`cargo --version`), and whether Apple's command line tools are (Atlas's README had him install them).
-- How the repo gets there. The `documents` share mounts on the Mac; building straight on a network share is slow, so a copy or clone into a local folder is likely better. Neither repo has a git remote today, so there is nothing to pull from yet (section 10, F7).
+- How the repo gets there. The `documents` share mounts on the Mac; building straight on a network share is slow, so `docs/MAC-TEST.md` has Joey clone from the share into a local folder, and pull from it later. That is a way to get the code, not a backup: neither repo has a git remote today (section 10, F7).
 - The Mac's chip and macOS version, and which Scarlett Solo generation (the 4th has Loopback).
 
 ---
@@ -1070,7 +1134,7 @@ Dead code: `connections.js` 123 (`const focusId = null` makes two blocks unreach
 | D7 | `docs/PLAN.md` decisions 1; `TODO.md` | The plan still asks "similar to what?" about the background; `TODO.md` asks to confirm the moodboard's top-left tile; the design README already assumes it | One question, asked three ways (section 11, question 5) |
 | D8 | `design/README.md` | Says the moodboard is "in Assets" | It is `design/moodboard.jpg` |
 | D9 | `KICKOFF.md` | The kickoff prompt | Done. It can go |
-| D10 | `docs/PHASE0.md`, the `--hog` flag | A flag to try hog mode for comparison | Fine as a plan, but cpal has no hog mode, so this one flag needs CoreAudio code of our own even on rung 1. It can wait until the comparison is wanted |
+| D10 | `docs/PHASE0.md`, the `--hog` flag | A flag to try hog mode for comparison | Fine as a plan, but cpal has no hog mode, so this one flag needs CoreAudio code of our own even on rung 1. It can wait until the comparison is wanted. Dec 11: `play` was built without it |
 
 ### E. Atlas's instructions and notes that have drifted
 
@@ -1188,6 +1252,7 @@ In the order they block work.
 | Symphonia | The Rust library that decodes the audio |
 | `audio-probe`, `verify` | The Phase 0 command-line tool in `engine/`, and its command that decodes a file and says whether the decode is proven exact |
 | Debug build, release build | Two ways Rust builds a program. A debug build (`cargo test`, `cargo run`) stops with a crash when a sum overflows. A release build lets it wrap around |
+| Gap | In `play`: silence the device was given between music and more music, because no samples were ready for it. Counted, and said at the end of a run |
 | Hog mode | CoreAudio's exclusive access to a device. mpv needs it for bit-perfect; it fails with the Scarlett |
 | Nominal sample rate | The rate a CoreAudio device is set to run at; what Audio MIDI Setup shows as Format |
 | Audio Lab | The mode where the engine changes the sound on purpose: EQ, headphone correction, spatial, crossfade |

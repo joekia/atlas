@@ -15,6 +15,8 @@ A Rust binary `audio-probe` in `engine/` (it becomes the engine crate later):
    - Print one line: `FLAC 24/96 -> Scarlett Solo 96000 Hz, bit-perfect` (or what went wrong).
 3. A flag `--hog` to try hog mode, off by default, for comparison only.
 
+As built on Dec 11: `devices` and `play` are there, with `play` taking more than one song. `--hog` is not, because the sound library in use (cpal) has no hog mode. `docs/PROJECT.md` section 8 has the details, and `docs/MAC-TEST.md` has the steps for the test below.
+
 ## Test with Joey
 
 1. A 16/44.1 FLAC, then a 24/96 FLAC, back to back. Joey watches Audio MIDI Setup (Audio Devices → Scarlett): the Format should change to 44,100 Hz, then 96,000 Hz.

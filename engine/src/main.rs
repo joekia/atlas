@@ -2,8 +2,10 @@
 //!
 //!   audio-probe verify <file or Navidrome song id>...   decode each one and prove the decode is exact
 //!   audio-probe ping                                    check the Navidrome address and sign-in
+//!   audio-probe devices                                 list the sound output devices
+//!   audio-probe play <file or Navidrome song id>...     play each one at its own rate
 //!
-//! Listing devices and playing come next, on the Mac.
+//! The last two need a sound device, so they do their work only in a build for the Mac or for Windows.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
@@ -12,6 +14,7 @@ use std::process::ExitCode;
 
 use audio_probe::decode::{self, Checksum, Decoder};
 use audio_probe::source::{self, Tally};
+#[cfg(feature = "navidrome")]
 use audio_probe::subsonic::Server;
 use symphonia::core::io::MediaSource;
 
@@ -24,11 +27,24 @@ audio-probe verify <file or Navidrome song id>...
 audio-probe ping
     Checks the Navidrome address and sign-in.
 
+audio-probe devices
+    Lists the sound output devices: the rate each one is running at now, and the rates it offers.
+
+audio-probe play [--device <part of its name>] <file or Navidrome song id>...
+    Plays each one in turn. The device is set to each file's own rate first, and the samples go to
+    it as they are: no resampling, no change of volume. One line is printed for each:
+        FLAC 24/96 -> Scarlett Solo 96000 Hz, bit-perfect
+    \"bit-perfect\" means every sample was handed over unchanged and the device said it was running
+    at the file's rate. Songs at the same rate follow each other with no gap.
+    Without --device it plays to the device with \"Scarlett\" in its name, or else to the system's
+    default output.
+
 Navidrome is reached with three settings from the environment:
     ND_URL (https://...), ND_USER, ND_PASS";
 
 /// Where the bytes being checked came from. It changes what a failure most likely means.
 #[derive(Clone, Copy)]
+#[cfg_attr(not(feature = "navidrome"), allow(dead_code))]
 enum Origin {
     File,
     /// A song streamed from Navidrome, with the file size Navidrome lists for it.
@@ -41,13 +57,162 @@ fn main() -> ExitCode {
     match args.first().and_then(|command| command.to_str()) {
         Some("verify") if args.len() > 1 && !args[1..].iter().any(|item| looks_like_an_option(item)) => verify(&args[1..]),
         Some("ping") if args.len() == 1 => ping(),
-        _ => {
-            let _ = writeln!(std::io::stderr(), "{USAGE}");
-            ExitCode::from(2)
-        }
+        Some("devices") if args.len() == 1 => devices(),
+        Some("play") => match what_to_play(&args[1..]) {
+            Some((device, items)) => play(device, items),
+            None => usage(),
+        },
+        _ => usage(),
     }
 }
 
+fn usage() -> ExitCode {
+    let _ = writeln!(std::io::stderr(), "{USAGE}");
+    ExitCode::from(2)
+}
+
+/// Splits what follows `play` into the device asked for, if any, and the things to play.
+/// None when it is not a well-formed request.
+fn what_to_play(args: &[OsString]) -> Option<(Option<&str>, &[OsString])> {
+    let (device, items) = match args.first().and_then(|first| first.to_str()) {
+        Some("--device") => (Some(args.get(1)?.to_str()?), &args[2..]),
+        _ => (None, args),
+    };
+    let well_formed = !items.is_empty() && !items.iter().any(|item| looks_like_an_option(item)) && device != Some("");
+    well_formed.then_some((device, items))
+}
+
+/// Navidrome, signed in to the first time a song id is met.
+#[derive(Default)]
+struct Navidrome {
+    #[cfg(feature = "navidrome")]
+    server: Option<Server>,
+}
+
+/// One thing to check or play, opened.
+struct Opened {
+    source: Box<dyn MediaSource>,
+    tally: Tally,
+    /// "flac", "wav": a hint for telling kinds of file apart.
+    extension: Option<String>,
+    origin: Origin,
+}
+
+/// Opens a file, or a song from Navidrome when there is no file by that name. Says what it found out on the
+/// way. An error is what to tell the user.
+fn open_item(item: &OsStr, navidrome: &mut Navidrome) -> Result<Opened, String> {
+    if looks_like_a_file(item) {
+        let (source, tally, extension) = source::open_file(Path::new(item)).map_err(|err| format!("couldn't open it: {err}"))?;
+        return Ok(Opened { source, tally, extension, origin: Origin::File });
+    }
+    match item.to_str() {
+        Some(id) => open_song(id, navidrome),
+        None => Err("there is no file by that name here".to_string()),
+    }
+}
+
+#[cfg(feature = "navidrome")]
+fn open_song(id: &str, navidrome: &mut Navidrome) -> Result<Opened, String> {
+    say("  There is no file by that name here, so it is taken as a Navidrome song id.");
+    if navidrome.server.is_none() {
+        navidrome.server = Some(Server::from_env().map_err(|err| err.to_string())?);
+    }
+    let Some(server) = navidrome.server.as_ref() else { return Err("Navidrome is not set up".to_string()) };
+    let song = server.song(id).map_err(|err| err.to_string())?;
+    say(&format!("  Navidrome: \"{}\" by {}", song.title, song.artist));
+    let stream = server.stream(id).map_err(|err| err.to_string())?;
+    let (source, tally) = source::counted(stream.reader);
+    Ok(Opened { source, tally, extension: song.suffix, origin: Origin::Navidrome { listed_size: song.size } })
+}
+
+/// A build without the Navidrome client: only made to type-check the Mac and Windows code on the NAS.
+#[cfg(not(feature = "navidrome"))]
+fn open_song(_id: &str, _navidrome: &mut Navidrome) -> Result<Opened, String> {
+    Err("there is no file by that name here, and this build was made without the Navidrome client".to_string())
+}
+
+/// What `devices` and `play` say in a build that has no sound output: any build but the Mac's and Windows'.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const NO_SOUND_HERE: &str = "Problem: this build has no sound output. `devices` and `play` work on the Mac.";
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn devices() -> ExitCode {
+    say(NO_SOUND_HERE);
+    ExitCode::FAILURE
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn play(_device: Option<&str>, _items: &[OsString]) -> ExitCode {
+    say(NO_SOUND_HERE);
+    ExitCode::FAILURE
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn devices() -> ExitCode {
+    use audio_probe::{output, play};
+    let listed = match output::list() {
+        Ok(listed) => listed,
+        Err(why) => {
+            say(&format!("Problem: the sound devices could not be listed: {}", sentence(&why)));
+            return ExitCode::FAILURE;
+        }
+    };
+    if listed.is_empty() {
+        say("No sound output devices were found.");
+    }
+    for device in listed {
+        say(&format!("{}{}", device.name, if device.is_default { "  (the system's default output)" } else { "" }));
+        match device.rate_now {
+            Ok(rate) => say(&format!("  Now running at {rate} Hz.")),
+            Err(why) => say(&format!("  The rate it is running at could not be read: {}", sentence(&why))),
+        }
+        match device.offers {
+            Ok(offers) if offers.is_empty() => say("  It offers nothing this build can send."),
+            Ok(offers) => {
+                let mut channels: Vec<u16> = offers.iter().map(|offer| offer.channels).collect();
+                channels.sort_unstable();
+                channels.dedup();
+                let channels: Vec<String> = channels.iter().map(|count| count.to_string()).collect();
+                say(&format!("  Channels: {}. Rates: {}.", channels.join(" or "), play::rates(&offers)));
+            }
+            Err(why) => say(&format!("  What it offers could not be read: {}", sentence(&why))),
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn play(device: Option<&str>, items: &[OsString]) -> ExitCode {
+    use audio_probe::output;
+    use audio_probe::play::{Player, Song};
+    let (mut device, note) = match output::open(device) {
+        Ok(found) => found,
+        Err(why) => {
+            say(&format!("Problem: {}", sentence(&why)));
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Some(note) = note {
+        say(&note);
+    }
+    let mut navidrome = Navidrome::default();
+    let mut player = Player::new(&mut device);
+    let mut all_good = true;
+    for item in items {
+        say(&item.to_string_lossy());
+        all_good &= match open_item(item, &mut navidrome) {
+            Ok(opened) => {
+                let song = Song { source: opened.source, tally: opened.tally, extension: opened.extension, if_cut_off: broke_off(&opened.origin) };
+                player.play(song, &mut |line| say(line))
+            }
+            Err(why) => problem(&why),
+        };
+    }
+    all_good &= player.finish(&mut |line| say(line));
+    if all_good { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(feature = "navidrome")]
 fn ping() -> ExitCode {
     let answer = Server::from_env().and_then(|server| server.ping());
     match answer {
@@ -64,20 +229,21 @@ fn ping() -> ExitCode {
     }
 }
 
+#[cfg(not(feature = "navidrome"))]
+fn ping() -> ExitCode {
+    say("Problem: this build was made without the Navidrome client.");
+    ExitCode::FAILURE
+}
+
 fn verify(items: &[OsString]) -> ExitCode {
-    let mut server: Option<Server> = None;
+    let mut navidrome = Navidrome::default();
     let mut all_good = true;
     for item in items {
         say(&item.to_string_lossy());
-        let good = if looks_like_a_file(item) {
-            verify_file(Path::new(item))
-        } else {
-            match item.to_str() {
-                Some(id) => verify_song(id, &mut server),
-                None => problem("there is no file by that name here"),
-            }
+        all_good &= match open_item(item, &mut navidrome) {
+            Ok(opened) => check(opened.source, &opened.tally, opened.extension.as_deref(), opened.origin),
+            Err(why) => problem(&why),
         };
-        all_good &= good;
     }
     if all_good { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
@@ -90,35 +256,6 @@ fn looks_like_a_file(item: &OsStr) -> bool {
 /// "--help" and the like. There are no options, so one of these is a mistake, not a song id.
 fn looks_like_an_option(item: &OsStr) -> bool {
     item.to_string_lossy().starts_with('-') && !Path::new(item).exists()
-}
-
-fn verify_file(path: &Path) -> bool {
-    match source::open_file(path) {
-        Ok((source, tally, extension)) => check(source, &tally, extension.as_deref(), Origin::File),
-        Err(err) => problem(&format!("couldn't open it: {err}")),
-    }
-}
-
-fn verify_song(id: &str, server: &mut Option<Server>) -> bool {
-    say("  There is no file by that name here, so it is taken as a Navidrome song id.");
-    if server.is_none() {
-        match Server::from_env() {
-            Ok(made) => *server = Some(made),
-            Err(err) => return problem(&err.to_string()),
-        }
-    }
-    let Some(server) = server.as_ref() else { return false };
-    let song = match server.song(id) {
-        Ok(song) => song,
-        Err(err) => return problem(&err.to_string()),
-    };
-    say(&format!("  Navidrome: \"{}\" by {}", song.title, song.artist));
-    let stream = match server.stream(id) {
-        Ok(stream) => stream,
-        Err(err) => return problem(&err.to_string()),
-    };
-    let (source, tally) = source::counted(stream.reader);
-    check(source, &tally, song.suffix.as_deref(), Origin::Navidrome { listed_size: song.size })
 }
 
 /// "1 byte", "3,071 bytes". With `kind`: "1 zero byte", "3,071 zero bytes".
@@ -319,6 +456,20 @@ mod tests {
         }
         for id in ["2Zn8mPq0ZkXvJ1yT4bQe7R", "f3a9c1d27b0e4f6a8c5d9e1b2a3c4d5e"] {
             assert!(!looks_like_a_file(OsStr::new(id)), "{id}");
+        }
+    }
+
+    #[test]
+    fn what_follows_play_is_a_device_perhaps_and_then_things_to_play() {
+        let args = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
+        let (one, two) = (args(&["a.flac"]), args(&["a.flac", "2Zn8mPq0ZkXvJ1yT4bQe7R"]));
+        assert_eq!(what_to_play(&one), Some((None, &one[..])));
+        assert_eq!(what_to_play(&two), Some((None, &two[..])));
+        let named = args(&["--device", "Scarlett Solo", "a.flac", "b.flac"]);
+        assert_eq!(what_to_play(&named), Some((Some("Scarlett Solo"), &named[2..])));
+        // Nothing to play, a device with no name, or an option that does not exist: all mistakes.
+        for wrong in [&[][..], &["--device"], &["--device", "Scarlett"], &["--device", "", "a.flac"], &["--hog", "a.flac"], &["a.flac", "--device", "x"]] {
+            assert_eq!(what_to_play(&args(wrong)), None, "{wrong:?}");
         }
     }
 

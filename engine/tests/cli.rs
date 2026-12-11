@@ -48,6 +48,7 @@ fn grouped(n: usize) -> String {
     if n < 1_000 { n.to_string() } else { format!("{},{:03}", n / 1_000, n % 1_000) }
 }
 
+#[cfg(feature = "navidrome")]
 fn song_json(size: usize) -> String {
     format!(r#""song":{{"id":"song-1","title":"Test Tone","artist":"The Fixtures","suffix":"flac","size":{size}}}"#)
 }
@@ -113,7 +114,33 @@ fn a_frame_count_that_is_off_by_one_is_a_problem() {
         let (text, code) = run(probe().arg("verify").arg(scratch(&format!("says-{said}-unproven.flac"), &bytes)));
         assert_eq!(code, 1, "{text}");
         assert!(text.contains(&wanted) && !text.contains("the audio is whole") && !text.contains("Decode:"), "{text}");
+        // Fewer frames than the file says may be a damaged end. More frames than it says is not that.
+        assert_eq!(text.contains("  Note: the end of the file is damaged, or something"), said > 4_410, "{text}");
     }
+}
+
+/// A matching checksum shows the samples are right. It is not taken as proof that the file is in order when a
+/// block is out of place: bytes that could not be read are then not waved through as "not audio".
+#[test]
+fn a_matching_checksum_does_not_excuse_a_block_out_of_place() {
+    let clean = fixture_bytes("tone-16-44.flac");
+    let last = last_flac_block_start(&clean);
+    // The second block is numbered 2 where 1 belongs, and three zero bytes sit in front of it.
+    let jump = [&clean[..last], &[0u8; 3][..], &renumbered(&clean, 1)[last..]].concat();
+    let (text, code) = run(probe().arg("verify").arg(scratch("numbers-jump.flac", &jump)));
+    assert_eq!(code, 1, "{text}");
+    let lines: Vec<&str> = text.lines().skip(1).collect();
+    assert_eq!(
+        lines[..4],
+        [
+            "  FLAC 16/44.1, 2 channels",
+            "  Length: 4,410 frames (0.10 s)",
+            "  Problem: audio is missing or damaged in 1 place.",
+            "  Note: 3 bytes inside the file could not be read as audio.",
+        ],
+        "{text}"
+    );
+    assert!(!text.contains("Decode:") && !text.contains("are not audio"), "{text}");
 }
 
 /// A last block that is damaged is dropped, and the file ends early. The count of frames shows it.
@@ -211,6 +238,7 @@ fn anything_else_prints_how_to_use_it() {
     }
 }
 
+#[cfg(feature = "navidrome")]
 #[test]
 fn a_song_from_navidrome_gives_the_same_numbers_as_its_file() {
     let flac = fixture_bytes("tone-24-96.flac");
@@ -230,6 +258,7 @@ fn a_song_from_navidrome_gives_the_same_numbers_as_its_file() {
     assert!(!text.contains(PASSWORD), "{text}");
 }
 
+#[cfg(feature = "navidrome")]
 #[test]
 fn a_song_that_arrives_at_another_size_is_a_problem() {
     let flac = fixture_bytes("tone-24-96.flac");
@@ -245,6 +274,7 @@ fn a_song_that_arrives_at_another_size_is_a_problem() {
     assert!(text.contains(&line), "{text}");
 }
 
+#[cfg(feature = "navidrome")]
 #[test]
 fn a_song_id_without_settings_says_what_to_set() {
     let (text, code) = run(probe().arg("verify").arg("song-1"));
@@ -252,6 +282,7 @@ fn a_song_id_without_settings_says_what_to_set() {
     assert!(text.contains("Not set: ND_URL, ND_USER, ND_PASS."), "{text}");
 }
 
+#[cfg(feature = "navidrome")]
 #[test]
 fn ping_says_what_it_signed_in_to() {
     let navidrome = FakeNavidrome::start(|_| Reply::ok(""));
@@ -259,6 +290,7 @@ fn ping_says_what_it_signed_in_to() {
     assert_eq!((text.as_str(), code), ("Signed in to navidrome 0.65.0.\n", 0));
 }
 
+#[cfg(feature = "navidrome")]
 #[test]
 fn a_refused_sign_in_fails_and_never_prints_the_password() {
     let navidrome = FakeNavidrome::start(|_| Reply::refused(40, "Wrong username or password"));
@@ -273,6 +305,7 @@ fn a_refused_sign_in_fails_and_never_prints_the_password() {
     }
 }
 
+#[cfg(feature = "navidrome")]
 #[test]
 fn plain_http_to_another_machine_is_refused_before_any_call() {
     let mut command = probe();
@@ -533,6 +566,7 @@ fn zero_bytes_after_the_audio_are_said_and_do_no_harm() {
 }
 
 /// When the connection drops, say that. Don't blame the file, and don't print numbers for half a song.
+#[cfg(feature = "navidrome")]
 #[test]
 fn a_dropped_connection_is_called_what_it_is() {
     let flac = fixture_bytes("tone-24-96.flac");
@@ -557,6 +591,7 @@ fn a_dropped_connection_is_called_what_it_is() {
 }
 
 /// A proxy named in the environment must not get the signed call.
+#[cfg(feature = "navidrome")]
 #[test]
 fn a_proxy_in_the_environment_is_not_used() {
     let proxy = FakeNavidrome::start(|_| Reply::ok(""));
@@ -571,6 +606,7 @@ fn a_proxy_in_the_environment_is_not_used() {
     assert!(proxy.calls().is_empty(), "the call went through the proxy");
 }
 
+#[cfg(feature = "navidrome")]
 #[test]
 fn a_name_that_is_not_a_file_is_said_to_be_taken_as_a_song_id() {
     let navidrome = FakeNavidrome::start(|_| Reply::refused(70, "data not found"));
@@ -592,6 +628,7 @@ fn something_that_looks_like_an_option_is_not_sent_to_navidrome() {
     assert!(navidrome.calls().is_empty());
 }
 
+#[cfg(feature = "navidrome")]
 #[test]
 fn no_line_ends_with_two_marks() {
     let navidrome = FakeNavidrome::start(|_| Reply::page(200, "text/html", b"<html>Sign in</html>"));
@@ -623,4 +660,39 @@ fn what_is_not_audio_is_refused_in_plain_words() {
     let (text, code) = run(probe().arg("verify").arg(path));
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("Problem: can't decode this: it is not FLAC or WAV, the only kinds this build reads. Or the file is empty."), "{text}");
+}
+
+/// The NAS has no sound device, and its build has no code for one. The two commands that need one say so in
+/// plain words. What they do on the Mac is tested through `tests/play.rs`, against a pretend device.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[test]
+fn a_build_with_no_sound_output_says_so() {
+    for command in [vec!["devices"], vec!["play", "song.flac"], vec!["play", "--device", "Scarlett", "song.flac"]] {
+        let (text, code) = run(probe().args(&command));
+        assert_eq!(text, "Problem: this build has no sound output. `devices` and `play` work on the Mac.\n", "{command:?}");
+        assert_eq!(code, 1, "{command:?}");
+    }
+}
+
+#[test]
+fn play_and_devices_asked_for_wrongly_get_the_usage() {
+    for command in [vec!["play"], vec!["play", "--device"], vec!["play", "--device", "Scarlett"], vec!["play", "--hog", "a.flac"], vec!["devices", "now"]] {
+        let (text, code) = run(probe().args(&command));
+        assert_eq!(code, 2, "{command:?}: {text}");
+        assert!(text.contains("audio-probe play [--device <part of its name>] <file or Navidrome song id>..."), "{command:?}: {text}");
+        assert!(text.contains("audio-probe devices\n"), "{command:?}: {text}");
+    }
+}
+
+/// One build leaves the Navidrome client out: the one the NAS type-checks for the Mac and for Windows. It says
+/// so in plain words, and still does everything that needs no Navidrome.
+#[cfg(not(feature = "navidrome"))]
+#[test]
+fn a_build_without_the_navidrome_client_says_so() {
+    let (text, code) = run(probe().arg("ping"));
+    assert_eq!((text.as_str(), code), ("Problem: this build was made without the Navidrome client.\n", 1));
+    let (text, code) = run(probe().arg("verify").arg("song-1").arg(fixture("tone-24-96.flac")));
+    assert_eq!(code, 1, "{text}");
+    assert!(text.starts_with("song-1\n  Problem: there is no file by that name here, and this build was made without the Navidrome client.\n"), "{text}");
+    assert!(text.contains("  Decode: exact. The samples match the checksum in the file's header."), "the file after it is still checked: {text}");
 }

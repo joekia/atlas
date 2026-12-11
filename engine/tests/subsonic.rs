@@ -1,5 +1,8 @@
 //! The Navidrome client, against a pretend Navidrome on this machine.
 
+// The Navidrome client is left out of one build: see the `navidrome` feature in Cargo.toml.
+#![cfg(feature = "navidrome")]
+
 mod common;
 
 

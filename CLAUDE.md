@@ -39,4 +39,5 @@ Follow `design/README.md`. Short version: black `ground`, bone `ink`, square cor
 - Code lives on the NAS at `/mnt/Main/documents/code/atlas_app/atlas_desktop_client` (its own git repo). Claude Code runs on the NAS as user `agent`.
 - The NAS can write and test the Rust and front end code, but it cannot build the Mac app or reach the Scarlett. Mac builds and the Phase 0 audio test happen on Joey's Mac from a pulled copy; when that step comes, give Joey exact commands and ask before assuming anything about the Mac.
 - Don't guess paths: check with `ls` or ask Joey.
-- Tests: `cargo test` in `engine/`. On the NAS cargo runs in a container: `tools/nas-cargo.sh test`.
+- Tests: `cargo test` in `engine/`. On the NAS cargo runs in a container: `tools/nas-cargo.sh test`. The code for the Mac and for Windows can't be built there, only type-checked: `tools/nas-check-targets.sh`. Run both before a commit that touches `engine/`.
+- The steps for Joey's Mac are in `docs/MAC-TEST.md`. Keep them in step with the tool.

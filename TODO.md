@@ -4,10 +4,10 @@ In order.
 
 1. **Done Dec 10: set up.** The repo is made and the starter files are committed. The NAS has no Rust and no C compiler of its own, so cargo runs in a container: `tools/nas-cargo.sh test` (`docs/PROJECT.md`, section 9). `docs/PROJECT.md` is the knowledge base from the Dec 10 review: both repos, what the app talks to, Phase 0 in detail, the problems found (none fixed yet), and the open questions.
 2. **Phase 0: audio test.** See `docs/PHASE0.md` and `docs/PROJECT.md` section 8. Decides the engine design. Nothing else gets built until it passes on the Mac.
-   - **Done Dec 11:** `engine/` decodes FLAC and proves the decode exact (`audio-probe verify`), and has the Navidrome client (`audio-probe ping`, and `verify <song id>`). 153 tests pass on the NAS, against a pretend Navidrome. `verify` was run on all 4,521 FLAC files under the library folder (4,267 in the library, 254 in Doctor's trash) and agrees with the reference decoder on every one (`docs/PROJECT.md` section 8).
-   - **Not tested yet:** a real Navidrome, HTTPS, and anything on the Mac.
-   - **Next:** the Mac output code (cpal 0.18.2) and the `devices` and `play` commands.
-   - **Then, on the Mac:** install Rust, get the code there, run `ping`, `verify`, `devices`, and the listening test. Needs Joey's answers on the Mac and the Scarlett (`docs/PROJECT.md` section 11, questions 2 and 9).
+   - **Done Dec 11:** `engine/` decodes FLAC and proves the decode exact (`audio-probe verify`), and has the Navidrome client (`audio-probe ping`, and `verify <song id>`). `verify` was run on all 4,521 FLAC files under the library folder (4,267 in the library, 254 in Doctor's trash) and agrees with the reference decoder on every one (`docs/PROJECT.md` section 8).
+   - **Done Dec 11:** the code that plays to a sound device (`audio-probe devices` and `audio-probe play`, through cpal 0.18.2). 191 tests pass on the NAS, against a pretend Navidrome and a pretend sound device. The Mac and Windows code is type-checked on the NAS (`tools/nas-check-targets.sh`).
+   - **Not tested yet:** a real Navidrome, HTTPS, and anything on the Mac. `devices` and `play` have never run on a Mac and have never made a sound.
+   - **Next, on the Mac:** `docs/MAC-TEST.md`, step by step. It starts with three things only Joey can say: which Scarlett Solo, which Mac, and whether Rust is on it (`docs/PROJECT.md` section 11, question 2). Expect fixes after the first run.
 3. **Phase 1: base app.** Tauri 2 app, Atlas-style front end, Navidrome sign-in (password in the keychain), browse, search, queue; playback through the web view for now. Plain look using the design tokens.
 4. **Phase 2: the engine in the app.** Rust engine replaces web playback; bit-perfect, gapless, the FormatReadout. Release types (EP, album, mixtape, single) on artist pages.
 5. Phases 3 to 6: see `docs/PLAN.md`.
