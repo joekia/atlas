@@ -2,7 +2,7 @@
 //!
 //! Symphonia's FLAC reader never works out where a block of audio ends. It takes everything up to the next block
 //! header it accepts, or up to the end of the file, for one block, and judges that by the check in its last two
-//! bytes. Three things follow. It names none of them: the most it gives is an "unexpected end of file" at the
+//! bytes. Four things follow. It names none of them: the most it gives is an "unexpected end of file" at the
 //! end of a file that says how long it is.
 //!
 //! - Whatever sits after the last block (leftover bytes, a tag) is taken for part of it. The block then fails
@@ -13,18 +13,26 @@
 //!   that.
 //! - Bytes that leave the check as it was (zero bytes, a whole copy of an earlier block) ride along on the block
 //!   before them, and are ignored.
+//! - A damaged block with other bytes after it passes when the last two of those happen to fit as the check of
+//!   all before them: one time in 65,536. The decoder then decodes the damaged block and says nothing.
 //!
 //! So a block is read here the way a decoder reads it, far enough to know where it ends, and it counts as whole
 //! only when its check is right at exactly that byte. With that:
 //!
 //! - `end_of_audio` finds the end of the last block, and `source` hands the decoder nothing past it.
 //! - `whole_block` gives a block's true length. `decode` adds those up, and `source::Bytes::outside_blocks` then
-//!   tells how many bytes of the file are in no block.
+//!   tells how many bytes of the file are in no block. What the reader hands over that is no whole block at all,
+//!   `decode` counts as damage and does not decode.
 //! - `StartOfAudio` finds where the first block starts, so there is a place to count from.
 //!
-//! None of this can make a file worse. A block that can't be read to its end, or whose check is wrong there, is
-//! never taken for whole. Then nothing is cut and nothing is counted apart: the decoder gets every byte, as it
+//! Nothing is ever cut on a guess. A block that can't be read to its end, or whose check is wrong there, is
+//! never taken for whole. Then nothing is cut and nothing is counted apart: the reader gets every byte, as it
 //! would without this module.
+//!
+//! All of it leans on one thing: that a sound block is always read here to its true end. That was checked on
+//! every block of the 4,521 files above and of 978 more made with the reference encoder (Dec 11). The check
+//! itself is 16 bits, so a damaged block still passes for whole one time in 65,536, as it does in any FLAC
+//! decoder. Only the file's own checksum of its samples catches that.
 
 /// How much of a FLAC file, from its marker on, says what the audio is: the marker and the first block's fixed part.
 pub const HEAD_LEN: usize = 42;
@@ -803,12 +811,18 @@ mod tests {
         file.extend(block(false, 1, 314, 2));
         let end = file.len() - audio;
         assert_eq!(end_of_audio(&shape, &file[audio..]), None, "no tag, nothing to cut");
+        // A tag is 128 bytes. Up to 2 more may follow it: some programs add a line end.
         for stray in 0..=4 {
             let mut tagged = file.clone();
             tagged.extend(b"TAG");
-            tagged.resize(file.len() + TAG_LEN + stray, 0);
-            assert_eq!(end_of_audio(&shape, &tagged[audio..]), (stray <= STRAY).then_some(end), "a tag and {stray} stray bytes");
+            tagged.resize(file.len() + 128 + stray, 0);
+            assert_eq!(end_of_audio(&shape, &tagged[audio..]), (stray <= 2).then_some(end), "a tag and {stray} stray bytes");
         }
+        // One byte short of a tag is not a tag.
+        let mut short = file.clone();
+        short.extend(b"TAG");
+        short.resize(file.len() + 127, 0);
+        assert_eq!(end_of_audio(&shape, &short[audio..]), None);
         // The letters TAG inside the audio, just where a tag would start: no block ends there, so nothing is cut.
         let at = file.len() - TAG_LEN;
         file[at..at + 3].copy_from_slice(b"TAG");
@@ -969,6 +983,32 @@ mod tests {
     }
 
     /// Bits written out as text, packed into bytes. The last byte is filled up with zeros.
+    #[test]
+    fn a_header_that_stops_before_its_own_check_is_not_read() {
+        // Missing bytes are read as zeros. So take a header whose check is zero, and take that byte away.
+        let header = (0..100_000).map(|number| header(false, number, 4_096)).find(|header| header.last() == Some(&0)).unwrap();
+        assert!(block_header(&header).is_some());
+        assert!(block_header(&header[..header.len() - 1]).is_none());
+    }
+
+    #[test]
+    fn a_block_is_read_at_the_bit_depth_its_own_header_gives() {
+        // This one says 16 bits itself, so what the start of the file says does not come into it.
+        let says_16 = block(false, 0, 100, 1);
+        assert_eq!(whole_block(&says_16, 16), Some(says_16.len()));
+        assert_eq!(whole_block(&says_16, 24), Some(says_16.len()));
+        // This one leaves it to the start of the file.
+        let mut leaves_it = says_16.clone();
+        leaves_it[3] &= 0xf0;
+        let own_check = block_header(&says_16).unwrap().len - 1;
+        leaves_it[own_check] = crc8(&leaves_it[..own_check]);
+        let end = leaves_it.len() - 2;
+        let check = crc16(&leaves_it[..end]).to_be_bytes();
+        leaves_it[end..].copy_from_slice(&check);
+        assert_eq!(whole_block(&leaves_it, 16), Some(leaves_it.len()));
+        assert_eq!(whole_block(&leaves_it, 24), None);
+    }
+
     fn packed(bits: &str) -> Vec<u8> {
         let bits: Vec<u8> = bits.bytes().filter(|bit| *bit == b'0' || *bit == b'1').map(|bit| bit - b'0').collect();
         bits.chunks(8).map(|byte| byte.iter().fold(0, |value, bit| value << 1 | bit) << (8 - byte.len())).collect()
@@ -1032,9 +1072,35 @@ mod tests {
             assert_eq!(whole_block(&with_more_after, 16), Some(block.len()), "{what}");
             assert_eq!(whole_block(&block[..block.len() - 1], 16), None, "{what}");
         }
-        // A way of writing them that does not exist, and more parts than the block has samples for.
-        for (what, samples) in [("no such way", "0 001001 0  0000000000000011  10 0000 0000 1 1 1"), ("too many parts", "0 001001 0  0000000000000011  00 0011 0000 1 1 1")] {
+        // A way of writing them that does not exist (here it would read, taken for the second way), and more
+        // parts than the block has samples for.
+        let no_such_way = two_parts.replacen("01 0001", "10 0001", 1);
+        assert_ne!(no_such_way, two_parts);
+        for (what, samples) in [("no such way", no_such_way.as_str()), ("too many parts", "0 001001 0  0000000000000011  00 0011 0000 1 1 1")] {
             assert_eq!(whole_block(&block_of(header(), samples), 16), None, "{what}");
         }
+        // Parts must share the block's samples out evenly. Five samples in two parts can't be.
+        let mut five = vec![0xff, 0xf8, 0x69, 0x08, 0x00, 0x04];
+        five.push(crc8(&five));
+        let uneven = "0 001001 0  0000000000000011  00 0001  0000 1  0000 1 1";
+        assert_eq!(whole_block(&block_of(five.clone(), uneven), 16), None);
+        // In one part they can.
+        let even = "0 001001 0  0000000000000011  00 0000  0000 1 1 1 1";
+        let block = block_of(five, even);
+        assert_eq!(whole_block(&block, 16), Some(block.len()));
+    }
+
+    #[test]
+    fn low_bits_left_out_of_every_sample_are_not_looked_for() {
+        // Mono, 16 bits, 4 samples, each as it is. The block says the 3 lowest bits of every sample are zero
+        // and leaves them out: 13 bits a sample.
+        let mut header = vec![0xff, 0xf8, 0x69, 0x08, 0x00, 0x03];
+        header.push(crc8(&header));
+        let block = block_of(header.clone(), "0 000001 1 001  0000000000001 1111111111111 0101010101010 0011001100110");
+        assert_eq!(block.len(), 7 + 8 + 2);
+        assert_eq!(whole_block(&block, 16), Some(block.len()));
+        // More bits left out than a sample has: not a block.
+        let none_left = block_of(header, &format!("0 000001 1 {}1 0000", "0".repeat(16)));
+        assert_eq!(whole_block(&none_left, 16), None);
     }
 }

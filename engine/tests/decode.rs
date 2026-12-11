@@ -626,6 +626,62 @@ fn a_block_that_will_not_decode_is_one_hole_not_two() {
 /// earlier block. Both leave the block's check as it was, so the block passes and the extra bytes are ignored.
 /// The audio is right. The bytes must still be counted: a reviewer found they were not.
 #[test]
+fn a_damaged_block_the_reader_lets_through_is_not_handed_on() {
+    // Symphonia's reader checks only the last two bytes of what lies between one block's start and the next, or
+    // the end of the file. So a damaged last block with other bytes after it gets through when those two bytes
+    // happen to fit, one time in 65,536, and the decoder then decodes it without a word. Here they are made to
+    // fit. The block does not end where its own bytes say it ends, and that is how it is caught.
+    let (samples, clean, starts) = seven_blocks();
+    for bare in [false, true] {
+        let mut file = clean.clone();
+        file[starts[6] + 20] ^= 0x10;
+        file.extend(noise(700, 3));
+        let fits = flac_block_check(&file[starts[6]..]);
+        file.extend(fits.to_be_bytes());
+        // With a checksum the wrong samples would show anyway. Without one, only this shows them.
+        let file = if bare { without_count_or_checksum(&file) } else { file };
+        let decoded = decode_all(file, "flac").unwrap();
+        let checksum = if bare { Checksum::Absent } else { Checksum::Mismatch };
+        assert_eq!(decoded.outcome(), (3_000, 1, checksum), "no checksum: {bare}");
+        assert!(decoded.samples == samples[..6_000], "no checksum: {bare}");
+        assert_eq!((decoded.bytes.skipped_at_end, decoded.outside_blocks, decoded.found.unmeasured_blocks), (0, Some(0), 1));
+    }
+    // Three zero bytes ride along on the block before it. They are inside the file, not after the audio: the
+    // damaged block comes after them.
+    let mut file = [&clean[..starts[6]], &[0u8; 3][..], &clean[starts[6]..]].concat();
+    file[starts[6] + 3 + 20] ^= 0x10;
+    file.extend(noise(700, 3));
+    let fits = flac_block_check(&file[starts[6] + 3..]);
+    file.extend(fits.to_be_bytes());
+    let decoded = decode_all(file, "flac").unwrap();
+    assert_eq!(decoded.outcome(), (3_000, 1, Checksum::Mismatch));
+    assert_eq!((decoded.outside_blocks, decoded.found.after_audio, decoded.found.unmeasured_blocks), (Some(3), 0, 1));
+}
+
+#[test]
+fn a_copy_of_the_last_block_in_front_of_the_audio_is_not_taken_for_the_end() {
+    // The facts in front of the audio can hold anything: a picture, or padding. The end of the audio is looked
+    // for in the audio only.
+    let (samples, file, starts) = seven_blocks();
+    assert_eq!(flac_audio_start(&file), 42);
+    let last = &file[starts[6]..];
+    let mut longer = file[..42].to_vec();
+    longer[4] &= 0x7f; // more facts follow the first lot
+    longer.push(0x81); // padding, and the last of them
+    longer.extend(&(last.len() as u32).to_be_bytes()[1..]);
+    longer.extend(last);
+    longer.extend(&file[42..]);
+    for leftover in [0usize, 100] {
+        let mut longer = longer.clone();
+        longer.extend(noise(leftover, 5));
+        let decoded = decode_all(longer, "flac").unwrap();
+        assert_eq!(decoded.outcome(), (3_200, 0, Checksum::Match), "{leftover} bytes after");
+        assert!(decoded.samples == samples);
+        assert_eq!((decoded.bytes.skipped_at_end, decoded.outside_blocks), (leftover as u64, Some(0)), "{leftover} bytes after");
+    }
+}
+
+#[test]
 fn bytes_that_ride_along_on_a_block_are_counted() {
     let (samples, file, starts) = seven_blocks();
     let copy_of_block_1 = file[starts[1]..starts[2]].to_vec();

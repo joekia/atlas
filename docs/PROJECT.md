@@ -4,7 +4,9 @@ Dec 10, 2026. Updated Dec 11 with the first engine code and a check of every FLA
 
 This file is the base to build from: what exists, what was decided, what the new app has to talk to, what is wrong today, and what is still open. The rules live in the three `CLAUDE.md` files; this file explains and points. If this file and the code disagree, the code is right: fix the file.
 
-Every fact here was read from a file, a test run or a primary source on Dec 10, or comes from Joey's own messages in that day's session (quoted as such; they are not saved in the repo). Where something was not checked, it says so. A second reader then checked the file against both repos, claim by claim, and its corrections are in.
+Every fact in the Dec 10 text was read from a file, a test run or a primary source that day, or comes from Joey's own messages in that day's session (quoted as such; they are not saved in the repo). Where something was not checked, it says so. A second reader then checked that text against both repos, claim by claim, and its corrections are in.
+
+The Dec 11 text (section 8, group H in section 10, questions 10 and 11) comes from that day's builds, test runs and the check of the library. A reviewer and a second reader checked it as it stood at commit `320d179`, and their corrections are in. What was written after that, about the fixes that followed, has had no second reader.
 
 ## Contents
 
@@ -726,7 +728,7 @@ engine/
   src/main.rs       the audio-probe command
   src/subsonic.rs   signed Navidrome calls (salt + token); never prints the password or the address called
   src/source.rs     a local file or a Navidrome stream, read once, every byte counted and hashed
-  src/bounds.rs     where a FLAC file's audio starts and ends, so bytes that are not audio stay out
+  src/bounds.rs     where a FLAC file's audio starts and ends, and how long each block of it really is
   src/decode.rs     what the file is (kind, rate, bits, channels) and its samples
   src/output.rs     NEXT: open a device at a given rate and feed it samples (Mac and Windows only)
   tests/            the tests, a pretend Navidrome, and four small FLAC files made with the reference encoder
@@ -759,6 +761,8 @@ Counted on Dec 10 in a throwaway copy of beets' library (4,306 songs):
 These rows add up to 4,266. The other 40 are lossy files, which have no bit depth: the 39 MP3s (44.1 kHz) and the one Opus file (48 kHz).
 
 4,294 songs are stereo, 2 are mono, and 10 have six channels.
+
+**On disk there are 20 more FLAC files.** The Dec 11 check (below) read the files themselves and found 4,267 FLAC files in the library, against 4,247 here. All 20 are 24-bit 96 kHz: 654 on disk, 634 in this table. Every other row matches. **Not checked:** whether the 20 arrived after the count, or are files beets does not list.
 
 So the engine switches between five rates (44.1, 48, 88.2, 96 and 192 kHz), nearly everything is FLAC, and nothing in the library is stored as 32-bit. The ten six-channel songs can't go untouched to a two-output device; they wait for a later phase.
 
@@ -807,49 +811,67 @@ Rung 1 is tried first because Phase 0 is meant to be simple. Joey's test decides
 
 The two decoders agree on every file: each file the reference decoder fails is in one of the last four rows, and each file it passes is in the first two.
 
-- **Bytes after the audio, 153 files.** 93 are by Portugal. The Man, across 11 albums: between 12 and 6,085 leftover bytes follow the last block. 60 are by Cosmo Sheldrake: an ID3v1 tag (128 bytes) and one stray byte. Symphonia takes such bytes for part of the last block, fails that block's check, and drops it without a word: the song ends up to a tenth of a second early, which would be a gap between tracks. The engine now finds where the audio ends and hands the decoder nothing past it. All 153 then match their checksums.
-- **Zero bytes after the audio, 9 files** (Radiohead's OK Computer OKNOTOK 4, flipturn 4, Saint Motel 1), from 518 bytes to 1.3 MB. Symphonia copes with these by itself. `verify` says they are there.
-- **Bytes in the middle, 1 file**: Current Joys, Wild Heart, track 08. It holds a damaged copy of one block and a second copy of three others, 61,426 bytes in all, then carries on. Symphonia skips them without a word and every frame of the song comes out in order. The file has no checksum, so nothing proves the audio around the skipped part. `verify` calls it a problem.
+- **Bytes after the audio, 153 files.** 93 are by Portugal. The Man, across 11 albums: between 12 and 6,085 leftover bytes follow the last block. 60 are by Cosmo Sheldrake: an ID3v1 tag (128 bytes) and one stray byte. Symphonia takes such bytes for part of the last block, fails that block's check, and drops it: the song ends up to a tenth of a second early, which would be a gap between tracks. It never says a block was dropped. The most it gives is an "unexpected end of file" after the last block it kept. The engine now finds where the audio ends and hands the decoder nothing past it. All 153 then match their checksums.
+- **Zero bytes after the audio, 9 files** (Radiohead's OK Computer OKNOTOK 4, flipturn 4, Saint Motel 1), from 518 bytes to 1.3 MB. The engine cuts them off like any other bytes after the audio when the end of the audio is within the last 256 KB of the file. A longer run, like the 1.3 MB one, goes to Symphonia, which copes with zeros by itself. Either way `verify` counts them and says they are there.
+- **Bytes in the middle, 1 file**: Current Joys, Wild Heart, track 08. It holds a damaged copy of one block and a second copy of three others, 61,426 bytes in all, then carries on. Symphonia skips them, reports no error, and every frame of the song comes out in order. The file has no checksum, so nothing proves the audio around the skipped part. `verify` calls it a problem.
 - **No checksum, 836 library files** in all (the 832, the 3 with zero bytes, and the one damaged in the middle), from more than 40 artists. Whatever made them left the checksum empty. For these `verify` can only say that no audio is missing.
 - **Atlas's list of 49 damaged files** (`damaged.txt`, dated Nov 27): matched by artist and title, 38 are in the library today, and both decoders pass all 38. 11 match nothing. **Not checked:** whether those 38 were replaced since Nov 27, or the list was made with a different test.
 
 ### How Symphonia 0.6.1 behaves, and what the engine does about it
 
-Each of these was seen happen, on a library file or on a file made to show it. The first eight each have a test in the engine. The last two were seen by a reviewer and are not guarded.
+Each of these was seen happen, on a library file or on a file made to show it. Every row but the last two has a test in the engine. The last two are not guarded.
 
 | Symphonia | The engine |
 | --- | --- |
-| Drops a FLAC block whose own check fails, and says nothing | Asks every block where in the song it starts. A gap is a hole, and holes are counted |
-| Takes bytes after the last block for part of it, and drops the block | Finds the end of the audio from the file's own numbers (`bounds.rs`). The last 256 KB of a file are held back until the end is known |
-| Skips bytes in the middle that it can't read as a block, and says nothing | Counts the bytes it was given as blocks, and compares with the bytes between the start and end of the audio |
+| Drops a FLAC block whose own check fails, and reports no error | Asks every block where in the song it starts. A gap is a hole, and holes are counted |
+| Never works out where a block ends. It takes everything up to the next block's start, or the end of the file, for one block. So bytes after the last block are taken for part of it, and the block fails its check and is dropped | Finds the last block from the file's own count of frames, reads it to its true end, and hands the decoder nothing past that (`bounds.rs`). The last 256 KB of a file are held back until the end is known |
+| Skips bytes in the middle that it can't read as a block, and reports no error | Works out each block's own length, adds them up, and compares the sum with the bytes between the start and the end of the audio |
+| Takes zero bytes, or a whole copy of an earlier block, for part of the block before them. They leave that block's check as it was | The same sum: only a block's own length counts as audio, so these show up as bytes that are not audio |
+| Checks only the last two bytes of what it takes for a block. A damaged block with other bytes after it gets through when those two happen to fit, one time in 65,536, and is decoded as if it were good | A block that does not end where its own bytes say it ends is counted as damage, and its samples are not handed on |
+| Says "unsupported" for a damaged block that reads like something it has no code for, and would stop the decode there | The same guard: such a block is not whole. It counts as one damaged block and the decode carries on |
+| Gives an "unexpected end of file" error at the end of a file that holds fewer frames than it says | Taken as the end. The count of frames shows what is missing |
 | Decodes 32-bit stereo FLAC to wrong samples (the difference between the channels needs 33 bits; it reads 32) | Refuses FLAC of more than 24 bits. A reviewer measured up to two thirds of the samples wrong |
 | Clips and rounds floating-point WAV on the way to whole numbers | Refuses floating-point WAV |
-| Crashes in a debug build when its sums wrap around on a damaged block | `Cargo.toml` builds Symphonia the release way in every build |
+| Crashes in a debug build when its sums wrap around: on a damaged FLAC block, or on a WAV header that gives an absurd number of channels | `Cargo.toml` builds all seven Symphonia crates the release way in every build, and a test holds that list to `Cargo.lock`. The sums then wrap without a crash, and `verify` reports a problem for the file and goes on to the next |
 | Does not ask again after an interrupted read, and loses a block | The source asks again |
-| Searches only the first 1 MB for the start of a FLAC file behind a tag | The `id3v2` feature is on, so a tag in front is stepped over whatever its size |
-| Refuses an empty FLAC file, and one whose header gives two different block sizes while its blocks are numbered the simple way | Nothing. Both are rare, and the reference decoder takes them. Not to be mistaken for damage |
+| Searches only the first 1 MB for the start of a FLAC file behind a tag | The `id3v2` feature is on, so a tag in front is stepped over whatever its size. The engine's own search for the start of the audio steps over such tags too |
+| Refuses three rare kinds of FLAC file that the reference decoder takes: an empty one, one whose header gives two different block sizes while its blocks are numbered the simple way, and one whose blocks are numbered by sample while its header gives one block size | Nothing. `verify` says the file ends before its audio starts, or is numbered in a way this build can't read. Not to be mistaken for damage |
 | Loses a block that has two or more places inside it that read like the start of a block, right at the start of a file | Nothing. Seen only in a reviewer's hand-made file. The hole would be counted |
 
-**What this means for the plan.** Symphonia is good enough for FLAC of up to 24 bits, which is all of the library, as long as the engine keeps these guards around it. It is worth telling Symphonia's authors about the first four. That is Joey's call: it would be a public bug report.
+**What this means for the plan.** Symphonia is good enough for FLAC of up to 24 bits, which is all of the library, as long as the engine keeps these guards around it. It is worth telling Symphonia's authors about the first five rows, the 32-bit one and the crash. That is Joey's call: it would be a public bug report.
 
 ### How the engine code was checked
 
-- 121 tests, run on the NAS in the container.
-- 57 deliberate breakages: one line of the engine changed at a time, in a scratch copy, to see that a test fails. Every one was caught.
-- Four reviews by separate reviewers who had not seen the code before: secrets and the Navidrome calls; the tool's words and the NAS tooling; exactness of the decode; the tests themselves. The last two were each followed by a second reviewer whose job was to disprove the findings. 42 findings in all. Each is fixed, or held by a new test, except the two bottom rows of the table above and the ones under "Left as it is" below.
-- The check of the whole library, above.
+- **153 tests**, run on the NAS in the container.
+- **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails. 57 on the first code, all caught. 100 on the code as it is now. 8 of those were not caught at first, and each got a new test. 98 are caught now. The other 2 are in a backup guard that no test file can reach (below).
+- **Five reviews** by separate reviewers who had not seen the code before. The first four: secrets and the Navidrome calls; the tool's words and the NAS tooling; exactness of the decode; the tests themselves. 42 findings. The fifth, on the code after those fixes: the end-of-audio code, what `verify` says, and this file. Each of its three reviewers was followed by a second one whose job was to disprove the findings. 28 findings.
+- **What the fifth review found.** The worst: the end of the audio was taken to be the last place where the last block's check came out right. With a damaged last block and other bytes after it, some place often fits by chance. The block was then cut to fit and its wrong samples passed as good. No library file was in that state. That is why a block is now read to its true end, and trusted only when its check is right at exactly that byte. The same reading fixed three more: bytes riding along on a block were counted as audio; a tag in front of a file switched the guards off; a cut-off copy of the last block after the audio turned a good file into a damaged one.
+- **A damage test** over 978 FLAC files that the fifth review's reviewers made with the reference encoder, in many bit depths, rates, channel counts and block sizes. About 1.1 million made cases:
+  - 193,644 with bytes added after the audio. 192,258 of them are in files that say their length. In all but 399 of those, all the audio came out and the cut was at the exact byte. The 399 are files with blocks so big that the last block and the added bytes together are longer than the 256 KB held back: in 391 of them the last block was lost, as with Symphonia alone (below). The other 1,386 cases are in the 7 files that don't say their length: there too added bytes cost the last block, unless they are a tag (below).
+  - 224,845 with part of a second copy of the last block added, in files that say their length. All the audio came out and the cut was at the exact byte.
+  - 4,220 with zero bytes put between two blocks. Every one was counted.
+  - 342,300 with the last block damaged, most with other bytes after it, each tried with and without its checksum. Nothing was ever cut to make a damaged block fit. Five came out looking clean, all without a checksum. One is a damaged block that passes its own check, the one time in 65,536: the reference decoder passes that file too. Four are files that say neither their length nor a checksum, with the whole last block overwritten by zeros: `verify` says zeros follow the audio and that the file can't be proven whole.
+  - This test also found a fault of its own: a damaged block that Symphonia's reader let through (row five of the table above). The guard for it was added, and the test run again.
+  - The files and the test program are kept outside the repo, in `~/.cache/atlas-desktop-client/damage-test/` on the NAS (249 MB; `run.sh` there runs it, about 6 minutes). It is not part of `cargo test`, and the folder can be deleted.
+- **The check of the whole library**, above, run again on the final code. Every file gets the same verdict as before, and every block of every file was read to its true end. For four files the count of bytes after the audio went up, the largest from 1,018 to 5,528: bytes that leave the last block's check as it was used to be counted as part of it.
 
-**Not checked by anyone but the tests:** the fixes themselves. They were written after the reviews. **Not tested at all:** a real Navidrome, HTTPS, the Mac, and any file kind but FLAC and WAV.
+**Not checked by anyone but the tests and these runs:** the fixes made after the fifth review. No reviewer has read them. **Not tested at all:** a real Navidrome, HTTPS, the Mac, and any file kind but FLAC and WAV.
 
 **Left as it is, on purpose:**
 
-- An APE tag after the audio is found by the same search as any other leftover bytes, but no test file has one.
+- A damaged block passes its own 16-bit check one time in 65,536, here as in any FLAC decoder. The file's checksum of its samples then shows it. In a file with no checksum, nothing does.
+- A count of frames in the header that disagrees with what decodes is a problem to `verify`, even when the samples match the checksum. The reference decoder passes a file whose count is too low. `verify` then adds that the audio is whole and it is the count that is wrong.
+- A FLAC file that does not say how long it is: only an ID3v1 tag right after a whole block is cut from its end. Any other leftover bytes cost it the last block, as with Symphonia alone, because nothing tells which block is the last. No file under the library folder is like that: all 4,521 say their length (read from their headers, Dec 11).
+- A FLAC file with no count of frames and no checksum looks whole when it is cut off exactly between two blocks, or when its last block is overwritten by zeros. `verify` says it can't be proven whole.
+- Something in front of a FLAC file's audio that is not an ID3v2 tag: nothing is cut and the bytes can't be accounted for. `verify` says so, and calls it a problem when the file has no checksum. No file under the library folder has anything in front, tag or not.
+- The end of the audio is looked for only in the last 256 KB of a file. When the last block and what follows it are longer than that together, the end is not found. Zero bytes then go to Symphonia, which copes with them, and they are still counted. Any other leftover bytes cost the last block, as with Symphonia alone, and `verify` reports the frames that are missing. The library is far from this: the biggest block in any of the 4,521 files is 55 KB (from the files' own headers), and the most that follows one, zeros aside, is 6 KB.
+- A block the decoder refuses is counted as damage, and the decode carries on. Every such block that is known is caught one step earlier now, as a block that is not whole, so no test file reaches this guard. It stays as a backup. Two of the breakages above are in it.
+- An APE tag after the audio is cut off like any other leftover bytes, but no test file has one.
 - `verify` does not compare a song's md5 with its file's md5 by itself. It prints both; the two lines must be equal.
-- A FLAC file cut off exactly between two blocks, with no count of frames and no checksum, looks whole. `verify` says it can't tell.
 - What `verify` decides is tested through the tool's output, not as a function of its own. A reviewer suggested moving it into the library. Worth doing when the app needs the same verdicts.
 - If the decoder ever crashes on a file, the whole run stops. No file is known to do it. The player will need a guard, so one bad song can't stop the music.
 - The tool signs in to Navidrome as `audio-probe` (section 7). The app's name is not chosen yet.
-- A few small behaviours that no test holds: a blank setting counts as a missing one, and the file's ending is passed to the decoder as a hint.
+- A few small behaviours that no test holds: a blank setting counts as a missing one; the file's ending is passed to the decoder as a hint; and the HTTP library's own "https only" switch, a second lock behind the engine's check of the address.
 
 ### What "bit-perfect" rests on, and how each part is proven
 
@@ -888,9 +910,9 @@ Without hog mode, another app's sound is mixed in if it plays at the same time. 
 In order:
 
 1. **Done Dec 10.** Joey chose a Docker container for Rust on the NAS (section 9).
-2. **Done Dec 11.** `engine/` has `subsonic.rs`, `source.rs`, `bounds.rs`, `decode.rs`, `verify`, `ping` and 121 tests. `tools/nas-cargo.sh test` passes. Four reviews were run on it and what they found is fixed. `verify` was run on every FLAC file in the library.
+2. **Done Dec 11.** `engine/` has `subsonic.rs`, `source.rs`, `bounds.rs`, `decode.rs`, `verify`, `ping` and 153 tests. `tools/nas-cargo.sh test` passes. Five reviews were run on it. What they found is fixed, or is listed under "Left as it is" above. `verify` was run on every FLAC file in the library.
 3. **Next.** Add the Mac output code (rung 1, cpal 0.18.2) and the `devices` and `play` commands. Put the Navidrome client behind a switch so the NAS can still type-check the output code for the Mac. Commit.
-4. On the Mac: install Rust, pull the repo, run `audio-probe devices` and paste the output. Then the listening test in `docs/PHASE0.md`.
+4. On the Mac: install Rust and get the code there (there is no remote to pull from yet: section 11, question 9). Run `audio-probe ping`, then `verify`, then `devices`, and paste the output. Then the listening test in `docs/PHASE0.md`.
 5. Write what worked into `docs/PLAN.md`, then Phase 1.
 
 ---
@@ -952,7 +974,7 @@ Joey's instruction for this review (Dec 10): change nothing in `atlas/`, list th
 - **✔ checked twice**: two independent readings of the code agree.
 - **• reported once**: one reviewer found it; the second look was cut off by a usage limit on Dec 10. Likely right, not yet double-checked.
 
-Everything here comes from reading code. Nothing was run against the live system to make a problem happen. Line numbers are for commit `c6f390a`.
+Groups A to G come from reading code. Nothing was run against the live system to make a problem happen. Group H is different: it comes from running `verify` and the reference decoder over the library's files, read-only. Line numbers are for commit `c6f390a`.
 
 ### What matters most
 
@@ -1094,7 +1116,7 @@ Read once, by Claude: `make_release.py`, `mark_installed.py`, and the install an
 
 ### H. The library's files (found Dec 11 by `verify`; nothing changed)
 
-Not code, but found the same way and under the same rule: listed, not touched. The numbers and the detail are in section 8, "What the library check found".
+Not code, and not found by reading: `verify` and the reference decoder were run over the files, read-only. The same rule holds: listed, not touched. The numbers and the detail are in section 8, "What the library check found".
 
 | # | How bad | What | What it means |
 | --- | --- | --- | --- |
@@ -1103,7 +1125,7 @@ Not code, but found the same way and under the same rule: listed, not touched. T
 | H3 | medium | **One file is damaged in the middle and has no checksum**: Current Joys, Wild Heart, track 08 | It plays, and no frame is missing by count. Nothing can prove the audio is right. A fresh copy would settle it |
 | H4 | low | **836 library FLAC files carry no checksum** | Damage inside a block is still caught, because each block has its own check, and a missing block shows in the count of frames. What can't be shown is that the blocks decode to the samples the encoder was given. Nothing to fix; worth knowing when a file sounds wrong |
 | H5 | to check | **Atlas's `damaged.txt` lists 49 files, and the 38 still in the library pass both decoders** | Either they were replaced since Nov 27 and the list is stale, or the list was made by a stricter test. Atlas's `TODO.md` item 6 plans work from this list |
-| H6 | low | **Doctor's trash holds 254 FLAC files**, 10 of them cut short | As expected for a trash folder. Listed only because the check read them |
+| H6 | low | **Doctor's trash holds 254 FLAC files**, 10 of them cut short or damaged | As expected for a trash folder. Listed only because the check read them |
 
 ### Not reviewed yet
 
@@ -1135,7 +1157,7 @@ In the order they block work.
 8. **The Atlas panel: Atlas's own pages, or a panel the app draws?** Atlas's pages in a window are quick, but they bring their own menu, a different black, and white pages (section 7). A panel drawn by the app matches the design system and is more work. Phase 4.
 9. **Where does the client repo's backup live, and how does the Mac get the code?** Neither repo has a remote (section 10, F7). A bare repo on a share the Mac can mount would do both.
 10. **The 163 library files that are not clean** (section 10, H1 to H3). Leave them, since the engine copes? Have the extra bytes taken off (that rewrites 162 files; ask-first under Atlas's rules)? Get a fresh copy of the one damaged in the middle?
-11. **Tell Symphonia's authors?** Four of its habits cost audio or hide damage (section 8). A bug report is public and would carry no detail of the library. Joey's call.
+11. **Tell Symphonia's authors?** Several of its habits cost audio or hide damage (section 8). A bug report is public and would carry no detail of the library. Joey's call.
 
 ---
 
@@ -1156,6 +1178,16 @@ In the order they block work.
 | AudioMuse | Sound analysis: the fingerprints behind the sound map and the mood playlists |
 | The Scarlett | Focusrite Scarlett Solo, the USB audio interface the music plays through |
 | Bit-perfect | The samples in the file reach the device unchanged: no resampling, no volume scaling, no mixing |
+| Frame | One sample for each channel at one moment. A second of CD sound is 44,100 frames |
+| Block | A FLAC file stores its audio in blocks, most often 4,096 frames each. Every block carries its number and a check of its own bytes. FLAC's own papers call a block a "frame" |
+| A block's check | A 16-bit number at the end of every FLAC block, worked out from the block's bytes (a CRC). When it does not fit, the block is damaged. A damaged block still fits by chance one time in 65,536 |
+| Checksum (of the samples) | An MD5 of all the decoded samples, which the encoder keeps in the FLAC file's header. When the decoded samples give the same MD5, the decode is exact. Some files carry none |
+| md5 (of the bytes) | An MD5 of the file's bytes as they were read. Two copies with the same md5 are the same file |
+| The reference decoder | `flac`, the program from the people who define the format. `flac -t` tests a file |
+| ID3 tag | Song facts in the MP3 style. An ID3v2 tag sits in front of a file. An ID3v1 tag is 128 bytes at the end, starting with the letters TAG. Neither belongs in a FLAC file, but some programs add them |
+| Symphonia | The Rust library that decodes the audio |
+| `audio-probe`, `verify` | The Phase 0 command-line tool in `engine/`, and its command that decodes a file and says whether the decode is proven exact |
+| Debug build, release build | Two ways Rust builds a program. A debug build (`cargo test`, `cargo run`) stops with a crash when a sum overflows. A release build lets it wrap around |
 | Hog mode | CoreAudio's exclusive access to a device. mpv needs it for bit-perfect; it fails with the Scarlett |
 | Nominal sample rate | The rate a CoreAudio device is set to run at; what Audio MIDI Setup shows as Format |
 | Audio Lab | The mode where the engine changes the sound on purpose: EQ, headphone correction, spatial, crossfade |

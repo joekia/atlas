@@ -96,7 +96,8 @@ pub struct Summary {
     /// How many bytes came after the last block of audio and were not part of it. The decoder was given them
     /// and made nothing of them: zero bytes, most often. Only told for FLAC.
     pub after_audio: u64,
-    /// How many FLAC blocks could not be read to their end to find their length. Each was counted whole, so
+    /// How many FLAC blocks did not end where their own bytes say they end. Each is one of the damaged blocks
+    /// too. Its length is not known, so all of what the reader handed over was counted as the block, and
     /// anything riding along on it went uncounted. Zero for any file whose blocks are sound.
     pub unmeasured_blocks: u64,
 }
@@ -205,7 +206,8 @@ impl Decoder {
     /// Damage is counted, not hidden. Symphonia's FLAC reader drops a block whose own check fails and reports
     /// no error for it, so every block is asked where in the song it starts: one that does not start where the
     /// last one ended means audio is missing in between, or is there twice. A block the decoder itself refuses
-    /// is skipped and counted too.
+    /// is skipped and counted too. So is a FLAC block that does not end where its own bytes say it ends: the
+    /// reader lets one through now and then, and the decoder would decode it without a word.
     ///
     /// The bytes are counted as well. What the reader hands over as one block can be longer than the block:
     /// zero bytes, or a whole copy of an earlier block, ride along on the end of it unseen. So each block's own
@@ -231,23 +233,30 @@ impl Decoder {
                 continue;
             }
             let handed_over = packet.data.len() as u64;
-            let block = match self.flac_bits.map(|bits| bounds::whole_block(&packet.data, bits)) {
-                Some(Some(len)) => len as u64,
-                // A block that can't be read to its end is counted whole: its length is not known.
-                Some(None) => {
-                    self.unmeasured_blocks += 1;
-                    handed_over
-                }
-                None => handed_over,
-            };
-            self.block_bytes += block;
-            self.spare = handed_over - block;
             let start = packet.pts.get();
             match self.next_start {
                 Some(expected) if expected != start => self.damaged_blocks += 1,
                 Some(_) => {}
                 None => self.starts_late = start != self.song_start,
             }
+            let after_it = start.saturating_add(i64::try_from(packet.dur.get()).unwrap_or(i64::MAX));
+            let block = match self.flac_bits.map(|bits| bounds::whole_block(&packet.data, bits)) {
+                Some(Some(len)) => len as u64,
+                // Not a whole block. The reader checks only the last two bytes of what it hands over, so a
+                // damaged block with other bytes after it gets through when those two happen to fit: one time
+                // in 65,536. The decoder would decode it and say nothing. It is damage, so it is counted and
+                // its samples are not handed on. Its length is not known, so all of it is counted as the block.
+                Some(None) => {
+                    self.unmeasured_blocks += 1;
+                    self.block_bytes += handed_over;
+                    self.spare = 0;
+                    self.skip_damaged(after_it);
+                    continue;
+                }
+                None => handed_over,
+            };
+            self.block_bytes += block;
+            self.spare = handed_over - block;
             match self.decoder.decode(&packet) {
                 Ok(block) => {
                     self.frames += block.frames() as u64;
@@ -255,17 +264,23 @@ impl Decoder {
                     block.copy_to_vec_interleaved(out);
                     return Ok(true);
                 }
-                // The block is in memory by now, so a failure here is the block's own: it is damaged, or too
-                // short to hold what its header promises. It is not a failed read. "Unsupported" is the same
-                // thing here: a kind of file this build can't read was refused when it was opened, so this is a
-                // damaged block that happens to read like something the decoder has no code for.
+                // The block is in memory by now, so a failure here is the block's own, not a failed read. Every
+                // block the decoder is known to refuse is not whole, and was caught above, so no test file gets
+                // here. This stays as a second guard: one bad block must not stop the decode. "Unsupported" is
+                // counted the same way. A kind of file this build can't read was refused when it was opened, so
+                // here it could only mean one block.
                 Err(SymphoniaError::DecodeError(_) | SymphoniaError::IoError(_) | SymphoniaError::Unsupported(_)) => {
-                    self.damaged_blocks += 1;
-                    self.next_start = Some(start.saturating_add(i64::try_from(packet.dur.get()).unwrap_or(i64::MAX)));
+                    self.skip_damaged(after_it);
                 }
                 Err(err) => return Err(read_error(err)),
             }
         }
+    }
+
+    /// Counts a block that can't be used, and moves on to where the block after it should start.
+    fn skip_damaged(&mut self, after_it: i64) {
+        self.damaged_blocks += 1;
+        self.next_start = Some(after_it);
     }
 
     /// Ends the decode and says what it found. The checksum covers the blocks decoded so far, so it only means
