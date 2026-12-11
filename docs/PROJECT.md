@@ -914,13 +914,26 @@ Dead code: `connections.js` 123 (`const focusId = null` makes two blocks unreach
 | F5 | What the review itself read from the live system | The beets `config.yaml` and `library.db` (read-only, counts only), and whether `settings.json` has a contact (yes; not printed). A throwaway copy of `library.db` was made in the session's scratch folder for the counts in sections 5 and 8, and deleted |
 | F6 | What the review itself wrote | An empty test file in each repo folder, removed at once. `python3 tests/run.py` rebuilt `atlas/dist-nas/` (ignored by git) before the "change nothing" instruction arrived; it is byte-identical to the installed app |
 
+### G. The release tools (`deploy/`)
+
+Read once, by Claude: `make_release.py`, `mark_installed.py`, and the install and rollback scripts every package carries.
+
+| # | Weight | What is wrong | When it bites |
+| --- | --- | --- | --- |
+| G1 | medium | **Every release since Dec 7 was built with `--allow-dirty`**, a flag `make_release.py` calls "for tests only". 31 of the 50 release records say `dirty: true`: all of them from `engtitles1` (Dec 7, 17:38) to `history1`. The tool refuses to build when `git status` shows anything, and untracked files count. `data/apple-listens.json` appeared at 17:35 that day, then `.claude/` and `.impeccable/` (F1) | The guard "the package must match a commit" has been off for 31 releases. An uncommitted edit to a deployed file would ship without anyone noticing, and the repo copy saved on the NAS with each release would not contain it. Nothing suggests that has happened |
+| G2 | medium | **The release tool can't run plain git where the repo is now.** As `agent`, `git` in `atlas/` stops with "dubious ownership" unless told the folder is safe. `make_release.py` calls plain `git`, so its first step would stop with "not a git repository". How earlier sessions got past this is not recorded | The next Atlas release, at its first command. To check before one is needed |
+| G3 | low | **`Done:` doesn't mean healthy.** The check before installing is that the new files parse. After the restart the installer asks Atlas and Doctor for their versions and prints `Done:` whatever they answer, including "no answer yet" | A file that parses but fails when it starts: the install "succeeds" and `mark_installed.py` records it. Reading the two version lines above `Done:` is the real check |
+| G4 | low | Stale wording: `mark_installed.py` asks "was it made… on this Mac?"; `make_release.py` points at Finder and `/Volumes/media` | |
+
+**Done well:** nothing is changed until every file on the NAS matches the record, the package matches its checksums, the containers are running and their Python can parse the new code. The backup is checked against the original before anything is replaced. Any failure after that puts everything back. A rollback refuses if a later release changed the same files. All of it is tested end to end on a pretend NAS (35 checks, passing).
+
 ### Not reviewed yet
 
-Cut off by the usage limit, and still owed:
+Cut off by the usage limit on Dec 10, and still owed:
 
-- **The release tools** (`deploy/*.py`, `deploy/templates/`, `tools/nas-check.sh`) and the import tools (`tools/spotify_import.py`, `apple_import.py`, `apple_export.py`, `lb_import.py`). They were not read in this review. Their tests pass.
 - **The second look** at every finding marked "•" above.
-- **A line-by-line fact-check of this file** against both repos by a reader who didn't write it.
+- **The rest of the tools:** `deploy/nashash.py`, the compare half of `deploy/fingerprint.py`, `tools/nas-check.sh`, and the four import tools beyond their headers (`tools/spotify_import.py`, `apple_import.py`, `apple_export.py`, `lb_import.py`). The first two import tools only read and report. `lb_import.py` sends listens to ListenBrainz and has been used (its log is dated Dec 7); it is one of the uncommitted files.
+- **The tests themselves** were run, not read.
 
 ---
 
