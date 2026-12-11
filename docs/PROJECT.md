@@ -1,6 +1,6 @@
 # Project ATLAS: the knowledge base
 
-Dec 10, 2026. Written by Claude Code on the NAS after reading both repos (`atlas/` and `atlas_desktop_client/`), running Atlas's tests, and checking the facts Phase 0 leans on.
+Dec 10, 2026. Updated Dec 11 with the first engine code and a check of every FLAC file in the library (sections 8 to 11). Written by Claude Code on the NAS after reading both repos (`atlas/` and `atlas_desktop_client/`), running Atlas's tests, and checking the facts Phase 0 leans on.
 
 This file is the base to build from: what exists, what was decided, what the new app has to talk to, what is wrong today, and what is still open. The rules live in the three `CLAUDE.md` files; this file explains and points. If this file and the code disagree, the code is right: fix the file.
 
@@ -451,6 +451,7 @@ What follows from it:
 | Dec 10 | Two listening modes, bit-perfect and Audio Lab. Turning on any Audio Lab feature switches modes, and the player always shows which is on | `docs/PLAN.md` |
 | Dec 10 | The riskiest part is proven first: Phase 0 is a command-line audio test, and nothing else is built until it passes on the Mac | `TODO.md`, `docs/PHASE0.md` |
 | Dec 10 | The code lives on the NAS; Mac builds and the audio test happen on Joey's Mac from a pulled copy | `CLAUDE.md` |
+| Dec 10 | On the NAS, Rust builds and tests in a throwaway Docker container, not on the host | Joey, in the Dec 10 session; `tools/nas-cargo.sh` |
 | Dec 10 | Early phases stay simple. Joey's first message in the Dec 10 session: "Phase 0, such as the rust engine, will be simplistic in nature as we get the first steps done" | Only here; the message is not saved in the repo |
 | Dec 10 | The look is the design system in `design/`: black ground, bone ink, hairlines, mono labels, colour only from album art plus three state colours | `design/README.md` |
 
@@ -568,7 +569,7 @@ Decide this at the start of Phase 1, with a small test in a real Tauri window on
 
 Base: `https://music.tail37e969.ts.net/rest/<method>`. Every call carries `u`, `t` (md5 of password plus salt), `s` (the salt, new each call), `v=1.16.1`, `c` (the client's name) and `f=json`. Doctor's `subsonic()` is the working example (section 5).
 
-The client's name matters: Navidrome keeps a row per client in its Players list, and Atlas's Lyrics page shows that name ("Following Feishin, word by word"). Pick it once with the app's name and keep it. A made-up probe name leaves a stray row.
+The client's name matters: Navidrome keeps a row per client in its Players list, and Atlas's Lyrics page shows that name ("Following Feishin, word by word"). Pick it once with the app's name and keep it. A made-up probe name leaves a stray row: the Phase 0 tool signs in as `audio-probe`, so its first run against the real Navidrome adds one. It can be deleted in Navidrome's Players list.
 
 | Need | Call | Note |
 | --- | --- | --- |
@@ -698,33 +699,41 @@ Prove on Joey's Mac that a small Rust program plays FLACs from Navidrome to the 
 
 ### The simple version
 
-Three commands:
+Four commands. The first two are built and tested (Dec 11). The last two are next.
 
 | Command | What it does | Runs on |
 | --- | --- | --- |
-| `audio-probe verify <file>` | Decodes a file and prints what it is (`FLAC 24/96, 2 ch`). For FLAC it also checks the decoded samples against the checksum FLAC keeps in its own header, which proves the decode stage is exact | NAS and Mac |
+| `audio-probe verify <file or song id>…` | **Built.** Decodes a file, or a song streamed from Navidrome, and prints what it is (`FLAC 24/96, 2 channels`). For FLAC it checks the decoded samples against the checksum FLAC keeps in its own header, which proves the decode is exact. It says when audio is missing, when the file holds bytes that are not audio, and when nothing can be proven. It also prints a count and an md5 of the bytes it read. For a song it compares the count with the size Navidrome lists | NAS and Mac |
+| `audio-probe ping` | **Built.** Checks the Navidrome address and sign-in | Mac (the NAS shell can't reach Navidrome) |
 | `audio-probe devices` | Lists output devices with their current sample rate and the rates they support | Mac (later Windows) |
 | `audio-probe play <file-or-song-id> [more…]` | Plays local files or Navidrome songs one after another, setting the device's rate to each one's rate first. Prints one line per song: `FLAC 24/96 -> Scarlett Solo 96000 Hz, bit-perfect`, or what went wrong | Mac (later Windows) |
 
-`verify` is not in `docs/PHASE0.md`. It is suggested here because it is the one part of "bit-perfect" that can be proven without the Mac or the Scarlett, and it is a few lines once decoding works.
+`verify` and `ping` are not in `docs/PHASE0.md`. `verify` is the one part of "bit-perfect" that can be proven without the Mac or the Scarlett. `ping` is the first thing to run on the Mac: it shows the address, the sign-in and HTTPS all work before any sound is tried.
+
+Navidrome is reached through three settings in the environment, the ones `docs/PHASE0.md` names: `ND_URL` (https only), `ND_USER` and `ND_PASS`. That is for Phase 0. The app will use the keychain. A redirect is never followed, and no proxy is taken from the environment, so the signed call goes to that address and nowhere else.
 
 `play` takes more than one song because two of the spec's tests need it: a 16/44.1 file then a 24/96 file back to back (test 1), and two songs at the same rate with no gap (test 4). When the next song has the same rate, its samples follow on in the same stream. That is all "gapless" has to mean in Phase 0.
 
 **Where the test files come from.** The Mac can mount the music itself: the `Music` share (`smb://100.100.152.72/Music`), with the library under `library/`. That gives `play` its local files. It is also the easy way to prove Navidrome sends a file untouched: on the Mac, compare a checksum of the `format=raw` stream with the same file on the share.
 
-Suggested files, each small:
+The files, each small (`output.rs` is the next one):
 
 ```
 engine/
-  Cargo.toml
-  src/main.rs       the three commands
-  src/subsonic.rs   signed Navidrome URLs (salt + token); never prints the password
-  src/source.rs     a local file or an HTTP stream, in the shape Symphonia reads
-  src/decode.rs     what the file is (codec, rate, bits, channels) and its samples
-  src/output.rs     open a device at a given rate and feed it samples (Mac and Windows only)
+  Cargo.toml, Cargo.lock
+  rust-toolchain.toml   Rust is pinned to 1.100.1, the same on the NAS and the Mac
+  src/lib.rs        the engine as a library
+  src/main.rs       the audio-probe command
+  src/subsonic.rs   signed Navidrome calls (salt + token); never prints the password or the address called
+  src/source.rs     a local file or a Navidrome stream, read once, every byte counted and hashed
+  src/bounds.rs     where a FLAC file's audio starts and ends, so bytes that are not audio stay out
+  src/decode.rs     what the file is (kind, rate, bits, channels) and its samples
+  src/output.rs     NEXT: open a device at a given rate and feed it samples (Mac and Windows only)
+  tests/            the tests, a pretend Navidrome, and four small FLAC files made with the reference encoder
+tools/nas-cargo.sh  runs cargo on the NAS (section 9)
 ```
 
-The output code is compiled only on Mac and Windows, so the NAS can still build and test everything else.
+The output code will be compiled only on Mac and Windows, so the NAS can still build and test everything else.
 
 ### What the engine has to play
 
@@ -753,9 +762,9 @@ These rows add up to 4,266. The other 40 are lossy files, which have no bit dept
 
 So the engine switches between five rates (44.1, 48, 88.2, 96 and 192 kHz), nearly everything is FLAC, and nothing in the library is stored as 32-bit. The ten six-channel songs can't go untouched to a two-output device; they wait for a later phase.
 
-**Known bad files.** Atlas's `TODO.md` (item 6) says 49 FLAC files are listed as damaged. `verify` will fail on them, and that is the file, not the decoder. The engine needs a rule for a song that won't decode: skip it and say so.
+**Files that are not clean.** Checked Dec 11: see "What the library check found" below. In short, 163 of the library's 4,267 FLAC files fail the reference decoder's test, and 162 of those play whole all the same. The engine still needs a rule for a song that won't decode: skip it and say so.
 
-**Not checked:** which of these formats Symphonia decodes. FLAC, MP3 and AAC are expected to work. The plan lists Opus too. Read Symphonia's own list before promising it. One song in the library is Opus.
+**Checked Dec 11, in Symphonia 0.6.1's own list:** it decodes FLAC, MP3, AAC-LC (in MP4 files), ALAC, Vorbis and WAV. **It does not decode Opus.** The plan lists Opus, and one song in the library is Opus: that song needs another decoder later, or the engine skips it. The same list says AAC has no gapless support. Only FLAC and WAV are switched on and tested so far. Two kinds are refused on purpose (below): FLAC of more than 24 bits, and WAV with floating-point samples. Nothing in the library is either.
 
 ### Two rungs for output on the Mac
 
@@ -766,18 +775,89 @@ Rung 1 is tried first because Phase 0 is meant to be simple. Joey's test decides
 
 ### Facts checked on Dec 10 (primary sources)
 
-- **cpal changes the device's rate on the Mac.** In cpal's master branch, `build_output_stream_raw` first tries to set the stream's physical format. If that fails, or the rate is still more than 1 Hz off, it calls `set_sample_rate`. That function reads the rates the device supports, sets `kAudioDevicePropertyNominalSampleRate`, and waits until the device reports the new rate. Files: `src/host/coreaudio/macos/device.rs` and `format.rs` in `github.com/RustAudio/cpal`. That is master (0.19.0, unreleased); the released version is 0.18.2. **Not checked:** that 0.18.2 behaves the same. Read its source when the dependency is added.
-- **cpal's Apple bindings** are `coreaudio-rs` 0.14 and `objc2-core-audio` 0.3, not bindgen. **Not checked:** whether those crates need Apple's SDK to build. So whether the NAS can type-check the Mac code is unknown until it is tried.
+- **cpal changes the device's rate on the Mac.** In cpal's master branch, `build_output_stream_raw` first tries to set the stream's physical format. If that fails, or the rate is still more than 1 Hz off, it calls `set_sample_rate`. That function reads the rates the device supports, sets `kAudioDevicePropertyNominalSampleRate`, and waits until the device reports the new rate. Files: `src/host/coreaudio/macos/device.rs` and `format.rs` in `github.com/RustAudio/cpal`. That is master (0.19.0, unreleased); the released version is 0.18.2, which does the same (checked Dec 11, below).
+- **cpal's Apple bindings** are `coreaudio-rs` 0.14 and `objc2-core-audio` 0.3, not bindgen. They need no Apple SDK to be type-checked (tried Dec 11, below).
 - **Windows:** the `wasapi` crate (0.28.0, `github.com/HEnquist/wasapi-rs`) supports exclusive mode: `StreamMode::EventsExclusive` or `PollingExclusive`, passed to `AudioClient::initialize_client`, on a device taken from its `DeviceEnumerator` (not the default-device shortcut). cpal's WASAPI backend initialises in shared mode in the part of the source that was read; treat it as shared-only until shown otherwise.
 - **Navidrome 0.65.0** (checked by an earlier session on Dec 9) lists the OpenSubsonic extensions `playbackReport` 1 and `songLyrics` 1 and 2.
+
+### Facts checked on Dec 11 (by building, and by reading the code in use)
+
+- **Versions in use:** Rust 1.100.1, Symphonia 0.6.1, ureq 3.6.0. cpal 0.18.2 is the one to add next.
+- **Symphonia's FLAC decoder** hands out 32-bit whole numbers with the sample in the top bits: a 16-bit sample is shifted up 16 places, a 24-bit one 8. Asked to verify, it keeps an MD5 of everything it decodes and says at the end whether it equals the one in the file's header. (`symphonia-bundle-flac-0.6.1/src/decoder.rs`.) The engine's tests confirm both.
+- **cpal 0.18.2 changes the device's rate on the Mac**, like master. `build_output_stream_raw` first tries to set the device's physical format (bit depth and rate together). If that fails it sets the nominal sample rate. (`src/host/coreaudio/macos/device.rs`, lines 819 to 849.)
+- **cpal 0.18.2 can send 24-bit whole numbers** (`SampleFormat::I24`), and asks the device for a matching physical format. So the engine may be able to hand the Scarlett its samples as they are, with no float in between. `docs/PHASE0.md` says 32-bit float. Try whole numbers first in the next step; float stays proven as the fallback.
+- **cpal 0.18.2 has no hog mode, and its Windows side is shared-mode only.** Both read in its source. So D10 and the `wasapi` crate plan stand.
+- **cpal names a device through `description()` and `id()`.** The old `name()` is gone.
+- **The NAS can type-check Mac audio code.** cpal 0.18.2 and its Apple bindings pass `cargo check --target aarch64-apple-darwin` in the container, with no Apple SDK. The check caught a real mistake in the test code. It cannot link or run anything.
+- **But not the whole engine as it stands.** The HTTPS library (aws-lc) compiles C code for the target, and the container has no Apple C compiler. With the Navidrome client left out, the engine type-checks for the Mac and for Windows. So the next step puts the Navidrome client behind a switch, to keep that check.
+- **HTTPS:** ureq's default is rustls with aws-lc-rs. The other choice, ring, is marked "deprecated" by rustls 0.23.48. The default builds in the container with gcc alone. **Not checked:** HTTPS itself. The tests talk plain http to a pretend server on the same machine.
+
+### What the library check found (Dec 11)
+
+`verify` was run on every FLAC file under `/mnt/Main/media/Music/library`: 4,521 files, 4,267 in the library itself and 254 in Doctor's trash folder (`.doctor-trash`). The folder was mounted read-only and the container had no network. The reference decoder (`flac -t`, version 1.4.2) was run on the same files, the same way. Nothing was changed.
+
+| What | Library | Trash | The reference decoder says |
+| --- | --- | --- | --- |
+| Decodes exact: the samples match the file's own checksum, nothing odd | 3,272 | 227 | OK |
+| Nothing wrong found, but the file carries no checksum, so nothing proves it | 832 | 12 | OK |
+| Exact, with **bytes after the audio** that are not audio | 153 | 5 | Fails |
+| Whole, with **zero bytes after the audio** (6 exact, 3 with no checksum) | 9 | 0 | Fails |
+| **Bytes in the middle** that are not audio, and no checksum | 1 | 0 | Fails |
+| Cut short or damaged | 0 | 10 | Fails |
+
+The two decoders agree on every file: each file the reference decoder fails is in one of the last four rows, and each file it passes is in the first two.
+
+- **Bytes after the audio, 153 files.** 93 are by Portugal. The Man, across 11 albums: between 12 and 6,085 leftover bytes follow the last block. 60 are by Cosmo Sheldrake: an ID3v1 tag (128 bytes) and one stray byte. Symphonia takes such bytes for part of the last block, fails that block's check, and drops it without a word: the song ends up to a tenth of a second early, which would be a gap between tracks. The engine now finds where the audio ends and hands the decoder nothing past it. All 153 then match their checksums.
+- **Zero bytes after the audio, 9 files** (Radiohead's OK Computer OKNOTOK 4, flipturn 4, Saint Motel 1), from 518 bytes to 1.3 MB. Symphonia copes with these by itself. `verify` says they are there.
+- **Bytes in the middle, 1 file**: Current Joys, Wild Heart, track 08. It holds a damaged copy of one block and a second copy of three others, 61,426 bytes in all, then carries on. Symphonia skips them without a word and every frame of the song comes out in order. The file has no checksum, so nothing proves the audio around the skipped part. `verify` calls it a problem.
+- **No checksum, 836 library files** in all (the 832, the 3 with zero bytes, and the one damaged in the middle), from more than 40 artists. Whatever made them left the checksum empty. For these `verify` can only say that no audio is missing.
+- **Atlas's list of 49 damaged files** (`damaged.txt`, dated Nov 27): matched by artist and title, 38 are in the library today, and both decoders pass all 38. 11 match nothing. **Not checked:** whether those 38 were replaced since Nov 27, or the list was made with a different test.
+
+### How Symphonia 0.6.1 behaves, and what the engine does about it
+
+Each of these was seen happen, on a library file or on a file made to show it. The first eight each have a test in the engine. The last two were seen by a reviewer and are not guarded.
+
+| Symphonia | The engine |
+| --- | --- |
+| Drops a FLAC block whose own check fails, and says nothing | Asks every block where in the song it starts. A gap is a hole, and holes are counted |
+| Takes bytes after the last block for part of it, and drops the block | Finds the end of the audio from the file's own numbers (`bounds.rs`). The last 256 KB of a file are held back until the end is known |
+| Skips bytes in the middle that it can't read as a block, and says nothing | Counts the bytes it was given as blocks, and compares with the bytes between the start and end of the audio |
+| Decodes 32-bit stereo FLAC to wrong samples (the difference between the channels needs 33 bits; it reads 32) | Refuses FLAC of more than 24 bits. A reviewer measured up to two thirds of the samples wrong |
+| Clips and rounds floating-point WAV on the way to whole numbers | Refuses floating-point WAV |
+| Crashes in a debug build when its sums wrap around on a damaged block | `Cargo.toml` builds Symphonia the release way in every build |
+| Does not ask again after an interrupted read, and loses a block | The source asks again |
+| Searches only the first 1 MB for the start of a FLAC file behind a tag | The `id3v2` feature is on, so a tag in front is stepped over whatever its size |
+| Refuses an empty FLAC file, and one whose header gives two different block sizes while its blocks are numbered the simple way | Nothing. Both are rare, and the reference decoder takes them. Not to be mistaken for damage |
+| Loses a block that has two or more places inside it that read like the start of a block, right at the start of a file | Nothing. Seen only in a reviewer's hand-made file. The hole would be counted |
+
+**What this means for the plan.** Symphonia is good enough for FLAC of up to 24 bits, which is all of the library, as long as the engine keeps these guards around it. It is worth telling Symphonia's authors about the first four. That is Joey's call: it would be a public bug report.
+
+### How the engine code was checked
+
+- 121 tests, run on the NAS in the container.
+- 57 deliberate breakages: one line of the engine changed at a time, in a scratch copy, to see that a test fails. Every one was caught.
+- Four reviews by separate reviewers who had not seen the code before: secrets and the Navidrome calls; the tool's words and the NAS tooling; exactness of the decode; the tests themselves. The last two were each followed by a second reviewer whose job was to disprove the findings. 42 findings in all. Each is fixed, or held by a new test, except the two bottom rows of the table above and the ones under "Left as it is" below.
+- The check of the whole library, above.
+
+**Not checked by anyone but the tests:** the fixes themselves. They were written after the reviews. **Not tested at all:** a real Navidrome, HTTPS, the Mac, and any file kind but FLAC and WAV.
+
+**Left as it is, on purpose:**
+
+- An APE tag after the audio is found by the same search as any other leftover bytes, but no test file has one.
+- `verify` does not compare a song's md5 with its file's md5 by itself. It prints both; the two lines must be equal.
+- A FLAC file cut off exactly between two blocks, with no count of frames and no checksum, looks whole. `verify` says it can't tell.
+- What `verify` decides is tested through the tool's output, not as a function of its own. A reviewer suggested moving it into the library. Worth doing when the app needs the same verdicts.
+- If the decoder ever crashes on a file, the whole run stops. No file is known to do it. The player will need a guard, so one bad song can't stop the music.
+- The tool signs in to Navidrome as `audio-probe` (section 7). The app's name is not chosen yet.
+- A few small behaviours that no test holds: a blank setting counts as a missing one, and the file's ending is passed to the decoder as a hint.
 
 ### What "bit-perfect" rests on, and how each part is proven
 
 | Claim | Why it should hold | How it is proven |
 | --- | --- | --- |
-| Navidrome sends the file untouched | `format=raw` on the `stream` call | Compare the stream's bytes with the file on the NAS (a checksum of each) |
-| Decoding is exact | Symphonia is a lossless decoder for FLAC | `verify`: decoded samples match the FLAC header's checksum |
-| 16-bit and 24-bit samples survive the trip through 32-bit float | A 32-bit float holds 24 bits exactly | A unit test over every 24-bit value. Files stored as 32-bit integers would not survive; say so if one turns up |
+| Navidrome sends the file untouched | `format=raw` on the `stream` call | `verify` prints a byte count and an md5 for a song and for a file. The two lines must be equal. Built Dec 11; **still to run on the Mac** |
+| Decoding is exact | Symphonia is a lossless decoder for FLAC | `verify`: decoded samples match the FLAC header's checksum. **Proven Dec 11** for the test files (16/44.1, 24/96 and 24/48 mono; the tests also compare every sample with the numbers the files were made from), and for the 3,431 library files that carry a checksum. The other 836 library files carry none, so nothing can prove them; one of those is damaged (below) |
+| 16-bit and 24-bit samples survive the trip through 32-bit float | A 32-bit float holds 24 bits exactly | A unit test over every 24-bit value. **Passes (Dec 11).** Files stored as 32-bit integers would not survive; `verify` says so if one turns up |
 | The device runs at the file's rate | The engine sets it before playing | Audio MIDI Setup shows 44,100 then 96,000 Hz; the probe prints the rate it read back |
 | macOS changes nothing on the way | No resampling at a matching rate; the Scarlett has no software volume; nothing else is playing | Loopback recording compared with the source (4th-gen Scarlett), or by ear and by the readout if there is no Loopback |
 
@@ -791,6 +871,7 @@ Without hog mode, another app's sound is mixed in if it plays at the same time. 
 | Decoding and `verify` | Yes | Yes |
 | Sample conversion | Yes: unit tests | |
 | Device list, rate switching, playing | No | Yes: this is the test |
+| Type-checking the Mac and Windows output code | Yes, without linking (tried Dec 11) | Yes |
 | Building the Mac binary | No | Yes |
 
 ### Risks
@@ -804,11 +885,11 @@ Without hog mode, another app's sound is mixed in if it plays at the same time. 
 
 ### The next step
 
-Section 9 explains why the first move is a decision about where Rust runs. In order:
+In order:
 
-1. Joey says how the NAS should build and test Rust (section 11, question 1).
-2. Scaffold `engine/` with `subsonic.rs`, `decode.rs`, `verify` and their tests. `cargo test` passes. Commit.
-3. Add the Mac output code (rung 1) and the `devices` and `play` commands. Commit.
+1. **Done Dec 10.** Joey chose a Docker container for Rust on the NAS (section 9).
+2. **Done Dec 11.** `engine/` has `subsonic.rs`, `source.rs`, `bounds.rs`, `decode.rs`, `verify`, `ping` and 121 tests. `tools/nas-cargo.sh test` passes. Four reviews were run on it and what they found is fixed. `verify` was run on every FLAC file in the library.
+3. **Next.** Add the Mac output code (rung 1, cpal 0.18.2) and the `devices` and `play` commands. Put the Navidrome client behind a switch so the NAS can still type-check the output code for the Mac. Commit.
 4. On the Mac: install Rust, pull the repo, run `audio-probe devices` and paste the output. Then the listening test in `docs/PHASE0.md`.
 5. Write what worked into `docs/PLAN.md`, then Phase 1.
 
@@ -826,11 +907,12 @@ Read on Dec 10 from the shell Claude Code runs in.
 | OS | Debian 12 base (TrueNAS SCALE), x86_64, 20 cores, 62 GB RAM |
 | Python | 3.11.9, no pip. Atlas's deploy tools and tests are standard library only and stay 3.9-compatible |
 | git | 2.39.5. Both repos are owned by other users, so git needs `-c safe.directory=$PWD` on every command (or it stops with "dubious ownership") |
-| Rust | **Not installed.** No `cargo`, `rustc` or `rustup` |
+| Rust | Not on the host. Since Dec 11 cargo runs in a throwaway container: `tools/nas-cargo.sh test` (below) |
 | C compiler | **None.** No `cc`, `gcc`, `clang`, `make` or `pkg-config`. Only the bare linker `ld` |
 | Node, ffmpeg | Not installed. `tools/nas-check.sh` borrows the images of running apps (node from deepcrate's, Python 3.12 from Atlas's, beets and ffmpeg from Doctor's) and runs each check in a throwaway container |
 | Docker | Present. `agent` can't use it directly (the socket refuses); it works through `sudo` |
 | Internet | Works from the host (`static.rust-lang.org` answered) |
+| `/tmp` | Mounted so that nothing in it can be run (`noexec`). A program copied there can't be started, not even from a container that mounts the folder. Claude Code's scratch folder is under `/tmp`. Programs to run go under `~/.cache/atlas-desktop-client/` |
 | Reaching Navidrome and Atlas from the host shell | Not directly. `music.tail37e969.ts.net` does not resolve from the host, and `100.100.152.72:443` answers with a self-signed certificate. Atlas's tools reach the services inside their containers |
 
 ### What this means for Rust
@@ -839,11 +921,17 @@ Read on Dec 10 from the shell Claude Code runs in.
 
 | Way | How | Cost |
 | --- | --- | --- |
-| **A. A throwaway Rust container** (recommended) | `sudo docker run --rm` with the official `rust` image and the repo mounted, the same way `tools/nas-check.sh` borrows containers for Atlas's checks. Nothing is installed on the host | One new Docker image on the NAS (a few hundred MB). It is a change outside the repos, so it needs Joey's yes |
+| **A. A throwaway Rust container.** Chosen by Joey, Dec 10 | `sudo docker run --rm` with the official `rust` image and the repo mounted, the same way `tools/nas-check.sh` borrows containers for Atlas's checks. Nothing is installed on the host | One new Docker image on the NAS: `rust:1.100.1-slim-bookworm`, 918 MB |
 | B. rustup plus a stand-in compiler in `agent`'s home | rustup, plus Zig used as the C compiler and linker. No sudo, no Docker | Unusual setup; more to go wrong; not tried |
 | C. Build only on the Mac | The NAS only edits; every build and test is Joey running a command and pasting the output | Slow loop; breaks "small tested steps" |
 
-Whichever is chosen, the NAS never plays to the Scarlett and never builds the Mac app. Those stay on the Mac. (The NAS does have onboard audio. It is not used.)
+**How way A is set up (Dec 11).** `tools/nas-cargo.sh <cargo arguments>` runs cargo inside the official Rust image, pinned to the version in `engine/rust-toolchain.toml`. Each run is a new container, removed when it ends. It runs as `agent`, not root. It can touch two places: `engine/` in the repo, and `~/.cache/atlas-desktop-client/` in `agent`'s home, which holds downloaded crates and all build output. So nothing built on the NAS lands in the repo folder, and a Mac build from the same folder never meets Linux files. On the Mac none of this applies: plain `cargo test`.
+
+The container sees nothing else: not the music, not the home folder, not the settings in the shell. To let it read music, name a folder: `ATLAS_MUSIC_DIR=/mnt/Main/media/Music/library tools/nas-cargo.sh run --release -- verify /music/<artist>/<album>/<file>`. The folder appears inside as `/music`, read-only, and for that run the container has no network at all.
+
+For a long run over many files, build once (`tools/nas-cargo.sh build --release`), copy `~/.cache/atlas-desktop-client/target/release/audio-probe` to another folder under `~/.cache/atlas-desktop-client/`, and run that copy in the same image. `cargo run` builds again whenever the source has changed, so editing during a long run breaks the rest of it. (That happened on Dec 11.) The check of the whole library takes about 12 minutes, six files at a time.
+
+The NAS never plays to the Scarlett and never builds the Mac app. Those stay on the Mac. (The NAS does have onboard audio. It is not used.)
 
 ### On the Mac (to check with Joey, nothing assumed)
 
@@ -1004,6 +1092,19 @@ Read once, by Claude: `make_release.py`, `mark_installed.py`, and the install an
 
 **Done well:** nothing is changed until every file on the NAS matches the record, the package matches its checksums, the containers are running and their Python can parse the new code. The backup is checked against the original before anything is replaced. Any failure after that puts everything back. A rollback refuses if a later release changed the same files. All of it is tested end to end on a pretend NAS (35 checks, passing).
 
+### H. The library's files (found Dec 11 by `verify`; nothing changed)
+
+Not code, but found the same way and under the same rule: listed, not touched. The numbers and the detail are in section 8, "What the library check found".
+
+| # | How bad | What | What it means |
+| --- | --- | --- | --- |
+| H1 | low | **153 FLAC files have bytes after their audio** (93 Portugal. The Man, 60 Cosmo Sheldrake). The audio is whole and matches its checksum | The reference decoder fails them, and so would any check built on it. A player that doesn't guard against it (Symphonia, by itself) drops the last block of each. The desktop engine now guards. Cleaning the files would mean rewriting them: ask first |
+| H2 | low | **9 FLAC files end in zero bytes**, up to 1.3 MB | Harmless to play. The reference decoder fails them |
+| H3 | medium | **One file is damaged in the middle and has no checksum**: Current Joys, Wild Heart, track 08 | It plays, and no frame is missing by count. Nothing can prove the audio is right. A fresh copy would settle it |
+| H4 | low | **836 library FLAC files carry no checksum** | Damage inside a block is still caught, because each block has its own check, and a missing block shows in the count of frames. What can't be shown is that the blocks decode to the samples the encoder was given. Nothing to fix; worth knowing when a file sounds wrong |
+| H5 | to check | **Atlas's `damaged.txt` lists 49 files, and the 38 still in the library pass both decoders** | Either they were replaced since Nov 27 and the list is stale, or the list was made by a stricter test. Atlas's `TODO.md` item 6 plans work from this list |
+| H6 | low | **Doctor's trash holds 254 FLAC files**, 10 of them cut short | As expected for a trash folder. Listed only because the check read them |
+
 ### Not reviewed yet
 
 Cut off by the usage limit on Dec 10, and still owed:
@@ -1024,7 +1125,7 @@ Cut off by the usage limit on Dec 10, and still owed:
 
 In the order they block work.
 
-1. **Where does Rust build and test on the NAS?** A throwaway Rust container through `sudo docker` (recommended; one new image on the NAS), a home-folder install with a stand-in compiler, or the Mac only. Section 9. Blocks Phase 0's first code.
+1. **Answered Dec 10: Rust builds and tests on the NAS in a throwaway Docker container.** Set up as `tools/nas-cargo.sh` (section 9).
 2. **Which Scarlett Solo, and which Mac?** Generation of the Scarlett (the 4th has Loopback, which lets bit-perfect be proven by recording), Apple silicon or Intel, macOS version, and whether Rust is already on the Mac. Blocks the Phase 0 test.
 3. **Windows from day one, or after the Mac build?** Joey's first message in the Dec 10 session says "a Windows and MacOS client". The plan still lists this as open. It decides whether Phase 0 includes the WASAPI probe. The plan's Windows build comes from GitHub Actions or a Windows machine. GitHub Actions would mean putting the code on GitHub, which is Joey's call.
 4. **The app's name.** "Project ATLAS" in Joey's first message on Dec 10; the repo says "working name". If the app is called Atlas, the web app and the player share a name: fine, or does one get a second word? The name also sets the client name Navidrome shows in its Players list and the link scheme (`atlas-player://` in the plan).
@@ -1033,6 +1134,8 @@ In the order they block work.
 7. **Which review problems to fix** (section 10), and in which order. Nothing has been touched.
 8. **The Atlas panel: Atlas's own pages, or a panel the app draws?** Atlas's pages in a window are quick, but they bring their own menu, a different black, and white pages (section 7). A panel drawn by the app matches the design system and is more work. Phase 4.
 9. **Where does the client repo's backup live, and how does the Mac get the code?** Neither repo has a remote (section 10, F7). A bare repo on a share the Mac can mount would do both.
+10. **The 163 library files that are not clean** (section 10, H1 to H3). Leave them, since the engine copes? Have the extra bytes taken off (that rewrites 162 files; ask-first under Atlas's rules)? Get a fresh copy of the one damaged in the middle?
+11. **Tell Symphonia's authors?** Four of its habits cost audio or hide damage (section 8). A bug report is public and would carry no detail of the library. Joey's call.
 
 ---
 
