@@ -1,0 +1,16 @@
+[package]
+name = "audio-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Phase 0 of the Atlas desktop client: decode a song, prove the decode is exact, and (next, on the Mac) play it"
+
+[dependencies]
+# Decoding. Only the formats the tests cover so far: FLAC (nearly all of the library) and WAV.
+symphonia = { version = "0.6.1", default-features = false, features = ["flac", "wav", "pcm"] }
+# HTTPS to Navidrome, with ureq's own default for TLS (rustls with aws-lc-rs). gzip is left out on purpose:
+# a song must arrive byte for byte.
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+md-5 = "0.11"
+getrandom = "0.4"
+serde_json = "1"
