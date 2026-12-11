@@ -4,9 +4,9 @@
 //! the same song streamed from Navidrome can be compared: equal counts and equal hashes mean Navidrome sent the
 //! file untouched.
 //!
-//! One thing is kept from the decoder: whatever sits on the end of a file after its audio (see `bounds`). To do
-//! that, the last part of a source is held back until its end is known. The extra bytes are still counted and
-//! hashed: they are part of the file.
+//! One thing is kept from the decoder: whatever sits on the end of a FLAC file after its audio (see `bounds`).
+//! To do that, the last part of a source is held back until its end is known. The extra bytes are still counted
+//! and hashed: they are part of the file.
 
 use std::collections::VecDeque;
 use std::fs::File;
@@ -20,8 +20,9 @@ use symphonia::core::io::{MediaSource, ReadOnlySource};
 use crate::bounds::{self, StartOfAudio};
 
 /// How much of the end is held back until the end is known. It has to hold the last block of audio and whatever
-/// follows it. A block of 24-bit 192 kHz stereo is about 50 KB, and the most that follows one in Joey's library
-/// is 6 KB.
+/// follows it, or the end is not looked for. The biggest block in the test files is 13 KB, and the most leftover
+/// bytes after one in Joey's library is 6 KB. Zero bytes run longer there, up to 1.3 MB: more than this, so in
+/// that file they go to the decoder, which copes with zeros, and `decode` counts them.
 const HELD: usize = 256 * 1024;
 
 /// What passed through a counted source.
@@ -39,13 +40,14 @@ pub struct Bytes {
     pub skipped_at_end: u64,
     /// How many zero bytes the source ended with.
     pub zeros_at_end: u64,
-    /// Where the audio starts, for a FLAC file. None for other kinds, or when not yet known.
+    /// Where the audio starts, for a FLAC file. None for other kinds, when not yet known, and for a FLAC file
+    /// with something in front of it that is not a tag.
     pub audio_start: Option<u64>,
 }
 
 impl Bytes {
-    /// How many bytes between the start and the end of the audio the decoder was never given as a block, when
-    /// it was given `block_bytes` in blocks. Zero for a clean file. None when it can't be told.
+    /// How many bytes between the start of the audio and the end of what the decoder was given are in no block
+    /// of audio, when `block_bytes` of them are in blocks. Zero for a clean file. None when it can't be told.
     ///
     /// The decoder skips what it can't read as a block of audio and says nothing. This is how to tell.
     pub fn outside_blocks(&self, block_bytes: u64) -> Option<u64> {
@@ -84,8 +86,6 @@ struct Inner {
     failed: bool,
     /// The failure itself, kept until the bytes that arrived before it have been handed on.
     failure: Option<io::Error>,
-    /// The first bytes of the source, kept because they say what kind of file it is and how long.
-    head: Vec<u8>,
     /// Bytes read, counted and hashed, but not handed on yet. The last `HELD` wait here until the end is known.
     pending: VecDeque<u8>,
     skipped_at_end: u64,
@@ -114,8 +114,6 @@ impl Inner {
                 let fresh = &self.scratch[..n];
                 self.md5.update(fresh);
                 self.count += n as u64;
-                let wanted = bounds::HEAD_LEN.saturating_sub(self.head.len()).min(n);
-                self.head.extend_from_slice(&fresh[..wanted]);
                 self.start.feed(fresh);
                 let zeros = fresh.iter().rev().take_while(|byte| **byte == 0).count();
                 self.zeros_at_end = if zeros == n { self.zeros_at_end + n as u64 } else { zeros as u64 };
@@ -124,12 +122,19 @@ impl Inner {
         }
     }
 
-    /// Called once, when the source has ended: cuts off anything after the audio.
+    /// Called once, when the source has ended: cuts off anything after the audio of a FLAC file.
+    ///
+    /// Other kinds are left alone. Symphonia's WAV reader stops where the file says its audio ends.
     fn skip_what_follows_the_audio(&mut self) {
+        let (Some(shape), Some(audio_start)) = (self.start.shape(), self.start.found()) else { return };
         let held: &[u8] = self.pending.make_contiguous();
-        if let Some(end) = bounds::end_of_audio(&self.head, held) {
-            self.skipped_at_end = (held.len() - end) as u64;
-            self.pending.truncate(end);
+        // Look only at audio: in a short file, what is held back starts before it.
+        let held_from = self.count - held.len() as u64;
+        let Ok(skip) = usize::try_from(audio_start.saturating_sub(held_from)) else { return };
+        let Some(audio) = held.get(skip..) else { return };
+        if let Some(end) = bounds::end_of_audio(&shape, audio) {
+            self.skipped_at_end = (audio.len() - end) as u64;
+            self.pending.truncate(skip + end);
         }
     }
 
@@ -172,7 +177,6 @@ pub fn counted(reader: Box<dyn Read + Send>) -> (Box<dyn MediaSource>, Tally) {
         at_end: false,
         failed: false,
         failure: None,
-        head: Vec::with_capacity(bounds::HEAD_LEN),
         pending: VecDeque::new(),
         skipped_at_end: 0,
         zeros_at_end: 0,
@@ -344,16 +348,57 @@ mod tests {
         }
     }
 
-    /// Zero bytes after the audio are padding the decoder copes with by itself. They are left alone, and counted.
+    /// Zero bytes after the audio are cut off like anything else, and counted as zeros. When there are more of
+    /// them than are held back, the end of the audio is long gone by the time the file ends: then they are left
+    /// to the decoder, which copes with zeros by itself.
     #[test]
-    fn zeros_after_the_audio_are_left_to_the_decoder_and_counted() {
-        for zeros in [0usize, 1, 4_096, 300_000, 1_300_000] {
+    fn zeros_after_the_audio_are_skipped_when_the_end_is_in_sight_and_always_counted() {
+        for zeros in [0usize, 1, 2, 4_096, 200_000] {
+            let mut file = FLAC.to_vec();
+            file.resize(FLAC.len() + zeros, 0);
+            let (got, seen) = pass_through(&file);
+            assert!(got == FLAC, "{zeros} zero bytes");
+            assert_eq!((seen.skipped_at_end, seen.zeros_at_end), (zeros as u64, zeros as u64));
+        }
+        for zeros in [300_000usize, 1_300_000] {
             let mut file = FLAC.to_vec();
             file.resize(FLAC.len() + zeros, 0);
             let (got, seen) = pass_through(&file);
             assert!(got == file, "{zeros} zero bytes");
             assert_eq!((seen.skipped_at_end, seen.zeros_at_end), (0, zeros as u64));
         }
+    }
+
+    /// An ID3v2 tag in front of the file changes nothing: the start of the audio is found behind it, and what
+    /// follows the audio is still cut off.
+    #[test]
+    fn a_tag_in_front_changes_nothing() {
+        let mut tag = b"ID3\x04\x00\x00\x00\x00\x0f\x20".to_vec();
+        tag.resize(10 + 0x7a0, 0x41);
+        let plain_start = pass_through(FLAC).1.audio_start.unwrap();
+        for tags in [1usize, 2] {
+            let front = tag.repeat(tags);
+            let mut file = front.clone();
+            file.extend(FLAC);
+            let clean = file.clone();
+            file.extend(noise(3_071, 8));
+            let (got, seen) = pass_through(&file);
+            assert!(got == clean, "{tags} tags in front: the leftover bytes were not cut off exactly");
+            assert_eq!((seen.skipped_at_end, seen.audio_start), (3_071, Some(front.len() as u64 + plain_start)));
+            assert_eq!(seen.outside_blocks(FLAC.len() as u64 - plain_start), Some(0), "the tag is not counted as stray");
+        }
+    }
+
+    /// Something in front of the file that is not a tag: Symphonia searches past it and decodes the file, but
+    /// there is no telling here where the audio starts. Nothing is cut, and the tally says it can't tell.
+    #[test]
+    fn something_else_in_front_means_nothing_is_cut_and_nothing_is_claimed() {
+        let mut file = b"junk".repeat(16);
+        file.extend(FLAC);
+        file.extend(noise(3_071, 8));
+        let (got, seen) = pass_through(&file);
+        assert!(got == file);
+        assert_eq!((seen.skipped_at_end, seen.audio_start, seen.outside_blocks(0)), (0, None, None));
     }
 
     #[test]
@@ -368,28 +413,45 @@ mod tests {
         assert_eq!((seen.audio_start, seen.outside_blocks(10)), (None, None));
     }
 
+    /// The bug a reviewer found in the first version of this: a damaged last block with bytes after it was cut
+    /// to where its check came out right by chance, and then passed for whole. Nothing may be cut from it.
     #[test]
-    fn a_tag_on_the_end_of_something_that_is_not_flac_is_skipped_too() {
-        for (audio_len, stray) in [(3_000usize, 0usize), (3_000, 1), (3_000, 2), (0, 0), (1, 1), (2 * HELD, 1)] {
-            let audio: Vec<u8> = (0..audio_len).map(|i| (i % 200) as u8).collect();
-            let mut file = audio.clone();
-            file.extend_from_slice(b"TAG");
-            file.resize(audio.len() + TAG_LEN, b' ');
-            file.resize(file.len() + stray, 0xff);
+    fn a_file_whose_last_block_is_damaged_is_handed_on_as_it_is() {
+        for seed in 0..200u32 {
+            let mut file = FLAC.to_vec();
+            let at = FLAC.len() - 20 - (seed as usize * 3) % 600;
+            file[at] ^= 0x04;
+            file.extend(noise(3_071, seed));
             let (got, seen) = pass_through(&file);
-            assert!(got == audio, "{audio_len} bytes of audio, {stray} stray: only the audio should reach the decoder");
-            assert_eq!((seen.count, seen.complete, seen.skipped_at_end), (file.len() as u64, true, (TAG_LEN + stray) as u64));
-            assert_eq!(seen.md5, hex(&Md5::digest(&file)));
+            assert!(got == file, "noise {seed}: a damaged file was cut");
+            assert_eq!(seen.skipped_at_end, 0);
         }
     }
 
+    /// Only a FLAC file is cut. In a WAV the last 128 bytes can be samples that happen to spell TAG, and
+    /// Symphonia's WAV reader stops where the file says its audio ends, so a real tag there does no harm.
     #[test]
-    fn the_letters_tag_anywhere_else_are_just_bytes() {
-        for at in [0usize, 500, 3_000 - 127, 3_000 - 131, 3_000 - 3] {
-            let mut data = vec![7u8; 3_000];
-            data[at..at + 3].copy_from_slice(b"TAG");
-            let (got, seen) = pass_through(&data);
-            assert!(got == data, "TAG at {at} of 3,000 was taken for a tag");
+    fn nothing_is_cut_from_what_is_not_flac() {
+        for (audio_len, stray) in [(3_000usize, 0usize), (3_000, 1), (3_000, 2), (0, 0), (2 * HELD, 1)] {
+            let mut file: Vec<u8> = (0..audio_len).map(|i| (i % 200) as u8).collect();
+            file.extend_from_slice(b"TAG");
+            file.resize(audio_len + TAG_LEN, b' ');
+            file.resize(file.len() + stray, 0xff);
+            let (got, seen) = pass_through(&file);
+            assert!(got == file, "{audio_len} bytes, a tag, {stray} stray");
+            assert_eq!((seen.count, seen.complete, seen.skipped_at_end), (file.len() as u64, true, 0));
+        }
+    }
+
+    /// In a FLAC file, the letters TAG where a tag would start are not a tag unless the audio ends right there.
+    #[test]
+    fn the_letters_tag_inside_the_audio_are_just_bytes() {
+        for back in [TAG_LEN, TAG_LEN + 1, TAG_LEN + 2] {
+            let mut file = FLAC.to_vec();
+            let at = file.len() - back;
+            file[at..at + 3].copy_from_slice(b"TAG");
+            let (got, seen) = pass_through(&file);
+            assert!(got == file, "TAG {back} bytes from the end was taken for a tag");
             assert_eq!(seen.skipped_at_end, 0);
         }
     }
@@ -436,5 +498,4 @@ mod tests {
         assert!(got == file);
         assert_eq!(tally.bytes().skipped_at_end, 0);
     }
-
 }

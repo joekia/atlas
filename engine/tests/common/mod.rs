@@ -2,6 +2,8 @@
 #![allow(dead_code)]
 
 use std::io::{BufRead, BufReader, Write};
+
+use md5::Digest;
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -124,6 +126,88 @@ pub fn id3v2_tag(len: usize) -> Vec<u8> {
     tag.resize(len, 0);
     tag[110..114].copy_from_slice(b"fLaC");
     tag
+}
+
+/// Bytes that look like nothing in particular, the same every run for the same `seed`.
+pub fn noise(len: usize, seed: u32) -> Vec<u8> {
+    let mut state = seed.wrapping_mul(2_654_435_761).wrapping_add(12_345);
+    (0..len)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        })
+        .collect()
+}
+
+/// A FLAC file written here, block by block, with nothing packed: each channel's samples are stored as they
+/// are, or as one sample when the whole block is that one value. Any FLAC decoder reads it. It is for tests
+/// that need a file of a particular make: many small blocks, a last block of a few bytes, blocks to copy, move
+/// and break.
+///
+/// 16 bits, 44,100 Hz, `samples` interleaved, `block` frames to a block. Returns the file and where each of
+/// its blocks starts.
+pub fn plain_flac(samples: &[i32], channels: usize, block: usize) -> (Vec<u8>, Vec<usize>) {
+    let frames = samples.len() / channels;
+    let mut file = b"fLaC".to_vec();
+    file.extend([0x80, 0, 0, 34]);
+    file.extend((block as u16).to_be_bytes());
+    file.extend((block as u16).to_be_bytes());
+    file.extend([0; 6]);
+    // 44,100 Hz, the channels, 16 bits, then the count of frames as 36 bits.
+    file.extend(((44_100u64 << 44) | ((channels as u64 - 1) << 41) | (15 << 36) | frames as u64).to_be_bytes());
+    file.extend(md5::Md5::digest(raw_pcm(samples, 16)));
+    let mut starts = Vec::new();
+    for (number, chunk) in samples.chunks(block * channels).enumerate() {
+        let start = file.len();
+        starts.push(start);
+        assert!(number < 0x800, "too many blocks for this little writer");
+        // Size "written out in 16 bits", 44,100 Hz, the channels each by itself, 16 bits.
+        file.extend([0xff, 0xf8, 0x79, ((channels as u8 - 1) << 4) | (4 << 1)]);
+        if number < 0x80 {
+            file.push(number as u8);
+        } else {
+            file.extend([0xc0 | (number >> 6) as u8, 0x80 | (number & 0x3f) as u8]);
+        }
+        file.extend(((chunk.len() / channels - 1) as u16).to_be_bytes());
+        file.push(flac_header_check(&file[start..]));
+        for channel in 0..channels {
+            let mine: Vec<i32> = chunk.iter().skip(channel).step_by(channels).copied().collect();
+            if mine.iter().all(|sample| *sample == mine[0]) {
+                file.push(0x00); // "one sample, the same all through the block"
+                file.extend((mine[0] as i16).to_be_bytes());
+            } else {
+                file.push(0x02); // "every sample as it is"
+                file.extend(mine.iter().flat_map(|sample| (*sample as i16).to_be_bytes()));
+            }
+        }
+        file.extend(flac_block_check(&file[start..]).to_be_bytes());
+    }
+    (file, starts)
+}
+
+/// Puts a FLAC block's check right again after a test has changed the block. `block` is the whole block.
+pub fn recheck_flac_block(block: &mut [u8]) {
+    let end = block.len() - 2;
+    let check = flac_block_check(&block[..end]);
+    block[end..].copy_from_slice(&check.to_be_bytes());
+}
+
+/// Where each block of a FLAC file starts. For clean files only: a block is taken to end where the check of
+/// its bytes comes out right and the next block opens, or the file ends.
+pub fn flac_block_starts(flac: &[u8]) -> Vec<usize> {
+    let mut starts = vec![flac_audio_start(flac)];
+    loop {
+        let from = *starts.last().unwrap();
+        let next = (from + 4..=flac.len()).find(|&at| {
+            let opens = at == flac.len() || (flac[at] == 0xff && flac.get(at + 1).is_some_and(|byte| byte & 0xfe == 0xf8));
+            opens && flac_block_check(&flac[from..at - 2]) == u16::from_be_bytes([flac[at - 2], flac[at - 1]])
+        });
+        match next {
+            Some(at) if at < flac.len() => starts.push(at),
+            Some(_) => return starts,
+            None => panic!("the block at {from} never ends"),
+        }
+    }
 }
 
 /// A WAV file whose samples are 32-bit floating-point numbers.

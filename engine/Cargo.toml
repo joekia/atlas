@@ -16,13 +16,34 @@ md-5 = "0.11"
 getrandom = "0.4"
 serde_json = "1"
 
-# Symphonia's FLAC decoder does sums that are meant to wrap around. A debug build turns each wrap into a crash, so
-# one damaged file would stop a whole run of the tool or the tests. These two are built the release way always,
-# so that a debug build and a release build say the same thing about the same file.
+# Symphonia does sums that are meant to wrap around, or that wrap on a damaged file. A debug build turns each wrap
+# into a crash, so one damaged file would stop a whole run of the tool or the tests. All of Symphonia's crates are
+# built the release way always, so that a debug build and a release build say the same thing about the same file.
+# A test (tests/cli.rs) checks that every Symphonia crate in Cargo.lock is listed here.
+[profile.dev.package.symphonia]
+overflow-checks = false
+debug-assertions = false
+
 [profile.dev.package.symphonia-bundle-flac]
 overflow-checks = false
 debug-assertions = false
 
+[profile.dev.package.symphonia-codec-pcm]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-common]
+overflow-checks = false
+debug-assertions = false
+
 [profile.dev.package.symphonia-core]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-format-riff]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-metadata]
 overflow-checks = false
 debug-assertions = false

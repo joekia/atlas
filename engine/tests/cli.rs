@@ -94,7 +94,8 @@ fn verify_fails_a_file_cut_short() {
     assert!(!text.contains("Decode: exact"), "{text}");
 }
 
-/// The header's own count of frames is held to, one too many or one too few.
+/// The header's own count of frames is held to, one too many or one too few. When the checksum matches all the
+/// same, the audio is whole and only the count is wrong: say so, and don't call the end of the file damaged.
 #[test]
 fn a_frame_count_that_is_off_by_one_is_a_problem() {
     for (said, came_out) in [(4_411u32, "but only 4,410 came out"), (4_409, "but 4,410 came out")] {
@@ -104,8 +105,34 @@ fn a_frame_count_that_is_off_by_one_is_a_problem() {
         assert_eq!(code, 1, "{text}");
         let wanted = format!("  Problem: the file says it holds {} frames, {came_out}.", grouped(said as usize));
         assert!(text.contains(&wanted), "{text}");
-        assert!(!text.contains("Decode:"), "{text}");
+        assert!(text.contains("  Note: the samples match the file's checksum, so the audio is whole. It is the count in the header that is wrong."), "{text}");
+        assert!(!text.contains("Decode:") && !text.contains("the end of the file is damaged"), "{text}");
+
+        // With no checksum there is nothing to show the audio is whole, and the note is not printed.
+        bytes[FLAC_MD5_AT..FLAC_MD5_AT + 16].fill(0);
+        let (text, code) = run(probe().arg("verify").arg(scratch(&format!("says-{said}-unproven.flac"), &bytes)));
+        assert_eq!(code, 1, "{text}");
+        assert!(text.contains(&wanted) && !text.contains("the audio is whole") && !text.contains("Decode:"), "{text}");
     }
+}
+
+/// A last block that is damaged is dropped, and the file ends early. The count of frames shows it.
+#[test]
+fn a_file_that_ends_early_is_said_to() {
+    let mut bytes = fixture_bytes("tone-16-44.flac");
+    let at = last_flac_block_start(&bytes) + 200;
+    bytes[at] ^= 0x01;
+    let (text, code) = run(probe().arg("verify").arg(scratch("bad-last-block.flac", &bytes)));
+    assert_eq!(code, 1, "{text}");
+    for line in [
+        "  Problem: the file says it holds 4,410 frames, but only 4,096 came out.\n",
+        "  Problem: the samples don't match the checksum in the file's header.\n",
+        "  Note: 753 bytes inside the file could not be read as audio.\n",
+        "  Note: the end of the file is damaged, or something that isn't audio is stuck on it and was taken for audio.\n",
+    ] {
+        assert!(text.contains(line), "missing {line:?} in:\n{text}");
+    }
+    assert!(!text.contains("Decode:") && !text.contains("missing or damaged") && !text.contains("the audio is whole"), "{text}");
 }
 
 /// With no count of frames and no checksum, a file cut off at the end of a block looks whole. Say that it
@@ -121,8 +148,8 @@ fn a_file_that_says_neither_its_length_nor_a_checksum_is_not_called_whole() {
     // Cut in the middle of a block: the bytes of that block are left over, and that shows.
     let (text, code) = run(probe().arg("verify").arg(scratch("says-nothing-cut.flac", &bytes[..bytes.len() - 100])));
     assert_eq!(code, 1, "{text}");
-    assert!(text.contains("inside the file are not audio, and the file carries no checksum"), "{text}");
-    assert!(!text.contains("Decode:"), "{text}");
+    assert!(text.contains("inside the file could not be read as audio, and the file carries no checksum"), "{text}");
+    assert!(!text.contains("Decode:") && !text.contains("Note:"), "{text}");
 
     // Cut before its first block ends: nothing comes out at all.
     let (text, code) = run(probe().arg("verify").arg(scratch("says-nothing-empty.flac", &bytes[..9_000])));
@@ -256,17 +283,6 @@ fn plain_http_to_another_machine_is_refused_before_any_call() {
     assert!(!text.contains(PASSWORD), "{text}");
 }
 
-/// The frame count is wrong but the checksum still matches. "Decode: exact" must not be printed beside a problem.
-#[test]
-fn exact_is_never_said_beside_a_problem() {
-    let mut bytes = fixture_bytes("tone-16-44.flac");
-    bytes[FLAC_FRAME_COUNT_END - 1] += 1;
-    let (text, code) = run(probe().arg("verify").arg(scratch("one-frame-more.flac", &bytes)));
-    assert_eq!(code, 1, "{text}");
-    assert!(text.contains("Problem: the file says it holds 4,411 frames, but only 4,410 came out."), "{text}");
-    assert!(!text.contains("Decode:"), "{text}");
-}
-
 #[test]
 fn a_block_lost_in_the_middle_is_a_problem_even_with_nothing_in_the_header_to_say_so() {
     let mut bytes = without_count_or_checksum(&fixture_bytes("tone-24-96.flac"));
@@ -318,13 +334,178 @@ fn bytes_skipped_inside_a_file_with_no_checksum_are_a_problem() {
     assert_eq!(code, 1, "{text}");
     assert!(
         text.contains(&format!(
-            "  Problem: {} bytes inside the file are not audio, and the file carries no checksum to prove the audio \
-             around them is whole.",
+            "  Problem: {} bytes inside the file could not be read as audio, and the file carries no checksum to prove \
+             the audio around them is whole.",
             grouped(skipped)
         )),
         "{text}"
     );
-    assert!(!text.contains("Decode:") && !text.contains("They were skipped"), "{text}");
+    assert!(!text.contains("Decode:") && !text.contains("Note:"), "{text}");
+}
+
+/// The plain test file: six blocks of 500 frames and a last one of 200. With where each block starts.
+fn seven_blocks() -> (Vec<u8>, Vec<usize>) {
+    plain_flac(&signal(16, 2, 3_200), 2, 500)
+}
+
+/// One byte, and it and is: the lines must read right for one as for many.
+#[test]
+fn one_byte_is_not_called_bytes() {
+    let (file, starts) = seven_blocks();
+    // A zero byte between two blocks rides along on the first of them. The audio is whole.
+    let inside = [&file[..starts[3]], &[0u8][..], &file[starts[3]..]].concat();
+    let (text, code) = run(probe().arg("verify").arg(scratch("one-inside.flac", &inside)));
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("  Decode: exact."), "{text}");
+    assert!(text.contains("  Note: 1 byte inside the file is not audio. It was skipped.\n"), "{text}");
+
+    // The same in a file with no checksum is a problem.
+    let (text, code) = run(probe().arg("verify").arg(scratch("one-inside-unproven.flac", &without_count_or_checksum(&inside))));
+    assert_eq!(code, 1, "{text}");
+    assert!(
+        text.contains("  Problem: 1 byte inside the file could not be read as audio, and the file carries no checksum to prove the audio around it is whole.\n"),
+        "{text}"
+    );
+
+    for (name, byte, line) in [
+        ("one-after.flac", 0x5a, "  Note: 1 byte follows the audio and is not part of it. It was skipped.\n"),
+        ("one-zero-after.flac", 0x00, "  Note: 1 zero byte follows the audio and is not part of it. It was skipped.\n"),
+    ] {
+        let after = [&file[..], &[byte][..]].concat();
+        let (text, code) = run(probe().arg("verify").arg(scratch(name, &after)));
+        assert_eq!(code, 0, "{text}");
+        assert!(text.contains("  Decode: exact.") && text.contains(line), "{text}");
+        assert_eq!(text.matches("Note:").count(), 1, "{text}");
+    }
+}
+
+/// Two blocks lost, in two places. And the bytes of both are said to be unreadable, not "not audio".
+#[test]
+fn holes_are_counted_and_their_bytes_are_not_called_something_else() {
+    let (mut file, starts) = seven_blocks();
+    file[starts[1] + 100] ^= 0x01;
+    file[starts[4] + 100] ^= 0x01;
+    let lost = (starts[2] - starts[1]) + (starts[5] - starts[4]);
+    let (text, code) = run(probe().arg("verify").arg(scratch("two-holes.flac", &file)));
+    assert_eq!(code, 1, "{text}");
+    for line in [
+        "  Length: 2,200 frames".to_string(),
+        "  Problem: audio is missing or damaged in 2 places.\n".to_string(),
+        "  Problem: the file says it holds 3,200 frames, but only 2,200 came out.\n".to_string(),
+        format!("  Note: {} bytes inside the file could not be read as audio.\n", grouped(lost)),
+    ] {
+        assert!(text.contains(&line), "missing {line:?} in:\n{text}");
+    }
+    assert!(!text.contains("are not audio") && !text.contains("the end of the file is damaged"), "{text}");
+}
+
+/// A block that passes its own check and still can't be read. It is a hole in the music, and its length can't
+/// be worked out, so the count of stray bytes says it does not cover that block.
+#[test]
+fn a_block_that_cannot_be_measured_is_said() {
+    let (mut file, starts) = seven_blocks();
+    for block in [2, 5] {
+        file[starts[block] + 8] = 0x04; // samples stored in a way that does not exist
+        recheck_flac_block(&mut file[starts[block]..starts[block + 1]]);
+        let (text, code) = run(probe().arg("verify").arg(scratch(&format!("unmeasured-{block}.flac"), &file)));
+        assert_eq!(code, 1, "{text}");
+        let (place, note) = match block {
+            2 => ("1 place", "  Note: 1 block of audio could not be measured, so the count of bytes that are not audio does not cover it.\n"),
+            _ => ("2 places", "  Note: 2 blocks of audio could not be measured, so the count of bytes that are not audio does not cover them.\n"),
+        };
+        assert!(text.contains(&format!("  Problem: audio is missing or damaged in {place}.\n")) && text.contains(note), "{text}");
+    }
+}
+
+/// A tag in front, and leftover bytes behind. Neither costs anything, and only the bytes behind get a note.
+#[test]
+fn a_tag_in_front_and_leftover_bytes_behind_do_no_harm() {
+    let file = [&id3v2_tag(2_048)[..], &fixture_bytes("tone-24-96.flac")[..], &noise(300, 4)[..]].concat();
+    let (text, code) = run(probe().arg("verify").arg(scratch("tag-in-front.flac", &file)));
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("  Length: 9,600 frames") && text.contains("  Decode: exact."), "{text}");
+    assert!(text.contains("  Note: 300 bytes follow the audio and are not part of it. They were skipped.\n"), "{text}");
+    assert_eq!(text.matches("Note:").count(), 1, "{text}");
+}
+
+/// Something in front of the file that is not a tag. Symphonia searches past it and decodes the file, but the
+/// file's bytes can't be accounted for. With a checksum that is a note. Without one, nothing vouches for the
+/// file, and "nothing wrong found" would be saying more than was checked.
+#[test]
+fn something_in_front_that_is_not_a_tag_is_said() {
+    let clean = fixture_bytes("tone-24-96.flac");
+    let said = "something that is not a tag sits in front of this file's audio, so its bytes could not be accounted for";
+    let file = [&b" ".repeat(64)[..], &clean[..]].concat();
+    let (text, code) = run(probe().arg("verify").arg(scratch("spaces-in-front.flac", &file)));
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("  Decode: exact.") && text.contains(&format!("  Note: {said}.\n")), "{text}");
+
+    let file = [&b" ".repeat(64)[..], &without_count_or_checksum(&clean)[..]].concat();
+    let (text, code) = run(probe().arg("verify").arg(scratch("spaces-in-front-unproven.flac", &file)));
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains(&format!("  Problem: {said}, and the file carries no checksum to prove the audio is whole.\n")), "{text}");
+    assert!(!text.contains("Decode:") && !text.contains("Note:"), "{text}");
+}
+
+/// A WAV that says it holds no audio, the way a program leaves it when it is stopped before it can go back and
+/// fill in the length. Nothing comes out, and that is a problem whatever the header says.
+#[test]
+fn a_file_that_gives_no_audio_is_a_problem_whatever_it_says() {
+    let mut file = wav(&signal(16, 2, 2_000), 16, 44_100, 2);
+    file[40..44].fill(0);
+    let (text, code) = run(probe().arg("verify").arg(scratch("says-empty.wav", &file)));
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("  Length: 0 frames") && text.contains("  Problem: no audio came out of it.\n"), "{text}");
+    assert!(!text.contains("Decode:"), "{text}");
+}
+
+/// The engine hands a device 32-bit floats, and those carry 24 bits exactly. Deeper samples lose their lowest bits.
+#[test]
+fn samples_deeper_than_24_bits_get_a_note() {
+    let samples: Vec<i32> = signal(24, 2, 1_000).iter().map(|sample| sample * 256 + 77).collect();
+    let (text, code) = run(probe().arg("verify").arg(scratch("deep.wav", &wav(&samples, 32, 48_000, 2))));
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("  WAV 32/48, 2 channels"), "{text}");
+    assert!(text.contains("  Note: 32-bit samples won't reach the device untouched. The engine carries 24 bits.\n"), "{text}");
+    let (text, _) = run(probe().arg("verify").arg(scratch("not-deep.wav", &wav(&signal(24, 2, 1_000), 24, 48_000, 2))));
+    assert!(!text.contains("Note:"), "{text}");
+}
+
+/// A file that can't be read to its end is not a damaged file, and not a dropped connection either.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_cannot_be_read_is_called_that() {
+    // Linux has a file that opens and then refuses to be read.
+    let (text, code) = run(probe().arg("verify").arg("/proc/self/mem"));
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(text, "/proc/self/mem\n  Problem: the file could not be read to its end.\n");
+}
+
+/// Cargo.toml builds Symphonia's crates without the checks that turn a wrapped sum into a crash. A crate left
+/// off that list would bring the crashes back for the files it reads, and only in a debug build.
+#[test]
+fn every_symphonia_crate_is_built_without_overflow_crashes() {
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let lock = std::fs::read_to_string(folder.join("Cargo.lock")).unwrap();
+    let manifest = std::fs::read_to_string(folder.join("Cargo.toml")).unwrap();
+    let crates: Vec<&str> = lock.lines().filter_map(|line| line.strip_prefix("name = \"symphonia")?.strip_suffix('"')).collect();
+    assert!(crates.len() >= 7, "{crates:?}");
+    for suffix in crates {
+        let block = format!("[profile.dev.package.symphonia{suffix}]\noverflow-checks = false\ndebug-assertions = false\n");
+        assert!(manifest.contains(&block), "Cargo.toml has no such block:\n{block}");
+    }
+}
+
+/// A WAV whose header was damaged into claiming 32,770 channels. Symphonia multiplies that out, the sum wraps,
+/// and a debug build with its checks on would stop the whole run there.
+#[test]
+fn a_wav_with_an_absurd_header_is_a_problem_not_a_crash() {
+    let mut file = wav(&signal(16, 2, 500), 16, 44_100, 2);
+    file[22..24].copy_from_slice(&32_770u16.to_le_bytes());
+    let (text, code) = run(probe().arg("verify").arg(scratch("absurd.wav", &file)).arg(fixture("tone-16-44.flac")));
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("absurd.wav\n  Problem:"), "{text}");
+    assert_eq!(text.matches("Decode: exact.").count(), 1, "the good file after it must still be checked:\n{text}");
 }
 
 #[test]
@@ -334,7 +515,14 @@ fn zero_bytes_after_the_audio_are_said_and_do_no_harm() {
     let (text, code) = run(probe().arg("verify").arg(scratch("padded.flac", &file)));
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("  Decode: exact."), "{text}");
-    assert!(text.contains("  Note: 3,277 zero bytes follow the audio and are not part of it."), "{text}");
+    assert!(text.contains("  Note: 3,277 zero bytes follow the audio and are not part of it. They were skipped.\n"), "{text}");
+    // More of them than the source holds back, so the decoder is handed them: the same note.
+    file.resize(file.len() + 500_000, 0);
+    let (text, code) = run(probe().arg("verify").arg(scratch("much-padded.flac", &file)));
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("  Decode: exact."), "{text}");
+    assert!(text.contains("  Note: 503,277 zero bytes follow the audio and are not part of it. They were skipped.\n"), "{text}");
+    assert_eq!(text.matches("Note:").count(), 1, "{text}");
     // A clean file gets no such note, and neither does a WAV that ends in silence.
     let (text, _) = run(probe().arg("verify").arg(fixture("tone-16-44.flac")));
     assert!(!text.contains("Note:"), "{text}");

@@ -14,6 +14,8 @@ use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 
+use crate::bounds;
+
 /// What a file is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Format {
@@ -88,10 +90,15 @@ pub struct Summary {
     pub frames: u64,
     /// How many times a block of audio was missing or would not decode. Each one is a hole in the music.
     pub damaged_blocks: u64,
-    /// True when the source ran out before all the audio it promised had come. Only a file that says how long
-    /// it is can be caught this way.
-    pub cut_short: bool,
     pub checksum: Checksum,
+    /// How many bytes of the source were blocks of audio, good or damaged. See `source::Bytes::outside_blocks`.
+    pub block_bytes: u64,
+    /// How many bytes came after the last block of audio and were not part of it. The decoder was given them
+    /// and made nothing of them: zero bytes, most often. Only told for FLAC.
+    pub after_audio: u64,
+    /// How many FLAC blocks could not be read to their end to find their length. Each was counted whole, so
+    /// anything riding along on it went uncounted. Zero for any file whose blocks are sound.
+    pub unmeasured_blocks: u64,
 }
 
 /// Decodes one file or stream from start to end.
@@ -103,7 +110,11 @@ pub struct Decoder {
     frames: u64,
     damaged_blocks: u64,
     block_bytes: u64,
-    cut_short: bool,
+    /// How many bytes the reader handed over with the last block, past that block's own end.
+    spare: u64,
+    unmeasured_blocks: u64,
+    /// Bits per sample of a FLAC file. None for other kinds: only a FLAC block's length is worked out.
+    flac_bits: Option<u32>,
     /// Where the song starts, counted in frames: 0 for any file that is not a piece of a longer one.
     song_start: i64,
     /// Where in the song the next block should start, counted in frames. None before the first block.
@@ -165,8 +176,23 @@ impl Decoder {
             return Err(DecodeError::Unsupported(format!("it is {bits}-bit FLAC. This build reads FLAC of up to 24 bits")));
         }
         let (track_id, song_start) = (track.id, track.start_ts.get());
+        let flac_bits = format.bits.filter(|_| format.kind == "FLAC");
 
-        Ok(Decoder { reader, decoder, track_id, format, frames: 0, damaged_blocks: 0, block_bytes: 0, cut_short: false, song_start, next_start: None, starts_late: false })
+        Ok(Decoder {
+            reader,
+            decoder,
+            track_id,
+            format,
+            frames: 0,
+            damaged_blocks: 0,
+            block_bytes: 0,
+            spare: 0,
+            unmeasured_blocks: 0,
+            flac_bits,
+            song_start,
+            next_start: None,
+            starts_late: false,
+        })
     }
 
     pub fn format(&self) -> &Format {
@@ -176,9 +202,14 @@ impl Decoder {
     /// Decodes the next block into `out`, replacing what was there: interleaved samples, left-justified in 32
     /// bits. Returns false at the end of the audio.
     ///
-    /// Damage is counted, not hidden. Symphonia's FLAC reader drops a block whose own check fails without a
-    /// word, so every block is asked where in the song it starts: one that starts later than the last one ended
-    /// means audio is missing in between. A block the decoder itself refuses is skipped and counted too.
+    /// Damage is counted, not hidden. Symphonia's FLAC reader drops a block whose own check fails and reports
+    /// no error for it, so every block is asked where in the song it starts: one that does not start where the
+    /// last one ended means audio is missing in between, or is there twice. A block the decoder itself refuses
+    /// is skipped and counted too.
+    ///
+    /// The bytes are counted as well. What the reader hands over as one block can be longer than the block:
+    /// zero bytes, or a whole copy of an earlier block, ride along on the end of it unseen. So each block's own
+    /// length is worked out, and only that much is counted as audio.
     pub fn next_block(&mut self, out: &mut Vec<i32>) -> Result<bool, DecodeError> {
         loop {
             let packet = match self.reader.next_packet() {
@@ -187,9 +218,10 @@ impl Decoder {
                     out.clear();
                     return Ok(false);
                 }
+                // The reader says this at the end of a file that holds fewer frames than it says, and a WAV
+                // that never said how long it is ends this way too. Either way it is the end. Whether frames
+                // are missing shows in the count of them.
                 Err(SymphoniaError::IoError(err)) if err.kind() == io::ErrorKind::UnexpectedEof => {
-                    // A file that never said how long it is can only end by running out, and that is no fault.
-                    self.cut_short = self.format.frames.is_some();
                     out.clear();
                     return Ok(false);
                 }
@@ -198,7 +230,18 @@ impl Decoder {
             if packet.track_id != self.track_id {
                 continue;
             }
-            self.block_bytes += packet.data.len() as u64;
+            let handed_over = packet.data.len() as u64;
+            let block = match self.flac_bits.map(|bits| bounds::whole_block(&packet.data, bits)) {
+                Some(Some(len)) => len as u64,
+                // A block that can't be read to its end is counted whole: its length is not known.
+                Some(None) => {
+                    self.unmeasured_blocks += 1;
+                    handed_over
+                }
+                None => handed_over,
+            };
+            self.block_bytes += block;
+            self.spare = handed_over - block;
             let start = packet.pts.get();
             match self.next_start {
                 Some(expected) if expected != start => self.damaged_blocks += 1,
@@ -213,20 +256,16 @@ impl Decoder {
                     return Ok(true);
                 }
                 // The block is in memory by now, so a failure here is the block's own: it is damaged, or too
-                // short to hold what its header promises. It is not a failed read.
-                Err(SymphoniaError::DecodeError(_) | SymphoniaError::IoError(_)) => {
+                // short to hold what its header promises. It is not a failed read. "Unsupported" is the same
+                // thing here: a kind of file this build can't read was refused when it was opened, so this is a
+                // damaged block that happens to read like something the decoder has no code for.
+                Err(SymphoniaError::DecodeError(_) | SymphoniaError::IoError(_) | SymphoniaError::Unsupported(_)) => {
                     self.damaged_blocks += 1;
                     self.next_start = Some(start.saturating_add(i64::try_from(packet.dur.get()).unwrap_or(i64::MAX)));
                 }
                 Err(err) => return Err(read_error(err)),
             }
         }
-    }
-
-    /// How many bytes of the source the decoder has been given as blocks of audio so far, good or damaged.
-    /// See `source::Bytes::outside_blocks`.
-    pub fn block_bytes(&self) -> u64 {
-        self.block_bytes
     }
 
     /// Ends the decode and says what it found. The checksum covers the blocks decoded so far, so it only means
@@ -247,7 +286,14 @@ impl Decoder {
         }
         let mut rest = self.reader.into_inner();
         let _ = io::copy(&mut rest, &mut io::sink());
-        Summary { frames: self.frames, damaged_blocks: self.damaged_blocks, cut_short: self.cut_short, checksum }
+        Summary {
+            frames: self.frames,
+            damaged_blocks: self.damaged_blocks,
+            checksum,
+            block_bytes: self.block_bytes,
+            after_audio: self.spare,
+            unmeasured_blocks: self.unmeasured_blocks,
+        }
     }
 }
 
@@ -282,6 +328,11 @@ pub fn exact_in_f32(bits: u32) -> bool {
 }
 
 const NOT_A_KIND_WE_READ: &str = "it is not FLAC or WAV, the only kinds this build reads. Or the file is empty";
+/// For a file that starts like FLAC or WAV and then ends before any audio was found. The second reason is one of
+/// Symphonia's habits: it takes no block from a FLAC file whose blocks are numbered by sample and are all one
+/// size, and so reads to the end of it.
+const ENDS_BEFORE_ITS_AUDIO: &str =
+    "the file ends before its audio starts. It is cut off near its start, or its blocks are numbered in a way this build can't read";
 
 fn kind_name(short_name: &str) -> String {
     match short_name {
@@ -292,10 +343,12 @@ fn kind_name(short_name: &str) -> String {
 
 fn open_error(err: SymphoniaError) -> DecodeError {
     match err {
-        // Symphonia's own words here are "core (probe): no suitable format reader found".
+        // Symphonia's own words here are "core (probe): no suitable format reader found". Nothing in the file
+        // read like the start of a kind it knows.
         SymphoniaError::Unsupported(_) => DecodeError::Unsupported(NOT_A_KIND_WE_READ.into()),
+        // Something did, and then the file ran out.
         SymphoniaError::IoError(err) if err.kind() == io::ErrorKind::UnexpectedEof => {
-            DecodeError::Unsupported(NOT_A_KIND_WE_READ.into())
+            DecodeError::Unsupported(ENDS_BEFORE_ITS_AUDIO.into())
         }
         other => read_error(other),
     }
