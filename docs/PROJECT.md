@@ -4,7 +4,7 @@ Dec 10, 2026. Written by Claude Code on the NAS after reading both repos (`atlas
 
 This file is the base to build from: what exists, what was decided, what the new app has to talk to, what is wrong today, and what is still open. The rules live in the three `CLAUDE.md` files; this file explains and points. If this file and the code disagree, the code is right: fix the file.
 
-Every fact here was read from a file, a test run or a primary source on Dec 10. Where something was not checked, it says so.
+Every fact here was read from a file, a test run or a primary source on Dec 10, or comes from Joey's own messages in that day's session (quoted as such; they are not saved in the repo). Where something was not checked, it says so. A second reader then checked the file against both repos, claim by claim, and its corrections are in.
 
 ## Contents
 
@@ -55,7 +55,7 @@ The two halves:
 
 ## 2. Working with Joey
 
-These rules are the same in both repos. They are the ones most easily broken by accident.
+Most of these rules are in both repos' `CLAUDE.md`. A few are in one only (commands for Joey, and when to ask first: `atlas/`; original design, and the keychain: the client). Each folder's rules apply inside it.
 
 - **Step by step.** Small tested steps, each committed. When a step is done, say what the next one is.
 - **Consistency, not firefighting.** Read-only check first, then a tested change. In Atlas that means the release path (package, checksum guard, backup, check, rollback). Never a quick fix straight on the NAS.
@@ -67,7 +67,7 @@ These rules are the same in both repos. They are the ones most easily broken by 
 - **Addresses:** `music.tail37e969.ts.net` or `100.100.152.72`. Never LAN IPs.
 - **Original design.** Feishin and Cider are a list of features, never a source of code, layout or styling.
 - **Two repos, two histories.** Commit each on its own. The client never changes Atlas from its own repo: what it needs from Atlas is changed in `atlas/` and goes out through Atlas's release loop, one release at a time.
-- **Ask first** before deleting or moving music, or changing anything outside the releases (slskd, beets config, TrueNAS apps).
+- **In `atlas/`, when debugging:** build the fix and install it through the release path without stopping to ask, check it live, then tell Joey what changed and how to undo it. **Ask first only** before deleting or moving music, or changing anything outside the releases (slskd, beets config, TrueNAS apps). The Dec 10 line below overrides this for now.
 - **Dec 10, for this review:** nothing in `atlas/` is changed. Problems are listed (section 10) and Joey decides which get fixed.
 
 ---
@@ -96,7 +96,7 @@ The desktop client joins at the top line: it is one more device on the tailnet, 
 | --- | --- | --- |
 | `ix-navidrome-ts-1` | Tailscale sidecar, hostname `music`. Routes 443 `/` → 4533, `/doctor` → 8020, `/atlas` → 8030; 8443 → 5001 | the tailnet |
 | `ix-navidrome-navidrome-1` | Navidrome 0.65.0 (as checked Dec 9). Reads only `/mnt/Main/media/Music/library` | 4533 |
-| `ix-navidrome-doctor-1` | Library Doctor, the Inbox, the intake check. beets-flask image: Python 3.12, beets 2.14, ffmpeg | 127.0.0.1:8020 |
+| `ix-navidrome-doctor-1` | Library Doctor, the Inbox, the intake check. beets-flask image: Python 3.12, beets 2.14, ffmpeg | 8020, on every interface (`docs/nas.md` says 127.0.0.1; section 10, B12) |
 | `ix-navidrome-atlas-1` | Atlas. `python:3.12-slim`, user 568 | 127.0.0.1:8030 |
 | `ix-navidrome-beets-1` | beets-flask, a quiet backup | 5001 |
 
@@ -124,6 +124,7 @@ Secrets sit next to these (`atlas/deepcrate.json`, `atlas/pg.txt`, `scripts/.am_
 | --- | --- | --- |
 | MusicBrainz, Cover Art Archive | Lookups, quick add, English names, covers | About one request a second; User-Agent carries the contact from `settings.json` |
 | Wikidata, Wikimedia Commons | Lineage and people's photos | Read-only |
+| Deezer (its search and its image host) | Artists' photos when Wikimedia has none, on each build | Sent the artist's name and one song title. No account. The User-Agent carries the contact (section 10, A3) |
 | ListenBrainz | Listening history, daily playlists | Listens are public there (accepted) |
 | LRCLIB | Lyrics at import (beets' lyrics plugin) | No account |
 | Apple (US catalogue; music.apple.com) | English names; animated covers | Sent artist and album name only; no contact in the User-Agent |
@@ -135,7 +136,7 @@ Last.fm was dropped (its API went paid). Nothing needs an account that costs mon
 
 ## 4. Atlas, the web app
 
-Atlas's own instructions are `atlas/CLAUDE.md` (rules and "facts that bite"), `atlas/docs/nas.md` (how it runs), `atlas/docs/tour.md` (a walk through the code) and `atlas/docs/history/` (one note per release). This section is the map a client builder needs. Line numbers are for the code as of release `history1` (commit `c6f390a`).
+Atlas's own instructions are `atlas/CLAUDE.md` (rules and "facts that bite"), `atlas/docs/nas.md` (how it runs), `atlas/docs/tour.md` (a walk through the code) and `atlas/docs/history/` (notes for many releases, not all; start with `start-here.md`). This section is the map a client builder needs. Line numbers are for the code as of release `history1` (commit `c6f390a`).
 
 ### What it does
 
@@ -148,7 +149,7 @@ Atlas's own instructions are `atlas/CLAUDE.md` (rules and "facts that bite"), `a
 | `#people`, `#person-<id>` | People | Artists and credited people share one page | black |
 | `#connections`, `-<id>`, `-map`, `-list` | Connections | The tree of who worked with whom, lineage from MusicBrainz and Wikidata | black |
 | `#wishlist` | Wishlist | What is wanted, and where each download is | black |
-| `#playlists`, `#playlist-<id>` | Playlists | Playlists imported from Spotify and Apple Music, matched to the library. These are not Navidrome's playlists | black |
+| `#playlists`, `#playlist-<id>` | Playlists | Playlists imported from Apple Music, each song matched to the library. (The Spotify tool only makes a preview so far.) These are not Navidrome's playlists | black |
 | `#stats` | Stats | Listening numbers | white |
 | `#history` | History | Every listen by day and session, with a search that reads dates and times | black |
 | `#lyrics` | Lyrics | Follows whatever is playing in another player, word by word | black |
@@ -161,7 +162,7 @@ Atlas's own instructions are `atlas/CLAUDE.md` (rules and "facts that bite"), `a
 
 | Path | Size | What |
 | --- | --- | --- |
-| `server/atlas.py` | 3,431 lines | The server and the nightly builder, one file, standard library plus numpy, Pillow, psycopg |
+| `server/atlas.py` | 3,431 lines | The server and the nightly builder, one file, standard library plus numpy, Pillow, psycopg, and umap for the sound map's full layout |
 | `doctor/library_doctor.py` | 3,636 | Doctor: scans, the nightly check, fixes, its pages, the API Atlas calls |
 | `doctor/doctor_inbox.py` | 1,066 | The Inbox: beets lookups and imports, trash, history |
 | `doctor/doctor_intake.py` | 615 | The download check |
@@ -169,7 +170,7 @@ Atlas's own instructions are `atlas/CLAUDE.md` (rules and "facts that bite"), `a
 | `doctor/doctor_lyrics.py` | 223 | What is playing, and Navidrome's lyrics as rows and TTML |
 | `plugins/genrecap.py`, `plugins/engtitles.py` | 155, 641 | beets plugins: genres; English names |
 | `scripts/animated_cover.py` | 426 | beets hook that fetches Apple Music's animated cover as `cover.webp` |
-| `app/js/*.js` | about 6,900 without vendor | The front end, one file per area |
+| `app/js/*.js` | about 6,600 without vendor | The front end, one file per area |
 | `app/css/atlas.css` | 1,298 | All the styling |
 | `deploy/` | | Release tools and `nas-state.json`, the record of what is on the NAS |
 | `tests/` | 14 Python suites, 3 JS, `beets/*.sh` | `python3 tests/run.py` runs the Python ones; `tools/nas-check.sh` adds JS, Python 3.12 and real beets in throwaway containers |
@@ -179,7 +180,7 @@ Atlas's own instructions are `atlas/CLAUDE.md` (rules and "facts that bite"), `a
 
 - One Python program on `127.0.0.1:8030` inside the sidecar's network, HTTP/1.0, one request per connection. Every path works with or without the `/atlas` prefix.
 - **No sign-in of any kind.** No token, cookie or session. The tailnet is the only wall: anyone who can reach `/atlas/` can read everything and change the wishlist, which starts real downloads.
-- **POSTs must look same-site** (`same_site`, lines 3249 to 3256): if the request has a `Sec-Fetch-Site` header it must be `same-origin` or `none`; otherwise an `Origin` header, if there is one, must match `Host` or `X-Forwarded-Host`. A request with neither header passes. That is how Doctor calls Atlas.
+- **POSTs must look same-site** (`same_site`, lines 3249 to 3256). A request with a `Sec-Fetch-Site` header must say `same-origin` or `none`. Without that header, an `Origin` header must match `Host` or `X-Forwarded-Host`. A request with neither header passes. That is how Doctor calls Atlas.
 - **No CORS headers**, on anything.
 - **Content-Security-Policy on every page and API answer** (lines 3057 to 3059; not on 304s or the `/atlas` redirect): `default-src 'self'`, `connect-src 'self'`, `frame-ancestors 'self'`, with inline script and style allowed. So an Atlas page cannot fetch from another origin or a local port, and Atlas cannot be shown in a frame on another origin. Links and navigations, including to a custom link scheme, are not restricted.
 
@@ -191,8 +192,8 @@ What those three facts mean for the desktop app is in section 7.
 | --- | --- |
 | `/api/lib` | The whole library as rows (below). ETag and gzip. 503 before the first build |
 | `/api/listens` | `{dt[], ti[], to[], outside[[title, artist, release]]}`: every listen. `dt` is the gaps between timestamps, `ti` indexes into the library's tracks (or -1), `to` into `outside` |
-| `/covers/<file>` | A 720 px WebP still, cached for 7 days by name |
-| `/live/<album key>.webp` | The album's animated cover, streamed in pieces. With `?s=1`: the small copy (400 px, under 2 MB), or 404 while it isn't made. Never the big file in place of the small one |
+| `/covers/<file>` | A WebP from Atlas's covers folder: an album's 720 px still, or a 600 px photo of an artist or person (artist row column 5, person row column 9). Cached for 7 days by name |
+| `/live/<album key>.webp` | The album's animated cover, streamed in pieces. With `?s=1`: the small copy (400 px, stepping down to 320 and 256 px until it is under 2 MB), or 404 while it isn't made. Never the big file in place of the small one |
 | `/fonts/<file>` | The font files |
 | `/api/status` | `{state: idle/building/error, step, started, finished, error, version, counts, listens}` |
 | `/api/settings` | `{"listenbrainz": name}` only |
@@ -219,9 +220,17 @@ There is no route about playing, queues or players in Atlas. "What is playing" l
 
 A build reads everything and writes the files the app loads. It runs when `lib.json` is missing, nightly at 10:10 UTC, two minutes after beets' library file last changed (at most every ten minutes), and on `POST /api/rebuild`. One build at a time.
 
-In order: read beets (a copy of `library.db`), read Navidrome (a copy of `navidrome.db`, for play counts and album ids), read AudioMuse (Postgres, for moods and sound fingerprints), genre families, MusicBrainz credits (cached 120 days), people and artists, covers (a 720 px still and an accent colour per album; which albums have an animated `cover.webp`), English names, photos, the sound map, listens. Then it writes `match.json`, `lib.json` and `live.json`, and starts making small animated covers in the background.
+In order:
 
-Files in Atlas's folder (`…/beets/atlas/`), none of which is served as a file:
+1. Read beets (a copy of `library.db`).
+2. Read Navidrome (a copy of `navidrome.db`), for play counts and album ids.
+3. Read AudioMuse (Postgres), for moods and sound fingerprints.
+4. Genre families, then MusicBrainz credits (cached 120 days), then people and artists.
+5. Covers: a 720 px still and an accent colour per album, and which albums have an animated `cover.webp`.
+6. English names, photos, the sound map, listens.
+7. Write `match.json`, `lib.json` and `live.json`, and start making small animated covers in the background.
+
+Files in Atlas's folder (`…/beets/atlas/`). The JSON files and the lookup caches are never served as files, only through the API. `covers/` is served at `/covers/<file>` and the small animated covers at `/live/<key>.webp?s=1`:
 
 | File | Holds |
 | --- | --- |
@@ -263,8 +272,8 @@ Top level: `{v: 2, now, user, generated, counts{albums, tracks, hours, artists, 
 
 | Thing | Id | Note |
 | --- | --- | --- |
-| Album | `a<beets album id>` | beets reuses the number of a removed album, so it is not a forever-id |
-| Song | `t<beets item id>` | Same caveat |
+| Album | `a<beets album id>` | Not a forever-id: an album that is imported again gets a new number |
+| Song | `t<beets item id>` | Not a forever-id either: beets hands a removed song's number to the next one imported |
 | Artist | MusicBrainz artist id when beets has one; else `x` plus 16 hex characters from the name | |
 | Person (credits) | Same scheme, shared with artists | |
 | Wishlist item | 12 hex characters | |
@@ -314,7 +323,7 @@ This answers the plan's "to check first". Albums can be looked up both ways toda
 | --- | --- | --- | --- |
 | `gsap.min.js` | 3.15.1 | GreenSock's standard licence ("All rights reserved", free to use, not open source) | Used all over Atlas's front end. The client can avoid it with CSS and the browser's own animation; a choice to make in Phase 1 |
 | `lenis.min.js` | 1.3.29 | No notice in the file | Smooth scrolling, used in one place |
-| `am-lyrics.js` | 1.10.0 | MPL-2.0 (bundles Lit, BSD-3; tslib, 0BSD) | Its source can call outside lyric services. Atlas takes its `fetch` away at build time and blocks the rest with CSP. A copy in the client needs the same guard |
+| `am-lyrics.js` | 1.10.0 | MPL-2.0 (bundles Lit, BSD-3; tslib, 0BSD) | Its source can call outside lyric services, and the copy in the repo is the unguarded one. Section 7 lists the four parts of Atlas's guard; a copy in the client needs all four |
 | Agency FB Bold (`.ttf`, `.woff2`) | 1.01 | "Copyright (c) 1995, The Font Bureau, Inc. All rights reserved". No licence file in the repo | Joey's own design system uses it. Bundling it inside an app is his call |
 | IBM Plex Sans and Mono (`.woff2`) | | SIL OFL 1.1, text included | Free to bundle |
 
@@ -340,7 +349,7 @@ Doctor does the work that touches music files. Atlas's pages call it; it calls A
 
 - One Python program on port 8020 (the code binds every interface, `library_doctor.py` line 3634), reached as `/doctor/`. Paths work with or without the `/doctor` prefix.
 - **No sign-in.** Reads are open. Writes need a token: a random string made when Doctor starts, handed out by `GET /api/state`, new on every restart. A write with an old token gets 409 `{stale: true}`: read the state again and retry.
-- The same same-site rule for POSTs as Atlas, and no CORS headers.
+- `POST /api/action` has the same same-site rule as Atlas and must be sent as JSON. Doctor's old form POSTs (any other path; its own older pages use them) check the token only. No CORS headers anywhere.
 
 ### Routes a client would use
 
@@ -356,7 +365,7 @@ Doctor does the work that touches music files. Atlas's pages call it; it calls A
 
 For the Inbox badge in the desktop app, `GET /api/state` already has what is needed: `inbox.count`, `findings`, `reports`, `intake.held`.
 
-Everything Doctor returns outside `/api/playing` and `/api/lyrics` uses beets ids. Its only bridge to Navidrome's ids is the file path.
+Albums and songs in Doctor's answers carry beets ids. (Inbox folders and held downloads have keys of their own.) Outside `/api/playing` and `/api/lyrics`, a Navidrome id appears in one place: `state.navidrome.missing[].id`, Navidrome's id for a missing entry. Nothing maps a Navidrome song id to a beets song; Doctor's only bridge is the file path.
 
 ### How Doctor talks to Navidrome
 
@@ -375,7 +384,14 @@ The password itself is never sent. The answer is JSON under `subsonic-response`;
 - A player that reports its position: `reported: true`, and `pos`, `state` and `rate` are Navidrome's own. Navidrome keeps the position moving between the player's reports. Feishin and Narjo both do this (checked Dec 9).
 - A player that doesn't: Doctor times the song from when it first saw it. `reported: false`, and a pause or a seek can't be followed.
 
-**Lyrics.** One call: `getLyricsBySongId` with `id` and `enhanced=true`. From `lyricsList.structuredLyrics[]` Doctor takes the `main` layer with the finest timing (words, then lines, then plain text) and reads `lang`, `offset`, `synced`, `line[]{start, end, value}`, `agents[]{id, role}` (roles `main`, `voice`, `group`, `bg`) and `cueLine[]{index, start, end, value, agentId, cue[]{start, end, value, byteStart, byteEnd}}`. `byteStart` and `byteEnd` are byte positions in the line's UTF-8 text, both inclusive. It answers with the TTML that Apple Music uses: a `<p begin end ttm:agent>` per line, a `<span begin end>` per word (a space after a span ends a word), backing vocals inside `<span ttm:role="x-bg">`.
+**Lyrics.** One call: `getLyricsBySongId` with `id` and `enhanced=true`. The answer is `lyricsList.structuredLyrics[]`, a list of layers.
+
+- Doctor takes the `main` layer with the finest timing: words, then lines, then plain text.
+- From a layer it reads `lang`, `offset`, `synced` and `line[]{start, end, value}`.
+- For word timing it reads `agents[]{id, role}` (roles `main`, `voice`, `group`, `bg`) and `cueLine[]{index, start, end, value, agentId, cue[]}`. Each `cue` is `{start, end, value, byteStart, byteEnd}`.
+- `byteStart` and `byteEnd` are byte positions in the line's UTF-8 text, both inclusive.
+
+It answers with the TTML that Apple Music uses: a `<p begin end ttm:agent>` per line and a `<span begin end>` per word (a space after a span ends a word). Backing vocals sit inside `<span ttm:role="x-bg">`.
 
 `doctor/doctor_lyrics.py` is 223 lines of pure functions with 31 tests (`tests/test_lyrics.py`). It is the reference for reading Navidrome's word-timed lyrics, whichever language the client's version is written in.
 
@@ -416,7 +432,7 @@ The desktop app plans to group artist pages by release type and later mix by BPM
 
 What follows from it:
 
-- EP and Single can be read from Atlas today. Live, Compilation, Mixtape, Soundtrack and Remix can't: they are only in `albumtypes`. The client reads them from Navidrome, or Atlas grows a column. What Navidrome passes on for these files has not been checked.
+- EP and Single can be read from Atlas today. Live, Mixtape, Soundtrack and Remix can't: they are only in `albumtypes`. Compilation mostly can't either: one album has it as its `albumtype`, the other eight only in `albumtypes`. The client reads them from Navidrome, or Atlas grows a column. What Navidrome passes on for these files has not been checked.
 - Key mixing (Phase 6) has almost no data yet. Something would have to analyse the library first.
 - ReplayGain (an Audio Lab feature) covers a quarter of the library. The same.
 
@@ -435,7 +451,7 @@ What follows from it:
 | Dec 10 | Two listening modes, bit-perfect and Audio Lab. Turning on any Audio Lab feature switches modes, and the player always shows which is on | `docs/PLAN.md` |
 | Dec 10 | The riskiest part is proven first: Phase 0 is a command-line audio test, and nothing else is built until it passes on the Mac | `TODO.md`, `docs/PHASE0.md` |
 | Dec 10 | The code lives on the NAS; Mac builds and the audio test happen on Joey's Mac from a pulled copy | `CLAUDE.md` |
-| Dec 10 | Joey at kickoff: early phases stay simple ("Phase 0, such as the Rust engine, will be simplistic in nature as we get the first steps done") | this file |
+| Dec 10 | Early phases stay simple. Joey's first message in the Dec 10 session: "Phase 0, such as the rust engine, will be simplistic in nature as we get the first steps done" | Only here; the message is not saved in the repo |
 | Dec 10 | The look is the design system in `design/`: black ground, bone ink, hairlines, mono labels, colour only from album art plus three state colours | `design/README.md` |
 
 Not decided yet: see section 11.
@@ -470,14 +486,14 @@ Phase 0 builds only the first, smallest version of this (section 8).
 
 ### The design system (`design/`)
 
-**The idea:** the chrome is an instrument; the art is the light. Everything the app draws itself is black, bone white and grey, square, ruled with 1px hairlines and labelled in mono. Colour enters only through the music.
+**The idea**, in the design README's words: "The chrome is an instrument; the art is the light." Everything the app draws itself is black, bone white and grey, square, ruled with 1px hairlines and labelled in mono. Colour enters only through the music.
 
 | Token group | Values |
 | --- | --- |
 | Ground and surfaces | `ground` #050505, `surface-1` #0e0e0e (panels), `surface-2` #161616 (hover, the player) |
 | Lines | `line` #2a2a2a (decorative hairlines), `line-strong` #6a6a6a (control borders, focus) |
 | Ink | `ink` #ecebe7 (bone, not white), `ink-muted` #9a9893, `ink-faint` #85837d (only on ground or surface-1), `ink-inverse` #050505 |
-| State | `bitperfect` #4fd6e8 (untouched audio), `lab` #a8b86e (Audio Lab is changing the sound), `signal` #ff4a2e (live: now playing, recording, errors). Dots, 1px marks and short mono words only; never fills, never button colours; `bitperfect` and `lab` never together |
+| State | `bitperfect` #4fd6e8 (untouched audio), `lab` #a8b86e (Audio Lab is changing the sound), `signal` #ff4a2e (live: now playing, recording, errors). Dots, 1px marks and short mono words only; never large fills, never button colours; `bitperfect` and `lab` never together |
 | Scrim | `rgba(5,5,5,0.62)` over the blurred art backdrop |
 | Type | Display: Agency FB Bold, uppercase (96 / 48 / 28 px). Text: IBM Plex Sans (title 18, body 14, small 12, lyric 34). Mono: IBM Plex Mono (label 11 with 0.12em tracking, data 12, data-l 16) |
 | Spacing | 4, 8, 12, 16, 24, 32, 48 px |
@@ -498,7 +514,7 @@ Phase 0 builds only the first, smallest version of this (section 8).
 
 - No CSS file turns `tokens.json` into the custom properties (`--ground`, `--ink`, `--font-mono`, `--space-3`…) that `bundle.css` uses. Something has to generate or hand-write it.
 - No motion or blur tokens, though the README gives the numbers.
-- The fonts are not in this repo. `bundle.css` loads them from Google Fonts for now (section 10, problem D3).
+- The fonts are not in this repo. `bundle.css` loads IBM Plex Sans, IBM Plex Mono and Barlow Condensed (the stand-in for Agency FB) from Google Fonts for now (section 10, D3). Agency FB itself still has to be copied from `atlas/app/fonts/`.
 
 ### Features and phases
 
@@ -514,6 +530,15 @@ Phase 0 builds only the first, smallest version of this (section 8).
 | 5 | Audio Lab: parametric EQ, headphone correction (AutoEQ's free measurements), crossfeed and virtual speakers, music videos | |
 | 6 | Stretch: key and BPM mixing, missing songs as placeholders in playlists | |
 
+**Atlas releases the phases need.** The table says Phase 4, but Atlas work starts earlier:
+
+- Phase 2: release types beyond album, EP and single, and the override for wrong ones, need Atlas to pass more on (section 5), unless Navidrome turns out to carry them.
+- Phase 3: playlist folders live in Atlas.
+- Phase 4: the panel, play links, slskd, artist fonts.
+- Phases 5 and 6: music videos matched to songs, and missing-song placeholders, live in Atlas.
+
+Atlas releases go one at a time. The first one made for the client has to get past two problems in the release tool (section 10, G1 and G2).
+
 Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue sync through Navidrome so Narjo (the phone player) can pick up where the desktop left off; scrobbling to ListenBrainz through Navidrome; media keys and the OS now-playing controls; phone remote (Atlas on the phone); keyboard shortcuts; ReplayGain and crossfade (Audio Lab only); lyrics translation; optional Discord status.
 
 ---
@@ -525,10 +550,19 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 **Every call to Navidrome, Atlas and Doctor is made by the Rust side, never by JavaScript in the web view.** Three facts force it:
 
 1. Atlas and Doctor send no CORS headers, so a page from another origin (the app's own pages are one) cannot read their answers.
-2. A POST from the app's own pages would never get through: the servers don't answer the browser's preflight question, and their same-site check refuses a foreign `Origin`. A request with no `Origin` and no `Sec-Fetch-Site` header passes, which is what Rust's HTTP client sends. (Reasoned from the headers; not yet tried in a real Tauri window.)
+2. A POST from the app's own pages would never get through. Before sending it, the browser asks the server whether another origin may, and neither server answers that question. Their same-site check also refuses an `Origin` that isn't theirs. A request with no `Origin` and no `Sec-Fetch-Site` header passes, which is what Rust's HTTP client sends. (Reasoned from the headers; not yet tried in a real Tauri window.)
 3. The Navidrome password must stay out of the page. Rust holds it (from the keychain) and signs each call.
 
 So the front end asks Rust for things (Tauri commands), and Rust talks to the servers. This was already the plan ("a Rust backend that talks to Navidrome, Atlas and slskd"); the review found it is also the only way that works.
+
+### How pictures and sound reach the page (not settled)
+
+The rule above is about API calls. Covers and audio are different: the page needs an address to put in an `<img>` or an audio element.
+
+- **Navidrome's covers and streams.** A `getCoverArt` or `stream` address carries `u`, `t` and `s`, and that trio works for every other call too. Putting one in the page hands the page a working login. The likely answer is an address only the app understands, which Rust serves by fetching from Navidrome itself. Tauri has a way to register one. How it behaves with large audio files and seeking has not been read or tried. This matters from Phase 1, which plays through the web view.
+- **Atlas's covers.** `/atlas/covers/…` and `/atlas/live/…` need no sign-in, and a page may show an image from another origin without CORS. So the page can load them by address. Reading an image's pixels (to pull colours out of a cover) does need CORS. Do that in Rust, or use the accent colour Atlas already gives (album row column 11).
+
+Decide this at the start of Phase 1, with a small test in a real Tauri window on both systems.
 
 ### Navidrome (Subsonic and OpenSubsonic)
 
@@ -544,7 +578,8 @@ The client's name matters: Navidrome keeps a row per client in its Players list,
 | Search | `search3` | Navidrome searches sort names, so an artist's English name finds them |
 | Still covers | `getCoverArt` | Animated covers come from Atlas, below |
 | Play | `stream?id=…&format=raw` | `raw` means the file as it is, never transcoded |
-| Tell Navidrome what is playing | `reportPlayback` | Below. This is what keeps Atlas's Lyrics page and Stats in step |
+| Tell Navidrome what is playing | `reportPlayback` | Below. This is what Atlas's Lyrics page follows |
+| Count a play | `scrobble`, or `reportPlayback` alone | Not checked which. Below |
 | Lyrics | `getLyricsBySongId?id=…&enhanced=true` | Word timing, backing vocals, second voices. Section 5 has the shape |
 | Queue across devices | `savePlayQueue`, `getPlayQueue` | So Narjo can pick up where the desktop left off |
 | Playlists | `getPlaylists`, `getPlaylist`, `createPlaylist`, `updatePlaylist`, `deletePlaylist` | |
@@ -557,11 +592,14 @@ These are the standard method names. Each is to be confirmed against the real se
 
 That is the whole contract with Atlas's Lyrics page: if the desktop app sends `reportPlayback` on start, pause, resume, seek and stop, the page follows it exactly, with nothing new built in Atlas.
 
+**Counting plays (to check).** Atlas's Stats and History come from ListenBrainz, which Navidrome feeds, and from Navidrome's own play counts. Whether Navidrome 0.65 counts a play and passes it to ListenBrainz from `reportPlayback` alone, or still needs the older `scrobble` call, has not been checked. Wrong one way, nothing played in the new app reaches Stats. Wrong the other way, every song counts twice. Also: a play that is counted during development is a real listen, public on ListenBrainz and shown in Atlas's History. `ignoreScrobble` is there for test plays.
+
 **Things in Navidrome the client should not lean on too hard:**
 
 - Mood playlists made by AudioMuse get new ids on every AudioMuse run.
 - A "replace" import or a delete-then-restore in Doctor can give songs new Navidrome ids (section 10, B2). Stars, play counts and playlist entries for the old ids may not carry over.
 - An English album name on an album without a MusicBrainz id changes its Navidrome id.
+- **Names arrive with the English already added.** Navidrome appends an album's English name and a song's English name in brackets ("ラブソング (Love Song)"), on by default. Atlas's rows keep the two apart (album column 16, song column 11). So the same song can have one title from Navidrome and another from Atlas, and printing both shows the English twice. Joey's rule (Dec 7): "original (English)" in clients, never by changing a title or an artist tag. An artist's English name is their sort name only. Navidrome has no setting to show it, and its PreferSortTags setting is not to be turned on without asking.
 
 ### Atlas and Doctor
 
@@ -588,7 +626,12 @@ What exists today and is useful to the app as it is:
 | Someone's connections | `/atlas/#connections-<id>` |
 | The Inbox, Doctor, the Lyrics page | `/atlas/#inbox`, `/atlas/#doctor`, `/atlas/#lyrics` |
 
-**Atlas to the app.** Nothing exists yet. Atlas has no play buttons. The plan's custom link (`atlas-player://play?album=…`) can be opened from an Atlas page, but an Atlas page cannot talk to a port on the Mac (`connect-src 'self'`), so "queue it if the app is already running" has to go through the link handler or through the server, not a local connection. From a phone, a link can't reach the Mac at all; that needs a relay on the NAS.
+**Atlas to the app.** Nothing exists yet. Atlas has no play buttons. The plan's custom link (`atlas-player://play?album=…`) can be opened from an Atlas page. An Atlas page cannot talk to a port on the Mac (`connect-src 'self'`). So "queue it if the app is already running" has to go through the link handler or through the server. From a phone, a link can't reach the Mac at all; that needs a relay on the NAS.
+
+**Two things the plan's panel assumed that aren't so.**
+
+- The plan's panel shows "the artist's river". Atlas has no such page now. It was `rivers.js` in the 0.5 app; the 0.6 app has no such file.
+- A web view of Atlas's own pages brings Atlas's menu, search, splash and curtain with it. It has a slightly different black (#0A0A0A against the app's #050505), and a white ground on the Library, album, Stats, Doctor and Inbox pages. The design system says every other screen in the app stays black. The other way is a panel the app draws itself from Atlas's data (`/api/lib`, lineage). That is a choice for Joey (section 11, question 8).
 
 ### The id gap
 
@@ -600,7 +643,9 @@ The app will hold Navidrome ids. Atlas speaks beets ids. Today:
 | Song | **No** | **No** |
 | Artist | No direct id. By MusicBrainz artist id, when both have one | The same |
 
-Ways to close the song gap, for Joey to choose between when it is needed (Phase 3 or 4, not Phase 0):
+**This decides what Phase 1 reads.** Atlas's Library, Album and People pages are fed by `/api/lib`, whose songs have no Navidrome id. So nothing on a copied Atlas page can be played as it is. Recommended for Phase 1: Navidrome is the source for browsing and playing (its ids play). Atlas's page code is reused for layout and helpers. Atlas's data is joined per album through column 13 (credits, animated covers, accent colour). To be confirmed when Phase 1 starts.
+
+Ways to close the song gap after that, for Joey to choose between (not needed for Phase 0):
 
 1. **A new column in Atlas's track rows** with the Navidrome song id. Atlas already works the match out in every build and discards it, so this is a small change in `lib_rows`, added at the end of the row so the web app is unaffected. It needs an Atlas release.
 2. **No Atlas change:** match in the client by album (column 13) plus disc and track number. Works for most songs, breaks on odd albums.
@@ -608,19 +653,40 @@ Ways to close the song gap, for Joey to choose between when it is needed (Phase 
 
 Option 1 is the clean one. Until then, everything album-level (credits, animated covers, the Atlas panel for the playing album) works with what exists.
 
-### Small Atlas APIs the plan calls for (none exist yet)
+### Small Atlas APIs the plan calls for (one half-exists, the rest don't)
 
 | For | What Atlas would hold |
 | --- | --- |
 | Playlist folders | A folder tree that points at Navidrome playlist ids |
 | Custom artist fonts | A display font and display name per artist; the font files |
-| Missing songs in playlists | Placeholders for songs not owned, with "Get it" |
+| Missing songs in playlists | Half there. For imported playlists, `/api/playlists/<id>` already marks each song `have`, `wanted` or `missing`, and `wish` sends the missing ones to the wishlist. Not yet tied to Navidrome's playlists |
 | slskd search and download | Atlas makes the calls so the slskd key stays on the NAS. Today Atlas only reaches slskd through deepcrate and by reading folders |
 | Release types beyond album, EP and single | `albumtypes` passed on, and an override for wrong ones |
 | The song id gap | Above |
 | Play links | Play buttons in Atlas that open the app |
 
 Each one is a change in `atlas/`, released through Atlas's loop, one release at a time.
+
+**Coming to Navidrome whenever Joey says go:** the Spotify and Apple Music imports (Atlas's `TODO.md`, items 10 and 11) are waiting for his go-ahead. Together they would star about 850 songs and make 74 playlists in Navidrome. Design the playlist, folder and star screens with that in mind.
+
+### Animated covers on now playing
+
+The design uses the animated cover for the art and for the blurred backdrop. What Atlas's release notes add:
+
+- The album's own animated file is 15 MB on average and 76 MB at the largest. The small copy is under 2 MB.
+- The backdrop is blurred about 80px, so the small copy is enough for it. Only the big art needs the album's own file.
+- An animated WebP in an `<img>` can't be paused when the music pauses, and it starts over when the page repaints.
+- `/live/` answers with an ETag and takes no range requests. Keep fetched files on disk and re-check them; don't trust the name.
+- Atlas's rules carry over: nothing animated with reduced motion or data saving, and never the big file in a grid.
+
+### The lyrics component, if it is ever copied
+
+The design system has its own LyricLine, and `doctor_lyrics.py` shows how to read Navidrome's timing. So the client may never need Atlas's `am-lyrics` component. If it is copied anyway, know this first. The file in Atlas's repo (`app/js/vendor/am-lyrics.js`) is the published one, unguarded. It holds the addresses of outside lyric services and a translation service, and it accepts a song's title, artist and album as attributes. Giving it those is its normal use, and doing so would send what Joey plays to third parties. Atlas's guard has four parts, and none comes along with the file:
+
+1. It is handed TTML only. Never a title, artist, album or ISRC, so it has nothing to look up.
+2. The `no-auto-alternates` attribute is set, which switches its translation calls off.
+3. Atlas's build puts one line in front of the served copy that takes `fetch` away inside it (`tools/build.py`).
+4. Atlas's Content-Security-Policy refuses outside requests from the page.
 
 ---
 
@@ -638,9 +704,13 @@ Three commands:
 | --- | --- | --- |
 | `audio-probe verify <file>` | Decodes a file and prints what it is (`FLAC 24/96, 2 ch`). For FLAC it also checks the decoded samples against the checksum FLAC keeps in its own header, which proves the decode stage is exact | NAS and Mac |
 | `audio-probe devices` | Lists output devices with their current sample rate and the rates they support | Mac (later Windows) |
-| `audio-probe play <file-or-song-id>` | Plays a local file or a Navidrome song, setting the device's rate to the file's rate first, and prints one line: `FLAC 24/96 -> Scarlett Solo 96000 Hz, bit-perfect`, or what went wrong | Mac (later Windows) |
+| `audio-probe play <file-or-song-id> [more…]` | Plays local files or Navidrome songs one after another, setting the device's rate to each one's rate first. Prints one line per song: `FLAC 24/96 -> Scarlett Solo 96000 Hz, bit-perfect`, or what went wrong | Mac (later Windows) |
 
 `verify` is not in `docs/PHASE0.md`. It is suggested here because it is the one part of "bit-perfect" that can be proven without the Mac or the Scarlett, and it is a few lines once decoding works.
+
+`play` takes more than one song because two of the spec's tests need it: a 16/44.1 file then a 24/96 file back to back (test 1), and two songs at the same rate with no gap (test 4). When the next song has the same rate, its samples follow on in the same stream. That is all "gapless" has to mean in Phase 0.
+
+**Where the test files come from.** The Mac can mount the music itself: the `Music` share (`smb://100.100.152.72/Music`), with the library under `library/`. That gives `play` its local files. It is also the easy way to prove Navidrome sends a file untouched: on the Mac, compare a checksum of the `format=raw` stream with the same file on the share.
 
 Suggested files, each small:
 
@@ -677,9 +747,15 @@ Counted on Dec 10 in a throwaway copy of beets' library (4,306 songs):
 | 48 kHz, 16-bit | 21 |
 | 88.2 kHz, 24-bit | 15 |
 
+These rows add up to 4,266. The other 40 are lossy files, which have no bit depth: the 39 MP3s (44.1 kHz) and the one Opus file (48 kHz).
+
 4,294 songs are stereo, 2 are mono, and 10 have six channels.
 
 So the engine switches between five rates (44.1, 48, 88.2, 96 and 192 kHz), nearly everything is FLAC, and nothing in the library is stored as 32-bit. The ten six-channel songs can't go untouched to a two-output device; they wait for a later phase.
+
+**Known bad files.** Atlas's `TODO.md` (item 6) says 49 FLAC files are listed as damaged. `verify` will fail on them, and that is the file, not the decoder. The engine needs a rule for a song that won't decode: skip it and say so.
+
+**Not checked:** which of these formats Symphonia decodes. FLAC, MP3 and AAC are expected to work. The plan lists Opus too. Read Symphonia's own list before promising it. One song in the library is Opus.
 
 ### Two rungs for output on the Mac
 
@@ -690,8 +766,8 @@ Rung 1 is tried first because Phase 0 is meant to be simple. Joey's test decides
 
 ### Facts checked on Dec 10 (primary sources)
 
-- **cpal changes the device's rate on the Mac.** In cpal's master branch, `build_output_stream_raw` first tries to set the stream's physical format, and if that fails or the rate is more than 1 Hz off it calls `set_sample_rate`, which reads `kAudioDevicePropertyAvailableNominalSampleRates`, registers listeners, sets `kAudioDevicePropertyNominalSampleRate` and waits until the device reports the new rate. Files: `src/host/coreaudio/macos/device.rs` and `format.rs` in `github.com/RustAudio/cpal`. That is master (0.19.0, unreleased); the released version is 0.18.2. **Not checked:** that 0.18.2 behaves the same. Read its source when the dependency is added.
-- **cpal's Apple bindings** are `coreaudio-rs` 0.14 and `objc2-core-audio` 0.3, not bindgen. Whether the objc2 crates need a macOS SDK at build time could not be confirmed from their docs, so "the NAS can type-check the Mac code" is a hope to test, not a fact.
+- **cpal changes the device's rate on the Mac.** In cpal's master branch, `build_output_stream_raw` first tries to set the stream's physical format. If that fails, or the rate is still more than 1 Hz off, it calls `set_sample_rate`. That function reads the rates the device supports, sets `kAudioDevicePropertyNominalSampleRate`, and waits until the device reports the new rate. Files: `src/host/coreaudio/macos/device.rs` and `format.rs` in `github.com/RustAudio/cpal`. That is master (0.19.0, unreleased); the released version is 0.18.2. **Not checked:** that 0.18.2 behaves the same. Read its source when the dependency is added.
+- **cpal's Apple bindings** are `coreaudio-rs` 0.14 and `objc2-core-audio` 0.3, not bindgen. **Not checked:** whether those crates need Apple's SDK to build. So whether the NAS can type-check the Mac code is unknown until it is tried.
 - **Windows:** the `wasapi` crate (0.28.0, `github.com/HEnquist/wasapi-rs`) supports exclusive mode: `StreamMode::EventsExclusive` or `PollingExclusive`, passed to `AudioClient::initialize_client`, on a device taken from its `DeviceEnumerator` (not the default-device shortcut). cpal's WASAPI backend initialises in shared mode in the part of the source that was read; treat it as shared-only until shown otherwise.
 - **Navidrome 0.65.0** (checked by an earlier session on Dec 9) lists the OpenSubsonic extensions `playbackReport` 1 and `songLyrics` 1 and 2.
 
@@ -709,7 +785,7 @@ Without hog mode, another app's sound is mixed in if it plays at the same time. 
 
 ### What can be tested where
 
-| | NAS (Linux, no sound card) | Joey's Mac |
+| | NAS (Linux; no Scarlett, nobody listening) | Joey's Mac |
 | --- | --- | --- |
 | Signed Navidrome URLs | Yes: unit tests | |
 | Decoding and `verify` | Yes | Yes |
@@ -745,21 +821,21 @@ Read on Dec 10 from the shell Claude Code runs in.
 | Fact | Value |
 | --- | --- |
 | User | `agent` (uid 3001). Home `/mnt/Main/home/agent/agent` |
-| Reading and writing both repos | Works. Checked by making and removing an empty file in each folder. The folders look read-only by their mode bits (owner `truenas_admin` or `user`, no "other" access); ZFS ACLs grant the access |
+| Reading and writing both repos | Works. Checked by making and removing an empty file in each folder. By their mode bits `agent` should not be able to write to either folder (`atlas/` is `drwxrwx---` owned by `user`; `atlas_desktop_client/` is `drwxr-xr-x` owned by `truenas_admin`). ZFS ACLs grant the access |
 | `sudo` | Works without a password for `agent` |
 | OS | Debian 12 base (TrueNAS SCALE), x86_64, 20 cores, 62 GB RAM |
 | Python | 3.11.9, no pip. Atlas's deploy tools and tests are standard library only and stay 3.9-compatible |
 | git | 2.39.5. Both repos are owned by other users, so git needs `-c safe.directory=$PWD` on every command (or it stops with "dubious ownership") |
 | Rust | **Not installed.** No `cargo`, `rustc` or `rustup` |
 | C compiler | **None.** No `cc`, `gcc`, `clang`, `make` or `pkg-config`. Only the bare linker `ld` |
-| Node, ffmpeg | Not installed. Atlas borrows them from running containers (`tools/nas-check.sh`) |
+| Node, ffmpeg | Not installed. `tools/nas-check.sh` borrows the images of running apps (node from deepcrate's, Python 3.12 from Atlas's, beets and ffmpeg from Doctor's) and runs each check in a throwaway container |
 | Docker | Present. `agent` can't use it directly (the socket refuses); it works through `sudo` |
 | Internet | Works from the host (`static.rust-lang.org` answered) |
 | Reaching Navidrome and Atlas from the host shell | Not directly. `music.tail37e969.ts.net` does not resolve from the host, and `100.100.152.72:443` answers with a self-signed certificate. Atlas's tools reach the services inside their containers |
 
 ### What this means for Rust
 
-`rustup` installs into `agent`'s home without sudo, as `TODO.md` says. But Rust needs a C compiler to link programs, and several crates this project will use compile C code. The NAS has none, and TrueNAS does not let packages be installed on the host. So `cargo test` cannot work on the bare host. The ways through:
+`rustup` installs into `agent`'s home without sudo (the starter `TODO.md` said so; not tried). But Rust needs a C compiler to link programs, and several crates this project will use compile C code. The NAS has none, and TrueNAS does not let packages be installed on the host. So `cargo test` cannot work on the bare host. The ways through:
 
 | Way | How | Cost |
 | --- | --- | --- |
@@ -767,12 +843,12 @@ Read on Dec 10 from the shell Claude Code runs in.
 | B. rustup plus a stand-in compiler in `agent`'s home | rustup, plus Zig used as the C compiler and linker. No sudo, no Docker | Unusual setup; more to go wrong; not tried |
 | C. Build only on the Mac | The NAS only edits; every build and test is Joey running a command and pasting the output | Slow loop; breaks "small tested steps" |
 
-Whichever is chosen, the NAS never has a sound card, never builds the Mac app and never reaches the Scarlett. Those stay on the Mac.
+Whichever is chosen, the NAS never plays to the Scarlett and never builds the Mac app. Those stay on the Mac. (The NAS does have onboard audio. It is not used.)
 
 ### On the Mac (to check with Joey, nothing assumed)
 
 - Whether Rust is installed (`cargo --version`), and whether Apple's command line tools are (Atlas's README had him install them).
-- How the repo gets there. The `documents` share mounts on the Mac; building straight on a network share is slow, so a copy or clone into a local folder is likely better.
+- How the repo gets there. The `documents` share mounts on the Mac; building straight on a network share is slow, so a copy or clone into a local folder is likely better. Neither repo has a git remote today, so there is nothing to pull from yet (section 10, F7).
 - The Mac's chip and macOS version, and which Scarlett Solo generation (the 4th has Loopback).
 
 ---
@@ -869,7 +945,7 @@ Dead code: `connections.js` 123 (`const focusId = null` makes two blocks unreach
 
 **Done well:** one escaping helper used almost everywhere; pages that own canvases and observers tear them down fully; optimistic updates with rollback and Undo; an error boundary around every page; reduced motion honoured in CSS and JavaScript; the lyrics component pinned by hash with its network access removed.
 
-**For the desktop client:** C1 to C3 and C10 are a pattern, not three accidents. Any page code copied from Atlas must remove what it adds to the shared element, or be given a fresh element per page.
+**For the desktop client:** C1, C2, C3 and C10 have the same cause. Any page code copied from Atlas must remove what it adds to the shared element, or be given a fresh element per page.
 
 ### D. The desktop client's starter files
 
@@ -877,9 +953,9 @@ Dead code: `connections.js` 123 (`const focusId = null` makes two blocks unreach
 | --- | --- | --- | --- |
 | D1 | `CLAUDE.md` line 25, `docs/PLAN.md` line 34 | Both say Atlas has URL focus links `?artist= ?album= ?person=` | ✔ They don't exist, in the code or in the repo's history. Atlas's links are hash routes (section 7) |
 | D2 | `CLAUDE.md` line 25; `docs/PLAN.md` "Where the work happens" | The Atlas repo is given as `~/Code/atlas`; the plan says the code lives on the Mac | Both repos are on the NAS under `/mnt/Main/documents/code/atlas_app/`. `CLAUDE.md` says so itself four lines later |
-| D3 | `design/components/bundle.css` line 1 | Loads the fonts from Google Fonts | Atlas's rule is that nothing loads from the internet, and the app would call Google at every start. The Plex files are in `atlas/app/fonts/` with their licence, free to copy in |
+| D3 | `design/components/bundle.css` line 1 | Loads IBM Plex Sans, IBM Plex Mono and Barlow Condensed from Google Fonts | Atlas's rule is that nothing loads from the internet, and the app would call Google at every start. The Plex files are in `atlas/app/fonts/` with their licence, free to copy in |
 | D4 | `CLAUDE.md` "Where things live" and "Tests" | "The NAS can write and test the Rust… code" and "`cargo test` for the engine" | The NAS has no Rust and no C compiler (section 9). True only after question 1 in section 11 is answered |
-| D5 | `docs/PLAN.md`, the release-types row | "beets already writes MusicBrainz release types (Album, EP, Single, plus Mixtape/Street, Live, Compilation); Navidrome passes them on" | Album, EP and Single are in `albumtype`. The rest are only in `albumtypes`, which nothing in Atlas reads. What Navidrome passes on has not been checked |
+| D5 | `docs/PLAN.md`, the release-types row | "beets already writes MusicBrainz release types (Album, EP, Single, plus Mixtape/Street, Live, Compilation); Navidrome passes them on" | Album, EP and Single are in `albumtype` (and Compilation, for one album). Live and Mixtape/Street, and Compilation for the other albums, are only in `albumtypes`, which nothing in Atlas reads. What Navidrome passes on has not been checked |
 | D6 | `docs/PLAN.md`, key and BPM mixing | "Uses the BPM and key tags" | BPM covers nearly every song. Key is on 53 of 4,306, and nothing writes it |
 | D7 | `docs/PLAN.md` decisions 1; `TODO.md` | The plan still asks "similar to what?" about the background; `TODO.md` asks to confirm the moodboard's top-left tile; the design README already assumes it | One question, asked three ways (section 11, question 5) |
 | D8 | `design/README.md` | Says the moodboard is "in Assets" | It is `design/moodboard.jpg` |
@@ -890,11 +966,11 @@ Dead code: `connections.js` 123 (`const focusId = null` makes two blocks unreach
 
 | # | Where | Says | True today |
 | --- | --- | --- | --- |
-| E1 | `CLAUDE.md` line 45; `docs/tour.md` (ten commands); `.impeccable/live/roots.json` | The repo is at `/mnt/Main/documents/code/atlas` | It moved to `/mnt/Main/documents/code/atlas_app/atlas`. The tour's commands fail as written |
+| E1 | `CLAUDE.md` line 45; `docs/tour.md` (eight commands, a table row and the Mac path); `.impeccable/live/roots.json` | The repo is at `/mnt/Main/documents/code/atlas` | It moved to `/mnt/Main/documents/code/atlas_app/atlas`. The tour's commands fail as written |
 | E2 | `README.md` | Setup on the Mac: `~/Code/atlas`, a backup remote on the media share | The repo is on the NAS and has no remote (`CLAUDE.md` says so) |
-| E3 | `TODO.md` | "As of Dec 4" | Six days and 39 recorded installs behind. Still open by its own account: damaged FLACs (6), slskd leftovers (8), the other beets scripts (9), the Spotify and Apple imports (10, 11) |
+| E3 | `TODO.md` | "As of Dec 4" | The header says Dec 4, 39 recorded installs ago. The file was last edited Dec 6. Still open by its own account: damaged FLACs (6), slskd leftovers (8), the other beets scripts (9), the Spotify and Apple imports (10, 11) |
 | E4 | `docs/nas.md` line 23 | Doctor listens on 127.0.0.1:8020 | The code binds every interface (B12) |
-| E5 | `docs/nas.md` line 34, `docs/tour.md` line 30 and its folder table | The deployed files, five of them | `deploy/targets.json` deploys nine: also `doctor_lyrics.py`, both plugins and `animated_cover.py` |
+| E5 | `docs/nas.md` line 34, `docs/tour.md` line 30 and its folder table | Five deployed files (six in the tour's folder table, which has `genrecap.py`) | `deploy/targets.json` deploys nine: also `doctor_lyrics.py`, both plugins and `animated_cover.py` |
 | E6 | `app/js/real.js` header comment | Album columns up to 15, track columns up to 10 | The code reads album 16 and 17 and track 11 |
 | E7 | `docs/nas.md` lines 27 and 41 | Atlas reads AudioMuse's `map_projection_data`; `settings.json` holds two things | The code never queries that table; `settings.json` also holds `deepcrate_off` |
 | E8 | `docs/tour.md` line 105 | "`dis` in the album files" | There have been no per-album files since 0.6.24 |
@@ -913,6 +989,7 @@ Dead code: `connections.js` 123 (`const focusId = null` makes two blocks unreach
 | F4 | `agent` has `sudo` without a password | Atlas's release loop depends on it. Worth knowing that anything running as `agent` has the whole NAS |
 | F5 | What the review itself read from the live system | The beets `config.yaml` and `library.db` (read-only, counts only), and whether `settings.json` has a contact (yes; not printed). A throwaway copy of `library.db` was made in the session's scratch folder for the counts in sections 5 and 8, and deleted |
 | F6 | What the review itself wrote | An empty test file in each repo folder, removed at once. `python3 tests/run.py` rebuilt `atlas/dist-nas/` (ignored by git) before the "change nothing" instruction arrived; it is byte-identical to the installed app |
+| F7 | **The client repo has one copy and no backup.** Neither repo has a git remote. Atlas is covered another way: every release saves a copy of its repo on the NAS. The client has no releases, so nothing saves it. Whether the `documents` share is snapshotted has not been checked | The plan asked for a backup remote on the media share. Worth setting up before real code lands (section 11, question 9) |
 
 ### G. The release tools (`deploy/`)
 
@@ -935,6 +1012,12 @@ Cut off by the usage limit on Dec 10, and still owed:
 - **The rest of the tools:** `deploy/nashash.py`, the compare half of `deploy/fingerprint.py`, `tools/nas-check.sh`, and the four import tools beyond their headers (`tools/spotify_import.py`, `apple_import.py`, `apple_export.py`, `lb_import.py`). The first two import tools only read and report. `lb_import.py` sends listens to ListenBrainz and has been used (its log is dated Dec 7); it is one of the uncommitted files.
 - **The tests themselves** were run, not read.
 
+**What the fact-check of this file could not reach:**
+
+- The running system: containers, ports, the Tailscale setup, the deployed copies. Sections 3 and 4 were checked against Atlas's docs and release record, not the live NAS.
+- The web facts in section 8 (cpal, the `wasapi` crate, the OpenSubsonic spec). They were read once on Dec 10 and not read again.
+- Navidrome's own behaviour for the calls in section 7 that Atlas and Doctor never make.
+
 ---
 
 ## 11. Open questions for Joey
@@ -943,11 +1026,13 @@ In the order they block work.
 
 1. **Where does Rust build and test on the NAS?** A throwaway Rust container through `sudo docker` (recommended; one new image on the NAS), a home-folder install with a stand-in compiler, or the Mac only. Section 9. Blocks Phase 0's first code.
 2. **Which Scarlett Solo, and which Mac?** Generation of the Scarlett (the 4th has Loopback, which lets bit-perfect be proven by recording), Apple silicon or Intel, macOS version, and whether Rust is already on the Mac. Blocks the Phase 0 test.
-3. **Windows from day one, or after the Mac build?** The kickoff says "a Windows and macOS client". The plan still lists this as open. It decides whether Phase 0 includes the WASAPI probe.
-4. **The app's name.** "Project ATLAS" at kickoff; the repo says "working name". If the app is called Atlas, the web app and the player share a name: fine, or does one get a second word? The name also sets the client name Navidrome shows in its Players list and the link scheme (`atlas-player://` in the plan).
+3. **Windows from day one, or after the Mac build?** Joey's first message in the Dec 10 session says "a Windows and MacOS client". The plan still lists this as open. It decides whether Phase 0 includes the WASAPI probe. The plan's Windows build comes from GitHub Actions or a Windows machine. GitHub Actions would mean putting the code on GitHub, which is Joey's call.
+4. **The app's name.** "Project ATLAS" in Joey's first message on Dec 10; the repo says "working name". If the app is called Atlas, the web app and the player share a name: fine, or does one get a second word? The name also sets the client name Navidrome shows in its Players list and the link scheme (`atlas-player://` in the plan).
 5. **The now-playing backdrop.** `TODO.md` asks to confirm it is the moodboard's top-left tile (the full-window blurred cover). The design README already assumes so; `docs/PLAN.md` still lists it as unanswered.
 6. **The five recordings in `design/`.** Kept out of git because they are 63 MB. Say if they should go in, or what each one shows, since the NAS can't play them.
 7. **Which review problems to fix** (section 10), and in which order. Nothing has been touched.
+8. **The Atlas panel: Atlas's own pages, or a panel the app draws?** Atlas's pages in a window are quick, but they bring their own menu, a different black, and white pages (section 7). A panel drawn by the app matches the design system and is more work. Phase 4.
+9. **Where does the client repo's backup live, and how does the Mac get the code?** Neither repo has a remote (section 10, F7). A bare repo on a share the Mac can mount would do both.
 
 ---
 
