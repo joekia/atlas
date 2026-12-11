@@ -1,5 +1,7 @@
 # Build output
 target/
+# Raw audio that engine/tests/fixtures/make.sh makes and removes
+engine/tests/fixtures/raw/
 dist/
 node_modules/
 

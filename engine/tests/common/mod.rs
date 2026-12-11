@@ -15,6 +15,10 @@ pub const TONES: [(&str, u32, u32, usize, usize); 3] = [
     ("tone-24-48-mono.flac", 24, 48_000, 1, 4_800),
 ];
 
+/// One more test file, of 32-bit samples. It is there to be refused: Symphonia 0.6.1 decodes 32-bit stereo FLAC
+/// to wrong samples. It is kept out of `TONES` so the tests that decode every tone don't trip on it.
+pub const TONE_32: (&str, u32, u32, usize, usize) = ("tone-32-48.flac", 32, 48_000, 2, 4_800);
+
 pub fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
 }
@@ -98,16 +102,133 @@ pub fn flac_audio_start(flac: &[u8]) -> usize {
 /// Where a FLAC file keeps the checksum of its samples: 16 bytes, in the first metadata block.
 pub const FLAC_MD5_AT: usize = 26;
 
+/// Where a FLAC file keeps how many frames it holds: the last 36 bits of the 8 bytes that end here.
+/// Adding one to the byte before this adds one to the count (as long as that byte isn't 255).
+pub const FLAC_FRAME_COUNT_END: usize = 26;
+
+/// Takes a FLAC file's frame count and checksum out of its header, the way some encoders leave them.
+pub fn without_count_or_checksum(flac: &[u8]) -> Vec<u8> {
+    let mut out = flac.to_vec();
+    out[21] &= 0xf0;
+    out[22..FLAC_FRAME_COUNT_END].fill(0);
+    out[FLAC_MD5_AT..FLAC_MD5_AT + 16].fill(0);
+    out
+}
+
+/// An ID3v2 tag of `len` bytes, the kind some programs put in front of a music file. To make it awkward, it has
+/// the letters `fLaC` in it.
+pub fn id3v2_tag(len: usize) -> Vec<u8> {
+    let body = len - 10;
+    let mut tag = b"ID3\x04\x00\x00".to_vec();
+    tag.extend([(body >> 21) as u8 & 0x7f, (body >> 14) as u8 & 0x7f, (body >> 7) as u8 & 0x7f, body as u8 & 0x7f]);
+    tag.resize(len, 0);
+    tag[110..114].copy_from_slice(b"fLaC");
+    tag
+}
+
+/// A WAV file whose samples are 32-bit floating-point numbers.
+pub fn float_wav(samples: &[f32], rate: u32, channels: u16) -> Vec<u8> {
+    let data: Vec<u8> = samples.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+    let block = channels * 4;
+    let mut out = b"RIFF".to_vec();
+    out.extend((36 + data.len() as u32).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    out.extend(16u32.to_le_bytes());
+    out.extend(3u16.to_le_bytes());
+    out.extend(channels.to_le_bytes());
+    out.extend(rate.to_le_bytes());
+    out.extend((rate * u32::from(block)).to_le_bytes());
+    out.extend(block.to_le_bytes());
+    out.extend(32u16.to_le_bytes());
+    out.extend(b"data");
+    out.extend((data.len() as u32).to_le_bytes());
+    out.extend(data);
+    out
+}
+
+/// The check a FLAC block carries in its last two bytes (CRC-16, polynomial 0x8005), of `bytes`.
+pub fn flac_block_check(bytes: &[u8]) -> u16 {
+    bytes.iter().fold(0u16, |mut check, byte| {
+        check ^= u16::from(*byte) << 8;
+        for _ in 0..8 {
+            check = if check & 0x8000 != 0 { (check << 1) ^ 0x8005 } else { check << 1 };
+        }
+        check
+    })
+}
+
+/// The check a FLAC block's header carries in its last byte (CRC-8, polynomial 0x07), of `bytes`.
+pub fn flac_header_check(bytes: &[u8]) -> u8 {
+    bytes.iter().fold(0u8, |mut check, byte| {
+        check ^= *byte;
+        for _ in 0..8 {
+            check = if check & 0x80 != 0 { (check << 1) ^ 0x07 } else { check << 1 };
+        }
+        check
+    })
+}
+
+/// The same FLAC file with its blocks numbered from `first` and not from 0, the way a piece cut out of a longer
+/// file is. Only for a file of two blocks.
+pub fn renumbered(flac: &[u8], first: u8) -> Vec<u8> {
+    let mut out = flac.to_vec();
+    let starts = [flac_audio_start(flac), last_flac_block_start(flac)];
+    let ends = [starts[1], flac.len()];
+    for (i, (start, end)) in starts.into_iter().zip(ends).enumerate() {
+        assert_eq!(out[start + 4] as usize, i, "block {i} is not numbered {i}: this file has more than two blocks");
+        out[start + 4] = first + i as u8;
+        // A header is four fixed bytes, the number, the block's size if it is an odd one, and then its check.
+        let size_bytes = match out[start + 2] >> 4 {
+            6 => 1,
+            7 => 2,
+            _ => 0,
+        };
+        let check_at = start + 5 + size_bytes;
+        out[check_at] = flac_header_check(&out[start..check_at]);
+        let check = flac_block_check(&out[start..end - 2]);
+        out[end - 2..end].copy_from_slice(&check.to_be_bytes());
+    }
+    out
+}
+
+/// Where the last block of a FLAC file starts: the last place that opens like a block and whose check, taken
+/// from there to the end of the file, comes out right.
+pub fn last_flac_block_start(flac: &[u8]) -> usize {
+    let end = flac.len() - 2;
+    let wanted = u16::from_be_bytes([flac[end], flac[end + 1]]);
+    (flac_audio_start(flac)..end)
+        .rev()
+        .find(|&at| flac[at] == 0xff && flac[at + 1] & 0xfe == 0xf8 && flac_block_check(&flac[at..end]) == wanted)
+        .expect("no last block found")
+}
+
+/// An ID3v1 tag: the 128 bytes some old programs stick on the end of a music file.
+pub fn id3v1_tag() -> Vec<u8> {
+    let mut tag = b"TAGTest Tone".to_vec();
+    tag.resize(127, 0);
+    tag.push(12);
+    tag
+}
+
 /// One answer from the pretend Navidrome.
 pub struct Reply {
     pub status: u16,
     pub content_type: &'static str,
     pub body: Vec<u8>,
+    /// Where to send the caller instead, for a redirect.
+    pub location: Option<String>,
+    /// The length to announce when it is not the body's own. Announcing more than is sent, then closing, is what
+    /// a dropped connection looks like to the caller.
+    pub announced_length: Option<usize>,
 }
 
 impl Reply {
+    pub fn page(status: u16, content_type: &'static str, body: &[u8]) -> Reply {
+        Reply { status, content_type, body: body.to_vec(), location: None, announced_length: None }
+    }
+
     pub fn json(body: &str) -> Reply {
-        Reply { status: 200, content_type: "application/json", body: body.as_bytes().to_vec() }
+        Reply::page(200, "application/json", body.as_bytes())
     }
 
     pub fn ok(inside: &str) -> Reply {
@@ -124,7 +245,16 @@ impl Reply {
     }
 
     pub fn audio(content_type: &'static str, body: Vec<u8>) -> Reply {
-        Reply { status: 200, content_type, body }
+        Reply { status: 200, content_type, body, location: None, announced_length: None }
+    }
+
+    /// Audio that stops after `sent` bytes although the whole length was announced: a dropped connection.
+    pub fn audio_cut_off(content_type: &'static str, body: &[u8], sent: usize) -> Reply {
+        Reply { status: 200, content_type, body: body[..sent].to_vec(), location: None, announced_length: Some(body.len()) }
+    }
+
+    pub fn redirect(status: u16, location: String) -> Reply {
+        Reply { status, content_type: "text/plain", body: Vec::new(), location: Some(location), announced_length: None }
     }
 }
 
@@ -135,6 +265,12 @@ pub struct Call {
     pub path: String,
     /// The query, decoded, in the order sent.
     pub query: Vec<(String, String)>,
+    /// The query exactly as it was sent.
+    pub raw_query: String,
+    /// The first line of the request, such as "GET /rest/ping?u=... HTTP/1.1".
+    pub request_line: String,
+    /// The header lines that came with it, such as "host: 127.0.0.1:40123".
+    pub headers: Vec<String>,
 }
 
 impl Call {
@@ -173,16 +309,21 @@ fn serve(stream: TcpStream, answer: &impl Fn(&Call) -> Reply, seen: &Mutex<Vec<C
     let mut lines = BufReader::new(stream.try_clone()?);
     let mut first = String::new();
     lines.read_line(&mut first)?;
+    let mut headers = Vec::new();
     loop {
         let mut line = String::new();
         if lines.read_line(&mut line)? == 0 || line == "\r\n" || line == "\n" {
             break;
         }
+        headers.push(line.trim_end().to_string());
     }
     let target = first.split_whitespace().nth(1).unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let call = Call {
         path: path.to_string(),
+        raw_query: query.to_string(),
+        request_line: first.trim_end().to_string(),
+        headers,
         query: query
             .split('&')
             .filter(|pair| !pair.is_empty())
@@ -195,12 +336,13 @@ fn serve(stream: TcpStream, answer: &impl Fn(&Call) -> Reply, seen: &Mutex<Vec<C
     seen.lock().unwrap().push(call.clone());
     let reply = answer(&call);
     let mut stream = stream;
+    let location = reply.location.map(|to| format!("Location: {to}\r\n")).unwrap_or_default();
     write!(
         stream,
-        "HTTP/1.1 {} X\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {} X\r\nContent-Type: {}\r\nContent-Length: {}\r\n{location}Connection: close\r\n\r\n",
         reply.status,
         reply.content_type,
-        reply.body.len()
+        reply.announced_length.unwrap_or(reply.body.len())
     )?;
     stream.write_all(&reply.body)?;
     stream.flush()

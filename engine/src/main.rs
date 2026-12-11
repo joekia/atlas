@@ -5,6 +5,8 @@
 //!
 //! Listing devices and playing come next, on the Mac.
 
+use std::ffi::{OsStr, OsString};
+use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -23,15 +25,24 @@ audio-probe ping
     Checks the Navidrome address and sign-in.
 
 Navidrome is reached with three settings from the environment:
-    NAVIDROME_URL (https://...), NAVIDROME_USER, NAVIDROME_PASSWORD";
+    ND_URL (https://...), ND_USER, ND_PASS";
+
+/// Where the bytes being checked came from. It changes what a failure most likely means.
+#[derive(Clone, Copy)]
+enum Origin {
+    File,
+    /// A song streamed from Navidrome, with the file size Navidrome lists for it.
+    Navidrome { listed_size: Option<u64> },
+}
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.first().map(String::as_str) {
-        Some("verify") if args.len() > 1 => verify(&args[1..]),
+    // args_os, not args: a file name need not be valid Unicode, and args stops the program on one that isn't.
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    match args.first().and_then(|command| command.to_str()) {
+        Some("verify") if args.len() > 1 && !args[1..].iter().any(|item| looks_like_an_option(item)) => verify(&args[1..]),
         Some("ping") if args.len() == 1 => ping(),
         _ => {
-            eprintln!("{USAGE}");
+            let _ = writeln!(std::io::stderr(), "{USAGE}");
             ExitCode::from(2)
         }
     }
@@ -43,25 +54,28 @@ fn ping() -> ExitCode {
         Ok(info) => {
             let kind = info.kind.unwrap_or_else(|| "a Subsonic server".into());
             let version = info.version.map(|version| format!(" {version}")).unwrap_or_default();
-            println!("Signed in to {kind}{version}.");
+            say(&format!("Signed in to {kind}{version}."));
             ExitCode::SUCCESS
         }
         Err(err) => {
-            println!("Problem: {err}.");
+            say(&format!("Problem: {}", sentence(&err.to_string())));
             ExitCode::FAILURE
         }
     }
 }
 
-fn verify(items: &[String]) -> ExitCode {
+fn verify(items: &[OsString]) -> ExitCode {
     let mut server: Option<Server> = None;
     let mut all_good = true;
     for item in items {
-        println!("{item}");
+        say(&item.to_string_lossy());
         let good = if looks_like_a_file(item) {
             verify_file(Path::new(item))
         } else {
-            verify_song(item, &mut server)
+            match item.to_str() {
+                Some(id) => verify_song(id, &mut server),
+                None => problem("there is no file by that name here"),
+            }
         };
         all_good &= good;
     }
@@ -69,18 +83,24 @@ fn verify(items: &[String]) -> ExitCode {
 }
 
 /// A name is taken as a file when it exists, or when it is shaped like a path. Anything else is a song id.
-fn looks_like_a_file(item: &str) -> bool {
-    Path::new(item).exists() || item.contains(['/', '\\', '.'])
+fn looks_like_a_file(item: &OsStr) -> bool {
+    Path::new(item).exists() || item.to_string_lossy().contains(['/', '\\', '.'])
+}
+
+/// "--help" and the like. There are no options, so one of these is a mistake, not a song id.
+fn looks_like_an_option(item: &OsStr) -> bool {
+    item.to_string_lossy().starts_with('-') && !Path::new(item).exists()
 }
 
 fn verify_file(path: &Path) -> bool {
     match source::open_file(path) {
-        Ok((source, tally, extension)) => check(source, &tally, extension.as_deref(), None),
+        Ok((source, tally, extension)) => check(source, &tally, extension.as_deref(), Origin::File),
         Err(err) => problem(&format!("couldn't open it: {err}")),
     }
 }
 
 fn verify_song(id: &str, server: &mut Option<Server>) -> bool {
+    say("  There is no file by that name here, so it is taken as a Navidrome song id.");
     if server.is_none() {
         match Server::from_env() {
             Ok(made) => *server = Some(made),
@@ -92,74 +112,134 @@ fn verify_song(id: &str, server: &mut Option<Server>) -> bool {
         Ok(song) => song,
         Err(err) => return problem(&err.to_string()),
     };
-    println!("  Navidrome: \"{}\" by {}", song.title, song.artist);
+    say(&format!("  Navidrome: \"{}\" by {}", song.title, song.artist));
     let stream = match server.stream(id) {
         Ok(stream) => stream,
         Err(err) => return problem(&err.to_string()),
     };
     let (source, tally) = source::counted(stream.reader);
-    check(source, &tally, song.suffix.as_deref(), song.size)
+    check(source, &tally, song.suffix.as_deref(), Origin::Navidrome { listed_size: song.size })
+}
+
+/// "1 byte", "3,071 bytes".
+fn bytes_of(count: u64) -> String {
+    if count == 1 { "1 byte".to_string() } else { format!("{} bytes", grouped(count)) }
+}
+
+/// What to say when the bytes stopped coming before the end.
+fn broke_off(from: &Origin) -> &'static str {
+    match from {
+        Origin::Navidrome { .. } => "the connection dropped before the whole song arrived. Try again",
+        Origin::File => "the file could not be read to its end",
+    }
 }
 
 /// Decodes one source to its end and prints what was found. True when nothing was wrong.
-/// `listed_size` is the file size Navidrome gives for a song; a stream of any other length was changed on the way.
-fn check(source: Box<dyn MediaSource>, tally: &Tally, extension: Option<&str>, listed_size: Option<u64>) -> bool {
+fn check(source: Box<dyn MediaSource>, tally: &Tally, extension: Option<&str>, from: Origin) -> bool {
     let mut decoder = match Decoder::open(source, extension) {
         Ok(decoder) => decoder,
+        Err(_) if tally.bytes().read_failed => return problem(broke_off(&from)),
         Err(err) => return problem(&err.to_string()),
     };
     let format = decoder.format().clone();
     let channels = if format.channels == 1 { "1 channel".to_string() } else { format!("{} channels", format.channels) };
-    println!("  {}, {channels}", format.readout());
+    say(&format!("  {}, {channels}", format.readout()));
 
     let mut block = Vec::new();
     loop {
         match decoder.next_block(&mut block) {
             Ok(true) => {}
             Ok(false) => break,
+            Err(_) if tally.bytes().read_failed => return problem(broke_off(&from)),
             Err(err) => return problem(&err.to_string()),
         }
     }
+    let block_bytes = decoder.block_bytes();
     let found = decoder.finish();
     let bytes = tally.bytes();
-    let seconds = found.frames as f64 / format.sample_rate as f64;
-    println!("  Length: {} frames ({seconds:.2} s)", grouped(found.frames));
+    // Bytes inside the audio that the decoder was never given as a block. It skips those without a word.
+    let mut stray = bytes.outside_blocks(block_bytes).filter(|count| *count > 0);
+    let seconds = found.frames as f64 / f64::from(format.sample_rate);
+    say(&format!("  Length: {} frames ({seconds:.2} s)", grouped(found.frames)));
+
+    // If the bytes didn't all arrive, that is the whole story. Missing frames and a failed checksum only follow
+    // from it, and blaming the file for them would be wrong.
+    if !bytes.complete {
+        return problem(broke_off(&from));
+    }
 
     let mut good = true;
     if found.damaged_blocks > 0 {
-        good = problem(&format!("{} damaged blocks were skipped", grouped(found.damaged_blocks)));
+        let places = if found.damaged_blocks == 1 { "1 place".to_string() } else { format!("{} places", grouped(found.damaged_blocks)) };
+        good = problem(&format!("audio is missing or damaged in {places}"));
     }
+    let mut ends_early = false;
     match format.frames {
-        Some(said) if said != found.frames => {
+        Some(said) if found.frames < said => {
+            ends_early = found.damaged_blocks == 0;
+            good = problem(&format!("the file says it holds {} frames, but only {} came out", grouped(said), grouped(found.frames)));
+        }
+        Some(said) if found.frames > said => {
             good = problem(&format!("the file says it holds {} frames, but {} came out", grouped(said), grouped(found.frames)));
         }
-        _ if found.cut_short => good = problem("the file stops in the middle of the audio"),
+        None if found.frames == 0 => good = problem("no audio came out of it"),
         _ => {}
     }
     match found.checksum {
-        Checksum::Mismatch => {
-            good = problem("the samples don't match the checksum in the file's header. The file is damaged");
+        Checksum::Mismatch => good = problem("the samples don't match the checksum in the file's header"),
+        Checksum::Match if good => say("  Decode: exact. The samples match the checksum in the file's header."),
+        Checksum::Absent if good => match stray.take() {
+            Some(count) => {
+                good = problem(&format!(
+                    "{} inside the file {} not audio, and the file carries no checksum to prove the audio around {} is whole",
+                    bytes_of(count),
+                    if count == 1 { "is" } else { "are" },
+                    if count == 1 { "it" } else { "them" },
+                ));
+            }
+            None if format.frames.is_some() => {
+                say("  Decode: nothing wrong found, but it can't be proven exact. This file carries no checksum of its samples.");
+            }
+            None => {
+                say("  Decode: nothing wrong found, but it can't be proven exact or whole. This file carries no checksum of");
+                say("  its samples and doesn't say how long it is.");
+            }
+        },
+        Checksum::Match | Checksum::Absent => {}
+    }
+    match stray {
+        Some(1) => say("  Note: 1 byte inside the file is not audio. It was skipped."),
+        Some(count) => say(&format!("  Note: {} inside the file are not audio. They were skipped.", bytes_of(count))),
+        None => {}
+    }
+    if ends_early {
+        say("  Note: the end of the file is damaged, or something that isn't audio is stuck on it and was taken for audio.");
+    }
+    match bytes.skipped_at_end {
+        // Three zero bytes or more can't be the end of a FLAC block, short of a one in a million chance.
+        0 if format.kind == "FLAC" && bytes.zeros_at_end >= 3 && good => {
+            say(&format!("  Note: {} zero bytes follow the audio and are not part of it.", grouped(bytes.zeros_at_end)));
         }
-        Checksum::Match if good => println!("  Decode: exact. The samples match the checksum in the file's header."),
-        Checksum::Match => {}
-        Checksum::Absent => println!("  Decode: can't be proven. This file carries no checksum of its samples."),
+        0 if format.kind == "FLAC" && bytes.zeros_at_end >= 3 => {
+            say(&format!("  Note: the file ends with {} zero bytes.", grouped(bytes.zeros_at_end)));
+        }
+        0 => {}
+        1 => say("  Note: 1 byte follows the audio and is not part of it. It was skipped."),
+        count => say(&format!("  Note: {} follow the audio and are not part of it. They were skipped.", bytes_of(count))),
     }
     if let Some(bits) = format.bits.filter(|bits| !decode::exact_in_f32(*bits)) {
-        println!("  Note: {bits}-bit samples won't reach the device untouched. The engine carries 24 bits.");
+        say(&format!("  Note: {bits}-bit samples won't reach the device untouched. The engine carries 24 bits."));
     }
 
-    if bytes.complete {
-        println!("  Bytes: {}, md5 {}", grouped(bytes.count), bytes.md5);
-    } else {
-        good = problem("the source could not be read to its end");
-    }
-    match listed_size {
-        Some(size) if bytes.complete && size == bytes.count => {
-            println!("  Navidrome sent the whole file: the size matches what it lists.");
+    say(&format!("  Bytes: {}, md5 {}", grouped(bytes.count), bytes.md5));
+    match from {
+        Origin::Navidrome { listed_size: Some(size) } if size == bytes.count => {
+            say("  The size matches what Navidrome lists for the file.");
         }
-        Some(size) if bytes.complete => {
+        Origin::Navidrome { listed_size: Some(size) } => {
             good = problem(&format!(
-                "Navidrome lists this file as {} bytes but sent {}. It was changed on the way",
+                "Navidrome lists this file as {} bytes but {} arrived. Either it was changed on the way, or \
+                 Navidrome's listing is out of date (rescan, then try again)",
                 grouped(size),
                 grouped(bytes.count)
             ));
@@ -169,10 +249,22 @@ fn check(source: Box<dyn MediaSource>, tally: &Tally, extension: Option<&str>, l
     good
 }
 
+/// Prints one line. If nobody is reading any more (the output went to something that has closed), stops quietly.
+fn say(line: &str) {
+    if writeln!(std::io::stdout(), "{line}").is_err() {
+        std::process::exit(1);
+    }
+}
+
 /// Prints one problem line. Always false, so a caller can write `return problem(...)`.
 fn problem(what: &str) -> bool {
-    println!("  Problem: {what}.");
+    say(&format!("  Problem: {}", sentence(what)));
     false
+}
+
+/// Ends a message with a full stop, unless it already ends a sentence.
+fn sentence(text: &str) -> String {
+    if text.ends_with(['.', '?', '!']) { text.to_string() } else { format!("{text}.") }
 }
 
 /// A count with thousands separators: 1234567 is "1,234,567".
@@ -203,10 +295,25 @@ mod tests {
 
     #[test]
     fn paths_and_song_ids_are_told_apart() {
-        assert!(looks_like_a_file("album/song.flac"));
-        assert!(looks_like_a_file("song.flac"));
-        assert!(looks_like_a_file("C:\\Music\\song"));
-        assert!(!looks_like_a_file("2Zn8mPq0ZkXvJ1yT4bQe7R"));
-        assert!(!looks_like_a_file("f3a9c1d27b0e4f6a8c5d9e1b2a3c4d5e"));
+        for file in ["album/song.flac", "song.flac", "C:\\Music\\song"] {
+            assert!(looks_like_a_file(OsStr::new(file)), "{file}");
+        }
+        for id in ["2Zn8mPq0ZkXvJ1yT4bQe7R", "f3a9c1d27b0e4f6a8c5d9e1b2a3c4d5e"] {
+            assert!(!looks_like_a_file(OsStr::new(id)), "{id}");
+        }
+    }
+
+    #[test]
+    fn something_starting_with_a_dash_is_a_mistake_not_a_song_id() {
+        assert!(looks_like_an_option(OsStr::new("--help")));
+        assert!(looks_like_an_option(OsStr::new("-v")));
+        assert!(!looks_like_an_option(OsStr::new("2Zn8mPq0ZkXvJ1yT4bQe7R")));
+    }
+
+    #[test]
+    fn a_message_ends_exactly_one_sentence() {
+        assert_eq!(sentence("couldn't open it"), "couldn't open it.");
+        assert_eq!(sentence("Is Tailscale on?"), "Is Tailscale on?");
+        assert_eq!(sentence("Done."), "Done.");
     }
 }

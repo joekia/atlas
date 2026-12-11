@@ -19,6 +19,8 @@ const API_VERSION: &str = "1.16.1";
 const CLIENT_NAME: &str = "audio-probe";
 /// The most a JSON answer may weigh. Real ones are a few hundred bytes.
 const MAX_ANSWER_BYTES: u64 = 4 * 1024 * 1024;
+/// The longest value a call may carry, such as a song id. Real ids are about 22 characters.
+const MAX_PARAM_BYTES: usize = 512;
 
 /// Why a call to Navidrome failed. The text never holds the password, the token or the address called.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,8 +45,9 @@ impl fmt::Display for SubsonicError {
             SubsonicError::Unreachable(why) => write!(f, "couldn't reach Navidrome: {why}"),
             SubsonicError::Http(status) => write!(f, "Navidrome's address answered with HTTP {status}"),
             SubsonicError::Refused { code: 40, .. } => {
-                write!(f, "Navidrome refused the sign-in. Check NAVIDROME_USER and NAVIDROME_PASSWORD")
+                write!(f, "Navidrome refused the sign-in. Check ND_USER and ND_PASS")
             }
+            SubsonicError::Refused { code: 70, .. } => write!(f, "Navidrome has nothing with that id"),
             SubsonicError::Refused { code, message } => write!(f, "Navidrome said no: {message} (code {code})"),
             SubsonicError::BadAnswer(why) => write!(f, "Navidrome's answer wasn't what was expected: {why}"),
         }
@@ -105,11 +108,15 @@ impl Server {
     /// `base` is the server's address without `/rest`, such as `https://music.example.ts.net`.
     /// It must be https, so the sign-in can't be read on the way. Plain http is allowed only to this same
     /// machine, which is what the tests use.
+    ///
+    /// Calls go straight to that address and nowhere else: a redirect is not followed and a proxy named in the
+    /// environment is not used. Either would hand the signed call to another machine.
     pub fn new(base: &str, user: &str, password: &str) -> Result<Server, SubsonicError> {
         let base = base.trim().trim_end_matches('/').to_string();
-        if !(base.starts_with("https://") || is_local_http(&base)) {
+        let https = starts_with_ignoring_case(&base, "https://");
+        if !(https || is_local_http(&base)) {
             return Err(SubsonicError::Setup(
-                "NAVIDROME_URL must start with https://, so the sign-in can't be read on the way".into(),
+                "ND_URL must start with https://, so the sign-in can't be read on the way".into(),
             ));
         }
         if user.is_empty() || password.is_empty() {
@@ -117,6 +124,9 @@ impl Server {
         }
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
+            .max_redirects(0)
+            .proxy(None)
+            .https_only(https)
             .user_agent(concat!("audio-probe/", env!("CARGO_PKG_VERSION")))
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_recv_response(Some(Duration::from_secs(30)))
@@ -126,12 +136,12 @@ impl Server {
         Ok(Server { base, user: user.to_string(), password: password.to_string(), agent })
     }
 
-    /// Reads NAVIDROME_URL, NAVIDROME_USER and NAVIDROME_PASSWORD from the environment.
+    /// Reads ND_URL, ND_USER and ND_PASS from the environment, the names `docs/PHASE0.md` gives.
     /// That is for Phase 0 only; the app will keep them in the system keychain.
     pub fn from_env() -> Result<Server, SubsonicError> {
         let read = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
-        let (url, user, password) = (read("NAVIDROME_URL"), read("NAVIDROME_USER"), read("NAVIDROME_PASSWORD"));
-        let missing: Vec<&str> = [("NAVIDROME_URL", &url), ("NAVIDROME_USER", &user), ("NAVIDROME_PASSWORD", &password)]
+        let (url, user, password) = (read("ND_URL"), read("ND_USER"), read("ND_PASS"));
+        let missing: Vec<&str> = [("ND_URL", &url), ("ND_USER", &user), ("ND_PASS", &password)]
             .iter()
             .filter(|(_, value)| value.is_none())
             .map(|(name, _)| *name)
@@ -139,7 +149,7 @@ impl Server {
         match (url, user, password) {
             (Some(url), Some(user), Some(password)) => Server::new(&url, &user, &password),
             _ => Err(SubsonicError::Setup(format!(
-                "to reach Navidrome, set NAVIDROME_URL, NAVIDROME_USER and NAVIDROME_PASSWORD. Not set: {}",
+                "to reach Navidrome, set ND_URL, ND_USER and ND_PASS. Not set: {}",
                 missing.join(", ")
             ))),
         }
@@ -196,6 +206,10 @@ impl Server {
     }
 
     fn call(&self, method: &str, params: &[(&str, &str)]) -> Result<ureq::http::Response<ureq::Body>, SubsonicError> {
+        // An address can only be so long, and ureq stops the whole program when one is longer.
+        if params.iter().any(|(_, value)| value.len() > MAX_PARAM_BYTES) {
+            return Err(SubsonicError::Setup("that id is far too long to be a real one".into()));
+        }
         let salt = new_salt()?;
         let mut request = self
             .agent
@@ -232,9 +246,16 @@ fn new_salt() -> Result<String, SubsonicError> {
     Ok(hex(&bytes))
 }
 
+fn starts_with_ignoring_case(text: &str, start: &str) -> bool {
+    text.get(..start.len()).is_some_and(|head| head.eq_ignore_ascii_case(start))
+}
+
 /// True for plain http to this same machine: `http://127.0.0.1`, `http://localhost`, `http://[::1]`.
 fn is_local_http(base: &str) -> bool {
-    let Some(rest) = base.strip_prefix("http://") else { return false };
+    if !starts_with_ignoring_case(base, "http://") {
+        return false;
+    }
+    let rest = &base["http://".len()..];
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     // Anything before an @ is a user name, not the host.
     let host_and_port = authority.rsplit('@').next().unwrap_or("");
@@ -242,7 +263,7 @@ fn is_local_http(base: &str) -> bool {
         Some(bracketed) => bracketed.split(']').next().unwrap_or(""),
         None => host_and_port.split(':').next().unwrap_or(""),
     };
-    matches!(host, "127.0.0.1" | "localhost" | "::1")
+    host == "127.0.0.1" || host == "::1" || host.eq_ignore_ascii_case("localhost")
 }
 
 /// Takes the `subsonic-response` out of an answer, or the refusal it holds.
@@ -288,14 +309,33 @@ fn unreachable(err: ureq::Error) -> SubsonicError {
         ureq::Error::HostNotFound => "no server by that name. Is Tailscale on?".to_string(),
         ureq::Error::ConnectionFailed => "the connection was refused".to_string(),
         ureq::Error::Timeout(_) => "it took too long to answer".to_string(),
+        // A name that isn't found and a certificate that isn't trusted both arrive as plain I/O errors.
+        ureq::Error::Io(err) if is_name_lookup(&err) => "no server by that name. Is Tailscale on?".to_string(),
+        ureq::Error::Io(err) if err.kind() == std::io::ErrorKind::InvalidData => secure_failure(&err.to_string()),
         ureq::Error::Io(err) => err.kind().to_string(),
-        ureq::Error::Tls(what) => format!("the secure connection failed ({what})"),
-        ureq::Error::Rustls(err) => format!("the secure connection failed ({err})"),
-        ureq::Error::BadUri(_) => "NAVIDROME_URL isn't a web address".to_string(),
+        ureq::Error::Tls(what) => secure_failure(what),
+        ureq::Error::Rustls(err) => secure_failure(&err.to_string()),
+        ureq::Error::BadUri(_) => "ND_URL isn't a web address".to_string(),
         ureq::Error::TooManyRedirects | ureq::Error::RedirectFailed => "it kept sending the call elsewhere".to_string(),
         _ => "the call failed".to_string(),
     };
     SubsonicError::Unreachable(why)
+}
+
+fn is_name_lookup(err: &std::io::Error) -> bool {
+    let text = err.to_string();
+    // The first is what Linux and macOS say, the second Windows.
+    text.contains("lookup address") || text.contains("No such host")
+}
+
+/// "The secure connection failed", with the TLS library's reason when it is safe to show.
+/// Anything shaped like an address or a query is left out.
+fn secure_failure(detail: &str) -> String {
+    if detail.is_empty() || detail.contains("://") || detail.contains(['?', '&', '=']) {
+        "the secure connection failed".to_string()
+    } else {
+        format!("the secure connection failed ({detail})")
+    }
 }
 
 #[cfg(test)]
@@ -324,10 +364,63 @@ mod tests {
         assert!(!is_local_http("http://music.example.ts.net"));
         assert!(!is_local_http("http://127.0.0.1.example.com"));
         assert!(!is_local_http("http://localhost@example.com"));
+        // What looks like this machine and a port is a user name and a password for somewhere else.
+        assert!(!is_local_http("http://localhost:80@example.com"));
+        assert!(!is_local_http("http://127.0.0.1:4533@example.com"));
         assert!(!is_local_http("https://localhost"));
         assert!(Server::new("http://music.example.ts.net", "joey", "secret").is_err());
         assert!(Server::new("https://music.example.ts.net/", "joey", "secret").is_ok());
         assert!(Server::new("ftp://music.example.ts.net", "joey", "secret").is_err());
+    }
+
+    #[test]
+    fn the_address_is_read_without_minding_upper_and_lower_case() {
+        assert!(Server::new("HTTPS://Music.Example.ts.net", "joey", "secret").is_ok());
+        assert!(is_local_http("HTTP://LocalHost:4533"));
+        assert!(!is_local_http("HTTP://LocalHost.example.com"));
+        assert!(Server::new("https", "joey", "secret").is_err());
+        assert!(Server::new("", "joey", "secret").is_err());
+    }
+
+    /// ureq's own text for these failures quotes the address called, and the address carries the salt and the
+    /// token. None of it may come through.
+    #[test]
+    fn a_failed_call_never_repeats_the_address() {
+        let address = "https://music.example.ts.net/rest/ping?u=joey&t=abc123token&s=def456salt is no good";
+        let failures = [
+            ureq::Error::BadUri(address.into()),
+            ureq::Error::RequireHttpsOnly(address.into()),
+            ureq::Error::ConnectProxyFailed(address.into()),
+            ureq::Error::Io(std::io::Error::other(address)),
+            ureq::Error::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, address)),
+            ureq::Error::Other(address.into()),
+        ];
+        for failure in failures {
+            let shown = unreachable(failure);
+            for text in [shown.to_string(), format!("{shown:?}")] {
+                for secret in ["abc123token", "def456salt", "/rest/", "u=joey", "music.example"] {
+                    assert!(!text.contains(secret), "{secret} came through in: {text}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_usual_failures_get_words_that_help() {
+        let lookup = std::io::Error::other("failed to lookup address information: Name or service not known");
+        assert!(unreachable(ureq::Error::Io(lookup)).to_string().contains("Is Tailscale on?"));
+        let untrusted = std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid peer certificate: UnknownIssuer");
+        assert_eq!(
+            unreachable(ureq::Error::Io(untrusted)).to_string(),
+            "couldn't reach Navidrome: the secure connection failed (invalid peer certificate: UnknownIssuer)"
+        );
+        assert!(unreachable(ureq::Error::ConnectionFailed).to_string().contains("refused"));
+    }
+
+    #[test]
+    fn nothing_found_reads_plainly() {
+        let missing = SubsonicError::Refused { code: 70, message: "data not found".into() };
+        assert_eq!(missing.to_string(), "Navidrome has nothing with that id");
     }
 
     #[test]

@@ -7,7 +7,7 @@
 use std::fmt;
 use std::io;
 
-use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions, VerificationCheck};
+use symphonia::core::codecs::audio::{AudioCodecId, AudioDecoder, AudioDecoderOptions, VerificationCheck, well_known};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
@@ -57,8 +57,6 @@ pub enum DecodeError {
     Unsupported(String),
     /// The file or stream could not be read.
     Read(String),
-    /// The sample rate or channel count changed part-way through.
-    FormatChanged,
 }
 
 impl fmt::Display for DecodeError {
@@ -66,7 +64,6 @@ impl fmt::Display for DecodeError {
         match self {
             DecodeError::Unsupported(why) => write!(f, "can't decode this: {why}"),
             DecodeError::Read(why) => write!(f, "couldn't read it: {why}"),
-            DecodeError::FormatChanged => write!(f, "the sample rate or channel count changes part-way through"),
         }
     }
 }
@@ -89,9 +86,10 @@ pub enum Checksum {
 pub struct Summary {
     /// Frames decoded.
     pub frames: u64,
-    /// Blocks that would not decode and were skipped.
+    /// How many times a block of audio was missing or would not decode. Each one is a hole in the music.
     pub damaged_blocks: u64,
-    /// True when the source stopped in the middle of the audio.
+    /// True when the source ran out before all the audio it promised had come. Only a file that says how long
+    /// it is can be caught this way.
     pub cut_short: bool,
     pub checksum: Checksum,
 }
@@ -104,7 +102,14 @@ pub struct Decoder {
     format: Format,
     frames: u64,
     damaged_blocks: u64,
+    block_bytes: u64,
     cut_short: bool,
+    /// Where the song starts, counted in frames: 0 for any file that is not a piece of a longer one.
+    song_start: i64,
+    /// Where in the song the next block should start, counted in frames. None before the first block.
+    next_start: Option<i64>,
+    /// True when the first block did not start at the start of the song. See `finish`.
+    starts_late: bool,
 }
 
 impl Decoder {
@@ -128,12 +133,20 @@ impl Decoder {
             .and_then(|params| params.audio())
             .ok_or_else(|| DecodeError::Unsupported("it doesn't say how its audio is stored".into()))?;
 
+        if is_float(params.codec) {
+            return Err(DecodeError::Unsupported(
+                "its samples are floating-point numbers. This build reads whole-number samples only".into(),
+            ));
+        }
+
         // `verify` makes the decoder keep a running checksum of everything it decodes.
         let options = AudioDecoderOptions::default().verify(true);
         let decoder = symphonia::default::get_codecs().make_audio_decoder(params, &options).map_err(open_error)?;
 
-        let sample_rate =
-            params.sample_rate.ok_or_else(|| DecodeError::Unsupported("it doesn't give a sample rate".into()))?;
+        let sample_rate = params
+            .sample_rate
+            .filter(|rate| *rate > 0)
+            .ok_or_else(|| DecodeError::Unsupported("it doesn't give a sample rate".into()))?;
         let channels = params.channels.as_ref().map(|channels| channels.count()).unwrap_or(0);
         if channels == 0 {
             return Err(DecodeError::Unsupported("it doesn't say how many channels it has".into()));
@@ -146,9 +159,14 @@ impl Decoder {
             frames: track.num_frames,
             has_checksum: matches!(params.verification_check, Some(VerificationCheck::Md5(_))),
         };
-        let track_id = track.id;
+        // Symphonia 0.6.1 gets 32-bit FLAC wrong when the two channels are stored as a sum and a difference:
+        // the difference needs 33 bits and it reads 32. Refusing is better than handing on wrong samples.
+        if let Some(bits) = format.bits.filter(|bits| *bits > 24 && format.kind == "FLAC") {
+            return Err(DecodeError::Unsupported(format!("it is {bits}-bit FLAC. This build reads FLAC of up to 24 bits")));
+        }
+        let (track_id, song_start) = (track.id, track.start_ts.get());
 
-        Ok(Decoder { reader, decoder, track_id, format, frames: 0, damaged_blocks: 0, cut_short: false })
+        Ok(Decoder { reader, decoder, track_id, format, frames: 0, damaged_blocks: 0, block_bytes: 0, cut_short: false, song_start, next_start: None, starts_late: false })
     }
 
     pub fn format(&self) -> &Format {
@@ -156,7 +174,11 @@ impl Decoder {
     }
 
     /// Decodes the next block into `out`, replacing what was there: interleaved samples, left-justified in 32
-    /// bits. Returns false at the end of the audio. A block that won't decode is skipped and counted.
+    /// bits. Returns false at the end of the audio.
+    ///
+    /// Damage is counted, not hidden. Symphonia's FLAC reader drops a block whose own check fails without a
+    /// word, so every block is asked where in the song it starts: one that starts later than the last one ended
+    /// means audio is missing in between. A block the decoder itself refuses is skipped and counted too.
     pub fn next_block(&mut self, out: &mut Vec<i32>) -> Result<bool, DecodeError> {
         loop {
             let packet = match self.reader.next_packet() {
@@ -166,7 +188,8 @@ impl Decoder {
                     return Ok(false);
                 }
                 Err(SymphoniaError::IoError(err)) if err.kind() == io::ErrorKind::UnexpectedEof => {
-                    self.cut_short = true;
+                    // A file that never said how long it is can only end by running out, and that is no fault.
+                    self.cut_short = self.format.frames.is_some();
                     out.clear();
                     return Ok(false);
                 }
@@ -175,20 +198,35 @@ impl Decoder {
             if packet.track_id != self.track_id {
                 continue;
             }
+            self.block_bytes += packet.data.len() as u64;
+            let start = packet.pts.get();
+            match self.next_start {
+                Some(expected) if expected != start => self.damaged_blocks += 1,
+                Some(_) => {}
+                None => self.starts_late = start != self.song_start,
+            }
             match self.decoder.decode(&packet) {
                 Ok(block) => {
-                    let spec = block.spec();
-                    if spec.rate() != self.format.sample_rate || spec.channels().count() != self.format.channels {
-                        return Err(DecodeError::FormatChanged);
-                    }
                     self.frames += block.frames() as u64;
+                    self.next_start = Some(start.saturating_add(block.frames() as i64));
                     block.copy_to_vec_interleaved(out);
                     return Ok(true);
                 }
-                Err(SymphoniaError::DecodeError(_)) => self.damaged_blocks += 1,
+                // The block is in memory by now, so a failure here is the block's own: it is damaged, or too
+                // short to hold what its header promises. It is not a failed read.
+                Err(SymphoniaError::DecodeError(_) | SymphoniaError::IoError(_)) => {
+                    self.damaged_blocks += 1;
+                    self.next_start = Some(start.saturating_add(i64::try_from(packet.dur.get()).unwrap_or(i64::MAX)));
+                }
                 Err(err) => return Err(read_error(err)),
             }
         }
+    }
+
+    /// How many bytes of the source the decoder has been given as blocks of audio so far, good or damaged.
+    /// See `source::Bytes::outside_blocks`.
+    pub fn block_bytes(&self) -> u64 {
+        self.block_bytes
     }
 
     /// Ends the decode and says what it found. The checksum covers the blocks decoded so far, so it only means
@@ -201,16 +239,39 @@ impl Decoder {
             Some(false) => Checksum::Mismatch,
             None => Checksum::Absent,
         };
+        // A first block that starts past the start of the song means the blocks before it are lost, unless the
+        // file is shown to be whole another way. A piece cut out of a longer file keeps its old numbering, starts
+        // past zero, and is whole: its checksum matches, or its count of frames does.
+        if self.starts_late && checksum != Checksum::Match && self.format.frames != Some(self.frames) {
+            self.damaged_blocks += 1;
+        }
         let mut rest = self.reader.into_inner();
         let _ = io::copy(&mut rest, &mut io::sink());
         Summary { frames: self.frames, damaged_blocks: self.damaged_blocks, cut_short: self.cut_short, checksum }
     }
 }
 
-/// One sample as the 32-bit float an output device is fed, from -1.0 up to just under 1.0.
+/// True for samples stored as floating-point numbers.
+fn is_float(codec: AudioCodecId) -> bool {
+    use well_known::*;
+    [
+        CODEC_ID_PCM_F32LE,
+        CODEC_ID_PCM_F32LE_PLANAR,
+        CODEC_ID_PCM_F32BE,
+        CODEC_ID_PCM_F32BE_PLANAR,
+        CODEC_ID_PCM_F64LE,
+        CODEC_ID_PCM_F64LE_PLANAR,
+        CODEC_ID_PCM_F64BE,
+        CODEC_ID_PCM_F64BE_PLANAR,
+    ]
+    .contains(&codec)
+}
+
+/// One sample as the 32-bit float an output device is fed.
 ///
 /// `sample` is left-justified in 32 bits, as `Decoder::next_block` gives it. The result is exact for sources of
-/// up to 24 bits, because a 32-bit float holds 24 bits exactly. A 32-bit source would lose its lowest bits.
+/// up to 24 bits, because a 32-bit float holds 24 bits exactly, and runs from -1.0 up to just under 1.0.
+/// A 32-bit source would lose its lowest bits, and its 64 highest values would come out as 1.0 itself.
 pub fn to_f32(sample: i32) -> f32 {
     (sample as f64 / 2_147_483_648.0) as f32
 }
@@ -219,6 +280,8 @@ pub fn to_f32(sample: i32) -> f32 {
 pub fn exact_in_f32(bits: u32) -> bool {
     bits <= 24
 }
+
+const NOT_A_KIND_WE_READ: &str = "it is not FLAC or WAV, the only kinds this build reads. Or the file is empty";
 
 fn kind_name(short_name: &str) -> String {
     match short_name {
@@ -229,9 +292,10 @@ fn kind_name(short_name: &str) -> String {
 
 fn open_error(err: SymphoniaError) -> DecodeError {
     match err {
-        SymphoniaError::Unsupported(what) => DecodeError::Unsupported(what.to_string()),
+        // Symphonia's own words here are "core (probe): no suitable format reader found".
+        SymphoniaError::Unsupported(_) => DecodeError::Unsupported(NOT_A_KIND_WE_READ.into()),
         SymphoniaError::IoError(err) if err.kind() == io::ErrorKind::UnexpectedEof => {
-            DecodeError::Unsupported("it isn't a kind of audio file this build knows, or it is cut off".into())
+            DecodeError::Unsupported(NOT_A_KIND_WE_READ.into())
         }
         other => read_error(other),
     }
@@ -239,6 +303,9 @@ fn open_error(err: SymphoniaError) -> DecodeError {
 
 fn read_error(err: SymphoniaError) -> DecodeError {
     match err {
+        SymphoniaError::IoError(err) if err.kind() == io::ErrorKind::TimedOut => {
+            DecodeError::Read("nothing more arrived for 30 seconds".into())
+        }
         SymphoniaError::IoError(err) => DecodeError::Read(err.to_string()),
         SymphoniaError::DecodeError(what) => DecodeError::Read(format!("the data is damaged ({what})")),
         SymphoniaError::Unsupported(what) => DecodeError::Unsupported(what.to_string()),
@@ -282,6 +349,8 @@ mod tests {
             let float = to_f32(value << 8);
             let back = (float as f64 * 8_388_608.0).round() as i32;
             assert_eq!(back, value, "24-bit sample {value} came back as {back}");
+            // And with no rounding at all: a device that cuts off instead of rounding gets the same number.
+            assert_eq!(float as f64 * 8_388_608.0, value as f64, "24-bit sample {value} is not exact as a float");
         }
     }
 
@@ -291,14 +360,20 @@ mod tests {
             let float = to_f32(value << 16);
             let back = (float as f64 * 32_768.0).round() as i32;
             assert_eq!(back, value, "16-bit sample {value} came back as {back}");
+            assert_eq!(float as f64 * 32_768.0, value as f64, "16-bit sample {value} is not exact as a float");
         }
     }
 
     #[test]
     fn floats_stay_inside_minus_one_to_one() {
         assert_eq!(to_f32(i32::MIN), -1.0);
-        assert!(to_f32(i32::MAX & !0xff) < 1.0);
+        assert!(to_f32(i32::MAX & !0xff) < 1.0, "the top of a 24-bit source stays under 1.0");
         assert_eq!(to_f32(0), 0.0);
+        // Full scale is 2 to the power 31, not one less: this sample sits exactly half way between two floats,
+        // and only the right divisor lands it on 0.5.
+        assert_eq!(to_f32(0x4000_0040), 0.5);
+        // The top of a 32-bit source does reach 1.0. Nothing of 32 bits is called exact (see `exact_in_f32`).
+        assert_eq!(to_f32(i32::MAX), 1.0);
     }
 
     #[test]

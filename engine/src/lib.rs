@@ -6,3 +6,4 @@
 pub mod decode;
 pub mod source;
 pub mod subsonic;
+mod bounds;

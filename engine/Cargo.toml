@@ -7,10 +7,22 @@ description = "Phase 0 of the Atlas desktop client: decode a song, prove the dec
 
 [dependencies]
 # Decoding. Only the formats the tests cover so far: FLAC (nearly all of the library) and WAV.
-symphonia = { version = "0.6.1", default-features = false, features = ["flac", "wav", "pcm"] }
+# id3v2 is there so a tag in front of a FLAC file is stepped over, however big it is and whatever is in it.
+symphonia = { version = "0.6.1", default-features = false, features = ["flac", "wav", "pcm", "id3v2"] }
 # HTTPS to Navidrome, with ureq's own default for TLS (rustls with aws-lc-rs). gzip is left out on purpose:
 # a song must arrive byte for byte.
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 md-5 = "0.11"
 getrandom = "0.4"
 serde_json = "1"
+
+# Symphonia's FLAC decoder does sums that are meant to wrap around. A debug build turns each wrap into a crash, so
+# one damaged file would stop a whole run of the tool or the tests. These two are built the release way always,
+# so that a debug build and a release build say the same thing about the same file.
+[profile.dev.package.symphonia-bundle-flac]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-core]
+overflow-checks = false
+debug-assertions = false

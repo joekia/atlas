@@ -2,7 +2,6 @@
 
 mod common;
 
-use std::net::TcpListener;
 
 use audio_probe::decode::{Checksum, Decoder};
 use audio_probe::source;
@@ -68,6 +67,12 @@ fn every_call_is_signed_with_a_fresh_salt_and_never_carries_the_password() {
         assert_eq!(call.param("f"), Some("json"));
         assert!(call.param("p").is_none(), "the password parameter must never be used");
         assert!(call.query.iter().all(|(_, value)| !value.contains(PASSWORD)));
+        // The headers too. And nothing may ask the server to squeeze the answer: a song must arrive byte for byte.
+        let headers: Vec<String> = call.headers.iter().map(|line| line.to_lowercase()).collect();
+        assert!(!headers.is_empty());
+        assert!(call.headers.iter().all(|line| !line.contains(PASSWORD)), "the password went out in a header");
+        assert!(headers.iter().any(|line| line.starts_with("user-agent: audio-probe/")), "{headers:?}");
+        assert!(headers.iter().all(|line| !line.starts_with("accept-encoding")), "{headers:?}");
         salts.push(salt.to_string());
     }
     salts.sort();
@@ -80,7 +85,7 @@ fn a_wrong_sign_in_is_reported_without_leaking_anything() {
     let navidrome = FakeNavidrome::start(|_| Reply::refused(40, "Wrong username or password"));
     let err = sign_in(&navidrome).ping().unwrap_err();
     assert!(matches!(err, SubsonicError::Refused { code: 40, .. }));
-    assert!(err.to_string().contains("NAVIDROME_PASSWORD"), "the message should say what to check: {err}");
+    assert!(err.to_string().contains("ND_PASS"), "the message should say what to check: {err}");
     assert_leaks_nothing(&err.to_string(), &navidrome);
     assert_leaks_nothing(&format!("{err:?}"), &navidrome);
 }
@@ -102,7 +107,7 @@ fn a_song_that_is_not_there_is_refused() {
     let navidrome = FakeNavidrome::start(|_| Reply::refused(70, "Song not found"));
     let err = sign_in(&navidrome).song("nope").unwrap_err();
     assert_eq!(err, SubsonicError::Refused { code: 70, message: "Song not found".into() });
-    assert!(err.to_string().contains("Song not found"));
+    assert_eq!(err.to_string(), "Navidrome has nothing with that id");
 }
 
 /// The whole chain except the speaker: ask for the raw file, get its bytes untouched, decode them exactly.
@@ -144,7 +149,7 @@ fn a_refused_stream_is_an_error_not_audio() {
 
 #[test]
 fn an_http_error_is_reported_by_its_number() {
-    let navidrome = FakeNavidrome::start(|_| Reply { status: 502, content_type: "text/html", body: b"Bad Gateway".to_vec() });
+    let navidrome = FakeNavidrome::start(|_| Reply::page(502, "text/html", b"Bad Gateway"));
     let server = sign_in(&navidrome);
     assert_eq!(server.ping().unwrap_err(), SubsonicError::Http(502));
     assert_eq!(server.stream("song-1").err(), Some(SubsonicError::Http(502)));
@@ -153,7 +158,7 @@ fn an_http_error_is_reported_by_its_number() {
 
 #[test]
 fn an_answer_from_something_else_is_a_bad_answer() {
-    let navidrome = FakeNavidrome::start(|_| Reply { status: 200, content_type: "text/html", body: b"<html>Sign in</html>".to_vec() });
+    let navidrome = FakeNavidrome::start(|_| Reply::page(200, "text/html", b"<html>Sign in</html>"));
     let err = sign_in(&navidrome).ping().unwrap_err();
     assert!(matches!(err, SubsonicError::BadAnswer(_)), "{err:?}");
     assert_leaks_nothing(&err.to_string(), &navidrome);
@@ -161,11 +166,83 @@ fn an_answer_from_something_else_is_a_bad_answer() {
 
 #[test]
 fn a_server_that_is_not_there_is_unreachable() {
-    // Take a free port, then let it go, so nothing is listening there.
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let server = Server::new(&format!("http://127.0.0.1:{port}"), USER, PASSWORD).unwrap();
+    // Port 1 can only be opened by root, so nothing is listening there.
+    let server = Server::new("http://127.0.0.1:1", USER, PASSWORD).unwrap();
     let err = server.ping().unwrap_err();
     assert!(matches!(err, SubsonicError::Unreachable(_)), "{err:?}");
     let message = err.to_string();
     assert!(!message.contains(PASSWORD) && !message.contains("/rest/") && !message.contains("t="), "{message}");
+}
+
+#[test]
+fn a_slash_on_the_end_of_the_address_changes_nothing() {
+    let navidrome = FakeNavidrome::start(|_| Reply::ok(""));
+    Server::new(&format!("{}/", navidrome.base), USER, PASSWORD).unwrap().ping().unwrap();
+    assert_eq!(navidrome.calls()[0].path, "/rest/ping");
+}
+
+#[test]
+fn an_answer_with_no_song_in_it_is_not_taken_for_one() {
+    let navidrome = FakeNavidrome::start(|_| Reply::ok(""));
+    let err = sign_in(&navidrome).song("song-1").unwrap_err();
+    assert!(matches!(err, SubsonicError::BadAnswer(_)), "{err:?}");
+}
+
+/// A redirect would hand the signed call to wherever it points. It is reported, never followed.
+#[test]
+fn a_redirect_is_never_followed() {
+    for status in [301, 302, 303, 307, 308] {
+        let elsewhere = FakeNavidrome::start(|_| Reply::ok(""));
+        let to = elsewhere.base.clone();
+        let navidrome =
+            FakeNavidrome::start(move |call| Reply::redirect(status, format!("{to}{}?{}", call.path, call.raw_query)));
+        let server = sign_in(&navidrome);
+        assert_eq!(server.ping().unwrap_err(), SubsonicError::Http(status));
+        assert_eq!(server.stream("song-1").err(), Some(SubsonicError::Http(status)));
+        assert_eq!(navidrome.calls().len(), 2);
+        assert!(elsewhere.calls().is_empty(), "a {status} redirect was followed, and the signed call went elsewhere");
+    }
+}
+
+/// A connection that drops part-way must never look like the end of the file.
+#[test]
+fn a_stream_that_drops_part_way_is_not_complete() {
+    let flac = fixture_bytes("tone-24-96.flac");
+    for sent in [flac.len() / 2, flac.len() - 1, 5_000] {
+        let body = flac.clone();
+        let navidrome = FakeNavidrome::start(move |_| Reply::audio_cut_off("audio/flac", &body, sent));
+        let stream = sign_in(&navidrome).stream("song-1").unwrap();
+        assert_eq!(stream.length, Some(flac.len() as u64));
+        let (source, tally) = source::counted(stream.reader);
+        if let Ok(mut decoder) = Decoder::open(source, Some("flac")) {
+            let mut block = Vec::new();
+            while let Ok(true) = decoder.next_block(&mut block) {}
+            assert_ne!(decoder.finish().checksum, Checksum::Match);
+        }
+        let seen = tally.bytes();
+        assert!(!seen.complete, "{sent} of {} bytes arrived and the tally called that complete", flac.len());
+        assert_eq!(seen.count, sent as u64);
+    }
+}
+
+#[test]
+fn an_id_too_long_to_be_real_is_refused_before_any_call() {
+    let navidrome = FakeNavidrome::start(|_| Reply::ok(""));
+    let server = sign_in(&navidrome);
+    let long = "a".repeat(70_000);
+    assert!(matches!(server.song(&long), Err(SubsonicError::Setup(_))));
+    assert!(matches!(server.stream(&long).err(), Some(SubsonicError::Setup(_))));
+    assert!(navidrome.calls().is_empty());
+}
+
+/// The salt and token are sent in the query and nowhere else, and the address asked for is the one given.
+#[test]
+fn the_call_goes_to_the_address_given_and_nothing_more() {
+    let navidrome = FakeNavidrome::start(|_| Reply::ok(""));
+    sign_in(&navidrome).ping().unwrap();
+    let call = &navidrome.calls()[0];
+    assert!(call.request_line.starts_with("GET /rest/ping?"), "{}", call.request_line);
+    let keys: Vec<&str> = call.query.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(keys, ["u", "t", "s", "v", "c", "f"]);
+    assert!(call.raw_query.contains("u=joey%20%26%20co%2F1"), "the user name must be escaped: {}", call.raw_query);
 }

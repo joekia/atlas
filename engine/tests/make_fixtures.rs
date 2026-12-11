@@ -7,7 +7,7 @@ mod common;
 fn write_raw_audio() {
     let dir = common::fixture("raw");
     std::fs::create_dir_all(&dir).unwrap();
-    for (name, bits, _rate, channels, frames) in common::TONES {
+    for (name, bits, _rate, channels, frames) in common::TONES.into_iter().chain([common::TONE_32]) {
         let samples = common::signal(bits, channels, frames);
         std::fs::write(dir.join(name.replace(".flac", ".raw")), common::raw_pcm(&samples, bits)).unwrap();
     }
