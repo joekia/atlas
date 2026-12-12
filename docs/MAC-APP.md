@@ -393,3 +393,16 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 **5. Tell Claude.** Open `WHAT HAPPENED`, and copy the lines that start `sound out:`. Paste them as they are. Say whether the rate matched Audio MIDI Setup, and whether anything in the app changed for the worse: a song should play as it did.
 
 **Not known until it runs:** all of it. Whether the list comes at all inside the app, how long it takes, what the Scarlett is called, and whether the rate the sound library gives for a device is the one Audio MIDI Setup shows. If the box says the devices could not be listed, or stays on `Asking the system.`, that is the finding: paste what it says.
+
+**Ran on the Mac, Dec 12.** Joey pasted the record. Three output devices, all running at 48,000 Hz:
+
+| Device | Rates it offers | |
+| --- | --- | --- |
+| `V423` | 32,000, 44,100, 48,000 Hz | |
+| `Joey’s AirPods Max` | 24,000, 48,000 Hz | The Mac's default output. The engine would play to this one |
+| `MacBook Pro Speakers` | 44,100, 48,000, 88,200, 96,000 Hz | |
+
+- **The device code works inside the app.** The list came, with every rate and every offer read.
+- **No Scarlett was connected,** so what it is called is still not known.
+- **Not said:** whether the rates match Audio MIDI Setup, whether `[ ASK AGAIN ]` was tried, how long the list took, and whether a song still plays as it did. What `V423` is was not said either.
+- **What it means for the steps that make sound.** On the AirPods Max the engine can play 48 kHz songs only: 585 of the library's 4,266 lossless songs. The rest would go to the web player. The Mac's own speakers offer four of the library's five rates (not 192 kHz). So with the speakers as the Mac's default output, the engine can be heard on nearly every song, and a change of rate can be tried without the Scarlett.
