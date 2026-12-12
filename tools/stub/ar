@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stands in for ar in tools/nas-check-app.sh: makes an empty file where the library was asked for. See cc here.
+for arg in "$@"; do
+  case "$arg" in *.a|*.lib) : > "$arg" ;; esac
+done
+exit 0

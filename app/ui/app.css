@@ -1,0 +1,12 @@
+/* The app's own layout. Colours, sizes and fonts come from tokens.css, components from components.css. */
+html, body { margin: 0; height: 100%; background: var(--ground); }
+body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; -webkit-user-select: none; }
+
+.display-xl { font-family: var(--font-display); font-size: 96px; line-height: 0.92; font-weight: 700; text-transform: uppercase; margin: 0; }
+.body { font-size: 14px; line-height: 20px; margin: 0; }
+
+/* The first screen: the app's name, and a line that says whether the page and the Rust side can talk. */
+.hello { box-sizing: border-box; min-height: 100%; padding: var(--space-12) var(--space-8) var(--space-8); display: flex; flex-direction: column; gap: var(--space-6); }
+.hello .frame { border: 1px solid var(--line); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); max-width: 640px; }
+.hello .frame .ma-btn { align-self: flex-start; }
+.hello .is-wrong { color: var(--signal); }

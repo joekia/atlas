@@ -1,0 +1,15 @@
+[package]
+name = "atlas-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The Atlas desktop client: a Mac and Windows music player for Navidrome and Atlas"
+
+[build-dependencies]
+tauri-build = "2.8"
+
+[dependencies]
+# The window and the bridge between the pages and Rust. It uses the system's own web view: WKWebView on the
+# Mac, WebView2 on Windows.
+tauri = "2.13"
+serde = { version = "1", features = ["derive"] }

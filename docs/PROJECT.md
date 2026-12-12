@@ -456,6 +456,7 @@ What follows from it:
 | Dec 10 | On the NAS, Rust builds and tests in a throwaway Docker container, not on the host | Joey, in the Dec 10 session; `tools/nas-cargo.sh` |
 | Dec 10 | Early phases stay simple. Joey's first message in the Dec 10 session: "Phase 0, such as the rust engine, will be simplistic in nature as we get the first steps done" | Only here; the message is not saved in the repo |
 | Dec 10 | The look is the design system in `design/`: black ground, bone ink, hairlines, mono labels, colour only from album art plus three state colours | `design/README.md` |
+| Dec 11 | Phase 1 starts before Phase 0 has passed on the Scarlett. Joey chose "Start Phase 1 now" when asked. Phase 1 plays through the web view and does not lean on the engine. The Scarlett test still decides the engine's design before Phase 2 | Joey, in the Dec 11 session |
 
 Not decided yet: see section 11.
 
@@ -543,6 +544,40 @@ Phase 0 builds only the first, smallest version of this (section 8).
 Atlas releases go one at a time. The first one made for the client has to get past two problems in the release tool (section 10, G1 and G2).
 
 Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue sync through Navidrome so Narjo (the phone player) can pick up where the desktop left off; scrobbling to ListenBrainz through Navidrome; media keys and the OS now-playing controls; phone remote (Atlas on the phone); keyboard shortcuts; ReplayGain and crossfade (Audio Lab only); lyrics translation; optional Discord status.
+
+### Phase 1, as it is being built (started Dec 11)
+
+**Where the code is.** `app/` is the Tauri app: a small Rust program (`app/src/main.rs`) that opens the window and answers the pages' commands, and the pages themselves in `app/ui/` (plain HTML, CSS and JavaScript, no build step). Rust code that needs no window goes where the NAS can test it, not into `app/`: the NAS cannot run `cargo test` on anything that depends on Tauri.
+
+**What the NAS can and can't do with it.**
+
+- **It can type-check the app for the Mac:** `tools/nas-check-app.sh`. That checks the Rust code against Tauri 2.13.0 and Apple's interfaces, and checks `tauri.conf.json`, the capabilities and the icons, since Tauri reads them while compiling. Tried with a mistake planted in the Rust code and one in `tauri.conf.json`: both were caught.
+- **How:** one of Tauri's libraries compiles a little Objective-C for the Mac. The NAS has no compiler for that. A type-check never reads the result, so `tools/stub/cc` and `tools/stub/ar` stand in and make empty files.
+- **It can't build, run or show the app.** No window has been seen on the NAS. It has no JavaScript engine either (no Node), so nothing runs the pages' scripts there. What a page looks like and whether its script works is seen on the Mac only.
+- **Windows is not checked.** Tauri's build for Windows wants Microsoft's resource compiler or `llvm-rc`, and the container has neither.
+
+**Choices made to get going, each easy to change now and harder later.** For Joey to confirm:
+
+- **Name:** `Atlas` (window title, product name). Section 11, question 4.
+- **Identifier:** `local.atlas.desktop`. The Mac files the app's settings, and later its keychain entry, under this. It should be settled before sign-in is built (step 3).
+- **Icon:** a placeholder drawn by a script (a bone square frame on black).
+- **The Mac first.** Nothing in the code is Mac-only so far.
+
+**Rules the pages keep.**
+
+- Nothing is fetched from the network by a page. The design system's stylesheet began with a line that fetched fonts from Google: the app's copy leaves it out, and the fonts are files in `app/ui/fonts/` (copied from Atlas).
+- A content security policy is set in `tauri.conf.json`: pages may load only the app's own files, and may talk only to the Rust side. No inline scripts and no `style=` attributes: both are blocked by it.
+- Pages reach Rust through `window.__TAURI__.core.invoke`. There is no bundler.
+
+**The steps.**
+
+1. **An app that opens.** Written Dec 11, type-checked on the NAS. **Not yet run on the Mac:** `docs/MAC-APP.md`.
+2. How covers and sound reach the page, tried in the real window (section 7, "not settled").
+3. Sign in to Navidrome, with the password in the keychain.
+4. Browse: artists, albums, an album's songs.
+5. Search.
+6. The queue and the player bar, with sound through the web view.
+7. The plain look, tidied. Then write what worked into `docs/PLAN.md`.
 
 ---
 

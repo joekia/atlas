@@ -1,0 +1,7 @@
+/* The app's fonts, from files in this folder. Copied from Atlas (../atlas/app/fonts/).
+   IBM Plex is under the SIL Open Font License: fonts/IBM-Plex-OFL.txt. */
+@font-face { font-family: "Agency FB"; font-weight: 700; font-style: normal; font-display: swap; src: url("fonts/AgencyFB-Bold.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/IBMPlexSans-Regular.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-style: normal; font-display: swap; src: url("fonts/IBMPlexSans-Medium.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-style: normal; font-display: swap; src: url("fonts/IBMPlexSans-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400 500; font-style: normal; font-display: swap; src: url("fonts/IBMPlexMono-Regular.woff2") format("woff2"); }
