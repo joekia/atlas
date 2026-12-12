@@ -345,6 +345,25 @@ The file was looked at on the NAS, read-only, Dec 12. It decodes from its first 
 
 Not known until it runs: all of it. Nothing on the NAS can draw a page, and the layout changed more than a little.
 
+### Songs on disk (Dec 12)
+
+Joey chose this as the next thing: "we can do songs on disk next".
+
+**What the app does now:**
+
+- A song that has arrived whole is written to the app's cache folder, `~/Library/Caches/local.atlas.desktop/songs`, and leaves the memory. From then on it is answered from that folder.
+- It is still there after the app is closed and opened again. Playing it again asks Navidrome for nothing but its length, once, to see that the file there has not been changed. A kept song whose file was changed or removed on the server is deleted.
+- The folder holds up to 4 GB: about three albums at 24/96, or thirteen at CD quality. When it is full, the songs played longest ago go first. Say so if you want another size.
+- Signing out deletes every kept song.
+- Each kept song is one file with a name of 32 letters and digits that says nothing about the song. The file is the song as it is on the server, after one line of text.
+
+**What it does not do:** let you browse with no connection. Albums and artists still come from Navidrome each time, and the queue is forgotten when the app closes. So with no connection at all, a freshly opened app has kept songs and no way to reach them. That is a later step.
+
+17. **Play two or three songs, each to where the Terminal says `kept on disk`.** The line looks like `/song/<id> kept on disk. 3 songs there, 212.4 MB`.
+18. **Close the app and start it again.** The Terminal should say `songs on disk: 3 kept, ...` near the top. Play one of those songs: it should start at once, and the Terminal should say `from disk`.
+19. **Turn Wi-Fi off and play a kept song** from an album that is already on show. It should play.
+20. **Look in the folder** if you like: Finder, Go, Go to Folder, `~/Library/Caches/local.atlas.desktop/songs`.
+
 **Where step 7 stands:** everything Joey was given to try has run, but for two things nobody has said a word on: the keyboard's play, next and previous keys with the Mac's Now Playing panel, and whether the three keys of the bar stay in the middle when the window is made wider and narrower.
 
 **Known to be a placeholder:** the icon in the Dock (a plain square).

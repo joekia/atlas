@@ -38,14 +38,21 @@
 //! - Only the song asked for last is fetched ahead, and once all of it is here, the one that plays after it
 //!   (`Desk::then`). Skipping through ten songs does not fetch ten files.
 //!
+//! - With a folder to keep songs in (`Desk::keeping_on_disk`), a song that is all here is written there and
+//!   leaves the memory. It is answered from the folder from then on, also after the app has been closed
+//!   and opened again. The first time such a song is asked for after the app is opened, Navidrome is asked
+//!   how long the file is now: a kept song of another length is deleted, since the file was changed.
+//!
 //! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::ahead::Held;
+use crate::kept::{self, Disk};
 use crate::subsonic::{Server, SubsonicError};
 
 /// The most of a song that one answer holds: 1 MB.
@@ -61,6 +68,9 @@ const WHOLE: u64 = 256 * 1024 * 1024;
 /// How many bytes of songs are kept at most: 512 MB. A CD-quality album is about 300 MB, one song at 24/192
 /// can be 200 MB. A song bigger than this is not kept: it is answered a part at a time, as it is asked for.
 pub const SONGS_KEPT: u64 = 512 * 1024 * 1024;
+/// How many bytes of songs are kept on disk at most, when the app does not say: 4 GB. About three albums
+/// at 24/96, or thirteen at CD quality.
+pub const SONGS_ON_DISK: u64 = 4 * 1024 * 1024 * 1024;
 /// How long a player is kept waiting for a part of a song that has not arrived, before it is told so.
 pub const WAIT: Duration = Duration::from_secs(30);
 /// How long the fetch of a song waits before it tries again, the first time Navidrome can't be reached. It
@@ -249,6 +259,11 @@ struct Shelf {
     clock: u64,
     /// How many songs have ever been put here: the next one's number.
     made: u64,
+    /// The songs kept on disk, when there is a folder for them.
+    disk: Option<Disk>,
+    /// The kept songs that are known to be what Navidrome has now: fetched, or compared, since the app
+    /// was opened.
+    checked: HashSet<String>,
 }
 
 /// One song on the shelf.
@@ -318,6 +333,22 @@ impl Desk {
     pub fn keeping_songs(mut self, room: u64) -> Desk {
         self.song_room = room;
         self
+    }
+
+    /// The same desk, keeping songs that have arrived whole in the folder `dir`, `room` bytes of them at the
+    /// most. What is in the folder already is kept on. A folder that can't be used keeps nothing.
+    pub fn keeping_on_disk(self, dir: &Path, room: u64) -> Desk {
+        self.keep_on_disk(dir, room);
+        self
+    }
+
+    /// Has a desk that is already answering keep songs on disk from now on, as `keeping_on_disk` does. The
+    /// record gets a line that says what is in the folder.
+    pub fn keep_on_disk(&self, dir: &Path, room: u64) {
+        let disk = Disk::open(dir, room);
+        let (count, bytes) = disk.used();
+        self.shelf().disk = Some(disk);
+        self.say(format!("songs on disk: {count} kept, {:.1} MB, room for {:.0} MB", bytes as f64 / 1_000_000.0, room as f64 / 1_000_000.0));
     }
 
     /// The same desk, waiting for songs as `patience` says.
@@ -402,7 +433,17 @@ impl Desk {
     /// How much of a song is here: how many of its bytes, and how many it has in all. None for a song that
     /// is not kept, or whose first part has not come yet.
     pub fn song_here(&self, server: &Server, id: &str) -> Option<(u64, u64)> {
-        self.shelf().songs.get(&song_name(server, id)).and_then(|song| song.held.as_ref()).map(|held| (held.here(), held.total()))
+        let name = song_name(server, id);
+        let shelf = self.shelf();
+        if let Some(held) = shelf.songs.get(&name).and_then(|song| song.held.as_ref()) {
+            return Some((held.here(), held.total()));
+        }
+        shelf.disk.as_ref().and_then(|disk| disk.total(&kept::key(&name))).map(|total| (total, total))
+    }
+
+    /// True when a song is kept on disk.
+    pub fn song_on_disk(&self, server: &Server, id: &str) -> bool {
+        self.shelf().disk.as_ref().is_some_and(|disk| disk.has(&kept::key(&song_name(server, id))))
     }
 
     /// Says which song plays after the one asked for last, by its id. It is fetched ahead too, once the
@@ -421,6 +462,10 @@ impl Desk {
     fn start_next(self: &Arc<Desk>, server: &Arc<Server>, shelf: &mut Shelf) {
         let Some((name, id)) = shelf.next.clone() else { return };
         if shelf.current.as_deref() == Some(name.as_str()) || !may_fill(shelf, &name) {
+            return;
+        }
+        // Kept on disk already: nothing to fetch.
+        if shelf.disk.as_ref().is_some_and(|disk| disk.has(&kept::key(&name))) {
             return;
         }
         shelf.clock += 1;
@@ -446,6 +491,11 @@ impl Desk {
         shelf.songs.clear();
         shelf.current = None;
         shelf.next = None;
+        // The songs on disk belong to whoever was signed in, too.
+        if let Some(disk) = shelf.disk.as_mut() {
+            disk.clear();
+        }
+        shelf.checked.clear();
         drop(shelf);
         self.came.notify_all();
     }
@@ -471,6 +521,34 @@ impl Desk {
         let on_shelf: &mut Shelf = &mut shelf;
         on_shelf.clock += 1;
         on_shelf.current = Some(name.clone());
+        // A song kept on disk is answered from there.
+        if !on_shelf.songs.contains_key(&name) {
+            let key = kept::key(&name);
+            if let Some(stored) = on_shelf.disk.as_mut().and_then(|disk| disk.get(&key)) {
+                let first = on_shelf.checked.insert(name.clone());
+                self.start_next(server, on_shelf);
+                drop(shelf);
+                if first {
+                    self.say(format!("{path} from disk, {} bytes", stored.total));
+                    self.check_kept(server, name, id.to_string(), stored.total);
+                }
+                let (from, most) = match span(asked, stored.total) {
+                    Ok(span) => span,
+                    Err(refusal) => return Some(refusal),
+                };
+                return match stored.read(from, most) {
+                    Ok(bytes) => Some(a_part(Some(stored.content_type), from, bytes, Some(stored.total))),
+                    // The kept file is not what it was. It is deleted, and the song is fetched.
+                    Err(why) => {
+                        if let Some(disk) = self.shelf().disk.as_mut() {
+                            disk.remove(&key);
+                        }
+                        self.say(format!("{path} on disk could not be read ({why}). It is fetched instead"));
+                        self.part_ahead(server, path, id, range)
+                    }
+                };
+            }
+        }
         // A song that failed for good is tried anew by the next one who asks for it.
         if on_shelf.songs.get(&name).is_some_and(|song| song.failed.is_some()) {
             on_shelf.songs.remove(&name);
@@ -501,16 +579,10 @@ impl Desk {
             }
             match &song.held {
                 Some(held) => {
-                    let (from, to) = match asked {
-                        Wanted::Span(from, to) => (from, to),
-                        Wanted::Last(count) => (held.total().saturating_sub(count), None),
+                    let (from, most) = match span(asked, held.total()) {
+                        Ok(span) => span,
+                        Err(refusal) => break Some(refusal),
                     };
-                    if from >= held.total() {
-                        break Some(not_that_part(Some(held.total())));
-                    }
-                    // The answer with the song's start is a small one, as it is when Navidrome is asked.
-                    let most = if from == 0 { FIRST } else { PART };
-                    let most = to.map_or(most, |to| most.min((to - from).saturating_add(1)));
                     let bytes = held.read(from, most);
                     if !bytes.is_empty() {
                         break Some(a_part(song.content_type.clone(), from, bytes.to_vec(), Some(held.total())));
@@ -550,6 +622,7 @@ impl Desk {
             let (from, len, urgent) = {
                 let mut shelf = self.shelf();
                 let may = may_fill(&shelf, name);
+                let keeps = shelf.disk.is_some();
                 let Some(song) = shelf.songs.get_mut(name).filter(|song| song.number == number) else { return };
                 // Before the first part has come, the file's length is not known: a part is asked for where
                 // the player is.
@@ -560,10 +633,19 @@ impl Desk {
                 let (Some((from, room)), true) = (gap, may) else {
                     song.filling = false;
                     let total = song.held.as_ref().map_or(0, Held::total);
+                    // A song that is all here goes to disk, when songs are kept there.
+                    let whole = match &song.held {
+                        Some(held) if gap.is_none() && keeps => Some((held.read(0, total).to_vec(), song.content_type.clone().unwrap_or_default())),
+                        _ => None,
+                    };
                     self.start_next(server, &mut shelf);
+                    let folder = shelf.disk.as_mut().map(|disk| (disk.dir().to_path_buf(), disk.next_number()));
                     drop(shelf);
                     if gap.is_none() {
                         self.say(format!("{path} ahead: all of it is here, {total} bytes"));
+                    }
+                    if let (Some((song, kind)), Some((dir, file))) = (whole, folder) {
+                        self.to_disk(name, &path, number, &dir, file, &kind, &song);
                     }
                     return;
                 };
@@ -670,6 +752,57 @@ impl Desk {
         }
     }
 
+    /// Writes a song that is all here to the folder of kept songs, and takes it out of the memory once it
+    /// is there. A failure is said in the record and changes nothing: the song stays in memory.
+    #[allow(clippy::too_many_arguments)]
+    fn to_disk(&self, name: &str, path: &str, number: u64, dir: &Path, file: u64, kind: &str, song: &[u8]) {
+        // The writing takes as long as the disk takes, so nothing is held meanwhile.
+        let written = Disk::write(dir, file, kind, song);
+        let mut shelf = self.shelf();
+        let on_shelf: &mut Shelf = &mut shelf;
+        // Put away meanwhile, by signing out or to make room: it is not kept after all.
+        let still = on_shelf.songs.get(name).is_some_and(|song| song.number == number);
+        let Some(disk) = on_shelf.disk.as_mut().filter(|_| still) else {
+            if let Ok(written) = written {
+                let _ = std::fs::remove_file(written);
+            }
+            return;
+        };
+        let kept = written.and_then(|written| disk.adopt(&kept::key(name), &written));
+        let (count, bytes) = disk.used();
+        let said = match kept {
+            Ok(true) => {
+                on_shelf.songs.remove(name);
+                // It was fetched a moment ago, so it is what Navidrome has now.
+                on_shelf.checked.insert(name.to_string());
+                format!("{path} kept on disk. {count} {} there, {:.1} MB", if count == 1 { "song" } else { "songs" }, bytes as f64 / 1_000_000.0)
+            }
+            Ok(false) => format!("{path} is too big for the room on disk. It stays in memory"),
+            Err(why) => format!("{path} could not be kept on disk ({why}). It stays in memory"),
+        };
+        drop(shelf);
+        self.came.notify_all();
+        self.say(said);
+    }
+
+    /// Asks Navidrome how long a song's file is now, for a song kept on disk that has not been compared
+    /// since the app was opened. A kept song of another length is deleted, and so is one Navidrome no longer
+    /// has. When Navidrome can't be reached, the kept song is taken as it is.
+    fn check_kept(self: &Arc<Desk>, server: &Arc<Server>, name: String, id: String, total: u64) {
+        let (desk, server) = (self.clone(), server.clone());
+        std::thread::spawn(move || {
+            let why = match server.stream_part(&id, 0, 0) {
+                Ok(part) if part.total.is_some_and(|now| now != total) => "the file on the server is another one now",
+                Err(SubsonicError::Refused { code: 70, .. }) => "Navidrome no longer has the song",
+                _ => return,
+            };
+            if let Some(disk) = desk.shelf().disk.as_mut() {
+                disk.remove(&kept::key(&name));
+            }
+            desk.say(format!("/song/{id} on disk: {why}. The kept one is deleted"));
+        });
+    }
+
     fn note(&self, asked: Instant, path: &str, range: Option<&str>, waited: Duration, sent: &Answer, others: (usize, usize, usize)) {
         if let Some(record) = &self.record {
             let at = asked.saturating_duration_since(self.since);
@@ -731,7 +864,27 @@ fn may_fill(shelf: &Shelf, name: &str) -> bool {
     if shelf.current.as_deref() == Some(name) {
         return true;
     }
-    shelf.next.as_ref().is_some_and(|(next, _)| next == name) && shelf.current.as_ref().and_then(|current| shelf.songs.get(current)).is_some_and(Ahead::settled)
+    shelf.next.as_ref().is_some_and(|(next, _)| next == name) && shelf.current.as_ref().is_some_and(|current| settled(shelf, current))
+}
+
+/// True when no more of a song will be fetched: what is on the shelf of it is settled, or it is kept on disk.
+fn settled(shelf: &Shelf, name: &str) -> bool {
+    shelf.songs.get(name).is_some_and(Ahead::settled) || shelf.disk.as_ref().is_some_and(|disk| disk.has(&kept::key(name)))
+}
+
+/// Which bytes of a song of `total` bytes an answer to a player holds: where they start, and how many at
+/// the most. The refusal, when the song has no such part.
+fn span(asked: Wanted, total: u64) -> Result<(u64, u64), Answer> {
+    let (from, to) = match asked {
+        Wanted::Span(from, to) => (from, to),
+        Wanted::Last(count) => (total.saturating_sub(count), None),
+    };
+    if from >= total {
+        return Err(not_that_part(Some(total)));
+    }
+    // The answer with the song's start is a small one, as it is when Navidrome is asked.
+    let most = if from == 0 { FIRST } else { PART };
+    Ok((from, to.map_or(most, |to| most.min((to - from).saturating_add(1)))))
 }
 
 /// Puts kept songs away until what is left fits in `room`: the one asked for longest ago goes first. The

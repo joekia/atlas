@@ -24,11 +24,13 @@ struct Line {
     slow_ms: AtomicU64,
     /// Once true, every song's file is seven bytes longer than it was: it was changed on the server.
     grown: AtomicBool,
+    /// Once true, Navidrome has none of the songs any more.
+    gone: AtomicBool,
 }
 
 impl Line {
     fn up() -> Arc<Line> {
-        Arc::new(Line { down_from: AtomicU64::new(u64::MAX), slow_ms: AtomicU64::new(0), grown: AtomicBool::new(false) })
+        Arc::new(Line { down_from: AtomicU64::new(u64::MAX), slow_ms: AtomicU64::new(0), grown: AtomicBool::new(false), gone: AtomicBool::new(false) })
     }
 
     fn down_from(&self, from: u64) {
@@ -49,7 +51,7 @@ fn navidrome(songs: Vec<(&'static str, Vec<u8>)>, line: &Arc<Line>) -> FakeNavid
             if call.param("id") == Some("forbidden") {
                 return Reply::page(403, "text/plain", b"no");
             }
-            match songs.iter().find(|(id, _)| call.param("id") == Some(id)) {
+            match songs.iter().find(|(id, _)| call.param("id") == Some(id) && !line.gone.load(Ordering::SeqCst)) {
                 Some((_, song)) if line.grown.load(Ordering::SeqCst) => Reply::file(call, "audio/flac", &grown(song)),
                 Some((_, song)) => Reply::file(call, "audio/flac", song),
                 None => Reply::refused(70, "not found"),
@@ -738,13 +740,13 @@ fn the_app_can_say_whether_a_song_arrives_when_a_player_only_says_not_supported(
     let (arrived, said) = desk.look_at_song(&server, "noise");
     assert!(began.elapsed() >= Duration::from_millis(300));
     assert_eq!((arrived, said.as_str()), (false, "The next part of the song has not come: Navidrome's address answered with HTTP 502. It is fetched as soon as Navidrome can be reached. Press Play to go on."));
+    // The line comes back, and the song comes by itself: it is still the one asked for last. What arrives
+    // is said as it is, FLAC or not.
     line.down_from(u64::MAX);
-    assert_eq!(desk.look_at_song(&server, "nothing"), (false, "Navidrome has nothing with that id.".to_string()));
-    assert_eq!(desk.look_at_song(&server, "forbidden"), (false, "Navidrome's address answered with HTTP 403.".to_string()));
-
-    // What arrives is said as it is, FLAC or not.
     until("the other song to be here", || whole(&desk, &server, "noise"));
     assert_eq!(desk.look_at_song(&server, "noise"), (true, "206, audio/flac, 4 bytes, not a kind of file this knows by its first bytes".to_string()));
+    assert_eq!(desk.look_at_song(&server, "nothing"), (false, "Navidrome has nothing with that id.".to_string()));
+    assert_eq!(desk.look_at_song(&server, "forbidden"), (false, "Navidrome's address answered with HTTP 403.".to_string()));
     // A song too big to keep is looked at by asking Navidrome for its start.
     assert_eq!(desk.look_at_song(&server, "big"), (true, "206, audio/flac, 4 bytes, the start of a FLAC file".to_string()));
     assert_eq!(desk.song_here(&server, "big"), None);
@@ -756,4 +758,274 @@ fn the_app_can_say_whether_a_song_arrives_when_a_player_only_says_not_supported(
         assert_eq!(desk.look_at_song(&server, id), (false, "That is not the id of a song.".to_string()), "{id:?}");
     }
     assert_eq!(navidrome.calls().len(), before);
+}
+
+// ---- Songs kept on disk
+
+/// A folder of its own for one test, deleted when the test is done.
+struct Folder(std::path::PathBuf);
+
+impl Folder {
+    fn new() -> Folder {
+        static MADE: AtomicU64 = AtomicU64::new(0);
+        let path = std::env::temp_dir().join(format!("atlas-desk-test-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::SeqCst)));
+        let _ = std::fs::remove_dir_all(&path);
+        Folder(path)
+    }
+
+    /// How many kept songs are in it, and how many files that are anything else.
+    fn holds(&self) -> (usize, usize) {
+        let names: Vec<String> = std::fs::read_dir(&self.0).map(|entries| entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        let songs = names.iter().filter(|name| name.ends_with(".song")).count();
+        (songs, names.len() - songs)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A desk that keeps songs in a folder, with a record. Making another on the same folder is the app being
+/// closed and opened again.
+fn desk_on(folder: &Folder, room: u64) -> (Arc<Desk>, Arc<Mutex<Vec<String>>>) {
+    let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let into = lines.clone();
+    (Arc::new(desk(5000).keeping_on_disk(&folder.0, room).recording(move |line| into.lock().unwrap().push(line))), lines)
+}
+
+fn said(lines: &Arc<Mutex<Vec<String>>>, what: &str) -> bool {
+    lines.lock().unwrap().iter().any(|line| line.contains(what))
+}
+
+#[test]
+fn a_song_that_is_all_here_goes_to_disk_and_plays_after_the_app_is_opened_again() {
+    let song = noise(PART as usize * 2 + 4321, 101);
+    let total = song.len() as u64;
+    let line = Line::up();
+    let navidrome = navidrome(vec![("abc", song.clone())], &line);
+    let server = sign_in(&navidrome);
+    let folder = Folder::new();
+    let (desk, lines) = desk_on(&folder, 50_000_000);
+    assert!(!desk.song_on_disk(&server, "abc"));
+
+    assert_eq!(desk.answer_ahead(&server, "/song/abc", Some("bytes=0-1")).status, 206);
+    until("the song to be on disk", || desk.song_on_disk(&server, "abc"));
+    assert_eq!(folder.holds(), (1, 0), "one file, and nothing left from the writing");
+    assert_eq!(desk.song_here(&server, "abc"), Some((total, total)));
+    until("the record to say so", || said(&lines, "/song/abc kept on disk. 1 song there, 2.1 MB"));
+
+    // It is answered from the disk now, exactly as it was from memory, and Navidrome is asked nothing: it
+    // was fetched a moment ago, so it is what Navidrome has.
+    let before = navidrome.calls().len();
+    for range in ["bytes=0-", "bytes=0-1", "bytes=300000-", "bytes=-200", "bytes=5-9", "bytes=2000000-99999999"] {
+        assert_eq!(desk.answer_ahead(&server, "/song/abc", Some(range)), media::answer(&server, "/song/abc", Some(range)), "{range}");
+    }
+    let compared = navidrome.calls().len() - before;
+    assert_eq!(played(&desk, &server, "/song/abc"), song);
+    let past = desk.answer_ahead(&server, "/song/abc", Some(&format!("bytes={total}-")));
+    assert_eq!((past.status, past.header("Content-Range")), (416, Some(format!("bytes */{total}").as_str())));
+    thread::sleep(Duration::from_millis(60));
+    assert_eq!(navidrome.calls().len() - before, compared, "only the calls made here to compare with");
+    assert!(!said(&lines, "from disk"));
+
+    // The app is closed and opened again, with no line. The song plays.
+    line.down_from(0);
+    let (desk, lines) = desk_on(&folder, 50_000_000);
+    assert!(desk.song_on_disk(&server, "abc"));
+    assert_eq!(desk.song_here(&server, "abc"), Some((total, total)));
+    let before = navidrome.calls().len();
+    assert_eq!(played(&desk, &server, "/song/abc"), song);
+    assert_eq!(desk.look_at_song(&server, "abc").0, true);
+    until("the record to say where it came from", || said(&lines, &format!("/song/abc from disk, {total} bytes")));
+    // Navidrome was asked once how long the file is now, could not be reached, and the kept song stays.
+    thread::sleep(Duration::from_millis(80));
+    assert_eq!(parts_asked(&navidrome, "abc")[before..], [(0, 0)]);
+    assert!(desk.song_on_disk(&server, "abc"));
+
+    // Opened once more with the line up: asked once, the length is the same, the song stays.
+    line.down_from(u64::MAX);
+    let (desk, lines) = desk_on(&folder, 50_000_000);
+    let before = navidrome.calls().len();
+    assert_eq!(played(&desk, &server, "/song/abc"), song);
+    thread::sleep(Duration::from_millis(80));
+    assert_eq!(parts_asked(&navidrome, "abc")[before..], [(0, 0)]);
+    assert!(desk.song_on_disk(&server, "abc") && !said(&lines, "deleted"));
+    for line in lines.lock().unwrap().iter() {
+        assert!(!line.contains(PASSWORD) && !line.contains(USER) && !line.contains("127.0.0.1"), "{line}");
+    }
+}
+
+#[test]
+fn a_kept_song_that_navidrome_no_longer_has_as_it_was_is_deleted() {
+    let song = noise(400_000, 102);
+    let line = Line::up();
+    let navidrome = navidrome(vec![("abc", song.clone()), ("def", noise(300_000, 103))], &line);
+    let server = sign_in(&navidrome);
+    let folder = Folder::new();
+    let (desk, _) = desk_on(&folder, 50_000_000);
+    for id in ["abc", "def"] {
+        assert_eq!(desk.answer_ahead(&server, &format!("/song/{id}"), Some("bytes=0-1")).status, 206);
+        until("the song to be on disk", || desk.song_on_disk(&server, id));
+    }
+
+    // The file is changed on the server while the app is closed. Opened again, the kept song is answered
+    // once, found to be of another length, and deleted. Asked for again, it is fetched as it is now.
+    line.grown.store(true, Ordering::SeqCst);
+    let (desk, lines) = desk_on(&folder, 50_000_000);
+    let first = desk.answer_ahead(&server, "/song/abc", Some("bytes=0-99"));
+    assert_eq!((first.status, &first.body[..]), (206, &song[..100]));
+    until("the kept song to be deleted", || !desk.song_on_disk(&server, "abc"));
+    until("the record to say why", || said(&lines, "/song/abc on disk: the file on the server is another one now. The kept one is deleted"));
+    assert_eq!(folder.holds(), (1, 0));
+    assert_eq!(played(&desk, &server, "/song/abc"), grown(&song));
+    until("the new one to be on disk", || desk.song_on_disk(&server, "abc"));
+    assert_eq!(desk.song_here(&server, "abc"), Some((song.len() as u64 + 7, song.len() as u64 + 7)));
+
+    // Navidrome no longer has the other song at all.
+    line.gone.store(true, Ordering::SeqCst);
+    let (desk, lines) = desk_on(&folder, 50_000_000);
+    assert_eq!(desk.answer_ahead(&server, "/song/def", Some("bytes=0-1")).status, 206);
+    until("the kept song to be deleted", || !desk.song_on_disk(&server, "def"));
+    until("the record to say why", || said(&lines, "/song/def on disk: Navidrome no longer has the song. The kept one is deleted"));
+}
+
+#[test]
+fn the_disk_has_room_of_its_own_and_the_next_song_knows_what_is_on_it() {
+    let mb = 1_000_000usize;
+    let songs = vec![("a", noise(mb, 111)), ("b", noise(mb, 112)), ("c", noise(mb / 2, 113)), ("big", noise(2 * mb, 114))];
+    let line = Line::up();
+    let navidrome = navidrome(songs.clone(), &line);
+    let server = sign_in(&navidrome);
+    let folder = Folder::new();
+    // Room on disk for one of the first two and the third, with their first lines.
+    let (desk, lines) = desk_on(&folder, 1_600_000);
+
+    assert_eq!(desk.answer_ahead(&server, "/song/a", Some("bytes=0-1")).status, 206);
+    until("the first song to be on disk", || desk.song_on_disk(&server, "a"));
+    assert_eq!(desk.answer_ahead(&server, "/song/b", Some("bytes=0-1")).status, 206);
+    until("the second song to be on disk", || desk.song_on_disk(&server, "b"));
+    assert!(!desk.song_on_disk(&server, "a"), "the one asked for longest ago made room");
+    assert_eq!((folder.holds(), desk.song_here(&server, "a")), ((1, 0), None));
+
+    // A song bigger than all the room on disk stays in memory, and plays from there.
+    assert_eq!(desk.answer_ahead(&server, "/song/big", Some("bytes=0-1")).status, 206);
+    until("the record to say it is too big", || said(&lines, "/song/big is too big for the room on disk. It stays in memory"));
+    assert_eq!((desk.song_on_disk(&server, "big"), desk.song_here(&server, "big"), desk.song_on_disk(&server, "b")), (false, Some((2_000_000, 2_000_000)), true));
+    line.down_from(0);
+    assert_eq!(played(&desk, &server, "/song/big"), songs[3].1);
+    line.down_from(u64::MAX);
+
+    // The app is opened again. The song asked for is on disk, so nothing of it is left to fetch, and the
+    // song named as next is fetched at once and kept.
+    let (desk, _) = desk_on(&folder, 1_600_000);
+    desk.then(&server, Some("c"));
+    assert_eq!(desk.answer_ahead(&server, "/song/b", Some("bytes=0-1")).status, 206);
+    until("the next song to be on disk", || desk.song_on_disk(&server, "c"));
+    assert!(desk.song_on_disk(&server, "b"), "both fit");
+    // A next song that is on disk already is not fetched.
+    thread::sleep(Duration::from_millis(60));
+    let before = navidrome.calls().len();
+    assert_eq!(desk.answer_ahead(&server, "/song/c", Some("bytes=0-1")).status, 206);
+    desk.then(&server, Some("b"));
+    thread::sleep(Duration::from_millis(60));
+    assert_eq!(navidrome.calls().len(), before);
+}
+
+#[test]
+fn signing_out_deletes_the_songs_on_disk() {
+    let line = Line::up();
+    let navidrome = navidrome(vec![("a", noise(300_000, 121)), ("b", noise(PART as usize * 3, 122))], &line);
+    let server = sign_in(&navidrome);
+    let folder = Folder::new();
+    let (desk, _) = desk_on(&folder, 50_000_000);
+    assert_eq!(desk.answer_ahead(&server, "/song/a", Some("bytes=0-1")).status, 206);
+    until("the song to be on disk", || desk.song_on_disk(&server, "a"));
+    std::fs::write(folder.0.join("notes.txt"), b"mine").unwrap();
+    // Another is on its way when the person signs out. It is not kept after all.
+    line.slow_ms.store(25, Ordering::SeqCst);
+    assert_eq!(desk.answer_ahead(&server, "/song/b", Some("bytes=0-1")).status, 206);
+    desk.forget_songs();
+    assert_eq!((desk.song_on_disk(&server, "a"), desk.song_here(&server, "a"), desk.song_here(&server, "b")), (false, None, None));
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(folder.holds(), (0, 1), "only what the app did not write is left");
+    // Opened again: nothing is there.
+    let (desk, _) = desk_on(&folder, 50_000_000);
+    assert!(!desk.song_on_disk(&server, "a") && !desk.song_on_disk(&server, "b"));
+}
+
+#[test]
+fn a_song_that_is_being_written_when_the_person_signs_out_is_not_kept() {
+    let line = Line::up();
+    let navidrome = navidrome(vec![("abc", noise(400_000, 125))], &line);
+    let server = sign_in(&navidrome);
+    let folder = Folder::new();
+    // The record's line "all of it is here" comes just before the song is written to disk. The person signs
+    // out at that very moment.
+    let slot: Arc<Mutex<Option<Arc<Desk>>>> = Arc::new(Mutex::new(None));
+    let (held, done) = (slot.clone(), Arc::new(AtomicBool::new(false)));
+    let did = done.clone();
+    let desk = Arc::new(desk(5000).keeping_on_disk(&folder.0, 50_000_000).recording(move |line| {
+        if line.contains("all of it is here") {
+            held.lock().unwrap().as_ref().unwrap().forget_songs();
+            did.store(true, Ordering::SeqCst);
+        }
+    }));
+    *slot.lock().unwrap() = Some(desk.clone());
+
+    assert_eq!(desk.answer_ahead(&server, "/song/abc", Some("bytes=0-1")).status, 206);
+    until("the sign-out to have happened", || done.load(Ordering::SeqCst));
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!((folder.holds(), desk.song_on_disk(&server, "abc"), desk.song_here(&server, "abc")), ((0, 0), false, None));
+    *slot.lock().unwrap() = None;
+}
+
+#[test]
+fn a_kept_file_that_was_damaged_is_deleted_and_the_song_is_fetched() {
+    let song = noise(600_000, 131);
+    let line = Line::up();
+    let navidrome = navidrome(vec![("abc", song.clone())], &line);
+    let server = sign_in(&navidrome);
+    let folder = Folder::new();
+    let (desk, lines) = desk_on(&folder, 50_000_000);
+    assert_eq!(desk.answer_ahead(&server, "/song/abc", Some("bytes=0-1")).status, 206);
+    until("the song to be on disk", || desk.song_on_disk(&server, "abc"));
+
+    // The file is cut short behind the app's back.
+    let path = std::fs::read_dir(&folder.0).unwrap().flatten().next().unwrap().path();
+    let whole = std::fs::read(&path).unwrap();
+    std::fs::write(&path, &whole[..whole.len() - 50_000]).unwrap();
+    // A part that is still there reads. One that is not is fetched, and is right.
+    let start = desk.answer_ahead(&server, "/song/abc", Some("bytes=0-99"));
+    assert_eq!((start.status, &start.body[..]), (206, &song[..100]));
+    let end = desk.answer_ahead(&server, "/song/abc", Some("bytes=580000-"));
+    assert_eq!((end.status, &end.body[..]), (206, &song[580_000..]));
+    assert!(said(&lines, "/song/abc on disk could not be read"));
+    // It is kept again, whole.
+    until("the song to be on disk again", || desk.song_on_disk(&server, "abc"));
+    line.down_from(0);
+    assert_eq!(played(&desk, &server, "/song/abc"), song);
+}
+
+#[test]
+fn a_folder_that_cant_be_used_keeps_songs_in_memory_as_before() {
+    let song = noise(500_000, 141);
+    let line = Line::up();
+    let navidrome = navidrome(vec![("abc", song.clone())], &line);
+    let server = sign_in(&navidrome);
+    let folder = Folder::new();
+    std::fs::create_dir_all(&folder.0).unwrap();
+    let blocked = Folder(folder.0.join("in-the-way"));
+    std::fs::write(&blocked.0, b"a file").unwrap();
+    let (desk, lines) = desk_on(&blocked, 50_000_000);
+
+    assert_eq!(desk.answer_ahead(&server, "/song/abc", Some("bytes=0-1")).status, 206);
+    until("the record to say it could not be kept", || said(&lines, "/song/abc could not be kept on disk ("));
+    assert!(lines.lock().unwrap().iter().any(|line| line.ends_with("It stays in memory")));
+    assert_eq!((desk.song_on_disk(&server, "abc"), desk.song_here(&server, "abc")), (false, Some((500_000, 500_000))));
+    line.down_from(0);
+    assert_eq!(played(&desk, &server, "/song/abc"), song);
+    assert_eq!(std::fs::read(&blocked.0).unwrap(), b"a file");
+    std::mem::forget(blocked);
 }

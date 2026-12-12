@@ -456,6 +456,15 @@ fn main() {
         // While the app is being built, each thing asked of Navidrome for a picture or a player is written
         // to the Terminal window the app was started from: what, how long it took, what else was going on.
         .manage(Arc::new(media::Desk::new(COVERS_AT_ONCE).recording(|line| eprintln!("{line}"))))
+        // Songs that have arrived whole are kept in the app's cache folder, so that they are still there
+        // after the app is closed and opened again. Signing out deletes them.
+        .setup(|app| {
+            match app.path().app_cache_dir() {
+                Ok(dir) => app.state::<Arc<media::Desk>>().keep_on_disk(&dir.join("songs"), media::SONGS_ON_DISK),
+                Err(why) => eprintln!("Songs are not kept on disk: the app's cache folder could not be found ({why})."),
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             about,
             session,

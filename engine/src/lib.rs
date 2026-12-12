@@ -12,6 +12,8 @@ pub mod browse;
 /// A song's file as far as it has arrived, for fetching a song ahead of the player.
 pub mod ahead;
 pub mod decode;
+/// Songs kept on disk, so that they are still here after the app is closed and opened again.
+pub mod kept;
 /// Telling Navidrome what is playing and what was listened to. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod listens;
