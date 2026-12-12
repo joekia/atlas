@@ -521,3 +521,12 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 - Whether the keyboard's media keys still reach the app while the engine plays. The Mac sends them to the app that plays sound through the web view, and the web view is silent then. That is step 8.
 - Whether a debug build keeps up at 24/96. By step 2's times it should, many times over.
 
+**Ran on the Mac, Dec 12.** Joey sent a picture of the bar and three sentences. He did not paste the record.
+
+- **The engine makes sound inside the app.** "Audio is playing". The device opened from the engine's own thread, which had not been tried.
+- **The Mac's speakers took the file's rate.** The bar in the picture reads `FLAC 24/44.1 -> MacBook Pro Speakers 44100 Hz, bit-perfect` for "Let You Down". In steps 1 and 2 the speakers were at 48,000 Hz. So the rate was changed, unless something else had changed it first: the record's second line would say, and it was not pasted.
+- **"The UI isn't working, none of the engine playing is actually reflecting on the web UI."** The picture shows the time at 0:00 and the slider at its start while the song plays. That is how step 3 was built, and it reads as broken. Step 4 is the answer.
+- **"Keys work, but starting and stopping restarts the song completely."** As built: no pause yet. Step 4.
+- **"Media keys other than space doesn't work."** So the Mac does not send the keyboard's media keys to the app while the web view is silent. That was the guess, and it is now known. Step 8.
+- **Not said:** how it sounded (clean, right speed, clicks), whether the next song started by itself, a 24/96 song, an MP3 or AAC song, the switch back to the web view, and the `engine:` lines.
+
