@@ -27,6 +27,10 @@ pub mod play;
 /// The songs lined up to play. Needs the JSON library, which comes with the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod queue;
+/// What the app's pages are told about sound: the output devices. Needs the JSON library, which comes with
+/// the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod sound;
 pub mod source;
 /// Covers that move, made still: the first picture of an animated WebP or GIF, lifted out.
 pub mod still;

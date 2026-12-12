@@ -7,7 +7,8 @@
 //!   `artist`, `albums`, `album`, `search`, `song`. For the queue: `queue` and the `queue_…` commands, each of
 //!   which answers with the queue and what the player should do next. And `look`, which says why a cover or
 //!   a song did not load. For what Navidrome is told: `playing` when a song starts, and `heard` as it plays,
-//!   which counts it as a listen once enough of it has been heard.
+//!   which counts it as a listen once enough of it has been heard. And `sound_out`, which lists the
+//!   system's sound output devices and says which one the engine would play to.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
@@ -27,7 +28,9 @@ use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
 use audio_probe::browse::{self, Json};
 use audio_probe::listens::Listens;
 use audio_probe::media;
+use audio_probe::play::Listed;
 use audio_probe::queue::{Queue, Then};
+use audio_probe::sound;
 use audio_probe::subsonic::Server;
 use serde::Serialize;
 use tauri::{Manager, http};
@@ -434,6 +437,27 @@ async fn song_look(session: tauri::State<'_, Session>, desk: tauri::State<'_, Ar
     Ok(Looked { arrived, said })
 }
 
+/// The system's sound output devices, as the engine's device code lists them.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn listed() -> Result<Vec<Listed>, String> {
+    audio_probe::output::list()
+}
+
+/// The engine has device code for the Mac and for Windows only.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn listed() -> Result<Vec<Listed>, String> {
+    Err("this build has no sound output".to_string())
+}
+
+/// The sound output devices the system has, each with the rate it runs at now and the rates it offers, and
+/// which one the engine would play to. Nothing is opened and no sound is made. What is said is worded in
+/// the engine (`audio_probe::sound`).
+#[tauri::command]
+async fn sound_out() -> Result<Json, String> {
+    // Asking the system can take a moment, so it runs where waiting holds nothing else up.
+    tauri::async_runtime::spawn_blocking(|| sound::devices(listed())).await.map_err(|_| "Listing the sound output devices stopped part way.".to_string())
+}
+
 /// Turns the engine's answer into the kind the window takes.
 fn respond(answer: media::Answer) -> http::Response<Vec<u8>> {
     let mut response = http::Response::builder().status(answer.status);
@@ -491,7 +515,8 @@ fn main() {
             queue_clear,
             queue_repeat,
             playing,
-            heard
+            heard,
+            sound_out
         ])
         // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`
         // (on Windows, `http://media.localhost/...`). Each is answered on a thread of its own, since the

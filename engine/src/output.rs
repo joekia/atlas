@@ -41,16 +41,9 @@ const SETTLE: Duration = Duration::from_millis(300);
 /// own buffer has to play.
 const PLAY_OUT: Duration = Duration::from_millis(400);
 
-/// One output device, as `audio-probe devices` shows it.
-pub struct Listed {
-    pub name: String,
-    /// True for the one the system plays to by default.
-    pub is_default: bool,
-    /// The rate it is running at now, or why that could not be read.
-    pub rate_now: Result<u32, String>,
-    /// What it can do, or why that could not be read.
-    pub offers: Result<Vec<Offer>, String>,
-}
+/// One output device, as `audio-probe devices` and the app show it. What it holds is in `play.rs`, where the
+/// NAS can test what is said about it.
+pub use crate::play::Listed;
 
 /// Every output device the system has.
 pub fn list() -> Result<Vec<Listed>, String> {

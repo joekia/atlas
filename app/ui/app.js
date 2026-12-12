@@ -20,6 +20,41 @@ function said(id, text, wrong) {
   byId(id).classList.toggle("is-wrong", wrong);
 }
 
+// ---- Sound out
+
+// Which sound output devices the system has, and which one the engine would play to. The Rust side lists
+// them and words every line. The page shows the lines and puts them in the record. No sound is made.
+let soundAsking = false;
+
+async function openSound() {
+  if (soundAsking) {
+    return;
+  }
+  soundAsking = true;
+  byId("sound-ask").disabled = true;
+  said("sound-said", "Asking the system.", false);
+  try {
+    const told = await tauri.core.invoke("sound_out");
+    said("sound-said", told.said, told.wrong);
+    const rows = told.devices.map((device) => {
+      const row = document.createElement("p");
+      row.className = "small";
+      row.textContent = device.said;
+      return row;
+    });
+    byId("sound-devices").replaceChildren(...rows);
+    for (const line of told.lines) {
+      note(line);
+    }
+  } catch (why) {
+    said("sound-said", `The sound output devices could not be asked for: ${why}`, true);
+    byId("sound-devices").replaceChildren();
+    note(`sound out: FAILED, ${why}`);
+  }
+  byId("sound-ask").disabled = false;
+  soundAsking = false;
+}
+
 // ---- Sign in
 
 // Shows one of three things: starting, the sign-in form, or what a signed-in person sees (a line along the
@@ -53,6 +88,7 @@ function showSession(info) {
     show("signed-in");
     openLibrary();
     openQueue();
+    openSound();
     return;
   }
   // The address and user name that are known are filled in, unless something has been typed there already.
@@ -758,6 +794,7 @@ byId("sign-in-form").addEventListener("submit", signIn);
 byId("show-password").addEventListener("click", showPassword);
 byId("retry").addEventListener("click", start);
 byId("sign-out").addEventListener("click", signOut);
+byId("sound-ask").addEventListener("click", openSound);
 byId("play").addEventListener("click", pressPlay);
 byId("next").addEventListener("click", pressNext);
 byId("previous").addEventListener("click", pressPrevious);

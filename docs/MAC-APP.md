@@ -369,3 +369,27 @@ Joey chose this as the next thing: "we can do songs on disk next".
 **Where step 7 stands:** everything Joey was given to try has run. The last two things, the keyboard's play, next and previous keys with the Mac's Now Playing panel, and the three keys of the bar staying in the middle when the window is made wider and narrower: Joey, Dec 12, "yes, this works".
 
 **Known to be a placeholder:** the icon in the Dock (a plain square).
+
+## Phase 2, step 1: what the Mac plays through (Dec 12)
+
+Phase 2 puts the Rust engine in the place of the web view's player. Its steps are in `docs/PROJECT.md`, section 6, "Phase 2, as planned". This is the first, and it makes no sound.
+
+**What the app does now:** when you are signed in, it asks the Mac for its sound output devices. A box in the right column, `SOUND OUT`, shows one line for each: its name, whether it is the Mac's default output, the rate it runs at now, its channels and the rates it offers. Above them it says which one the engine would play to: the first device with "Scarlett" in its name, or else the Mac's default output. Nothing is opened, and no device's rate is changed. The song still plays through the web view, as before.
+
+This is the first time the engine's device code runs inside the app. Until now it ran from the Terminal only (`audio-probe devices`).
+
+**1. Get the code and run the app:**
+
+```bash
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. Look at `SOUND OUT`,** in the right column under `KEYS`. Have connected what you usually listen through.
+
+**3. Open Audio MIDI Setup** and click the device the box says the engine would play to. Is the rate in its Format line the same as the rate in the box?
+
+**4. If the Scarlett is at hand:** plug it in, or unplug it, and press `[ ASK AGAIN ]`. The list and the choice should follow.
+
+**5. Tell Claude.** Open `WHAT HAPPENED`, and copy the lines that start `sound out:`. Paste them as they are. Say whether the rate matched Audio MIDI Setup, and whether anything in the app changed for the worse: a song should play as it did.
+
+**Not known until it runs:** all of it. Whether the list comes at all inside the app, how long it takes, what the Scarlett is called, and whether the rate the sound library gives for a device is the one Audio MIDI Setup shows. If the box says the devices could not be listed, or stays on `Asking the system.`, that is the finding: paste what it says.

@@ -143,6 +143,8 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .queue-out:hover { color: var(--ink); }
 .frame > .line > .ma-label { flex: 1; }
 details.frame > summary { cursor: pointer; }
+/* The output devices, one line each. */
+.sound-devices { display: flex; flex-direction: column; gap: var(--space-2); }
 
 /* The player bar floats over the bottom of the window. It is the one rounded, shadowed thing in the app.
    Three parts: the song at the left, the keys and the slider in the middle, repeat and volume at the right.

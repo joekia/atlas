@@ -50,6 +50,19 @@ pub struct Offer {
     pub wire: Wire,
 }
 
+/// One output device, as the system describes it: what `audio-probe devices` shows, and what the app tells
+/// its pages (`sound::devices`). `output::list` fills these in on the Mac and on Windows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub name: String,
+    /// True for the one the system plays to by default.
+    pub is_default: bool,
+    /// The rate it is running at now, or why that could not be read.
+    pub rate_now: Result<u32, String>,
+    /// What it can do, or why that could not be read.
+    pub offers: Result<Vec<Offer>, String>,
+}
+
 /// What to ask a device for, to play one file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Plan {

@@ -730,9 +730,9 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 6. **The queue and the player bar, with sound through the web view.** Written Dec 12. The queue's rules are tested on the NAS. Joey ran the first version: "Spamming buttons breaks and causes freezing". Changed since: quick presses load only the song landed on, plays are reported to Navidrome, and the bar's song, artist and album go to them. Not yet run again: `docs/MAC-APP.md`, step 6.
 7. **The plain look, tidied.** Written Dec 12, with the player bar centred, keyboard shortcuts and media keys. What Phase 1 showed is written into `docs/PLAN.md`. Not yet run on the Mac: `docs/MAC-APP.md`, step 7.
 
-### Phase 2, as planned (written Dec 12, nothing built yet)
+### Phase 2, as planned (written Dec 12; step 1 is built)
 
-The Rust engine plays the sound in the app, in place of the web view's own player. Joey has not said yes to these steps yet. Each step is small, is tested on the NAS, gets a commit of its own, and ends in something to run on the Mac.
+The Rust engine plays the sound in the app, in place of the web view's own player. Joey read the steps and said "go ahead step 1" (Dec 12). He has not been asked about each of the others. Each step is small, is tested on the NAS, gets a commit of its own, and ends in something to run on the Mac.
 
 **What the code has today** (read Dec 12):
 
@@ -768,6 +768,15 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
 1. **What the Mac plays through. No sound.** The app asks the system for its output devices and shows them: each one's name, which is the default, the rate it runs at now, the rates it offers, and which one the engine would play to. This is the first time the device code runs inside the app.
    - *Tested on the NAS:* what the page is told, from a pretend list of devices. The Mac code is type-checked.
    - *On the Mac:* open the app, read the device lines, paste them. It tells us what the Mac plays through without anyone guessing, and whether the Scarlett's name has "Scarlett" in it.
+   - **Written Dec 12. Not yet run on the Mac:** `docs/MAC-APP.md`, "Phase 2, step 1".
+     - **What a page is told is worded in `engine/src/sound.rs`** (`sound::devices`): each device in a line, the choice in a sentence, and the same as lines for the record, each starting `sound out:`. The choice is `play::pick`'s, the rule `audio-probe play` uses.
+     - **`Listed`, the description of a device, moved from `output.rs` to `play.rs`,** so that code which runs on the NAS can be handed one. `output::list` fills it in as before.
+     - **The app's command is `sound_out`.** It calls `output::list` where waiting holds nothing up, and passes the answer along. It opens no device and changes no rate.
+     - **The page** shows a box `SOUND OUT` in the right column, open, with `[ ASK AGAIN ]`, and writes the lines into the record. It asks once when someone is signed in.
+     - **The rate "now"** is what the sound library gives as the device's own setting (`default_output_config`). Whether that is the rate Audio MIDI Setup shows is for the Mac run.
+     - **Tests:** 11 in `engine/tests/sound.rs`, from made-up lists: a Scarlett beside another default, no Scarlett, no default, no device, a list that could not be had, a device whose rate or offers can't be read, one that offers nothing, two Scarletts.
+     - **Deliberate breakages:** 28 of `sound.rs`, in a scratch copy. 27 were caught at once. One got through: the rate said for the default output could be another device's, because both devices in that test ran at 48,000 Hz. The test now has them at different rates, and all 28 are caught. The first try at this run proved nothing: its build output sat in a folder that can't run programs, so the unbroken code failed too. The run now stops when the unbroken code does not pass.
+     - **What no test reaches:** `output::list` itself, and the page. The app is type-checked for the Mac and `tools/check-pages.py` finds no slip.
 2. **The engine reads a song from the store.** A reader over `Desk` that a decoder can use: it reads forward and can jump, waits for a part that has not come, and reads a kept song from disk. It fetches nothing a second time, and it marks the song as the one asked for last, so fetching ahead goes on as now. Still no sound from the engine.
    - *Tested on the NAS:* the bytes are the file's bytes. A FLAC read this way decodes exact. A line that drops makes the reader wait, not fail. A song on disk is read with no line at all.
    - *On the Mac:* play a song as now (web player). The record gets one more line: what the engine read from the store, what the song is, and `decode exact`.
@@ -1126,7 +1135,7 @@ Each of these was seen happen, on a library file or on a file made to show it. E
 
 ### How the engine code was checked
 
-- **381 tests**, run on the NAS in the container. 221 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
+- **392 tests**, run on the NAS in the container. 221 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
 - **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails.
   - 30 for covers that move (Dec 12, `still.rs` and the client's cover call). 27 were caught at once. 2 got a test each and were caught then. The last changes nothing: it moves a limit by one byte, and the place it guards is always an even number of bytes in.
   - 161 before the sixth review: 100 in the decoding and `verify` code, 61 in the playing code and the new commands. 11 were not caught at first, and each got a new test. 158 were caught then. Of the other 3, 2 are in a backup guard that no test file can reach (below). The last one switches the Navidrome client off by default in `Cargo.toml`: no test can see that from inside, and `ping` would show it at once.
