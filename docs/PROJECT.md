@@ -730,7 +730,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 6. **The queue and the player bar, with sound through the web view.** Written Dec 12. The queue's rules are tested on the NAS. Joey ran the first version: "Spamming buttons breaks and causes freezing". Changed since: quick presses load only the song landed on, plays are reported to Navidrome, and the bar's song, artist and album go to them. Not yet run again: `docs/MAC-APP.md`, step 6.
 7. **The plain look, tidied.** Written Dec 12, with the player bar centred, keyboard shortcuts and media keys. What Phase 1 showed is written into `docs/PLAN.md`. Not yet run on the Mac: `docs/MAC-APP.md`, step 7.
 
-### Phase 2, as planned (written Dec 12; steps 1 to 3 are built and have run on the Mac, step 4 is built)
+### Phase 2, as planned (written Dec 12; steps 1 to 4 are built and have run on the Mac)
 
 The Rust engine plays the sound in the app, in place of the web view's own player. Joey read the steps and said "go ahead step 1" (Dec 12). He has not been asked about each of the others. Each step is small, is tested on the NAS, gets a commit of its own, and ends in something to run on the Mac.
 
@@ -817,7 +817,7 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
 4. **Pause, go on, and the time.** Play and Pause work on the engine. The bar's time and slider follow it: the engine says where it is, from the count of samples the device has taken. Space and the bar's keys go to the engine.
    - *Tested on the NAS:* a pause loses and repeats no sample and counts as no gap. The place said is the place of the sample going out.
    - *On the Mac:* pause and go on a few times. Watch the time against the song.
-   - **Written Dec 12. Not run on the Mac yet.** The steps are in `docs/MAC-APP.md`, "Phase 2, step 4".
+   - **Written Dec 12. Ran on the Mac the same day:** "all good on step 4." Nothing more was said, so whether a pause clicks was not named. The steps are in `docs/MAC-APP.md`, "Phase 2, step 4".
      - **A pause holds the queue to the device** (`Feed::hold`, `Feed::go_on` in `play.rs`). The device stays open and goes on asking. While the queue is held it is given silence, and nothing is counted: not a gap, and no sample leaves the queue. So the music goes on from the very next sample. The sound is cut between two samples with no fade, since a fade would change samples. Whether that clicks is for the Mac to say.
      - **A pause is not a stuck device.** The decoder waits to put more in the queue for as long as the pause lasts, and so does the wait for a song's end to play out. Without a pause, a device that takes nothing is given up after ten seconds, as before. `Deck::gives_up_after` sets that time, so the tests need not wait ten seconds: this is the part step 3 left untested.
      - **`Deck::pause` and `Deck::go_on`.** A song that is paused while it is still being opened starts paused. A new song always starts unpaused. A paused song is stopped like any other.

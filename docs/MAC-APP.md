@@ -573,3 +573,5 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 - Whether the time is in step with the sound. It counts what the device has taken, so it can be ahead by the device's own buffer: a few hundredths of a second.
 - Whether the Mac does anything to a device that is given silence for a long pause.
 
+**Ran on the Mac, Dec 12.** Joey: "all good on step 4." Nothing was pasted and nothing more was said. So: pause, going on, and the time in the bar work for him. He did not name a click at a pause, and was not asked again. Not said one by one: a long pause, the next song after a pause, Previous.
+
