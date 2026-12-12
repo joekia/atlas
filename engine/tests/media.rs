@@ -1,0 +1,252 @@
+//! What the app's pages ask for by address, against a pretend Navidrome on this machine: covers, and a song's
+//! sound in the parts a player asks for.
+
+// The Navidrome client is left out of one build: see the `navidrome` feature in Cargo.toml.
+#![cfg(feature = "navidrome")]
+
+mod common;
+
+use audio_probe::media::{self, Answer, PART};
+use audio_probe::subsonic::Server;
+use common::*;
+use md5::{Digest, Md5};
+
+const USER: &str = "joey";
+const PASSWORD: &str = "open-sesame-42";
+
+fn sign_in(navidrome: &FakeNavidrome) -> Server {
+    Server::new(&navidrome.base, USER, PASSWORD).unwrap()
+}
+
+/// A pretend Navidrome that holds one song and one cover, and sends a part of the song when asked for one.
+fn with_a_song(song: Vec<u8>) -> FakeNavidrome {
+    FakeNavidrome::start(move |call| match call.path.as_str() {
+        "/rest/stream" => Reply::file(call, "audio/flac", &song),
+        "/rest/getCoverArt" => Reply::page(200, "image/jpeg", b"a picture"),
+        _ => Reply::refused(70, "not found"),
+    })
+}
+
+fn text(answer: &Answer) -> &str {
+    std::str::from_utf8(&answer.body).unwrap()
+}
+
+/// Three and a bit parts' worth of bytes that are nowhere the same twice in a row.
+fn a_song() -> Vec<u8> {
+    noise(PART as usize * 3 + 12_345, 21)
+}
+
+#[test]
+fn a_player_gets_the_part_it_asks_for_and_is_told_which_it_is() {
+    let song = a_song();
+    let navidrome = with_a_song(song.clone());
+    let server = sign_in(&navidrome);
+    let total = song.len();
+
+    // "The first two bytes": how a player starts.
+    let answer = media::answer(&server, "/song/song-1", Some("bytes=0-1"));
+    assert_eq!((answer.status, answer.body.as_slice()), (206, &song[..2]));
+    assert_eq!(answer.header("Content-Range"), Some(format!("bytes 0-1/{total}").as_str()));
+    assert_eq!(answer.header("Content-Length"), Some("2"));
+    assert_eq!(answer.header("Content-Type"), Some("audio/flac"));
+    assert_eq!(answer.header("Accept-Ranges"), Some("bytes"));
+
+    // A part from the middle.
+    let answer = media::answer(&server, "/song/song-1", Some("bytes=1000-1999"));
+    assert_eq!(answer.status, 206);
+    assert!(answer.body == song[1000..2000]);
+    assert_eq!(answer.header("Content-Range"), Some(format!("bytes 1000-1999/{total}").as_str()));
+
+    // What Navidrome was asked: the raw file, and exactly that part.
+    let calls = navidrome.calls();
+    assert_eq!(calls.len(), 2);
+    for (call, range) in calls.iter().zip(["bytes=0-1", "bytes=1000-1999"]) {
+        assert_eq!((call.path.as_str(), call.param("id"), call.param("format")), ("/rest/stream", Some("song-1"), Some("raw")));
+        assert_eq!(call.header("range"), Some(range));
+    }
+}
+
+#[test]
+fn no_answer_holds_more_than_one_megabyte_however_much_is_asked_for() {
+    let song = a_song();
+    let navidrome = with_a_song(song.clone());
+    let server = sign_in(&navidrome);
+    let total = song.len();
+    for range in ["bytes=0-", format!("bytes=0-{}", total - 1).as_str(), "bytes=0-99999999999"] {
+        let answer = media::answer(&server, "/song/song-1", Some(range));
+        assert_eq!(answer.status, 206, "{range}");
+        assert_eq!(answer.body.len() as u64, PART, "{range}");
+        assert!(answer.body == song[..PART as usize], "{range}");
+        assert_eq!(answer.header("Content-Range"), Some(format!("bytes 0-{}/{total}", PART - 1).as_str()), "{range}");
+    }
+    // Navidrome was asked for that megabyte and no more.
+    assert!(navidrome.calls().iter().all(|call| call.header("range") == Some(format!("bytes=0-{}", PART - 1).as_str())));
+    // The end of the file: what is left, which is less.
+    let answer = media::answer(&server, "/song/song-1", Some(format!("bytes={}-", PART * 3).as_str()));
+    assert_eq!((answer.status, answer.body.len()), (206, 12_345));
+    assert_eq!(answer.header("Content-Range"), Some(format!("bytes {}-{}/{total}", PART * 3, total - 1).as_str()));
+}
+
+/// The way a player takes a song: ask from where the last answer ended, until the file's length is reached.
+#[test]
+fn a_song_taken_part_by_part_is_the_file_byte_for_byte() {
+    let song = a_song();
+    let navidrome = with_a_song(song.clone());
+    let server = sign_in(&navidrome);
+    let (mut got, mut asked) = (Vec::new(), 0);
+    while got.len() < song.len() {
+        let answer = media::answer(&server, "/song/song-1", Some(format!("bytes={}-", got.len()).as_str()));
+        assert_eq!(answer.status, 206);
+        assert_eq!(answer.header("Content-Range"), Some(format!("bytes {}-{}/{}", got.len(), got.len() + answer.body.len() - 1, song.len()).as_str()));
+        got.extend_from_slice(&answer.body);
+        asked += 1;
+        assert!(asked <= 4, "four answers hold this song");
+    }
+    assert_eq!(asked, 4);
+    assert_eq!(Md5::digest(&got), Md5::digest(&song));
+}
+
+#[test]
+fn the_last_bytes_of_a_song_can_be_asked_for() {
+    let song = a_song();
+    let navidrome = with_a_song(song.clone());
+    let server = sign_in(&navidrome);
+    let total = song.len();
+    let answer = media::answer(&server, "/song/song-1", Some("bytes=-500"));
+    assert_eq!(answer.status, 206);
+    assert!(answer.body == song[total - 500..]);
+    assert_eq!(answer.header("Content-Range"), Some(format!("bytes {}-{}/{total}", total - 500, total - 1).as_str()));
+    // More than the file holds: from its start, and a megabyte at most.
+    let answer = media::answer(&server, "/song/song-1", Some("bytes=-99999999999"));
+    assert_eq!((answer.status, answer.body.len() as u64), (206, PART));
+    assert_eq!(answer.header("Content-Range"), Some(format!("bytes 0-{}/{total}", PART - 1).as_str()));
+}
+
+#[test]
+fn a_part_the_song_does_not_have_is_refused_as_such() {
+    let song = noise(5_000, 4);
+    let navidrome = with_a_song(song.clone());
+    let server = sign_in(&navidrome);
+    // Past the end: Navidrome is asked, and says so.
+    let answer = media::answer(&server, "/song/song-1", Some("bytes=5000-"));
+    assert_eq!((answer.status, text(&answer)), (416, "The song has no such part."));
+    assert_eq!(answer.header("Content-Range"), Some("bytes */*"));
+    assert_eq!(navidrome.calls().len(), 1);
+    // Not a part at all: refused here, and Navidrome is not asked.
+    for wrong in ["bytes=5-2", "items=0-1", "bytes=0-1,5-6", "bytes=abc", "nonsense"] {
+        let answer = media::answer(&server, "/song/song-1", Some(wrong));
+        assert_eq!(answer.status, 416, "{wrong}");
+    }
+    assert_eq!(navidrome.calls().len(), 1);
+}
+
+#[test]
+fn a_caller_that_asks_for_no_part_gets_the_whole_song() {
+    let song = noise(70_000, 5);
+    let navidrome = with_a_song(song.clone());
+    let answer = media::answer(&sign_in(&navidrome), "/song/song-1", None);
+    assert_eq!(answer.status, 200);
+    assert!(answer.body == song);
+    assert_eq!(answer.header("Content-Length"), Some("70000"));
+    assert_eq!(answer.header("Content-Range"), None);
+    assert_eq!(navidrome.calls()[0].header("range"), None);
+}
+
+#[test]
+fn a_whole_song_cut_off_on_the_way_is_not_handed_on_as_whole() {
+    let song = noise(70_000, 5);
+    let navidrome = FakeNavidrome::start(move |_| Reply::audio_cut_off("audio/flac", &song, 30_000));
+    let answer = media::answer(&sign_in(&navidrome), "/song/song-1", None);
+    assert_eq!((answer.status, text(&answer)), (502, "The connection to Navidrome dropped before the whole song arrived."));
+}
+
+#[test]
+fn a_cover_comes_whole_and_at_the_size_asked_for() {
+    let navidrome = with_a_song(Vec::new());
+    let server = sign_in(&navidrome);
+    let answer = media::answer(&server, "/cover/al-2Zn8mPq0_66f1a2b3", None);
+    assert_eq!((answer.status, answer.body.as_slice()), (200, &b"a picture"[..]));
+    assert_eq!(answer.header("Content-Type"), Some("image/jpeg"));
+    assert_eq!(answer.header("Content-Length"), Some("9"));
+    let answer = media::answer(&server, "/cover/al-2Zn8mPq0_66f1a2b3/300", Some("bytes=0-1"));
+    assert_eq!((answer.status, answer.body.len()), (200, 9), "a cover is sent whole, whatever part is asked for");
+    let calls = navidrome.calls();
+    assert_eq!(calls.len(), 2);
+    assert!(calls.iter().all(|call| call.path == "/rest/getCoverArt" && call.param("id") == Some("al-2Zn8mPq0_66f1a2b3")));
+    assert_eq!((calls[0].param("size"), calls[1].param("size")), (None, Some("300")));
+}
+
+#[test]
+fn an_address_that_names_nothing_is_refused_and_navidrome_is_not_asked() {
+    let navidrome = with_a_song(noise(100, 1));
+    let server = sign_in(&navidrome);
+    for (path, status) in [
+        ("/", 404),
+        ("", 404),
+        ("/song", 400),
+        ("/song/", 400),
+        ("/cover/", 400),
+        ("/album/abc", 404),
+        ("/rest/ping", 404),
+        ("/song/abc/extra", 404),
+        ("/cover/abc/300/more", 404),
+        ("/cover/abc/0", 400),
+        ("/cover/abc/big", 400),
+        ("/cover/abc/99999", 400),
+        // Marks that could change the meaning of a call to Navidrome.
+        ("/song/a&u=someone", 400),
+        ("/song/a%2Fb", 400),
+        ("/song/a b", 400),
+        ("/song/a/../b", 404),
+    ] {
+        let answer = media::answer(&server, path, Some("bytes=0-1"));
+        assert_eq!(answer.status, status, "{path}");
+        assert!(text(&answer).ends_with('.'), "{path}: {}", text(&answer));
+    }
+    assert!(navidrome.calls().is_empty());
+}
+
+#[test]
+fn what_navidrome_refuses_is_said_in_a_sentence_with_a_status_to_match() {
+    for (code, status, sentence) in [
+        (70, 404, "Navidrome has nothing with that id."),
+        (40, 401, "Navidrome refused the sign-in. Check ND_USER and ND_PASS."),
+        (50, 502, "Navidrome said no: not allowed (code 50)."),
+    ] {
+        let navidrome = FakeNavidrome::start(move |_| Reply::refused(code, "not allowed"));
+        let server = sign_in(&navidrome);
+        for (path, range) in [("/song/song-1", Some("bytes=0-1")), ("/song/song-1", Some("bytes=-5")), ("/song/song-1", None), ("/cover/c-1", None)] {
+            let answer = media::answer(&server, path, range);
+            assert_eq!((answer.status, text(&answer)), (status, sentence), "{path} {range:?}");
+            assert_eq!(answer.header("Content-Type"), Some("text/plain; charset=utf-8"));
+        }
+    }
+}
+
+#[test]
+fn a_navidrome_that_is_not_there_or_breaks_is_a_failure_that_names_no_secret() {
+    // Nothing listens at this address: the port was free a moment ago, and has been let go of.
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let server = Server::new(&format!("http://127.0.0.1:{port}"), USER, PASSWORD).unwrap();
+    for (path, range) in [("/song/song-1", Some("bytes=0-1")), ("/song/song-1", None), ("/cover/c-1", None)] {
+        let answer = media::answer(&server, path, range);
+        assert_eq!(answer.status, 502, "{path}");
+        assert!(text(&answer).starts_with("Couldn't reach Navidrome: "), "{}", text(&answer));
+        assert!(!text(&answer).contains(PASSWORD) && !text(&answer).contains(&port.to_string()));
+    }
+    // A server that answers with an error page.
+    let navidrome = FakeNavidrome::start(|_| Reply::page(500, "text/html", b"<h1>oops</h1>"));
+    let server = sign_in(&navidrome);
+    for (path, range) in [("/song/song-1", Some("bytes=0-1")), ("/song/song-1", None), ("/cover/c-1", None)] {
+        let answer = media::answer(&server, path, range);
+        assert_eq!((answer.status, text(&answer)), (502, "Navidrome's address answered with HTTP 500."), "{path}");
+        for call in navidrome.calls() {
+            for key in ["t", "s"] {
+                assert!(!text(&answer).contains(call.param(key).unwrap()));
+            }
+        }
+    }
+}

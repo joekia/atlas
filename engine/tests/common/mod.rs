@@ -304,11 +304,13 @@ pub struct Reply {
     /// The length to announce when it is not the body's own. Announcing more than is sent, then closing, is what
     /// a dropped connection looks like to the caller.
     pub announced_length: Option<usize>,
+    /// Which part of a file this is, such as "bytes 100-299/5000", when it is a part.
+    pub content_range: Option<String>,
 }
 
 impl Reply {
     pub fn page(status: u16, content_type: &'static str, body: &[u8]) -> Reply {
-        Reply { status, content_type, body: body.to_vec(), location: None, announced_length: None }
+        Reply { status, content_type, body: body.to_vec(), location: None, announced_length: None, content_range: None }
     }
 
     pub fn json(body: &str) -> Reply {
@@ -329,16 +331,32 @@ impl Reply {
     }
 
     pub fn audio(content_type: &'static str, body: Vec<u8>) -> Reply {
-        Reply { status: 200, content_type, body, location: None, announced_length: None }
+        Reply { status: 200, content_type, body, location: None, announced_length: None, content_range: None }
     }
 
     /// Audio that stops after `sent` bytes although the whole length was announced: a dropped connection.
     pub fn audio_cut_off(content_type: &'static str, body: &[u8], sent: usize) -> Reply {
-        Reply { status: 200, content_type, body: body[..sent].to_vec(), location: None, announced_length: Some(body.len()) }
+        Reply { status: 200, content_type, body: body[..sent].to_vec(), location: None, announced_length: Some(body.len()), content_range: None }
+    }
+
+    /// A file, the way a real server sends one: the part the call asks for when it asks for a part ("Range:
+    /// bytes=100-299", or "bytes=100-"), and the whole of it when it does not. A part that starts past the
+    /// file's end is refused with 416.
+    pub fn file(call: &Call, content_type: &'static str, body: &[u8]) -> Reply {
+        let Some((from, to)) = call.range() else { return Reply::audio(content_type, body.to_vec()) };
+        if from >= body.len() as u64 {
+            let mut reply = Reply::page(416, "text/plain", b"");
+            reply.content_range = Some(format!("bytes */{}", body.len()));
+            return reply;
+        }
+        let to = to.unwrap_or(u64::MAX).min(body.len() as u64 - 1);
+        let mut reply = Reply::page(206, content_type, &body[from as usize..=to as usize]);
+        reply.content_range = Some(format!("bytes {from}-{to}/{}", body.len()));
+        reply
     }
 
     pub fn redirect(status: u16, location: String) -> Reply {
-        Reply { status, content_type: "text/plain", body: Vec::new(), location: Some(location), announced_length: None }
+        Reply { status, content_type: "text/plain", body: Vec::new(), location: Some(location), announced_length: None, content_range: None }
     }
 }
 
@@ -360,6 +378,20 @@ pub struct Call {
 impl Call {
     pub fn param(&self, key: &str) -> Option<&str> {
         self.query.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+    }
+
+    /// The value of a header, such as "range".
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.trim().eq_ignore_ascii_case(name).then(|| value.trim())
+        })
+    }
+
+    /// The part of a file the call asks for: its first byte, and its last when one is named.
+    pub fn range(&self) -> Option<(u64, Option<u64>)> {
+        let (from, to) = self.header("range")?.strip_prefix("bytes=")?.split_once('-')?;
+        Some((from.parse().ok()?, if to.is_empty() { None } else { Some(to.parse().ok()?) }))
     }
 }
 
@@ -421,6 +453,10 @@ fn serve(stream: TcpStream, answer: &impl Fn(&Call) -> Reply, seen: &Mutex<Vec<C
     let reply = answer(&call);
     let mut stream = stream;
     let location = reply.location.map(|to| format!("Location: {to}\r\n")).unwrap_or_default();
+    let location = match reply.content_range {
+        Some(range) => format!("{location}Content-Range: {range}\r\n"),
+        None => location,
+    };
     write!(
         stream,
         "HTTP/1.1 {} X\r\nContent-Type: {}\r\nContent-Length: {}\r\n{location}Connection: close\r\n\r\n",

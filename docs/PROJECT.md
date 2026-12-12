@@ -554,6 +554,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 - **It can type-check the app for the Mac:** `tools/nas-check-app.sh`. That checks the Rust code against Tauri 2.13.0 and Apple's interfaces, and checks `tauri.conf.json`, the capabilities and the icons, since Tauri reads them while compiling. Tried with a mistake planted in the Rust code and one in `tauri.conf.json`: both were caught.
 - **How:** one of Tauri's libraries compiles a little Objective-C for the Mac. The NAS has no compiler for that. A type-check never reads the result, so `tools/stub/cc` and `tools/stub/ar` stand in and make empty files.
 - **It can't build, run or show the app.** No window has been seen on the NAS. It has no JavaScript engine either (no Node), so nothing runs the pages' scripts there. What a page looks like and whether its script works is seen on the Mac only.
+- **It can look for slips in the pages:** `tools/check-pages.py`. Brackets and quotes that do not pair up, an id or a command that does not exist, a file that is not there, anything the content security policy would block. Tried with four slips planted: all four caught. It is a rough check and no more.
 - **Windows is not checked.** Tauri's build for Windows wants Microsoft's resource compiler or `llvm-rc`, and the container has neither.
 
 **Choices made to get going, each easy to change now and harder later.** For Joey to confirm:
@@ -569,10 +570,30 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 - A content security policy is set in `tauri.conf.json`: pages may load only the app's own files, and may talk only to the Rust side. No inline scripts and no `style=` attributes: both are blocked by it.
 - Pages reach Rust through `window.__TAURI__.core.invoke`. There is no bundler.
 
+**How a cover and a song reach the page (step 2).** Section 7 left this open. What is built:
+
+- **The page gets an address only the app understands:** `media://localhost/cover/<id>/<size>` in a picture, `media://localhost/song/<id>` in a player. (Windows spells it `http://media.localhost/...`. The page picks the spelling from what `about` says the system is.) No sign-in is in it, and the content security policy lets pictures and players load from there and nowhere else outside the app.
+- **Tauri hands each such request to Rust** (`register_asynchronous_uri_scheme_protocol`, in `app/src/main.rs`). Rust answers on a thread of its own, since the answer waits on Navidrome.
+- **What is answered is decided in the engine, `engine/src/media.rs`,** which knows nothing of Tauri and is tested on the NAS against the pretend Navidrome. It checks the id (letters, digits and `-_.~` only, so nothing in an address can change the call made to Navidrome), asks Navidrome, and turns a failure into a status and a plain sentence.
+- **A song goes out in parts.** A player asks for "bytes 0 to 1", then "from byte 0 on", and from somewhere else when the listener jumps. Each answer holds 1 MB at most, however much was asked for, and says which bytes it holds. The player asks for what follows. Tauri's own file protocol does the same (read in its source, `protocol/asset.rs`: `MAX_LEN`). So a song starts before all of it has arrived, a jump is one small call, and no answer is ever big. This matters because Tauri hands a whole answer over in one piece: it cannot stream one.
+- **Each part is asked of Navidrome as a part:** `stream?id=…&format=raw` with a `Range` header (new in the client: `Server::stream_part`). Whether the real Navidrome honours `Range` on `format=raw` is **not yet checked**: the first run on the Mac shows it. If it sends the whole song instead, a part from the start still works and a jump fails with a sentence that says so.
+- **A cover goes out whole,** scaled by Navidrome to the size the page names (`getCoverArt`, new in the client: `Server::cover`).
+
+**Not known until it runs on the Mac:** whether the Mac's web view lets a player (an `<audio>` element) load from an app's own address at all, and whether it jumps. Pictures from such addresses are routine. If the player can't, the sound gets another way in: a small server inside the app on `127.0.0.1` with a secret in the address. The engine side stays as it is either way.
+
+**The test screen.** A box under the first one: paste a song id, press `[ LOAD ]`. It shows the cover, the title, Navidrome's word on the format, the Mac's plain player, two buttons that jump, and a record of what the picture and the player reported. It reads the sign-in from `ND_URL`, `ND_USER` and `ND_PASS`, as the audio test does. It goes when browsing is built.
+
+**Left as it is in step 2.**
+
+- **Navidrome sees the app as `audio-probe`,** the audio test's name. The app gets its own name in Navidrome's Players list when the app's name is settled (step 3).
+- **Nothing is kept.** Every part is fetched from Navidrome when asked for, and a cover is kept only as long as the web view keeps it (the answer allows an hour).
+- **No play is reported or counted.** `reportPlayback` and scrobbling come with the player (step 6).
+- **Any page in the app can ask for any cover or song.** The app shows only its own pages.
+
 **The steps.**
 
-1. **An app that opens.** Written Dec 11, type-checked on the NAS. **Not yet run on the Mac:** `docs/MAC-APP.md`.
-2. How covers and sound reach the page, tried in the real window (section 7, "not settled").
+1. **An app that opens. Done Dec 11.** It ran on Joey's Mac: the window opened, and the page got its answer from the Rust side every time he asked (26 times). So Tauri builds there, the content security policy lets the page talk to Rust, and commands work. He did not say whether the fonts and layout looked as described.
+2. **How covers and sound reach the page.** Written Dec 11, tested on the NAS as far as that goes. **Not yet run on the Mac:** `docs/MAC-APP.md`, step 2. How it works is below.
 3. Sign in to Navidrome, with the password in the keychain.
 4. Browse: artists, albums, an album's songs.
 5. Search.
@@ -594,6 +615,8 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 So the front end asks Rust for things (Tauri commands), and Rust talks to the servers. This was already the plan ("a Rust backend that talks to Navidrome, Atlas and slskd"); the review found it is also the only way that works.
 
 ### How pictures and sound reach the page (not settled)
+
+**Built on Dec 11 for Navidrome's covers and songs: section 6, "How a cover and a song reach the page".** What follows is the question as the review left it.
 
 The rule above is about API calls. Covers and audio are different: the page needs an address to put in an `<img>` or an audio element.
 
@@ -892,7 +915,7 @@ Each of these was seen happen, on a library file or on a file made to show it. E
 
 ### How the engine code was checked
 
-- **236 tests**, run on the NAS in the container. 199 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
+- **257 tests**, run on the NAS in the container. 199 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
 - **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails.
   - 161 before the sixth review: 100 in the decoding and `verify` code, 61 in the playing code and the new commands. 11 were not caught at first, and each got a new test. 158 were caught then. Of the other 3, 2 are in a backup guard that no test file can reach (below). The last one switches the Navidrome client off by default in `Cargo.toml`: no test can see that from inside, and `ping` would show it at once.
   - 30 more after the sixth review, on the lines its fixes changed and on the breakages its test reviewer had found the tests let through. 28 were caught at once. The other 2 each got a test, and all 30 are caught now.
@@ -900,6 +923,7 @@ Each of these was seen happen, on a library file or on a file made to show it. E
   - 26 more on the code that says where a gap fell and why (below, "The first runs on the Mac"). 24 were caught at once. The other 2 each got a test, and all 26 are caught now.
   - 25 more on reading ahead. 22 were caught at once. One got a test and is caught now. The last two swapped which of `verify` and `play` reads ahead. Nothing could catch them while that choice sat in the Mac's half of `main.rs`. The opening of a thing for `play` has since moved into code that runs on the NAS too, with tests for a file and for a pretend Navidrome, and both are caught now.
   - 18 more on opening the next song early. All 18 are caught.
+  - 27 more on what Phase 1 added to the engine: covers and parts of a song from Navidrome, and the answers to the app's pages (section 6). 25 were caught at once and one got a test. The last is in a backup check that can't be reached: a whole song that arrives shorter than announced. The HTTP library already fails that read, and the check behind it is kept in case it ever does not.
 - **A fault in the breakage test itself, found and fixed Dec 11.** The tool that runs the breakages did not always rebuild a file after putting it back. So a breakage in `main.rs` could be tested on top of the breakage before it, and count as caught when it was not. Every breakage is now built from scratch, and all of them were run again that way. Two of the 100 that this file listed as caught were not: a matching checksum was taken as proof when a block was out of place, and the "end of the file is damaged" note could show for a file with more frames than it says. Both are in what `verify` decides, and both have a test now. An earlier line here said 57 breakages on the first code were all caught. That count came from the same tool, and that code has since changed, so it can't be run again and is not repeated.
 - **Five reviews** by separate reviewers who had not seen the code before. The first four: secrets and the Navidrome calls; the tool's words and the NAS tooling; exactness of the decode; the tests themselves. 42 findings. The fifth, on the code after those fixes: the end-of-audio code, what `verify` says, and this file. Each of its three reviewers was followed by a second one whose job was to disprove the findings. 28 findings.
 - **What the fifth review found.** The worst: the end of the audio was taken to be the last place where the last block's check came out right. With a damaged last block and other bytes after it, some place often fits by chance. The block was then cut to fit and its wrong samples passed as good. No library file was in that state. That is why a block is now read to its true end, and trusted only when its check is right at exactly that byte. The same reading fixed three more: bytes riding along on a block were counted as audio; a tag in front of a file switched the guards off; a cut-off copy of the last block after the audio turned a good file into a damaged one.
@@ -1066,7 +1090,7 @@ In order:
 
 1. **Done Dec 10.** Joey chose a Docker container for Rust on the NAS (section 9).
 2. **Done Dec 11.** `engine/` has `subsonic.rs`, `source.rs`, `bounds.rs`, `decode.rs`, `verify` and `ping`. `tools/nas-cargo.sh test` passes. Five reviews were run on it. What they found is fixed, or is listed under "Left as it is" above. `verify` was run on every FLAC file in the library.
-3. **Done Dec 11.** The output code (rung 1, cpal 0.18.2), `devices` and `play`, with the Navidrome client behind a switch. Four reviewers then read it, and what they found is fixed (the sixth review, above). 236 tests pass on the NAS, and the Mac and Windows code type-checks there.
+3. **Done Dec 11.** The output code (rung 1, cpal 0.18.2), `devices` and `play`, with the Navidrome client behind a switch. Four reviewers then read it, and what they found is fixed (the sixth review, above). 257 tests pass on the NAS (with Phase 1's additions), and the Mac and Windows code type-checks there.
 4. **Under way, on the Mac: `docs/MAC-TEST.md`.** Joey's Mac is an M5 on macOS 27.3 RC1. On Dec 11 he started the steps with AirPods Max on USB-C, not the Scarlett: that can show the build, `verify`, `ping`, and sound at 48 kHz, but not a change of rate. The first runs made sound. Songs played from the music share cut out now and then, and from the Mac's own disk they did not ("The first runs on the Mac", above). `play` now reads ahead, and a run from the share then had no gaps while the share stalled for 7.5 and 15.2 seconds. `ping` signed in to the real Navidrome, `verify` showed it sends a file untouched, and two songs played from its streams, with one gap where they met. `play` now opens the next song 20 seconds early, and the same two songs then played with no gap. Still to do on the Mac: `cargo test`, and everything that needs the Scarlett (a change of rate above all). The steps: get the code from the `documents` share, `cargo test`, `devices`, `verify`, `ping`, and the listening test. Expect the first run to turn up things to fix: rung 2 (our own CoreAudio code) is the answer only if cpal's way can't be made to work.
 5. Write what worked into `docs/PLAN.md`, then Phase 1.
 

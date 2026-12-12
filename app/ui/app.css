@@ -1,12 +1,31 @@
 /* The app's own layout. Colours, sizes and fonts come from tokens.css, components from components.css. */
 html, body { margin: 0; height: 100%; background: var(--ground); }
 body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; -webkit-user-select: none; }
+[hidden] { display: none !important; }
 
 .display-xl { font-family: var(--font-display); font-size: 96px; line-height: 0.92; font-weight: 700; text-transform: uppercase; margin: 0; }
+.title { font-size: 18px; line-height: 24px; font-weight: 500; margin: 0; }
 .body { font-size: 14px; line-height: 20px; margin: 0; }
+.small { font-size: 12px; line-height: 16px; color: var(--ink-muted); margin: 0; }
+.ma-label, .ma-data { margin: 0; }
 
-/* The first screen: the app's name, and a line that says whether the page and the Rust side can talk. */
+/* The first screens: the app's name, and boxes that each try one thing. */
 .hello { box-sizing: border-box; min-height: 100%; padding: var(--space-12) var(--space-8) var(--space-8); display: flex; flex-direction: column; gap: var(--space-6); }
-.hello .frame { border: 1px solid var(--line); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); max-width: 640px; }
-.hello .frame .ma-btn { align-self: flex-start; }
-.hello .is-wrong { color: var(--signal); }
+.frame { border: 1px solid var(--line); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); max-width: 760px; }
+.frame > .ma-btn { align-self: flex-start; }
+.is-wrong { color: var(--signal); }
+.line { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin: 0; }
+
+/* A one-line text field: square, ruled, mono, like the bracket button beside it. */
+.field { flex: 1; min-width: 240px; font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--ink); background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--radius-0); padding: var(--space-2) var(--space-3); user-select: text; -webkit-user-select: text; }
+.field::placeholder { color: var(--ink-faint); }
+.field:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+
+/* One song: its cover in a square, what it is beside it. */
+.song { display: grid; grid-template-columns: 200px 1fr; gap: var(--space-4); align-items: start; }
+.song .cover { width: 200px; height: 200px; object-fit: cover; background: var(--surface-2); display: block; }
+.song .about { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.song audio { width: 100%; margin-top: var(--space-2); }
+
+/* A record of what happened, to copy out. */
+.log { min-height: 64px; max-height: 220px; overflow: auto; white-space: pre-wrap; color: var(--ink-muted); background: var(--surface-1); border: 1px solid var(--line); padding: var(--space-2) var(--space-3); user-select: text; -webkit-user-select: text; cursor: text; }

@@ -21,6 +21,10 @@ const CLIENT_NAME: &str = "audio-probe";
 const MAX_ANSWER_BYTES: u64 = 4 * 1024 * 1024;
 /// The longest value a call may carry, such as a song id. Real ids are about 22 characters.
 const MAX_PARAM_BYTES: usize = 512;
+/// The most a picture may weigh: 32 MB. A cover is a few hundred thousand bytes.
+const MAX_PICTURE_BYTES: u64 = 32 * 1024 * 1024;
+/// The biggest part of a song that can be asked for in one go: 8 MB.
+pub const MAX_PART_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Why a call to Navidrome failed. The text never holds the password, the token or the address called.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +77,11 @@ pub struct Song {
     pub id: String,
     pub title: String,
     pub artist: String,
+    pub album: Option<String>,
+    /// What to ask `cover` for to get this song's picture.
+    pub cover_art: Option<String>,
+    /// How long the song plays, in whole seconds.
+    pub duration: Option<u64>,
     /// The file's extension: "flac", "mp3".
     pub suffix: Option<String>,
     /// The file's size on the server, in bytes.
@@ -82,12 +91,47 @@ pub struct Song {
     pub channel_count: Option<u32>,
 }
 
+impl Song {
+    /// What kind of file Navidrome says the song is, as far as it says: "FLAC 24/48", "MP3 44.1", "FLAC".
+    /// Empty when it says nothing. This is Navidrome's word, read from its database, not the file's own.
+    pub fn readout(&self) -> String {
+        let kind = self.suffix.as_deref().unwrap_or("").to_uppercase();
+        let rate = self.sampling_rate.map(crate::decode::khz);
+        let numbers = match (self.bit_depth.filter(|bits| *bits > 0), rate) {
+            (Some(bits), Some(rate)) => format!("{bits}/{rate}"),
+            (None, Some(rate)) => rate,
+            (Some(bits), None) => format!("{bits} bit"),
+            (None, None) => String::new(),
+        };
+        [kind, numbers].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
+    }
+}
+
 /// A song's bytes on their way from Navidrome.
 pub struct Stream {
     pub reader: Box<dyn Read + Send>,
     pub content_type: Option<String>,
     /// The length the server announced, when it did.
     pub length: Option<u64>,
+}
+
+/// A picture from Navidrome: a cover.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub bytes: Vec<u8>,
+    /// "image/jpeg" and the like, when the server says.
+    pub content_type: Option<String>,
+}
+
+/// Part of a song's file, as it is on the server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Part {
+    pub bytes: Vec<u8>,
+    /// Where in the file the first of these bytes sits.
+    pub from: u64,
+    /// The whole file's length, when the server says.
+    pub total: Option<u64>,
+    pub content_type: Option<String>,
 }
 
 /// One Navidrome server and the account to use on it.
@@ -174,6 +218,9 @@ impl Server {
             id: text(song, "id").unwrap_or_else(|| id.to_string()),
             title: text(song, "title").unwrap_or_default(),
             artist: text(song, "artist").unwrap_or_default(),
+            album: text(song, "album"),
+            cover_art: text(song, "coverArt"),
+            duration: number("duration"),
             suffix: text(song, "suffix").map(|suffix| suffix.to_lowercase()),
             size: number("size"),
             bit_depth: number("bitDepth").and_then(|n| u32::try_from(n).ok()),
@@ -184,28 +231,74 @@ impl Server {
 
     /// Starts streaming a song's file as it is on the server: `format=raw` asks for no transcoding.
     pub fn stream(&self, id: &str) -> Result<Stream, SubsonicError> {
-        let mut response = self.call("stream", &[("id", id), ("format", "raw")])?;
-        let content_type = header(&response, "content-type");
-        // A refused stream comes back as an API answer where the audio should be.
-        let kind = content_type.as_deref().unwrap_or("").to_ascii_lowercase();
-        if kind.starts_with("application/json") || kind.starts_with("text/xml") || kind.starts_with("application/xml") {
-            let body = read_text(&mut response)?;
-            return match unwrap_answer(&body) {
-                Err(refused) => Err(refused),
-                Ok(_) => Err(SubsonicError::BadAnswer("it sent no audio".into())),
-            };
-        }
+        let mut response = self.call("stream", &[("id", id), ("format", "raw")], None)?;
+        let content_type = not_a_refusal(&mut response, "it sent no audio")?;
         let length = header(&response, "content-length").and_then(|value| value.parse().ok());
         Ok(Stream { reader: Box::new(response.into_body().into_reader()), content_type, length })
     }
 
+    /// Fetches the bytes `from` to `to` of a song's file, both counted from 0 and both included. The file is
+    /// as it is on the server, as with `stream`. Fewer bytes come back when the file ends before `to`.
+    ///
+    /// This is what lets a player start a song before all of it has arrived, and jump about in it.
+    pub fn stream_part(&self, id: &str, from: u64, to: u64) -> Result<Part, SubsonicError> {
+        if to < from || to - from >= MAX_PART_BYTES {
+            return Err(SubsonicError::Setup("that is not a part of a song that can be asked for in one go".into()));
+        }
+        let mut response = self.call("stream", &[("id", id), ("format", "raw")], Some((from, to)))?;
+        let content_type = not_a_refusal(&mut response, "it sent no audio")?;
+        let wanted = to - from + 1;
+        let (total, expected) = if response.status().as_u16() == 206 {
+            let said = header(&response, "content-range").and_then(|value| content_range(&value));
+            let Some((first, last, total)) = said else {
+                return Err(SubsonicError::BadAnswer("it sent part of the song without saying which part".into()));
+            };
+            if first != from || last > to {
+                return Err(SubsonicError::BadAnswer("it sent another part of the song than the one asked for".into()));
+            }
+            (total, last - first + 1)
+        } else if from == 0 {
+            // The whole song from its start, where a part was asked for: the start of it is the part.
+            let total: Option<u64> = header(&response, "content-length").and_then(|value| value.parse().ok());
+            (total, total.map_or(wanted, |total| total.min(wanted)))
+        } else {
+            return Err(SubsonicError::BadAnswer("it sent the whole song where a part of it was asked for".into()));
+        };
+        let mut bytes = Vec::new();
+        let read = response.into_body().into_reader().take(wanted).read_to_end(&mut bytes);
+        if read.is_err() || bytes.len() as u64 != expected {
+            return Err(SubsonicError::Unreachable("the connection dropped before the whole part arrived".into()));
+        }
+        Ok(Part { bytes, from, total, content_type })
+    }
+
+    /// Fetches a cover. `id` is what a song or an album names as its `coverArt`. `size` is the most the picture's
+    /// longer side may measure, in pixels: Navidrome scales it down to that. None is the picture as it is.
+    pub fn cover(&self, id: &str, size: Option<u32>) -> Result<Picture, SubsonicError> {
+        let size = size.map(|size| size.to_string());
+        let mut params = vec![("id", id)];
+        if let Some(size) = size.as_deref() {
+            params.push(("size", size));
+        }
+        let mut response = self.call("getCoverArt", &params, None)?;
+        let content_type = not_a_refusal(&mut response, "it sent no picture")?;
+        let bytes = response
+            .body_mut()
+            .with_config()
+            .limit(MAX_PICTURE_BYTES)
+            .read_to_vec()
+            .map_err(|_| SubsonicError::BadAnswer("the picture could not be read, or is far too big".into()))?;
+        Ok(Picture { bytes, content_type })
+    }
+
     fn call_json(&self, method: &str, params: &[(&str, &str)]) -> Result<Value, SubsonicError> {
-        let mut response = self.call(method, params)?;
+        let mut response = self.call(method, params, None)?;
         let body = read_text(&mut response)?;
         unwrap_answer(&body)
     }
 
-    fn call(&self, method: &str, params: &[(&str, &str)]) -> Result<ureq::http::Response<ureq::Body>, SubsonicError> {
+    /// Makes one call. With `part`, asks for those bytes of the answer only, first and last both included.
+    fn call(&self, method: &str, params: &[(&str, &str)], part: Option<(u64, u64)>) -> Result<ureq::http::Response<ureq::Body>, SubsonicError> {
         // An address can only be so long, and ureq stops the whole program when one is longer.
         if params.iter().any(|(_, value)| value.len() > MAX_PARAM_BYTES) {
             return Err(SubsonicError::Setup("that id is far too long to be a real one".into()));
@@ -223,12 +316,45 @@ impl Server {
         for (key, value) in params {
             request = request.query(*key, *value);
         }
+        if let Some((from, to)) = part {
+            request = request.header("Range", format!("bytes={from}-{to}"));
+        }
         let response = request.call().map_err(unreachable)?;
         match response.status().as_u16() {
             200 => Ok(response),
+            // "Here is the part you asked for": only an answer when a part was asked for.
+            206 if part.is_some() => Ok(response),
             status => Err(SubsonicError::Http(status)),
         }
     }
+}
+
+/// A refused call for a file comes back as an API answer where the file should be. Gives the refusal, or else
+/// the kind of file the answer says it holds.
+fn not_a_refusal(response: &mut ureq::http::Response<ureq::Body>, if_empty: &str) -> Result<Option<String>, SubsonicError> {
+    let content_type = header(response, "content-type");
+    let kind = content_type.as_deref().unwrap_or("").to_ascii_lowercase();
+    if kind.starts_with("application/json") || kind.starts_with("text/xml") || kind.starts_with("application/xml") {
+        let body = read_text(response)?;
+        return match unwrap_answer(&body) {
+            Err(refused) => Err(refused),
+            Ok(_) => Err(SubsonicError::BadAnswer(if_empty.into())),
+        };
+    }
+    Ok(content_type)
+}
+
+/// Reads "bytes 100-299/5000": the first byte, the last, and the whole length when it is given ("*" when not).
+fn content_range(value: &str) -> Option<(u64, u64, Option<u64>)> {
+    let rest = value.trim().strip_prefix("bytes")?.trim_start();
+    let (span, total) = rest.split_once('/')?;
+    let (first, last) = span.split_once('-')?;
+    let (first, last) = (first.trim().parse().ok()?, last.trim().parse().ok()?);
+    let total = match total.trim() {
+        "*" => None,
+        total => Some(total.parse().ok()?),
+    };
+    (first <= last).then_some((first, last, total))
 }
 
 /// The API's sign-in token: md5(password + salt), as hex.

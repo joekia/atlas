@@ -12,12 +12,37 @@
   <main class="hello">
     <p class="ma-label">// Desktop client · Phase 1</p>
     <h1 class="display-xl">Atlas</h1>
+
     <section class="frame">
       <p class="ma-label">The two halves</p>
       <p class="body" id="answer">Asking the Rust side.</p>
       <button class="ma-btn" id="ask" type="button">Ask again</button>
+      <p class="ma-data" id="asked"></p>
     </section>
-    <p class="ma-data" id="asked"></p>
+
+    <section class="frame">
+      <p class="ma-label">A cover and a song</p>
+      <form class="line" id="load">
+        <input class="field" id="song-id" type="text" placeholder="A Navidrome song id" autocomplete="off" spellcheck="false" aria-label="A Navidrome song id">
+        <button class="ma-btn" type="submit">Load</button>
+      </form>
+      <p class="body" id="song-said">Paste a song's id and press Load.</p>
+      <div class="song" id="song" hidden>
+        <img class="cover" id="cover" alt="">
+        <div class="about">
+          <p class="title" id="title"></p>
+          <p class="small" id="artist"></p>
+          <p class="ma-data" id="readout"></p>
+          <audio id="player" controls preload="metadata"></audio>
+          <div class="line">
+            <button class="ma-btn" id="middle" type="button">Jump to the middle</button>
+            <button class="ma-btn" id="near-end" type="button">Jump to 10 s before the end</button>
+          </div>
+        </div>
+      </div>
+      <p class="ma-label">What happened</p>
+      <pre class="log ma-data" id="log"></pre>
+    </section>
   </main>
   <script src="app.js"></script>
 </body>

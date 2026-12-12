@@ -13,3 +13,5 @@ tauri-build = "2.8"
 # Mac, WebView2 on Windows.
 tauri = "2.13"
 serde = { version = "1", features = ["derive"] }
+# The Navidrome client, and later the audio engine. Everything in it that needs no window is tested there.
+audio-probe = { path = "../engine" }

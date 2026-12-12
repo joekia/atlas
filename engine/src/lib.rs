@@ -4,6 +4,9 @@
 //! device at the file's own rate.
 
 pub mod decode;
+/// What the app's pages ask for by address: covers and sound. Needs the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod media;
 /// Talking to a real sound device. Only on the Mac and on Windows.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod output;

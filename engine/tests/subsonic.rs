@@ -276,3 +276,160 @@ fn the_call_goes_to_the_address_given_and_nothing_more() {
     assert_eq!(keys, ["u", "t", "s", "v", "c", "f"]);
     assert!(call.raw_query.contains("u=joey%20%26%20co%2F1"), "the user name must be escaped: {}", call.raw_query);
 }
+
+#[test]
+fn a_song_says_where_its_cover_is_and_how_long_it_plays() {
+    const FULL: &str = r#""song":{"id":"song-1","title":"Test Tone","artist":"The Fixtures","album":"Phase 0","coverArt":"mf-song-1_66f1","duration":187,"suffix":"flac"}"#;
+    let navidrome = FakeNavidrome::start(|_| Reply::ok(FULL));
+    let song = sign_in(&navidrome).song("song-1").unwrap();
+    assert_eq!((song.album.as_deref(), song.cover_art.as_deref(), song.duration), (Some("Phase 0"), Some("mf-song-1_66f1"), Some(187)));
+    // A song that says none of it.
+    let navidrome = FakeNavidrome::start(|_| Reply::ok(r#""song":{"id":"song-1"}"#));
+    let song = sign_in(&navidrome).song("song-1").unwrap();
+    assert_eq!((song.album, song.cover_art, song.duration), (None, None, None));
+}
+
+#[test]
+fn a_songs_kind_is_said_as_far_as_navidrome_says_it() {
+    let said = |inside: &str| {
+        let inside = format!(r#""song":{{"id":"song-1"{inside}}}"#);
+        let navidrome = FakeNavidrome::start(move |_| Reply::ok(&inside));
+        sign_in(&navidrome).song("song-1").unwrap().readout()
+    };
+    assert_eq!(said(r#","suffix":"flac","bitDepth":24,"samplingRate":48000"#), "FLAC 24/48");
+    assert_eq!(said(r#","suffix":"FLAC","bitDepth":16,"samplingRate":44100"#), "FLAC 16/44.1");
+    // An MP3 has no bit depth: Navidrome leaves it out, or says 0.
+    assert_eq!(said(r#","suffix":"mp3","samplingRate":44100"#), "MP3 44.1");
+    assert_eq!(said(r#","suffix":"mp3","bitDepth":0,"samplingRate":44100"#), "MP3 44.1");
+    assert_eq!(said(r#","suffix":"flac""#), "FLAC");
+    assert_eq!(said(r#","suffix":"flac","bitDepth":24"#), "FLAC 24 bit");
+    assert_eq!(said(r#","samplingRate":96000"#), "96");
+    assert_eq!(said(""), "");
+}
+
+#[test]
+fn a_cover_is_fetched_whole_at_the_size_asked_for() {
+    let navidrome = FakeNavidrome::start(|_| Reply::page(200, "image/png", b"\x89PNG and so on"));
+    let server = sign_in(&navidrome);
+    let picture = server.cover("al-1", None).unwrap();
+    assert_eq!((picture.bytes.as_slice(), picture.content_type.as_deref()), (&b"\x89PNG and so on"[..], Some("image/png")));
+    server.cover("al-1", Some(600)).unwrap();
+    let calls = navidrome.calls();
+    assert!(calls.iter().all(|call| call.path == "/rest/getCoverArt" && call.param("id") == Some("al-1")));
+    assert_eq!((calls[0].param("size"), calls[1].param("size")), (None, Some("600")));
+    assert!(calls.iter().all(|call| call.header("range").is_none()));
+
+    // A refusal comes where the picture should be.
+    let navidrome = FakeNavidrome::start(|_| Reply::refused(70, "Artwork not found"));
+    assert_eq!(sign_in(&navidrome).cover("nope", None).unwrap_err().to_string(), "Navidrome has nothing with that id");
+    // An answer that is fine and holds no picture.
+    let navidrome = FakeNavidrome::start(|_| Reply::ok(""));
+    assert_eq!(sign_in(&navidrome).cover("al-1", None).unwrap_err(), SubsonicError::BadAnswer("it sent no picture".into()));
+}
+
+#[test]
+fn a_part_of_a_song_is_asked_for_by_its_first_and_last_byte() {
+    let file = noise(5_000, 8);
+    let sent = file.clone();
+    let navidrome = FakeNavidrome::start(move |call| Reply::file(call, "audio/flac", &sent));
+    let server = sign_in(&navidrome);
+    let part = server.stream_part("song-1", 100, 299).unwrap();
+    assert!(part.bytes == file[100..300]);
+    assert_eq!((part.from, part.total, part.content_type.as_deref()), (100, Some(5_000), Some("audio/flac")));
+    let call = &navidrome.calls()[0];
+    assert_eq!((call.path.as_str(), call.param("id"), call.param("format")), ("/rest/stream", Some("song-1"), Some("raw")));
+    assert_eq!(call.header("range"), Some("bytes=100-299"));
+
+    // A part that runs past the end of the file: what there is.
+    let part = server.stream_part("song-1", 4_900, 5_500).unwrap();
+    assert!(part.bytes == file[4_900..]);
+    // One byte.
+    assert_eq!(server.stream_part("song-1", 7, 7).unwrap().bytes, [file[7]]);
+    // A part that starts past the end.
+    assert_eq!(server.stream_part("song-1", 5_000, 5_100).unwrap_err(), SubsonicError::Http(416));
+    // Backwards, or more than may be asked for in one go: refused before any call.
+    let before = navidrome.calls().len();
+    assert!(matches!(server.stream_part("song-1", 9, 8), Err(SubsonicError::Setup(_))));
+    assert!(matches!(server.stream_part("song-1", 0, audio_probe::subsonic::MAX_PART_BYTES), Err(SubsonicError::Setup(_))));
+    assert!(server.stream_part("song-1", 0, audio_probe::subsonic::MAX_PART_BYTES - 1).is_ok());
+    assert_eq!(navidrome.calls().len(), before + 1);
+}
+
+#[test]
+fn a_server_that_sends_the_whole_song_where_a_part_was_asked_for() {
+    let file = noise(5_000, 8);
+    let sent = file.clone();
+    let navidrome = FakeNavidrome::start(move |_| Reply::audio("audio/flac", sent.clone()));
+    let server = sign_in(&navidrome);
+    // From the start, the start of the whole song is the part.
+    let part = server.stream_part("song-1", 0, 99).unwrap();
+    assert!(part.bytes == file[..100]);
+    assert_eq!((part.from, part.total), (0, Some(5_000)));
+    let part = server.stream_part("song-1", 0, 9_999).unwrap();
+    assert!(part.bytes == file);
+    // From anywhere else, it is no use.
+    assert_eq!(
+        server.stream_part("song-1", 100, 299).unwrap_err().to_string(),
+        "Navidrome's answer wasn't what was expected: it sent the whole song where a part of it was asked for"
+    );
+}
+
+#[test]
+fn a_part_that_is_not_the_one_asked_for_is_refused() {
+    let file = noise(5_000, 8);
+    for (said, why) in [
+        (Some("bytes 0-199/5000"), "it sent another part of the song than the one asked for"),
+        (Some("bytes 100-400/5000"), "it sent another part of the song than the one asked for"),
+        (Some("bytes 299-100/5000"), "it sent part of the song without saying which part"),
+        (Some("pages 100-299/5000"), "it sent part of the song without saying which part"),
+        (Some("bytes 100-299"), "it sent part of the song without saying which part"),
+        (None, "it sent part of the song without saying which part"),
+    ] {
+        let sent = file.clone();
+        let navidrome = FakeNavidrome::start(move |_| {
+            let mut reply = Reply::page(206, "audio/flac", &sent[100..300]);
+            reply.content_range = said.map(str::to_string);
+            reply
+        });
+        assert_eq!(sign_in(&navidrome).stream_part("song-1", 100, 299).unwrap_err(), SubsonicError::BadAnswer(why.into()), "{said:?}");
+    }
+    // A length that is not given is fine.
+    let sent = file.clone();
+    let navidrome = FakeNavidrome::start(move |_| {
+        let mut reply = Reply::page(206, "audio/flac", &sent[100..300]);
+        reply.content_range = Some("bytes 100-299/*".to_string());
+        reply
+    });
+    assert_eq!(sign_in(&navidrome).stream_part("song-1", 100, 299).unwrap().total, None);
+    // "Here is a part" to a call that asked for none is not an answer.
+    let navidrome = FakeNavidrome::start(|_| Reply::page(206, "application/json", b"{}"));
+    assert_eq!(sign_in(&navidrome).ping().unwrap_err(), SubsonicError::Http(206));
+    assert_eq!(sign_in(&navidrome).stream("song-1").err(), Some(SubsonicError::Http(206)));
+}
+
+#[test]
+fn a_part_cut_off_on_the_way_is_never_handed_on_short() {
+    let file = noise(5_000, 8);
+    let sent = file.clone();
+    let navidrome = FakeNavidrome::start(move |_| {
+        // Says it sends bytes 100 to 299, announces 200 bytes, sends 50 and hangs up.
+        let mut reply = Reply::audio_cut_off("audio/flac", &sent[100..300], 50);
+        (reply.status, reply.content_range) = (206, Some("bytes 100-299/5000".to_string()));
+        reply
+    });
+    assert_eq!(
+        sign_in(&navidrome).stream_part("song-1", 100, 299).unwrap_err(),
+        SubsonicError::Unreachable("the connection dropped before the whole part arrived".into())
+    );
+    // Says it sends bytes 100 to 299, and sends 50 with their true count. Nothing drops, and it is still short.
+    let sent = file.clone();
+    let navidrome = FakeNavidrome::start(move |_| {
+        let mut reply = Reply::page(206, "audio/flac", &sent[100..150]);
+        reply.content_range = Some("bytes 100-299/5000".to_string());
+        reply
+    });
+    assert_eq!(
+        sign_in(&navidrome).stream_part("song-1", 100, 299).unwrap_err(),
+        SubsonicError::Unreachable("the connection dropped before the whole part arrived".into())
+    );
+}
