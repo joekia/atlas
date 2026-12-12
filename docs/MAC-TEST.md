@@ -17,7 +17,7 @@ What that means for today:
 
 - **Steps 1 to 6 need no sound device.** They work as written.
 - **Steps 7 to 9 have two versions:** one for the AirPods Max, one for the Scarlett.
-- **The AirPods Max run at 48,000 Hz only,** as far as is known. Step 4 shows it. So today can't show the device changing its rate from one song to the next. That is the main thing the Scarlett is for.
+- **The AirPods Max offer 24,000 and 48,000 Hz and nothing else.** The tool said so on Dec 11 when it was given two 44.1 kHz songs: `the device can't run at the file's rate, 44100 Hz. It offers: 24000, 48000 Hz. Not played.` That is the tool working as meant: it never changes the samples to fit a device. So on the AirPods Max only 48 kHz songs play, and today can't show the device changing its rate from one song to the next. That is the main thing the Scarlett is for.
 - **On the AirPods Max, `bit-perfect` covers the tool's half only.** The headphones do their own processing after that.
 
 Still to tell Claude:
