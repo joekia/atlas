@@ -380,6 +380,25 @@ impl Desk {
         self.answer(server, path, range)
     }
 
+    /// Asks for a song's first four bytes the way a player does, and says what came of it: whether they
+    /// arrived, and a line about it. The line describes what arrived ("206, audio/flac, 4 bytes, the start
+    /// of a FLAC file"), or is the sentence that says why nothing did.
+    ///
+    /// A player that fails to load a song says only "not supported", whatever went wrong: a song that could
+    /// not be fetched reads the same as a file it can't play. This tells the two apart.
+    pub fn look_at_song(self: &Arc<Desk>, server: &Arc<Server>, id: &str) -> (bool, String) {
+        if !is_an_id(id) {
+            return (false, "That is not the id of a song.".to_string());
+        }
+        let range = "bytes=0-3";
+        let answer = match self.part_ahead(server, &format!("/song/{id}"), id, range) {
+            Some(answer) => answer,
+            // A song that is not kept: Navidrome is asked for the part.
+            None => song(server, id, Some(range)),
+        };
+        if answer.status == 206 { (true, describe(&answer)) } else { (false, String::from_utf8_lossy(&answer.body).into_owned()) }
+    }
+
     /// How much of a song is here: how many of its bytes, and how many it has in all. None for a song that
     /// is not kept, or whose first part has not come yet.
     pub fn song_here(&self, server: &Server, id: &str) -> Option<(u64, u64)> {

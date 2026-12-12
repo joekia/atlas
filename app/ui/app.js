@@ -672,12 +672,23 @@ player.addEventListener("error", () => {
   note(`sound: FAILED, ${why}`);
   said("bar-said", `This song did not play: ${why}. Press Play to try again, or Next.`, true);
   drawBar();
-  // The player does not say more than that. The Rust side can say what it answers for the same address:
-  // whether Navidrome hands the song over at all.
-  const path = `/song/${encodeURIComponent(loaded)}`;
-  tauri.core.invoke("look", { path }).then(
-    (answer) => note(`sound: asked again by command, the Rust side answers: ${answer}`),
-    (failed) => note(`sound: asked again by command, and that failed: ${failed}`),
+  // The player does not say more than that, and it says "not supported" for a song that could not be
+  // fetched as much as for a file it can't play. The Rust side asks for the song's start itself and says
+  // which it is. The line on the bar is put right once it has, if the same song is still the one that failed.
+  const failed = loaded;
+  tauri.core.invoke("song_look", { id: failed }).then(
+    (looked) => {
+      note(`sound: the app asked for the song's start itself: ${looked.arrived ? "it arrived" : "it did not arrive"}. ${looked.said}`);
+      if (loaded !== failed || !player.error) {
+        return;
+      }
+      if (looked.arrived) {
+        said("bar-said", `The song is here, but the player would not play it (${why}). Press Play to try again, or Next.`, true);
+      } else {
+        said("bar-said", `This song could not be fetched. ${looked.said} Press Play to try again, or Next.`, true);
+      }
+    },
+    (unasked) => note(`sound: the app could not ask for the song's start itself: ${unasked}`),
   );
 });
 player.addEventListener("loadedmetadata", () => note(`sound: ready, the player says it is ${clock(player.duration)} long`));

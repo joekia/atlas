@@ -715,3 +715,45 @@ fn the_next_song_never_takes_the_room_of_the_one_that_is_playing() {
     thread::sleep(Duration::from_millis(60));
     assert_eq!(navidrome.calls().len() - before, 2, "the old song's two parts, and nothing of any other");
 }
+
+#[test]
+fn the_app_can_say_whether_a_song_arrives_when_a_player_only_says_not_supported() {
+    let flac = [&b"fLaC"[..], &noise(600_000, 81)].concat();
+    let line = Line::up();
+    let navidrome = navidrome(vec![("abc", flac.clone()), ("big", [&b"fLaC"[..], &noise(900_000, 82)].concat()), ("noise", noise(5000, 83))], &line);
+    let server = sign_in(&navidrome);
+    let desk = Arc::new(desk(300).keeping_songs(700_000));
+
+    // A song that arrives: its start is described. Asking starts the fetching, as a player's asking does.
+    assert_eq!(desk.look_at_song(&server, "abc"), (true, "206, audio/flac, 4 bytes, the start of a FLAC file".to_string()));
+    until("the song to be here", || whole(&desk, &server, "abc"));
+    // Once it is here, a look asks Navidrome nothing, and works with the line down.
+    line.down_from(0);
+    let before = navidrome.calls().len();
+    assert_eq!(desk.look_at_song(&server, "abc"), (true, "206, audio/flac, 4 bytes, the start of a FLAC file".to_string()));
+    assert_eq!(navidrome.calls().len(), before);
+
+    // A song that does not arrive: the sentence says why. With the line down, after the wait.
+    let began = Instant::now();
+    let (arrived, said) = desk.look_at_song(&server, "noise");
+    assert!(began.elapsed() >= Duration::from_millis(300));
+    assert_eq!((arrived, said.as_str()), (false, "The next part of the song has not come: Navidrome's address answered with HTTP 502. It is fetched as soon as Navidrome can be reached. Press Play to go on."));
+    line.down_from(u64::MAX);
+    assert_eq!(desk.look_at_song(&server, "nothing"), (false, "Navidrome has nothing with that id.".to_string()));
+    assert_eq!(desk.look_at_song(&server, "forbidden"), (false, "Navidrome's address answered with HTTP 403.".to_string()));
+
+    // What arrives is said as it is, FLAC or not.
+    until("the other song to be here", || whole(&desk, &server, "noise"));
+    assert_eq!(desk.look_at_song(&server, "noise"), (true, "206, audio/flac, 4 bytes, not a kind of file this knows by its first bytes".to_string()));
+    // A song too big to keep is looked at by asking Navidrome for its start.
+    assert_eq!(desk.look_at_song(&server, "big"), (true, "206, audio/flac, 4 bytes, the start of a FLAC file".to_string()));
+    assert_eq!(desk.song_here(&server, "big"), None);
+    assert_eq!(parts_asked(&navidrome, "big").last(), Some(&(0, 3)));
+
+    // What is not an id is not asked for.
+    let before = navidrome.calls().len();
+    for id in ["", "a\nb", &"x".repeat(201)] {
+        assert_eq!(desk.look_at_song(&server, id), (false, "That is not the id of a song.".to_string()), "{id:?}");
+    }
+    assert_eq!(navidrome.calls().len(), before);
+}

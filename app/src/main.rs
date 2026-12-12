@@ -416,6 +416,24 @@ async fn look(session: tauri::State<'_, Session>, path: String) -> Result<String
     said.map_err(|_| "The look stopped part way.".to_string())
 }
 
+/// What this side got when it asked for a song's start itself.
+#[derive(serde::Serialize)]
+struct Looked {
+    /// True when the song's start arrived.
+    arrived: bool,
+    /// What arrived, in a line, or the sentence that says why nothing did.
+    said: String,
+}
+
+/// Asks for a song's start from this side, for a player that failed and can only say "not supported".
+#[tauri::command]
+async fn song_look(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, id: String) -> Result<Looked, String> {
+    let (server, desk) = (session.server()?, desk.inner().clone());
+    let looked = tauri::async_runtime::spawn_blocking(move || desk.look_at_song(&server, &id)).await;
+    let (arrived, said) = looked.map_err(|_| "The look stopped part way.".to_string())?;
+    Ok(Looked { arrived, said })
+}
+
 /// Turns the engine's answer into the kind the window takes.
 fn respond(answer: media::Answer) -> http::Response<Vec<u8>> {
     let mut response = http::Response::builder().status(answer.status);
@@ -452,6 +470,7 @@ fn main() {
             song,
             line,
             look,
+            song_look,
             queue,
             queue_play,
             queue_add,

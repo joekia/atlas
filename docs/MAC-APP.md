@@ -318,4 +318,17 @@ Joey: "On network connectivity issues, the app drops the song instantly and does
 9. **Turn Wi-Fi on.** The notice should go within about 5 s.
 10. **Does it ever show when the line is fine?** Say so if it does.
 
+**Third run, Dec 12.** Joey: "all 3 work, do Oblivion next".
+
+### `Oblivion` (24/96), looked into Dec 12
+
+In the first run of step 7 the bar said: "This song did not play: this kind of file or address is not supported."
+
+The file was looked at on the NAS, read-only, Dec 12. It decodes from its first sample to its last with nothing wrong (`audio-probe verify`, 268.97 s). Its layout is the same as the other eleven songs of the album: FLAC 24/96, two channels, blocks of 4,608 samples, a 63 KB picture, sound from byte 263,373. So the file is not the cause. What the message meant: by the HTML standard a player says "not supported" (error 4) whenever the first fetch of a song fails, whatever the reason, and "the network failed" (error 2) only once a song has started to load. The failure was in the first run of step 7, when the album grid had stopped the page and every piece of a song was fetched as it was asked for. Most likely the first fetch failed. That can't be proven now: the record of that run did not hold what the Rust side answered.
+
+**What changed:** when a song fails, the app now asks for the song's start itself and puts the bar right. Either "This song could not be fetched." with the reason, or "The song is here, but the player would not play it". The record gets a line too: `sound: the app asked for the song's start itself: it arrived. 206, audio/flac, 4 bytes, the start of a FLAC file`. Before, the app fetched the whole song again after a failure, just to describe it: up to 250 MB. Now it takes four bytes, from what is kept when the song is kept.
+
+11. **Play `Oblivion`.** It should play. If it does not, the bar now says which of the two it is: paste the record.
+12. **Play the rest of Deadbeat** if you like: all twelve songs are laid out the same way.
+
 **Known to be a placeholder:** the icon in the Dock (a plain square).
