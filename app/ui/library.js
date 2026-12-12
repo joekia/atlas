@@ -5,14 +5,21 @@
 //
 // One thing is on show at a time, in the box with id "view". Where the person has been is kept as it was
 // drawn, so Back puts it on show again without asking Navidrome, and at the place it was scrolled to.
+//
+// Asking again for what is on show (Ctrl+R, a press on Albums while the albums are on show, Search pressed
+// twice) does not draw it again unless something has changed. Each answer comes with a mark. The page sends
+// the marks of what it shows back, and the Rust side says whether Navidrome's answer is still the same.
 "use strict";
 
 const view = byId("view");
 // Where Back goes: what was on show before, each as it was drawn.
 const trail = [];
 // What is on show: { kind: "artists" }, { kind: "artist", id }, { kind: "albums", order }, { kind: "album", id }
-// or { kind: "search", words }.
+// or { kind: "search", words }. Once it is drawn it also has `marks`, the marks that came with what is on
+// show, and `empty`, the sentence that says nothing is there.
 let here = null;
+// What is being asked for again, so that pressing over and over asks once at a time.
+let again = null;
 // Counts what has been asked for, so an answer that comes late, for something left behind, is dropped.
 let asked = 0;
 // True when what `here` names is drawn and on show. False while it is being asked for, and after it failed.
@@ -138,10 +145,15 @@ function foundLabel(kind, count, more) {
 }
 
 // How each kind of thing is asked for and drawn. Each hands back a title for the top line, what to put on
-// show, and a sentence to say when there is nothing to show.
+// show, a sentence to say when there is nothing to show, and the marks that came with the answer. With
+// `have`, the marks of what is on show already, each hands back null when nothing has changed.
 const places = {
-  async artists() {
-    const letters = await tauri.core.invoke("artists");
+  async artists(place, have) {
+    const got = await tauri.core.invoke("artists", { have: have ? have[0] : null });
+    if (got.same) {
+      return null;
+    }
+    const letters = got.page;
     const nodes = [];
     let count = 0;
     for (const letter of letters) {
@@ -154,21 +166,25 @@ const places = {
       }
       nodes.push(el("p", "ma-label", letter.letter), names);
     }
-    return { title: `Artists · ${count}`, nodes, empty: count ? "" : "Navidrome lists no artists." };
+    return { title: `Artists · ${count}`, nodes, empty: count ? "" : "Navidrome lists no artists.", marks: [got.mark] };
   },
 
-  async artist(place) {
-    const artist = await tauri.core.invoke("artist", { id: place.id });
+  async artist(place, have) {
+    const got = await tauri.core.invoke("artist", { id: place.id, have: have ? have[0] : null });
+    if (got.same) {
+      return null;
+    }
+    const artist = got.page;
     const grid = el("div", "grid");
     for (const album of artist.albums) {
       grid.append(albumCard(album, false));
     }
     const head = el("h2", "display-m", artist.name || "No name");
     const count = el("p", "ma-data", plural(artist.albums.length, "album", "albums"));
-    return { title: "Artist", nodes: [head, count, grid], empty: artist.albums.length ? "" : "Navidrome lists no albums for this artist." };
+    return { title: "Artist", nodes: [head, count, grid], empty: artist.albums.length ? "" : "Navidrome lists no albums for this artist.", marks: [got.mark] };
   },
 
-  async albums(place) {
+  async albums(place, have) {
     const orders = el("div", "line");
     for (const [order, label] of [["newest", "Added last"], ["name", "A to Z"], ["artist", "By artist"]]) {
       // Another order takes this one's place. Back does not walk through orders.
@@ -181,20 +197,32 @@ const places = {
     const more = press("ma-btn", () => page(false));
     more.textContent = "More";
     let next = 0;
+    // The marks of the pages of albums in this grid, one for each. More adds to it.
+    const marks = [];
     // Asks for the next albums and adds them to the grid. The first time, a failure stops the whole view.
-    // After that it is said above the grid, and More can be pressed again.
+    // After that it is said above the grid, and More can be pressed again. Hands back false when these are
+    // the albums on show already.
     async function page(first) {
       more.disabled = true;
       const from = performance.now();
       try {
-        const got = await tauri.core.invoke("albums", { order: place.order, from: next });
-        for (const album of got.albums) {
+        let got;
+        if (first && have) {
+          got = await tauri.core.invoke("albums_again", { order: place.order, have });
+        } else {
+          got = await tauri.core.invoke("albums", { order: place.order, from: next });
+        }
+        if (got.same) {
+          return false;
+        }
+        marks.push(got.mark);
+        for (const album of got.page.albums) {
           grid.append(albumCard(album, true));
         }
         if (!first) {
-          note(`page: More pressed, ${got.albums.length} albums added after ${next}, answered in ${Math.round(performance.now() - from)} ms`);
+          note(`page: More pressed, ${got.page.albums.length} albums added after ${next}, answered in ${Math.round(performance.now() - from)} ms`);
         }
-        next = got.next;
+        next = got.page.next;
         more.hidden = next === null;
         if (!first && grid.isConnected) {
           said("library-said", "", false);
@@ -210,13 +238,20 @@ const places = {
       } finally {
         more.disabled = false;
       }
+      return true;
     }
-    await page(true);
-    return { title: "Albums", nodes: [orders, grid, more], empty: grid.children.length ? "" : "Navidrome lists no albums." };
+    if (!(await page(true))) {
+      return null;
+    }
+    return { title: "Albums", nodes: [orders, grid, more], empty: grid.children.length ? "" : "Navidrome lists no albums.", marks };
   },
 
-  async album(place) {
-    const album = await tauri.core.invoke("album", { id: place.id });
+  async album(place, have) {
+    const got = await tauri.core.invoke("album", { id: place.id, have: have ? have[0] : null });
+    if (got.same) {
+      return null;
+    }
+    const album = got.page;
     const about = el("div", "about");
     about.append(el("h2", "display-m", album.name || "No name"));
     if (album.artist) {
@@ -254,11 +289,15 @@ const places = {
       // Pressing a song lines the whole album up and starts at that song.
       rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, at)));
     });
-    return { title: "Album", nodes: [head, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album." };
+    return { title: "Album", nodes: [head, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
   },
 
-  async search(place) {
-    const found = await tauri.core.invoke("search", { words: place.words });
+  async search(place, have) {
+    const got = await tauri.core.invoke("search", { words: place.words, have: have ? have[0] : null });
+    if (got.same) {
+      return null;
+    }
+    const found = got.page;
     const nodes = [];
     if (found.artists.length) {
       const names = el("div", "names");
@@ -285,12 +324,23 @@ const places = {
       nodes.push(foundLabel("Songs", found.songs.length, found.more.songs), rows);
     }
     const empty = found.words ? `Navidrome found nothing for "${found.words}".` : "Type something to search for.";
-    return { title: found.words ? `Search · ${found.words}` : "Search", nodes, empty: nodes.length ? "" : empty };
+    return { title: found.words ? `Search · ${found.words}` : "Search", nodes, empty: nodes.length ? "" : empty, marks: [got.mark] };
   },
 };
 
-// Goes somewhere. With `keep`, what is on show now is kept for Back.
+// True when two places are the same place.
+function samePlace(one, other) {
+  return one.kind === other.kind && one.id === other.id && one.order === other.order && one.words === other.words;
+}
+
+// Goes somewhere. With `keep`, what is on show now is kept for Back. Going to what is on show already (a
+// press on Albums or on the order the albums are in) goes to its top and asks whether anything has changed.
+// It is not drawn again, and Back does not come back to it.
 async function go(place, keep = true) {
+  if (here && shown && samePlace(here, place)) {
+    document.scrollingElement.scrollTop = 0;
+    return refresh();
+  }
   clearTimeout(typing);
   // The same kind of thing taking the place of what is on show (one search after another, another order of
   // albums, a refresh): what is on show stays until this one answers.
@@ -323,6 +373,8 @@ async function go(place, keep = true) {
     byId("where").textContent = made.title;
     view.replaceChildren(...made.nodes);
     said("library-said", made.empty, false);
+    place.marks = made.marks;
+    place.empty = made.empty;
     shown = true;
     // What is new starts at its top.
     document.scrollingElement.scrollTop = 0;
@@ -389,20 +441,67 @@ function search(again) {
   if (!words || (searching && here.words === words && !again)) {
     return;
   }
+  if (searching && here.words === words) {
+    refresh();
+    return;
+  }
   go({ kind: "search", words }, !searching);
 }
 
-// Asks Navidrome again for what is on show, and puts it back where it was scrolled to. A song that is
-// playing plays on. A list of albums goes back to its first 60.
+// Asks Navidrome again for what is on show. When nothing has changed, the page says so and what is on show
+// is left as it is: nothing is drawn again and no cover is asked for again. When something has, it is drawn
+// again and put back where it was scrolled to, and a list of albums goes back to its first 60. A song that
+// is playing plays on. A failure is said, and what is on show stays. While one answer is awaited, asking
+// again does nothing.
 async function refresh() {
   if (!here) {
     return;
   }
   const place = here;
-  const scroll = document.scrollingElement.scrollTop;
-  await go(place, false);
-  if (here === place) {
+  // Nothing of it is on show, because it failed or is still being asked for: ask for all of it.
+  if (!shown) {
+    await go(place, false);
+    return;
+  }
+  if (again === place) {
+    return;
+  }
+  again = place;
+  clearTimeout(typing);
+  asked += 1;
+  const mine = asked;
+  said("library-said", "Asking Navidrome.", false);
+  const from = performance.now();
+  try {
+    const made = await places[place.kind](place, [...place.marks]);
+    if (mine !== asked) {
+      return;
+    }
+    const answered = performance.now();
+    if (!made) {
+      said("library-said", place.empty || "Nothing new.", false);
+      note(`page: asked again for ${place.kind}: nothing new, answered in ${Math.round(answered - from)} ms. Nothing drawn again`);
+      return;
+    }
+    const scroll = document.scrollingElement.scrollTop;
+    coverTold = false;
+    byId("where").textContent = made.title;
+    view.replaceChildren(...made.nodes);
+    said("library-said", made.empty, false);
+    place.marks = made.marks;
+    place.empty = made.empty;
     document.scrollingElement.scrollTop = scroll;
+    markPlaying();
+    timed(`asked again for ${place.kind}: something new, answered in ${Math.round(answered - from)} ms`, answered);
+  } catch (why) {
+    if (mine === asked) {
+      said("library-said", String(why), true);
+    }
+    note(`page: asked again for ${place.kind}, and it failed: ${why}`);
+  } finally {
+    if (again === place) {
+      again = null;
+    }
   }
 }
 
@@ -419,6 +518,7 @@ function closeLibrary() {
   clearTimeout(typing);
   searchBox.value = "";
   asked += 1;
+  again = null;
   trail.length = 0;
   here = null;
   byId("back").disabled = true;

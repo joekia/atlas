@@ -5,7 +5,10 @@
 
 mod common;
 
-use audio_probe::browse::{self, FOUND_ALBUMS, FOUND_ARTISTS, FOUND_SONGS, LONGEST_SEARCH, PAGE};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use audio_probe::browse::{self, FOUND_ALBUMS, FOUND_ARTISTS, FOUND_SONGS, LONGEST_SEARCH, MOST_CHECKED, PAGE};
 use audio_probe::subsonic::{AlbumOrder, Found, Server, SubsonicError};
 use common::*;
 use serde_json::{Value, json};
@@ -392,4 +395,185 @@ fn a_long_list_of_artists_is_taken_whole() {
     let navidrome = FakeNavidrome::start(move |_| Reply::ok(&body));
     let letters = sign_in(&navidrome).artists().unwrap();
     assert_eq!(letters[0].artists.len(), 40_000);
+}
+
+#[test]
+fn an_answer_a_page_has_already_is_not_handed_over_again() {
+    let navidrome = library();
+    let server = sign_in(&navidrome);
+    let asks: [(&str, Box<dyn Fn() -> Result<Value, String>>); 6] = [
+        ("artists", Box::new(|| browse::artists(&server))),
+        ("artist", Box::new(|| browse::artist(&server, "ar-balu"))),
+        ("album", Box::new(|| browse::album(&server, "al-portal"))),
+        ("albums", Box::new(|| browse::albums(&server, "name", 0))),
+        ("search", Box::new(|| browse::search(&server, "balu"))),
+        ("a search that finds nothing", Box::new(|| browse::search(&server, "zzzz"))),
+    ];
+    let mut marks = Vec::new();
+    for (what, ask) in &asks {
+        // A page with nothing on show gets the whole answer, and a mark with it.
+        let first = browse::unless_had(ask(), None).unwrap();
+        assert_eq!(first["page"], ask().unwrap(), "{what}");
+        assert_eq!(first.as_object().unwrap().len(), 2, "{what}: a mark and the answer, nothing more");
+        let mark = first["mark"].as_str().unwrap().to_string();
+        assert!(mark.len() == 32 && mark.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)), "{what}: {mark}");
+        // A page that has the answer with that mark is told so, and is not handed it again.
+        let before = navidrome.calls().len();
+        assert_eq!(browse::unless_had(ask(), Some(&mark)).unwrap(), json!({"same": true}), "{what}");
+        assert_eq!(navidrome.calls().len() - before, 1, "{what}: Navidrome is asked each time");
+        // Any other mark gets the whole answer again, with the mark it has now.
+        for other in ["", " ", "same", "true", &mark[1..], &mark.to_uppercase().replace(|c: char| c.is_ascii_digit(), "A"), &format!("{mark} ")] {
+            assert_eq!(browse::unless_had(ask(), Some(other)).unwrap(), first, "{what}: {other:?}");
+        }
+        marks.push(mark);
+    }
+    // Each answer has a mark of its own.
+    let mut apart = marks.clone();
+    apart.sort();
+    apart.dedup();
+    assert_eq!(apart.len(), marks.len(), "{marks:?}");
+
+    // A failure is handed on as it is, whatever the page has.
+    for have in [None, Some(marks[0].as_str())] {
+        assert_eq!(browse::unless_had(browse::album(&server, "nothing"), have).unwrap_err(), "Navidrome has nothing with that id.");
+        assert_eq!(browse::unless_had(Err("It failed.".to_string()), have).unwrap_err(), "It failed.");
+    }
+}
+
+/// A library of albums that a test can change: how many there are, what the first one is called, and one
+/// place in the list that Navidrome fails to hand over.
+struct Shelf {
+    count: AtomicUsize,
+    renamed: AtomicBool,
+    broken_at: AtomicUsize,
+}
+
+fn shelf(count: usize) -> (FakeNavidrome, Arc<Shelf>) {
+    let shelf = Arc::new(Shelf { count: AtomicUsize::new(count), renamed: AtomicBool::new(false), broken_at: AtomicUsize::new(usize::MAX) });
+    let held = shelf.clone();
+    let navidrome = FakeNavidrome::start(move |call| match call.path.as_str() {
+        "/rest/getAlbumList2" => {
+            let (size, offset): (usize, usize) = (call.param("size").unwrap().parse().unwrap(), call.param("offset").unwrap().parse().unwrap());
+            if offset == held.broken_at.load(Ordering::SeqCst) {
+                return Reply::page(502, "text/plain", b"down");
+            }
+            let count = held.count.load(Ordering::SeqCst);
+            let albums: Vec<String> = (offset..count.min(offset + size))
+                .map(|n| {
+                    let name = if n == 0 && held.renamed.load(Ordering::SeqCst) { "Album 0 (Deluxe)".to_string() } else { format!("Album {n}") };
+                    format!(r#"{{"id":"al-{n}","name":"{name}","artist":"Artist {n}","songCount":10}}"#)
+                })
+                .collect();
+            if albums.is_empty() { Reply::ok(r#""albumList2":{}"#) } else { Reply::ok(&format!(r#""albumList2":{{"album":[{}]}}"#, albums.join(","))) }
+        }
+        _ => Reply::refused(70, "not found"),
+    });
+    (navidrome, shelf)
+}
+
+/// The marks of the first `pages` pages of albums, as a page gets them one press of More after another.
+fn marks_of(server: &Server, order: &str, pages: usize) -> Vec<String> {
+    (0..pages).map(|at| browse::unless_had(browse::albums(server, order, at * PAGE), None).unwrap()["mark"].as_str().unwrap().to_string()).collect()
+}
+
+/// Where in the list Navidrome was asked to start, for each call since `before`.
+fn offsets_since(navidrome: &FakeNavidrome, before: usize) -> Vec<String> {
+    navidrome.calls()[before..].iter().map(|call| call.param("offset").unwrap().to_string()).collect()
+}
+
+#[test]
+fn albums_on_show_are_left_alone_until_one_of_their_pages_has_changed() {
+    let (navidrome, shelf) = shelf(130);
+    let server = sign_in(&navidrome);
+    let first = browse::unless_had(browse::albums(&server, "newest", 0), None).unwrap();
+    let three = marks_of(&server, "newest", 3);
+    assert_eq!(three[0], first["mark"].as_str().unwrap());
+
+    // Nothing has changed: every page on show is asked for again, in order, and the page is told so.
+    let before = navidrome.calls().len();
+    assert_eq!(browse::albums_again(&server, "newest", &three).unwrap(), json!({"same": true}));
+    assert_eq!(offsets_since(&navidrome, before), ["0", "60", "120"]);
+    for call in &navidrome.calls()[before..] {
+        assert_eq!((call.param("type"), call.param("size")), (Some("newest"), Some("60")));
+    }
+    // With one page on show, one call.
+    let before = navidrome.calls().len();
+    assert_eq!(browse::albums_again(&server, "newest", &three[..1]).unwrap(), json!({"same": true}));
+    assert_eq!(offsets_since(&navidrome, before), ["0"]);
+
+    // An album more, at the end. It is on the third page: with three pages on show the list starts again
+    // from its first page, which is not asked for twice. With two on show, nothing on show has changed.
+    shelf.count.store(131, Ordering::SeqCst);
+    let before = navidrome.calls().len();
+    assert_eq!(browse::albums_again(&server, "newest", &three).unwrap(), first);
+    assert_eq!(offsets_since(&navidrome, before), ["0", "60", "120"]);
+    let before = navidrome.calls().len();
+    assert_eq!(browse::albums_again(&server, "newest", &three[..2]).unwrap(), json!({"same": true}));
+    assert_eq!(offsets_since(&navidrome, before), ["0", "60"]);
+    // And back to 130: the same as it was.
+    shelf.count.store(130, Ordering::SeqCst);
+    assert_eq!(browse::albums_again(&server, "newest", &three).unwrap(), json!({"same": true}));
+
+    // The last page on show was the end of the list, and now it is a full one with more after it.
+    shelf.count.store(120, Ordering::SeqCst);
+    let two = marks_of(&server, "newest", 2);
+    assert_eq!(two, three[..2]);
+    assert_eq!(browse::albums_again(&server, "newest", &two).unwrap(), json!({"same": true}));
+    assert_eq!(browse::albums_again(&server, "newest", &three).unwrap(), first, "the third page is empty now");
+    shelf.count.store(130, Ordering::SeqCst);
+
+    // The first album has another name: the checking stops at the first page, and the answer is the new one.
+    shelf.renamed.store(true, Ordering::SeqCst);
+    let before = navidrome.calls().len();
+    let renamed = browse::albums_again(&server, "newest", &three).unwrap();
+    assert_eq!(offsets_since(&navidrome, before), ["0"]);
+    assert_eq!(renamed["page"]["albums"][0]["name"].as_str(), Some("Album 0 (Deluxe)"));
+    assert_eq!(renamed, browse::unless_had(browse::albums(&server, "newest", 0), None).unwrap());
+    assert_ne!(renamed["mark"], first["mark"]);
+    shelf.renamed.store(false, Ordering::SeqCst);
+
+    // A mark in the middle that is not the page's: the checking stops there.
+    let before = navidrome.calls().len();
+    assert_eq!(browse::albums_again(&server, "newest", &[three[0].clone(), three[2].clone(), three[2].clone()]).unwrap(), first);
+    assert_eq!(offsets_since(&navidrome, before), ["0", "60"]);
+    // The marks in another order of albums are checked against that order.
+    let before = navidrome.calls().len();
+    assert_eq!(browse::albums_again(&server, "name", &three).unwrap(), json!({"same": true}), "the pretend Navidrome lists every order alike");
+    assert_eq!(navidrome.calls()[before].param("type"), Some("alphabeticalByName"));
+
+    // A page with nothing on show gets the first page, in one call.
+    let before = navidrome.calls().len();
+    assert_eq!(browse::albums_again(&server, "newest", &[]).unwrap(), first);
+    assert_eq!(offsets_since(&navidrome, before), ["0"]);
+
+    // An order that is not one is refused unasked. A failure part way is said, and nothing is handed over.
+    let before = navidrome.calls().len();
+    for have in [&three[..], &[]] {
+        assert_eq!(browse::albums_again(&server, "random", have).unwrap_err(), "That is not an order albums can be listed in.");
+    }
+    assert_eq!(navidrome.calls().len(), before);
+    shelf.broken_at.store(60, Ordering::SeqCst);
+    assert_eq!(browse::albums_again(&server, "newest", &three).unwrap_err(), "Navidrome's address answered with HTTP 502.");
+    assert_eq!(browse::albums_again(&server, "newest", &three[..1]).unwrap(), json!({"same": true}), "the page that fails is not on show");
+    shelf.broken_at.store(0, Ordering::SeqCst);
+    assert_eq!(browse::albums_again(&server, "newest", &[]).unwrap_err(), "Navidrome's address answered with HTTP 502.");
+}
+
+#[test]
+fn only_so_many_pages_of_albums_are_checked() {
+    let (navidrome, _shelf) = shelf(PAGE * (MOST_CHECKED + 2));
+    let server = sign_in(&navidrome);
+    let first = browse::unless_had(browse::albums(&server, "name", 0), None).unwrap();
+    let marks = marks_of(&server, "name", MOST_CHECKED + 1);
+
+    // As many pages as are checked at the most: every one is asked for.
+    let before = navidrome.calls().len();
+    assert_eq!(browse::albums_again(&server, "name", &marks[..MOST_CHECKED]).unwrap(), json!({"same": true}));
+    assert_eq!(navidrome.calls().len() - before, MOST_CHECKED);
+    assert_eq!(navidrome.calls().pop().unwrap().param("offset"), Some(((MOST_CHECKED - 1) * PAGE).to_string().as_str()));
+
+    // One page more: none is checked, and the list starts again from its first page.
+    let before = navidrome.calls().len();
+    assert_eq!(browse::albums_again(&server, "name", &marks).unwrap(), first);
+    assert_eq!(offsets_since(&navidrome, before), ["0"]);
 }

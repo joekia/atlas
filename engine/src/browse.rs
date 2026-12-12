@@ -4,14 +4,22 @@
 //! address is in it and nothing that could sign anyone in: a page makes its `media:` addresses from the ids.
 //! A failure is a sentence for the screen.
 //!
+//! A page that asks again for what it has on show (a refresh, or a press on the place it is at already) is not
+//! handed the same thing twice. Each answer goes out with a mark, made from all that is in it. The page
+//! sends the mark back when it asks again, and when the new answer has the same mark the page is told
+//! `{same: true}` and leaves what it shows alone. Navidrome is asked every time: a mark only says whether
+//! what it answered has changed. A mark means nothing once the app has closed.
+//!
 //! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
 
+use md5::{Digest, Md5};
 use serde_json::json;
 
 /// JSON, as the app's commands hand it to a page.
 pub use serde_json::Value as Json;
 
 use crate::account::sentence;
+use crate::source::hex;
 use crate::subsonic::{Album, AlbumOrder, Artist, Server, Song, SubsonicError};
 
 /// How many albums a list of albums is asked for at a time.
@@ -22,6 +30,33 @@ pub const FOUND_ALBUMS: usize = 24;
 pub const FOUND_SONGS: usize = 50;
 /// The most characters a search may be.
 pub const LONGEST_SEARCH: usize = 100;
+
+/// The most pages of albums on show that are checked, one call to Navidrome each, when a page asks again.
+/// With more on show than this, the list starts again from its first page.
+pub const MOST_CHECKED: usize = 20;
+
+/// The mark of an answer: the same for the same answer, another for any other.
+fn mark_of(answer: &Json) -> String {
+    hex(&Md5::digest(answer.to_string().as_bytes()))
+}
+
+/// What a page is handed when it has the answer already.
+fn same() -> Json {
+    json!({"same": true})
+}
+
+/// An answer with its mark, the way a page gets it: `{mark, page}`.
+fn marked(answer: Json) -> Json {
+    json!({"mark": mark_of(&answer), "page": answer})
+}
+
+/// An answer for a page that may have it already. `have` is the mark that came with what the page has on
+/// show, when it has something. Hands back `{same: true}` when the answer is the one with that mark, and
+/// `{mark, page}` when it is not. A failure is handed on as it is.
+pub fn unless_had(answer: Result<Json, String>, have: Option<&str>) -> Result<Json, String> {
+    let answer = answer?;
+    Ok(if have == Some(mark_of(&answer).as_str()) { same() } else { marked(answer) })
+}
 
 /// Why a call failed, in words for the screen.
 fn in_words(why: SubsonicError) -> String {
@@ -105,6 +140,39 @@ pub fn albums(server: &Server, order: &str, from: usize) -> Result<Json, String>
     // A full page means there may be more. A short one is the end.
     let next = (albums.len() >= PAGE).then(|| from + albums.len());
     Ok(json!({"albums": albums.iter().map(an_album).collect::<Vec<_>>(), "next": next}))
+}
+
+/// Albums asked for again by a page that has some on show. `have` is the marks of the pages it has, in
+/// order from the first. Each of those pages is asked for again, until one is not what the page has. Hands
+/// back `{same: true}` when every one is, and the page then leaves what it shows alone. When one is not, or
+/// the page has none, or more than `MOST_CHECKED`, hands back the first page as `{mark, page}`, and the
+/// list starts again from there.
+pub fn albums_again(server: &Server, order: &str, have: &[String]) -> Result<Json, String> {
+    let mut first = None;
+    if !have.is_empty() && have.len() <= MOST_CHECKED {
+        let mut all = true;
+        for (at, mark) in have.iter().enumerate() {
+            // Every page before the last one on show is a full one, so the page at `at` starts here.
+            let page = albums(server, order, at * PAGE)?;
+            let is_it = mark_of(&page) == *mark;
+            if at == 0 {
+                first = Some(page);
+            }
+            if !is_it {
+                all = false;
+                break;
+            }
+        }
+        if all {
+            return Ok(same());
+        }
+    }
+    // The first page was asked for a moment ago, when any was. It is not asked for twice.
+    let first = match first {
+        Some(page) => page,
+        None => albums(server, order, 0)?,
+    };
+    Ok(marked(first))
 }
 
 /// One album and its songs: an album's fields, and `discs` (how many discs its songs are on) and

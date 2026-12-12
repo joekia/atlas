@@ -234,34 +234,44 @@ async fn ask(session: &Session, what: impl FnOnce(&Server) -> Result<Json, Strin
     }
 }
 
+// What a page puts on show comes as `{mark, page}`. A page that has something on show sends that mark back
+// as `have` when it asks again, and is told `{same: true}` when Navidrome's answer has not changed.
+
 /// Every artist, filed by letter.
 #[tauri::command]
-async fn artists(session: tauri::State<'_, Session>) -> Result<Json, String> {
-    ask(&session, browse::artists).await
+async fn artists(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(browse::artists(server), have.as_deref())).await
 }
 
 /// One artist and the artist's albums.
 #[tauri::command]
-async fn artist(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
-    ask(&session, move |server| browse::artist(server, &id)).await
+async fn artist(session: tauri::State<'_, Session>, id: String, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(browse::artist(server, &id), have.as_deref())).await
 }
 
 /// The next albums of the library, leaving out the first `from`. `order` is "newest", "name" or "artist".
 #[tauri::command]
 async fn albums(session: tauri::State<'_, Session>, order: String, from: usize) -> Result<Json, String> {
-    ask(&session, move |server| browse::albums(server, &order, from)).await
+    ask(&session, move |server| browse::unless_had(browse::albums(server, &order, from), None)).await
+}
+
+/// Albums asked for again by a page that has some on show. `have` is the marks of the pages it has, in
+/// order. `{same: true}` when none of them has changed, or else the first page, to start again from.
+#[tauri::command]
+async fn albums_again(session: tauri::State<'_, Session>, order: String, have: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::albums_again(server, &order, &have)).await
 }
 
 /// One album and its songs.
 #[tauri::command]
-async fn album(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
-    ask(&session, move |server| browse::album(server, &id)).await
+async fn album(session: tauri::State<'_, Session>, id: String, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(browse::album(server, &id), have.as_deref())).await
 }
 
 /// What a search for `words` finds: artists, albums and songs, so many of each.
 #[tauri::command]
-async fn search(session: tauri::State<'_, Session>, words: String) -> Result<Json, String> {
-    ask(&session, move |server| browse::search(server, &words)).await
+async fn search(session: tauri::State<'_, Session>, words: String, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(browse::search(server, &words), have.as_deref())).await
 }
 
 /// One song. No address in it: the page makes the `media:` addresses from the ids.
@@ -404,6 +414,7 @@ fn main() {
             artists,
             artist,
             albums,
+            albums_again,
             album,
             search,
             song,

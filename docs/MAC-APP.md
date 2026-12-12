@@ -164,7 +164,9 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Ran on the Mac, Dec 12.** Joey tried four of these (1, 2 to 4 together, 5 and 6) and said: "all 4 requests come back clean". Not said in his words: 7, 8, and how quick typing feels.
 
-**Added Dec 12, asked for by Joey: a key to refresh.** `Ctrl+R`, or `Command+R`, asks Navidrome again for what is on show and puts the page back where it was scrolled to. A song that is playing plays on. A list of albums goes back to its first 60. Try it on an album, on the album grid and on a search. Not yet run on the Mac.
+**Added Dec 12, asked for by Joey: a key to refresh.** `Ctrl+R`, or `Command+R`, asks Navidrome again for what is on show. A song that is playing plays on. Try it on an album, on the album grid and on a search. Not yet run on the Mac.
+
+**Changed Dec 12, asked for by Joey: asking again draws nothing unless something is new.** Joey: "I can refresh Albums as many times as I want, which I don't see with other platforms". Before, each `Ctrl+R` and each press on `ALBUMS` drew the whole page again, covers and all. Now the app asks Navidrome, and when the answer is the one on show it says `Nothing new.` and leaves the page as it is. When something has changed, the page is drawn again where it was scrolled to, and a list of albums goes back to its first 60. Pressing `ALBUMS` or `ARTISTS` while that is what is on show goes to its top and does the same, and `[ BACK ]` does not come back to it. Pressing over and over asks once at a time. Not yet run on the Mac.
 
 ## Step 6: the queue and the player bar (Dec 12)
 
@@ -262,6 +264,7 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 3. **Back.** Open an album, press `[ BACK ]`.
 4. **The background.** Switch to another app for a minute while a song plays. Does the sound go on?
 5. **24/96.** Play `Oblivion`, then one song from Aphex Twin's Syro (24/96) and one from Daft Punk's Random Access Memories (24/192).
+6. **Asking again.** With the albums on show and a song playing, press `Command+R` ten times fast, then press `ALBUMS` a few times. The page should say `Nothing new.`, nothing should flicker, and the song should play on. `WHAT HAPPENED` gets a line for each: "page: asked again for albums: nothing new, answered in ... ms. Nothing drawn again".
 
 In the Terminal window a moving cover's line now ends "the first picture of a cover that moves", and its size is thousands of bytes, not millions.
 
