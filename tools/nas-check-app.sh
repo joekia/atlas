@@ -22,6 +22,12 @@ CACHE="${ATLAS_CARGO_CACHE:-$HOME/.cache/atlas-desktop-client}"
 mkdir -p "$CACHE/cargo" "$CACHE/target-app" "$CACHE/rustup"
 CACHE="$(cd "$CACHE" && pwd)"
 TARGET=aarch64-apple-darwin
+# The app must build Symphonia the way the engine does (engine/Cargo.toml says why), and a profile is read
+# only from the Cargo.toml of what is being built. So the two files must name the same crates.
+symphonia_crates() { grep -o '^\[profile\.dev\.package\.symphonia[^]]*\]' "$1" | sort; }
+[ -n "$(symphonia_crates "$HERE/engine/Cargo.toml")" ] || { echo "nas-check-app: engine/Cargo.toml lists no Symphonia crates under [profile.dev.package...]"; exit 1; }
+[ "$(symphonia_crates "$HERE/engine/Cargo.toml")" = "$(symphonia_crates "$HERE/app/Cargo.toml")" ] || {
+  echo "nas-check-app: app/Cargo.toml and engine/Cargo.toml do not list the same Symphonia crates under [profile.dev.package...]"; exit 1; }
 exec sudo -n docker run --rm --init \
   -u "$(id -u):$(id -g)" \
   -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target -e RUSTUP_HOME=/rustup -e TARGET="$TARGET" \

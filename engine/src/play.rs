@@ -920,7 +920,7 @@ impl Player<'_> {
 }
 
 /// A time as minutes and seconds: "0:47", "12:03".
-fn minutes(seconds: f64) -> String {
+pub(crate) fn minutes(seconds: f64) -> String {
     let whole = seconds.max(0.0) as u64;
     format!("{}:{:02}", whole / 60, whole % 60)
 }

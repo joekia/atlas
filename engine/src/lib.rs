@@ -24,6 +24,9 @@ pub mod media;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod output;
 pub mod play;
+/// A song read from the store, for a decoder. Needs the Navidrome client, as the store does.
+#[cfg(feature = "navidrome")]
+pub mod reader;
 /// The songs lined up to play. Needs the JSON library, which comes with the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod queue;

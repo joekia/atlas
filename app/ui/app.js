@@ -55,6 +55,26 @@ async function openSound() {
   soundAsking = false;
 }
 
+// The engine reads the song that was just put in the player, from the same store, and decodes it. It plays
+// nothing: the web view still plays the sound. The Rust side words the line that says what came of it. This
+// is how the engine's reading is seen on the Mac, until the engine plays the sound itself.
+let engineReads = 0;
+
+async function engineRead(song) {
+  engineReads += 1;
+  const mine = engineReads;
+  let line = "";
+  try {
+    line = (await tauri.core.invoke("engine_read", { id: song.id })).said;
+  } catch (why) {
+    line = `engine: FAILED, ${why}`;
+  }
+  // A line about a song that has since been left would land under the next song's heading.
+  if (mine === engineReads) {
+    note(line);
+  }
+}
+
 // ---- Sign in
 
 // Shows one of three things: starting, the sign-in form, or what a signed-in person sees (a line along the
@@ -484,6 +504,7 @@ function loadSong(song) {
   }
   drawTime();
   startPlaying();
+  engineRead(song);
   startListen(song);
 }
 

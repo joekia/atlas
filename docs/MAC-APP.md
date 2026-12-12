@@ -406,3 +406,39 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 - **No Scarlett was connected,** so what it is called is still not known.
 - **Not said:** whether the rates match Audio MIDI Setup, whether `[ ASK AGAIN ]` was tried, how long the list took, and whether a song still plays as it did. What `V423` is was not said either.
 - **What it means for the steps that make sound.** On the AirPods Max the engine can play 48 kHz songs only: 585 of the library's 4,266 lossless songs. The rest would go to the web player. The Mac's own speakers offer four of the library's five rates (not 192 kHz). So with the speakers as the Mac's default output, the engine can be heard on nearly every song, and a change of rate can be tried without the Scarlett.
+
+## Phase 2, step 2: the engine reads a song from the store (Dec 12)
+
+Still no sound from the engine. This step shows that the engine can take a song from the same store the page's player uses, without fetching it a second time, and decode it.
+
+**What the app does now:** each time a song is put in the player, the engine also reads that song from the store and decodes all of it, in the background, playing nothing. The web view plays the sound as before. When the engine is done, `WHAT HAPPENED` gets a line that starts `engine:`. For a song that is passed over, the reading is stopped and no line is written.
+
+The line looks like this:
+
+```
+engine: read the song from the store, 31207113 bytes. FLAC 24/96, 2 channels, 4:29. Decode: exact. It took 9.4 s, 7.9 s of it waiting for the song's bytes.
+```
+
+- `Decode: exact` means the samples match the checksum the FLAC file carries. A file with no checksum says `Nothing wrong found` and that nothing proves it. A file with trouble says `NOT clean:` and what.
+- The two times: the first is from start to end. The second is how long the engine waited for bytes that had not arrived. The difference is the decoding itself. This is a debug build, which is slow: the difference tells whether it is quick enough to play from in step 3.
+- An MP3 or AAC song says the decoder does not read it and that it stays with the web player. That is as planned.
+
+**1. Get the code and run the app.** The first build takes longer than usual: one library is built again with other settings.
+
+```bash
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. Play a song you have not played before,** to its `engine:` line. Then one that is kept on disk already (played earlier today). Then a 24/96 or 24/192 one.
+
+**3. Play an MP3 or AAC song,** if one is at hand.
+
+**4. Press Next quickly a few times.** Only the song you land on should get an `engine:` line.
+
+**5. Listen while the engine reads:** does the song play as it did, with no stutter at its start?
+
+**6. Tell Claude.** Copy the `engine:` lines from `WHAT HAPPENED` and paste them. Say what you heard at item 5.
+
+**Not known until it runs:** all of it. How long a debug build takes to decode a song. Whether the engine's reading disturbs the web view's sound. Whether a line ever says `FAILED`: that would be the decoder giving up, and is the finding.
+
+**This line is temporary.** When the engine plays the sound itself (step 3), it reads the song for that, and the extra reading goes.

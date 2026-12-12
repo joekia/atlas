@@ -18,3 +18,35 @@ audio-probe = { path = "../engine" }
 # The system's keychain: Keychain Services on the Mac, the Credential Manager on Windows. Only the Navidrome
 # password goes in it.
 keyring = "4.2"
+
+# Symphonia is built the release way always, as in engine/Cargo.toml, which says why: its sums are meant to
+# wrap around, and a debug build turns each wrap into a crash. Cargo reads profiles only from the Cargo.toml
+# of what is being built, so the engine's own list does nothing for the app. tools/nas-check-app.sh checks
+# that the two lists name the same crates.
+[profile.dev.package.symphonia]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-bundle-flac]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-codec-pcm]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-common]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-core]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-format-riff]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-metadata]
+overflow-checks = false
+debug-assertions = false

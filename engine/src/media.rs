@@ -48,11 +48,13 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::ahead::Held;
 use crate::kept::{self, Disk};
+use crate::reader::SongReader;
 use crate::subsonic::{Server, SubsonicError};
 
 /// The most of a song that one answer holds: 1 MB.
@@ -234,6 +236,20 @@ pub struct Desk {
     patience: Patience,
     /// Told whenever something about a song on the shelf changes: a part came, it failed, it was put away.
     came: Condvar,
+}
+
+/// What the store hands a reader that asked for a song's bytes from one place on (`Desk::take`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Taken {
+    /// Bytes of the song, the first of them the byte asked for. And the file's length, when it is known.
+    Part { bytes: Vec<u8>, total: Option<u64> },
+    /// The song has no byte there: the place is its end, or past it. With the file's length, when known.
+    End(Option<u64>),
+    /// The bytes have not come: Navidrome can't be reached, or is slow. The store goes on fetching, and
+    /// asking again waits for them again.
+    NotYet,
+    /// The song can't be had. Why, in a sentence.
+    Failed(String),
 }
 
 /// How long the desk waits for a song: a player for a part, and the fetch before it tries again.
@@ -430,6 +446,31 @@ impl Desk {
         if answer.status == 206 { (true, describe(&answer)) } else { (false, String::from_utf8_lossy(&answer.body).into_owned()) }
     }
 
+    /// A song's bytes from the byte `from` on, for the engine's reader (`reader.rs`). They come from the
+    /// same store a page's player is answered from: fetched ahead, kept in memory, then on disk. So the
+    /// engine fetches nothing a second time, and its asking counts as a player's: the song becomes the one
+    /// asked for last, and the fetching goes on from where the reader is.
+    ///
+    /// One call hands over one part at the most (`PART`, or `FIRST` for the song's start). A song that is
+    /// not kept is asked of Navidrome a part at a time, as it is for a player.
+    pub(crate) fn take(self: &Arc<Desk>, server: &Arc<Server>, id: &str, from: u64) -> Taken {
+        if !is_an_id(id) {
+            return Taken::Failed("That is not the id of a song.".to_string());
+        }
+        let range = format!("bytes={from}-");
+        let answer = match self.part_ahead(server, &format!("/song/{id}"), id, &range) {
+            Some(answer) => answer,
+            None => song(server, id, Some(&range)),
+        };
+        let total = total_of(&answer);
+        match answer.status {
+            206 => Taken::Part { bytes: answer.body, total },
+            416 => Taken::End(total),
+            504 => Taken::NotYet,
+            _ => Taken::Failed(String::from_utf8_lossy(&answer.body).into_owned()),
+        }
+    }
+
     /// How much of a song is here: how many of its bytes, and how many it has in all. None for a song that
     /// is not kept, or whose first part has not come yet.
     pub fn song_here(&self, server: &Server, id: &str) -> Option<(u64, u64)> {
@@ -444,6 +485,11 @@ impl Desk {
     /// True when a song is kept on disk.
     pub fn song_on_disk(&self, server: &Server, id: &str) -> bool {
         self.shelf().disk.as_ref().is_some_and(|disk| disk.has(&kept::key(&song_name(server, id))))
+    }
+
+    /// A reader of one song, for a decoder: see `reader::SongReader`. Setting `stop` makes it give up.
+    pub fn reader(self: &Arc<Desk>, server: &Arc<Server>, id: &str, stop: Arc<AtomicBool>) -> SongReader {
+        SongReader::new(self.clone(), server.clone(), id, stop)
     }
 
     /// Says which song plays after the one asked for last, by its id. It is fetched ahead too, once the
@@ -1124,6 +1170,13 @@ fn whole_song(server: &Server, id: &str) -> Answer {
         },
         Err(_) => refuse(502, "the connection to Navidrome dropped before the whole song arrived"),
     }
+}
+
+/// The file's length, as an answer about a part of a song says it in its Content-Range (`a_part`,
+/// `not_that_part`). None when the answer does not say.
+fn total_of(answer: &Answer) -> Option<u64> {
+    let (_, range) = answer.headers.iter().find(|(name, _)| *name == "Content-Range")?;
+    range.rsplit_once('/')?.1.parse().ok()
 }
 
 /// "The file has no such part": the answer to a Range that can't be met. Says the file's length when it is known.

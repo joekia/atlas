@@ -8,7 +8,8 @@
 //!   which answers with the queue and what the player should do next. And `look`, which says why a cover or
 //!   a song did not load. For what Navidrome is told: `playing` when a song starts, and `heard` as it plays,
 //!   which counts it as a listen once enough of it has been heard. And `sound_out`, which lists the
-//!   system's sound output devices and says which one the engine would play to.
+//!   system's sound output devices and says which one the engine would play to. And `engine_read`, which
+//!   has the engine read a song from the store and decode it, playing nothing, and says what came of it.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
@@ -22,6 +23,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
@@ -229,6 +231,7 @@ async fn sign_out(
     lined: tauri::State<'_, Lined>,
     listens: tauri::State<'_, Arc<Listens>>,
     desk: tauri::State<'_, Arc<media::Desk>>,
+    reading: tauri::State<'_, Reading>,
 ) -> Result<(), String> {
     if session.now().is_some_and(|signed| signed.from_shell) {
         return Err("This sign-in comes from ND_URL, ND_USER and ND_PASS in the Terminal window the app was started from. \
@@ -243,7 +246,8 @@ async fn sign_out(
             // The songs lined up belong to whoever was signed in.
             lined.change(|queue| Ok(queue.clear()))?;
             listens.forget();
-            // So do the songs that were fetched ahead and kept.
+            // So do the songs that were fetched ahead and kept, and the engine's reading of one.
+            reading.replace(None);
             desk.forget_songs();
             Ok(())
         }
@@ -458,6 +462,35 @@ async fn sound_out() -> Result<Json, String> {
     tauri::async_runtime::spawn_blocking(|| sound::devices(listed())).await.map_err(|_| "Listing the sound output devices stopped part way.".to_string())
 }
 
+/// The engine's reading of a song that is under way: the flag that stops it. Only one runs at a time.
+#[derive(Default)]
+struct Reading(Mutex<Option<Arc<AtomicBool>>>);
+
+impl Reading {
+    /// Stops the reading that is under way, and puts `next` in its place when there is one.
+    fn replace(&self, next: Option<Arc<AtomicBool>>) {
+        let old = std::mem::replace(&mut *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), next);
+        if let Some(old) = old {
+            old.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Has the engine read a song from the store, the same one the page's player is answered from, and decode
+/// all of it. Nothing is played: the web view still plays the sound. The answer is a line for the page's
+/// record, worded in the engine (`audio_probe::sound::read_check`). A reading that is still going when the
+/// next one is asked for is stopped, so that it does not keep asking the store for a song nobody plays.
+#[tauri::command]
+async fn engine_read(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, reading: tauri::State<'_, Reading>, id: String) -> Result<Json, String> {
+    let (server, desk) = (session.server()?, desk.inner().clone());
+    let stop = Arc::new(AtomicBool::new(false));
+    reading.replace(Some(stop.clone()));
+    // It waits on the store and decodes a whole song, so it runs where that holds nothing else up.
+    tauri::async_runtime::spawn_blocking(move || sound::read_check(desk.reader(&server, &id, stop)))
+        .await
+        .map_err(|_| "The engine's reading of the song stopped part way: the decoder gave up on it.".to_string())
+}
+
 /// Turns the engine's answer into the kind the window takes.
 fn respond(answer: media::Answer) -> http::Response<Vec<u8>> {
     let mut response = http::Response::builder().status(answer.status);
@@ -477,6 +510,7 @@ fn main() {
         .manage(Lined::default())
         .manage(Arc::new(Listens::new()))
         .manage(Arc::new(Tries::default()))
+        .manage(Reading::default())
         // While the app is being built, each thing asked of Navidrome for a picture or a player is written
         // to the Terminal window the app was started from: what, how long it took, what else was going on.
         .manage(Arc::new(media::Desk::new(COVERS_AT_ONCE).recording(|line| eprintln!("{line}"))))
@@ -516,7 +550,8 @@ fn main() {
             queue_repeat,
             playing,
             heard,
-            sound_out
+            sound_out,
+            engine_read
         ])
         // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`
         // (on Windows, `http://media.localhost/...`). Each is answered on a thread of its own, since the
