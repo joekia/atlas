@@ -3,7 +3,7 @@
 //! The pages in `ui/` are plain HTML, CSS and JavaScript. They never talk to Navidrome, Atlas or Doctor
 //! themselves, and they are never given a sign-in. They ask this side in two ways:
 //!
-//! - **Commands**, for facts: `about`, `song`.
+//! - **Commands**, for facts: `about`, `song`, `look`.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself. What is answered, and how, is in the engine (`audio_probe::media`),
 //!   where it is tested. Here it is only passed along.
@@ -80,6 +80,16 @@ async fn song(navidrome: tauri::State<'_, Navidrome>, id: String) -> Result<Song
     Ok(SongInfo { id: song.id, title: song.title, artist: song.artist, album: song.album, cover: song.cover_art, seconds: song.duration, readout })
 }
 
+/// Says what this side answers for a `media:` address, in a line: "200, image/jpeg, 34,112 bytes, a JPEG
+/// picture", or the status and the reason it was refused. A page can't see why a picture did not load. With
+/// this it can ask, and put the answer in its record.
+#[tauri::command]
+async fn look(navidrome: tauri::State<'_, Navidrome>, path: String) -> Result<String, String> {
+    let server = navidrome.server()?;
+    let said = tauri::async_runtime::spawn_blocking(move || media::describe(&media::answer(&server, &path, None))).await;
+    said.map_err(|_| "The look stopped part way.".to_string())
+}
+
 /// Ends a message with a full stop and starts it with a capital, unless it already has them.
 fn sentence(text: &str) -> String {
     let mut text = text.to_string();
@@ -108,7 +118,7 @@ fn respond(answer: media::Answer) -> http::Response<Vec<u8>> {
 fn main() {
     let app = tauri::Builder::default()
         .manage(Navidrome::default())
-        .invoke_handler(tauri::generate_handler![about, song])
+        .invoke_handler(tauri::generate_handler![about, song, look])
         // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`
         // (on Windows, `http://media.localhost/...`). Each is answered on a thread of its own, since the
         // answer waits on Navidrome.

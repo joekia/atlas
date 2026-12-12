@@ -7,6 +7,10 @@
 //! - `/cover/<id>` and `/cover/<id>/<size>`: a cover, whole. `size` is the most its longer side may measure.
 //! - `/song/<id>`: a song's file as it is on the server, never transcoded.
 //!
+//! An id is whatever Navidrome gave, with any mark that means something in an address written as `%` and two
+//! hex digits (what JavaScript's `encodeURIComponent` does). It is handed to Navidrome as a value in a call,
+//! never as part of the call's address, so no mark in it can change the call that is made.
+//!
 //! A player asks for a song in parts ("bytes 0 to 1", then "from byte 0 on", and from somewhere else when the
 //! listener jumps). Each answer here holds 1 MB at most, however much was asked for, and says which bytes it
 //! holds. The player then asks for what follows. So a song starts before all of it has arrived, and no answer
@@ -45,9 +49,13 @@ impl Answer {
 pub fn answer(server: &Server, path: &str, range: Option<&str>) -> Answer {
     let mut parts = path.strip_prefix('/').unwrap_or(path).split('/');
     let (kind, id, more, rest) = (parts.next(), parts.next(), parts.next(), parts.next());
-    let Some(id) = id.filter(|id| is_an_id(id)) else {
-        return refuse(if matches!(kind, Some("cover" | "song")) { 400 } else { 404 }, "there is nothing at that address");
+    if !matches!(kind, Some("cover" | "song")) {
+        return refuse(404, "there is nothing at that address");
+    }
+    let Some(id) = id.and_then(plain).filter(|id| is_an_id(id)) else {
+        return refuse(400, "that address does not name a cover or a song the way it should");
     };
+    let id = id.as_str();
     match (kind, more, rest) {
         (Some("cover"), None, None) => cover(server, id, None),
         (Some("cover"), Some(size), None) => match size.parse::<u32>() {
@@ -59,9 +67,65 @@ pub fn answer(server: &Server, path: &str, range: Option<&str>) -> Answer {
     }
 }
 
-/// Letters, digits, and the few marks Navidrome's ids use. Nothing that could change the meaning of an address.
+/// Something that can be an id: not empty, not long, and nothing in it that is not a character to print.
 fn is_an_id(text: &str) -> bool {
-    !text.is_empty() && text.len() <= MAX_ID && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte))
+    !text.is_empty() && text.len() <= MAX_ID && !text.chars().any(char::is_control)
+}
+
+/// Turns each `%` and two hex digits in a part of an address back into the byte it stands for. None when a
+/// `%` is not followed by two hex digits, or when what comes out is not text.
+fn plain(part: &str) -> Option<String> {
+    let bytes = part.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'%' {
+            let pair = part.get(at + 1..at + 3)?;
+            if !pair.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return None;
+            }
+            out.push(u8::from_str_radix(pair, 16).ok()?);
+            at += 3;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Says in a line what an answer is, for a record on screen: "200, image/jpeg, 34,112 bytes, a JPEG picture",
+/// or "400: That is not a size a cover can have." A page can't see why a picture did not load. This can.
+pub fn describe(answer: &Answer) -> String {
+    if !(200..300).contains(&answer.status) {
+        return format!("{}: {}", answer.status, String::from_utf8_lossy(&answer.body));
+    }
+    let body = &answer.body;
+    let looks_like = if body.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "a JPEG picture"
+    } else if body.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "a PNG picture"
+    } else if body.len() >= 12 && &body[..4] == b"RIFF" && &body[8..12] == b"WEBP" {
+        "a WebP picture"
+    } else if body.starts_with(b"GIF8") {
+        "a GIF picture"
+    } else if body.starts_with(b"fLaC") {
+        "the start of a FLAC file"
+    } else if body.is_empty() {
+        "nothing in it"
+    } else {
+        "not a kind of file this knows by its first bytes"
+    };
+    let kind = answer.header("Content-Type").unwrap_or("no kind given");
+    let count = body.len().to_string();
+    let mut grouped = String::new();
+    for (place, digit) in count.chars().enumerate() {
+        if place > 0 && (count.len() - place) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    format!("{}, {kind}, {grouped} {}, {looks_like}", answer.status, if body.len() == 1 { "byte" } else { "bytes" })
 }
 
 fn cover(server: &Server, id: &str, size: Option<u32>) -> Answer {
@@ -224,13 +288,45 @@ mod tests {
     }
 
     #[test]
-    fn only_plain_ids_are_passed_on() {
-        for id in ["5cP5wqqyag6qJBNCXn3yH0", "al-2Zn8mPq0_66f1a2b3", "mf-a.b~c", &"a".repeat(MAX_ID)] {
+    fn an_id_is_anything_short_that_can_be_printed() {
+        for id in ["5cP5wqqyag6qJBNCXn3yH0", "al-2Zn8mPq0_66f1a2b3", "dc-2Zn8mPq0:2_0", "a b", "a/b", "a&u=someone", "é", &"a".repeat(MAX_ID)] {
             assert!(is_an_id(id), "{id}");
         }
-        for wrong in ["", "a b", "a/b", "a?b", "a&b=c", "a%2Fb", "a#b", "é", &"a".repeat(MAX_ID + 1)] {
+        for wrong in ["", "a\nb", "a\0b", "\u{7f}", &"a".repeat(MAX_ID + 1)] {
             assert!(!is_an_id(wrong), "{wrong:?}");
         }
+    }
+
+    #[test]
+    fn marks_written_as_percent_and_two_digits_are_turned_back() {
+        assert_eq!(plain("mf-abc_66f1").as_deref(), Some("mf-abc_66f1"));
+        assert_eq!(plain("dc-abc%3A2_0").as_deref(), Some("dc-abc:2_0"));
+        assert_eq!(plain("a%2Fb%20c%26d%3De%25").as_deref(), Some("a/b c&d=e%"));
+        assert_eq!(plain("%C3%A9").as_deref(), Some("é"));
+        assert_eq!(plain("%c3%a9").as_deref(), Some("é"));
+        assert_eq!(plain("").as_deref(), Some(""));
+        // A % with no two hex digits after it, or bytes that are not text.
+        for wrong in ["%", "a%2", "%zz", "%2G", "%+1", "%C3", "%FF", "é%"] {
+            assert_eq!(plain(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn an_answer_is_described_in_a_line() {
+        let answer = |status, kind: &str, body: &[u8]| Answer { status, headers: vec![("Content-Type", kind.to_string())], body: body.to_vec() };
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0];
+        jpeg.resize(34_112, 0);
+        assert_eq!(describe(&answer(200, "image/jpeg", &jpeg)), "200, image/jpeg, 34,112 bytes, a JPEG picture");
+        assert_eq!(describe(&answer(200, "image/png", b"\x89PNG\r\n\x1a\n....")), "200, image/png, 12 bytes, a PNG picture");
+        assert_eq!(describe(&answer(200, "image/webp", b"RIFF\x10\x00\x00\x00WEBPVP8 ")), "200, image/webp, 16 bytes, a WebP picture");
+        assert_eq!(describe(&answer(200, "image/gif", b"GIF89a")), "200, image/gif, 6 bytes, a GIF picture");
+        assert_eq!(describe(&answer(206, "audio/flac", b"fLaC\x00")), "206, audio/flac, 5 bytes, the start of a FLAC file");
+        assert_eq!(describe(&answer(200, "image/jpeg", b"")), "200, image/jpeg, 0 bytes, nothing in it");
+        assert_eq!(describe(&answer(200, "text/html", b"<")), "200, text/html, 1 byte, not a kind of file this knows by its first bytes");
+        assert_eq!(describe(&Answer { status: 200, headers: Vec::new(), body: b"GIF8".to_vec() }), "200, no kind given, 4 bytes, a GIF picture");
+        assert_eq!(describe(&refuse(400, "that is not a size a cover can have")), "400: That is not a size a cover can have.");
+        // A big answer's size is grouped in threes.
+        assert_eq!(describe(&answer(200, "x", &vec![1; 1_048_576])), "200, x, 1,048,576 bytes, not a kind of file this knows by its first bytes");
     }
 
     #[test]

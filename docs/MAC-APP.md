@@ -10,6 +10,8 @@ It ran on Joey's Mac: the window opened and `[ ASK AGAIN ]` answered every time 
 
 ## Step 2: a cover and a song (Dec 11)
 
+**First run, Dec 11: the sound works, the cover did not load.** The player was ready in 0.7 s, played, and both jumps landed in under a second. So the Mac's web view lets a player take its sound from the app's Rust side, and Navidrome sends a song in parts. The cover failed 0.02 s after it was asked for, with no reason given: a page is not told why a picture fails. The app now writes the cover's id into the record, and when a cover fails it asks the Rust side what it answers for that address and writes that down too. It also lets through any id Navidrome can give, where before it took only letters, digits and `-_.~`. **Run it again and paste the record.**
+
 This tries the one thing in Phase 1 that might not work: a picture and a player in the page getting their bytes from the app's Rust side, which gets them from Navidrome. The page is never given a sign-in.
 
 **1. The sign-in, for now, is the three settings from the audio test.** In the Terminal window you will start the app from:

@@ -91,18 +91,35 @@ async function load(event) {
   byId("artist").textContent = [song.artist, song.album].filter(Boolean).join(" · ");
   byId("readout").textContent = [song.readout, song.seconds ? clock(song.seconds) : ""].filter(Boolean).join("  //  ");
   byId("song").hidden = false;
-  if (song.cover) {
-    cover.src = `${mediaBase}/cover/${song.cover}/400`;
+  // An id goes into an address with every mark that means something there written out of the way.
+  coverPath = song.cover ? `/cover/${encodeURIComponent(song.cover)}/400` : "";
+  if (coverPath) {
+    note(`cover: asking for ${song.cover}`);
+    cover.src = mediaBase + coverPath;
   } else {
     cover.removeAttribute("src");
     note("cover: Navidrome names no cover for this song");
   }
-  player.src = `${mediaBase}/song/${song.id}`;
+  player.src = `${mediaBase}/song/${encodeURIComponent(song.id)}`;
   player.load();
 }
 
+// The address of the cover on show, without its start. Kept so that a failure can be looked into.
+let coverPath = "";
+
 cover.addEventListener("load", () => note(`cover: loaded, ${cover.naturalWidth} x ${cover.naturalHeight}`));
-cover.addEventListener("error", () => note("cover: did NOT load"));
+cover.addEventListener("error", async () => {
+  if (!coverPath) {
+    return;
+  }
+  note("cover: did NOT load");
+  // The page is not told why. The Rust side can say what it answers for that address.
+  try {
+    note(`cover: asked again by command, the Rust side answers: ${await tauri.core.invoke("look", { path: coverPath })}`);
+  } catch (why) {
+    note(`cover: asked again by command, and that failed: ${why}`);
+  }
+});
 
 const errors = { 1: "stopped by the page", 2: "the network failed", 3: "it could not be decoded", 4: "this kind of file or address is not supported" };
 player.addEventListener("error", () => {

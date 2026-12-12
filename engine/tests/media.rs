@@ -183,27 +183,59 @@ fn an_address_that_names_nothing_is_refused_and_navidrome_is_not_asked() {
     for (path, status) in [
         ("/", 404),
         ("", 404),
+        ("/album/abc", 404),
+        ("/rest/ping", 404),
         ("/song", 400),
         ("/song/", 400),
         ("/cover/", 400),
-        ("/album/abc", 404),
-        ("/rest/ping", 404),
         ("/song/abc/extra", 404),
         ("/cover/abc/300/more", 404),
         ("/cover/abc/0", 400),
         ("/cover/abc/big", 400),
         ("/cover/abc/99999", 400),
-        // Marks that could change the meaning of a call to Navidrome.
-        ("/song/a&u=someone", 400),
-        ("/song/a%2Fb", 400),
-        ("/song/a b", 400),
-        ("/song/a/../b", 404),
+        // A % that stands for nothing, and an id with a line break in it.
+        ("/song/a%2", 400),
+        ("/song/a%zzb", 400),
+        ("/song/a%0Ab", 400),
+        ("/cover/%FF/300", 400),
     ] {
         let answer = media::answer(&server, path, Some("bytes=0-1"));
         assert_eq!(answer.status, status, "{path}");
         assert!(text(&answer).ends_with('.'), "{path}: {}", text(&answer));
     }
     assert!(navidrome.calls().is_empty());
+}
+
+/// Navidrome's ids are not all letters and digits: a disc's cover has a colon in it. Whatever is in one, it
+/// reaches Navidrome as the id and as nothing else.
+#[test]
+fn an_id_with_marks_in_it_reaches_navidrome_as_the_id_and_nothing_more() {
+    let navidrome = with_a_song(noise(100, 1));
+    let server = sign_in(&navidrome);
+    for (path, id) in [
+        ("/cover/dc-2Zn8mPq0%3A2_0/300", "dc-2Zn8mPq0:2_0"),
+        ("/cover/dc-2Zn8mPq0:2_0", "dc-2Zn8mPq0:2_0"),
+        ("/song/a%26u%3Dsomeone%26id%3Dother", "a&u=someone&id=other"),
+        ("/song/a%2Fb%20c%3Fd%23e", "a/b c?d#e"),
+        ("/song/%C3%A9t%C3%A9", "été"),
+    ] {
+        let answer = media::answer(&server, path, Some("bytes=0-1"));
+        assert!(answer.status == 200 || answer.status == 206, "{path}: {}", answer.status);
+        let call = navidrome.calls().pop().unwrap();
+        assert_eq!(call.param("id"), Some(id), "{path}");
+        assert_eq!(call.param("u"), Some(USER), "{path}: the call is still made as the user who signed in");
+        assert_eq!(call.query.iter().filter(|(key, _)| key == "id" || key == "u").count(), 2, "{path}");
+    }
+}
+
+/// What a record on screen says of an answer, since a page can't see why a picture did not load.
+#[test]
+fn an_answer_can_be_described_for_the_record() {
+    let navidrome = with_a_song(noise(100, 1));
+    let server = sign_in(&navidrome);
+    assert_eq!(media::describe(&media::answer(&server, "/cover/al-1/300", None)), "200, image/jpeg, 9 bytes, not a kind of file this knows by its first bytes");
+    assert_eq!(media::describe(&media::answer(&server, "/cover/al-1/0", None)), "400: That is not a size a cover can have.");
+    assert_eq!(media::describe(&media::answer(&server, "/cover/%zz", None)), "400: That address does not name a cover or a song the way it should.");
 }
 
 #[test]
