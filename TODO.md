@@ -40,8 +40,21 @@ In order.
    - **Where Phase 1 stands, Dec 12:** all seven steps have run on the Mac, and what the runs showed is fixed and run again. Two things of step 7 are not said yet: the keyboard's media keys with the Mac's Now Playing panel, and the bar's keys staying in the middle when the window changes width. With those, Phase 1 is done: the first beta.
    - **Two things about the look, Dec 12:** only the library springs back when pulled past its end (the window itself no longer scrolls), and bracket buttons stay on one line. Joey ran it on the Mac, Dec 12: "everything good".
    - **Phase 1 is closed, Dec 12.** Joey: "everything good. we can continue without Scarlett test", and "Next phase".
-4. **Phase 2: the engine in the app. This is next, and not started.** Rust engine replaces web playback; bit-perfect, gapless, the FormatReadout. Release types (EP, album, mixtape, single) on artist pages.
-   - **Start here.** Read `docs/PROJECT.md` section 6 ("The engine, as it should end up", and "Phase 1, as it is being built") and section 8 (Phase 0). Then look at what the engine crate can already do (`engine/src/`, the `audio-probe` tool) and what the app does with sound today: the page's own player plays `media://localhost/song/<id>`, answered by `Desk` in `engine/src/media.rs`. Write the steps of Phase 2 down, small ones, and show Joey before building.
+4. **Phase 2: the engine in the app. This is next. Planned Dec 12, not built.** Rust engine replaces web playback; bit-perfect, gapless, the FormatReadout. Release types (EP, album, mixtape, single) on artist pages.
+   - **The steps are written, Dec 12, and shown to Joey. He has not said yes yet. Nothing is built.** The detail of each step, with what is tested on the NAS and what is run on the Mac, is in `docs/PROJECT.md` section 6, "Phase 2, as planned". In short:
+     1. What the Mac plays through: the app lists the output devices. No sound. **This is the first step.**
+     2. The engine reads a song from the store (`Desk`), and fetches nothing twice. No sound yet.
+     3. The first sound from the engine: one song from its start, behind a switch `WEB` / `ENGINE` that starts on `WEB`. The record says the rate the device was at, was asked for, and reports.
+     4. Pause, go on, and the time in the bar.
+     5. A jump within the song.
+     6. Song after song with no gap, from the queue.
+     7. Plays counted by the Rust side.
+     8. The Mac's Now Playing panel and the media keys. Not looked into yet.
+     9. The format readout in the bar, picking a device, and a device that goes away.
+     10. The volume. To decide with Joey first.
+     11. The engine by default, once Joey has heard it. The web player stays for what the engine can't play.
+     12. Release types on artist pages.
+   - **Not in these steps:** Windows, MP3 / AAC / Opus and six channels (69 songs, they stay on the web player), converting the rate for a device that does not offer the file's rate.
    - **The Scarlett test (Phase 0) has not been run.** Joey chose to go on without it. It was to decide how the engine sets the device's rate on the Mac. So: build that part so it can be tried on whatever the Mac plays through, say in the record what rate the device was asked for and what it reports, and keep the web player as the way back until Joey has heard the engine. Run `docs/MAC-TEST.md` on the Scarlett when he is at it. Still to say: which Scarlett Solo.
    - **Kept from Phase 1, and not to lose:** the songs fetched ahead and kept on disk, the NO CONNECTION notice, plays reported to Navidrome, the queue rules in `engine/src/queue.rs`, the keyboard and media keys. The engine should read songs from the same store, not fetch them a second time.
    - **Not confirmed by anyone, from step 7:** the keyboard's media keys with the Mac's Now Playing panel, and the bar's three keys staying in the middle on resize. Phase 2 changes who owns the media keys anyway (`docs/PLAN.md`).

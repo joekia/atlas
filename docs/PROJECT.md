@@ -730,6 +730,87 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 6. **The queue and the player bar, with sound through the web view.** Written Dec 12. The queue's rules are tested on the NAS. Joey ran the first version: "Spamming buttons breaks and causes freezing". Changed since: quick presses load only the song landed on, plays are reported to Navidrome, and the bar's song, artist and album go to them. Not yet run again: `docs/MAC-APP.md`, step 6.
 7. **The plain look, tidied.** Written Dec 12, with the player bar centred, keyboard shortcuts and media keys. What Phase 1 showed is written into `docs/PLAN.md`. Not yet run on the Mac: `docs/MAC-APP.md`, step 7.
 
+### Phase 2, as planned (written Dec 12, nothing built yet)
+
+The Rust engine plays the sound in the app, in place of the web view's own player. Joey has not said yes to these steps yet. Each step is small, is tested on the NAS, gets a commit of its own, and ends in something to run on the Mac.
+
+**What the code has today** (read Dec 12):
+
+- **A player that plays a list from its start to its end** (`Player` in `engine/src/play.rs`). It sets the device's rate, plays songs of one rate back to back with nothing between, and gives the verdict `bit-perfect` or `NOT bit-perfect:` and why. It is what `audio-probe play` runs.
+- **The device code** (`engine/src/output.rs`, through cpal 0.18.2): list the devices, open one at a rate, read the rate back. It has run on the Mac from the command line, on AirPods Max at 48 kHz only. It has never run inside the app, and a change of rate has never been tried on any device.
+- **The song store** (`Desk` in `engine/src/media.rs`): a song fetched ahead, kept in memory, then on disk. It hands a song out in pieces of 1 MB at most, as answers for the page's player.
+- **The page plays the sound** (`<audio id="player">` in `app/ui/index.html`, driven by `app/ui/app.js`). The page also counts the seconds heard, says when a song ended, and feeds the Mac's Now Playing panel.
+
+**What the engine can't do yet, and a player needs:**
+
+| Missing | Where | Step |
+| --- | --- | --- |
+| Read a song from the store. The store only answers a page's player | `media.rs` | 2 |
+| Stop a song part way, and start another | `play.rs`: the loop runs to the song's end | 3 |
+| Pause and go on. Say where in the song it is | `play.rs`, `Feed` | 4 |
+| Jump within a song | `decode.rs`: the decoder only reads forward | 5 |
+| Take the next song from the queue by itself | `queue.rs` is asked by the page today | 6 |
+| Count the seconds heard | The page does it today | 7 |
+| Feed the Mac's Now Playing panel and take the media keys | The web view does it today, and only while it plays the sound | 8 |
+| MP3, AAC and Opus (59 songs), six channels (10 songs) | Symphonia is built with FLAC and WAV only | Stay on the web player for now |
+
+**Rules for every step:**
+
+- **The web player stays, as the way back.** A switch in the app says who plays: `WEB` or `ENGINE`. It starts on `WEB`. It moves to `ENGINE` by default only in step 11, after Joey has heard the engine and said so.
+- **A song the engine can't play goes to the web player by itself, and the bar says why in a sentence.** That is: a kind it does not read, more channels than the device has, and a device that does not offer the file's rate (the AirPods Max at 44.1 kHz). The engine never changes a sample to make a song fit.
+- **The device's rate is set by cpal first** (rung 1 of section 8), since that is built. Our own CoreAudio code (rung 2) comes only if a run shows cpal falls short. The record says three numbers each time: the rate the device was at, the rate it was asked for, and the rate it reports after.
+- **It plays to the device with "Scarlett" in its name, or else to the Mac's default output,** as `audio-probe play` does. Picking a device in the app is step 9.
+- **Every rule is in `engine/`,** tested there against the pretend Navidrome and the pretend device. `app/src/main.rs` passes along. The pages show and pass presses along.
+- **Nothing from Phase 1 is lost:** songs fetched ahead and kept on disk, `NO CONNECTION`, plays told to Navidrome, the queue's rules, the keys.
+
+**The steps.**
+
+1. **What the Mac plays through. No sound.** The app asks the system for its output devices and shows them: each one's name, which is the default, the rate it runs at now, the rates it offers, and which one the engine would play to. This is the first time the device code runs inside the app.
+   - *Tested on the NAS:* what the page is told, from a pretend list of devices. The Mac code is type-checked.
+   - *On the Mac:* open the app, read the device lines, paste them. It tells us what the Mac plays through without anyone guessing, and whether the Scarlett's name has "Scarlett" in it.
+2. **The engine reads a song from the store.** A reader over `Desk` that a decoder can use: it reads forward and can jump, waits for a part that has not come, and reads a kept song from disk. It fetches nothing a second time, and it marks the song as the one asked for last, so fetching ahead goes on as now. Still no sound from the engine.
+   - *Tested on the NAS:* the bytes are the file's bytes. A FLAC read this way decodes exact. A line that drops makes the reader wait, not fail. A song on disk is read with no line at all.
+   - *On the Mac:* play a song as now (web player). The record gets one more line: what the engine read from the store, what the song is, and `decode exact`.
+3. **The first sound from the engine: one song, from its start.** With the switch on `ENGINE`, a song that is pressed is played by the engine: from the store, to the device, at the file's own rate. Pressing another song stops it and plays that one. The record says the three rates and the verdict. The web player is silent meanwhile.
+   - *Not yet in this step:* pause, the time in the bar, a jump, the next song by itself, plays counted. The switch goes back to `WEB` with one press.
+   - *Tested on the NAS:* against the pretend device. Every sample of a song arrives, in order. A song stopped part way closes the device and is not called a gap. A song the engine can't play is handed to the web player with the reason.
+   - *On the Mac:* switch to `ENGINE`, play a song, say what was heard, paste the record. On the Scarlett with Audio MIDI Setup open, this is also the first look at a change of rate.
+4. **Pause, go on, and the time.** Play and Pause work on the engine. The bar's time and slider follow it: the engine says where it is, from the count of samples the device has taken. Space and the bar's keys go to the engine.
+   - *Tested on the NAS:* a pause loses and repeats no sample and counts as no gap. The place said is the place of the sample going out.
+   - *On the Mac:* pause and go on a few times. Watch the time against the song.
+5. **A jump within the song.** The slider and Shift with Left or Right move the engine. The decoder jumps to the sample asked for. A jump to a part that has not arrived makes the store fetch from there, as it does for the web player.
+   - *Tested on the NAS:* after a jump, the samples are the file's samples from exactly that place on. The guards around Symphonia (section 8) still hold after a jump.
+   - *On the Mac:* jump forward, back, near the end, and while the line is off.
+6. **Song after song, with no gap.** The engine takes the next song from the queue itself (`Queue::ended`, `Queue::after`) and opens it early from the store. Two songs of one rate meet with nothing between. Another rate: the device plays out, changes rate, and goes on. Next, Previous, a press in the queue, and repeat all work on the engine. The page is told when the song changes.
+   - *Tested on the NAS:* the pretend device gets two songs back to back, with no silence and no sample lost. Repeat off, all and one. A change of rate in the middle of a queue.
+   - *On the Mac:* an album that runs on from song to song (a live one). Then a 16/44.1 song followed by a 24/96 one.
+7. **Plays are counted by the Rust side.** The seconds heard come from the samples the device took, so a jump still counts for nothing. `listens.rs` is told by the engine. The page stops counting while the engine plays.
+   - *Tested on the NAS:* against the pretend Navidrome. Half the song or four minutes, once for each play.
+   - *On the Mac:* play a song past its half and see the play count go up by one in Navidrome.
+   - *Until this step,* songs played by the engine are not counted.
+8. **The Mac's Now Playing panel and the media keys.** The system is told what plays by the Rust side, and its play, pause, next and previous reach the engine. **Not looked into yet:** which of Apple's interfaces, and whether a library does it. The step starts with reading, and says what it found before anything is built.
+   - *Tested on the NAS:* what the system is told, and what each of its presses does. The Mac code is type-checked and no more.
+   - *On the Mac:* the keyboard's media keys, the Now Playing panel, headphones taken off.
+9. **The format readout, and which device.** The bar shows the engine's line the way the design system has it: `FLAC 24/96 → SCARLETT SOLO 96 KHZ` in the bit-perfect colour, or a full sentence when it is not. The device can be picked in the app. A device that goes away, or whose rate something else changes, is said, and the song goes on through the web player.
+   - *Tested on the NAS:* each line the readout can show. A pretend device that goes away part way.
+   - *On the Mac:* unplug the device while a song plays. Change the rate in Audio MIDI Setup while a song plays.
+10. **The volume.** Bit-perfect has no volume of its own. **To decide with Joey first:** the slider at full is untouched, and below full it is a marked digital volume that turns the readout to `NOT bit-perfect`. Or there is no slider while the engine plays, and the level is the device's knob and the Mac's own volume.
+11. **The engine by default.** After Joey has heard it and said so. The switch starts on `ENGINE`. The web player stays for what the engine can't play. `docs/MAC-TEST.md` is run on the Scarlett before this step or at it, whichever comes first.
+12. **Release types on artist pages** (album, EP, single, and the rest). First a check of what Navidrome passes on for these files: that has not been looked at. Then an artist's page is grouped by them.
+
+**Not in these steps:**
+
+- **Windows.** The engine there needs exclusive mode through another library (section 8). Question 3 of section 11 is still open.
+- **MP3, AAC, Opus, and six channels.** 69 songs in all. They play through the web player. Adding MP3 and AAC to the engine is a small later step. They are never `bit-perfect` in the sense of a lossless file.
+- **Converting the rate for a device that does not offer the file's rate.** That is Audio Lab's kind of work (Phase 5). Until then such a song goes through the web player.
+- **A queue between the decoder and the device with no lock in it** (section 8). The record of each run says the longest the device was kept waiting. It is built only if that number says so.
+
+**Open for Joey:**
+
+- What the Mac plays through day to day. Step 1 shows it.
+- Which Scarlett Solo (section 11, question 2). Still owed, with the test.
+- The volume (step 10).
+
 ---
 
 ## 7. What the client talks to
