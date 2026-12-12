@@ -1,0 +1,573 @@
+//! A song fetched ahead of the player and kept, against a pretend Navidrome whose line can drop.
+
+// The Navidrome client is left out of one build: see the `navidrome` feature in Cargo.toml.
+#![cfg(feature = "navidrome")]
+
+mod common;
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use audio_probe::media::{self, Answer, Desk, FIRST, PART, Patience};
+use audio_probe::subsonic::Server;
+use common::*;
+
+const USER: &str = "joey";
+const PASSWORD: &str = "open-sesame-42";
+
+/// The line to the pretend Navidrome. A part of a song that starts at or after `down_from` is answered
+/// "502, down": 0 is a line that is down, `u64::MAX` one that is up. Each part takes `slow_ms` to come.
+struct Line {
+    down_from: AtomicU64,
+    slow_ms: AtomicU64,
+    /// Once true, every song's file is seven bytes longer than it was: it was changed on the server.
+    grown: AtomicBool,
+}
+
+impl Line {
+    fn up() -> Arc<Line> {
+        Arc::new(Line { down_from: AtomicU64::new(u64::MAX), slow_ms: AtomicU64::new(0), grown: AtomicBool::new(false) })
+    }
+
+    fn down_from(&self, from: u64) {
+        self.down_from.store(from, Ordering::SeqCst);
+    }
+}
+
+/// A pretend Navidrome with these songs, each under its id. For the id "forbidden" something in front of
+/// it answers 403.
+fn navidrome(songs: Vec<(&'static str, Vec<u8>)>, line: &Arc<Line>) -> FakeNavidrome {
+    let line = line.clone();
+    FakeNavidrome::start(move |call| match call.path.as_str() {
+        "/rest/stream" => {
+            thread::sleep(Duration::from_millis(line.slow_ms.load(Ordering::SeqCst)));
+            if call.range().is_some_and(|(from, _)| from >= line.down_from.load(Ordering::SeqCst)) {
+                return Reply::page(502, "text/plain", b"down");
+            }
+            if call.param("id") == Some("forbidden") {
+                return Reply::page(403, "text/plain", b"no");
+            }
+            match songs.iter().find(|(id, _)| call.param("id") == Some(id)) {
+                Some((_, song)) if line.grown.load(Ordering::SeqCst) => Reply::file(call, "audio/flac", &grown(song)),
+                Some((_, song)) => Reply::file(call, "audio/flac", song),
+                None => Reply::refused(70, "not found"),
+            }
+        }
+        "/rest/getCoverArt" => Reply::page(200, "image/jpeg", b"a picture"),
+        _ => Reply::refused(70, "not found"),
+    })
+}
+
+/// A song's file after it was changed on the server.
+fn grown(song: &[u8]) -> Vec<u8> {
+    [&[7u8; 7][..], song].concat()
+}
+
+fn sign_in(navidrome: &FakeNavidrome) -> Arc<Server> {
+    Arc::new(Server::new(&navidrome.base, USER, PASSWORD).unwrap())
+}
+
+/// A desk that tries again quickly, and keeps a player waiting `wait_ms` at the most.
+fn desk(wait_ms: u64) -> Desk {
+    desk_with(wait_ms, 10, 40)
+}
+
+/// A desk that keeps a player waiting `wait_ms` at the most, and tries again after `first_ms`, then twice
+/// as long each time up to `longest_ms`.
+fn desk_with(wait_ms: u64, first_ms: u64, longest_ms: u64) -> Desk {
+    Desk::new(3).patient(Patience { wait: Duration::from_millis(wait_ms), retry_first: Duration::from_millis(first_ms), retry_longest: Duration::from_millis(longest_ms) })
+}
+
+/// The record's lines about fetching ahead, once one of them says the whole song is here.
+fn fetching(lines: &Arc<Mutex<Vec<String>>>) -> Vec<String> {
+    until("the record to say the song is all here", || lines.lock().unwrap().iter().any(|line| line.contains("all of it is here")));
+    lines.lock().unwrap().iter().filter(|line| line.contains(" ahead: ")).cloned().collect()
+}
+
+fn text(answer: &Answer) -> &str {
+    std::str::from_utf8(&answer.body).unwrap()
+}
+
+/// Waits until something is so, and gives up after ten seconds.
+fn until(what: &str, mut is_so: impl FnMut() -> bool) {
+    let began = Instant::now();
+    while !is_so() {
+        assert!(began.elapsed() < Duration::from_secs(10), "waited ten seconds for: {what}");
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn whole(desk: &Desk, server: &Server, id: &str) -> bool {
+    desk.song_here(server, id).is_some_and(|(here, total)| here == total)
+}
+
+/// Which bytes of which song each call to Navidrome asked for, in the order they came.
+fn parts_asked(navidrome: &FakeNavidrome, id: &str) -> Vec<(u64, u64)> {
+    navidrome.calls().iter().filter(|call| call.path == "/rest/stream" && call.param("id") == Some(id)).map(|call| call.range().map(|(from, to)| (from, to.unwrap())).unwrap()).collect()
+}
+
+/// Takes a song the way a player does: from the start, each time from where the last answer ended.
+fn played(desk: &Arc<Desk>, server: &Arc<Server>, path: &str) -> Vec<u8> {
+    let mut got = Vec::new();
+    loop {
+        let answer = desk.answer_ahead(server, path, Some(&format!("bytes={}-", got.len())));
+        if answer.status == 416 {
+            return got;
+        }
+        assert_eq!(answer.status, 206, "{}", text(&answer));
+        assert!(answer.body.len() as u64 <= if got.is_empty() { FIRST } else { PART });
+        got.extend_from_slice(&answer.body);
+    }
+}
+
+#[test]
+fn a_song_is_fetched_whole_ahead_of_the_player_and_then_needs_no_line() {
+    let song = noise(PART as usize * 3 + 12_345, 31);
+    let total = song.len() as u64;
+    let line = Line::up();
+    let navidrome = navidrome(vec![("abc", song.clone())], &line);
+    let server = sign_in(&navidrome);
+    let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let into = lines.clone();
+    let desk = Arc::new(desk(5000).recording(move |line| into.lock().unwrap().push(line)));
+    assert_eq!(desk.song_here(&server, "abc"), None);
+
+    // The player's first question: the first two bytes. It is answered as it always was.
+    let first = desk.answer_ahead(&server, "/song/abc", Some("bytes=0-1"));
+    assert_eq!((first.status, &first.body[..]), (206, &song[..2]));
+    assert_eq!(first.header("Content-Range"), Some(format!("bytes 0-1/{total}").as_str()));
+    assert_eq!((first.header("Content-Type"), first.header("Content-Length"), first.header("Accept-Ranges")), (Some("audio/flac"), Some("2"), Some("bytes")));
+
+    // Nobody asks for more, and the whole song comes all the same: its start as a small part, then a part
+    // at a time, each byte once.
+    until("the whole song to be here", || whole(&desk, &server, "abc"));
+    assert_eq!(desk.song_here(&server, "abc"), Some((total, total)));
+    let asked = parts_asked(&navidrome, "abc");
+    assert_eq!(asked, [(0, FIRST - 1), (FIRST, FIRST + PART - 1), (FIRST + PART, FIRST + 2 * PART - 1), (FIRST + 2 * PART, total - 1)]);
+
+    // The line drops. Every part of the song is still answered, byte for byte, and Navidrome is not asked.
+    line.down_from(0);
+    let before = navidrome.calls().len();
+    assert_eq!(played(&desk, &server, "/song/abc"), song);
+    let last = desk.answer_ahead(&server, "/song/abc", Some("bytes=-200"));
+    assert_eq!((last.status, &last.body[..], last.header("Content-Range")), (206, &song[song.len() - 200..], Some(format!("bytes {}-{}/{total}", total - 200, total - 1).as_str())));
+    let middle = desk.answer_ahead(&server, "/song/abc", Some("bytes=2000000-2000099"));
+    assert_eq!((middle.status, &middle.body[..], middle.header("Content-Range")), (206, &song[2_000_000..2_000_100], Some(format!("bytes 2000000-2000099/{total}").as_str())));
+    let one = desk.answer_ahead(&server, "/song/abc", Some(&format!("bytes={}-{}", total - 1, u64::MAX)));
+    assert_eq!((one.status, &one.body[..]), (206, &song[song.len() - 1..]));
+    for past in [total, total + 1, u64::MAX] {
+        let none = desk.answer_ahead(&server, "/song/abc", Some(&format!("bytes={past}-")));
+        assert_eq!((none.status, none.header("Content-Range")), (416, Some(format!("bytes */{total}").as_str())), "{past}");
+    }
+    assert_eq!(navidrome.calls().len(), before, "a song that is all here asks Navidrome nothing");
+
+    // With the line up again, each answer is the one that asking Navidrome for the part gives.
+    line.down_from(u64::MAX);
+    for range in ["bytes=0-", "bytes=0-1", "bytes=5-9", "bytes=300000-", "bytes=-200", "bytes=3000000-99999999", "bytes=1048575-1048576"] {
+        assert_eq!(desk.answer_ahead(&server, "/song/abc", Some(range)), media::answer(&server, "/song/abc", Some(range)), "{range}");
+    }
+
+    // The record: a line for each part fetched and one at the end. Parts handed out from what is kept leave
+    // none. A part that was refused is said: the three asked for past the end, and the one `played` ends on.
+    assert_eq!(lines.lock().unwrap().iter().filter(|line| line.contains(": 416 (The song has no such part.), after 0.0 s")).count(), 4);
+    let lines = fetching(&lines);
+    assert_eq!(lines.len(), 5, "{lines:#?}");
+    assert!(lines[0].contains(&format!("  /song/abc ahead: bytes 0-262143/{total}, 0.0")) && lines[0].ends_with(" s. 8 % of it is here."), "{}", lines[0]);
+    assert!(lines[3].contains(&format!("/song/abc ahead: bytes 2359296-{}/{total}, ", total - 1)) && lines[3].ends_with("100 % of it is here."), "{}", lines[3]);
+    assert!(lines[4].ends_with(&format!("/song/abc ahead: all of it is here, {total} bytes")), "{}", lines[4]);
+    for line in &lines {
+        assert!(!line.contains(PASSWORD) && !line.contains(USER) && !line.contains("127.0.0.1"), "{line}");
+    }
+
+    // The same id under another sign-in is another song.
+    let other = Server::new(&navidrome.base, "someone-else", PASSWORD).unwrap();
+    assert_eq!(desk.song_here(&other, "abc"), None);
+}
+
+#[test]
+fn a_line_that_drops_for_a_while_only_keeps_the_player_waiting() {
+    let song = noise(PART as usize * 3 + 999, 32);
+    let line = Line::up();
+    let navidrome = navidrome(vec![("abc", song.clone())], &line);
+    let server = sign_in(&navidrome);
+    let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let into = lines.clone();
+    let desk = Arc::new(desk_with(5000, 100, 400).recording(move |line| into.lock().unwrap().push(line)));
+
+    // The line is down when the song is first asked for, and comes back a little later. The player is kept
+    // waiting, and then gets the song's start.
+    line.down_from(0);
+    let back = line.clone();
+    let began = Instant::now();
+    let mender = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(150));
+        // Up as far as the third part, and still down after it.
+        back.down_from(FIRST + PART);
+    });
+    let first = desk.answer_ahead(&server, "/song/abc", Some("bytes=0-"));
+    assert!(began.elapsed() >= Duration::from_millis(150), "{:?}", began.elapsed());
+    assert_eq!((first.status, &first.body[..]), (206, &song[..FIRST as usize]));
+    mender.join().unwrap();
+
+    // The fetching goes on by itself up to where the line is down, and stays there, trying.
+    until("the first two parts to be here", || desk.song_here(&server, "abc").is_some_and(|(here, _)| here == FIRST + PART));
+    thread::sleep(Duration::from_millis(900));
+    assert_eq!(desk.song_here(&server, "abc"), Some((FIRST + PART, song.len() as u64)));
+    // What is here is answered at once, with the line down.
+    let began = Instant::now();
+    let here = desk.answer_ahead(&server, "/song/abc", Some("bytes=1000000-1000099"));
+    assert_eq!((here.status, &here.body[..]), (206, &song[1_000_000..1_000_100]));
+    let rest = desk.answer_ahead(&server, "/song/abc", Some("bytes=262144-"));
+    assert_eq!((rest.status, &rest.body[..]), (206, &song[FIRST as usize..(FIRST + PART) as usize]));
+    assert!(began.elapsed() < Duration::from_millis(100), "{:?}", began.elapsed());
+
+    // The player reaches the part that is not here. It waits, the line comes back, and the song goes on.
+    let back = line.clone();
+    let began = Instant::now();
+    let mender = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(150));
+        // Up for one part more.
+        back.down_from(FIRST + 2 * PART);
+    });
+    let next = desk.answer_ahead(&server, "/song/abc", Some(&format!("bytes={}-", FIRST + PART)));
+    assert!(began.elapsed() >= Duration::from_millis(150), "{:?}", began.elapsed());
+    assert_eq!((next.status, &next.body[..]), (206, &song[(FIRST + PART) as usize..(FIRST + 2 * PART) as usize]));
+    mender.join().unwrap();
+    // The record says each try that failed, and how long until the next. After a part has come, the next
+    // failure starts from the short wait again.
+    let third = format!("bytes {}-{} did not come", FIRST + 2 * PART, song.len() - 1);
+    until("a try at the part after it", || lines.lock().unwrap().iter().any(|line| line.contains(&third)));
+    line.down_from(u64::MAX);
+    until("the whole song to be here", || whole(&desk, &server, "abc"));
+    assert_eq!(played(&desk, &server, "/song/abc"), song);
+
+    let lines = fetching(&lines);
+    let pauses_at = |part: &str| -> Vec<String> { lines.iter().filter(|line| line.contains(part)).map(|line| line.rsplit("Trying again in ").next().unwrap().to_string()).collect() };
+    let first = lines.iter().find(|line| line.contains("did not come")).unwrap();
+    assert!(first.ends_with("  /song/abc ahead: bytes 0-262143 did not come (Navidrome's address answered with HTTP 502). Trying again in 0.1 s."), "{first}");
+    assert_eq!(pauses_at("bytes 0-262143 did not come"), ["0.1 s.", "0.2 s."], "down for 0.15 s: two tries failed, the third came");
+    let second = pauses_at(&format!("bytes {}-{} did not come", FIRST + PART, FIRST + 2 * PART - 1));
+    assert_eq!(second[..4], ["0.1 s.", "0.2 s.", "0.4 s.", "0.4 s."], "twice as long each time, up to the longest");
+    assert_eq!(pauses_at(&third)[0], "0.1 s.");
+}
+
+#[test]
+fn a_line_that_stays_down_is_said_after_so_long_and_the_song_comes_when_it_is_back() {
+    let song = noise(700_000, 33);
+    let line = Line::up();
+    let navidrome = navidrome(vec![("abc", song.clone())], &line);
+    let server = sign_in(&navidrome);
+    let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let into = lines.clone();
+    let desk = Arc::new(desk_with(900, 100, 400).recording(move |line| into.lock().unwrap().push(line)));
+
+    line.down_from(0);
+    let began = Instant::now();
+    let none = desk.answer_ahead(&server, "/song/abc", Some("bytes=0-"));
+    let waited = began.elapsed();
+    assert!(waited >= Duration::from_millis(900) && waited < Duration::from_millis(3000), "{waited:?}");
+    assert_eq!(none.status, 504);
+    assert_eq!(text(&none), "The next part of the song has not come: Navidrome's address answered with HTTP 502. It is fetched as soon as Navidrome can be reached. Press Play to go on.");
+    assert!(lines.lock().unwrap().iter().any(|line| line.contains("/song/abc bytes=0-: 504 (The next part of the song has not come")), "the record says so too");
+
+    // Meanwhile it was tried again and again, a little longer apart each time and never in a rush: at the
+    // start, then 0.1, 0.3 and 0.7 s in. The next try is due 1.1 s in.
+    let tries = navidrome.calls().len();
+    assert!(tries == 4 || (tries == 5 && waited >= Duration::from_millis(1100)), "{tries} tries in {waited:?}");
+    assert_eq!(desk.song_here(&server, "abc"), None, "not even its length is known yet");
+
+    // Nobody asks again. The line comes back, and the song comes by itself.
+    line.down_from(u64::MAX);
+    until("the whole song to be here", || whole(&desk, &server, "abc"));
+    let before = navidrome.calls().len();
+    assert_eq!(played(&desk, &server, "/song/abc"), song);
+    assert_eq!(navidrome.calls().len(), before);
+
+    // A part that is slow to come, with nothing wrong, is said in other words.
+    let line = Line::up();
+    line.slow_ms.store(1300, Ordering::SeqCst);
+    let slow = navidrome_for_one(&line, song.clone());
+    let server = sign_in(&slow);
+    let none = desk.answer_ahead(&server, "/song/abc", Some("bytes=0-"));
+    assert_eq!((none.status, text(&none)), (504, "The next part of the song has not come: Navidrome is slow to hand it over. It is fetched as soon as Navidrome can be reached. Press Play to go on."));
+    until("the slow song to be here", || whole(&desk, &server, "abc"));
+}
+
+fn navidrome_for_one(line: &Arc<Line>, song: Vec<u8>) -> FakeNavidrome {
+    navidrome(vec![("abc", song)], line)
+}
+
+#[test]
+fn a_jump_is_fetched_next_and_what_was_skipped_after_it() {
+    let song = noise(PART as usize * 6 + 77, 34);
+    let total = song.len() as u64;
+    let line = Line::up();
+    line.slow_ms.store(25, Ordering::SeqCst);
+    let late = noise(PART as usize * 3, 37);
+    let navidrome = navidrome(vec![("abc", song.clone()), ("late", late.clone())], &line);
+    let server = sign_in(&navidrome);
+    let desk = Arc::new(desk(5000));
+
+    let first = desk.answer_ahead(&server, "/song/abc", Some("bytes=0-1"));
+    assert_eq!(first.status, 206);
+    // The listener jumps to near the end, where nothing has arrived yet.
+    let jump = 5_000_000u64;
+    let there = desk.answer_ahead(&server, "/song/abc", Some(&format!("bytes={jump}-")));
+    assert_eq!((there.status, &there.body[..]), (206, &song[jump as usize..(jump + PART) as usize]));
+    assert!(desk.song_here(&server, "abc").unwrap().0 < total, "the jump was answered before the whole song was here");
+
+    until("the whole song to be here", || whole(&desk, &server, "abc"));
+    let asked = parts_asked(&navidrome, "abc");
+    let at = asked.iter().position(|&(from, _)| from == jump).expect("a part that starts where the listener jumped to");
+    assert!(at <= 3, "the part on its way is finished, and the jump comes next: {asked:?}");
+    assert_eq!(asked[at + 1].0, jump + PART, "then what follows the jump");
+    // After the end, back for what was skipped. No byte is fetched twice.
+    let fetched: u64 = asked.iter().map(|&(from, to)| to.min(total - 1) - from + 1).sum();
+    assert_eq!(fetched, total, "{asked:?}");
+    assert_eq!(played(&desk, &server, "/song/abc"), song);
+
+    // A song that is first asked for from its middle is fetched from there, and its start after.
+    let there = desk.answer_ahead(&server, "/song/late", Some("bytes=2000000-"));
+    assert!(there.status == 206 && there.body == late[2_000_000..2_000_000 + PART as usize]);
+    until("the late song to be here", || whole(&desk, &server, "late"));
+    let asked = parts_asked(&navidrome, "late");
+    assert_eq!(asked[..3], [(2_000_000, 2_000_000 + PART - 1), (2_000_000 + PART, late.len() as u64 - 1), (0, FIRST - 1)], "{asked:?}");
+    assert_eq!(played(&desk, &server, "/song/late"), late);
+}
+
+#[test]
+fn covers_step_back_for_a_part_the_player_is_waiting_for_and_not_for_one_fetched_ahead() {
+    let song = noise(PART as usize * 4, 38);
+    let line = Line::up();
+    line.slow_ms.store(250, Ordering::SeqCst);
+    let navidrome = navidrome(vec![("abc", song)], &line);
+    let server = sign_in(&navidrome);
+    let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let into = lines.clone();
+    let desk = Arc::new(desk(5000).recording(move |line| into.lock().unwrap().push(line)));
+
+    // The player waits for the song's start, which takes a quarter of a second to come. A cover asked for
+    // meanwhile is told that sound is on its way.
+    let (player_desk, player_server) = (desk.clone(), server.clone());
+    let player = thread::spawn(move || player_desk.answer_ahead(&player_server, "/song/abc", Some("bytes=0-")).status);
+    thread::sleep(Duration::from_millis(80));
+    assert_eq!(desk.answer_ahead(&server, "/cover/one", None).status, 200);
+    assert_eq!(player.join().unwrap(), 206);
+    // The next part is fetched with nobody waiting for it. A cover asked for meanwhile goes as if alone.
+    thread::sleep(Duration::from_millis(80));
+    assert_eq!(desk.answer_ahead(&server, "/cover/two", None).status, 200);
+
+    let lines = lines.lock().unwrap().clone();
+    let cover = |id: &str| lines.iter().find(|line| line.contains(&format!("/cover/{id}:"))).unwrap().clone();
+    assert!(cover("one").ends_with("Meanwhile: 1 other part of a song."), "{}", cover("one"));
+    assert!(!cover("two").contains("Meanwhile"), "{}", cover("two"));
+}
+
+#[test]
+fn only_the_song_asked_for_last_is_fetched_ahead() {
+    let (one, two) = (noise(PART as usize * 5, 35), noise(PART as usize * 2 + 5, 36));
+    let line = Line::up();
+    line.slow_ms.store(25, Ordering::SeqCst);
+    let navidrome = navidrome(vec![("one", one.clone()), ("two", two.clone())], &line);
+    let server = sign_in(&navidrome);
+    let desk = Arc::new(desk(5000));
+
+    // The listener starts one song and skips to the next.
+    assert_eq!(desk.answer_ahead(&server, "/song/one", Some("bytes=0-1")).status, 206);
+    assert_eq!(desk.answer_ahead(&server, "/song/two", Some("bytes=0-1")).status, 206);
+    until("the second song to be here", || whole(&desk, &server, "two"));
+    // The first one stopped where it was: the part on its way came, and no more were asked for.
+    let asked = parts_asked(&navidrome, "one");
+    assert!(asked.len() <= 3, "{asked:?}");
+    let here = desk.song_here(&server, "one").unwrap();
+    assert!(here.0 < here.1, "{here:?}");
+    thread::sleep(Duration::from_millis(120));
+    assert_eq!(parts_asked(&navidrome, "one").len(), asked.len());
+    assert_eq!(desk.song_here(&server, "one"), Some(here));
+
+    // Back to the first: what is here is answered at once, and the rest is fetched from where it stopped.
+    let line_was = navidrome.calls().len();
+    let again = desk.answer_ahead(&server, "/song/one", Some("bytes=0-99"));
+    assert_eq!((again.status, &again.body[..]), (206, &one[..100]));
+    until("the first song to be here", || whole(&desk, &server, "one"));
+    let fetched: u64 = parts_asked(&navidrome, "one").iter().map(|&(from, to)| to.min(one.len() as u64 - 1) - from + 1).sum();
+    assert_eq!(fetched, one.len() as u64, "no byte of it was fetched twice");
+    assert!(navidrome.calls().len() > line_was);
+    assert_eq!(parts_asked(&navidrome, "two").len(), 3, "and nothing more of the second");
+    assert_eq!(played(&desk, &server, "/song/one"), one);
+    assert_eq!(played(&desk, &server, "/song/two"), two);
+}
+
+#[test]
+fn kept_songs_make_room_for_the_newest_and_a_song_too_big_is_answered_a_part_at_a_time() {
+    let mb = 1_000_000usize;
+    let songs = vec![("a", noise(mb, 41)), ("b", noise(mb, 42)), ("c", noise(mb, 43)), ("big", noise(3 * mb, 44)), ("just", noise(2 * mb + mb / 2, 45))];
+    let line = Line::up();
+    let navidrome = navidrome(songs.clone(), &line);
+    let server = sign_in(&navidrome);
+    let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let into = lines.clone();
+    // Room for two and a half of the small ones.
+    let room = (2 * mb + mb / 2) as u64;
+    let desk = Arc::new(desk(5000).keeping_songs(room).recording(move |line| into.lock().unwrap().push(line)));
+
+    for id in ["a", "b"] {
+        assert_eq!(desk.answer_ahead(&server, &format!("/song/{id}"), Some("bytes=0-1")).status, 206);
+        until("a small song to be here", || whole(&desk, &server, id));
+    }
+    // The first is asked for again, so the second is now the one asked for longest ago.
+    assert_eq!(desk.answer_ahead(&server, "/song/a", Some("bytes=5-6")).status, 206);
+    assert_eq!(desk.answer_ahead(&server, "/song/c", Some("bytes=0-1")).status, 206);
+    until("the third song to be here", || whole(&desk, &server, "c"));
+    assert_eq!((desk.song_here(&server, "a"), desk.song_here(&server, "b"), desk.song_here(&server, "c")), (Some((1_000_000, 1_000_000)), None, Some((1_000_000, 1_000_000))));
+
+    // A song bigger than all the room is not kept. Each part of it is asked of Navidrome, as before.
+    let before = navidrome.calls().len();
+    for (range, calls) in [("bytes=0-1", 2), ("bytes=0-", 1), ("bytes=2000000-", 1), ("bytes=-10", 2)] {
+        let was = navidrome.calls().len();
+        assert_eq!(desk.answer_ahead(&server, "/song/big", Some(range)), media::answer(&server, "/song/big", Some(range)), "{range}");
+        // One call of each pair is `media::answer`'s own, made here to compare with.
+        assert_eq!(navidrome.calls().len() - was, calls + if range == "bytes=-10" { 2 } else { 1 }, "{range}");
+    }
+    assert!(navidrome.calls().len() > before);
+    assert_eq!(desk.song_here(&server, "big"), None);
+    assert!(lines.lock().unwrap().iter().any(|line| line.ends_with("/song/big ahead: not kept, it is answered a part at a time")));
+    // The songs that were kept are still here.
+    assert!(whole(&desk, &server, "a") && whole(&desk, &server, "c"));
+
+    // A song that fills the room to the byte is kept, and every other one goes.
+    assert_eq!(desk.answer_ahead(&server, "/song/just", Some("bytes=0-1")).status, 206);
+    until("the song that just fits to be here", || whole(&desk, &server, "just"));
+    assert_eq!((desk.song_here(&server, "a"), desk.song_here(&server, "c"), desk.song_here(&server, "just")), (None, None, Some((room, room))));
+
+    // With the line down: the kept one plays, the big one fails as it did before anything was kept, and
+    // one that was put away waits for the line.
+    line.down_from(0);
+    assert_eq!(played(&desk, &server, "/song/just"), songs[4].1);
+    let big = desk.answer_ahead(&server, "/song/big", Some("bytes=0-"));
+    assert_eq!((big.status, text(&big)), (502, "Navidrome's address answered with HTTP 502."));
+
+    // Two songs that fill the room to the byte between them are both kept.
+    line.down_from(u64::MAX);
+    let desk = Arc::new(desk_with(5000, 10, 40).keeping_songs(2 * mb as u64));
+    for id in ["a", "b"] {
+        assert_eq!(desk.answer_ahead(&server, &format!("/song/{id}"), Some("bytes=0-1")).status, 206);
+        until("a small song to be here", || whole(&desk, &server, id));
+    }
+    assert!(whole(&desk, &server, "a") && whole(&desk, &server, "b"));
+}
+
+#[test]
+fn a_file_that_changes_on_the_server_part_way_is_not_stitched_together() {
+    let song = noise(PART as usize * 4, 50);
+    let line = Line::up();
+    line.slow_ms.store(25, Ordering::SeqCst);
+    let navidrome = navidrome(vec![("abc", song.clone())], &line);
+    let server = sign_in(&navidrome);
+    let desk = Arc::new(desk(5000));
+
+    assert_eq!(desk.answer_ahead(&server, "/song/abc", Some("bytes=0-1")).status, 206);
+    // The file is changed while the song is part way here. The parts of two files are never put together:
+    // the song fails, and says so.
+    line.grown.store(true, Ordering::SeqCst);
+    let end = desk.answer_ahead(&server, "/song/abc", Some("bytes=4000000-"));
+    assert_eq!((end.status, text(&end)), (502, "The song's file on the server changed while it was being fetched. Play it again."));
+    // Asked for again, it is fetched anew, and is the file as it is now.
+    line.slow_ms.store(0, Ordering::SeqCst);
+    assert_eq!(played(&desk, &server, "/song/abc"), grown(&song));
+    assert_eq!(desk.song_here(&server, "abc"), Some((song.len() as u64 + 7, song.len() as u64 + 7)));
+}
+
+#[test]
+fn a_song_navidrome_does_not_have_fails_at_once_and_is_tried_anew_when_asked_for_again() {
+    let line = Line::up();
+    let navidrome = navidrome(vec![("empty", Vec::new()), ("abc", noise(1000, 46))], &line);
+    let server = sign_in(&navidrome);
+    let desk = Arc::new(desk(5000));
+
+    for round in 1..=2 {
+        let began = Instant::now();
+        let none = desk.answer_ahead(&server, "/song/nothing", Some("bytes=0-"));
+        assert_eq!(none, media::answer(&server, "/song/nothing", Some("bytes=0-")));
+        assert_eq!((none.status, text(&none)), (404, "Navidrome has nothing with that id."));
+        assert!(began.elapsed() < Duration::from_secs(2), "it does not wait for a song that is not there");
+        // One call for the song, and one that `media::answer` made here to compare with.
+        assert_eq!(parts_asked(&navidrome, "nothing").len(), 2 * round);
+    }
+    assert_eq!(desk.song_here(&server, "nothing"), None);
+
+    // An answer that is not Navidrome's own, and not one that says it is down: it fails at once, too.
+    let began = Instant::now();
+    let forbidden = desk.answer_ahead(&server, "/song/forbidden", Some("bytes=0-"));
+    assert_eq!(forbidden, media::answer(&server, "/song/forbidden", Some("bytes=0-")));
+    assert_eq!((forbidden.status, text(&forbidden)), (502, "Navidrome's address answered with HTTP 403."));
+    assert!(began.elapsed() < Duration::from_secs(2));
+
+    // A file with nothing in it has no parts.
+    let empty = desk.answer_ahead(&server, "/song/empty", Some("bytes=0-"));
+    assert_eq!(empty.status, 416);
+
+    // A part past the end of a song nobody has asked for before: refused, and the next question is answered.
+    let past = desk.answer_ahead(&server, "/song/abc", Some("bytes=5000-"));
+    assert_eq!(past.status, 416);
+    let then = desk.answer_ahead(&server, "/song/abc", Some("bytes=0-"));
+    assert_eq!((then.status, then.body.len()), (206, 1000));
+}
+
+#[test]
+fn signing_out_puts_every_song_away_and_stops_the_fetching() {
+    let (one, two) = (noise(300_000, 47), noise(PART as usize * 5, 48));
+    let line = Line::up();
+    let navidrome = navidrome(vec![("one", one.clone()), ("two", two)], &line);
+    let server = sign_in(&navidrome);
+    let desk = Arc::new(desk(5000));
+
+    assert_eq!(desk.answer_ahead(&server, "/song/one", Some("bytes=0-1")).status, 206);
+    until("the first song to be here", || whole(&desk, &server, "one"));
+    // The second is part way.
+    line.slow_ms.store(25, Ordering::SeqCst);
+    assert_eq!(desk.answer_ahead(&server, "/song/two", Some("bytes=0-1")).status, 206);
+    desk.forget_songs();
+    assert_eq!((desk.song_here(&server, "one"), desk.song_here(&server, "two")), (None, None));
+    thread::sleep(Duration::from_millis(80));
+    let asked = navidrome.calls().len();
+    thread::sleep(Duration::from_millis(120));
+    assert_eq!(navidrome.calls().len(), asked, "nothing more is fetched");
+    assert_eq!(desk.song_here(&server, "two"), None, "and what was on its way is not kept");
+
+    // Asked for again, a song is fetched from its start.
+    line.slow_ms.store(0, Ordering::SeqCst);
+    let before = parts_asked(&navidrome, "one").len();
+    assert_eq!(played(&desk, &server, "/song/one"), one);
+    until("the first song to be here again", || whole(&desk, &server, "one"));
+    assert_eq!(parts_asked(&navidrome, "one")[before], (0, FIRST - 1));
+}
+
+#[test]
+fn what_is_not_a_part_of_a_song_is_answered_as_it_always_was() {
+    let song = noise(5000, 49);
+    let line = Line::up();
+    let navidrome = navidrome(vec![("abc", song.clone())], &line);
+    let server = sign_in(&navidrome);
+    let desk = Arc::new(desk(5000));
+
+    // A cover, a song asked for whole, and addresses that name nothing.
+    for path in ["/cover/abc", "/cover/abc/300", "/song/abc", "/song/abc/more", "/song/", "/song", "/nothing/abc", "/song/a%00b", ""] {
+        assert_eq!(desk.answer_ahead(&server, path, None), media::answer(&server, path, None), "{path}");
+    }
+    for path in ["/cover/abc", "/song/abc/more", "/song/", "/nothing/abc", "/song/a%00b"] {
+        assert_eq!(desk.answer_ahead(&server, path, Some("bytes=0-1")), media::answer(&server, path, Some("bytes=0-1")), "{path}");
+    }
+    assert_eq!(desk.answer_ahead(&server, "/song/abc", None).body, song);
+    // A Range that is not one is refused without asking Navidrome, and starts no fetching.
+    let before = navidrome.calls().len();
+    for range in ["", "bytes=5-2", "bytes=-0", "lines=0-1", "bytes=0-1,5-6", "bytes=a-b"] {
+        let refused = desk.answer_ahead(&server, "/song/abc", Some(range));
+        assert_eq!((refused.status, refused.header("Content-Range")), (416, Some("bytes */*")), "{range}");
+    }
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!(navidrome.calls().len(), before);
+    assert_eq!(desk.song_here(&server, "abc"), None, "none of that started a song");
+}

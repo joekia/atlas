@@ -9,6 +9,8 @@ pub mod account;
 /// What the app's pages are told about the library: artists, albums, songs. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod browse;
+/// A song's file as far as it has arrived, for fetching a song ahead of the player.
+pub mod ahead;
 pub mod decode;
 /// Telling Navidrome what is playing and what was listened to. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]

@@ -265,12 +265,36 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 4. **The background.** Switch to another app for a minute while a song plays. Does the sound go on?
 5. **24/96.** Play `Oblivion`, then one song from Aphex Twin's Syro (24/96) and one from Daft Punk's Random Access Memories (24/192).
 6. **Asking again.** With the albums on show and a song playing, press `Command+R` ten times fast, then press `ALBUMS` a few times. The page should say `Nothing new.`, nothing should flicker, and the song should play on. `WHAT HAPPENED` gets a line for each: "page: asked again for albums: nothing new, answered in ... ms. Nothing drawn again".
-7. **Headphones off.** Joey, Dec 12: "When I take my apple headphones off and it disconnects, the music breaks." Not known yet what breaks: whether the song pauses and plays on when asked, stops for good, or shows a red line. The record now says when macOS itself asks the app to pause (`keys: the system asked for "pause"`), next to what the player does (`sound: paused at ...`, `sound: waiting for more ...`, a failure). Play a song, take the headphones off, wait ten seconds, press `[ PLAY ]`, and paste the record from there.
+7. **A network drop.** See "When the network drops" below.
 
 In the Terminal window a moving cover's line now ends "the first picture of a cover that moves", and its size is thousands of bytes, not millions.
 
 **Look at these covers:** a first picture is where the movement starts, which is not always the usual cover. Weezer (1994) comes out as the plain blue with no band on it. Say which ones look wrong.
 
 **Then paste two things:** all of `WHAT HAPPENED` (press it to open, under the queue), and the lines in the Terminal window.
+
+### When the network drops (Dec 12)
+
+Joey: "On network connectivity issues, the app drops the song instantly and doesn't do any caching of the song file". His record of a 24/192 song the same day: 2.9 s to start, then `STOPPED TO WAIT at 0:00` for 7 s.
+
+**The cause:** the player asks for a song in small pieces, about 64 KB each. Every piece was fetched from Navidrome at that moment, and nothing was kept. So the first piece asked for after the line dropped failed, and a player gives a song up on one failed piece. A 24/192 song needs about a dozen of those round trips every second, which is why it stood still at the start.
+
+**What the app does now:**
+
+- The first time the player asks for a song, the app starts fetching the whole file, 1 MB at a time, and keeps it in memory. The player's pieces are answered from what has arrived.
+- When Navidrome can't be reached, the fetch tries again by itself: after 1 s, 2 s, 4 s, then every 8 s. The player waits for its piece for up to 30 s before it is told the song failed.
+- Songs stay kept, up to 512 MB, the oldest going first. A song that is all here plays, jumps and plays again with no network at all.
+- Only the song asked for last is fetched ahead. The next song in the queue is not fetched yet.
+- Nothing is written to disk. Closing the app forgets every song.
+
+**Try these:**
+
+1. **Play a song and watch the Terminal window.** Lines like `/song/<id> ahead: bytes 262144-1310719/31000000, 0.21 s, 39.9 Mbit/s. 4 % of it is here.` and, at the end, `ahead: all of it is here`.
+2. **Once it says all of it is here, turn Wi-Fi off.** The song should play on to its end. Jump about in it with the slider: that should work too. The next song will not start until Wi-Fi is back.
+3. **Turn Wi-Fi off a few seconds into a long song,** before all of it is here. It should play what it has, stand still, and go on by itself when Wi-Fi is back within 30 s. The Terminal says `did not come (...). Trying again in 1.0 s.`
+4. **Leave Wi-Fi off for a minute.** After 30 s the bar should say the song did not play. Turn Wi-Fi on and press `[ PLAY ]`. Not known: whether it goes on from where it was or from the start.
+5. **Play `Sweater Weather` (24/192) again.** Does it start sooner, and without standing still at 0:00?
+
+**Not known until it runs:** how the Mac's player takes a piece that is 30 s in coming. It may give up sooner by itself.
 
 **Known to be a placeholder:** the icon in the Dock (a plain square).

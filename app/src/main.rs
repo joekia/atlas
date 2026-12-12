@@ -203,7 +203,13 @@ async fn sign_in(
 
 /// Signs out: the password is taken out of the keychain. The address and user name stay, for next time.
 #[tauri::command]
-async fn sign_out(app: tauri::AppHandle, session: tauri::State<'_, Session>, lined: tauri::State<'_, Lined>, listens: tauri::State<'_, Arc<Listens>>) -> Result<(), String> {
+async fn sign_out(
+    app: tauri::AppHandle,
+    session: tauri::State<'_, Session>,
+    lined: tauri::State<'_, Lined>,
+    listens: tauri::State<'_, Arc<Listens>>,
+    desk: tauri::State<'_, Arc<media::Desk>>,
+) -> Result<(), String> {
     if session.now().is_some_and(|signed| signed.from_shell) {
         return Err("This sign-in comes from ND_URL, ND_USER and ND_PASS in the Terminal window the app was started from. \
                     To sign out, close the app and start it from a window that does not have them."
@@ -217,6 +223,8 @@ async fn sign_out(app: tauri::AppHandle, session: tauri::State<'_, Session>, lin
             // The songs lined up belong to whoever was signed in.
             lined.change(|queue| Ok(queue.clear()))?;
             listens.forget();
+            // So do the songs that were fetched ahead and kept.
+            desk.forget_songs();
             Ok(())
         }
         Ok(Err(why)) => Err(why),
@@ -441,9 +449,10 @@ fn main() {
             let path = request.uri().path().to_string();
             let range = request.headers().get(http::header::RANGE).and_then(|value| value.to_str().ok()).map(str::to_string);
             std::thread::spawn(move || {
-                // The desk has covers take turns behind the sound, and keeps the ones it has fetched.
+                // The desk has covers take turns behind the sound, and keeps the ones it has fetched. It
+                // fetches a song ahead of the player and keeps that too, so a line that drops does not stop it.
                 let answer = match server {
-                    Ok(server) => desk.answer(&server, &path, range.as_deref()),
+                    Ok(server) => desk.answer_ahead(&server, &path, range.as_deref()),
                     Err(why) => media::Answer {
                         status: 401,
                         headers: vec![("Content-Type", "text/plain; charset=utf-8".to_string())],

@@ -23,13 +23,28 @@
 //! that in mind: sound goes first, the covers asked for last go before older ones, and a cover that was
 //! fetched is kept.
 //!
+//! **A line that drops** (Joey, Dec 12: "the app drops the song instantly and doesn't do any caching of the
+//! song file"). Answering each part by asking Navidrome at that moment means the first part asked for after
+//! the line drops fails, and a player gives a song up on one failed part. So `Desk::answer_ahead` fetches a
+//! song ahead of the player and keeps it:
+//!
+//! - The first time a player asks for a song, a fetch of the whole file starts, a part at a time, from where
+//!   the player is. A player's parts are answered from what has arrived, without asking Navidrome.
+//! - When Navidrome can't be reached, the fetch waits a little and tries again, for as long as the song is
+//!   the one asked for last. A player that asks for a part that is not here yet is kept waiting for it, up
+//!   to a limit, in place of being told the song failed.
+//! - Songs stay kept, up to so many bytes, the ones asked for longest ago going first. A song that is all
+//!   here plays, jumps and plays again with no line at all.
+//! - Only the song asked for last is fetched ahead. Skipping through ten songs does not fetch ten files.
+//!
 //! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
 
 use std::collections::HashMap;
 use std::io::Read;
-use std::sync::{Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use crate::ahead::Held;
 use crate::subsonic::{Server, SubsonicError};
 
 /// The most of a song that one answer holds: 1 MB.
@@ -42,6 +57,15 @@ pub const KEPT: usize = 64 * 1024 * 1024;
 const TOO_BIG_TO_KEEP: usize = 4 * 1024 * 1024;
 /// The biggest song that is sent whole, to a caller that did not ask for a part: 256 MB.
 const WHOLE: u64 = 256 * 1024 * 1024;
+/// How many bytes of songs are kept at most: 512 MB. A CD-quality album is about 300 MB, one song at 24/192
+/// can be 200 MB. A song bigger than this is not kept: it is answered a part at a time, as it is asked for.
+pub const SONGS_KEPT: u64 = 512 * 1024 * 1024;
+/// How long a player is kept waiting for a part of a song that has not arrived, before it is told so.
+pub const WAIT: Duration = Duration::from_secs(30);
+/// How long the fetch of a song waits before it tries again, the first time Navidrome can't be reached. It
+/// waits twice as long each time after, up to `RETRY_LONGEST`.
+pub const RETRY_FIRST: Duration = Duration::from_secs(1);
+pub const RETRY_LONGEST: Duration = Duration::from_secs(8);
 /// The header on a cover that is the first picture of one that moves.
 pub const FIRST_OF_MOVING: &str = "Atlas-First-Of-Moving";
 /// The longest id that is passed on. Real ones are about 22 characters.
@@ -193,6 +217,57 @@ pub struct Desk {
     since: Instant,
     /// Where a line goes for each thing asked of Navidrome, when someone wants to read them.
     record: Option<Box<dyn Fn(String) + Send + Sync>>,
+    /// The songs fetched ahead and kept, and how many bytes of them there may be.
+    shelf: Mutex<Shelf>,
+    song_room: u64,
+    patience: Patience,
+    /// Told whenever something about a song on the shelf changes: a part came, it failed, it was put away.
+    came: Condvar,
+}
+
+/// How long the desk waits for a song: a player for a part, and the fetch before it tries again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Patience {
+    /// See `WAIT`.
+    pub wait: Duration,
+    /// See `RETRY_FIRST`.
+    pub retry_first: Duration,
+    /// See `RETRY_LONGEST`.
+    pub retry_longest: Duration,
+}
+
+#[derive(Default)]
+struct Shelf {
+    /// Each song, under who is signed in, where, and the song's id.
+    songs: HashMap<String, Ahead>,
+    /// The song asked for last: the only one that is fetched ahead.
+    current: Option<String>,
+    clock: u64,
+    /// How many songs have ever been put here: the next one's number.
+    made: u64,
+}
+
+/// One song on the shelf.
+struct Ahead {
+    /// Which song on the shelf this is. A fetch that finds another number under its name was left behind.
+    number: u64,
+    /// The file as far as it has arrived. None until the first part has come and said how long the file is.
+    held: Option<Held>,
+    content_type: Option<String>,
+    /// Where the player last asked for something that was not here: the fetch goes on from there.
+    wanted: u64,
+    /// When it was last asked for, by the shelf's clock.
+    asked: u64,
+    /// True while a fetch of it is running.
+    filling: bool,
+    /// How many players are waiting for a part of it.
+    waiting: usize,
+    /// Why the last try at fetching failed, while it is being tried again.
+    trouble: Option<String>,
+    /// What to answer, once fetching it has failed in a way that trying again does not mend.
+    failed: Option<Answer>,
+    /// True for a song that can't be kept: too big, or of a length Navidrome does not say.
+    plain: bool,
 }
 
 #[derive(Default)]
@@ -211,7 +286,29 @@ impl Desk {
 
     /// The same, keeping `room` bytes of covers at most.
     pub fn with_room(covers_at_once: usize, room: usize) -> Desk {
-        Desk { gate: Gate::new(covers_at_once), room, kept: Mutex::default(), since: Instant::now(), record: None }
+        Desk {
+            gate: Gate::new(covers_at_once),
+            room,
+            kept: Mutex::default(),
+            since: Instant::now(),
+            record: None,
+            shelf: Mutex::default(),
+            song_room: SONGS_KEPT,
+            patience: Patience { wait: WAIT, retry_first: RETRY_FIRST, retry_longest: RETRY_LONGEST },
+            came: Condvar::new(),
+        }
+    }
+
+    /// The same desk, keeping `room` bytes of songs at most.
+    pub fn keeping_songs(mut self, room: u64) -> Desk {
+        self.song_room = room;
+        self
+    }
+
+    /// The same desk, waiting for songs as `patience` says.
+    pub fn patient(mut self, patience: Patience) -> Desk {
+        self.patience = patience;
+        self
     }
 
     /// Has the desk write a line for each thing it asks of Navidrome: what, how long it waited for its
@@ -256,6 +353,236 @@ impl Desk {
         fetched
     }
 
+    /// Answers what a page asked for, as `answer` does, with one difference: a part of a song comes from the
+    /// song as it is fetched ahead and kept (see the top of this file). The first one to ask for a song
+    /// starts the fetching.
+    pub fn answer_ahead(self: &Arc<Desk>, server: &Arc<Server>, path: &str, range: Option<&str>) -> Answer {
+        if let (Some(id), Some(range)) = (song_id(path), range) {
+            if let Some(answer) = self.part_ahead(server, path, &id, range) {
+                return answer;
+            }
+        }
+        self.answer(server, path, range)
+    }
+
+    /// How much of a song is here: how many of its bytes, and how many it has in all. None for a song that
+    /// is not kept, or whose first part has not come yet.
+    pub fn song_here(&self, server: &Server, id: &str) -> Option<(u64, u64)> {
+        self.shelf().songs.get(&song_name(server, id)).and_then(|song| song.held.as_ref()).map(|held| (held.here(), held.total()))
+    }
+
+    /// Puts every kept song away, and stops the fetching. For when someone signs out.
+    pub fn forget_songs(&self) {
+        let mut shelf = self.shelf();
+        shelf.songs.clear();
+        shelf.current = None;
+        drop(shelf);
+        self.came.notify_all();
+    }
+
+    fn shelf(&self) -> MutexGuard<'_, Shelf> {
+        self.shelf.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// A line for the record about a song fetched ahead.
+    fn say(&self, text: String) {
+        if let Some(record) = &self.record {
+            record(format!("{:>6.1} s  {text}", self.since.elapsed().as_secs_f64()));
+        }
+    }
+
+    /// A part of a song, from what has been fetched ahead. Waits for it when it is not here yet. None for a
+    /// song that can't be kept: that one is answered by asking Navidrome for the part.
+    fn part_ahead(self: &Arc<Desk>, server: &Arc<Server>, path: &str, id: &str, range: &str) -> Option<Answer> {
+        let Some(asked) = wanted(range) else { return Some(not_that_part(None)) };
+        let began = Instant::now();
+        let name = song_name(server, id);
+        let mut shelf = self.shelf();
+        let on_shelf: &mut Shelf = &mut shelf;
+        on_shelf.clock += 1;
+        on_shelf.current = Some(name.clone());
+        // A song that failed for good is tried anew by the next one who asks for it.
+        if on_shelf.songs.get(&name).is_some_and(|song| song.failed.is_some()) {
+            on_shelf.songs.remove(&name);
+        }
+        let made = &mut on_shelf.made;
+        let song = on_shelf.songs.entry(name.clone()).or_insert_with(|| {
+            *made += 1;
+            // Where the fetch starts is set below, before the fetch can look: where this player asked.
+            Ahead { number: *made, held: None, content_type: None, wanted: 0, asked: 0, filling: false, waiting: 0, trouble: None, failed: None, plain: false }
+        });
+        song.asked = on_shelf.clock;
+        song.waiting += 1;
+        let number = song.number;
+        if !song.filling && !song.plain && !song.held.as_ref().is_some_and(Held::whole) {
+            song.filling = true;
+            let (desk, server, name, id) = (self.clone(), server.clone(), name.clone(), id.to_string());
+            std::thread::spawn(move || desk.fill(&server, &name, &id, number));
+        }
+        let answer = loop {
+            let Some(song) = shelf.songs.get_mut(&name) else {
+                break Some(refuse(503, "the song was put away while it was being fetched. Play it again"));
+            };
+            if let Some(failed) = &song.failed {
+                break Some(failed.clone());
+            }
+            if song.plain {
+                break None;
+            }
+            match &song.held {
+                Some(held) => {
+                    let (from, to) = match asked {
+                        Wanted::Span(from, to) => (from, to),
+                        Wanted::Last(count) => (held.total().saturating_sub(count), None),
+                    };
+                    if from >= held.total() {
+                        break Some(not_that_part(Some(held.total())));
+                    }
+                    // The answer with the song's start is a small one, as it is when Navidrome is asked.
+                    let most = if from == 0 { FIRST } else { PART };
+                    let most = to.map_or(most, |to| most.min((to - from).saturating_add(1)));
+                    let bytes = held.read(from, most);
+                    if !bytes.is_empty() {
+                        break Some(a_part(song.content_type.clone(), from, bytes.to_vec(), Some(held.total())));
+                    }
+                    song.wanted = from;
+                }
+                None => {
+                    if let Wanted::Span(from, _) = asked {
+                        song.wanted = from;
+                    }
+                }
+            }
+            let Some(left) = self.patience.wait.checked_sub(began.elapsed()).filter(|left| !left.is_zero()) else {
+                let why = song.trouble.clone().unwrap_or_else(|| "Navidrome is slow to hand it over".to_string());
+                let why = why.trim_end_matches(['.', '!', '?']);
+                break Some(refuse(504, &format!("the next part of the song has not come: {why}. It is fetched as soon as Navidrome can be reached. Press Play to go on")));
+            };
+            shelf = self.came.wait_timeout(shelf, left).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
+        };
+        if let Some(song) = shelf.songs.get_mut(&name).filter(|song| song.number == number) {
+            song.waiting = song.waiting.saturating_sub(1);
+        }
+        drop(shelf);
+        if let Some(sent) = answer.as_ref().filter(|sent| sent.status >= 400) {
+            self.say(format!("{path} {range}: {} ({}), after {:.1} s", sent.status, String::from_utf8_lossy(&sent.body), began.elapsed().as_secs_f64()));
+        }
+        answer
+    }
+
+    /// Fetches a song ahead of the player, part after part, until all of it is here. Stops when another song
+    /// is asked for, when this one is put away, and when it fails in a way that trying again does not mend.
+    fn fill(&self, server: &Server, name: &str, id: &str, number: u64) {
+        let path = format!("/song/{id}");
+        let mut pause = self.patience.retry_first;
+        loop {
+            let (from, len, urgent) = {
+                let mut shelf = self.shelf();
+                let current = shelf.current.as_deref() == Some(name);
+                let Some(song) = shelf.songs.get_mut(name).filter(|song| song.number == number) else { return };
+                // Before the first part has come, the file's length is not known: a part is asked for where
+                // the player is.
+                let gap = match &song.held {
+                    Some(held) => held.gap(song.wanted),
+                    None => Some((song.wanted, PART)),
+                };
+                let (Some((from, room)), true) = (gap, current) else {
+                    song.filling = false;
+                    let total = song.held.as_ref().map_or(0, Held::total);
+                    drop(shelf);
+                    if gap.is_none() {
+                        self.say(format!("{path} ahead: all of it is here, {total} bytes"));
+                    }
+                    return;
+                };
+                // Someone is waiting for this part when a player is waiting and the byte it asked for last
+                // is not here. A player that was just served may not have left yet.
+                let missing = song.held.as_ref().is_none_or(|held| held.read(song.wanted, 1).is_empty());
+                (from, room.min(if from == 0 { FIRST } else { PART }), song.waiting > 0 && missing)
+            };
+            // A part someone is waiting for counts as sound at the gate: covers go one at a time behind it.
+            let sound = urgent.then(|| self.gate.sound());
+            let began = Instant::now();
+            let to = from.saturating_add(len - 1);
+            let got = server.stream_part(id, from, to);
+            drop(sound);
+            let took = began.elapsed();
+
+            let mut shelf = self.shelf();
+            let on_shelf: &mut Shelf = &mut shelf;
+            let Some(song) = on_shelf.songs.get_mut(name).filter(|song| song.number == number) else { return };
+            let stopped = match got {
+                Ok(part) if part.bytes.is_empty() => Some(not_that_part(part.total)),
+                Ok(part) => {
+                    if song.held.is_none() {
+                        match part.total {
+                            Some(total) if total <= self.song_room => {
+                                song.held = Some(Held::new(total));
+                                song.content_type = part.content_type.clone();
+                            }
+                            // Too big to keep, or of a length Navidrome does not say.
+                            _ => {
+                                song.plain = true;
+                                song.filling = false;
+                                drop(shelf);
+                                self.came.notify_all();
+                                self.say(format!("{path} ahead: not kept, it is answered a part at a time"));
+                                return;
+                            }
+                        }
+                    }
+                    match song.held.as_mut().filter(|held| part.total == Some(held.total())) {
+                        Some(held) => {
+                            held.put(part.from, &part.bytes);
+                            song.trouble = None;
+                            pause = self.patience.retry_first;
+                            let (here, total) = (held.here(), held.total());
+                            make_room(on_shelf, name, self.song_room);
+                            drop(shelf);
+                            self.came.notify_all();
+                            let last = part.from + part.bytes.len() as u64 - 1;
+                            let mut said = format!("{path} ahead: bytes {}-{last}/{total}, {:.2} s", part.from, took.as_secs_f64());
+                            if part.bytes.len() >= 100_000 && took >= Duration::from_millis(50) {
+                                said.push_str(&format!(", {:.1} Mbit/s", part.bytes.len() as f64 * 8.0 / 1_000_000.0 / took.as_secs_f64()));
+                            }
+                            self.say(format!("{said}. {} % of it is here.", here * 100 / total.max(1)));
+                            continue;
+                        }
+                        None => Some(refuse(502, "the song's file on the server changed while it was being fetched. Play it again")),
+                    }
+                }
+                Err(why) if passes(&why) => {
+                    song.trouble = Some(why.to_string());
+                    self.came.notify_all();
+                    self.say(format!("{path} ahead: bytes {from}-{to} did not come ({why}). Trying again in {:.1} s.", pause.as_secs_f64()));
+                    // Wait, unless the song is put away or another one is asked for meanwhile.
+                    let until = Instant::now() + pause;
+                    loop {
+                        let left = until.saturating_duration_since(Instant::now());
+                        let mine = shelf.current.as_deref() == Some(name) && shelf.songs.get(name).is_some_and(|song| song.number == number);
+                        if left.is_zero() || !mine {
+                            break;
+                        }
+                        shelf = self.came.wait_timeout(shelf, left).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
+                    }
+                    pause = (pause * 2).min(self.patience.retry_longest);
+                    continue;
+                }
+                Err(SubsonicError::Http(416)) => Some(not_that_part(None)),
+                Err(why) => Some(failed(&why)),
+            };
+            if let Some(answer) = stopped {
+                let said = format!("{path} ahead: stopped. {} ({})", answer.status, String::from_utf8_lossy(&answer.body));
+                song.failed = Some(answer);
+                song.filling = false;
+                drop(shelf);
+                self.came.notify_all();
+                self.say(said);
+                return;
+            }
+        }
+    }
+
     fn note(&self, asked: Instant, path: &str, range: Option<&str>, waited: Duration, sent: &Answer, others: (usize, usize, usize)) {
         if let Some(record) = &self.record {
             let at = asked.saturating_duration_since(self.since);
@@ -288,6 +615,40 @@ impl Desk {
                 kept.bytes -= gone.body.len();
             }
         }
+    }
+}
+
+/// The name a song is kept under: it belongs to whoever is signed in, on that server.
+fn song_name(server: &Server, id: &str) -> String {
+    format!("{}\n{}\n{id}", server.address(), server.user())
+}
+
+/// The id in an address that names a song, such as "/song/abc". None for any other address.
+fn song_id(path: &str) -> Option<String> {
+    let mut parts = path.strip_prefix('/').unwrap_or(path).split('/');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some("song"), Some(id), None) => plain(id).filter(|id| is_an_id(id)),
+        _ => None,
+    }
+}
+
+/// True for a failure that may be gone on the next try: Navidrome could not be reached, or what stands in
+/// front of it said it is down.
+fn passes(why: &SubsonicError) -> bool {
+    matches!(why, SubsonicError::Unreachable(_) | SubsonicError::Http(500..=599))
+}
+
+/// Puts kept songs away until what is left fits in `room`: the one asked for longest ago goes first, and
+/// the one named `keep` never goes.
+fn make_room(shelf: &mut Shelf, keep: &str, room: u64) {
+    loop {
+        let kept: u64 = shelf.songs.values().filter_map(|song| song.held.as_ref()).map(Held::total).sum();
+        if kept <= room {
+            return;
+        }
+        let oldest = shelf.songs.iter().filter(|(name, song)| name.as_str() != keep && song.held.is_some()).min_by_key(|(_, song)| song.asked).map(|(name, _)| name.clone());
+        let Some(oldest) = oldest else { return };
+        shelf.songs.remove(&oldest);
     }
 }
 
@@ -465,23 +826,26 @@ fn song(server: &Server, id: &str, range: Option<&str>) -> Answer {
     let to = to.unwrap_or(u64::MAX).min(from.saturating_add(most - 1));
     match server.stream_part(id, from, to) {
         Ok(part) if part.bytes.is_empty() => not_that_part(part.total),
-        Ok(part) => {
-            let last = part.from + part.bytes.len() as u64 - 1;
-            let total = part.total.map_or("*".to_string(), |total| total.to_string());
-            Answer {
-                status: 206,
-                headers: vec![
-                    ("Content-Type", part.content_type.unwrap_or_else(|| "application/octet-stream".to_string())),
-                    ("Content-Range", format!("bytes {}-{last}/{total}", part.from)),
-                    ("Content-Length", part.bytes.len().to_string()),
-                    ("Accept-Ranges", "bytes".to_string()),
-                    ("Cache-Control", "no-store".to_string()),
-                ],
-                body: part.bytes,
-            }
-        }
+        Ok(part) => a_part(part.content_type, part.from, part.bytes, part.total),
         Err(SubsonicError::Http(416)) => not_that_part(None),
         Err(why) => failed(&why),
+    }
+}
+
+/// The answer that holds a part of a song: the bytes, where in the file they sit, and how long the file is.
+fn a_part(content_type: Option<String>, from: u64, bytes: Vec<u8>, total: Option<u64>) -> Answer {
+    let last = from + bytes.len() as u64 - 1;
+    let total = total.map_or("*".to_string(), |total| total.to_string());
+    Answer {
+        status: 206,
+        headers: vec![
+            ("Content-Type", content_type.unwrap_or_else(|| "application/octet-stream".to_string())),
+            ("Content-Range", format!("bytes {from}-{last}/{total}")),
+            ("Content-Length", bytes.len().to_string()),
+            ("Accept-Ranges", "bytes".to_string()),
+            ("Cache-Control", "no-store".to_string()),
+        ],
+        body: bytes,
     }
 }
 
