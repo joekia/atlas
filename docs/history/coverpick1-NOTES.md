@@ -78,3 +78,21 @@ covercmd1's rollback puts back the commands that call them (TODO 9).
   offered both editions with its own first (Portal: 1816613278, 2025, 12 songs; Portal (The Otherside): 6832484725,
   2026, 16 songs; both have an animated cover and 4000 px artwork).
 - `tests/run.py`: all checks passed.
+
+## Checked after installing (Dec 12)
+
+- `coverpick1` through the release path (`Done: coverpick1`): the three scripts on the NAS are byte for byte the
+  repo's; Atlas 0.6.25 and Doctor 2.19.2 answer; `animated_cover.py` loads in the beets container and in Doctor;
+  the old `cover_check.py` still ran, so the old commands kept working until the second package.
+- `covercmd1` (`Done: covercmd1`): both files in `/mnt/Main/apps/navidrome` are byte for byte the repo's and are
+  still `771 root:root`; its own read-back ran both through docker.
+- As the alias runs them (`sudo /mnt/Main/apps/navidrome/...`), on the real library:
+  - no terminal, `fixcover -c portal`: both albums listed with their covers, exit 3;
+  - in a pseudo-terminal, `fixanimcover portal` then Enter: the question appears, "Cancelled, nothing changed.";
+  - in a pseudo-terminal, `fixanimcover portal`, `2`, `s`: Apple's two editions are listed for the deluxe album
+    with "Portal (The Otherside) · 2026 · 16 songs" first, then it is skipped.
+- The four cover files of the two Portal albums have the same sizes and dates as before. Picking and encoding
+  on the real albums is Joey's to run; it was not run.
+
+To undo both, in this order: `sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-covercmd1.sh`, then
+`sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-coverpick1.sh`.
