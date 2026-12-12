@@ -198,22 +198,32 @@ fn a_counted_source_sees_every_byte_of_the_file() {
     }
 }
 
+/// A file is opened in one of two ways: read as the decoder asks, for checking, or read ahead, for playing.
 #[test]
 fn a_counted_file_gives_the_same_numbers_as_the_file_itself() {
     let (name, ..) = TONES[1];
-    let (source, tally, extension) = source::open_file(&fixture(name)).unwrap();
-    assert_eq!(extension.as_deref(), Some("flac"));
-    let mut decoder = Decoder::open(source, extension.as_deref()).unwrap();
-    let mut block = Vec::new();
-    while decoder.next_block(&mut block).unwrap() {}
-    decoder.finish();
-    let (seen, bytes) = (tally.bytes(), fixture_bytes(name));
-    assert_eq!((seen.count, seen.complete), (bytes.len() as u64, true));
-    assert_eq!(seen.md5, source::hex(&Md5::digest(&bytes)));
+    let mut both = Vec::new();
+    for (open, ahead) in [(source::open_file as fn(&std::path::Path) -> _, false), (source::open_file_ahead, true)] {
+        let (source, tally, extension) = open(&fixture(name)).unwrap();
+        assert_eq!(extension.as_deref(), Some("flac"));
+        let mut decoder = Decoder::open(source, extension.as_deref()).unwrap();
+        let (mut block, mut samples) = (Vec::new(), Vec::new());
+        while decoder.next_block(&mut block).unwrap() {
+            samples.extend_from_slice(&block);
+        }
+        decoder.finish();
+        let (seen, bytes) = (tally.bytes(), fixture_bytes(name));
+        assert_eq!((seen.count, seen.complete), (bytes.len() as u64, true));
+        assert_eq!(seen.md5, source::hex(&Md5::digest(&bytes)));
+        // Only a file that is read ahead keeps the time its own reads took.
+        assert_eq!(tally.slowest_at_source().is_some(), ahead);
+        both.push(samples);
+    }
+    assert!(!both[0].is_empty() && both[0] == both[1], "the same samples come out, read either way");
 }
 
-/// The source reads ahead, so the count can run in front of what was handed on. What matters is that nothing
-/// is called complete before the end was really seen.
+/// The source reads further than what it has handed on, so the count can run in front of that. What matters
+/// is that nothing is called complete before the end was really seen.
 #[test]
 fn a_tally_is_not_complete_until_the_end_is_reached() {
     // Longer than the source reads ahead, so the end is not in sight after the first read.
@@ -237,6 +247,8 @@ fn a_tally_is_not_complete_until_the_end_is_reached() {
 fn a_folder_is_not_a_file() {
     assert!(source::open_file(&fixture("")).is_err());
     assert!(source::open_file(&fixture("no-such-file.flac")).is_err());
+    assert!(source::open_file_ahead(&fixture("")).is_err());
+    assert!(source::open_file_ahead(&fixture("no-such-file.flac")).is_err());
 }
 
 /// Some programs stick a 128-byte tag on the end of a file. Symphonia takes it for audio and loses the last block,

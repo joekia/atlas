@@ -207,25 +207,52 @@ fn a_redirect_is_never_followed() {
     }
 }
 
+/// A stream is read in one of two ways: as the decoder asks, for checking, or ahead of it, for playing.
+type Wrap = fn(Box<dyn std::io::Read + Send>) -> (Box<dyn symphonia::core::io::MediaSource>, source::Tally);
+const BOTH_WAYS: [(&str, Wrap); 2] = [("as needed", source::counted), ("ahead", source::counted_ahead)];
+
 /// A connection that drops part-way must never look like the end of the file.
 #[test]
 fn a_stream_that_drops_part_way_is_not_complete() {
     let flac = fixture_bytes("tone-24-96.flac");
-    for sent in [flac.len() / 2, flac.len() - 1, 5_000] {
-        let body = flac.clone();
-        let navidrome = FakeNavidrome::start(move |_| Reply::audio_cut_off("audio/flac", &body, sent));
-        let stream = sign_in(&navidrome).stream("song-1").unwrap();
-        assert_eq!(stream.length, Some(flac.len() as u64));
-        let (source, tally) = source::counted(stream.reader);
-        if let Ok(mut decoder) = Decoder::open(source, Some("flac")) {
-            let mut block = Vec::new();
-            while let Ok(true) = decoder.next_block(&mut block) {}
-            assert_ne!(decoder.finish().checksum, Checksum::Match);
+    for (way, wrap) in BOTH_WAYS {
+        for sent in [flac.len() / 2, flac.len() - 1, 5_000] {
+            let body = flac.clone();
+            let navidrome = FakeNavidrome::start(move |_| Reply::audio_cut_off("audio/flac", &body, sent));
+            let stream = sign_in(&navidrome).stream("song-1").unwrap();
+            assert_eq!(stream.length, Some(flac.len() as u64));
+            let (source, tally) = wrap(stream.reader);
+            if let Ok(mut decoder) = Decoder::open(source, Some("flac")) {
+                let mut block = Vec::new();
+                while let Ok(true) = decoder.next_block(&mut block) {}
+                assert_ne!(decoder.finish().checksum, Checksum::Match, "read {way}");
+            }
+            let seen = tally.bytes();
+            assert!(!seen.complete, "read {way}: {sent} of {} bytes arrived and the tally called that complete", flac.len());
+            assert_eq!(seen.count, sent as u64, "read {way}");
         }
-        let seen = tally.bytes();
-        assert!(!seen.complete, "{sent} of {} bytes arrived and the tally called that complete", flac.len());
-        assert_eq!(seen.count, sent as u64);
     }
+}
+
+/// `play` reads a stream ahead of the decoder. The same bytes and the same samples must come out of it.
+#[test]
+fn a_stream_read_ahead_decodes_exactly_and_counts_every_byte() {
+    let flac = fixture_bytes("tone-24-96.flac");
+    let sent = flac.clone();
+    let navidrome = FakeNavidrome::start(move |_| Reply::audio("audio/flac", sent.clone()));
+    let stream = sign_in(&navidrome).stream("song-1").unwrap();
+    let (source, tally) = source::counted_ahead(stream.reader);
+    let mut decoder = Decoder::open(source, Some("flac")).unwrap();
+    let (mut samples, mut block) = (Vec::new(), Vec::new());
+    while decoder.next_block(&mut block).unwrap() {
+        samples.extend(block.iter().map(|sample| sample >> 8));
+    }
+    assert_eq!(decoder.finish().checksum, Checksum::Match);
+    assert!(samples == signal(24, 2, 9_600), "the streamed samples differ from the source");
+    let seen = tally.bytes();
+    assert_eq!((seen.count, seen.complete, seen.read_failed), (flac.len() as u64, true, false));
+    assert_eq!(seen.md5, source::hex(&Md5::digest(&flac)));
+    assert!(tally.slowest_at_source().is_some());
 }
 
 #[test]

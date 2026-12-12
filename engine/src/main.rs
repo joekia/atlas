@@ -115,19 +115,23 @@ struct Opened {
 
 /// Opens a file, or a song from Navidrome when there is no file by that name. Says what it found out on the
 /// way. An error is what to tell the user.
-fn open_item(item: &OsStr, navidrome: &mut Navidrome) -> Result<Opened, String> {
+///
+/// `ahead` is for playing: the bytes are then read ahead of the decoder, so that a share or a stream that
+/// stalls for a while does not stop the music. For checking, they are read as they are needed.
+fn open_item(item: &OsStr, navidrome: &mut Navidrome, ahead: bool) -> Result<Opened, String> {
     if looks_like_a_file(item) {
-        let (source, tally, extension) = source::open_file(Path::new(item)).map_err(|err| format!("couldn't open it: {err}"))?;
+        let open = if ahead { source::open_file_ahead } else { source::open_file };
+        let (source, tally, extension) = open(Path::new(item)).map_err(|err| format!("couldn't open it: {err}"))?;
         return Ok(Opened { source, tally, extension, origin: Origin::File });
     }
     match item.to_str() {
-        Some(id) => open_song(id, navidrome),
+        Some(id) => open_song(id, navidrome, ahead),
         None => Err("there is no file by that name here".to_string()),
     }
 }
 
 #[cfg(feature = "navidrome")]
-fn open_song(id: &str, navidrome: &mut Navidrome) -> Result<Opened, String> {
+fn open_song(id: &str, navidrome: &mut Navidrome, ahead: bool) -> Result<Opened, String> {
     say("  There is no file by that name here, so it is taken as a Navidrome song id.");
     if navidrome.server.is_none() {
         navidrome.server = Some(Server::from_env().map_err(|err| err.to_string())?);
@@ -136,13 +140,13 @@ fn open_song(id: &str, navidrome: &mut Navidrome) -> Result<Opened, String> {
     let song = server.song(id).map_err(|err| err.to_string())?;
     say(&format!("  Navidrome: \"{}\" by {}", song.title, song.artist));
     let stream = server.stream(id).map_err(|err| err.to_string())?;
-    let (source, tally) = source::counted(stream.reader);
+    let (source, tally) = if ahead { source::counted_ahead(stream.reader) } else { source::counted(stream.reader) };
     Ok(Opened { source, tally, extension: song.suffix, origin: Origin::Navidrome { listed_size: song.size } })
 }
 
 /// A build without the Navidrome client: only made to type-check the Mac and Windows code on the NAS.
 #[cfg(not(feature = "navidrome"))]
-fn open_song(_id: &str, _navidrome: &mut Navidrome) -> Result<Opened, String> {
+fn open_song(_id: &str, _navidrome: &mut Navidrome, _ahead: bool) -> Result<Opened, String> {
     Err("there is no file by that name here, and this build was made without the Navidrome client".to_string())
 }
 
@@ -216,7 +220,7 @@ fn play(device: Option<&str>, items: &[OsString]) -> ExitCode {
     let mut all_good = true;
     for item in items {
         say(&item.to_string_lossy());
-        all_good &= match open_item(item, &mut navidrome) {
+        all_good &= match open_item(item, &mut navidrome, true) {
             Ok(opened) => {
                 let song = Song { source: opened.source, tally: opened.tally, extension: opened.extension, if_cut_off: broke_off(&opened.origin) };
                 player.play(song, &mut |line| say(line))
@@ -256,7 +260,7 @@ fn verify(items: &[OsString]) -> ExitCode {
     let mut all_good = true;
     for item in items {
         say(&item.to_string_lossy());
-        all_good &= match open_item(item, &mut navidrome) {
+        all_good &= match open_item(item, &mut navidrome, false) {
             Ok(opened) => check(opened.source, &opened.tally, opened.extension.as_deref(), opened.origin),
             Err(why) => problem(&why),
         };

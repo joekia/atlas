@@ -10,6 +10,8 @@ If a step fails, stop there and paste what it printed. Don't work around it.
 
 - Apple silicon (M5), macOS 27.3 RC1.
 - **No Scarlett today.** The output is AirPods Max on USB-C. Audio MIDI Setup shows them as 48 kHz, 2 channels, 32-bit float.
+- **It builds, plays and signs in.** `play` made sound on the AirPods Max, and `ping` signed in to Navidrome.
+- **Songs played from the music share cut out now and then. From the Mac's own disk they did not.** Since then `play` reads each song's bytes well ahead of the music. Whether that ends the cuts is not yet known: it needs a run from the share on the new build.
 
 What that means for today:
 
@@ -282,7 +284,8 @@ The tool ends with status 0 only when every song played whole, bit-perfect and w
 
 Paste the whole output, and say when you heard it: at the very start, where one song meets the next, in the middle, or at the very end. The last lines of a run say what the tool itself saw:
 
-- **`the device was left waiting for samples`**, with a line for each time, such as `0:47 into song 2: 1.30 s of silence`. The tool did not have the samples ready. Look for a `Note:` under that song about its bytes being slow to arrive: that is the network share, or the stream.
+- **`the device was left waiting for samples`**, with a line for each time, such as `0:47 into song 2: 1.30 s of silence`. The tool did not have the samples ready. Look for a `Note:` under that song saying `the decoder once waited ... s for this song's bytes`: that is the network share, or the stream.
+- **`Note: the place this song's bytes come from once took ... s to answer. They had been read ahead`**, under a song. The share or the stream stalled, and it was covered: `play` reads each song's bytes well ahead of the music. This line with no cut in the sound is the tool doing its job.
 - **`the device said ... that it fell behind`.** The Mac's own report that the device was not served in time.
 - **`the device stopped asking for samples`**, and for how long. The device was paused or held up. Taking the headphones half off may do this.
 - **`Note: the device was answered within ... ms`.** Always there. It is the longest this tool kept the device waiting for music. A device asks every 10 ms or so, so a number near that or above it is the tool's own fault.

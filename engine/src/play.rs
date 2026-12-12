@@ -839,24 +839,44 @@ fn minutes(seconds: f64) -> String {
     format!("{}:{:02}", whole / 60, whole % 60)
 }
 
-/// Says when a song's bytes were slow to arrive: one read that took long, or all of them together taking
-/// much of the time the song plays for. Either can leave the device waiting. `frames` is how much was decoded.
+/// Says when a song's bytes were slow to arrive. `frames` is how much of the song was decoded.
 fn slow_reads(tally: &Tally, frames: u64, rate: u32, say: &mut dyn FnMut(&str)) {
-    let (slowest, all) = tally.read_times();
-    if slowest >= SLOW_READ {
-        say(&format!(
-            "  Note: one read of this song's bytes took {:.1} s. The queue holds {QUEUE_SECONDS} s of sound, so a read that long can leave the device waiting.",
-            slowest.as_secs_f64()
+    let (waited, waited_in_all) = tally.read_times();
+    let plays_for = frames as f64 / f64::from(rate.max(1));
+    for note in arrival_notes(waited, waited_in_all, tally.slowest_at_source(), plays_for) {
+        say(&format!("  Note: {note}."));
+    }
+}
+
+/// What there is to say about how a song's bytes arrived. Each is a sentence without its full stop.
+///
+/// `waited` is the longest the decoder waited for bytes in one go, and `waited_in_all` all its waits together.
+/// `at_source` is the longest the place the bytes come from took to answer, when it was read ahead.
+/// `plays_for` is the song's length in seconds.
+fn arrival_notes(waited: Duration, waited_in_all: Duration, at_source: Option<Duration>, plays_for: f64) -> Vec<String> {
+    let mut notes = Vec::new();
+    if waited >= SLOW_READ {
+        // The decoder itself was held up. Whether that became a gap is up to the queue.
+        notes.push(format!(
+            "the decoder once waited {:.1} s for this song's bytes. The queue holds {QUEUE_SECONDS} s of sound, so a wait that long can leave the device waiting",
+            waited.as_secs_f64()
+        ));
+    } else if let Some(stall) = at_source.filter(|stall| *stall >= SLOW_READ) {
+        // The source stalled, and what had been read ahead covered it.
+        notes.push(format!(
+            "the place this song's bytes come from once took {:.1} s to answer. They had been read ahead: the decoder never waited more than {:.1} s",
+            stall.as_secs_f64(),
+            waited.as_secs_f64()
         ));
     }
-    let plays_for = frames as f64 / f64::from(rate.max(1));
-    if plays_for >= 1.0 && all.as_secs_f64() >= plays_for / 2.0 {
-        say(&format!(
-            "  Note: reading this song's bytes took {:.0} s, and it plays for {:.0} s. They arrive barely faster than the song plays.",
-            all.as_secs_f64(),
+    if plays_for >= 1.0 && waited_in_all.as_secs_f64() >= plays_for / 2.0 {
+        notes.push(format!(
+            "the decoder waited {:.0} s in all for this song's bytes, and it plays for {:.0} s. They arrive barely faster than the song plays",
+            waited_in_all.as_secs_f64(),
             plays_for
         ));
     }
+    notes
 }
 
 /// Says one problem. Always false, so a caller can write `return problem(...)`.
@@ -1343,39 +1363,78 @@ mod tests {
     }
 
     #[test]
-    fn slow_reads_of_a_songs_bytes_are_said() {
+    fn what_is_said_about_slow_bytes() {
+        let (ms, none) = (Duration::from_millis, Vec::<String>::new());
+        let ten_minutes = 600.0;
+        // Quick all the way: nothing to say.
+        assert_eq!(arrival_notes(ms(3), ms(900), None, ten_minutes), none);
+        assert_eq!(arrival_notes(ms(3), ms(900), Some(ms(999)), ten_minutes), none);
+        // The decoder itself waited a second or more.
+        let waited = ["the decoder once waited 2.4 s for this song's bytes. The queue holds 2 s of sound, so a wait that long can leave the device waiting"];
+        assert_eq!(arrival_notes(ms(2_400), ms(3_000), None, ten_minutes), waited);
+        assert_eq!(arrival_notes(ms(2_400), ms(3_000), Some(ms(9_000)), ten_minutes), waited, "the wait is what matters, whatever the source did");
+        assert_eq!(arrival_notes(ms(1_000), ms(1_000), None, ten_minutes).len(), 1, "a second is slow");
+        assert_eq!(arrival_notes(ms(999), ms(999), None, ten_minutes), none);
+        // The source stalled, and reading ahead covered it.
+        assert_eq!(
+            arrival_notes(ms(120), ms(900), Some(ms(3_100)), ten_minutes),
+            ["the place this song's bytes come from once took 3.1 s to answer. They had been read ahead: the decoder never waited more than 0.1 s"]
+        );
+        assert_eq!(arrival_notes(ms(120), ms(900), Some(ms(1_000)), ten_minutes).len(), 1, "a second is a stall");
+        // Waits that together take half the time the song plays for, each one short.
+        assert_eq!(
+            arrival_notes(ms(40), ms(61_000), None, 120.0),
+            ["the decoder waited 61 s in all for this song's bytes, and it plays for 120 s. They arrive barely faster than the song plays"]
+        );
+        assert_eq!(arrival_notes(ms(40), ms(60_000), None, 120.0).len(), 1, "half is enough");
+        assert_eq!(arrival_notes(ms(40), ms(59_000), None, 120.0), none);
+        assert_eq!(arrival_notes(ms(2_400), ms(61_000), None, 120.0).len(), 2, "both can be true");
+        // A song of under a second is too short to say that of.
+        assert_eq!(arrival_notes(ms(300), ms(600), None, 1.0).len(), 1);
+        assert_eq!(arrival_notes(ms(300), ms(600), None, 0.9), none);
+    }
+
+    #[test]
+    fn a_songs_slow_bytes_are_said_from_what_its_source_counted() {
         use std::io::{Cursor, Read};
-        /// A reader that keeps its caller waiting once.
-        struct Lags(Cursor<Vec<u8>>, Option<Duration>);
+        /// A reader that keeps its caller waiting each of the first few times it is asked.
+        struct Lags(Cursor<Vec<u8>>, u32, Duration);
         impl Read for Lags {
             fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
-                if let Some(lag) = self.1.take() {
-                    std::thread::sleep(lag);
+                if self.1 > 0 {
+                    self.1 -= 1;
+                    std::thread::sleep(self.2);
                 }
                 self.0.read(out)
             }
         }
-        let said = |lag: Duration, frames: u64| {
-            let (mut source, tally) = crate::source::counted(Box::new(Lags(Cursor::new(vec![7; 1_000]), Some(lag))));
-            source.read_to_end(&mut Vec::new()).unwrap();
+        let said = |tally: &Tally, frames: u64| {
             let mut lines = Vec::new();
-            slow_reads(&tally, frames, 48_000, &mut |line| lines.push(line.to_string()));
+            slow_reads(tally, frames, 48_000, &mut |line| lines.push(line.to_string()));
             lines
         };
-        // Quick reads of a ten-minute song: nothing to say.
-        assert_eq!(said(Duration::ZERO, 48_000 * 600), Vec::<String>::new());
-        // One read of a second or more.
-        let lines = said(Duration::from_millis(1_050), 48_000 * 600);
+        // Read as needed, the decoder waits for each slow read itself. Two waits of 0.3 s: neither is long,
+        // and together they are over half of a one-second song.
+        let (mut source, tally) = crate::source::counted(Box::new(Lags(Cursor::new(vec![7; 1_000]), 2, Duration::from_millis(300))));
+        source.read_to_end(&mut Vec::new()).unwrap();
+        let lines = said(&tally, 48_000);
         assert_eq!(lines.len(), 1, "{lines:?}");
-        assert!(lines[0].starts_with("  Note: one read of this song's bytes took 1."), "{lines:?}");
-        assert!(lines[0].ends_with(" s. The queue holds 2 s of sound, so a read that long can leave the device waiting."), "{lines:?}");
-        // Reads that together take half the time the song plays for: here 1 second of a 2-second song.
-        let lines = said(Duration::from_millis(1_050), 48_000 * 2);
-        assert_eq!(lines.len(), 2, "{lines:?}");
-        assert!(lines[1].starts_with("  Note: reading this song's bytes took "), "{lines:?}");
-        assert!(lines[1].ends_with(" s, and it plays for 2 s. They arrive barely faster than the song plays."), "{lines:?}");
-        // A song of under a second is too short to say that of.
-        assert_eq!(said(Duration::from_millis(300), 24_000), Vec::<String>::new());
+        assert!(lines[0].starts_with("  Note: the decoder waited "), "{lines:?}");
+        assert!(lines[0].ends_with(" s in all for this song's bytes, and it plays for 1 s. They arrive barely faster than the song plays."), "{lines:?}");
+        // Read ahead, a stall at the source that is over before the decoder asks keeps nobody waiting.
+        let (mut source, tally) = crate::source::counted_ahead(Box::new(Lags(Cursor::new(vec![7; 1_000]), 1, Duration::from_millis(1_050))));
+        std::thread::sleep(Duration::from_millis(1_300));
+        source.read_to_end(&mut Vec::new()).unwrap();
+        let lines = said(&tally, 48_000 * 600);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].starts_with("  Note: the place this song's bytes come from once took 1."), "{lines:?}");
+        assert!(lines[0].contains(" s to answer. They had been read ahead: the decoder never waited more than 0."), "{lines:?}");
+        // A quick source says nothing, read either way.
+        for wrap in [crate::source::counted, crate::source::counted_ahead] {
+            let (mut source, tally) = wrap(Box::new(Cursor::new(vec![7; 1_000])));
+            source.read_to_end(&mut Vec::new()).unwrap();
+            assert_eq!(said(&tally, 48_000 * 600), Vec::<String>::new());
+        }
     }
 
     #[test]

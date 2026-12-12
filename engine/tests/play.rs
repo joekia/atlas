@@ -217,7 +217,8 @@ impl Output for Pretend {
 
 fn song(bytes: Vec<u8>) -> Song {
     // The name's ending is only a hint: a WAV file is told from a FLAC file by what is in it.
-    let (source, tally) = source::counted(Box::new(Cursor::new(bytes)));
+    // Read ahead, as `audio-probe play` reads a file or a stream.
+    let (source, tally) = source::counted_ahead(Box::new(Cursor::new(bytes)));
     Song { source, tally, extension: Some("flac".to_string()), if_cut_off: "the file could not be read to its end" }
 }
 
@@ -484,7 +485,7 @@ fn a_song_that_stops_arriving_is_said_in_the_words_for_where_it_came_from() {
     let whole: Vec<i32> = long.iter().map(|sample| sample << 16).collect();
     // Cut before anything that reads as a file at all, inside the first block, in the middle, and near the end.
     for left in [2, 3_000, clean.len() / 2, clean.len() - 300] {
-        let (source, tally) = source::counted(Box::new(Breaks { bytes: Cursor::new(clean.clone()), left }));
+        let (source, tally) = source::counted_ahead(Box::new(Breaks { bytes: Cursor::new(clean.clone()), left }));
         let cut_off = Song { source, tally, extension: Some("flac".to_string()), if_cut_off: "the connection dropped before the whole song arrived. Try again" };
         let mut device = Pretend::scarlett();
         let mut lines = Vec::new();

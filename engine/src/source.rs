@@ -12,6 +12,7 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -25,6 +26,14 @@ use crate::bounds::{self, StartOfAudio};
 /// bytes after one in Joey's library is 6 KB. Zero bytes run longer there, up to 1.3 MB: more than this, so in
 /// that file they go to the decoder, which copes with zeros, and `decode` counts them.
 const HELD: usize = 256 * 1024;
+
+/// How far ahead of the decoder a source is read, at most, when it is read ahead: 32 MB. It is the most
+/// memory one song's bytes can take while they wait. A FLAC file at 24 bits and 48 kHz takes about 0.2 MB for
+/// each second of music, so this is over two minutes of it. At 192 kHz it is well under a minute.
+const AHEAD: usize = 32 * 1024 * 1024;
+/// A source that is read ahead is handed on in pieces of this size. Each is filled before it is handed on,
+/// however little the source gives at a time, so the pieces held ready add up to `AHEAD` bytes and no less.
+const PIECE: usize = 64 * 1024;
 
 /// What passed through a counted source.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,11 +84,21 @@ impl Tally {
         }
     }
 
-    /// How long the slowest single read from the source took, and how long all of them took together.
+    /// How long the decoder was kept waiting for bytes: the longest wait, and all the waits together.
     /// A file on a network share, or a stream, can keep a reader waiting: this is how to tell.
+    ///
+    /// For a source that is read ahead, these are waits for the bytes held ready, so they are short unless
+    /// the source fell behind the decoder. `slowest_at_source` then says how the source itself did.
     pub fn read_times(&self) -> (Duration, Duration) {
         let inner = lock(&self.0);
         (inner.slowest_read, inner.read_time)
+    }
+
+    /// For a source that is read ahead: the longest the source itself took to answer one request for bytes.
+    /// None for a source that is read as the decoder asks, where `read_times` says the same thing.
+    pub fn slowest_at_source(&self) -> Option<Duration> {
+        let inner = lock(&self.0);
+        inner.at_source.as_ref().map(|slowest| *slowest.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
     }
 }
 
@@ -104,6 +123,8 @@ struct Inner {
     slowest_read: Duration,
     /// How long all the reads from `reader` took together.
     read_time: Duration,
+    /// When `reader` reads ahead: the longest the source behind it took to answer.
+    at_source: Option<Arc<Mutex<Duration>>>,
 }
 
 impl Inner {
@@ -185,8 +206,115 @@ impl Read for Counted {
     }
 }
 
-/// Wraps any reader as a source for the decoder, plus the tally of what it reads.
+/// One answer from a source that is read ahead.
+enum Piece {
+    Bytes(Vec<u8>),
+    /// The source said it has no more.
+    End,
+    Failed(io::Error),
+}
+
+/// The decoder's end of a source that is read ahead.
+///
+/// A thread of its own asks the source for bytes as fast as they come and holds up to `AHEAD` of them ready.
+/// So a share or a stream that stalls for a while does not keep the decoder waiting, as long as enough was
+/// read before the stall. Every byte comes out once and in order, a failure after the bytes before it, and
+/// the end only when the source itself said so.
+struct Ahead {
+    pieces: Receiver<Piece>,
+    /// The piece being handed out, and how much of it has been.
+    piece: Vec<u8>,
+    taken: usize,
+    ended: bool,
+}
+
+/// Starts reading `reader` ahead. Also gives the place where the longest time `reader` took to answer is kept.
+fn read_ahead(mut reader: Box<dyn Read + Send>) -> (Ahead, Arc<Mutex<Duration>>) {
+    let (send, pieces) = mpsc::sync_channel(AHEAD / PIECE);
+    let slowest = Arc::new(Mutex::new(Duration::ZERO));
+    let kept = slowest.clone();
+    std::thread::spawn(move || {
+        loop {
+            // Fill one piece. `last` is how the source stopped, if it did.
+            let (mut piece, mut filled) = (vec![0; PIECE], 0);
+            let last = loop {
+                if filled == PIECE {
+                    break None;
+                }
+                let asked = Instant::now();
+                let read = reader.read(&mut piece[filled..]);
+                let took = asked.elapsed();
+                {
+                    let mut slowest = kept.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *slowest = (*slowest).max(took);
+                }
+                match read {
+                    Ok(0) => break Some(Piece::End),
+                    Ok(n) => filled += n,
+                    Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+                    Err(err) => break Some(Piece::Failed(err)),
+                }
+            };
+            piece.truncate(filled);
+            // A send waits while `AHEAD` bytes are held ready. It fails once the song has been let go of:
+            // then there is nobody to read for. What came before an end or a failure is handed on first,
+            // and a source that ended or failed is not asked again.
+            if filled > 0 && send.send(Piece::Bytes(piece)).is_err() {
+                return;
+            }
+            if let Some(last) = last {
+                let _ = send.send(last);
+                return;
+            }
+        }
+    });
+    (Ahead { pieces, piece: Vec::new(), taken: 0, ended: false }, slowest)
+}
+
+impl Read for Ahead {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        while self.taken == self.piece.len() {
+            if self.ended {
+                return Ok(0);
+            }
+            match self.pieces.recv() {
+                Ok(Piece::Bytes(piece)) => (self.piece, self.taken) = (piece, 0),
+                Ok(Piece::End) => self.ended = true,
+                Ok(Piece::Failed(err)) => {
+                    self.ended = true;
+                    return Err(err);
+                }
+                // The thread is gone and never said the source had ended. That must not pass for an end.
+                Err(_) => {
+                    self.ended = true;
+                    return Err(io::Error::other("the reading of this source stopped before its end"));
+                }
+            }
+        }
+        let n = out.len().min(self.piece.len() - self.taken);
+        out[..n].copy_from_slice(&self.piece[self.taken..self.taken + n]);
+        self.taken += n;
+        Ok(n)
+    }
+}
+
+/// Wraps any reader as a source for the decoder, plus the tally of what it reads. The reader is asked for
+/// bytes as the decoder needs them: enough for checking a file.
 pub fn counted(reader: Box<dyn Read + Send>) -> (Box<dyn MediaSource>, Tally) {
+    counted_with(reader, None)
+}
+
+/// As `counted`, but the reader is read ahead, in a thread of its own: for playing, where a share or a stream
+/// that stalls must not stop the music. What comes out, and what the tally says of it, is the same.
+pub fn counted_ahead(reader: Box<dyn Read + Send>) -> (Box<dyn MediaSource>, Tally) {
+    let (ahead, at_source) = read_ahead(reader);
+    counted_with(Box::new(ahead), Some(at_source))
+}
+
+fn counted_with(reader: Box<dyn Read + Send>, at_source: Option<Arc<Mutex<Duration>>>) -> (Box<dyn MediaSource>, Tally) {
     let inner = Arc::new(Mutex::new(Inner {
         reader,
         md5: Md5::new(),
@@ -201,18 +329,31 @@ pub fn counted(reader: Box<dyn Read + Send>) -> (Box<dyn MediaSource>, Tally) {
         scratch: vec![0; 64 * 1024],
         slowest_read: Duration::ZERO,
         read_time: Duration::ZERO,
+        at_source,
     }));
     (Box::new(ReadOnlySource::new(Counted(inner.clone()))), Tally(inner))
 }
 
 /// Opens a local file as a counted source. Also gives its extension, lower-cased, as a hint for the decoder.
 pub fn open_file(path: &Path) -> io::Result<(Box<dyn MediaSource>, Tally, Option<String>)> {
+    open_file_with(path, counted)
+}
+
+/// As `open_file`, but the file is read ahead: for playing. A "local" file can be on a network share.
+pub fn open_file_ahead(path: &Path) -> io::Result<(Box<dyn MediaSource>, Tally, Option<String>)> {
+    open_file_with(path, counted_ahead)
+}
+
+fn open_file_with(
+    path: &Path,
+    wrap: fn(Box<dyn Read + Send>) -> (Box<dyn MediaSource>, Tally),
+) -> io::Result<(Box<dyn MediaSource>, Tally, Option<String>)> {
     let file = File::open(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "it is not a file"));
     }
     let extension = path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.to_lowercase());
-    let (source, tally) = counted(Box::new(file));
+    let (source, tally) = wrap(Box::new(file));
     Ok((source, tally, extension))
 }
 
@@ -335,12 +476,14 @@ mod tests {
     /// Symphonia does not ask again after an interrupted read: it loses a block. So the asking again is done here.
     #[test]
     fn an_interrupted_read_is_just_tried_again() {
-        let (mut source, tally) = counted(Box::new(Stutters { inner: Cursor::new(FLAC.to_vec()), interrupt: false }));
-        let (got, failed) = read_all(&mut source);
-        assert!(!failed, "an interrupted read must not reach the decoder");
-        assert!(got == FLAC);
-        let seen = tally.bytes();
-        assert_eq!((seen.count, seen.complete, seen.read_failed), (FLAC.len() as u64, true, false));
+        for (way, wrap) in BOTH_WAYS {
+            let (mut source, tally) = wrap(Box::new(Stutters { inner: Cursor::new(FLAC.to_vec()), interrupt: false }));
+            let (got, failed) = read_all(&mut source);
+            assert!(!failed, "read {way}: an interrupted read must not reach the decoder");
+            assert!(got == FLAC, "read {way}");
+            let seen = tally.bytes();
+            assert_eq!((seen.count, seen.complete, seen.read_failed), (FLAC.len() as u64, true, false), "read {way}");
+        }
     }
 
     #[test]
@@ -502,8 +645,187 @@ mod tests {
         }
     }
 
+    /// The two ways to wrap a reader: read as needed, and read ahead.
+    type Wrap = fn(Box<dyn Read + Send>) -> (Box<dyn MediaSource>, Tally);
+    const BOTH_WAYS: [(&str, Wrap); 2] = [("as needed", counted), ("ahead", counted_ahead)];
+
+    #[test]
+    fn a_source_read_ahead_gives_the_same_bytes_and_the_same_tally() {
+        // A FLAC file with leftover bytes after its audio, noise longer than what is held back, and nothing.
+        let mut flac = FLAC.to_vec();
+        flac.extend(noise(3_000, 7));
+        for file in [flac, noise(HELD * 3 + 12_345, 3), Vec::new()] {
+            let (mut plain, plain_tally) = counted(Box::new(Cursor::new(file.clone())));
+            let (mut ahead, ahead_tally) = counted_ahead(Box::new(Cursor::new(file.clone())));
+            let (plain_got, ahead_got) = (read_all(&mut plain), read_all(&mut ahead));
+            assert!(plain_got == ahead_got, "{} bytes: what reaches the decoder differs", file.len());
+            assert_eq!(plain_tally.bytes(), ahead_tally.bytes(), "{} bytes", file.len());
+            assert!(ahead_tally.bytes().complete);
+            assert_eq!(plain_tally.slowest_at_source(), None);
+            assert!(ahead_tally.slowest_at_source().is_some());
+        }
+    }
+
+    /// A reader with no end, which gives at most `most` bytes at a time and counts what it has handed out.
+    struct Endless {
+        handed: Arc<Mutex<usize>>,
+        most: usize,
+    }
+
+    impl Read for Endless {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let n = buf.len().min(self.most);
+            buf[..n].fill(0);
+            *self.handed.lock().unwrap() += n;
+            Ok(n)
+        }
+    }
+
+    /// A reader that gives at most 1,000 bytes at a time, and counts what it has handed out.
+    struct Trickles {
+        inner: Cursor<Vec<u8>>,
+        handed: Arc<Mutex<usize>>,
+    }
+
+    impl Read for Trickles {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let most = buf.len().min(1_000);
+            let n = self.inner.read(&mut buf[..most])?;
+            *self.handed.lock().unwrap() += n;
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn reading_ahead_goes_on_with_nobody_asking_and_stops_at_its_limit() {
+        // A source that fills whatever it is given, and one that gives 1,000 bytes at a time as a stream may.
+        for most in [usize::MAX, 1_000] {
+            let handed = Arc::new(Mutex::new(0));
+            let (source, _tally) = counted_ahead(Box::new(Endless { handed: handed.clone(), most }));
+            // Nothing asks the source for a byte. The thread fills what it may hold, has one more piece in
+            // hand, and waits there.
+            let limit = AHEAD + PIECE;
+            let started = Instant::now();
+            while *handed.lock().unwrap() < limit && started.elapsed() < Duration::from_secs(30) {
+                std::thread::yield_now();
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            assert_eq!(*handed.lock().unwrap(), limit, "{most} at a time: it reads ahead by {AHEAD} bytes, one piece more in hand, and no further");
+            drop(source);
+        }
+    }
+
+    /// The counted source asks for a whole piece at a time. Anything else that reads may ask for less.
+    #[test]
+    fn what_is_read_ahead_comes_out_whole_however_little_is_asked_for() {
+        let data = noise(PIECE * 2 + 777, 13);
+        for size in [1_usize, 700, PIECE - 1, PIECE + 1] {
+            let (mut ahead, _) = read_ahead(Box::new(Cursor::new(data.clone())));
+            let (mut got, mut buf) = (Vec::new(), vec![0u8; size]);
+            // One byte at a time is slow, so only the first 3,000 bytes are read that way.
+            let want = if size == 1 { 3_000 } else { data.len() };
+            while got.len() < want {
+                match ahead.read(&mut buf).unwrap() {
+                    0 => break,
+                    n => got.extend_from_slice(&buf[..n]),
+                }
+            }
+            assert!(got == data[..want], "{size} bytes at a time");
+            if size > 1 {
+                assert_eq!(ahead.read(&mut buf).unwrap(), 0, "{size} bytes at a time: then the end, and it stays the end");
+            }
+            assert_eq!(ahead.read(&mut []).unwrap(), 0);
+        }
+    }
+
+    #[test]
+    fn a_source_that_gives_a_little_at_a_time_comes_out_whole_when_read_ahead() {
+        // 1,000 bytes at a time, and a length that is no whole number of pieces.
+        let data = noise(PIECE * 3 + 777, 11);
+        let handed = Arc::new(Mutex::new(0));
+        let (mut source, tally) = counted_ahead(Box::new(Trickles { inner: Cursor::new(data.clone()), handed: handed.clone() }));
+        let (got, failed) = read_all(&mut source);
+        assert!(!failed && got == data);
+        assert_eq!(*handed.lock().unwrap(), data.len());
+        let seen = tally.bytes();
+        assert!(seen.complete && seen.count == data.len() as u64);
+    }
+
+    /// A reader that gives its bytes and then says "no more", and counts how often it is asked after that.
+    struct Ends {
+        inner: Cursor<Vec<u8>>,
+        asked_after_the_end: Arc<Mutex<u32>>,
+        ended: bool,
+    }
+
+    impl Read for Ends {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.ended {
+                *self.asked_after_the_end.lock().unwrap() += 1;
+            }
+            let n = self.inner.read(buf)?;
+            self.ended = n == 0;
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn a_source_that_has_ended_is_not_asked_again() {
+        for (way, wrap) in BOTH_WAYS {
+            let asked_after_the_end = Arc::new(Mutex::new(0));
+            let ends = Ends { inner: Cursor::new(noise(200_000, 5)), asked_after_the_end: asked_after_the_end.clone(), ended: false };
+            let (mut source, tally) = wrap(Box::new(ends));
+            let (got, failed) = read_all(&mut source);
+            assert!(!failed && got.len() == 200_000 && tally.bytes().complete, "read {way}");
+            // Time for a thread that reads ahead to ask again, if it were going to.
+            std::thread::sleep(Duration::from_millis(50));
+            assert_eq!(*asked_after_the_end.lock().unwrap(), 0, "read {way}");
+        }
+    }
+
+    /// A reader that gives some bytes and then stops its thread dead, with no word of an end or a failure.
+    struct Dies(Cursor<Vec<u8>>);
+
+    impl Read for Dies {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            match self.0.read(buf)? {
+                // Stops the thread the way a crash does, without printing the crash into the test's output.
+                0 => std::panic::resume_unwind(Box::new("the reader died")),
+                n => Ok(n),
+            }
+        }
+    }
+
+    #[test]
+    fn a_thread_that_dies_while_reading_ahead_is_a_failure_not_an_end() {
+        let data = noise(100_000, 9);
+        let (mut source, tally) = counted_ahead(Box::new(Dies(Cursor::new(data.clone()))));
+        let (got, failed) = read_all(&mut source);
+        // The piece it was filling when it died is lost with it. That is why this must be a failure.
+        assert!(got == data[..PIECE], "the whole pieces read before it died are handed on");
+        assert!(failed, "and then a failure");
+        let seen = tally.bytes();
+        assert!(seen.read_failed && !seen.complete, "a source that stopped dead must not count as read to its end");
+    }
+
+    #[test]
+    fn a_source_that_keeps_its_reader_waiting_is_timed_at_the_source_when_read_ahead() {
+        let lag = Duration::from_millis(40);
+        let (mut source, tally) = counted_ahead(Box::new(Lags { inner: Cursor::new(noise(300_000, 7)), lag: Some(lag) }));
+        let (got, failed) = read_all(&mut source);
+        assert!(!failed && got.len() == 300_000);
+        let at_source = tally.slowest_at_source().unwrap();
+        assert!(at_source >= lag, "{at_source:?}");
+    }
+
     #[test]
     fn a_source_that_fails_part_way_is_never_complete() {
+        for (way, wrap) in BOTH_WAYS {
+            a_source_that_fails_part_way_is_never_complete_read(way, wrap);
+        }
+    }
+
+    fn a_source_that_fails_part_way_is_never_complete_read(way: &str, wrap: Wrap) {
         for len in [0usize, 5_000, HELD + 5_000] {
             let data: Vec<u8> = (0..len).map(|i| (i % 250) as u8).collect();
             let reads_after_failure = Arc::new(Mutex::new(0));
@@ -513,7 +835,7 @@ mod tests {
                 late: Cursor::new(vec![9; 300]),
                 reads_after_failure: reads_after_failure.clone(),
             };
-            let (mut source, tally) = counted(Box::new(drops));
+            let (mut source, tally) = wrap(Box::new(drops));
             let (mut got, mut buf) = (Vec::new(), [0u8; 700]);
             let failure = loop {
                 match source.read(&mut buf) {
@@ -522,10 +844,10 @@ mod tests {
                     Err(err) => break Some(err),
                 }
             };
-            assert!(got == data, "{len} bytes: what arrived before the failure is handed on first, whole");
-            assert_eq!(failure.map(|err| err.kind()), Some(io::ErrorKind::UnexpectedEof), "{len} bytes: then the failure");
-            assert_eq!(source.read(&mut buf).ok(), Some(0), "{len} bytes: and after it, nothing");
-            assert_eq!(*reads_after_failure.lock().unwrap(), 0, "{len} bytes: a source that failed is not read again");
+            assert!(got == data, "{len} bytes, read {way}: what arrived before the failure is handed on first, whole");
+            assert_eq!(failure.map(|err| err.kind()), Some(io::ErrorKind::UnexpectedEof), "{len} bytes, read {way}: then the failure");
+            assert_eq!(source.read(&mut buf).ok(), Some(0), "{len} bytes, read {way}: and after it, nothing");
+            assert_eq!(*reads_after_failure.lock().unwrap(), 0, "{len} bytes, read {way}: a source that failed is not read again");
             let seen = tally.bytes();
             assert_eq!((seen.count, seen.read_failed), (len as u64, true));
             assert!(!seen.complete, "a dropped connection must not count as the end of the file");
@@ -537,11 +859,13 @@ mod tests {
     fn nothing_is_skipped_when_the_source_failed() {
         let mut file = FLAC.to_vec();
         file.extend(noise(3_000, 7));
-        let drops = Drops { good: Cursor::new(file.clone()), failed: false, late: Cursor::new(Vec::new()), reads_after_failure: Arc::default() };
-        let (mut source, tally) = counted(Box::new(drops));
-        let (got, failed) = read_all(&mut source);
-        assert!(failed);
-        assert!(got == file);
-        assert_eq!(tally.bytes().skipped_at_end, 0);
+        for (way, wrap) in BOTH_WAYS {
+            let drops = Drops { good: Cursor::new(file.clone()), failed: false, late: Cursor::new(Vec::new()), reads_after_failure: Arc::default() };
+            let (mut source, tally) = wrap(Box::new(drops));
+            let (got, failed) = read_all(&mut source);
+            assert!(failed, "read {way}");
+            assert!(got == file, "read {way}");
+            assert_eq!(tally.bytes().skipped_at_end, 0, "read {way}");
+        }
     }
 }
