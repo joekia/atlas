@@ -49,7 +49,11 @@ Open work: `TODO.md`. A walk through the code for Joey: `docs/tour.md` (keep it 
 - `plugins/genrecap.py`: beets' genre plugin (deployed to `plugins/` in the beets folder). `tests/beets/` and the
   third part of `tools/nas-check.sh` run real beets imports with it in Doctor's image.
 - `scripts/animated_cover.py`: beets' `album_imported` hook (Apple Music animated `cover.webp`), deployed to the beets
-  `scripts/` folder; `am_hunt.py` and `static_cover.py` there reuse its token code. `tests/test_amtoken.py`.
+  `scripts/` folder; `am_hunt.py` there reuses its token code. `tests/test_amtoken.py`.
+- `scripts/fixcover.py`: Joey's `fixcover` and `fixanimcover` commands (still and animated cover for one album).
+  `scripts/cover_upgrade.py` does the animated encode. `scripts/fixcover.sh` and `fixanimcover.sh` are the two
+  small files his aliases run, in `/mnt/Main/apps/navidrome`, where releases don't reach (the one-off `covercmd1`
+  put them there; change them the same way). `tests/test_fixcover.py`, `tests/beets/fixcover.sh`.
 - `docs/examples/`: earlier one-off packages (config edits), the pattern for changes the generic installer can't make.
 
 ## Changing code
@@ -160,6 +164,12 @@ the normal way from then on.
   file, `atlas/lib.json`; `build_lib` adds the listens and each album's last play. Nothing is served from a data
   folder, and a build no longer asks MusicBrainz for discographies or works out nearest sounds (both fed 0.5 pages
   only). Need a new field in the app? Add it to `lib_rows`, not to a file of its own.
+- Covers ask, they don't guess (Joey, Dec 12: "I have a deluxe and regular version but they have nearly identical
+  names and have different covers", coverpick1 and covercmd1). `fixcover <name>` and `fixanimcover <name>` ask which
+  album when the name matches several, and which Apple Music edition when Apple has several; an edition named
+  exactly like the album comes first, before the year (beets gives a deluxe edition the original's year). Without a
+  terminal they list and change nothing. Don't make either pick between editions by itself again. The import hook
+  (`find_album_id`) still weighs the year above the full name: left as it was, see `coverpick1-NOTES.md`.
 - History (Joey, Dec 10: "Make it like Spotify's history", history1, app 0.6.46): `app/js/history.js`, `#history`.
   Every listen, newest first, under the day its session began; a session ends after half an hour of silence
   (`sessionsOf`). One search box reads names, dates and times (`readQuery`): each date or time it understood shows

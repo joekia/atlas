@@ -86,5 +86,7 @@ else
   echo "  beets in Doctor's image: Inbox merge into an album you have (live check for copies, same-title guard)"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
     -v "$R/tests/beets/inbox_merge.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
+  echo "  beets in Doctor's image: fixcover and fixanimcover ask which album and which edition, in a real terminal"
+  sudo -n docker run --rm --network none --entrypoint sh -v "$R:/src:ro" "$DOC" /src/tests/beets/fixcover.sh || bad=1
 fi
 exit $bad

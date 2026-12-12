@@ -13,8 +13,9 @@
    and mass wishlist (tests/test_playlists.py), how Atlas serves the app (tests/test_serve.py), and the readable
    names Doctor gives AudioMuse's mood playlists (tests/test_moodlists.py), English names reaching Doctor
    (tests/test_english_api.py), releases refusing Impeccable's live mode (tests/test_release_guard.py), the
-   home page and the two greys every page wears (tests/test_lab.py), and live lyrics: where the song is and
-   Navidrome's lyrics as TTML (tests/test_lyrics.py).
+   home page and the two greys every page wears (tests/test_lab.py), live lyrics: where the song is and
+   Navidrome's lyrics as TTML (tests/test_lyrics.py), and fixcover and fixanimcover asking which album and which
+   edition (tests/test_fixcover.py).
 6. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
 """
 import glob
@@ -111,7 +112,8 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("English names reach Doctor from the app", "test_english_api.py"),
                     ("Releases refuse to ship Impeccable's live mode", "test_release_guard.py"),
                     ("The home page and the two greys every page wears", "test_lab.py"),
-                    ("Live lyrics: where the song is, and Navidrome's lyrics as TTML", "test_lyrics.py")):
+                    ("Live lyrics: where the song is, and Navidrome's lyrics as TTML", "test_lyrics.py"),
+                    ("fixcover and fixanimcover ask which album and which edition", "test_fixcover.py")):
     step(title)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", test)], cwd=ROOT)
     bad += 1 if r.returncode else 0

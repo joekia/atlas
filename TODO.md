@@ -62,7 +62,9 @@ In order. Each item: read-only check first if it depends on the NAS, then a rele
 9. **Bring the other beets scripts into the repo** (genrecap is in since genre1, animated_cover.py since amcover2;
    still credits, top songs, nd_history, am_hunt, am_hls_fix) from the NAS, so they're versioned too. Then tidy the NAS `scripts/` folder (a one-off package):
    `*.prev` and `*.bak-512` copies, `patch_020.py`, `patch_032.py`, `patch_cover.py`, and the rollback scripts of
-   releases too old to roll back to.
+   releases too old to roll back to. Since covercmd1 (Dec 12) nothing runs `static_cover.py` and `cover_check.py`
+   any more (`fixcover.py` does their work), but covercmd1's rollback needs them: tidy them only once that
+   rollback is no longer wanted. `cover_upgrade.py` is in the repo since coverpick1.
 
 Later: delete the `before-lyrics` snapshot once lyrics look right; re-check Dan Auerbach's photo after a build;
 deepcrate's Weekly Exploration fallback; the optional jury fixes; Jellyfin music videos (back burner).

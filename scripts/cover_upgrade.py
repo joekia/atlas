@@ -22,6 +22,8 @@ Usage (inside the beets container):
   python3 cover_upgrade.py --animated         # fetch/upgrade animated covers for all albums
   python3 cover_upgrade.py --static           # refetch bad static covers (missing/small/non-square)
   python3 cover_upgrade.py --animated --limit 10   # try 10 albums first
+  python3 cover_upgrade.py --animated --path DIR --apple-id ID --force   # one album, from the Apple Music album
+                                              # with that id (what fixcover.py runs once an edition is chosen)
 
 Env vars:
   AM_TOKEN     Apple Music developer token (already set for animated_cover.py)
@@ -194,8 +196,11 @@ def find_album(artist, album, token, sf):
         at = a.get("attributes", {})
         ar = difflib.SequenceMatcher(None, norm(artist), norm(at.get("artistName", ""))).ratio()
         al = difflib.SequenceMatcher(None, norm(album), norm(at.get("name", ""))).ratio()
-        if ar >= 0.75 and al >= 0.8 and ar + al > best_score:
-            best, best_score = a["id"], ar + al
+        # "Portal" and "Portal (The Otherside)" tie on the loose name, and the first one Apple lists used to win for
+        # both. The name as written breaks the tie; it weighs too little to matter between names that differ more.
+        same = difflib.SequenceMatcher(None, album.lower(), at.get("name", "").lower()).ratio() / 1000
+        if ar >= 0.75 and al >= 0.8 and ar + al + same > best_score:
+            best, best_score = a["id"], ar + al + same
     return best
 
 
@@ -387,6 +392,8 @@ def main():
     ap.add_argument("--storefront", default="us")
     ap.add_argument("--report", default="/config/beets/cover_report.csv")
     ap.add_argument("--only", default="", help="only albums whose name contains this text")
+    ap.add_argument("--path", default="", help="only the album in this folder")
+    ap.add_argument("--apple-id", default="", help="take the animated cover from this Apple Music album, no search")
     ap.add_argument("--debug", action="store_true", help="show Apple variants and ffmpeg output")
     ap.add_argument("--get-ffmpeg", action="store_true", help="download a standalone ffmpeg for 4K HEVC")
     args = ap.parse_args()
@@ -410,6 +417,10 @@ def main():
     albums = list(library_albums())
     if args.only:
         albums = [a for a in albums if args.only.lower() in a[2].lower()]
+    if args.path:
+        albums = [a for a in albums if a[0].rstrip("/") == args.path.rstrip("/")]
+    if args.apple_id and len(albums) > 1:
+        sys.exit("--apple-id is one Apple Music album, so it needs --path to name the one album it goes on.")
     if args.limit:
         albums = albums[:args.limit]
     print(f"{len(albums)} albums")
@@ -424,7 +435,7 @@ def main():
 
         if args.animated:
             try:
-                aid = find_album(artist, album, token, args.storefront)
+                aid = args.apple_id or find_album(artist, album, token, args.storefront)
                 srcs = motion_sources(aid, token, args.storefront) if aid else []
                 if args.debug:
                     print(f"  apple id: {aid}")

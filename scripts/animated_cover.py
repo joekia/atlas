@@ -121,14 +121,17 @@ def search_albums(sf, term):
     return data.get("results", {}).get("albums", {}).get("data", [])
 
 
-def find_album_id(artist, album, year=None, disambig=None):
-    """Search Apple Music (several storefronts) for the best album match.
-    Returns (None, None) rather than guess between same-named albums."""
+def album_matches(artist, album, year=None, disambig=None, wide=False):
+    """Apple Music's albums that could be this one, from the first storefront that has any, best first:
+    (storefront, [(id, (score, exact, year_ok, name, artist, year, songs))]). `wide` also searches without the
+    text in brackets, so an album's other editions show up (fixcover.py lets a person choose between them)."""
     full = album
     if disambig and norm_full(disambig) not in norm_full(album):
         full = f"{album} ({disambig})"
     queries = [clean_term(f"{artist} {full}"), clean_term(f"{artist} {album}"),
                clean_term(full)]
+    if wide:
+        queries.append(clean_term(artist + " " + re.sub(r"\s*[\(\[].*?[\)\]]", "", album)))
 
     for sf in STOREFRONTS:
         sf = sf.strip()
@@ -152,26 +155,36 @@ def find_album_id(artist, album, year=None, disambig=None):
                 score = a * 0.3 + b * 0.2 + exact * 0.5
                 if year:
                     score += 0.3 if year_ok else -0.3
-                cands[res["id"]] = (score, exact, year_ok, name, at.get("artistName", ""), ryear)
+                cands[res["id"]] = (score, exact, year_ok, name, at.get("artistName", ""), ryear, at.get("trackCount"))
             time.sleep(0.5)
 
-        if not cands:
-            continue
-        ranked = sorted(cands.items(), key=lambda kv: kv[1][0], reverse=True)
-        best_id, (score, exact, year_ok, name, aname, ryear) = ranked[0]
+        if cands:
+            return sf, sorted(cands.items(), key=lambda kv: kv[1][0], reverse=True)
+    return None, []
 
-        # Several albums share the loose name (self-titled records, reissues).
-        # Only accept one if something actually distinguishes it.
-        distinct_names = {norm_full(c[3]) for _, c in ranked}
-        if len(distinct_names) > 1 and not (exact >= 0.95 or year_ok):
-            others = ", ".join(f"'{c[3]}' ({c[5]})" for _, c in ranked[:4])
-            log(f"ambiguous, skipping ({sf}): {others}. "
-                f"Pass --year/--disambig or --id to pick one.")
-            return None, None
 
-        log(f"matched '{name}' by {aname} {ryear} ({sf}, id {best_id}, score {score:.2f})")
-        return sf, best_id
-    return None, None
+def sure(ranked):
+    """Whether the best match can be taken without asking. Several albums can share the loose name (self-titled
+    records, reissues, deluxe editions): only accept one if something actually distinguishes it."""
+    exact, year_ok = ranked[0][1][1], ranked[0][1][2]
+    return len({norm_full(c[3]) for _, c in ranked}) == 1 or exact >= 0.95 or year_ok
+
+
+def find_album_id(artist, album, year=None, disambig=None):
+    """Search Apple Music (several storefronts) for the best album match.
+    Returns (None, None) rather than guess between same-named albums."""
+    sf, ranked = album_matches(artist, album, year, disambig)
+    if not ranked:
+        return None, None
+    best_id, (score, exact, year_ok, name, aname, ryear, _) = ranked[0]
+    if not sure(ranked):
+        others = ", ".join(f"'{c[3]}' ({c[5]})" for _, c in ranked[:4])
+        log(f"ambiguous, skipping ({sf}): {others}. "
+            f"Pass --year/--disambig or --id to pick one.")
+        return None, None
+
+    log(f"matched '{name}' by {aname} {ryear} ({sf}, id {best_id}, score {score:.2f})")
+    return sf, best_id
 
 
 # ---------- Apple Music web token ----------

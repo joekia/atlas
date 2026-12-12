@@ -79,6 +79,11 @@
       "src": "scripts/cover_upgrade.py",
       "dest": "scripts/cover_upgrade.py",
       "container": "doctor"
+    },
+    {
+      "src": "scripts/fixcover.py",
+      "dest": "scripts/fixcover.py",
+      "container": "doctor"
     }
   ],
   "app": {
