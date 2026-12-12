@@ -54,7 +54,8 @@ In order.
      10. The volume. To decide with Joey first.
      11. The engine by default, once Joey has heard it. The web player stays for what the engine can't play.
      12. Release types on artist pages.
-   - **No Scarlett for now.** Joey, Dec 12: "i don't have my scarlett with me". The steps that make sound are tried on the Mac's own speakers, which offer 44.1, 48, 88.2 and 96 kHz, or on the AirPods Max (48 kHz only). The Scarlett test stays owed.
+   - **The Scarlett is back, Dec 12.** Joey: "plays on scarlett solo and adjusts the scarlet to proper format." The engine plays to it from the app and the Scarlett takes the file's rate. The command-line test in `docs/MAC-TEST.md` has still not been run, and which Scarlett Solo is still not said.
+   - **Earlier: no Scarlett.** Joey, Dec 12: "i don't have my scarlett with me". The steps that make sound are tried on the Mac's own speakers, which offer 44.1, 48, 88.2 and 96 kHz, or on the AirPods Max (48 kHz only). The Scarlett test stays owed.
    - **Not in these steps:** Windows, MP3 / AAC / Opus and six channels (69 songs, they stay on the web player), converting the rate for a device that does not offer the file's rate.
    - **The Scarlett test (Phase 0) has not been run.** Joey chose to go on without it. It was to decide how the engine sets the device's rate on the Mac. So: build that part so it can be tried on whatever the Mac plays through, say in the record what rate the device was asked for and what it reports, and keep the web player as the way back until Joey has heard the engine. Run `docs/MAC-TEST.md` on the Scarlett when he is at it. Still to say: which Scarlett Solo.
    - **Kept from Phase 1, and not to lose:** the songs fetched ahead and kept on disk, the NO CONNECTION notice, plays reported to Navidrome, the queue rules in `engine/src/queue.rs`, the keyboard and media keys. The engine should read songs from the same store, not fetch them a second time.

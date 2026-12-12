@@ -616,3 +616,5 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 - **A jump with the line off, to a part that has not arrived, waits for the line.** Until it is back, another jump is not taken. Next, Previous, another song and Pause still work. That is a known limit of this step.
 - Whether a jump clicks. As with a pause, the sound is cut and started between two samples, with no fade.
 
+**On the Scarlett, Dec 12.** Joey, after step 5 was sent: "plays on scarlett solo and adjusts the scarlet to proper format." So the engine finds the Scarlett Solo by its name, plays to it, and the Scarlett changes to the file's rate when asked. That is the first time the rate change was seen on the device the app is for. Not said: which rates were tried, whether it was read off Audio MIDI Setup or off the record's lines, how it sounded, and whether the jumps of step 5 were tried. Which Scarlett Solo is still not known.
+
