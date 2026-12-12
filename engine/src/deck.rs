@@ -21,13 +21,19 @@
 //! - **What a page is told** (`Deck::told`): how things stand, and the lines for its record that it has not
 //!   seen yet. Every line is worded here.
 //!
-//! Not yet (later steps): pause, the place in the song, a jump, the next song with no gap, counting plays.
+//! - **Pause** (`Deck::pause`, `Deck::go_on`): the queue to the device is held (`Feed::hold`). The device
+//!   stays open and is given silence, and the music goes on from the very next sample. A song that is
+//!   paused while it is still being opened starts paused.
+//! - **The place in the song** is counted from the samples the device has taken, so it stands still in a
+//!   pause and is never ahead of the sound by more than the device's own buffer.
+//!
+//! Not yet (later steps): a jump, the next song with no gap, counting plays.
 //!
 //! Nothing here knows about Tauri or about a real device: it is tested on the NAS against a pretend one.
 
 use std::collections::VecDeque;
 use std::io::{self, Read};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -45,7 +51,7 @@ const MARK: &str = "engine";
 const LINES_KEPT: usize = 200;
 /// How often the playing thread looks at the queue while the device plays out a song's end.
 const LOOK: Duration = Duration::from_millis(10);
-/// How long a device may take nothing at a song's end before it is given up on.
+/// How long a device may take nothing before it is given up on, unless `Deck::gives_up_after` says.
 const STALLED: Duration = Duration::from_secs(10);
 
 /// Makes the device to play to, on the playing thread. The second part is a line to tell the person, when
@@ -60,6 +66,8 @@ pub struct Deck {
 
 struct Shared {
     told: Mutex<Told>,
+    /// How long a device may take nothing before it is given up on, in thousandths of a second.
+    stalled: AtomicU64,
 }
 
 /// How things stand, as a page is told.
@@ -78,6 +86,14 @@ struct Told {
     /// What stops the newest play: its reader's flag, and the queue to the device once there is one.
     stop: Option<Arc<AtomicBool>>,
     feed: Option<Arc<Feed>>,
+    /// True while the newest play is paused, or is to start paused.
+    held: bool,
+    /// For the song whose queue `feed` is: how many samples the device takes in a second of it.
+    per_second: u64,
+    /// How long the newest play's song is, in seconds, once that is known and if the file says.
+    length: Option<f64>,
+    /// Where the newest play was when it ended or was stopped, in seconds.
+    at_end: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,11 +168,31 @@ impl Deck {
     pub fn new(devices: Devices) -> Deck {
         let (songs, inbox) = mpsc::channel();
         let shared = Arc::new(Shared {
-            told: Mutex::new(Told { state: State::Idle, play: 0, readout: None, lines: VecDeque::new(), said: 0, asked: 0, stop: None, feed: None }),
+            told: Mutex::new(Told {
+                state: State::Idle,
+                play: 0,
+                readout: None,
+                lines: VecDeque::new(),
+                said: 0,
+                asked: 0,
+                stop: None,
+                feed: None,
+                held: false,
+                per_second: 1,
+                length: None,
+                at_end: None,
+            }),
+            stalled: AtomicU64::new(STALLED.as_millis() as u64),
         });
         let theirs = shared.clone();
         std::thread::spawn(move || run(inbox, theirs, devices));
         Deck { songs, shared }
+    }
+
+    /// Says how long a device may take nothing before it is given up on. Ten seconds unless this is called.
+    pub fn gives_up_after(self, stalled: Duration) -> Deck {
+        self.shared.stalled.store(stalled.as_millis() as u64, Ordering::SeqCst);
+        self
     }
 
     /// Plays a song from its start, in the place of whatever plays now. `reader` gives the song's bytes.
@@ -165,7 +201,8 @@ impl Deck {
     /// Waits until the engine has the device open and playing, or has found that it can't play the song.
     /// Answers `{then, play, said}`: `then` is "engine" when the engine plays it, "web" when the web view's
     /// player should, and "nothing" when another song was asked for meanwhile. `play` is this play's number
-    /// and `said` a sentence.
+    /// and `said` a sentence. With "engine" comes `paused`: true when the song was paused while it was
+    /// being opened, and so starts paused.
     pub fn play(&self, reader: Box<dyn Read + Send>, stop: Arc<AtomicBool>) -> Json {
         let (reply, answer) = mpsc::channel();
         let number = {
@@ -178,6 +215,8 @@ impl Deck {
             if let Some(feed) = told.feed.take() {
                 feed.cut();
             }
+            // The new song starts unpaused, at its start, and its length is not known yet.
+            (told.held, told.length, told.at_end) = (false, None, None);
             // Sent before the lock is let go, so that songs reach the playing thread in the order of their
             // numbers.
             let sent = self.songs.send(Asked { number: told.asked, reader, stop, reply });
@@ -197,17 +236,45 @@ impl Deck {
             stop.store(true, Ordering::SeqCst);
         }
         if let Some(feed) = told.feed.take() {
+            // Where the song was is kept, for whoever asks after the stop.
+            told.at_end = Some(feed.handed_over() as f64 / told.per_second as f64);
             feed.cut();
         }
     }
 
-    /// What a page is told: `{state, play, readout, lines, upto}`. `state` is "idle", "opening", "playing",
-    /// "ended", "stopped", "declined" or "failed", and is about the play numbered `play`. `lines` are the
-    /// lines for the record after the one numbered `since`, and `upto` is the number to ask from next time.
+    /// Pauses the song that plays: the sound stops at once, and the place is kept. A song that is still
+    /// being opened starts paused. With nothing playing, nothing happens: the next song starts unpaused.
+    pub fn pause(&self) {
+        let mut told = self.shared.told();
+        told.held = true;
+        if let Some(feed) = &told.feed {
+            feed.hold();
+        }
+    }
+
+    /// Goes on after a pause, from the sample that was next.
+    pub fn go_on(&self) {
+        let mut told = self.shared.told();
+        told.held = false;
+        if let Some(feed) = &told.feed {
+            feed.go_on();
+        }
+    }
+
+    /// What a page is told: `{state, play, readout, at, length, lines, upto}`. `state` is "idle", "opening",
+    /// "playing", "paused", "ended", "stopped", "declined" or "failed", and is about the play numbered
+    /// `play`. `at` is the place in the song in seconds, by the samples the device has taken, and `length`
+    /// how long the song is: each is null when it is not known. `lines` are the lines for the record after
+    /// the one numbered `since`, and `upto` is the number to ask from next time.
     pub fn told(&self, since: u64) -> Json {
         let told = self.shared.told();
         let lines: Vec<&str> = told.lines.iter().filter(|(number, _)| *number > since).map(|(_, line)| line.as_str()).collect();
-        json!({"state": told.state.word(), "play": told.play, "readout": told.readout, "lines": lines, "upto": told.said})
+        let state = if told.state == State::Playing && told.held { "paused" } else { told.state.word() };
+        let at = match &told.feed {
+            Some(feed) => Some(feed.handed_over() as f64 / told.per_second as f64),
+            None => told.at_end,
+        };
+        json!({"state": state, "play": told.play, "readout": told.readout, "at": at, "length": told.length, "lines": lines, "upto": told.said})
     }
 }
 
@@ -335,7 +402,8 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
         }
     };
     let before = output.rate_now();
-    let feed = Feed::new(plan.rate, plan.device_channels);
+    let stalled = Duration::from_millis(shared.stalled.load(Ordering::SeqCst));
+    let feed = Feed::with_patience(plan.rate, plan.device_channels, stalled);
     let device_rate = match output.start(&plan, feed.clone()) {
         Ok(rate) => rate,
         Err(why) => {
@@ -343,14 +411,21 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
             return;
         }
     };
-    // From here on a stop, or a newer song, cuts the queue to the device.
-    let superseded = {
+    // From here on a stop, or a newer song, cuts the queue to the device, and a pause holds it. A song
+    // that was paused while it was being opened starts held.
+    let per_second = u64::from(plan.rate) * u64::from(plan.device_channels);
+    let (superseded, paused) = {
         let mut told = shared.told();
         let superseded = told.asked != number || stop.load(Ordering::SeqCst);
         if !superseded {
+            if told.held {
+                feed.hold();
+            }
             told.feed = Some(feed.clone());
+            told.per_second = per_second;
+            told.length = format.frames.map(|frames| frames as f64 / f64::from(format.sample_rate));
         }
-        superseded
+        (superseded, told.held)
     };
     if superseded {
         feed.cut();
@@ -372,7 +447,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
         let mut told = shared.told();
         (told.play, told.state, told.readout) = (number, State::Playing, Some(readout.clone()));
     }
-    let _ = reply.send(json!({"then": "engine", "play": number, "said": readout, "bit_perfect": matches!(verdict, Verdict::BitPerfect(_))}));
+    let _ = reply.send(json!({"then": "engine", "play": number, "said": readout, "bit_perfect": matches!(verdict, Verdict::BitPerfect(_)), "paused": paused}));
 
     // Decode into the queue, which makes this wait whenever it is full. A queue that was cut, or a device
     // that went away, says so here.
@@ -405,9 +480,10 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
                 }
                 std::thread::sleep(LOOK);
                 let now = feed.handed_over();
-                if now != taken {
+                // A device that is given silence in a pause takes nothing, and is not stuck.
+                if now != taken || feed.is_held() {
                     (taken, moved) = (now, Instant::now());
-                } else if moved.elapsed() >= STALLED {
+                } else if moved.elapsed() >= stalled {
                     break Outcome::Failed("the device stopped taking samples".to_string());
                 }
             };
@@ -425,6 +501,8 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
     {
         let mut told = shared.told();
         if told.feed.as_ref().is_some_and(|theirs| Arc::ptr_eq(theirs, &feed)) {
+            // Where the song got to is kept, for whoever asks after its end.
+            told.at_end = Some(feed.handed_over() as f64 / per_second as f64);
             told.feed = None;
         }
     }

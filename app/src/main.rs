@@ -9,7 +9,8 @@
 //!   a song did not load. For what Navidrome is told: `playing` when a song starts, and `heard` as it plays,
 //!   which counts it as a listen once enough of it has been heard. And `sound_out`, which lists the
 //!   system's sound output devices and says which one the engine would play to. And for the engine, when
-//!   the page is set to play through it: `engine_play`, `engine_stop` and `engine_state`.
+//!   the page is set to play through it: `engine_play`, `engine_stop`, `engine_pause`, `engine_go_on` and
+//!   `engine_state`.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
@@ -497,7 +498,20 @@ fn engine_stop(deck: tauri::State<'_, Arc<Deck>>) {
     deck.stop();
 }
 
-/// How the engine's playing stands, and the lines for the record after the one numbered `since`.
+/// Pauses what the engine plays. The place in the song is kept, and the device stays open.
+#[tauri::command]
+fn engine_pause(deck: tauri::State<'_, Arc<Deck>>) {
+    deck.pause();
+}
+
+/// Goes on after a pause, from where the song was.
+#[tauri::command]
+fn engine_go_on(deck: tauri::State<'_, Arc<Deck>>) {
+    deck.go_on();
+}
+
+/// How the engine's playing stands, where the song is, and the lines for the record after the one numbered
+/// `since`.
 #[tauri::command]
 fn engine_state(deck: tauri::State<'_, Arc<Deck>>, since: u64) -> Json {
     deck.told(since)
@@ -566,6 +580,8 @@ fn main() {
             sound_out,
             engine_play,
             engine_stop,
+            engine_pause,
+            engine_go_on,
             engine_state
         ])
         // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`

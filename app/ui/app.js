@@ -238,7 +238,7 @@ function took(answer) {
     pending = false;
     wanted = false;
     player.pause();
-    if (engineGoing()) {
+    if (engineLive()) {
       stopEngine();
     } else {
       // An answer of the engine's that is still on its way is for a song that is not to start any more.
@@ -383,6 +383,9 @@ function tellSystem(going) {
 
 // How long the song is: what the player says once it knows, and until then what Navidrome said.
 function songLength() {
+  if (engineSong && engineLength > 0) {
+    return engineLength;
+  }
   if (Number.isFinite(player.duration) && player.duration > 0) {
     return player.duration;
   }
@@ -393,7 +396,8 @@ function songLength() {
 // The slider and the two times beside it.
 function drawTime() {
   const length = songLength();
-  const at = held ? Number(seek.value) : player.currentTime || 0;
+  // The engine says where its song is. The web view's player says where its own is.
+  const at = held ? Number(seek.value) : engineSong ? engineAt : player.currentTime || 0;
   seek.max = String(Math.floor(length));
   seek.disabled = !loaded || length === 0;
   if (seek.disabled) {
@@ -452,7 +456,7 @@ function playSong(song) {
   // The song before this one is not to start, also when it was still on its way.
   wanted = false;
   player.pause();
-  if (engineGoing()) {
+  if (engineLive()) {
     stopEngine();
   }
   waiting = setTimeout(() => {
@@ -518,9 +522,12 @@ function loadByWeb(song) {
 // it. A song it does not play (a kind of file it does not read, a rate the device does not offer) goes to
 // the web view's player, and the record says why. Every line about it is worded by the Rust side.
 //
-// What the engine can't do yet: pause (the Play key stops the song, and starts it again from its start),
-// show the place in the song, jump, and count a play in Navidrome. The volume slider does not reach it:
-// it plays at full level, and the Mac's own volume or the device's knob sets how loud.
+// The Play key pauses the engine's song and goes on with it. The time and the slider follow the engine: it
+// says where the song is, from the samples the device has taken, and the page asks four times a second.
+//
+// What the engine can't do yet: jump (the slider can't be moved), and count a play in Navidrome. The
+// volume slider does not reach it: it plays at full level, and the Mac's own volume or the device's knob
+// sets how loud.
 
 // True when songs are to be played by the engine.
 let byEngine = false;
@@ -531,6 +538,12 @@ let enginePlay = 0;
 let engineState = "idle";
 // Counts what the engine is asked, so that an answer that comes late, for a song left behind, is dropped.
 let engineAsked = 0;
+// Where the engine's song is and how long it is, in seconds, as the engine last said. 0 when not known.
+let engineAt = 0;
+let engineLength = 0;
+// Counts the presses that pause the engine or have it go on. How the engine stood is asked all the time,
+// and an answer that was asked for before such a press is not followed: it says how things were.
+let enginePresses = 0;
 // The number of the last of the engine's lines that is in the record.
 let engineSeen = 0;
 let engineAsking = false;
@@ -538,6 +551,30 @@ let engineAsking = false;
 // True while the engine is opening or playing the song it has.
 function engineGoing() {
   return Boolean(engineSong) && (engineState === "opening" || engineState === "playing");
+}
+
+// True while the engine holds a song that is not over: opening, playing or paused.
+function engineLive() {
+  return engineGoing() || (Boolean(engineSong) && engineState === "paused");
+}
+
+// Pauses the engine's song. One that is still being opened starts paused.
+function pauseEngine() {
+  enginePresses += 1;
+  engineState = "paused";
+  note(`sound: paused at ${clock(engineAt)}`);
+  tauri.core.invoke("engine_pause").catch((why) => note(`engine: FAILED to pause, ${why}`));
+  drawBar();
+}
+
+// Has the engine go on after a pause.
+function goOnEngine() {
+  enginePresses += 1;
+  // Until the engine has answered that it plays the song, the song is still being opened.
+  engineState = enginePlay ? "playing" : "opening";
+  note(`sound: going on from ${clock(engineAt)}`);
+  tauri.core.invoke("engine_go_on").catch((why) => note(`engine: FAILED to go on, ${why}`));
+  drawBar();
 }
 
 // Has the engine play a song from its start. The web view's player is emptied first, so that it makes no
@@ -556,6 +593,9 @@ async function loadByEngine(song) {
   engineSong = song.id;
   enginePlay = 0;
   engineState = "opening";
+  engineAt = 0;
+  engineLength = 0;
+  drawTime();
   drawBar();
   let answer;
   try {
@@ -570,7 +610,11 @@ async function loadByEngine(song) {
   }
   if (answer.then === "engine") {
     enginePlay = answer.play;
-    engineState = "playing";
+    // A song that was paused while it was being opened stays paused: the last press is what holds. If the
+    // engine sees it otherwise, its next word on how it stands puts this right.
+    if (engineState !== "paused") {
+      engineState = "playing";
+    }
     said("bar-said", answer.said, false);
     drawBar();
     engineLines();
@@ -612,13 +656,24 @@ async function engineLines() {
     return;
   }
   engineAsking = true;
+  const presses = enginePresses;
   try {
     const told = await tauri.core.invoke("engine_state", { since: engineSeen });
     engineSeen = told.upto;
     for (const line of told.lines) {
       note(line);
     }
-    if (enginePlay && told.play === enginePlay && told.state !== engineState) {
+    if (enginePlay && told.play === enginePlay) {
+      // Where the song is, for the time and the slider.
+      if (told.at !== null) {
+        engineAt = told.at;
+      }
+      if (told.length !== null) {
+        engineLength = told.length;
+      }
+      drawTime();
+    }
+    if (enginePlay && told.play === enginePlay && told.state !== engineState && presses === enginePresses) {
       engineState = told.state;
       if (told.state === "ended") {
         note("sound: played to its end");
@@ -638,7 +693,7 @@ setInterval(() => {
   if (byEngine || engineSong) {
     engineLines();
   }
-}, 500);
+}, 250);
 
 // A page that is loaded again finds the engine as the page before it left it, perhaps playing, and knows
 // nothing of that song. So the engine is stopped when a page starts, and what it said before is not put in
@@ -817,9 +872,11 @@ function pressPlay() {
     pending = false;
     drawBar();
   } else if (engineSong === song.id) {
-    // The engine has this song. It can't pause yet: the key stops the song, and starts it from its start.
-    if (engineGoing()) {
-      stopEngine();
+    // The engine has this song: pause it, go on with it, or start it again when it is over.
+    if (engineState === "paused") {
+      goOnEngine();
+    } else if (engineGoing()) {
+      pauseEngine();
     } else {
       playSong(song);
     }
@@ -853,7 +910,7 @@ function pressNext() {
 // Previous starts the same song again once it is a few seconds in. The Rust side decides, from the time.
 function pressPrevious() {
   if (current()) {
-    change(tauri.core.invoke("queue_previous", { played: player.currentTime || 0 }));
+    change(tauri.core.invoke("queue_previous", { played: engineSong ? engineAt : player.currentTime || 0 }));
   }
 }
 

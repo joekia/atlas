@@ -350,6 +350,8 @@ struct FeedState {
     overloads: u64,
     /// Why playing can't go on, once the device has said so.
     failed: Option<String>,
+    /// True while the music is paused: the device is given silence, and what is queued waits.
+    held: bool,
 }
 
 impl Feed {
@@ -358,7 +360,9 @@ impl Feed {
         Feed::with_patience(rate, channels, STALLED)
     }
 
-    fn with_patience(rate: u32, channels: u16, patience: Duration) -> Arc<Feed> {
+    /// As `new`, for a caller that says itself how long `push` and `finish` wait for a device that has
+    /// stopped asking for samples.
+    pub fn with_patience(rate: u32, channels: u16, patience: Duration) -> Arc<Feed> {
         let second = rate as usize * usize::from(channels);
         Arc::new(Feed {
             state: Mutex::new(FeedState {
@@ -380,6 +384,7 @@ impl Feed {
                 slowest_answer: Duration::ZERO,
                 overloads: 0,
                 failed: None,
+                held: false,
             }),
             changed: Condvar::new(),
             room: second * QUEUE_SECONDS as usize,
@@ -405,7 +410,8 @@ impl Feed {
             if space == 0 {
                 let (next, waited) = self.changed.wait_timeout(state, self.patience).unwrap_or_else(|poisoned| poisoned.into_inner());
                 state = next;
-                if waited.timed_out() && state.queue.len() >= self.room && state.failed.is_none() {
+                // A device that is given silence because the music is paused takes nothing, and is not stuck.
+                if waited.timed_out() && state.queue.len() >= self.room && state.failed.is_none() && !state.held {
                     return Err("the device stopped taking samples".to_string());
                 }
                 continue;
@@ -453,6 +459,24 @@ impl Feed {
     /// Why playing can't go on, once the device has said so or the music was cut.
     pub fn failure(&self) -> Option<String> {
         self.state().failed.clone()
+    }
+
+    /// Pauses the music: from the device's next asking on it is given silence, and what is queued waits.
+    /// No sample is lost or given twice, and the silence is not a gap: it was asked for. Whoever is pushing
+    /// is made to wait, for as long as it takes.
+    pub fn hold(&self) {
+        self.state().held = true;
+    }
+
+    /// Goes on after a pause, with the sample that was next when it began.
+    pub fn go_on(&self) {
+        self.state().held = false;
+        self.changed.notify_all();
+    }
+
+    /// True while the music is paused.
+    pub fn is_held(&self) -> bool {
+        self.state().held
     }
 
     /// Stops the music here, for a song that is stopped part way. What is queued is thrown away, so the
@@ -511,6 +535,14 @@ impl Feed {
                     state.longest_pause = state.longest_pause.max(pause);
                 }
             }
+        }
+        if state.held {
+            // Paused: silence, and nothing is counted. The queue and the count of gaps are left as they are,
+            // so the music goes on from the very next sample.
+            for slot in out.iter_mut() {
+                *slot = convert(0);
+            }
+            return 0;
         }
         if !state.flowing && (state.queue.len() >= self.head_start || state.ending) && !state.queue.is_empty() {
             state.flowing = true;

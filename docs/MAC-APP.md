@@ -530,3 +530,46 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 - **"Media keys other than space doesn't work."** So the Mac does not send the keyboard's media keys to the app while the web view is silent. That was the guess, and it is now known. Step 8.
 - **Not said:** how it sounded (clean, right speed, clicks), whether the next song started by itself, a 24/96 song, an MP3 or AAC song, the switch back to the web view, and the `engine:` lines.
 
+## Phase 2, step 4: pause, go on, and the time (Dec 12)
+
+Joey's words on step 3: "none of the engine playing is actually reflecting on the web UI", and "starting and stopping restarts the song completely". This step is the answer to both.
+
+**What is new while the engine plays:**
+
+- **Pause pauses.** The Play key, Space and the bar's key pause the engine's song and go on with it from the same place. The device stays open and is given silence meanwhile.
+- **The time and the slider follow the song.** The engine says where the song is, from the samples the device has taken. The page asks four times a second.
+- **Previous** starts the same song again once it is a few seconds in, as with the web view's player.
+- The record says `sound: paused at 1:23` and `sound: going on from 1:23`.
+
+**Still not there:**
+
+- **The slider can't be moved,** and Shift with Left or Right does nothing. A jump is step 5.
+- **The media keys** other than Space. Step 8.
+- The volume slider, plays counted, and no gap between songs.
+
+**1. Turn the Mac's volume down. Get the code and run the app.**
+
+```bash
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. Press `[ PLAY THROUGH THE ENGINE ]` and play a song.** Watch the time and the slider: do they move with the song?
+
+**3. Pause and go on a few times,** with the key on the bar and with Space. Does the song go on from where it stopped? Is there a click at the pause or at the going on?
+
+**4. Pause for a minute or more, then go on.**
+
+**5. Pause, then press Next.** The next song should play, not paused.
+
+**6. Let a song run to its end.** The time should reach the song's length, and the next song should start.
+
+**7. Press Previous** in the first seconds of a song, and again later in it.
+
+**8. Tell Claude** what you saw and heard. Paste the lines of `WHAT HAPPENED` for one song with a pause in it.
+
+**Not known until it runs:**
+
+- **Whether a pause clicks.** The sound is cut to silence between two samples, with no fade: a fade would change samples. If it clicks, that is the thing to decide.
+- Whether the time is in step with the sound. It counts what the device has taken, so it can be ahead by the device's own buffer: a few hundredths of a second.
+- Whether the Mac does anything to a device that is given silence for a long pause.
+
