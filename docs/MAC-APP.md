@@ -442,3 +442,17 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 **Not known until it runs:** all of it. How long a debug build takes to decode a song. Whether the engine's reading disturbs the web view's sound. Whether a line ever says `FAILED`: that would be the decoder giving up, and is the finding.
 
 **This line is temporary.** When the engine plays the sound itself (step 3), it reads the song for that, and the extra reading goes.
+
+**Ran on the Mac, Dec 12.** Joey pasted the record, without words. Two songs got a line, both `Decode: exact`:
+
+| Song | Bytes | Length | All of it | Waiting for bytes | Decoding |
+| --- | --- | --- | --- | --- | --- |
+| "Ms. Wrong", FLAC 16/44.1 | 18,930,015 | 2:25 | 9.8 s | 7.6 s | 2.2 s |
+| "Anymore", FLAC 16/44.1 | 14,880,717 | 2:42 | 7.6 s | 5.5 s | 2.1 s |
+
+- **The engine reads from the store inside the app, and decodes exact.** Nothing said `FAILED`.
+- **A debug build decodes a 16/44.1 song about 70 times faster than it plays.** That is quick enough to play from. A 24/192 song has some thirteen times the samples a second: not tried, and by this it would still be a few times faster than it plays.
+- **Three songs passed over with Next got no line,** as meant.
+- **One thing to keep an eye on.** The first song's record says `STOPPED TO WAIT at 0:00` at 0.73 s, then `playing from 0:00` at 0.74 s and `going again` at 1.74 s. The check that writes that line looks once a second, and it looked in the hundredth of a second before the song started. So it reads as that check's timing, not as a stall. The other songs do not show it. Joey did not say what he heard.
+- **The Mac's default output was the MacBook Pro Speakers this time** (two devices: `V423` and the speakers, both at 48,000 Hz). The engine would play to the speakers.
+- **Not tried, or not said:** a song kept on disk, a 24/96 or 24/192 song, an MP3 or AAC song, and whether the song sounded as it did.
