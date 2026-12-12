@@ -366,6 +366,6 @@ Joey chose this as the next thing: "we can do songs on disk next".
 
 **Joey ran items 13 to 20, Dec 12:** "everything good". He chose to go on to Phase 2 without the Scarlett test.
 
-**Where step 7 stands:** everything Joey was given to try has run, but for two things nobody has said a word on: the keyboard's play, next and previous keys with the Mac's Now Playing panel, and whether the three keys of the bar stay in the middle when the window is made wider and narrower.
+**Where step 7 stands:** everything Joey was given to try has run. The last two things, the keyboard's play, next and previous keys with the Mac's Now Playing panel, and the three keys of the bar staying in the middle when the window is made wider and narrower: Joey, Dec 12, "yes, this works".
 
 **Known to be a placeholder:** the icon in the Dock (a plain square).
