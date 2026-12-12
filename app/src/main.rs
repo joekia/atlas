@@ -108,6 +108,23 @@ impl Lined {
         let then = what(&mut queue)?;
         Ok(queue.told(then))
     }
+
+    /// The id of the song that plays after the current one, when one does.
+    fn after(&self) -> Option<String> {
+        let queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        queue.after().and_then(|song| song["id"].as_str()).map(str::to_string)
+    }
+}
+
+/// Changes the queue for a page, and tells the desk which song now plays after the current one, so that it
+/// is fetched ahead and a line that drops does not stop the sound at a song's end.
+fn lined_up(app: &tauri::AppHandle, what: impl FnOnce(&mut Queue) -> Result<Then, String>) -> Result<Json, String> {
+    let lined = app.state::<Lined>();
+    let told = lined.change(what)?;
+    if let Ok(server) = app.state::<Session>().server() {
+        app.state::<Arc<media::Desk>>().then(&server, lined.after().as_deref());
+    }
+    Ok(told)
 }
 
 fn places(app: &tauri::AppHandle) -> Result<(PathBuf, Keychain), String> {
@@ -296,56 +313,56 @@ fn queue(lined: tauri::State<'_, Lined>) -> Result<Json, String> {
 
 /// These songs take the queue's place, and the one at `at` plays.
 #[tauri::command]
-fn queue_play(lined: tauri::State<'_, Lined>, songs: Json, at: usize) -> Result<Json, String> {
-    lined.change(|queue| queue.play(&songs, at))
+fn queue_play(app: tauri::AppHandle, songs: Json, at: usize) -> Result<Json, String> {
+    lined_up(&app, |queue| queue.play(&songs, at))
 }
 
 /// Adds songs: right after the current one (`next`), or at the end.
 #[tauri::command]
-fn queue_add(lined: tauri::State<'_, Lined>, songs: Json, next: bool) -> Result<Json, String> {
-    lined.change(|queue| queue.add(&songs, next))
+fn queue_add(app: tauri::AppHandle, songs: Json, next: bool) -> Result<Json, String> {
+    lined_up(&app, |queue| queue.add(&songs, next))
 }
 
 /// Plays the song at `at` in the queue.
 #[tauri::command]
-fn queue_jump(lined: tauri::State<'_, Lined>, at: usize) -> Result<Json, String> {
-    lined.change(|queue| queue.jump(at))
+fn queue_jump(app: tauri::AppHandle, at: usize) -> Result<Json, String> {
+    lined_up(&app, |queue| queue.jump(at))
 }
 
 /// A press on Next.
 #[tauri::command]
-fn queue_next(lined: tauri::State<'_, Lined>) -> Result<Json, String> {
-    lined.change(|queue| Ok(queue.next()))
+fn queue_next(app: tauri::AppHandle) -> Result<Json, String> {
+    lined_up(&app, |queue| Ok(queue.next()))
 }
 
 /// A press on Previous, `played` seconds into the song.
 #[tauri::command]
-fn queue_previous(lined: tauri::State<'_, Lined>, played: f64) -> Result<Json, String> {
-    lined.change(|queue| Ok(queue.previous(played)))
+fn queue_previous(app: tauri::AppHandle, played: f64) -> Result<Json, String> {
+    lined_up(&app, |queue| Ok(queue.previous(played)))
 }
 
 /// The song that was playing played to its end.
 #[tauri::command]
-fn queue_ended(lined: tauri::State<'_, Lined>) -> Result<Json, String> {
-    lined.change(|queue| Ok(queue.ended()))
+fn queue_ended(app: tauri::AppHandle) -> Result<Json, String> {
+    lined_up(&app, |queue| Ok(queue.ended()))
 }
 
 /// Takes the song at `at` out of the queue.
 #[tauri::command]
-fn queue_remove(lined: tauri::State<'_, Lined>, at: usize) -> Result<Json, String> {
-    lined.change(|queue| queue.remove(at))
+fn queue_remove(app: tauri::AppHandle, at: usize) -> Result<Json, String> {
+    lined_up(&app, |queue| queue.remove(at))
 }
 
 /// Empties the queue.
 #[tauri::command]
-fn queue_clear(lined: tauri::State<'_, Lined>) -> Result<Json, String> {
-    lined.change(|queue| Ok(queue.clear()))
+fn queue_clear(app: tauri::AppHandle) -> Result<Json, String> {
+    lined_up(&app, |queue| Ok(queue.clear()))
 }
 
 /// Sets what happens after the last song: "off", "all" or "one".
 #[tauri::command]
-fn queue_repeat(lined: tauri::State<'_, Lined>, mode: String) -> Result<Json, String> {
-    lined.change(|queue| queue.repeat(&mode))
+fn queue_repeat(app: tauri::AppHandle, mode: String) -> Result<Json, String> {
+    lined_up(&app, |queue| queue.repeat(&mode))
 }
 
 /// What `playing` answers: this play's number, to name it by in `heard`, and why Navidrome could not be told,

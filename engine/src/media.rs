@@ -35,7 +35,8 @@
 //!   to a limit, in place of being told the song failed.
 //! - Songs stay kept, up to so many bytes, the ones asked for longest ago going first. A song that is all
 //!   here plays, jumps and plays again with no line at all.
-//! - Only the song asked for last is fetched ahead. Skipping through ten songs does not fetch ten files.
+//! - Only the song asked for last is fetched ahead, and once all of it is here, the one that plays after it
+//!   (`Desk::then`). Skipping through ten songs does not fetch ten files.
 //!
 //! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
 
@@ -240,8 +241,11 @@ pub struct Patience {
 struct Shelf {
     /// Each song, under who is signed in, where, and the song's id.
     songs: HashMap<String, Ahead>,
-    /// The song asked for last: the only one that is fetched ahead.
+    /// The song asked for last: the one that is fetched ahead.
     current: Option<String>,
+    /// The song that plays after it, as its name here and its id. It is fetched once the current one needs
+    /// no more fetching.
+    next: Option<(String, String)>,
     clock: u64,
     /// How many songs have ever been put here: the next one's number.
     made: u64,
@@ -268,6 +272,17 @@ struct Ahead {
     failed: Option<Answer>,
     /// True for a song that can't be kept: too big, or of a length Navidrome does not say.
     plain: bool,
+}
+
+impl Ahead {
+    fn new(number: u64) -> Ahead {
+        Ahead { number, held: None, content_type: None, wanted: 0, asked: 0, filling: false, waiting: 0, trouble: None, failed: None, plain: false }
+    }
+
+    /// True when no more of it will be fetched: all of it is here, it is not kept, or it failed.
+    fn settled(&self) -> bool {
+        self.plain || self.failed.is_some() || self.held.as_ref().is_some_and(Held::whole)
+    }
 }
 
 #[derive(Default)]
@@ -371,11 +386,47 @@ impl Desk {
         self.shelf().songs.get(&song_name(server, id)).and_then(|song| song.held.as_ref()).map(|held| (held.here(), held.total()))
     }
 
+    /// Says which song plays after the one asked for last, by its id. It is fetched ahead too, once the
+    /// one asked for last is all here, so that a line that drops does not stop the sound at a song's end.
+    /// None when nothing follows. Only one song is ever "the next": naming another stops the fetch of the
+    /// one named before, and what came of it stays kept.
+    pub fn then(self: &Arc<Desk>, server: &Arc<Server>, id: Option<&str>) {
+        let mut shelf = self.shelf();
+        shelf.next = id.filter(|id| is_an_id(id)).map(|id| (song_name(server, id), id.to_string()));
+        self.start_next(server, &mut shelf);
+        drop(shelf);
+        self.came.notify_all();
+    }
+
+    /// Starts fetching the song that plays next, when it is time to and it is not being fetched already.
+    fn start_next(self: &Arc<Desk>, server: &Arc<Server>, shelf: &mut Shelf) {
+        let Some((name, id)) = shelf.next.clone() else { return };
+        if shelf.current.as_deref() == Some(name.as_str()) || !may_fill(shelf, &name) {
+            return;
+        }
+        shelf.clock += 1;
+        let made = &mut shelf.made;
+        let song = shelf.songs.entry(name.clone()).or_insert_with(|| {
+            *made += 1;
+            Ahead::new(*made)
+        });
+        // One that failed is left as it is: it is tried anew when a player asks for it.
+        if song.filling || song.settled() {
+            return;
+        }
+        song.asked = shelf.clock;
+        song.filling = true;
+        let number = song.number;
+        let (desk, server) = (self.clone(), server.clone());
+        std::thread::spawn(move || desk.fill(&server, &name, &id, number));
+    }
+
     /// Puts every kept song away, and stops the fetching. For when someone signs out.
     pub fn forget_songs(&self) {
         let mut shelf = self.shelf();
         shelf.songs.clear();
         shelf.current = None;
+        shelf.next = None;
         drop(shelf);
         self.came.notify_all();
     }
@@ -406,15 +457,15 @@ impl Desk {
             on_shelf.songs.remove(&name);
         }
         let made = &mut on_shelf.made;
+        // Where the fetch of a new one starts is set below, before the fetch can look: where this player asked.
         let song = on_shelf.songs.entry(name.clone()).or_insert_with(|| {
             *made += 1;
-            // Where the fetch starts is set below, before the fetch can look: where this player asked.
-            Ahead { number: *made, held: None, content_type: None, wanted: 0, asked: 0, filling: false, waiting: 0, trouble: None, failed: None, plain: false }
+            Ahead::new(*made)
         });
         song.asked = on_shelf.clock;
         song.waiting += 1;
         let number = song.number;
-        if !song.filling && !song.plain && !song.held.as_ref().is_some_and(Held::whole) {
+        if !song.filling && !song.settled() {
             song.filling = true;
             let (desk, server, name, id) = (self.clone(), server.clone(), name.clone(), id.to_string());
             std::thread::spawn(move || desk.fill(&server, &name, &id, number));
@@ -470,15 +521,16 @@ impl Desk {
         answer
     }
 
-    /// Fetches a song ahead of the player, part after part, until all of it is here. Stops when another song
-    /// is asked for, when this one is put away, and when it fails in a way that trying again does not mend.
-    fn fill(&self, server: &Server, name: &str, id: &str, number: u64) {
+    /// Fetches a song ahead of the player, part after part, until all of it is here. Stops when it is no
+    /// longer the song asked for last or the one after it, when it is put away, and when it fails in a way
+    /// that trying again does not mend. When it stops, the song that plays next may start.
+    fn fill(self: &Arc<Desk>, server: &Arc<Server>, name: &str, id: &str, number: u64) {
         let path = format!("/song/{id}");
         let mut pause = self.patience.retry_first;
         loop {
             let (from, len, urgent) = {
                 let mut shelf = self.shelf();
-                let current = shelf.current.as_deref() == Some(name);
+                let may = may_fill(&shelf, name);
                 let Some(song) = shelf.songs.get_mut(name).filter(|song| song.number == number) else { return };
                 // Before the first part has come, the file's length is not known: a part is asked for where
                 // the player is.
@@ -486,9 +538,10 @@ impl Desk {
                     Some(held) => held.gap(song.wanted),
                     None => Some((song.wanted, PART)),
                 };
-                let (Some((from, room)), true) = (gap, current) else {
+                let (Some((from, room)), true) = (gap, may) else {
                     song.filling = false;
                     let total = song.held.as_ref().map_or(0, Held::total);
+                    self.start_next(server, &mut shelf);
                     drop(shelf);
                     if gap.is_none() {
                         self.say(format!("{path} ahead: all of it is here, {total} bytes"));
@@ -510,12 +563,25 @@ impl Desk {
 
             let mut shelf = self.shelf();
             let on_shelf: &mut Shelf = &mut shelf;
+            // How much room the song asked for last takes, when this is the one that plays after it.
+            let beside = match &on_shelf.current {
+                Some(current) if current != name => on_shelf.songs.get(current).and_then(|song| song.held.as_ref()).map_or(0, Held::total),
+                _ => 0,
+            };
             let Some(song) = on_shelf.songs.get_mut(name).filter(|song| song.number == number) else { return };
             let stopped = match got {
                 Ok(part) if part.bytes.is_empty() => Some(not_that_part(part.total)),
                 Ok(part) => {
                     if song.held.is_none() {
                         match part.total {
+                            // The song that plays next never takes the room of the one that is playing.
+                            Some(total) if total <= self.song_room && total.saturating_add(beside) > self.song_room => {
+                                on_shelf.songs.remove(name);
+                                drop(shelf);
+                                self.came.notify_all();
+                                self.say(format!("{path} ahead: not fetched yet, there is no room for it beside the song asked for last"));
+                                return;
+                            }
                             Some(total) if total <= self.song_room => {
                                 song.held = Some(Held::new(total));
                                 song.content_type = part.content_type.clone();
@@ -524,6 +590,7 @@ impl Desk {
                             _ => {
                                 song.plain = true;
                                 song.filling = false;
+                                self.start_next(server, on_shelf);
                                 drop(shelf);
                                 self.came.notify_all();
                                 self.say(format!("{path} ahead: not kept, it is answered a part at a time"));
@@ -559,7 +626,7 @@ impl Desk {
                     let until = Instant::now() + pause;
                     loop {
                         let left = until.saturating_duration_since(Instant::now());
-                        let mine = shelf.current.as_deref() == Some(name) && shelf.songs.get(name).is_some_and(|song| song.number == number);
+                        let mine = may_fill(&shelf, name) && shelf.songs.get(name).is_some_and(|song| song.number == number);
                         if left.is_zero() || !mine {
                             break;
                         }
@@ -575,6 +642,7 @@ impl Desk {
                 let said = format!("{path} ahead: stopped. {} ({})", answer.status, String::from_utf8_lossy(&answer.body));
                 song.failed = Some(answer);
                 song.filling = false;
+                self.start_next(server, &mut shelf);
                 drop(shelf);
                 self.came.notify_all();
                 self.say(said);
@@ -638,8 +706,18 @@ fn passes(why: &SubsonicError) -> bool {
     matches!(why, SubsonicError::Unreachable(_) | SubsonicError::Http(500..=599))
 }
 
-/// Puts kept songs away until what is left fits in `room`: the one asked for longest ago goes first, and
-/// the one named `keep` never goes.
+/// True when a song may be fetched ahead now: it is the one asked for last, or it is the one that plays
+/// after that one and that one needs no more fetching.
+fn may_fill(shelf: &Shelf, name: &str) -> bool {
+    if shelf.current.as_deref() == Some(name) {
+        return true;
+    }
+    shelf.next.as_ref().is_some_and(|(next, _)| next == name) && shelf.current.as_ref().and_then(|current| shelf.songs.get(current)).is_some_and(Ahead::settled)
+}
+
+/// Puts kept songs away until what is left fits in `room`: the one asked for longest ago goes first. The
+/// one named `keep` never goes. Neither does the song asked for last: it is `keep`, or `keep` was only let
+/// in because the two fit in the room together.
 fn make_room(shelf: &mut Shelf, keep: &str, room: u64) {
     loop {
         let kept: u64 = shelf.songs.values().filter_map(|song| song.held.as_ref()).map(Held::total).sum();

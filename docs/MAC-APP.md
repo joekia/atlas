@@ -284,17 +284,30 @@ Joey: "On network connectivity issues, the app drops the song instantly and does
 - The first time the player asks for a song, the app starts fetching the whole file, 1 MB at a time, and keeps it in memory. The player's pieces are answered from what has arrived.
 - When Navidrome can't be reached, the fetch tries again by itself: after 1 s, 2 s, 4 s, then every 8 s. The player waits for its piece for up to 30 s before it is told the song failed.
 - Songs stay kept, up to 512 MB, the oldest going first. A song that is all here plays, jumps and plays again with no network at all.
-- Only the song asked for last is fetched ahead. The next song in the queue is not fetched yet.
+- Only the song asked for last is fetched ahead, and once all of it is here, the song that plays after it in the queue (added after the first run, below).
 - Nothing is written to disk. Closing the app forgets every song.
 
 **Try these:**
 
 1. **Play a song and watch the Terminal window.** Lines like `/song/<id> ahead: bytes 262144-1310719/31000000, 0.21 s, 39.9 Mbit/s. 4 % of it is here.` and, at the end, `ahead: all of it is here`.
-2. **Once it says all of it is here, turn Wi-Fi off.** The song should play on to its end. Jump about in it with the slider: that should work too. The next song will not start until Wi-Fi is back.
+2. **Once it says all of it is here, turn Wi-Fi off.** The song should play on to its end. Jump about in it with the slider: that should work too.
 3. **Turn Wi-Fi off a few seconds into a long song,** before all of it is here. It should play what it has, stand still, and go on by itself when Wi-Fi is back within 30 s. The Terminal says `did not come (...). Trying again in 1.0 s.`
 4. **Leave Wi-Fi off for a minute.** After 30 s the bar should say the song did not play. Turn Wi-Fi on and press `[ PLAY ]`. Not known: whether it goes on from where it was or from the start.
 5. **Play `Sweater Weather` (24/192) again.** Does it start sooner, and without standing still at 0:00?
 
 **Not known until it runs:** how the Mac's player takes a piece that is 30 s in coming. It may give up sooner by itself.
+
+**First run, Dec 12.** Joey pasted `WHAT HAPPENED`, with no words and no Terminal lines. What it shows:
+
+- **Albums:** "go to albums: answered in 71 ms, put in place in 10 ms, on screen 33 ms after. 246 things, 60 covers". No `STOOD STILL` line anywhere. Before the moving covers were made still, the same page took 3.9 s and stood still for seconds at a time.
+- **A song with no line:** `When Everything Was Lost` (24/44.1) played from 0:00 past 2:30 without a break while the record says "Navidrome could not be told this is playing. Couldn't reach Navidrome: it took too long to answer."
+- **No failure:** no red line and no `FAILED` in the record.
+- **Jumps while the line was down, most likely before all of the song was here:** "jumping to 1:23" took 3 s and never said "jumped". When the same song was started again, the player said "jumping to 1:23" and "jumped to 1:23", where the page had asked for 0:00. It reads as the Mac's player finishing the earlier jump late. It came right on the next press. Not looked into further: the Terminal lines would say whether the song was all here.
+- **Not in the record:** `Command+R` (no "asked again" line), a 24/192 song, and Wi-Fi off for more than 30 s.
+
+**Added after that run: the next song is fetched ahead too.** Once the song that is playing is all here, the app fetches the one that plays after it in the queue, so a drop does not stop the sound at a song's end. The queue says which song that is, and says so again whenever the queue changes. With repeat on one song, nothing more is fetched. A next song that would not fit in the 512 MB beside the one playing is left until it is played.
+
+6. **Play an album and watch the Terminal window.** After `ahead: all of it is here` for the first song, lines for the second song's id should follow by themselves.
+7. **Turn Wi-Fi off once the second song is all here.** The first song should end and the second should play. The third will not start until Wi-Fi is back.
 
 **Known to be a placeholder:** the icon in the Dock (a plain square).

@@ -272,3 +272,50 @@ fn the_queue_holds_so_many_songs_and_no_more() {
     assert_eq!(queue.add(&many(1), false), Err("The queue is full. It holds 10,000 songs.".to_string()));
     assert_eq!((queue.len(), queue.at()), (MOST, Some(MOST - 2)));
 }
+
+#[test]
+fn the_song_that_plays_after_the_current_one_is_named_without_changing_the_queue() {
+    let id = |queue: &Queue| queue.after().map(|song| song["id"].as_str().unwrap().to_string());
+    // Nothing lined up, and nothing current.
+    assert_eq!(id(&Queue::new()), None);
+
+    let mut queue = playing("abc", 0);
+    let before = queue.clone();
+    assert_eq!(id(&queue).as_deref(), Some("s-b"));
+    assert_eq!(queue, before, "asking changes nothing");
+    assert_eq!(queue.jump(1), Ok(Then::Play));
+    assert_eq!(id(&queue).as_deref(), Some("s-c"));
+    // After the last song the sound stops, unless all repeat: then the first follows.
+    assert_eq!(queue.jump(2), Ok(Then::Play));
+    assert_eq!(id(&queue), None);
+    queue.repeat("all").unwrap();
+    assert_eq!(id(&queue).as_deref(), Some("s-a"));
+    assert_eq!(queue.jump(0), Ok(Then::Play));
+    assert_eq!(id(&queue).as_deref(), Some("s-b"));
+    // One song repeating is followed by itself, which is no other song.
+    queue.repeat("one").unwrap();
+    assert_eq!(id(&queue), None);
+    // It is what `ended` goes to, each time.
+    for (names, mode) in [("abc", "off"), ("abc", "all"), ("a", "off"), ("a", "all"), ("ab", "one")] {
+        for at in 0..names.len() {
+            let mut queue = playing(names, at);
+            queue.repeat(mode).unwrap();
+            let said = id(&queue);
+            let was = queue.current().unwrap()["id"].clone();
+            let then = queue.ended();
+            let now = queue.current().map(|song| song["id"].clone());
+            match said {
+                Some(next) => assert_eq!((then, now), (Then::Play, Some(json!(next))), "{names} at {at}, repeat {mode}"),
+                None => assert!(then == Then::Stop || now == Some(was), "{names} at {at}, repeat {mode}: it stops, or the same song plays again"),
+            }
+        }
+    }
+    // A queue of one song with all repeating: the same song follows, which is no other song.
+    let mut alone = playing("a", 0);
+    alone.repeat("all").unwrap();
+    assert_eq!(id(&alone), None);
+    // A current song that was taken out with nothing to follow: nothing is current, nothing follows.
+    let mut emptied = playing("ab", 1);
+    emptied.remove(1).unwrap();
+    assert_eq!((emptied.at(), id(&emptied)), (None, None));
+}

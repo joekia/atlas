@@ -571,3 +571,147 @@ fn what_is_not_a_part_of_a_song_is_answered_as_it_always_was() {
     assert_eq!(navidrome.calls().len(), before);
     assert_eq!(desk.song_here(&server, "abc"), None, "none of that started a song");
 }
+
+#[test]
+fn the_song_that_plays_next_is_fetched_once_the_one_asked_for_is_all_here() {
+    let (one, two, three) = (noise(PART as usize * 3, 51), noise(PART as usize * 2 + 9, 52), noise(700_000, 53));
+    let line = Line::up();
+    line.slow_ms.store(20, Ordering::SeqCst);
+    let navidrome = navidrome(vec![("one", one.clone()), ("two", two.clone()), ("three", three.clone())], &line);
+    let server = sign_in(&navidrome);
+    let desk = Arc::new(desk(5000));
+
+    // Named before any song was asked for: nothing is fetched yet.
+    desk.then(&server, Some("two"));
+    thread::sleep(Duration::from_millis(80));
+    assert_eq!(navidrome.calls().len(), 0);
+
+    // The player asks for the first song. All of it comes, and then all of the one after it, unasked.
+    assert_eq!(desk.answer_ahead(&server, "/song/one", Some("bytes=0-1")).status, 206);
+    until("the next song to be here", || whole(&desk, &server, "two"));
+    assert!(whole(&desk, &server, "one"));
+    let order: Vec<String> = navidrome.calls().iter().map(|call| call.param("id").unwrap().to_string()).collect();
+    let first_of_two = order.iter().position(|id| id == "two").unwrap();
+    assert!(order[..first_of_two].iter().all(|id| id == "one") && order[first_of_two..].iter().all(|id| id == "two"), "{order:?}");
+    assert_eq!(parts_asked(&navidrome, "two"), [(0, FIRST - 1), (FIRST, FIRST + PART - 1), (FIRST + PART, two.len() as u64 - 1)]);
+
+    // The line drops. The song ends and the next one plays, with no line at all.
+    line.down_from(0);
+    let before = navidrome.calls().len();
+    assert_eq!(played(&desk, &server, "/song/one"), one);
+    assert_eq!(played(&desk, &server, "/song/two"), two);
+    assert_eq!(navidrome.calls().len(), before);
+
+    // The line is back. The second song is the one playing now, and the one after it is named: it is
+    // fetched at once, since nothing of the second is left to fetch.
+    line.down_from(u64::MAX);
+    desk.then(&server, Some("three"));
+    until("the third song to be here", || whole(&desk, &server, "three"));
+    assert_eq!(parts_asked(&navidrome, "three"), [(0, FIRST - 1), (FIRST, three.len() as u64 - 1)]);
+    // Naming it again, naming the song that is playing, and naming nothing fetch nothing.
+    let before = navidrome.calls().len();
+    desk.then(&server, Some("three"));
+    desk.then(&server, Some("two"));
+    desk.then(&server, None);
+    // Nor does a name that is not an id: nothing is next then.
+    desk.then(&server, Some("a\nb"));
+    desk.then(&server, Some(""));
+    assert_eq!(desk.answer_ahead(&server, "/song/two", Some("bytes=5-6")).status, 206);
+    thread::sleep(Duration::from_millis(80));
+    assert_eq!(navidrome.calls().len(), before);
+    assert_eq!(played(&desk, &server, "/song/three"), three);
+}
+
+#[test]
+fn only_one_song_is_the_next_and_it_waits_for_the_one_asked_for() {
+    let (one, two, three) = (noise(PART as usize * 4, 54), noise(PART as usize * 4, 55), noise(PART as usize * 2, 56));
+    let line = Line::up();
+    line.slow_ms.store(20, Ordering::SeqCst);
+    let navidrome = navidrome(vec![("one", one.clone()), ("two", two), ("three", three.clone())], &line);
+    let server = sign_in(&navidrome);
+    let desk = Arc::new(desk(5000));
+
+    // While the song asked for is still coming, nothing of the next is fetched.
+    assert_eq!(desk.answer_ahead(&server, "/song/one", Some("bytes=0-1")).status, 206);
+    desk.then(&server, Some("two"));
+    until("the first song to be here", || whole(&desk, &server, "one"));
+    let order: Vec<String> = navidrome.calls().iter().map(|call| call.param("id").unwrap().to_string()).collect();
+    assert!(order.iter().take(5).all(|id| id == "one"), "{order:?}");
+
+    // The second is on its way when the queue changes and another song is next. The second stops where it
+    // is, and the third comes whole.
+    until("the second song to start coming", || desk.song_here(&server, "two").is_some());
+    desk.then(&server, Some("three"));
+    until("the third song to be here", || whole(&desk, &server, "three"));
+    let here = desk.song_here(&server, "two").unwrap();
+    assert!(here.0 < here.1, "{here:?}");
+    let asked = parts_asked(&navidrome, "two").len();
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!((parts_asked(&navidrome, "two").len(), desk.song_here(&server, "two")), (asked, Some(here)));
+
+    // The listener skips to the third: it is here already, and the song named after it starts coming.
+    desk.then(&server, Some("two"));
+    let before = parts_asked(&navidrome, "three").len();
+    assert_eq!(played(&desk, &server, "/song/three"), three);
+    assert_eq!(parts_asked(&navidrome, "three").len(), before);
+    until("the second song to be here", || whole(&desk, &server, "two"));
+    let fetched: u64 = parts_asked(&navidrome, "two").iter().map(|&(from, to)| to - from + 1).sum();
+    assert_eq!(fetched, PART * 4, "it went on from where it stopped");
+    assert_eq!(played(&desk, &server, "/song/one"), one, "and the first is still kept");
+}
+
+#[test]
+fn the_next_song_never_takes_the_room_of_the_one_that_is_playing() {
+    let mb = 1_000_000usize;
+    let songs = vec![("old", noise(mb, 61)), ("now", noise(2 * mb, 62)), ("small", noise(mb, 63)), ("large", noise(2 * mb, 64)), ("missing-not", noise(mb / 2, 65))];
+    let line = Line::up();
+    let navidrome = navidrome(songs.clone(), &line);
+    let server = sign_in(&navidrome);
+    let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let into = lines.clone();
+    // Room for three of the small ones.
+    let desk = Arc::new(desk(5000).keeping_songs(3 * mb as u64).recording(move |line| into.lock().unwrap().push(line)));
+
+    assert_eq!(desk.answer_ahead(&server, "/song/old", Some("bytes=0-1")).status, 206);
+    until("the old song to be here", || whole(&desk, &server, "old"));
+    // The song playing now takes two thirds of the room. The next one is as big: there is no room for it
+    // beside the one playing, so it is left for when it is asked for. The old song stays.
+    desk.then(&server, Some("large"));
+    assert_eq!(desk.answer_ahead(&server, "/song/now", Some("bytes=0-1")).status, 206);
+    until("the record to say there is no room", || lines.lock().unwrap().iter().any(|line| line.ends_with("/song/large ahead: not fetched yet, there is no room for it beside the song asked for last")));
+    assert_eq!(parts_asked(&navidrome, "large"), [(0, FIRST - 1)], "one part was asked for, to learn how big it is");
+    assert_eq!((desk.song_here(&server, "large"), whole(&desk, &server, "now"), whole(&desk, &server, "old")), (None, true, true));
+
+    // A smaller one fits beside the one playing: the old song makes room, the one playing never does.
+    desk.then(&server, Some("small"));
+    until("the small song to be here", || whole(&desk, &server, "small"));
+    assert_eq!((desk.song_here(&server, "old"), whole(&desk, &server, "now")), (None, true));
+
+    // A next song that Navidrome does not have fails quietly, and is not asked for over and over.
+    desk.then(&server, Some("nothing"));
+    until("the missing song to have been asked for", || !parts_asked(&navidrome, "nothing").is_empty());
+    thread::sleep(Duration::from_millis(60));
+    desk.then(&server, Some("nothing"));
+    assert_eq!(desk.answer_ahead(&server, "/song/now", Some("bytes=7-8")).status, 206);
+    thread::sleep(Duration::from_millis(60));
+    assert_eq!(parts_asked(&navidrome, "nothing").len(), 1);
+    // When the player asks for it, it is tried anew and says why.
+    let none = desk.answer_ahead(&server, "/song/nothing", Some("bytes=0-"));
+    assert_eq!((none.status, text(&none)), (404, "Navidrome has nothing with that id."));
+    assert_eq!(parts_asked(&navidrome, "nothing").len(), 2);
+
+    // The large one, asked for by the player now, is kept: the ones before it make room.
+    assert_eq!(played(&desk, &server, "/song/large"), songs[3].1);
+    until("the large song to be here", || whole(&desk, &server, "large"));
+    assert_eq!(desk.song_here(&server, "now"), None);
+
+    // Signing out forgets which song is next, too.
+    desk.then(&server, Some("missing-not"));
+    until("the last one to be here", || whole(&desk, &server, "missing-not"));
+    desk.forget_songs();
+    let before = navidrome.calls().len();
+    assert_eq!(desk.answer_ahead(&server, "/song/old", Some("bytes=0-1")).status, 206);
+    until("the old song to be here again", || whole(&desk, &server, "old"));
+    thread::sleep(Duration::from_millis(60));
+    assert_eq!(navidrome.calls().len() - before, 2, "the old song's two parts, and nothing of any other");
+}

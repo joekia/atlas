@@ -189,6 +189,19 @@ impl Queue {
         }
     }
 
+    /// The song that plays when the current one has played to its end, when that is another song: the next
+    /// in line, or the first after the last when all repeat. None when the sound would stop, when one song
+    /// repeats, and when nothing is current. The queue stays as it is.
+    pub fn after(&self) -> Option<&Json> {
+        let at = self.at?;
+        match self.repeat {
+            Repeat::One => None,
+            _ if at + 1 < self.songs.len() => self.songs.get(at + 1),
+            Repeat::All if at > 0 => self.songs.first(),
+            _ => None,
+        }
+    }
+
     /// A song played to its end. The same again when one repeats. Otherwise the next, or the first after the
     /// last when all repeat, or a stop.
     pub fn ended(&mut self) -> Then {
