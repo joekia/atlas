@@ -30,6 +30,13 @@ let coverTold = false;
 const searchBox = byId("search");
 let typing = 0;
 
+// What scrolls when the library is scrolled: the library's own box. In a narrow window the queue is under
+// the library and the two scroll together, in the box around them. The window itself never scrolls.
+function scroller() {
+  const library = byId("library");
+  return getComputedStyle(library).overflowY === "visible" ? byId("rest") : library;
+}
+
 // Makes an element with a class and, if given, text.
 function el(tag, className, text) {
   const made = document.createElement(tag);
@@ -338,7 +345,7 @@ function samePlace(one, other) {
 // It is not drawn again, and Back does not come back to it.
 async function go(place, keep = true) {
   if (here && shown && samePlace(here, place)) {
-    document.scrollingElement.scrollTop = 0;
+    scroller().scrollTop = 0;
     return refresh();
   }
   clearTimeout(typing);
@@ -350,7 +357,7 @@ async function go(place, keep = true) {
   }
   // Only what was drawn is kept for Back. A place that was still being asked for, or that failed, is not.
   if (keep && here && shown) {
-    trail.push({ place: here, nodes: [...view.childNodes], title: byId("where").textContent, scroll: document.scrollingElement.scrollTop });
+    trail.push({ place: here, nodes: [...view.childNodes], title: byId("where").textContent, scroll: scroller().scrollTop });
   }
   here = place;
   shown = false;
@@ -377,7 +384,7 @@ async function go(place, keep = true) {
     place.empty = made.empty;
     shown = true;
     // What is new starts at its top.
-    document.scrollingElement.scrollTop = 0;
+    scroller().scrollTop = 0;
     markPlaying();
     timed(`go to ${place.kind}: answered in ${Math.round(answered - from)} ms`, answered);
   } catch (why) {
@@ -416,7 +423,7 @@ function back() {
   view.replaceChildren(...was.nodes);
   said("library-said", "", false);
   markPlaying();
-  document.scrollingElement.scrollTop = was.scroll;
+  scroller().scrollTop = was.scroll;
   timed(`back to ${here.kind}`, from);
 }
 
@@ -483,14 +490,14 @@ async function refresh() {
       note(`page: asked again for ${place.kind}: nothing new, answered in ${Math.round(answered - from)} ms. Nothing drawn again`);
       return;
     }
-    const scroll = document.scrollingElement.scrollTop;
+    const scroll = scroller().scrollTop;
     coverTold = false;
     byId("where").textContent = made.title;
     view.replaceChildren(...made.nodes);
     said("library-said", made.empty, false);
     place.marks = made.marks;
     place.empty = made.empty;
-    document.scrollingElement.scrollTop = scroll;
+    scroller().scrollTop = scroll;
     markPlaying();
     timed(`asked again for ${place.kind}: something new, answered in ${Math.round(answered - from)} ms`, answered);
   } catch (why) {
@@ -541,6 +548,30 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     refresh();
   }
+});
+// The window itself does not scroll, so the keys that scroll a page are passed on to the library: the up
+// and down arrows, Page Up, Page Down, Home and End. Not while a field or a slider has the keyboard, and not
+// with Shift, Command, Ctrl or Alt held, which mean other things.
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || byId("library").hidden) {
+    return;
+  }
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) {
+    return;
+  }
+  const box = scroller();
+  const page = box.clientHeight * 0.9;
+  const by = { ArrowDown: 40, ArrowUp: -40, PageDown: page, PageUp: -page }[event.key];
+  if (by) {
+    box.scrollTop += by;
+  } else if (event.key === "Home") {
+    box.scrollTop = 0;
+  } else if (event.key === "End") {
+    box.scrollTop = box.scrollHeight;
+  } else {
+    return;
+  }
+  event.preventDefault();
 });
 // Typing searches too, once no key has been pressed for a moment.
 searchBox.addEventListener("input", () => {

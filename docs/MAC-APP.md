@@ -333,6 +333,18 @@ The file was looked at on the NAS, read-only, Dec 12. It decodes from its first 
 
 **Fourth run, Dec 12.** Joey: "everything works". `Oblivion` plays.
 
+**Two things about the look, Dec 12.** Joey: "When scrolling all the way down the entire UI bounces back up, which the media player itself shouldn't. The only thing that should is the album view." And: "When the window is small, the separate brackets in [ REPEAT ] move onto another line."
+
+- **The bounce.** The whole window was what scrolled, so pulling it past its end took the top line and the player bar along. Now the window does not scroll at all. The library scrolls in its own box, and only that springs back. The queue column scrolls by itself and does not spring. Since the window no longer scrolls, the keys that scroll a page (Up, Down, Page Up, Page Down, Home, End) are passed to the library.
+- **The brackets.** A bracket button is no longer squeezed and its words stay on one line. Where the right part of the bar is too narrow for everything (a window under 1100 px wide), the word `VOLUME` goes and the key and the slider stay.
+
+13. **Scroll the albums to the bottom and pull further.** Only the library should spring back. The top line, the queue and the player bar should stay still. Try the top too.
+14. **Is the last row of albums clear of the player bar** when scrolled all the way down? Does `[ BACK ]` still put you where you were scrolled to?
+15. **Make the window as narrow as it goes.** `[ REPEAT OFF ]` should stay on one line. At the narrowest, the queue goes under the library and the two scroll together.
+16. **Press Page Down and the Down arrow** with nothing selected. The library should scroll.
+
+Not known until it runs: all of it. Nothing on the NAS can draw a page, and the layout changed more than a little.
+
 **Where step 7 stands:** everything Joey was given to try has run, but for two things nobody has said a word on: the keyboard's play, next and previous keys with the Mac's Now Playing panel, and whether the three keys of the bar stay in the middle when the window is made wider and narrower.
 
 **Known to be a placeholder:** the icon in the Dock (a plain square).

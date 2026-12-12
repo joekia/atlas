@@ -37,6 +37,7 @@ In order.
    - **Later, for network drops:** keep songs on disk, so they are there after the app is closed. Have the page go on by itself after a long drop.
    - **Later:** take still covers of moving albums from Atlas's 720 px stills (a first picture is not always the usual cover), and scale covers that are over 1000 px.
    - **Where Phase 1 stands, Dec 12:** all seven steps have run on the Mac, and what the runs showed is fixed and run again. Two things of step 7 are not said yet: the keyboard's media keys with the Mac's Now Playing panel, and the bar's keys staying in the middle when the window changes width. With those, Phase 1 is done: the first beta.
+   - **Two things about the look, Dec 12:** only the library springs back when pulled past its end (the window itself no longer scrolls), and bracket buttons stay on one line. Not run on the Mac yet: `docs/MAC-APP.md`, items 13 to 16.
    - **Next:** Phase 0 on the Scarlett has to pass before Phase 2 (`docs/MAC-TEST.md`). Still to say: which Scarlett Solo.
 4. **Phase 2: the engine in the app.** Rust engine replaces web playback; bit-perfect, gapless, the FormatReadout. Release types (EP, album, mixtape, single) on artist pages.
 5. Phases 3 to 6: see `docs/PLAN.md`.

@@ -1,5 +1,8 @@
 /* The app's own layout. Colours, sizes and fonts come from tokens.css, components from components.css. */
 html, body { margin: 0; height: 100%; background: var(--ground); }
+/* The window itself does not spring back when it is scrolled past its end: that would take the top line and
+   the player bar with it. Only the library does (below). */
+html { overscroll-behavior: none; }
 body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; -webkit-user-select: none; }
 [hidden] { display: none !important; }
 
@@ -20,6 +23,8 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .stack > .field { flex: none; }
 .stack > .line:last-child { margin-top: var(--space-2); }
 .ma-btn:disabled { color: var(--ink-faint); cursor: default; }
+/* A bracket button stays on one line and is never squeezed: its brackets stay beside its word. */
+.ma-btn { white-space: nowrap; flex: none; }
 
 /* A one-line text field: square, ruled, mono, like the bracket button beside it. */
 .field { flex: 1; min-width: 240px; font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--ink); background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--radius-0); padding: var(--space-2) var(--space-3); user-select: text; -webkit-user-select: text; }
@@ -27,8 +32,12 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .field:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
 
 /* Signed in: a line along the top (the name, the library's keys, search, who is signed in), the library
-   under it, and the queue in a column at the right that stays put. The page itself scrolls. */
-.hello.is-in { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "top top" "library side"; column-gap: var(--space-6); row-gap: var(--space-4); align-items: start; padding: 0 var(--space-6) 168px; }
+   under it, and the queue in a column at the right. The window is filled and does not scroll. The library
+   scrolls in its own box, so the top line, the queue and the player bar stay where they are, also when the
+   library is pulled past its end and springs back. */
+.hello.is-in { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top top" "library side"; column-gap: var(--space-6); row-gap: var(--space-4); align-items: start; height: 100vh; min-height: 0; overflow: hidden; padding: 0 var(--space-6); }
+/* The box around the library and the queue. In a wide window it is not there, as far as the layout goes. */
+.rest { display: contents; }
 .hello.is-in > .ma-label, .hello.is-in > .display-xl { display: none; }
 .top { grid-area: top; position: sticky; top: 0; z-index: 5; box-sizing: border-box; height: 64px; display: flex; align-items: center; gap: var(--space-4); background: var(--ground); border-bottom: 1px solid var(--line); }
 .top > .line { flex-wrap: nowrap; }
@@ -39,18 +48,28 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .top .search .field { min-width: 0; }
 .top .who { min-width: 0; }
 .top .who .small { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.library { grid-area: library; display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.library { grid-area: library; align-self: stretch; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; min-height: 0; }
+.library > * { flex: none; }
 .library > :empty { display: none; }
+/* Room under the last thing, so that it can be scrolled clear of the player bar. */
+.library::after { content: ""; flex: none; height: 168px; }
 /* The column is never taller than the room between the top line and the player bar. What does not fit is
    scrolled to inside it. */
-.side { grid-area: side; position: sticky; top: 80px; box-sizing: border-box; max-height: calc(100vh - 240px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.side { grid-area: side; box-sizing: border-box; max-height: calc(100vh - 240px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+/* These scroll, and do not spring back or pass the scrolling on. */
+.side, .queue, .log { overscroll-behavior: none; }
 .side > * { flex: none; }
 .side .log { max-height: 160px; }
 .side > :empty { display: none; }
-/* A narrow window: the queue goes under the library. */
+/* A narrow window: the queue goes under the library, and the two scroll together in one box. */
 @media (max-width: 900px) {
-  .hello.is-in { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "library" "side"; }
-  .side { position: static; max-height: none; overflow-y: visible; }
+  .hello.is-in { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "library"; }
+  .rest { grid-area: library; align-self: stretch; display: flex; flex-direction: column; gap: var(--space-4); overflow-y: auto; min-width: 0; min-height: 0; }
+  .rest > * { flex: none; }
+  .rest::after { content: ""; flex: none; height: 168px; }
+  .library { overflow-y: visible; }
+  .library::after { content: none; }
+  .side { max-height: none; overflow-y: visible; }
   .top .who .small { display: none; }
 }
 
@@ -153,6 +172,10 @@ details.frame > summary { cursor: pointer; }
 .bar-time .ma-data:last-child { text-align: right; }
 .bar-side { justify-content: flex-end; flex-wrap: nowrap; min-width: 0; }
 .bar-side .slide { width: 96px; min-width: 48px; flex-shrink: 1; }
+/* Where the right part is too narrow for all three, the word goes and the key and the slider stay. */
+@media (max-width: 1100px) {
+  .bar-side .ma-label { display: none; }
+}
 /* A narrow window: the song and the middle part only. Repeat and volume have their keys. */
 @media (max-width: 900px) {
   .bar { grid-template-columns: minmax(0, 1fr) minmax(260px, 1.4fr); }
