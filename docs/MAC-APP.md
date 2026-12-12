@@ -364,6 +364,8 @@ Joey chose this as the next thing: "we can do songs on disk next".
 19. **Turn Wi-Fi off and play a kept song** from an album that is already on show. It should play.
 20. **Look in the folder** if you like: Finder, Go, Go to Folder, `~/Library/Caches/local.atlas.desktop/songs`.
 
+**Joey ran items 13 to 20, Dec 12:** "everything good". He chose to go on to Phase 2 without the Scarlett test.
+
 **Where step 7 stands:** everything Joey was given to try has run, but for two things nobody has said a word on: the keyboard's play, next and previous keys with the Mac's Now Playing panel, and whether the three keys of the bar stay in the middle when the window is made wider and narrower.
 
 **Known to be a placeholder:** the icon in the Dock (a plain square).

@@ -108,7 +108,7 @@ Phase 1 is built: an app that signs in to Navidrome, shows the library, searches
 - **Plays are reported to Navidrome already,** with its older `scrobble` call only. Its newer call counts plays by itself, and both together would count each song twice.
 - **Nothing has been built or run for Windows.** The engine's code is checked for Windows on the NAS and no more.
 
-**Still open before Phase 2:** the audio test on the Scarlett (Phase 0, `docs/MAC-TEST.md`), which decides how the engine sets the device's rate.
+**Phase 2 starts without the audio test on the Scarlett** (Phase 0, `docs/MAC-TEST.md`). Joey, Dec 12: "we can continue without Scarlett test". That test was to decide how the engine sets the device's rate, so that part of Phase 2 is built to be tried on any output, and the Scarlett run is still owed.
 
 ## Where the work happens
 
