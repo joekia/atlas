@@ -74,6 +74,11 @@
       "src": "scripts/animated_cover.py",
       "dest": "scripts/animated_cover.py",
       "container": "doctor"
+    },
+    {
+      "src": "scripts/cover_upgrade.py",
+      "dest": "scripts/cover_upgrade.py",
+      "container": "doctor"
     }
   ],
   "app": {

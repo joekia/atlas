@@ -42,7 +42,8 @@ Open work: `TODO.md`. A walk through the code for Joey: `docs/tour.md` (keep it 
 - `tests/run.py`: every check. `tests/test_deploy.py`: the release tools, end to end, on a fake NAS.
   `tests/test_wishlist.py`: the deepcrate hand-off against a fake deepcrate. Doctor's tests lift single functions out
   of `library_doctor.py` with `tests/pyextract.py`.
-- The working copy now lives on the NAS at `/mnt/Main/documents/code/atlas` (the `documents` share). There's no Python
+- The working copy lives on the NAS at `/mnt/Main/documents/code/atlas_app/atlas` (the `documents` share; moved
+  there Dec 10, beside `atlas_desktop_client`). There's no Python
   3.12 or node on the NAS: `bash tools/nas-check.sh` runs both syntax checks in throwaway containers. git there may
   need `-c safe.directory=$PWD`.
 - `plugins/genrecap.py`: beets' genre plugin (deployed to `plugins/` in the beets folder). `tests/beets/` and the
