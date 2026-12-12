@@ -33,10 +33,11 @@ In order.
    - **Network drops, first run on the Mac, Dec 12:** a song played on for two and a half minutes with Navidrome out of reach, and the album grid came up in a tenth of a second with no stall. Then added: the next song in the queue is fetched ahead too (`Queue::after`, `Desk::then`). That part is not run on the Mac yet: `docs/MAC-APP.md`, "When the network drops", items 6 and 7. Still not tried there: `Command+R`, a 24/192 song, a drop of more than 30 s.
    - **Network drops, second run on the Mac, Dec 12:** all five things worked (next song fetched, across a song's end with Wi-Fi off, 24/192, `Command+R`, a long drop). Then added, as Joey asked: `NO CONNECTION` in the top line while Navidrome can't be reached, with how long and why. Not run on the Mac yet: `docs/MAC-APP.md`, "When the network drops", items 8 to 10.
    - **The connection notice ran on the Mac, Dec 12:** "all 3 work".
-   - **`Oblivion` (24/96), Dec 12:** the file is sound and is laid out like the rest of its album, so the song was not the cause. A player says "not supported" whenever the first fetch of a song fails. The bar now says which it is, by asking for the song's start itself. Joey still has to play it: `docs/MAC-APP.md`, items 11 and 12.
+   - **`Oblivion` (24/96), Dec 12:** the file is sound and is laid out like the rest of its album, so the song was not the cause. A player says "not supported" whenever the first fetch of a song fails. The bar now says which it is, by asking for the song's start itself. Joey played it, Dec 12: "everything works".
    - **Later, for network drops:** keep songs on disk, so they are there after the app is closed. Have the page go on by itself after a long drop.
    - **Later:** take still covers of moving albums from Atlas's 720 px stills (a first picture is not always the usual cover), and scale covers that are over 1000 px.
-   - **Next:** Joey runs it again and pastes the record. When steps 6 and 7 work, Phase 1 is done: the first beta. Then Phase 0 on the Scarlett has to pass before Phase 2.
+   - **Where Phase 1 stands, Dec 12:** all seven steps have run on the Mac, and what the runs showed is fixed and run again. Two things of step 7 are not said yet: the keyboard's media keys with the Mac's Now Playing panel, and the bar's keys staying in the middle when the window changes width. With those, Phase 1 is done: the first beta.
+   - **Next:** Phase 0 on the Scarlett has to pass before Phase 2 (`docs/MAC-TEST.md`). Still to say: which Scarlett Solo.
 4. **Phase 2: the engine in the app.** Rust engine replaces web playback; bit-perfect, gapless, the FormatReadout. Release types (EP, album, mixtape, single) on artist pages.
 5. Phases 3 to 6: see `docs/PLAN.md`.
 

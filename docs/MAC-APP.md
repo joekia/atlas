@@ -331,4 +331,8 @@ The file was looked at on the NAS, read-only, Dec 12. It decodes from its first 
 11. **Play `Oblivion`.** It should play. If it does not, the bar now says which of the two it is: paste the record.
 12. **Play the rest of Deadbeat** if you like: all twelve songs are laid out the same way.
 
+**Fourth run, Dec 12.** Joey: "everything works". `Oblivion` plays.
+
+**Where step 7 stands:** everything Joey was given to try has run, but for two things nobody has said a word on: the keyboard's play, next and previous keys with the Mac's Now Playing panel, and whether the three keys of the bar stay in the middle when the window is made wider and narrower.
+
 **Known to be a placeholder:** the icon in the Dock (a plain square).
