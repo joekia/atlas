@@ -1,7 +1,7 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "history1",
-  "installed": "2026-12-10",
+  "release": "coverpick1",
+  "installed": "2026-12-12",
   "versions": {
     "atlas_server": "0.6.25",
     "atlas_app": "0.6.46",
@@ -16,10 +16,11 @@
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "2a3a84bbee52008f01081da12fa647b399757ecc84abd80fdb467b2b4dcb93e2",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
-    "scripts/animated_cover.py": "07ddc8625a480ef792ea27abbcd674f4e38532827e186a35b2253e38e31b8aa0",
+    "scripts/animated_cover.py": "13b9ef56b2cc215ce3a0c64d218b757b397557e5d618085629bc2e83c10579f0",
     "plugins/engtitles.py": "38077131205f29c1b530630746669407d3d720244cd277e85b4d644d9b802b75",
     "scripts/doctor_lyrics.py": "69dce44a0a6ead5fa9888097734d81034a953fcc4555c6b488e93bb1da05f688",
-    "scripts/cover_upgrade.py": "67da52c0029dd97aec7350ab95dbc1f04abbba0e6b2039e65a72444a62855bf6"
+    "scripts/cover_upgrade.py": "2a9ace014b8c74dc88b3c86037ea8288304568516163c2faab71b28568a87039",
+    "scripts/fixcover.py": "ab3fce065eb485027c3cc397f1526be0f2d3663960fe203f75f203b30502cd77"
   },
   "app": "dc120124281208e4607f0af75759351235d6047585f5574531c0b5232856af56",
   "history": [
@@ -508,6 +509,14 @@
       "action": "recorded",
       "date": "2026-12-12",
       "note": "the animated cover upgrade script (what fixanimcover runs) copied from the NAS into the repo (scripts/cover_upgrade.py), byte-identical; its hash recorded by hand so releases can replace it"
+    },
+    {
+      "release": "coverpick1",
+      "action": "installed",
+      "date": "2026-12-12",
+      "commit": "4276eff78d5a286336115ffe420dcb2c4eb9558a",
+      "sha256": "86a604cd6c97160f1c2f0d42136e680c7fd783700ddd262286cbe0bd572d7bdb",
+      "note": "fixcover and fixanimcover ask which album and which Apple Music edition (scripts/fixcover.py, cover_upgrade.py, animated_cover.py)"
     }
   ]
 }
