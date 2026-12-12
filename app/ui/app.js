@@ -913,7 +913,12 @@ if (system) {
   };
   for (const [what, doIt] of Object.entries(asked)) {
     try {
-      system.setActionHandler(what, doIt);
+      // Each one goes in the record, so it can be told apart from the player stopping by itself: taking
+      // headphones off, for one, has the system ask for a pause.
+      system.setActionHandler(what, (asking) => {
+        note(`keys: the system asked for "${what}"`);
+        doIt(asking);
+      });
     } catch (unused) {
       // A web view that does not know one of these still takes the others.
     }

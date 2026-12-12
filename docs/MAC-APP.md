@@ -265,6 +265,7 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 4. **The background.** Switch to another app for a minute while a song plays. Does the sound go on?
 5. **24/96.** Play `Oblivion`, then one song from Aphex Twin's Syro (24/96) and one from Daft Punk's Random Access Memories (24/192).
 6. **Asking again.** With the albums on show and a song playing, press `Command+R` ten times fast, then press `ALBUMS` a few times. The page should say `Nothing new.`, nothing should flicker, and the song should play on. `WHAT HAPPENED` gets a line for each: "page: asked again for albums: nothing new, answered in ... ms. Nothing drawn again".
+7. **Headphones off.** Joey, Dec 12: "When I take my apple headphones off and it disconnects, the music breaks." Not known yet what breaks: whether the song pauses and plays on when asked, stops for good, or shows a red line. The record now says when macOS itself asks the app to pause (`keys: the system asked for "pause"`), next to what the player does (`sound: paused at ...`, `sound: waiting for more ...`, a failure). Play a song, take the headphones off, wait ten seconds, press `[ PLAY ]`, and paste the record from there.
 
 In the Terminal window a moving cover's line now ends "the first picture of a cover that moves", and its size is thousands of bytes, not millions.
 
