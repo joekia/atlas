@@ -108,7 +108,7 @@ def pick(rows, first_is_closest, sure):
           else "   Only one edition has a cover, and it may not be this album:")
     for n, (text, _) in enumerate(rows, 1):
         first, _, rest = text.partition("\n")
-        print(f"     {n}  {first}" + ("    <- named most like the album" if n == 1 and first_is_closest else ""))
+        print(f"     {n}  {first}" + ("    <- closest match" if n == 1 and first_is_closest else ""))
         if rest:
             print("        " + rest)
     if not CAN_ASK:
@@ -124,15 +124,13 @@ def pick(rows, first_is_closest, sure):
 
 # ---------- Apple Music and the Cover Art Archive ----------
 def editions(al):
-    """Apple Music's albums that could be this one, and whether the first is plainly it. One named exactly like the
-    album, brackets included, comes first; the rest follow in the import hook's order (name, artist, year). The
-    name goes before the year because beets often gives a deluxe edition the year of the original, which on Apple
-    Music is the year of the plain one."""
+    """Apple Music's albums that could be this one, in the import hook's order (animated_cover.album_matches: an
+    edition named in full like the album first, then name, artist and year), and whether the first is plainly it.
+    Plainly means named the same: a matching year alone is enough for the hook, not for taking one unasked here."""
     year = al["year"] if al["year"].isdigit() and al["year"] != "0" else None
     sf, ranked = ac.album_matches(al["albumartist"], al["album"], year, al["albumdisambig"] or None, wide=True)
     if not ranked:
         return [], False
-    ranked.sort(key=lambda kv: (kv[1][1] >= 0.95, kv[1][0]), reverse=True)
     plain = ranked[0][1][1] >= 0.95 or len({ac.norm_full(c[3]) for _, c in ranked}) == 1
     eds = [{"sf": sf, "id": i, "name": c[3], "artist": c[4], "year": c[5], "songs": c[6]} for i, c in ranked[:8]]
     more = ac.amp_get(f"/v1/catalog/{sf}/albums", {"ids": ",".join(e["id"] for e in eds), "extend": "editorialVideo"})

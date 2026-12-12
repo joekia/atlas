@@ -56,6 +56,8 @@ CATALOG = {      # in the order Apple lists them: the deluxe edition first, whic
     "900": {"name": "Solo", "artistName": "One Edition", "releaseDate": "2020-01-01", "trackCount": 9, "moves": True},
     "801": {"name": "Weezer (Blue Album)", "artistName": "Weezer", "releaseDate": "1994-05-10", "trackCount": 10, "moves": False},
     "802": {"name": "Weezer (Green Album)", "artistName": "Weezer", "releaseDate": "2001-05-15", "trackCount": 10, "moves": True},
+    "701": {"name": "Mirror", "artistName": "Twice Named", "releaseDate": "1990-03-01", "trackCount": 9, "moves": True},
+    "702": {"name": "Mirror (Second Album)", "artistName": "Twice Named", "releaseDate": "2001-09-01", "trackCount": 11, "moves": True},
 }
 CAA = {}                                 # url -> bytes the Cover Art Archive answers with
 ASKED = []                               # what was asked of Apple and the archive
@@ -228,7 +230,7 @@ reg, dlx = reset()
 code, out, asked = run(["id:400"], typed=[""])
 lines = out.splitlines()
 check("the editions are listed closest first, with year, songs and a link, and Enter takes the closest",
-      code == 0 and any(l.strip().startswith("1  Portal · Balu Brigada · 2025 · 12 songs") and l.endswith("<- named most like the album") for l in lines)
+      code == 0 and any(l.strip().startswith("1  Portal · Balu Brigada · 2025 · 12 songs") and l.endswith("<- closest match") for l in lines)
       and any(l.strip().startswith("2  Portal (The Otherside) · Balu Brigada · 2026 · 16 songs") for l in lines)
       and "https://music.apple.com/us/album/x/" + REG in out and read(reg, "cover.jpg").endswith(b" apple " + REG.encode()), out)
 check("Apple is searched without the text in brackets too, so the other edition is always in the list",
@@ -237,7 +239,7 @@ check("Apple is searched without the text in brackets too, so the other edition 
 reg, dlx = reset()
 code, out, asked = run(["id:403"], typed=[""])
 check("the deluxe album lists the deluxe edition first, though beets gives it the year of the plain one (2025)",
-      code == 0 and "1  Portal (The Otherside) · Balu Brigada · 2026 · 16 songs    <- named most like the album" in out
+      code == 0 and "1  Portal (The Otherside) · Balu Brigada · 2026 · 16 songs    <- closest match" in out
       and "2  Portal · Balu Brigada · 2025 · 12 songs" in out and read(dlx, "cover.jpg").endswith(b" apple " + DLX.encode()), out)
 
 reg, dlx = reset()
@@ -271,6 +273,16 @@ del CAA["https://coverartarchive.org/release-group/rg-lost/front-1200"]
 os.remove(os.path.join(lost, "cover.jpg"))
 code, out, asked = run(["missing from apple"])
 check("nothing anywhere: it says so and writes nothing", code == 3 and "No cover found" in out and files(lost) == [], out)
+
+reset()
+mirror = album(700, "Twice Named", "Mirror", 2001, 11)
+code, out, asked = run(["mirror"], terminal=False)
+check("a bare name with only its year to go on: listed, but with no terminal nothing is taken",
+      code == 3 and "Nothing changed for it: there is no terminal to ask which one in." in out and files(mirror) == [], out)
+code, out, asked = run(["mirror"], typed=[""])
+check("in a terminal the list is in the import hook's order: the edition from the album's year first, and Enter takes it",
+      code == 0 and "1  Mirror (Second Album) · Twice Named · 2001 · 11 songs    <- closest match" in out
+      and "2  Mirror · Twice Named · 1990 · 9 songs" in out and read(mirror, "cover.jpg").endswith(b" apple 702"), out)
 
 print("\n== A still cover that's already there")
 reg, dlx = reset()
@@ -319,14 +331,20 @@ code, out, asked = run(["--animated", "solo"])
 check("no animated cover on Apple Music at all: it says so", code == 3 and "Apple Music has no animated cover for it." in out and not RUNS, out)
 CATALOG["900"]["moves"] = True
 
-print("\n== The import hook's matching is the same as it was (animated_cover.py)")
+print("\n== The import hook's matching (animated_cover.py)")
 reset()
-check("an exact name wins over the other edition, whichever Apple lists first",
-      ac.find_album_id("Balu Brigada", "Portal", "2025") == ("us", REG) and ac.find_album_id("Balu Brigada", "Portal (The Otherside)") == ("us", DLX), LOG)
+check("a deluxe album that carries the plain album's year gets the deluxe edition (the year used to outweigh the name)",
+      ac.find_album_id("Balu Brigada", "Portal (The Otherside)", "2025") == ("us", DLX) and ac.find_album_id("Balu Brigada", "Portal", "2025") == ("us", REG), LOG)
+check("a disambiguation counts like text in brackets: the Blue Album, though the year is the Green Album's",
+      ac.find_album_id("Weezer", "Weezer", "2001", "Blue Album") == ("us", "801"), LOG)
+check("a bare name says nothing about the edition, so the year still decides, even against an album named the same",
+      ac.find_album_id("Twice Named", "Mirror", "2001") == ("us", "702") and ac.find_album_id("Twice Named", "Mirror", "1990") == ("us", "701"), LOG)
+check("and with the edition in the name, the name decides whatever the year",
+      ac.find_album_id("Twice Named", "Mirror (Second Album)", "1990") == ("us", "702"), LOG)
 del LOG[:]
 check("same-named albums it can't tell apart are still skipped, not guessed",
       ac.find_album_id("Weezer", "Weezer") == (None, None) and any("ambiguous, skipping" in m for m in LOG), LOG)
-check("the year or the disambiguation still decides", ac.find_album_id("Weezer", "Weezer", "2001") == ("us", "802")
+check("with nothing else to go on, the year or the disambiguation decides as before", ac.find_album_id("Weezer", "Weezer", "2001") == ("us", "802")
       and ac.find_album_id("Weezer", "Weezer", None, "Blue Album") == ("us", "801"), LOG)
 del ASKED[:]
 ac.find_album_id("Balu Brigada", "Portal (The Otherside)", "2025")

@@ -129,7 +129,7 @@ if [ $code = 3 ] && has "$out" "Which one? A number, a for all of them, or Enter
 check "in a terminal it asks which album, and Enter cancels" $r "$out"
 
 out=$(/venv/bin/python $T/interm.py '2\n\n' $FC --animated portal 2>&1); code=$?
-if [ $code = 0 ] && has "$out" "1  Portal (The Otherside) · Balu Brigada · 2026 · 16 songs    <- named most like the album" \
+if [ $code = 0 ] && has "$out" "1  Portal (The Otherside) · Balu Brigada · 2026 · 16 songs    <- closest match" \
    && has "$out" "[1/1] Balu Brigada - Portal (The Otherside): animated -> 1080x1080" \
    && [ "$(covers "$DLX")" = "cover.webp " ] && grep -q "from https://video.example/222.m3u8" "$DLX/cover.webp" && [ -z "$(covers "$REG")" ]; then r=ok; else r=no; fi
 check "typing 2 then Enter: cover_upgrade.py puts the deluxe edition's animated cover in the deluxe folder only" $r "$out

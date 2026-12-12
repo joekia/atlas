@@ -166,10 +166,13 @@ the normal way from then on.
   only). Need a new field in the app? Add it to `lib_rows`, not to a file of its own.
 - Covers ask, they don't guess (Joey, Dec 12: "I have a deluxe and regular version but they have nearly identical
   names and have different covers", coverpick1 and covercmd1). `fixcover <name>` and `fixanimcover <name>` ask which
-  album when the name matches several, and which Apple Music edition when Apple has several; an edition named
-  exactly like the album comes first, before the year (beets gives a deluxe edition the original's year). Without a
-  terminal they list and change nothing. Don't make either pick between editions by itself again. The import hook
-  (`find_album_id`) still weighs the year above the full name: left as it was, see `coverpick1-NOTES.md`.
+  album when the name matches several, and which Apple Music edition when Apple has several. Without a terminal
+  they list and change nothing. Don't make either pick between editions by itself again.
+- One ranking of Apple's editions for the import hook and the two commands (`album_matches` in
+  `scripts/animated_cover.py`; covermatch1, Joey's "Yes, fix it"): an edition named in full like the album goes
+  first, whatever its year, when the name says which edition it is (text in brackets or a disambiguation), because
+  beets gives a deluxe edition the original's year. A bare name ("Weezer") says nothing, so there the year decides
+  as before. Don't put the year back above a full name.
 - History (Joey, Dec 10: "Make it like Spotify's history", history1, app 0.6.46): `app/js/history.js`, `#history`.
   Every listen, newest first, under the day its session began; a session ends after half an hour of silence
   (`sessionsOf`). One search box reads names, dates and times (`readQuery`): each date or time it understood shows

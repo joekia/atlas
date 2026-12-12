@@ -124,7 +124,8 @@ def search_albums(sf, term):
 def album_matches(artist, album, year=None, disambig=None, wide=False):
     """Apple Music's albums that could be this one, from the first storefront that has any, best first:
     (storefront, [(id, (score, exact, year_ok, name, artist, year, songs))]). `wide` also searches without the
-    text in brackets, so an album's other editions show up (fixcover.py lets a person choose between them)."""
+    text in brackets, so an album's other editions show up (fixcover.py lets a person choose between them).
+    The import hook takes the first when sure() says so, and fixcover.py lists them in this order."""
     full = album
     if disambig and norm_full(disambig) not in norm_full(album):
         full = f"{album} ({disambig})"
@@ -159,7 +160,12 @@ def album_matches(artist, album, year=None, disambig=None, wide=False):
             time.sleep(0.5)
 
         if cands:
-            return sf, sorted(cands.items(), key=lambda kv: kv[1][0], reverse=True)
+            # An edition named in full like the album goes first, whatever its year: beets gives a deluxe edition
+            # the year of the original, which on Apple Music is the year of the plain album, and the year used to
+            # outweigh the name ("Portal (The Otherside)" got "Portal"). Only when the name says which edition it
+            # is (text in brackets, or a disambiguation): a bare "Weezer" says nothing, and there the year decides.
+            says = norm_full(full) != norm(album)
+            return sf, sorted(cands.items(), key=lambda kv: (says and kv[1][1] >= 0.95, kv[1][0]), reverse=True)
     return None, []
 
 
