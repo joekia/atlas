@@ -575,3 +575,44 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Ran on the Mac, Dec 12.** Joey: "all good on step 4." Nothing was pasted and nothing more was said. So: pause, going on, and the time in the bar work for him. He did not name a click at a pause, and was not asked again. Not said one by one: a long pause, the next song after a pause, Previous.
 
+## Phase 2, step 5: a jump within the song (Dec 12)
+
+**What is new while the engine plays:**
+
+- **The slider can be moved.** Let go, and the song jumps there.
+- **Shift with Left or Right** moves a few seconds back or on, as with the web view's player.
+- The sound of the old place stops at once, and the time shows the new place at once. The song goes on from the exact sample.
+- A jump works in a pause too: the song stays paused, at the new place.
+- A jump to the very end ends the song, and the next one starts.
+- The record says `sound: jumping to 2:10`.
+
+**Still not there:** the media keys other than Space (step 8), the volume slider, plays counted, and no gap between songs.
+
+**1. Turn the Mac's volume down. Get the code and run the app.**
+
+```bash
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. Press `[ PLAY THROUGH THE ENGINE ]` and play a song.** Drag the slider forward and let go. Then back. Does the song go on from there, quickly, with no burst of the old place?
+
+**3. Jump right after a song starts, far forward,** before the whole song has arrived. How long is the silence?
+
+**4. Press Shift with Right a few times quickly,** then Shift with Left.
+
+**5. Pause, move the slider, then press Play.**
+
+**6. Drag the slider to the very end.** The next song should start.
+
+**7. Jump in a 24/96 song.**
+
+**8. Switch Wi-Fi off, jump to a part that has arrived, then to a part far on that has not.** Switch Wi-Fi on again.
+
+**9. Tell Claude** what you heard. Paste the `engine:` and `sound:` lines if anything was odd.
+
+**Not known until it runs:**
+
+- **How long a jump takes.** In a song that has all arrived it should be at once. In a part that has not arrived, the decoder looks for the place by halving, and each look is a fetch from Navidrome: maybe a second in all.
+- **A jump with the line off, to a part that has not arrived, waits for the line.** Until it is back, another jump is not taken. Next, Previous, another song and Pause still work. That is a known limit of this step.
+- Whether a jump clicks. As with a pause, the sound is cut and started between two samples, with no fade.
+

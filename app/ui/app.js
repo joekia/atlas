@@ -399,7 +399,7 @@ function drawTime() {
   // The engine says where its song is. The web view's player says where its own is.
   const at = held ? Number(seek.value) : engineSong ? engineAt : player.currentTime || 0;
   seek.max = String(Math.floor(length));
-  seek.disabled = !loaded || length === 0;
+  seek.disabled = !(loaded || engineLive()) || length === 0;
   if (seek.disabled) {
     // A slider that can't be moved is not being held.
     held = false;
@@ -525,9 +525,10 @@ function loadByWeb(song) {
 // The Play key pauses the engine's song and goes on with it. The time and the slider follow the engine: it
 // says where the song is, from the samples the device has taken, and the page asks four times a second.
 //
-// What the engine can't do yet: jump (the slider can't be moved), and count a play in Navidrome. The
-// volume slider does not reach it: it plays at full level, and the Mac's own volume or the device's knob
-// sets how loud.
+// The slider, Shift with Left or Right, and the system's own controls jump within the engine's song.
+//
+// What the engine can't do yet: count a play in Navidrome. The volume slider does not reach it: it plays
+// at full level, and the Mac's own volume or the device's knob sets how loud.
 
 // True when songs are to be played by the engine.
 let byEngine = false;
@@ -541,8 +542,9 @@ let engineAsked = 0;
 // Where the engine's song is and how long it is, in seconds, as the engine last said. 0 when not known.
 let engineAt = 0;
 let engineLength = 0;
-// Counts the presses that pause the engine or have it go on. How the engine stood is asked all the time,
-// and an answer that was asked for before such a press is not followed: it says how things were.
+// Counts the presses that pause the engine, have it go on, or have it jump. How the engine stood is asked
+// all the time, and an answer that was asked for before such a press is not followed: it says how things
+// were, and where the song was.
 let enginePresses = 0;
 // The number of the last of the engine's lines that is in the record.
 let engineSeen = 0;
@@ -565,6 +567,17 @@ function pauseEngine() {
   note(`sound: paused at ${clock(engineAt)}`);
   tauri.core.invoke("engine_pause").catch((why) => note(`engine: FAILED to pause, ${why}`));
   drawBar();
+}
+
+// Has the engine jump to a place in its song, in seconds. The time shows the new place at once.
+function jumpEngine(seconds) {
+  const length = songLength();
+  const to = Math.max(0, length > 0 ? Math.min(seconds, length) : seconds);
+  enginePresses += 1;
+  engineAt = to;
+  note(`sound: jumping to ${clock(to)}`);
+  tauri.core.invoke("engine_jump", { seconds: to }).catch((why) => note(`engine: FAILED to jump, ${why}`));
+  drawTime();
 }
 
 // Has the engine go on after a pause.
@@ -663,7 +676,7 @@ async function engineLines() {
     for (const line of told.lines) {
       note(line);
     }
-    if (enginePlay && told.play === enginePlay) {
+    if (enginePlay && told.play === enginePlay && presses === enginePresses) {
       // Where the song is, for the time and the slider.
       if (told.at !== null) {
         engineAt = told.at;
@@ -917,7 +930,9 @@ function pressPrevious() {
 // Moves so many seconds on or back in the song.
 function seekBy(seconds) {
   const length = songLength();
-  if (loaded && length > 0) {
+  if (engineLive() && length > 0) {
+    jumpEngine(engineAt + seconds);
+  } else if (loaded && length > 0) {
     player.currentTime = Math.min(Math.max(0, (player.currentTime || 0) + seconds), length);
   }
 }
@@ -1083,7 +1098,9 @@ function letGo() {
     return;
   }
   held = false;
-  if (loaded) {
+  if (engineLive()) {
+    jumpEngine(Number(seek.value));
+  } else if (loaded) {
     player.currentTime = Number(seek.value);
   }
   drawTime();
@@ -1255,7 +1272,12 @@ if (system) {
     nexttrack: pressNext,
     previoustrack: pressPrevious,
     seekto: (to) => {
-      if (loaded && Number.isFinite(to.seekTime)) {
+      if (!Number.isFinite(to.seekTime)) {
+        return;
+      }
+      if (engineLive()) {
+        jumpEngine(to.seekTime);
+      } else if (loaded) {
         player.currentTime = to.seekTime;
       }
     },

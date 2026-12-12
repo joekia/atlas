@@ -284,6 +284,8 @@ const GAPS_SAID: usize = 10;
 /// A single read of a song's bytes that takes this long is said: it is half of what the queue holds.
 const SLOW_READ: Duration = Duration::from_secs(1);
 
+/// What `push` says between a jump (`Feed::flush`) and the queue being filled from the new place.
+pub const JUMPED: &str = "the song jumped to another place";
 /// What `push` says after the music was cut (`Feed::cut`).
 pub const CUT: &str = "the song was stopped";
 
@@ -352,6 +354,10 @@ struct FeedState {
     failed: Option<String>,
     /// True while the music is paused: the device is given silence, and what is queued waits.
     held: bool,
+    /// True from a jump until the queue is filled from the new place: the device is given silence.
+    flushed: bool,
+    /// True once music has gone out since the start, or since the last jump. Silence before that is no gap.
+    started: bool,
 }
 
 impl Feed {
@@ -385,6 +391,8 @@ impl Feed {
                 overloads: 0,
                 failed: None,
                 held: false,
+                flushed: false,
+                started: false,
             }),
             changed: Condvar::new(),
             room: second * QUEUE_SECONDS as usize,
@@ -405,6 +413,9 @@ impl Feed {
         while !samples.is_empty() {
             if let Some(why) = &state.failed {
                 return Err(why.clone());
+            }
+            if state.flushed {
+                return Err(JUMPED.to_string());
             }
             let space = self.room.saturating_sub(state.queue.len());
             if space == 0 {
@@ -479,6 +490,26 @@ impl Feed {
         self.state().held
     }
 
+    /// Empties the queue, for a jump to another place in the song. From the device's next asking on it is
+    /// given silence, and whoever is pushing is told (`JUMPED`) and nothing more is taken, until `refill`.
+    /// So nothing from the old place can go out after this.
+    pub fn flush(&self) {
+        let mut state = self.state();
+        state.queue.clear();
+        (state.flushed, state.flowing, state.started, state.silent_after_music) = (true, false, false, false);
+        drop(state);
+        self.changed.notify_all();
+    }
+
+    /// After a `flush`: the queue takes samples again, from the new place, and an end that was called is
+    /// called off. The silence until they go out is not a gap. Returns how many samples the device had
+    /// been handed, so that the place in the song can be counted on from here.
+    pub fn refill(&self) -> u64 {
+        let mut state = self.state();
+        (state.flushed, state.ending, state.played_out) = (false, false, false);
+        state.handed_over
+    }
+
     /// Stops the music here, for a song that is stopped part way. What is queued is thrown away, so the
     /// device gets silence from its next asking on, and whoever is pushing is told at once (`CUT`). Nothing
     /// that follows is a gap: no music comes after a cut.
@@ -536,9 +567,9 @@ impl Feed {
                 }
             }
         }
-        if state.held {
-            // Paused: silence, and nothing is counted. The queue and the count of gaps are left as they are,
-            // so the music goes on from the very next sample.
+        if state.held || state.flushed {
+            // Paused, or in a jump: silence, and nothing is counted. In a pause the queue and the count of
+            // gaps are left as they are, so the music goes on from the very next sample.
             for slot in out.iter_mut() {
                 *slot = convert(0);
             }
@@ -564,9 +595,10 @@ impl Feed {
             }
         }
         state.handed_over += real as u64;
+        state.started |= real > 0;
         if real < out.len() {
             // The device was left short, and got silence for the rest.
-            if state.handed_over > 0 {
+            if state.started {
                 if !state.silent_after_music {
                     state.silent_after_music = true;
                     state.silent_from = state.handed_over;
@@ -1311,6 +1343,62 @@ mod tests {
         assert_eq!(feed.pull(&mut out, |sample| sample), 4);
         assert_eq!(out, [1, 2, 3, 4]);
         assert_eq!(feed.gaps(), 0, "the silence before the first sample is not a gap");
+    }
+
+    #[test]
+    fn a_jump_empties_the_queue_and_the_silence_after_it_is_not_a_gap() {
+        let feed = small_feed();
+        feed.push(&[1, 2, 3, 4, 5, 6]).unwrap();
+        let mut out = [9i32; 4];
+        assert_eq!(feed.pull(&mut out, |sample| sample), 4);
+        feed.flush();
+        // Nothing from the old place goes out, and nothing more of it is taken in.
+        assert_eq!((feed.pull(&mut out, |sample| sample), out, feed.waiting()), (0, [0; 4], 0));
+        assert_eq!(feed.push(&[7]).unwrap_err(), JUMPED);
+        assert_eq!(feed.refill(), 4);
+        // The device asks before the new place has come. That silence was asked for.
+        assert_eq!(feed.pull(&mut out, |sample| sample), 0);
+        feed.push(&[10, 11, 12, 13, 14]).unwrap();
+        assert_eq!(feed.pull(&mut out, |sample| sample), 4);
+        assert_eq!((out, feed.gaps(), feed.handed_over()), ([10, 11, 12, 13], 0, 8));
+        // A queue that runs dry after that is a gap like any other.
+        assert_eq!(feed.pull(&mut out, |sample| sample), 1);
+        feed.push(&[15, 16, 17, 18, 19]).unwrap();
+        assert_eq!(feed.pull(&mut out, |sample| sample), 4);
+        assert_eq!(feed.gaps(), 1);
+        // A queue that had run dry when the jump came: that silence runs on into the jump's own, and the
+        // music that follows is the new place, not the old one going on. It is not counted.
+        assert_eq!(feed.pull(&mut out, |sample| sample), 1);
+        feed.flush();
+        feed.refill();
+        feed.push(&[20, 21, 22, 23, 24]).unwrap();
+        assert_eq!(feed.pull(&mut out, |sample| sample), 4);
+        assert_eq!(feed.gaps(), 1);
+    }
+
+    #[test]
+    fn a_jump_while_the_end_plays_out_calls_the_end_off() {
+        let feed = small_feed();
+        feed.push(&[1, 2, 3]).unwrap();
+        feed.end();
+        feed.flush();
+        let mut out = [9i32; 4];
+        // The queue is empty and the end was called, and still the song is not over: a jump is under way.
+        assert_eq!(feed.pull(&mut out, |sample| sample), 0);
+        assert!(!feed.is_played_out());
+        feed.refill();
+        assert!(!feed.is_ending());
+        feed.push(&[4, 5, 6, 7, 8]).unwrap();
+        assert_eq!(feed.pull(&mut out, |sample| sample), 4);
+        assert_eq!(out, [4, 5, 6, 7]);
+        assert!(!feed.is_played_out());
+        feed.end();
+        assert_eq!(feed.pull(&mut out, |sample| sample), 1);
+        assert!(feed.is_played_out());
+        // A jump that comes after the last sample went out, and before anyone saw that it had.
+        feed.flush();
+        feed.refill();
+        assert!(!feed.is_played_out());
     }
 
     #[test]

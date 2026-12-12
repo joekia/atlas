@@ -5,14 +5,15 @@
 //! depth one shape.
 
 use std::fmt;
-use std::io;
+use std::io::{self, Seek, SeekFrom};
 
 use symphonia::core::codecs::audio::{AudioCodecId, AudioDecoder, AudioDecoderOptions, VerificationCheck, well_known};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
+use symphonia::core::units::Timestamp;
 
 use crate::bounds;
 
@@ -100,11 +101,15 @@ pub struct Summary {
     /// too. Its length is not known, so all of what the reader handed over was counted as the block, and
     /// anything riding along on it went uncounted. Zero for any file whose blocks are sound.
     pub unmeasured_blocks: u64,
+    /// True when the song was not decoded from its start to its end in order, because of a jump. Then
+    /// `frames` is not the song's length, and `checksum` is `Absent` whatever the file carries.
+    pub jumped: bool,
 }
 
 /// Decodes one file or stream from start to end.
 pub struct Decoder {
-    reader: Box<dyn FormatReader>,
+    /// The reader of the file. None only after a jump that failed part way: the song is lost then.
+    reader: Option<Box<dyn FormatReader>>,
     decoder: Box<dyn AudioDecoder>,
     track_id: u32,
     format: Format,
@@ -122,12 +127,22 @@ pub struct Decoder {
     next_start: Option<i64>,
     /// True when the first block did not start at the start of the song. See `finish`.
     starts_late: bool,
+    /// True once `seek` has been called: the song is no longer decoded from its start to its end.
+    jumped: bool,
+    /// After a `seek`, until the first block from there is handed on: the place asked for, in frames as
+    /// the file counts them.
+    jump_to: Option<i64>,
+    /// Where in the song the block last handed on starts, in frames from the song's start.
+    block_start: u64,
 }
 
 impl Decoder {
     /// Opens a source. `extension` ("flac", "wav") is only a hint for telling formats apart.
     pub fn open(source: Box<dyn MediaSource>, extension: Option<&str>) -> Result<Decoder, DecodeError> {
-        let stream = MediaSourceStream::new(source, Default::default());
+        Decoder::open_stream(MediaSourceStream::new(source, Default::default()), extension)
+    }
+
+    fn open_stream(stream: MediaSourceStream<'static>, extension: Option<&str>) -> Result<Decoder, DecodeError> {
         let mut hint = Hint::new();
         if let Some(extension) = extension {
             hint.with_extension(extension);
@@ -180,7 +195,7 @@ impl Decoder {
         let flac_bits = format.bits.filter(|_| format.kind == "FLAC");
 
         Ok(Decoder {
-            reader,
+            reader: Some(reader),
             decoder,
             track_id,
             format,
@@ -193,11 +208,54 @@ impl Decoder {
             song_start,
             next_start: None,
             starts_late: false,
+            jumped: false,
+            jump_to: None,
+            block_start: 0,
         })
     }
 
     pub fn format(&self) -> &Format {
         &self.format
+    }
+
+    /// Jumps to a place in the song: the next block handed on starts at exactly this frame, counted from
+    /// the song's start, when the file can be read there. `block_start` says where it did start. Needs a
+    /// source that can be moved about in (`source::jumpable`).
+    ///
+    /// Every guard of `next_block` holds after a jump as before it: a block is handed on only when it is
+    /// whole, and blocks are asked where they start, from the first one after the jump on. What a jump
+    /// gives up is the file's checksum, which covers a song decoded from its start to its end and nothing
+    /// less: `finish` says so.
+    ///
+    /// The file is opened anew for each jump, and the new reader is moved to the place. Symphonia's FLAC
+    /// reader keeps the pieces of blocks it has read, and clears them after a move only when its search
+    /// for the block had to step forward. A move that lands on the very byte the search began at (the
+    /// song's first block, for one) leaves the old pieces in, and a block is then lost or handed over out
+    /// of place. A reader that has read nothing has no pieces. Seen Dec 12, in this crate's own tests.
+    pub fn seek(&mut self, frame: u64) -> Result<(), DecodeError> {
+        let Some(reader) = self.reader.take() else { return Err(lost()) };
+        let mut stream = reader.into_inner();
+        stream.seek(SeekFrom::Start(0)).map_err(|err| DecodeError::Read(err.to_string()))?;
+        let mut fresh = Decoder::open_stream(stream, None)?;
+        let place = fresh.song_start.saturating_add(i64::try_from(frame).unwrap_or(i64::MAX));
+        let to = SeekTo::Timestamp { ts: Timestamp::new(place), track_id: fresh.track_id };
+        fresh.reader.as_mut().ok_or_else(lost)?.seek(SeekMode::Accurate, to).map_err(read_error)?;
+        (fresh.jumped, fresh.jump_to) = (true, Some(place));
+        // Damage found before the jump is still damage.
+        (fresh.damaged_blocks, fresh.unmeasured_blocks) = (self.damaged_blocks, self.unmeasured_blocks);
+        *self = fresh;
+        Ok(())
+    }
+
+    /// Says the rest of the song is not wanted, as after a jump past its end. `finish` then holds nothing
+    /// against the song for the blocks that were never decoded: it counts as a jump.
+    pub fn leave_the_rest(&mut self) {
+        self.jumped = true;
+    }
+
+    /// Where in the song the block that `next_block` last handed on starts, in frames from the song's start.
+    pub fn block_start(&self) -> u64 {
+        self.block_start
     }
 
     /// Decodes the next block into `out`, replacing what was there: interleaved samples, left-justified in 32
@@ -214,7 +272,7 @@ impl Decoder {
     /// length is worked out, and only that much is counted as audio.
     pub fn next_block(&mut self, out: &mut Vec<i32>) -> Result<bool, DecodeError> {
         loop {
-            let packet = match self.reader.next_packet() {
+            let packet = match self.reader.as_mut().ok_or_else(lost)?.next_packet() {
                 Ok(Some(packet)) => packet,
                 Ok(None) => {
                     out.clear();
@@ -237,6 +295,8 @@ impl Decoder {
             match self.next_start {
                 Some(expected) if expected != start => self.damaged_blocks += 1,
                 Some(_) => {}
+                // The first block after a jump starts where the jump went, and that is not a late start.
+                None if self.jumped => {}
                 None => self.starts_late = start != self.song_start,
             }
             let after_it = start.saturating_add(i64::try_from(packet.dur.get()).unwrap_or(i64::MAX));
@@ -260,8 +320,22 @@ impl Decoder {
             match self.decoder.decode(&packet) {
                 Ok(block) => {
                     self.frames += block.frames() as u64;
-                    self.next_start = Some(start.saturating_add(block.frames() as i64));
+                    let after = start.saturating_add(block.frames() as i64);
+                    self.next_start = Some(after);
+                    let mut from = start;
+                    if let Some(place) = self.jump_to {
+                        // The reader lands on the block that holds the place, or on one before it.
+                        if after <= place {
+                            continue;
+                        }
+                        self.jump_to = None;
+                        from = place.max(start);
+                    }
                     block.copy_to_vec_interleaved(out);
+                    // What the block holds before the place asked for is not handed on.
+                    let before = usize::try_from(from - start).unwrap_or(0) * self.format.channels;
+                    out.drain(..before.min(out.len()));
+                    self.block_start = u64::try_from(from.saturating_sub(self.song_start)).unwrap_or(0);
                     return Ok(true);
                 }
                 // The block is in memory by now, so a failure here is the block's own, not a failed read. Every
@@ -289,6 +363,8 @@ impl Decoder {
     /// Also reads whatever is left of the source, so that anything counting its bytes sees the whole of it.
     pub fn finish(mut self) -> Summary {
         let checksum = match self.decoder.finalize().verify_ok {
+            // The checksum is of the whole song in order. After a jump nothing can be held against it.
+            _ if self.jumped => Checksum::Absent,
             Some(true) => Checksum::Match,
             Some(false) => Checksum::Mismatch,
             None => Checksum::Absent,
@@ -299,8 +375,10 @@ impl Decoder {
         if self.starts_late && checksum != Checksum::Match && self.format.frames != Some(self.frames) {
             self.damaged_blocks += 1;
         }
-        let mut rest = self.reader.into_inner();
-        let _ = io::copy(&mut rest, &mut io::sink());
+        if let Some(reader) = self.reader {
+            let mut rest = reader.into_inner();
+            let _ = io::copy(&mut rest, &mut io::sink());
+        }
         Summary {
             frames: self.frames,
             damaged_blocks: self.damaged_blocks,
@@ -308,6 +386,7 @@ impl Decoder {
             block_bytes: self.block_bytes,
             after_audio: self.spare,
             unmeasured_blocks: self.unmeasured_blocks,
+            jumped: self.jumped,
         }
     }
 }
@@ -367,6 +446,11 @@ fn open_error(err: SymphoniaError) -> DecodeError {
         }
         other => read_error(other),
     }
+}
+
+/// What is said of a song whose reader was lost in a jump that failed part way.
+fn lost() -> DecodeError {
+    DecodeError::Read("the song was let go of in a jump that failed".into())
 }
 
 fn read_error(err: SymphoniaError) -> DecodeError {

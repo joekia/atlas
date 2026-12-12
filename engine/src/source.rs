@@ -1,16 +1,20 @@
 //! Where the bytes come from: a local file or a Navidrome stream.
 //!
-//! Both are read front to back, once. Every byte is counted and hashed on the way through, so a file on disk and
+//! For checking and for the command line's player, both are read front to back, once (`counted`). Every byte is counted and hashed on the way through, so a file on disk and
 //! the same song streamed from Navidrome can be compared: equal counts and equal hashes mean Navidrome sent the
 //! file untouched.
 //!
 //! One thing is kept from the decoder: whatever sits on the end of a FLAC file after its audio (see `bounds`).
 //! To do that, the last part of a source is held back until its end is known. The extra bytes are still counted
 //! and hashed: they are part of the file.
+//!
+//! The app's player has to jump within a song, so it reads through `jumpable`: a source the decoder can
+//! move about in. It keeps the same thing from the decoder, in its own way: before any byte of a file's
+//! last part is handed on, all of that part is read and its true end found.
 
 use std::collections::VecDeque;
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -299,6 +303,163 @@ impl Read for Ahead {
         self.taken += n;
         Ok(n)
     }
+}
+
+/// A song that can be read from any place in it: what a jump needs.
+pub trait Song: Read + Seek + Send {}
+
+impl<T: Read + Seek + Send> Song for T {}
+
+/// A source the decoder can jump in. See `jumpable`.
+struct Jumpable {
+    /// The song. Behind a lock only because Symphonia wants a source that threads could share: it is
+    /// never shared, and the lock is never waited for.
+    reader: Mutex<Box<dyn Song>>,
+    /// How long the file is.
+    len: u64,
+    /// Where the decoder is in the file.
+    at: u64,
+    /// Where `reader` is, or None when a read or a move of its own failed and that is not known.
+    reader_at: Option<u64>,
+    /// Finds where the audio starts, from the file's first bytes as the decoder reads them.
+    start: StartOfAudio,
+    /// How many of the file's bytes, counted from its first, `start` has been given.
+    fed: u64,
+    /// The file's last part, once it has been read: its bytes, and where in the file the audio truly ends.
+    tail: Option<(Vec<u8>, u64)>,
+}
+
+impl Jumpable {
+    fn song(&mut self) -> &mut Box<dyn Song> {
+        self.reader.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Where the file's last part starts: `HELD` bytes before its end, or at its start when it is shorter.
+    fn tail_from(&self) -> u64 {
+        self.len.saturating_sub(HELD as u64)
+    }
+
+    /// Reads from the song at this place. An interrupted read is asked again: Symphonia does not, and
+    /// would lose a block.
+    fn read_at(&mut self, at: u64, out: &mut [u8]) -> io::Result<usize> {
+        if self.reader_at != Some(at) {
+            self.reader_at = None;
+            self.song().seek(SeekFrom::Start(at))?;
+            self.reader_at = Some(at);
+        }
+        loop {
+            match self.song().read(out) {
+                Ok(n) => {
+                    if at == self.fed {
+                        self.start.feed(&out[..n]);
+                        self.fed += n as u64;
+                    }
+                    self.reader_at = Some(at + n as u64);
+                    return Ok(n);
+                }
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+                Err(err) => {
+                    self.reader_at = None;
+                    return Err(err);
+                }
+            }
+        }
+    }
+
+    /// Where the audio ends. Reads the file's last part the first time it is asked.
+    fn end(&mut self) -> io::Result<u64> {
+        if let Some((_, end)) = &self.tail {
+            return Ok(*end);
+        }
+        let from = self.tail_from();
+        let mut bytes = vec![0; (self.len - from) as usize];
+        let mut filled = 0;
+        while filled < bytes.len() {
+            match self.read_at(from + filled as u64, &mut bytes[filled..])? {
+                0 => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the song's file ends before the length it was said to have")),
+                n => filled += n,
+            }
+        }
+        // As for a source read front to back: only what follows the last block of a FLAC file is cut off,
+        // and only when that block is found for certain.
+        let mut end = self.len;
+        if let (Some(shape), Some(audio_start)) = (self.start.shape(), self.start.found()) {
+            let skip = usize::try_from(audio_start.saturating_sub(from)).unwrap_or(usize::MAX);
+            if let Some(audio) = bytes.get(skip..) {
+                if let Some(audio_end) = bounds::end_of_audio(&shape, audio) {
+                    end = from + (skip + audio_end) as u64;
+                }
+            }
+        }
+        self.tail = Some((bytes, end));
+        Ok(end)
+    }
+}
+
+impl Read for Jumpable {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        let tail_from = self.tail_from();
+        if self.at < tail_from {
+            // Before the last part: straight from the song, and never into the last part.
+            let most = (tail_from - self.at).min(out.len() as u64) as usize;
+            let n = self.read_at(self.at, &mut out[..most])?;
+            self.at += n as u64;
+            return Ok(n);
+        }
+        let end = self.end()?;
+        if self.at >= end {
+            return Ok(0);
+        }
+        let Some((bytes, _)) = &self.tail else { return Ok(0) };
+        let from = (self.at - tail_from) as usize;
+        let n = out.len().min((end - self.at) as usize);
+        out[..n].copy_from_slice(&bytes[from..from + n]);
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for Jumpable {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let place = match to {
+            SeekFrom::Start(place) => Some(place),
+            SeekFrom::Current(by) => self.at.checked_add_signed(by),
+            SeekFrom::End(by) => self.end()?.checked_add_signed(by),
+        };
+        self.at = place.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "that place is before the song's first byte"))?;
+        Ok(self.at)
+    }
+}
+
+impl MediaSource for Jumpable {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+
+    /// Not said, though it is known. Symphonia looks for tags at the end of any source that says how long
+    /// it is, before it reads the start: for a song that is still arriving, that would fetch the song's
+    /// end first, for every song. A jump finds the end by moving there, and that still works.
+    fn byte_len(&self) -> Option<u64> {
+        None
+    }
+}
+
+/// Wraps a song that can be read from any place as a source the decoder can jump in. The song is read
+/// only where the decoder asks, so a song that is still arriving is fetched in the order it plays.
+///
+/// What sits after the audio of a FLAC file is kept from the decoder here too: the file's last `HELD`
+/// bytes are never handed on until all of them are read and the true end of the audio is found in them.
+///
+/// The song's length has to be known. When it can't be had, the song is handed back with the reason.
+pub fn jumpable(mut reader: Box<dyn Song>) -> Result<Box<dyn MediaSource>, (io::Error, Box<dyn Song>)> {
+    let len = match reader.seek(SeekFrom::End(0)) {
+        Ok(len) => len,
+        Err(why) => return Err((why, reader)),
+    };
+    Ok(Box::new(Jumpable { reader: Mutex::new(reader), len, at: 0, reader_at: None, start: StartOfAudio::default(), fed: 0, tail: None }))
 }
 
 /// Wraps any reader as a source for the decoder, plus the tally of what it reads. The reader is asked for

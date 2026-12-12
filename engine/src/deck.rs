@@ -27,12 +27,17 @@
 //! - **The place in the song** is counted from the samples the device has taken, so it stands still in a
 //!   pause and is never ahead of the sound by more than the device's own buffer.
 //!
-//! Not yet (later steps): a jump, the next song with no gap, counting plays.
+//! - **A jump** (`Deck::jump`): the queue to the device is emptied at once (`Feed::flush`), so nothing
+//!   from the old place goes out, and the playing thread has the decoder go to the new place and fills
+//!   the queue from there. The song is read through `source::jumpable`. A song whose length Navidrome
+//!   does not say is read front to back as before, and can't be jumped in.
+//!
+//! Not yet (later steps): the next song with no gap, counting plays.
 //!
 //! Nothing here knows about Tauri or about a real device: it is tested on the NAS against a pretend one.
 
 use std::collections::VecDeque;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -42,8 +47,8 @@ use serde_json::{Value as Json, json};
 
 use crate::account::sentence;
 use crate::decode::{Checksum, DecodeError, Decoder};
-use crate::play::{self, Feed, Output, Verdict};
-use crate::source;
+use crate::play::{self, Feed, JUMPED, Output, Verdict};
+use crate::source::{self, Song};
 
 /// What each line for the page's record starts with.
 const MARK: &str = "engine";
@@ -94,6 +99,21 @@ struct Told {
     length: Option<f64>,
     /// Where the newest play was when it ended or was stopped, in seconds.
     at_end: Option<f64>,
+    /// The place in the song is counted on from here: a place in seconds, and how many samples the device
+    /// had been handed when the song was there. The song's start, until a jump.
+    base: f64,
+    base_handed: u64,
+    /// A jump that was asked for and is not made yet: the place, in seconds.
+    jump: Option<f64>,
+    /// True when the song that plays can be jumped in.
+    jumpable: bool,
+}
+
+impl Told {
+    /// Where the song is, in seconds, by the samples the device has taken from this queue.
+    fn place(&self, feed: &Feed) -> f64 {
+        self.base + feed.handed_over().saturating_sub(self.base_handed) as f64 / self.per_second as f64
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,7 +150,7 @@ impl State {
 /// One song that was asked for.
 struct Asked {
     number: u64,
-    reader: Box<dyn Read + Send>,
+    reader: Box<dyn Song>,
     /// Set when this play is no longer wanted. The song's reader looks at it too, where it has one.
     stop: Arc<AtomicBool>,
     reply: Sender<Json>,
@@ -181,6 +201,10 @@ impl Deck {
                 per_second: 1,
                 length: None,
                 at_end: None,
+                base: 0.0,
+                base_handed: 0,
+                jump: None,
+                jumpable: false,
             }),
             stalled: AtomicU64::new(STALLED.as_millis() as u64),
         });
@@ -203,7 +227,7 @@ impl Deck {
     /// player should, and "nothing" when another song was asked for meanwhile. `play` is this play's number
     /// and `said` a sentence. With "engine" comes `paused`: true when the song was paused while it was
     /// being opened, and so starts paused.
-    pub fn play(&self, reader: Box<dyn Read + Send>, stop: Arc<AtomicBool>) -> Json {
+    pub fn play(&self, reader: Box<dyn Song>, stop: Arc<AtomicBool>) -> Json {
         let (reply, answer) = mpsc::channel();
         let number = {
             let mut told = self.shared.told();
@@ -237,7 +261,7 @@ impl Deck {
         }
         if let Some(feed) = told.feed.take() {
             // Where the song was is kept, for whoever asks after the stop.
-            told.at_end = Some(feed.handed_over() as f64 / told.per_second as f64);
+            told.at_end = Some(told.place(&feed));
             feed.cut();
         }
     }
@@ -261,6 +285,24 @@ impl Deck {
         }
     }
 
+    /// Jumps to a place in the song that plays, in seconds from its start. The sound of the old place
+    /// stops at once, and the place said is the new one from now on. A place past the song's end ends
+    /// the song. With no song playing, nothing happens. A song that can't be jumped in plays on, and the
+    /// record says so.
+    pub fn jump(&self, seconds: f64) {
+        let mut told = self.shared.told();
+        let Some(feed) = told.feed.clone() else { return };
+        if !told.jumpable {
+            drop(told);
+            self.shared.say("no jump: this song is read front to back, because Navidrome does not say how long its file is.");
+            return;
+        }
+        // A place before the start is the start, and so is one that is no number at all.
+        let place = seconds.max(0.0);
+        feed.flush();
+        (told.jump, told.base, told.base_handed) = (Some(place), place, feed.handed_over());
+    }
+
     /// What a page is told: `{state, play, readout, at, length, lines, upto}`. `state` is "idle", "opening",
     /// "playing", "paused", "ended", "stopped", "declined" or "failed", and is about the play numbered
     /// `play`. `at` is the place in the song in seconds, by the samples the device has taken, and `length`
@@ -271,7 +313,7 @@ impl Deck {
         let lines: Vec<&str> = told.lines.iter().filter(|(number, _)| *number > since).map(|(_, line)| line.as_str()).collect();
         let state = if told.state == State::Playing && told.held { "paused" } else { told.state.word() };
         let at = match &told.feed {
-            Some(feed) => Some(feed.handed_over() as f64 / told.per_second as f64),
+            Some(feed) => Some(told.place(feed)),
             None => told.at_end,
         };
         json!({"state": state, "play": told.play, "readout": told.readout, "at": at, "length": told.length, "lines": lines, "upto": told.said})
@@ -303,14 +345,42 @@ enum Outcome {
 }
 
 /// A reader that keeps the words of its last failure, for whoever asks after the decoder has taken it.
+/// An interrupted read is not one: it is asked again.
 struct Noting {
-    reader: Box<dyn Read + Send>,
+    reader: Box<dyn Song>,
     failure: Arc<Mutex<Option<String>>>,
+}
+
+impl Noting {
+    fn note<T>(&self, answer: io::Result<T>) -> io::Result<T> {
+        answer.inspect_err(|why| {
+            if why.kind() != io::ErrorKind::Interrupted {
+                *self.failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(why.to_string());
+            }
+        })
+    }
 }
 
 impl Read for Noting {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        self.reader.read(out).inspect_err(|why| *self.failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(why.to_string()))
+        let answer = self.reader.read(out);
+        self.note(answer)
+    }
+}
+
+impl Seek for Noting {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let answer = self.reader.seek(to);
+        self.note(answer)
+    }
+}
+
+/// A song that is read front to back only.
+struct Forward(Box<dyn Song>);
+
+impl Read for Forward {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        self.0.read(out)
     }
 }
 
@@ -330,20 +400,28 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
     };
     shared.stands(number, State::Opening);
 
-    let failure = Arc::new(Mutex::new(None));
-    let (source, tally) = source::counted(Box::new(Noting { reader, failure: failure.clone() }));
-    // Why the bytes stopped coming, when they did: the decoder only says that it could not read on.
-    let unread = || {
-        let why: Option<String> = failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-        format!("the song could not be read: {}", why.unwrap_or_else(|| "its bytes stopped coming".to_string()))
+    let failure: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    // What the reader last said went wrong, when a read of the song has failed.
+    let unreadable = || failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    // The song is read through a source the decoder can jump in. That needs the length of the song's
+    // file. A song whose length can't be had is read front to back, and can't be jumped in.
+    let (source, jumpable) = match source::jumpable(Box::new(Noting { reader, failure: failure.clone() })) {
+        Ok(source) => (source, true),
+        Err((_, reader)) => {
+            // Not being told the length is no failure to read the song.
+            *failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            (source::counted(Box::new(Forward(reader))).0, false)
+        }
     };
+    // Why the bytes stopped coming, when they did: the decoder only says that it could not read on.
+    let unread = || format!("the song could not be read: {}", unreadable().unwrap_or_else(|| "its bytes stopped coming".to_string()));
     let mut decoder = match Decoder::open(source, None) {
         Ok(decoder) => decoder,
         Err(_) if stop.load(Ordering::SeqCst) => {
             passed_over(&reply);
             return;
         }
-        Err(_) if tally.bytes().read_failed => {
+        Err(_) if unreadable().is_some() => {
             decline(&reply, &unread());
             return;
         }
@@ -370,7 +448,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
             passed_over(&reply);
             return;
         }
-        Err(_) if tally.bytes().read_failed => {
+        Err(_) if unreadable().is_some() => {
             decline(&reply, &unread());
             return;
         }
@@ -422,6 +500,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
                 feed.hold();
             }
             told.feed = Some(feed.clone());
+            (told.base, told.base_handed, told.jump, told.jumpable) = (0.0, 0, None, jumpable);
             told.per_second = per_second;
             told.length = format.frames.map(|frames| frames as f64 / f64::from(format.sample_rate));
         }
@@ -450,45 +529,85 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
     let _ = reply.send(json!({"then": "engine", "play": number, "said": readout, "bit_perfect": matches!(verdict, Verdict::BitPerfect(_)), "paused": paused}));
 
     // Decode into the queue, which makes this wait whenever it is full. A queue that was cut, or a device
-    // that went away, says so here.
+    // that went away, says so here. Then wait for the song's end to play out. A jump can come at any time
+    // until it has.
+    let rate = f64::from(format.sample_rate);
     let mut laid_out = Vec::new();
+    // True once the decoder has given its last block and the end was called.
+    let mut ended = false;
+    let (mut taken, mut moved) = (0, Instant::now());
     let mut outcome = loop {
+        // A jump. The queue was emptied when it was asked for, and takes nothing until it is filled from
+        // the new place.
+        let jump = shared.told().jump;
+        if let Some(place) = jump {
+            let frame = (place * rate).round() as u64;
+            // A place past the song's end is its end.
+            let past_end = format.frames.is_some_and(|frames| frame >= frames);
+            let landed = if past_end {
+                decoder.leave_the_rest();
+                Ok(false)
+            } else {
+                decoder.seek(frame).and_then(|()| decoder.next_block(&mut block))
+            };
+            // False when the place is the song's end: there is no block from there.
+            let more = match landed {
+                Ok(more) => more,
+                Err(_) if unreadable().is_some() => break Outcome::Failed(unread()),
+                Err(why) => break Outcome::Failed(format!("the jump could not be made: {why}")),
+            };
+            let mut told = shared.told();
+            if told.jump != jump {
+                // Another jump was asked for meanwhile. That one is made, and this one's samples are let go.
+                continue;
+            }
+            // The place is counted on from where the first block from here really starts.
+            let start = if more { decoder.block_start() } else { format.frames.unwrap_or(frame) };
+            (told.jump, told.base, told.base_handed) = (None, start as f64 / rate, feed.refill());
+            drop(told);
+            // A jump to the song's end, or past it: nothing more is coming.
+            ended = !more;
+            if ended {
+                feed.end();
+                (taken, moved) = (feed.handed_over(), Instant::now());
+            }
+        }
+        if ended {
+            if let Some(why) = feed.failure() {
+                break Outcome::Failed(why);
+            }
+            if feed.is_played_out() {
+                break Outcome::Ended;
+            }
+            std::thread::sleep(LOOK);
+            let now = feed.handed_over();
+            // A device that is given silence in a pause takes nothing, and is not stuck.
+            if now != taken || feed.is_held() {
+                (taken, moved) = (now, Instant::now());
+            } else if moved.elapsed() >= stalled {
+                break Outcome::Failed("the device stopped taking samples".to_string());
+            }
+            continue;
+        }
         play::spread(&block, &plan, &mut laid_out);
-        if let Err(why) = feed.push(&laid_out) {
-            break Outcome::Failed(why);
+        match feed.push(&laid_out) {
+            Ok(()) => {}
+            // A jump was asked for while this block waited. It is made at the top.
+            Err(why) if why == JUMPED => continue,
+            Err(why) => break Outcome::Failed(why),
         }
         match decoder.next_block(&mut block) {
             Ok(true) => {}
-            Ok(false) => break Outcome::Ended,
-            Err(_) if tally.bytes().read_failed => break Outcome::Failed(unread()),
+            Ok(false) => {
+                // The end of the song is still on its way to the device.
+                feed.end();
+                ended = true;
+                (taken, moved) = (feed.handed_over(), Instant::now());
+            }
+            Err(_) if unreadable().is_some() => break Outcome::Failed(unread()),
             Err(why) => break Outcome::Failed(format!("the song stopped decoding part way: {why}")),
         }
     };
-    // The end of the song is still on its way to the device. Wait for it, and go on looking for a cut.
-    if matches!(outcome, Outcome::Ended) {
-        if !tally.bytes().complete {
-            outcome = Outcome::Failed(unread());
-        } else {
-            feed.end();
-            let (mut taken, mut moved) = (feed.handed_over(), Instant::now());
-            outcome = loop {
-                if let Some(why) = feed.failure() {
-                    break Outcome::Failed(why);
-                }
-                if feed.is_played_out() {
-                    break Outcome::Ended;
-                }
-                std::thread::sleep(LOOK);
-                let now = feed.handed_over();
-                // A device that is given silence in a pause takes nothing, and is not stuck.
-                if now != taken || feed.is_held() {
-                    (taken, moved) = (now, Instant::now());
-                } else if moved.elapsed() >= stalled {
-                    break Outcome::Failed("the device stopped taking samples".to_string());
-                }
-            };
-        }
-    }
     // A stop shows as a queue that was cut, or as a reader that gave up. Either way the flag is set, and
     // that is what tells a stop from something going wrong.
     if stop.load(Ordering::SeqCst) && matches!(outcome, Outcome::Failed(_)) {
@@ -502,7 +621,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
         let mut told = shared.told();
         if told.feed.as_ref().is_some_and(|theirs| Arc::ptr_eq(theirs, &feed)) {
             // Where the song got to is kept, for whoever asks after its end.
-            told.at_end = Some(feed.handed_over() as f64 / per_second as f64);
+            told.at_end = Some(told.place(&feed));
             told.feed = None;
         }
     }
@@ -510,7 +629,8 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
     match outcome {
         Outcome::Ended => {
             let found = decoder.finish();
-            let short = format.frames.is_some_and(|said| said != found.frames);
+            // After a jump the count of frames decoded is not the song's length, and says nothing.
+            let short = !found.jumped && format.frames.is_some_and(|said| said != found.frames);
             if found.damaged_blocks > 0 || found.checksum == Checksum::Mismatch || short {
                 shared.say("this song did not decode cleanly, so what was played is not all of it or not all right.");
             }

@@ -6,7 +6,7 @@
 
 mod common;
 
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -403,6 +403,17 @@ impl Read for Waits {
     }
 }
 
+/// Says "no" to being moved about in: for the made-up readers that give no real song.
+fn no_place() -> std::io::Result<u64> {
+    Err(std::io::Error::other("this reader does not say how long the song is"))
+}
+
+impl Seek for Waits {
+    fn seek(&mut self, _: SeekFrom) -> std::io::Result<u64> {
+        no_place()
+    }
+}
+
 #[test]
 fn songs_passed_over_before_they_started_are_answered_nothing() {
     let rig = Rig::scarlett();
@@ -458,6 +469,12 @@ impl Read for StoppedEarly {
     fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
         self.stop.store(true, Ordering::SeqCst);
         self.file.read(out)
+    }
+}
+
+impl Seek for StoppedEarly {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(to)
     }
 }
 
@@ -677,6 +694,239 @@ fn a_pause_before_any_song_does_nothing() {
     until_state(&deck, 1, "ended");
 }
 
+// ---- A jump
+
+/// The seconds a frame of a 44,100 Hz song is at.
+fn seconds(frame: usize) -> f64 {
+    frame as f64 / 44_100.0
+}
+
+#[test]
+fn a_jump_goes_on_from_exactly_the_sample_asked_for_and_nothing_of_the_old_place_is_heard() {
+    let mut rig = Rig::scarlett();
+    let (deck, samples) = part_way(&mut rig);
+    // The device has been handed 100,352 samples, and up to two seconds more are queued for it.
+    deck.jump(3.0);
+    // The place said is the new one at once.
+    assert_eq!(place(&deck), 264_600);
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 1, "ended");
+    let heard = rig.opened()[0].heard.clone();
+    assert!(heard[..100_352] == samples[..100_352]);
+    assert!(heard[100_352..] == samples[264_600..], "after the jump the device was not handed the song from 3.0 s on");
+    // The silence of a jump was asked for: no gap. And a jump is not damage.
+    assert_eq!(lines(&deck)[2..], [NO_GAPS.to_string()]);
+    assert_eq!(place(&deck), samples.len());
+
+    // The next song is counted from its own start, not from where this one jumped to.
+    rig.held.store(true, Ordering::SeqCst);
+    let (file, samples) = tone();
+    assert_eq!(play(&deck, file)["then"], "engine");
+    assert_eq!(place(&deck), 0);
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 2, "ended");
+    assert_eq!(place(&deck), samples.len());
+}
+
+#[test]
+fn a_jump_lands_on_the_sample_at_every_kind_of_place() {
+    let (file, samples) = long();
+    // The song's blocks are 4,096 frames long: the start, around the edges of blocks, in the middle of
+    // one, far in, in the song's last block and on its last frame.
+    for frame in [0, 1, 4_095, 4_096, 4_097, 10_000, 150_000, 250_001, 297_000, 299_999] {
+        let rig = Rig::scarlett();
+        rig.held.store(true, Ordering::SeqCst);
+        let deck = rig.deck();
+        assert_eq!(play(&deck, file.clone())["then"], "engine");
+        deck.jump(seconds(frame));
+        rig.held.store(false, Ordering::SeqCst);
+        until_state(&deck, 1, "ended");
+        assert!(rig.opened()[0].heard == samples[frame * 2..], "a jump to frame {frame} did not go on from there");
+        assert_eq!(lines(&deck)[2..], [NO_GAPS.to_string()], "frame {frame}");
+    }
+}
+
+#[test]
+fn a_jump_in_a_wav_song_lands_on_the_sample_too() {
+    let samples = signal(16, 2, 50_000);
+    let rig = Rig::scarlett();
+    rig.held.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    assert_eq!(play(&deck, wav(&samples, 16, 44_100, 2))["then"], "engine");
+    deck.jump(seconds(20_001));
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard == left_justified(&samples)[40_002..]);
+}
+
+#[test]
+fn a_jump_back_in_a_pause_stays_paused_and_goes_on_from_there() {
+    let mut rig = Rig::scarlett();
+    let (deck, samples) = part_way(&mut rig);
+    deck.pause();
+    deck.jump(1.0);
+    rig.held.store(false, Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(rig.opened()[0].heard.len(), 100_352, "the device was handed music in a pause");
+    assert_eq!((deck.told(0)["state"].as_str(), place(&deck)), (Some("paused"), 88_200));
+    deck.go_on();
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard[100_352..] == samples[88_200..]);
+}
+
+#[test]
+fn only_the_last_of_two_jumps_is_heard() {
+    let mut rig = Rig::scarlett();
+    let (deck, samples) = part_way(&mut rig);
+    deck.jump(1.0);
+    deck.jump(5.0);
+    assert_eq!(place(&deck), 441_000);
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard[100_352..] == samples[441_000..], "something of the first jump's place was heard");
+}
+
+#[test]
+fn a_jump_past_the_end_ends_the_song_and_one_to_a_place_before_the_start_goes_to_the_start() {
+    let mut rig = Rig::scarlett();
+    let (deck, samples) = part_way(&mut rig);
+    deck.jump(-4.0);
+    assert_eq!(deck.told(0)["at"], json!(0.0));
+    // A place that is no number is the start too.
+    deck.jump(f64::NAN);
+    assert_eq!(deck.told(0)["at"], json!(0.0));
+    deck.jump(1_000.0);
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 1, "ended");
+    assert_eq!(rig.opened()[0].heard.len(), 100_352);
+    assert_eq!(place(&deck), samples.len());
+    assert_eq!(lines(&deck)[2..], [NO_GAPS.to_string()]);
+}
+
+#[test]
+fn a_jump_while_the_songs_end_plays_out_plays_from_there_again() {
+    let rig = Rig::scarlett();
+    rig.held.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    let (file, samples) = tone();
+    // A tenth of a second: all of it is decoded and queued, and the end is called.
+    assert_eq!(play(&deck, file)["then"], "engine");
+    thread::sleep(Duration::from_millis(100));
+    deck.jump(0.05);
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 1, "ended");
+    let heard = rig.opened()[0].heard.clone();
+    assert!(heard == samples[4_410..], "heard {} samples, the first {:?}; wanted {} from {:?}; lines {:?}", heard.len(), &heard[..4.min(heard.len())], samples.len() - 4_410, &samples[4_410..4_414], lines(&deck));
+    // With no song playing a jump does nothing.
+    deck.jump(0.0);
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!((deck.told(0)["state"].as_str(), rig.opened().len()), (Some("ended"), 1));
+}
+
+#[test]
+fn damage_after_a_jump_is_still_found_and_said() {
+    let (mut file, _) = long();
+    let late = file.len() / 4 * 3;
+    file[late] ^= 0x55;
+    let rig = Rig::scarlett();
+    rig.held.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    assert_eq!(play(&deck, file)["then"], "engine");
+    deck.jump(3.0);
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 1, "ended");
+    let damaged = "engine: this song did not decode cleanly, so what was played is not all of it or not all right.";
+    assert_eq!(lines(&deck)[2], damaged);
+
+    // And damage that was decoded before the jump is not forgotten by it. This is in the song's first
+    // second, which is queued before the device takes anything.
+    let (mut file, _) = long();
+    let early = file.len() / 8;
+    file[early] ^= 0x55;
+    assert_eq!(play(&deck, file)["then"], "engine");
+    rig.held.store(true, Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(200));
+    deck.jump(3.0);
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 2, "ended");
+    assert_eq!(lines(&deck)[6], damaged);
+}
+
+/// A song whose every other read is interrupted, as a read can be when a signal arrives.
+struct Interrupted {
+    file: Cursor<Vec<u8>>,
+    next: bool,
+}
+
+impl Read for Interrupted {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        self.next = !self.next;
+        if self.next {
+            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "interrupted"));
+        }
+        self.file.read(out)
+    }
+}
+
+impl Seek for Interrupted {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(to)
+    }
+}
+
+#[test]
+fn an_interrupted_read_is_asked_again_and_is_not_a_failure_to_read_the_song() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    let (file, samples) = long();
+    assert_eq!(deck.play(Box::new(Interrupted { file: Cursor::new(file), next: false }), Arc::default())["then"], "engine");
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard == samples, "a block was lost to an interrupted read");
+    assert_eq!(lines(&deck)[2..], [NO_GAPS.to_string()]);
+    // A file the decoder does not read is still said to be that, not a song that could not be read.
+    let said = deck.play(Box::new(Interrupted { file: Cursor::new(noise(40_000, 301)), next: false }), Arc::default())["said"].as_str().unwrap().to_string();
+    assert!(said.starts_with("Not played by the engine: This build's decoder does not read the song: "), "{said}");
+}
+
+/// A song whose reader can't be moved about in, as for a file whose length Navidrome does not say.
+struct FrontToBack(Cursor<Vec<u8>>);
+
+impl Read for FrontToBack {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(out)
+    }
+}
+
+impl Seek for FrontToBack {
+    fn seek(&mut self, _: SeekFrom) -> std::io::Result<u64> {
+        no_place()
+    }
+}
+
+#[test]
+fn a_song_of_unknown_length_plays_whole_and_says_no_to_a_jump() {
+    let rig = Rig::scarlett();
+    rig.held.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    let (mut file, samples) = long();
+    // With a tag after its audio: read front to back, that is kept from the decoder as before.
+    file.extend(id3v1_tag());
+    assert_eq!(deck.play(Box::new(FrontToBack(Cursor::new(file))), Arc::default())["then"], "engine");
+    deck.jump(3.0);
+    assert_eq!(place(&deck), 0);
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard == samples);
+    assert_eq!(
+        lines(&deck)[2..],
+        ["engine: no jump: this song is read front to back, because Navidrome does not say how long its file is.".to_string(), NO_GAPS.to_string()]
+    );
+    // Not being told the length is not a failure to read the song: a file the decoder does not read is
+    // still said to be that.
+    let said = deck.play(Box::new(FrontToBack(Cursor::new(noise(40_000, 301)))), Arc::default())["said"].as_str().unwrap().to_string();
+    assert!(said.starts_with("Not played by the engine: This build's decoder does not read the song: "), "{said}");
+}
+
 // ---- Songs the engine does not play
 
 /// What the engine answers for a song it leaves to the web player, and that it opened no device for it.
@@ -727,6 +977,11 @@ fn a_song_that_cant_be_read_says_why_and_goes_to_the_web_player() {
     impl Read for Fails {
         fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
             Err(std::io::Error::other("Navidrome has nothing with that id."))
+        }
+    }
+    impl Seek for Fails {
+        fn seek(&mut self, _: SeekFrom) -> std::io::Result<u64> {
+            no_place()
         }
     }
     let rig = Rig::scarlett();
@@ -832,6 +1087,12 @@ impl Read for Halting {
             thread::sleep(Duration::from_millis(400));
         }
         self.file.read(out)
+    }
+}
+
+impl Seek for Halting {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(to)
     }
 }
 
@@ -946,6 +1207,8 @@ fn a_song_from_the_store_reaches_the_device_whole_and_is_fetched_once() {
     until_state(&deck, 2, "ended");
     assert!(rig.opened()[1].heard == samples);
     let asked: Vec<(u64, u64)> = navidrome.calls().iter().filter(|call| call.path == "/rest/stream").map(|call| call.range().map(|(from, to)| (from, to.unwrap())).unwrap()).collect();
+    // In the order the song plays: its end is not fetched first to look for tags there.
+    assert!(asked.windows(2).all(|pair| pair[0].0 < pair[1].0), "{asked:?}");
     let fetched: u64 = asked.iter().map(|&(from, to)| to.min(total - 1) - from + 1).sum();
     assert_eq!(fetched, total, "{asked:?}");
 
@@ -955,6 +1218,77 @@ fn a_song_from_the_store_reaches_the_device_whole_and_is_fetched_once() {
         play_from(&deck, &desk, &server, "nothing")["said"],
         "Not played by the engine: The song could not be read: Navidrome has nothing with that id. The web player plays it."
     );
+}
+
+#[test]
+fn a_jump_in_a_song_from_the_store_lands_on_the_sample_also_near_a_tag_at_its_end() {
+    // More than two megabytes, with a tag after the audio. The last 256 KB of the file hold the tag and
+    // about the last second and a half of the song.
+    let samples = signal(16, 2, 600_000);
+    let (mut file, _) = plain_flac(&samples, 2, 4096);
+    file.extend(id3v1_tag());
+    let samples = left_justified(&samples);
+    let line = Arc::new(AtomicU64::new(u64::MAX));
+    let navidrome = navidrome(vec![("abc", file)], &line);
+    let server = Arc::new(Server::new(&navidrome.base, USER, PASSWORD).unwrap());
+    let desk = desk(Duration::from_millis(20));
+    // Far in, back again, and into the song's last second.
+    for (number, frame) in [(1, 400_000), (2, 30_000), (3, 580_000)] {
+        let rig = Rig::scarlett();
+        rig.held.store(true, Ordering::SeqCst);
+        let deck = rig.deck();
+        assert_eq!(play_from(&deck, &desk, &server, "abc")["then"], "engine");
+        deck.jump(seconds(frame));
+        rig.held.store(false, Ordering::SeqCst);
+        until_state(&deck, 1, "ended");
+        assert!(rig.opened()[0].heard == samples[frame * 2..], "play {number}: a jump to frame {frame} did not go on from there");
+        // The tag is kept from the decoder: the song's last block is whole, and nothing is called damage.
+        assert_eq!(lines(&deck)[2..], [NO_GAPS.to_string()], "play {number}");
+    }
+}
+
+/// A song of more than two megabytes from the store, with the line down for all but its first megabyte,
+/// and a jump asked into the part that has not come: the playing thread waits there for the line.
+fn waiting_in_a_jump(line: &Arc<AtomicU64>, rig: &Rig) -> (FakeNavidrome, Deck, Vec<i32>) {
+    let samples = signal(16, 2, 600_000);
+    let (file, _) = plain_flac(&samples, 2, 4096);
+    assert!(file.len() as u64 > 2 * PART);
+    line.store(PART, Ordering::SeqCst);
+    let navidrome = navidrome(vec![("abc", file)], line);
+    let server = Arc::new(Server::new(&navidrome.base, USER, PASSWORD).unwrap());
+    rig.held.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    assert_eq!(play_from(&deck, &desk(Duration::from_millis(20)), &server, "abc")["then"], "engine");
+    deck.jump(seconds(550_000));
+    thread::sleep(Duration::from_millis(150));
+    (navidrome, deck, left_justified(&samples))
+}
+
+#[test]
+fn a_newer_jump_is_the_one_made_when_an_older_one_was_still_waiting_for_the_song() {
+    let (line, rig) = (Arc::new(AtomicU64::new(0)), Rig::scarlett());
+    let (_navidrome, deck, samples) = waiting_in_a_jump(&line, &rig);
+    // Back to a part that has come. The thread is still looking for the first place.
+    deck.jump(seconds(20_000));
+    assert_eq!(place(&deck), 40_000);
+    line.store(u64::MAX, Ordering::SeqCst);
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard == samples[40_000..], "the older jump's place was heard");
+}
+
+#[test]
+fn a_jump_that_was_never_made_is_not_made_in_the_next_song() {
+    let (line, rig) = (Arc::new(AtomicU64::new(0)), Rig::scarlett());
+    let (_navidrome, deck, _) = waiting_in_a_jump(&line, &rig);
+    // Another song is asked for while the jump waits, and starts at once, from its own start.
+    let (file, samples) = tone();
+    let began = Instant::now();
+    assert_eq!(play(&deck, file)["then"], "engine");
+    assert!(began.elapsed() < Duration::from_secs(2), "the next song waited for the jump");
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 2, "ended");
+    assert!(rig.opened().last().unwrap().heard == samples);
 }
 
 #[test]
