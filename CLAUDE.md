@@ -42,3 +42,19 @@ Follow `design/README.md`. Short version: black `ground`, bone `ink`, square cor
 - Tests: `cargo test` in `engine/`. On the NAS cargo runs in a container: `tools/nas-cargo.sh test`. The code for the Mac and for Windows can't be built there, only type-checked: `tools/nas-check-targets.sh`. Run both before a commit that touches `engine/`.
 - The app is `app/` (Tauri shell in `app/src/`, pages in `app/ui/`). The NAS can only type-check it, for the Mac: `tools/nas-check-app.sh`. Run it before a commit that touches `app/`, and `tools/check-pages.py` too: the NAS has nothing that can run the pages, so that script looks for slips in them (unpaired brackets, ids and commands that do not exist, missing files). Rust code that needs no window goes where `cargo test` can reach it, not into `app/`. The steps for running the app on Joey's Mac are in `docs/MAC-APP.md`.
 - The steps for Joey's Mac are in `docs/MAC-TEST.md`. Keep them in step with the tool.
+
+## Agent skills
+
+Set up Dec 12, 2026 for Matt Pocock's engineering skills (the `mattpocock-skills` plugin).
+
+### Issue tracker
+
+Issues and specs are markdown files under `.scratch/<feature>/` in this repo. The repo has no remote, so nothing goes to GitHub. `TODO.md` stays the list of open work. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels, written as a `Status:` line in each issue file: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, made when first needed. See `docs/agents/domain.md`.
