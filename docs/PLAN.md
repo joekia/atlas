@@ -54,6 +54,7 @@ Every item on the sheet fits the Tauri plan; Cider's audio plugins are the only 
 | Pop-out mini player | A second small Tauri window, always on top | 3 |
 | Animated covers | The `cover.webp` files the beets script writes, served through Atlas | 3 |
 | Background | Open question: the sheet's line was cut off (see Decisions) | 3 |
+| Smaller covers on a slow line (low priority: most listening is at home) | The app notices a slow line, by a small speed test of its own or by timing the answers it already gets from Navidrome, and then asks for smaller, lighter cover pictures so pages load sooner. Full-size covers again when the line is quick. Asked for Dec 12 | 3 |
 | slskd / Soulseek | Search and download from the app, landing in the beets Inbox like Atlas's wishlist does now; the slskd key stays on the NAS, with Atlas making the calls | 4 |
 | Custom artist name fonts | A per-artist font and display name saved in Atlas, not in Navidrome or the tags; font files on the NAS; shows in the app and in Atlas | 4 |
 | Audio Lab (in the spirit of CiderAudio) | Cider's plugin only runs inside Cider. Ours: parametric EQ, headphone correction from AutoEQ's free measurements, saved presets | 5 |

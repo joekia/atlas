@@ -248,8 +248,9 @@ const places = {
 // Goes somewhere. With `keep`, what is on show now is kept for Back.
 async function go(place, keep = true) {
   clearTimeout(typing);
-  // One search after another: what the last one found stays on show until this one answers.
-  const another = place.kind === "search" && !keep && here && here.kind === "search";
+  // The same kind of thing taking the place of what is on show (one search after another, another order of
+  // albums, a refresh): what is on show stays until this one answers.
+  const another = !keep && Boolean(here) && here.kind === place.kind;
   if (place.kind !== "search") {
     searchBox.value = "";
   }
@@ -276,7 +277,7 @@ async function go(place, keep = true) {
     said("library-said", made.empty, false);
   } catch (why) {
     if (mine === asked) {
-      // What an earlier search found is not what was asked for now.
+      // What was left on show is not what was asked for now.
       byId("where").textContent = "";
       view.replaceChildren();
       said("library-said", String(why), true);
@@ -315,6 +316,20 @@ function search(again) {
   go({ kind: "search", words }, !searching);
 }
 
+// Asks Navidrome again for what is on show, and puts it back where it was scrolled to. A song that is
+// playing plays on. A list of albums goes back to its first 60.
+async function refresh() {
+  if (!here) {
+    return;
+  }
+  const place = here;
+  const scroll = document.scrollingElement.scrollTop;
+  await go(place, false);
+  if (here === place) {
+    document.scrollingElement.scrollTop = scroll;
+  }
+}
+
 // Called once someone is signed in: starts at the albums added last.
 function openLibrary() {
   trail.length = 0;
@@ -341,6 +356,14 @@ byId("go-albums").addEventListener("click", () => go({ kind: "albums", order: "n
 byId("search-form").addEventListener("submit", (event) => {
   event.preventDefault();
   search(true);
+});
+// Ctrl+R, or Command+R on a Mac, refreshes what is on show. The web view's own reload would start the whole
+// page again and stop the song, so the key is kept from it.
+document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "r") {
+    event.preventDefault();
+    refresh();
+  }
 });
 // Typing searches too, once no key has been pressed for a moment.
 searchBox.addEventListener("input", () => {

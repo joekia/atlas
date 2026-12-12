@@ -162,6 +162,10 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Tell Claude:** which of the eight worked, the words of any message in red, and whether typing feels quick or slow.
 
+**Ran on the Mac, Dec 12.** Joey tried four of these (1, 2 to 4 together, 5 and 6) and said: "all 4 requests come back clean". Not said in his words: 7, 8, and how quick typing feels.
+
+**Added Dec 12, asked for by Joey: a key to refresh.** `Ctrl+R`, or `Command+R`, asks Navidrome again for what is on show and puts the page back where it was scrolled to. A song that is playing plays on. A list of albums goes back to its first 60. Try it on an album, on the album grid and on a search. Not yet run on the Mac.
+
 **Not built yet:** a queue (a song plays alone and stops at its end) and the player bar. The test player stands in until then.
 
 **Known to be a placeholder:** the icon in the Dock (a plain square).
