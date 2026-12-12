@@ -4,6 +4,9 @@ target/
 engine/tests/fixtures/raw/
 dist/
 node_modules/
+# Files Tauri writes while it builds the app. A build on the Mac writes them again, so they stay out of git:
+# kept in, a later `git pull` on the Mac would stop on them.
+app/gen/
 
 # OS files
 .DS_Store
