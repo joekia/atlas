@@ -176,6 +176,8 @@ async function load(event) {
 // the web view allows because a press led here.
 function showSong(song, andPlay) {
   started = performance.now();
+  saidAt = -100;
+  stuckAt = -1;
   byId("log").textContent = "";
   note(`song: "${song.title}" by ${song.artist}`);
   said("song-said", "The cover and the sound come from the Rust side.", false);
@@ -257,6 +259,43 @@ player.addEventListener("stalled", () => note("sound: no more is arriving"));
 player.addEventListener("seeking", () => note(`sound: jumping to ${clock(player.currentTime)}`));
 player.addEventListener("seeked", () => note(`sound: jumped to ${clock(player.currentTime)}`));
 player.addEventListener("ended", () => note("sound: played to its end"));
+
+// How far the song has arrived without a break, counted from where it is playing.
+function loadedUpTo() {
+  const loaded = player.buffered;
+  for (let part = 0; part < loaded.length; part += 1) {
+    if (loaded.start(part) <= player.currentTime + 0.5 && loaded.end(part) >= player.currentTime) {
+      return loaded.end(part);
+    }
+  }
+  return player.currentTime;
+}
+
+// Every ten seconds of the song, the record says where it is and how far ahead it has arrived.
+let saidAt = -100;
+player.addEventListener("timeupdate", () => {
+  if (Math.abs(player.currentTime - saidAt) >= 10) {
+    saidAt = player.currentTime;
+    note(`sound: at ${clock(player.currentTime)}, arrived up to ${clock(loadedUpTo())}`);
+  }
+});
+
+// The web view does not always say when a song stops to wait. So once a second this looks whether a song
+// that should be playing has moved, and says so once when it has not.
+let stuckAt = -1;
+let before = -1;
+setInterval(() => {
+  const at = player.currentTime;
+  const shouldMove = !player.paused && !player.ended && !player.seeking && player.readyState > 0;
+  if (shouldMove && at === before && stuckAt !== at) {
+    stuckAt = at;
+    note(`sound: STOPPED TO WAIT at ${clock(at)}, arrived up to ${clock(loadedUpTo())}`);
+  } else if (at !== before && stuckAt >= 0 && shouldMove) {
+    note(`sound: going again at ${clock(at)}`);
+    stuckAt = -1;
+  }
+  before = at;
+}, 1000);
 
 function jump(to) {
   if (!Number.isFinite(player.duration)) {

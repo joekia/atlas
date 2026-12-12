@@ -269,7 +269,9 @@ fn main() {
     let app = tauri::Builder::default()
         .manage(Session::default())
         .manage(Arc::new(Tries::default()))
-        .manage(Arc::new(media::Desk::new(COVERS_AT_ONCE)))
+        // While the app is being built, each thing asked of Navidrome for a picture or a player is written
+        // to the Terminal window the app was started from: what, how long it took, what else was going on.
+        .manage(Arc::new(media::Desk::new(COVERS_AT_ONCE).recording(|line| eprintln!("{line}"))))
         .invoke_handler(tauri::generate_handler![about, session, sign_in, sign_out, artists, artist, albums, album, song, look])
         // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`
         // (on Windows, `http://media.localhost/...`). Each is answered on a thread of its own, since the

@@ -130,7 +130,12 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 - A song's first answer is 256 KB, where it was 1 MB, so it starts sooner.
 - When changing songs the record said `could not start, AbortError` though the song played. That is the web view's answer to every change of song. The record now says `changing songs, it starts when enough has arrived`.
 
-**Run it again and say:** how long a song takes to start (the record shows it), whether it plays through without stopping, and whether covers fill in. A line this slow stays slow for covers the first time they are fetched.
+**Second run, Dec 11: a song starts in 0.3 s, and then stops to wait about 24 s in. The cover in the test player took 31 s.** Why is not known. The first 256 KB came at about 7 Mbit/s, so the line was not the limit at that moment. Something held a request for a long time. To find out what, both sides now keep time:
+
+- **The Terminal window** the app was started from gets a line for each thing asked of Navidrome: what, how long it waited for its turn, how long Navidrome took, how fast it came, and what else was on its way. The lines hold ids and no sign-in.
+- **The `WHAT HAPPENED` box** says every ten seconds where the song is and how far ahead it has arrived, and says `STOPPED TO WAIT` when a song that should be playing has not moved for a second.
+
+**Run it again.** Press a song and let it play for a minute, or until it stops to wait and for ten seconds more. Then paste two things: the `WHAT HAPPENED` box, and the lines in the Terminal window from the moment you pressed the song (they start with a number of seconds and ` s`).
 
 **Not built yet:** a queue (a song plays alone and stops at its end), search, and the player bar. The test player stands in until then.
 

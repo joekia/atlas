@@ -27,6 +27,7 @@
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::subsonic::{Server, SubsonicError};
 
@@ -154,6 +155,12 @@ impl Gate {
     pub fn waiting(&self) -> usize {
         self.line().waiting.len()
     }
+
+    /// How busy it is: parts of songs on their way, covers on their way, covers waiting.
+    fn busy(&self) -> (usize, usize, usize) {
+        let line = self.line();
+        (line.sound, line.inside, line.waiting.len())
+    }
 }
 
 impl Drop for Pass<'_> {
@@ -179,6 +186,10 @@ pub struct Desk {
     gate: Gate,
     room: usize,
     kept: Mutex<Kept>,
+    /// When the desk was set up: the record counts its seconds from here.
+    since: Instant,
+    /// Where a line goes for each thing asked of Navidrome, when someone wants to read them.
+    record: Option<Box<dyn Fn(String) + Send + Sync>>,
 }
 
 #[derive(Default)]
@@ -197,7 +208,15 @@ impl Desk {
 
     /// The same, keeping `room` bytes of covers at most.
     pub fn with_room(covers_at_once: usize, room: usize) -> Desk {
-        Desk { gate: Gate::new(covers_at_once), room, kept: Mutex::default() }
+        Desk { gate: Gate::new(covers_at_once), room, kept: Mutex::default(), since: Instant::now(), record: None }
+    }
+
+    /// Has the desk write a line for each thing it asks of Navidrome: what, how long it waited for its
+    /// turn, how long Navidrome took, and what came back. A cover handed out from what is kept gets no line.
+    /// The lines hold ids and no sign-in.
+    pub fn recording(mut self, record: impl Fn(String) + Send + Sync + 'static) -> Desk {
+        self.record = Some(Box::new(record));
+        self
     }
 
     /// The gate its covers go through.
@@ -207,9 +226,13 @@ impl Desk {
 
     /// Answers what a page asked for, as `answer` does.
     pub fn answer(&self, server: &Server, path: &str, range: Option<&str>) -> Answer {
+        let asked = Instant::now();
         if !path.starts_with("/cover/") {
             let _sound = self.gate.sound();
-            return answer(server, path, range);
+            let others = self.gate.busy();
+            let sent = answer(server, path, range);
+            self.note(asked, path, range, Duration::ZERO, &sent, (others.0 - 1, others.1, others.2));
+            return sent;
         }
         // A cover belongs to whoever is signed in, on that server.
         let name = format!("{}\n{}\n{path}", server.address(), server.user());
@@ -221,11 +244,20 @@ impl Desk {
         if let Some(kept) = self.kept(&name) {
             return kept;
         }
+        let (waited, others) = (asked.elapsed(), self.gate.busy());
         let fetched = answer(server, path, None);
+        self.note(asked, path, None, waited, &fetched, (others.0, others.1 - 1, others.2));
         if fetched.status == 200 && fetched.body.len() <= TOO_BIG_TO_KEEP.min(self.room) {
             self.keep(name, &fetched);
         }
         fetched
+    }
+
+    fn note(&self, asked: Instant, path: &str, range: Option<&str>, waited: Duration, sent: &Answer, others: (usize, usize, usize)) {
+        if let Some(record) = &self.record {
+            let at = asked.saturating_duration_since(self.since);
+            record(line(at, path, range, waited, asked.elapsed().saturating_sub(waited), sent, others));
+        }
     }
 
     fn kept(&self, name: &str) -> Option<Answer> {
@@ -254,6 +286,48 @@ impl Desk {
             }
         }
     }
+}
+
+/// One line of the desk's record:
+/// `  12.3 s  /song/abc bytes=0-: 206, bytes 0-262143/31000000, 0.29 s, 7.1 Mbit/s. Meanwhile: 1 cover.`
+///
+/// `at` is when it was asked, `waited` how long it waited for its turn, `took` how long Navidrome took after
+/// that, and `others` what else was going on when it went: parts of songs on their way, covers on their way,
+/// covers waiting.
+fn line(at: Duration, path: &str, range: Option<&str>, waited: Duration, took: Duration, sent: &Answer, others: (usize, usize, usize)) -> String {
+    let mut said = format!("{:>6.1} s  {path}", at.as_secs_f64());
+    if let Some(range) = range {
+        said.push_str(&format!(" {range}"));
+    }
+    said.push_str(&format!(": {}", sent.status));
+    if (200..300).contains(&sent.status) {
+        match sent.header("Content-Range") {
+            Some(which) => said.push_str(&format!(", {which}")),
+            None => said.push_str(&format!(", {} bytes", sent.body.len())),
+        }
+    } else {
+        said.push_str(&format!(" ({})", String::from_utf8_lossy(&sent.body)));
+    }
+    if waited >= Duration::from_millis(50) {
+        said.push_str(&format!(", waited {:.2} s for its turn", waited.as_secs_f64()));
+    }
+    said.push_str(&format!(", {:.2} s", took.as_secs_f64()));
+    // A rate means something only for an answer of some size that took some time.
+    if (200..300).contains(&sent.status) && sent.body.len() >= 100_000 && took >= Duration::from_millis(50) {
+        said.push_str(&format!(", {:.1} Mbit/s", sent.body.len() as f64 * 8.0 / 1_000_000.0 / took.as_secs_f64()));
+    }
+    let (sound, covers, waiting) = others;
+    let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let meanwhile: Vec<String> = [
+        (sound > 0).then(|| count(sound, "other part of a song", "other parts of songs")),
+        (covers > 0).then(|| count(covers, "cover", "covers")),
+        (waiting > 0).then(|| format!("{} waiting", count(waiting, "cover", "covers"))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if meanwhile.is_empty() { said.push('.') } else { said.push_str(&format!(". Meanwhile: {}.", meanwhile.join(", "))) }
+    said
 }
 
 /// Something that can be an id: not empty, not long, and nothing in it that is not a character to print.
@@ -529,5 +603,30 @@ mod tests {
         assert_eq!(refuse(502, "Navidrome said no!").body, b"Navidrome said no!");
         assert_eq!(not_that_part(Some(900)).header("Content-Range"), Some("bytes */900"));
         assert_eq!(not_that_part(None).header("Content-Range"), Some("bytes */*"));
+    }
+
+    #[test]
+    fn a_line_of_the_record_says_what_was_asked_how_long_it_took_and_what_else_was_going_on() {
+        let part = |status, range: &str, len: usize| Answer { status, headers: vec![("Content-Range", range.to_string())], body: vec![0; len] };
+        let (ms, none) = (Duration::from_millis, (0, 0, 0));
+        assert_eq!(
+            line(ms(12_340), "/song/abc", Some("bytes=0-"), ms(0), ms(290), &part(206, "bytes 0-262143/31000000", 262_144), none),
+            "  12.3 s  /song/abc bytes=0-: 206, bytes 0-262143/31000000, 0.29 s, 7.2 Mbit/s."
+        );
+        assert_eq!(
+            line(ms(100), "/song/abc", Some("bytes=262144-"), ms(0), ms(31_000), &part(206, "bytes 262144-1310719/31000000", 1_048_576), (2, 1, 14)),
+            "   0.1 s  /song/abc bytes=262144-: 206, bytes 262144-1310719/31000000, 31.00 s, 0.3 Mbit/s. Meanwhile: 2 other parts of songs, 1 cover, 14 covers waiting."
+        );
+        let cover = Answer { status: 200, headers: vec![("Content-Type", "image/jpeg".to_string())], body: vec![0; 48_113] };
+        assert_eq!(
+            line(ms(0), "/cover/dc-abc%3A1/400", None, ms(29_870), ms(1_500), &cover, (1, 0, 1)),
+            "   0.0 s  /cover/dc-abc%3A1/400: 200, 48113 bytes, waited 29.87 s for its turn, 1.50 s. Meanwhile: 1 other part of a song, 1 cover waiting."
+        );
+        assert_eq!(line(ms(999_940), "/cover/a/400", None, ms(49), ms(20), &cover, none), " 999.9 s  /cover/a/400: 200, 48113 bytes, 0.02 s.");
+        // A failure says why, and gives no rate.
+        assert_eq!(
+            line(ms(5_000), "/song/abc", Some("bytes=5-"), ms(0), ms(30_000), &refuse(502, "couldn't reach Navidrome: it took too long to answer"), (0, 2, 0)),
+            "   5.0 s  /song/abc bytes=5-: 502 (Couldn't reach Navidrome: it took too long to answer.), 30.00 s. Meanwhile: 2 covers."
+        );
     }
 }

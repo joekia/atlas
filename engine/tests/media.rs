@@ -535,3 +535,26 @@ fn when_sound_has_arrived_everyone_there_is_room_for_goes_at_once() {
         });
     });
 }
+
+/// The desk can write down each thing it asks of Navidrome, for finding out where time goes.
+#[test]
+fn a_desk_that_records_writes_a_line_for_each_thing_asked_of_navidrome() {
+    in_good_time("a recording desk", || {
+        let navidrome = with_covers();
+        let server = sign_in(&navidrome);
+        let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let into = lines.clone();
+        let desk = Desk::new(3).recording(move |line| into.lock().unwrap().push(line));
+        desk.answer(&server, "/song/song-1", Some("bytes=100-199"));
+        desk.answer(&server, "/cover/al-1/400", None);
+        desk.answer(&server, "/cover/al-1/400", None);
+        desk.answer(&server, "/cover/gone/400", None);
+        let lines = lines.lock().unwrap();
+        assert_eq!(lines.len(), 3, "a cover handed out from what is kept gets no line: {lines:?}");
+        for (line, middle) in lines.iter().zip(["/song/song-1 bytes=100-199: 206, bytes 100-199/5000, 0.", "/cover/al-1/400: 200, 10 bytes, 0.", "/cover/gone/400: 404 (Navidrome has nothing with that id.), 0."]) {
+            assert!(line.contains(middle) && line.ends_with(" s."), "{line}");
+            assert!(line.trim_start().starts_with("0."), "{line}");
+            assert!(!line.contains(PASSWORD) && !line.contains("t=") && !line.contains("rest/"), "{line}");
+        }
+    });
+}
