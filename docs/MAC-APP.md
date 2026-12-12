@@ -99,4 +99,29 @@ The password is in the Keychain Access app, under the name `local.atlas.desktop`
 
 **With the `ND_` settings set,** the app signs in from them, says so in the `SIGNED IN` box, and reads and writes nothing. `[ SIGN OUT ]` then says to start the app without them.
 
+## Step 4: browse (Dec 11)
+
+The app now shows the library: artists, albums, and an album's songs.
+
+```bash
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**What you should see once signed in:** a narrow column on the left (who is signed in, and the test player), and the library on the right. The library starts at `ALBUMS`, the ones added last first, 60 at a time.
+
+**Try each of these:**
+
+1. **Covers.** Do the album covers show? Scroll down: covers further down load as they come near.
+2. **`[ MORE ]`** at the bottom of the grid adds the next 60.
+3. **`[ A TO Z ]` and `[ BY ARTIST ]`** list the albums in another order.
+4. **Press an album.** You should see its cover, name, artist, year, and its songs with their numbers, file kind (such as `FLAC 24/44.1`) and length. An album on more than one disc has a `DISC 2` line.
+5. **Press a song.** It should start playing in the test player on the left.
+6. **Press the artist's name** under the album's name. You should see that artist's albums.
+7. **`[ BACK ]`** should put back what you saw before, at the place you had scrolled to.
+8. **`[ ARTISTS ]`** lists every artist by letter, with how many albums each has. Press one.
+
+**Tell Claude:** which of the eight worked, and the words of any message in red. If covers do not show, a red line above the grid says what the Rust side answers for one: paste it. Also say how it feels: is anything slow, and about how many artists and albums are there?
+
+**Not built yet:** a queue (a song plays alone and stops at its end), search, and the player bar. The test player stands in until then.
+
 **Known to be a placeholder:** the icon in the Dock (a plain square).

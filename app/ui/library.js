@@ -1,0 +1,271 @@
+// The library: artists, albums, an album's songs.
+//
+// Everything shown here is asked of the Rust side, which asks Navidrome. The page gets names and ids. It
+// makes a cover's address from an id (media://...), and the Rust side answers that too.
+//
+// One thing is on show at a time, in the box with id "view". Where the person has been is kept as it was
+// drawn, so Back puts it on show again without asking Navidrome, and at the place it was scrolled to.
+"use strict";
+
+const view = byId("view");
+// Where Back goes: what was on show before, each as it was drawn.
+const trail = [];
+// What is on show: { kind: "artists" }, { kind: "artist", id }, { kind: "albums", order } or { kind: "album", id }.
+let here = null;
+// Counts what has been asked for, so an answer that comes late, for something left behind, is dropped.
+let asked = 0;
+// True once a failed cover has been looked into for what is on show. One is enough to say why.
+let coverTold = false;
+
+// Makes an element with a class and, if given, text.
+function el(tag, className, text) {
+  const made = document.createElement(tag);
+  if (className) {
+    made.className = className;
+  }
+  if (text !== undefined && text !== null) {
+    made.textContent = String(text);
+  }
+  return made;
+}
+
+// A button that is not a bracket button: a name, an album, a song.
+function press(className, onPress) {
+  const made = el("button", className);
+  made.type = "button";
+  made.addEventListener("click", onPress);
+  return made;
+}
+
+// A cover by its id, or an empty square when there is none. It is asked for only once it comes near view.
+function coverImage(id) {
+  const picture = el("img", "cover");
+  picture.alt = "";
+  picture.loading = "lazy";
+  picture.decoding = "async";
+  if (!id) {
+    picture.classList.add("is-missing");
+    return picture;
+  }
+  // An id goes into an address with every mark that means something there written out of the way.
+  const path = `/cover/${encodeURIComponent(id)}/400`;
+  picture.addEventListener("error", () => coverFailed(picture, path));
+  picture.src = mediaBase + path;
+  return picture;
+}
+
+// A page is not told why a picture failed. The Rust side can say what it answers for that address.
+async function coverFailed(picture, path) {
+  picture.classList.add("is-missing");
+  if (coverTold || !picture.isConnected) {
+    return;
+  }
+  coverTold = true;
+  let why;
+  try {
+    why = await tauri.core.invoke("look", { path });
+  } catch (failed) {
+    why = String(failed);
+  }
+  if (picture.isConnected) {
+    said("library-said", `A cover did not load. Asked again by command, the Rust side answers: ${why}`, true);
+  }
+}
+
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+// One album in a grid: its cover, its name, and under it the artist (when asked for) and the year.
+function albumCard(album, withArtist) {
+  const card = press("card", () => go({ kind: "album", id: album.id }));
+  const under = [withArtist ? album.artist : "", album.year].filter(Boolean).join(" · ");
+  card.append(coverImage(album.cover), el("span", "card-title", album.name || "No name"), el("span", "small", under));
+  return card;
+}
+
+// How each kind of thing is asked for and drawn. Each hands back a title for the top line, what to put on
+// show, and a sentence to say when there is nothing to show.
+const places = {
+  async artists() {
+    const letters = await tauri.core.invoke("artists");
+    const nodes = [];
+    let count = 0;
+    for (const letter of letters) {
+      const names = el("div", "names");
+      for (const artist of letter.artists) {
+        const row = press("name", () => go({ kind: "artist", id: artist.id }));
+        row.append(el("span", "name-text", artist.name || "No name"), el("span", "ma-data", artist.albums));
+        names.append(row);
+        count += 1;
+      }
+      nodes.push(el("p", "ma-label", letter.letter), names);
+    }
+    return { title: `Artists · ${count}`, nodes, empty: count ? "" : "Navidrome lists no artists." };
+  },
+
+  async artist(place) {
+    const artist = await tauri.core.invoke("artist", { id: place.id });
+    const grid = el("div", "grid");
+    for (const album of artist.albums) {
+      grid.append(albumCard(album, false));
+    }
+    const head = el("h2", "display-m", artist.name || "No name");
+    const count = el("p", "ma-data", plural(artist.albums.length, "album", "albums"));
+    return { title: "Artist", nodes: [head, count, grid], empty: artist.albums.length ? "" : "Navidrome lists no albums for this artist." };
+  },
+
+  async albums(place) {
+    const orders = el("div", "line");
+    for (const [order, label] of [["newest", "Added last"], ["name", "A to Z"], ["artist", "By artist"]]) {
+      // Another order takes this one's place. Back does not walk through orders.
+      const pick = press("ma-btn", () => go({ kind: "albums", order }, false));
+      pick.textContent = label;
+      pick.classList.toggle("is-on", order === place.order);
+      orders.append(pick);
+    }
+    const grid = el("div", "grid");
+    const more = press("ma-btn", () => page(false));
+    more.textContent = "More";
+    let next = 0;
+    // Asks for the next albums and adds them to the grid. The first time, a failure stops the whole view.
+    // After that it is said above the grid, and More can be pressed again.
+    async function page(first) {
+      more.disabled = true;
+      try {
+        const got = await tauri.core.invoke("albums", { order: place.order, from: next });
+        for (const album of got.albums) {
+          grid.append(albumCard(album, true));
+        }
+        next = got.next;
+        more.hidden = next === null;
+        if (!first && grid.isConnected) {
+          said("library-said", "", false);
+        }
+      } catch (why) {
+        if (first) {
+          throw why;
+        }
+        if (grid.isConnected) {
+          said("library-said", String(why), true);
+        }
+      } finally {
+        more.disabled = false;
+      }
+    }
+    await page(true);
+    return { title: "Albums", nodes: [orders, grid, more], empty: grid.children.length ? "" : "Navidrome lists no albums." };
+  },
+
+  async album(place) {
+    const album = await tauri.core.invoke("album", { id: place.id });
+    const about = el("div", "about");
+    about.append(el("h2", "display-m", album.name || "No name"));
+    if (album.artist) {
+      if (album.artist_id) {
+        const by = press("link", () => go({ kind: "artist", id: album.artist_id }));
+        by.textContent = album.artist;
+        about.append(by);
+      } else {
+        about.append(el("p", "body", album.artist));
+      }
+    }
+    const facts = [album.year, plural(album.tracks.length, "song", "songs"), album.seconds ? clock(album.seconds) : ""];
+    about.append(el("p", "ma-data", facts.filter(Boolean).join("  //  ")));
+    const head = el("div", "album-head");
+    head.append(coverImage(album.cover), about);
+
+    const rows = el("div", "tracks");
+    let disc;
+    for (const track of album.tracks) {
+      if (album.discs > 1 && track.disc !== disc) {
+        disc = track.disc;
+        rows.append(el("p", "ma-label", disc ? `Disc ${disc}` : "No disc number"));
+      }
+      // A song with no cover or album of its own takes the album's.
+      const song = { ...track, cover: track.cover || album.cover, album: track.album || album.name };
+      const row = press("track", () => {
+        showSong(song, true);
+        said("library-said", `Playing "${song.title}" in the test player.`, false);
+      });
+      row.append(
+        el("span", "ma-data track-number", track.track),
+        el("span", "track-title", track.title || "No title"),
+        el("span", "small track-artist", track.artist && track.artist !== album.artist ? track.artist : ""),
+        el("span", "ma-data", track.readout),
+        el("span", "ma-data track-time", track.seconds ? clock(track.seconds) : ""),
+      );
+      rows.append(row);
+    }
+    return { title: "Album", nodes: [head, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album." };
+  },
+};
+
+// Goes somewhere. With `keep`, what is on show now is kept for Back.
+async function go(place, keep = true) {
+  if (keep && here) {
+    trail.push({ place: here, nodes: [...view.childNodes], title: byId("where").textContent, scroll: document.scrollingElement.scrollTop });
+  }
+  here = place;
+  asked += 1;
+  const mine = asked;
+  coverTold = false;
+  byId("back").disabled = trail.length === 0;
+  byId("where").textContent = "";
+  view.replaceChildren();
+  said("library-said", "Asking Navidrome.", false);
+  try {
+    const made = await places[place.kind](place);
+    if (mine !== asked) {
+      return;
+    }
+    byId("where").textContent = made.title;
+    view.replaceChildren(...made.nodes);
+    said("library-said", made.empty, false);
+  } catch (why) {
+    if (mine === asked) {
+      said("library-said", String(why), true);
+    }
+  }
+}
+
+// Puts back what was on show before, as it was drawn and where it was scrolled to.
+function back() {
+  const was = trail.pop();
+  if (!was) {
+    return;
+  }
+  here = was.place;
+  asked += 1;
+  coverTold = false;
+  byId("back").disabled = trail.length === 0;
+  byId("where").textContent = was.title;
+  view.replaceChildren(...was.nodes);
+  said("library-said", "", false);
+  document.scrollingElement.scrollTop = was.scroll;
+}
+
+// Called once someone is signed in: starts at the albums added last.
+function openLibrary() {
+  trail.length = 0;
+  here = null;
+  go({ kind: "albums", order: "newest" });
+}
+
+// Called on signing out: nothing of the library stays on the page.
+function closeLibrary() {
+  asked += 1;
+  trail.length = 0;
+  here = null;
+  byId("back").disabled = true;
+  byId("where").textContent = "";
+  view.replaceChildren();
+  said("library-said", "", false);
+}
+
+byId("back").addEventListener("click", back);
+byId("go-artists").addEventListener("click", () => go({ kind: "artists" }));
+byId("go-albums").addEventListener("click", () => go({ kind: "albums", order: "newest" }));
+
+// Both scripts have been read. Start the page: ask who is signed in.
+start();

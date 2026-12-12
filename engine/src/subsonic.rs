@@ -17,8 +17,11 @@ use crate::source::hex;
 const API_VERSION: &str = "1.16.1";
 /// The name Navidrome lists the audio test tool under in its Players list. The app gives its own: `named`.
 const CLIENT_NAME: &str = "audio-probe";
-/// The most a JSON answer may weigh. Real ones are a few hundred bytes.
-const MAX_ANSWER_BYTES: u64 = 4 * 1024 * 1024;
+/// The most a JSON answer may weigh: 32 MB. One song is a few hundred bytes. The list of every artist in a
+/// big library is a few million.
+const MAX_ANSWER_BYTES: u64 = 32 * 1024 * 1024;
+/// The most albums Navidrome hands over in one call to its album list.
+pub const MAX_ALBUMS_AT_ONCE: usize = 500;
 /// The longest value a call may carry, such as a song id. Real ids are about 22 characters.
 const MAX_PARAM_BYTES: usize = 512;
 /// The most a picture may weigh: 32 MB. A cover is a few hundred thousand bytes.
@@ -89,6 +92,62 @@ pub struct Song {
     pub bit_depth: Option<u32>,
     pub sampling_rate: Option<u32>,
     pub channel_count: Option<u32>,
+    /// Its number on the album, and the disc it is on.
+    pub track: Option<u32>,
+    pub disc: Option<u32>,
+    /// The ids to ask `album` and `artist` for more.
+    pub album_id: Option<String>,
+    pub artist_id: Option<String>,
+}
+
+/// One artist, as a list of artists shows one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Artist {
+    pub id: String,
+    pub name: String,
+    pub album_count: Option<u64>,
+    pub cover_art: Option<String>,
+}
+
+/// The artists filed under one letter, the way Navidrome files them: "A", "B", "#".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Letter {
+    pub name: String,
+    pub artists: Vec<Artist>,
+}
+
+/// One album, as a list of albums shows one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Album {
+    pub id: String,
+    pub name: String,
+    pub artist: Option<String>,
+    pub artist_id: Option<String>,
+    pub year: Option<u32>,
+    pub song_count: Option<u64>,
+    /// How long the whole album plays, in whole seconds.
+    pub duration: Option<u64>,
+    pub cover_art: Option<String>,
+}
+
+/// The order a list of albums comes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlbumOrder {
+    /// The ones added to the library last come first.
+    Newest,
+    ByName,
+    ByArtist,
+}
+
+impl AlbumOrder {
+    /// The word the API has for it.
+    fn word(self) -> &'static str {
+        match self {
+            AlbumOrder::Newest => "newest",
+            AlbumOrder::ByName => "alphabeticalByName",
+            AlbumOrder::ByArtist => "alphabeticalByArtist",
+        }
+    }
 }
 
 impl Song {
@@ -231,20 +290,43 @@ impl Server {
     pub fn song(&self, id: &str) -> Result<Song, SubsonicError> {
         let answer = self.call_json("getSong", &[("id", id)])?;
         let song = answer.get("song").ok_or_else(|| SubsonicError::BadAnswer("no song in it".into()))?;
-        let number = |key: &str| song.get(key).and_then(Value::as_u64);
-        Ok(Song {
-            id: text(song, "id").unwrap_or_else(|| id.to_string()),
-            title: text(song, "title").unwrap_or_default(),
-            artist: text(song, "artist").unwrap_or_default(),
-            album: text(song, "album"),
-            cover_art: text(song, "coverArt"),
-            duration: number("duration"),
-            suffix: text(song, "suffix").map(|suffix| suffix.to_lowercase()),
-            size: number("size"),
-            bit_depth: number("bitDepth").and_then(|n| u32::try_from(n).ok()),
-            sampling_rate: number("samplingRate").and_then(|n| u32::try_from(n).ok()),
-            channel_count: number("channelCount").and_then(|n| u32::try_from(n).ok()),
-        })
+        a_song(song, Some(id)).ok_or_else(|| SubsonicError::BadAnswer("the song has no id".into()))
+    }
+
+    /// Every artist who has an album, filed by letter the way Navidrome files them.
+    pub fn artists(&self) -> Result<Vec<Letter>, SubsonicError> {
+        let answer = self.call_json("getArtists", &[])?;
+        let artists = answer.get("artists").ok_or_else(|| SubsonicError::BadAnswer("no artists in it".into()))?;
+        Ok(list(artists, "index")
+            .iter()
+            .map(|letter| Letter { name: text(letter, "name").unwrap_or_default(), artists: list(letter, "artist").iter().filter_map(an_artist).collect() })
+            .filter(|letter| !letter.artists.is_empty())
+            .collect())
+    }
+
+    /// One artist, and the artist's albums in the order Navidrome gives them.
+    pub fn artist(&self, id: &str) -> Result<(Artist, Vec<Album>), SubsonicError> {
+        let answer = self.call_json("getArtist", &[("id", id)])?;
+        let found = answer.get("artist").ok_or_else(|| SubsonicError::BadAnswer("no artist in it".into()))?;
+        let artist = an_artist(found).ok_or_else(|| SubsonicError::BadAnswer("the artist has no id".into()))?;
+        Ok((artist, list(found, "album").iter().filter_map(an_album).collect()))
+    }
+
+    /// Some of the library's albums: `count` of them (500 at most), leaving out the first `from`. Fewer come
+    /// back when the list has run out.
+    pub fn albums(&self, order: AlbumOrder, count: usize, from: usize) -> Result<Vec<Album>, SubsonicError> {
+        let (count, from) = (count.min(MAX_ALBUMS_AT_ONCE).to_string(), from.to_string());
+        let answer = self.call_json("getAlbumList2", &[("type", order.word()), ("size", &count), ("offset", &from)])?;
+        // Navidrome leaves the list out altogether when there is nothing in it.
+        Ok(answer.get("albumList2").map(|albums| list(albums, "album").iter().filter_map(an_album).collect()).unwrap_or_default())
+    }
+
+    /// One album, and its songs in the order Navidrome gives them: by disc, then by number.
+    pub fn album(&self, id: &str) -> Result<(Album, Vec<Song>), SubsonicError> {
+        let answer = self.call_json("getAlbum", &[("id", id)])?;
+        let found = answer.get("album").ok_or_else(|| SubsonicError::BadAnswer("no album in it".into()))?;
+        let album = an_album(found).ok_or_else(|| SubsonicError::BadAnswer("the album has no id".into()))?;
+        Ok((album, list(found, "song").iter().filter_map(|song| a_song(song, None)).collect()))
     }
 
     /// Starts streaming a song's file as it is on the server: `format=raw` asks for no transcoding.
@@ -431,6 +513,62 @@ fn unwrap_answer(body: &str) -> Result<Value, SubsonicError> {
 
 fn text(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::to_string)
+}
+
+/// The list under a name. Empty when there is none, or when what is there is not a list.
+fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+    value.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
+}
+
+/// A whole number under a name, when there is one and it is above zero. Navidrome writes 0 for "not known".
+fn above_zero(value: &Value, key: &str) -> Option<u32> {
+    value.get(key).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0)
+}
+
+/// Reads one song out of an answer. `id` is the id it was asked for by, to use when the answer names none.
+/// None when there is no id either way.
+fn a_song(song: &Value, id: Option<&str>) -> Option<Song> {
+    let number = |key: &str| song.get(key).and_then(Value::as_u64);
+    Some(Song {
+        id: text(song, "id").or_else(|| id.map(str::to_string))?,
+        title: text(song, "title").unwrap_or_default(),
+        artist: text(song, "artist").unwrap_or_default(),
+        album: text(song, "album"),
+        cover_art: text(song, "coverArt"),
+        duration: number("duration"),
+        suffix: text(song, "suffix").map(|suffix| suffix.to_lowercase()),
+        size: number("size"),
+        bit_depth: number("bitDepth").and_then(|n| u32::try_from(n).ok()),
+        sampling_rate: number("samplingRate").and_then(|n| u32::try_from(n).ok()),
+        channel_count: number("channelCount").and_then(|n| u32::try_from(n).ok()),
+        track: above_zero(song, "track"),
+        disc: above_zero(song, "discNumber"),
+        album_id: text(song, "albumId"),
+        artist_id: text(song, "artistId"),
+    })
+}
+
+fn an_artist(artist: &Value) -> Option<Artist> {
+    Some(Artist {
+        id: text(artist, "id")?,
+        name: text(artist, "name").unwrap_or_default(),
+        album_count: artist.get("albumCount").and_then(Value::as_u64),
+        cover_art: text(artist, "coverArt"),
+    })
+}
+
+fn an_album(album: &Value) -> Option<Album> {
+    Some(Album {
+        id: text(album, "id")?,
+        // The newer answers say "name". Older ones said "title", or "album".
+        name: text(album, "name").or_else(|| text(album, "title")).or_else(|| text(album, "album")).unwrap_or_default(),
+        artist: text(album, "artist"),
+        artist_id: text(album, "artistId"),
+        year: above_zero(album, "year"),
+        song_count: album.get("songCount").and_then(Value::as_u64),
+        duration: album.get("duration").and_then(Value::as_u64),
+        cover_art: text(album, "coverArt"),
+    })
 }
 
 fn header(response: &ureq::http::Response<ureq::Body>, name: &str) -> Option<String> {

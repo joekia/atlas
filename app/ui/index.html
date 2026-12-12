@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body class="ma-root">
-  <main class="hello">
+  <main class="hello" id="page">
     <p class="ma-label">// Desktop client · Phase 1</p>
     <h1 class="display-xl">Atlas</h1>
 
@@ -39,38 +39,52 @@
       <p class="small">The password is kept in this computer's keychain and nowhere else. The address and the user name are kept with the app's settings.</p>
     </section>
 
-    <section class="frame" id="signed-in" hidden>
-      <p class="ma-label">Signed in</p>
-      <p class="body" id="who"></p>
-      <p class="small" id="who-note" hidden></p>
-      <button class="ma-btn" id="sign-out" type="button">Sign out</button>
-      <p class="body" id="sign-out-said"></p>
-    </section>
+    <div class="side" id="side" hidden>
+      <section class="frame">
+        <p class="ma-label">Signed in</p>
+        <p class="body" id="who"></p>
+        <p class="small" id="who-note" hidden></p>
+        <button class="ma-btn" id="sign-out" type="button">Sign out</button>
+        <p class="body" id="sign-out-said"></p>
+      </section>
 
-    <section class="frame" id="try" hidden>
-      <p class="ma-label">A cover and a song</p>
-      <form class="line" id="load">
-        <input class="field" id="song-id" type="text" placeholder="A Navidrome song id" autocomplete="off" spellcheck="false" aria-label="A Navidrome song id">
-        <button class="ma-btn" type="submit">Load</button>
-      </form>
-      <p class="body" id="song-said">Paste a song's id and press Load.</p>
-      <div class="song" id="song" hidden>
-        <img class="cover" id="cover" alt="">
-        <div class="about">
-          <p class="title" id="title"></p>
-          <p class="small" id="artist"></p>
-          <p class="ma-data" id="readout"></p>
-          <audio id="player" controls preload="metadata"></audio>
-          <div class="line">
-            <button class="ma-btn" id="middle" type="button">Jump to the middle</button>
-            <button class="ma-btn" id="near-end" type="button">Jump to 10 s before the end</button>
+      <section class="frame">
+        <p class="ma-label">Playing · a test player until the queue is built</p>
+        <form class="line" id="load">
+          <input class="field" id="song-id" type="text" placeholder="A Navidrome song id" autocomplete="off" spellcheck="false" aria-label="A Navidrome song id">
+          <button class="ma-btn" type="submit">Load</button>
+        </form>
+        <p class="body" id="song-said">Press a song in an album, or paste a song's id and press Load.</p>
+        <div class="song" id="song" hidden>
+          <img class="cover" id="cover" alt="">
+          <div class="about">
+            <p class="title" id="title"></p>
+            <p class="small" id="artist"></p>
+            <p class="ma-data" id="readout"></p>
           </div>
         </div>
+        <audio id="player" controls preload="metadata"></audio>
+        <div class="line">
+          <button class="ma-btn" id="middle" type="button">Middle</button>
+          <button class="ma-btn" id="near-end" type="button">10 s before the end</button>
+        </div>
+        <p class="ma-label">What happened</p>
+        <pre class="log ma-data" id="log"></pre>
+      </section>
+    </div>
+
+    <section class="frame wide" id="library" hidden>
+      <div class="line">
+        <button class="ma-btn" id="back" type="button" disabled>Back</button>
+        <button class="ma-btn" id="go-artists" type="button">Artists</button>
+        <button class="ma-btn" id="go-albums" type="button">Albums</button>
+        <p class="ma-label" id="where"></p>
       </div>
-      <p class="ma-label">What happened</p>
-      <pre class="log ma-data" id="log"></pre>
+      <p class="body" id="library-said"></p>
+      <div class="view" id="view"></div>
     </section>
   </main>
   <script src="app.js"></script>
+  <script src="library.js"></script>
 </body>
 </html>

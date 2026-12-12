@@ -6,6 +6,9 @@
 /// Who is signed in to Navidrome, and how that is kept between runs. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod account;
+/// What the app's pages are told about the library: artists, albums, songs. Needs the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod browse;
 pub mod decode;
 /// What the app's pages ask for by address: covers and sound. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]

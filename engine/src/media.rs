@@ -67,6 +67,43 @@ pub fn answer(server: &Server, path: &str, range: Option<&str>) -> Answer {
     }
 }
 
+/// Lets only so many through at a time, and has the rest wait their turn.
+///
+/// A page full of albums asks for all its covers at once. Navidrome works on a few covers at a time, lines
+/// up to a hundred more, and answers the ones after that "too many". With a gate the app never has more than
+/// a handful of covers asked for at once, however many a page wants.
+pub struct Gate {
+    free: std::sync::Mutex<usize>,
+    turn: std::sync::Condvar,
+}
+
+/// A turn at a gate. The next one in line goes when this is dropped.
+pub struct Pass<'a>(&'a Gate);
+
+impl Gate {
+    /// A gate that lets `at_once` through at a time, and never fewer than one.
+    pub fn new(at_once: usize) -> Gate {
+        Gate { free: std::sync::Mutex::new(at_once.max(1)), turn: std::sync::Condvar::new() }
+    }
+
+    /// Waits for a turn.
+    pub fn enter(&self) -> Pass<'_> {
+        let mut free = self.free.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        while *free == 0 {
+            free = self.turn.wait(free).unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+        *free -= 1;
+        Pass(self)
+    }
+}
+
+impl Drop for Pass<'_> {
+    fn drop(&mut self) {
+        *self.0.free.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) += 1;
+        self.0.turn.notify_one();
+    }
+}
+
 /// Something that can be an id: not empty, not long, and nothing in it that is not a character to print.
 fn is_an_id(text: &str) -> bool {
     !text.is_empty() && text.len() <= MAX_ID && !text.chars().any(char::is_control)

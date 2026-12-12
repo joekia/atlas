@@ -241,7 +241,7 @@ pub fn sign_out(file: &Path, vault: &dyn Vault) -> Result<(), String> {
 }
 
 /// Starts a message with a capital and ends it with a full stop, unless it already ends a sentence.
-fn sentence(text: &str) -> String {
+pub(crate) fn sentence(text: &str) -> String {
     let mut text = text.to_string();
     if let Some(first) = text.get_mut(..1) {
         first.make_ascii_uppercase();

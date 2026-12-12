@@ -3,8 +3,9 @@
 // - Sign in: the page asks the Rust side who is signed in. When nobody is, it shows a form, and hands what is
 //   typed to the Rust side, which asks Navidrome and keeps the password in the keychain. The page keeps
 //   nothing: not the password, and no address that would work as a sign-in.
-// - A cover and a song: a picture and a player are given an address that only the app understands
-//   (media://...), which the Rust side answers by asking Navidrome.
+// - A test player: a picture and a player are given an address that only the app understands
+//   (media://...), which the Rust side answers by asking Navidrome. It stands in until the queue is built.
+// - The library (library.js): artists, albums, an album's songs.
 "use strict";
 
 const tauri = window.__TAURI__;
@@ -20,13 +21,14 @@ function said(id, text, wrong) {
 
 // ---- Sign in
 
-// Shows one of the three boxes: starting, the sign-in form, or who is signed in (with the boxes that need a
-// sign-in under it).
+// Shows one of three things: starting, the sign-in form, or what a signed-in person sees (who is signed in
+// and the test player in a column, the library beside it).
 function show(which) {
   byId("starting").hidden = which !== "starting";
   byId("sign-in").hidden = which !== "sign-in";
-  byId("signed-in").hidden = which !== "signed-in";
-  byId("try").hidden = which !== "signed-in";
+  byId("side").hidden = which !== "signed-in";
+  byId("library").hidden = which !== "signed-in";
+  byId("page").classList.toggle("is-in", which === "signed-in");
 }
 
 // "https://music.example.ts.net" is shown as "music.example.ts.net".
@@ -46,6 +48,7 @@ function showSession(info) {
     byId("password").type = "password";
     byId("show-password").textContent = "Show";
     show("signed-in");
+    openLibrary();
     return;
   }
   // The address and user name that are known are filled in, unless something has been typed there already.
@@ -114,7 +117,8 @@ async function signOut() {
     said("sign-out-said", String(why), true);
     return;
   }
-  // Nothing of the song that was on show stays behind.
+  // Nothing of the library or of the song that was on show stays behind.
+  closeLibrary();
   byId("song").hidden = true;
   byId("log").textContent = "";
   coverPath = "";
@@ -157,22 +161,24 @@ async function load(event) {
     said("song-said", "This page is open outside the app, so there is no Rust side to ask.", true);
     return;
   }
-  started = performance.now();
-  byId("log").textContent = "";
-  byId("song").hidden = true;
-  player.removeAttribute("src");
-  player.load();
   said("song-said", "Asking Navidrome about that song.", false);
   let song;
   try {
     song = await tauri.core.invoke("song", { id });
   } catch (why) {
     said("song-said", String(why), true);
-    note(`song: ${why}`);
     return;
   }
-  note(`song: found "${song.title}" by ${song.artist}`);
-  said("song-said", "Navidrome knows it. The cover and the sound come from the Rust side.", false);
+  showSong(song, false);
+}
+
+// Puts a song in the test player: what it is, its cover, its sound. With `andPlay` it starts at once, which
+// the web view allows because a press led here.
+function showSong(song, andPlay) {
+  started = performance.now();
+  byId("log").textContent = "";
+  note(`song: "${song.title}" by ${song.artist}`);
+  said("song-said", "The cover and the sound come from the Rust side.", false);
   byId("title").textContent = song.title;
   byId("artist").textContent = [song.artist, song.album].filter(Boolean).join(" · ");
   byId("readout").textContent = [song.readout, song.seconds ? clock(song.seconds) : ""].filter(Boolean).join("  //  ");
@@ -188,6 +194,9 @@ async function load(event) {
   }
   player.src = `${mediaBase}/song/${encodeURIComponent(song.id)}`;
   player.load();
+  if (andPlay) {
+    player.play().catch((why) => note(`sound: could not start, ${why}`));
+  }
 }
 
 // The address of the cover on show, without its start. Kept so that a failure can be looked into.
@@ -238,4 +247,4 @@ byId("sign-out").addEventListener("click", signOut);
 byId("load").addEventListener("submit", load);
 byId("middle").addEventListener("click", () => jump((length) => length / 2));
 byId("near-end").addEventListener("click", () => jump((length) => length - 10));
-start();
+// The page is started at the end of library.js, once both scripts have been read.

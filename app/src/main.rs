@@ -3,13 +3,14 @@
 //! The pages in `ui/` are plain HTML, CSS and JavaScript. They never talk to Navidrome, Atlas or Doctor
 //! themselves, and they are never given a sign-in to keep. They ask this side in two ways:
 //!
-//! - **Commands**, for facts and for signing in: `about`, `session`, `sign_in`, `sign_out`, `song`, `look`.
+//! - **Commands**, for signing in: `about`, `session`, `sign_in`, `sign_out`. And for the library: `artists`,
+//!   `artist`, `albums`, `album`, `song`. And `look`, which says why a cover or a song did not load.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
 //! What is decided here is little. Who is signed in and how that is kept is in the engine
-//! (`audio_probe::account`), and so is what a `media:` address is answered with (`audio_probe::media`). Both
-//! are tested there. This file passes things along, and holds the one part that can't be tested off a Mac
+//! (`audio_probe::account`), what a page is told about the library (`audio_probe::browse`), and what a
+//! `media:` address is answered with (`audio_probe::media`). All three are tested there. This file passes things along, and holds the one part that can't be tested off a Mac
 //! or a Windows machine: the system's keychain.
 
 // On Windows, a release build opens no console window behind the app.
@@ -19,10 +20,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
+use audio_probe::browse::{self, Json};
 use audio_probe::media;
 use audio_probe::subsonic::Server;
 use serde::Serialize;
 use tauri::{Manager, http};
+
+/// How many covers are asked of Navidrome at once. A page of albums wants dozens, and Navidrome turns
+/// callers away when too many are lined up.
+const COVERS_AT_ONCE: usize = 6;
 
 /// The name Navidrome lists the app under in its Players list. Atlas's Lyrics page shows it too.
 const CLIENT: &str = "Atlas";
@@ -196,32 +202,44 @@ async fn sign_out(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> 
     }
 }
 
-/// One song, as a page shows it. No address in it: the page makes the `media:` addresses from the ids.
-#[derive(Serialize)]
-struct SongInfo {
-    id: String,
-    title: String,
-    artist: String,
-    album: Option<String>,
-    /// The id to ask for the cover by.
-    cover: Option<String>,
-    seconds: Option<u64>,
-    /// "FLAC 24/48", as Navidrome has it.
-    readout: String,
+/// Asks Navidrome something for a page, as whoever is signed in, where waiting holds nothing else up. An
+/// error is a sentence for the page to show.
+async fn ask(session: &Session, what: impl FnOnce(&Server) -> Result<Json, String> + Send + 'static) -> Result<Json, String> {
+    let server = session.server()?;
+    match tauri::async_runtime::spawn_blocking(move || what(&server)).await {
+        Ok(answer) => answer,
+        Err(_) => Err("Asking Navidrome stopped part way.".to_string()),
+    }
 }
 
-/// Looks a song up in Navidrome. An error is a sentence for the page to show.
+/// Every artist, filed by letter.
 #[tauri::command]
-async fn song(session: tauri::State<'_, Session>, id: String) -> Result<SongInfo, String> {
-    let server = session.server()?;
-    let found = tauri::async_runtime::spawn_blocking(move || server.song(&id)).await;
-    let song = match found {
-        Ok(Ok(song)) => song,
-        Ok(Err(why)) => return Err(sentence(&why.to_string())),
-        Err(_) => return Err("The lookup stopped part way.".to_string()),
-    };
-    let readout = song.readout();
-    Ok(SongInfo { id: song.id, title: song.title, artist: song.artist, album: song.album, cover: song.cover_art, seconds: song.duration, readout })
+async fn artists(session: tauri::State<'_, Session>) -> Result<Json, String> {
+    ask(&session, browse::artists).await
+}
+
+/// One artist and the artist's albums.
+#[tauri::command]
+async fn artist(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
+    ask(&session, move |server| browse::artist(server, &id)).await
+}
+
+/// The next albums of the library, leaving out the first `from`. `order` is "newest", "name" or "artist".
+#[tauri::command]
+async fn albums(session: tauri::State<'_, Session>, order: String, from: usize) -> Result<Json, String> {
+    ask(&session, move |server| browse::albums(server, &order, from)).await
+}
+
+/// One album and its songs.
+#[tauri::command]
+async fn album(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
+    ask(&session, move |server| browse::album(server, &id)).await
+}
+
+/// One song. No address in it: the page makes the `media:` addresses from the ids.
+#[tauri::command]
+async fn song(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
+    ask(&session, move |server| browse::song(server, &id)).await
 }
 
 /// Says what this side answers for a `media:` address, in a line: "200, image/jpeg, 34,112 bytes, a JPEG
@@ -232,18 +250,6 @@ async fn look(session: tauri::State<'_, Session>, path: String) -> Result<String
     let server = session.server()?;
     let said = tauri::async_runtime::spawn_blocking(move || media::describe(&media::answer(&server, &path, None))).await;
     said.map_err(|_| "The look stopped part way.".to_string())
-}
-
-/// Ends a message with a full stop and starts it with a capital, unless it already has them.
-fn sentence(text: &str) -> String {
-    let mut text = text.to_string();
-    if let Some(first) = text.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    if !text.ends_with(['.', '?', '!']) {
-        text.push('.');
-    }
-    text
 }
 
 /// Turns the engine's answer into the kind the window takes.
@@ -263,15 +269,19 @@ fn main() {
     let app = tauri::Builder::default()
         .manage(Session::default())
         .manage(Arc::new(Tries::default()))
-        .invoke_handler(tauri::generate_handler![about, session, sign_in, sign_out, song, look])
+        .manage(Arc::new(media::Gate::new(COVERS_AT_ONCE)))
+        .invoke_handler(tauri::generate_handler![about, session, sign_in, sign_out, artists, artist, albums, album, song, look])
         // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`
         // (on Windows, `http://media.localhost/...`). Each is answered on a thread of its own, since the
         // answer waits on Navidrome.
         .register_asynchronous_uri_scheme_protocol("media", |context, request, responder| {
             let server = context.app_handle().state::<Session>().server();
+            let covers = context.app_handle().state::<Arc<media::Gate>>().inner().clone();
             let path = request.uri().path().to_string();
             let range = request.headers().get(http::header::RANGE).and_then(|value| value.to_str().ok()).map(str::to_string);
             std::thread::spawn(move || {
+                // Covers take turns. Sound never waits behind them.
+                let _turn = path.starts_with("/cover/").then(|| covers.enter());
                 let answer = match server {
                     Ok(server) => media::answer(&server, &path, range.as_deref()),
                     Err(why) => media::Answer {

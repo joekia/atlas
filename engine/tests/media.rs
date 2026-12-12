@@ -282,3 +282,51 @@ fn a_navidrome_that_is_not_there_or_breaks_is_a_failure_that_names_no_secret() {
         }
     }
 }
+
+/// Runs something that could wait for ever, and fails if it has not ended in twenty seconds. A gate that
+/// has gone wrong makes its callers wait, and a test that waits for ever tells nobody anything.
+fn in_good_time(what: &'static str, work: impl FnOnce() + Send + 'static) {
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        work();
+        let _ = done.send(());
+    });
+    assert!(wait.recv_timeout(std::time::Duration::from_secs(20)).is_ok(), "{what}: still waiting after 20 seconds, or it stopped part way");
+}
+
+/// A page full of albums asks for all its covers at once. The gate lets a few through at a time.
+#[test]
+fn a_gate_lets_only_so_many_through_at_once_and_everyone_in_the_end() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    in_good_time("forty callers at a gate for three", || {
+        let gate = media::Gate::new(3);
+        let (inside, most, done) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
+        std::thread::scope(|scope| {
+            for _ in 0..40 {
+                scope.spawn(|| {
+                    let _pass = gate.enter();
+                    let now = inside.fetch_add(1, SeqCst) + 1;
+                    most.fetch_max(now, SeqCst);
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    inside.fetch_sub(1, SeqCst);
+                    done.fetch_add(1, SeqCst);
+                });
+            }
+        });
+        assert_eq!(done.load(SeqCst), 40);
+        assert_eq!(most.load(SeqCst), 3, "three at a time: never more, and with 40 waiting, not fewer");
+    });
+    in_good_time("a turn that ends in a panic gives its place back", || {
+        let gate = media::Gate::new(1);
+        let _ = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let _pass = gate.enter();
+                    panic!("on purpose")
+                })
+                .join()
+        });
+        drop(gate.enter());
+    });
+    in_good_time("a gate for none is a gate for one", || drop(media::Gate::new(0).enter()));
+}
