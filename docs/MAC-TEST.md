@@ -12,7 +12,7 @@ If a step fails, stop there and paste what it printed. Don't work around it.
 - **No Scarlett today.** The output is AirPods Max on USB-C. Audio MIDI Setup shows them as 48 kHz, 2 channels, 32-bit float.
 - **It builds, plays and signs in.** `play` made sound on the AirPods Max, and `ping` signed in to Navidrome.
 - **Songs played from the music share cut out now and then. From the Mac's own disk they did not.** Since then `play` reads each song's bytes well ahead of the music. A run from the share on that build had no gaps, though the share once took 7.5 seconds and once 15.2 seconds to answer.
-- **Two songs played from Navidrome by their ids,** with 1.13 seconds of silence where they met: the second was opened too late. Since then `play` opens the next song 20 seconds before the one before it ends. Not yet run on the Mac.
+- **Two songs played from Navidrome by their ids,** with 1.13 seconds of silence where they met: the second was opened too late. Since then `play` opens the next song 20 seconds before the one before it ends, and the same two songs played with no gaps.
 
 What that means for today:
 
