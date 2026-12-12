@@ -203,4 +203,32 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Not built yet:** shuffle; moving songs up and down in the queue; keys on the keyboard for play and pause; the Mac's own media keys. The queue is forgotten when the app closes.
 
+## Step 7: the tidied look and the keys (Dec 12)
+
+The boxes from the first steps are gone. The steps above describe the screen as it was. This is how it is now.
+
+```bash
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**What you should see once signed in:**
+
+- **Along the top,** a line that stays while you scroll: `ATLAS`, `[ BACK ] [ ALBUMS ] [ ARTISTS ]`, the search box, your name and the server, `[ SIGN OUT ]`.
+- **Under it, on the left,** the library.
+- **On the right,** the queue, which stays put. Under it `KEYS` and `WHAT HAPPENED`, both folded shut, and a line of small print about the sign-in.
+- **Along the bottom,** the player bar: the song at the left, `[ PREVIOUS ] [ PLAY ] [ NEXT ]` and the slider in the middle, `[ REPEAT OFF ]` and the volume at the right.
+
+**Try each of these:**
+
+1. **Make the window wider and narrower.** The three keys should stay in the middle of the window, and the slider should grow and shrink with it. Under about 900 px wide, the queue goes under the library, and repeat and volume leave the bar.
+2. **Space** plays or pauses. Try it right after pressing a key on screen with the mouse, too.
+3. **Command with Right or Left:** the next or the previous song. **Shift with Right or Left:** 5 seconds on or back. **Command with Up or Down:** louder or quieter.
+4. **Command with F, or `/`,** puts you in the search box. **Esc** leaves it. While you type there, Space is a space.
+5. **Command with `[`** goes back.
+6. **The keyboard's own play, next and previous keys** (F7, F8, F9). Open Control Centre: Now Playing should show the song, perhaps with its cover. If you have headphones with buttons, try those.
+7. **Open an album while one of its songs plays.** That song should be marked: its number in red and its title bold.
+8. **Move the pointer over a song's row.** `+ NEXT` and `+ QUEUE` should show on that row only.
+
+**Tell Claude:** which of the eight worked, anything that looks off (a screenshot helps most), and the words of any message in red.
+
 **Known to be a placeholder:** the icon in the Dock (a plain square).

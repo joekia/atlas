@@ -10,7 +10,7 @@
 </head>
 <body class="ma-root">
   <main class="hello" id="page">
-    <p class="ma-label">// Desktop client · Phase 1</p>
+    <p class="ma-label">// Desktop client</p>
     <h1 class="display-xl">Atlas</h1>
 
     <section class="frame" id="starting">
@@ -39,15 +39,31 @@
       <p class="small">The password is kept in this computer's keychain and nowhere else. The address and the user name are kept with the app's settings.</p>
     </section>
 
-    <div class="side" id="side" hidden>
-      <section class="frame">
-        <p class="ma-label">Signed in</p>
-        <p class="body" id="who"></p>
-        <p class="small" id="who-note" hidden></p>
+    <header class="top" id="top" hidden>
+      <p class="wordmark">Atlas</p>
+      <div class="line">
+        <button class="ma-btn" id="back" type="button" disabled>Back</button>
+        <button class="ma-btn" id="go-albums" type="button">Albums</button>
+        <button class="ma-btn" id="go-artists" type="button">Artists</button>
+      </div>
+      <form class="line search" id="search-form" role="search">
+        <input class="field" id="search" type="text" maxlength="100" placeholder="Search artists, albums and songs" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search artists, albums and songs">
+        <button class="ma-btn" type="submit">Search</button>
+      </form>
+      <div class="line who">
+        <p class="small" id="who"></p>
         <button class="ma-btn" id="sign-out" type="button">Sign out</button>
-        <p class="body" id="sign-out-said"></p>
-      </section>
+      </div>
+    </header>
 
+    <section class="library" id="library" hidden>
+      <p class="ma-label" id="where"></p>
+      <p class="body" id="library-said"></p>
+      <div class="view" id="view"></div>
+    </section>
+
+    <aside class="side" id="side" hidden>
+      <p class="body" id="sign-out-said"></p>
       <section class="frame">
         <div class="line">
           <p class="ma-label" id="queue-title">Queue</p>
@@ -58,45 +74,44 @@
       </section>
 
       <details class="frame">
+        <summary class="ma-label">Keys</summary>
+        <p class="small">Space: play or pause.</p>
+        <p class="small">Command or Ctrl with Right or Left: next or previous song.</p>
+        <p class="small">Shift with Right or Left: 5 seconds on or back.</p>
+        <p class="small">Command or Ctrl with Up or Down: louder or quieter.</p>
+        <p class="small">Command or Ctrl with F, or /: search. Esc leaves the search box.</p>
+        <p class="small">Command or Ctrl with [: back. Command or Ctrl with R: refresh.</p>
+        <p class="small">The keyboard's own play, next and previous keys work too.</p>
+      </details>
+
+      <details class="frame">
         <summary class="ma-label">What happened</summary>
         <pre class="log ma-data" id="log"></pre>
       </details>
-    </div>
 
-    <section class="frame wide" id="library" hidden>
-      <div class="line">
-        <button class="ma-btn" id="back" type="button" disabled>Back</button>
-        <button class="ma-btn" id="go-artists" type="button">Artists</button>
-        <button class="ma-btn" id="go-albums" type="button">Albums</button>
-        <p class="ma-label" id="where"></p>
-      </div>
-      <form class="line" id="search-form" role="search">
-        <input class="field" id="search" type="text" maxlength="100" placeholder="Search artists, albums and songs" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search artists, albums and songs">
-        <button class="ma-btn" type="submit">Search</button>
-      </form>
-      <p class="body" id="library-said"></p>
-      <div class="view" id="view"></div>
-    </section>
+      <p class="small" id="who-note"></p>
+    </aside>
   </main>
 
   <footer class="bar" id="bar" hidden>
-    <img class="cover" id="cover" alt="">
-    <div class="about">
-      <button class="bar-link title" id="title" type="button" disabled></button>
-      <p class="small bar-by">
-        <button class="bar-link" id="bar-artist" type="button" disabled></button>
-        <span id="bar-dot" hidden>·</span>
-        <button class="bar-link" id="bar-album" type="button" disabled></button>
-      </p>
-      <p class="ma-data" id="readout"></p>
-      <p class="small" id="bar-said"></p>
+    <div class="bar-song">
+      <img class="cover is-missing" id="cover" alt="">
+      <div class="about">
+        <button class="bar-link title" id="title" type="button" disabled></button>
+        <p class="small bar-by">
+          <button class="bar-link" id="bar-artist" type="button" disabled></button>
+          <span id="bar-dot" hidden>·</span>
+          <button class="bar-link" id="bar-album" type="button" disabled></button>
+        </p>
+        <p class="ma-data" id="readout"></p>
+        <p class="small bar-said" id="bar-said"></p>
+      </div>
     </div>
     <div class="bar-middle">
       <div class="line">
         <button class="ma-btn" id="previous" type="button" disabled>Previous</button>
         <button class="ma-btn" id="play" type="button" disabled>Play</button>
         <button class="ma-btn" id="next" type="button" disabled>Next</button>
-        <button class="ma-btn" id="repeat" type="button">Repeat off</button>
       </div>
       <div class="line bar-time">
         <span class="ma-data" id="time-at">0:00</span>
@@ -104,7 +119,8 @@
         <span class="ma-data" id="time-all">0:00</span>
       </div>
     </div>
-    <div class="line bar-volume">
+    <div class="line bar-side">
+      <button class="ma-btn" id="repeat" type="button">Repeat off</button>
       <span class="ma-label">Volume</span>
       <input class="slide" id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
     </div>

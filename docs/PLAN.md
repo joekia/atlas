@@ -79,6 +79,36 @@ Every item on the sheet fits the Tauri plan; Cider's audio plugins are the only 
 6. **Phase 5: Audio Lab.** EQ, headphone correction, spatialization, music videos.
 7. **Phase 6: stretch goals.** Key and BPM mixing, smart mixing with AudioMuse, autoplay, missing songs in playlists.
 
+## What Phase 1 showed (written Dec 12)
+
+Phase 1 is built: an app that signs in to Navidrome, shows the library, searches, lines songs up and plays them through the web view. This is what was learnt on the way. The detail is in `docs/PROJECT.md`, section 6, and the steps for the Mac are in `docs/MAC-APP.md`.
+
+**What ran on Joey's Mac and worked** (an M5 on macOS 27.3 RC1):
+
+- **Tauri 2 builds and runs,** and the pages talk to the Rust side. The fonts and the design looked right.
+- **Covers and sound reach the page through the app's own address** (`media://`). The Mac's web view plays a song from it and jumps within it, and Navidrome sends a song in parts, untouched.
+- **Sign-in, with the password in the keychain.** One surprise: Navidrome turns every sign-in away for 20 seconds after five wrong ones, and other apps on the same account are caught by it too. The app now says so.
+- **Browse and search.** On a line of 6.7 Mbit/s, covers first took the line from the song. Sound now goes first, covers take turns behind it and are kept, and a song starts in 0.3 s where it took 7.5 s.
+- **Playing with the Scarlett Solo as the output:** "everything works fine". That is the web view's sound, not the bit-perfect test.
+
+**What ran and showed a problem:**
+
+- **The first queue and player bar:** "Spamming buttons breaks and causes freezing". Every song skipped past was still fetched. Changed so that only the song landed on is. Not yet run again.
+- **A song once stopped to wait about 24 s in,** on the slow line. It did not happen again and is not explained. Both sides keep a record of timings for when it does.
+
+**Built and tested on the NAS, not yet run on the Mac:** the changed queue, the next song starting by itself, reporting plays to Navidrome, the tidied layout, the keyboard shortcuts and the media keys.
+
+**What turned out different from the plan above:**
+
+- **The pages were written fresh.** The plan said the front end starts from Atlas's code. It uses Atlas's fonts and design tokens, but none of Atlas's JavaScript: a player's screens ask the Rust side for everything, and Atlas's code is built around its own data. Atlas's code comes in where the app shows Atlas's own things (Phase 4).
+- **Every rule lives in the Rust side:** who is signed in, what a page is told, what plays after what, when a song counts as a listen. The pages show things and pass presses along. That is because the NAS can test Rust and can't run a page. It also means the engine of Phase 2 can take over the sound without the rules moving.
+- **The code lives on the NAS, not on the Mac.** Claude Code works there. The Mac pulls a copy and runs it. The NAS can't build the app, only check it, so each step waits for a run on the Mac.
+- **Keyboard shortcuts and media keys came forward from Phase 3,** because Joey asked. The media keys go through the web view while the web view plays the sound. When the engine plays (Phase 2), the system's controls have to be fed another way. Not looked into yet.
+- **Plays are reported to Navidrome already,** with its older `scrobble` call only. Its newer call counts plays by itself, and both together would count each song twice.
+- **Nothing has been built or run for Windows.** The engine's code is checked for Windows on the NAS and no more.
+
+**Still open before Phase 2:** the audio test on the Scarlett (Phase 0, `docs/MAC-TEST.md`), which decides how the engine sets the device's rate.
+
 ## Where the work happens
 
 Like Atlas, the code lives in a git repo on your Mac (for example `~/Code/<app name>`) and Claude Code works on it there, with a backup remote on the media share. Builds run on the Mac; the Windows build can come from GitHub Actions or a Windows machine.

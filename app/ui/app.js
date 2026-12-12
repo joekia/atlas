@@ -22,11 +22,12 @@ function said(id, text, wrong) {
 
 // ---- Sign in
 
-// Shows one of three things: starting, the sign-in form, or what a signed-in person sees (who is signed in
-// and the queue in a column, the library beside it, the player bar along the bottom).
+// Shows one of three things: starting, the sign-in form, or what a signed-in person sees (a line along the
+// top, the library, the queue in a column at the right, the player bar along the bottom).
 function show(which) {
   byId("starting").hidden = which !== "starting";
   byId("sign-in").hidden = which !== "sign-in";
+  byId("top").hidden = which !== "signed-in";
   byId("side").hidden = which !== "signed-in";
   byId("library").hidden = which !== "signed-in";
   byId("bar").hidden = which !== "signed-in";
@@ -41,10 +42,10 @@ function plainAddress(address) {
 // Puts on screen what the Rust side said about the sign-in.
 function showSession(info) {
   if (info.signed_in) {
+    // The top line names who and where. The rest is said in small print under the queue.
     const from = info.from_shell ? " This sign-in comes from ND_URL, ND_USER and ND_PASS in the Terminal window the app was started from." : "";
-    said("who", `${info.user} on ${plainAddress(info.address)}, which is ${info.server}.${from}`, false);
-    byId("who-note").textContent = info.note || "";
-    byId("who-note").hidden = !info.note;
+    said("who", `${info.user} · ${plainAddress(info.address)}`, false);
+    byId("who-note").textContent = `Signed in as ${info.user} on ${plainAddress(info.address)}, which is ${info.server}.${from}${info.note ? ` ${info.note}` : ""}`;
     said("sign-out-said", "", false);
     byId("password").value = "";
     byId("password").type = "password";
@@ -125,7 +126,8 @@ async function signOut() {
   closeLibrary();
   took({ songs: [], at: null, repeat: "off", then: "stop" });
   byId("log").textContent = "";
-  showSession(await tauri.core.invoke("session"));
+  // Asks again who is signed in, and says so on the starting screen if that can't be asked.
+  start();
 }
 
 // ---- The queue and the player bar
@@ -187,6 +189,7 @@ function took(answer) {
   } else if (answer.then === "stop") {
     clearTimeout(waiting);
     pending = false;
+    wanted = false;
     player.pause();
     if (!current()) {
       emptyPlayer();
@@ -194,11 +197,19 @@ function took(answer) {
   }
   drawBar();
   if (answer.then === "play") {
-    const row = byId("queue").querySelector(".is-current");
-    if (row) {
-      row.scrollIntoView({ block: "nearest" });
+    // The current song is brought into view inside the queue's own box. The page itself is left where it is.
+    const box = byId("queue");
+    const row = box.querySelector(".is-current");
+    if (row && (row.offsetTop < box.scrollTop || row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight)) {
+      box.scrollTop = row.offsetTop - (box.clientHeight - row.offsetHeight) / 2;
     }
   }
+}
+
+// True while the sound is going, or about to: what the Play key shows as "Pause". A song that failed is not
+// going, though the web view still calls it unpaused.
+function isGoing() {
+  return pending || (Boolean(loaded) && !player.paused && !player.ended && !player.error);
 }
 
 // Called by the library. These songs take the queue's place, and the one at `at` plays.
@@ -265,12 +276,55 @@ function drawBar() {
   byId("bar-dot").hidden = !(song && song.artist && song.album);
   byId("readout").textContent = song ? song.readout || "" : "";
   byId("play").disabled = queue.songs.length === 0;
-  const going = pending || (Boolean(loaded) && !player.paused && !player.ended);
+  const going = isGoing();
   byId("play").textContent = going ? "Pause" : "Play";
   byId("previous").disabled = !song;
   byId("next").disabled = queue.songs.length === 0;
   byId("repeat").textContent = `Repeat ${queue.repeat}`;
   byId("repeat").classList.toggle("is-on", queue.repeat !== "off");
+  markPlaying();
+  tellSystem(going);
+}
+
+// Marks the current song wherever the library shows it in a list.
+function markPlaying() {
+  const song = current();
+  for (const row of document.querySelectorAll(".track[data-song]")) {
+    row.classList.toggle("is-playing", Boolean(song) && row.dataset.song === song.id);
+  }
+}
+
+// ---- The system's own media controls
+//
+// The web view hands these on to the Mac's Now Playing and to Windows' media controls: the keyboard's play,
+// next and previous keys, headphone buttons, and the song shown in the system's own panel.
+
+const system = navigator.mediaSession;
+// The song the system was last told about: its id and its cover.
+let systemTold = "";
+
+function tellSystem(going) {
+  if (!system) {
+    return;
+  }
+  const song = current();
+  const telling = song ? `${song.id} ${song.cover || ""}` : "";
+  if (telling !== systemTold) {
+    systemTold = telling;
+    const about = song ? { title: song.title || "No title", artist: song.artist || "", album: song.album || "" } : null;
+    try {
+      // The cover is given by the app's own address. A system that can't fetch that shows no picture.
+      const artwork = song && song.cover ? [{ src: `${mediaBase}/cover/${encodeURIComponent(song.cover)}/400`, sizes: "400x400" }] : [];
+      system.metadata = about ? new MediaMetadata({ ...about, artwork }) : null;
+    } catch (unused) {
+      try {
+        system.metadata = about ? new MediaMetadata(about) : null;
+      } catch (still) {
+        note(`keys: the system could not be told what is playing. ${still}`);
+      }
+    }
+  }
+  system.playbackState = song ? (going ? "playing" : "paused") : "none";
 }
 
 // How long the song is: what the player says once it knows, and until then what Navidrome said.
@@ -288,6 +342,10 @@ function drawTime() {
   const at = held ? Number(seek.value) : player.currentTime || 0;
   seek.max = String(Math.floor(length));
   seek.disabled = !loaded || length === 0;
+  if (seek.disabled) {
+    // A slider that can't be moved is not being held.
+    held = false;
+  }
   if (!held) {
     seek.value = String(Math.floor(at));
   }
@@ -299,6 +357,7 @@ function drawTime() {
 function emptyPlayer() {
   clearTimeout(waiting);
   pending = false;
+  wanted = false;
   play = 0;
   loaded = "";
   coverPath = "";
@@ -315,6 +374,9 @@ const SETTLE = 300;
 // The wait for a song that is to be put in the player, and whether one is waiting.
 let waiting = 0;
 let pending = false;
+// True from the moment the sound is asked to go until it is asked to stop. A song that was asked to play and
+// has not started yet starts only while this still stands.
+let wanted = false;
 // When a song was last asked to play.
 let lastAsked = -Infinity;
 
@@ -333,6 +395,8 @@ function playSong(song) {
     return;
   }
   pending = true;
+  // The song before this one is not to start, also when it was still on its way.
+  wanted = false;
   player.pause();
   waiting = setTimeout(() => {
     pending = false;
@@ -391,17 +455,30 @@ let plays = 0;
 let heard = 0;
 let heardFrom = 0;
 let heardTold = 0;
+// The clock on the wall at the last look, and how long this play's song is.
+let heardAt = 0;
+let heardLength = 0;
 // True once this play has counted as a listen.
 let counted = false;
 
 async function startListen(song) {
+  // The last word on the play before this one, a skipped song too. It is sent first and waited for, so that
+  // the Rust side hears of the old play before the new one takes its place.
+  const before = tellHeard();
   play = 0;
   heard = 0;
   heardFrom = 0;
   heardTold = 0;
+  heardAt = performance.now();
+  heardLength = song.seconds || 0;
   counted = false;
   plays += 1;
   const mine = plays;
+  await before;
+  if (mine !== plays) {
+    // Another song has started since. This one was passed over, and Navidrome is not told of it.
+    return;
+  }
   try {
     const answer = await tauri.core.invoke("playing", { id: song.id });
     if (mine !== plays) {
@@ -422,7 +499,7 @@ async function tellHeard() {
     return;
   }
   const mine = play;
-  const length = songLength();
+  const length = heardLength;
   try {
     const now = await tauri.core.invoke("heard", { play: mine, seconds: heard, length: length > 0 ? length : null });
     if (now && mine === play) {
@@ -434,12 +511,20 @@ async function tellHeard() {
   }
 }
 
-// Called as the song moves. A step of more than two seconds is a jump, not listening.
+// Called as the song moves. What was heard since the last look is how far the song moved, and never more
+// than the time that passed on the wall: a jump forward moves the song far in no time, and is not listening.
+// A window that is hidden is looked at less often, and then both are long.
 function countHeard() {
-  const step = player.currentTime - heardFrom;
+  const now = performance.now();
+  const moved = player.currentTime - heardFrom;
+  const passed = (now - heardAt) / 1000;
   heardFrom = player.currentTime;
-  if (!player.paused && !player.seeking && step > 0 && step < 2) {
-    heard += step;
+  heardAt = now;
+  if (!player.paused && !player.seeking && moved > 0) {
+    heard += Math.min(moved, passed);
+  }
+  if (Number.isFinite(player.duration) && player.duration > 0) {
+    heardLength = player.duration;
   }
   if (heard - heardTold >= 10) {
     tellHeard();
@@ -454,17 +539,23 @@ function countHeard() {
 // there, the player is asked once more when enough of the song has arrived, unless the person has paused.
 function startPlaying() {
   const address = player.src;
+  wanted = true;
   player.play().catch((why) => {
     if (!why || why.name !== "AbortError") {
       note(`sound: could not start, ${why}`);
-      said("bar-said", `The song could not start: ${why}`, true);
+      // A song that failed to load says why itself, and more fully.
+      if (!player.error) {
+        said("bar-said", `The song could not start: ${why}`, true);
+      }
+      return;
+    }
+    // The same answer comes when the sound was stopped before it had started. Then it is to stay stopped.
+    if (!wanted || player.src !== address) {
       return;
     }
     note("sound: changing songs, it starts when enough has arrived");
-    let paused = false;
-    player.addEventListener("pause", () => { paused = true; }, { once: true });
     player.addEventListener("canplay", () => {
-      if (player.src === address && player.paused && !paused) {
+      if (player.src === address && player.paused && wanted) {
         player.play().catch((again) => note(`sound: could not start, ${again}`));
       }
     }, { once: true });
@@ -489,11 +580,50 @@ function pressPlay() {
   } else if (loaded !== song.id || player.error) {
     loaded = "";
     playSong(song);
-  } else if (player.paused || player.ended) {
+  } else if (player.ended) {
+    // The queue ran out and the last song is played again. That is a play of its own.
+    loadSong(song);
+  } else if (player.paused) {
     startPlaying();
   } else {
+    wanted = false;
     player.pause();
   }
+}
+
+// Makes the sound go, or stop, whichever way the Play key stands now.
+function setPlaying(want) {
+  if (want !== isGoing()) {
+    pressPlay();
+  }
+}
+
+function pressNext() {
+  if (queue.songs.length) {
+    change(tauri.core.invoke("queue_next"));
+  }
+}
+
+// Previous starts the same song again once it is a few seconds in. The Rust side decides, from the time.
+function pressPrevious() {
+  if (current()) {
+    change(tauri.core.invoke("queue_previous", { played: player.currentTime || 0 }));
+  }
+}
+
+// Moves so many seconds on or back in the song.
+function seekBy(seconds) {
+  const length = songLength();
+  if (loaded && length > 0) {
+    player.currentTime = Math.min(Math.max(0, (player.currentTime || 0) + seconds), length);
+  }
+}
+
+// Sets how loud, from 0 to 100.
+function setVolume(percent) {
+  const loud = Math.min(Math.max(0, Math.round(percent)), 100);
+  byId("volume").value = String(loud);
+  player.volume = loud / 100;
 }
 
 // Repeat goes round: off, all, one.
@@ -600,9 +730,8 @@ byId("show-password").addEventListener("click", showPassword);
 byId("retry").addEventListener("click", start);
 byId("sign-out").addEventListener("click", signOut);
 byId("play").addEventListener("click", pressPlay);
-byId("next").addEventListener("click", () => change(tauri.core.invoke("queue_next")));
-// Previous starts the same song again once it is a few seconds in. The Rust side decides, from the time.
-byId("previous").addEventListener("click", () => change(tauri.core.invoke("queue_previous", { played: player.currentTime || 0 })));
+byId("next").addEventListener("click", pressNext);
+byId("previous").addEventListener("click", pressPrevious);
 byId("repeat").addEventListener("click", pressRepeat);
 // The song's title and album go to its album in the library, the artist to the artist.
 function toAlbum() {
@@ -639,9 +768,116 @@ function letGo() {
 for (const happening of ["change", "pointerup", "keyup", "blur"]) {
   seek.addEventListener(happening, letGo);
 }
-byId("volume").addEventListener("input", () => {
-  player.volume = Number(byId("volume").value) / 100;
+byId("volume").addEventListener("input", () => setVolume(Number(byId("volume").value)));
+
+// ---- Keys
+//
+// The keys most music players share. Space plays or pauses. Command (or Ctrl) with Right or Left is the next
+// or the previous song, and with Up or Down it is louder or quieter. Shift with Right or Left moves 5 seconds.
+// Command (or Ctrl) with F, or a slash, goes to the search box, and Esc leaves it. Command (or Ctrl) with [,
+// or Alt with Left, goes back. None of them fires while something is being typed, but the two for search.
+
+// True when keys pressed there are text being typed.
+function isTyping(target) {
+  if (!target || !target.tagName) {
+    return false;
+  }
+  if (target.tagName === "TEXTAREA" || target.isContentEditable) {
+    return true;
+  }
+  return target.tagName === "INPUT" && target.type !== "range" && target.type !== "button" && target.type !== "checkbox";
+}
+
+document.addEventListener("keydown", (event) => {
+  // Before anyone is signed in there is nothing to steer.
+  if (byId("bar").hidden) {
+    return;
+  }
+  const typing = isTyping(event.target);
+  const command = event.metaKey || event.ctrlKey;
+  const key = event.key;
+  if (key === "Escape" && typing) {
+    event.target.blur();
+    return;
+  }
+  if (command && !event.altKey && !event.shiftKey && key.toLowerCase() === "f") {
+    event.preventDefault();
+    byId("search").focus();
+    byId("search").select();
+    return;
+  }
+  if (typing) {
+    return;
+  }
+  // What the key does, or nothing. Keys held down repeat only where that helps: louder, quieter, on, back.
+  let does = null;
+  let repeats = false;
+  if (!command && !event.altKey && !event.shiftKey) {
+    if (event.code === "Space") {
+      does = pressPlay;
+    } else if (key === "/") {
+      does = () => byId("search").focus();
+    }
+  } else if (command && !event.altKey && !event.shiftKey) {
+    if (key === "ArrowRight") {
+      does = pressNext;
+    } else if (key === "ArrowLeft") {
+      does = pressPrevious;
+    } else if (key === "ArrowUp") {
+      does = () => setVolume(Number(byId("volume").value) + 5);
+      repeats = true;
+    } else if (key === "ArrowDown") {
+      does = () => setVolume(Number(byId("volume").value) - 5);
+      repeats = true;
+    } else if (key === "[") {
+      does = back;
+    }
+  } else if (event.shiftKey && !command && !event.altKey) {
+    if (key === "ArrowRight") {
+      does = () => seekBy(5);
+      repeats = true;
+    } else if (key === "ArrowLeft") {
+      does = () => seekBy(-5);
+      repeats = true;
+    }
+  } else if (event.altKey && !command && !event.shiftKey && key === "ArrowLeft") {
+    does = back;
+  }
+  if (!does) {
+    return;
+  }
+  event.preventDefault();
+  // Space on a key that has the keyboard's attention would press that key too. It lets go of it first.
+  if (event.code === "Space" && event.target.tagName === "BUTTON") {
+    event.target.blur();
+  }
+  if (!event.repeat || repeats) {
+    does();
+  }
 });
+
+// The keyboard's own play, next and previous keys, and the system's media controls.
+if (system) {
+  const asked = {
+    play: () => setPlaying(true),
+    pause: () => setPlaying(false),
+    stop: () => setPlaying(false),
+    nexttrack: pressNext,
+    previoustrack: pressPrevious,
+    seekto: (to) => {
+      if (loaded && Number.isFinite(to.seekTime)) {
+        player.currentTime = to.seekTime;
+      }
+    },
+  };
+  for (const [what, doIt] of Object.entries(asked)) {
+    try {
+      system.setActionHandler(what, doIt);
+    } catch (unused) {
+      // A web view that does not know one of these still takes the others.
+    }
+  }
+}
 drawBar();
 drawTime();
 // The page is started at the end of library.js, once both scripts have been read.

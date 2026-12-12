@@ -25,7 +25,8 @@ In order.
    - **Step 6 on the Mac, Dec 12:** Joey: "Spamming buttons breaks and causes freezing". Which buttons is not known. The likely cause is fixed: every song skipped over was still asked of Navidrome. Waiting for the next run.
    - **Added Dec 12 (Joey asked):** the song, artist and album in the player bar go to them in the library.
    - **Asked for Dec 12, on the feature sheet in `docs/PLAN.md`:** smart mixing with AudioMuse, autoplay, AirPlay and hand-over between devices.
-   - **Next:** step 7, the plain look tidied, and what worked written into `docs/PLAN.md`.
+   - **Step 7, the plain look tidied:** written Dec 12. A line along the top, the library, the queue at the right, the player bar centred with a slider that grows with the window. Keyboard shortcuts and media keys. What Phase 1 showed is in `docs/PLAN.md`. Not yet run on the Mac: `docs/MAC-APP.md`, step 7.
+   - **Next:** Joey runs steps 6 and 7 on the Mac. When they work, Phase 1 is done: the first beta. Then Phase 0 on the Scarlett has to pass before Phase 2.
 4. **Phase 2: the engine in the app.** Rust engine replaces web playback; bit-perfect, gapless, the FormatReadout. Release types (EP, album, mixtape, single) on artist pages.
 5. Phases 3 to 6: see `docs/PLAN.md`.
 

@@ -15,6 +15,8 @@ const trail = [];
 let here = null;
 // Counts what has been asked for, so an answer that comes late, for something left behind, is dropped.
 let asked = 0;
+// True when what `here` names is drawn and on show. False while it is being asked for, and after it failed.
+let shown = false;
 // True once a failed cover has been looked into for what is on show. One is enough to say why.
 let coverTold = false;
 // The search box, and the wait that starts a search a moment after the last key.
@@ -101,6 +103,8 @@ async function addToQueue(songs, next) {
 // can be reached and pressed from the keyboard.
 function songRow(song, number, who, play) {
   const row = el("div", "track");
+  // The id lets the player mark this row while the song plays.
+  row.dataset.song = song.id;
   row.addEventListener("click", play);
   const title = el("button", "track-title", song.title || "No title");
   title.type = "button";
@@ -289,10 +293,12 @@ async function go(place, keep = true) {
   if (place.kind !== "search") {
     searchBox.value = "";
   }
-  if (keep && here) {
+  // Only what was drawn is kept for Back. A place that was still being asked for, or that failed, is not.
+  if (keep && here && shown) {
     trail.push({ place: here, nodes: [...view.childNodes], title: byId("where").textContent, scroll: document.scrollingElement.scrollTop });
   }
   here = place;
+  shown = false;
   asked += 1;
   const mine = asked;
   coverTold = false;
@@ -310,6 +316,10 @@ async function go(place, keep = true) {
     byId("where").textContent = made.title;
     view.replaceChildren(...made.nodes);
     said("library-said", made.empty, false);
+    shown = true;
+    // What is new starts at its top.
+    document.scrollingElement.scrollTop = 0;
+    markPlaying();
   } catch (why) {
     if (mine === asked) {
       // What was left on show is not what was asked for now.
@@ -322,7 +332,7 @@ async function go(place, keep = true) {
 
 // Called by the player bar. Goes to an artist or an album, unless that is what is on show already.
 function goTo(place) {
-  if (here && here.kind === place.kind && here.id === place.id) {
+  if (here && shown && here.kind === place.kind && here.id === place.id) {
     return;
   }
   go(place);
@@ -336,6 +346,7 @@ function back() {
   }
   clearTimeout(typing);
   here = was.place;
+  shown = true;
   searchBox.value = here.kind === "search" ? here.words : "";
   asked += 1;
   coverTold = false;
@@ -343,6 +354,7 @@ function back() {
   byId("where").textContent = was.title;
   view.replaceChildren(...was.nodes);
   said("library-said", "", false);
+  markPlaying();
   document.scrollingElement.scrollTop = was.scroll;
 }
 
@@ -382,6 +394,7 @@ function openLibrary() {
 
 // Called on signing out: nothing of the library stays on the page.
 function closeLibrary() {
+  shown = false;
   clearTimeout(typing);
   searchBox.value = "";
   asked += 1;
