@@ -1,4 +1,4 @@
-//! What the app's pages are told about the library: artists, albums, an album's songs.
+//! What the app's pages are told about the library: artists, albums, an album's songs, what a search finds.
 //!
 //! Each function asks Navidrome and hands back JSON for a page to draw, with only what a page needs. No
 //! address is in it and nothing that could sign anyone in: a page makes its `media:` addresses from the ids.
@@ -12,10 +12,16 @@ use serde_json::json;
 pub use serde_json::Value as Json;
 
 use crate::account::sentence;
-use crate::subsonic::{Album, AlbumOrder, Server, Song, SubsonicError};
+use crate::subsonic::{Album, AlbumOrder, Artist, Server, Song, SubsonicError};
 
 /// How many albums a list of albums is asked for at a time.
 pub const PAGE: usize = 60;
+/// The most a search shows of each kind.
+pub const FOUND_ARTISTS: usize = 12;
+pub const FOUND_ALBUMS: usize = 24;
+pub const FOUND_SONGS: usize = 50;
+/// The most characters a search may be.
+pub const LONGEST_SEARCH: usize = 100;
 
 /// Why a call failed, in words for the screen.
 fn in_words(why: SubsonicError) -> String {
@@ -27,6 +33,10 @@ fn in_words(why: SubsonicError) -> String {
             .to_string(),
         other => sentence(&other.to_string()),
     }
+}
+
+fn an_artist(artist: &Artist) -> Json {
+    json!({"id": artist.id, "name": artist.name, "albums": artist.album_count})
 }
 
 fn an_album(album: &Album) -> Json {
@@ -69,7 +79,7 @@ pub fn artists(server: &Server) -> Result<Json, String> {
     Ok(letters
         .iter()
         .map(|letter| {
-            let artists: Vec<Json> = letter.artists.iter().map(|artist| json!({"id": artist.id, "name": artist.name, "albums": artist.album_count})).collect();
+            let artists: Vec<Json> = letter.artists.iter().map(an_artist).collect();
             json!({"letter": letter.name, "artists": artists})
         })
         .collect())
@@ -108,4 +118,31 @@ pub fn album(server: &Server, id: &str) -> Result<Json, String> {
     page["discs"] = json!(discs.len().max(1));
     page["tracks"] = songs.iter().map(a_song).collect();
     Ok(page)
+}
+
+/// What a search for `words` finds: `{words, artists: [{id, name, albums}], albums: [album], songs: [song],
+/// more: {artists, albums, songs}}`. `words` is what was searched for, tidied: no space at either end and one
+/// space between words. Each list is cut at what a search shows (`FOUND_ARTISTS` and so on), and `more` says
+/// which lists were cut. With no words, Navidrome is not asked and nothing is found.
+pub fn search(server: &Server, words: &str) -> Result<Json, String> {
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    if words.is_empty() {
+        return Ok(json!({"words": "", "artists": [], "albums": [], "songs": [], "more": {"artists": false, "albums": false, "songs": false}}));
+    }
+    if words.chars().count() > LONGEST_SEARCH {
+        return Err(format!("That is too long to search for. Use {LONGEST_SEARCH} characters or fewer."));
+    }
+    // One more of each is asked for than is shown. When it comes, there is more than is shown.
+    let mut found = server.search(&words, FOUND_ARTISTS + 1, FOUND_ALBUMS + 1, FOUND_SONGS + 1).map_err(in_words)?;
+    let more = json!({"artists": found.artists.len() > FOUND_ARTISTS, "albums": found.albums.len() > FOUND_ALBUMS, "songs": found.songs.len() > FOUND_SONGS});
+    found.artists.truncate(FOUND_ARTISTS);
+    found.albums.truncate(FOUND_ALBUMS);
+    found.songs.truncate(FOUND_SONGS);
+    Ok(json!({
+        "words": words,
+        "artists": found.artists.iter().map(an_artist).collect::<Vec<_>>(),
+        "albums": found.albums.iter().map(an_album).collect::<Vec<_>>(),
+        "songs": found.songs.iter().map(a_song).collect::<Vec<_>>(),
+        "more": more,
+    }))
 }

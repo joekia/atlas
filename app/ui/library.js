@@ -1,4 +1,4 @@
-// The library: artists, albums, an album's songs.
+// The library: artists, albums, an album's songs, and what a search finds.
 //
 // Everything shown here is asked of the Rust side, which asks Navidrome. The page gets names and ids. It
 // makes a cover's address from an id (media://...), and the Rust side answers that too.
@@ -10,12 +10,16 @@
 const view = byId("view");
 // Where Back goes: what was on show before, each as it was drawn.
 const trail = [];
-// What is on show: { kind: "artists" }, { kind: "artist", id }, { kind: "albums", order } or { kind: "album", id }.
+// What is on show: { kind: "artists" }, { kind: "artist", id }, { kind: "albums", order }, { kind: "album", id }
+// or { kind: "search", words }.
 let here = null;
 // Counts what has been asked for, so an answer that comes late, for something left behind, is dropped.
 let asked = 0;
 // True once a failed cover has been looked into for what is on show. One is enough to say why.
 let coverTold = false;
+// The search box, and the wait that starts a search a moment after the last key.
+const searchBox = byId("search");
+let typing = 0;
 
 // Makes an element with a class and, if given, text.
 function el(tag, className, text) {
@@ -82,6 +86,27 @@ function albumCard(album, withArtist) {
   const under = [withArtist ? album.artist : "", album.year].filter(Boolean).join(" · ");
   card.append(coverImage(album.cover), el("span", "card-title", album.name || "No name"), el("span", "small", under));
   return card;
+}
+
+// One song in a list: its number (or none), title, who, what kind of file, how long. Pressing it plays it.
+function songRow(song, number, who) {
+  const row = press("track", () => {
+    showSong(song, true);
+    said("library-said", `Playing "${song.title}" in the test player.`, false);
+  });
+  row.append(
+    el("span", "ma-data track-number", number),
+    el("span", "track-title", song.title || "No title"),
+    el("span", "small track-artist", who),
+    el("span", "ma-data", song.readout),
+    el("span", "ma-data track-time", song.seconds ? clock(song.seconds) : ""),
+  );
+  return row;
+}
+
+// The line above one kind of thing a search found: "Albums · 24, the first ones. More words find fewer."
+function foundLabel(kind, count, more) {
+  return el("p", "ma-label", more ? `${kind} · the first ${count}. More words find fewer.` : `${kind} · ${count}`);
 }
 
 // How each kind of thing is asked for and drawn. Each hands back a title for the top line, what to put on
@@ -184,25 +209,50 @@ const places = {
       }
       // A song with no cover or album of its own takes the album's.
       const song = { ...track, cover: track.cover || album.cover, album: track.album || album.name };
-      const row = press("track", () => {
-        showSong(song, true);
-        said("library-said", `Playing "${song.title}" in the test player.`, false);
-      });
-      row.append(
-        el("span", "ma-data track-number", track.track),
-        el("span", "track-title", track.title || "No title"),
-        el("span", "small track-artist", track.artist && track.artist !== album.artist ? track.artist : ""),
-        el("span", "ma-data", track.readout),
-        el("span", "ma-data track-time", track.seconds ? clock(track.seconds) : ""),
-      );
-      rows.append(row);
+      rows.append(songRow(song, track.track, track.artist && track.artist !== album.artist ? track.artist : ""));
     }
     return { title: "Album", nodes: [head, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album." };
+  },
+
+  async search(place) {
+    const found = await tauri.core.invoke("search", { words: place.words });
+    const nodes = [];
+    if (found.artists.length) {
+      const names = el("div", "names");
+      for (const artist of found.artists) {
+        const row = press("name", () => go({ kind: "artist", id: artist.id }));
+        row.append(el("span", "name-text", artist.name || "No name"), el("span", "ma-data", artist.albums));
+        names.append(row);
+      }
+      nodes.push(foundLabel("Artists", found.artists.length, found.more.artists), names);
+    }
+    if (found.albums.length) {
+      const grid = el("div", "grid");
+      for (const album of found.albums) {
+        grid.append(albumCard(album, true));
+      }
+      nodes.push(foundLabel("Albums", found.albums.length, found.more.albums), grid);
+    }
+    if (found.songs.length) {
+      const rows = el("div", "tracks");
+      for (const song of found.songs) {
+        rows.append(songRow(song, "", [song.artist, song.album].filter(Boolean).join(" · ")));
+      }
+      nodes.push(foundLabel("Songs", found.songs.length, found.more.songs), rows);
+    }
+    const empty = found.words ? `Navidrome found nothing for "${found.words}".` : "Type something to search for.";
+    return { title: found.words ? `Search · ${found.words}` : "Search", nodes, empty: nodes.length ? "" : empty };
   },
 };
 
 // Goes somewhere. With `keep`, what is on show now is kept for Back.
 async function go(place, keep = true) {
+  clearTimeout(typing);
+  // One search after another: what the last one found stays on show until this one answers.
+  const another = place.kind === "search" && !keep && here && here.kind === "search";
+  if (place.kind !== "search") {
+    searchBox.value = "";
+  }
   if (keep && here) {
     trail.push({ place: here, nodes: [...view.childNodes], title: byId("where").textContent, scroll: document.scrollingElement.scrollTop });
   }
@@ -211,8 +261,10 @@ async function go(place, keep = true) {
   const mine = asked;
   coverTold = false;
   byId("back").disabled = trail.length === 0;
-  byId("where").textContent = "";
-  view.replaceChildren();
+  if (!another) {
+    byId("where").textContent = "";
+    view.replaceChildren();
+  }
   said("library-said", "Asking Navidrome.", false);
   try {
     const made = await places[place.kind](place);
@@ -224,6 +276,9 @@ async function go(place, keep = true) {
     said("library-said", made.empty, false);
   } catch (why) {
     if (mine === asked) {
+      // What an earlier search found is not what was asked for now.
+      byId("where").textContent = "";
+      view.replaceChildren();
       said("library-said", String(why), true);
     }
   }
@@ -235,7 +290,9 @@ function back() {
   if (!was) {
     return;
   }
+  clearTimeout(typing);
   here = was.place;
+  searchBox.value = here.kind === "search" ? here.words : "";
   asked += 1;
   coverTold = false;
   byId("back").disabled = trail.length === 0;
@@ -243,6 +300,19 @@ function back() {
   view.replaceChildren(...was.nodes);
   said("library-said", "", false);
   document.scrollingElement.scrollTop = was.scroll;
+}
+
+// Searches for what is in the search box. The first search can be gone back from. One typed after another
+// takes its place, so Back does not walk through every letter typed. Typing does not ask again for the words
+// that are on show. Pressing Search does (`again`), which is how to try once more after a failure.
+function search(again) {
+  clearTimeout(typing);
+  const words = searchBox.value.trim();
+  const searching = Boolean(here) && here.kind === "search";
+  if (!words || (searching && here.words === words && !again)) {
+    return;
+  }
+  go({ kind: "search", words }, !searching);
 }
 
 // Called once someone is signed in: starts at the albums added last.
@@ -254,6 +324,8 @@ function openLibrary() {
 
 // Called on signing out: nothing of the library stays on the page.
 function closeLibrary() {
+  clearTimeout(typing);
+  searchBox.value = "";
   asked += 1;
   trail.length = 0;
   here = null;
@@ -266,6 +338,15 @@ function closeLibrary() {
 byId("back").addEventListener("click", back);
 byId("go-artists").addEventListener("click", () => go({ kind: "artists" }));
 byId("go-albums").addEventListener("click", () => go({ kind: "albums", order: "newest" }));
+byId("search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  search(true);
+});
+// Typing searches too, once no key has been pressed for a moment.
+searchBox.addEventListener("input", () => {
+  clearTimeout(typing);
+  typing = setTimeout(() => search(false), 400);
+});
 
 // Both scripts have been read. Start the page: ask who is signed in.
 start();

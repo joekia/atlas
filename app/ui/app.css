@@ -64,6 +64,9 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .name .ma-data { color: var(--ink-faint); }
 .name-text, .card-title, .track-title, .track-artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* What a search found: the line above each kind stands a little apart from the kind before it. */
+.view > .ma-label:not(:first-child) { margin-top: var(--space-4); }
+
 /* Albums: covers in a grid. */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-4); }
 .card { display: flex; flex-direction: column; gap: var(--space-1); }

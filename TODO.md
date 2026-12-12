@@ -17,8 +17,9 @@ In order.
    - **Step 2 on the Mac, Dec 11:** the sound works, with jumps. The cover did not load, cause not known. The screen now records why a cover fails. Waiting for the next run.
    - **Step 3, sign-in with the password in the keychain:** written Dec 11. The name is settled (`Atlas`) and the identifier stays `local.atlas.desktop`. Tested on the NAS with a pretend keychain. Ran on the Mac, Dec 11.
    - **Wrong tries, Dec 11:** Navidrome turns every sign-in away for up to 20 seconds after five wrong ones, and answers as if the password were wrong. The app now says so. Joey ran the fix: "everything works".
-   - **Step 4, browse (artists, albums, an album's songs):** written Dec 11. Ran on the Mac: it works, and on a line of 6.7 Mbit/s it was laggy (covers took the line from the song). Sound now goes first and covers are kept. Run again: a song starts in 0.3 s, then stops to wait about 24 s in, and one cover took 31 s. Cause not known. Both sides now keep time. Waiting for the next run: `docs/MAC-APP.md`, step 4.
-   - **Next:** step 5, search.
+   - **Step 4, browse (artists, albums, an album's songs):** written Dec 11. Ran on the Mac: it works, and on a line of 6.7 Mbit/s it was laggy (covers took the line from the song). Sound now goes first and covers are kept. Run again: a song starts in 0.3 s, then stops to wait about 24 s in, and one cover took 31 s. Cause not known. Both sides now keep time. Third run, Dec 12, with the Scarlett Solo as the output: "everything works fine". No record was pasted, so the stop is not explained. If it comes back: `docs/MAC-APP.md`, step 4.
+   - **Step 5, search:** written Dec 12. Artists, albums and songs from Navidrome's `search3`, as you type. Tested on the NAS. Not yet run on the Mac: `docs/MAC-APP.md`, step 5.
+   - **Next:** step 6, the queue and the player bar.
 4. **Phase 2: the engine in the app.** Rust engine replaces web playback; bit-perfect, gapless, the FormatReadout. Release types (EP, album, mixtape, single) on artist pages.
 5. Phases 3 to 6: see `docs/PLAN.md`.
 

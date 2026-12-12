@@ -22,6 +22,8 @@ const CLIENT_NAME: &str = "audio-probe";
 const MAX_ANSWER_BYTES: u64 = 32 * 1024 * 1024;
 /// The most albums Navidrome hands over in one call to its album list.
 pub const MAX_ALBUMS_AT_ONCE: usize = 500;
+/// The most of each kind a search is asked for in one call.
+pub const MAX_FOUND_AT_ONCE: usize = 500;
 /// The longest value a call may carry, such as a song id. Real ids are about 22 characters.
 const MAX_PARAM_BYTES: usize = 512;
 /// The most a picture may weigh: 32 MB. A cover is a few hundred thousand bytes.
@@ -128,6 +130,14 @@ pub struct Album {
     /// How long the whole album plays, in whole seconds.
     pub duration: Option<u64>,
     pub cover_art: Option<String>,
+}
+
+/// What a search found, each kind in the order Navidrome gives it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Found {
+    pub artists: Vec<Artist>,
+    pub albums: Vec<Album>,
+    pub songs: Vec<Song>,
 }
 
 /// The order a list of albums comes in.
@@ -321,6 +331,21 @@ impl Server {
         Ok(answer.get("albumList2").map(|albums| list(albums, "album").iter().filter_map(an_album).collect()).unwrap_or_default())
     }
 
+    /// Searches the library for `words`: at most `artists` artists, `albums` albums and `songs` songs (500 of
+    /// each at most). Navidrome takes no words at all to mean everything, so ask with some.
+    pub fn search(&self, words: &str, artists: usize, albums: usize, songs: usize) -> Result<Found, SubsonicError> {
+        let count = |most: usize| most.min(MAX_FOUND_AT_ONCE).to_string();
+        let (artists, albums, songs) = (count(artists), count(albums), count(songs));
+        let answer = self.call_json("search3", &[("query", words), ("artistCount", &artists), ("albumCount", &albums), ("songCount", &songs)])?;
+        // Navidrome always sends this, empty when nothing was found. Each list inside is left out when empty.
+        let found = answer.get("searchResult3").ok_or_else(|| SubsonicError::BadAnswer("no search result in it".into()))?;
+        Ok(Found {
+            artists: list(found, "artist").iter().filter_map(an_artist).collect(),
+            albums: list(found, "album").iter().filter_map(an_album).collect(),
+            songs: list(found, "song").iter().filter_map(|song| a_song(song, None)).collect(),
+        })
+    }
+
     /// One album, and its songs in the order Navidrome gives them: by disc, then by number.
     pub fn album(&self, id: &str) -> Result<(Album, Vec<Song>), SubsonicError> {
         let answer = self.call_json("getAlbum", &[("id", id)])?;
@@ -401,7 +426,7 @@ impl Server {
     fn call(&self, method: &str, params: &[(&str, &str)], part: Option<(u64, u64)>) -> Result<ureq::http::Response<ureq::Body>, SubsonicError> {
         // An address can only be so long, and ureq stops the whole program when one is longer.
         if params.iter().any(|(_, value)| value.len() > MAX_PARAM_BYTES) {
-            return Err(SubsonicError::Setup("that id is far too long to be a real one".into()));
+            return Err(SubsonicError::Setup("that is far too long to send to Navidrome".into()));
         }
         let salt = new_salt()?;
         let mut request = self

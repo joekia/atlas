@@ -137,6 +137,31 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Run it again.** Press a song and let it play for a minute, or until it stops to wait and for ten seconds more. Then paste two things: the `WHAT HAPPENED` box, and the lines in the Terminal window from the moment you pressed the song (they start with a number of seconds and ` s`).
 
-**Not built yet:** a queue (a song plays alone and stops at its end), search, and the player bar. The test player stands in until then.
+**Third run, Dec 12, with the Scarlett Solo as the output. Joey: "everything works fine".** He pasted no record. So what made the song stop to wait in the second run is still not known, and neither is what was different this time (the output, the line, the song). The timing lines stay in. **If a song stops to wait again,** paste the two things above.
+
+This is the app playing through the web view. It is not the bit-perfect test: that one is `docs/MAC-TEST.md`, with `audio-probe`, and it is still to do on the Scarlett.
+
+## Step 5: search (Dec 12)
+
+The library has a search box, under `[ BACK ] [ ARTISTS ] [ ALBUMS ]`.
+
+```bash
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**Try each of these:**
+
+1. **Type an artist's name and stop.** A moment after the last key, what Navidrome found shows: artists, then albums, then songs. `[ SEARCH ]` or the Return key does the same at once.
+2. **Press an artist that was found.** You should see the artist's albums. `[ BACK ]` should put the search back, with your words in the box again.
+3. **Press an album that was found,** then `[ BACK ]`.
+4. **Press a song that was found.** It should play in the test player.
+5. **Type one letter, such as `a`.** A list that has more than it shows says so: `ALBUMS · THE FIRST 24. MORE WORDS FIND FEWER.` It shows 12 artists, 24 albums and 50 songs at most.
+6. **Type something that is not in the library, such as `zzzzqq`.** It should say `Navidrome found nothing for "zzzzqq".`, in the usual colour and not in red.
+7. **Type a name with other letters or marks in it** (an accent, `&`, a name not in Latin letters), if the library has one.
+8. **Search for a few things one after another, then press `[ BACK ]`.** It should go to where you were before the first search, not through each thing you typed.
+
+**Tell Claude:** which of the eight worked, the words of any message in red, and whether typing feels quick or slow.
+
+**Not built yet:** a queue (a song plays alone and stops at its end) and the player bar. The test player stands in until then.
 
 **Known to be a placeholder:** the icon in the Dock (a plain square).

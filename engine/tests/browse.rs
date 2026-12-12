@@ -5,8 +5,8 @@
 
 mod common;
 
-use audio_probe::browse::{self, PAGE};
-use audio_probe::subsonic::{AlbumOrder, Server, SubsonicError};
+use audio_probe::browse::{self, FOUND_ALBUMS, FOUND_ARTISTS, FOUND_SONGS, LONGEST_SEARCH, PAGE};
+use audio_probe::subsonic::{AlbumOrder, Found, Server, SubsonicError};
 use common::*;
 use serde_json::{Value, json};
 
@@ -34,6 +34,19 @@ const ALBUM: &str = r#""album":{"id":"al-portal","name":"Portal","artist":"Balu 
   {"title":"A song with no id"},
   {"id":"s-3","title":"A Bonus","artist":"Balu Brigada","track":1,"discNumber":2,"duration":170,"suffix":"mp3","bitDepth":0,"samplingRate":44100}]}"#;
 
+const FOUND: &str = r#""searchResult3":{
+  "artist":[{"id":"ar-balu","name":"Balu Brigada","albumCount":2,"coverArt":"ar-ar-balu_0"},{"name":"Nobody, with no id"}],
+  "album":[{"id":"al-portal","name":"Portal","artist":"Balu Brigada","artistId":"ar-balu","coverArt":"al-al-portal_66f1","songCount":12,"duration":2467,"year":2025},{"name":"An album with no id"}],
+  "song":[
+    {"id":"s-1","title":"Designer","artist":"Balu Brigada","album":"Portal","albumId":"al-portal","artistId":"ar-balu","track":1,"discNumber":1,"duration":190,"suffix":"flac","bitDepth":24,"samplingRate":44100,"coverArt":"mf-s-1_66f1"},
+    {"title":"A song with no id"}]}"#;
+
+/// As many as were asked for, up to `have`, of things shaped `{"id":"<kind>-<n>", <name>:"<kind> <n>"}`.
+fn some(call: &Call, count: &str, have: usize, kind: &str, name: &str) -> String {
+    let asked: usize = call.param(count).unwrap().parse().unwrap();
+    (0..have.min(asked)).map(|n| format!(r#"{{"id":"{kind}-{n}","{name}":"{kind} {n}"}}"#)).collect::<Vec<_>>().join(",")
+}
+
 fn sign_in(navidrome: &FakeNavidrome) -> Server {
     Server::new(&navidrome.base, USER, PASSWORD).unwrap()
 }
@@ -50,6 +63,26 @@ fn library() -> FakeNavidrome {
             let albums: Vec<String> = (offset..130.min(offset + size)).map(|n| format!(r#"{{"id":"al-{n}","name":"Album {n}","artist":"Artist {n}","artistId":"ar-{n}","year":{},"songCount":10,"duration":2400,"coverArt":"al-al-{n}_0"}}"#, 1990 + n % 30)).collect();
             if albums.is_empty() { Reply::ok(r#""albumList2":{}"#) } else { Reply::ok(&format!(r#""albumList2":{{"album":[{}]}}"#, albums.join(","))) }
         }
+        "/rest/search3" => match call.param("query") {
+            Some("balu") => Reply::ok(FOUND),
+            // A library with exactly as many artists as a search shows, one album more than it shows, and
+            // far more songs.
+            Some("many") => Reply::ok(&format!(
+                r#""searchResult3":{{"artist":[{}],"album":[{}],"song":[{}]}}"#,
+                some(call, "artistCount", FOUND_ARTISTS, "artist", "name"),
+                some(call, "albumCount", FOUND_ALBUMS + 1, "album", "name"),
+                some(call, "songCount", 4000, "song", "title")
+            )),
+            // The other way round: more artists than a search shows, and exactly as many albums and songs.
+            Some("crowd") => Reply::ok(&format!(
+                r#""searchResult3":{{"artist":[{}],"album":[{}],"song":[{}]}}"#,
+                some(call, "artistCount", FOUND_ARTISTS + 5, "artist", "name"),
+                some(call, "albumCount", FOUND_ALBUMS, "album", "name"),
+                some(call, "songCount", FOUND_SONGS, "song", "title")
+            )),
+            // Nothing found: Navidrome sends the result with no lists in it.
+            _ => Reply::ok(r#""searchResult3":{}"#),
+        },
         _ => Reply::refused(70, "not found"),
     })
 }
@@ -196,12 +229,13 @@ fn a_failure_is_a_sentence_for_the_screen() {
     // not name the audio test's settings.
     let refusing = FakeNavidrome::start(|_| Reply::refused(40, "Wrong username or password"));
     let server = sign_in(&refusing);
-    let calls: [(&str, Result<Value, String>); 5] = [
+    let calls: [(&str, Result<Value, String>); 6] = [
         ("artists", browse::artists(&server)),
         ("artist", browse::artist(&server, "a")),
         ("albums", browse::albums(&server, "name", 0)),
         ("album", browse::album(&server, "a")),
         ("song", browse::song(&server, "a")),
+        ("search", browse::search(&server, "a")),
     ];
     for (what, said) in calls {
         let said = said.unwrap_err();
@@ -211,6 +245,7 @@ fn a_failure_is_a_sentence_for_the_screen() {
 
     let broken = FakeNavidrome::start(|_| Reply::page(502, "text/html", b"Bad Gateway"));
     assert_eq!(browse::artists(&sign_in(&broken)).unwrap_err(), "Navidrome's address answered with HTTP 502.");
+    assert_eq!(browse::search(&sign_in(&broken), "a").unwrap_err(), "Navidrome's address answered with HTTP 502.");
 }
 
 #[test]
@@ -221,6 +256,8 @@ fn an_answer_with_the_wrong_thing_in_it_is_said_and_not_shown_as_empty() {
     assert_eq!(server.artist("a").unwrap_err(), SubsonicError::BadAnswer("no artist in it".into()));
     assert_eq!(server.album("a").unwrap_err(), SubsonicError::BadAnswer("no album in it".into()));
     assert_eq!(browse::album(&server, "a").unwrap_err(), "Navidrome's answer wasn't what was expected: no album in it.");
+    assert_eq!(server.search("a", 1, 1, 1).unwrap_err(), SubsonicError::BadAnswer("no search result in it".into()));
+    assert_eq!(browse::search(&server, "a").unwrap_err(), "Navidrome's answer wasn't what was expected: no search result in it.");
     // An artist or an album that names no id can't be asked about again, so it is not handed on.
     let nameless = FakeNavidrome::start(|call| if call.path == "/rest/getArtist" { Reply::ok(r#""artist":{"name":"Nobody"}"#) } else { Reply::ok(r#""album":{"name":"Nothing"}"#) });
     let server = sign_in(&nameless);
@@ -230,12 +267,120 @@ fn an_answer_with_the_wrong_thing_in_it_is_said_and_not_shown_as_empty() {
     let odd = FakeNavidrome::start(|call| match call.path.as_str() {
         "/rest/getArtists" => Reply::ok(r#""artists":{"index":"none"}"#),
         "/rest/getAlbumList2" => Reply::ok(r#""albumList2":{"album":{"id":"one"}}"#),
+        "/rest/search3" => Reply::ok(r#""searchResult3":{"artist":"none","album":{"id":"one"},"song":7}"#),
         _ => Reply::ok(r#""album":{"id":"a","name":"A","song":7}"#),
     });
     let server = sign_in(&odd);
     assert!(server.artists().unwrap().is_empty());
     assert!(server.albums(AlbumOrder::Newest, 10, 0).unwrap().is_empty());
     assert!(server.album("a").unwrap().1.is_empty());
+    assert_eq!(server.search("a", 5, 5, 5).unwrap(), Found::default());
+}
+
+#[test]
+fn a_search_finds_artists_albums_and_songs() {
+    let navidrome = library();
+    let server = sign_in(&navidrome);
+    let found = server.search("balu", 3, 4, 5).unwrap();
+    assert_eq!((found.artists.len(), found.albums.len(), found.songs.len()), (1, 1, 1), "whatever has no id is left out");
+    assert_eq!((found.artists[0].name.as_str(), found.albums[0].name.as_str(), found.songs[0].title.as_str()), ("Balu Brigada", "Portal", "Designer"));
+    let call = navidrome.calls().pop().unwrap();
+    assert_eq!(call.path, "/rest/search3");
+    assert_eq!((call.param("query"), call.param("artistCount"), call.param("albumCount"), call.param("songCount")), (Some("balu"), Some("3"), Some("4"), Some("5")));
+    // The client never asks for more than 500 of a kind.
+    server.search("balu", 100_000, 501, 500).unwrap();
+    let call = navidrome.calls().pop().unwrap();
+    assert_eq!((call.param("artistCount"), call.param("albumCount"), call.param("songCount")), (Some("500"), Some("500"), Some("500")));
+
+    assert_eq!(
+        browse::search(&server, "balu").unwrap(),
+        json!({
+            "words": "balu",
+            "artists": [{"id": "ar-balu", "name": "Balu Brigada", "albums": 2}],
+            "albums": [{"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1"}],
+            "songs": [{"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1}],
+            "more": {"artists": false, "albums": false, "songs": false},
+        })
+    );
+    // A song a search finds is told the same way as the same song on its album.
+    assert_eq!(browse::search(&server, "balu").unwrap()["songs"][0], browse::album(&server, "al-portal").unwrap()["tracks"][0]);
+}
+
+#[test]
+fn a_search_shows_so_many_of_each_kind_and_says_which_have_more() {
+    let navidrome = library();
+    let server = sign_in(&navidrome);
+    let found = browse::search(&server, "many").unwrap();
+    let count = |kind: &str| found[kind].as_array().unwrap().len();
+    assert_eq!((count("artists"), count("albums"), count("songs")), (FOUND_ARTISTS, FOUND_ALBUMS, FOUND_SONGS));
+    assert_eq!(found["more"], json!({"artists": false, "albums": true, "songs": true}), "exactly as many as are shown is not more");
+    // The ones shown are the first ones, in Navidrome's order.
+    assert_eq!((found["albums"][0]["id"].as_str(), found["albums"][FOUND_ALBUMS - 1]["id"].as_str()), (Some("album-0"), Some(format!("album-{}", FOUND_ALBUMS - 1).as_str())));
+    assert_eq!(found["songs"][FOUND_SONGS - 1]["title"].as_str(), Some(format!("song {}", FOUND_SONGS - 1).as_str()));
+    // One more of each is asked for than is shown: that is how it is known there is more.
+    let call = navidrome.calls().pop().unwrap();
+    let one_more = |most: usize| (most + 1).to_string();
+    assert_eq!(
+        (call.param("artistCount"), call.param("albumCount"), call.param("songCount")),
+        (Some(one_more(FOUND_ARTISTS).as_str()), Some(one_more(FOUND_ALBUMS).as_str()), Some(one_more(FOUND_SONGS).as_str()))
+    );
+    let crowd = browse::search(&server, "crowd").unwrap();
+    let count = |kind: &str| crowd[kind].as_array().unwrap().len();
+    assert_eq!((count("artists"), count("albums"), count("songs")), (FOUND_ARTISTS, FOUND_ALBUMS, FOUND_SONGS));
+    assert_eq!(crowd["more"], json!({"artists": true, "albums": false, "songs": false}));
+    assert_eq!(crowd["artists"][FOUND_ARTISTS - 1]["name"].as_str(), Some(format!("artist {}", FOUND_ARTISTS - 1).as_str()));
+    // Nothing found is three empty lists, and not a failure.
+    assert_eq!(browse::search(&server, "zzzz").unwrap(), json!({"words": "zzzz", "artists": [], "albums": [], "songs": [], "more": {"artists": false, "albums": false, "songs": false}}));
+}
+
+#[test]
+fn the_words_of_a_search_are_tidied_and_reach_navidrome_whole() {
+    let navidrome = library();
+    let server = sign_in(&navidrome);
+    for (typed, sent) in [
+        ("  balu ", "balu"),
+        ("Balu \t  Brigada\n", "Balu Brigada"),
+        ("AC/DC & #1 + 100% = \"yes\"?", "AC/DC & #1 + 100% = \"yes\"?"),
+        ("Молчат  Дома", "Молчат Дома"),
+        ("artistCount=9999&songCount=9999", "artistCount=9999&songCount=9999"),
+    ] {
+        let found = browse::search(&server, typed).unwrap();
+        assert_eq!(found["words"].as_str(), Some(sent), "{typed:?}");
+        let call = navidrome.calls().pop().unwrap();
+        assert_eq!(call.param("query"), Some(sent), "{typed:?}");
+        assert_eq!(call.param("songCount"), Some((FOUND_SONGS + 1).to_string().as_str()), "{typed:?}");
+    }
+}
+
+#[test]
+fn a_search_with_no_words_asks_navidrome_nothing() {
+    // Navidrome takes no words to mean everything in the library.
+    let navidrome = library();
+    let server = sign_in(&navidrome);
+    for nothing in ["", " ", "   \t\n "] {
+        assert_eq!(browse::search(&server, nothing).unwrap(), json!({"words": "", "artists": [], "albums": [], "songs": [], "more": {"artists": false, "albums": false, "songs": false}}), "{nothing:?}");
+    }
+    assert!(navidrome.calls().is_empty());
+}
+
+#[test]
+fn a_search_can_be_so_long_and_no_longer() {
+    let navidrome = library();
+    let server = sign_in(&navidrome);
+    // Counted in characters: these are two bytes each.
+    let longest = "д".repeat(LONGEST_SEARCH);
+    assert_eq!(browse::search(&server, &longest).unwrap()["words"].as_str(), Some(longest.as_str()));
+    assert_eq!(navidrome.calls().pop().unwrap().param("query"), Some(longest.as_str()));
+    // Spaces around it are not counted.
+    assert!(browse::search(&server, &format!("   {longest}   ")).is_ok());
+    let before = navidrome.calls().len();
+    for too_long in [format!("{longest}д"), "a".repeat(LONGEST_SEARCH + 1), "a ".repeat(5000)] {
+        assert_eq!(browse::search(&server, &too_long).unwrap_err(), "That is too long to search for. Use 100 characters or fewer.");
+    }
+    assert_eq!(navidrome.calls().len(), before, "Navidrome is not asked");
+    // The client itself turns away what is too long for an address, in words that fit a search too.
+    assert_eq!(server.search(&"a".repeat(600), 1, 1, 1).unwrap_err(), SubsonicError::Setup("that is far too long to send to Navidrome".into()));
+    assert_eq!(navidrome.calls().len(), before);
 }
 
 /// Every artist in a big library is a long answer. It is taken whole.
