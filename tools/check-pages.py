@@ -9,6 +9,9 @@ It catches slips, not bugs. It checks that:
   - every command a script calls is one the Rust side has (app/src/main.rs);
   - every file a page or a stylesheet names is there.
 Whether a page looks right and works is seen on the Mac only.
+
+It does not know what a regular expression written between slashes is, and takes `//` inside one for a
+comment. Write such a thing another way, or with `new RegExp("...")`.
 """
 import os, re, sys
 

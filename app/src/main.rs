@@ -1,40 +1,93 @@
 //! The Atlas desktop client: the app's window, and what its pages ask of it.
 //!
 //! The pages in `ui/` are plain HTML, CSS and JavaScript. They never talk to Navidrome, Atlas or Doctor
-//! themselves, and they are never given a sign-in. They ask this side in two ways:
+//! themselves, and they are never given a sign-in to keep. They ask this side in two ways:
 //!
-//! - **Commands**, for facts: `about`, `song`, `look`.
+//! - **Commands**, for facts and for signing in: `about`, `session`, `sign_in`, `sign_out`, `song`, `look`.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
-//!   them by asking Navidrome itself. What is answered, and how, is in the engine (`audio_probe::media`),
-//!   where it is tested. Here it is only passed along.
+//!   them by asking Navidrome itself.
+//!
+//! What is decided here is little. Who is signed in and how that is kept is in the engine
+//! (`audio_probe::account`), and so is what a `media:` address is answered with (`audio_probe::media`). Both
+//! are tested there. This file passes things along, and holds the one part that can't be tested off a Mac
+//! or a Windows machine: the system's keychain.
 
 // On Windows, a release build opens no console window behind the app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use audio_probe::account::{self, Ask, Start, Vault, Who};
 use audio_probe::media;
 use audio_probe::subsonic::Server;
 use serde::Serialize;
 use tauri::{Manager, http};
 
-/// Navidrome, signed in to the first time it is needed.
-///
-/// For now the sign-in comes from ND_URL, ND_USER and ND_PASS in the environment the app was started from.
-/// The sign-in screen and the keychain come next.
-#[derive(Default)]
-struct Navidrome(Mutex<Option<Arc<Server>>>);
+/// The name Navidrome lists the app under in its Players list. Atlas's Lyrics page shows it too.
+const CLIENT: &str = "Atlas";
 
-impl Navidrome {
-    fn server(&self) -> Result<Arc<Server>, String> {
-        let mut held = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(server) = held.as_ref() {
-            return Ok(server.clone());
-        }
-        let server = Arc::new(Server::from_env().map_err(|why| sentence(&why.to_string()))?);
-        *held = Some(server.clone());
-        Ok(server)
+/// Who is signed in to Navidrome, while the app runs.
+#[derive(Default)]
+struct Session(Mutex<Option<Signed>>);
+
+#[derive(Clone)]
+struct Signed {
+    server: Arc<Server>,
+    /// True when the sign-in came from ND_URL, ND_USER and ND_PASS, not from the sign-in screen.
+    from_shell: bool,
+}
+
+impl Session {
+    fn now(&self) -> Option<Signed> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
+
+    fn set(&self, signed: Option<Signed>) {
+        *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = signed;
+    }
+
+    fn server(&self) -> Result<Arc<Server>, String> {
+        self.now().map(|signed| signed.server).ok_or_else(|| "Nobody is signed in.".to_string())
+    }
+}
+
+/// The system's keychain. Every entry is filed under the app's identifier.
+struct Keychain {
+    service: String,
+}
+
+impl Keychain {
+    fn entry(&self, account: &str) -> Result<keyring::Entry, String> {
+        keyring::Entry::new(&self.service, account).map_err(|why| why.to_string())
+    }
+}
+
+impl Vault for Keychain {
+    fn password(&self, account: &str) -> Result<Option<String>, String> {
+        match self.entry(account)?.get_password() {
+            Ok(password) => Ok(Some(password)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(why) => Err(why.to_string()),
+        }
+    }
+
+    fn keep(&self, account: &str, password: &str) -> Result<(), String> {
+        self.entry(account)?.set_password(password).map_err(|why| why.to_string())
+    }
+
+    fn forget(&self, account: &str) -> Result<(), String> {
+        match self.entry(account)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(why) => Err(why.to_string()),
+        }
+    }
+}
+
+/// Where the address and the user name are kept, and the keychain the password is kept in.
+fn places(app: &tauri::AppHandle) -> Result<(PathBuf, Keychain), String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    Ok((folder.join("sign-in.json"), Keychain { service: app.config().identifier.clone() }))
 }
 
 /// What the app is, for the pages to show.
@@ -49,6 +102,89 @@ struct About {
 #[tauri::command]
 fn about() -> About {
     About { name: "Atlas", version: env!("CARGO_PKG_VERSION"), system: std::env::consts::OS }
+}
+
+/// Who is signed in, or what to put on the sign-in screen. Never a password.
+#[derive(Serialize, Default)]
+struct SessionInfo {
+    signed_in: bool,
+    address: String,
+    user: String,
+    /// What the server says it is: "navidrome 0.65.0".
+    server: String,
+    from_shell: bool,
+    /// Something to tell the person beside the sign-in itself.
+    note: Option<String>,
+    /// Why nobody is signed in, when there is something to say.
+    why: Option<String>,
+    /// True when trying the kept sign-in again could work.
+    can_retry: bool,
+}
+
+impl SessionInfo {
+    fn signed_in(who: Who) -> SessionInfo {
+        SessionInfo { signed_in: true, address: who.address, user: who.user, server: who.server, from_shell: who.from_shell, note: who.note, ..SessionInfo::default() }
+    }
+
+    fn ask(ask: Ask) -> SessionInfo {
+        SessionInfo { address: ask.address, user: ask.user, why: ask.why, can_retry: ask.can_retry, ..SessionInfo::default() }
+    }
+}
+
+/// Works out who is signed in: from the shell's three settings, or from what was kept. Asked when the app
+/// starts, and again by "Try again".
+#[tauri::command]
+async fn session(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> Result<SessionInfo, String> {
+    let (file, keychain) = places(&app)?;
+    // This waits on the keychain and on Navidrome, so it runs where waiting holds nothing else up.
+    let started = tauri::async_runtime::spawn_blocking(move || account::start(&|name| std::env::var(name).ok(), &file, &keychain, CLIENT)).await;
+    match started {
+        Ok(Start::SignedIn(server, who)) => {
+            session.set(Some(Signed { server: Arc::new(server), from_shell: who.from_shell }));
+            Ok(SessionInfo::signed_in(who))
+        }
+        Ok(Start::Ask(ask)) => {
+            session.set(None);
+            Ok(SessionInfo::ask(ask))
+        }
+        Err(_) => Err("Checking the sign-in stopped part way.".to_string()),
+    }
+}
+
+/// Signs in with what was typed. Navidrome is asked first, and only a sign-in it accepts is kept: the address
+/// and user name in the settings folder, the password in the keychain. An error is a sentence for the screen.
+#[tauri::command]
+async fn sign_in(app: tauri::AppHandle, session: tauri::State<'_, Session>, address: String, user: String, password: String) -> Result<SessionInfo, String> {
+    let (file, keychain) = places(&app)?;
+    let signed = tauri::async_runtime::spawn_blocking(move || account::sign_in(&address, &user, &password, &file, &keychain, CLIENT)).await;
+    match signed {
+        Ok(Ok((server, who))) => {
+            session.set(Some(Signed { server: Arc::new(server), from_shell: false }));
+            Ok(SessionInfo::signed_in(who))
+        }
+        Ok(Err(why)) => Err(why),
+        Err(_) => Err("Signing in stopped part way.".to_string()),
+    }
+}
+
+/// Signs out: the password is taken out of the keychain. The address and user name stay, for next time.
+#[tauri::command]
+async fn sign_out(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> Result<(), String> {
+    if session.now().is_some_and(|signed| signed.from_shell) {
+        return Err("This sign-in comes from ND_URL, ND_USER and ND_PASS in the Terminal window the app was started from. \
+                    To sign out, close the app and start it from a window that does not have them."
+            .to_string());
+    }
+    let (file, keychain) = places(&app)?;
+    let out = tauri::async_runtime::spawn_blocking(move || account::sign_out(&file, &keychain)).await;
+    match out {
+        Ok(Ok(())) => {
+            session.set(None);
+            Ok(())
+        }
+        Ok(Err(why)) => Err(why),
+        Err(_) => Err("Signing out stopped part way.".to_string()),
+    }
 }
 
 /// One song, as a page shows it. No address in it: the page makes the `media:` addresses from the ids.
@@ -67,9 +203,8 @@ struct SongInfo {
 
 /// Looks a song up in Navidrome. An error is a sentence for the page to show.
 #[tauri::command]
-async fn song(navidrome: tauri::State<'_, Navidrome>, id: String) -> Result<SongInfo, String> {
-    let server = navidrome.server()?;
-    // The call waits on the network, so it runs where waiting holds nothing else up.
+async fn song(session: tauri::State<'_, Session>, id: String) -> Result<SongInfo, String> {
+    let server = session.server()?;
     let found = tauri::async_runtime::spawn_blocking(move || server.song(&id)).await;
     let song = match found {
         Ok(Ok(song)) => song,
@@ -84,8 +219,8 @@ async fn song(navidrome: tauri::State<'_, Navidrome>, id: String) -> Result<Song
 /// picture", or the status and the reason it was refused. A page can't see why a picture did not load. With
 /// this it can ask, and put the answer in its record.
 #[tauri::command]
-async fn look(navidrome: tauri::State<'_, Navidrome>, path: String) -> Result<String, String> {
-    let server = navidrome.server()?;
+async fn look(session: tauri::State<'_, Session>, path: String) -> Result<String, String> {
+    let server = session.server()?;
     let said = tauri::async_runtime::spawn_blocking(move || media::describe(&media::answer(&server, &path, None))).await;
     said.map_err(|_| "The look stopped part way.".to_string())
 }
@@ -117,20 +252,20 @@ fn respond(answer: media::Answer) -> http::Response<Vec<u8>> {
 
 fn main() {
     let app = tauri::Builder::default()
-        .manage(Navidrome::default())
-        .invoke_handler(tauri::generate_handler![about, song, look])
+        .manage(Session::default())
+        .invoke_handler(tauri::generate_handler![about, session, sign_in, sign_out, song, look])
         // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`
         // (on Windows, `http://media.localhost/...`). Each is answered on a thread of its own, since the
         // answer waits on Navidrome.
         .register_asynchronous_uri_scheme_protocol("media", |context, request, responder| {
-            let server = context.app_handle().state::<Navidrome>().server();
+            let server = context.app_handle().state::<Session>().server();
             let path = request.uri().path().to_string();
             let range = request.headers().get(http::header::RANGE).and_then(|value| value.to_str().ok()).map(str::to_string);
             std::thread::spawn(move || {
                 let answer = match server {
                     Ok(server) => media::answer(&server, &path, range.as_deref()),
                     Err(why) => media::Answer {
-                        status: 503,
+                        status: 401,
                         headers: vec![("Content-Type", "text/plain; charset=utf-8".to_string())],
                         body: why.into_bytes(),
                     },

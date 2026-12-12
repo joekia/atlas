@@ -557,12 +557,15 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 - **It can look for slips in the pages:** `tools/check-pages.py`. Brackets and quotes that do not pair up, an id or a command that does not exist, a file that is not there, anything the content security policy would block. Tried with four slips planted: all four caught. It is a rough check and no more.
 - **Windows is not checked.** Tauri's build for Windows wants Microsoft's resource compiler or `llvm-rc`, and the container has neither.
 
-**Choices made to get going, each easy to change now and harder later.** For Joey to confirm:
+**Settled with Joey on Dec 11:**
 
-- **Name:** `Atlas` (window title, product name). Section 11, question 4.
-- **Identifier:** `local.atlas.desktop`. The Mac files the app's settings, and later its keychain entry, under this. It should be settled before sign-in is built (step 3).
-- **Icon:** a placeholder drawn by a script (a bone square frame on black).
-- **The Mac first.** Nothing in the code is Mac-only so far.
+- **Name:** `Atlas`, the same as the web app. "Atlas is fine, that's the goal." It is the window's title, the product name, and the name Navidrome lists the app under (its Players list, and Atlas's Lyrics page: "Following Atlas, word by word").
+- **Identifier:** `local.atlas.desktop`. Joey has no domain to name it after. The Mac files the app's settings and its keychain entry under this, so it stays.
+
+**Still placeholders:**
+
+- **Icon:** drawn by a script (a bone square frame on black).
+- **The Mac first.** Nothing in the code is Mac-only so far, and nothing has been tried on Windows.
 
 **Rules the pages keep.**
 
@@ -590,11 +593,24 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 - **No play is reported or counted.** `reportPlayback` and scrobbling come with the player (step 6).
 - **Any page in the app can ask for any cover or song.** The app shows only its own pages.
 
+**Sign-in (step 3).**
+
+- **The address and the user name** are kept in `sign-in.json` in the app's settings folder (on the Mac, `~/Library/Application Support/local.atlas.desktop/`). Neither is a secret.
+- **The password is kept in the system's keychain and nowhere else:** Keychain Services on the Mac, the Credential Manager on Windows, through the `keyring` library (4.2.0). The entry is filed under the app's identifier and named `user@address`.
+- **Only a sign-in that Navidrome accepts is kept.** The app pings first. A refused or unreachable sign-in writes nothing.
+- **A run starts by asking who is signed in.** The kept sign-in is checked with Navidrome once. If it holds, nothing is typed. If Navidrome can't be reached, the form is shown with the reason and a `[ TRY AGAIN ]`, and the password stays in the keychain. If Navidrome no longer takes the password, the form asks for it again.
+- **Signing out** takes the password out of the keychain. The address and user name stay, to fill in the form.
+- **The audio test's three settings still work,** for building the app: when `ND_URL`, `ND_USER` and `ND_PASS` are all set, the app signs in from them and reads and writes nothing.
+- **The page holds the password only while it is typed.** It hands it to the Rust side with the sign-in command and keeps nothing. No command gives a password back.
+- **Where the code is.** The rules above are `engine/src/account.rs`, tested on the NAS against the pretend Navidrome with a pretend keychain (the `Vault` trait). The real keychain is about twenty lines in `app/src/main.rs`. **Nothing on the NAS can run those lines:** they are type-checked for the Mac and no more.
+- **Known nuisance while building:** to the Mac's keychain a rebuilt app is a new app, so after each rebuild the Mac may ask for the Mac password before it hands the Navidrome password over. A finished, signed app is asked once.
+- **Not known until it runs on the Mac:** whether the keychain calls work as the library says, and how often the Mac asks.
+
 **The steps.**
 
 1. **An app that opens. Done Dec 11.** It ran on Joey's Mac: the window opened, and the page got its answer from the Rust side every time he asked (26 times). So Tauri builds there, the content security policy lets the page talk to Rust, and commands work. He did not say whether the fonts and layout looked as described.
 2. **How covers and sound reach the page.** Written Dec 11. **Run on the Mac the same day: the sound works, the cover did not load.** What the record showed: the song was found in 0.13 s; the player said it was ready (3:10 long) at 0.71 s and played; a jump to 3:01 took 0.7 s and a jump to 1:35 took 0.5 s. So the two things that could not be known are settled: the Mac's web view lets a player load from the app's own address, with jumps, and the real Navidrome sends parts of a `format=raw` song. The cover failed 0.02 s after it was asked for. That is too quick for a call to Navidrome (the player's first calls took a few tenths of a second), so the app itself turned it down, or the web view did. **Not known which.** A page is not told why a picture fails, so the screen now asks the Rust side what it answers for the same address and records that (`look`, and `media::describe`). Ids are no longer held to letters, digits and `-_.~`: the id is taken out of the address (`%3A` back to `:`) and handed to Navidrome as a value, which cannot change the call. Joey also confirmed the fonts and the design of step 1 look right. How it works is below.
-3. Sign in to Navidrome, with the password in the keychain.
+3. **Sign in to Navidrome, with the password in the keychain.** Written Dec 11, tested on the NAS as far as that goes. **Not yet run on the Mac:** `docs/MAC-APP.md`, step 3.
 4. Browse: artists, albums, an album's songs.
 5. Search.
 6. The queue and the player bar, with sound through the web view.
@@ -915,7 +931,7 @@ Each of these was seen happen, on a library file or on a file made to show it. E
 
 ### How the engine code was checked
 
-- **257 tests**, run on the NAS in the container. 199 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
+- **277 tests**, run on the NAS in the container. 199 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
 - **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails.
   - 161 before the sixth review: 100 in the decoding and `verify` code, 61 in the playing code and the new commands. 11 were not caught at first, and each got a new test. 158 were caught then. Of the other 3, 2 are in a backup guard that no test file can reach (below). The last one switches the Navidrome client off by default in `Cargo.toml`: no test can see that from inside, and `ping` would show it at once.
   - 30 more after the sixth review, on the lines its fixes changed and on the breakages its test reviewer had found the tests let through. 28 were caught at once. The other 2 each got a test, and all 30 are caught now.
@@ -924,6 +940,7 @@ Each of these was seen happen, on a library file or on a file made to show it. E
   - 25 more on reading ahead. 22 were caught at once. One got a test and is caught now. The last two swapped which of `verify` and `play` reads ahead. Nothing could catch them while that choice sat in the Mac's half of `main.rs`. The opening of a thing for `play` has since moved into code that runs on the NAS too, with tests for a file and for a pretend Navidrome, and both are caught now.
   - 18 more on opening the next song early. All 18 are caught.
   - 27 more on what Phase 1 added to the engine: covers and parts of a song from Navidrome, and the answers to the app's pages (section 6). 25 were caught at once and one got a test. The last is in a backup check that can't be reached: a whole song that arrives shorter than announced. The HTTP library already fails that read, and the check behind it is kept in case it ever does not.
+  - 21 more on sign-in (section 6). All 21 are caught.
 - **A fault in the breakage test itself, found and fixed Dec 11.** The tool that runs the breakages did not always rebuild a file after putting it back. So a breakage in `main.rs` could be tested on top of the breakage before it, and count as caught when it was not. Every breakage is now built from scratch, and all of them were run again that way. Two of the 100 that this file listed as caught were not: a matching checksum was taken as proof when a block was out of place, and the "end of the file is damaged" note could show for a file with more frames than it says. Both are in what `verify` decides, and both have a test now. An earlier line here said 57 breakages on the first code were all caught. That count came from the same tool, and that code has since changed, so it can't be run again and is not repeated.
 - **Five reviews** by separate reviewers who had not seen the code before. The first four: secrets and the Navidrome calls; the tool's words and the NAS tooling; exactness of the decode; the tests themselves. 42 findings. The fifth, on the code after those fixes: the end-of-audio code, what `verify` says, and this file. Each of its three reviewers was followed by a second one whose job was to disprove the findings. 28 findings.
 - **What the fifth review found.** The worst: the end of the audio was taken to be the last place where the last block's check came out right. With a damaged last block and other bytes after it, some place often fits by chance. The block was then cut to fit and its wrong samples passed as good. No library file was in that state. That is why a block is now read to its true end, and trusted only when its check is right at exactly that byte. The same reading fixed three more: bytes riding along on a block were counted as audio; a tag in front of a file switched the guards off; a cut-off copy of the last block after the audio turned a good file into a damaged one.
@@ -1090,7 +1107,7 @@ In order:
 
 1. **Done Dec 10.** Joey chose a Docker container for Rust on the NAS (section 9).
 2. **Done Dec 11.** `engine/` has `subsonic.rs`, `source.rs`, `bounds.rs`, `decode.rs`, `verify` and `ping`. `tools/nas-cargo.sh test` passes. Five reviews were run on it. What they found is fixed, or is listed under "Left as it is" above. `verify` was run on every FLAC file in the library.
-3. **Done Dec 11.** The output code (rung 1, cpal 0.18.2), `devices` and `play`, with the Navidrome client behind a switch. Four reviewers then read it, and what they found is fixed (the sixth review, above). 257 tests pass on the NAS (with Phase 1's additions), and the Mac and Windows code type-checks there.
+3. **Done Dec 11.** The output code (rung 1, cpal 0.18.2), `devices` and `play`, with the Navidrome client behind a switch. Four reviewers then read it, and what they found is fixed (the sixth review, above). 277 tests pass on the NAS (with Phase 1's additions), and the Mac and Windows code type-checks there.
 4. **Under way, on the Mac: `docs/MAC-TEST.md`.** Joey's Mac is an M5 on macOS 27.3 RC1. On Dec 11 he started the steps with AirPods Max on USB-C, not the Scarlett: that can show the build, `verify`, `ping`, and sound at 48 kHz, but not a change of rate. The first runs made sound. Songs played from the music share cut out now and then, and from the Mac's own disk they did not ("The first runs on the Mac", above). `play` now reads ahead, and a run from the share then had no gaps while the share stalled for 7.5 and 15.2 seconds. `ping` signed in to the real Navidrome, `verify` showed it sends a file untouched, and two songs played from its streams, with one gap where they met. `play` now opens the next song 20 seconds early, and the same two songs then played with no gap. Still to do on the Mac: `cargo test`, and everything that needs the Scarlett (a change of rate above all). The steps: get the code from the `documents` share, `cargo test`, `devices`, `verify`, `ping`, and the listening test. Expect the first run to turn up things to fix: rung 2 (our own CoreAudio code) is the answer only if cpal's way can't be made to work.
 5. Write what worked into `docs/PLAN.md`, then Phase 1.
 
@@ -1333,7 +1350,7 @@ In the order they block work.
 1. **Answered Dec 10: Rust builds and tests on the NAS in a throwaway Docker container.** Set up as `tools/nas-cargo.sh` (section 9).
 2. **Which Scarlett Solo, and which Mac?** **Answered in part, Dec 11:** the Mac is an M5 on macOS 27.3 RC1, and the first runs are on AirPods Max over USB-C (48 kHz, 2 channels, 32-bit float in Audio MIDI Setup). **Still open:** the generation of the Scarlett (the 4th has Loopback, which lets bit-perfect be proven by recording), and whether Rust is already on the Mac. The Scarlett is needed for the change-of-rate test.
 3. **Windows from day one, or after the Mac build?** Joey's first message in the Dec 10 session says "a Windows and MacOS client". The plan still lists this as open. It decides whether Phase 0 includes the WASAPI probe. The plan's Windows build comes from GitHub Actions or a Windows machine. GitHub Actions would mean putting the code on GitHub, which is Joey's call.
-4. **The app's name.** "Project ATLAS" in Joey's first message on Dec 10; the repo says "working name". If the app is called Atlas, the web app and the player share a name: fine, or does one get a second word? The name also sets the client name Navidrome shows in its Players list and the link scheme (`atlas-player://` in the plan).
+4. **The app's name.** **Answered Dec 11: `Atlas`,** the same as the web app. Joey: "Atlas is fine, that's the goal." "Project ATLAS" in Joey's first message on Dec 10; the repo says "working name". If the app is called Atlas, the web app and the player share a name: fine, or does one get a second word? The name also sets the client name Navidrome shows in its Players list and the link scheme (`atlas-player://` in the plan).
 5. **The now-playing backdrop.** `TODO.md` asks to confirm it is the moodboard's top-left tile (the full-window blurred cover). The design README already assumes so; `docs/PLAN.md` still lists it as unanswered.
 6. **The five recordings in `design/`.** Kept out of git because they are 63 MB. Say if they should go in, or what each one shows, since the NAS can't play them.
 7. **Which review problems to fix** (section 10), and in which order. Nothing has been touched.

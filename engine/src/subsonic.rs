@@ -15,7 +15,7 @@ use crate::source::hex;
 
 /// The Subsonic API version asked for. Navidrome accepts it; Doctor uses the same.
 const API_VERSION: &str = "1.16.1";
-/// The name Navidrome lists this program under in its Players list.
+/// The name Navidrome lists the audio test tool under in its Players list. The app gives its own: `named`.
 const CLIENT_NAME: &str = "audio-probe";
 /// The most a JSON answer may weigh. Real ones are a few hundred bytes.
 const MAX_ANSWER_BYTES: u64 = 4 * 1024 * 1024;
@@ -139,6 +139,8 @@ pub struct Server {
     base: String,
     user: String,
     password: String,
+    /// The name Navidrome lists this program under in its Players list.
+    client: String,
     agent: ureq::Agent,
 }
 
@@ -177,7 +179,23 @@ impl Server {
             .timeout_per_read(Some(Duration::from_secs(30)))
             .build()
             .into();
-        Ok(Server { base, user: user.to_string(), password: password.to_string(), agent })
+        Ok(Server { base, user: user.to_string(), password: password.to_string(), client: CLIENT_NAME.to_string(), agent })
+    }
+
+    /// Gives the name Navidrome lists this program under in its Players list. Atlas's Lyrics page shows that
+    /// name too ("Following Atlas, word by word"). Pick it once and keep it: each new name is a new row there.
+    pub fn named(mut self, client: &str) -> Server {
+        self.client = client.to_string();
+        self
+    }
+
+    /// The server's address as it is used, without `/rest`.
+    pub fn address(&self) -> &str {
+        &self.base
+    }
+
+    pub fn user(&self) -> &str {
+        &self.user
     }
 
     /// Reads ND_URL, ND_USER and ND_PASS from the environment, the names `docs/PHASE0.md` gives.
@@ -311,7 +329,7 @@ impl Server {
             .query("t", token(&self.password, &salt))
             .query("s", &salt)
             .query("v", API_VERSION)
-            .query("c", CLIENT_NAME)
+            .query("c", &self.client)
             .query("f", "json");
         for (key, value) in params {
             request = request.query(*key, *value);

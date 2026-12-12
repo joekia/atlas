@@ -433,3 +433,16 @@ fn a_part_cut_off_on_the_way_is_never_handed_on_short() {
         SubsonicError::Unreachable("the connection dropped before the whole part arrived".into())
     );
 }
+
+#[test]
+fn the_app_signs_in_under_its_own_name() {
+    let navidrome = FakeNavidrome::start(|_| Reply::ok(""));
+    let server = sign_in(&navidrome);
+    assert_eq!((server.address(), server.user()), (navidrome.base.as_str(), USER));
+    server.ping().unwrap();
+    let server = server.named("Atlas");
+    server.ping().unwrap();
+    server.song("song-1").ok();
+    let calls = navidrome.calls();
+    assert_eq!((calls[0].param("c"), calls[1].param("c"), calls[2].param("c")), (Some("audio-probe"), Some("Atlas"), Some("Atlas")));
+}

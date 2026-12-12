@@ -15,3 +15,6 @@ tauri = "2.13"
 serde = { version = "1", features = ["derive"] }
 # The Navidrome client, and later the audio engine. Everything in it that needs no window is tested there.
 audio-probe = { path = "../engine" }
+# The system's keychain: Keychain Services on the Mac, the Credential Manager on Windows. Only the Navidrome
+# password goes in it.
+keyring = "4.2"

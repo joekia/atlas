@@ -3,6 +3,9 @@
 //! Read a song from a file or from Navidrome, decode it, prove the decode is exact, and play it to a sound
 //! device at the file's own rate.
 
+/// Who is signed in to Navidrome, and how that is kept between runs. Needs the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod account;
 pub mod decode;
 /// What the app's pages ask for by address: covers and sound. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]

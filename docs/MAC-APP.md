@@ -59,4 +59,42 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Not to worry about:** the player is the Mac's own plain one, not the app's design. This screen is a test, not the app. Plays here are not counted in Navidrome or sent to ListenBrainz: the app does not report them yet. Navidrome's Players list shows these calls under the audio test's name, `audio-probe`.
 
-**Known to be placeholders:** the icon in the Dock (a plain square), and the name `Atlas` (section 11 of `docs/PROJECT.md`, question 4).
+## Step 3: sign in (Dec 11)
+
+The app now asks for the Navidrome sign-in itself and keeps the password in the Mac's keychain.
+
+**1. Start the app from a Terminal window that does not have the three `ND_` settings.** While they are set the app uses them and never shows the sign-in screen. A new Terminal window has none. Or clear them in the window you have:
+
+```bash
+unset ND_URL ND_USER ND_PASS
+```
+
+```bash
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. What you should see:** a box `STARTING` for a moment, then a box `SIGN IN TO NAVIDROME` with three fields: address, user name, password.
+
+**3. Try a wrong password first.** Type `music.tail37e969.ts.net` as the address (no `https://` needed), your user name, and a wrong password. Press `[ SIGN IN ]`. It should say, in red: `Navidrome refused that user name and password.`
+
+**4. Then the right password.** The box should change to `SIGNED IN`, with a line such as `joey on music.tail37e969.ts.net, which is navidrome 0.65.0.` The cover-and-song box from step 2 appears under it.
+
+**The Mac may ask about the keychain.** The app is rebuilt each time the code changes, and to the keychain a rebuilt app is a new app. So after a `git pull` the Mac can show a window saying that `atlas-desktop` wants to use what is stored under `local.atlas.desktop`, and ask for your Mac password. That is the Mac guarding the Navidrome password. Type your Mac password and choose `Always Allow`. It asks again after the next rebuild. A finished, signed app is asked once.
+
+**5. Close the app and start it again** (`cargo run`). It should go from `STARTING` straight to `SIGNED IN`, with nothing typed.
+
+**6. Press `[ SIGN OUT ]`.** The sign-in box comes back with the address and user name filled in and the password empty. Start the app again: it should ask, not sign in.
+
+**7. To see where things are kept** (optional). The address and user name, and no password:
+
+```bash
+cat ~/Library/Application\ Support/local.atlas.desktop/sign-in.json
+```
+
+The password is in the Keychain Access app, under the name `local.atlas.desktop`, while you are signed in.
+
+**Tell Claude:** what each of steps 3 to 6 did, and the words of any message in red. If the Mac asked about the keychain, say when.
+
+**With the `ND_` settings set,** the app signs in from them, says so in the `SIGNED IN` box, and reads and writes nothing. `[ SIGN OUT ]` then says to start the app without them.
+
+**Known to be a placeholder:** the icon in the Dock (a plain square).

@@ -13,14 +13,38 @@
     <p class="ma-label">// Desktop client · Phase 1</p>
     <h1 class="display-xl">Atlas</h1>
 
-    <section class="frame">
-      <p class="ma-label">The two halves</p>
-      <p class="body" id="answer">Asking the Rust side.</p>
-      <button class="ma-btn" id="ask" type="button">Ask again</button>
-      <p class="ma-data" id="asked"></p>
+    <section class="frame" id="starting">
+      <p class="ma-label">Starting</p>
+      <p class="body" id="starting-said">Checking the sign-in.</p>
     </section>
 
-    <section class="frame">
+    <section class="frame" id="sign-in" hidden>
+      <p class="ma-label">Sign in to Navidrome</p>
+      <form class="stack" id="sign-in-form">
+        <label class="ma-label" for="address">Address</label>
+        <input class="field" id="address" type="text" placeholder="music.example.ts.net" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label class="ma-label" for="user">User name</label>
+        <input class="field" id="user" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label class="ma-label" for="password">Password</label>
+        <input class="field" id="password" type="password" autocomplete="off">
+        <div class="line">
+          <button class="ma-btn" id="sign-in-go" type="submit">Sign in</button>
+          <button class="ma-btn" id="retry" type="button" hidden>Try again</button>
+        </div>
+      </form>
+      <p class="body" id="sign-in-said"></p>
+      <p class="small">The password is kept in this computer's keychain and nowhere else. The address and the user name are kept with the app's settings.</p>
+    </section>
+
+    <section class="frame" id="signed-in" hidden>
+      <p class="ma-label">Signed in</p>
+      <p class="body" id="who"></p>
+      <p class="small" id="who-note" hidden></p>
+      <button class="ma-btn" id="sign-out" type="button">Sign out</button>
+      <p class="body" id="sign-out-said"></p>
+    </section>
+
+    <section class="frame" id="try" hidden>
       <p class="ma-label">A cover and a song</p>
       <form class="line" id="load">
         <input class="field" id="song-id" type="text" placeholder="A Navidrome song id" autocomplete="off" spellcheck="false" aria-label="A Navidrome song id">

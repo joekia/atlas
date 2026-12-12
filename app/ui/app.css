@@ -15,6 +15,11 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .frame > .ma-btn { align-self: flex-start; }
 .is-wrong { color: var(--signal); }
 .line { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin: 0; }
+/* A form with one thing under the other: a label, its field, the next label. */
+.stack { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; max-width: 420px; }
+.stack .field { flex: none; }
+.stack .line { margin-top: var(--space-2); }
+.ma-btn:disabled { color: var(--ink-faint); cursor: default; }
 
 /* A one-line text field: square, ruled, mono, like the bracket button beside it. */
 .field { flex: 1; min-width: 240px; font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--ink); background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--radius-0); padding: var(--space-2) var(--space-3); user-select: text; -webkit-user-select: text; }

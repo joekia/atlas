@@ -1,8 +1,10 @@
-// The first screens. Each box tries one thing the rest of the app will lean on, and says what happened.
+// The first screens. Each box does one thing the rest of the app will lean on, and says what happened.
 //
-// - The two halves: a page can call a command on the Rust side and get an answer.
-// - A cover and a song: a picture and a player can be given an address that only the app understands
-//   (media://...), which the Rust side answers by asking Navidrome. The page is never given a sign-in.
+// - Sign in: the page asks the Rust side who is signed in. When nobody is, it shows a form, and hands what is
+//   typed to the Rust side, which asks Navidrome and keeps the password in the keychain. The page keeps
+//   nothing: not the password, and no address that would work as a sign-in.
+// - A cover and a song: a picture and a player are given an address that only the app understands
+//   (media://...), which the Rust side answers by asking Navidrome.
 "use strict";
 
 const tauri = window.__TAURI__;
@@ -11,31 +13,102 @@ const byId = (id) => document.getElementById(id);
 // Where the Rust side answers for covers and songs. Windows spells the same address another way.
 let mediaBase = "media://localhost";
 
-// ---- The two halves
-
-let times = 0;
-
-async function ask() {
-  times += 1;
-  if (!tauri) {
-    said("answer", "This page is open outside the app, so there is no Rust side to ask.", true);
-  } else {
-    try {
-      const about = await tauri.core.invoke("about");
-      if (about.system === "windows") {
-        mediaBase = "http://media.localhost";
-      }
-      said("answer", `The Rust side answered: ${about.name} ${about.version} on ${about.system}.`, false);
-    } catch (why) {
-      said("answer", `The Rust side did not answer: ${why}`, true);
-    }
-  }
-  byId("asked").textContent = `ASKED ${times} ${times === 1 ? "TIME" : "TIMES"}`;
-}
-
 function said(id, text, wrong) {
   byId(id).textContent = text;
   byId(id).classList.toggle("is-wrong", wrong);
+}
+
+// ---- Sign in
+
+// Shows one of the three boxes: starting, the sign-in form, or who is signed in (with the boxes that need a
+// sign-in under it).
+function show(which) {
+  byId("starting").hidden = which !== "starting";
+  byId("sign-in").hidden = which !== "sign-in";
+  byId("signed-in").hidden = which !== "signed-in";
+  byId("try").hidden = which !== "signed-in";
+}
+
+// "https://music.example.ts.net" is shown as "music.example.ts.net".
+function plainAddress(address) {
+  return address.startsWith("https://") ? address.slice("https://".length) : address;
+}
+
+// Puts on screen what the Rust side said about the sign-in.
+function showSession(info) {
+  if (info.signed_in) {
+    const from = info.from_shell ? " This sign-in comes from ND_URL, ND_USER and ND_PASS in the Terminal window the app was started from." : "";
+    said("who", `${info.user} on ${plainAddress(info.address)}, which is ${info.server}.${from}`, false);
+    byId("who-note").textContent = info.note || "";
+    byId("who-note").hidden = !info.note;
+    said("sign-out-said", "", false);
+    byId("password").value = "";
+    show("signed-in");
+    return;
+  }
+  // The address and user name that are known are filled in, unless something has been typed there already.
+  if (!byId("address").value) {
+    byId("address").value = plainAddress(info.address);
+  }
+  if (!byId("user").value) {
+    byId("user").value = info.user;
+  }
+  said("sign-in-said", info.why || "", Boolean(info.why));
+  byId("retry").hidden = !info.can_retry;
+  show("sign-in");
+}
+
+// Asks the Rust side who is signed in. Run when the app starts, and by "Try again".
+async function start() {
+  said("starting-said", "Checking the sign-in.", false);
+  show("starting");
+  if (!tauri) {
+    said("starting-said", "This page is open outside the app, so there is no Rust side to ask.", true);
+    return;
+  }
+  try {
+    const about = await tauri.core.invoke("about");
+    if (about.system === "windows") {
+      mediaBase = "http://media.localhost";
+    }
+    showSession(await tauri.core.invoke("session"));
+  } catch (why) {
+    said("starting-said", `The sign-in could not be checked: ${why}`, true);
+  }
+}
+
+async function signIn(event) {
+  event.preventDefault();
+  byId("sign-in-go").disabled = true;
+  said("sign-in-said", "Asking Navidrome.", false);
+  try {
+    const info = await tauri.core.invoke("sign_in", {
+      address: byId("address").value,
+      user: byId("user").value,
+      password: byId("password").value,
+    });
+    showSession(info);
+  } catch (why) {
+    said("sign-in-said", String(why), true);
+  }
+  byId("sign-in-go").disabled = false;
+}
+
+async function signOut() {
+  try {
+    await tauri.core.invoke("sign_out");
+  } catch (why) {
+    said("sign-out-said", String(why), true);
+    return;
+  }
+  // Nothing of the song that was on show stays behind.
+  byId("song").hidden = true;
+  byId("log").textContent = "";
+  coverPath = "";
+  cover.removeAttribute("src");
+  player.removeAttribute("src");
+  player.load();
+  showSession(await tauri.core.invoke("session"));
 }
 
 // ---- A cover and a song
@@ -145,8 +218,10 @@ function jump(to) {
   player.play().catch((why) => note(`sound: could not start, ${why}`));
 }
 
-byId("ask").addEventListener("click", ask);
+byId("sign-in-form").addEventListener("submit", signIn);
+byId("retry").addEventListener("click", start);
+byId("sign-out").addEventListener("click", signOut);
 byId("load").addEventListener("submit", load);
 byId("middle").addEventListener("click", () => jump((length) => length / 2));
 byId("near-end").addEventListener("click", () => jump((length) => length - 10));
-ask();
+start();
