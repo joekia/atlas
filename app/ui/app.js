@@ -43,6 +43,8 @@ function showSession(info) {
     byId("who-note").hidden = !info.note;
     said("sign-out-said", "", false);
     byId("password").value = "";
+    byId("password").type = "password";
+    byId("show-password").textContent = "Show";
     show("signed-in");
     return;
   }
@@ -90,8 +92,19 @@ async function signIn(event) {
     showSession(info);
   } catch (why) {
     said("sign-in-said", String(why), true);
+    // The password that did not work is marked, so that typing puts a new one in its place. Left as it
+    // was, the next one typed would be added to its end, unseen, and be wrong again.
+    byId("password").focus();
+    byId("password").select();
   }
   byId("sign-in-go").disabled = false;
+}
+
+// Shows the password as letters, or hides it again.
+function showPassword() {
+  const shown = byId("password").type === "text";
+  byId("password").type = shown ? "password" : "text";
+  byId("show-password").textContent = shown ? "Show" : "Hide";
 }
 
 async function signOut() {
@@ -219,6 +232,7 @@ function jump(to) {
 }
 
 byId("sign-in-form").addEventListener("submit", signIn);
+byId("show-password").addEventListener("click", showPassword);
 byId("retry").addEventListener("click", start);
 byId("sign-out").addEventListener("click", signOut);
 byId("load").addEventListener("submit", load);

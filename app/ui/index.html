@@ -22,11 +22,14 @@
       <p class="ma-label">Sign in to Navidrome</p>
       <form class="stack" id="sign-in-form">
         <label class="ma-label" for="address">Address</label>
-        <input class="field" id="address" type="text" placeholder="music.example.ts.net" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input class="field" id="address" type="text" placeholder="music.example.ts.net" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
         <label class="ma-label" for="user">User name</label>
-        <input class="field" id="user" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input class="field" id="user" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
         <label class="ma-label" for="password">Password</label>
-        <input class="field" id="password" type="password" autocomplete="off">
+        <div class="line">
+          <input class="field" id="password" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+          <button class="ma-btn" id="show-password" type="button">Show</button>
+        </div>
         <div class="line">
           <button class="ma-btn" id="sign-in-go" type="submit">Sign in</button>
           <button class="ma-btn" id="retry" type="button" hidden>Try again</button>

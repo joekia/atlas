@@ -93,6 +93,8 @@ cat ~/Library/Application\ Support/local.atlas.desktop/sign-in.json
 
 The password is in the Keychain Access app, under the name `local.atlas.desktop`, while you are signed in.
 
+**Wrong tries, Dec 11.** After five wrong passwords inside 20 seconds, Navidrome turns every try away for up to 20 seconds, the right password too, and answers as if the password were wrong. Joey met this: the right password after many wrong ones "still says incorrect". The app now says so from the sixth refusal on: `Navidrome refused that. After 5 wrong tries it turns every try away for up to 20 seconds, the right password too. Wait 20 seconds, then try once.` To check it: sign out, press `[ SIGN IN ]` with a wrong password seven times quickly, read the message, wait 20 seconds, then type the right password and press once. It should sign in.
+
 **Tell Claude:** what each of steps 3 to 6 did, and the words of any message in red. If the Mac asked about the keychain, say when.
 
 **With the `ND_` settings set,** the app signs in from them, says so in the `SIGNED IN` box, and reads and writes nothing. `[ SIGN OUT ]` then says to start the app without them.

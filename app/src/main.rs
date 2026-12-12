@@ -18,7 +18,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use audio_probe::account::{self, Ask, Start, Vault, Who};
+use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
 use audio_probe::media;
 use audio_probe::subsonic::Server;
 use serde::Serialize;
@@ -154,9 +154,18 @@ async fn session(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> R
 /// Signs in with what was typed. Navidrome is asked first, and only a sign-in it accepts is kept: the address
 /// and user name in the settings folder, the password in the keychain. An error is a sentence for the screen.
 #[tauri::command]
-async fn sign_in(app: tauri::AppHandle, session: tauri::State<'_, Session>, address: String, user: String, password: String) -> Result<SessionInfo, String> {
+async fn sign_in(
+    app: tauri::AppHandle,
+    session: tauri::State<'_, Session>,
+    tries: tauri::State<'_, Arc<Tries>>,
+    address: String,
+    user: String,
+    password: String,
+) -> Result<SessionInfo, String> {
     let (file, keychain) = places(&app)?;
-    let signed = tauri::async_runtime::spawn_blocking(move || account::sign_in(&address, &user, &password, &file, &keychain, CLIENT)).await;
+    // The count of refusals, so the screen can say when Navidrome may be turning every try away.
+    let tries = tries.inner().clone();
+    let signed = tauri::async_runtime::spawn_blocking(move || account::sign_in(&address, &user, &password, &file, &keychain, CLIENT, &tries)).await;
     match signed {
         Ok(Ok((server, who))) => {
             session.set(Some(Signed { server: Arc::new(server), from_shell: false }));
@@ -253,6 +262,7 @@ fn respond(answer: media::Answer) -> http::Response<Vec<u8>> {
 fn main() {
     let app = tauri::Builder::default()
         .manage(Session::default())
+        .manage(Arc::new(Tries::default()))
         .invoke_handler(tauri::generate_handler![about, session, sign_in, sign_out, song, look])
         // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`
         // (on Windows, `http://media.localhost/...`). Each is answered on a thread of its own, since the

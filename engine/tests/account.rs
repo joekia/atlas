@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-use audio_probe::account::{self, Ask, Start, Vault, Who};
+use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
 use common::*;
 
 const USER: &str = "joey";
@@ -115,7 +115,7 @@ fn a_first_run_asks_with_nothing_filled_in() {
 #[test]
 fn a_sign_in_that_navidrome_accepts_is_kept_and_the_next_run_needs_no_typing() {
     let (navidrome, file, vault) = (navidrome(), settings(), Pretend::default());
-    let (server, who) = account::sign_in(&format!("  {}/ ", navidrome.base), " joey ", PASSWORD, &file, &vault, "Atlas").unwrap();
+    let (server, who) = account::sign_in(&format!("  {}/ ", navidrome.base), " joey ", PASSWORD, &file, &vault, "Atlas", &Tries::default()).unwrap();
     assert_eq!(who, Who { address: navidrome.base.clone(), user: USER.into(), server: "navidrome 0.65.0".into(), from_shell: false, note: None });
     assert_eq!((server.address(), server.user()), (navidrome.base.as_str(), USER));
     // The password is in the keychain, under a name made of the user and the address, and nowhere else.
@@ -137,7 +137,7 @@ fn a_sign_in_that_navidrome_accepts_is_kept_and_the_next_run_needs_no_typing() {
 #[test]
 fn a_sign_in_that_navidrome_refuses_is_not_kept() {
     let (navidrome, file, vault) = (navidrome(), settings(), Pretend::default());
-    let why = account::sign_in(&navidrome.base, USER, "wrong", &file, &vault, "Atlas").err().unwrap();
+    let why = account::sign_in(&navidrome.base, USER, "wrong", &file, &vault, "Atlas", &Tries::default()).err().unwrap();
     assert_eq!(why, "Navidrome refused that user name and password.");
     assert!(vault.all().is_empty() && !file.exists());
     // Nothing typed is not sent at all.
@@ -148,11 +148,11 @@ fn a_sign_in_that_navidrome_refuses_is_not_kept() {
         (navidrome.base.as_str(), "  ", PASSWORD, "Type the user name and the password."),
         (navidrome.base.as_str(), USER, "", "Type the user name and the password."),
     ] {
-        assert_eq!(account::sign_in(address, user, password, &file, &vault, "Atlas").err().unwrap(), said);
+        assert_eq!(account::sign_in(address, user, password, &file, &vault, "Atlas", &Tries::default()).err().unwrap(), said);
     }
     // An address that would send the sign-in in the clear is refused before any call.
     assert_eq!(
-        account::sign_in("http://music.example.net", USER, PASSWORD, &file, &vault, "Atlas").err().unwrap(),
+        account::sign_in("http://music.example.net", USER, PASSWORD, &file, &vault, "Atlas", &Tries::default()).err().unwrap(),
         "The address must start with https://, so the sign-in can't be read on the way."
     );
     assert_eq!(navidrome.calls().len(), before);
@@ -166,10 +166,10 @@ fn a_server_that_cannot_be_reached_or_is_not_navidrome_is_said_in_a_sentence() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.local_addr().unwrap().port()
     };
-    let why = account::sign_in(&format!("http://127.0.0.1:{port}"), USER, PASSWORD, &file, &vault, "Atlas").err().unwrap();
+    let why = account::sign_in(&format!("http://127.0.0.1:{port}"), USER, PASSWORD, &file, &vault, "Atlas", &Tries::default()).err().unwrap();
     assert!(why.starts_with("Couldn't reach Navidrome: ") && why.ends_with('.'), "{why}");
     let web_page = FakeNavidrome::start(|_| Reply::page(200, "text/html", b"<h1>Welcome</h1>"));
-    let why = account::sign_in(&web_page.base, USER, PASSWORD, &file, &vault, "Atlas").err().unwrap();
+    let why = account::sign_in(&web_page.base, USER, PASSWORD, &file, &vault, "Atlas", &Tries::default()).err().unwrap();
     assert_eq!(why, "Navidrome's answer wasn't what was expected: it isn't JSON. Is the address right?");
     assert!(vault.all().is_empty() && !file.exists());
 }
@@ -177,7 +177,7 @@ fn a_server_that_cannot_be_reached_or_is_not_navidrome_is_said_in_a_sentence() {
 #[test]
 fn signing_out_takes_the_password_away_and_leaves_the_form_filled_in() {
     let (navidrome, file, vault) = (navidrome(), settings(), Pretend::default());
-    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &vault, "Atlas").unwrap();
+    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &vault, "Atlas", &Tries::default()).unwrap();
     account::sign_out(&file, &vault).unwrap();
     assert!(vault.all().is_empty());
     let before = navidrome.calls().len();
@@ -189,27 +189,101 @@ fn signing_out_takes_the_password_away_and_leaves_the_form_filled_in() {
     account::sign_out(&settings(), &vault).unwrap();
 }
 
+/// A Navidrome that does what the real one does from 0.64.1: after five wrong sign-ins it turns every try
+/// away, the right password too, and answers it as it answers a wrong password. `open` lets it look again,
+/// as the real one does when twenty seconds are over.
+fn navidrome_that_turns_tries_away(open: std::sync::Arc<std::sync::atomic::AtomicBool>) -> FakeNavidrome {
+    let wrong = AtomicUsize::new(0);
+    FakeNavidrome::start(move |call| {
+        if open.swap(false, Relaxed) {
+            wrong.store(0, Relaxed);
+        }
+        let refused = || Reply::refused(40, "Wrong username or password");
+        if wrong.load(Relaxed) >= 5 {
+            return refused();
+        }
+        let right = call.param("s").is_some_and(|salt| call.param("t") == Some(audio_probe::subsonic::token(PASSWORD, salt).as_str()));
+        if right {
+            Reply::ok("")
+        } else {
+            wrong.fetch_add(1, Relaxed);
+            refused()
+        }
+    })
+}
+
+/// What Joey did on Dec 11: signed out, tried a wrong password many times over, then the right one, and was
+/// told it was wrong. Navidrome was turning every try away by then. The app can't see that, but it has
+/// counted, and says what may be going on and what to do.
+#[test]
+fn after_many_wrong_tries_the_app_says_that_navidrome_may_be_turning_them_away() {
+    const WAIT: &str = "Navidrome refused that. After 5 wrong tries it turns every try away for up to 20 seconds, the right password too. Wait 20 seconds, then try once.";
+    let open = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (navidrome, file, vault, tries) = (navidrome_that_turns_tries_away(open.clone()), settings(), Pretend::default(), Tries::default());
+    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &vault, "Atlas", &tries).unwrap();
+    account::sign_out(&file, &vault).unwrap();
+    // Five wrong tries are told plainly that they are wrong.
+    for _ in 0..5 {
+        assert_eq!(account::sign_in(&navidrome.base, USER, "nope", &file, &vault, "Atlas", &tries).err().unwrap(), "Navidrome refused that user name and password.");
+    }
+    // From here Navidrome turns every try away. The wrong ones and the right one are told the same, and
+    // what they are told is to wait.
+    for password in ["nope", "nope", PASSWORD, PASSWORD] {
+        let why = account::sign_in(&navidrome.base, USER, password, &file, &vault, "Atlas", &tries).err().unwrap();
+        assert_eq!(why, WAIT);
+        assert!(!why.contains(PASSWORD));
+    }
+    assert!(vault.all().is_empty(), "a password that was refused is never kept");
+    // Once Navidrome looks again, the right password signs in, and is kept.
+    open.store(true, Relaxed);
+    let (_, who) = account::sign_in(&navidrome.base, USER, PASSWORD, &file, &vault, "Atlas", &tries).unwrap();
+    assert_eq!((who.user.as_str(), who.note), (USER, None));
+    assert_eq!(vault.all(), [(format!("joey@{}", navidrome.base), PASSWORD.to_string())]);
+    assert_eq!(signed_in(account::start(&no_shell, &file, &vault, "Atlas")).user, USER);
+}
+
+/// Wrong tries stand in the way only as long as Navidrome says. The app itself holds nothing back: a right
+/// password that Navidrome takes signs in, however many wrong ones came before.
+#[test]
+fn the_app_itself_never_holds_a_right_password_back() {
+    let (navidrome, file, vault, tries) = (navidrome(), settings(), Pretend::default(), Tries::default());
+    for wrong in ["nope", "open-sesame-4", "open-sesame-422", " open-sesame-42", "nopeopen-sesame-42"] {
+        for _ in 0..4 {
+            assert!(account::sign_in(&navidrome.base, USER, wrong, &file, &vault, "Atlas", &tries).is_err(), "{wrong:?}");
+        }
+    }
+    assert!(vault.all().is_empty());
+    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &vault, "Atlas", &tries).unwrap();
+    assert_eq!(vault.all().len(), 1);
+    // A failure that is not a refusal is not counted as a wrong try.
+    let tries = Tries::default();
+    let away = FakeNavidrome::start(|_| Reply::page(502, "text/html", b"Bad Gateway"));
+    for _ in 0..8 {
+        assert_eq!(account::sign_in(&away.base, USER, PASSWORD, &file, &vault, "Atlas", &tries).err().unwrap(), "Navidrome's address answered with HTTP 502.");
+    }
+}
+
 #[test]
 fn signing_in_as_someone_else_drops_the_password_kept_before() {
     let (navidrome, file, vault) = (navidrome(), settings(), Pretend::default());
     // A sign-in kept from before, for another server.
     let other = FakeNavidrome::start(|_| Reply::ok(""));
-    account::sign_in(&other.base, "someone", "their-password", &file, &vault, "Atlas").unwrap();
+    account::sign_in(&other.base, "someone", "their-password", &file, &vault, "Atlas", &Tries::default()).unwrap();
     assert_eq!(vault.all().len(), 1);
-    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &vault, "Atlas").unwrap();
+    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &vault, "Atlas", &Tries::default()).unwrap();
     assert_eq!(vault.all(), [(format!("joey@{}", navidrome.base), PASSWORD.to_string())]);
     // The same sign-in again keeps its one entry.
-    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &vault, "Atlas").unwrap();
+    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &vault, "Atlas", &Tries::default()).unwrap();
     assert_eq!(vault.all().len(), 1);
     // A refused sign-in leaves the kept one as it was.
-    assert!(account::sign_in(&other.base.replace("127.0.0.1", "localhost"), USER, "", &file, &vault, "Atlas").is_err());
+    assert!(account::sign_in(&other.base.replace("127.0.0.1", "localhost"), USER, "", &file, &vault, "Atlas", &Tries::default()).is_err());
     assert_eq!(signed_in(account::start(&no_shell, &file, &vault, "Atlas")).user, USER);
 }
 
 #[test]
 fn a_saved_password_that_navidrome_no_longer_takes_asks_for_it_again() {
     let (navidrome, file) = (navidrome(), settings());
-    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &Pretend::default(), "Atlas").unwrap();
+    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &Pretend::default(), "Atlas", &Tries::default()).unwrap();
     let vault = Pretend::holding(&format!("joey@{}", navidrome.base), "the-old-password");
     let ask = asked(account::start(&no_shell, &file, &vault, "Atlas"));
     assert_eq!(
@@ -223,7 +297,7 @@ fn a_server_that_is_away_at_the_start_can_be_tried_again() {
     let file = settings();
     let address = {
         let navidrome = navidrome();
-        account::sign_in(&navidrome.base, USER, PASSWORD, &file, &Pretend::default(), "Atlas").unwrap();
+        account::sign_in(&navidrome.base, USER, PASSWORD, &file, &Pretend::default(), "Atlas", &Tries::default()).unwrap();
         navidrome.base.clone()
     };
     // The same sign-in, kept, and a server that answers with an error page now.
@@ -241,11 +315,11 @@ fn a_keychain_that_fails_is_said_and_never_loses_a_good_sign_in() {
     let (navidrome, file) = (navidrome(), settings());
     // It will not keep: signed in for this run, with a note, and nothing written.
     let vault = Pretend { cannot_keep: Some("the keychain is locked."), ..Pretend::default() };
-    let (_, who) = account::sign_in(&navidrome.base, USER, PASSWORD, &file, &vault, "Atlas").unwrap();
+    let (_, who) = account::sign_in(&navidrome.base, USER, PASSWORD, &file, &vault, "Atlas", &Tries::default()).unwrap();
     assert_eq!(who.note.as_deref(), Some("You are signed in for now. It could not be kept, so the app will ask again next time: the keychain is locked."));
     assert!(!file.exists(), "an address is not kept without its password");
     // It will not read: asked, with the reason, and the form filled in.
-    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &Pretend::default(), "Atlas").unwrap();
+    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &Pretend::default(), "Atlas", &Tries::default()).unwrap();
     let vault = Pretend { cannot_read: Some("the keychain is locked"), ..Pretend::default() };
     let ask = asked(account::start(&no_shell, &file, &vault, "Atlas"));
     assert_eq!(
@@ -310,7 +384,7 @@ fn the_three_settings_of_the_shell_win_and_nothing_is_read_or_written() {
     assert!(!ask.why.unwrap().contains("wrong"));
 
     // Only some of the three set, or set to nothing: they are passed over, and the saved sign-in is used.
-    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &Pretend::default(), "Atlas").unwrap();
+    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &Pretend::default(), "Atlas", &Tries::default()).unwrap();
     let kept = Pretend::holding(&format!("joey@{}", navidrome.base), PASSWORD);
     let some = |name: &str| match name {
         "ND_URL" => Some("https://elsewhere.example.net".to_string()),
@@ -338,7 +412,7 @@ fn no_message_about_a_sign_in_holds_the_password() {
         FakeNavidrome::start(|_| Reply::page(200, "text/html", b"hello")),
     ];
     for server in &servers {
-        let why = account::sign_in(&server.base, USER, PASSWORD, &file, &vault, "Atlas").err().unwrap();
+        let why = account::sign_in(&server.base, USER, PASSWORD, &file, &vault, "Atlas", &Tries::default()).err().unwrap();
         assert!(!why.contains(PASSWORD), "{why}");
         for call in server.calls() {
             for key in ["t", "s"] {

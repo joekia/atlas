@@ -17,8 +17,8 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .line { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin: 0; }
 /* A form with one thing under the other: a label, its field, the next label. */
 .stack { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; max-width: 420px; }
-.stack .field { flex: none; }
-.stack .line { margin-top: var(--space-2); }
+.stack > .field { flex: none; }
+.stack > .line:last-child { margin-top: var(--space-2); }
 .ma-btn:disabled { color: var(--ink-faint); cursor: default; }
 
 /* A one-line text field: square, ruled, mono, like the bracket button beside it. */
