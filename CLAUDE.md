@@ -244,3 +244,19 @@ Animated covers (live2 and live3, Dec 9; Joey: "also intergrate live album cover
   small copy, never the big one (a grid of 15 MB files would be hundreds of MB). Nothing is asked for with reduced
   motion or when the browser saves data. A new place that draws an album's cover by hand adds `${A.liveAttr(album)}`
   to its `<img>`; `A.coverImg` and `A.art` already do. The 3D pages don't draw covers.
+
+## Agent skills
+
+Set up Dec 12, 2026 for Matt Pocock's engineering skills (the `mattpocock-skills` plugin).
+
+### Issue tracker
+
+Issues and specs are markdown files under `.scratch/<feature>/` in this repo. The repo has no remote, so nothing goes to GitHub. `TODO.md` stays the list of open work. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels, written as a `Status:` line in each issue file: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, made when first needed. See `docs/agents/domain.md`.
