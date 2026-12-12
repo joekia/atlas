@@ -59,7 +59,7 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Not to worry about:** the player is the Mac's own plain one, not the app's design. This screen is a test, not the app. Plays here are not counted in Navidrome or sent to ListenBrainz: the app does not report them yet. Navidrome's Players list shows these calls under the audio test's name, `audio-probe`.
 
-## Step 3: sign in (Dec 11)
+## Step 3: sign in (Dec 11). Done: Joey ran it and said "everything works".
 
 The app now asks for the Navidrome sign-in itself and keeps the password in the Mac's keychain.
 

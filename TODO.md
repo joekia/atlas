@@ -15,8 +15,8 @@ In order.
    - **Step 1, an app that opens: done Dec 11.** It ran on Joey's Mac.
    - **Step 2, how covers and sound reach the page:** written Dec 11. The page gets addresses only the app understands, and Rust answers them from Navidrome, a song in parts of 1 MB. Tested on the NAS against the pretend Navidrome. Not yet run on the Mac: `docs/MAC-APP.md`, step 2.
    - **Step 2 on the Mac, Dec 11:** the sound works, with jumps. The cover did not load, cause not known. The screen now records why a cover fails. Waiting for the next run.
-   - **Step 3, sign-in with the password in the keychain:** written Dec 11. The name is settled (`Atlas`) and the identifier stays `local.atlas.desktop`. Tested on the NAS with a pretend keychain. Not yet run on the Mac: `docs/MAC-APP.md`, step 3.
-   - **Wrong tries, Dec 11:** Navidrome turns every sign-in away for up to 20 seconds after five wrong ones, and answers as if the password were wrong. The app now says so. Waiting for Joey to confirm that this is what he met.
+   - **Step 3, sign-in with the password in the keychain:** written Dec 11. The name is settled (`Atlas`) and the identifier stays `local.atlas.desktop`. Tested on the NAS with a pretend keychain. Ran on the Mac, Dec 11.
+   - **Wrong tries, Dec 11:** Navidrome turns every sign-in away for up to 20 seconds after five wrong ones, and answers as if the password were wrong. The app now says so. Joey ran the fix: "everything works".
    - **Next:** step 4, browse: artists, albums, an album's songs.
 4. **Phase 2: the engine in the app.** Rust engine replaces web playback; bit-perfect, gapless, the FormatReadout. Release types (EP, album, mixtape, single) on artist pages.
 5. Phases 3 to 6: see `docs/PLAN.md`.
