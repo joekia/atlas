@@ -12,6 +12,7 @@ use md5::{Digest, Md5};
 use serde_json::Value;
 
 use crate::source::hex;
+use crate::still::{self, Seen};
 
 /// The Subsonic API version asked for. Navidrome accepts it; Doctor uses the same.
 const API_VERSION: &str = "1.16.1";
@@ -190,6 +191,8 @@ pub struct Picture {
     pub bytes: Vec<u8>,
     /// "image/jpeg" and the like, when the server says.
     pub content_type: Option<String>,
+    /// True when the server's cover moves and this is its first picture only (`still`).
+    pub first_of_moving: bool,
 }
 
 /// Part of a song's file, as it is on the server.
@@ -413,6 +416,9 @@ impl Server {
 
     /// Fetches a cover. `id` is what a song or an album names as its `coverArt`. `size` is the most the picture's
     /// longer side may measure, in pixels: Navidrome scales it down to that. None is the picture as it is.
+    ///
+    /// A cover that moves comes whole from Navidrome, whatever size is asked for: tens of megabytes. Of such a
+    /// one only the first picture is taken (`still`), and the fetching stops as soon as that has arrived.
     pub fn cover(&self, id: &str, size: Option<u32>) -> Result<Picture, SubsonicError> {
         let size = size.map(|size| size.to_string());
         let mut params = vec![("id", id)];
@@ -421,13 +427,23 @@ impl Server {
         }
         let mut response = self.call("getCoverArt", &params, None)?;
         let content_type = not_a_refusal(&mut response, "it sent no picture")?;
-        let bytes = response
-            .body_mut()
-            .with_config()
-            .limit(MAX_PICTURE_BYTES)
-            .read_to_vec()
-            .map_err(|_| SubsonicError::BadAnswer("the picture could not be read, or is far too big".into()))?;
-        Ok(Picture { bytes, content_type })
+        let unread = |_| SubsonicError::BadAnswer("the picture could not be read, or is far too big".into());
+        let mut arriving = response.body_mut().with_config().limit(MAX_PICTURE_BYTES).reader();
+        let (mut bytes, mut some) = (Vec::new(), [0u8; 16 * 1024]);
+        loop {
+            let count = arriving.read(&mut some).map_err(unread)?;
+            bytes.extend_from_slice(&some[..count]);
+            match still::look(&bytes, count == 0) {
+                Seen::More => {}
+                Seen::AsItIs => {
+                    arriving.read_to_end(&mut bytes).map_err(unread)?;
+                    return Ok(Picture { bytes, content_type, first_of_moving: false });
+                }
+                // The rest of the file is never fetched.
+                Seen::First(bytes) => return Ok(Picture { bytes, content_type, first_of_moving: true }),
+                Seen::No(why) => return Err(SubsonicError::BadAnswer(why.into())),
+            }
+        }
     }
 
     fn call_json(&self, method: &str, params: &[(&str, &str)]) -> Result<Value, SubsonicError> {

@@ -5,6 +5,7 @@
 //! `media://localhost/song/<id>`, and the app's Rust side answers it from here by asking Navidrome itself.
 //!
 //! - `/cover/<id>` and `/cover/<id>/<size>`: a cover, whole. `size` is the most its longer side may measure.
+//!   A cover that moves is the one kind that is not sent whole: a page gets its first picture (`still`).
 //! - `/song/<id>`: a song's file as it is on the server, never transcoded.
 //!
 //! An id is whatever Navidrome gave, with any mark that means something in an address written as `%` and two
@@ -41,6 +42,8 @@ pub const KEPT: usize = 64 * 1024 * 1024;
 const TOO_BIG_TO_KEEP: usize = 4 * 1024 * 1024;
 /// The biggest song that is sent whole, to a caller that did not ask for a part: 256 MB.
 const WHOLE: u64 = 256 * 1024 * 1024;
+/// The header on a cover that is the first picture of one that moves.
+pub const FIRST_OF_MOVING: &str = "Atlas-First-Of-Moving";
 /// The longest id that is passed on. Real ones are about 22 characters.
 const MAX_ID: usize = 200;
 
@@ -305,6 +308,9 @@ fn line(at: Duration, path: &str, range: Option<&str>, waited: Duration, took: D
             Some(which) => said.push_str(&format!(", {which}")),
             None => said.push_str(&format!(", {} bytes", sent.body.len())),
         }
+        if sent.header(FIRST_OF_MOVING).is_some() {
+            said.push_str(", the first picture of a cover that moves");
+        }
     } else {
         said.push_str(&format!(" ({})", String::from_utf8_lossy(&sent.body)));
     }
@@ -393,16 +399,19 @@ pub fn describe(answer: &Answer) -> String {
 
 fn cover(server: &Server, id: &str, size: Option<u32>) -> Answer {
     match server.cover(id, size) {
-        Ok(picture) => Answer {
-            status: 200,
-            headers: vec![
+        Ok(picture) => {
+            let mut headers = vec![
                 ("Content-Type", picture.content_type.unwrap_or_else(|| "application/octet-stream".to_string())),
                 ("Content-Length", picture.bytes.len().to_string()),
                 // A cover's id changes when the cover does, so one that was fetched can be kept for a while.
                 ("Cache-Control", "private, max-age=3600".to_string()),
-            ],
-            body: picture.bytes,
-        },
+            ];
+            if picture.first_of_moving {
+                // For the record of what was asked for. A page has no use for it.
+                headers.push((FIRST_OF_MOVING, "yes".to_string()));
+            }
+            Answer { status: 200, headers, body: picture.bytes }
+        }
         Err(why) => failed(&why),
     }
 }

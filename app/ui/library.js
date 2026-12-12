@@ -185,10 +185,14 @@ const places = {
     // After that it is said above the grid, and More can be pressed again.
     async function page(first) {
       more.disabled = true;
+      const from = performance.now();
       try {
         const got = await tauri.core.invoke("albums", { order: place.order, from: next });
         for (const album of got.albums) {
           grid.append(albumCard(album, true));
+        }
+        if (!first) {
+          note(`page: More pressed, ${got.albums.length} albums added after ${next}, answered in ${Math.round(performance.now() - from)} ms`);
         }
         next = got.next;
         more.hidden = next === null;
@@ -199,6 +203,7 @@ const places = {
         if (first) {
           throw why;
         }
+        note(`page: More pressed, and it failed: ${why}`);
         if (grid.isConnected) {
           said("library-said", String(why), true);
         }

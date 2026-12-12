@@ -237,18 +237,35 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 - "App is stuttering when tabbing in and out. The audio has just stopped completely when tabbed out. I have a youtube video playing as well, and it takes about 2 seconds to restart playing after I come back in".
 - A screenshot of the bar: `Oblivion`, Tame Impala, Deadbeat, `FLAC 24/96`, and in red "This song did not play: this kind of file or address is not supported."
 
-**What is known and what was changed:**
+**Second run, Dec 12, with the record.** Joey: "Loading albums page cause stuttering in music, then completely stops the music. can't load more albums under \"MORE\" Tab." "Page is unresponsive and does not want to load. I can't adjust volume or manipulate buttons. Audio cuts out more and more." He pasted `WHAT HAPPENED` and the Terminal lines.
 
-- **The sound stopping in the background: one likely cause, changed.** The Mac's web view holds a page back when its window is covered or put away, and may stop its work altogether. The app now tells it not to (`backgroundThrottling` in `app/tauri.conf.json`). Not proven to be the cause until it runs.
-- **Back: cause not known.** Back asks Navidrome nothing. It puts back what was on show. The record now says how long that took.
-- **`Oblivion`: cause not known.** One guess was checked and is wrong: the file's layout is like most of the library's. What sets it apart is 24/96. The library has 654 songs at 24/96 and 93 at 24/192. If the web view can't play those, that is a limit of Phase 1's sound, and the engine of Phase 2 plays them.
-- **The record is kept from song to song now,** 400 lines of it, so what went wrong is still there after the next song. It has new lines that start `page:` (hidden, on show again, another app in front, `STOOD STILL for 1.9 s`, how long Back took). When a song fails it says what the Rust side answers for the same song.
+**The cause, read from those lines: covers that move.**
 
-**Run it again and try these three:**
+- 68 albums have Apple Music's moving cover (`cover.webp`, saved by Atlas), and one has a moving GIF. They are 1.5 to 79 MB each.
+- Navidrome scales a still cover down to the size asked for. A moving one it hands over whole. The Terminal lines show a dozen covers of 10 to 19 MB for one grid. Their sizes match the files in the library to the byte.
+- The page then showed a dozen moving pictures at once. The record says `STOOD STILL` for up to 6.5 s, over and over, for as long as the grid was on show. A page that stands still asks for no more of the song, so the sound broke up and stopped. Buttons and the volume are the page too.
+- This fits Back (the grid is put back and the covers start moving again) and coming back to the app.
 
-1. **The background.** Play a song. Switch to another app that covers the window, for a minute. Does the sound go on? Come back.
-2. **Back.** Open an album from the grid, press `[ BACK ]`. Do it from the list of artists too. Say which one stutters.
-3. **24/96.** Play `Oblivion` again, then another song from Deadbeat. Then one song from another 24/96 album (Aphex Twin, Syro) and one at 24/192 (Daft Punk, Random Access Memories).
+**Changed:** the Rust side now takes only the first picture out of a moving cover, and stops fetching there. Checked on the NAS against all 69 real files: each comes out as one still picture of the cover's own size, 7 to 161 KB. 5 MB is read where 1,048 MB was.
+
+**Not known until it runs:** whether that is all of the stutter. And these:
+
+- **`[ MORE ]`:** most likely pressed while the page stood still. The record now has a line for each press.
+- **The sound stopping in the background:** probably the same cause. The web view is also told not to hold the page back (`backgroundThrottling`), which was a guess and is not proven to matter.
+- **`Oblivion` (24/96):** cause not known, and not tried again in the second run. Checked and ruled out: the file's layout is like most of the library's. The library has 654 songs at 24/96 and 93 at 24/192.
+- **Quick presses on `[ NEXT ]`:** the record shows twenty songs skipped through in a row, each one loaded and started. No freeze shows in it.
+
+**Run it again and try these five:**
+
+1. **Albums.** Open Albums. Scroll. Is it smooth? Does the song keep playing? Covers that used to move stand still now.
+2. **More.** Press `[ MORE ]` at the bottom.
+3. **Back.** Open an album, press `[ BACK ]`.
+4. **The background.** Switch to another app for a minute while a song plays. Does the sound go on?
+5. **24/96.** Play `Oblivion`, then one song from Aphex Twin's Syro (24/96) and one from Daft Punk's Random Access Memories (24/192).
+
+In the Terminal window a moving cover's line now ends "the first picture of a cover that moves", and its size is thousands of bytes, not millions.
+
+**Look at these covers:** a first picture is where the movement starts, which is not always the usual cover. Weezer (1994) comes out as the plain blue with no band on it. Say which ones look wrong.
 
 **Then paste two things:** all of `WHAT HAPPENED` (press it to open, under the queue), and the lines in the Terminal window.
 

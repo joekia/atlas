@@ -24,6 +24,8 @@ pub mod play;
 #[cfg(feature = "navidrome")]
 pub mod queue;
 pub mod source;
+/// Covers that move, made still: the first picture of an animated WebP or GIF, lifted out.
+pub mod still;
 /// The Navidrome client. See the `navidrome` feature in Cargo.toml for the one case where it is left out.
 #[cfg(feature = "navidrome")]
 pub mod subsonic;

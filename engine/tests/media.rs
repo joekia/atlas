@@ -558,3 +558,82 @@ fn a_desk_that_records_writes_a_line_for_each_thing_asked_of_navidrome() {
         }
     });
 }
+
+/// A cover that moves, the way Atlas saves Apple Music's: it says that it moves, then frame after frame.
+/// And its first picture as a file of its own.
+fn a_moving_cover(rest: usize) -> (Vec<u8>, Vec<u8>) {
+    let mut file = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\x12\0\0\0\x37\x04\0\x37\x04\0ANIM\x06\0\0\0\0\0\0\0\0\0".to_vec();
+    file.extend_from_slice(b"ANMF\x20\0\0\0\0\0\0\0\0\0\x37\x04\0\x37\x04\0\x28\0\0\0VP8 \x08\0\0\0picture!");
+    for (frame, seed) in (0..rest / 50_000).zip(1..) {
+        file.extend_from_slice(b"ANMF");
+        file.extend_from_slice(&(16 + 8 + 50_000u32).to_le_bytes());
+        file.extend_from_slice(b"\0\0\0\0\0\0\x37\x04\0\x37\x04\0\x28\0\0\0VP8 ");
+        file.extend_from_slice(&50_000u32.to_le_bytes());
+        file.extend_from_slice(&noise(50_000, seed + frame as u32));
+    }
+    let size = (file.len() - 8) as u32;
+    file[4..8].copy_from_slice(&size.to_le_bytes());
+    (file, b"RIFF\x14\0\0\0WEBPVP8 \x08\0\0\0picture!".to_vec())
+}
+
+#[test]
+fn a_cover_that_moves_reaches_a_page_as_its_first_picture_and_the_rest_is_never_fetched() {
+    in_good_time("moving covers", || {
+        let (file, still) = a_moving_cover(3_000_000);
+        assert!(file.len() > 3_000_000 && still.len() == 28);
+        let whole = file.clone();
+        let navidrome = FakeNavidrome::start(move |call| match call.param("id") {
+            // All 3 MB of it, whatever size was asked for: what Navidrome does with a cover that moves.
+            Some("moves") => Reply::page(200, "image/webp", &whole),
+            // Says it is 60 MB long, sends the first 100,000 bytes and hangs up. Whoever reads on gets nothing.
+            Some("endless") => Reply { announced_length: Some(60_000_000), ..Reply::page(200, "image/webp", &whole[..100_000]) },
+            // A frame with no picture in it.
+            Some("broken") => Reply::page(200, "image/webp", &[&whole[..44], b"ANMF\x10\0\0\0", &[0; 16], &whole[..5000]].concat()),
+            // A cover that stands still, and is bigger than what arrives in one go.
+            Some("big") => Reply::page(200, "image/jpeg", &[b"\xFF\xD8\xFF".as_slice(), &noise(300_000, 9)].concat()),
+            _ => Reply::page(200, "image/jpeg", b"a still picture"),
+        });
+        let server = sign_in(&navidrome);
+        let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let into = lines.clone();
+        // Room for 100 bytes of covers: the 3 MB would not fit. The first picture does.
+        let desk = Desk::with_room(3, 100).recording(move |line| into.lock().unwrap().push(line));
+
+        let first = desk.answer(&server, "/cover/moves/400", None);
+        assert_eq!((first.status, first.body.as_slice()), (200, still.as_slice()));
+        assert_eq!((first.header("Content-Type"), first.header("Content-Length")), (Some("image/webp"), Some("28")));
+        assert_eq!(first.header(media::FIRST_OF_MOVING), Some("yes"));
+        assert_eq!(desk.answer(&server, "/cover/moves/400", None), first);
+        assert_eq!(navidrome.calls().len(), 1, "the first picture was kept");
+        assert_eq!(navidrome.calls()[0].param("size"), Some("400"));
+
+        let endless = desk.answer(&server, "/cover/endless/400", None);
+        assert_eq!((endless.status, endless.body.as_slice()), (200, still.as_slice()), "{}", text(&endless));
+
+        let broken = desk.answer(&server, "/cover/broken/400", None);
+        assert_eq!(
+            (broken.status, text(&broken)),
+            (502, "Navidrome's answer wasn't what was expected: the cover's first picture is of a kind this does not know.")
+        );
+        assert_eq!(broken.header(media::FIRST_OF_MOVING), None);
+
+        // A cover that stands still comes as it is, and is not said to be anything else.
+        let plain = desk.answer(&server, "/cover/al-1/400", None);
+        assert_eq!((plain.status, plain.body.as_slice(), plain.header(media::FIRST_OF_MOVING)), (200, b"a still picture".as_slice(), None));
+
+        let big = desk.answer(&server, "/cover/big/400", None);
+        assert_eq!((big.status, big.body.len(), big.header(media::FIRST_OF_MOVING)), (200, 300_003, None));
+        assert!(big.body[3..] == noise(300_000, 9), "all of it, as it was sent");
+
+        // Without the desk, and by the client itself: the same.
+        assert_eq!(media::answer(&server, "/cover/moves", None).body, still);
+        let picture = server.cover("moves", Some(400)).unwrap();
+        assert_eq!((picture.bytes, picture.first_of_moving), (still.clone(), true));
+        assert!(!server.cover("al-1", None).unwrap().first_of_moving);
+
+        let lines = lines.lock().unwrap();
+        assert!(lines[0].contains("/cover/moves/400: 200, 28 bytes, the first picture of a cover that moves, 0."), "{}", lines[0]);
+        assert!(lines[3].contains("/cover/al-1/400: 200, 15 bytes, 0."), "{}", lines[3]);
+        assert!(lines[4].contains("/cover/big/400: 200, 300003 bytes, 0."), "{}", lines[4]);
+    });
+}
