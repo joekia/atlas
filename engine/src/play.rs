@@ -455,6 +455,13 @@ impl Feed {
         }
     }
 
+    /// Has the device take what is queued without waiting for a head start. For when no more can be
+    /// queued until the device has taken some of this: a very short song with the next one behind it.
+    pub fn flow_now(&self) {
+        let mut state = self.state();
+        state.flowing |= !state.queue.is_empty();
+    }
+
     /// Says nothing more is coming, without waiting: the device plays out what is queued. `is_played_out`
     /// says when it has. For a caller that has other things to watch meanwhile.
     pub fn end(&self) {
@@ -672,6 +679,13 @@ impl Feed {
     /// How many samples have been handed to the device.
     pub fn handed_over(&self) -> u64 {
         self.state().handed_over
+    }
+
+    /// How many samples the device will have been handed when it has taken all that is queued now. What
+    /// is queued next starts there.
+    pub fn end_of_queue(&self) -> u64 {
+        let state = self.state();
+        state.handed_over + state.queue.len() as u64
     }
 
     /// How many samples are waiting.

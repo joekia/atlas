@@ -620,3 +620,45 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Step 5 ran on the Mac, Dec 12.** Joey: "jumps worked, and it downsample and upsamples". So the slider and the keys jump in the engine's song. The second half is taken to mean that the Scarlett's rate goes down and up with the files, as he said before ("adjusts the scarlet to proper format"). The engine has no code that changes samples to fit a rate. He was asked to confirm that reading. Not said: how long a jump takes, a jump with Wi-Fi off, whether a jump clicks.
 
+## Phase 2, step 6: song after song with no gap (Dec 12)
+
+**What is new while the engine plays:**
+
+- **When a song ends, the engine goes on to the next one in the queue by itself.** The page no longer has to ask for it.
+- **Two songs with the same rate and the same number of channels meet with nothing between them.** The first sample of the next song comes right after the last one of this song. An album that runs through plays as it was made.
+- **A song with another rate** starts when this one has played out. The device is opened again at the new rate. There is a short silence. That can't be helped, and the plan accepts it.
+- **Repeat one** and **repeat all** go round with no gap too.
+- The bar, the cover and the queue change to the new song when its first sample goes to the device, not before.
+- The record says `engine: played to its end.` and then the next song's readout. The device line (`the device was at ...`) comes only when the device was opened again.
+
+**Still not there:** the media keys other than Space (step 8), the volume slider, plays counted.
+
+**1. Turn the volume down. Get the code and run the app.**
+
+```
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. Press `[ PLAY THROUGH THE ENGINE ]`. Play an album whose songs run into each other** (a live album, a mix, a classical work). Jump to ten seconds before a song's end with the slider and listen across the join. Is there any silence or click?
+
+**3. Watch the bar across the join.** Does the name, the cover, the time and the marked song in the queue change at the right moment?
+
+**4. Queue a 44.1 kHz song and then a 96 kHz one.** Listen across the join. How long is the silence? Does the Scarlett change rate?
+
+**5. Repeat one:** jump near the end. The song should start again with no gap. **Repeat all** on the last song of the queue: the first song should follow.
+
+**6. Near a song's end, in its last two seconds, press `PLAY NEXT` on another song.** The queue's song should be the one you hear, perhaps after a short burst of the wrong one.
+
+**7. Pause in the last second of a song, then go on.** Next, Previous, and a press in the queue should work as before.
+
+**8. Let the last song of the queue end** with repeat off. The sound should stop, and the bar should show the song at its end.
+
+**9. Tell Claude** what you heard. Paste the `engine:` and `sound:` lines around a join if anything was odd.
+
+**Not known until it runs:**
+
+- **Whether the join can be heard on a real device.** On the NAS the pretend device gets the two songs sample to sample. No real device has been tried.
+- **How long the silence is at a change of rate.**
+- **A change to the queue in a song's last two seconds** comes after the engine has taken the next song. The page then asks for the queue's song in its place. Up to a quarter of a second of the wrong song may be heard. That is a known limit of this step.
+- **A listen is still counted by the page.** That moves to Rust in step 7.
+

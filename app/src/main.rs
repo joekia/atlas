@@ -29,7 +29,7 @@ use std::sync::{Arc, Mutex};
 
 use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
 use audio_probe::browse::{self, Json};
-use audio_probe::deck::Deck;
+use audio_probe::deck::{Deck, Follower};
 use audio_probe::listens::Listens;
 use audio_probe::media;
 use audio_probe::play::{Listed, Output};
@@ -114,6 +114,12 @@ impl Lined {
         let mut queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let then = what(&mut queue)?;
         Ok(queue.told(then))
+    }
+
+    /// The id of the song that plays by itself when the current one ends, when one does.
+    fn follows(&self) -> Option<String> {
+        let queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        queue.follows().and_then(|song| song["id"].as_str()).map(str::to_string)
     }
 
     /// The id of the song that plays after the current one, when one does.
@@ -363,6 +369,13 @@ fn queue_ended(app: tauri::AppHandle) -> Result<Json, String> {
     lined_up(&app, |queue| Ok(queue.ended()))
 }
 
+/// The engine went on to the song that follows, by itself. The queue moves to it, and the player is told
+/// to stay as it is.
+#[tauri::command]
+fn queue_follow(app: tauri::AppHandle) -> Result<Json, String> {
+    lined_up(&app, |queue| Ok(queue.followed()))
+}
+
 /// Takes the song at `at` out of the queue.
 #[tauri::command]
 fn queue_remove(app: tauri::AppHandle, at: usize) -> Result<Json, String> {
@@ -487,7 +500,7 @@ async fn engine_play(session: tauri::State<'_, Session>, desk: tauri::State<'_, 
     // It waits for the song's first bytes and for the device to open, so it runs where that holds nothing up.
     let asked = tauri::async_runtime::spawn_blocking(move || {
         let stop = Arc::new(AtomicBool::new(false));
-        deck.play(Box::new(desk.reader(&server, &id, stop.clone())), stop)
+        deck.play(&id, Box::new(desk.reader(&server, &id, stop.clone())), stop)
     });
     asked.await.map_err(|_| "Asking the engine to play stopped part way.".to_string())
 }
@@ -554,6 +567,16 @@ fn main() {
                 Ok(dir) => app.state::<Arc<media::Desk>>().keep_on_disk(&dir.join("songs"), media::SONGS_ON_DISK),
                 Err(why) => eprintln!("Songs are not kept on disk: the app's cache folder could not be found ({why})."),
             }
+            // The engine asks what plays after a song, to have it follow with no gap: the queue says
+            // which song, and the store hands out its bytes, as for a song that is pressed.
+            let handle = app.handle().clone();
+            app.state::<Arc<Deck>>().follow_with(Box::new(move || {
+                let id = handle.state::<Lined>().follows()?;
+                let server = handle.state::<Session>().server().ok()?;
+                let stop = Arc::new(AtomicBool::new(false));
+                let reader = handle.state::<Arc<media::Desk>>().reader(&server, &id, stop.clone());
+                Some(Follower { name: id, reader: Box::new(reader), stop })
+            }));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -578,6 +601,7 @@ fn main() {
             queue_next,
             queue_previous,
             queue_ended,
+            queue_follow,
             queue_remove,
             queue_clear,
             queue_repeat,

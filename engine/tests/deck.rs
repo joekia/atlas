@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use audio_probe::deck::{Deck, Devices};
+use audio_probe::deck::{Deck, Devices, Follower};
 use audio_probe::media::{Desk, PART, Patience};
 use audio_probe::play::{Feed, Offer, Output, Plan, Wire};
 use audio_probe::subsonic::Server;
@@ -225,7 +225,7 @@ fn left_justified(samples: &[i32]) -> Vec<i32> {
 }
 
 fn play(deck: &Deck, file: Vec<u8>) -> Value {
-    deck.play(Box::new(Cursor::new(file)), Arc::default())
+    deck.play("song", Box::new(Cursor::new(file)), Arc::default())
 }
 
 /// Waits until something is so, and gives up after ten seconds.
@@ -259,7 +259,7 @@ const NO_GAPS: &str = "engine: played to its end. The device was never left wait
 fn a_song_reaches_the_device_sample_for_sample_and_the_record_says_how_it_went() {
     let rig = Rig::scarlett();
     let deck = rig.deck();
-    assert_eq!(deck.told(0), json!({"state": "idle", "play": 0, "readout": null, "at": null, "length": null, "lines": [], "upto": 0}));
+    assert_eq!(deck.told(0), json!({"state": "idle", "play": 0, "song": "", "follows": null, "readout": null, "at": null, "length": null, "lines": [], "upto": 0}));
 
     let (file, samples) = tone();
     assert_eq!(play(&deck, file), json!({"then": "engine", "play": 1, "said": READOUT, "bit_perfect": true, "paused": false}));
@@ -284,7 +284,7 @@ fn a_long_song_comes_through_whole_and_says_it_plays_while_it_does() {
     let length = 300_000.0 / 44_100.0;
     assert_eq!(
         deck.told(0),
-        json!({"state": "playing", "play": 1, "readout": READOUT, "at": 0.0, "length": length, "lines": [format!("engine: {READOUT}"), RATES], "upto": 2})
+        json!({"state": "playing", "play": 1, "song": "song", "follows": null, "readout": READOUT, "at": 0.0, "length": length, "lines": [format!("engine: {READOUT}"), RATES], "upto": 2})
     );
     rig.held.store(false, Ordering::SeqCst);
     until_state(&deck, 1, "ended");
@@ -422,7 +422,7 @@ fn songs_passed_over_before_they_started_are_answered_nothing() {
     let mut waiting = Vec::new();
     for number in 1..=2u64 {
         let (theirs, stop) = (deck.clone(), Arc::new(AtomicBool::new(false)));
-        waiting.push(thread::spawn(move || theirs.play(Box::new(Waits(stop.clone())), stop)));
+        waiting.push(thread::spawn(move || theirs.play("song", Box::new(Waits(stop.clone())), stop)));
         until("the song to be asked for", || deck.told(0)["play"] == number || number == 2);
         thread::sleep(Duration::from_millis(20));
     }
@@ -483,7 +483,7 @@ fn a_song_stopped_while_it_was_being_read_never_asks_for_the_device() {
     let rig = Rig::scarlett();
     let deck = rig.deck();
     let stop = Arc::new(AtomicBool::new(false));
-    let answer = deck.play(Box::new(StoppedEarly { file: Cursor::new(tone().0), stop: stop.clone() }), stop);
+    let answer = deck.play("song", Box::new(StoppedEarly { file: Cursor::new(tone().0), stop: stop.clone() }), stop);
     assert_eq!(answer["then"], "nothing");
     assert_eq!(rig.made.load(Ordering::SeqCst), 0, "a device was made for a song that was already stopped");
     assert_eq!(deck.told(0)["state"], "stopped");
@@ -497,7 +497,7 @@ fn a_song_passed_over_while_it_waited_its_turn_is_not_opened_at_all() {
     let gate = Arc::new(AtomicBool::new(false));
     let first = {
         let (theirs, gate) = (deck.clone(), gate.clone());
-        thread::spawn(move || theirs.play(Box::new(Waits(gate)), Arc::default()))
+        thread::spawn(move || theirs.play("song", Box::new(Waits(gate)), Arc::default()))
     };
     until("the first song to be opening", || deck.told(0)["state"] == "opening");
     // Two good songs are asked for meanwhile, one after the other.
@@ -879,12 +879,12 @@ fn an_interrupted_read_is_asked_again_and_is_not_a_failure_to_read_the_song() {
     let rig = Rig::scarlett();
     let deck = rig.deck();
     let (file, samples) = long();
-    assert_eq!(deck.play(Box::new(Interrupted { file: Cursor::new(file), next: false }), Arc::default())["then"], "engine");
+    assert_eq!(deck.play("song", Box::new(Interrupted { file: Cursor::new(file), next: false }), Arc::default())["then"], "engine");
     until_state(&deck, 1, "ended");
     assert!(rig.opened()[0].heard == samples, "a block was lost to an interrupted read");
     assert_eq!(lines(&deck)[2..], [NO_GAPS.to_string()]);
     // A file the decoder does not read is still said to be that, not a song that could not be read.
-    let said = deck.play(Box::new(Interrupted { file: Cursor::new(noise(40_000, 301)), next: false }), Arc::default())["said"].as_str().unwrap().to_string();
+    let said = deck.play("song", Box::new(Interrupted { file: Cursor::new(noise(40_000, 301)), next: false }), Arc::default())["said"].as_str().unwrap().to_string();
     assert!(said.starts_with("Not played by the engine: This build's decoder does not read the song: "), "{said}");
 }
 
@@ -911,7 +911,7 @@ fn a_song_of_unknown_length_plays_whole_and_says_no_to_a_jump() {
     let (mut file, samples) = long();
     // With a tag after its audio: read front to back, that is kept from the decoder as before.
     file.extend(id3v1_tag());
-    assert_eq!(deck.play(Box::new(FrontToBack(Cursor::new(file))), Arc::default())["then"], "engine");
+    assert_eq!(deck.play("song", Box::new(FrontToBack(Cursor::new(file))), Arc::default())["then"], "engine");
     deck.jump(3.0);
     assert_eq!(place(&deck), 0);
     rig.held.store(false, Ordering::SeqCst);
@@ -923,8 +923,250 @@ fn a_song_of_unknown_length_plays_whole_and_says_no_to_a_jump() {
     );
     // Not being told the length is not a failure to read the song: a file the decoder does not read is
     // still said to be that.
-    let said = deck.play(Box::new(FrontToBack(Cursor::new(noise(40_000, 301)))), Arc::default())["said"].as_str().unwrap().to_string();
+    let said = deck.play("song", Box::new(FrontToBack(Cursor::new(noise(40_000, 301)))), Arc::default())["said"].as_str().unwrap().to_string();
     assert!(said.starts_with("Not played by the engine: This build's decoder does not read the song: "), "{said}");
+}
+
+// ---- The song after
+
+/// Has these songs follow whatever plays, one each time the deck asks, and nothing after the last. Gives
+/// the flags the songs were handed out with, in that order.
+fn followed_by(deck: &Deck, songs: Vec<(&'static str, Vec<u8>)>) -> Arc<Mutex<Vec<Arc<AtomicBool>>>> {
+    let flags: Arc<Mutex<Vec<Arc<AtomicBool>>>> = Arc::default();
+    let (theirs, asked) = (flags.clone(), AtomicU64::new(0));
+    deck.follow_with(Box::new(move || {
+        let (name, file) = songs.get(asked.fetch_add(1, Ordering::SeqCst) as usize)?.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        theirs.lock().unwrap().push(stop.clone());
+        Some(Follower { name: name.to_string(), reader: Box::new(Cursor::new(file)), stop })
+    }));
+    flags
+}
+
+/// A second short song at 44,100 Hz, not the same as the tone: 2,000 frames.
+fn short() -> (Vec<u8>, Vec<i32>) {
+    let samples = signal(16, 2, 2_000);
+    (plain_flac(&samples, 2, 500).0, left_justified(&samples))
+}
+
+/// What is told of the play now: its number, its song, the play it follows, and how it stands.
+fn now(deck: &Deck) -> (u64, String, Option<u64>, String) {
+    let told = deck.told(0);
+    (told["play"].as_u64().unwrap(), told["song"].as_str().unwrap().to_string(), told["follows"].as_u64(), told["state"].as_str().unwrap().to_string())
+}
+
+#[test]
+fn songs_of_one_rate_follow_each_other_with_nothing_between_them() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    let ((a, first), (b, second)) = (tone(), short());
+    followed_by(&deck, vec![("b", b), ("c", a.clone())]);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(a)), Arc::default())["then"], "engine");
+    until_state(&deck, 3, "ended");
+    // One device, opened once, and handed the three songs end to end: no silence and no sample lost.
+    let opened = rig.opened();
+    assert_eq!(opened.len(), 1);
+    assert!(opened[0].heard == [first.clone(), second.clone(), first.clone()].concat(), "the songs did not meet sample to sample");
+    assert_eq!(now(&deck), (3, "c".to_string(), Some(2), "ended".to_string()));
+    // The place is counted from each song's own start.
+    assert_eq!((place(&deck), &deck.told(0)["length"]), (first.len(), &json!(0.1)));
+    let short_readout = format!("engine: {READOUT}");
+    assert_eq!(lines(&deck), [&short_readout, RATES, NO_GAPS, &short_readout, NO_GAPS, &short_readout, NO_GAPS]);
+}
+
+#[test]
+fn what_is_told_changes_to_the_next_song_when_the_device_has_taken_the_last_sample_of_this_one() {
+    let mut rig = Rig::scarlett();
+    // The device stops asking 960 samples before the long song's end.
+    rig.holds_at = Some(599_000);
+    let deck = rig.deck();
+    let ((a, first), (b, second)) = (long(), short());
+    followed_by(&deck, vec![("b", b)]);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(a)), Arc::default())["then"], "engine");
+    until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
+    thread::sleep(Duration::from_millis(100));
+    // The next song is queued behind this one by now. What is told is still this one.
+    assert_eq!((now(&deck), place(&deck)), ((1, "a".to_string(), None, "playing".to_string()), 599_040));
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 2, "ended");
+    // The length is the new song's.
+    assert_eq!(deck.told(0)["length"], json!(2_000.0 / 44_100.0));
+    assert!(rig.opened()[0].heard == [first, second.clone()].concat());
+    assert_eq!((now(&deck), place(&deck)), ((2, "b".to_string(), Some(1), "ended".to_string()), second.len()));
+}
+
+#[test]
+fn a_song_at_another_rate_starts_when_this_one_has_played_out_on_a_device_opened_anew() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    // The deck asks twice: when the first song's last block is queued, and again when it has played out.
+    followed_by(&deck, vec![("b", fixture_bytes("tone-24-96.flac")), ("b", fixture_bytes("tone-24-96.flac"))]);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(tone().0)), Arc::default())["then"], "engine");
+    until_state(&deck, 2, "ended");
+    let opened = rig.opened();
+    assert_eq!(opened.iter().map(|opened| opened.plan.rate).collect::<Vec<_>>(), [44_100, 96_000]);
+    assert!(opened[0].heard == tone().1);
+    let deep: Vec<i32> = signal(24, 2, 9_600).iter().map(|sample| sample << 8).collect();
+    assert!(opened[1].heard == deep);
+    assert_eq!(now(&deck), (2, "b".to_string(), Some(1), "ended".to_string()));
+    assert_eq!(lines(&deck)[2..5], [NO_GAPS, "engine: FLAC 24/96 -> Pretend Solo 96000 Hz, bit-perfect", "engine: the device was at 48000 Hz before, was asked for 96000 Hz, and reports 96000 Hz now."]);
+}
+
+#[test]
+fn a_song_the_engine_does_not_play_is_told_as_the_one_that_follows_and_declined() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    followed_by(&deck, vec![("b", noise(40_000, 301)), ("b", noise(40_000, 301))]);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(tone().0)), Arc::default())["then"], "engine");
+    until_state(&deck, 2, "declined");
+    assert_eq!(now(&deck), (2, "b".to_string(), Some(1), "declined".to_string()));
+    assert!(rig.opened()[0].heard == tone().1);
+    let said = lines(&deck);
+    // The first song is said to have ended, once, and the reason for the second is said once.
+    assert_eq!(said[2], NO_GAPS);
+    assert!(said[3].starts_with("engine: Not played by the engine: This build's decoder does not read the song: "), "{said:?}");
+    assert_eq!(said.len(), 4);
+}
+
+#[test]
+fn a_stop_lets_go_of_the_song_that_was_queued_behind_too() {
+    let mut rig = Rig::scarlett();
+    rig.holds_at = Some(599_000);
+    let deck = rig.deck();
+    let flags = followed_by(&deck, vec![("b", short().0)]);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(long().0)), Arc::default())["then"], "engine");
+    until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
+    until("the next song to be handed out", || flags.lock().unwrap().len() == 1);
+    thread::sleep(Duration::from_millis(50));
+    deck.stop();
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 1, "stopped");
+    assert_eq!(rig.opened()[0].heard.len(), 599_040, "something was heard after the stop");
+    assert!(flags.lock().unwrap()[0].load(Ordering::SeqCst), "the song behind was not let go");
+    assert_eq!(rig.open_now.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_song_that_followed_by_itself_is_stopped_paused_and_jumped_in_like_any_other() {
+    let mut rig = Rig::scarlett();
+    // The device stops asking a little way into the second song: 8,820 samples of the first, then some.
+    rig.holds_at = Some(100_000);
+    let deck = rig.deck();
+    let (b, second) = long();
+    followed_by(&deck, vec![("b", b)]);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(tone().0)), Arc::default())["then"], "engine");
+    until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
+    until("the second song to be the one that plays", || now(&deck) == (2, "b".to_string(), Some(1), "playing".to_string()));
+    assert_eq!(place(&deck), 100_352 - 8_820);
+    deck.pause();
+    assert_eq!(now(&deck).3, "paused");
+    deck.go_on();
+    deck.jump(3.0);
+    assert_eq!(place(&deck), 264_600);
+    rig.held.store(false, Ordering::SeqCst);
+    until("the device to go on", || rig.opened()[0].heard.len() > 150_000);
+    deck.stop();
+    until_state(&deck, 2, "stopped");
+    let heard = rig.opened()[0].heard.clone();
+    assert!(heard[8_820..100_352] == second[..100_352 - 8_820]);
+    assert!(heard[100_352..] == second[264_600..264_600 + heard.len() - 100_352], "the jump in the second song did not land");
+    assert_eq!(lines(&deck).last().unwrap(), "engine: stopped.");
+}
+
+#[test]
+fn a_jump_back_lets_go_of_the_song_queued_behind_and_it_is_asked_for_again_at_the_end() {
+    let mut rig = Rig::scarlett();
+    rig.holds_at = Some(599_000);
+    let deck = rig.deck();
+    let ((a, first), (b, second)) = (long(), short());
+    let flags = followed_by(&deck, vec![("b", b.clone()), ("b", b)]);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(a)), Arc::default())["then"], "engine");
+    until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
+    until("the next song to be handed out", || flags.lock().unwrap().len() == 1);
+    thread::sleep(Duration::from_millis(50));
+    deck.jump(6.0);
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 2, "ended");
+    let heard = rig.opened()[0].heard.clone();
+    assert!(heard == [&first[..599_040], &first[529_200..], &second[..]].concat(), "heard {} samples", heard.len());
+    let flags = flags.lock().unwrap();
+    assert_eq!((flags.len(), flags[0].load(Ordering::SeqCst), flags[1].load(Ordering::SeqCst)), (2, true, false));
+}
+
+#[test]
+fn another_song_asked_for_takes_the_place_of_the_one_that_was_to_follow() {
+    let rig = Rig::scarlett();
+    rig.held.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    let flags = followed_by(&deck, vec![("b", fixture_bytes("tone-24-96.flac"))]);
+    // The tone is all queued, with its end called: the song after it is at another rate and waits.
+    assert_eq!(deck.play("a", Box::new(Cursor::new(tone().0)), Arc::default())["then"], "engine");
+    thread::sleep(Duration::from_millis(100));
+    let (file, samples) = short();
+    assert_eq!(deck.play("c", Box::new(Cursor::new(file)), Arc::default())["then"], "engine");
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 2, "ended");
+    assert_eq!(now(&deck), (2, "c".to_string(), None, "ended".to_string()));
+    assert!(rig.opened().last().unwrap().heard == samples);
+    // The song that was to follow was looked at, and let go: it never opened a device.
+    assert!(flags.lock().unwrap().iter().all(|flag| flag.load(Ordering::SeqCst)));
+    assert!(rig.opened().iter().all(|opened| opened.plan.rate == 44_100));
+}
+
+#[test]
+fn a_song_that_followed_on_a_device_opened_anew_can_be_stopped() {
+    let mut rig = Rig::scarlett();
+    // The tone is shorter than this, so the first device plays it out. The second one stops asking.
+    rig.holds_at = Some(10_000);
+    let deck = rig.deck();
+    followed_by(&deck, vec![("b", fixture_bytes("tone-24-96.flac")), ("b", fixture_bytes("tone-24-96.flac"))]);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(tone().0)), Arc::default())["then"], "engine");
+    until("the second device to stop asking", || rig.held.load(Ordering::SeqCst));
+    assert_eq!(now(&deck), (2, "b".to_string(), Some(1), "playing".to_string()));
+    deck.stop();
+    until_state(&deck, 2, "stopped");
+    assert_eq!(lines(&deck).last().unwrap(), "engine: stopped.");
+    assert_eq!(rig.open_now.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn while_the_device_is_opened_anew_nothing_of_the_song_before_is_told() {
+    let rig = Rig::scarlett();
+    rig.held.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    followed_by(&deck, vec![("b", fixture_bytes("tone-24-96.flac")), ("b", fixture_bytes("tone-24-96.flac"))]);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(tone().0)), Arc::default())["then"], "engine");
+    // The second device takes its time to open.
+    rig.slow_to_open.store(true, Ordering::SeqCst);
+    rig.held.store(false, Ordering::SeqCst);
+    until("the second song to be opening", || now(&deck) == (2, "b".to_string(), Some(1), "opening".to_string()));
+    let told = deck.told(0);
+    assert_eq!((&told["at"], &told["length"], &told["readout"]), (&Value::Null, &Value::Null, &Value::Null));
+    rig.slow_to_open.store(false, Ordering::SeqCst);
+    until_state(&deck, 2, "ended");
+}
+
+#[test]
+fn a_stop_that_comes_just_as_a_song_has_played_out_keeps_the_next_one_from_starting() {
+    let rig = Rig::scarlett();
+    let deck = Arc::new(rig.deck());
+    let flags: Arc<Mutex<Vec<Arc<AtomicBool>>>> = Arc::default();
+    let (theirs, weak) = (flags.clone(), Arc::downgrade(&deck));
+    deck.follow_with(Box::new(move || {
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut flags = theirs.lock().unwrap();
+        flags.push(stop.clone());
+        // The second time it is asked, the song has played out. The stop comes right then.
+        if flags.len() == 2 {
+            weak.upgrade().unwrap().stop();
+        }
+        Some(Follower { name: "b".to_string(), reader: Box::new(Cursor::new(fixture_bytes("tone-24-96.flac"))), stop })
+    }));
+    assert_eq!(deck.play("a", Box::new(Cursor::new(tone().0)), Arc::default())["then"], "engine");
+    until("the next song to be let go", || flags.lock().unwrap().get(1).is_some_and(|flag| flag.load(Ordering::SeqCst)));
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(rig.opened().len(), 1, "the next song started after the stop");
+    assert_eq!(now(&deck).0, 1);
 }
 
 // ---- Songs the engine does not play
@@ -986,7 +1228,7 @@ fn a_song_that_cant_be_read_says_why_and_goes_to_the_web_player() {
     }
     let rig = Rig::scarlett();
     let deck = rig.deck();
-    let answer = deck.play(Box::new(Fails), Arc::default());
+    let answer = deck.play("song", Box::new(Fails), Arc::default());
     assert_eq!(answer, json!({"then": "web", "play": 1, "said": "Not played by the engine: The song could not be read: Navidrome has nothing with that id. The web player plays it."}));
     assert!(rig.opened().is_empty());
 }
@@ -1103,7 +1345,7 @@ fn a_device_left_waiting_in_the_middle_of_a_song_is_a_gap_and_the_record_says_so
     let deck = rig.deck();
     let (file, samples) = long();
     let at = file.len() as u64 / 2;
-    assert_eq!(deck.play(Box::new(Halting { file: Cursor::new(file), at, halted: false }), Arc::default())["then"], "engine");
+    assert_eq!(deck.play("song", Box::new(Halting { file: Cursor::new(file), at, halted: false }), Arc::default())["then"], "engine");
     until_state(&deck, 1, "ended");
     // Every sample still came, in order: a gap is silence between them, and nothing is lost.
     assert!(rig.opened()[0].heard == samples);
@@ -1183,7 +1425,7 @@ fn desk(retry: Duration) -> Arc<Desk> {
 
 fn play_from(deck: &Deck, desk: &Arc<Desk>, server: &Arc<Server>, id: &str) -> Value {
     let stop = Arc::new(AtomicBool::new(false));
-    deck.play(Box::new(desk.reader(server, id, stop.clone())), stop)
+    deck.play("song", Box::new(desk.reader(server, id, stop.clone())), stop)
 }
 
 #[test]

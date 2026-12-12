@@ -202,6 +202,29 @@ impl Queue {
         }
     }
 
+    /// The song that `ended` would play, were the current one to end now. None when it would stop the
+    /// sound. The engine asks this ahead of a song's end, to have the next one follow with no gap. Not the
+    /// same as `after`: this one names the same song again when one repeats, or when it is alone and all
+    /// repeat.
+    pub fn follows(&self) -> Option<&Json> {
+        let at = self.at?;
+        match self.repeat {
+            Repeat::One => self.songs.get(at),
+            _ if at + 1 < self.songs.len() => self.songs.get(at + 1),
+            Repeat::All => self.songs.first(),
+            Repeat::Off => None,
+        }
+    }
+
+    /// The engine has gone on to the song that follows, by itself. The queue moves as for `ended`, and
+    /// the player is told to stay as it is: the song is playing already.
+    pub fn followed(&mut self) -> Then {
+        match self.ended() {
+            Then::Play => Then::Stay,
+            then => then,
+        }
+    }
+
     /// A song played to its end. The same again when one repeats. Otherwise the next, or the first after the
     /// last when all repeat, or a stop.
     pub fn ended(&mut self) -> Then {

@@ -171,6 +171,38 @@ fn a_song_that_ends_is_followed_by_the_next_and_the_last_by_a_stop() {
 }
 
 #[test]
+fn the_song_that_follows_is_the_one_an_end_would_play() {
+    // Every place in a queue of three and of one, with each way of repeating.
+    for names in ["abc", "a"] {
+        for at in 0..names.len() {
+            for mode in ["off", "all", "one"] {
+                let mut queue = playing(names, at);
+                queue.repeat(mode).unwrap();
+                let follows = queue.follows().map(|song| song["id"].clone());
+                let mut moved = queue.clone();
+                match queue.ended() {
+                    Then::Play => {
+                        assert_eq!(follows.as_ref(), Some(&queue.current().unwrap()["id"]), "{names} at {at}, repeat {mode}");
+                        // Told that the engine went on by itself, the queue moves the same way, and the
+                        // player is left alone.
+                        assert_eq!((moved.followed(), line(&moved)), (Then::Stay, line(&queue)), "{names} at {at}, repeat {mode}");
+                    }
+                    then => {
+                        assert_eq!((follows, then), (None, Then::Stop), "{names} at {at}, repeat {mode}");
+                        assert_eq!((moved.followed(), line(&moved)), (Then::Stop, line(&queue)));
+                    }
+                }
+            }
+        }
+    }
+    // With nothing current, nothing follows.
+    let mut queue = Queue::new();
+    queue.add(&songs("ab"), false).unwrap();
+    assert_eq!(queue.follows(), None);
+    assert_eq!((queue.followed(), queue.at()), (Then::Stop, None));
+}
+
+#[test]
 fn previous_starts_the_song_again_once_it_is_three_seconds_in() {
     let mut queue = playing("abc", 1);
     assert_eq!((queue.previous(AGAIN_AFTER), line(&queue)), (Then::Play, "a[b]c".to_string()), "exactly three seconds in");

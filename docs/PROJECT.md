@@ -730,7 +730,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 6. **The queue and the player bar, with sound through the web view.** Written Dec 12. The queue's rules are tested on the NAS. Joey ran the first version: "Spamming buttons breaks and causes freezing". Changed since: quick presses load only the song landed on, plays are reported to Navidrome, and the bar's song, artist and album go to them. Not yet run again: `docs/MAC-APP.md`, step 6.
 7. **The plain look, tidied.** Written Dec 12, with the player bar centred, keyboard shortcuts and media keys. What Phase 1 showed is written into `docs/PLAN.md`. Not yet run on the Mac: `docs/MAC-APP.md`, step 7.
 
-### Phase 2, as planned (written Dec 12; steps 1 to 5 are built and have run on the Mac)
+### Phase 2, as planned (written Dec 12; steps 1 to 5 are built and have run on the Mac, step 6 is built)
 
 The Rust engine plays the sound in the app, in place of the web view's own player. Joey read the steps and said "go ahead step 1" (Dec 12). He has not been asked about each of the others. Each step is small, is tested on the NAS, gets a commit of its own, and ends in something to run on the Mac.
 
@@ -829,7 +829,7 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
 5. **A jump within the song.** The slider and Shift with Left or Right move the engine. The decoder jumps to the sample asked for. A jump to a part that has not arrived makes the store fetch from there, as it does for the web player.
    - *Tested on the NAS:* after a jump, the samples are the file's samples from exactly that place on. The guards around Symphonia (section 8) still hold after a jump.
    - *On the Mac:* jump forward, back, near the end, and while the line is off.
-   - **Written Dec 12. Not run on the Mac yet.** The steps are in `docs/MAC-APP.md`, "Phase 2, step 5".
+   - **Written Dec 12. Ran on the Mac the same day, on the Scarlett: "jumps worked".** The steps are in `docs/MAC-APP.md`, "Phase 2, step 5".
      - **Until now the engine read a song front to back, once** (`source::counted`). A jump needs a source the decoder can move about in. That is `source::jumpable`, over any reader that can be read from any place: the store's reader can. It reads the song only where the decoder asks, so a song that is still arriving is fetched in the order it plays.
      - **What follows the audio is still kept from the decoder.** 158 files in the library have a tag or leftover bytes after their last block, and Symphonia then drops that block (section 8). Read front to back, the last 256 KB are held back until the end is known. The jumpable source does the same its own way: no byte of the file's last 256 KB is handed on until all of them are read and the true end of the audio is found in them.
      - **The source does not tell Symphonia its length.** Symphonia looks for tags at the end of any source that says how long it is, before it reads the start. For a song that is still arriving that would fetch the song's end first, for every song. A test holds the order of fetching.
@@ -846,6 +846,19 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
      - **What no test reaches:** the real device, the command, and the page's slider and keys. Type-checked for the Mac, and `tools/check-pages.py` finds no slip.
 6. **Song after song, with no gap.** The engine takes the next song from the queue itself (`Queue::ended`, `Queue::after`) and opens it early from the store. Two songs of one rate meet with nothing between. Another rate: the device plays out, changes rate, and goes on. Next, Previous, a press in the queue, and repeat all work on the engine. The page is told when the song changes.
    - *Tested on the NAS:* the pretend device gets two songs back to back, with no silence and no sample lost. Repeat off, all and one. A change of rate in the middle of a queue.
+   - **How it is built.**
+     - **The queue:** `Queue::follows` names the song an end would play, without moving. It differs from `Queue::after` (what is fetched ahead): it names the same song again when one repeats. `Queue::followed` moves the queue as `ended` does, and tells the player to stay as it is. A test goes through every place in a queue of three and of one, with each way of repeating, and holds the two against `ended`.
+     - **The deck:** `Deck::follow_with` takes a way to ask what follows. The playing thread asks when a song's last block is queued. A song whose plan for the device is the same (rate, channels, layout) is opened and decoded into the same `Feed`. The count of samples at which it starts is kept (`Feed::end_of_queue`), and what is told changes to the new song when the device has taken that many. It gets its play number then. Any other song is let go, and asked for again when the queue has played out: it is given back to the thread's loop as the next thing to play, on a device opened anew. Either way `told` carries `song` (the name the song was given, its id in the app) and `follows` (the play it came after by itself).
+     - A jump in the song the device has lets go of the song queued behind, and what follows is asked for again at the new end. A stop, or another song asked for, lets go of it too.
+     - Very short songs: with a song queued behind, the device is not kept waiting for a head start (`Feed::flow_now`).
+     - Each song's gaps are counted from its own start in the queue.
+     - **The app:** at start-up it tells the deck to ask the queue (`Lined::follows`) and to read the song from the store, as for a song that is pressed. New command `queue_follow`. `engine_play` names the play by the song's id.
+     - **The page:** when the engine says it is on a later play that followed by itself, the page moves the queue on, shows the song, and starts its listen. If the queue's song is not the engine's (the queue was changed in the last moments), the queue's song is asked for. A followed song that the engine declines goes to the web player.
+   - **Found by the tests while it was built:** two very short songs in a row hung (the device waited for a head start that could not come); after a jump the boundary was counted from all that was ever queued, not from what was in the queue.
+   - **Broken on purpose:** 41 breakages of the new lines. 33 were caught at once. For 5 of the rest a test was added (the new song's length; a stop just as a song has played out; a followed song on a new device can be stopped; nothing of the old song is told while the device opens anew), and they are caught now. 1 was a spare line and is gone: a pause was cleared when a song followed on a new device. 2 are left uncaught. One: saying a song has ended for a moment though another follows. That shows for too short a time to test. Two: each song's gaps counted from its own start. A test for it was unsteady, because the pretend device empties the queue far faster than a real one, and was taken out.
+   - **One failure not explained:** one run of all the tests, right after the breakage run, had one failing test. Its name was not kept. It did not come back in 6 more runs of all the tests and 25 of the deck's.
+   - **Known limit:** a change to the queue in a song's last two seconds comes after the engine has taken the next song. The page puts it right, after up to a quarter of a second of the wrong song.
+   - **Written Dec 12. Not run on the Mac yet.** The steps are in `docs/MAC-APP.md`, "Phase 2, step 6".
    - *On the Mac:* an album that runs on from song to song (a live one). Then a 16/44.1 song followed by a 24/96 one.
 7. **Plays are counted by the Rust side.** The seconds heard come from the samples the device took, so a jump still counts for nothing. `listens.rs` is told by the engine. The page stops counting while the engine plays.
    - *Tested on the NAS:* against the pretend Navidrome. Half the song or four minutes, once for each play.
@@ -1191,7 +1204,7 @@ Each of these was seen happen, on a library file or on a file made to show it, b
 
 ### How the engine code was checked
 
-- **459 tests**, run on the NAS in the container. 228 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
+- **471 tests**, run on the NAS in the container. 228 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
 - **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails.
   - 30 for covers that move (Dec 12, `still.rs` and the client's cover call). 27 were caught at once. 2 got a test each and were caught then. The last changes nothing: it moves a limit by one byte, and the place it guards is always an even number of bytes in.
   - 161 before the sixth review: 100 in the decoding and `verify` code, 61 in the playing code and the new commands. 11 were not caught at first, and each got a new test. 158 were caught then. Of the other 3, 2 are in a backup guard that no test file can reach (below). The last one switches the Navidrome client off by default in `Cargo.toml`: no test can see that from inside, and `ping` would show it at once.

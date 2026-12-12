@@ -32,7 +32,14 @@
 //!   the queue from there. The song is read through `source::jumpable`. A song whose length Navidrome
 //!   does not say is read front to back as before, and can't be jumped in.
 //!
-//! Not yet (later steps): the next song with no gap, counting plays.
+//! - **The song after** (`Deck::follow_with`): when a song's last block is decoded, the playing thread
+//!   asks what plays after it. A song that the device takes as it is set now (the same rate, the same
+//!   outputs) is decoded straight into the same queue, so its first sample follows the last one of the
+//!   song before with nothing between. What a page is told changes to the new song when the device has
+//!   taken the old one's last sample. Any other song starts when the old one has played out: the device
+//!   is opened anew, at the new rate. Either way the page is told which play this one follows.
+//!
+//! Not yet (later steps): counting plays.
 //!
 //! Nothing here knows about Tauri or about a real device: it is tested on the NAS against a pretend one.
 
@@ -46,7 +53,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value as Json, json};
 
 use crate::account::sentence;
-use crate::decode::{Checksum, DecodeError, Decoder};
+use crate::decode::{Checksum, DecodeError, Decoder, Format};
 use crate::play::{self, Feed, JUMPED, Output, Verdict};
 use crate::source::{self, Song};
 
@@ -63,6 +70,17 @@ const STALLED: Duration = Duration::from_secs(10);
 /// the choice is one they may not expect. An error is a sentence without its full stop.
 pub type Devices = Box<dyn Fn() -> Result<(Box<dyn Output>, Option<String>), String> + Send>;
 
+/// A song that plays after another: a name for it (the app gives the song's id), its bytes, and the flag
+/// that is set when it is no longer wanted.
+pub struct Follower {
+    pub name: String,
+    pub reader: Box<dyn Song>,
+    pub stop: Arc<AtomicBool>,
+}
+
+/// Says what plays after the song that is playing now, when something does. Asked on the playing thread.
+pub type Follows = Box<dyn Fn() -> Option<Follower> + Send>;
+
 /// The engine's player. See the top of this file.
 pub struct Deck {
     songs: Sender<Asked>,
@@ -73,6 +91,8 @@ struct Shared {
     told: Mutex<Told>,
     /// How long a device may take nothing before it is given up on, in thousandths of a second.
     stalled: AtomicU64,
+    /// Says what plays after a song, once the app has said how to find out.
+    follows: Mutex<Option<Follows>>,
 }
 
 /// How things stand, as a page is told.
@@ -80,6 +100,10 @@ struct Told {
     state: State,
     /// The play that `state` is about. Plays are numbered from 1 in the order they were asked for.
     play: u64,
+    /// The name that play's song was given.
+    song: String,
+    /// The play that one came after by itself, when it was not asked for by `Deck::play`.
+    follows: Option<u64>,
     /// The readout of the song that plays, once the device is open.
     readout: Option<String>,
     /// The lines for the record, each with its number. The oldest go when there are too many.
@@ -147,13 +171,17 @@ impl State {
     }
 }
 
-/// One song that was asked for.
+/// One song to play.
 struct Asked {
     number: u64,
+    name: String,
     reader: Box<dyn Song>,
     /// Set when this play is no longer wanted. The song's reader looks at it too, where it has one.
     stop: Arc<AtomicBool>,
-    reply: Sender<Json>,
+    /// Where `Deck::play` waits for the answer. None for a song that follows another by itself.
+    reply: Option<Sender<Json>>,
+    /// The play this one follows by itself.
+    follows: Option<u64>,
 }
 
 impl Shared {
@@ -181,6 +209,18 @@ impl Shared {
             told.readout = None;
         }
     }
+
+    /// A play begins to be opened: from here on what is told is about it.
+    fn begins(&self, play: u64, name: &str, follows: Option<u64>) {
+        let mut told = self.told();
+        (told.play, told.state, told.song, told.follows, told.readout) = (play, State::Opening, name.to_string(), follows, None);
+    }
+
+    /// What plays after the song that is playing, when the app has said how to find out and something does.
+    fn follower(&self) -> Option<Follower> {
+        let follows = self.follows.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        follows.as_ref().and_then(|follows| follows())
+    }
 }
 
 impl Deck {
@@ -191,6 +231,8 @@ impl Deck {
             told: Mutex::new(Told {
                 state: State::Idle,
                 play: 0,
+                song: String::new(),
+                follows: None,
                 readout: None,
                 lines: VecDeque::new(),
                 said: 0,
@@ -207,6 +249,7 @@ impl Deck {
                 jumpable: false,
             }),
             stalled: AtomicU64::new(STALLED.as_millis() as u64),
+            follows: Mutex::new(None),
         });
         let theirs = shared.clone();
         std::thread::spawn(move || run(inbox, theirs, devices));
@@ -219,7 +262,13 @@ impl Deck {
         self
     }
 
-    /// Plays a song from its start, in the place of whatever plays now. `reader` gives the song's bytes.
+    /// Says how to find out what plays after a song. Without it every song ends in silence.
+    pub fn follow_with(&self, follows: Follows) {
+        *self.shared.follows.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(follows);
+    }
+
+    /// Plays a song from its start, in the place of whatever plays now. `name` is given back with what is
+    /// told of the play (the app gives the song's id). `reader` gives the song's bytes.
     /// `stop` is set when the song is no longer wanted: a reader that can wait for bytes should look at it.
     ///
     /// Waits until the engine has the device open and playing, or has found that it can't play the song.
@@ -227,7 +276,7 @@ impl Deck {
     /// player should, and "nothing" when another song was asked for meanwhile. `play` is this play's number
     /// and `said` a sentence. With "engine" comes `paused`: true when the song was paused while it was
     /// being opened, and so starts paused.
-    pub fn play(&self, reader: Box<dyn Song>, stop: Arc<AtomicBool>) -> Json {
+    pub fn play(&self, name: &str, reader: Box<dyn Song>, stop: Arc<AtomicBool>) -> Json {
         let (reply, answer) = mpsc::channel();
         let number = {
             let mut told = self.shared.told();
@@ -243,7 +292,7 @@ impl Deck {
             (told.held, told.length, told.at_end) = (false, None, None);
             // Sent before the lock is let go, so that songs reach the playing thread in the order of their
             // numbers.
-            let sent = self.songs.send(Asked { number: told.asked, reader, stop, reply });
+            let sent = self.songs.send(Asked { number: told.asked, name: name.to_string(), reader, stop, reply: Some(reply), follows: None });
             (told.asked, sent)
         };
         let (number, sent) = number;
@@ -303,9 +352,10 @@ impl Deck {
         (told.jump, told.base, told.base_handed) = (Some(place), place, feed.handed_over());
     }
 
-    /// What a page is told: `{state, play, readout, at, length, lines, upto}`. `state` is "idle", "opening",
-    /// "playing", "paused", "ended", "stopped", "declined" or "failed", and is about the play numbered
-    /// `play`. `at` is the place in the song in seconds, by the samples the device has taken, and `length`
+    /// What a page is told: `{state, play, song, follows, readout, at, length, lines, upto}`. `state` is
+    /// "idle", "opening", "playing", "paused", "ended", "stopped", "declined" or "failed", and is about
+    /// the play numbered `play`, of the song named `song`. `follows` is the number of the play that one
+    /// came after by itself, or null when it was asked for. `at` is the place in the song in seconds, by the samples the device has taken, and `length`
     /// how long the song is: each is null when it is not known. `lines` are the lines for the record after
     /// the one numbered `since`, and `upto` is the number to ask from next time.
     pub fn told(&self, since: u64) -> Json {
@@ -316,7 +366,17 @@ impl Deck {
             Some(feed) => Some(told.place(feed)),
             None => told.at_end,
         };
-        json!({"state": state, "play": told.play, "readout": told.readout, "at": at, "length": told.length, "lines": lines, "upto": told.said})
+        json!({
+            "state": state,
+            "play": told.play,
+            "song": told.song,
+            "follows": told.follows,
+            "readout": told.readout,
+            "at": at,
+            "length": told.length,
+            "lines": lines,
+            "upto": told.said,
+        })
     }
 }
 
@@ -327,10 +387,15 @@ impl Drop for Deck {
     }
 }
 
-/// The playing thread: one song after another, as they are asked for, until the deck is gone.
+/// The playing thread: one song after another, as they are asked for, until the deck is gone. A song that
+/// follows another by itself is played before the next one that was asked for is looked at: if one was
+/// asked for meanwhile, the follower's flag is set and it is passed over at once.
 fn run(inbox: Receiver<Asked>, shared: Arc<Shared>, devices: Devices) {
     while let Ok(asked) = inbox.recv() {
-        play_one(asked, &shared, &devices);
+        let mut next = Some(asked);
+        while let Some(asked) = next {
+            next = play_one(asked, &shared, &devices);
+        }
     }
 }
 
@@ -384,25 +449,41 @@ impl Read for Forward {
     }
 }
 
-/// Plays one song: to its end, or until it is stopped.
-fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
-    let Asked { number, reader, stop, reply } = asked;
-    let passed_over = |reply: &Sender<Json>| {
-        shared.stands(number, State::Stopped);
-        let _ = reply.send(json!({"then": "nothing", "play": number, "said": "Another song was asked for meanwhile."}));
-    };
-    // The engine does not play it, and why. The web view's player does.
-    let decline = |reply: &Sender<Json>, why: &str| {
-        let said = format!("Not played by the engine: {} The web player plays it.", sentence(why));
-        shared.say(&said);
-        shared.stands(number, State::Declined);
-        let _ = reply.send(json!({"then": "web", "play": number, "said": said}));
-    };
-    shared.stands(number, State::Opening);
+/// A song opened as far as its first block of samples.
+struct Opened {
+    decoder: Decoder,
+    format: Format,
+    /// The first block, laid out as the file has it.
+    block: Vec<i32>,
+    /// True when the song can be jumped in.
+    jumpable: bool,
+    /// What the song's reader last said went wrong.
+    failure: Arc<Mutex<Option<String>>>,
+}
 
+impl Opened {
+    /// What the reader last said went wrong, when a read of the song has failed.
+    fn unreadable(&self) -> Option<String> {
+        self.failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    /// Why the bytes stopped coming, when they did: the decoder only says that it could not read on.
+    fn unread(&self) -> String {
+        format!("the song could not be read: {}", self.unreadable().unwrap_or_else(|| "its bytes stopped coming".to_string()))
+    }
+}
+
+/// Why a song was not opened.
+enum NotOpened {
+    /// It was stopped meanwhile.
+    Stopped,
+    /// The engine does not play it, and why: a sentence without its full stop.
+    Declined(String),
+}
+
+/// Opens a song as far as its first block. No device is touched.
+fn open_song(reader: Box<dyn Song>, stop: &AtomicBool) -> Result<Opened, NotOpened> {
     let failure: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-    // What the reader last said went wrong, when a read of the song has failed.
-    let unreadable = || failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
     // The song is read through a source the decoder can jump in. That needs the length of the song's
     // file. A song whose length can't be had is read front to back, and can't be jumped in.
     let (source, jumpable) = match source::jumpable(Box::new(Noting { reader, failure: failure.clone() })) {
@@ -413,26 +494,14 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
             (source::counted(Box::new(Forward(reader))).0, false)
         }
     };
-    // Why the bytes stopped coming, when they did: the decoder only says that it could not read on.
+    let unreadable = || failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
     let unread = || format!("the song could not be read: {}", unreadable().unwrap_or_else(|| "its bytes stopped coming".to_string()));
     let mut decoder = match Decoder::open(source, None) {
         Ok(decoder) => decoder,
-        Err(_) if stop.load(Ordering::SeqCst) => {
-            passed_over(&reply);
-            return;
-        }
-        Err(_) if unreadable().is_some() => {
-            decline(&reply, &unread());
-            return;
-        }
-        Err(DecodeError::Unsupported(why)) => {
-            decline(&reply, &format!("this build's decoder does not read the song: {why}"));
-            return;
-        }
-        Err(why) => {
-            decline(&reply, &format!("the song could not be opened: {why}"));
-            return;
-        }
+        Err(_) if stop.load(Ordering::SeqCst) => return Err(NotOpened::Stopped),
+        Err(_) if unreadable().is_some() => return Err(NotOpened::Declined(unread())),
+        Err(DecodeError::Unsupported(why)) => return Err(NotOpened::Declined(format!("this build's decoder does not read the song: {why}"))),
+        Err(why) => return Err(NotOpened::Declined(format!("the song could not be opened: {why}"))),
     };
     let format = decoder.format().clone();
     // The device is left alone until the song gives its first samples: a file with no audio in it must not
@@ -440,53 +509,91 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
     let mut block = Vec::new();
     match decoder.next_block(&mut block) {
         Ok(true) => {}
-        Ok(false) => {
-            decline(&reply, &format!("{}: no audio came out of it", format.readout()));
-            return;
-        }
-        Err(_) if stop.load(Ordering::SeqCst) => {
-            passed_over(&reply);
-            return;
-        }
-        Err(_) if unreadable().is_some() => {
-            decline(&reply, &unread());
-            return;
-        }
-        Err(why) => {
-            decline(&reply, &format!("the song would not decode: {why}"));
-            return;
-        }
+        Ok(false) => return Err(NotOpened::Declined(format!("{}: no audio came out of it", format.readout()))),
+        Err(_) if stop.load(Ordering::SeqCst) => return Err(NotOpened::Stopped),
+        Err(_) if unreadable().is_some() => return Err(NotOpened::Declined(unread())),
+        Err(why) => return Err(NotOpened::Declined(format!("the song would not decode: {why}"))),
     }
-
     // A song that was stopped while it was being opened does not open the device, or change its rate. Its
     // reader may not have said so: with the song's start in hand it had no need to ask the store again.
     if stop.load(Ordering::SeqCst) {
-        passed_over(&reply);
-        return;
+        return Err(NotOpened::Stopped);
     }
+    Ok(Opened { decoder, format, block, jumpable, failure })
+}
+
+/// A song that is playing, or is decoded ahead to play next.
+struct Playing {
+    number: u64,
+    name: String,
+    stop: Arc<AtomicBool>,
+    song: Opened,
+    readout: String,
+}
+
+/// What the queue has counted, at the moment a song starts in it.
+fn counts(feed: &Feed) -> (u64, u64, u64) {
+    (feed.gaps(), feed.overloads(), feed.pauses().0)
+}
+
+/// Plays one song: to its end, or until it is stopped. Gives back the song that follows it, when that one
+/// has to start on a device opened anew.
+fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
+    let Asked { number, name, reader, stop, reply, follows } = asked;
+    let answer = |answer: Json| {
+        if let Some(reply) = &reply {
+            let _ = reply.send(answer);
+        }
+    };
+    let passed_over = || {
+        shared.stands(number, State::Stopped);
+        answer(json!({"then": "nothing", "play": number, "said": "Another song was asked for meanwhile."}));
+    };
+    // The engine does not play it, and why. The web view's player does.
+    let decline = |why: &str| {
+        let said = format!("Not played by the engine: {} The web player plays it.", sentence(why));
+        shared.say(&said);
+        shared.stands(number, State::Declined);
+        answer(json!({"then": "web", "play": number, "said": said}));
+    };
+    shared.begins(number, &name, follows);
+
+    let mut song = match open_song(reader, &stop) {
+        Ok(song) => song,
+        Err(NotOpened::Stopped) => {
+            passed_over();
+            return None;
+        }
+        Err(NotOpened::Declined(why)) => {
+            decline(&why);
+            return None;
+        }
+    };
+    let format = song.format.clone();
     let (mut output, note) = match devices() {
         Ok(found) => found,
         Err(why) => {
-            decline(&reply, &why);
-            return;
+            decline(&why);
+            return None;
         }
     };
     let offers = output.offers().map_err(|why| format!("what the device offers could not be read: {why}"));
-    let plan = match offers.and_then(|offers| play::plan(&format, &offers)) {
+    let plan = match offers.as_ref().map_err(String::clone).and_then(|offers| play::plan(&format, offers)) {
         Ok(plan) => plan,
         Err(why) => {
-            decline(&reply, &format!("{}, to {}: {why}", format.readout(), output.name()));
-            return;
+            decline(&format!("{}, to {}: {why}", format.readout(), output.name()));
+            return None;
         }
     };
+    let offers = offers.unwrap_or_default();
     let before = output.rate_now();
     let stalled = Duration::from_millis(shared.stalled.load(Ordering::SeqCst));
     let feed = Feed::with_patience(plan.rate, plan.device_channels, stalled);
     let device_rate = match output.start(&plan, feed.clone()) {
         Ok(rate) => rate,
         Err(why) => {
-            decline(&reply, &format!("{}: the device, {}, could not be opened: {why}", format.readout(), output.name()));
-            return;
+            decline(&format!("{}: the device, {}, could not be opened: {why}", format.readout(), output.name()));
+            return None;
         }
     };
     // From here on a stop, or a newer song, cuts the queue to the device, and a pause holds it. A song
@@ -494,13 +601,14 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
     let per_second = u64::from(plan.rate) * u64::from(plan.device_channels);
     let (superseded, paused) = {
         let mut told = shared.told();
+        // A song that follows another by itself is the newest only until another is asked for.
         let superseded = told.asked != number || stop.load(Ordering::SeqCst);
         if !superseded {
             if told.held {
                 feed.hold();
             }
             told.feed = Some(feed.clone());
-            (told.base, told.base_handed, told.jump, told.jumpable) = (0.0, 0, None, jumpable);
+            (told.base, told.base_handed, told.jump, told.jumpable) = (0.0, 0, None, song.jumpable);
             told.per_second = per_second;
             told.length = format.frames.map(|frames| frames as f64 / f64::from(format.sample_rate));
         }
@@ -509,12 +617,14 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
     if superseded {
         feed.cut();
         output.stop();
-        passed_over(&reply);
-        return;
+        passed_over();
+        return None;
     }
 
-    let verdict = play::verdict(&format, &plan, device_rate, output.never_exact());
-    let readout = play::readout(&format, &output.name(), device_rate, &verdict);
+    let never = output.never_exact();
+    let device = output.name();
+    let verdict = play::verdict(&format, &plan, device_rate, never);
+    let readout = play::readout(&format, &device, device_rate, &verdict);
     if let Some(note) = note {
         shared.say(&note);
     }
@@ -526,34 +636,73 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
         let mut told = shared.told();
         (told.play, told.state, told.readout) = (number, State::Playing, Some(readout.clone()));
     }
-    let _ = reply.send(json!({"then": "engine", "play": number, "said": readout, "bit_perfect": matches!(verdict, Verdict::BitPerfect(_)), "paused": paused}));
+    answer(json!({"then": "engine", "play": number, "said": readout, "bit_perfect": matches!(verdict, Verdict::BitPerfect(_)), "paused": paused}));
 
     // Decode into the queue, which makes this wait whenever it is full. A queue that was cut, or a device
     // that went away, says so here. Then wait for the song's end to play out. A jump can come at any time
     // until it has.
-    let rate = f64::from(format.sample_rate);
+    let mut block = std::mem::take(&mut song.block);
+    // The song the device is being handed now.
+    let mut now = Playing { number, name, stop, song, readout };
+    // The song after it, while that one is decoded into the queue ahead of its turn, and how many samples
+    // the queue had been given when its first one went in.
+    let mut ahead: Option<Playing> = None;
+    let mut boundary = 0;
+    // What the queue had counted when `now` started in it.
+    let mut since = (0, 0, 0);
     let mut laid_out = Vec::new();
-    // True once the decoder has given its last block and the end was called.
+    // True once the last block of the song that is being decoded has been queued.
+    let mut decoded = false;
+    // True once something that could follow `now` has been looked for.
+    let mut looked = false;
+    // True once the end was called: nothing follows in this queue.
     let mut ended = false;
     let (mut taken, mut moved) = (0, Instant::now());
     let mut outcome = loop {
+        // The device has taken the last sample of the song before: from here on it is the next one.
+        if ahead.is_some() && feed.handed_over() >= boundary {
+            let next = ahead.take().expect("looked at a line ago");
+            let before = std::mem::replace(&mut now, next);
+            say_end(shared, before.song, &feed, since);
+            since = counts(&feed);
+            shared.say(&now.readout);
+            let mut told = shared.told();
+            // Not when a stop or another song has come since: the queue is cut then, and this ends below.
+            if told.stop.as_ref().is_some_and(|theirs| Arc::ptr_eq(theirs, &before.stop)) {
+                // The song gets its number now, when it becomes the one that plays.
+                told.asked += 1;
+                now.number = told.asked;
+                told.stop = Some(now.stop.clone());
+                (told.play, told.state, told.song, told.follows, told.readout) = (now.number, State::Playing, now.name.clone(), Some(before.number), Some(now.readout.clone()));
+                (told.base, told.base_handed, told.jumpable) = (0.0, boundary, now.song.jumpable);
+                told.length = now.song.format.frames.map(|frames| frames as f64 / f64::from(now.song.format.sample_rate));
+            }
+            drop(told);
+            looked = false;
+        }
         // A jump. The queue was emptied when it was asked for, and takes nothing until it is filled from
         // the new place.
         let jump = shared.told().jump;
         if let Some(place) = jump {
+            // It is a jump in the song the device has: one that was being decoded ahead is let go, with
+            // what was queued of it.
+            if let Some(next) = ahead.take() {
+                next.stop.store(true, Ordering::SeqCst);
+            }
+            let rate = f64::from(now.song.format.sample_rate);
             let frame = (place * rate).round() as u64;
             // A place past the song's end is its end.
-            let past_end = format.frames.is_some_and(|frames| frame >= frames);
-            let landed = if past_end {
-                decoder.leave_the_rest();
+            let frames = now.song.format.frames;
+            let landed = if frames.is_some_and(|frames| frame >= frames) {
+                now.song.decoder.leave_the_rest();
                 Ok(false)
             } else {
-                decoder.seek(frame).and_then(|()| decoder.next_block(&mut block))
+                now.song.decoder.seek(frame).and_then(|()| now.song.decoder.next_block(&mut block))
             };
             // False when the place is the song's end: there is no block from there.
             let more = match landed {
                 Ok(more) => more,
-                Err(_) if unreadable().is_some() => break Outcome::Failed(unread()),
+                Err(_) if now.song.unreadable().is_some() => break Outcome::Failed(now.song.unread()),
                 Err(why) => break Outcome::Failed(format!("the jump could not be made: {why}")),
             };
             let mut told = shared.told();
@@ -562,28 +711,55 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
                 continue;
             }
             // The place is counted on from where the first block from here really starts.
-            let start = if more { decoder.block_start() } else { format.frames.unwrap_or(frame) };
+            let start = if more { now.song.decoder.block_start() } else { frames.unwrap_or(frame) };
             (told.jump, told.base, told.base_handed) = (None, start as f64 / rate, feed.refill());
             drop(told);
-            // A jump to the song's end, or past it: nothing more is coming.
-            ended = !more;
-            if ended {
-                feed.end();
-                (taken, moved) = (feed.handed_over(), Instant::now());
+            (decoded, looked, ended) = (!more, false, false);
+        }
+        if decoded && ahead.is_none() && !looked {
+            // The song's last block is queued. What plays after it? A song the device takes as it is
+            // set now goes into the same queue, with nothing between.
+            looked = true;
+            if let Some(next) = shared.follower() {
+                let fits = |song: &Opened| play::plan(&song.format, &offers).is_ok_and(|theirs| theirs == plan);
+                match open_song(next.reader, &next.stop) {
+                    Ok(song) if fits(&song) => {
+                        let verdict = play::verdict(&song.format, &plan, device_rate, never);
+                        let readout = play::readout(&song.format, &device, device_rate, &verdict);
+                        let mut song = song;
+                        block = std::mem::take(&mut song.block);
+                        ahead = Some(Playing { number: 0, name: next.name, stop: next.stop, song, readout });
+                        // Not the count of all that was ever queued: a jump throws some of that away.
+                        (boundary, decoded) = (feed.end_of_queue(), false);
+                    }
+                    // Any other song starts when this one has played out, on a device opened anew.
+                    _ => next.stop.store(true, Ordering::SeqCst),
+                }
             }
         }
-        if ended {
+        if decoded {
+            // Nothing more to queue: the next song is waiting its turn, or the end is playing out.
+            if ahead.is_none() && !ended {
+                feed.end();
+                ended = true;
+                (taken, moved) = (feed.handed_over(), Instant::now());
+            }
             if let Some(why) = feed.failure() {
                 break Outcome::Failed(why);
             }
-            if feed.is_played_out() {
+            if ended && feed.is_played_out() {
                 break Outcome::Ended;
             }
+            // Nothing more can be queued until the device has taken the song before. So it is not kept
+            // waiting for a head start that would never come.
+            if ahead.is_some() {
+                feed.flow_now();
+            }
             std::thread::sleep(LOOK);
-            let now = feed.handed_over();
+            let handed = feed.handed_over();
             // A device that is given silence in a pause takes nothing, and is not stuck.
-            if now != taken || feed.is_held() {
-                (taken, moved) = (now, Instant::now());
+            if handed != taken || feed.is_held() {
+                (taken, moved) = (handed, Instant::now());
             } else if moved.elapsed() >= stalled {
                 break Outcome::Failed("the device stopped taking samples".to_string());
             }
@@ -596,21 +772,24 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
             Err(why) if why == JUMPED => continue,
             Err(why) => break Outcome::Failed(why),
         }
-        match decoder.next_block(&mut block) {
+        let decoding = ahead.as_mut().unwrap_or(&mut now);
+        match decoding.song.decoder.next_block(&mut block) {
             Ok(true) => {}
             Ok(false) => {
-                // The end of the song is still on its way to the device.
-                feed.end();
-                ended = true;
+                decoded = true;
                 (taken, moved) = (feed.handed_over(), Instant::now());
             }
-            Err(_) if unreadable().is_some() => break Outcome::Failed(unread()),
+            Err(_) if decoding.song.unreadable().is_some() => break Outcome::Failed(decoding.song.unread()),
             Err(why) => break Outcome::Failed(format!("the song stopped decoding part way: {why}")),
         }
     };
+    // A song that was being decoded ahead is let go.
+    if let Some(next) = ahead.take() {
+        next.stop.store(true, Ordering::SeqCst);
+    }
     // A stop shows as a queue that was cut, or as a reader that gave up. Either way the flag is set, and
     // that is what tells a stop from something going wrong.
-    if stop.load(Ordering::SeqCst) && matches!(outcome, Outcome::Failed(_)) {
+    if now.stop.load(Ordering::SeqCst) && matches!(outcome, Outcome::Failed(_)) {
         outcome = Outcome::Stopped;
     }
     if !matches!(outcome, Outcome::Ended) {
@@ -626,16 +805,28 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
         }
     }
 
+    let number = now.number;
     match outcome {
         Outcome::Ended => {
-            let found = decoder.finish();
-            // After a jump the count of frames decoded is not the song's length, and says nothing.
-            let short = !found.jumped && format.frames.is_some_and(|said| said != found.frames);
-            if found.damaged_blocks > 0 || found.checksum == Checksum::Mismatch || short {
-                shared.say("this song did not decode cleanly, so what was played is not all of it or not all right.");
+            say_end(shared, now.song, &feed, since);
+            // What plays after it, if anything, starts now: it was no song for this queue.
+            let next = shared.follower().and_then(|next| {
+                let mut told = shared.told();
+                // Not when a stop or another song has come since.
+                if !told.stop.as_ref().is_some_and(|theirs| Arc::ptr_eq(theirs, &now.stop)) {
+                    next.stop.store(true, Ordering::SeqCst);
+                    return None;
+                }
+                told.asked += 1;
+                told.stop = Some(next.stop.clone());
+                // A pause that came in this moment holds: the next song starts paused.
+                (told.length, told.at_end) = (None, None);
+                Some(Asked { number: told.asked, name: next.name, reader: next.reader, stop: next.stop, reply: None, follows: Some(number) })
+            });
+            if next.is_none() {
+                shared.stands(number, State::Ended);
             }
-            shared.say(&format!("played to its end. {}", sound_was(&feed)));
-            shared.stands(number, State::Ended);
+            return next;
         }
         Outcome::Stopped => {
             shared.say("stopped.");
@@ -646,23 +837,37 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) {
             shared.stands(number, State::Failed);
         }
     }
+    None
+}
+
+/// The lines for the record when a song has played to its end.
+fn say_end(shared: &Shared, song: Opened, feed: &Feed, since: (u64, u64, u64)) {
+    let frames = song.format.frames;
+    let found = song.decoder.finish();
+    // After a jump the count of frames decoded is not the song's length, and says nothing.
+    let short = !found.jumped && frames.is_some_and(|said| said != found.frames);
+    if found.damaged_blocks > 0 || found.checksum == Checksum::Mismatch || short {
+        shared.say("this song did not decode cleanly, so what was played is not all of it or not all right.");
+    }
+    shared.say(&format!("played to its end. {}", sound_was(feed, since)));
 }
 
 /// What the queue to the device counted while a song played, in sentences: gaps, the device falling behind,
-/// the device not asking for a while.
-fn sound_was(feed: &Feed) -> String {
+/// the device not asking for a while. `since` is what it had counted when the song started in it.
+fn sound_was(feed: &Feed, since: (u64, u64, u64)) -> String {
     let mut said = Vec::new();
-    match feed.gaps() {
+    match feed.gaps() - since.0 {
         0 => {}
         1 => said.push("The device was left waiting for samples once: a gap in the sound.".to_string()),
         gaps => said.push(format!("The device was left waiting for samples {gaps} times: each is a gap in the sound.")),
     }
-    match feed.overloads() {
+    match feed.overloads() - since.1 {
         0 => {}
         1 => said.push("The device said once that it fell behind: that can be a click.".to_string()),
         times => said.push(format!("The device said {times} times that it fell behind: each can be a click.")),
     }
-    match feed.pauses() {
+    let (pauses, longest) = feed.pauses();
+    match (pauses - since.2, longest) {
         (0, _) => {}
         (1, longest) => said.push(format!("The device stopped asking for samples once, for {:.1} s.", longest.as_secs_f64())),
         (times, longest) => said.push(format!("The device stopped asking for samples {times} times, the longest for {:.1} s.", longest.as_secs_f64())),

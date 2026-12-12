@@ -468,6 +468,22 @@ function playSong(song) {
 
 // Puts a song in the player and starts it: its cover on the bar, its sound in the player.
 function loadSong(song) {
+  showSong(song);
+  if (byEngine) {
+    loadByEngine(song);
+  } else {
+    if (engineSong) {
+      // The engine had a song. The web view's player takes over.
+      stopEngine();
+      engineSong = "";
+    }
+    loadByWeb(song);
+  }
+  startListen(song);
+}
+
+// A song starts: its line in the record, and its cover on the bar.
+function showSong(song) {
   started = performance.now();
   saidAt = -100;
   stuckAt = -1;
@@ -487,17 +503,6 @@ function loadSong(song) {
     note(`cover: asking for ${song.cover}`);
     cover.src = mediaBase + coverPath;
   }
-  if (byEngine) {
-    loadByEngine(song);
-  } else {
-    if (engineSong) {
-      // The engine had a song. The web view's player takes over.
-      stopEngine();
-      engineSong = "";
-    }
-    loadByWeb(song);
-  }
-  startListen(song);
 }
 
 // Puts a song's sound in the web view's own player and starts it.
@@ -526,6 +531,9 @@ function loadByWeb(song) {
 // says where the song is, from the samples the device has taken, and the page asks four times a second.
 //
 // The slider, Shift with Left or Right, and the system's own controls jump within the engine's song.
+//
+// When a song ends the engine goes on to the next one in the queue by itself, with no gap when the two
+// have the same rate. The page finds out when it asks how the engine stands, and moves the queue on.
 //
 // What the engine can't do yet: count a play in Navidrome. The volume slider does not reach it: it plays
 // at full level, and the Mac's own volume or the device's knob sets how loud.
@@ -662,6 +670,55 @@ function stopEngine() {
   drawBar();
 }
 
+// The engine has gone on by itself to the song that follows the one it had. The queue is moved on to it,
+// and the bar shows it. The sound is not touched: the song is playing already.
+async function engineWentOn(told) {
+  note("sound: played to its end");
+  enginePlay = told.play;
+  engineSong = told.song;
+  // How the new play stands is taken up below, like any other change: it may be over already.
+  engineState = "opening";
+  engineAt = 0;
+  engineLength = 0;
+  let answer;
+  try {
+    answer = await tauri.core.invoke("queue_follow");
+  } catch (why) {
+    note(`engine: FAILED to move the queue on, ${why}`);
+    return;
+  }
+  took(answer);
+  if (answer.then === "stop") {
+    // The queue says nothing follows: it was changed in the song's last moments. The engine was stopped.
+    return;
+  }
+  const song = current();
+  if (!song || song.id !== told.song) {
+    // The queue was changed in the song's last moments, after the engine had asked what follows, or
+    // the engine went through more than one song between two looks. The queue is right: its song is
+    // played, or the sound stops.
+    if (song) {
+      playSong(song);
+    } else {
+      stopEngine();
+    }
+    return;
+  }
+  showSong(song);
+  if (told.state === "declined") {
+    // The engine does not play this one. The web view's player does, and the record says why.
+    engineSong = "";
+    enginePlay = 0;
+    engineState = "idle";
+    said("bar-said", "The engine does not play this song. Why is in WHAT HAPPENED.", false);
+    loadByWeb(song);
+  } else {
+    said("bar-said", told.readout || "", false);
+  }
+  startListen(song);
+  drawBar();
+}
+
 // Puts what the engine has said since the last look into the record, and follows a song that the engine
 // played to its end with the next one, as the web view's player does when a song ends.
 async function engineLines() {
@@ -675,6 +732,10 @@ async function engineLines() {
     engineSeen = told.upto;
     for (const line of told.lines) {
       note(line);
+    }
+    // The engine is on a later play than the page knows, one that followed by itself.
+    if (enginePlay && told.follows !== null && told.play > enginePlay) {
+      await engineWentOn(told);
     }
     if (enginePlay && told.play === enginePlay && presses === enginePresses) {
       // Where the song is, for the time and the slider.
