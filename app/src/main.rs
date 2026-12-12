@@ -4,13 +4,16 @@
 //! themselves, and they are never given a sign-in to keep. They ask this side in two ways:
 //!
 //! - **Commands**, for signing in: `about`, `session`, `sign_in`, `sign_out`. And for the library: `artists`,
-//!   `artist`, `albums`, `album`, `song`. And `look`, which says why a cover or a song did not load.
+//!   `artist`, `albums`, `album`, `search`, `song`. For the queue: `queue` and the `queue_…` commands, each of
+//!   which answers with the queue and what the player should do next. And `look`, which says why a cover or
+//!   a song did not load.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
 //! What is decided here is little. Who is signed in and how that is kept is in the engine
 //! (`audio_probe::account`), what a page is told about the library (`audio_probe::browse`), and what a
-//! `media:` address is answered with (`audio_probe::media`). All three are tested there. This file passes things along, and holds the one part that can't be tested off a Mac
+//! `media:` address is answered with (`audio_probe::media`). What plays after what is there too
+//! (`audio_probe::queue`). All of it is tested there. This file passes things along, and holds the one part that can't be tested off a Mac
 //! or a Windows machine: the system's keychain.
 
 // On Windows, a release build opens no console window behind the app.
@@ -22,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
 use audio_probe::browse::{self, Json};
 use audio_probe::media;
+use audio_probe::queue::{Queue, Then};
 use audio_probe::subsonic::Server;
 use serde::Serialize;
 use tauri::{Manager, http};
@@ -91,6 +95,19 @@ impl Vault for Keychain {
 }
 
 /// Where the address and the user name are kept, and the keychain the password is kept in.
+/// The songs lined up to play, while the app runs. Closing the app forgets them.
+#[derive(Default)]
+struct Lined(Mutex<Queue>);
+
+impl Lined {
+    /// Changes the queue, and answers a page with how it stands now and what the player should do next.
+    fn change(&self, what: impl FnOnce(&mut Queue) -> Result<Then, String>) -> Result<Json, String> {
+        let mut queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let then = what(&mut queue)?;
+        Ok(queue.told(then))
+    }
+}
+
 fn places(app: &tauri::AppHandle) -> Result<(PathBuf, Keychain), String> {
     let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
     Ok((folder.join("sign-in.json"), Keychain { service: app.config().identifier.clone() }))
@@ -184,7 +201,7 @@ async fn sign_in(
 
 /// Signs out: the password is taken out of the keychain. The address and user name stay, for next time.
 #[tauri::command]
-async fn sign_out(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> Result<(), String> {
+async fn sign_out(app: tauri::AppHandle, session: tauri::State<'_, Session>, lined: tauri::State<'_, Lined>) -> Result<(), String> {
     if session.now().is_some_and(|signed| signed.from_shell) {
         return Err("This sign-in comes from ND_URL, ND_USER and ND_PASS in the Terminal window the app was started from. \
                     To sign out, close the app and start it from a window that does not have them."
@@ -195,6 +212,8 @@ async fn sign_out(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> 
     match out {
         Ok(Ok(())) => {
             session.set(None);
+            // The songs lined up belong to whoever was signed in.
+            lined.change(|queue| Ok(queue.clear()))?;
             Ok(())
         }
         Ok(Err(why)) => Err(why),
@@ -248,6 +267,66 @@ async fn song(session: tauri::State<'_, Session>, id: String) -> Result<Json, St
     ask(&session, move |server| browse::song(server, &id)).await
 }
 
+/// The queue as it stands. The player is told to stay as it is.
+#[tauri::command]
+fn queue(lined: tauri::State<'_, Lined>) -> Result<Json, String> {
+    lined.change(|_| Ok(Then::Stay))
+}
+
+/// These songs take the queue's place, and the one at `at` plays.
+#[tauri::command]
+fn queue_play(lined: tauri::State<'_, Lined>, songs: Json, at: usize) -> Result<Json, String> {
+    lined.change(|queue| queue.play(&songs, at))
+}
+
+/// Adds songs: right after the current one (`next`), or at the end.
+#[tauri::command]
+fn queue_add(lined: tauri::State<'_, Lined>, songs: Json, next: bool) -> Result<Json, String> {
+    lined.change(|queue| queue.add(&songs, next))
+}
+
+/// Plays the song at `at` in the queue.
+#[tauri::command]
+fn queue_jump(lined: tauri::State<'_, Lined>, at: usize) -> Result<Json, String> {
+    lined.change(|queue| queue.jump(at))
+}
+
+/// A press on Next.
+#[tauri::command]
+fn queue_next(lined: tauri::State<'_, Lined>) -> Result<Json, String> {
+    lined.change(|queue| Ok(queue.next()))
+}
+
+/// A press on Previous, `played` seconds into the song.
+#[tauri::command]
+fn queue_previous(lined: tauri::State<'_, Lined>, played: f64) -> Result<Json, String> {
+    lined.change(|queue| Ok(queue.previous(played)))
+}
+
+/// The song that was playing played to its end.
+#[tauri::command]
+fn queue_ended(lined: tauri::State<'_, Lined>) -> Result<Json, String> {
+    lined.change(|queue| Ok(queue.ended()))
+}
+
+/// Takes the song at `at` out of the queue.
+#[tauri::command]
+fn queue_remove(lined: tauri::State<'_, Lined>, at: usize) -> Result<Json, String> {
+    lined.change(|queue| queue.remove(at))
+}
+
+/// Empties the queue.
+#[tauri::command]
+fn queue_clear(lined: tauri::State<'_, Lined>) -> Result<Json, String> {
+    lined.change(|queue| Ok(queue.clear()))
+}
+
+/// Sets what happens after the last song: "off", "all" or "one".
+#[tauri::command]
+fn queue_repeat(lined: tauri::State<'_, Lined>, mode: String) -> Result<Json, String> {
+    lined.change(|queue| queue.repeat(&mode))
+}
+
 /// Says what this side answers for a `media:` address, in a line: "200, image/jpeg, 34,112 bytes, a JPEG
 /// picture", or the status and the reason it was refused. A page can't see why a picture did not load. With
 /// this it can ask, and put the answer in its record.
@@ -274,11 +353,34 @@ fn respond(answer: media::Answer) -> http::Response<Vec<u8>> {
 fn main() {
     let app = tauri::Builder::default()
         .manage(Session::default())
+        .manage(Lined::default())
         .manage(Arc::new(Tries::default()))
         // While the app is being built, each thing asked of Navidrome for a picture or a player is written
         // to the Terminal window the app was started from: what, how long it took, what else was going on.
         .manage(Arc::new(media::Desk::new(COVERS_AT_ONCE).recording(|line| eprintln!("{line}"))))
-        .invoke_handler(tauri::generate_handler![about, session, sign_in, sign_out, artists, artist, albums, album, search, song, look])
+        .invoke_handler(tauri::generate_handler![
+            about,
+            session,
+            sign_in,
+            sign_out,
+            artists,
+            artist,
+            albums,
+            album,
+            search,
+            song,
+            look,
+            queue,
+            queue_play,
+            queue_add,
+            queue_jump,
+            queue_next,
+            queue_previous,
+            queue_ended,
+            queue_remove,
+            queue_clear,
+            queue_repeat
+        ])
         // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`
         // (on Windows, `http://media.localhost/...`). Each is answered on a thread of its own, since the
         // answer waits on Navidrome.

@@ -20,7 +20,10 @@ In order.
    - **Step 4, browse (artists, albums, an album's songs):** written Dec 11. Ran on the Mac: it works, and on a line of 6.7 Mbit/s it was laggy (covers took the line from the song). Sound now goes first and covers are kept. Run again: a song starts in 0.3 s, then stops to wait about 24 s in, and one cover took 31 s. Cause not known. Both sides now keep time. Third run, Dec 12, with the Scarlett Solo as the output: "everything works fine". No record was pasted, so the stop is not explained. If it comes back: `docs/MAC-APP.md`, step 4.
    - **Step 5, search:** written Dec 12. Artists, albums and songs from Navidrome's `search3`, as you type. Tested on the NAS. Ran on the Mac, Dec 12: "all 4 requests come back clean". A key to refresh what is on show (`Ctrl+R` or `Command+R`) was added after, and has not run on the Mac yet.
    - **For later, low priority (Joey, Dec 12):** smaller covers on a slow line. On the feature sheet in `docs/PLAN.md`.
-   - **Next:** step 6, the queue and the player bar.
+   - **Step 6, the queue and the player bar:** written Dec 12. The queue is kept and decided by the Rust side and tested on the NAS. The page shows it and has its own player bar. Not yet run on the Mac: `docs/MAC-APP.md`, step 6.
+   - **To decide (Joey):** when plays start being reported to Navidrome. From then on every song played in the app counts as a listen, and goes on to ListenBrainz.
+   - **Asked for Dec 12, on the feature sheet in `docs/PLAN.md`:** smart mixing with AudioMuse, autoplay, AirPlay and hand-over between devices.
+   - **Next:** step 7, the plain look tidied, and what worked written into `docs/PLAN.md`.
 4. **Phase 2: the engine in the app.** Rust engine replaces web playback; bit-perfect, gapless, the FormatReadout. Release types (EP, album, mixtape, single) on artist pages.
 5. Phases 3 to 6: see `docs/PLAN.md`.
 

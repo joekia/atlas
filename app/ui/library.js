@@ -88,18 +88,42 @@ function albumCard(album, withArtist) {
   return card;
 }
 
-// One song in a list: its number (or none), title, who, what kind of file, how long. Pressing it plays it.
-function songRow(song, number, who) {
-  const row = press("track", () => {
-    showSong(song, true);
-    said("library-said", `Playing "${song.title}" in the test player.`, false);
+// Adds songs to the queue, right after the current one (`next`) or at the end, and says so. A refusal is
+// said in the queue's own box.
+async function addToQueue(songs, next) {
+  if (await addSongs(songs, next)) {
+    said("library-said", `${plural(songs.length, "song", "songs")} added to the queue${next ? ", to play next" : ""}.`, false);
+  }
+}
+
+// One song in a list: its number (or none), title, who, what kind of file, how long, and two small keys
+// that add it to the queue. Pressing the row anywhere else does `play`. The title is a button, so the row
+// can be reached and pressed from the keyboard.
+function songRow(song, number, who, play) {
+  const row = el("div", "track");
+  row.addEventListener("click", play);
+  const title = el("button", "track-title", song.title || "No title");
+  title.type = "button";
+  const next = press("mini", (event) => {
+    event.stopPropagation();
+    addToQueue([song], true);
   });
+  next.textContent = "+ Next";
+  next.title = "Play after the current song";
+  const last = press("mini", (event) => {
+    event.stopPropagation();
+    addToQueue([song], false);
+  });
+  last.textContent = "+ Queue";
+  last.title = "Add to the end of the queue";
   row.append(
     el("span", "ma-data track-number", number),
-    el("span", "track-title", song.title || "No title"),
+    title,
     el("span", "small track-artist", who),
     el("span", "ma-data", song.readout),
     el("span", "ma-data track-time", song.seconds ? clock(song.seconds) : ""),
+    next,
+    last,
   );
   return row;
 }
@@ -197,20 +221,30 @@ const places = {
     }
     const facts = [album.year, plural(album.tracks.length, "song", "songs"), album.seconds ? clock(album.seconds) : ""];
     about.append(el("p", "ma-data", facts.filter(Boolean).join("  //  ")));
+    // A song with no cover or album of its own takes the album's.
+    const songs = album.tracks.map((track) => ({ ...track, cover: track.cover || album.cover, album: track.album || album.name }));
+    if (songs.length) {
+      const keys = el("div", "line");
+      for (const [label, onPress] of [["Play", () => playSongs(songs, 0)], ["Play next", () => addToQueue(songs, true)], ["Add to queue", () => addToQueue(songs, false)]]) {
+        const key = press("ma-btn", onPress);
+        key.textContent = label;
+        keys.append(key);
+      }
+      about.append(keys);
+    }
     const head = el("div", "album-head");
     head.append(coverImage(album.cover), about);
 
     const rows = el("div", "tracks");
     let disc;
-    for (const track of album.tracks) {
-      if (album.discs > 1 && track.disc !== disc) {
-        disc = track.disc;
+    songs.forEach((song, at) => {
+      if (album.discs > 1 && song.disc !== disc) {
+        disc = song.disc;
         rows.append(el("p", "ma-label", disc ? `Disc ${disc}` : "No disc number"));
       }
-      // A song with no cover or album of its own takes the album's.
-      const song = { ...track, cover: track.cover || album.cover, album: track.album || album.name };
-      rows.append(songRow(song, track.track, track.artist && track.artist !== album.artist ? track.artist : ""));
-    }
+      // Pressing a song lines the whole album up and starts at that song.
+      rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, at)));
+    });
     return { title: "Album", nodes: [head, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album." };
   },
 
@@ -236,7 +270,8 @@ const places = {
     if (found.songs.length) {
       const rows = el("div", "tracks");
       for (const song of found.songs) {
-        rows.append(songRow(song, "", [song.artist, song.album].filter(Boolean).join(" · ")));
+        // A song that was found plays alone, in the queue's place.
+        rows.append(songRow(song, "", [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs([song], 0)));
       }
       nodes.push(foundLabel("Songs", found.songs.length, found.more.songs), rows);
     }

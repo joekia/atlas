@@ -17,6 +17,9 @@ pub mod media;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod output;
 pub mod play;
+/// The songs lined up to play. Needs the JSON library, which comes with the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod queue;
 pub mod source;
 /// The Navidrome client. See the `navidrome` feature in Cargo.toml for the one case where it is left out.
 #[cfg(feature = "navidrome")]

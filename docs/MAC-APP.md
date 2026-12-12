@@ -166,6 +166,33 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Added Dec 12, asked for by Joey: a key to refresh.** `Ctrl+R`, or `Command+R`, asks Navidrome again for what is on show and puts the page back where it was scrolled to. A song that is playing plays on. A list of albums goes back to its first 60. Try it on an album, on the album grid and on a search. Not yet run on the Mac.
 
-**Not built yet:** a queue (a song plays alone and stops at its end) and the player bar. The test player stands in until then.
+## Step 6: the queue and the player bar (Dec 12)
+
+The test player is gone. Songs now line up in a queue, and a player bar floats along the bottom of the window.
+
+```bash
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**What you should see once signed in:** on the left, `SIGNED IN`, then `QUEUE` (empty at first), then `WHAT HAPPENED`, folded shut: press it to open the record. Along the bottom, a rounded bar that says `Nothing is playing`, with `[ PREVIOUS ] [ PLAY ] [ NEXT ] [ REPEAT OFF ]`, a slider for the place in the song, and a volume slider.
+
+**Try each of these:**
+
+1. **Press a song in an album.** The whole album should line up in the queue, with that song marked and playing. The bar shows its cover, title, artist and file kind. `[ PLAY ]` now reads `[ PAUSE ]`.
+2. **Let a song play to its end.** To get there quickly, drag the slider close to the end. **The next song should start by itself.** This is the thing most in doubt: nothing on the NAS can show whether the web view lets a song start with no press.
+3. **`[ NEXT ]` and `[ PREVIOUS ]`.** `[ PREVIOUS ]` in the first three seconds of a song goes to the song before. Later than that, it starts the same song again.
+4. **Drag the slider.** The song should jump there when you let go. Try the volume slider too.
+5. **`[ PAUSE ]`, then `[ PLAY ]`.**
+6. **In the queue, press another song.** It should play. **Press the `x` beside a song** that is not playing: it goes, and the sound carries on. Press the `x` beside the one that is playing: the next one plays.
+7. **`+ NEXT` and `+ QUEUE`** at the end of a song's row add that song after the current one, or at the end. On an album, `[ PLAY NEXT ]` and `[ ADD TO QUEUE ]` do the same with the whole album, and `[ PLAY ]` plays it from its first song.
+8. **`[ REPEAT OFF ]`** becomes `[ REPEAT ALL ]`, then `[ REPEAT ONE ]`, then off again. With `ALL`, the queue starts over after its last song. With `ONE`, the same song plays again when it ends.
+9. **The last song, with repeat off:** the sound should stop at its end. `[ PLAY ]` plays that song again.
+10. **`[ CLEAR ]`** empties the queue and stops the sound.
+11. **Search for a song and press it.** It plays alone: it takes the queue's place.
+12. **Sign out.** After signing in again the queue should be empty.
+
+**Tell Claude:** which of the twelve worked, the words of any message in red, and how the bar looks. If a song stops to wait, open `WHAT HAPPENED` and paste it, with the lines from the Terminal window.
+
+**Not built yet:** shuffle; moving songs up and down in the queue; keys on the keyboard for play and pause; the Mac's own media keys. The queue is forgotten when the app closes. Plays are not reported to Navidrome yet, so nothing played here counts as a listen (see `docs/PROJECT.md`, section 6).
 
 **Known to be a placeholder:** the icon in the Dock (a plain square).

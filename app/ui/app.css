@@ -27,12 +27,11 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .field:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
 
 /* Signed in: a narrow column that stays put (who is signed in, the test player), and the library beside it. */
-.hello.is-in { display: grid; grid-template-columns: 360px minmax(0, 1fr); column-gap: var(--space-6); align-items: start; padding-top: var(--space-6); }
+.hello.is-in { display: grid; grid-template-columns: 360px minmax(0, 1fr); column-gap: var(--space-6); align-items: start; padding-top: var(--space-6); padding-bottom: 152px; }
 .hello.is-in > .ma-label, .hello.is-in > .display-xl { grid-column: 1 / -1; }
 .hello.is-in > .display-xl { font-size: 48px; }
 .side { position: sticky; top: var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .side .field { min-width: 0; }
-.side audio { width: 100%; }
 .side .log { max-height: 120px; }
 .frame.wide { max-width: none; min-width: 0; }
 
@@ -40,8 +39,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .cover { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: var(--surface-2); }
 .cover.is-missing { visibility: hidden; }
 
-/* One song or one album: its cover in a square, what it is beside it. */
-.song { display: grid; grid-template-columns: 96px 1fr; gap: var(--space-3); align-items: start; }
+/* One album: its cover in a square, what it is beside it. */
 .album-head { display: grid; grid-template-columns: 200px 1fr; gap: var(--space-4); align-items: end; margin-bottom: var(--space-4); }
 .about { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; align-items: flex-start; }
 .display-m { font-family: var(--font-display); font-size: 40px; line-height: 1; font-weight: 700; text-transform: uppercase; margin: 0; overflow-wrap: anywhere; }
@@ -52,8 +50,8 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .ma-btn.is-on::before, .ma-btn.is-on::after { color: var(--ink-inverse); }
 
 /* Things to press that are not bracket buttons: a name in a list, an album, a song in an album. */
-.name, .card, .track, .link { font: inherit; color: inherit; background: none; border: 0; border-radius: var(--radius-0); padding: 0; margin: 0; text-align: left; cursor: pointer; min-width: 0; }
-.name:focus-visible, .card:focus-visible, .track:focus-visible, .link:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.name, .card, .track, .link, .track-title, .queue-song, .queue-out { font: inherit; color: inherit; background: none; border: 0; border-radius: var(--radius-0); padding: 0; margin: 0; text-align: left; cursor: pointer; min-width: 0; }
+.name:focus-visible, .card:focus-visible, .track-title:focus-visible, .link:focus-visible, .mini:focus-visible, .queue-song:focus-visible, .queue-out:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
 .link { font-size: 14px; line-height: 20px; color: var(--ink-muted); border-bottom: 1px solid var(--line-strong); }
 .link:hover { color: var(--ink); }
 
@@ -78,10 +76,45 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* An album's songs: number, title, who (when it is not the album's artist), what kind of file, how long. */
 .tracks { border-top: 1px solid var(--line); display: flex; flex-direction: column; }
 .tracks > .ma-label { padding: var(--space-3) var(--space-2) var(--space-1); border-bottom: 1px solid var(--line); }
-.track { display: grid; grid-template-columns: 28px minmax(0, 2fr) minmax(0, 1fr) auto 48px; align-items: center; gap: var(--space-3); padding: var(--space-2); border-bottom: 1px solid var(--line); font-size: 14px; line-height: 20px; }
+.track { display: grid; grid-template-columns: 28px minmax(0, 2fr) minmax(0, 1fr) auto 48px auto auto; align-items: center; gap: var(--space-3); padding: var(--space-2); border-bottom: 1px solid var(--line); font-size: 14px; line-height: 20px; }
 .track .ma-data { color: var(--ink-muted); }
 .track-number { color: var(--ink-faint); text-align: right; }
 .track-time { text-align: right; }
+
+/* Small keys at the end of a song's row: add it to the queue. */
+.mini { font-family: var(--font-mono); font-size: 10px; line-height: 14px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; color: var(--ink-muted); background: none; border: 1px solid var(--line); border-radius: var(--radius-0); padding: 2px var(--space-2); margin: 0; cursor: pointer; }
+.mini:hover { color: var(--ink); border-color: var(--line-strong); }
+
+/* The queue: what is lined up, in the column on the left. The current song is marked. */
+.queue { display: flex; flex-direction: column; max-height: 38vh; overflow-y: auto; border-top: 1px solid var(--line); }
+.queue:empty { border-top: 0; }
+.queue-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--line); }
+.queue-row:hover { background: var(--surface-2); }
+.queue-row.is-current { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--ink); }
+.queue-song { display: flex; flex-direction: column; padding: var(--space-1) var(--space-2); font-size: 14px; line-height: 20px; }
+.queue-title, .queue-song .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-row.is-current .queue-title { font-weight: 500; }
+.queue-out { font-family: var(--font-mono); font-size: 12px; color: var(--ink-faint); padding: var(--space-2) var(--space-3); }
+.queue-out:hover { color: var(--ink); }
+.frame > .line > .ma-label { flex: 1; }
+details.frame > summary { cursor: pointer; }
+
+/* The player bar floats over the bottom of the window. It is the one rounded, shadowed thing in the app. */
+.bar { position: fixed; left: var(--space-4); right: var(--space-4); bottom: var(--space-4); z-index: 10; box-sizing: border-box; display: grid; grid-template-columns: 72px minmax(0, 1fr) minmax(300px, 1.4fr) auto; column-gap: var(--space-4); align-items: center; padding: var(--space-3) var(--space-6) var(--space-3) var(--space-3); color: var(--ink); background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-player); box-shadow: var(--shadow-float); }
+.bar .cover { border-radius: 10px; }
+.bar .about { gap: 2px; }
+.bar .about > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .about > :empty { display: none; }
+.bar-middle { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.bar-middle > .line { justify-content: center; }
+.bar-time { flex-wrap: nowrap; }
+.bar-time .slide { flex: 1; min-width: 0; }
+.bar-time .ma-data { min-width: 40px; color: var(--ink-muted); }
+.bar-time .ma-data:last-child { text-align: right; }
+.bar-volume { flex-wrap: nowrap; }
+.bar-volume .slide { width: 96px; }
+.slide { margin: 0; height: 16px; accent-color: var(--ink); cursor: pointer; }
+.slide:disabled { cursor: default; }
 
 /* A record of what happened, to copy out. */
 .log { min-height: 64px; max-height: 220px; overflow: auto; white-space: pre-wrap; color: var(--ink-muted); background: var(--surface-1); border: 1px solid var(--line); padding: var(--space-2) var(--space-3); user-select: text; -webkit-user-select: text; cursor: text; }

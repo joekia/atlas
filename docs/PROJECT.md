@@ -584,7 +584,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 
 **Settled on the Mac, Dec 11:** the Mac's web view lets a player (an `<audio>` element) load from the app's own address, and jump. The fallback that was kept in mind, a small server inside the app on `127.0.0.1`, is not needed for sound. **Open:** why the cover did not load (step 2, above).
 
-**The test screen.** A box under the first one: paste a song id, press `[ LOAD ]`. It shows the cover, the title, Navidrome's word on the format, the Mac's plain player, two buttons that jump, and a record of what the picture and the player reported. It reads the sign-in from `ND_URL`, `ND_USER` and `ND_PASS`, as the audio test does. It goes when browsing is built.
+**The test screen (gone since step 6).** A box under the first one: paste a song id, press `[ LOAD ]`. It shows the cover, the title, Navidrome's word on the format, the Mac's plain player, two buttons that jump, and a record of what the picture and the player reported. It reads the sign-in from `ND_URL`, `ND_USER` and `ND_PASS`, as the audio test does. It goes when browsing is built.
 
 **Left as it is in step 2.**
 
@@ -642,6 +642,19 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 - **A key to refresh, added Dec 12 (Joey asked for it).** `Ctrl+R` or `Command+R` asks Navidrome again for what is on show and puts the page back where it was scrolled to (`refresh` in `app/ui/library.js`). The song plays on, because the page is not loaded again. What is on show stays until the new answer comes. A list of albums goes back to its first 60. Covers the app has kept are not asked for again. Not yet run on the Mac.
 - **Asked for on Dec 12, for later, low priority:** smaller covers when the line is slow. It is on the feature sheet in `docs/PLAN.md`.
 
+**The queue and the player bar (step 6).**
+
+- **The queue is kept by the Rust side** (`engine/src/queue.rs`), not by the page. It holds the songs lined up, which one is current, and how it repeats (off, all, one). Each change answers with the whole queue and with what the player should do next: `play` the current song from its start, `stop`, or `stay` as it is. So no rule about what plays after what lives in a page, the rules are tested on the NAS, and the engine of Phase 2 can play from the same queue.
+- **The rules.** Playing a list puts it in the queue's place and starts the song pressed. Songs can be added right after the current one or at the end, and that never changes what is playing. A song that ends is followed by the next. After the last one the sound stops, or the queue starts over when all repeat. When one repeats, the song that ended plays again, and a press on Next still goes on. Previous starts the same song again once it is 3 seconds in, and before that goes to the song before. Taking the current song out plays the one after it. Taking out the last current song stops the sound and leaves no song current. A queue holds 10,000 songs at most.
+- **What a song in the queue is.** The page hands back songs as `browse` told them. The queue keeps the eleven known fields only, each a text or a whole number, and refuses anything with no proper id. The id is the only part that ends up in an address.
+- **The app's commands** are `queue` (how it stands) and `queue_play`, `queue_add`, `queue_jump`, `queue_next`, `queue_previous`, `queue_ended`, `queue_remove`, `queue_clear`, `queue_repeat`. They pass along and add nothing. Signing out empties the queue.
+- **The page** (`app/ui/app.js`) shows the queue in the left column and plays the current song in a hidden player. The player bar is the app's own: cover, title, keys, a slider for the place in the song, volume. It floats, rounded and shadowed, as the design system says the player does. The Mac's stock player controls are gone. The record of what happened is kept, folded shut.
+- **In the library,** pressing a song on an album lines the whole album up and starts there. A song found by a search plays alone. Each song's row has `+ NEXT` and `+ QUEUE`, and an album has `[ PLAY ]`, `[ PLAY NEXT ]` and `[ ADD TO QUEUE ]`.
+- **Not built:** shuffle, moving songs within the queue, keyboard and media keys, keeping the queue when the app closes, and queue sync through Navidrome.
+- **Plays are still not reported to Navidrome.** That was planned for this step. It is held back as a step of its own, because every song played while testing would then count as a listen in Navidrome and go on to ListenBrainz. Joey decides when it goes on.
+- **A song that fails does not skip to the next.** The bar says why in red. A run of failures would otherwise race through the queue.
+- **Not known until it runs on the Mac:** whether the next song starts by itself when one ends (the web view may want a press), how the bar looks, and how the sliders feel.
+
 **The steps.**
 
 1. **An app that opens. Done Dec 11.** It ran on Joey's Mac: the window opened, and the page got its answer from the Rust side every time he asked (26 times). So Tauri builds there, the content security policy lets the page talk to Rust, and commands work. He did not say whether the fonts and layout looked as described.
@@ -649,7 +662,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 3. **Sign in to Navidrome, with the password in the keychain. Done Dec 11.** It ran on Joey's Mac. He found that a right password after many wrong ones was refused (Navidrome's own block, see "Sign-in" above). After the fix, his words: "everything works". He did not paste the record, so two things are still not known in his words: whether the cover of step 2 now loads, and which version his Navidrome is. The album grid of step 4 shows the first at a glance.
 4. **Browse: artists, albums, an album's songs.** Written Dec 11. **Ran on the Mac the same day: it works, and on a slow line it was laggy.** Changed so that sound goes first. Run again: a song started at once, then stopped to wait 24 s in. Run a third time on Dec 12, with the Scarlett Solo as the output: "everything works fine". The stop in the second run is not explained. Which of the eight things in `docs/MAC-APP.md`, step 4, he tried is not known in his words.
 5. **Search. Done Dec 12.** Tested on the NAS against the pretend Navidrome. Ran on Joey's Mac the same day: "all 4 requests come back clean".
-6. The queue and the player bar, with sound through the web view.
+6. **The queue and the player bar, with sound through the web view.** Written Dec 12. The queue's rules are tested on the NAS. Not yet run on the Mac: `docs/MAC-APP.md`, step 6. Reporting plays to Navidrome is held back for Joey's word.
 7. The plain look, tidied. Then write what worked into `docs/PLAN.md`.
 
 ---
@@ -967,7 +980,7 @@ Each of these was seen happen, on a library file or on a file made to show it. E
 
 ### How the engine code was checked
 
-- **305 tests**, run on the NAS in the container. 199 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
+- **320 tests**, run on the NAS in the container. 199 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
 - **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails.
   - 161 before the sixth review: 100 in the decoding and `verify` code, 61 in the playing code and the new commands. 11 were not caught at first, and each got a new test. 158 were caught then. Of the other 3, 2 are in a backup guard that no test file can reach (below). The last one switches the Navidrome client off by default in `Cargo.toml`: no test can see that from inside, and `ping` would show it at once.
   - 30 more after the sixth review, on the lines its fixes changed and on the breakages its test reviewer had found the tests let through. 28 were caught at once. The other 2 each got a test, and all 30 are caught now.
@@ -981,6 +994,7 @@ Each of these was seen happen, on a library file or on a file made to show it. E
   - 25 more on browsing and the gate for covers (section 6). All 25 are caught. Two of them made a test wait for ever, which stalls a run and tells nobody anything, so that test now gives up after 20 seconds and fails.
   - 20 more on the turns for covers, the kept covers and a song's small first answer. 17 were caught at once. Three got through and are caught since tests were added: the next in line was not told there was room, a cover bigger than all the room pushed the others out, and sound waited behind covers.
   - 27 more on search (section 6). All 27 are caught.
+  - 50 more on the queue (section 6). 49 were caught at once. The fiftieth was a slip in the breakage itself: it changed nothing. Made again so that it does break the code, it is caught.
 - **A fault in the breakage test itself, found and fixed Dec 11.** The tool that runs the breakages did not always rebuild a file after putting it back. So a breakage in `main.rs` could be tested on top of the breakage before it, and count as caught when it was not. Every breakage is now built from scratch, and all of them were run again that way. Two of the 100 that this file listed as caught were not: a matching checksum was taken as proof when a block was out of place, and the "end of the file is damaged" note could show for a file with more frames than it says. Both are in what `verify` decides, and both have a test now. An earlier line here said 57 breakages on the first code were all caught. That count came from the same tool, and that code has since changed, so it can't be run again and is not repeated.
 - **Five reviews** by separate reviewers who had not seen the code before. The first four: secrets and the Navidrome calls; the tool's words and the NAS tooling; exactness of the decode; the tests themselves. 42 findings. The fifth, on the code after those fixes: the end-of-audio code, what `verify` says, and this file. Each of its three reviewers was followed by a second one whose job was to disprove the findings. 28 findings.
 - **What the fifth review found.** The worst: the end of the audio was taken to be the last place where the last block's check came out right. With a damaged last block and other bytes after it, some place often fits by chance. The block was then cut to fit and its wrong samples passed as good. No library file was in that state. That is why a block is now read to its true end, and trusted only when its check is right at exactly that byte. The same reading fixed three more: bytes riding along on a block were counted as audio; a tag in front of a file switched the guards off; a cut-off copy of the last block after the audio turned a good file into a damaged one.

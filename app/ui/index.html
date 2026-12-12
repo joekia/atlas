@@ -49,28 +49,18 @@
       </section>
 
       <section class="frame">
-        <p class="ma-label">Playing · a test player until the queue is built</p>
-        <form class="line" id="load">
-          <input class="field" id="song-id" type="text" placeholder="A Navidrome song id" autocomplete="off" spellcheck="false" aria-label="A Navidrome song id">
-          <button class="ma-btn" type="submit">Load</button>
-        </form>
-        <p class="body" id="song-said">Press a song in an album, or paste a song's id and press Load.</p>
-        <div class="song" id="song" hidden>
-          <img class="cover" id="cover" alt="">
-          <div class="about">
-            <p class="title" id="title"></p>
-            <p class="small" id="artist"></p>
-            <p class="ma-data" id="readout"></p>
-          </div>
-        </div>
-        <audio id="player" controls preload="metadata"></audio>
         <div class="line">
-          <button class="ma-btn" id="middle" type="button">Middle</button>
-          <button class="ma-btn" id="near-end" type="button">10 s before the end</button>
+          <p class="ma-label" id="queue-title">Queue</p>
+          <button class="ma-btn" id="queue-clear" type="button" disabled>Clear</button>
         </div>
-        <p class="ma-label">What happened</p>
-        <pre class="log ma-data" id="log"></pre>
+        <p class="body" id="queue-said"></p>
+        <div class="queue" id="queue"></div>
       </section>
+
+      <details class="frame">
+        <summary class="ma-label">What happened</summary>
+        <pre class="log ma-data" id="log"></pre>
+      </details>
     </div>
 
     <section class="frame wide" id="library" hidden>
@@ -88,6 +78,34 @@
       <div class="view" id="view"></div>
     </section>
   </main>
+
+  <footer class="bar" id="bar" hidden>
+    <img class="cover" id="cover" alt="">
+    <div class="about">
+      <p class="title" id="title"></p>
+      <p class="small" id="artist"></p>
+      <p class="ma-data" id="readout"></p>
+      <p class="small" id="bar-said"></p>
+    </div>
+    <div class="bar-middle">
+      <div class="line">
+        <button class="ma-btn" id="previous" type="button" disabled>Previous</button>
+        <button class="ma-btn" id="play" type="button" disabled>Play</button>
+        <button class="ma-btn" id="next" type="button" disabled>Next</button>
+        <button class="ma-btn" id="repeat" type="button">Repeat off</button>
+      </div>
+      <div class="line bar-time">
+        <span class="ma-data" id="time-at">0:00</span>
+        <input class="slide" id="seek" type="range" min="0" max="0" step="1" value="0" disabled aria-label="Where in the song">
+        <span class="ma-data" id="time-all">0:00</span>
+      </div>
+    </div>
+    <div class="line bar-volume">
+      <span class="ma-label">Volume</span>
+      <input class="slide" id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
+    </div>
+    <audio id="player" preload="metadata"></audio>
+  </footer>
   <script src="app.js"></script>
   <script src="library.js"></script>
 </body>

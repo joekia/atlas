@@ -61,6 +61,9 @@ Every item on the sheet fits the Tauri plan; Cider's audio plugins are the only 
 | Spatialization | Crossfeed for headphones first, then a virtual speaker option, in the Rust engine | 5 |
 | Music videos | Video files on the NAS matched to songs in Atlas; now playing can switch to the video | 5 |
 | Key and BPM mixing (if possible) | Uses the BPM and key tags from the metadata plan; orders the queue by compatible keys and blends beat-matched transitions | 6 |
+| Smart mixing with AI (asked for Dec 12) | Mixes built from how the songs themselves sound. AudioMuse already runs on the NAS and has a sound fingerprint for each song: Atlas reads them for its sound map and mood playlists. The app would ask for "songs that sound like this one" through a small Atlas API, so nothing leaves home. Not looked into yet: what AudioMuse can answer by itself, and what Atlas would have to work out | 6 |
+| Autoplay (asked for Dec 12) | When the queue runs out, the app carries on with songs that fit, as Spotify does. It would draw on the smart mixing above and on what Navidrome and Atlas already know (genres, the listening history, the sound map) | 6 |
+| Own player, with AirPlay and hand-over (asked for Dec 12) | The player is the app's own design, not Apple's stock one: the player bar of Phase 1 is the start of it. AirPlay is a must on the Mac and on Windows: pick AirPlay speakers from inside the app. The Mac has AirPlay built in. Windows does not, so there the app would have to send AirPlay itself. Not looked into yet. Hand-over like Spotify's: start on one device, carry on or steer from another. Queue sync and the phone remote (below) are the first parts of it | 3 to 4 |
 | Missing songs in playlists (if possible) | Playlists keep songs you don't own as greyed placeholders in Atlas, with "Get it" sending them to slskd; they fill in once imported | 6 |
 
 **From Feishin's and Cider's feature sets**, also planned: a queue sidebar; queue sync through Navidrome so Narjo can pick up where the desktop left off; scrobbling to ListenBrainz through Navidrome (as now); media keys and the OS now-playing controls; phone remote control (Atlas on the phone can be the remote); keyboard shortcuts; ReplayGain and crossfade (Audio Lab mode only); lyrics translation; optional Discord status.
@@ -73,7 +76,7 @@ Every item on the sheet fits the Tauri plan; Cider's audio plugins are the only 
 4. **Phase 3: daily-driver features.** Word-by-word lyrics, smart playlists, playlist folders, mini player, animated covers, the background, queue sync, media keys. Then the polished design pass: a prototype first, as with Atlas 0.6.
 5. **Phase 4: Atlas and the library.** Atlas side panel and play links, slskd search and download, custom artist fonts, Inbox badge. Needs Atlas releases through the usual repo loop.
 6. **Phase 5: Audio Lab.** EQ, headphone correction, spatialization, music videos.
-7. **Phase 6: stretch goals.** Key and BPM mixing, missing songs in playlists.
+7. **Phase 6: stretch goals.** Key and BPM mixing, smart mixing with AudioMuse, autoplay, missing songs in playlists.
 
 ## Where the work happens
 

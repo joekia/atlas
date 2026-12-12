@@ -3,9 +3,10 @@
 // - Sign in: the page asks the Rust side who is signed in. When nobody is, it shows a form, and hands what is
 //   typed to the Rust side, which asks Navidrome and keeps the password in the keychain. The page keeps
 //   nothing: not the password, and no address that would work as a sign-in.
-// - A test player: a picture and a player are given an address that only the app understands
-//   (media://...), which the Rust side answers by asking Navidrome. It stands in until the queue is built.
-// - The library (library.js): artists, albums, an album's songs.
+// - The queue and the player bar: the Rust side keeps the songs lined up and decides what plays after what.
+//   The page shows the queue and plays the sound. A picture and the player are given an address that only
+//   the app understands (media://...), which the Rust side answers by asking Navidrome.
+// - The library (library.js): artists, albums, an album's songs, search.
 "use strict";
 
 const tauri = window.__TAURI__;
@@ -22,12 +23,13 @@ function said(id, text, wrong) {
 // ---- Sign in
 
 // Shows one of three things: starting, the sign-in form, or what a signed-in person sees (who is signed in
-// and the test player in a column, the library beside it).
+// and the queue in a column, the library beside it, the player bar along the bottom).
 function show(which) {
   byId("starting").hidden = which !== "starting";
   byId("sign-in").hidden = which !== "sign-in";
   byId("side").hidden = which !== "signed-in";
   byId("library").hidden = which !== "signed-in";
+  byId("bar").hidden = which !== "signed-in";
   byId("page").classList.toggle("is-in", which === "signed-in");
 }
 
@@ -49,6 +51,7 @@ function showSession(info) {
     byId("show-password").textContent = "Show";
     show("signed-in");
     openLibrary();
+    openQueue();
     return;
   }
   // The address and user name that are known are filled in, unless something has been typed there already.
@@ -117,24 +120,29 @@ async function signOut() {
     said("sign-out-said", String(why), true);
     return;
   }
-  // Nothing of the library or of the song that was on show stays behind.
+  // Nothing of the library, the queue or the song that was playing stays behind. The Rust side has emptied
+  // its queue.
   closeLibrary();
-  byId("song").hidden = true;
+  took({ songs: [], at: null, repeat: "off", then: "stop" });
   byId("log").textContent = "";
-  coverPath = "";
-  cover.removeAttribute("src");
-  player.removeAttribute("src");
-  player.load();
   showSession(await tauri.core.invoke("session"));
 }
 
-// ---- A cover and a song
+// ---- The queue and the player bar
 
 const player = byId("player");
 const cover = byId("cover");
+const seek = byId("seek");
+// The queue as the Rust side last told it: { songs, at, repeat }. `at` is where the current song is in
+// `songs`, or null.
+let queue = { songs: [], at: null, repeat: "off" };
+// The id of the song the player holds, or "" when it holds none.
+let loaded = "";
+// True while the slider for the place in the song is held, so the song's own progress does not move it.
+let held = false;
 let started = performance.now();
 
-// One line in the record: seconds since Load was pressed, then what happened.
+// One line in the record: seconds since the song was started, then what happened.
 function note(text) {
   const at = ((performance.now() - started) / 1000).toFixed(2).padStart(7, " ");
   const log = byId("log");
@@ -150,43 +158,154 @@ function clock(seconds) {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
-async function load(event) {
-  event.preventDefault();
-  const id = byId("song-id").value.trim();
-  if (!id) {
-    said("song-said", "Paste a song's id first.", true);
-    return;
-  }
-  if (!tauri) {
-    said("song-said", "This page is open outside the app, so there is no Rust side to ask.", true);
-    return;
-  }
-  said("song-said", "Asking Navidrome about that song.", false);
-  let song;
-  try {
-    song = await tauri.core.invoke("song", { id });
-  } catch (why) {
-    said("song-said", String(why), true);
-    return;
-  }
-  showSong(song, false);
+// The current song, or null.
+function current() {
+  return queue.at === null ? null : queue.songs[queue.at] || null;
 }
 
-// Puts a song in the test player: what it is, its cover, its sound. With `andPlay` it starts at once, which
-// the web view allows because a press led here.
-function showSong(song, andPlay) {
+// Waits for the Rust side's answer to a change of the queue, then does what it says. A refusal is said in
+// the queue's box. True when the change was made.
+async function change(asking) {
+  let answer;
+  try {
+    answer = await asking;
+  } catch (why) {
+    said("queue-said", String(why), true);
+    return false;
+  }
+  took(answer);
+  return true;
+}
+
+// Takes the queue as the Rust side tells it, shows it, and does what the player is told: "play" the current
+// song from its start, "stop", or "stay" as it is.
+function took(answer) {
+  queue = { songs: answer.songs, at: answer.at, repeat: answer.repeat };
+  drawQueue();
+  if (answer.then === "play" && current()) {
+    playSong(current());
+  } else if (answer.then === "stop") {
+    player.pause();
+    if (!current()) {
+      emptyPlayer();
+    }
+  }
+  drawBar();
+  if (answer.then === "play") {
+    const row = byId("queue").querySelector(".is-current");
+    if (row) {
+      row.scrollIntoView({ block: "nearest" });
+    }
+  }
+}
+
+// Called by the library. These songs take the queue's place, and the one at `at` plays.
+function playSongs(songs, at) {
+  return change(tauri.core.invoke("queue_play", { songs, at }));
+}
+
+// Called by the library. Adds songs right after the current one (`next`), or at the end.
+function addSongs(songs, next) {
+  return change(tauri.core.invoke("queue_add", { songs, next }));
+}
+
+// Called once someone is signed in: shows the queue as the Rust side has it.
+function openQueue() {
+  change(tauri.core.invoke("queue"));
+}
+
+// The list of what is lined up. Pressing a song plays it. The x beside it takes it out.
+function drawQueue() {
+  const rows = [];
+  queue.songs.forEach((song, at) => {
+    const row = document.createElement("div");
+    row.className = at === queue.at ? "queue-row is-current" : "queue-row";
+    const name = document.createElement("button");
+    name.type = "button";
+    name.className = "queue-song";
+    const title = document.createElement("span");
+    title.className = "queue-title";
+    title.textContent = song.title || "No title";
+    const who = document.createElement("span");
+    who.className = "small";
+    who.textContent = song.artist || "";
+    name.append(title, who);
+    name.addEventListener("click", () => change(tauri.core.invoke("queue_jump", { at })));
+    const out = document.createElement("button");
+    out.type = "button";
+    out.className = "queue-out";
+    out.textContent = "x";
+    out.title = "Take out of the queue";
+    out.setAttribute("aria-label", `Take "${song.title || "No title"}" out of the queue`);
+    out.addEventListener("click", () => change(tauri.core.invoke("queue_remove", { at })));
+    row.append(name, out);
+    rows.push(row);
+  });
+  byId("queue").replaceChildren(...rows);
+  byId("queue-title").textContent = queue.songs.length ? `Queue · ${queue.songs.length}` : "Queue";
+  byId("queue-clear").disabled = queue.songs.length === 0;
+  said("queue-said", queue.songs.length ? "" : "Nothing is lined up. Press a song in an album or in a search.", false);
+}
+
+// The player bar: what the current song is, and which keys can be pressed.
+function drawBar() {
+  const song = current();
+  byId("title").textContent = song ? song.title || "No title" : "Nothing is playing";
+  byId("artist").textContent = song ? [song.artist, song.album].filter(Boolean).join(" · ") : "";
+  byId("readout").textContent = song ? song.readout || "" : "";
+  byId("play").disabled = queue.songs.length === 0;
+  byId("play").textContent = player.paused || player.ended || !loaded ? "Play" : "Pause";
+  byId("previous").disabled = !song;
+  byId("next").disabled = queue.songs.length === 0;
+  byId("repeat").textContent = `Repeat ${queue.repeat}`;
+  byId("repeat").classList.toggle("is-on", queue.repeat !== "off");
+}
+
+// How long the song is: what the player says once it knows, and until then what Navidrome said.
+function songLength() {
+  if (Number.isFinite(player.duration) && player.duration > 0) {
+    return player.duration;
+  }
+  const song = current();
+  return song && song.seconds ? song.seconds : 0;
+}
+
+// The slider and the two times beside it.
+function drawTime() {
+  const length = songLength();
+  const at = held ? Number(seek.value) : player.currentTime || 0;
+  seek.max = String(Math.floor(length));
+  seek.disabled = !loaded || length === 0;
+  if (!held) {
+    seek.value = String(Math.floor(at));
+  }
+  byId("time-at").textContent = clock(at);
+  byId("time-all").textContent = clock(length);
+}
+
+// Takes the song out of the player and its cover off the bar.
+function emptyPlayer() {
+  loaded = "";
+  coverPath = "";
+  cover.removeAttribute("src");
+  cover.classList.add("is-missing");
+  player.removeAttribute("src");
+  player.load();
+  said("bar-said", "", false);
+  drawTime();
+}
+
+// Plays a song from its start: its cover on the bar, its sound in the player.
+function playSong(song) {
   started = performance.now();
   saidAt = -100;
   stuckAt = -1;
   byId("log").textContent = "";
   note(`song: "${song.title}" by ${song.artist}`);
-  said("song-said", "The cover and the sound come from the Rust side.", false);
-  byId("title").textContent = song.title;
-  byId("artist").textContent = [song.artist, song.album].filter(Boolean).join(" · ");
-  byId("readout").textContent = [song.readout, song.seconds ? clock(song.seconds) : ""].filter(Boolean).join("  //  ");
-  byId("song").hidden = false;
+  said("bar-said", "", false);
   // An id goes into an address with every mark that means something there written out of the way.
   coverPath = song.cover ? `/cover/${encodeURIComponent(song.cover)}/400` : "";
+  cover.classList.toggle("is-missing", !coverPath);
   if (!coverPath) {
     cover.removeAttribute("src");
     note("cover: Navidrome names no cover for this song");
@@ -197,14 +316,20 @@ function showSong(song, andPlay) {
     note(`cover: asking for ${song.cover}`);
     cover.src = mediaBase + coverPath;
   }
-  player.src = `${mediaBase}/song/${encodeURIComponent(song.id)}`;
-  player.load();
-  if (andPlay) {
-    startPlaying();
+  if (loaded === song.id && !player.error && player.readyState > 0) {
+    // The same song again: back to its start, without asking for it again.
+    note("sound: the same song again, from its start");
+    player.currentTime = 0;
+  } else {
+    loaded = song.id;
+    player.src = `${mediaBase}/song/${encodeURIComponent(song.id)}`;
+    player.load();
   }
+  drawTime();
+  startPlaying();
 }
 
-// Asks the player to start, in the same breath as the press that led here: the web view wants that.
+// Asks the player to start.
 //
 // When another song was playing, the web view answers "aborted" to this request though it goes on to play.
 // (It gives that answer to every request that is open when the old song is dropped, and this one has just
@@ -215,6 +340,7 @@ function startPlaying() {
   player.play().catch((why) => {
     if (!why || why.name !== "AbortError") {
       note(`sound: could not start, ${why}`);
+      said("bar-said", `The song could not start: ${why}`, true);
       return;
     }
     note("sound: changing songs, it starts when enough has arrived");
@@ -228,6 +354,32 @@ function startPlaying() {
   });
 }
 
+// The Play key: starts the queue when nothing is current, puts the current song in the player when it is not
+// there yet, and otherwise pauses or goes on.
+function pressPlay() {
+  const song = current();
+  if (!song) {
+    if (queue.songs.length) {
+      change(tauri.core.invoke("queue_jump", { at: 0 }));
+    }
+    return;
+  }
+  if (loaded !== song.id || player.error) {
+    loaded = "";
+    playSong(song);
+  } else if (player.paused || player.ended) {
+    startPlaying();
+  } else {
+    player.pause();
+  }
+}
+
+// Repeat goes round: off, all, one.
+function pressRepeat() {
+  const mode = { off: "all", all: "one", one: "off" }[queue.repeat] || "off";
+  change(tauri.core.invoke("queue_repeat", { mode }));
+}
+
 // The address of the cover on show, without its start. Kept so that a failure can be looked into.
 let coverPath = "";
 
@@ -236,6 +388,7 @@ cover.addEventListener("error", async () => {
   if (!coverPath) {
     return;
   }
+  cover.classList.add("is-missing");
   note("cover: did NOT load");
   // The page is not told why. The Rust side can say what it answers for that address.
   try {
@@ -247,8 +400,15 @@ cover.addEventListener("error", async () => {
 
 const errors = { 1: "stopped by the page", 2: "the network failed", 3: "it could not be decoded", 4: "this kind of file or address is not supported" };
 player.addEventListener("error", () => {
+  // Taking the song out of the player counts as a failure to the web view. It is not one.
+  if (!loaded) {
+    return;
+  }
   const error = player.error;
-  note(`sound: FAILED, ${error ? errors[error.code] || `code ${error.code}` : "no reason given"}${error && error.message ? ` (${error.message})` : ""}`);
+  const why = `${error ? errors[error.code] || `code ${error.code}` : "no reason given"}${error && error.message ? ` (${error.message})` : ""}`;
+  note(`sound: FAILED, ${why}`);
+  said("bar-said", `This song did not play: ${why}. Press Play to try again, or Next.`, true);
+  drawBar();
 });
 player.addEventListener("loadedmetadata", () => note(`sound: ready, the player says it is ${clock(player.duration)} long`));
 player.addEventListener("canplay", () => note("sound: enough has arrived to start"));
@@ -258,14 +418,24 @@ player.addEventListener("waiting", () => note(`sound: waiting for more at ${cloc
 player.addEventListener("stalled", () => note("sound: no more is arriving"));
 player.addEventListener("seeking", () => note(`sound: jumping to ${clock(player.currentTime)}`));
 player.addEventListener("seeked", () => note(`sound: jumped to ${clock(player.currentTime)}`));
-player.addEventListener("ended", () => note("sound: played to its end"));
+// A song that plays to its end: the Rust side says what comes next.
+player.addEventListener("ended", () => {
+  note("sound: played to its end");
+  change(tauri.core.invoke("queue_ended"));
+});
+for (const happening of ["play", "playing", "pause", "ended", "emptied"]) {
+  player.addEventListener(happening, drawBar);
+}
+for (const happening of ["timeupdate", "durationchange", "loadedmetadata", "seeked", "emptied"]) {
+  player.addEventListener(happening, drawTime);
+}
 
 // How far the song has arrived without a break, counted from where it is playing.
 function loadedUpTo() {
-  const loaded = player.buffered;
-  for (let part = 0; part < loaded.length; part += 1) {
-    if (loaded.start(part) <= player.currentTime + 0.5 && loaded.end(part) >= player.currentTime) {
-      return loaded.end(part);
+  const arrived = player.buffered;
+  for (let part = 0; part < arrived.length; part += 1) {
+    if (arrived.start(part) <= player.currentTime + 0.5 && arrived.end(part) >= player.currentTime) {
+      return arrived.end(part);
     }
   }
   return player.currentTime;
@@ -297,20 +467,38 @@ setInterval(() => {
   before = at;
 }, 1000);
 
-function jump(to) {
-  if (!Number.isFinite(player.duration)) {
-    note("sound: can't jump, the player does not know how long the song is");
-    return;
-  }
-  player.currentTime = Math.max(0, to(player.duration));
-  player.play().catch((why) => note(`sound: could not start, ${why}`));
-}
-
 byId("sign-in-form").addEventListener("submit", signIn);
 byId("show-password").addEventListener("click", showPassword);
 byId("retry").addEventListener("click", start);
 byId("sign-out").addEventListener("click", signOut);
-byId("load").addEventListener("submit", load);
-byId("middle").addEventListener("click", () => jump((length) => length / 2));
-byId("near-end").addEventListener("click", () => jump((length) => length - 10));
+byId("play").addEventListener("click", pressPlay);
+byId("next").addEventListener("click", () => change(tauri.core.invoke("queue_next")));
+// Previous starts the same song again once it is a few seconds in. The Rust side decides, from the time.
+byId("previous").addEventListener("click", () => change(tauri.core.invoke("queue_previous", { played: player.currentTime || 0 })));
+byId("repeat").addEventListener("click", pressRepeat);
+byId("queue-clear").addEventListener("click", () => change(tauri.core.invoke("queue_clear")));
+// While the slider is held it shows where it would go. Let go, the song jumps there.
+seek.addEventListener("input", () => {
+  held = true;
+  drawTime();
+});
+// Letting go is told in more than one way, and not every way every time. The first one counts.
+function letGo() {
+  if (!held) {
+    return;
+  }
+  held = false;
+  if (loaded) {
+    player.currentTime = Number(seek.value);
+  }
+  drawTime();
+}
+for (const happening of ["change", "pointerup", "keyup", "blur"]) {
+  seek.addEventListener(happening, letGo);
+}
+byId("volume").addEventListener("input", () => {
+  player.volume = Number(byId("volume").value) / 100;
+});
+drawBar();
+drawTime();
 // The page is started at the end of library.js, once both scripts have been read.
