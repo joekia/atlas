@@ -228,7 +228,7 @@ The device was never left waiting for samples: no gaps.
 
 The second song's lines appear about two seconds before you hear it: that much sound is queued ahead.
 
-If it says more than one output device has "AirPods" in its name: make the AirPods Max the Mac's output in System Settings, Sound, and run the command again without `--device "AirPods"`.
+The AirPods Max can be in the list twice under one name, by wire and by Bluetooth. The tool then plays to the one that is the Mac's output, and says so. If neither is, it asks you to make one the Mac's output (System Settings, Sound) and to run the command again.
 
 **A song at another rate is not played on the AirPods Max,** and the tool says so:
 
@@ -262,6 +262,8 @@ The device was never left waiting for samples: no gaps.
 
 If the Scarlett is not found, the tool says so and plays to the Mac's default output. To choose a device yourself, name it with part of its name: `--device "Scarlett"`, right after `play`.
 
+**If the second song stops at once** with a line about the device's rate being changed, paste that line. It says what rate the device is at, and that tells whether something else changed the rate or the sound library tripped over the tool's own change. Then run the same command twice more and say whether it happens each time.
+
 When the tool ends, the Scarlett stays at the last song's rate. Other apps keep working: macOS converts their sound to that rate.
 
 ### What to tell Claude, either way
@@ -270,6 +272,9 @@ When the tool ends, the Scarlett stays at the last song's rate. Other apps keep 
 - What Audio MIDI Setup showed as the Format during each song: the rate, and the bits (for example "2 ch 24-bit Integer 96.0 kHz").
 - Did each song sound right: the right speed and pitch, no crackle?
 - Was there a click, or anything missing, at the very start, at the change from one song to the next, or at the very end?
+- If the last line says the device fell behind, or was left waiting: did you hear it?
+
+The tool ends with status 0 only when every song played whole, bit-perfect and with no gap. Any `Problem:` line, or a `NOT bit-perfect`, makes it 1.
 
 ## 8. Other sound while it plays
 

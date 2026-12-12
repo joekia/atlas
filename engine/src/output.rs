@@ -4,9 +4,16 @@
 //! every decision is made in `play.rs`, which is tested everywhere. This file lists devices, opens one the way
 //! a `Plan` says, and hands the device's requests for samples to a `Feed`.
 //!
-//! What cpal 0.18.2 does on the Mac, read in its source (`src/host/coreaudio/macos/device.rs`):
+//! No test runs this file, on any machine: the Mac test is its test (`docs/MAC-TEST.md`). The type-check
+//! catches a wrong type and nothing else. So nothing here turns one number into another: `Feed` has one way
+//! in for each kind of number a device takes, and that way brings its own conversion.
+//!
+//! What cpal 0.18.2 does on the Mac, read in its source (`src/host/coreaudio/macos/`):
 //!
 //! - Opening a device at a rate sets that rate on the device itself, and waits for the change to land.
+//! - A stream does not run until it is told to play.
+//! - When the device says its rate was changed, cpal stops the stream and reports it, without looking at the
+//!   rate. When the device says it fell behind (an overload), cpal reports that too.
 //! - It offers 32-bit floats and nothing else, so floats are what is sent. A float holds 24 bits exactly.
 //!   (It also has a 24-bit whole-number kind. On the Mac it tells the system those are 32-bit numbers and
 //!   does not shift them up, so they would play 48 dB too quiet with 8 bits lost. Not used.)
@@ -23,13 +30,12 @@ use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
-use crate::decode;
 use crate::play::{self, Feed, Offer, Output, Plan, Wire};
 
 /// How long the device is given to change its rate.
 const RATE_CHANGE: Duration = Duration::from_secs(3);
-/// A pause between opening the device and starting the music. A device that has just changed its rate can
-/// swallow the first few samples.
+/// How long the device runs on silence before the music starts. A device that has just been started, or has
+/// just changed its rate, can swallow the first few samples.
 const SETTLE: Duration = Duration::from_millis(300);
 /// A pause between handing over the last sample and closing the device: what the device still holds in its
 /// own buffer has to play.
@@ -50,12 +56,12 @@ pub struct Listed {
 pub fn list() -> Result<Vec<Listed>, String> {
     let host = cpal::default_host();
     let default = host.default_output_device().and_then(|device| device.id().ok());
-    let devices = host.output_devices().map_err(|err| err.to_string())?;
+    let devices = host.output_devices().map_err(|err| words(&err))?;
     Ok(devices
         .map(|device| Listed {
             name: name_of(&device),
             is_default: default.is_some() && device.id().ok() == default,
-            rate_now: device.default_output_config().map(|config| config.sample_rate()).map_err(|err| err.to_string()),
+            rate_now: device.default_output_config().map(|config| config.sample_rate()).map_err(|err| words(&err)),
             offers: offers_of(&device),
         })
         .collect())
@@ -73,7 +79,7 @@ pub struct Device {
 pub fn open(wanted: Option<&str>) -> Result<(Device, Option<String>), String> {
     let host = cpal::default_host();
     let default = host.default_output_device().and_then(|device| device.id().ok());
-    let mut devices: Vec<cpal::Device> = host.output_devices().map_err(|err| err.to_string())?.collect();
+    let mut devices: Vec<cpal::Device> = host.output_devices().map_err(|err| words(&err))?.collect();
     let names: Vec<String> = devices.iter().map(name_of).collect();
     let default = devices.iter().position(|device| default.is_some() && device.id().ok() == default);
     let (at, note) = play::pick(&names, default, wanted)?;
@@ -84,8 +90,13 @@ fn name_of(device: &cpal::Device) -> String {
     device.description().map(|description| description.name().to_string()).unwrap_or_else(|_| "a device with no name".to_string())
 }
 
+/// What cpal says went wrong, as words to put in a sentence: its messages end in a full stop of their own.
+fn words(err: &cpal::Error) -> String {
+    err.to_string().trim_end_matches('.').to_string()
+}
+
 fn offers_of(device: &cpal::Device) -> Result<Vec<Offer>, String> {
-    let ranges = device.supported_output_configs().map_err(|err| err.to_string())?;
+    let ranges = device.supported_output_configs().map_err(|err| words(&err))?;
     Ok(ranges
         .filter_map(|range| {
             let wire = match range.sample_format() {
@@ -112,28 +123,34 @@ impl Output for Device {
     fn start(&mut self, plan: &Plan, feed: Arc<Feed>) -> Result<Option<u32>, String> {
         self.stop();
         let config = cpal::StreamConfig { channels: plan.device_channels, sample_rate: plan.rate, buffer_size: cpal::BufferSize::Default };
-        // What the device reports while it plays. This runs on the device's own thread.
+        // What the device reports while it plays. This runs on threads of the sound system's own.
         let on_error = {
             let feed = feed.clone();
+            let device = self.device.clone();
+            let wanted = plan.rate;
             move |err: cpal::Error| match err.kind() {
-                cpal::ErrorKind::Xrun => feed.device_gap(),
+                // The device fell behind. The queue decides whether music was going out at the time.
+                cpal::ErrorKind::Xrun => feed.device_overload(),
                 // The music goes on. Only the promise about timing is weaker.
                 cpal::ErrorKind::RealtimeDenied => {}
                 cpal::ErrorKind::DeviceNotAvailable => feed.fail("the device went away".to_string()),
-                cpal::ErrorKind::StreamInvalidated | cpal::ErrorKind::DeviceChanged => {
-                    feed.fail("the device's settings were changed by something else while it was playing".to_string())
+                // The device said its rate was changed, and cpal has stopped the stream. The rate is read
+                // here, so that what is said tells a change by something else from news that changed nothing.
+                cpal::ErrorKind::StreamInvalidated => {
+                    let now = device.default_output_config().ok().map(|config| config.sample_rate());
+                    feed.fail(play::rate_news(wanted, now))
                 }
-                _ => feed.fail(format!("the device reported a fault ({err})")),
+                _ => feed.fail(format!("the device reported a fault ({})", words(&err))),
             }
         };
         let timeout = Some(RATE_CHANGE);
         // Each time the device wants samples it gets the next ones from the queue, as the kind of number it
-        // was opened with. Nothing else is done to them.
+        // was opened with. The queue does the conversion: see the top of this file.
         let built = match plan.wire {
             Wire::F32 => self.device.build_output_stream(
                 config,
                 move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                    feed.pull(out, decode::to_f32);
+                    feed.pull_f32(out);
                 },
                 on_error,
                 timeout,
@@ -141,7 +158,7 @@ impl Output for Device {
             Wire::I32 => self.device.build_output_stream(
                 config,
                 move |out: &mut [i32], _: &cpal::OutputCallbackInfo| {
-                    feed.pull(out, |sample| sample);
+                    feed.pull_i32(out);
                 },
                 on_error,
                 timeout,
@@ -149,15 +166,16 @@ impl Output for Device {
             Wire::I16 => self.device.build_output_stream(
                 config,
                 move |out: &mut [i16], _: &cpal::OutputCallbackInfo| {
-                    feed.pull(out, play::to_i16);
+                    feed.pull_i16(out);
                 },
                 on_error,
                 timeout,
             ),
         };
-        let stream = built.map_err(|err| err.to_string())?;
+        let stream = built.map_err(|err| words(&err))?;
+        stream.play().map_err(|err| words(&err))?;
+        // Nothing is queued until this returns, so for this long the device is running and is handed silence.
         std::thread::sleep(SETTLE);
-        stream.play().map_err(|err| err.to_string())?;
         self.stream = Some(stream);
         // The truth about the rate is asked of the device, after the fact.
         Ok(self.device.default_output_config().ok().map(|config| config.sample_rate()))

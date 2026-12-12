@@ -59,8 +59,13 @@ fn main() -> ExitCode {
         Some("ping") if args.len() == 1 => ping(),
         Some("devices") if args.len() == 1 => devices(),
         Some("play") => match what_to_play(&args[1..]) {
-            Some((device, items)) => play(device, items),
-            None => usage(),
+            Ok((device, items)) => play(device, items),
+            Err(why) => {
+                if !why.is_empty() {
+                    let _ = writeln!(std::io::stderr(), "{why}\n");
+                }
+                usage()
+            }
         },
         _ => usage(),
     }
@@ -72,14 +77,24 @@ fn usage() -> ExitCode {
 }
 
 /// Splits what follows `play` into the device asked for, if any, and the things to play.
-/// None when it is not a well-formed request.
-fn what_to_play(args: &[OsString]) -> Option<(Option<&str>, &[OsString])> {
+/// An error is what is wrong with the request, to say before the usage. It is empty when nothing followed
+/// `play` at all: the usage says enough.
+fn what_to_play(args: &[OsString]) -> Result<(Option<&str>, &[OsString]), String> {
     let (device, items) = match args.first().and_then(|first| first.to_str()) {
-        Some("--device") => (Some(args.get(1)?.to_str()?), &args[2..]),
+        Some("--device") => match args.get(1).and_then(|name| name.to_str()) {
+            Some(name) if !name.is_empty() => (Some(name), &args[2..]),
+            _ => return Err("`--device` needs part of a device's name after it.".to_string()),
+        },
         _ => (None, args),
     };
-    let well_formed = !items.is_empty() && !items.iter().any(|item| looks_like_an_option(item)) && device != Some("");
-    well_formed.then_some((device, items))
+    if let Some(odd) = items.iter().find(|item| looks_like_an_option(item)) {
+        return Err(format!("`play` does not know `{}`. `--device` goes right after `play`, and there is no other option.", odd.to_string_lossy()));
+    }
+    match (items.is_empty(), device) {
+        (false, _) => Ok((device, items)),
+        (true, Some(name)) => Err(format!("There is nothing to play. \"{name}\" was taken as the device's name: the name comes first, then the songs.")),
+        (true, None) => Err(String::new()),
+    }
 }
 
 /// Navidrome, signed in to the first time a song id is met.
@@ -463,13 +478,25 @@ mod tests {
     fn what_follows_play_is_a_device_perhaps_and_then_things_to_play() {
         let args = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
         let (one, two) = (args(&["a.flac"]), args(&["a.flac", "2Zn8mPq0ZkXvJ1yT4bQe7R"]));
-        assert_eq!(what_to_play(&one), Some((None, &one[..])));
-        assert_eq!(what_to_play(&two), Some((None, &two[..])));
+        assert_eq!(what_to_play(&one), Ok((None, &one[..])));
+        assert_eq!(what_to_play(&two), Ok((None, &two[..])));
         let named = args(&["--device", "Scarlett Solo", "a.flac", "b.flac"]);
-        assert_eq!(what_to_play(&named), Some((Some("Scarlett Solo"), &named[2..])));
-        // Nothing to play, a device with no name, or an option that does not exist: all mistakes.
-        for wrong in [&[][..], &["--device"], &["--device", "Scarlett"], &["--device", "", "a.flac"], &["--hog", "a.flac"], &["a.flac", "--device", "x"]] {
-            assert_eq!(what_to_play(&args(wrong)), None, "{wrong:?}");
+        assert_eq!(what_to_play(&named), Ok((Some("Scarlett Solo"), &named[2..])));
+        // Nothing to play, a device with no name, or an option that does not exist: all mistakes, each with
+        // a line that says which.
+        let no_name = "`--device` needs part of a device's name after it.";
+        let not_known = |what: &str| format!("`play` does not know `{what}`. `--device` goes right after `play`, and there is no other option.");
+        for (wrong, why) in [
+            (&[][..], String::new()),
+            (&["--device"], no_name.to_string()),
+            (&["--device", "", "a.flac"], no_name.to_string()),
+            // The name left out: the song is taken for it.
+            (&["--device", "a.flac"], "There is nothing to play. \"a.flac\" was taken as the device's name: the name comes first, then the songs.".to_string()),
+            (&["--hog", "a.flac"], not_known("--hog")),
+            (&["a.flac", "--device", "x"], not_known("--device")),
+            (&["--device=Scarlett", "a.flac"], not_known("--device=Scarlett")),
+        ] {
+            assert_eq!(what_to_play(&args(wrong)), Err(why), "{wrong:?}");
         }
     }
 

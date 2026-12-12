@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use symphonia::core::io::MediaSource;
 
-use crate::decode::{Checksum, Decoder, Format};
+use crate::decode::{self, Checksum, Decoder, Format};
 use crate::source::Tally;
 
 /// How samples are handed to a device.
@@ -189,30 +189,63 @@ pub fn spread(block: &[i32], plan: &Plan, out: &mut Vec<i32>) {
 /// when the choice is one they may not expect. An error is a sentence without its full stop.
 pub fn pick(names: &[String], default: Option<usize>, wanted: Option<&str>) -> Result<(usize, Option<String>), String> {
     let holds = |name: &String, letters: &str| name.to_lowercase().contains(&letters.to_lowercase());
+    if names.is_empty() {
+        return Err("there is no sound output device to play to".to_string());
+    }
+    let default = default.filter(|at| *at < names.len());
     let Some(wanted) = wanted else {
         if let Some(at) = names.iter().position(|name| holds(name, "scarlett")) {
             return Ok((at, None));
         }
         return match default {
-            Some(at) if at < names.len() => {
-                Ok((at, Some(format!("No device with \"Scarlett\" in its name is connected. Playing to the default output, {}.", names[at]))))
-            }
-            _ => Err("there is no sound output device to play to".to_string()),
+            Some(at) => Ok((at, Some(format!("No device with \"Scarlett\" in its name is connected. Playing to the default output, {}.", names[at])))),
+            None => Err(format!(
+                "no device has \"Scarlett\" in its name, and the system names no default output. Choose one with --device. The devices are: {}",
+                names.join(", ")
+            )),
         };
     };
     let found: Vec<usize> = (0..names.len()).filter(|at| holds(&names[*at], wanted)).collect();
-    match found[..] {
+    // The ones called exactly that: a whole name wins over names that only hold it.
+    let exact: Vec<usize> = found.iter().copied().filter(|at| names[*at].eq_ignore_ascii_case(wanted)).collect();
+    let among = if exact.is_empty() { &found } else { &exact };
+    match among[..] {
         [at] => Ok((at, None)),
-        [] if names.is_empty() => Err("there is no sound output device to play to".to_string()),
         [] => Err(format!("no output device has \"{wanted}\" in its name. The devices are: {}", names.join(", "))),
-        _ => match found.iter().find(|at| names[**at].eq_ignore_ascii_case(wanted)) {
-            // One of them is called exactly that.
-            Some(at) => Ok((*at, None)),
-            None => {
-                let these: Vec<&str> = found.iter().map(|at| names[*at].as_str()).collect();
-                Err(format!("more than one output device has \"{wanted}\" in its name: {}. Give more of the name", these.join(", ")))
+        [first, ..] if among.iter().all(|at| names[*at].eq_ignore_ascii_case(&names[first])) => {
+            // Devices that share a whole name: one pair of headphones can be there twice, by wire and by
+            // radio. No name tells them apart. The system's default does.
+            match default.filter(|at| among.contains(at)) {
+                Some(at) => Ok((
+                    at,
+                    Some(format!("{} output devices are called {}. Playing to the one that is the system's default output.", among.len(), names[at])),
+                )),
+                None => Err(format!(
+                    "{} output devices are called {}, and a name can't tell them apart. Make the one you want the system's default output, then run this again",
+                    among.len(),
+                    names[first]
+                )),
             }
-        },
+        }
+        _ => {
+            let these: Vec<&str> = among.iter().map(|at| names[*at].as_str()).collect();
+            Err(format!("more than one output device has \"{wanted}\" in its name: {}. Give more of the name", these.join(", ")))
+        }
+    }
+}
+
+/// What to say when the device tells a playing stream that its rate was changed. `wanted` is the rate the
+/// stream was opened at, `now` the rate read from the device after the news. A sentence without its full stop.
+///
+/// The sound library stops the stream on any such news, without looking at the rate. So the news can be about
+/// a change that changed nothing, or about this tool's own change, arriving late: then the rate still fits.
+pub fn rate_news(wanted: u32, now: Option<u32>) -> String {
+    match now {
+        Some(now) if now == wanted => format!(
+            "the device said its rate was changed while it was playing, though it still runs at {now} Hz. That can be news of this tool's own change of rate, arriving late"
+        ),
+        Some(now) => format!("something else changed the device's rate to {now} Hz while it was playing"),
+        None => "the device's rate was changed while it was playing, and the new rate could not be read".to_string(),
     }
 }
 
@@ -237,8 +270,8 @@ const STALLED: Duration = Duration::from_secs(10);
 /// in the sound, and it is counted. Silence before the first sample or after the last is not.
 ///
 /// The device's side takes a lock for a moment each time it asks. That is good enough to prove the sound path,
-/// and it shows up honestly: if it ever makes the device late, the device says so and that is counted as a
-/// gap too. The app's engine will want a queue with no lock in it.
+/// and it shows up honestly: if it ever makes the device late, the device says it fell behind, and that is
+/// counted too. The app's engine will want a queue with no lock in it.
 pub struct Feed {
     state: Mutex<FeedState>,
     changed: Condvar,
@@ -246,6 +279,8 @@ pub struct Feed {
     room: usize,
     /// How many samples must be waiting before the device is fed.
     head_start: usize,
+    /// How long `push` and `finish` wait for a device that has stopped asking for samples.
+    patience: Duration,
 }
 
 struct FeedState {
@@ -262,6 +297,8 @@ struct FeedState {
     silent_after_music: bool,
     /// Times the device was given silence between music and more music.
     gaps: u64,
+    /// Times the device said it fell behind while it was being given music.
+    overloads: u64,
     /// Why playing can't go on, once the device has said so.
     failed: Option<String>,
 }
@@ -269,6 +306,10 @@ struct FeedState {
 impl Feed {
     /// A queue for a device opened at this rate with this many channels.
     pub fn new(rate: u32, channels: u16) -> Arc<Feed> {
+        Feed::with_patience(rate, channels, STALLED)
+    }
+
+    fn with_patience(rate: u32, channels: u16, patience: Duration) -> Arc<Feed> {
         let second = rate as usize * usize::from(channels);
         Arc::new(Feed {
             state: Mutex::new(FeedState {
@@ -279,11 +320,13 @@ impl Feed {
                 handed_over: 0,
                 silent_after_music: false,
                 gaps: 0,
+                overloads: 0,
                 failed: None,
             }),
             changed: Condvar::new(),
             room: second * QUEUE_SECONDS as usize,
             head_start: second / HEAD_START as usize,
+            patience,
         })
     }
 
@@ -302,7 +345,7 @@ impl Feed {
             }
             let space = self.room.saturating_sub(state.queue.len());
             if space == 0 {
-                let (next, waited) = self.changed.wait_timeout(state, STALLED).unwrap_or_else(|poisoned| poisoned.into_inner());
+                let (next, waited) = self.changed.wait_timeout(state, self.patience).unwrap_or_else(|poisoned| poisoned.into_inner());
                 state = next;
                 if waited.timed_out() && state.queue.len() >= self.room && state.failed.is_none() {
                     return Err("the device stopped taking samples".to_string());
@@ -328,7 +371,7 @@ impl Feed {
                 return Ok(());
             }
             let before = state.queue.len();
-            let (next, waited) = self.changed.wait_timeout(state, STALLED).unwrap_or_else(|poisoned| poisoned.into_inner());
+            let (next, waited) = self.changed.wait_timeout(state, self.patience).unwrap_or_else(|poisoned| poisoned.into_inner());
             state = next;
             if waited.timed_out() && state.queue.len() == before && !state.played_out && state.failed.is_none() {
                 return Err("the device stopped taking samples".to_string());
@@ -336,12 +379,30 @@ impl Feed {
         }
     }
 
-    /// The device's side: fills `out` with the next samples, each turned into the device's kind of number by
-    /// `convert`. Where there are none, `out` gets silence. Returns how many real samples went in.
+    /// The device's side, for a device that takes 32-bit floats: fills `out` with the next samples. Where there
+    /// are none, `out` gets silence. Returns how many real samples went in.
+    ///
+    /// There is one of these for each kind of number a device can take, and each brings its own conversion.
+    /// So the code that talks to a real device, which no test can run, has no conversion to get wrong.
+    pub fn pull_f32(&self, out: &mut [f32]) -> usize {
+        self.pull(out, decode::to_f32)
+    }
+
+    /// The device's side, for a device that takes 32-bit whole numbers.
+    pub fn pull_i32(&self, out: &mut [i32]) -> usize {
+        self.pull(out, |sample| sample)
+    }
+
+    /// The device's side, for a device that takes 16-bit whole numbers.
+    pub fn pull_i16(&self, out: &mut [i16]) -> usize {
+        self.pull(out, to_i16)
+    }
+
+    /// Fills `out` with the next samples, each turned into the device's kind of number by `convert`.
     ///
     /// The device is not fed until a head start is waiting (or the end is). If it is then left short, it waits
     /// for a head start again. If music does come again, the silence in between is one gap.
-    pub fn pull<T>(&self, out: &mut [T], convert: impl Fn(i32) -> T) -> usize {
+    fn pull<T>(&self, out: &mut [T], convert: impl Fn(i32) -> T) -> usize {
         let mut state = self.state();
         if !state.flowing && (state.queue.len() >= self.head_start || state.ending) && !state.queue.is_empty() {
             state.flowing = true;
@@ -372,9 +433,14 @@ impl Feed {
         real
     }
 
-    /// The device's side: the device itself says it was left without samples.
-    pub fn device_gap(&self) {
-        self.state().gaps += 1;
+    /// The device's side: the device itself says it fell behind (an overload). That is about the device's own
+    /// timing, whatever the queue held. It counts only while music is going out: silence can't be broken,
+    /// whether it is before the first sample, after the last, or a gap that is counted already.
+    pub fn device_overload(&self) {
+        let mut state = self.state();
+        if state.flowing && !state.played_out {
+            state.overloads += 1;
+        }
     }
 
     /// The device's side: playing can't go on, and why.
@@ -383,10 +449,14 @@ impl Feed {
         self.changed.notify_all();
     }
 
-    /// How many times the device was given silence between music and more music, or said itself that it was
-    /// left without samples.
+    /// How many times the device was given silence between music and more music.
     pub fn gaps(&self) -> u64 {
         self.state().gaps
+    }
+
+    /// How many times the device said it fell behind while it was being given music.
+    pub fn overloads(&self) -> u64 {
+        self.state().overloads
     }
 
     /// How many samples have been handed to the device.
@@ -441,7 +511,10 @@ pub struct Player<'a> {
     output: &'a mut dyn Output,
     open: Option<Open>,
     gaps: u64,
+    overloads: u64,
     songs: u64,
+    /// True once the device has broken a song off. Nothing is then said about gaps: the sound was not whole.
+    broke_off: bool,
 }
 
 struct Open {
@@ -454,11 +527,12 @@ struct Open {
 
 impl<'a> Player<'a> {
     pub fn new(output: &'a mut dyn Output) -> Player<'a> {
-        Player { output, open: None, gaps: 0, songs: 0 }
+        Player { output, open: None, gaps: 0, overloads: 0, songs: 0, broke_off: false }
     }
 
     /// Decodes one song into the queue for the device, waiting whenever the queue is full. Lines for the user
-    /// go to `say`. Returns true when nothing was wrong with the song or with playing it.
+    /// go to `say`. Returns true when nothing was wrong with the song or with playing it, and it went to the
+    /// device bit-perfect.
     ///
     /// When this returns, the end of the song is still on its way to the device: `finish` waits for it.
     pub fn play(&mut self, song: Song, say: &mut dyn FnMut(&str)) -> bool {
@@ -468,26 +542,15 @@ impl<'a> Player<'a> {
             Err(err) => return problem(say, "  ", &err.to_string()),
         };
         let format = decoder.format().clone();
-        let plan = match self.output.offers().and_then(|offers| plan(&format, &offers)) {
+        let offers = self.output.offers().map_err(|why| format!("what the device offers could not be read: {why}"));
+        let plan = match offers.and_then(|offers| plan(&format, &offers)) {
             Ok(plan) => plan,
             Err(why) => return problem(say, "  ", &format!("{}: {why}. Not played", format.readout())),
         };
         let mut good = true;
-        if !self.open.as_ref().is_some_and(|open| open.plan.same_stream(&plan)) {
-            // Another rate, or nothing open yet. What is still queued for the old rate is played out first.
-            good &= self.close(say, "  ");
-            let feed = Feed::new(plan.rate, plan.device_channels);
-            match self.output.start(&plan, feed.clone()) {
-                Ok(device_rate) => self.open = Some(Open { plan, feed, device_rate }),
-                Err(why) => return problem(say, "  ", &format!("{}: the device could not be opened: {why}. Not played", format.readout())),
-            }
-        }
-        let Some(open) = self.open.as_ref() else { return false };
-        let feed = open.feed.clone();
-        let verdict = verdict(&format, &plan, open.device_rate, self.output.never_exact());
-        say(&format!("  {}", readout(&format, &self.output.name(), open.device_rate, &verdict)));
-        self.songs += 1;
-
+        // The device is left alone until the song gives its first samples. A file with no audio in it must not
+        // close a device that is playing, or change its rate, for nothing.
+        let mut feed: Option<Arc<Feed>> = None;
         let (mut block, mut laid_out) = (Vec::new(), Vec::new());
         loop {
             match decoder.next_block(&mut block) {
@@ -496,10 +559,22 @@ impl<'a> Player<'a> {
                 Err(_) if song.tally.bytes().read_failed => return problem(say, "  ", song.if_cut_off),
                 Err(err) => return problem(say, "  ", &err.to_string()),
             }
+            if feed.is_none() {
+                match self.ready(&format, &plan, say) {
+                    Ok((opened, exact)) => {
+                        good &= exact;
+                        feed = Some(opened);
+                    }
+                    Err(()) => return false,
+                }
+            }
+            let Some(feed) = feed.as_ref() else { return false };
             spread(&block, &plan, &mut laid_out);
             if let Err(why) = feed.push(&laid_out) {
                 self.gaps += feed.gaps();
+                self.overloads += feed.overloads();
                 self.open = None;
+                self.broke_off = true;
                 self.output.stop();
                 return problem(say, "  ", &format!("{why}. Playing stopped"));
             }
@@ -507,6 +582,9 @@ impl<'a> Player<'a> {
         let found = decoder.finish();
         if !song.tally.bytes().complete {
             return problem(say, "  ", song.if_cut_off);
+        }
+        if feed.is_none() {
+            return problem(say, "  ", &format!("{}: no audio came out of it. Not played", format.readout()));
         }
         let short = format.frames.is_some_and(|said| said != found.frames);
         if found.damaged_blocks > 0 || found.checksum == Checksum::Mismatch || short {
@@ -520,30 +598,72 @@ impl<'a> Player<'a> {
         good
     }
 
-    /// Lets the device play out what is queued, then closes it. Says whether the device was ever left waiting.
-    /// Returns true when nothing was wrong.
-    pub fn finish(mut self, say: &mut dyn FnMut(&str)) -> bool {
-        let good = self.close(say, "");
-        match self.gaps {
-            0 if self.songs > 0 && good => {
-                say("The device was never left waiting for samples: no gaps.");
-                true
+    /// Gets the device ready for a song: keeps it open when it is open the way this song needs, or else plays
+    /// out what is queued, closes it and opens it afresh. Then prints the song's readout. Gives the queue to
+    /// decode into, and whether all was well and the song goes out bit-perfect. An error has been said.
+    fn ready(&mut self, format: &Format, plan: &Plan, say: &mut dyn FnMut(&str)) -> Result<(Arc<Feed>, bool), ()> {
+        let mut good = true;
+        if !self.open.as_ref().is_some_and(|open| open.plan.same_stream(plan)) {
+            // Another rate, or nothing open yet. What is still queued for the old rate is played out first.
+            good &= self.close(say, "  ", "the song before this one");
+            let feed = Feed::new(plan.rate, plan.device_channels);
+            match self.output.start(plan, feed.clone()) {
+                Ok(device_rate) => self.open = Some(Open { plan: *plan, feed, device_rate }),
+                Err(why) => {
+                    problem(say, "  ", &format!("{}: the device could not be opened: {why}. Not played", format.readout()));
+                    return Err(());
+                }
             }
-            0 => good,
-            1 => problem(say, "", "the device was left waiting for samples once. That is a gap in the sound"),
-            gaps => problem(say, "", &format!("the device was left waiting for samples {gaps} times. Each is a gap in the sound")),
         }
+        let Some(open) = self.open.as_ref() else { return Err(()) };
+        let verdict = verdict(format, plan, open.device_rate, self.output.never_exact());
+        say(&format!("  {}", readout(format, &self.output.name(), open.device_rate, &verdict)));
+        self.songs += 1;
+        // A song that is not bit-perfect still plays. The readout is the warning, and the run does not pass.
+        good &= matches!(verdict, Verdict::BitPerfect(_));
+        Ok((open.feed.clone(), good))
     }
 
-    /// Plays out what is queued and closes the device. True when that went well.
-    fn close(&mut self, say: &mut dyn FnMut(&str), indent: &str) -> bool {
+    /// Lets the device play out what is queued, then closes it. Says whether the sound was whole.
+    /// Returns true when nothing was wrong.
+    pub fn finish(mut self, say: &mut dyn FnMut(&str)) -> bool {
+        let mut good = self.close(say, "", "the last song");
+        match self.gaps {
+            0 => {}
+            1 => good = problem(say, "", "the device was left waiting for samples once. That is a gap in the sound"),
+            gaps => good = problem(say, "", &format!("the device was left waiting for samples {gaps} times. Each is a gap in the sound")),
+        }
+        match self.overloads {
+            0 => {}
+            1 => good = problem(say, "", "the device said once that it fell behind while music was playing. That can be a click or a gap in the sound"),
+            times => {
+                good = problem(
+                    say,
+                    "",
+                    &format!("the device said {times} times that it fell behind while music was playing. Each can be a click or a gap in the sound"),
+                )
+            }
+        }
+        if good && !self.broke_off && self.songs > 0 {
+            say("The device was never left waiting for samples: no gaps.");
+        }
+        good
+    }
+
+    /// Plays out what is queued and closes the device. True when that went well. `whose` names the song whose
+    /// end is lost when it did not.
+    fn close(&mut self, say: &mut dyn FnMut(&str), indent: &str, whose: &str) -> bool {
         let Some(open) = self.open.take() else { return true };
         let played_out = open.feed.finish();
         self.gaps += open.feed.gaps();
+        self.overloads += open.feed.overloads();
         self.output.stop();
         match played_out {
             Ok(()) => true,
-            Err(why) => problem(say, indent, &format!("{why}. Playing stopped")),
+            Err(why) => {
+                self.broke_off = true;
+                problem(say, indent, &format!("{why}. The end of {whose} was not played"))
+            }
         }
     }
 }
@@ -619,6 +739,9 @@ mod tests {
         assert_eq!(plan(&flac(24, 48_000, 2), &[at(Wire::I16), at(Wire::F32)]).unwrap().wire, Wire::F32);
         // 32-bit samples need 32-bit whole numbers.
         assert_eq!(plan(&flac(32, 48_000, 2), &[at(Wire::F32), at(Wire::I32)]).unwrap().wire, Wire::I32);
+        // Carrying every bit matters more than the count of outputs.
+        let wide = Offer { channels: 4, min_rate: 48_000, max_rate: 48_000, wire: Wire::F32 };
+        assert_eq!(plan(&flac(24, 48_000, 2), &[at(Wire::I16), wide]).unwrap(), Plan { rate: 48_000, device_channels: 4, file_channels: 2, wire: Wire::F32 });
         // When nothing carries every bit, the song still plays, and the verdict says what is lost.
         let narrow = plan(&flac(24, 48_000, 2), &[at(Wire::I16)]).unwrap();
         assert_eq!(narrow.wire, Wire::I16);
@@ -727,10 +850,55 @@ mod tests {
             pick(&plain, Some(1), None),
             Ok((1, Some("No device with \"Scarlett\" in its name is connected. Playing to the default output, MacBook Pro Speakers.".into())))
         );
-        assert_eq!(pick(&plain, None, None), Err("there is no sound output device to play to".into()));
-        assert_eq!(pick(&plain, Some(7), None), Err("there is no sound output device to play to".into()));
+        // No Scarlett and no default: there are devices, so the user is asked to choose.
+        let choose = "no device has \"Scarlett\" in its name, and the system names no default output. Choose one with --device. The devices are: Display Audio, MacBook Pro Speakers";
+        assert_eq!(pick(&plain, None, None), Err(choose.into()));
+        assert_eq!(pick(&plain, Some(7), None), Err(choose.into()), "a default that is not in the list is no default");
         assert_eq!(pick(&[], None, None), Err("there is no sound output device to play to".into()));
         assert_eq!(pick(&[], None, Some("scarlett")), Err("there is no sound output device to play to".into()));
+    }
+
+    #[test]
+    fn devices_that_share_a_name_are_told_apart_by_the_systems_default() {
+        let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+        // One pair of headphones, there twice: by wire and by radio.
+        let twins = names(&["AirPods Max", "MacBook Pro Speakers", "AirPods Max"]);
+        let told = Some("2 output devices are called AirPods Max. Playing to the one that is the system's default output.".to_string());
+        assert_eq!(pick(&twins, Some(2), Some("airpods")), Ok((2, told.clone())));
+        assert_eq!(pick(&twins, Some(0), Some("AirPods Max")), Ok((0, told)));
+        let stuck = "2 output devices are called AirPods Max, and a name can't tell them apart. Make the one you want the system's default output, then run this again";
+        assert_eq!(pick(&twins, Some(1), Some("airpods")), Err(stuck.into()));
+        assert_eq!(pick(&twins, None, Some("AirPods Max")), Err(stuck.into()));
+        // With no name asked for, the default is played to, whichever twin it is.
+        assert_eq!(
+            pick(&twins, Some(2), None),
+            Ok((2, Some("No device with \"Scarlett\" in its name is connected. Playing to the default output, AirPods Max.".into())))
+        );
+        // Names that differ are for the user to choose between, default or not.
+        let near = names(&["AirPods Max", "AirPods Pro"]);
+        assert_eq!(
+            pick(&near, Some(0), Some("airpods")),
+            Err("more than one output device has \"airpods\" in its name: AirPods Max, AirPods Pro. Give more of the name".into())
+        );
+    }
+
+    #[test]
+    fn news_of_a_changed_rate_says_what_the_rate_is_now() {
+        assert_eq!(rate_news(96_000, Some(44_100)), "something else changed the device's rate to 44100 Hz while it was playing");
+        assert_eq!(
+            rate_news(96_000, Some(96_000)),
+            "the device said its rate was changed while it was playing, though it still runs at 96000 Hz. That can be news of this tool's own change of rate, arriving late"
+        );
+        assert_eq!(rate_news(96_000, None), "the device's rate was changed while it was playing, and the new rate could not be read");
+    }
+
+    #[test]
+    fn an_open_device_is_kept_only_for_a_song_that_asks_the_same_of_it() {
+        let open = Plan { rate: 48_000, device_channels: 2, file_channels: 2, wire: Wire::F32 };
+        assert!(open.same_stream(&Plan { file_channels: 1, ..open }), "a mono song fits a device that is open for stereo");
+        assert!(!open.same_stream(&Plan { rate: 44_100, ..open }));
+        assert!(!open.same_stream(&Plan { device_channels: 4, ..open }));
+        assert!(!open.same_stream(&Plan { wire: Wire::I32, ..open }), "another kind of number needs the device opened again");
     }
 
     #[test]
@@ -800,9 +968,156 @@ mod tests {
         feed.push(&[9, 10]).unwrap();
         assert_eq!(feed.pull(&mut out, |sample| sample), 2);
         assert_eq!(feed.gaps(), 2, "and that is a second gap");
-        // What the device itself reports is counted too.
-        feed.device_gap();
-        assert_eq!(feed.gaps(), 3);
+    }
+
+    #[test]
+    fn an_overload_counts_only_while_music_is_going_out() {
+        let feed = small_feed();
+        let mut out = [9i32; 4];
+        // Before the first sample the device plays silence, and silence can't be broken.
+        feed.device_overload();
+        feed.pull(&mut out, |sample| sample);
+        feed.device_overload();
+        assert_eq!(feed.overloads(), 0);
+        // While music is going out.
+        feed.push(&[1, 2, 3, 4, 5, 6, 7, 8]).unwrap();
+        assert_eq!(feed.pull(&mut out, |sample| sample), 4);
+        feed.device_overload();
+        assert_eq!(feed.overloads(), 1);
+        // The queue is dry. If music follows, that silence is a gap, and it is not counted a second time here.
+        assert_eq!(feed.pull(&mut out, |sample| sample), 4);
+        assert_eq!(feed.pull(&mut out, |sample| sample), 0);
+        feed.device_overload();
+        assert_eq!(feed.overloads(), 1);
+        // Music again, then the end: the device takes the last four samples in one go.
+        feed.push(&[9, 10, 11, 12]).unwrap();
+        let device = {
+            let feed = feed.clone();
+            std::thread::spawn(move || {
+                let mut out = [9i32; 4];
+                while !feed.is_ending() {
+                    std::thread::yield_now();
+                }
+                feed.pull(&mut out, |sample| sample)
+            })
+        };
+        feed.finish().unwrap();
+        assert_eq!(device.join().unwrap(), 4);
+        // After the last sample.
+        feed.device_overload();
+        assert_eq!((feed.overloads(), feed.gaps()), (1, 1));
+    }
+
+    #[test]
+    fn each_kind_of_number_a_device_takes_gets_its_own_conversion() {
+        let feed = small_feed();
+        feed.push(&[i32::MIN, 0x4000_0000, 0x1234_5678, -0x1234_5678, 256, i32::MAX]).unwrap();
+        let mut floats = [9.0f32; 2];
+        assert_eq!(feed.pull_f32(&mut floats), 2);
+        assert_eq!(floats, [-1.0, 0.5]);
+        let mut whole = [9i32; 2];
+        assert_eq!(feed.pull_i32(&mut whole), 2);
+        assert_eq!(whole, [0x1234_5678, -0x1234_5678]);
+        let mut short = [9i16; 3];
+        assert_eq!(feed.pull_i16(&mut short), 2);
+        assert_eq!(short, [0, 0x7fff, 0], "the top 16 bits, and silence where there is nothing");
+    }
+
+    #[test]
+    fn the_queue_holds_two_seconds_and_the_head_start_is_a_quarter_of_one() {
+        for (rate, channels, room, head_start) in [(44_100, 2, 176_400, 22_050), (96_000, 2, 384_000, 48_000), (48_000, 1, 96_000, 12_000)] {
+            let feed = Feed::new(rate, channels);
+            assert_eq!((feed.room, feed.head_start, feed.patience), (room, head_start, Duration::from_secs(10)), "{rate} Hz, {channels} channels");
+        }
+    }
+
+    /// Runs `work` in a thread of its own. What comes back gives its answer, or None when there is none within
+    /// five seconds: half the time a waiting decoder takes to give up on a device by itself.
+    fn within_five_seconds<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> impl FnOnce() -> Option<T> {
+        let (done, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(work());
+        });
+        move || answer.recv_timeout(Duration::from_secs(5)).ok()
+    }
+
+    #[test]
+    fn a_decoder_waiting_on_a_full_queue_is_woken_as_soon_as_there_is_room() {
+        let feed = small_feed();
+        feed.push(&[0; 16]).unwrap();
+        let pushed = within_five_seconds({
+            let feed = feed.clone();
+            move || feed.push(&[1, 2, 3])
+        });
+        // Time for it to be waiting.
+        std::thread::sleep(Duration::from_millis(50));
+        let mut out = [9i32; 4];
+        assert_eq!(feed.pull(&mut out, |sample| sample), 4);
+        assert_eq!(pushed(), Some(Ok(())), "it must not sleep on until it gives up on the device");
+        assert_eq!(feed.waiting(), 15);
+    }
+
+    #[test]
+    fn the_end_is_known_as_soon_as_the_device_has_taken_the_last_sample() {
+        let feed = small_feed();
+        feed.push(&[1, 2, 3]).unwrap();
+        let finished = within_five_seconds({
+            let feed = feed.clone();
+            move || feed.finish()
+        });
+        while !feed.is_ending() {
+            std::thread::yield_now();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        let mut out = [9i32; 4];
+        assert_eq!(feed.pull(&mut out, |sample| sample), 3);
+        assert_eq!(finished(), Some(Ok(())));
+    }
+
+    #[test]
+    fn a_failure_wakes_whoever_is_waiting_at_once() {
+        // A decoder waiting on a full queue.
+        let feed = small_feed();
+        feed.push(&[0; 16]).unwrap();
+        let pushed = within_five_seconds({
+            let feed = feed.clone();
+            move || feed.push(&[1, 2, 3])
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        feed.fail("the device went away".into());
+        assert_eq!(pushed(), Some(Err("the device went away".to_string())));
+        // The end of the playing, waiting for the last samples to go out.
+        let feed = small_feed();
+        feed.push(&[1]).unwrap();
+        let finished = within_five_seconds({
+            let feed = feed.clone();
+            move || feed.finish()
+        });
+        while !feed.is_ending() {
+            std::thread::yield_now();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        feed.fail("the device went away".into());
+        assert_eq!(finished(), Some(Err("the device went away".to_string())));
+    }
+
+    #[test]
+    fn a_device_that_stops_asking_is_given_up_on() {
+        let patience = Duration::from_millis(100);
+        // In the middle of a song: the queue is full and stays full.
+        let feed = Feed::with_patience(8, 1, patience);
+        feed.push(&[0; 16]).unwrap();
+        let pushed = within_five_seconds({
+            let feed = feed.clone();
+            move || feed.push(&[1])
+        });
+        assert_eq!(pushed(), Some(Err("the device stopped taking samples".to_string())));
+        assert_eq!(feed.waiting(), 16);
+        // At the end of one: what is queued is never taken.
+        let feed = Feed::with_patience(8, 1, patience);
+        feed.push(&[1, 2, 3]).unwrap();
+        let finished = within_five_seconds(move || feed.finish());
+        assert_eq!(finished(), Some(Err("the device stopped taking samples".to_string())));
     }
 
     #[test]

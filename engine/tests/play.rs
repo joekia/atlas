@@ -1,7 +1,10 @@
 //! Playing, end to end, to a pretend device: what reaches the device is compared with the file sample for sample.
 //!
 //! The pretend device stands in for cpal and the sound hardware. It can do what a real one does: take samples
-//! as floats, refuse a rate, report another rate than it was asked for, go away in the middle of a song.
+//! as floats, refuse a rate, report another rate than it was asked for, go away in the middle of a song, say
+//! that it fell behind, refuse to open. It keeps its own count of the silences it was handed between music.
+//!
+//! What it can't stand in for is `output.rs`, the code that talks to cpal. No test runs that: the Mac does.
 
 mod common;
 
@@ -9,9 +12,9 @@ use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
-use audio_probe::decode::to_f32;
-use audio_probe::play::{Feed, Offer, Output, Plan, Player, Song, Wire, to_i16};
+use audio_probe::play::{Feed, Offer, Output, Plan, Player, Song, Wire};
 use audio_probe::source;
 use common::*;
 
@@ -20,6 +23,8 @@ use common::*;
 struct Opened {
     plan: Plan,
     heard: Vec<i32>,
+    /// Times the device was handed silence after music and then music again, by its own count.
+    gaps_seen: u64,
 }
 
 struct Pretend {
@@ -28,11 +33,23 @@ struct Pretend {
     reports: Option<Option<u32>>,
     /// Goes away after this many samples.
     fails_after: Option<usize>,
-    /// Says once that it was left without samples, the way a real device reports it.
-    reports_a_gap: bool,
+    /// Goes away only the first time it is opened.
+    fails_once: bool,
+    /// Says that it fell behind before it has asked for a single sample.
+    overload_at_start: bool,
+    /// Says once that it fell behind, right after the first request that music filled.
+    overload_in_music: bool,
     /// Asks for samples as fast as it can, whether or not any are waiting: faster than they can be decoded.
     greedy: bool,
     never: Option<&'static str>,
+    /// Can't be opened, and why.
+    refuses: Option<&'static str>,
+    /// Can't say what it offers, and why.
+    offers_fail: Option<&'static str>,
+    /// Asks for nothing until this is set: a device slower than the decoder, so the queue fills up.
+    held: Option<Arc<AtomicBool>>,
+    /// The queue of each opening, for a test to look into.
+    feeds: Arc<Mutex<Vec<Arc<Feed>>>>,
     opened: Arc<Mutex<Vec<Opened>>>,
     running: Option<(Arc<AtomicBool>, JoinHandle<()>)>,
 }
@@ -48,9 +65,15 @@ impl Pretend {
             offers: rates.iter().map(|rate| Offer { channels, min_rate: *rate, max_rate: *rate, wire }).collect(),
             reports: None,
             fails_after: None,
-            reports_a_gap: false,
+            fails_once: false,
+            overload_at_start: false,
+            overload_in_music: false,
             greedy: false,
             never: None,
+            refuses: None,
+            offers_fail: None,
+            held: None,
+            feeds: Arc::default(),
             opened: Arc::default(),
             running: None,
         }
@@ -67,30 +90,44 @@ impl Output for Pretend {
     }
 
     fn offers(&self) -> Result<Vec<Offer>, String> {
-        Ok(self.offers.clone())
+        match self.offers_fail {
+            Some(why) => Err(why.to_string()),
+            None => Ok(self.offers.clone()),
+        }
     }
 
     fn start(&mut self, plan: &Plan, feed: Arc<Feed>) -> Result<Option<u32>, String> {
         self.stop();
+        if let Some(why) = self.refuses {
+            return Err(why.to_string());
+        }
         if !self.offers.iter().any(|offer| (offer.min_rate..=offer.max_rate).contains(&plan.rate) && offer.channels == plan.device_channels) {
             return Err("the pretend device was asked for something it never offered".to_string());
         }
         let at = {
             let mut opened = self.opened.lock().unwrap();
-            opened.push(Opened { plan: *plan, heard: Vec::new() });
+            opened.push(Opened { plan: *plan, heard: Vec::new(), gaps_seen: 0 });
             opened.len() - 1
         };
-        let (opened, wire, fails_after, reports_a_gap, greedy) = (self.opened.clone(), plan.wire, self.fails_after, self.reports_a_gap, self.greedy);
+        self.feeds.lock().unwrap().push(feed.clone());
+        let fails_after = if self.fails_once && at > 0 { None } else { self.fails_after };
+        let (opened, wire, greedy, held) = (self.opened.clone(), plan.wire, self.greedy, self.held.clone());
+        let (overload_at_start, mut overload_due) = (self.overload_at_start, self.overload_in_music);
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         // A real device asks for a few hundred samples at a time, in its own thread.
         let chunk = usize::from(plan.device_channels) * 256;
         let device = std::thread::spawn(move || {
-            if reports_a_gap {
-                feed.device_gap();
+            if overload_at_start {
+                feed.device_overload();
             }
             let mut heard = 0;
+            let (mut any_music, mut silent_after_music, mut gaps_seen) = (false, false, 0);
             while !stopped.load(Relaxed) {
+                if held.as_ref().is_some_and(|held| !held.load(Relaxed)) {
+                    std::thread::yield_now();
+                    continue;
+                }
                 // A real device asks at the pace of the music, and decoding is far faster. This loop is faster
                 // than both, so it asks only when what it wants is waiting, or the end has been called.
                 let ending = feed.is_ending();
@@ -102,23 +139,40 @@ impl Output for Pretend {
                 let (real, back): (usize, Vec<i32>) = match wire {
                     Wire::F32 => {
                         let mut out = vec![9.0f32; chunk];
-                        let real = feed.pull(&mut out, to_f32);
+                        let real = feed.pull_f32(&mut out);
                         (real, out.iter().map(|sample| (f64::from(*sample) * 2_147_483_648.0) as i32).collect())
                     }
                     Wire::I32 => {
                         let mut out = vec![9i32; chunk];
-                        let real = feed.pull(&mut out, |sample| sample);
+                        let real = feed.pull_i32(&mut out);
                         (real, out)
                     }
                     Wire::I16 => {
                         let mut out = vec![9i16; chunk];
-                        let real = feed.pull(&mut out, to_i16);
+                        let real = feed.pull_i16(&mut out);
                         (real, out.iter().map(|sample| i32::from(*sample) << 16).collect())
                     }
                 };
                 assert!(back[real..].iter().all(|sample| *sample == 0), "what is not music must be silence");
-                opened.lock().unwrap()[at].heard.extend_from_slice(&back[..real]);
+                // The device's own count of gaps: silence after music, and then music again.
+                if real > 0 && silent_after_music {
+                    gaps_seen += 1;
+                    silent_after_music = false;
+                }
+                any_music |= real > 0;
+                if real < chunk {
+                    silent_after_music = any_music;
+                }
+                {
+                    let mut opened = opened.lock().unwrap();
+                    opened[at].heard.extend_from_slice(&back[..real]);
+                    opened[at].gaps_seen = gaps_seen;
+                }
                 heard += real;
+                if overload_due && real == chunk {
+                    feed.device_overload();
+                    overload_due = false;
+                }
                 if fails_after.is_some_and(|limit| heard >= limit) {
                     feed.fail("the device went away".to_string());
                     return;
@@ -145,8 +199,20 @@ impl Output for Pretend {
 }
 
 fn song(bytes: Vec<u8>) -> Song {
+    // The name's ending is only a hint: a WAV file is told from a FLAC file by what is in it.
     let (source, tally) = source::counted(Box::new(Cursor::new(bytes)));
     Song { source, tally, extension: Some("flac".to_string()), if_cut_off: "the file could not be read to its end" }
+}
+
+const NO_GAPS: &str = "The device was never left waiting for samples: no gaps.";
+
+/// The line at the end for this many times the device was left waiting. None for none.
+fn gap_line(gaps: u64) -> Option<String> {
+    match gaps {
+        0 => None,
+        1 => Some("Problem: the device was left waiting for samples once. That is a gap in the sound.".to_string()),
+        gaps => Some(format!("Problem: the device was left waiting for samples {gaps} times. Each is a gap in the sound.")),
+    }
 }
 
 /// What a device with two outputs should be handed for a test file: the file's samples, left-justified in 32
@@ -187,7 +253,7 @@ fn what_reaches_the_device_is_the_file_sample_for_sample() {
 fn sixteen_bit_numbers_carry_a_sixteen_bit_file_and_not_a_deeper_one() {
     let mut device = Pretend::offering(&[44_100, 96_000], 2, Wire::I16);
     let (played, finished, lines) = play_all(&mut device, vec![fixture_bytes("tone-16-44.flac"), fixture_bytes("tone-24-96.flac")]);
-    assert_eq!((played, finished), (vec![true, true], true), "{lines:?}");
+    assert_eq!((played, finished), (vec![true, false], true), "a song that is not bit-perfect plays, and the run does not pass: {lines:?}");
     assert_eq!(lines[0], "  FLAC 16/44.1 -> Pretend Solo 44100 Hz, bit-perfect");
     assert_eq!(lines[1], "  FLAC 24/96 -> Pretend Solo 96000 Hz, NOT bit-perfect: the file's samples have 24 bits, and 16 get through to the device");
     let opened = device.opened();
@@ -276,7 +342,8 @@ fn a_device_that_does_not_follow_the_file_is_never_called_bit_perfect() {
     stuck.reports = Some(Some(48_000));
     let (played, _, lines) = play_all(&mut stuck, vec![fixture_bytes("tone-24-96.flac")]);
     assert_eq!(lines[0], "  FLAC 24/96 -> Pretend Solo 48000 Hz, NOT bit-perfect: the device is running at 48000 Hz, not the file's 96000 Hz");
-    assert_eq!(played, [true], "it still plays: the line is the warning");
+    assert_eq!(played, [false], "the run does not pass");
+    assert!(stuck.opened()[0].heard == expected(24, 2, 9_600), "it still plays, whole: the line is the warning");
 
     let mut silent = Pretend::scarlett();
     silent.reports = Some(None);
@@ -381,9 +448,13 @@ impl std::io::Read for Breaks {
 
 #[test]
 fn a_song_that_stops_arriving_is_said_in_the_words_for_where_it_came_from() {
-    let clean = fixture_bytes("tone-24-96.flac");
-    // Cut inside the first block, inside the last, and before anything that reads as a file at all.
-    for left in [2, 3_000, clean.len() - 300] {
+    // Long enough that much of it is decoded and queued before the break: the end of a file is held back
+    // until its last block is found, so a short file gives nothing at all when it is cut.
+    let long = signal(16, 2, 300_000);
+    let clean = plain_flac(&long, 2, 4_096).0;
+    let whole: Vec<i32> = long.iter().map(|sample| sample << 16).collect();
+    // Cut before anything that reads as a file at all, inside the first block, in the middle, and near the end.
+    for left in [2, 3_000, clean.len() / 2, clean.len() - 300] {
         let (source, tally) = source::counted(Box::new(Breaks { bytes: Cursor::new(clean.clone()), left }));
         let cut_off = Song { source, tally, extension: Some("flac".to_string()), if_cut_off: "the connection dropped before the whole song arrived. Try again" };
         let mut device = Pretend::scarlett();
@@ -394,6 +465,10 @@ fn a_song_that_stops_arriving_is_said_in_the_words_for_where_it_came_from() {
         assert!(!played && finished, "cut after {left} bytes: {lines:?}");
         let problems: Vec<&String> = lines.iter().filter(|line| line.contains("Problem")).collect();
         assert_eq!(problems, ["  Problem: the connection dropped before the whole song arrived. Try again."], "cut after {left} bytes: one reason, in those words: {lines:?}");
+        // What did reach the device is the start of the song: nothing twice, nothing out of place.
+        let heard: Vec<i32> = device.opened().into_iter().flat_map(|open| open.heard).collect();
+        assert!(heard[..] == whole[..heard.len()], "cut after {left} bytes");
+        assert_eq!(heard.is_empty(), left < clean.len() / 2, "cut after {left} bytes: {} samples were heard", heard.len());
     }
 }
 
@@ -401,7 +476,7 @@ fn a_song_that_stops_arriving_is_said_in_the_words_for_where_it_came_from() {
 fn a_device_that_goes_away_stops_the_playing_and_says_why() {
     let mut device = Pretend::scarlett();
     device.fails_after = Some(3_000);
-    // Long enough to more than fill the queue, so the decoder is waiting on the device when it goes.
+    // A long song: the device goes while the decoder is still at work on it.
     let long = signal(16, 2, 300_000);
     let (played, finished, lines) = play_all(&mut device, vec![plain_flac(&long, 2, 4_096).0, fixture_bytes("tone-16-44.flac")]);
     assert_eq!(lines[0], "  FLAC 16/44.1 -> Pretend Solo 44100 Hz, bit-perfect");
@@ -409,26 +484,167 @@ fn a_device_that_goes_away_stops_the_playing_and_says_why() {
     assert!(!played[0], "{lines:?}");
     // The next song is tried, on a device opened afresh. This one goes away again, and that is said too.
     assert_eq!(lines[2], "  FLAC 16/44.1 -> Pretend Solo 44100 Hz, bit-perfect");
-    assert_eq!(lines[3], "Problem: the device went away. Playing stopped.");
+    assert_eq!(lines[3], "Problem: the device went away. The end of the last song was not played.");
     assert!(!finished);
     assert_eq!(lines.len(), 4, "nothing is said about gaps when the playing broke off: {lines:?}");
     assert!(device.opened()[0].heard[..] == long.iter().map(|sample| sample << 16).collect::<Vec<_>>()[..device.opened()[0].heard.len()], "what was heard before it went is the start of the song");
 }
 
 #[test]
-fn a_gap_the_device_reports_is_said_at_the_end() {
+fn nothing_is_said_about_gaps_once_the_device_has_broken_a_song_off() {
+    // One song, and the device goes away in the middle of it.
     let mut device = Pretend::scarlett();
-    device.reports_a_gap = true;
+    device.fails_after = Some(3_000);
+    let (played, _, lines) = play_all(&mut device, vec![plain_flac(&signal(16, 2, 300_000), 2, 4_096).0]);
+    assert_eq!(lines, ["  FLAC 16/44.1 -> Pretend Solo 44100 Hz, bit-perfect", "  Problem: the device went away. Playing stopped."]);
+    assert_eq!(played, [false]);
+}
+
+#[test]
+fn a_device_that_goes_away_at_a_change_of_rate_is_blamed_on_the_song_that_lost_its_end() {
+    // The first song is short: all of it is queued, and nothing of it has gone out, when the second comes.
+    let mut device = Pretend::scarlett();
+    device.fails_after = Some(3_000);
+    let (played, finished, lines) = play_all(&mut device, vec![fixture_bytes("tone-16-44.flac"), fixture_bytes("tone-24-96.flac")]);
+    assert_eq!(
+        lines,
+        [
+            "  FLAC 16/44.1 -> Pretend Solo 44100 Hz, bit-perfect",
+            "  Problem: the device went away. The end of the song before this one was not played.",
+            "  FLAC 24/96 -> Pretend Solo 96000 Hz, bit-perfect",
+            "Problem: the device went away. The end of the last song was not played.",
+        ]
+    );
+    assert_eq!((played, finished), (vec![true, false], false), "the run does not pass");
+}
+
+#[test]
+fn a_break_off_at_a_change_of_rate_is_remembered_to_the_end() {
+    // Only the first opening goes away. The second song plays whole, on the device opened afresh.
+    let mut device = Pretend::scarlett();
+    device.fails_after = Some(3_000);
+    device.fails_once = true;
+    let (played, _, lines) = play_all(&mut device, vec![fixture_bytes("tone-16-44.flac"), fixture_bytes("tone-24-96.flac")]);
+    assert_eq!(
+        lines,
+        [
+            "  FLAC 16/44.1 -> Pretend Solo 44100 Hz, bit-perfect",
+            "  Problem: the device went away. The end of the song before this one was not played.",
+            "  FLAC 24/96 -> Pretend Solo 96000 Hz, bit-perfect",
+        ],
+        "and nothing is said about gaps: the sound was not whole"
+    );
+    assert_eq!(played, [true, false]);
+    assert!(device.opened()[1].heard == expected(24, 2, 9_600));
+}
+
+#[test]
+fn a_device_that_cannot_be_opened_or_asked_what_it_offers_is_said_and_nothing_plays() {
+    let mut busy = Pretend::scarlett();
+    busy.refuses = Some("something else has it to itself");
+    let (played, finished, lines) = play_all(&mut busy, vec![fixture_bytes("tone-16-44.flac")]);
+    assert_eq!(lines, ["  Problem: FLAC 16/44.1: the device could not be opened: something else has it to itself. Not played."]);
+    assert_eq!((played, finished), (vec![false], true));
+
+    let mut mute = Pretend::scarlett();
+    mute.offers_fail = Some("it did not answer");
+    let (played, finished, lines) = play_all(&mut mute, vec![fixture_bytes("tone-16-44.flac")]);
+    assert_eq!(lines, ["  Problem: FLAC 16/44.1: what the device offers could not be read: it did not answer. Not played."]);
+    assert_eq!((played, finished), (vec![false], true));
+    assert!(mute.opened().is_empty());
+}
+
+#[test]
+fn a_file_with_no_audio_in_it_is_a_problem_and_leaves_the_device_alone() {
+    let tone = fixture_bytes("tone-24-96.flac");
+    let mut device = Pretend::scarlett();
+    let (played, finished, lines) = play_all(&mut device, vec![tone.clone(), wav(&[], 16, 48_000, 2), tone]);
+    assert_eq!(
+        lines,
+        [
+            "  FLAC 24/96 -> Pretend Solo 96000 Hz, bit-perfect",
+            "  Problem: WAV 16/48: no audio came out of it. Not played.",
+            "  FLAC 24/96 -> Pretend Solo 96000 Hz, bit-perfect",
+            NO_GAPS,
+        ]
+    );
+    assert_eq!((played, finished), (vec![true, false, true], true));
+    // The device was not closed and opened at 48 kHz for nothing: the two songs around it follow on.
+    let opened = device.opened();
+    assert_eq!(opened.len(), 1);
+    let once = expected(24, 2, 9_600);
+    assert!(opened[0].heard == [&once[..], &once[..]].concat());
+}
+
+#[test]
+fn a_device_that_says_it_fell_behind_while_music_played_is_said_at_the_end() {
+    let once = "Problem: the device said once that it fell behind while music was playing. That can be a click or a gap in the sound.";
+    let mut device = Pretend::scarlett();
+    device.overload_in_music = true;
     let (played, finished, lines) = play_all(&mut device, vec![fixture_bytes("tone-16-44.flac")]);
     assert_eq!((played, finished), (vec![true], false), "{lines:?}");
-    assert_eq!(lines[1], "Problem: the device was left waiting for samples once. That is a gap in the sound.");
+    assert_eq!(lines[1..], [once]);
 
     // Twice: once at each rate.
     let mut device = Pretend::scarlett();
-    device.reports_a_gap = true;
+    device.overload_in_music = true;
     let (_, finished, lines) = play_all(&mut device, vec![fixture_bytes("tone-16-44.flac"), fixture_bytes("tone-24-96.flac")]);
     assert!(!finished);
-    assert_eq!(lines[2], "Problem: the device was left waiting for samples 2 times. Each is a gap in the sound.");
+    assert_eq!(lines[2..], ["Problem: the device said 2 times that it fell behind while music was playing. Each can be a click or a gap in the sound."]);
+
+    // It is still said when the device then goes away.
+    let mut device = Pretend::scarlett();
+    device.overload_in_music = true;
+    device.fails_after = Some(30_000);
+    let (_, finished, lines) = play_all(&mut device, vec![plain_flac(&signal(16, 2, 300_000), 2, 4_096).0]);
+    assert!(!finished);
+    assert_eq!(lines[1..], ["  Problem: the device went away. Playing stopped.", once]);
+}
+
+#[test]
+fn a_device_that_says_it_fell_behind_before_the_music_has_not_broken_the_sound() {
+    let mut device = Pretend::scarlett();
+    device.overload_at_start = true;
+    let (played, finished, lines) = play_all(&mut device, vec![fixture_bytes("tone-16-44.flac")]);
+    assert_eq!((played, finished), (vec![true], true), "{lines:?}");
+    assert_eq!(lines[1..], [NO_GAPS]);
+}
+
+#[test]
+fn a_device_slower_than_the_decoder_is_waited_for_with_two_seconds_queued() {
+    let mut device = Pretend::scarlett();
+    let release = Arc::new(AtomicBool::new(false));
+    device.held = Some(release.clone());
+    let feeds = device.feeds.clone();
+    // Longer than the queue holds: 300,000 frames is 6.8 seconds at 44.1 kHz.
+    let long = signal(16, 2, 300_000);
+    // Two seconds of stereo at 44.1 kHz.
+    const FULL: usize = 176_400;
+    let watcher = std::thread::spawn(move || {
+        let waiting = || feeds.lock().unwrap().first().map(|feed| feed.waiting()).unwrap_or(0);
+        // The device takes nothing yet, so the decoder fills the queue, and then has to wait.
+        let started = Instant::now();
+        let mut most = 0;
+        while most < FULL && started.elapsed() < Duration::from_secs(30) {
+            most = most.max(waiting());
+            std::thread::yield_now();
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        let still = waiting();
+        release.store(true, Relaxed);
+        (most, still)
+    });
+    let (played, finished, lines) = play_all(&mut device, vec![plain_flac(&long, 2, 4_096).0, fixture_bytes("tone-16-44.flac")]);
+    assert_eq!(watcher.join().unwrap(), (FULL, FULL), "the queue fills to two seconds and no further");
+    assert_eq!((played, finished), (vec![true, true], true), "{lines:?}");
+    // From then on the decoder is the one waiting, as with a real device. Every sample still arrives, the
+    // second song right behind the first.
+    let opened = device.opened();
+    assert_eq!(opened.len(), 1);
+    let both = [long.iter().map(|sample| sample << 16).collect(), expected(16, 2, 4_410)].concat();
+    assert!(opened[0].heard == both, "every sample arrives, once and in order");
+    assert_eq!(opened[0].gaps_seen, 0, "and the device was never handed silence in the middle");
+    assert_eq!(lines.last().unwrap(), NO_GAPS);
 }
 
 #[test]
@@ -443,13 +659,26 @@ fn a_device_left_short_gets_silence_and_loses_no_music() {
     assert_eq!(opened.len(), 1);
     let both = [long.iter().map(|sample| sample << 16).collect(), expected(16, 2, 4_410)].concat();
     assert!(opened[0].heard == both, "every sample still arrives, once and in order");
-    // It is said, with the count. (Only if it happened: on a very slow machine the device might never be short.)
-    let last = lines.last().unwrap();
-    if finished {
-        assert_eq!(last, "The device was never left waiting for samples: no gaps.");
-    } else {
-        assert!(last.starts_with("Problem: the device was left waiting for samples ") && last.ends_with("a gap in the sound."), "{last}");
-    }
+    // It is said, with the count, and the count is the device's own. (How often it happens is up to the
+    // machine: on a very slow one the device might never be left short.)
+    let said = gap_line(opened[0].gaps_seen).unwrap_or(NO_GAPS.to_string());
+    assert_eq!(lines.last().unwrap(), &said);
+    assert_eq!(finished, opened[0].gaps_seen == 0);
+}
+
+#[test]
+fn gaps_before_the_device_went_away_are_still_said() {
+    // Left short again and again, and then gone, in the middle of the song.
+    let mut device = Pretend::scarlett();
+    device.greedy = true;
+    device.fails_after = Some(150_000);
+    let (played, finished, lines) = play_all(&mut device, vec![plain_flac(&signal(16, 2, 300_000), 2, 4_096).0]);
+    assert_eq!(played, [false]);
+    assert_eq!(lines[1], "  Problem: the device went away. Playing stopped.");
+    // The count is the device's own, up to the moment it went.
+    let said: Vec<String> = gap_line(device.opened()[0].gaps_seen).into_iter().collect();
+    assert_eq!(lines[2..], said[..]);
+    assert_eq!(finished, said.is_empty());
 }
 
 #[test]

@@ -682,6 +682,13 @@ fn play_and_devices_asked_for_wrongly_get_the_usage() {
         assert!(text.contains("audio-probe play [--device <part of its name>] <file or Navidrome song id>..."), "{command:?}: {text}");
         assert!(text.contains("audio-probe devices\n"), "{command:?}: {text}");
     }
+    // What was wrong with a `play` is said first, in a line of its own.
+    let (text, _) = run(probe().args(["play", "--device", "Scarlett"]));
+    assert!(text.starts_with("There is nothing to play. \"Scarlett\" was taken as the device's name: the name comes first, then the songs.\n\n"), "{text}");
+    let (text, _) = run(probe().args(["play", "--hog", "a.flac"]));
+    assert!(text.starts_with("`play` does not know `--hog`."), "{text}");
+    let (text, _) = run(probe().arg("play"));
+    assert!(text.starts_with("audio-probe verify"), "nothing but the usage: {text}");
 }
 
 /// One build leaves the Navidrome client out: the one the NAS type-checks for the Mac and for Windows. It says
