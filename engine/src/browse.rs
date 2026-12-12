@@ -12,6 +12,8 @@
 //!
 //! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
 
+use std::time::Duration;
+
 use md5::{Digest, Md5};
 use serde_json::json;
 
@@ -34,6 +36,24 @@ pub const LONGEST_SEARCH: usize = 100;
 /// The most pages of albums on show that are checked, one call to Navidrome each, when a page asks again.
 /// With more on show than this, the list starts again from its first page.
 pub const MOST_CHECKED: usize = 20;
+
+/// How old what is known of the line to Navidrome may be before a page that asks has it checked: 10 s
+/// while the line is up, 3 s while it is down, so that its coming back shows soon.
+pub const LINE_OLD_UP: Duration = Duration::from_secs(10);
+pub const LINE_OLD_DOWN: Duration = Duration::from_secs(3);
+
+/// How the line to Navidrome stands, for a notice at the top of the page: `{up, why, seconds}`. `why` is a
+/// sentence for the screen while the line is down, and null while it is up. `seconds` is how long it has
+/// stood this way. Navidrome is asked only when what the other calls have shown is old news.
+pub fn line(server: &Server) -> Json {
+    line_checked(server, LINE_OLD_UP, LINE_OLD_DOWN)
+}
+
+/// The same, with how old the news may be said by the caller.
+pub fn line_checked(server: &Server, old_up: Duration, old_down: Duration) -> Json {
+    let line = server.check_line(old_up, old_down);
+    json!({"up": line.up, "why": line.why.as_deref().map(sentence), "seconds": line.lasted.as_secs()})
+}
 
 /// The mark of an answer: the same for the same answer, another for any other.
 fn mark_of(answer: &Json) -> String {

@@ -41,6 +41,10 @@
 
     <header class="top" id="top" hidden>
       <p class="wordmark">Atlas</p>
+      <div class="no-line" id="no-line" role="status" hidden>
+        <p class="ma-label is-wrong">No connection</p>
+        <p class="small" id="no-line-for"></p>
+      </div>
       <div class="line">
         <button class="ma-btn" id="back" type="button" disabled>Back</button>
         <button class="ma-btn" id="go-albums" type="button">Albums</button>
@@ -89,6 +93,7 @@
         <pre class="log ma-data" id="log"></pre>
       </details>
 
+      <p class="small is-wrong" id="no-line-why"></p>
       <p class="small" id="who-note"></p>
     </aside>
   </main>

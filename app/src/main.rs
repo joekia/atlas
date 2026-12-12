@@ -299,6 +299,13 @@ async fn search(session: tauri::State<'_, Session>, words: String, have: Option<
     ask(&session, move |server| browse::unless_had(browse::search(server, &words), have.as_deref())).await
 }
 
+/// How the line to Navidrome stands, for the notice at the top of the page: up or down, why, and for how
+/// long. Navidrome is asked only when what the other calls have shown is old news.
+#[tauri::command]
+async fn line(session: tauri::State<'_, Session>) -> Result<Json, String> {
+    ask(&session, |server| Ok(browse::line(server))).await
+}
+
 /// One song. No address in it: the page makes the `media:` addresses from the ids.
 #[tauri::command]
 async fn song(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
@@ -443,6 +450,7 @@ fn main() {
             album,
             search,
             song,
+            line,
             look,
             queue,
             queue_play,

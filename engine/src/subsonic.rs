@@ -6,7 +6,8 @@
 
 use std::fmt;
 use std::io::Read;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use md5::{Digest, Md5};
 use serde_json::Value;
@@ -206,6 +207,32 @@ pub struct Part {
     pub content_type: Option<String>,
 }
 
+/// How long a check of the line may take: 4 s. Any other call waits longer for a slow answer.
+pub const CHECK_WITHIN: Duration = Duration::from_secs(4);
+
+/// How the line to the server stands, as far as the calls made so far have shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Line {
+    /// False once a call could not reach Navidrome, until one does again.
+    pub up: bool,
+    /// Why it could not be reached, while it can't.
+    pub why: Option<String>,
+    /// How long it has stood this way.
+    pub lasted: Duration,
+}
+
+/// What the calls made so far have shown of the line.
+struct Reach {
+    up: bool,
+    why: Option<String>,
+    /// When it came to stand this way.
+    since: Instant,
+    /// When a call last showed how it stands. None before the first call.
+    heard: Option<Instant>,
+    /// True while a check is on its way.
+    checking: bool,
+}
+
 /// One Navidrome server and the account to use on it.
 pub struct Server {
     base: String,
@@ -214,6 +241,7 @@ pub struct Server {
     /// The name Navidrome lists this program under in its Players list.
     client: String,
     agent: ureq::Agent,
+    reach: Mutex<Reach>,
 }
 
 impl fmt::Debug for Server {
@@ -251,7 +279,8 @@ impl Server {
             .timeout_per_read(Some(Duration::from_secs(30)))
             .build()
             .into();
-        Ok(Server { base, user: user.to_string(), password: password.to_string(), client: CLIENT_NAME.to_string(), agent })
+        let reach = Mutex::new(Reach { up: true, why: None, since: Instant::now(), heard: None, checking: false });
+        Ok(Server { base, user: user.to_string(), password: password.to_string(), client: CLIENT_NAME.to_string(), agent, reach })
     }
 
     /// Gives the name Navidrome lists this program under in its Players list. Atlas's Lyrics page shows that
@@ -287,6 +316,50 @@ impl Server {
                 missing.join(", ")
             ))),
         }
+    }
+
+    /// How the line to the server stands, as far as the calls made so far have shown. Every call says
+    /// something of it: one that Navidrome answered, even with a refusal, shows the line is up. One that
+    /// could not reach it, or that was answered "down" by what stands in front of it (HTTP 500 and up),
+    /// shows it is not. Before any call it counts as up.
+    pub fn line(&self) -> Line {
+        let reach = self.reach();
+        Line { up: reach.up, why: reach.why.clone(), lasted: reach.since.elapsed() }
+    }
+
+    /// How the line stands, asking Navidrome first when what is known is old news: older than `old_up`
+    /// while the line is up, older than `old_down` while it is down. The asking is one small call that gives
+    /// up after `CHECK_WITHIN`. One check is made at a time: whoever asks meanwhile is told what is known.
+    pub fn check_line(&self, old_up: Duration, old_down: Duration) -> Line {
+        {
+            let mut reach = self.reach();
+            let old = if reach.up { old_up } else { old_down };
+            if reach.checking || reach.heard.is_some_and(|heard| heard.elapsed() < old) {
+                return Line { up: reach.up, why: reach.why.clone(), lasted: reach.since.elapsed() };
+            }
+            reach.checking = true;
+        }
+        // The call itself notes what it shows.
+        let _ = self.call_within("ping", &[], None, Some(CHECK_WITHIN));
+        self.reach().checking = false;
+        self.line()
+    }
+
+    fn reach(&self) -> std::sync::MutexGuard<'_, Reach> {
+        self.reach.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Notes what a call showed of the line: `failed` is why it could not reach Navidrome, when it could not.
+    fn heard(&self, failed: Option<&SubsonicError>) {
+        let mut reach = self.reach();
+        let now = Instant::now();
+        reach.heard = Some(now);
+        // How long it has stood this way is counted from when it changed, not from each call.
+        if reach.up != failed.is_none() {
+            reach.up = failed.is_none();
+            reach.since = now;
+        }
+        reach.why = failed.map(ToString::to_string);
     }
 
     /// Checks the address and the sign-in.
@@ -409,7 +482,9 @@ impl Server {
         let mut bytes = Vec::new();
         let read = response.into_body().into_reader().take(wanted).read_to_end(&mut bytes);
         if read.is_err() || bytes.len() as u64 != expected {
-            return Err(SubsonicError::Unreachable("the connection dropped before the whole part arrived".into()));
+            let dropped = SubsonicError::Unreachable("the connection dropped before the whole part arrived".into());
+            self.heard(Some(&dropped));
+            return Err(dropped);
         }
         Ok(Part { bytes, from, total, content_type })
     }
@@ -454,6 +529,12 @@ impl Server {
 
     /// Makes one call. With `part`, asks for those bytes of the answer only, first and last both included.
     fn call(&self, method: &str, params: &[(&str, &str)], part: Option<(u64, u64)>) -> Result<ureq::http::Response<ureq::Body>, SubsonicError> {
+        self.call_within(method, params, part, None)
+    }
+
+    /// Makes one call, as `call` does. With `within`, the whole call gives up after that long. What the
+    /// call shows of the line is noted (`line`).
+    fn call_within(&self, method: &str, params: &[(&str, &str)], part: Option<(u64, u64)>, within: Option<Duration>) -> Result<ureq::http::Response<ureq::Body>, SubsonicError> {
         // An address can only be so long, and ureq stops the whole program when one is longer.
         if params.iter().any(|(_, value)| value.len() > MAX_PARAM_BYTES) {
             return Err(SubsonicError::Setup("that is far too long to send to Navidrome".into()));
@@ -474,8 +555,22 @@ impl Server {
         if let Some((from, to)) = part {
             request = request.header("Range", format!("bytes={from}-{to}"));
         }
-        let response = request.call().map_err(unreachable)?;
-        match response.status().as_u16() {
+        if let Some(within) = within {
+            request = request.config().timeout_global(Some(within)).build();
+        }
+        let response = match request.call() {
+            Ok(response) => response,
+            Err(why) => {
+                let why = unreachable(why);
+                self.heard(Some(&why));
+                return Err(why);
+            }
+        };
+        let status = response.status().as_u16();
+        // An answer of 500 and up comes from what stands in front of Navidrome, saying it is down.
+        let down = (status >= 500).then_some(SubsonicError::Http(status));
+        self.heard(down.as_ref());
+        match status {
             200 => Ok(response),
             // "Here is the part you asked for": only an answer when a part was asked for.
             206 if part.is_some() => Ok(response),

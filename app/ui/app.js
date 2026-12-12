@@ -125,6 +125,8 @@ async function signOut() {
   // its queue.
   closeLibrary();
   took({ songs: [], at: null, repeat: "off", then: "stop" });
+  // The notice about the line belongs to the sign-in that is gone.
+  drawLine({ up: true, why: null, seconds: 0 });
   noted.length = 0;
   byId("log").textContent = "";
   // Asks again who is signed in, and says so on the starting screen if that can't be asked.
@@ -785,6 +787,48 @@ for (const happening of ["change", "pointerup", "keyup", "blur"]) {
   seek.addEventListener(happening, letGo);
 }
 byId("volume").addEventListener("input", () => setVolume(Number(byId("volume").value)));
+
+// ---- The line to Navidrome
+//
+// The Rust side knows whether Navidrome can be reached: every call it makes shows it, and it checks by
+// itself when nothing has been asked for a while. The page asks it every two seconds, and shows "No
+// connection" in the top line for as long as the line is down, with why in small print under the queue.
+// Songs that are already here play on meanwhile.
+
+// How the line stood when last asked, how long it had been down then, and whether an answer is awaited.
+let lineUp = true;
+let lineDownFor = 0;
+let lineAsked = false;
+
+function drawLine(line) {
+  byId("no-line").hidden = line.up;
+  byId("no-line-for").textContent = line.up ? "" : `for ${clock(line.seconds)}`;
+  said("no-line-why", line.up ? "" : `Navidrome can't be reached. ${line.why || ""} Songs that are already here play on, and the app keeps trying.`, true);
+  if (line.up !== lineUp) {
+    lineUp = line.up;
+    note(line.up ? `line: connected again, after ${clock(lineDownFor)}` : `line: NO CONNECTION. ${line.why || ""}`);
+  }
+  lineDownFor = line.up ? 0 : line.seconds;
+}
+
+async function checkLine() {
+  // Nobody is signed in, or the last answer is still awaited.
+  if (byId("top").hidden || lineAsked) {
+    return;
+  }
+  lineAsked = true;
+  try {
+    const line = await tauri.core.invoke("line");
+    if (!byId("top").hidden) {
+      drawLine(line);
+    }
+  } catch (unused) {
+    // Nobody is signed in any more. The notice goes when the top line does.
+  } finally {
+    lineAsked = false;
+  }
+}
+setInterval(checkLine, 2000);
 
 // ---- What the page itself goes through
 //

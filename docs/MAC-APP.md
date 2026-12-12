@@ -310,4 +310,12 @@ Joey: "On network connectivity issues, the app drops the song instantly and does
 6. **Play an album and watch the Terminal window.** After `ahead: all of it is here` for the first song, lines for the second song's id should follow by themselves.
 7. **Turn Wi-Fi off once the second song is all here.** The first song should end and the second should play. The third will not start until Wi-Fi is back.
 
+**Second run, Dec 12.** Joey tried the five things he was given and answered each: the next song fetched by itself ("all good on this end"), across a song's end with Wi-Fi off ("song loads"), 24/192 ("plays fine"), `Command+R` ("nothing new"), a long drop and `[ PLAY ]` ("yeah it works"). No record was pasted. He asked for one thing more: "add a \"No Connection\" to the top to detail the connection drop".
+
+**Added after that run: `NO CONNECTION` in the top line.** While Navidrome can't be reached, the top line says `NO CONNECTION` in red beside the name, with how long under it ("for 0:42"). Under the queue, small print says why, and that songs already here play on. `WHAT HAPPENED` gets `line: NO CONNECTION. ...` and `line: connected again, after 0:42`.
+
+8. **Turn Wi-Fi off.** The notice should show within about 12 s, sooner if a song or a cover is on its way. The count under it should go up.
+9. **Turn Wi-Fi on.** The notice should go within about 5 s.
+10. **Does it ever show when the line is fine?** Say so if it does.
+
 **Known to be a placeholder:** the icon in the Dock (a plain square).
