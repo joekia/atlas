@@ -26,9 +26,9 @@ use audio_probe::subsonic::Server;
 use serde::Serialize;
 use tauri::{Manager, http};
 
-/// How many covers are asked of Navidrome at once. A page of albums wants dozens, and Navidrome turns
-/// callers away when too many are lined up.
-const COVERS_AT_ONCE: usize = 6;
+/// How many covers are asked of Navidrome at once. A page of albums wants dozens. Navidrome turns callers
+/// away when too many are lined up, and on a slow line each one on its way takes a share from the song.
+const COVERS_AT_ONCE: usize = 3;
 
 /// The name Navidrome lists the app under in its Players list. Atlas's Lyrics page shows it too.
 const CLIENT: &str = "Atlas";
@@ -269,21 +269,20 @@ fn main() {
     let app = tauri::Builder::default()
         .manage(Session::default())
         .manage(Arc::new(Tries::default()))
-        .manage(Arc::new(media::Gate::new(COVERS_AT_ONCE)))
+        .manage(Arc::new(media::Desk::new(COVERS_AT_ONCE)))
         .invoke_handler(tauri::generate_handler![about, session, sign_in, sign_out, artists, artist, albums, album, song, look])
         // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`
         // (on Windows, `http://media.localhost/...`). Each is answered on a thread of its own, since the
         // answer waits on Navidrome.
         .register_asynchronous_uri_scheme_protocol("media", |context, request, responder| {
             let server = context.app_handle().state::<Session>().server();
-            let covers = context.app_handle().state::<Arc<media::Gate>>().inner().clone();
+            let desk = context.app_handle().state::<Arc<media::Desk>>().inner().clone();
             let path = request.uri().path().to_string();
             let range = request.headers().get(http::header::RANGE).and_then(|value| value.to_str().ok()).map(str::to_string);
             std::thread::spawn(move || {
-                // Covers take turns. Sound never waits behind them.
-                let _turn = path.starts_with("/cover/").then(|| covers.enter());
+                // The desk has covers take turns behind the sound, and keeps the ones it has fetched.
                 let answer = match server {
-                    Ok(server) => media::answer(&server, &path, range.as_deref()),
+                    Ok(server) => desk.answer(&server, &path, range.as_deref()),
                     Err(why) => media::Answer {
                         status: 401,
                         headers: vec![("Content-Type", "text/plain; charset=utf-8".to_string())],

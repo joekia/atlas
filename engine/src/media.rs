@@ -14,16 +14,30 @@
 //! A player asks for a song in parts ("bytes 0 to 1", then "from byte 0 on", and from somewhere else when the
 //! listener jumps). Each answer here holds 1 MB at most, however much was asked for, and says which bytes it
 //! holds. The player then asks for what follows. So a song starts before all of it has arrived, and no answer
-//! is ever big.
+//! is ever big. The answer that holds a song's start is smaller still, 256 KB, because a player gets nothing
+//! of an answer until all of it is there, and the start is what a listener waits for.
+//!
+//! **A slow line** (found on Joey's Mac, Dec 11, on 6.7 Mbit/s): a grid of albums asks for dozens of covers,
+//! and each one that is on its way takes a share of the line from the song. `Desk` answers for the app with
+//! that in mind: sound goes first, the covers asked for last go before older ones, and a cover that was
+//! fetched is kept.
 //!
 //! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
 
+use std::collections::HashMap;
 use std::io::Read;
+use std::sync::{Condvar, Mutex};
 
 use crate::subsonic::{Server, SubsonicError};
 
 /// The most of a song that one answer holds: 1 MB.
 pub const PART: u64 = 1024 * 1024;
+/// The most that the answer with a song's first byte holds: 256 KB. About a second of a 24-bit FLAC.
+pub const FIRST: u64 = 256 * 1024;
+/// How many bytes of covers are kept at most: 64 MB. A cover at the size a grid asks for is about 50,000.
+pub const KEPT: usize = 64 * 1024 * 1024;
+/// A cover bigger than this is not kept: 4 MB.
+const TOO_BIG_TO_KEEP: usize = 4 * 1024 * 1024;
 /// The biggest song that is sent whole, to a caller that did not ask for a part: 256 MB.
 const WHOLE: u64 = 256 * 1024 * 1024;
 /// The longest id that is passed on. Real ones are about 22 characters.
@@ -67,40 +81,178 @@ pub fn answer(server: &Server, path: &str, range: Option<&str>) -> Answer {
     }
 }
 
-/// Lets only so many through at a time, and has the rest wait their turn.
+/// Decides which covers are asked of Navidrome, and when.
 ///
-/// A page full of albums asks for all its covers at once. Navidrome works on a few covers at a time, lines
-/// up to a hundred more, and answers the ones after that "too many". With a gate the app never has more than
-/// a handful of covers asked for at once, however many a page wants.
+/// - Only so many at a time. A page full of albums asks for all its covers at once. Navidrome works on a few
+///   at a time, lines up to a hundred more, and answers the ones after that "too many".
+/// - The one asked for last goes first. It is the one the person is looking at now. The ones asked for
+///   earlier may belong to a page that was left.
+/// - While a part of a song is on its way, one at a time. Every cover on its way takes a share of the line
+///   from the song.
 pub struct Gate {
-    free: std::sync::Mutex<usize>,
-    turn: std::sync::Condvar,
+    at_once: usize,
+    line: Mutex<Line>,
+    turn: Condvar,
 }
 
-/// A turn at a gate. The next one in line goes when this is dropped.
+#[derive(Default)]
+struct Line {
+    /// How many covers are being fetched.
+    inside: usize,
+    /// How many parts of songs are being fetched.
+    sound: usize,
+    /// Who is waiting, the one who came last at the end.
+    waiting: Vec<u64>,
+    /// How many have ever come: the next one's number.
+    came: u64,
+}
+
+/// A turn at a gate. Someone waiting goes when this is dropped.
 pub struct Pass<'a>(&'a Gate);
 
+/// A part of a song on its way. While one is held, covers go one at a time.
+pub struct Sound<'a>(&'a Gate);
+
 impl Gate {
-    /// A gate that lets `at_once` through at a time, and never fewer than one.
+    /// A gate that lets `at_once` covers through at a time, and never fewer than one.
     pub fn new(at_once: usize) -> Gate {
-        Gate { free: std::sync::Mutex::new(at_once.max(1)), turn: std::sync::Condvar::new() }
+        Gate { at_once: at_once.max(1), line: Mutex::default(), turn: Condvar::new() }
     }
 
-    /// Waits for a turn.
+    fn line(&self) -> std::sync::MutexGuard<'_, Line> {
+        self.line.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Waits for a turn to fetch a cover.
     pub fn enter(&self) -> Pass<'_> {
-        let mut free = self.free.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        while *free == 0 {
-            free = self.turn.wait(free).unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut line = self.line();
+        line.came += 1;
+        let mine = line.came;
+        line.waiting.push(mine);
+        loop {
+            let room = if line.sound > 0 { 1 } else { self.at_once };
+            if line.inside < room && line.waiting.last() == Some(&mine) {
+                break;
+            }
+            line = self.turn.wait(line).unwrap_or_else(|poisoned| poisoned.into_inner());
         }
-        *free -= 1;
+        line.waiting.pop();
+        line.inside += 1;
+        drop(line);
+        // There may be room for the one who came before this one, too.
+        self.turn.notify_all();
         Pass(self)
+    }
+
+    /// Says that a part of a song is being fetched, until what is handed back is dropped. Sound never waits.
+    pub fn sound(&self) -> Sound<'_> {
+        self.line().sound += 1;
+        Sound(self)
+    }
+
+    /// How many are waiting for a turn.
+    pub fn waiting(&self) -> usize {
+        self.line().waiting.len()
     }
 }
 
 impl Drop for Pass<'_> {
     fn drop(&mut self) {
-        *self.0.free.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) += 1;
-        self.0.turn.notify_one();
+        self.0.line().inside -= 1;
+        self.0.turn.notify_all();
+    }
+}
+
+impl Drop for Sound<'_> {
+    fn drop(&mut self) {
+        self.0.line().sound -= 1;
+        self.0.turn.notify_all();
+    }
+}
+
+/// Answers for the app: what `answer` answers, with a gate for covers, and covers kept once fetched.
+///
+/// A kept cover is handed out again without asking Navidrome, until the app closes or room is needed for
+/// newer ones. Most cover ids change when the cover does. The id of a disc's cover does not, so a changed
+/// disc cover shows after the app is started again.
+pub struct Desk {
+    gate: Gate,
+    room: usize,
+    kept: Mutex<Kept>,
+}
+
+#[derive(Default)]
+struct Kept {
+    /// Each cover, with when it was last asked for.
+    covers: HashMap<String, (Answer, u64)>,
+    bytes: usize,
+    clock: u64,
+}
+
+impl Desk {
+    /// A desk that asks Navidrome for `covers_at_once` covers at a time and keeps `KEPT` bytes of them.
+    pub fn new(covers_at_once: usize) -> Desk {
+        Desk::with_room(covers_at_once, KEPT)
+    }
+
+    /// The same, keeping `room` bytes of covers at most.
+    pub fn with_room(covers_at_once: usize, room: usize) -> Desk {
+        Desk { gate: Gate::new(covers_at_once), room, kept: Mutex::default() }
+    }
+
+    /// The gate its covers go through.
+    pub fn gate(&self) -> &Gate {
+        &self.gate
+    }
+
+    /// Answers what a page asked for, as `answer` does.
+    pub fn answer(&self, server: &Server, path: &str, range: Option<&str>) -> Answer {
+        if !path.starts_with("/cover/") {
+            let _sound = self.gate.sound();
+            return answer(server, path, range);
+        }
+        // A cover belongs to whoever is signed in, on that server.
+        let name = format!("{}\n{}\n{path}", server.address(), server.user());
+        if let Some(kept) = self.kept(&name) {
+            return kept;
+        }
+        let _turn = self.gate.enter();
+        // The same cover may have been fetched for someone else while this one waited.
+        if let Some(kept) = self.kept(&name) {
+            return kept;
+        }
+        let fetched = answer(server, path, None);
+        if fetched.status == 200 && fetched.body.len() <= TOO_BIG_TO_KEEP.min(self.room) {
+            self.keep(name, &fetched);
+        }
+        fetched
+    }
+
+    fn kept(&self, name: &str) -> Option<Answer> {
+        let mut kept = self.kept.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        kept.clock += 1;
+        let now = kept.clock;
+        kept.covers.get_mut(name).map(|(cover, asked)| {
+            *asked = now;
+            cover.clone()
+        })
+    }
+
+    fn keep(&self, name: String, cover: &Answer) {
+        let mut kept = self.kept.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        kept.clock += 1;
+        let now = kept.clock;
+        if let Some((old, _)) = kept.covers.insert(name, (cover.clone(), now)) {
+            kept.bytes -= old.body.len();
+        }
+        kept.bytes += cover.body.len();
+        // Make room: the one that was asked for longest ago goes first.
+        while kept.bytes > self.room {
+            let Some(oldest) = kept.covers.iter().min_by_key(|(_, (_, asked))| *asked).map(|(name, _)| name.clone()) else { break };
+            if let Some((gone, _)) = kept.covers.remove(&oldest) {
+                kept.bytes -= gone.body.len();
+            }
+        }
     }
 }
 
@@ -225,7 +377,9 @@ fn song(server: &Server, id: &str, range: Option<&str>) -> Answer {
         }
         None => return not_that_part(None),
     };
-    let to = to.unwrap_or(u64::MAX).min(from.saturating_add(PART - 1));
+    // The answer with the song's start is a small one, so that the song starts soon.
+    let most = if from == 0 { FIRST } else { PART };
+    let to = to.unwrap_or(u64::MAX).min(from.saturating_add(most - 1));
     match server.stream_part(id, from, to) {
         Ok(part) if part.bytes.is_empty() => not_that_part(part.total),
         Ok(part) => {

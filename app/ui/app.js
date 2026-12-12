@@ -185,18 +185,45 @@ function showSong(song, andPlay) {
   byId("song").hidden = false;
   // An id goes into an address with every mark that means something there written out of the way.
   coverPath = song.cover ? `/cover/${encodeURIComponent(song.cover)}/400` : "";
-  if (coverPath) {
-    note(`cover: asking for ${song.cover}`);
-    cover.src = mediaBase + coverPath;
-  } else {
+  if (!coverPath) {
     cover.removeAttribute("src");
     note("cover: Navidrome names no cover for this song");
+  } else if (cover.src === mediaBase + coverPath && cover.complete && cover.naturalWidth > 0) {
+    // The web view says nothing about a picture it already shows, so the record says it here.
+    note("cover: the same as the song before, already on show");
+  } else {
+    note(`cover: asking for ${song.cover}`);
+    cover.src = mediaBase + coverPath;
   }
   player.src = `${mediaBase}/song/${encodeURIComponent(song.id)}`;
   player.load();
   if (andPlay) {
-    player.play().catch((why) => note(`sound: could not start, ${why}`));
+    startPlaying();
   }
+}
+
+// Asks the player to start, in the same breath as the press that led here: the web view wants that.
+//
+// When another song was playing, the web view answers "aborted" to this request though it goes on to play.
+// (It gives that answer to every request that is open when the old song is dropped, and this one has just
+// been made.) Seen on the Mac, Dec 11. So that answer is not a failure. In case some web view does stop
+// there, the player is asked once more when enough of the song has arrived, unless the person has paused.
+function startPlaying() {
+  const address = player.src;
+  player.play().catch((why) => {
+    if (!why || why.name !== "AbortError") {
+      note(`sound: could not start, ${why}`);
+      return;
+    }
+    note("sound: changing songs, it starts when enough has arrived");
+    let paused = false;
+    player.addEventListener("pause", () => { paused = true; }, { once: true });
+    player.addEventListener("canplay", () => {
+      if (player.src === address && player.paused && !paused) {
+        player.play().catch((again) => note(`sound: could not start, ${again}`));
+      }
+    }, { once: true });
+  });
 }
 
 // The address of the cover on show, without its start. Kept so that a failure can be looked into.

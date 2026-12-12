@@ -122,6 +122,16 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Tell Claude:** which of the eight worked, and the words of any message in red. If covers do not show, a red line above the grid says what the Rust side answers for one: paste it. Also say how it feels: is anything slow, and about how many artists and albums are there?
 
+**First run, Dec 11, on a line of 6.7 Mbit/s: it works, and it was laggy.** The grid, an album, its songs and playing a song all worked. Covers came slowly, with many squares still empty, the cover in the test player stayed empty, and a song took 7.5 s to start and did not play smoothly. Why: a grid asks for dozens of covers, six were fetched at a time, and each took a share of the line from the song, which was left with about a seventh. Changed since:
+
+- Sound goes first. While a part of a song is on its way, covers go one at a time. Otherwise three at a time.
+- The covers asked for last go first, so what is on screen now comes before a page that was left.
+- A cover that was fetched is kept until the app closes. Going back to a page costs nothing.
+- A song's first answer is 256 KB, where it was 1 MB, so it starts sooner.
+- When changing songs the record said `could not start, AbortError` though the song played. That is the web view's answer to every change of song. The record now says `changing songs, it starts when enough has arrived`.
+
+**Run it again and say:** how long a song takes to start (the record shows it), whether it plays through without stopping, and whether covers fill in. A line this slow stays slow for covers the first time they are fetched.
+
 **Not built yet:** a queue (a song plays alone and stops at its end), search, and the player bar. The test player stands in until then.
 
 **Known to be a placeholder:** the icon in the Dock (a plain square).

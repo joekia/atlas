@@ -6,7 +6,7 @@
 
 mod common;
 
-use audio_probe::media::{self, Answer, PART};
+use audio_probe::media::{self, Answer, Desk, FIRST, PART};
 use audio_probe::subsonic::Server;
 use common::*;
 use md5::{Digest, Md5};
@@ -72,15 +72,26 @@ fn no_answer_holds_more_than_one_megabyte_however_much_is_asked_for() {
     let navidrome = with_a_song(song.clone());
     let server = sign_in(&navidrome);
     let total = song.len();
+    // From the start of the song: a small answer, so that the song starts soon.
     for range in ["bytes=0-", format!("bytes=0-{}", total - 1).as_str(), "bytes=0-99999999999"] {
         let answer = media::answer(&server, "/song/song-1", Some(range));
         assert_eq!(answer.status, 206, "{range}");
-        assert_eq!(answer.body.len() as u64, PART, "{range}");
-        assert!(answer.body == song[..PART as usize], "{range}");
-        assert_eq!(answer.header("Content-Range"), Some(format!("bytes 0-{}/{total}", PART - 1).as_str()), "{range}");
+        assert_eq!(answer.body.len() as u64, FIRST, "{range}");
+        assert!(answer.body == song[..FIRST as usize], "{range}");
+        assert_eq!(answer.header("Content-Range"), Some(format!("bytes 0-{}/{total}", FIRST - 1).as_str()), "{range}");
     }
-    // Navidrome was asked for that megabyte and no more.
-    assert!(navidrome.calls().iter().all(|call| call.header("range") == Some(format!("bytes=0-{}", PART - 1).as_str())));
+    // Navidrome was asked for that much and no more.
+    assert!(navidrome.calls().iter().all(|call| call.header("range") == Some(format!("bytes=0-{}", FIRST - 1).as_str())));
+    // From anywhere else: a megabyte.
+    for (from, range) in [(1, "bytes=1-".to_string()), (FIRST, format!("bytes={FIRST}-")), (PART, format!("bytes={PART}-{}", total - 1))] {
+        let answer = media::answer(&server, "/song/song-1", Some(range.as_str()));
+        assert_eq!((answer.status, answer.body.len() as u64), (206, PART), "{range}");
+        assert!(answer.body == song[from as usize..(from + PART) as usize], "{range}");
+        assert_eq!(navidrome.calls().pop().unwrap().header("range"), Some(format!("bytes={from}-{}", from + PART - 1).as_str()), "{range}");
+    }
+    // Less than a small answer holds is given as asked.
+    let answer = media::answer(&server, "/song/song-1", Some("bytes=0-99"));
+    assert_eq!((answer.status, answer.body.len()), (206, 100));
     // The end of the file: what is left, which is less.
     let answer = media::answer(&server, "/song/song-1", Some(format!("bytes={}-", PART * 3).as_str()));
     assert_eq!((answer.status, answer.body.len()), (206, 12_345));
@@ -116,10 +127,10 @@ fn the_last_bytes_of_a_song_can_be_asked_for() {
     assert_eq!(answer.status, 206);
     assert!(answer.body == song[total - 500..]);
     assert_eq!(answer.header("Content-Range"), Some(format!("bytes {}-{}/{total}", total - 500, total - 1).as_str()));
-    // More than the file holds: from its start, and a megabyte at most.
+    // More than the file holds: from its start, and as much as an answer with the start holds.
     let answer = media::answer(&server, "/song/song-1", Some("bytes=-99999999999"));
-    assert_eq!((answer.status, answer.body.len() as u64), (206, PART));
-    assert_eq!(answer.header("Content-Range"), Some(format!("bytes 0-{}/{total}", PART - 1).as_str()));
+    assert_eq!((answer.status, answer.body.len() as u64), (206, FIRST));
+    assert_eq!(answer.header("Content-Range"), Some(format!("bytes 0-{}/{total}", FIRST - 1).as_str()));
 }
 
 #[test]
@@ -329,4 +340,198 @@ fn a_gate_lets_only_so_many_through_at_once_and_everyone_in_the_end() {
         drop(gate.enter());
     });
     in_good_time("a gate for none is a gate for one", || drop(media::Gate::new(0).enter()));
+}
+
+/// The one asked for last is the one the person is looking at. It goes first.
+#[test]
+fn at_a_gate_the_one_who_came_last_goes_first() {
+    in_good_time("three waiting at a gate for one", || {
+        let gate = media::Gate::new(1);
+        let order = std::sync::Mutex::new(Vec::new());
+        let held = gate.enter();
+        std::thread::scope(|scope| {
+            for (name, waiting) in [("first", 1), ("second", 2), ("third", 3)] {
+                let (gate, order) = (&gate, &order);
+                scope.spawn(move || {
+                    let _pass = gate.enter();
+                    order.lock().unwrap().push(name);
+                });
+                // Each is in line before the next one comes.
+                while gate.waiting() < waiting {
+                    std::thread::yield_now();
+                }
+            }
+            drop(held);
+        });
+        assert_eq!(*order.lock().unwrap(), ["third", "second", "first"]);
+        assert_eq!(gate.waiting(), 0);
+    });
+}
+
+/// Every cover on its way takes a share of the line from the song. While a part of a song is being fetched,
+/// covers go one at a time.
+#[test]
+fn while_sound_is_on_its_way_covers_go_one_at_a_time() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    in_good_time("covers at a gate for four, with and without sound", || {
+        let gate = media::Gate::new(4);
+        let most_with = |callers: usize| {
+            let (inside, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+            std::thread::scope(|scope| {
+                for _ in 0..callers {
+                    scope.spawn(|| {
+                        let _pass = gate.enter();
+                        most.fetch_max(inside.fetch_add(1, SeqCst) + 1, SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        inside.fetch_sub(1, SeqCst);
+                    });
+                }
+            });
+            most.load(SeqCst)
+        };
+        let (one, two) = (gate.sound(), gate.sound());
+        assert_eq!(most_with(12), 1, "two parts of songs are on their way");
+        drop(one);
+        assert_eq!(most_with(12), 1, "one still is");
+        drop(two);
+        assert_eq!(most_with(24), 4, "none is");
+        // Sound itself never waits, however many covers are being fetched or waiting.
+        let _covers: Vec<_> = (0..4).map(|_| gate.enter()).collect();
+        drop(gate.sound());
+    });
+}
+
+/// A pretend Navidrome whose covers differ by id, and which answers one id with "not found".
+fn with_covers() -> FakeNavidrome {
+    FakeNavidrome::start(|call| match (call.path.as_str(), call.param("id")) {
+        ("/rest/getCoverArt", Some("gone")) => Reply::refused(70, "Artwork not found"),
+        ("/rest/getCoverArt", Some(id)) => Reply::page(200, "image/jpeg", format!("cover {id:>4}").as_bytes()),
+        ("/rest/stream", _) => Reply::file(call, "audio/flac", &noise(5_000, 3)),
+        _ => Reply::refused(70, "not found"),
+    })
+}
+
+#[test]
+fn a_cover_is_fetched_once_and_then_handed_out_from_what_is_kept() {
+    in_good_time("covers asked of a desk", || {
+        let navidrome = with_covers();
+        let server = sign_in(&navidrome);
+        let desk = Desk::new(3);
+        let first = desk.answer(&server, "/cover/al-1/400", None);
+        assert_eq!((first.status, first.body.as_slice(), first.header("Content-Type")), (200, b"cover al-1".as_slice(), Some("image/jpeg")));
+        for _ in 0..5 {
+            assert_eq!(desk.answer(&server, "/cover/al-1/400", None), first);
+        }
+        assert_eq!(navidrome.calls().len(), 1, "Navidrome was asked once");
+        // Another size, another cover, and the same cover with its id written another way, are each their own.
+        for (path, calls) in [("/cover/al-1/200", 2), ("/cover/al-2/400", 3), ("/cover/al-1", 4), ("/cover/al%2D1/400", 5), ("/cover/al-1/200", 5)] {
+            assert_eq!(desk.answer(&server, path, None).status, 200, "{path}");
+            assert_eq!(navidrome.calls().len(), calls, "{path}");
+        }
+        // A failure is not kept: the next time, Navidrome is asked again.
+        for calls in [6, 7] {
+            assert_eq!(desk.answer(&server, "/cover/gone/400", None).status, 404);
+            assert_eq!(navidrome.calls().len(), calls);
+        }
+        for calls in [7, 7] {
+            assert_eq!(desk.answer(&server, "/cover/al-1/0", None).status, 400, "a wrong address is refused unasked, each time");
+            assert_eq!(navidrome.calls().len(), calls);
+        }
+        // Someone else signed in is not handed what was kept for the first.
+        let other = Server::new(&navidrome.base, "someone", "their-password").unwrap();
+        assert_eq!(desk.answer(&other, "/cover/al-1/400", None).status, 200);
+        let call = navidrome.calls().pop().unwrap();
+        assert_eq!((navidrome.calls().len(), call.param("u")), (8, Some("someone")));
+    });
+}
+
+#[test]
+fn a_song_is_never_kept_and_is_answered_as_ever() {
+    in_good_time("a song asked of a desk", || {
+        let navidrome = with_covers();
+        let server = sign_in(&navidrome);
+        let desk = Desk::new(3);
+        for calls in [1, 2] {
+            let answer = desk.answer(&server, "/song/song-1", Some("bytes=100-199"));
+            assert_eq!((answer.status, answer.header("Content-Range")), (206, Some("bytes 100-199/5000")));
+            assert_eq!(answer, media::answer(&server, "/song/song-1", Some("bytes=100-199")));
+            assert_eq!(navidrome.calls().len(), 2 * calls);
+        }
+        assert_eq!(desk.answer(&server, "/album/abc", None).status, 404);
+        // Sound never waits for covers: with every turn at the gate taken, a song is still answered.
+        let _taken: Vec<_> = (0..3).map(|_| desk.gate().enter()).collect();
+        assert_eq!(desk.answer(&server, "/song/song-1", Some("bytes=0-9")).status, 206);
+    });
+}
+
+#[test]
+fn when_room_runs_out_the_cover_asked_for_longest_ago_goes() {
+    in_good_time("covers asked of a desk with little room", || {
+        let navidrome = with_covers();
+        let server = sign_in(&navidrome);
+        // Each cover here is 10 bytes. There is room for two.
+        let desk = Desk::with_room(3, 25);
+        let asked = |path: &str| {
+            let before = navidrome.calls().len();
+            assert_eq!(desk.answer(&server, path, None).status, 200, "{path}");
+            navidrome.calls().len() - before
+        };
+        assert_eq!((asked("/cover/a/400"), asked("/cover/b/400")), (1, 1));
+        assert_eq!(asked("/cover/a/400"), 0, "kept, and now the one asked for last");
+        assert_eq!(asked("/cover/c/400"), 1, "b makes room for it");
+        assert_eq!((asked("/cover/a/400"), asked("/cover/c/400")), (0, 0));
+        assert_eq!(asked("/cover/b/400"), 1, "b was let go, and is fetched again");
+        assert_eq!(asked("/cover/a/400"), 1, "which let a go");
+        // A cover that is bigger than all the room there is, is handed on and not kept, and it costs the
+        // ones that are kept nothing. (This one is 28 bytes.)
+        assert_eq!((asked("/cover/a-cover-with-a-long-id/400"), asked("/cover/a-cover-with-a-long-id/400")), (1, 1));
+        assert_eq!((asked("/cover/a/400"), asked("/cover/b/400")), (0, 0));
+        let tiny = Desk::with_room(3, 5);
+        for _ in 0..2 {
+            let before = navidrome.calls().len();
+            assert_eq!(tiny.answer(&server, "/cover/a/400", None).body, b"cover    a");
+            assert_eq!(navidrome.calls().len(), before + 1);
+        }
+    });
+}
+
+/// Many pictures on a page can be the same cover, asked for at the same moment. It is fetched once.
+#[test]
+fn the_same_cover_asked_for_by_many_at_once_is_fetched_once() {
+    in_good_time("twenty callers for one cover", || {
+        let navidrome = with_covers();
+        let server = sign_in(&navidrome);
+        let desk = Desk::new(1);
+        std::thread::scope(|scope| {
+            for _ in 0..20 {
+                scope.spawn(|| assert_eq!(desk.answer(&server, "/cover/al-1/400", None).body, b"cover al-1"));
+            }
+        });
+        assert_eq!(navidrome.calls().len(), 1);
+    });
+}
+
+/// When the way clears for several at once, all of them go, not only the one who came last.
+#[test]
+fn when_sound_has_arrived_everyone_there_is_room_for_goes_at_once() {
+    in_good_time("six waiting at a gate for eight while sound is on its way", || {
+        let gate = media::Gate::new(8);
+        // Nobody leaves before all seven are in: so all seven must get in without anyone leaving.
+        let all_in = std::sync::Barrier::new(7);
+        let sound = gate.sound();
+        std::thread::scope(|scope| {
+            for waiting in 0..7 {
+                let (gate, all_in) = (&gate, &all_in);
+                scope.spawn(move || {
+                    let _pass = gate.enter();
+                    all_in.wait();
+                });
+                // The first one goes straight in. The six after it wait, each in line before the next comes.
+                while gate.waiting() < waiting {
+                    std::thread::yield_now();
+                }
+            }
+            drop(sound);
+        });
+    });
 }
