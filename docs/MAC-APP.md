@@ -191,8 +191,16 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 11. **Search for a song and press it.** It plays alone: it takes the queue's place.
 12. **Sign out.** After signing in again the queue should be empty.
 
-**Tell Claude:** which of the twelve worked, the words of any message in red, and how the bar looks. If a song stops to wait, open `WHAT HAPPENED` and paste it, with the lines from the Terminal window.
+13. **Press the song's title, the artist or the album in the bar.** The title and the album go to the album in the library, the artist to the artist.
+14. **Let a song play past its half.** Then open `WHAT HAPPENED`: it should say `listen: Navidrome was told this is playing` near the top and, once half the song or four minutes have been heard, `listen: counted. Navidrome was told this song was listened to`. The song's play count in Navidrome should go up by one, and the listen should show in Atlas's History after its next build.
+15. **Press `[ NEXT ]` many times, quickly.** The sound should stop while you press, and the song you land on should start a moment after the last press.
 
-**Not built yet:** shuffle; moving songs up and down in the queue; keys on the keyboard for play and pause; the Mac's own media keys. The queue is forgotten when the app closes. Plays are not reported to Navidrome yet, so nothing played here counts as a listen (see `docs/PROJECT.md`, section 6).
+**Tell Claude:** which of the fifteen worked, the words of any message in red, and how the bar looks. If a song stops to wait, open `WHAT HAPPENED` and paste it, with the lines from the Terminal window.
+
+**First run, Dec 12. Joey: "Spamming buttons breaks and causes freezing".** Which buttons, and what broke, is not known. What is known from the code: each press on `[ NEXT ]` put a song in the player, and each song put there was asked of Navidrome, also the ones passed over at once. Twenty quick presses were twenty songs fetched at the same time, and the one wanted waited behind the rest. Changed: a song asked for by itself still starts at once. When another follows within 0.3 s, the sound stops and only the song landed on is put in the player, 0.3 s after the last press. **If it still freezes,** say which button, and paste the lines from the Terminal window.
+
+**Plays are reported since Dec 12 (Joey said yes).** A song counts as a listen once half of it, or four minutes, has been heard. Jumping forward is not listening. Every song played in the app from now on counts in Navidrome and goes on to ListenBrainz, test plays too.
+
+**Not built yet:** shuffle; moving songs up and down in the queue; keys on the keyboard for play and pause; the Mac's own media keys. The queue is forgotten when the app closes.
 
 **Known to be a placeholder:** the icon in the Dock (a plain square).

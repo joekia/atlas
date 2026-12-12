@@ -105,6 +105,14 @@ details.frame > summary { cursor: pointer; }
 .bar .about { gap: 2px; }
 .bar .about > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar .about > :empty { display: none; }
+/* The song's title, artist and album in the bar are pressed to go to them. They look like the text they are. */
+.bar-link { font: inherit; color: inherit; background: none; border: 0; border-radius: var(--radius-0); padding: 0; margin: 0; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-link:enabled { cursor: pointer; }
+.bar-link:enabled:hover { text-decoration: underline; }
+.bar-link:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.bar-link.title { font-size: 18px; line-height: 24px; font-weight: 500; }
+.bar-by { display: flex; gap: var(--space-1); min-width: 0; }
+.bar-by .bar-link { color: var(--ink-muted); }
 .bar-middle { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .bar-middle > .line { justify-content: center; }
 .bar-time { flex-wrap: nowrap; }

@@ -10,6 +10,9 @@ pub mod account;
 #[cfg(feature = "navidrome")]
 pub mod browse;
 pub mod decode;
+/// Telling Navidrome what is playing and what was listened to. Needs the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod listens;
 /// What the app's pages ask for by address: covers and sound. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod media;

@@ -185,6 +185,8 @@ function took(answer) {
   if (answer.then === "play" && current()) {
     playSong(current());
   } else if (answer.then === "stop") {
+    clearTimeout(waiting);
+    pending = false;
     player.pause();
     if (!current()) {
       emptyPlayer();
@@ -250,11 +252,21 @@ function drawQueue() {
 // The player bar: what the current song is, and which keys can be pressed.
 function drawBar() {
   const song = current();
+  // The song's title, artist and album can be pressed, to go to them in the library. The title goes to the
+  // album the song is on.
   byId("title").textContent = song ? song.title || "No title" : "Nothing is playing";
-  byId("artist").textContent = song ? [song.artist, song.album].filter(Boolean).join(" · ") : "";
+  byId("title").disabled = !(song && song.album_id);
+  byId("bar-artist").textContent = song ? song.artist || "" : "";
+  byId("bar-artist").disabled = !(song && song.artist_id);
+  byId("bar-artist").hidden = !(song && song.artist);
+  byId("bar-album").textContent = song ? song.album || "" : "";
+  byId("bar-album").disabled = !(song && song.album_id);
+  byId("bar-album").hidden = !(song && song.album);
+  byId("bar-dot").hidden = !(song && song.artist && song.album);
   byId("readout").textContent = song ? song.readout || "" : "";
   byId("play").disabled = queue.songs.length === 0;
-  byId("play").textContent = player.paused || player.ended || !loaded ? "Play" : "Pause";
+  const going = pending || (Boolean(loaded) && !player.paused && !player.ended);
+  byId("play").textContent = going ? "Pause" : "Play";
   byId("previous").disabled = !song;
   byId("next").disabled = queue.songs.length === 0;
   byId("repeat").textContent = `Repeat ${queue.repeat}`;
@@ -285,6 +297,9 @@ function drawTime() {
 
 // Takes the song out of the player and its cover off the bar.
 function emptyPlayer() {
+  clearTimeout(waiting);
+  pending = false;
+  play = 0;
   loaded = "";
   coverPath = "";
   cover.removeAttribute("src");
@@ -295,8 +310,39 @@ function emptyPlayer() {
   drawTime();
 }
 
-// Plays a song from its start: its cover on the bar, its sound in the player.
+// How long, in thousandths of a second, a change of song waits for another one to follow it.
+const SETTLE = 300;
+// The wait for a song that is to be put in the player, and whether one is waiting.
+let waiting = 0;
+let pending = false;
+// When a song was last asked to play.
+let lastAsked = -Infinity;
+
+// Plays a song from its start. A song asked for by itself starts at once. When songs follow each other
+// quickly, as when Next is pressed again and again, the sound stops and only the song landed on is put in
+// the player, a moment after the last press. Each song put in the player is asked of Navidrome, so the ones
+// passed over would otherwise fill the line and hold up the one that is wanted.
 function playSong(song) {
+  clearTimeout(waiting);
+  const now = performance.now();
+  const quick = now - lastAsked < SETTLE;
+  lastAsked = now;
+  if (!quick) {
+    pending = false;
+    loadSong(song);
+    return;
+  }
+  pending = true;
+  player.pause();
+  waiting = setTimeout(() => {
+    pending = false;
+    loadSong(song);
+    drawBar();
+  }, SETTLE);
+}
+
+// Puts a song in the player and starts it: its cover on the bar, its sound in the player.
+function loadSong(song) {
   started = performance.now();
   saidAt = -100;
   stuckAt = -1;
@@ -327,6 +373,77 @@ function playSong(song) {
   }
   drawTime();
   startPlaying();
+  startListen(song);
+}
+
+// ---- What Navidrome is told
+//
+// When a song starts, Navidrome is told it is playing. As it plays, the page counts the seconds that were
+// really heard (not the place in the song: a jump forward is not listening) and tells the Rust side every
+// ten of them. The Rust side decides when that is a listen, and tells Navidrome once.
+
+// This play's number, from the Rust side. 0 until it has answered.
+let play = 0;
+// Counts the plays started here, so an answer that comes late, for a play left behind, is dropped.
+let plays = 0;
+// The seconds heard of this play, where the song was at the last look, and `heard` when the Rust side was
+// last told.
+let heard = 0;
+let heardFrom = 0;
+let heardTold = 0;
+// True once this play has counted as a listen.
+let counted = false;
+
+async function startListen(song) {
+  play = 0;
+  heard = 0;
+  heardFrom = 0;
+  heardTold = 0;
+  counted = false;
+  plays += 1;
+  const mine = plays;
+  try {
+    const answer = await tauri.core.invoke("playing", { id: song.id });
+    if (mine !== plays) {
+      return;
+    }
+    play = answer.play;
+    note(answer.failed ? `listen: Navidrome could not be told this is playing. ${answer.failed}` : "listen: Navidrome was told this is playing");
+  } catch (why) {
+    note(`listen: Navidrome could not be told this is playing. ${why}`);
+  }
+}
+
+// Tells the Rust side how much of this play has been heard. It answers true the one time that makes it a
+// listen.
+async function tellHeard() {
+  heardTold = heard;
+  if (counted || !play) {
+    return;
+  }
+  const mine = play;
+  const length = songLength();
+  try {
+    const now = await tauri.core.invoke("heard", { play: mine, seconds: heard, length: length > 0 ? length : null });
+    if (now && mine === play) {
+      counted = true;
+      note("listen: counted. Navidrome was told this song was listened to");
+    }
+  } catch (why) {
+    note(`listen: Navidrome could not be told of this listen. It is tried again. ${why}`);
+  }
+}
+
+// Called as the song moves. A step of more than two seconds is a jump, not listening.
+function countHeard() {
+  const step = player.currentTime - heardFrom;
+  heardFrom = player.currentTime;
+  if (!player.paused && !player.seeking && step > 0 && step < 2) {
+    heard += step;
+  }
+  if (heard - heardTold >= 10) {
+    tellHeard();
+  }
 }
 
 // Asks the player to start.
@@ -364,7 +481,12 @@ function pressPlay() {
     }
     return;
   }
-  if (loaded !== song.id || player.error) {
+  if (pending) {
+    // A song was about to start. The press holds it back.
+    clearTimeout(waiting);
+    pending = false;
+    drawBar();
+  } else if (loaded !== song.id || player.error) {
     loaded = "";
     playSong(song);
   } else if (player.paused || player.ended) {
@@ -421,7 +543,13 @@ player.addEventListener("seeked", () => note(`sound: jumped to ${clock(player.cu
 // A song that plays to its end: the Rust side says what comes next.
 player.addEventListener("ended", () => {
   note("sound: played to its end");
+  // The last word on what was heard goes first: the next song is a new play.
+  tellHeard();
   change(tauri.core.invoke("queue_ended"));
+});
+player.addEventListener("timeupdate", countHeard);
+player.addEventListener("seeked", () => {
+  heardFrom = player.currentTime;
 });
 for (const happening of ["play", "playing", "pause", "ended", "emptied"]) {
   player.addEventListener(happening, drawBar);
@@ -476,6 +604,21 @@ byId("next").addEventListener("click", () => change(tauri.core.invoke("queue_nex
 // Previous starts the same song again once it is a few seconds in. The Rust side decides, from the time.
 byId("previous").addEventListener("click", () => change(tauri.core.invoke("queue_previous", { played: player.currentTime || 0 })));
 byId("repeat").addEventListener("click", pressRepeat);
+// The song's title and album go to its album in the library, the artist to the artist.
+function toAlbum() {
+  const song = current();
+  if (song && song.album_id) {
+    goTo({ kind: "album", id: song.album_id });
+  }
+}
+byId("title").addEventListener("click", toAlbum);
+byId("bar-album").addEventListener("click", toAlbum);
+byId("bar-artist").addEventListener("click", () => {
+  const song = current();
+  if (song && song.artist_id) {
+    goTo({ kind: "artist", id: song.artist_id });
+  }
+});
 byId("queue-clear").addEventListener("click", () => change(tauri.core.invoke("queue_clear")));
 // While the slider is held it shows where it would go. Let go, the song jumps there.
 seek.addEventListener("input", () => {

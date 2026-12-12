@@ -354,6 +354,20 @@ impl Server {
         Ok((album, list(found, "song").iter().filter_map(|song| a_song(song, None)).collect()))
     }
 
+    /// Tells Navidrome that a song is playing now. Nothing is counted: Navidrome shows it as playing, and
+    /// passes that on to ListenBrainz when the user has that set up.
+    pub fn now_playing(&self, id: &str) -> Result<(), SubsonicError> {
+        self.call_json("scrobble", &[("id", id), ("submission", "false")]).map(|_| ())
+    }
+
+    /// Tells Navidrome that a song was listened to, starting at `since_ms` (milliseconds since 1970).
+    /// Navidrome counts one play each time this is called, and passes the listen on to ListenBrainz when the
+    /// user has that set up. It does not look for the same listen sent twice: call it once for each.
+    pub fn listened(&self, id: &str, since_ms: u64) -> Result<(), SubsonicError> {
+        let since = since_ms.to_string();
+        self.call_json("scrobble", &[("id", id), ("submission", "true"), ("time", &since)]).map(|_| ())
+    }
+
     /// Starts streaming a song's file as it is on the server: `format=raw` asks for no transcoding.
     pub fn stream(&self, id: &str) -> Result<Stream, SubsonicError> {
         let mut response = self.call("stream", &[("id", id), ("format", "raw")], None)?;

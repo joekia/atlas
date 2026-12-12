@@ -320,6 +320,14 @@ async function go(place, keep = true) {
   }
 }
 
+// Called by the player bar. Goes to an artist or an album, unless that is what is on show already.
+function goTo(place) {
+  if (here && here.kind === place.kind && here.id === place.id) {
+    return;
+  }
+  go(place);
+}
+
 // Puts back what was on show before, as it was drawn and where it was scrolled to.
 function back() {
   const was = trail.pop();

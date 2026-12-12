@@ -6,14 +6,15 @@
 //! - **Commands**, for signing in: `about`, `session`, `sign_in`, `sign_out`. And for the library: `artists`,
 //!   `artist`, `albums`, `album`, `search`, `song`. For the queue: `queue` and the `queue_…` commands, each of
 //!   which answers with the queue and what the player should do next. And `look`, which says why a cover or
-//!   a song did not load.
+//!   a song did not load. For what Navidrome is told: `playing` when a song starts, and `heard` as it plays,
+//!   which counts it as a listen once enough of it has been heard.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
 //! What is decided here is little. Who is signed in and how that is kept is in the engine
 //! (`audio_probe::account`), what a page is told about the library (`audio_probe::browse`), and what a
 //! `media:` address is answered with (`audio_probe::media`). What plays after what is there too
-//! (`audio_probe::queue`). All of it is tested there. This file passes things along, and holds the one part that can't be tested off a Mac
+//! (`audio_probe::queue`), and when a song counts as a listen (`audio_probe::listens`). All of it is tested there. This file passes things along, and holds the one part that can't be tested off a Mac
 //! or a Windows machine: the system's keychain.
 
 // On Windows, a release build opens no console window behind the app.
@@ -24,6 +25,7 @@ use std::sync::{Arc, Mutex};
 
 use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
 use audio_probe::browse::{self, Json};
+use audio_probe::listens::Listens;
 use audio_probe::media;
 use audio_probe::queue::{Queue, Then};
 use audio_probe::subsonic::Server;
@@ -201,7 +203,7 @@ async fn sign_in(
 
 /// Signs out: the password is taken out of the keychain. The address and user name stay, for next time.
 #[tauri::command]
-async fn sign_out(app: tauri::AppHandle, session: tauri::State<'_, Session>, lined: tauri::State<'_, Lined>) -> Result<(), String> {
+async fn sign_out(app: tauri::AppHandle, session: tauri::State<'_, Session>, lined: tauri::State<'_, Lined>, listens: tauri::State<'_, Arc<Listens>>) -> Result<(), String> {
     if session.now().is_some_and(|signed| signed.from_shell) {
         return Err("This sign-in comes from ND_URL, ND_USER and ND_PASS in the Terminal window the app was started from. \
                     To sign out, close the app and start it from a window that does not have them."
@@ -214,6 +216,7 @@ async fn sign_out(app: tauri::AppHandle, session: tauri::State<'_, Session>, lin
             session.set(None);
             // The songs lined up belong to whoever was signed in.
             lined.change(|queue| Ok(queue.clear()))?;
+            listens.forget();
             Ok(())
         }
         Ok(Err(why)) => Err(why),
@@ -327,6 +330,40 @@ fn queue_repeat(lined: tauri::State<'_, Lined>, mode: String) -> Result<Json, St
     lined.change(|queue| queue.repeat(&mode))
 }
 
+/// What `playing` answers: this play's number, to name it by in `heard`, and why Navidrome could not be told,
+/// when it could not.
+#[derive(Serialize)]
+struct Play {
+    play: u64,
+    failed: Option<String>,
+}
+
+/// A song started playing. Navidrome is told it is playing now. Nothing is counted yet.
+#[tauri::command]
+async fn playing(session: tauri::State<'_, Session>, listens: tauri::State<'_, Arc<Listens>>, id: String) -> Result<Play, String> {
+    let server = session.server()?;
+    let listens = listens.inner().clone();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "This computer's clock is set before 1970.".to_string())?;
+    let now_ms = u64::try_from(now.as_millis()).map_err(|_| "This computer's clock is set too far ahead.".to_string())?;
+    let told = tauri::async_runtime::spawn_blocking(move || listens.started(&server, &id, now_ms)).await;
+    match told {
+        Ok((play, said)) => Ok(Play { play, failed: said.err() }),
+        Err(_) => Err("Telling Navidrome stopped part way.".to_string()),
+    }
+}
+
+/// So many seconds of a play have been heard, of a song `length` seconds long (nothing when not known). True
+/// the one time this makes it count as a listen and Navidrome has been told.
+#[tauri::command]
+async fn heard(session: tauri::State<'_, Session>, listens: tauri::State<'_, Arc<Listens>>, play: u64, seconds: f64, length: Option<f64>) -> Result<bool, String> {
+    let server = session.server()?;
+    let listens = listens.inner().clone();
+    match tauri::async_runtime::spawn_blocking(move || listens.heard(&server, play, seconds, length.unwrap_or(f64::NAN))).await {
+        Ok(counted) => counted,
+        Err(_) => Err("Telling Navidrome stopped part way.".to_string()),
+    }
+}
+
 /// Says what this side answers for a `media:` address, in a line: "200, image/jpeg, 34,112 bytes, a JPEG
 /// picture", or the status and the reason it was refused. A page can't see why a picture did not load. With
 /// this it can ask, and put the answer in its record.
@@ -354,6 +391,7 @@ fn main() {
     let app = tauri::Builder::default()
         .manage(Session::default())
         .manage(Lined::default())
+        .manage(Arc::new(Listens::new()))
         .manage(Arc::new(Tries::default()))
         // While the app is being built, each thing asked of Navidrome for a picture or a player is written
         // to the Terminal window the app was started from: what, how long it took, what else was going on.
@@ -379,7 +417,9 @@ fn main() {
             queue_ended,
             queue_remove,
             queue_clear,
-            queue_repeat
+            queue_repeat,
+            playing,
+            heard
         ])
         // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`
         // (on Windows, `http://media.localhost/...`). Each is answered on a thread of its own, since the

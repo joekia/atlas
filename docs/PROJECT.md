@@ -590,7 +590,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 
 - **Navidrome sees the app as `audio-probe`,** the audio test's name. The app gets its own name in Navidrome's Players list when the app's name is settled (step 3).
 - **Nothing is kept.** Every part is fetched from Navidrome when asked for, and a cover is kept only as long as the web view keeps it (the answer allows an hour).
-- **No play is reported or counted.** `reportPlayback` and scrobbling come with the player (step 6).
+- **No play is reported or counted.** `reportPlayback` and scrobbling come with the player (step 6). Since Dec 12 plays are reported: "Reporting plays", below.
 - **Any page in the app can ask for any cover or song.** The app shows only its own pages.
 
 **Sign-in (step 3).**
@@ -651,7 +651,21 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 - **The page** (`app/ui/app.js`) shows the queue in the left column and plays the current song in a hidden player. The player bar is the app's own: cover, title, keys, a slider for the place in the song, volume. It floats, rounded and shadowed, as the design system says the player does. The Mac's stock player controls are gone. The record of what happened is kept, folded shut.
 - **In the library,** pressing a song on an album lines the whole album up and starts there. A song found by a search plays alone. Each song's row has `+ NEXT` and `+ QUEUE`, and an album has `[ PLAY ]`, `[ PLAY NEXT ]` and `[ ADD TO QUEUE ]`.
 - **Not built:** shuffle, moving songs within the queue, keyboard and media keys, keeping the queue when the app closes, and queue sync through Navidrome.
-- **Plays are still not reported to Navidrome.** That was planned for this step. It is held back as a step of its own, because every song played while testing would then count as a listen in Navidrome and go on to ListenBrainz. Joey decides when it goes on.
+- **Plays are reported to Navidrome since Dec 12.** It was held back at first, because every song played while testing then counts as a listen. Joey was asked and said yes. How it works is under "Reporting plays" below.
+- **Quick presses, Dec 12.** Joey ran the first version: "Spamming buttons breaks and causes freezing". Which buttons and what broke is not known. Each change of song put the song in the player, and each one put there was asked of Navidrome, also the ones passed over at once: many quick presses were many songs fetched at the same time. Now a song asked for by itself starts at once, and when another follows within 0.3 s the sound stops and only the song landed on is put in the player, 0.3 s after the last press (`playSong` in `app/ui/app.js`). Not yet run on the Mac. If it still freezes, the next thing to look at is what the Rust side does with a song request the web view has given up on.
+- **The bar's song, artist and album go to them** (Joey asked, Dec 12). The title and the album go to the album in the library, the artist to the artist. They use the ids Navidrome gives with each song.
+
+**Reporting plays (Dec 12).**
+
+- **Two calls, both Navidrome's `scrobble`.** When a song is put in the player: `submission=false`, which Navidrome shows as "playing now". Once enough has been heard: `submission=true` with the time the song started, which counts one play in Navidrome and goes on to ListenBrainz.
+- **Enough is half the song or four minutes, whichever comes first.** When the length is not known, four minutes. The page counts the seconds really heard: a jump forward is not listening.
+- **Once for each play, kept by the Rust side** (`engine/src/listens.rs`). Each start of a song is a play with a number. The page says every ten seconds heard, and at the song's end, how much of that play was heard. The first time that is enough, Navidrome is told. What is said about a play that is over counts for nothing. A listen Navidrome could not be told of is tried again at the next word, while the song is still the current play.
+- **Read from Navidrome 0.65.0's source on Dec 12** (`server/subsonic/media_annotation.go`, `core/scrobbler/play_tracker.go`, `utils/req/req.go`): "playing now" counts nothing. Each `submission=true` counts one play, with no check for the same listen sent twice. The time is in milliseconds since 1970. This settles "Counting plays (to check)" in section 7 for the `scrobble` call.
+- **`reportPlayback` is not sent.** In 0.65.0 it counts a play by itself when it is told a song stopped past half or four minutes. Sent together with the calls above, every song would count twice. When the app sends it later, so that Atlas's Lyrics page can follow the song, it must go with `ignoreScrobble=true`, or the `scrobble` call must go.
+- **A play is lost** when Navidrome can't be reached from the moment a song has been heard enough until it ends, and when the app is closed before that moment. Nothing is kept to send later.
+- **There is no switch to turn reporting off.** Test plays count.
+- **The app's commands** are `playing` and `heard`. Signing out forgets the play.
+- **Not known until it runs on the Mac:** that the play count goes up by one, and that the listen reaches ListenBrainz and Atlas's History.
 - **A song that fails does not skip to the next.** The bar says why in red. A run of failures would otherwise race through the queue.
 - **Not known until it runs on the Mac:** whether the next song starts by itself when one ends (the web view may want a press), how the bar looks, and how the sliders feel.
 
@@ -662,7 +676,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 3. **Sign in to Navidrome, with the password in the keychain. Done Dec 11.** It ran on Joey's Mac. He found that a right password after many wrong ones was refused (Navidrome's own block, see "Sign-in" above). After the fix, his words: "everything works". He did not paste the record, so two things are still not known in his words: whether the cover of step 2 now loads, and which version his Navidrome is. The album grid of step 4 shows the first at a glance.
 4. **Browse: artists, albums, an album's songs.** Written Dec 11. **Ran on the Mac the same day: it works, and on a slow line it was laggy.** Changed so that sound goes first. Run again: a song started at once, then stopped to wait 24 s in. Run a third time on Dec 12, with the Scarlett Solo as the output: "everything works fine". The stop in the second run is not explained. Which of the eight things in `docs/MAC-APP.md`, step 4, he tried is not known in his words.
 5. **Search. Done Dec 12.** Tested on the NAS against the pretend Navidrome. Ran on Joey's Mac the same day: "all 4 requests come back clean".
-6. **The queue and the player bar, with sound through the web view.** Written Dec 12. The queue's rules are tested on the NAS. Not yet run on the Mac: `docs/MAC-APP.md`, step 6. Reporting plays to Navidrome is held back for Joey's word.
+6. **The queue and the player bar, with sound through the web view.** Written Dec 12. The queue's rules are tested on the NAS. Joey ran the first version: "Spamming buttons breaks and causes freezing". Changed since: quick presses load only the song landed on, plays are reported to Navidrome, and the bar's song, artist and album go to them. Not yet run again: `docs/MAC-APP.md`, step 6.
 7. The plain look, tidied. Then write what worked into `docs/PLAN.md`.
 
 ---
@@ -718,7 +732,7 @@ These are the standard method names. Each is to be confirmed against the real se
 
 That is the whole contract with Atlas's Lyrics page: if the desktop app sends `reportPlayback` on start, pause, resume, seek and stop, the page follows it exactly, with nothing new built in Atlas.
 
-**Counting plays (to check).** Atlas's Stats and History come from ListenBrainz, which Navidrome feeds, and from Navidrome's own play counts. Whether Navidrome 0.65 counts a play and passes it to ListenBrainz from `reportPlayback` alone, or still needs the older `scrobble` call, has not been checked. Wrong one way, nothing played in the new app reaches Stats. Wrong the other way, every song counts twice. Also: a play that is counted during development is a real listen, public on ListenBrainz and shown in Atlas's History. `ignoreScrobble` is there for test plays.
+**Counting plays (checked Dec 12 for `scrobble`, see "Reporting plays" in section 6).** Atlas's Stats and History come from ListenBrainz, which Navidrome feeds, and from Navidrome's own play counts. In Navidrome 0.65.0 the older `scrobble` call counts a play each time it is sent with `submission=true`, and `reportPlayback` counts one by itself when a song is reported stopped past half or four minutes. The app sends `scrobble` only. Sending both would count every song twice. A play that is counted during development is a real listen, public on ListenBrainz and shown in Atlas's History. `ignoreScrobble` is there for `reportPlayback`.
 
 **Things in Navidrome the client should not lean on too hard:**
 
@@ -980,7 +994,7 @@ Each of these was seen happen, on a library file or on a file made to show it. E
 
 ### How the engine code was checked
 
-- **320 tests**, run on the NAS in the container. 199 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
+- **327 tests**, run on the NAS in the container. 199 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
 - **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails.
   - 161 before the sixth review: 100 in the decoding and `verify` code, 61 in the playing code and the new commands. 11 were not caught at first, and each got a new test. 158 were caught then. Of the other 3, 2 are in a backup guard that no test file can reach (below). The last one switches the Navidrome client off by default in `Cargo.toml`: no test can see that from inside, and `ping` would show it at once.
   - 30 more after the sixth review, on the lines its fixes changed and on the breakages its test reviewer had found the tests let through. 28 were caught at once. The other 2 each got a test, and all 30 are caught now.
@@ -995,6 +1009,7 @@ Each of these was seen happen, on a library file or on a file made to show it. E
   - 20 more on the turns for covers, the kept covers and a song's small first answer. 17 were caught at once. Three got through and are caught since tests were added: the next in line was not told there was room, a cover bigger than all the room pushed the others out, and sound waited behind covers.
   - 27 more on search (section 6). All 27 are caught.
   - 50 more on the queue (section 6). 49 were caught at once. The fiftieth was a slip in the breakage itself: it changed nothing. Made again so that it does break the code, it is caught.
+  - 26 more on reporting plays (section 6). 24 were caught at once. One did not build, and is caught since it was made again. The last showed a check that did nothing (whether a song's length is endless: the four-minute cap already covers that), so the check was taken out.
 - **A fault in the breakage test itself, found and fixed Dec 11.** The tool that runs the breakages did not always rebuild a file after putting it back. So a breakage in `main.rs` could be tested on top of the breakage before it, and count as caught when it was not. Every breakage is now built from scratch, and all of them were run again that way. Two of the 100 that this file listed as caught were not: a matching checksum was taken as proof when a block was out of place, and the "end of the file is damaged" note could show for a file with more frames than it says. Both are in what `verify` decides, and both have a test now. An earlier line here said 57 breakages on the first code were all caught. That count came from the same tool, and that code has since changed, so it can't be run again and is not repeated.
 - **Five reviews** by separate reviewers who had not seen the code before. The first four: secrets and the Navidrome calls; the tool's words and the NAS tooling; exactness of the decode; the tests themselves. 42 findings. The fifth, on the code after those fixes: the end-of-audio code, what `verify` says, and this file. Each of its three reviewers was followed by a second one whose job was to disprove the findings. 28 findings.
 - **What the fifth review found.** The worst: the end of the audio was taken to be the last place where the last block's check came out right. With a damaged last block and other bytes after it, some place often fits by chance. The block was then cut to fit and its wrong samples passed as good. No library file was in that state. That is why a block is now read to its true end, and trusted only when its check is right at exactly that byte. The same reading fixed three more: bytes riding along on a block were counted as audio; a tag in front of a file switched the guards off; a cut-off copy of the last block after the audio turned a good file into a damaged one.

@@ -21,7 +21,9 @@ In order.
    - **Step 5, search:** written Dec 12. Artists, albums and songs from Navidrome's `search3`, as you type. Tested on the NAS. Ran on the Mac, Dec 12: "all 4 requests come back clean". A key to refresh what is on show (`Ctrl+R` or `Command+R`) was added after, and has not run on the Mac yet.
    - **For later, low priority (Joey, Dec 12):** smaller covers on a slow line. On the feature sheet in `docs/PLAN.md`.
    - **Step 6, the queue and the player bar:** written Dec 12. The queue is kept and decided by the Rust side and tested on the NAS. The page shows it and has its own player bar. Not yet run on the Mac: `docs/MAC-APP.md`, step 6.
-   - **To decide (Joey):** when plays start being reported to Navidrome. From then on every song played in the app counts as a listen, and goes on to ListenBrainz.
+   - **Reporting plays, Dec 12 (Joey said yes):** a song that starts is told to Navidrome as playing, and counts as a listen once half of it or four minutes have been heard. From now on songs played in the app count in Navidrome and go on to ListenBrainz. Not yet run on the Mac: `docs/MAC-APP.md`, step 6.
+   - **Step 6 on the Mac, Dec 12:** Joey: "Spamming buttons breaks and causes freezing". Which buttons is not known. The likely cause is fixed: every song skipped over was still asked of Navidrome. Waiting for the next run.
+   - **Added Dec 12 (Joey asked):** the song, artist and album in the player bar go to them in the library.
    - **Asked for Dec 12, on the feature sheet in `docs/PLAN.md`:** smart mixing with AudioMuse, autoplay, AirPlay and hand-over between devices.
    - **Next:** step 7, the plain look tidied, and what worked written into `docs/PLAN.md`.
 4. **Phase 2: the engine in the app.** Rust engine replaces web playback; bit-perfect, gapless, the FormatReadout. Release types (EP, album, mixtape, single) on artist pages.
