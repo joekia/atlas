@@ -13,6 +13,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use md5::{Digest, Md5};
 use symphonia::core::io::{MediaSource, ReadOnlySource};
@@ -73,6 +74,13 @@ impl Tally {
             audio_start: inner.start.found(),
         }
     }
+
+    /// How long the slowest single read from the source took, and how long all of them took together.
+    /// A file on a network share, or a stream, can keep a reader waiting: this is how to tell.
+    pub fn read_times(&self) -> (Duration, Duration) {
+        let inner = lock(&self.0);
+        (inner.slowest_read, inner.read_time)
+    }
 }
 
 struct Inner {
@@ -92,13 +100,22 @@ struct Inner {
     zeros_at_end: u64,
     start: StartOfAudio,
     scratch: Vec<u8>,
+    /// How long the slowest read from `reader` took.
+    slowest_read: Duration,
+    /// How long all the reads from `reader` took together.
+    read_time: Duration,
 }
 
 impl Inner {
     /// Reads from the source until there is something to hand on, or the source has ended or failed.
     fn fill(&mut self) {
         while !self.at_end && !self.failed && self.pending.len() <= HELD {
-            let n = match self.reader.read(&mut self.scratch) {
+            let asked = Instant::now();
+            let read = self.reader.read(&mut self.scratch);
+            let took = asked.elapsed();
+            self.slowest_read = self.slowest_read.max(took);
+            self.read_time += took;
+            let n = match read {
                 Ok(n) => n,
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
                 Err(err) => {
@@ -182,6 +199,8 @@ pub fn counted(reader: Box<dyn Read + Send>) -> (Box<dyn MediaSource>, Tally) {
         zeros_at_end: 0,
         start: StartOfAudio::default(),
         scratch: vec![0; 64 * 1024],
+        slowest_read: Duration::ZERO,
+        read_time: Duration::ZERO,
     }));
     (Box::new(ReadOnlySource::new(Counted(inner.clone()))), Tally(inner))
 }
@@ -267,6 +286,33 @@ mod tests {
                 (state >> 24) as u8
             })
             .collect()
+    }
+
+    /// A reader that keeps its caller waiting once, as a network share can.
+    struct Lags {
+        inner: Cursor<Vec<u8>>,
+        lag: Option<Duration>,
+    }
+
+    impl Read for Lags {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if let Some(lag) = self.lag.take() {
+                std::thread::sleep(lag);
+            }
+            self.inner.read(buf)
+        }
+    }
+
+    #[test]
+    fn how_long_a_source_keeps_its_reader_waiting_is_kept() {
+        let lag = Duration::from_millis(40);
+        let (mut source, tally) = counted(Box::new(Lags { inner: Cursor::new(noise(300_000, 7)), lag: Some(lag) }));
+        assert_eq!(tally.read_times(), (Duration::ZERO, Duration::ZERO), "nothing has been read yet");
+        let (got, failed) = read_all(&mut source);
+        assert!(!failed && got.len() == 300_000);
+        let (slowest, all) = tally.read_times();
+        assert!(slowest >= lag, "the slowest read is the one that was kept waiting: {slowest:?}");
+        assert!(all >= slowest, "{all:?} for all of them, {slowest:?} for one");
     }
 
     /// A reader that says "interrupted" every other time it is asked. Asking again is all it needs.

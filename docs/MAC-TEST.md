@@ -216,14 +216,15 @@ Name the device, with part of the name that `devices` printed. Without `--device
 ./target/release/audio-probe play --device "AirPods" "/Volumes/Music/library/Architecture in Tokyo/(2013) Summer Paradise/01 INTRO.flac" "/Volumes/Music/library/Architecture in Tokyo/(2013) Summer Paradise/02 OCEAN BREEZE.flac"
 ```
 
-Both are 16-bit, 48 kHz: 26 seconds, then 2 minutes. What it should print, with the AirPods' own name:
+Both are 16-bit, 48 kHz: 26 seconds, then 2 minutes. What it should print, with the AirPods' own name and its own number in the last line:
 
 ```
 /Volumes/Music/library/Architecture in Tokyo/(2013) Summer Paradise/01 INTRO.flac
-  FLAC 16/48 -> AirPods Max 48000 Hz, bit-perfect
+  FLAC 16/48 -> Joey’s AirPods Max 48000 Hz, bit-perfect
 /Volumes/Music/library/Architecture in Tokyo/(2013) Summer Paradise/02 OCEAN BREEZE.flac
-  FLAC 16/48 -> AirPods Max 48000 Hz, bit-perfect
+  FLAC 16/48 -> Joey’s AirPods Max 48000 Hz, bit-perfect
 The device was never left waiting for samples: no gaps.
+Note: the device was answered within 0.08 ms each time it asked for music.
 ```
 
 The second song's lines appear about two seconds before you hear it: that much sound is queued ahead.
@@ -258,6 +259,7 @@ What it should print, with the Scarlett's own name:
 /Volumes/Music/library/PATH/TO/A-24-96.flac
   FLAC 24/96 -> Scarlett Solo USB 96000 Hz, bit-perfect
 The device was never left waiting for samples: no gaps.
+Note: the device was answered within 0.08 ms each time it asked for music.
 ```
 
 If the Scarlett is not found, the tool says so and plays to the Mac's default output. To choose a device yourself, name it with part of its name: `--device "Scarlett"`, right after `play`.
@@ -275,6 +277,35 @@ When the tool ends, the Scarlett stays at the last song's rate. Other apps keep 
 - If the last line says the device fell behind, or was left waiting: did you hear it?
 
 The tool ends with status 0 only when every song played whole, bit-perfect and with no gap. Any `Problem:` line, or a `NOT bit-perfect`, makes it 1.
+
+## If you hear a cut or a click
+
+Paste the whole output, and say when you heard it: at the very start, where one song meets the next, in the middle, or at the very end. The last lines of a run say what the tool itself saw:
+
+- **`the device was left waiting for samples`**, with a line for each time, such as `0:47 into song 2: 1.30 s of silence`. The tool did not have the samples ready. Look for a `Note:` under that song about its bytes being slow to arrive: that is the network share, or the stream.
+- **`the device said ... that it fell behind`.** The Mac's own report that the device was not served in time.
+- **`the device stopped asking for samples`**, and for how long. The device was paused or held up. Taking the headphones half off may do this.
+- **`Note: the device was answered within ... ms`.** Always there. It is the longest this tool kept the device waiting for music. A device asks every 10 ms or so, so a number near that or above it is the tool's own fault.
+
+If none of those lines is there and you still heard something, say so: that is worth knowing too.
+
+**To tell the share from the player,** play the same songs from the Mac's own disk. Copy them once:
+
+```bash
+mkdir -p ~/Code/probe-test && cp "/Volumes/Music/library/flipturn/(2025) Live from Orlando/01 Intro - Live from Orlando.flac" "/Volumes/Music/library/flipturn/(2025) Live from Orlando/02 Juno - Live from Orlando.flac" ~/Code/probe-test/
+```
+
+```bash
+./target/release/audio-probe play --device "AirPods" "$HOME/Code/probe-test/01 Intro - Live from Orlando.flac" "$HOME/Code/probe-test/02 Juno - Live from Orlando.flac"
+```
+
+Then the same two from the share, as in step 9. Keep the headphones on for both, and leave the Terminal window in front.
+
+**Which build is this?** This prints the last change the Mac's copy has. Paste it with the output:
+
+```bash
+git -C ~/Code/atlas_desktop_client log --oneline -1
+```
 
 ## 8. Other sound while it plays
 

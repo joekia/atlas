@@ -11,7 +11,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use symphonia::core::io::MediaSource;
 
@@ -261,6 +261,24 @@ const QUEUE_SECONDS: u32 = 2;
 const HEAD_START: u32 = 4;
 /// How long `push` and `finish` wait for a device that has stopped asking for samples.
 const STALLED: Duration = Duration::from_secs(10);
+/// A device asks for samples every few thousandths of a second. One that asks, and then not again for this
+/// long while music is going out, was paused or held up: the sound stopped for that time.
+const PAUSE: Duration = Duration::from_millis(500);
+/// The most gaps whose place and length a queue keeps. More are still counted.
+const GAPS_KEPT: usize = 32;
+/// The most gaps whose place and length are said at the end of a run.
+const GAPS_SAID: usize = 10;
+/// A single read of a song's bytes that takes this long is said: it is half of what the queue holds.
+const SLOW_READ: Duration = Duration::from_secs(1);
+
+/// One gap: silence the device was given between music and more music.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gap {
+    /// How many samples the device had been handed when the silence began.
+    pub at: u64,
+    /// How many samples of silence it was given before music came again.
+    pub silent: u64,
+}
 
 /// The queue between the decoder and the device.
 ///
@@ -291,12 +309,27 @@ struct FeedState {
     ending: bool,
     /// True once the end has been called and the device has taken the last sample.
     played_out: bool,
+    /// Samples queued so far, whether or not the device has taken them yet.
+    pushed: u64,
     /// Samples handed to the device.
     handed_over: u64,
     /// True while the last thing the device was given is silence that came after music.
     silent_after_music: bool,
+    /// While that is true: how many samples the device had been handed when the silence began, and how many
+    /// samples of silence it has been given since.
+    silent_from: u64,
+    silent: u64,
     /// Times the device was given silence between music and more music.
     gaps: u64,
+    /// Where the first of those gaps fell and how long each was.
+    marks: Vec<Gap>,
+    /// When the device last asked for samples, by the clock of whoever calls for it.
+    asked: Option<Instant>,
+    /// Times the device did not ask for `PAUSE` or longer while music was going out, and the longest of them.
+    pauses: u64,
+    longest_pause: Duration,
+    /// The longest the device was kept waiting for music it asked for: the wait for this lock, and the copy.
+    slowest_answer: Duration,
     /// Times the device said it fell behind while it was being given music.
     overloads: u64,
     /// Why playing can't go on, once the device has said so.
@@ -317,9 +350,18 @@ impl Feed {
                 flowing: false,
                 ending: false,
                 played_out: false,
+                pushed: 0,
                 handed_over: 0,
                 silent_after_music: false,
+                silent_from: 0,
+                silent: 0,
                 gaps: 0,
+                // Room for all of them now: the device's side must never have to ask the system for memory.
+                marks: Vec::with_capacity(GAPS_KEPT),
+                asked: None,
+                pauses: 0,
+                longest_pause: Duration::ZERO,
+                slowest_answer: Duration::ZERO,
                 overloads: 0,
                 failed: None,
             }),
@@ -354,6 +396,7 @@ impl Feed {
             }
             let (now, later) = samples.split_at(space.min(samples.len()));
             state.queue.extend(now);
+            state.pushed += now.len() as u64;
             samples = later;
         }
         Ok(())
@@ -384,26 +427,46 @@ impl Feed {
     ///
     /// There is one of these for each kind of number a device can take, and each brings its own conversion.
     /// So the code that talks to a real device, which no test can run, has no conversion to get wrong.
-    pub fn pull_f32(&self, out: &mut [f32]) -> usize {
-        self.pull(out, decode::to_f32)
+    ///
+    /// `now` is the time of the asking. The queue keeps it, to tell when a device stops asking for a while.
+    pub fn pull_f32(&self, out: &mut [f32], now: Instant) -> usize {
+        self.pull_at(out, Some(now), decode::to_f32)
     }
 
     /// The device's side, for a device that takes 32-bit whole numbers.
-    pub fn pull_i32(&self, out: &mut [i32]) -> usize {
-        self.pull(out, |sample| sample)
+    pub fn pull_i32(&self, out: &mut [i32], now: Instant) -> usize {
+        self.pull_at(out, Some(now), |sample| sample)
     }
 
     /// The device's side, for a device that takes 16-bit whole numbers.
-    pub fn pull_i16(&self, out: &mut [i16]) -> usize {
-        self.pull(out, to_i16)
+    pub fn pull_i16(&self, out: &mut [i16], now: Instant) -> usize {
+        self.pull_at(out, Some(now), to_i16)
+    }
+
+    /// As `pull_at`, with no clock: for the tests of the queue itself.
+    #[cfg(test)]
+    fn pull<T>(&self, out: &mut [T], convert: impl Fn(i32) -> T) -> usize {
+        self.pull_at(out, None, convert)
     }
 
     /// Fills `out` with the next samples, each turned into the device's kind of number by `convert`.
     ///
     /// The device is not fed until a head start is waiting (or the end is). If it is then left short, it waits
     /// for a head start again. If music does come again, the silence in between is one gap.
-    fn pull<T>(&self, out: &mut [T], convert: impl Fn(i32) -> T) -> usize {
+    fn pull_at<T>(&self, out: &mut [T], now: Option<Instant>, convert: impl Fn(i32) -> T) -> usize {
+        let began = Instant::now();
         let mut state = self.state();
+        // How long since the device last asked. `flowing` still says what the last asking was given: when
+        // that was music, more was due by now, and the wait was a stop in the sound.
+        if let Some(now) = now {
+            if let Some(last) = state.asked.replace(now) {
+                let pause = now.saturating_duration_since(last);
+                if state.flowing && !state.played_out && pause >= PAUSE {
+                    state.pauses += 1;
+                    state.longest_pause = state.longest_pause.max(pause);
+                }
+            }
+        }
         if !state.flowing && (state.queue.len() >= self.head_start || state.ending) && !state.queue.is_empty() {
             state.flowing = true;
         }
@@ -418,15 +481,30 @@ impl Feed {
             // Music again, after silence that followed music.
             state.gaps += 1;
             state.silent_after_music = false;
+            if state.marks.len() < GAPS_KEPT {
+                let gap = Gap { at: state.silent_from, silent: state.silent };
+                state.marks.push(gap);
+            }
         }
         state.handed_over += real as u64;
         if real < out.len() {
             // The device was left short, and got silence for the rest.
-            state.silent_after_music = state.handed_over > 0;
+            if state.handed_over > 0 {
+                if !state.silent_after_music {
+                    state.silent_after_music = true;
+                    state.silent_from = state.handed_over;
+                    state.silent = 0;
+                }
+                state.silent += (out.len() - real) as u64;
+            }
             state.flowing = false;
         }
         if state.ending && state.queue.is_empty() {
             state.played_out = true;
+        }
+        if real > 0 {
+            // By the real clock, whatever `now` was: this is about this code, not about the device.
+            state.slowest_answer = state.slowest_answer.max(began.elapsed());
         }
         drop(state);
         self.changed.notify_all();
@@ -454,9 +532,32 @@ impl Feed {
         self.state().gaps
     }
 
+    /// Where the gaps fell and how long each was, for the first of them. `gaps` counts them all.
+    pub fn gap_marks(&self) -> Vec<Gap> {
+        self.state().marks.clone()
+    }
+
     /// How many times the device said it fell behind while it was being given music.
     pub fn overloads(&self) -> u64 {
         self.state().overloads
+    }
+
+    /// How many times the device stopped asking for samples for half a second or more while music was going
+    /// out, and the longest of those stops.
+    pub fn pauses(&self) -> (u64, Duration) {
+        let state = self.state();
+        (state.pauses, state.longest_pause)
+    }
+
+    /// The longest the device was kept waiting for music it asked for. A device asks every hundredth of a
+    /// second or so, and has about that long to be answered: a slower answer can be heard as a click.
+    pub fn slowest_answer(&self) -> Duration {
+        self.state().slowest_answer
+    }
+
+    /// How many samples have been queued, whether or not the device has taken them yet.
+    pub fn pushed(&self) -> u64 {
+        self.state().pushed
     }
 
     /// How many samples have been handed to the device.
@@ -511,7 +612,16 @@ pub struct Player<'a> {
     output: &'a mut dyn Output,
     open: Option<Open>,
     gaps: u64,
+    /// Where each of the first gaps fell and how long it was, in words.
+    gap_notes: Vec<String>,
     overloads: u64,
+    pauses: u64,
+    longest_pause: Duration,
+    /// The longest the device was kept waiting for music it asked for, and whether to say it at the end.
+    slowest_answer: Duration,
+    timed: bool,
+    /// Songs given to `play`, whether or not they played: a song's number is its place in that order.
+    asked: u64,
     songs: u64,
     /// True once the device has broken a song off. Nothing is then said about gaps: the sound was not whole.
     broke_off: bool,
@@ -523,11 +633,20 @@ struct Open {
     feed: Arc<Feed>,
     /// The rate the device said it was running at, once opened.
     device_rate: Option<u32>,
+    /// The songs played through this opening: each one's number, and how many samples were queued before it.
+    songs: Vec<(u64, u64)>,
 }
 
 impl<'a> Player<'a> {
     pub fn new(output: &'a mut dyn Output) -> Player<'a> {
-        Player { output, open: None, gaps: 0, overloads: 0, songs: 0, broke_off: false }
+        Player { output, open: None, gaps: 0, gap_notes: Vec::new(), overloads: 0, pauses: 0, longest_pause: Duration::ZERO, slowest_answer: Duration::ZERO, timed: false, asked: 0, songs: 0, broke_off: false }
+    }
+
+    /// Makes the player say, at the end, the longest it kept the device waiting for music. That is a time by
+    /// the real clock, so it differs from run to run: for a real device, and left out where lines are compared.
+    pub fn timed(mut self) -> Player<'a> {
+        self.timed = true;
+        self
     }
 
     /// Decodes one song into the queue for the device, waiting whenever the queue is full. Lines for the user
@@ -536,6 +655,7 @@ impl<'a> Player<'a> {
     ///
     /// When this returns, the end of the song is still on its way to the device: `finish` waits for it.
     pub fn play(&mut self, song: Song, say: &mut dyn FnMut(&str)) -> bool {
+        self.asked += 1;
         let mut decoder = match Decoder::open(song.source, song.extension.as_deref()) {
             Ok(decoder) => decoder,
             Err(_) if song.tally.bytes().read_failed => return problem(say, "  ", song.if_cut_off),
@@ -571,15 +691,16 @@ impl<'a> Player<'a> {
             let Some(feed) = feed.as_ref() else { return false };
             spread(&block, &plan, &mut laid_out);
             if let Err(why) = feed.push(&laid_out) {
-                self.gaps += feed.gaps();
-                self.overloads += feed.overloads();
-                self.open = None;
+                if let Some(open) = self.open.take() {
+                    self.keep_count(&open);
+                }
                 self.broke_off = true;
                 self.output.stop();
                 return problem(say, "  ", &format!("{why}. Playing stopped"));
             }
         }
         let found = decoder.finish();
+        slow_reads(&song.tally, found.frames, format.sample_rate, say);
         if !song.tally.bytes().complete {
             return problem(say, "  ", song.if_cut_off);
         }
@@ -608,14 +729,16 @@ impl<'a> Player<'a> {
             good &= self.close(say, "  ", "the song before this one");
             let feed = Feed::new(plan.rate, plan.device_channels);
             match self.output.start(plan, feed.clone()) {
-                Ok(device_rate) => self.open = Some(Open { plan: *plan, feed, device_rate }),
+                Ok(device_rate) => self.open = Some(Open { plan: *plan, feed, device_rate, songs: Vec::new() }),
                 Err(why) => {
                     problem(say, "  ", &format!("{}: the device could not be opened: {why}. Not played", format.readout()));
                     return Err(());
                 }
             }
         }
-        let Some(open) = self.open.as_ref() else { return Err(()) };
+        let number = self.asked;
+        let Some(open) = self.open.as_mut() else { return Err(()) };
+        open.songs.push((number, open.feed.pushed()));
         let verdict = verdict(format, plan, open.device_rate, self.output.never_exact());
         say(&format!("  {}", readout(format, &self.output.name(), open.device_rate, &verdict)));
         self.songs += 1;
@@ -633,6 +756,14 @@ impl<'a> Player<'a> {
             1 => good = problem(say, "", "the device was left waiting for samples once. That is a gap in the sound"),
             gaps => good = problem(say, "", &format!("the device was left waiting for samples {gaps} times. Each is a gap in the sound")),
         }
+        // Where each one fell, for the first of them.
+        for note in self.gap_notes.iter().take(GAPS_SAID) {
+            say(&format!("  {note}."));
+        }
+        let said = self.gap_notes.len().min(GAPS_SAID) as u64;
+        if said > 0 && self.gaps > said {
+            say(&format!("  And {} more.", self.gaps - said));
+        }
         match self.overloads {
             0 => {}
             1 => good = problem(say, "", "the device said once that it fell behind while music was playing. That can be a click or a gap in the sound"),
@@ -644,8 +775,23 @@ impl<'a> Player<'a> {
                 )
             }
         }
+        let stopped_for = format!("{:.1} s", self.longest_pause.as_secs_f64());
+        match self.pauses {
+            0 => {}
+            1 => good = problem(say, "", &format!("the device stopped asking for samples once, for {stopped_for}. The sound stopped for that long. Nothing was lost")),
+            times => {
+                good = problem(
+                    say,
+                    "",
+                    &format!("the device stopped asking for samples {times} times, the longest for {stopped_for}. The sound stopped each time. Nothing was lost"),
+                )
+            }
+        }
         if good && !self.broke_off && self.songs > 0 {
             say("The device was never left waiting for samples: no gaps.");
+        }
+        if self.timed && self.songs > 0 {
+            say(&format!("Note: the device was answered within {:.2} ms each time it asked for music.", self.slowest_answer.as_secs_f64() * 1_000.0));
         }
         good
     }
@@ -655,8 +801,7 @@ impl<'a> Player<'a> {
     fn close(&mut self, say: &mut dyn FnMut(&str), indent: &str, whose: &str) -> bool {
         let Some(open) = self.open.take() else { return true };
         let played_out = open.feed.finish();
-        self.gaps += open.feed.gaps();
-        self.overloads += open.feed.overloads();
+        self.keep_count(&open);
         self.output.stop();
         match played_out {
             Ok(()) => true,
@@ -665,6 +810,52 @@ impl<'a> Player<'a> {
                 problem(say, indent, &format!("{why}. The end of {whose} was not played"))
             }
         }
+    }
+}
+
+impl Player<'_> {
+    /// Takes over what the queue of an opening counted, before the opening is let go: the gaps, where each
+    /// fell, and what the device said or did.
+    fn keep_count(&mut self, open: &Open) {
+        self.gaps += open.feed.gaps();
+        self.overloads += open.feed.overloads();
+        let (pauses, longest) = open.feed.pauses();
+        self.pauses += pauses;
+        self.longest_pause = self.longest_pause.max(longest);
+        self.slowest_answer = self.slowest_answer.max(open.feed.slowest_answer());
+        let second = f64::from(open.plan.rate) * f64::from(open.plan.device_channels);
+        for gap in open.feed.gap_marks() {
+            // The song that was going out when the silence began: the last one queued at or before that point.
+            let Some((number, start)) = open.songs.iter().rev().find(|(_, start)| *start <= gap.at) else { continue };
+            let into = minutes((gap.at - start) as f64 / second);
+            self.gap_notes.push(format!("{into} into song {number}: {:.2} s of silence", gap.silent as f64 / second));
+        }
+    }
+}
+
+/// A time as minutes and seconds: "0:47", "12:03".
+fn minutes(seconds: f64) -> String {
+    let whole = seconds.max(0.0) as u64;
+    format!("{}:{:02}", whole / 60, whole % 60)
+}
+
+/// Says when a song's bytes were slow to arrive: one read that took long, or all of them together taking
+/// much of the time the song plays for. Either can leave the device waiting. `frames` is how much was decoded.
+fn slow_reads(tally: &Tally, frames: u64, rate: u32, say: &mut dyn FnMut(&str)) {
+    let (slowest, all) = tally.read_times();
+    if slowest >= SLOW_READ {
+        say(&format!(
+            "  Note: one read of this song's bytes took {:.1} s. The queue holds {QUEUE_SECONDS} s of sound, so a read that long can leave the device waiting.",
+            slowest.as_secs_f64()
+        ));
+    }
+    let plays_for = frames as f64 / f64::from(rate.max(1));
+    if plays_for >= 1.0 && all.as_secs_f64() >= plays_for / 2.0 {
+        say(&format!(
+            "  Note: reading this song's bytes took {:.0} s, and it plays for {:.0} s. They arrive barely faster than the song plays.",
+            all.as_secs_f64(),
+            plays_for
+        ));
     }
 }
 
@@ -968,6 +1159,223 @@ mod tests {
         feed.push(&[9, 10]).unwrap();
         assert_eq!(feed.pull(&mut out, |sample| sample), 2);
         assert_eq!(feed.gaps(), 2, "and that is a second gap");
+        // Where each gap fell, and how much silence the device was given in it. The first: after 3 samples,
+        // one in the buffer that came up short, then two buffers of four, then four more waiting for a head
+        // start. The second: after 8 samples, three in the buffer that came up short.
+        assert_eq!(feed.gap_marks(), [Gap { at: 3, silent: 13 }, Gap { at: 8, silent: 3 }]);
+        assert_eq!(feed.pushed(), 10);
+    }
+
+    #[test]
+    fn only_the_first_gaps_have_their_place_kept_and_all_are_counted() {
+        let feed = small_feed();
+        let mut out = [9i32; 2];
+        for round in 0..40 {
+            feed.push(&[round, round]).unwrap();
+            assert_eq!(feed.pull(&mut out, |sample| sample), 2);
+            assert_eq!(feed.pull(&mut out, |sample| sample), 0);
+        }
+        assert_eq!(feed.gaps(), 39);
+        let marks = feed.gap_marks();
+        assert_eq!(marks.len(), 32);
+        assert_eq!((marks[0], marks[31]), (Gap { at: 2, silent: 2 }, Gap { at: 64, silent: 2 }));
+    }
+
+    #[test]
+    fn a_device_that_stops_asking_while_music_goes_out_is_noticed() {
+        let feed = small_feed();
+        let start = Instant::now();
+        let at = |millis: u64| start + Duration::from_millis(millis);
+        let mut out = [9i32; 2];
+        let mut ask = |millis: u64| feed.pull_i32(&mut out, at(millis));
+        // Before the music: the device may take its time. Nothing is going out.
+        ask(0);
+        ask(3_000);
+        assert_eq!(feed.pauses(), (0, Duration::ZERO));
+        // Music, asked for every 10 ms.
+        feed.push(&[1; 16]).unwrap();
+        assert_eq!(ask(3_010), 2);
+        assert_eq!(ask(3_020), 2);
+        assert_eq!(feed.pauses(), (0, Duration::ZERO));
+        // A wait just under half a second is not a stop.
+        assert_eq!(ask(3_519), 2);
+        assert_eq!(feed.pauses(), (0, Duration::ZERO));
+        // Half a second is, and so is longer.
+        assert_eq!(ask(4_019), 2);
+        assert_eq!(feed.pauses(), (1, Duration::from_millis(500)));
+        assert_eq!(ask(6_519), 2);
+        assert_eq!(feed.pauses(), (2, Duration::from_millis(2_500)));
+        assert_eq!(ask(6_529), 2);
+        // A shorter stop is counted, and the longest stays the longest.
+        assert_eq!(ask(7_129), 2);
+        assert_eq!(feed.pauses(), (3, Duration::from_millis(2_500)));
+        // The queue runs dry. Silence is going out, so a wait now stops nothing.
+        assert_eq!(ask(7_139), 2);
+        assert_eq!(ask(7_149), 0);
+        assert_eq!(ask(9_000), 0);
+        assert_eq!(feed.pauses(), (3, Duration::from_millis(2_500)));
+        // Nothing was lost by any of it.
+        assert_eq!((feed.handed_over(), feed.gaps()), (16, 0));
+    }
+
+    /// A device that is never opened: for the parts of the player that need none.
+    struct Mute;
+
+    impl Output for Mute {
+        fn name(&self) -> String {
+            "Mute".to_string()
+        }
+        fn offers(&self) -> Result<Vec<Offer>, String> {
+            Ok(Vec::new())
+        }
+        fn start(&mut self, _: &Plan, _: Arc<Feed>) -> Result<Option<u32>, String> {
+            Err("it is never opened".to_string())
+        }
+        fn stop(&mut self) {}
+    }
+
+    #[test]
+    fn each_gap_is_placed_in_the_song_that_was_playing() {
+        // Eight samples a second, one channel. Song 1 is 20 samples long, and song 3 follows it (song 2 was
+        // not played, so nothing of it went through the queue).
+        let feed = small_feed();
+        let mut out = [9i32; 4];
+        feed.push(&[1; 12]).unwrap();
+        for _ in 0..3 {
+            assert_eq!(feed.pull(&mut out, |sample| sample), 4);
+        }
+        // Left waiting after 12 samples, for one buffer of 4.
+        assert_eq!(feed.pull(&mut out, |sample| sample), 0);
+        feed.push(&[2; 16]).unwrap();
+        for _ in 0..4 {
+            assert_eq!(feed.pull(&mut out, |sample| sample), 4);
+        }
+        // And again after 28 samples, 8 into song 3, for a buffer of 2.
+        let mut short = [9i32; 2];
+        assert_eq!(feed.pull(&mut short, |sample| sample), 0);
+        feed.push(&[3; 4]).unwrap();
+        assert_eq!(feed.pull(&mut short, |sample| sample), 2);
+        assert_eq!(feed.gap_marks(), [Gap { at: 12, silent: 4 }, Gap { at: 28, silent: 2 }]);
+
+        let open = Open { plan: Plan { rate: 8, device_channels: 1, file_channels: 1, wire: Wire::I32 }, feed, device_rate: Some(8), songs: vec![(1, 0), (3, 20)] };
+        let mut mute = Mute;
+        let mut player = Player::new(&mut mute);
+        player.keep_count(&open);
+        assert_eq!(player.gaps, 2);
+        assert_eq!(player.gap_notes, ["0:01 into song 1: 0.50 s of silence", "0:01 into song 3: 0.25 s of silence"]);
+        // A gap right where one song ends and the next begins is at the start of the next.
+        let open = Open { songs: vec![(1, 0), (2, 12)], ..open };
+        player.gap_notes.clear();
+        player.keep_count(&open);
+        assert_eq!(player.gap_notes, ["0:00 into song 2: 0.50 s of silence", "0:02 into song 2: 0.25 s of silence"]);
+    }
+
+    #[test]
+    fn the_place_of_each_gap_is_said_for_the_first_ten() {
+        let mut mute = Mute;
+        let mut player = Player::new(&mut mute);
+        player.songs = 1;
+        player.gaps = 13;
+        player.gap_notes = (1..=12).map(|gap| format!("gap {gap}")).collect();
+        let mut lines = Vec::new();
+        assert!(!player.finish(&mut |line| lines.push(line.to_string())));
+        assert_eq!(lines.len(), 12, "{lines:?}");
+        assert_eq!(lines[0], "Problem: the device was left waiting for samples 13 times. Each is a gap in the sound.");
+        assert_eq!((lines[1].as_str(), lines[10].as_str()), ("  gap 1.", "  gap 10."));
+        assert_eq!(lines[11], "  And 3 more.");
+
+        // Few enough to say them all.
+        let mut player = Player::new(&mut mute);
+        (player.songs, player.gaps, player.gap_notes) = (1, 1, vec!["0:47 into song 2: 1.30 s of silence".to_string()]);
+        let mut lines = Vec::new();
+        assert!(!player.finish(&mut |line| lines.push(line.to_string())));
+        assert_eq!(lines, ["Problem: the device was left waiting for samples once. That is a gap in the sound.", "  0:47 into song 2: 1.30 s of silence."]);
+    }
+
+    #[test]
+    fn the_longest_the_device_was_kept_waiting_is_said_when_asked_for() {
+        let mut mute = Mute;
+        let mut player = Player::new(&mut mute).timed();
+        (player.songs, player.slowest_answer) = (1, Duration::from_micros(4_230));
+        let mut lines = Vec::new();
+        assert!(player.finish(&mut |line| lines.push(line.to_string())));
+        assert_eq!(lines, ["The device was never left waiting for samples: no gaps.", "Note: the device was answered within 4.23 ms each time it asked for music."]);
+        // Not otherwise, and not when nothing played.
+        let mut player = Player::new(&mut mute);
+        (player.songs, player.slowest_answer) = (1, Duration::from_micros(4_230));
+        let mut lines = Vec::new();
+        player.finish(&mut |line| lines.push(line.to_string()));
+        assert_eq!(lines, ["The device was never left waiting for samples: no gaps."]);
+        let mut lines = Vec::new();
+        Player::new(&mut mute).timed().finish(&mut |line| lines.push(line.to_string()));
+        assert_eq!(lines, Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_queue_keeps_the_longest_it_took_to_answer_the_device_with_music() {
+        let feed = small_feed();
+        let mut out = [9i32; 4];
+        // Silence handed over is no answer to keep the time of.
+        feed.pull(&mut out, |sample| sample);
+        assert_eq!(feed.slowest_answer(), Duration::ZERO);
+        feed.push(&[1, 2, 3, 4]).unwrap();
+        feed.pull(&mut out, |sample| sample);
+        let first = feed.slowest_answer();
+        assert!(first > Duration::ZERO);
+        // It is the longest, so it never goes down.
+        feed.push(&[5, 6, 7, 8]).unwrap();
+        feed.pull(&mut out, |sample| sample);
+        assert!(feed.slowest_answer() >= first);
+        // It is taken over when an opening of the device is let go.
+        let open = Open { plan: Plan { rate: 8, device_channels: 1, file_channels: 1, wire: Wire::I32 }, feed, device_rate: Some(8), songs: vec![(1, 0)] };
+        let mut mute = Mute;
+        let mut player = Player::new(&mut mute);
+        player.keep_count(&open);
+        assert_eq!(player.slowest_answer, open.feed.slowest_answer());
+    }
+
+    #[test]
+    fn a_time_is_said_as_minutes_and_seconds() {
+        assert_eq!(minutes(0.0), "0:00");
+        assert_eq!(minutes(47.9), "0:47");
+        assert_eq!(minutes(60.0), "1:00");
+        assert_eq!(minutes(723.2), "12:03");
+    }
+
+    #[test]
+    fn slow_reads_of_a_songs_bytes_are_said() {
+        use std::io::{Cursor, Read};
+        /// A reader that keeps its caller waiting once.
+        struct Lags(Cursor<Vec<u8>>, Option<Duration>);
+        impl Read for Lags {
+            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+                if let Some(lag) = self.1.take() {
+                    std::thread::sleep(lag);
+                }
+                self.0.read(out)
+            }
+        }
+        let said = |lag: Duration, frames: u64| {
+            let (mut source, tally) = crate::source::counted(Box::new(Lags(Cursor::new(vec![7; 1_000]), Some(lag))));
+            source.read_to_end(&mut Vec::new()).unwrap();
+            let mut lines = Vec::new();
+            slow_reads(&tally, frames, 48_000, &mut |line| lines.push(line.to_string()));
+            lines
+        };
+        // Quick reads of a ten-minute song: nothing to say.
+        assert_eq!(said(Duration::ZERO, 48_000 * 600), Vec::<String>::new());
+        // One read of a second or more.
+        let lines = said(Duration::from_millis(1_050), 48_000 * 600);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].starts_with("  Note: one read of this song's bytes took 1."), "{lines:?}");
+        assert!(lines[0].ends_with(" s. The queue holds 2 s of sound, so a read that long can leave the device waiting."), "{lines:?}");
+        // Reads that together take half the time the song plays for: here 1 second of a 2-second song.
+        let lines = said(Duration::from_millis(1_050), 48_000 * 2);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].starts_with("  Note: reading this song's bytes took "), "{lines:?}");
+        assert!(lines[1].ends_with(" s, and it plays for 2 s. They arrive barely faster than the song plays."), "{lines:?}");
+        // A song of under a second is too short to say that of.
+        assert_eq!(said(Duration::from_millis(300), 24_000), Vec::<String>::new());
     }
 
     #[test]
@@ -1013,13 +1421,14 @@ mod tests {
         let feed = small_feed();
         feed.push(&[i32::MIN, 0x4000_0000, 0x1234_5678, -0x1234_5678, 256, i32::MAX]).unwrap();
         let mut floats = [9.0f32; 2];
-        assert_eq!(feed.pull_f32(&mut floats), 2);
+        let now = Instant::now();
+        assert_eq!(feed.pull_f32(&mut floats, now), 2);
         assert_eq!(floats, [-1.0, 0.5]);
         let mut whole = [9i32; 2];
-        assert_eq!(feed.pull_i32(&mut whole), 2);
+        assert_eq!(feed.pull_i32(&mut whole, now), 2);
         assert_eq!(whole, [0x1234_5678, -0x1234_5678]);
         let mut short = [9i16; 3];
-        assert_eq!(feed.pull_i16(&mut short), 2);
+        assert_eq!(feed.pull_i16(&mut short, now), 2);
         assert_eq!(short, [0, 0x7fff, 0], "the top 16 bits, and silence where there is nothing");
     }
 

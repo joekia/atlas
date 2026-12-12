@@ -23,8 +23,9 @@ use common::*;
 struct Opened {
     plan: Plan,
     heard: Vec<i32>,
-    /// Times the device was handed silence after music and then music again, by its own count.
-    gaps_seen: u64,
+    /// Each time the device was handed silence after music and then music again, by its own record: how many
+    /// samples it had heard when the silence began, and how many samples of silence there were.
+    gaps: Vec<(usize, usize)>,
 }
 
 struct Pretend {
@@ -46,6 +47,9 @@ struct Pretend {
     refuses: Option<&'static str>,
     /// Can't say what it offers, and why.
     offers_fail: Option<&'static str>,
+    /// Stops asking for this long, once, right after the first request that music filled. The device keeps
+    /// a clock of its own, which moves on by the length of each buffer it asks for: no real time passes.
+    pauses_for: Option<Duration>,
     /// Asks for nothing until this is set: a device slower than the decoder, so the queue fills up.
     held: Option<Arc<AtomicBool>>,
     /// The queue of each opening, for a test to look into.
@@ -72,6 +76,7 @@ impl Pretend {
             never: None,
             refuses: None,
             offers_fail: None,
+            pauses_for: None,
             held: None,
             feeds: Arc::default(),
             opened: Arc::default(),
@@ -106,13 +111,16 @@ impl Output for Pretend {
         }
         let at = {
             let mut opened = self.opened.lock().unwrap();
-            opened.push(Opened { plan: *plan, heard: Vec::new(), gaps_seen: 0 });
+            opened.push(Opened { plan: *plan, heard: Vec::new(), gaps: Vec::new() });
             opened.len() - 1
         };
         self.feeds.lock().unwrap().push(feed.clone());
         let fails_after = if self.fails_once && at > 0 { None } else { self.fails_after };
         let (opened, wire, greedy, held) = (self.opened.clone(), plan.wire, self.greedy, self.held.clone());
         let (overload_at_start, mut overload_due) = (self.overload_at_start, self.overload_in_music);
+        let mut pause_due = self.pauses_for;
+        // The device's own clock: it moves on by the time one buffer plays for, each time the device asks.
+        let tick = Duration::from_nanos(256 * 1_000_000_000 / u64::from(plan.rate));
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         // A real device asks for a few hundred samples at a time, in its own thread.
@@ -122,7 +130,8 @@ impl Output for Pretend {
                 feed.device_overload();
             }
             let mut heard = 0;
-            let (mut any_music, mut silent_after_music, mut gaps_seen) = (false, false, 0);
+            let (mut silent_after_music, mut silent_from, mut silent) = (false, 0, 0);
+            let (mut clock, mut last_was_music) = (Instant::now(), false);
             while !stopped.load(Relaxed) {
                 if held.as_ref().is_some_and(|held| !held.load(Relaxed)) {
                     std::thread::yield_now();
@@ -135,40 +144,48 @@ impl Output for Pretend {
                     std::thread::yield_now();
                     continue;
                 }
+                clock += tick;
+                if last_was_music {
+                    clock += pause_due.take().unwrap_or_default();
+                }
                 // Each kind of number is turned back into the file's own, to be compared with the file.
                 let (real, back): (usize, Vec<i32>) = match wire {
                     Wire::F32 => {
                         let mut out = vec![9.0f32; chunk];
-                        let real = feed.pull_f32(&mut out);
+                        let real = feed.pull_f32(&mut out, clock);
                         (real, out.iter().map(|sample| (f64::from(*sample) * 2_147_483_648.0) as i32).collect())
                     }
                     Wire::I32 => {
                         let mut out = vec![9i32; chunk];
-                        let real = feed.pull_i32(&mut out);
+                        let real = feed.pull_i32(&mut out, clock);
                         (real, out)
                     }
                     Wire::I16 => {
                         let mut out = vec![9i16; chunk];
-                        let real = feed.pull_i16(&mut out);
+                        let real = feed.pull_i16(&mut out, clock);
                         (real, out.iter().map(|sample| i32::from(*sample) << 16).collect())
                     }
                 };
                 assert!(back[real..].iter().all(|sample| *sample == 0), "what is not music must be silence");
-                // The device's own count of gaps: silence after music, and then music again.
+                last_was_music = real == chunk;
+                // The device's own record of gaps: silence after music, and then music again.
+                let mut gap = None;
                 if real > 0 && silent_after_music {
-                    gaps_seen += 1;
+                    gap = Some((silent_from, silent));
                     silent_after_music = false;
                 }
-                any_music |= real > 0;
-                if real < chunk {
-                    silent_after_music = any_music;
+                heard += real;
+                if real < chunk && heard > 0 {
+                    if !silent_after_music {
+                        (silent_after_music, silent_from, silent) = (true, heard, 0);
+                    }
+                    silent += chunk - real;
                 }
                 {
                     let mut opened = opened.lock().unwrap();
                     opened[at].heard.extend_from_slice(&back[..real]);
-                    opened[at].gaps_seen = gaps_seen;
+                    opened[at].gaps.extend(gap);
                 }
-                heard += real;
                 if overload_due && real == chunk {
                     feed.device_overload();
                     overload_due = false;
@@ -206,13 +223,25 @@ fn song(bytes: Vec<u8>) -> Song {
 
 const NO_GAPS: &str = "The device was never left waiting for samples: no gaps.";
 
-/// The line at the end for this many times the device was left waiting. None for none.
-fn gap_line(gaps: u64) -> Option<String> {
-    match gaps {
-        0 => None,
-        1 => Some("Problem: the device was left waiting for samples once. That is a gap in the sound.".to_string()),
-        gaps => Some(format!("Problem: the device was left waiting for samples {gaps} times. Each is a gap in the sound.")),
+/// The lines at the end for these gaps, as a 44.1 kHz stereo device recorded them itself: how many there were,
+/// then where each of the first ten fell. `songs` is each song's number and the sample it starts at. Nothing
+/// for no gaps.
+fn gap_lines(gaps: &[(usize, usize)], songs: &[(u64, usize)]) -> Vec<String> {
+    let mut lines = match gaps.len() {
+        0 => return Vec::new(),
+        1 => vec!["Problem: the device was left waiting for samples once. That is a gap in the sound.".to_string()],
+        count => vec![format!("Problem: the device was left waiting for samples {count} times. Each is a gap in the sound.")],
+    };
+    let second = 88_200.0;
+    for (at, silent) in gaps.iter().take(10) {
+        let (number, start) = songs.iter().rev().find(|(_, start)| start <= at).unwrap();
+        let into = ((at - start) as f64 / second) as u64;
+        lines.push(format!("  {}:{:02} into song {number}: {:.2} s of silence.", into / 60, into % 60, *silent as f64 / second));
     }
+    if gaps.len() > 10 {
+        lines.push(format!("  And {} more.", gaps.len() - 10));
+    }
+    lines
 }
 
 /// What a device with two outputs should be handed for a test file: the file's samples, left-justified in 32
@@ -643,7 +672,7 @@ fn a_device_slower_than_the_decoder_is_waited_for_with_two_seconds_queued() {
     assert_eq!(opened.len(), 1);
     let both = [long.iter().map(|sample| sample << 16).collect(), expected(16, 2, 4_410)].concat();
     assert!(opened[0].heard == both, "every sample arrives, once and in order");
-    assert_eq!(opened[0].gaps_seen, 0, "and the device was never handed silence in the middle");
+    assert!(opened[0].gaps.is_empty(), "and the device was never handed silence in the middle");
     assert_eq!(lines.last().unwrap(), NO_GAPS);
 }
 
@@ -661,9 +690,13 @@ fn a_device_left_short_gets_silence_and_loses_no_music() {
     assert!(opened[0].heard == both, "every sample still arrives, once and in order");
     // It is said, with the count, and the count is the device's own. (How often it happens is up to the
     // machine: on a very slow one the device might never be left short.)
-    let said = gap_line(opened[0].gaps_seen).unwrap_or(NO_GAPS.to_string());
-    assert_eq!(lines.last().unwrap(), &said);
-    assert_eq!(finished, opened[0].gaps_seen == 0);
+    // The second song starts where the first ends: 200,000 frames, two samples each.
+    let mut said = gap_lines(&opened[0].gaps, &[(1, 0), (2, 400_000)]);
+    if said.is_empty() {
+        said.push(NO_GAPS.to_string());
+    }
+    assert_eq!(lines[2..], said[..], "what is said about gaps is the device's own record of them");
+    assert_eq!(finished, opened[0].gaps.is_empty());
 }
 
 #[test]
@@ -672,13 +705,31 @@ fn gaps_before_the_device_went_away_are_still_said() {
     let mut device = Pretend::scarlett();
     device.greedy = true;
     device.fails_after = Some(150_000);
-    let (played, finished, lines) = play_all(&mut device, vec![plain_flac(&signal(16, 2, 300_000), 2, 4_096).0]);
-    assert_eq!(played, [false]);
-    assert_eq!(lines[1], "  Problem: the device went away. Playing stopped.");
-    // The count is the device's own, up to the moment it went.
-    let said: Vec<String> = gap_line(device.opened()[0].gaps_seen).into_iter().collect();
-    assert_eq!(lines[2..], said[..]);
+    // The first thing asked for is not music and plays nothing. The song after it is still the second.
+    let (played, finished, lines) = play_all(&mut device, vec![b"Not music at all. ".repeat(200), plain_flac(&signal(16, 2, 300_000), 2, 4_096).0]);
+    assert_eq!(played, [false, false]);
+    assert_eq!(lines[2], "  Problem: the device went away. Playing stopped.");
+    // The record is the device's own, up to the moment it went.
+    let said = gap_lines(&device.opened()[0].gaps, &[(2, 0)]);
+    assert_eq!(lines[3..], said[..]);
     assert_eq!(finished, said.is_empty());
+}
+
+#[test]
+fn a_device_that_stops_asking_for_a_while_is_said_at_the_end() {
+    let mut device = Pretend::scarlett();
+    device.pauses_for = Some(Duration::from_millis(3_200));
+    let (played, finished, lines) = play_all(&mut device, vec![fixture_bytes("tone-16-44.flac")]);
+    assert_eq!((played, finished), (vec![true], false), "{lines:?}");
+    assert_eq!(lines[1..], ["Problem: the device stopped asking for samples once, for 3.2 s. The sound stopped for that long. Nothing was lost."]);
+    assert!(device.opened()[0].heard == expected(16, 2, 4_410), "nothing was lost");
+
+    // Twice: once at each rate.
+    let mut device = Pretend::scarlett();
+    device.pauses_for = Some(Duration::from_millis(700));
+    let (_, finished, lines) = play_all(&mut device, vec![fixture_bytes("tone-16-44.flac"), fixture_bytes("tone-24-96.flac")]);
+    assert!(!finished);
+    assert_eq!(lines[2..], ["Problem: the device stopped asking for samples 2 times, the longest for 0.7 s. The sound stopped each time. Nothing was lost."]);
 }
 
 #[test]

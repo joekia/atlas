@@ -211,7 +211,8 @@ fn play(device: Option<&str>, items: &[OsString]) -> ExitCode {
         say(&note);
     }
     let mut navidrome = Navidrome::default();
-    let mut player = Player::new(&mut device);
+    // A real device: the player also says how long it kept the device waiting at worst.
+    let mut player = Player::new(&mut device).timed();
     let mut all_good = true;
     for item in items {
         say(&item.to_string_lossy());

@@ -26,7 +26,7 @@
 //! bit-perfect, and the readout says so. Exclusive mode is a later step.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
@@ -145,12 +145,13 @@ impl Output for Device {
         };
         let timeout = Some(RATE_CHANGE);
         // Each time the device wants samples it gets the next ones from the queue, as the kind of number it
-        // was opened with. The queue does the conversion: see the top of this file.
+        // was opened with. The queue does the conversion: see the top of this file. It is told the time too,
+        // so that it can tell when the device stops asking for a while.
         let built = match plan.wire {
             Wire::F32 => self.device.build_output_stream(
                 config,
                 move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                    feed.pull_f32(out);
+                    feed.pull_f32(out, Instant::now());
                 },
                 on_error,
                 timeout,
@@ -158,7 +159,7 @@ impl Output for Device {
             Wire::I32 => self.device.build_output_stream(
                 config,
                 move |out: &mut [i32], _: &cpal::OutputCallbackInfo| {
-                    feed.pull_i32(out);
+                    feed.pull_i32(out, Instant::now());
                 },
                 on_error,
                 timeout,
@@ -166,7 +167,7 @@ impl Output for Device {
             Wire::I16 => self.device.build_output_stream(
                 config,
                 move |out: &mut [i16], _: &cpal::OutputCallbackInfo| {
-                    feed.pull_i16(out);
+                    feed.pull_i16(out, Instant::now());
                 },
                 on_error,
                 timeout,
