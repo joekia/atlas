@@ -41,3 +41,16 @@ whenever Apple's search returned both.
   the wrong edition's animated cover keeps it until `fixanimcover <name>` is run for it.
 - Rolling back covermatch1 alone puts back coverpick1's two files (the commands keep working, with their own
   order). To roll back further: covercmd1, then coverpick1.
+
+## Checked after installing (Dec 12)
+
+- Installed with the release path (`Done: covermatch1`): the scripts on the NAS are byte for byte the repo's; Atlas
+  0.6.25 and Doctor 2.19.2 answer; `animated_cover.py` loads in Doctor (where Inbox imports run it) and in the
+  beets container; nothing in Doctor's log.
+- The installed hook, read-only, on the real Portal albums with Apple's real results: the deluxe album gets
+  6832484725 ("Portal (The Otherside)") both as Apple answers today and given both editions; the plain album gets
+  1816613278 ("Portal") both ways.
+- `fixanimcover portal` in a pseudo-terminal, `2`, `s`: the deluxe edition is listed first, marked "closest match",
+  and skipping changed nothing. The four cover files have the same sizes and dates as before.
+- Not checked: a real import of a deluxe album through the Inbox on the NAS (the tests import with real beets, with
+  Apple stood in for).
