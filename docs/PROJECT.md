@@ -949,6 +949,7 @@ For each song, in order:
 - **So the share is the cause, as far as this shows.** Same build, same songs, same headphones: clean from the disk and broken from the share. What is not shown is how long the share stalls, since no output from a broken run has been seen. The old code read a song's bytes at the moment the decoder needed them, with only the 2 seconds in the queue to spare.
 - **The fix: read ahead** (step 1 above). Written and tested on the NAS the same day. **Not yet run on the Mac.**
 - **Navidrome on the Mac:** `ping` signed in. That is the first real Navidrome and the first HTTPS for this tool. Its output was not pasted.
+- **Navidrome sends the file untouched (one song checked).** `verify` took one song both ways on the Mac: by its Navidrome id, and as the file on the share. Молчат Дома, "дома молчат", FLAC 16/44.1. Both gave 7,804,800 frames, `Decode: exact`, 15,079,032 bytes and md5 `6b95763e8ce24202d86b2858a217844b`, and the size matched what Navidrome lists. The file on the NAS itself has the same size and md5 (`md5sum`, read only). So `format=raw` gives the file's own bytes, and a stream decodes exactly. It is one song: it shows the path works, not that every file comes through the same.
 
 **What only the Mac can show.** Most of this is still open.
 
