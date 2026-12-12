@@ -1,0 +1,800 @@
+//! The engine's player, as the app drives it, against a pretend device: what reaches the device is compared
+//! with the file sample for sample.
+
+// The deck needs the JSON library, which is left out of one build: see the `navidrome` feature in Cargo.toml.
+#![cfg(feature = "navidrome")]
+
+mod common;
+
+use std::io::{Cursor, Read};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use audio_probe::deck::{Deck, Devices};
+use audio_probe::media::{Desk, PART, Patience};
+use audio_probe::play::{Feed, Offer, Output, Plan, Wire};
+use audio_probe::subsonic::Server;
+use common::*;
+use serde_json::{Value, json};
+
+// ---- The pretend device
+
+/// One time the device was opened: how, and every sample it was handed, back as the file's own numbers.
+#[derive(Debug, Clone, PartialEq)]
+struct Opened {
+    plan: Plan,
+    heard: Vec<i32>,
+}
+
+/// What the pretend devices of one test share: how they behave, and what they were handed.
+#[derive(Clone)]
+struct Rig {
+    rates: Vec<u32>,
+    /// The rate the device runs at before it is opened.
+    before: Option<u32>,
+    /// The rate the device says it runs at once opened. None: the rate it was asked for.
+    reports: Option<Option<u32>>,
+    /// Can't be opened, and why.
+    refuses: Option<&'static str>,
+    /// Goes away after this many samples.
+    fails_after: Option<usize>,
+    /// While true the device asks for nothing: a device that is slower than the decoder.
+    held: Arc<AtomicBool>,
+    /// Asks for samples whether or not any are waiting, as a real device does.
+    greedy: bool,
+    /// While true, opening the device does not return: a device that takes its time.
+    slow_to_open: Arc<AtomicBool>,
+    /// True once the device is being opened.
+    opening: Arc<AtomicBool>,
+    /// What is to be told the person about the choice of device.
+    note: Option<&'static str>,
+    opened: Arc<Mutex<Vec<Opened>>>,
+    /// How many times a device was made.
+    made: Arc<AtomicU64>,
+    /// How many devices are open now.
+    open_now: Arc<AtomicU64>,
+}
+
+/// These tests take about a second together. A player that waits for ever would hold them for ever, and a
+/// test that never ends tells nobody anything: so after a minute the whole run is ended as a failure.
+fn watched() {
+    static WATCH: std::sync::Once = std::sync::Once::new();
+    WATCH.call_once(|| {
+        thread::spawn(|| {
+            thread::sleep(Duration::from_secs(60));
+            eprintln!("the deck's tests have run for a minute: something waits for ever");
+            std::process::abort();
+        });
+    });
+}
+
+impl Rig {
+    /// Two outputs that take floats at the usual rates, as the Mac shows a Scarlett.
+    fn scarlett() -> Rig {
+        watched();
+        Rig {
+            rates: vec![44_100, 48_000, 88_200, 96_000, 176_400, 192_000],
+            before: Some(48_000),
+            reports: None,
+            refuses: None,
+            fails_after: None,
+            held: Arc::default(),
+            greedy: false,
+            slow_to_open: Arc::default(),
+            opening: Arc::default(),
+            note: None,
+            opened: Arc::default(),
+            made: Arc::default(),
+            open_now: Arc::default(),
+        }
+    }
+
+    fn devices(&self) -> Devices {
+        let rig = self.clone();
+        Box::new(move || {
+            rig.made.fetch_add(1, Ordering::SeqCst);
+            Ok((Box::new(Pretend { rig: rig.clone(), running: None }) as Box<dyn Output>, rig.note.map(str::to_string)))
+        })
+    }
+
+    fn deck(&self) -> Deck {
+        Deck::new(self.devices())
+    }
+
+    fn opened(&self) -> Vec<Opened> {
+        self.opened.lock().unwrap().clone()
+    }
+}
+
+struct Pretend {
+    rig: Rig,
+    running: Option<(Arc<AtomicBool>, thread::JoinHandle<()>, Arc<Feed>, usize)>,
+}
+
+impl Output for Pretend {
+    fn name(&self) -> String {
+        "Pretend Solo".to_string()
+    }
+
+    fn offers(&self) -> Result<Vec<Offer>, String> {
+        Ok(self.rig.rates.iter().map(|rate| Offer { channels: 2, min_rate: *rate, max_rate: *rate, wire: Wire::F32 }).collect())
+    }
+
+    fn rate_now(&self) -> Option<u32> {
+        self.rig.before
+    }
+
+    fn start(&mut self, plan: &Plan, feed: Arc<Feed>) -> Result<Option<u32>, String> {
+        self.stop();
+        if let Some(why) = self.rig.refuses {
+            return Err(why.to_string());
+        }
+        let at = {
+            let mut opened = self.rig.opened.lock().unwrap();
+            opened.push(Opened { plan: *plan, heard: Vec::new() });
+            opened.len() - 1
+        };
+        self.rig.opening.store(true, Ordering::SeqCst);
+        while self.rig.slow_to_open.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(2));
+        }
+        let (rig, stop) = (self.rig.clone(), Arc::new(AtomicBool::new(false)));
+        let (stopped, theirs) = (stop.clone(), feed.clone());
+        let chunk = usize::from(plan.device_channels) * 256;
+        let device = thread::spawn(move || {
+            let mut heard = 0;
+            while !stopped.load(Ordering::SeqCst) {
+                // A real device asks at the pace of the music. This one asks when what it wants is waiting,
+                // or the end has been called, and not at all while it is held.
+                // Whether the end has been called is looked at once, before asking: looked at again after,
+                // an end called in between would read as "the end, and nothing came", and the device would
+                // leave with the song still queued.
+                let ending = feed.is_ending();
+                if rig.held.load(Ordering::SeqCst) || (feed.waiting() < chunk && !ending && !rig.greedy) {
+                    thread::yield_now();
+                    continue;
+                }
+                let mut out = vec![9.0f32; chunk];
+                let real = feed.pull_f32(&mut out, Instant::now());
+                assert!(out[real..].iter().all(|sample| *sample == 0.0), "what is not music must be silence");
+                let back = out[..real].iter().map(|sample| (f64::from(*sample) * 2_147_483_648.0) as i32);
+                rig.opened.lock().unwrap()[at].heard.extend(back);
+                heard += real;
+                if rig.fails_after.is_some_and(|limit| heard >= limit) {
+                    feed.fail("the device went away".to_string());
+                    return;
+                }
+                if ending && real == 0 {
+                    return;
+                }
+            }
+        });
+        self.rig.open_now.fetch_add(1, Ordering::SeqCst);
+        self.running = Some((stop, device, theirs, at));
+        Ok(self.rig.reports.unwrap_or(Some(plan.rate)))
+    }
+
+    fn stop(&mut self) {
+        if let Some((stop, device, feed, at)) = self.running.take() {
+            stop.store(true, Ordering::SeqCst);
+            device.join().unwrap();
+            self.rig.open_now.fetch_sub(1, Ordering::SeqCst);
+            // A real device goes on asking for a moment while it is closed. Whatever is still queued then
+            // is heard: after a song that was stopped, that must be nothing.
+            let mut out = vec![9.0f32; 4096];
+            loop {
+                let real = feed.pull_f32(&mut out, Instant::now());
+                if real == 0 {
+                    break;
+                }
+                let back = out[..real].iter().map(|sample| (f64::from(*sample) * 2_147_483_648.0) as i32);
+                self.rig.opened.lock().unwrap()[at].heard.extend(back);
+            }
+        }
+    }
+}
+
+// ---- Songs
+
+/// The 16-bit test file, a tenth of a second, and what a device with two outputs should be handed for it.
+fn tone() -> (Vec<u8>, Vec<i32>) {
+    (fixture_bytes("tone-16-44.flac"), left_justified(&signal(16, 2, 4_410)))
+}
+
+/// A FLAC file of nearly seven seconds and more than a megabyte: 16-bit, 44,100 Hz, two channels.
+fn long() -> (Vec<u8>, Vec<i32>) {
+    let samples = signal(16, 2, 300_000);
+    let (file, _) = plain_flac(&samples, 2, 4096);
+    (file, left_justified(&samples))
+}
+
+/// 16-bit samples as the decoder gives them: in the top bits of 32.
+fn left_justified(samples: &[i32]) -> Vec<i32> {
+    samples.iter().map(|sample| sample << 16).collect()
+}
+
+fn play(deck: &Deck, file: Vec<u8>) -> Value {
+    deck.play(Box::new(Cursor::new(file)), Arc::default())
+}
+
+/// Waits until something is so, and gives up after ten seconds.
+fn until(what: &str, mut is_so: impl FnMut() -> bool) {
+    let began = Instant::now();
+    while !is_so() {
+        assert!(began.elapsed() < Duration::from_secs(10), "waited ten seconds for: {what}");
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Waits until the deck says a play stands as `state`.
+fn until_state(deck: &Deck, play: u64, state: &str) {
+    until(&format!("play {play} to be {state}"), || {
+        let told = deck.told(0);
+        told["play"] == play && told["state"] == state
+    });
+}
+
+fn lines(deck: &Deck) -> Vec<String> {
+    deck.told(0)["lines"].as_array().unwrap().iter().map(|line| line.as_str().unwrap().to_string()).collect()
+}
+
+const READOUT: &str = "FLAC 16/44.1 -> Pretend Solo 44100 Hz, bit-perfect";
+const RATES: &str = "engine: the device was at 48000 Hz before, was asked for 44100 Hz, and reports 44100 Hz now.";
+const NO_GAPS: &str = "engine: played to its end. The device was never left waiting for samples: no gaps.";
+
+// ---- Playing
+
+#[test]
+fn a_song_reaches_the_device_sample_for_sample_and_the_record_says_how_it_went() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    assert_eq!(deck.told(0), json!({"state": "idle", "play": 0, "readout": null, "lines": [], "upto": 0}));
+
+    let (file, samples) = tone();
+    assert_eq!(play(&deck, file), json!({"then": "engine", "play": 1, "said": READOUT, "bit_perfect": true}));
+    until_state(&deck, 1, "ended");
+    let opened = rig.opened();
+    assert_eq!(opened.len(), 1);
+    assert_eq!((opened[0].plan.rate, opened[0].plan.device_channels, opened[0].plan.wire), (44_100, 2, Wire::F32));
+    assert!(opened[0].heard == samples, "the device was not handed the file's samples");
+    assert_eq!(rig.open_now.load(Ordering::SeqCst), 0, "the device was left open after the song");
+    assert_eq!(lines(&deck), [format!("engine: {READOUT}"), RATES.to_string(), NO_GAPS.to_string()]);
+    assert_eq!(deck.told(0)["readout"], Value::Null);
+}
+
+#[test]
+fn a_long_song_comes_through_whole_and_says_it_plays_while_it_does() {
+    let rig = Rig::scarlett();
+    rig.held.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    let (file, samples) = long();
+    assert_eq!(play(&deck, file)["then"], "engine");
+    // The device takes nothing yet, so the song is still playing.
+    assert_eq!(deck.told(0), json!({"state": "playing", "play": 1, "readout": READOUT, "lines": [format!("engine: {READOUT}"), RATES], "upto": 2}));
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard == samples, "the device was not handed the file's samples");
+    assert_eq!(lines(&deck).last().unwrap(), NO_GAPS);
+}
+
+#[test]
+fn each_song_asks_the_device_for_its_own_rate_and_a_mono_song_goes_to_both_outputs() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    let songs = [("tone-16-44.flac", 44_100), ("tone-24-96.flac", 96_000), ("tone-24-48-mono.flac", 48_000)];
+    for (number, (name, _)) in songs.iter().enumerate() {
+        assert_eq!(play(&deck, fixture_bytes(name))["bit_perfect"], true);
+        until_state(&deck, number as u64 + 1, "ended");
+    }
+    let opened = rig.opened();
+    assert_eq!(opened.iter().map(|opened| opened.plan.rate).collect::<Vec<_>>(), songs.map(|(_, rate)| rate));
+    let deep: Vec<i32> = signal(24, 2, 9_600).iter().map(|sample| sample << 8).collect();
+    assert!(opened[1].heard == deep, "the 24-bit song was not handed over as it is in the file");
+    let mono: Vec<i32> = signal(24, 1, 4_800).iter().flat_map(|sample| [sample << 8, sample << 8]).collect();
+    assert!(opened[2].heard == mono, "the mono song was not handed to both outputs");
+    let lines = lines(&deck);
+    assert_eq!(lines[3], "engine: FLAC 24/96 -> Pretend Solo 96000 Hz, bit-perfect");
+    assert_eq!(lines[4], "engine: the device was at 48000 Hz before, was asked for 96000 Hz, and reports 96000 Hz now.");
+    assert_eq!(lines[6], "engine: FLAC 24/48 -> Pretend Solo 48000 Hz, bit-perfect (mono, sent to both outputs)");
+}
+
+#[test]
+fn a_page_is_told_only_the_lines_it_has_not_seen() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    play(&deck, tone().0);
+    until_state(&deck, 1, "ended");
+    let all = deck.told(0);
+    assert_eq!(all["upto"], 3);
+    assert_eq!(deck.told(2)["lines"], json!([NO_GAPS]));
+    assert_eq!(deck.told(3)["lines"], json!([]));
+    assert_eq!(deck.told(3)["upto"], 3);
+}
+
+// ---- Stopping, and a newer song
+
+#[test]
+fn a_song_that_is_stopped_part_way_stops_at_once_and_the_next_one_plays_whole() {
+    let rig = Rig::scarlett();
+    rig.held.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    let (file, samples) = long();
+    assert_eq!(play(&deck, file)["then"], "engine");
+
+    let began = Instant::now();
+    deck.stop();
+    until_state(&deck, 1, "stopped");
+    assert!(began.elapsed() < Duration::from_secs(2), "a stop is not kept waiting for the device");
+    assert_eq!(rig.open_now.load(Ordering::SeqCst), 0, "the device was left open after the stop");
+    assert_eq!(lines(&deck).last().unwrap(), "engine: stopped.");
+    assert!(rig.opened()[0].heard.len() < samples.len());
+
+    // Stopping again, with nothing playing, changes nothing.
+    deck.stop();
+    rig.held.store(false, Ordering::SeqCst);
+    let (file, samples) = tone();
+    assert_eq!(play(&deck, file), json!({"then": "engine", "play": 2, "said": READOUT, "bit_perfect": true}));
+    until_state(&deck, 2, "ended");
+    let opened = rig.opened();
+    assert_eq!(opened.len(), 2);
+    assert!(opened[1].heard == samples, "the song after a stop was not handed over whole");
+    // What was thrown away at the stop never reaches the device, and a stop is not a gap.
+    assert_eq!(lines(&deck)[2..], ["engine: stopped.".to_string(), format!("engine: {READOUT}"), RATES.to_string(), NO_GAPS.to_string()]);
+}
+
+#[test]
+fn a_newer_song_takes_the_place_of_the_one_that_plays() {
+    let rig = Rig::scarlett();
+    rig.held.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    let (first, all_of_first) = long();
+    assert_eq!(play(&deck, first)["play"], 1);
+    let (second, samples) = tone();
+    let began = Instant::now();
+    assert_eq!(play(&deck, second), json!({"then": "engine", "play": 2, "said": READOUT, "bit_perfect": true}));
+    assert!(began.elapsed() < Duration::from_secs(2), "the newer song does not wait for the older one's end");
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 2, "ended");
+    let opened = rig.opened();
+    assert_eq!(opened.len(), 2);
+    assert!(opened[0].heard.len() < all_of_first.len());
+    assert!(opened[1].heard == samples, "the newer song was not handed over whole");
+    assert_eq!(lines(&deck)[2], "engine: stopped.");
+}
+
+#[test]
+fn a_song_stopped_while_its_end_plays_out_is_stopped_and_not_ended() {
+    let rig = Rig::scarlett();
+    rig.held.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    // A tenth of a second: all of it is queued at once, and the device has taken none of it.
+    assert_eq!(play(&deck, tone().0)["then"], "engine");
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(deck.told(0)["state"], "playing");
+    deck.stop();
+    until_state(&deck, 1, "stopped");
+    assert!(rig.opened()[0].heard.is_empty());
+}
+
+/// A reader that gives nothing until it is told to stop, like a song whose bytes do not come.
+struct Waits(Arc<AtomicBool>);
+
+impl Read for Waits {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        while !self.0.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(2));
+        }
+        Err(std::io::Error::other("The reading was stopped."))
+    }
+}
+
+#[test]
+fn songs_passed_over_before_they_started_are_answered_nothing() {
+    let rig = Rig::scarlett();
+    let deck = Arc::new(rig.deck());
+    // Two songs whose bytes do not come, each asked for while the one before is still being opened.
+    let mut waiting = Vec::new();
+    for number in 1..=2u64 {
+        let (theirs, stop) = (deck.clone(), Arc::new(AtomicBool::new(false)));
+        waiting.push(thread::spawn(move || theirs.play(Box::new(Waits(stop.clone())), stop)));
+        until("the song to be asked for", || deck.told(0)["play"] == number || number == 2);
+        thread::sleep(Duration::from_millis(20));
+    }
+    let (file, samples) = tone();
+    assert_eq!(play(&deck, file), json!({"then": "engine", "play": 3, "said": READOUT, "bit_perfect": true}));
+    for (number, waited) in waiting.into_iter().enumerate() {
+        until("the older song to be answered", || waited.is_finished());
+        assert_eq!(waited.join().unwrap(), json!({"then": "nothing", "play": number + 1, "said": "Another song was asked for meanwhile."}));
+    }
+    until_state(&deck, 3, "ended");
+    // Only the song landed on opened the device, and nothing was said of the others.
+    assert_eq!(rig.opened().len(), 1);
+    assert!(rig.opened()[0].heard == samples);
+    assert_eq!(lines(&deck).len(), 3);
+}
+
+#[test]
+fn a_song_stopped_while_the_device_was_being_opened_does_not_play() {
+    let rig = Rig::scarlett();
+    rig.slow_to_open.store(true, Ordering::SeqCst);
+    let deck = Arc::new(rig.deck());
+    let asked = {
+        let theirs = deck.clone();
+        thread::spawn(move || play(&theirs, long().0))
+    };
+    until("the device to be opening", || rig.opening.load(Ordering::SeqCst));
+    deck.stop();
+    rig.slow_to_open.store(false, Ordering::SeqCst);
+    assert_eq!(asked.join().unwrap(), json!({"then": "nothing", "play": 1, "said": "Another song was asked for meanwhile."}));
+    assert_eq!(deck.told(0)["state"], "stopped");
+    assert_eq!(rig.open_now.load(Ordering::SeqCst), 0, "the device was left open");
+    assert!(rig.opened()[0].heard.is_empty(), "a song that was stopped before it started was heard");
+    assert!(lines(&deck).is_empty());
+}
+
+/// A song that is stopped as soon as its first bytes are read: its reader goes on giving bytes all the same,
+/// as the store's reader does while it has them in hand.
+struct StoppedEarly {
+    file: Cursor<Vec<u8>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Read for StoppedEarly {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        self.stop.store(true, Ordering::SeqCst);
+        self.file.read(out)
+    }
+}
+
+#[test]
+fn a_song_stopped_while_it_was_being_read_never_asks_for_the_device() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    let stop = Arc::new(AtomicBool::new(false));
+    let answer = deck.play(Box::new(StoppedEarly { file: Cursor::new(tone().0), stop: stop.clone() }), stop);
+    assert_eq!(answer["then"], "nothing");
+    assert_eq!(rig.made.load(Ordering::SeqCst), 0, "a device was made for a song that was already stopped");
+    assert_eq!(deck.told(0)["state"], "stopped");
+}
+
+#[test]
+fn a_song_passed_over_while_it_waited_its_turn_is_not_opened_at_all() {
+    let rig = Rig::scarlett();
+    let deck = Arc::new(rig.deck());
+    // The first song holds the playing thread until the test lets it go: it does not look at its stop flag.
+    let gate = Arc::new(AtomicBool::new(false));
+    let first = {
+        let (theirs, gate) = (deck.clone(), gate.clone());
+        thread::spawn(move || theirs.play(Box::new(Waits(gate)), Arc::default()))
+    };
+    until("the first song to be opening", || deck.told(0)["state"] == "opening");
+    // Two good songs are asked for meanwhile, one after the other.
+    let mut later = Vec::new();
+    for _ in 0..2 {
+        let theirs = deck.clone();
+        later.push(thread::spawn(move || play(&theirs, tone().0)));
+        thread::sleep(Duration::from_millis(50));
+    }
+    gate.store(true, Ordering::SeqCst);
+    assert_eq!(first.join().unwrap()["then"], "nothing");
+    let third = later.pop().unwrap().join().unwrap();
+    let second = later.pop().unwrap().join().unwrap();
+    assert_eq!((&second["then"], &second["play"]), (&json!("nothing"), &json!(2)));
+    assert_eq!((&third["then"], &third["play"]), (&json!("engine"), &json!(3)));
+    until_state(&deck, 3, "ended");
+    // The second song was a good one, and still no device was made for it.
+    assert_eq!(rig.made.load(Ordering::SeqCst), 1);
+    assert_eq!(lines(&deck).len(), 3);
+}
+
+// ---- Songs the engine does not play
+
+/// What the engine answers for a song it leaves to the web player, and that it opened no device for it.
+fn declined(rig: &Rig, file: Vec<u8>) -> String {
+    let deck = rig.deck();
+    let answer = play(&deck, file);
+    assert_eq!((&answer["then"], &answer["play"]), (&json!("web"), &json!(1)));
+    assert_eq!(deck.told(0)["state"], "declined");
+    assert!(rig.opened().is_empty(), "a song the engine does not play must not open the device");
+    let said = answer["said"].as_str().unwrap().to_string();
+    assert_eq!(lines(&deck), [format!("engine: {said}")]);
+    said
+}
+
+#[test]
+fn a_kind_of_file_the_decoder_does_not_read_goes_to_the_web_player() {
+    let rig = Rig::scarlett();
+    let said = declined(&rig, noise(40_000, 301));
+    assert!(said.starts_with("Not played by the engine: This build's decoder does not read the song: ") && said.ends_with(". The web player plays it."), "{said}");
+    // The device was not even asked for.
+    assert_eq!(rig.made.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_rate_the_device_does_not_offer_goes_to_the_web_player_and_is_never_swapped_for_another() {
+    let mut rig = Rig::scarlett();
+    rig.rates = vec![24_000, 48_000];
+    assert_eq!(
+        declined(&rig, tone().0),
+        "Not played by the engine: FLAC 16/44.1, to Pretend Solo: the device can't run at the file's rate, 44100 Hz. It offers: 24000, 48000 Hz. The web player plays it."
+    );
+}
+
+#[test]
+fn a_device_that_cant_be_had_or_opened_leaves_the_song_to_the_web_player() {
+    let mut rig = Rig::scarlett();
+    rig.refuses = Some("it is in use");
+    assert_eq!(declined(&rig, tone().0), "Not played by the engine: FLAC 16/44.1: the device, Pretend Solo, could not be opened: it is in use. The web player plays it.");
+
+    let deck = Deck::new(Box::new(|| Err("there is no sound output device to play to".to_string())));
+    let answer = play(&deck, tone().0);
+    assert_eq!(answer, json!({"then": "web", "play": 1, "said": "Not played by the engine: There is no sound output device to play to. The web player plays it."}));
+}
+
+#[test]
+fn a_song_that_cant_be_read_says_why_and_goes_to_the_web_player() {
+    struct Fails;
+    impl Read for Fails {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("Navidrome has nothing with that id."))
+        }
+    }
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    let answer = deck.play(Box::new(Fails), Arc::default());
+    assert_eq!(answer, json!({"then": "web", "play": 1, "said": "Not played by the engine: The song could not be read: Navidrome has nothing with that id. The web player plays it."}));
+    assert!(rig.opened().is_empty());
+}
+
+// ---- What the device says and does
+
+#[test]
+fn a_device_that_does_not_follow_the_file_plays_and_is_never_called_bit_perfect() {
+    let mut rig = Rig::scarlett();
+    rig.reports = Some(Some(48_000));
+    let deck = rig.deck();
+    let (file, samples) = tone();
+    let readout = "FLAC 16/44.1 -> Pretend Solo 48000 Hz, NOT bit-perfect: the device is running at 48000 Hz, not the file's 44100 Hz";
+    assert_eq!(play(&deck, file), json!({"then": "engine", "play": 1, "said": readout, "bit_perfect": false}));
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard == samples);
+    assert_eq!(lines(&deck)[..2], [format!("engine: {readout}"), "engine: the device was at 48000 Hz before, was asked for 44100 Hz, and reports 48000 Hz now.".to_string()]);
+}
+
+#[test]
+fn rates_that_cant_be_read_are_said_so() {
+    let mut rig = Rig::scarlett();
+    (rig.before, rig.reports) = (None, Some(None));
+    let deck = rig.deck();
+    assert_eq!(play(&deck, tone().0)["bit_perfect"], false);
+    until_state(&deck, 1, "ended");
+    assert_eq!(lines(&deck)[1], "engine: the device was at a rate that could not be read before, was asked for 44100 Hz, and reports a rate that could not be read now.");
+}
+
+#[test]
+fn a_device_that_goes_away_breaks_the_song_off_and_says_why() {
+    let mut rig = Rig::scarlett();
+    rig.fails_after = Some(20_000);
+    let deck = rig.deck();
+    assert_eq!(play(&deck, long().0)["then"], "engine");
+    until_state(&deck, 1, "failed");
+    assert_eq!(lines(&deck).last().unwrap(), "engine: playing broke off: The device went away.");
+    assert_eq!(rig.open_now.load(Ordering::SeqCst), 0, "the device was left open after it failed");
+}
+
+#[test]
+fn a_device_that_goes_away_while_a_songs_end_plays_out_is_not_called_the_end() {
+    let mut rig = Rig::scarlett();
+    rig.fails_after = Some(4_000);
+    let deck = rig.deck();
+    // A tenth of a second: all of it is queued, and the end called, before the device fails.
+    assert_eq!(play(&deck, tone().0)["then"], "engine");
+    let began = Instant::now();
+    until_state(&deck, 1, "failed");
+    assert!(began.elapsed() < Duration::from_secs(2));
+    assert_eq!(lines(&deck).last().unwrap(), "engine: playing broke off: The device went away.");
+}
+
+#[test]
+fn a_damaged_song_plays_what_is_whole_and_is_said_to_be_damaged() {
+    let (mut file, _) = long();
+    let middle = file.len() / 2;
+    file[middle] ^= 0x55;
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    assert_eq!(play(&deck, file)["then"], "engine");
+    until_state(&deck, 1, "ended");
+    assert_eq!(
+        lines(&deck)[2..],
+        ["engine: this song did not decode cleanly, so what was played is not all of it or not all right.".to_string(), NO_GAPS.to_string()]
+    );
+}
+
+#[test]
+fn a_song_with_no_audio_in_it_goes_to_the_web_player_and_no_device_is_asked_for() {
+    let rig = Rig::scarlett();
+    let said = declined(&rig, wav(&[], 16, 44_100, 2));
+    assert!(said.ends_with(": no audio came out of it. The web player plays it."), "{said}");
+    assert_eq!(rig.made.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn what_is_to_be_said_of_the_choice_of_device_comes_first() {
+    let mut rig = Rig::scarlett();
+    rig.note = Some("No device has \"Scarlett\" in its name. Playing to the default one.");
+    let deck = rig.deck();
+    play(&deck, tone().0);
+    until_state(&deck, 1, "ended");
+    assert_eq!(lines(&deck)[..2], ["engine: No device has \"Scarlett\" in its name. Playing to the default one.".to_string(), format!("engine: {READOUT}")]);
+}
+
+/// A song whose bytes stop coming for a while, half way.
+struct Halting {
+    file: Cursor<Vec<u8>>,
+    at: u64,
+    halted: bool,
+}
+
+impl Read for Halting {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if !self.halted && self.file.position() >= self.at {
+            self.halted = true;
+            thread::sleep(Duration::from_millis(400));
+        }
+        self.file.read(out)
+    }
+}
+
+#[test]
+fn a_device_left_waiting_in_the_middle_of_a_song_is_a_gap_and_the_record_says_so() {
+    let mut rig = Rig::scarlett();
+    rig.greedy = true;
+    let deck = rig.deck();
+    let (file, samples) = long();
+    let at = file.len() as u64 / 2;
+    assert_eq!(deck.play(Box::new(Halting { file: Cursor::new(file), at, halted: false }), Arc::default())["then"], "engine");
+    until_state(&deck, 1, "ended");
+    // Every sample still came, in order: a gap is silence between them, and nothing is lost.
+    assert!(rig.opened()[0].heard == samples);
+    let last = lines(&deck).pop().unwrap();
+    assert!(last.starts_with("engine: played to its end. The device was left waiting for samples ") && last.contains("gap in the sound"), "{last}");
+}
+
+#[test]
+fn the_oldest_lines_go_when_there_are_many_and_the_numbers_go_on() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    let file = tone().0;
+    for number in 1..=70 {
+        play(&deck, file.clone());
+        until_state(&deck, number, "ended");
+    }
+    let told = deck.told(0);
+    assert_eq!((told["lines"].as_array().unwrap().len(), &told["upto"]), (200, &json!(210)));
+    assert_eq!(deck.told(207)["lines"], json!([format!("engine: {READOUT}"), RATES, NO_GAPS]));
+}
+
+#[test]
+fn a_tag_after_the_audio_is_kept_from_the_decoder_and_the_song_ends_cleanly() {
+    let (mut file, samples) = tone();
+    file.extend(id3v1_tag());
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    assert_eq!(play(&deck, file)["then"], "engine");
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard == samples);
+    assert_eq!(lines(&deck), [format!("engine: {READOUT}"), RATES.to_string(), NO_GAPS.to_string()]);
+}
+
+#[test]
+fn a_deck_that_is_let_go_stops_its_song() {
+    let rig = Rig::scarlett();
+    rig.held.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    assert_eq!(play(&deck, long().0)["then"], "engine");
+    drop(deck);
+    // The device is closed: its thread is gone, and it was handed nothing more.
+    rig.held.store(false, Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(200));
+    let heard = rig.opened()[0].heard.len();
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(rig.opened()[0].heard.len(), heard);
+    assert!(heard < 600_000);
+}
+
+// ---- A song from the store
+
+const USER: &str = "joey";
+const PASSWORD: &str = "open-sesame-42";
+
+/// A pretend Navidrome with these songs. A part that starts at or after `down_from` is answered "502, down".
+fn navidrome(songs: Vec<(&'static str, Vec<u8>)>, down_from: &Arc<AtomicU64>) -> FakeNavidrome {
+    let down_from = down_from.clone();
+    FakeNavidrome::start(move |call| match call.path.as_str() {
+        "/rest/stream" => {
+            if call.range().is_some_and(|(from, _)| from >= down_from.load(Ordering::SeqCst)) {
+                return Reply::page(502, "text/plain", b"down");
+            }
+            match songs.iter().find(|(id, _)| call.param("id") == Some(id)) {
+                Some((_, song)) => Reply::file(call, "audio/flac", song),
+                None => Reply::refused(70, "not found"),
+            }
+        }
+        _ => Reply::refused(70, "not found"),
+    })
+}
+
+/// A store that keeps a reader waiting five seconds for a part, and tries a line that is down again after
+/// `retry`.
+fn desk(retry: Duration) -> Arc<Desk> {
+    Arc::new(Desk::new(3).patient(Patience { wait: Duration::from_secs(5), retry_first: retry, retry_longest: retry }))
+}
+
+fn play_from(deck: &Deck, desk: &Arc<Desk>, server: &Arc<Server>, id: &str) -> Value {
+    let stop = Arc::new(AtomicBool::new(false));
+    deck.play(Box::new(desk.reader(server, id, stop.clone())), stop)
+}
+
+#[test]
+fn a_song_from_the_store_reaches_the_device_whole_and_is_fetched_once() {
+    let (file, samples) = long();
+    let total = file.len() as u64;
+    assert!(total > PART);
+    let line = Arc::new(AtomicU64::new(u64::MAX));
+    let navidrome = navidrome(vec![("abc", file)], &line);
+    let server = Arc::new(Server::new(&navidrome.base, USER, PASSWORD).unwrap());
+    let desk = desk(Duration::from_millis(20));
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+
+    assert_eq!(play_from(&deck, &desk, &server, "abc")["then"], "engine");
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard == samples, "the device was not handed the file's samples");
+    // Played again, with the line down: it comes from what is kept.
+    line.store(0, Ordering::SeqCst);
+    assert_eq!(play_from(&deck, &desk, &server, "abc")["then"], "engine");
+    until_state(&deck, 2, "ended");
+    assert!(rig.opened()[1].heard == samples);
+    let asked: Vec<(u64, u64)> = navidrome.calls().iter().filter(|call| call.path == "/rest/stream").map(|call| call.range().map(|(from, to)| (from, to.unwrap())).unwrap()).collect();
+    let fetched: u64 = asked.iter().map(|&(from, to)| to.min(total - 1) - from + 1).sum();
+    assert_eq!(fetched, total, "{asked:?}");
+
+    // A song Navidrome does not have is left to the web player, in the store's words.
+    line.store(u64::MAX, Ordering::SeqCst);
+    assert_eq!(
+        play_from(&deck, &desk, &server, "nothing")["said"],
+        "Not played by the engine: The song could not be read: Navidrome has nothing with that id. The web player plays it."
+    );
+}
+
+#[test]
+fn a_song_whose_bytes_stop_coming_waits_and_is_stopped_at_once_when_asked() {
+    // A song of more than two megabytes. The line drops once a megabyte and a quarter of it has come: the
+    // decoder keeps the last quarter megabyte of what it has read to itself, so it needs more than the start.
+    let samples = signal(16, 2, 600_000);
+    let (file, _) = plain_flac(&samples, 2, 4096);
+    let samples = left_justified(&samples);
+    assert!(file.len() as u64 > 2 * PART);
+    let line = Arc::new(AtomicU64::new(PART));
+    let navidrome = navidrome(vec![("abc", file)], &line);
+    let server = Arc::new(Server::new(&navidrome.base, USER, PASSWORD).unwrap());
+    // Nothing stirs in the store for five seconds once the line is down: no new try wakes the reader.
+    let desk = desk(Duration::from_secs(5));
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    assert_eq!(play_from(&deck, &desk, &server, "abc")["then"], "engine");
+    // The device plays what came, and the song is not given up while the line is down.
+    until("the device to have taken what came", || rig.opened()[0].heard.len() > 40_000);
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(deck.told(0)["state"], "playing");
+    let heard = rig.opened()[0].heard.clone();
+    assert!(heard.len() < samples.len() && heard[..] == samples[..heard.len()]);
+
+    // The store would keep a reader waiting five seconds here. A stop does not wait for that.
+    let began = Instant::now();
+    deck.stop();
+    until_state(&deck, 1, "stopped");
+    assert!(began.elapsed() < Duration::from_secs(2), "the stop waited for the store");
+}

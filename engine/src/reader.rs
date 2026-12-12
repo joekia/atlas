@@ -12,7 +12,8 @@
 //!   reader asks again in place of that, until the part comes or it is told to stop.
 //! - **It is stopped from outside,** by a flag (`stop`). Without that, a reader of a song nobody wants any
 //!   more would wait for ever, and each of its askings would make that song the one asked for last again.
-//!   The flag is looked at before each asking, so a reader that is waiting stops when that wait is over.
+//!   The flag is looked at before each asking, and ten times a second while the store keeps the reader
+//!   waiting for a part, so a reader stops within a moment.
 //! - A song that can't be had fails with the store's sentence: no such song, a file that changed on the
 //!   server part way.
 //!
@@ -64,7 +65,7 @@ impl SongReader {
             if self.stop.load(Ordering::SeqCst) {
                 return Err(io::Error::other(STOPPED));
             }
-            match self.desk.take(&self.server, &self.id, from) {
+            match self.desk.take(&self.server, &self.id, from, &self.stop) {
                 Taken::Part { bytes, total } => {
                     self.total = total.or(self.total);
                     let any = !bytes.is_empty();

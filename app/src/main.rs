@@ -8,8 +8,8 @@
 //!   which answers with the queue and what the player should do next. And `look`, which says why a cover or
 //!   a song did not load. For what Navidrome is told: `playing` when a song starts, and `heard` as it plays,
 //!   which counts it as a listen once enough of it has been heard. And `sound_out`, which lists the
-//!   system's sound output devices and says which one the engine would play to. And `engine_read`, which
-//!   has the engine read a song from the store and decode it, playing nothing, and says what came of it.
+//!   system's sound output devices and says which one the engine would play to. And for the engine, when
+//!   the page is set to play through it: `engine_play`, `engine_stop` and `engine_state`.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
@@ -23,14 +23,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
 use audio_probe::browse::{self, Json};
+use audio_probe::deck::Deck;
 use audio_probe::listens::Listens;
 use audio_probe::media;
-use audio_probe::play::Listed;
+use audio_probe::play::{Listed, Output};
 use audio_probe::queue::{Queue, Then};
 use audio_probe::sound;
 use audio_probe::subsonic::Server;
@@ -231,7 +232,7 @@ async fn sign_out(
     lined: tauri::State<'_, Lined>,
     listens: tauri::State<'_, Arc<Listens>>,
     desk: tauri::State<'_, Arc<media::Desk>>,
-    reading: tauri::State<'_, Reading>,
+    deck: tauri::State<'_, Arc<Deck>>,
 ) -> Result<(), String> {
     if session.now().is_some_and(|signed| signed.from_shell) {
         return Err("This sign-in comes from ND_URL, ND_USER and ND_PASS in the Terminal window the app was started from. \
@@ -246,8 +247,8 @@ async fn sign_out(
             // The songs lined up belong to whoever was signed in.
             lined.change(|queue| Ok(queue.clear()))?;
             listens.forget();
-            // So do the songs that were fetched ahead and kept, and the engine's reading of one.
-            reading.replace(None);
+            // So does the song the engine plays, and the songs that were fetched ahead and kept.
+            deck.stop();
             desk.forget_songs();
             Ok(())
         }
@@ -462,33 +463,44 @@ async fn sound_out() -> Result<Json, String> {
     tauri::async_runtime::spawn_blocking(|| sound::devices(listed())).await.map_err(|_| "Listing the sound output devices stopped part way.".to_string())
 }
 
-/// The engine's reading of a song that is under way: the flag that stops it. Only one runs at a time.
-#[derive(Default)]
-struct Reading(Mutex<Option<Arc<AtomicBool>>>);
-
-impl Reading {
-    /// Stops the reading that is under way, and puts `next` in its place when there is one.
-    fn replace(&self, next: Option<Arc<AtomicBool>>) {
-        let old = std::mem::replace(&mut *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), next);
-        if let Some(old) = old {
-            old.store(true, Ordering::SeqCst);
-        }
-    }
+/// The device the engine plays to, made anew for each song: the first with "Scarlett" in its name, or else
+/// the system's default output (`audio_probe::play::pick`). Picking one in the app is a later step.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn device() -> Result<(Box<dyn Output>, Option<String>), String> {
+    audio_probe::output::open(None).map(|(device, note)| (Box::new(device) as Box<dyn Output>, note))
 }
 
-/// Has the engine read a song from the store, the same one the page's player is answered from, and decode
-/// all of it. Nothing is played: the web view still plays the sound. The answer is a line for the page's
-/// record, worded in the engine (`audio_probe::sound::read_check`). A reading that is still going when the
-/// next one is asked for is stopped, so that it does not keep asking the store for a song nobody plays.
+/// The engine has device code for the Mac and for Windows only.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn device() -> Result<(Box<dyn Output>, Option<String>), String> {
+    Err("this build has no sound output".to_string())
+}
+
+/// Has the engine play a song from its start, in the place of whatever it plays now. The song comes from
+/// the store the page's player is answered from, so nothing is fetched twice. The answer says who plays it:
+/// `then` is "engine", or "web" with the reason when the engine does not play this song, or "nothing" when
+/// another song was asked for meanwhile. It is worded in the engine (`audio_probe::deck`).
 #[tauri::command]
-async fn engine_read(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, reading: tauri::State<'_, Reading>, id: String) -> Result<Json, String> {
-    let (server, desk) = (session.server()?, desk.inner().clone());
-    let stop = Arc::new(AtomicBool::new(false));
-    reading.replace(Some(stop.clone()));
-    // It waits on the store and decodes a whole song, so it runs where that holds nothing else up.
-    tauri::async_runtime::spawn_blocking(move || sound::read_check(desk.reader(&server, &id, stop)))
-        .await
-        .map_err(|_| "The engine's reading of the song stopped part way: the decoder gave up on it.".to_string())
+async fn engine_play(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, deck: tauri::State<'_, Arc<Deck>>, id: String) -> Result<Json, String> {
+    let (server, desk, deck) = (session.server()?, desk.inner().clone(), deck.inner().clone());
+    // It waits for the song's first bytes and for the device to open, so it runs where that holds nothing up.
+    let asked = tauri::async_runtime::spawn_blocking(move || {
+        let stop = Arc::new(AtomicBool::new(false));
+        deck.play(Box::new(desk.reader(&server, &id, stop.clone())), stop)
+    });
+    asked.await.map_err(|_| "Asking the engine to play stopped part way.".to_string())
+}
+
+/// Stops what the engine plays. The sound stops at once.
+#[tauri::command]
+fn engine_stop(deck: tauri::State<'_, Arc<Deck>>) {
+    deck.stop();
+}
+
+/// How the engine's playing stands, and the lines for the record after the one numbered `since`.
+#[tauri::command]
+fn engine_state(deck: tauri::State<'_, Arc<Deck>>, since: u64) -> Json {
+    deck.told(since)
 }
 
 /// Turns the engine's answer into the kind the window takes.
@@ -510,7 +522,8 @@ fn main() {
         .manage(Lined::default())
         .manage(Arc::new(Listens::new()))
         .manage(Arc::new(Tries::default()))
-        .manage(Reading::default())
+        // The engine's player. It opens no device until a song is played through it.
+        .manage(Arc::new(Deck::new(Box::new(device))))
         // While the app is being built, each thing asked of Navidrome for a picture or a player is written
         // to the Terminal window the app was started from: what, how long it took, what else was going on.
         .manage(Arc::new(media::Desk::new(COVERS_AT_ONCE).recording(|line| eprintln!("{line}"))))
@@ -551,7 +564,9 @@ fn main() {
             playing,
             heard,
             sound_out,
-            engine_read
+            engine_play,
+            engine_stop,
+            engine_state
         ])
         // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`
         // (on Windows, `http://media.localhost/...`). Each is answered on a thread of its own, since the

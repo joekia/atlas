@@ -7,13 +7,12 @@ mod common;
 
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use audio_probe::media::{Desk, FIRST, PART, Patience};
 use audio_probe::reader::{STOPPED, SongReader};
-use audio_probe::sound;
 use audio_probe::subsonic::Server;
 use common::*;
 
@@ -382,128 +381,4 @@ fn a_song_kept_on_disk_is_read_from_there_with_no_line() {
     assert_eq!(all_of(reader_two).unwrap(), song);
     // Navidrome was asked once more at the most: for the file's length now, which it could not say.
     assert!(parts_asked(&navidrome, "abc").len() <= asked + 1);
-}
-
-// ---- The engine reads a song and decodes it
-
-/// What `read_check` says of a song, with the time it took taken off the end.
-fn checked(desk: &Arc<Desk>, server: &Arc<Server>, id: &str) -> (String, bool) {
-    let (reader, _) = reader(desk, server, id);
-    let told = sound::read_check(reader);
-    let said = told["said"].as_str().unwrap();
-    let said = match said.rsplit_once(" It took ") {
-        Some((before, took)) => {
-            let (all, waiting) = took.split_once(" s, ").unwrap_or_else(|| panic!("{said}"));
-            let waiting = waiting.strip_suffix(" s of it waiting for the song's bytes.").unwrap_or_else(|| panic!("{said}"));
-            let (all, waiting): (f64, f64) = (all.parse().unwrap(), waiting.parse().unwrap());
-            assert!(waiting <= all + 0.1, "{said}");
-            before.to_string()
-        }
-        None => said.to_string(),
-    };
-    (said, told["wrong"].as_bool().unwrap())
-}
-
-/// A FLAC file of more than a megabyte, so that it comes from the store in several parts. 16-bit, 44,100 Hz,
-/// two channels, 300,000 frames.
-fn long_flac() -> Vec<u8> {
-    let (file, _) = plain_flac(&signal(16, 2, 300_000), 2, 4096);
-    assert!(file.len() as u64 > PART);
-    file
-}
-
-#[test]
-fn a_flac_read_from_the_store_decodes_exact() {
-    let tone = fixture_bytes("tone-24-96.flac");
-    let long = long_flac();
-    let (tone_len, long_len) = (tone.len(), long.len());
-    let line = Line::up();
-    let navidrome = navidrome(vec![("tone", tone), ("long", long)], &line);
-    let server = sign_in(&navidrome);
-    let desk = Arc::new(desk(5000));
-
-    assert_eq!(checked(&desk, &server, "tone"), (format!("engine: read the song from the store, {tone_len} bytes. FLAC 24/96, 2 channels, 0:00. Decode: exact."), false));
-    assert_eq!(checked(&desk, &server, "long"), (format!("engine: read the song from the store, {long_len} bytes. FLAC 16/44.1, 2 channels, 0:06. Decode: exact."), false));
-    // The long one came in more than one part, and no byte of it twice.
-    let asked = parts_asked(&navidrome, "long");
-    assert!(asked.len() > 1, "{asked:?}");
-    let fetched: u64 = asked.iter().map(|&(from, to)| to.min(long_len as u64 - 1) - from + 1).sum();
-    assert_eq!(fetched, long_len as u64, "{asked:?}");
-}
-
-#[test]
-fn what_follows_the_audio_is_kept_from_the_decoder_and_said() {
-    let mut tagged = long_flac();
-    tagged.extend(id3v1_tag());
-    let len = tagged.len();
-    let line = Line::up();
-    let navidrome = navidrome(vec![("abc", tagged)], &line);
-    let server = sign_in(&navidrome);
-    let desk = Arc::new(desk(5000));
-    assert_eq!(
-        checked(&desk, &server, "abc"),
-        (format!("engine: read the song from the store, {len} bytes. FLAC 16/44.1, 2 channels, 0:06. Decode: exact. 128 bytes after the audio were kept from the decoder."), false)
-    );
-}
-
-#[test]
-fn a_file_with_no_checksum_is_said_to_prove_nothing() {
-    let bare = without_count_or_checksum(&fixture_bytes("tone-16-44.flac"));
-    let len = bare.len();
-    let line = Line::up();
-    let navidrome = navidrome(vec![("abc", bare)], &line);
-    let server = sign_in(&navidrome);
-    let desk = Arc::new(desk(5000));
-    assert_eq!(
-        checked(&desk, &server, "abc"),
-        (format!("engine: read the song from the store, {len} bytes. FLAC 16/44.1, 2 channels, 0:00. Nothing wrong found. The file carries no checksum, so nothing proves the decode."), false)
-    );
-}
-
-#[test]
-fn a_damaged_song_is_said_to_be_not_clean() {
-    let mut damaged = long_flac();
-    // One byte in the middle of the audio is changed.
-    let middle = damaged.len() / 2;
-    damaged[middle] ^= 0x55;
-    let line = Line::up();
-    let navidrome = navidrome(vec![("abc", damaged)], &line);
-    let server = sign_in(&navidrome);
-    let desk = Arc::new(desk(5000));
-    let (said, wrong) = checked(&desk, &server, "abc");
-    assert!(wrong, "{said}");
-    assert!(said.contains(". NOT clean: 1 block of audio is damaged or missing, the samples do not match the file's own checksum"), "{said}");
-}
-
-#[test]
-fn a_song_the_decoder_does_not_read_stays_with_the_web_player_and_is_not_wrong() {
-    let line = Line::up();
-    let navidrome = navidrome(vec![("mp3", noise(40_000, 213))], &line);
-    let server = sign_in(&navidrome);
-    let desk = Arc::new(desk(5000));
-    let (said, wrong) = checked(&desk, &server, "mp3");
-    assert!(!wrong, "{said}");
-    assert!(said.starts_with("engine: the song is in the store, and this build's decoder does not read it: ") && said.ends_with(" It stays with the web player."), "{said}");
-}
-
-#[test]
-fn a_song_that_cant_be_read_and_a_reading_that_was_stopped_are_told_apart() {
-    let line = Line::up();
-    let navidrome = navidrome(vec![("abc", long_flac())], &line);
-    let server = sign_in(&navidrome);
-    let desk = Arc::new(desk(30));
-    assert_eq!(checked(&desk, &server, "nothing"), ("engine: the song could not be read from the store: Navidrome has nothing with that id.".to_string(), true));
-
-    // The line drops part way, and the reading is stopped while it waits.
-    line.down_from(FIRST);
-    let (reader, stop) = reader(&desk, &server, "abc");
-    let said = Arc::new(Mutex::new(None));
-    let into = said.clone();
-    let checking = thread::spawn(move || *into.lock().unwrap() = Some(sound::read_check(reader)));
-    thread::sleep(Duration::from_millis(100));
-    assert!(!checking.is_finished());
-    stop.store(true, Ordering::SeqCst);
-    joined(checking);
-    let told = said.lock().unwrap().take().unwrap();
-    assert_eq!((told["said"].as_str().unwrap(), told["wrong"].as_bool().unwrap()), ("engine: the reading of the song was stopped before its end.", false));
 }

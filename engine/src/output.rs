@@ -182,6 +182,10 @@ impl Output for Device {
         }
     }
 
+    fn rate_now(&self) -> Option<u32> {
+        self.device.default_output_config().ok().map(|config| config.sample_rate())
+    }
+
     #[cfg(target_os = "windows")]
     fn never_exact(&self) -> Option<&'static str> {
         Some("on Windows this build plays through shared mode, where Windows mixes and resamples")

@@ -11,6 +11,10 @@ pub mod account;
 pub mod browse;
 /// A song's file as far as it has arrived, for fetching a song ahead of the player.
 pub mod ahead;
+/// The engine's player, as the app drives it: one song at a time. Needs the JSON library, which comes with
+/// the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod deck;
 pub mod decode;
 /// Songs kept on disk, so that they are still here after the app is closed and opened again.
 pub mod kept;

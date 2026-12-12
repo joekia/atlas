@@ -1,25 +1,14 @@
-//! What the app's pages are told about sound.
+//! What the app's pages are told about the sound output devices (Phase 2, step 1): which ones the system
+//! has, and which one the engine would play to. No sound is made here.
 //!
-//! Two things so far, and neither makes a sound:
-//!
-//! - **Which output devices the system has, and which one the engine would play to** (Phase 2, step 1).
-//!   The devices themselves are listed by `output::list`, on the Mac and on Windows only.
-//! - **What came of the engine reading a song from the store and decoding it** (step 2): `read_check`.
-//!
-//! The page shows the lines as they come and puts them in its record. Everything that is said is worded
-//! here, so that it is tested on the NAS: against a made-up list of devices, and a pretend Navidrome.
-
-use std::io::{self, Read};
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+//! The devices themselves are listed by `output::list`, on the Mac and on Windows only. Everything that is
+//! said about them is worded here, so that it is tested on the NAS against a made-up list. What a page is
+//! told about a song that plays is in `deck.rs`.
 
 use serde_json::{Value as Json, json};
 
 use crate::account::sentence;
-use crate::decode::{Checksum, DecodeError, Decoder};
 use crate::play::{self, Listed};
-use crate::reader::{STOPPED, SongReader};
-use crate::source;
 
 /// What each line for the page's record starts with.
 const MARK: &str = "sound out";
@@ -107,100 +96,4 @@ fn one(device: &Listed, plays: bool) -> Json {
         "rates": rates,
         "said": said,
     })
-}
-
-/// What each line about the engine's reading starts with.
-const ENGINE: &str = "engine";
-
-/// Reads a song from the store through the engine's reader and decodes all of it. Nothing is played. What
-/// came of it is one line for the record: `{said, wrong}`. `wrong` is true when the song could not be read,
-/// or did not decode cleanly. A song this build's decoder does not read, and a reading that was stopped,
-/// are said and are not wrong.
-///
-/// The bytes pass through `source::counted`, as they do for `audio-probe verify`: what follows the last
-/// block of a FLAC file is kept from the decoder, and the count of bytes is the file's.
-pub fn read_check(reader: SongReader) -> Json {
-    let began = Instant::now();
-    let failure = Arc::new(Mutex::new(None));
-    let (source, tally) = source::counted(Box::new(Noting { reader, failure: failure.clone() }));
-    // Why the reading failed, when it did: the decoder only says that it could not read on.
-    let unread = || failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-    let told = |said: String, wrong: bool| json!({"said": format!("{ENGINE}: {said}"), "wrong": wrong});
-    let not_read = |why: Option<String>| match why {
-        Some(why) if why == STOPPED => told("the reading of the song was stopped before its end.".to_string(), false),
-        Some(why) => told(format!("the song could not be read from the store: {}", sentence(&why)), true),
-        None => told("the song could not be read from the store to its end.".to_string(), true),
-    };
-
-    let mut decoder = match Decoder::open(source, None) {
-        Ok(decoder) => decoder,
-        Err(_) if tally.bytes().read_failed => return not_read(unread()),
-        Err(DecodeError::Unsupported(why)) => {
-            return told(format!("the song is in the store, and this build's decoder does not read it: {} It stays with the web player.", sentence(&why)), false);
-        }
-        Err(why) => return told(format!("the song could not be opened: {}", sentence(&why.to_string())), true),
-    };
-    let format = decoder.format().clone();
-    let mut block = Vec::new();
-    loop {
-        match decoder.next_block(&mut block) {
-            Ok(true) => {}
-            Ok(false) => break,
-            Err(_) if tally.bytes().read_failed => return not_read(unread()),
-            Err(why) => return told(format!("the song stopped decoding part way: {}", sentence(&why.to_string())), true),
-        }
-    }
-    let found = decoder.finish();
-    let bytes = tally.bytes();
-    if !bytes.complete {
-        return not_read(unread());
-    }
-
-    let mut faults = Vec::new();
-    match found.damaged_blocks {
-        0 => {}
-        1 => faults.push("1 block of audio is damaged or missing".to_string()),
-        blocks => faults.push(format!("{blocks} blocks of audio are damaged or missing")),
-    }
-    if found.checksum == Checksum::Mismatch {
-        faults.push("the samples do not match the file's own checksum".to_string());
-    }
-    if let Some(said) = format.frames.filter(|said| *said != found.frames) {
-        faults.push(format!("it holds {} frames and says it has {said}", found.frames));
-    }
-    let verdict = match (faults.is_empty(), found.checksum) {
-        (false, _) => format!("NOT clean: {}.", faults.join(", ")),
-        (true, Checksum::Absent) => "Nothing wrong found. The file carries no checksum, so nothing proves the decode.".to_string(),
-        (true, _) => "Decode: exact.".to_string(),
-    };
-    let left_out = match bytes.skipped_at_end {
-        0 => String::new(),
-        1 => " 1 byte after the audio was kept from the decoder.".to_string(),
-        count => format!(" {count} bytes after the audio were kept from the decoder."),
-    };
-    let channels = if format.channels == 1 { "1 channel".to_string() } else { format!("{} channels", format.channels) };
-    let length = play::minutes(found.frames as f64 / f64::from(format.sample_rate));
-    told(
-        format!(
-            "read the song from the store, {} bytes. {}, {channels}, {length}. {verdict}{left_out} It took {:.1} s, {:.1} s of it waiting for the song's bytes.",
-            bytes.count,
-            format.readout(),
-            began.elapsed().as_secs_f64(),
-            // The rest is the reading and the decoding themselves: how fast this build's decoder is.
-            tally.read_times().1.as_secs_f64()
-        ),
-        !faults.is_empty(),
-    )
-}
-
-/// A reader that keeps the words of its last failure, for whoever asks after the decoder has taken it.
-struct Noting {
-    reader: SongReader,
-    failure: Arc<Mutex<Option<String>>>,
-}
-
-impl Read for Noting {
-    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        self.reader.read(out).inspect_err(|why| *self.failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(why.to_string()))
-    }
 }

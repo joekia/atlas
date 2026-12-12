@@ -284,6 +284,9 @@ const GAPS_SAID: usize = 10;
 /// A single read of a song's bytes that takes this long is said: it is half of what the queue holds.
 const SLOW_READ: Duration = Duration::from_secs(1);
 
+/// What `push` says after the music was cut (`Feed::cut`).
+pub const CUT: &str = "the song was stopped";
+
 /// One gap: silence the device was given between music and more music.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Gap {
@@ -433,6 +436,35 @@ impl Feed {
                 return Err("the device stopped taking samples".to_string());
             }
         }
+    }
+
+    /// Says nothing more is coming, without waiting: the device plays out what is queued. `is_played_out`
+    /// says when it has. For a caller that has other things to watch meanwhile.
+    pub fn end(&self) {
+        self.state().ending = true;
+        self.changed.notify_all();
+    }
+
+    /// True once the end has been called and the device has taken the last sample.
+    pub fn is_played_out(&self) -> bool {
+        self.state().played_out
+    }
+
+    /// Why playing can't go on, once the device has said so or the music was cut.
+    pub fn failure(&self) -> Option<String> {
+        self.state().failed.clone()
+    }
+
+    /// Stops the music here, for a song that is stopped part way. What is queued is thrown away, so the
+    /// device gets silence from its next asking on, and whoever is pushing is told at once (`CUT`). Nothing
+    /// that follows is a gap: no music comes after a cut.
+    pub fn cut(&self) {
+        let mut state = self.state();
+        state.queue.clear();
+        state.failed.get_or_insert_with(|| CUT.to_string());
+        (state.flowing, state.ending, state.played_out) = (false, true, true);
+        drop(state);
+        self.changed.notify_all();
     }
 
     /// The device's side, for a device that takes 32-bit floats: fills `out` with the next samples. Where there
@@ -600,6 +632,11 @@ pub trait Output {
     fn start(&mut self, plan: &Plan, feed: Arc<Feed>) -> Result<Option<u32>, String>;
     /// Closes the device, if it is open.
     fn stop(&mut self);
+    /// The rate the device runs at now, when it can be read. Asked before a device is opened, so that the
+    /// record can say what its rate was before it was asked for another.
+    fn rate_now(&self) -> Option<u32> {
+        None
+    }
     /// A reason why nothing played through this output is ever untouched, when there is one.
     fn never_exact(&self) -> Option<&'static str> {
         None
@@ -920,7 +957,7 @@ impl Player<'_> {
 }
 
 /// A time as minutes and seconds: "0:47", "12:03".
-pub(crate) fn minutes(seconds: f64) -> String {
+fn minutes(seconds: f64) -> String {
     let whole = seconds.max(0.0) as u64;
     format!("{}:{:02}", whole / 60, whole % 60)
 }

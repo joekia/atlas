@@ -48,7 +48,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -59,6 +59,8 @@ use crate::subsonic::{Server, SubsonicError};
 
 /// The most of a song that one answer holds: 1 MB.
 pub const PART: u64 = 1024 * 1024;
+/// How often a reader's flag is looked at while the reader waits for a part: ten times a second.
+const STOP_LOOK: Duration = Duration::from_millis(100);
 /// The most that the answer with a song's first byte holds: 256 KB. About a second of a 24-bit FLAC.
 pub const FIRST: u64 = 256 * 1024;
 /// How many bytes of covers are kept at most: 64 MB. A cover at the size a grid asks for is about 50,000.
@@ -420,7 +422,7 @@ impl Desk {
     /// starts the fetching.
     pub fn answer_ahead(self: &Arc<Desk>, server: &Arc<Server>, path: &str, range: Option<&str>) -> Answer {
         if let (Some(id), Some(range)) = (song_id(path), range) {
-            if let Some(answer) = self.part_ahead(server, path, &id, range) {
+            if let Some(answer) = self.part_ahead(server, path, &id, range, None) {
                 return answer;
             }
         }
@@ -438,7 +440,7 @@ impl Desk {
             return (false, "That is not the id of a song.".to_string());
         }
         let range = "bytes=0-3";
-        let answer = match self.part_ahead(server, &format!("/song/{id}"), id, range) {
+        let answer = match self.part_ahead(server, &format!("/song/{id}"), id, range, None) {
             Some(answer) => answer,
             // A song that is not kept: Navidrome is asked for the part.
             None => song(server, id, Some(range)),
@@ -453,12 +455,14 @@ impl Desk {
     ///
     /// One call hands over one part at the most (`PART`, or `FIRST` for the song's start). A song that is
     /// not kept is asked of Navidrome a part at a time, as it is for a player.
-    pub(crate) fn take(self: &Arc<Desk>, server: &Arc<Server>, id: &str, from: u64) -> Taken {
+    ///
+    /// `stop` is the reader's flag: a wait for a part that has not come ends soon after it is set.
+    pub(crate) fn take(self: &Arc<Desk>, server: &Arc<Server>, id: &str, from: u64, stop: &AtomicBool) -> Taken {
         if !is_an_id(id) {
             return Taken::Failed("That is not the id of a song.".to_string());
         }
         let range = format!("bytes={from}-");
-        let answer = match self.part_ahead(server, &format!("/song/{id}"), id, &range) {
+        let answer = match self.part_ahead(server, &format!("/song/{id}"), id, &range, Some(stop)) {
             Some(answer) => answer,
             None => song(server, id, Some(&range)),
         };
@@ -559,7 +563,10 @@ impl Desk {
 
     /// A part of a song, from what has been fetched ahead. Waits for it when it is not here yet. None for a
     /// song that can't be kept: that one is answered by asking Navidrome for the part.
-    fn part_ahead(self: &Arc<Desk>, server: &Arc<Server>, path: &str, id: &str, range: &str) -> Option<Answer> {
+    ///
+    /// `stop` is a reader's flag (`reader.rs`). While it waits, the flag is looked at ten times a second, and
+    /// once it is set the wait ends with "504". A player has no flag.
+    fn part_ahead(self: &Arc<Desk>, server: &Arc<Server>, path: &str, id: &str, range: &str, stop: Option<&AtomicBool>) -> Option<Answer> {
         let Some(asked) = wanted(range) else { return Some(not_that_part(None)) };
         let began = Instant::now();
         let name = song_name(server, id);
@@ -590,7 +597,7 @@ impl Desk {
                             disk.remove(&key);
                         }
                         self.say(format!("{path} on disk could not be read ({why}). It is fetched instead"));
-                        self.part_ahead(server, path, id, range)
+                        self.part_ahead(server, path, id, range, stop)
                     }
                 };
             }
@@ -646,7 +653,12 @@ impl Desk {
                 let why = why.trim_end_matches(['.', '!', '?']);
                 break Some(refuse(504, &format!("the next part of the song has not come: {why}. It is fetched as soon as Navidrome can be reached. Press Play to go on")));
             };
-            shelf = self.came.wait_timeout(shelf, left).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
+            // A reader that was told to stop is not kept waiting for a part it no longer wants.
+            if stop.is_some_and(|stop| stop.load(Ordering::SeqCst)) {
+                break Some(refuse(504, "the reading of the song was stopped"));
+            }
+            let wait = if stop.is_some() { left.min(STOP_LOOK) } else { left };
+            shelf = self.came.wait_timeout(shelf, wait).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
         };
         if let Some(song) = shelf.songs.get_mut(&name).filter(|song| song.number == number) {
             song.waiting = song.waiting.saturating_sub(1);

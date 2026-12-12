@@ -441,7 +441,7 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Not known until it runs:** all of it. How long a debug build takes to decode a song. Whether the engine's reading disturbs the web view's sound. Whether a line ever says `FAILED`: that would be the decoder giving up, and is the finding.
 
-**This line is temporary.** When the engine plays the sound itself (step 3), it reads the song for that, and the extra reading goes.
+**This line is temporary.** When the engine plays the sound itself (step 3), it reads the song for that, and the extra reading goes. (It went with step 3.)
 
 **Ran on the Mac, Dec 12.** Joey pasted the record, without words. Two songs got a line, both `Decode: exact`:
 
@@ -451,8 +451,73 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 | "Anymore", FLAC 16/44.1 | 14,880,717 | 2:42 | 7.6 s | 5.5 s | 2.1 s |
 
 - **The engine reads from the store inside the app, and decodes exact.** Nothing said `FAILED`.
-- **A debug build decodes a 16/44.1 song about 70 times faster than it plays.** That is quick enough to play from. A 24/192 song has some thirteen times the samples a second: not tried, and by this it would still be a few times faster than it plays.
+- **A debug build decodes a 16/44.1 song about 70 times faster than it plays.** That is quick enough to play from. A 24/192 song has more than four times the samples a second, and bigger ones: not tried, and by this it would still be several times faster than it plays.
 - **Three songs passed over with Next got no line,** as meant.
 - **One thing to keep an eye on.** The first song's record says `STOPPED TO WAIT at 0:00` at 0.73 s, then `playing from 0:00` at 0.74 s and `going again` at 1.74 s. The check that writes that line looks once a second, and it looked in the hundredth of a second before the song started. So it reads as that check's timing, not as a stall. The other songs do not show it. Joey did not say what he heard.
 - **The Mac's default output was the MacBook Pro Speakers this time** (two devices: `V423` and the speakers, both at 48,000 Hz). The engine would play to the speakers.
 - **Not tried, or not said:** a song kept on disk, a 24/96 or 24/192 song, an MP3 or AAC song, and whether the song sounded as it did.
+
+## Phase 2, step 3: the first sound from the engine (Dec 12)
+
+The engine can now play a song itself: from the store, to the Mac's sound device, at the file's own rate, with no sample changed. A switch says who plays. It starts on the web view, so the app is as it was until the switch is pressed.
+
+**The switch** is in the box `SOUND OUT`, in the right column: `[ PLAY THROUGH THE ENGINE ]`. Pressed, it reads `[ PLAY THROUGH THE WEB VIEW ]`, and one more press goes back. A song that is going is started again, from its start, by the other player.
+
+**What the engine does in this step, and what it does not yet:**
+
+- It plays one song from its start to its end. When the song ends, the next one in the queue starts, with a short silence between them. No gap between songs is step 6.
+- **It plays at full level.** The app's volume slider does not reach the engine. The Mac's own volume sets how loud. Turn it down first.
+- **Pause stops the song.** Play then starts it again from its start. A real pause is step 4.
+- The time in the bar stays at 0:00 and the slider can't be moved. Steps 4 and 5.
+- Previous always goes to the song before, as the time is not known.
+- A song played by the engine is not counted as a play in Navidrome. Step 7.
+- A song the engine can't play goes to the web view's player, and the bar and the record say why: an MP3 or AAC song, or a rate the device does not offer. The AirPods Max offer 48,000 Hz only, so on them every 44.1 kHz song goes to the web view. The MacBook's own speakers offer 44.1, 48, 88.2 and 96 kHz.
+- Starting a song takes about a third of a second longer than it will later, and stopping one about half a second: the device is opened for each song and given a moment to settle.
+
+**What the record says for a song the engine plays.** Three lines, each starting `engine:`.
+
+```
+engine: FLAC 16/44.1 -> MacBook Pro Speakers 44100 Hz, bit-perfect
+engine: the device was at 48000 Hz before, was asked for 44100 Hz, and reports 44100 Hz now.
+engine: played to its end. The device was never left waiting for samples: no gaps.
+```
+
+- The first line is also shown on the bar. `NOT bit-perfect:` and a reason is said when the device does not run at the file's rate.
+- The second line is the one that only a real device can show: whether the Mac changes the device's rate when asked.
+- The third comes at the song's end. A stopped song says `engine: stopped.` A song that breaks off says `engine: playing broke off:` and why.
+- When no device has "Scarlett" in its name, a line says so before these, and names the device played to.
+
+**1. Turn the Mac's volume down,** to a quarter or so. Take the AirPods off or out of the way, so the Mac plays through its own speakers.
+
+**2. Get the code and run the app.**
+
+```bash
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**3. Play a song as before,** with the switch untouched. It should play as it did (the web view).
+
+**4. Press `[ PLAY THROUGH THE ENGINE ]`.** The song starts again from its start, now from the engine. Listen: is it the song, at the right speed, clean, with no clicks or stutter?
+
+**5. Let a song play to its end,** or press a short one. The next song should start by itself.
+
+**6. Press Pause, then Play.** The song stops, then starts from its start.
+
+**7. Press another song while one plays.** Then press Next quickly a few times. Only the song landed on should sound.
+
+**8. Play a 24/96 song** ("Oblivion" is one). The second line should say `asked for 96000 Hz`. If Audio MIDI Setup is open on the speakers, its rate should change too.
+
+**9. Play an MP3 or AAC song,** if one is at hand. The web view should play it, and the bar says why.
+
+**10. Press `[ PLAY THROUGH THE WEB VIEW ]`** and play a song. It should be as it was before this step.
+
+**11. Tell Claude.** Say what you heard at items 4 to 10. Copy the `engine:` lines from `WHAT HAPPENED` and paste them.
+
+**Not known until it runs. Nothing here has made a sound yet:**
+
+- Whether the device opens at all from inside the app. The device code has run on the Mac from the command line only, and there it ran on the program's first thread. In the app it runs on a thread of the engine's own.
+- Whether the Mac changes the device's rate when asked. That has never been tried on any device. If it does not, the song still plays, the first line says `NOT bit-perfect`, and the second line shows the two rates.
+- Whether the device goes back to its old rate afterwards. The engine does not put it back. Other sound on the Mac still plays: the Mac converts it.
+- Whether the keyboard's media keys still reach the app while the engine plays. The Mac sends them to the app that plays sound through the web view, and the web view is silent then. That is step 8.
+- Whether a debug build keeps up at 24/96. By step 2's times it should, many times over.
+
