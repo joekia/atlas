@@ -11,7 +11,8 @@ If a step fails, stop there and paste what it printed. Don't work around it.
 - Apple silicon (M5), macOS 27.3 RC1.
 - **No Scarlett today.** The output is AirPods Max on USB-C. Audio MIDI Setup shows them as 48 kHz, 2 channels, 32-bit float.
 - **It builds, plays and signs in.** `play` made sound on the AirPods Max, and `ping` signed in to Navidrome.
-- **Songs played from the music share cut out now and then. From the Mac's own disk they did not.** Since then `play` reads each song's bytes well ahead of the music. Whether that ends the cuts is not yet known: it needs a run from the share on the new build.
+- **Songs played from the music share cut out now and then. From the Mac's own disk they did not.** Since then `play` reads each song's bytes well ahead of the music. A run from the share on that build had no gaps, though the share once took 7.5 seconds and once 15.2 seconds to answer.
+- **Two songs played from Navidrome by their ids,** with 1.13 seconds of silence where they met: the second was opened too late. Since then `play` opens the next song 20 seconds before the one before it ends. Not yet run on the Mac.
 
 What that means for today:
 
@@ -334,7 +335,9 @@ Two songs at the same rate that run into each other: two tracks in a row from a 
 ./target/release/audio-probe play "/Volumes/Music/library/PATH/TO/TRACK-1.flac" "/Volumes/Music/library/PATH/TO/TRACK-2.flac"
 ```
 
-Listen at the join: no silence and no click. The last line should say `no gaps`.
+Listen at the join: no silence and no click. The last line but one should say `no gaps`.
+
+If it says `0:00 into song 2: ... s of silence` instead, the second song was not ready when the first ended. A `Note: this took ... s to open` under the second song says how long its opening took.
 
 Then the same two songs from Navidrome, by their ids (with `--device "AirPods"` after `play` for the AirPods Max). Get both ids from Feishin first, as in step 6, then stop Feishin, or both play at once.
 

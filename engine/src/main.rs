@@ -114,24 +114,41 @@ struct Opened {
 }
 
 /// Opens a file, or a song from Navidrome when there is no file by that name. Says what it found out on the
-/// way. An error is what to tell the user.
+/// way, through `say`. An error is what to tell the user.
 ///
 /// `ahead` is for playing: the bytes are then read ahead of the decoder, so that a share or a stream that
 /// stalls for a while does not stop the music. For checking, they are read as they are needed.
-fn open_item(item: &OsStr, navidrome: &mut Navidrome, ahead: bool) -> Result<Opened, String> {
+fn open_item(item: &OsStr, navidrome: &mut Navidrome, ahead: bool, say: &mut dyn FnMut(&str)) -> Result<Opened, String> {
     if looks_like_a_file(item) {
         let open = if ahead { source::open_file_ahead } else { source::open_file };
         let (source, tally, extension) = open(Path::new(item)).map_err(|err| format!("couldn't open it: {err}"))?;
         return Ok(Opened { source, tally, extension, origin: Origin::File });
     }
     match item.to_str() {
-        Some(id) => open_song(id, navidrome, ahead),
+        Some(id) => open_song(id, navidrome, ahead, say),
         None => Err("there is no file by that name here".to_string()),
     }
 }
 
+/// Opens one thing for `play`, with its bytes read ahead. What there is to say of it is not printed but
+/// kept, its name first: `play` opens a song before its turn, and says this when the turn comes.
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+fn opening(item: &OsStr, navidrome: &std::sync::Mutex<Navidrome>) -> audio_probe::play::Opening {
+    let mut lines = vec![item.to_string_lossy().into_owned()];
+    // One song is opened at a time, so nothing waits long for this.
+    let mut navidrome = navidrome.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let opened = open_item(item, &mut navidrome, true, &mut |line| lines.push(line.to_string()));
+    let song = opened.map(|opened| audio_probe::play::Song {
+        source: opened.source,
+        tally: opened.tally,
+        extension: opened.extension,
+        if_cut_off: broke_off(&opened.origin),
+    });
+    audio_probe::play::Opening { lines, song }
+}
+
 #[cfg(feature = "navidrome")]
-fn open_song(id: &str, navidrome: &mut Navidrome, ahead: bool) -> Result<Opened, String> {
+fn open_song(id: &str, navidrome: &mut Navidrome, ahead: bool, say: &mut dyn FnMut(&str)) -> Result<Opened, String> {
     say("  There is no file by that name here, so it is taken as a Navidrome song id.");
     if navidrome.server.is_none() {
         navidrome.server = Some(Server::from_env().map_err(|err| err.to_string())?);
@@ -146,7 +163,7 @@ fn open_song(id: &str, navidrome: &mut Navidrome, ahead: bool) -> Result<Opened,
 
 /// A build without the Navidrome client: only made to type-check the Mac and Windows code on the NAS.
 #[cfg(not(feature = "navidrome"))]
-fn open_song(_id: &str, _navidrome: &mut Navidrome, _ahead: bool) -> Result<Opened, String> {
+fn open_song(_id: &str, _navidrome: &mut Navidrome, _ahead: bool, _say: &mut dyn FnMut(&str)) -> Result<Opened, String> {
     Err("there is no file by that name here, and this build was made without the Navidrome client".to_string())
 }
 
@@ -203,7 +220,7 @@ fn devices() -> ExitCode {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn play(device: Option<&str>, items: &[OsString]) -> ExitCode {
     use audio_probe::output;
-    use audio_probe::play::{Player, Song};
+    use audio_probe::play::Player;
     let (mut device, note) = match output::open(device) {
         Ok(found) => found,
         Err(why) => {
@@ -214,20 +231,10 @@ fn play(device: Option<&str>, items: &[OsString]) -> ExitCode {
     if let Some(note) = note {
         say(&note);
     }
-    let mut navidrome = Navidrome::default();
+    let navidrome = std::sync::Mutex::new(Navidrome::default());
     // A real device: the player also says how long it kept the device waiting at worst.
     let mut player = Player::new(&mut device).timed();
-    let mut all_good = true;
-    for item in items {
-        say(&item.to_string_lossy());
-        all_good &= match open_item(item, &mut navidrome, true) {
-            Ok(opened) => {
-                let song = Song { source: opened.source, tally: opened.tally, extension: opened.extension, if_cut_off: broke_off(&opened.origin) };
-                player.play(song, &mut |line| say(line))
-            }
-            Err(why) => problem(&why),
-        };
-    }
+    let mut all_good = player.play_all(items.len(), &|place| opening(&items[place], &navidrome), &mut |line| say(line));
     all_good &= player.finish(&mut |line| say(line));
     if all_good { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
@@ -260,7 +267,7 @@ fn verify(items: &[OsString]) -> ExitCode {
     let mut all_good = true;
     for item in items {
         say(&item.to_string_lossy());
-        all_good &= match open_item(item, &mut navidrome, false) {
+        all_good &= match open_item(item, &mut navidrome, false, &mut |line| say(line)) {
             Ok(opened) => check(opened.source, &opened.tally, opened.extension.as_deref(), opened.origin),
             Err(why) => problem(&why),
         };
@@ -456,6 +463,11 @@ fn grouped(n: u64) -> String {
     out
 }
 
+/// The pretend Navidrome that the tests in `tests/` use.
+#[cfg(all(test, feature = "navidrome"))]
+#[path = "../tests/common/mod.rs"]
+mod common;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -467,6 +479,54 @@ mod tests {
         assert_eq!(grouped(1_000), "1,000");
         assert_eq!(grouped(9_600), "9,600");
         assert_eq!(grouped(1_234_567), "1,234,567");
+    }
+
+    #[test]
+    fn a_thing_opened_for_play_keeps_what_there_is_to_say_of_it() {
+        let navidrome = std::sync::Mutex::new(Navidrome::default());
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tone-16-44.flac");
+        let found = opening(OsStr::new(file), &navidrome);
+        assert_eq!(found.lines, [file]);
+        let song = found.song.ok().expect("the file is there");
+        assert_eq!(song.extension.as_deref(), Some("flac"));
+        assert_eq!(song.if_cut_off, "the file could not be read to its end");
+        assert!(song.tally.slowest_at_source().is_some(), "a song for `play` is read ahead");
+
+        let missing = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/no-such-file.flac");
+        let found = opening(OsStr::new(missing), &navidrome);
+        assert_eq!(found.lines, [missing]);
+        let why = found.song.err().expect("there is no such file");
+        assert!(why.starts_with("couldn't open it: "), "{why}");
+
+        // `play` opens the next song from another thread while this one plays.
+        fn shared<T: Sync>(_: &T) {}
+        shared(&navidrome);
+        shared(&|place: usize| opening(&[OsString::from(file)][place], &navidrome));
+    }
+
+    #[cfg(feature = "navidrome")]
+    #[test]
+    fn a_song_from_navidrome_opened_for_play_is_read_ahead_and_one_for_verify_is_not() {
+        use crate::common::{FakeNavidrome, Reply, fixture_bytes};
+        const SONG: &str = r#""song":{"id":"song-1","title":"Test Tone","artist":"The Fixtures","suffix":"FLAC","size":29728}"#;
+        let flac = fixture_bytes("tone-24-96.flac");
+        let pretend = FakeNavidrome::start(move |call| if call.path == "/rest/getSong" { Reply::ok(SONG) } else { Reply::audio("audio/flac", flac.clone()) });
+        let signed_in = || Navidrome { server: Some(Server::new(&pretend.base, "joey", "open-sesame-42").unwrap()) };
+
+        let found = opening(OsStr::new("song-1"), &std::sync::Mutex::new(signed_in()));
+        assert_eq!(
+            found.lines,
+            ["song-1", "  There is no file by that name here, so it is taken as a Navidrome song id.", "  Navidrome: \"Test Tone\" by The Fixtures"]
+        );
+        let song = found.song.ok().expect("the song is there");
+        assert_eq!(song.extension.as_deref(), Some("flac"));
+        assert_eq!(song.if_cut_off, "the connection dropped before the whole song arrived. Try again");
+        assert!(song.tally.slowest_at_source().is_some(), "a song for `play` is read ahead");
+
+        let mut lines = Vec::new();
+        let opened = open_item(OsStr::new("song-1"), &mut signed_in(), false, &mut |line| lines.push(line.to_string())).ok().expect("the song is there");
+        assert_eq!(lines.len(), 2);
+        assert!(opened.tally.slowest_at_source().is_none(), "a song for `verify` is read as it is needed");
     }
 
     #[test]

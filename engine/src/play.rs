@@ -603,6 +603,27 @@ pub struct Song {
     pub if_cut_off: &'static str,
 }
 
+/// One thing given to `play`, opened or not.
+pub struct Opening {
+    /// What to say before it plays: its name, and what was found out on the way to opening it.
+    pub lines: Vec<String>,
+    /// The song, or why there is none.
+    pub song: Result<Song, String>,
+}
+
+/// How long before a song's last decoded sample the next song is opened: 20 seconds. Opening can be slow, a
+/// song from Navidrome above all, and a song opened only when the one before it is over leaves the device
+/// waiting where the two meet. Not longer than this, so that a stream is not left open and unread for minutes.
+const LEAD_SECONDS: u64 = 20;
+/// An opening that took this long is said.
+const SLOW_OPEN: Duration = Duration::from_secs(1);
+
+/// Whether it is time to open the next song: `decoded` frames of this one are done, and it says it has `all`.
+/// A song that does not say how long it is gives no warning of its end, so then it is time at once.
+fn nearly_over(decoded: u64, all: Option<u64>, rate: u32) -> bool {
+    all.map_or(true, |all| decoded.saturating_add(u64::from(rate) * LEAD_SECONDS) >= all)
+}
+
 /// Plays songs one after another through one device.
 ///
 /// The device stays open from one song to the next when both ask the same of it, so their samples follow on
@@ -655,6 +676,52 @@ impl<'a> Player<'a> {
     ///
     /// When this returns, the end of the song is still on its way to the device: `finish` waits for it.
     pub fn play(&mut self, song: Song, say: &mut dyn FnMut(&str)) -> bool {
+        self.play_then(song, say, &mut || {})
+    }
+
+    /// Plays everything in a list of `count`, in order. `open` opens the one at a place in the list.
+    ///
+    /// The next song is opened while this one still plays, 20 seconds before its end, by a thread of its own.
+    /// What there is to say of it is kept until its turn. So a song that is slow to open is ready when the one
+    /// before it ends, and the two meet with nothing in between. True when all of them played and went well.
+    pub fn play_all(&mut self, count: usize, open: &(dyn Fn(usize) -> Opening + Sync), say: &mut dyn FnMut(&str)) -> bool {
+        let timed = |place: usize| {
+            let began = Instant::now();
+            let opening = open(place);
+            (opening, began.elapsed())
+        };
+        let mut good = true;
+        std::thread::scope(|scope| {
+            let mut early = None;
+            for place in 0..count {
+                let (opening, took) = match early.take() {
+                    Some(opened) => opened,
+                    None => scope.spawn(move || timed(place)),
+                }
+                .join()
+                .unwrap_or_else(|_| (Opening { lines: Vec::new(), song: Err("it could not be opened: the opening of it stopped part way".to_string()) }, Duration::ZERO));
+                for line in &opening.lines {
+                    say(line);
+                }
+                if took >= SLOW_OPEN {
+                    say(&format!("  Note: this took {:.1} s to open.", took.as_secs_f64()));
+                }
+                good &= match opening.song {
+                    Ok(song) => self.play_then(song, say, &mut || {
+                        if place + 1 < count {
+                            early = Some(scope.spawn(move || timed(place + 1)));
+                        }
+                    }),
+                    Err(why) => problem(say, "  ", &why),
+                };
+            }
+        });
+        good
+    }
+
+    /// As `play`. `near_the_end` is called once: when the song has 20 seconds left to decode, or at its start
+    /// when it is shorter than that or does not say how long it is. Not at all for a song that does not open.
+    pub fn play_then(&mut self, song: Song, say: &mut dyn FnMut(&str), near_the_end: &mut dyn FnMut()) -> bool {
         self.asked += 1;
         let mut decoder = match Decoder::open(song.source, song.extension.as_deref()) {
             Ok(decoder) => decoder,
@@ -672,13 +739,19 @@ impl<'a> Player<'a> {
         // close a device that is playing, or change its rate, for nothing.
         let mut feed: Option<Arc<Feed>> = None;
         let (mut block, mut laid_out) = (Vec::new(), Vec::new());
+        let (mut decoded, mut told) = (0u64, false);
         loop {
+            if !told && nearly_over(decoded, format.frames, format.sample_rate) {
+                told = true;
+                near_the_end();
+            }
             match decoder.next_block(&mut block) {
                 Ok(true) => {}
                 Ok(false) => break,
                 Err(_) if song.tally.bytes().read_failed => return problem(say, "  ", song.if_cut_off),
                 Err(err) => return problem(say, "  ", &err.to_string()),
             }
+            decoded += (block.len() / format.channels.max(1)) as u64;
             if feed.is_none() {
                 match self.ready(&format, &plan, say) {
                     Ok((opened, exact)) => {
@@ -1352,6 +1425,26 @@ mod tests {
         let mut player = Player::new(&mut mute);
         player.keep_count(&open);
         assert_eq!(player.slowest_answer, open.feed.slowest_answer());
+    }
+
+    #[test]
+    fn the_next_song_is_opened_twenty_seconds_before_this_one_is_decoded() {
+        let rate = 48_000;
+        let all = Some(u64::from(rate) * 60);
+        assert!(!nearly_over(0, all, rate));
+        assert!(!nearly_over(u64::from(rate) * 40 - 1, all, rate), "a sample more than 20 s is left");
+        assert!(nearly_over(u64::from(rate) * 40, all, rate), "20 s are left");
+        assert!(nearly_over(u64::from(rate) * 60, all, rate));
+        // A song shorter than that: at its start. One that says it is empty, or says nothing: at once.
+        assert!(nearly_over(0, Some(u64::from(rate) * 20), rate));
+        assert!(!nearly_over(0, Some(u64::from(rate) * 20 + 1), rate));
+        assert!(nearly_over(0, Some(0), rate));
+        assert!(nearly_over(0, None, rate));
+        // It is 20 s of the song's own rate.
+        assert!(nearly_over(44_100 * 10, Some(44_100 * 30), 44_100));
+        assert!(!nearly_over(44_100 * 10 - 1, Some(44_100 * 30), 44_100));
+        // Numbers too big to add are no crash.
+        assert!(nearly_over(u64::MAX, Some(u64::MAX), u32::MAX));
     }
 
     #[test]

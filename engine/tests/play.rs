@@ -10,11 +10,12 @@ mod common;
 
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use audio_probe::play::{Feed, Offer, Output, Plan, Player, Song, Wire};
+use audio_probe::play::{Feed, Offer, Opening, Output, Plan, Player, Song, Wire};
 use audio_probe::source;
 use common::*;
 
@@ -739,4 +740,167 @@ fn playing_nothing_says_nothing() {
     let (played, finished, lines) = play_all(&mut device, Vec::new());
     assert_eq!((played, finished, lines), (Vec::new(), true, Vec::<String>::new()));
     assert!(device.opened().is_empty());
+}
+
+/// One thing in a list for `play_all`: its lines, and its file or why it could not be opened.
+fn opening(lines: &[&str], file: Result<Vec<u8>, &str>) -> Opening {
+    Opening { lines: lines.iter().map(|line| line.to_string()).collect(), song: file.map(song).map_err(str::to_string) }
+}
+
+/// Plays a list through `Player::play_all`. Gives back what it returned, what `finish` returned, every line said.
+fn play_list(device: &mut Pretend, count: usize, open: &(dyn Fn(usize) -> Opening + Sync)) -> (bool, bool, Vec<String>) {
+    let mut lines = Vec::new();
+    let mut player = Player::new(device);
+    let played = player.play_all(count, open, &mut |line| lines.push(line.to_string()));
+    let finished = player.finish(&mut |line| lines.push(line.to_string()));
+    (played, finished, lines)
+}
+
+const TONE_READOUT: &str = "  FLAC 24/96 -> Pretend Solo 96000 Hz, bit-perfect";
+
+#[test]
+fn a_list_plays_in_order_and_each_things_lines_come_before_it() {
+    let mut device = Pretend::scarlett();
+    let tone = fixture_bytes("tone-24-96.flac");
+    let asked = Mutex::new(Vec::new());
+    let (played, finished, lines) = play_list(&mut device, 3, &|place| {
+        asked.lock().unwrap().push(place);
+        match place {
+            0 => opening(&["one"], Ok(tone.clone())),
+            1 => opening(&["two", "  looked for two"], Err("couldn't open it: it is not there")),
+            _ => opening(&["three", "  found three"], Ok(tone.clone())),
+        }
+    });
+    assert_eq!(*asked.lock().unwrap(), [0, 1, 2], "each is opened once, in order");
+    assert_eq!(
+        lines,
+        ["one", TONE_READOUT, "two", "  looked for two", "  Problem: couldn't open it: it is not there.", "three", "  found three", TONE_READOUT, NO_GAPS]
+    );
+    assert_eq!((played, finished), (false, true), "one of them did not play");
+    let opened = device.opened();
+    assert_eq!(opened.len(), 1);
+    let once = expected(24, 2, 9_600);
+    assert!(opened[0].heard == [&once[..], &once[..]].concat(), "the two songs, back to back");
+
+    // All of them good: true. Nothing to play: true, and nothing is opened.
+    let mut device = Pretend::scarlett();
+    let (played, finished, lines) = play_list(&mut device, 2, &|_| opening(&[], Ok(tone.clone())));
+    assert_eq!((played, finished), (true, true), "{lines:?}");
+    assert_eq!(lines, [TONE_READOUT, TONE_READOUT, NO_GAPS]);
+    let (played, _, lines) = play_list(&mut device, 0, &|_| panic!("there is nothing to open"));
+    assert!(played && lines.is_empty());
+}
+
+/// A reader that counts what it hands out. Once it has handed out `gate_at` bytes it waits, once, for `gate`
+/// to be set, and keeps whether that came in time.
+struct Gated {
+    bytes: Cursor<Vec<u8>>,
+    handed: Arc<AtomicUsize>,
+    gate_at: usize,
+    gate: Arc<(Mutex<bool>, Condvar)>,
+    in_time: Arc<Mutex<Option<bool>>>,
+}
+
+impl std::io::Read for Gated {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if self.handed.load(Relaxed) >= self.gate_at && self.in_time.lock().unwrap().is_none() {
+            let (set, changed) = &*self.gate;
+            let (set, _) = changed.wait_timeout_while(set.lock().unwrap(), Duration::from_secs(10), |set| !*set).unwrap();
+            *self.in_time.lock().unwrap() = Some(*set);
+        }
+        let n = self.bytes.read(out)?;
+        self.handed.fetch_add(n, Relaxed);
+        Ok(n)
+    }
+}
+
+/// Thirty seconds of sound at 48 kHz, as a WAV file: 192,000 bytes for each second, after 44 for the header.
+fn thirty_seconds() -> (Vec<u8>, usize) {
+    let frames = 48_000 * 30;
+    (wav(&signal(16, 2, frames), 16, 48_000, 2), frames)
+}
+
+#[test]
+fn the_next_song_is_opened_twenty_seconds_before_this_one_ends_and_not_at_its_start() {
+    let (long, frames) = thirty_seconds();
+    let tone = fixture_bytes("tone-24-96.flac");
+    let handed = Arc::new(AtomicUsize::new(0));
+    let gate = Arc::new((Mutex::new(false), Condvar::new()));
+    let in_time = Arc::new(Mutex::new(None));
+    let handed_when_opened = Mutex::new(None);
+    let mut device = Pretend::scarlett();
+    let (played, finished, lines) = play_list(&mut device, 2, &|place| {
+        if place == 0 {
+            // Read as the decoder asks, so that how much has been read says how far the decoder has come.
+            // The reader stops when 24 of the 30 seconds have been read, until the next song is being opened.
+            let gated = Gated { bytes: Cursor::new(long.clone()), handed: handed.clone(), gate_at: 192_000 * 24, gate: gate.clone(), in_time: in_time.clone() };
+            let (source, tally) = source::counted(Box::new(gated));
+            return Opening { lines: Vec::new(), song: Ok(Song { source, tally, extension: Some("wav".to_string()), if_cut_off: "cut off" }) };
+        }
+        *handed_when_opened.lock().unwrap() = Some(handed.load(Relaxed));
+        let (set, changed) = &*gate;
+        *set.lock().unwrap() = true;
+        changed.notify_all();
+        opening(&[], Ok(tone.clone()))
+    });
+    assert_eq!((played, finished), (true, true), "{lines:?}");
+    assert_eq!(*in_time.lock().unwrap(), Some(true), "the next song was not being opened when 6 seconds of this one were left");
+    // 20 seconds before the end is 10 seconds in. The decoder had come that far, so that much had been read.
+    let read = handed_when_opened.lock().unwrap().expect("the second song was opened");
+    assert!(read >= 192_000 * 10, "the next song was opened when only {read} bytes of this one had been read");
+    let opened = device.opened();
+    assert!(opened[0].heard == expected(16, 2, frames), "the long song arrived whole");
+    assert!(opened[1].heard == expected(24, 2, 9_600));
+}
+
+#[test]
+fn a_song_is_told_once_that_its_end_is_near() {
+    let (long, _) = thirty_seconds();
+    let noise_file = noise(5_000, 3);
+    for (file, times) in [(long, 1), (fixture_bytes("tone-24-96.flac"), 1), (noise_file, 0)] {
+        let mut device = Pretend::scarlett();
+        let mut player = Player::new(&mut device);
+        let mut told = 0;
+        player.play_then(song(file), &mut |_| {}, &mut || told += 1);
+        player.finish(&mut |_| {});
+        assert_eq!(told, times);
+    }
+}
+
+#[test]
+fn a_song_that_was_slow_to_open_is_said() {
+    let mut device = Pretend::scarlett();
+    let tone = fixture_bytes("tone-24-96.flac");
+    let (played, finished, lines) = play_list(&mut device, 2, &|place| {
+        if place == 1 {
+            std::thread::sleep(Duration::from_millis(1_050));
+        }
+        opening(&[["one", "two"][place]], Ok(tone.clone()))
+    });
+    assert_eq!((played, finished), (true, true), "{lines:?}");
+    assert_eq!(lines.len(), 6, "{lines:?}");
+    assert_eq!(lines[..3], ["one", TONE_READOUT, "two"]);
+    assert!(lines[3].starts_with("  Note: this took 1.") && lines[3].ends_with(" s to open."), "{lines:?}");
+    assert_eq!(lines[4..], [TONE_READOUT, NO_GAPS]);
+    // The wait was for the opening, not in the sound: the two songs still met with nothing between them.
+    let opened = device.opened();
+    assert_eq!(opened.len(), 1);
+    assert!(opened[0].gaps.is_empty());
+}
+
+#[test]
+fn an_opening_that_stops_dead_is_a_problem_and_the_rest_plays() {
+    let mut device = Pretend::scarlett();
+    let tone = fixture_bytes("tone-24-96.flac");
+    let (played, finished, lines) = play_list(&mut device, 3, &|place| {
+        if place == 1 {
+            // Stops the thread the way a crash does, without printing the crash into the test's output.
+            std::panic::resume_unwind(Box::new("the opening died"));
+        }
+        opening(&[], Ok(tone.clone()))
+    });
+    assert_eq!((played, finished), (false, true));
+    assert_eq!(lines, [TONE_READOUT, "  Problem: it could not be opened: the opening of it stopped part way.", TONE_READOUT, NO_GAPS]);
+    let once = expected(24, 2, 9_600);
+    assert!(device.opened()[0].heard == [&once[..], &once[..]].concat());
 }
