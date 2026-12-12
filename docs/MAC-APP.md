@@ -231,4 +231,25 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Tell Claude:** which of the eight worked, anything that looks off (a screenshot helps most), and the words of any message in red.
 
+**First run, Dec 12. Three things went wrong.** Joey's words:
+
+- "\"Back\" stutters the app for about 2 seconds."
+- "App is stuttering when tabbing in and out. The audio has just stopped completely when tabbed out. I have a youtube video playing as well, and it takes about 2 seconds to restart playing after I come back in".
+- A screenshot of the bar: `Oblivion`, Tame Impala, Deadbeat, `FLAC 24/96`, and in red "This song did not play: this kind of file or address is not supported."
+
+**What is known and what was changed:**
+
+- **The sound stopping in the background: one likely cause, changed.** The Mac's web view holds a page back when its window is covered or put away, and may stop its work altogether. The app now tells it not to (`backgroundThrottling` in `app/tauri.conf.json`). Not proven to be the cause until it runs.
+- **Back: cause not known.** Back asks Navidrome nothing. It puts back what was on show. The record now says how long that took.
+- **`Oblivion`: cause not known.** One guess was checked and is wrong: the file's layout is like most of the library's. What sets it apart is 24/96. The library has 654 songs at 24/96 and 93 at 24/192. If the web view can't play those, that is a limit of Phase 1's sound, and the engine of Phase 2 plays them.
+- **The record is kept from song to song now,** 400 lines of it, so what went wrong is still there after the next song. It has new lines that start `page:` (hidden, on show again, another app in front, `STOOD STILL for 1.9 s`, how long Back took). When a song fails it says what the Rust side answers for the same song.
+
+**Run it again and try these three:**
+
+1. **The background.** Play a song. Switch to another app that covers the window, for a minute. Does the sound go on? Come back.
+2. **Back.** Open an album from the grid, press `[ BACK ]`. Do it from the list of artists too. Say which one stutters.
+3. **24/96.** Play `Oblivion` again, then another song from Deadbeat. Then one song from another 24/96 album (Aphex Twin, Syro) and one at 24/192 (Daft Punk, Random Access Memories).
+
+**Then paste two things:** all of `WHAT HAPPENED` (press it to open, under the queue), and the lines in the Terminal window.
+
 **Known to be a placeholder:** the icon in the Dock (a plain square).

@@ -125,6 +125,7 @@ async function signOut() {
   // its queue.
   closeLibrary();
   took({ songs: [], at: null, repeat: "off", then: "stop" });
+  noted.length = 0;
   byId("log").textContent = "";
   // Asks again who is signed in, and says so on the starting screen if that can't be asked.
   start();
@@ -143,12 +144,20 @@ let loaded = "";
 // True while the slider for the place in the song is held, so the song's own progress does not move it.
 let held = false;
 let started = performance.now();
+// The lines of the record.
+const noted = [];
 
 // One line in the record: seconds since the song was started, then what happened.
 function note(text) {
   const at = ((performance.now() - started) / 1000).toFixed(2).padStart(7, " ");
+  noted.push(`${at}  ${text}`);
+  // The record is kept from song to song, so that what went wrong is still there after the next song
+  // started. The oldest lines go when it gets long.
+  if (noted.length > 400) {
+    noted.splice(0, noted.length - 400);
+  }
   const log = byId("log");
-  log.textContent += `${at}  ${text}\n`;
+  log.textContent = `${noted.join("\n")}\n`;
   log.scrollTop = log.scrollHeight;
 }
 
@@ -410,8 +419,8 @@ function loadSong(song) {
   started = performance.now();
   saidAt = -100;
   stuckAt = -1;
-  byId("log").textContent = "";
-  note(`song: "${song.title}" by ${song.artist}`);
+  // Each song starts the count of seconds again, under a line of its own.
+  note(`---- song: "${song.title}" by ${song.artist}, ${song.readout || "kind of file not known"}`);
   said("bar-said", "", false);
   // An id goes into an address with every mark that means something there written out of the way.
   coverPath = song.cover ? `/cover/${encodeURIComponent(song.cover)}/400` : "";
@@ -661,6 +670,13 @@ player.addEventListener("error", () => {
   note(`sound: FAILED, ${why}`);
   said("bar-said", `This song did not play: ${why}. Press Play to try again, or Next.`, true);
   drawBar();
+  // The player does not say more than that. The Rust side can say what it answers for the same address:
+  // whether Navidrome hands the song over at all.
+  const path = `/song/${encodeURIComponent(loaded)}`;
+  tauri.core.invoke("look", { path }).then(
+    (answer) => note(`sound: asked again by command, the Rust side answers: ${answer}`),
+    (failed) => note(`sound: asked again by command, and that failed: ${failed}`),
+  );
 });
 player.addEventListener("loadedmetadata", () => note(`sound: ready, the player says it is ${clock(player.duration)} long`));
 player.addEventListener("canplay", () => note("sound: enough has arrived to start"));
@@ -769,6 +785,31 @@ for (const happening of ["change", "pointerup", "keyup", "blur"]) {
   seek.addEventListener(happening, letGo);
 }
 byId("volume").addEventListener("input", () => setVolume(Number(byId("volume").value)));
+
+// ---- What the page itself goes through
+//
+// The record also says when the window is covered or put away, when another app is in front, and when the
+// page stood still: a quarter of a second is asked for, again and again, and one that comes much later than
+// that means the page could do nothing in between.
+
+let ticked = performance.now();
+// True for the first look after the page came back on show. A hidden page is looked at seldom, by design.
+let cameBack = false;
+document.addEventListener("visibilitychange", () => {
+  cameBack = true;
+  note(document.visibilityState === "visible" ? "page: on show again" : "page: hidden. The window is covered or put away");
+});
+window.addEventListener("blur", () => note("page: another window or app is in front"));
+window.addEventListener("focus", () => note("page: in front again"));
+setInterval(() => {
+  const now = performance.now();
+  const gap = now - ticked;
+  ticked = now;
+  if (gap > 700 && document.visibilityState === "visible" && !cameBack) {
+    note(`page: STOOD STILL for ${(gap / 1000).toFixed(1)} s`);
+  }
+  cameBack = false;
+}, 250);
 
 // ---- Keys
 //

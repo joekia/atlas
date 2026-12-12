@@ -308,11 +308,13 @@ async function go(place, keep = true) {
     view.replaceChildren();
   }
   said("library-said", "Asking Navidrome.", false);
+  const from = performance.now();
   try {
     const made = await places[place.kind](place);
     if (mine !== asked) {
       return;
     }
+    const answered = performance.now();
     byId("where").textContent = made.title;
     view.replaceChildren(...made.nodes);
     said("library-said", made.empty, false);
@@ -320,6 +322,7 @@ async function go(place, keep = true) {
     // What is new starts at its top.
     document.scrollingElement.scrollTop = 0;
     markPlaying();
+    timed(`go to ${place.kind}: answered in ${Math.round(answered - from)} ms`, answered);
   } catch (why) {
     if (mine === asked) {
       // What was left on show is not what was asked for now.
@@ -344,6 +347,7 @@ function back() {
   if (!was) {
     return;
   }
+  const from = performance.now();
   clearTimeout(typing);
   here = was.place;
   shown = true;
@@ -356,6 +360,18 @@ function back() {
   said("library-said", "", false);
   markPlaying();
   document.scrollingElement.scrollTop = was.scroll;
+  timed(`back to ${here.kind}`, from);
+}
+
+// Puts in the record how long the page took over something: to put it in place, and until it was on screen
+// (two pictures of the window later). With how many things and how many covers are on show.
+function timed(what, from) {
+  const placed = performance.now();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const things = view.getElementsByTagName("*").length;
+    const covers = view.getElementsByTagName("img").length;
+    note(`page: ${what}, put in place in ${Math.round(placed - from)} ms, on screen ${Math.round(performance.now() - from)} ms after. ${things} things, ${covers} covers`);
+  }));
 }
 
 // Searches for what is in the search box. The first search can be gone back from. One typed after another

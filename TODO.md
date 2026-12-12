@@ -26,7 +26,8 @@ In order.
    - **Added Dec 12 (Joey asked):** the song, artist and album in the player bar go to them in the library.
    - **Asked for Dec 12, on the feature sheet in `docs/PLAN.md`:** smart mixing with AudioMuse, autoplay, AirPlay and hand-over between devices.
    - **Step 7, the plain look tidied:** written Dec 12. A line along the top, the library, the queue at the right, the player bar centred with a slider that grows with the window. Keyboard shortcuts and media keys. What Phase 1 showed is in `docs/PLAN.md`. Not yet run on the Mac: `docs/MAC-APP.md`, step 7.
-   - **Next:** Joey runs steps 6 and 7 on the Mac. When they work, Phase 1 is done: the first beta. Then Phase 0 on the Scarlett has to pass before Phase 2.
+   - **Step 7 on the Mac, Dec 12, three faults:** Back stutters for about 2 s; the sound stops when the app is in the background; one 24/96 song did not play. The web view is now told not to hold the page back in the background (likely cause, not proven). The other two have no known cause. The record now shows stalls, hiding, Back's timing and what the Rust side says of a failed song. Waiting for the next run: `docs/MAC-APP.md`, end of step 7.
+   - **Next:** Joey runs it again and pastes the record. When steps 6 and 7 work, Phase 1 is done: the first beta. Then Phase 0 on the Scarlett has to pass before Phase 2.
 4. **Phase 2: the engine in the app.** Rust engine replaces web playback; bit-perfect, gapless, the FormatReadout. Release types (EP, album, mixtape, single) on artist pages.
 5. Phases 3 to 6: see `docs/PLAN.md`.
 
