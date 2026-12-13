@@ -925,3 +925,32 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **To look at:** love a song, press it again in its album, and watch the heart. It should be filled from the start, with no flicker.
 
+## Phase 2, step 11: the volume (Dec 13)
+
+Joey chose: "Slider, marked below full".
+
+**What is new while the engine plays:**
+
+- **The volume slider works.** So do the volume keys.
+- **At full, nothing is touched.** The readout stays `BIT-PERFECT`.
+- **Below full, the engine turns the sound down itself,** and the readout says so in red: `NOT BIT-PERFECT: THE VOLUME HERE IS AT 50 PERCENT (-18.1 DB)`. Back at full, the cyan dot and `BIT-PERFECT` come back.
+- **A change makes no click:** it moves over a few hundredths of a second.
+
+**Turn the Scarlett's knob down before the first try.** Half the slider is 18 dB down, which is a good deal quieter than half was in the web player.
+
+**1. Get the code and run the app.**
+
+```
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. Play a song through the engine.** The readout should say `BIT-PERFECT`.
+
+**3. Drag the volume down slowly, then up again to full.** Does the sound follow with no clicks or steps? Does the readout turn red below full and cyan again at full?
+
+**4. Set the volume to about half and press Next.** The next song should start quiet, not loud for a moment first.
+
+**5. Tell Claude:** how the slider feels (too quiet too soon, or about right), and whether anything clicked.
+
+**Known limits:** the volume starts at full each time the app is opened. The dB reading above the slider is not there yet.
+

@@ -1239,6 +1239,11 @@ function setVolume(percent) {
   const loud = Math.min(Math.max(0, Math.round(percent)), 100);
   byId("volume").value = String(loud);
   player.volume = loud / 100;
+  // The engine has the same volume. At 100 it leaves the samples untouched. Below it the song is not
+  // bit-perfect, and the readout on the bar says so.
+  if (tauri) {
+    tauri.core.invoke("engine_volume", { percent: loud }).catch((why) => note(`sound: the engine's volume could not be set. ${why}`));
+  }
 }
 
 // Repeat goes round: off, all, one.

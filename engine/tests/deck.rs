@@ -259,7 +259,7 @@ const NO_GAPS: &str = "engine: played to its end. The device was never left wait
 fn a_song_reaches_the_device_sample_for_sample_and_the_record_says_how_it_went() {
     let rig = Rig::scarlett();
     let deck = rig.deck();
-    assert_eq!(deck.told(0), json!({"state": "idle", "play": 0, "song": "", "follows": null, "readout": null, "short": null, "exact": null, "device_lost": false, "at": null, "length": null, "jumpable": false, "lines": [], "upto": 0}));
+    assert_eq!(deck.told(0), json!({"state": "idle", "play": 0, "song": "", "follows": null, "readout": null, "short": null, "exact": null, "volume": 100, "db": 0.0, "device_lost": false, "at": null, "length": null, "jumpable": false, "lines": [], "upto": 0}));
 
     let (file, samples) = tone();
     assert_eq!(play(&deck, file), json!({"then": "engine", "play": 1, "said": READOUT, "bit_perfect": true, "paused": false}));
@@ -284,7 +284,7 @@ fn a_long_song_comes_through_whole_and_says_it_plays_while_it_does() {
     let length = 300_000.0 / 44_100.0;
     assert_eq!(
         deck.told(0),
-        json!({"state": "playing", "play": 1, "song": "song", "follows": null, "readout": READOUT, "short": "FLAC 16/44.1 \u{2192} Pretend Solo 44.1 kHz", "exact": true, "device_lost": false, "at": 0.0, "length": length, "jumpable": true, "lines": [format!("engine: {READOUT}"), RATES], "upto": 2})
+        json!({"state": "playing", "play": 1, "song": "song", "follows": null, "readout": READOUT, "short": "FLAC 16/44.1 \u{2192} Pretend Solo 44.1 kHz", "exact": true, "volume": 100, "db": 0.0, "device_lost": false, "at": 0.0, "length": length, "jumpable": true, "lines": [format!("engine: {READOUT}"), RATES], "upto": 2})
     );
     rig.held.store(false, Ordering::SeqCst);
     until_state(&deck, 1, "ended");
@@ -1741,3 +1741,73 @@ fn a_song_whose_bytes_stop_coming_waits_and_is_stopped_at_once_when_asked() {
     until_state(&deck, 1, "stopped");
     assert!(began.elapsed() < Duration::from_secs(2), "the stop waited for the store");
 }
+
+// ---- The volume
+
+#[test]
+fn a_song_played_below_full_volume_is_turned_down_and_is_never_called_bit_perfect() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    assert_eq!(deck.set_volume(50), json!({"volume": 50, "db": audio_probe::play::decibels(50), "full": false}));
+    assert_eq!(lines(&deck), Vec::<String>::new(), "with nothing playing there is nothing to say");
+    let (file, samples) = tone();
+    let answer = play(&deck, file);
+    assert_eq!((&answer["then"], &answer["bit_perfect"]), (&json!("engine"), &json!(false)));
+    until_state(&deck, 1, "ended");
+    // Half the slider is an eighth of each sample.
+    let eighth: Vec<i32> = samples.iter().map(|sample| sample >> 3).collect();
+    assert!(rig.opened()[0].heard == eighth);
+    assert_eq!(lines(&deck)[1], "engine: the volume is at 50 percent: NOT bit-perfect while it is below full.");
+    // The next song at full is itself again, and nothing is said of the volume.
+    assert_eq!(deck.set_volume(250), json!({"volume": 100, "db": 0.0, "full": true}));
+    let before = lines(&deck).len();
+    assert_eq!(play(&deck, tone().0)["bit_perfect"], true);
+    until_state(&deck, 2, "ended");
+    assert!(rig.opened()[1].heard == samples);
+    assert!(lines(&deck)[before..].iter().all(|line| !line.contains("volume")));
+}
+
+#[test]
+fn a_song_that_follows_another_below_full_volume_is_said_not_to_be_bit_perfect_too() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    deck.set_volume(50);
+    followed_by(&deck, vec![("b", tone().0)]);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(tone().0)), Arc::default())["then"], "engine");
+    until_state(&deck, 2, "ended");
+    let said = lines(&deck);
+    let volume = "engine: the volume is at 50 percent: NOT bit-perfect while it is below full.";
+    assert_eq!(said.iter().filter(|line| *line == volume).count(), 2, "{said:?}");
+    // Both went out turned down, in the one queue.
+    let eighth: Vec<i32> = tone().1.iter().chain(tone().1.iter()).map(|sample| sample >> 3).collect();
+    assert!(rig.opened()[0].heard == eighth);
+}
+
+#[test]
+fn the_volume_turned_while_a_song_plays_is_told_and_said_once_each_way() {
+    let mut rig = Rig::scarlett();
+    rig.holds_at = Some(4_000);
+    let deck = rig.deck();
+    assert_eq!(play(&deck, long().0)["bit_perfect"], true);
+    until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
+    let told = deck.told(0);
+    assert_eq!((&told["exact"], &told["volume"], &told["db"]), (&json!(true), &json!(100), &json!(0.0)));
+    let before = lines(&deck).len();
+    deck.set_volume(80);
+    deck.set_volume(30);
+    let told = deck.told(0);
+    assert_eq!((&told["exact"], &told["volume"]), (&json!(false), &json!(30)));
+    assert_eq!(told["short"], "FLAC 16/44.1 \u{2192} Pretend Solo 44.1 kHz. Not bit-perfect: the volume here is at 30 percent (-31.4 dB).");
+    assert_eq!(told["readout"], "FLAC 16/44.1 -> Pretend Solo 44100 Hz, bit-perfect", "the record's line of the song stays");
+    deck.set_volume(0);
+    assert_eq!(deck.told(0)["db"], Value::Null);
+    deck.set_volume(100);
+    deck.set_volume(100);
+    assert_eq!(deck.told(0)["exact"], true);
+    assert_eq!(
+        lines(&deck)[before..],
+        ["engine: the volume was turned down: NOT bit-perfect while it is below full.", "engine: the volume is at full again: the samples go to the device untouched."]
+    );
+    deck.stop();
+}
+

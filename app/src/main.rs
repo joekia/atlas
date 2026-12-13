@@ -597,6 +597,13 @@ fn engine_stop(deck: tauri::State<'_, Arc<Deck>>) {
     deck.stop();
 }
 
+/// Sets the engine's volume, in percent. At 100 the samples go to the device untouched. Below it the
+/// engine turns them down and the song is not bit-perfect, which the readout says (`Deck::set_volume`).
+#[tauri::command]
+fn engine_volume(deck: tauri::State<'_, Arc<Deck>>, percent: u32) -> Json {
+    deck.set_volume(percent)
+}
+
 /// Pauses what the engine plays. The place in the song is kept, and the device stays open.
 #[tauri::command]
 fn engine_pause(deck: tauri::State<'_, Arc<Deck>>) {
@@ -885,6 +892,7 @@ fn main() {
             engine_play,
             engine_stop,
             engine_pause,
+            engine_volume,
             engine_go_on,
             engine_jump,
             engine_state

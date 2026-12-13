@@ -48,7 +48,7 @@
 
 use std::collections::VecDeque;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -114,6 +114,10 @@ struct Shared {
     follows: Mutex<Option<Follows>>,
     /// Is told what is heard, once the app has said who to tell.
     tells: Mutex<Option<Tells>>,
+    /// The volume, in percent. 100 is full: the samples go to the device untouched.
+    percent: AtomicU32,
+    /// The same as a gain (`play::gain`), which every song's queue reads as it plays.
+    volume: Arc<AtomicU32>,
 }
 
 /// How things stand, as a page is told.
@@ -213,6 +217,14 @@ impl Shared {
     }
 
     /// One more line for the record.
+    /// Says, when a song starts with the volume below full, that it is not bit-perfect for that.
+    fn say_volume(&self) {
+        let percent = self.percent.load(Ordering::SeqCst);
+        if percent < 100 {
+            self.say(&format!("the volume is at {percent} percent: NOT bit-perfect while it is below full."));
+        }
+    }
+
     fn say(&self, text: &str) {
         let mut told = self.told();
         told.said += 1;
@@ -282,6 +294,8 @@ impl Deck {
             stalled: AtomicU64::new(STALLED.as_millis() as u64),
             follows: Mutex::new(None),
             tells: Mutex::new(None),
+            percent: AtomicU32::new(100),
+            volume: Arc::new(AtomicU32::new(play::FULL)),
         });
         let theirs = shared.clone();
         std::thread::spawn(move || run(inbox, theirs, devices));
@@ -394,6 +408,25 @@ impl Deck {
         (told.jump, told.base, told.base_handed) = (Some(place), place, feed.handed_over());
     }
 
+    /// Sets the volume, in percent: 100 is full, and more than that is 100. It holds at once, for the song
+    /// that plays and for those after it. At full every sample goes to the device as it came. Below full
+    /// the engine turns the samples down, and no song is bit-perfect: the record says so when the volume
+    /// leaves full while a song plays, and when it comes back. Gives `{volume, db, full}`, where `db` is
+    /// how far down it is, null when silent.
+    pub fn set_volume(&self, percent: u32) -> Json {
+        let percent = percent.min(100);
+        // Under the lock, so that the record's lines come in the order the changes were made in.
+        let told = self.shared.told();
+        let before = self.shared.percent.swap(percent, Ordering::SeqCst);
+        self.shared.volume.store(play::gain(percent), Ordering::SeqCst);
+        let playing = told.readout.is_some();
+        drop(told);
+        if playing && (before == 100) != (percent == 100) {
+            self.shared.say(if percent == 100 { "the volume is at full again: the samples go to the device untouched." } else { "the volume was turned down: NOT bit-perfect while it is below full." });
+        }
+        json!({"volume": percent, "db": play::decibels(percent), "full": percent == 100})
+    }
+
     /// What a page is told: `{state, play, song, follows, readout, at, length, jumpable, lines, upto}`. `state` is
     /// "idle", "opening", "playing", "paused", "ended", "stopped", "declined" or "failed", and is about
     /// the play numbered `play`, of the song named `song`. `follows` is the number of the play that one
@@ -408,6 +441,8 @@ impl Deck {
             Some(feed) => Some(told.place(feed)),
             None => told.at_end,
         };
+        let percent = self.shared.percent.load(Ordering::SeqCst);
+        let bar = told.readout.as_ref().map(|shown| shown.at_volume(percent));
         json!({
             "state": state,
             "play": told.play,
@@ -416,8 +451,12 @@ impl Deck {
             "readout": told.readout.as_ref().map(|shown| shown.line.as_str()),
             // For the player bar: the readout as the design system sets it out, and whether the song
             // is bit-perfect. Both null when no song plays.
-            "short": told.readout.as_ref().map(|shown| shown.short.as_str()),
-            "exact": told.readout.as_ref().map(|shown| shown.exact),
+            // Below full volume no song is bit-perfect, and the line says so.
+            "short": bar.as_ref().map(|(_, short)| short.as_str()),
+            "exact": bar.as_ref().map(|(exact, _)| *exact),
+            // The volume in percent, and how many dB down that is: null when silent.
+            "volume": percent,
+            "db": play::decibels(percent),
             // True when the play broke off because of the device: it went away, its rate was changed, or
             // it stopped taking samples. The song itself was not at fault.
             "device_lost": told.device_lost,
@@ -641,7 +680,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
     let offers = offers.unwrap_or_default();
     let before = output.rate_now();
     let stalled = Duration::from_millis(shared.stalled.load(Ordering::SeqCst));
-    let feed = Feed::with_patience(plan.rate, plan.device_channels, stalled);
+    let feed = Feed::with_volume(plan.rate, plan.device_channels, stalled, shared.volume.clone());
     let device_rate = match output.start(&plan, feed.clone()) {
         Ok(rate) => rate,
         Err(why) => {
@@ -682,6 +721,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
         shared.say(&note);
     }
     shared.say(&readout.line);
+    shared.say_volume();
     // What the device was asked, and what it says: the one part of this that only a real device can show.
     let rate = |rate: Option<u32>| rate.map_or("a rate that could not be read".to_string(), |rate| format!("{rate} Hz"));
     shared.say(&format!("the device was at {} before, was asked for {} Hz, and reports {} now.", rate(before), plan.rate, rate(device_rate)));
@@ -689,7 +729,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
         let mut told = shared.told();
         (told.play, told.state, told.readout) = (number, State::Playing, Some(readout.clone()));
     }
-    answer(json!({"then": "engine", "play": number, "said": readout.line, "bit_perfect": matches!(verdict, Verdict::BitPerfect(_)), "paused": paused}));
+    answer(json!({"then": "engine", "play": number, "said": readout.line, "bit_perfect": matches!(verdict, Verdict::BitPerfect(_)) && shared.percent.load(Ordering::SeqCst) == 100, "paused": paused}));
     let length_of = |format: &Format| format.frames.map(|frames| frames as f64 / f64::from(format.sample_rate));
     shared.tell(Played::Started { play: number, song: name.clone(), length: length_of(&format) });
     // How many seconds of the song that plays now the device has taken. Its first sample was the one
@@ -728,6 +768,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             say_end(shared, before.song, &feed, since);
             since = counts(&feed);
             shared.say(&now.readout.line);
+            shared.say_volume();
             let mut told = shared.told();
             // Not when a stop or another song has come since: the queue is cut then, and this ends below.
             if told.stop.as_ref().is_some_and(|theirs| Arc::ptr_eq(theirs, &before.stop)) {

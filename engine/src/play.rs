@@ -10,6 +10,7 @@
 //! is outside the engine: only a recording of the device's output can prove it.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -181,6 +182,60 @@ pub struct Shown {
     /// For the bar. Bit-perfect: `FLAC 24/96 → Scarlett Solo 96 kHz`, with a note when there is one.
     /// Not: a full sentence that says so and why.
     pub short: String,
+    /// The file and the device alone: `FLAC 24/96 → Scarlett Solo 96 kHz`.
+    pub to: String,
+}
+
+impl Shown {
+    /// What the bar shows with the app's volume at this many percent: whether the song is bit-perfect,
+    /// and the line. At full the volume changes nothing. Below full no song is bit-perfect, and the line
+    /// is a sentence that says so.
+    pub fn at_volume(&self, percent: u32) -> (bool, String) {
+        if percent >= 100 {
+            return (self.exact, self.short.clone());
+        }
+        let level = match decibels(percent) {
+            Some(db) => format!("{percent} percent ({db:.1} dB)"),
+            None => "0 percent, silent".to_string(),
+        };
+        if self.exact {
+            (false, format!("{}. Not bit-perfect: the volume here is at {level}.", self.to))
+        } else {
+            (false, format!("{} And the volume here is at {level}.", self.short))
+        }
+    }
+}
+
+/// The gain that leaves every sample as it is.
+pub const FULL: u32 = 1 << 24;
+
+/// How far the gain moves with each sample towards the one asked for, so that a change of volume makes
+/// no click: all the way from silent to full in 4096 samples, a few hundredths of a second.
+const RAMP: u32 = FULL / 4096;
+
+/// The gain for a volume of this many percent, out of `FULL`. 100 and more is `FULL`: the samples go
+/// untouched. 0 is silence. Between them it is the cube of the share, which sounds even to the ear:
+/// half the slider is 18 dB down, and the bottom of it 120 dB.
+pub fn gain(percent: u32) -> u32 {
+    if percent >= 100 {
+        return FULL;
+    }
+    let share = f64::from(percent) / 100.0;
+    ((share * share * share * f64::from(FULL)).round() as u32).min(FULL - 1)
+}
+
+/// How many dB down a volume of this many percent is: 0 at full, and none at 0, which is silence.
+pub fn decibels(percent: u32) -> Option<f64> {
+    match percent {
+        0 => None,
+        100.. => Some(0.0),
+        percent => Some(60.0 * (f64::from(percent) / 100.0).log10()),
+    }
+}
+
+/// A sample turned down by this gain. At `FULL` it is the same sample.
+fn turned(sample: i32, gain: u32) -> i32 {
+    ((i64::from(sample) * i64::from(gain)) >> 24) as i32
 }
 
 /// What the bar shows for a song, from the same facts as `readout`.
@@ -188,11 +243,11 @@ pub fn shown(format: &Format, device: &str, device_rate: Option<u32>, verdict: &
     let rate = device_rate.map(|rate| format!(" {} kHz", crate::decode::khz(rate))).unwrap_or_default();
     let to = format!("{} \u{2192} {device}{rate}", format.readout());
     let (exact, short) = match verdict {
-        Verdict::BitPerfect(None) => (true, to),
+        Verdict::BitPerfect(None) => (true, to.clone()),
         Verdict::BitPerfect(Some(note)) => (true, format!("{to} ({note})")),
         Verdict::Not(why) => (false, format!("{to}. Not bit-perfect: {why}.")),
     };
-    Shown { line: readout(format, device, device_rate, verdict), exact, short }
+    Shown { line: readout(format, device, device_rate, verdict), exact, short, to }
 }
 
 /// Which device to play to when the app has one chosen. The chosen one, when it is connected. When it is
@@ -354,6 +409,8 @@ pub struct Feed {
     head_start: usize,
     /// How long `push` and `finish` wait for a device that has stopped asking for samples.
     patience: Duration,
+    /// The gain asked for, out of `FULL`. Whoever made the queue can change it while it plays.
+    volume: Arc<AtomicU32>,
 }
 
 struct FeedState {
@@ -395,6 +452,8 @@ struct FeedState {
     flushed: bool,
     /// True once music has gone out since the start, or since the last jump. Silence before that is no gap.
     started: bool,
+    /// The gain the last sample went out with. It follows the gain asked for, a little with each sample.
+    gain: u32,
 }
 
 impl Feed {
@@ -406,6 +465,12 @@ impl Feed {
     /// As `new`, for a caller that says itself how long `push` and `finish` wait for a device that has
     /// stopped asking for samples.
     pub fn with_patience(rate: u32, channels: u16, patience: Duration) -> Arc<Feed> {
+        Feed::with_volume(rate, channels, patience, Arc::new(AtomicU32::new(FULL)))
+    }
+
+    /// As `with_patience`, with a volume the caller holds and can change while the queue plays: a gain
+    /// out of `FULL` (see `gain`). At `FULL` every sample goes to the device as it came.
+    pub fn with_volume(rate: u32, channels: u16, patience: Duration, volume: Arc<AtomicU32>) -> Arc<Feed> {
         let second = rate as usize * usize::from(channels);
         Arc::new(Feed {
             state: Mutex::new(FeedState {
@@ -430,11 +495,14 @@ impl Feed {
                 held: false,
                 flushed: false,
                 started: false,
+                // A song starts at the volume asked for, with nothing to follow.
+                gain: volume.load(Ordering::Relaxed).min(FULL),
             }),
             changed: Condvar::new(),
             room: second * QUEUE_SECONDS as usize,
             head_start: second / HEAD_START as usize,
             patience,
+            volume,
         })
     }
 
@@ -623,8 +691,19 @@ impl Feed {
             state.flowing = true;
         }
         let real = if state.flowing { out.len().min(state.queue.len()) } else { 0 };
-        for (slot, sample) in out.iter_mut().zip(state.queue.drain(..real)) {
-            *slot = convert(sample);
+        let asked = self.volume.load(Ordering::Relaxed).min(FULL);
+        if state.gain == FULL && asked == FULL {
+            // Full volume: each sample goes out as it came.
+            for (slot, sample) in out.iter_mut().zip(state.queue.drain(..real)) {
+                *slot = convert(sample);
+            }
+        } else {
+            let mut gain = state.gain;
+            for (slot, sample) in out.iter_mut().zip(state.queue.drain(..real)) {
+                gain = if gain < asked { (gain + RAMP).min(asked) } else { gain.saturating_sub(RAMP).max(asked) };
+                *slot = convert(turned(sample, gain));
+            }
+            state.gain = gain;
         }
         for slot in &mut out[real..] {
             *slot = convert(0);
@@ -1243,7 +1322,7 @@ mod tests {
         let exact = Verdict::BitPerfect(None);
         assert_eq!(
             shown(&file, "Scarlett Solo", Some(96_000), &exact),
-            Shown { line: readout(&file, "Scarlett Solo", Some(96_000), &exact), exact: true, short: "FLAC 24/96 \u{2192} Scarlett Solo 96 kHz".to_string() }
+            Shown { line: readout(&file, "Scarlett Solo", Some(96_000), &exact), exact: true, short: "FLAC 24/96 \u{2192} Scarlett Solo 96 kHz".to_string(), to: "FLAC 24/96 \u{2192} Scarlett Solo 96 kHz".to_string() }
         );
         let mono = Verdict::BitPerfect(Some("mono, sent to both outputs"));
         let told = shown(&flac(24, 44_100, 1), "Scarlett Solo", Some(44_100), &mono);
@@ -1260,6 +1339,84 @@ mod tests {
         );
         // A rate that could not be read is left out.
         assert_eq!(shown(&file, "Speakers", None, &Verdict::Not("why".into())).short, "FLAC 24/96 \u{2192} Speakers. Not bit-perfect: why.");
+    }
+
+    #[test]
+    fn the_volume_is_a_gain_that_is_full_at_the_top_and_silent_at_the_bottom() {
+        assert_eq!((gain(100), gain(250), gain(0)), (FULL, FULL, 0));
+        assert_eq!(gain(50), FULL / 8, "half the slider is an eighth: 18 dB down");
+        assert!(gain(99) < FULL && gain(1) > 0);
+        assert!((1..=100).all(|percent| gain(percent) > gain(percent - 1)), "every step is heard");
+        assert_eq!((decibels(100), decibels(0)), (Some(0.0), None));
+        assert!((decibels(50).unwrap() + 18.06).abs() < 0.01);
+        assert!((decibels(10).unwrap() + 60.0).abs() < 0.01);
+        // The gain and the dB said of it are the same thing.
+        let said = 20.0 * (f64::from(gain(30)) / f64::from(FULL)).log10();
+        assert!((said - decibels(30).unwrap()).abs() < 0.01);
+    }
+
+    #[test]
+    fn below_full_volume_no_song_is_called_bit_perfect() {
+        let file = flac(24, 96_000, 2);
+        let exact = shown(&file, "Scarlett Solo", Some(96_000), &Verdict::BitPerfect(Some("mono, sent to both outputs")));
+        assert_eq!(exact.at_volume(100), (true, exact.short.clone()));
+        assert_eq!(exact.at_volume(50), (false, "FLAC 24/96 \u{2192} Scarlett Solo 96 kHz. Not bit-perfect: the volume here is at 50 percent (-18.1 dB).".to_string()));
+        assert_eq!(exact.at_volume(0).1, "FLAC 24/96 \u{2192} Scarlett Solo 96 kHz. Not bit-perfect: the volume here is at 0 percent, silent.");
+        // A song that was not bit-perfect keeps its own reason, and the volume is said too.
+        let not = shown(&file, "Speakers", Some(48_000), &Verdict::Not("why".into()));
+        assert_eq!(not.at_volume(100), (false, not.short.clone()));
+        assert_eq!(not.at_volume(99), (false, "FLAC 24/96 \u{2192} Speakers 48 kHz. Not bit-perfect: why. And the volume here is at 99 percent (-0.3 dB).".to_string()));
+    }
+
+    #[test]
+    fn at_full_volume_samples_go_untouched_and_below_it_they_are_turned_down_with_no_click() {
+        let volume = Arc::new(AtomicU32::new(FULL));
+        let feed = Feed::with_volume(8, 1, STALLED, volume.clone());
+        let loud = i32::MAX - 12_345;
+        feed.push(&[loud, -loud, 7, i32::MIN]).unwrap();
+        let mut out = [0i32; 4];
+        assert_eq!(feed.pull(&mut out, |sample| sample), 4);
+        assert_eq!(out, [loud, -loud, 7, i32::MIN], "full: the same numbers");
+        // Turned to half the slider: the gain goes down a step with each sample, and stops there.
+        volume.store(gain(50), Ordering::Relaxed);
+        let steps = ((FULL - gain(50)) / RAMP) as usize;
+        let mut heard = Vec::new();
+        while heard.len() < steps + 8 {
+            feed.push(&[1 << 30; 4]).unwrap();
+            let mut out = [0i32; 4];
+            assert_eq!(feed.pull(&mut out, |sample| sample), 4);
+            heard.extend(out);
+        }
+        assert_eq!(heard[0], turned(1 << 30, FULL - RAMP), "no jump: one step down first");
+        assert!(heard.windows(2).all(|pair| pair[1] <= pair[0]));
+        assert!(heard[steps - 2] > heard[steps - 1], "still on its way down just before");
+        assert_eq!(heard[steps - 1..], vec![(1 << 30) / 8; heard.len() - steps + 1][..], "an eighth, and it stays");
+        // Back to full: up by steps, and then the very same numbers again.
+        volume.store(FULL, Ordering::Relaxed);
+        let mut last = 0;
+        for _ in 0..steps / 4 + 2 {
+            feed.push(&[loud; 4]).unwrap();
+            let mut out = [0i32; 4];
+            feed.pull(&mut out, |sample| sample);
+            assert!(out[0] >= last);
+            last = out[3];
+        }
+        assert_eq!(last, loud);
+        // A queue made while the volume is down starts down: nothing loud gets out first.
+        let quiet = Feed::with_volume(8, 1, STALLED, Arc::new(AtomicU32::new(0)));
+        quiet.push(&[loud; 4]).unwrap();
+        let mut out = [1i32; 4];
+        assert_eq!(quiet.pull(&mut out, |sample| sample), 4);
+        assert_eq!(out, [0; 4]);
+        // Turned up to a gain that no whole number of steps lands on: it stops there, and not above.
+        let asked = gain(30);
+        assert!(asked % RAMP != 0);
+        quiet.volume.store(asked, Ordering::Relaxed);
+        for _ in 0..asked / RAMP / 4 + 2 {
+            quiet.push(&[loud; 4]).unwrap();
+            quiet.pull(&mut out, |sample| sample);
+        }
+        assert_eq!(out, [turned(loud, asked); 4]);
     }
 
     #[test]
