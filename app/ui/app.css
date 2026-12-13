@@ -173,6 +173,16 @@ details.frame > summary { cursor: pointer; }
 .bar-time .ma-data { min-width: 40px; color: var(--ink-muted); }
 .bar-time .ma-data:last-child { text-align: right; }
 .bar-side { justify-content: flex-end; flex-wrap: nowrap; min-width: 0; }
+/* The bar's keys are signs, not words: six worded keys do not fit beside the song at the window's first
+   size. Each says what it is to a screen reader and when the pointer rests on it. A key that is on has a
+   line round it. A key that can't be pressed is faint. */
+.bar .ma-icon { flex: none; padding: 0; }
+.bar .ma-icon svg { display: block; }
+.bar .ma-icon.is-on { border-color: var(--ink); }
+.bar .ma-icon:disabled { color: var(--ink-faint); cursor: default; }
+.bar .ma-icon:disabled:hover { border-color: transparent; }
+.bar .ma-icon.is-main:disabled { background: var(--ink-faint); color: var(--ink-inverse); }
+.bar .ma-icon:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
 .bar-side .slide { width: 96px; min-width: 48px; flex-shrink: 1; }
 /* Where the right part is too narrow for all three, the word goes and the key and the slider stay. */
 @media (max-width: 1100px) {

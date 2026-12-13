@@ -852,3 +852,7 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 - **Whether the panel shows its shuffle button for this app,** and whether a press arrives. Apple's own app has it there. The library hands it on, by its source.
 - **Known limit:** shuffle turned on or off in a song's last two seconds comes after the engine has taken the next song. The page then asks for the right one, as with any change to the queue that late.
 
+**The bar did not fit, Dec 13.** Joey ran it and sent a picture of the window at its first size: the `Love` key lay over `Next`, because six worded keys do not fit beside the song. "We are going to need some icons for this. Base window size has broken tiling." So the bar's six keys are signs now, in the design system's own round icon keys (`ma-icon`): previous, play or pause, next, a heart (filled when the song is loved), shuffle, repeat (with a 1 when one song repeats). Shuffle and repeat have a line round them when on. Each key says what it is when the pointer rests on it, and to a screen reader. Previous, pause and next are the design system's drawings; play, the heart, shuffle and repeat are new, drawn the same way. The NAS drew them roughly to a picture to check their shapes; how they look in the app is for Joey to say.
+
+**To look at:** the bar at the window's first size and at its narrowest, each key's sign, the heart filled and empty, the line round shuffle and repeat when on, and the play key (the one filled key).
+

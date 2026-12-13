@@ -315,6 +315,34 @@ function drawQueue() {
 }
 
 // The player bar: what the current song is, and which keys can be pressed.
+// The signs on the bar's keys: thin lines with square ends, as the design system has them. Previous, Pause
+// and Next are its own. Each is drawn in a square of 14.
+const SIGN_LINE = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter"';
+const SIGNS = {
+  previous: '<path d="M3 2v10M12 2 5 7l7 5z" fill="currentColor" stroke="currentColor"/>',
+  next: '<path d="M11 2v10M2 2l7 5-7 5z" fill="currentColor" stroke="currentColor"/>',
+  pause: '<path d="M4 2h2v10H4zM8 2h2v10H8z" fill="currentColor"/>',
+  play: '<path d="M4 2l8 5-8 5z" fill="currentColor"/>',
+  love: `<path d="M7 12 2.2 7.3a2.8 2.8 0 0 1 4-4L7 4.1l.8-.8a2.8 2.8 0 0 1 4 4z" ${SIGN_LINE}/>`,
+  loved: '<path d="M7 12 2.2 7.3a2.8 2.8 0 0 1 4-4L7 4.1l.8-.8a2.8 2.8 0 0 1 4 4z" fill="currentColor" stroke="currentColor" stroke-width="1.5"/>',
+  shuffle: `<path d="M1 4h2.5l5 6H12M1 10h2.5l1.6-1.9M7.4 5.9 8.5 4H12M10.5 2.5 12 4l-1.5 1.5M10.5 8.5 12 10l-1.5 1.5" ${SIGN_LINE}/>`,
+  repeat: `<path d="M2 7V4h9M9.5 2.5 11 4 9.5 5.5M12 7v3H3M4.5 8.5 3 10 4.5 11.5" ${SIGN_LINE}/>`,
+  // The same, with a 1 in the middle.
+  repeatOne: `<path d="M2 7V4h9M9.5 2.5 11 4 9.5 5.5M12 7v3H3M4.5 8.5 3 10 4.5 11.5M6.4 6.3 7.2 5.8v2.6" ${SIGN_LINE}/>`,
+};
+
+// Puts a sign on a key, and what the key is in words, for a screen reader and for the pointer resting on
+// it. Nothing is redrawn when the key shows that sign already.
+function sign(id, name, words) {
+  const key = byId(id);
+  if (key.dataset.sign !== name) {
+    key.dataset.sign = name;
+    key.innerHTML = `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">${SIGNS[name]}</svg>`;
+  }
+  key.setAttribute("aria-label", words);
+  key.title = words;
+}
+
 function drawBar() {
   const song = current();
   // The song's title, artist and album can be pressed, to go to them in the library. The title goes to the
@@ -331,16 +359,18 @@ function drawBar() {
   byId("readout").textContent = song ? song.readout || "" : "";
   byId("play").disabled = queue.songs.length === 0;
   const going = isGoing();
-  byId("play").textContent = going ? "Pause" : "Play";
+  sign("play", going ? "pause" : "play", going ? "Pause" : "Play");
+  sign("previous", "previous", "Previous");
+  sign("next", "next", "Next");
   byId("previous").disabled = !song;
   byId("next").disabled = queue.songs.length === 0;
   // The favourite: Navidrome's star on the song. "Loved" when it has one.
   byId("love").disabled = !song || loving;
-  byId("love").textContent = song && song.loved ? "Loved" : "Love";
-  byId("love").classList.toggle("is-on", Boolean(song && song.loved));
-  byId("shuffle").textContent = `Shuffle ${queue.shuffle ? "on" : "off"}`;
+  const loved = Boolean(song && song.loved);
+  sign("love", loved ? "loved" : "love", loved ? "Loved. Press to take it back" : "Love");
+  sign("shuffle", "shuffle", `Shuffle is ${queue.shuffle ? "on" : "off"}`);
   byId("shuffle").classList.toggle("is-on", Boolean(queue.shuffle));
-  byId("repeat").textContent = `Repeat ${queue.repeat}`;
+  sign("repeat", queue.repeat === "one" ? "repeatOne" : "repeat", `Repeat is ${queue.repeat === "one" ? "on for this one song" : queue.repeat === "all" ? "on for the whole queue" : "off"}`);
   byId("repeat").classList.toggle("is-on", queue.repeat !== "off");
   markPlaying();
   tellSystem(going);
@@ -1226,6 +1256,13 @@ byId("sound-by").addEventListener("click", pressSoundBy);
 byId("play").addEventListener("click", pressPlay);
 byId("next").addEventListener("click", pressNext);
 byId("previous").addEventListener("click", pressPrevious);
+// The keys have their signs from the start, before anything has been drawn.
+sign("previous", "previous", "Previous");
+sign("play", "play", "Play");
+sign("next", "next", "Next");
+sign("love", "love", "Love");
+sign("shuffle", "shuffle", "Shuffle is off");
+sign("repeat", "repeat", "Repeat is off");
 byId("love").addEventListener("click", pressLove);
 byId("shuffle").addEventListener("click", () => setShuffle(!queue.shuffle));
 byId("repeat").addEventListener("click", pressRepeat);
