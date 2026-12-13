@@ -250,7 +250,10 @@ name = "atlas-desktop"
 version = "0.1.0"
 dependencies = [
  "audio-probe",
+ "block2",
  "keyring",
+ "objc2-foundation",
+ "objc2-media-player",
  "playwire",
  "serde",
  "tauri",

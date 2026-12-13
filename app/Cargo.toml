@@ -23,6 +23,14 @@ keyring = "4.2"
 # what is told and what a press does is in the engine (system.rs), which knows nothing of this library.
 playwire = "=2.2.0"
 
+# Apple's own interface to the Now Playing panel, for what playwire does not do. Today that is one test:
+# whether the panel shows a "like" button for this app (see like_test in src/main.rs). The same crates
+# playwire is built on, so nothing new is fetched.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString"] }
+objc2-media-player = { version = "0.3", features = ["MPRemoteCommand", "MPRemoteCommandCenter", "MPRemoteCommandEvent"] }
+
 # Symphonia is built the release way always, as in engine/Cargo.toml, which says why: its sums are meant to
 # wrap around, and a debug build turns each wrap into a crash. Cargo reads profiles only from the Cargo.toml
 # of what is being built, so the engine's own list does nothing for the app. tools/nas-check-app.sh checks

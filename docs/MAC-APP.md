@@ -752,3 +752,30 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Step 8 ran on the Mac, Dec 13.** Joey, with two pictures: "All fn keys work. dynamic island thing works. the notch doesnt appear on screen shots but it is 1 to 1 replication of iOS dynamic island. Web view works." The pictures show the Now Playing panel in the menu bar and in Control Centre with the song ("Levitate", twenty one pilots), its cover, the place (0:07, 2:19 left), and previous, pause and next. So: the song, the cover and the place show; the keyboard's keys work; Alcove's notch shows it; the web player still works. Not said: dragging the panel's slider, headphone buttons, the panel after a long pause. Neither panel shows a favourite button, which is as expected: none is registered yet.
 
+## The "like" test, before step 9 (Dec 13)
+
+**What it is for:** to see whether the Mac's Now Playing panel, or Alcove's notch, shows a favourite button for this app at all. Apple's interface has three such commands: like, dislike and bookmark. The test switches all three on. Nothing is starred in Navidrome. The test runs only when the app is started with `ATLAS_LIKE_TEST` set.
+
+**1. Get the code and run the app with the test on.**
+
+```
+cd ~/Code/atlas_desktop_client && git pull && cd app && ATLAS_LIKE_TEST=1 cargo run
+```
+
+The Terminal window should say `like test: like, dislike and bookmark are switched on.`
+
+**2. Press `[ PLAY THROUGH THE ENGINE ]` and play a song.**
+
+**3. Look at the Now Playing panel** in the menu bar and in Control Centre. Is there any new button: a heart, a star, a thumb, a menu with three dots?
+
+**4. Look at Alcove's notch,** opened up. Any new button there?
+
+**5. If there is a button, press it.** The Terminal window should say `like test: the system's like button was pressed`.
+
+**6. Tell Claude** what you saw in each of the three places. A picture helps.
+
+**What each answer leads to:**
+
+- **A button shows and its press arrives:** step 9 puts the favourite on it.
+- **No button anywhere:** the Mac's button is dropped, as agreed. The heart lives in the app, with a keyboard shortcut.
+
