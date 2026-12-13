@@ -864,3 +864,5 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Not known:** whether that is what Alcove reads. It may get shuffle from Apple's Music app and from Spotify by a way of its own that no other app can offer. If Alcove still shows nothing after this, that is the likely reason, and there is nothing more for the app to tell the Mac.
 
+**Alcove still shows no shuffle, Dec 13.** Joey, after the app began telling the Mac of shuffle and repeat: "Still nothing for Alcove." So Alcove does not take shuffle from what an app tells the Mac. It most likely gets it from Apple's Music app and from Spotify by a way of its own. The app has nothing more to tell. The fix stays in: the Mac is told the truth, for whatever does read it. Not said: whether the Mac's own Now Playing panel shows shuffle for the app.
+
