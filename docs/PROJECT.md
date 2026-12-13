@@ -756,10 +756,10 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
 
 **Rules for every step:**
 
-- **The web player stays, as the way back.** A switch in the app says who plays: `WEB` or `ENGINE`. It starts on `WEB`. It moves to `ENGINE` by default only in step 11, after Joey has heard the engine and said so.
+- **The web player stays, as the way back.** A switch in the app says who plays: `WEB` or `ENGINE`. It starts on `WEB`. It moves to `ENGINE` by default only in step 12, after Joey has heard the engine and said so.
 - **A song the engine can't play goes to the web player by itself, and the bar says why in a sentence.** That is: a kind it does not read, more channels than the device has, and a device that does not offer the file's rate (the AirPods Max at 44.1 kHz). The engine never changes a sample to make a song fit.
 - **The device's rate is set by cpal first** (rung 1 of section 8), since that is built. Our own CoreAudio code (rung 2) comes only if a run shows cpal falls short. The record says three numbers each time: the rate the device was at, the rate it was asked for, and the rate it reports after.
-- **It plays to the device with "Scarlett" in its name, or else to the Mac's default output,** as `audio-probe play` does. Picking a device in the app is step 9.
+- **It plays to the device with "Scarlett" in its name, or else to the Mac's default output,** as `audio-probe play` does. Picking a device in the app is step 10.
 - **Every rule is in `engine/`,** tested there against the pretend Navidrome and the pretend device. `app/src/main.rs` passes along. The pages show and pass presses along.
 - **Nothing from Phase 1 is lost:** songs fetched ahead and kept on disk, `NO CONNECTION`, plays told to Navidrome, the queue's rules, the keys.
 
@@ -880,14 +880,27 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
      - **The other way** is to write the Mac part by hand on `objc2-media-player` 0.3.2 (the bindings to Apple's framework, same family as what cpal already uses), and the Windows part later. More code that the NAS can only type-check.
      - **The cover:** the library loads it from an address the Mac can open by itself. The app's `media:` address is not one, and Navidrome's address would carry the sign-in, so it is never used. The cover would be written to a file in the app's cache folder and named by its path.
      - **Not known until it runs on the Mac:** whether the web view still claims Now Playing when it plays a song the engine declined, and the two then get in each other's way. Whether the keyboard's keys reach the app at once or only after it has played once.
+     - **Agreed with Joey, Dec 13:** `souvlaki`, pinned to one exact version and used from one small file in the app, with the rules in the engine, which knows nothing of the library. Integration past what the library can do is allowed and comes later. Windows gets the song shown and the four presses, no more. Alcove's notch is part of the step's checks on the Mac.
+     - **Then Joey asked what else there is. Read from each crate's source on the NAS, Dec 13:**
+       - `playwire` 2.2.0 (MIT or Apache): the same three systems behind one interface, written on `objc2`, the family the app already has. No "like". Newer than souvlaki. Its author calls souvlaki unmaintained, which is out of date: souvlaki 0.9.3 is on Rust's 2024 edition.
+       - `mediaplayer` 0.5.1 (MIT or Apache): the Mac only. The fullest: it has like, dislike and bookmark. It builds a piece of Swift, so the NAS could not type-check it.
+       - `tauri-plugin-media` 0.1.2: a Tauri plugin, early, on the older `objc`.
+       - `objc2-media-player` 0.3.2: Apple's whole framework with nothing on top. Everything can be done with it, by hand.
+       - Not checked for any of them: how many apps use it, and how long since its last change.
      - **How it would be built:** the rule goes into the engine where the NAS tests it: from what the deck says and the queue's song, what the system is told, and for each press what is done. The app holds only the calls to the library. The page stops telling the web view while the engine plays.
    - *On the Mac:* the keyboard's media keys, the Now Playing panel, headphones taken off.
-9. **The format readout, and which device.** The bar shows the engine's line the way the design system has it: `FLAC 24/96 → SCARLETT SOLO 96 KHZ` in the bit-perfect colour, or a full sentence when it is not. The device can be picked in the app. A device that goes away, or whose rate something else changes, is said, and the song goes on through the web player.
+9. **The favourite (new, Dec 13).** Agreed with Joey in a round of questions:
+   - A favourite is Navidrome's own star on the song, whatever each system calls it. One button sets it and takes it off.
+   - It is needed on the Mac and on Windows, so it is built in the app first: a heart on the player bar for the song that plays. Hearts on album rows and a list of favourites come later. What the button is called and which sign it shows is decided in this step.
+   - On the Mac Joey wants it in the Now Playing panel and in Alcove's notch (Alcove shows the app's cover, length and name today). Whether either shows a "like" button for another maker's app is not known: Apple has the command (`likeCommand`), but developers on Apple's forums say it stopped showing on the iPhone from iOS 16, and nothing was found for the Mac. So before any code for it, Joey runs a short test on his Mac. If no button shows, the Mac's button is dropped and a keyboard shortcut stands in, working while the app is in front.
+   - On Windows the heart is in the app only.
+   - *Tested on the NAS:* the star and unstar calls against the pretend Navidrome, and the rule for the button.
+10. **The format readout, and which device.** The bar shows the engine's line the way the design system has it: `FLAC 24/96 → SCARLETT SOLO 96 KHZ` in the bit-perfect colour, or a full sentence when it is not. The device can be picked in the app. A device that goes away, or whose rate something else changes, is said, and the song goes on through the web player.
    - *Tested on the NAS:* each line the readout can show. A pretend device that goes away part way.
    - *On the Mac:* unplug the device while a song plays. Change the rate in Audio MIDI Setup while a song plays.
-10. **The volume.** Bit-perfect has no volume of its own. **To decide with Joey first:** the slider at full is untouched, and below full it is a marked digital volume that turns the readout to `NOT bit-perfect`. Or there is no slider while the engine plays, and the level is the device's knob and the Mac's own volume.
-11. **The engine by default.** After Joey has heard it and said so. The switch starts on `ENGINE`. The web player stays for what the engine can't play. `docs/MAC-TEST.md` is run on the Scarlett before this step or at it, whichever comes first.
-12. **Release types on artist pages** (album, EP, single, and the rest). First a check of what Navidrome passes on for these files: that has not been looked at. Then an artist's page is grouped by them.
+11. **The volume.** Bit-perfect has no volume of its own. **To decide with Joey first:** the slider at full is untouched, and below full it is a marked digital volume that turns the readout to `NOT bit-perfect`. Or there is no slider while the engine plays, and the level is the device's knob and the Mac's own volume.
+12. **The engine by default.** After Joey has heard it and said so. The switch starts on `ENGINE`. The web player stays for what the engine can't play. `docs/MAC-TEST.md` is run on the Scarlett before this step or at it, whichever comes first.
+13. **Release types on artist pages** (album, EP, single, and the rest). First a check of what Navidrome passes on for these files: that has not been looked at. Then an artist's page is grouped by them.
 
 **Not in these steps:**
 
@@ -900,7 +913,7 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
 
 - What the Mac plays through day to day. Step 1 shows it.
 - Which Scarlett Solo (section 11, question 2). Still owed, with the test.
-- The volume (step 10).
+- The volume (step 11).
 
 ---
 
