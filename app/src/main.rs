@@ -260,7 +260,11 @@ async fn sign_out(
         Ok(Ok(())) => {
             session.set(None);
             // The songs lined up belong to whoever was signed in.
-            lined.change(|queue| Ok(queue.clear()))?;
+            lined.change(|queue| {
+                // Which songs are favourites is each user's own.
+                queue.forget_loved();
+                Ok(queue.clear())
+            })?;
             listens.forget();
             // So does the song the engine plays, and the songs that were fetched ahead and kept.
             deck.stop();

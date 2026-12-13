@@ -7,6 +7,8 @@
 //! A song is kept as the page was told it by `browse` (`{id, title, artist, …}`), with only those fields.
 //! Nothing here talks to Navidrome or knows about Tauri: it is tested on the NAS.
 
+use std::collections::HashMap;
+
 use serde_json::{Map, Value as Json, json};
 
 /// The most songs a queue holds.
@@ -80,6 +82,10 @@ pub struct Queue {
     straight: Option<Vec<u64>>,
     /// Where the shuffling has got to in its run of numbers.
     luck: u64,
+    /// Which songs are favourites, by id, as far as it was learnt while the app ran: from a press on the
+    /// favourite key, and from asking Navidrome. A song that comes in from a page is marked by this, where
+    /// it is known: the page's word can be older.
+    known: HashMap<String, bool>,
 }
 
 /// A song as the queue keeps it: the known fields only, each a text, a whole number or nothing, and
@@ -153,12 +159,29 @@ impl Queue {
     }
 
     /// The song with this id is a favourite now, or is none any more: every place it has in the queue
-    /// says so. The player stays as it is.
+    /// says so, and so does every place it gets later, whatever the page that brings it says. The player
+    /// stays as it is.
     pub fn set_loved(&mut self, id: &str, loved: bool) -> Then {
+        self.known.insert(id.to_string(), loved);
         for song in self.songs.iter_mut().filter(|song| song["id"] == id) {
             song["loved"] = json!(loved);
         }
         Then::Stay
+    }
+
+    /// Forgets which songs are favourites: on signing out. They are each user's own.
+    pub fn forget_loved(&mut self) {
+        self.known.clear();
+    }
+
+    /// Songs that come in, each marked as a favourite or not by what is known of it.
+    fn marked(&self, mut songs: Vec<Json>) -> Vec<Json> {
+        for song in &mut songs {
+            if let Some(loved) = song["id"].as_str().and_then(|id| self.known.get(id)) {
+                song["loved"] = json!(loved);
+            }
+        }
+        songs
     }
 
     /// The queue for a page: `{songs: [song], at, repeat, shuffle, then}`. `shuffle` is true while the songs
@@ -172,7 +195,7 @@ impl Queue {
     /// These songs take the queue's place, and the one at `at` plays. Refused, with the queue left as it was,
     /// when the list is empty, too long or holds something that is not a song, or when `at` is past its end.
     pub fn play(&mut self, songs: &Json, at: usize) -> Result<Then, String> {
-        let songs = the_songs(songs)?;
+        let songs = self.marked(the_songs(songs)?);
         if at >= songs.len() {
             return Err("That song is not in the list.".to_string());
         }
@@ -190,7 +213,7 @@ impl Queue {
     /// them first. What is playing does not change. While the songs are shuffled they are not mixed in: they
     /// go where they were asked to, and in the straight order they go to the same place.
     pub fn add(&mut self, songs: &Json, next: bool) -> Result<Then, String> {
-        let songs = the_songs(songs)?;
+        let songs = self.marked(the_songs(songs)?);
         if self.songs.len() + songs.len() > MOST {
             return Err(full());
         }

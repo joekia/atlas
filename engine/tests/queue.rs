@@ -225,6 +225,32 @@ fn a_song_is_marked_as_a_favourite_at_every_place_it_has_in_the_queue() {
     assert_eq!(queue.loved(), Some(("s-b".to_string(), false)));
 }
 
+#[test]
+fn what_was_learnt_of_a_song_holds_when_a_page_brings_it_in_again_with_older_news() {
+    let page = json!([{"id": "s-a", "title": "a"}, {"id": "s-b", "title": "b", "loved": true}, {"id": "s-c", "title": "c", "loved": true}]);
+    let mut queue = Queue::new();
+    queue.play(&page, 0).unwrap();
+    queue.set_loved("s-a", true);
+    queue.set_loved("s-b", false);
+    let loved = |queue: &Queue| queue.told(Then::Stay)["songs"].as_array().unwrap().iter().map(|song| song["loved"] == true).collect::<Vec<_>>();
+    // The page plays its list again: it still says a is not loved and b is.
+    queue.play(&page, 1).unwrap();
+    assert_eq!(loved(&queue), [true, false, true], "a song nothing was learnt of keeps the page's word");
+    // Added, the same.
+    queue.clear();
+    queue.add(&page, false).unwrap();
+    queue.add(&json!([{"id": "s-a", "title": "a"}]), true).unwrap();
+    assert_eq!(loved(&queue), [true, true, false, true]);
+    // The latest word holds.
+    queue.set_loved("s-a", false);
+    queue.play(&page, 0).unwrap();
+    assert_eq!(loved(&queue), [false, false, true]);
+    // Signing out forgets it: the page's word again.
+    queue.forget_loved();
+    queue.play(&page, 0).unwrap();
+    assert_eq!(loved(&queue), [false, true, true]);
+}
+
 // ---- Shuffle
 
 /// The queue's songs as letters, in the order they stand.

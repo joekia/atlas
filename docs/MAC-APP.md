@@ -921,3 +921,7 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Step 10's device steps (6 and 7 there) wait until Joey is home with the Scarlett.** The readout and the device keys were seen: "I see the UI changes".
 
+**Love reaches Navidrome, and the heart flickered, Dec 13.** Joey: "It communicates to navidrome but the UI flickers when I re-play the song". So the real Navidrome takes the star. The flicker: a song pressed again from its page came in as not loved, the heart was drawn empty, and a moment later Navidrome's answer filled it. Fixed two ways. The queue now remembers what it learnt of a song while the app runs (from a press on the heart, and from asking Navidrome), and a song that comes in from a page is marked by that, so the heart is right from the first drawing. And when Navidrome's answer says what the heart shows already, nothing is drawn again.
+
+**To look at:** love a song, press it again in its album, and watch the heart. It should be filled from the start, with no flicker.
+

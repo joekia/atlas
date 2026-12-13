@@ -650,12 +650,14 @@ async function checkLoved(song) {
     if (loving || !now || now.id !== song.id) {
       return;
     }
-    const was = Boolean(now.loved);
-    took(answer);
-    const is = Boolean(current() && current().loved);
-    if (is !== was) {
-      note(`love: Navidrome says "${song.title}" is ${is ? "loved" : "not loved"}`);
+    // Nothing is drawn again when Navidrome says what the key shows already, which is the usual case.
+    const theirs = (answer.songs || []).find((other) => other.id === song.id);
+    const is = Boolean(theirs && theirs.loved);
+    if (!theirs || is === Boolean(now.loved)) {
+      return;
     }
+    took(answer);
+    note(`love: Navidrome says "${song.title}" is ${is ? "loved" : "not loved"}`);
   } catch (why) {
     note(`love: Navidrome could not be asked whether this song is loved. ${why}`);
   }
