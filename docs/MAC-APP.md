@@ -702,3 +702,51 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Step 7 ran on the Mac, Dec 13.** Joey: "listens does work. Listen count goes up by one half way through". So the real Navidrome counts one play for an engine song, at its half. Not said: whether a song jumped through stayed uncounted, and whether two songs in a row each counted.
 
+## Phase 2, step 8: Now Playing and the media keys (Dec 13)
+
+**What is new while the engine plays:**
+
+- **The Mac is told what the engine plays:** title, artist, album, cover, length and place. It shows in the Now Playing panel (Control Centre and the menu bar), and Alcove should pick it up from there.
+- **The keyboard's play, next and previous keys work,** and so should headphone buttons.
+- **The panel's slider jumps** in the song.
+- Play and pause go straight to the engine. Next and Previous go to the page, which does what its own buttons do. The record says `keys: the system's controls, next`.
+- While the web player has the song, all is as before: the web view tells the Mac itself.
+
+**Still not there:** the volume slider, and the favourite (step 9).
+
+**The first build takes longer:** a new library (`playwire`) is fetched and built.
+
+**1. Get the code and run the app.**
+
+```
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. Press `[ PLAY THROUGH THE ENGINE ]` and play a song.** Open Control Centre. Does Now Playing show the song, the artist, the album, the cover, and a slider that moves?
+
+**3. Press the keyboard's play key (F8).** The song should pause, and the app's bar should show it within a moment. Press it again.
+
+**4. Press the next key (F9) and the previous key (F7).**
+
+**5. Drag the slider in the Now Playing panel.** The song should jump, and the app's bar should follow.
+
+**6. Look at Alcove's notch.** Does it show the song and the cover? Do its buttons work?
+
+**7. Let one song run into the next.** Does the panel change to the new song?
+
+**8. Pause and leave it for a minute.** Is the song still in the panel, shown as paused? Does the play key start it again?
+
+**9. Switch back to the web player and play a song.** Do the keys and the panel still work, as they did before this step?
+
+**10. If you have headphones with buttons,** try them.
+
+**11. Tell Claude** what worked. Paste the Terminal window's lines if it says `The system's media controls could not be had` or `could not be told`.
+
+**Not known until it runs:**
+
+- **Whether any of it shows.** The NAS can only check that the Mac code fits together. Nothing here can show a panel or press a key.
+- **Whether the web view gets in the way.** It also speaks to Now Playing for its own player. While the engine plays, the page tells it that nothing plays there. Whether the Mac then listens to the app alone is not known.
+- **Whether the keys reach the app at once,** or only after it has played a song.
+- **The cover:** it is written to a file in the app's cache folder and the Mac is given that file's address. Whether the panel shows it is not known.
+- **Windows:** the code for it is written but has never been type-checked or run. No cover is shown there.
+

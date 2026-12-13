@@ -730,7 +730,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 6. **The queue and the player bar, with sound through the web view.** Written Dec 12. The queue's rules are tested on the NAS. Joey ran the first version: "Spamming buttons breaks and causes freezing". Changed since: quick presses load only the song landed on, plays are reported to Navidrome, and the bar's song, artist and album go to them. Not yet run again: `docs/MAC-APP.md`, step 6.
 7. **The plain look, tidied.** Written Dec 12, with the player bar centred, keyboard shortcuts and media keys. What Phase 1 showed is written into `docs/PLAN.md`. Not yet run on the Mac: `docs/MAC-APP.md`, step 7.
 
-### Phase 2, as planned (written Dec 12; steps 1 to 7 are built and have run on the Mac)
+### Phase 2, as planned (written Dec 12; steps 1 to 7 are built and have run on the Mac, step 8 is built)
 
 The Rust engine plays the sound in the app, in place of the web view's own player. Joey read the steps and said "go ahead step 1" (Dec 12). He has not been asked about each of the others. Each step is small, is tested on the NAS, gets a commit of its own, and ends in something to run on the Mac.
 
@@ -887,7 +887,15 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
        - `tauri-plugin-media` 0.1.2: a Tauri plugin, early, on the older `objc`.
        - `objc2-media-player` 0.3.2: Apple's whole framework with nothing on top. Everything can be done with it, by hand.
        - Not checked for any of them: how many apps use it, and how long since its last change.
-     - **How it would be built:** the rule goes into the engine where the NAS tests it: from what the deck says and the queue's song, what the system is told, and for each press what is done. The app holds only the calls to the library. The page stops telling the web view while the engine plays.
+     - **Joey chose `playwire`, Dec 13** ("Use playwire"). It sits on the same `objc2` family as the sound output, so the app has one way of talking to the Mac.
+     - **Built Dec 13.**
+       - **The rule, `engine/src/system.rs`:** `shown` makes what the controls show from what the queue and the deck say: the queue's words for the song, the engine's place and length (Navidrome's length until the song is open), paused or not, whether Next leads anywhere, whether the song can be jumped in. Only while the engine has the queue's current song. `Watch::look` gives that at every look, and a clear, once, when the engine has had no song for a second and a half (`GRACE`), so the panel does not flicker between two songs. `press` says what a press does: play, pause and a jump go straight to the deck while it has a song; Next and Previous always go to the page; with no song in the engine every press goes to the page, for the web player.
+       - **The deck** now says `jumpable` in what it tells.
+       - **The app:** one part of `app/src/main.rs` knows the library. It looks twice a second and tells the controls. It writes the cover to a file in the app's cache folder (`now-playing/`) and gives that file's address: Navidrome's address is never handed over. Presses for the page are sent as the event `system-press`.
+       - **The page:** tells the web view that nothing plays while the engine has the song, and acts on `system-press`.
+       - **Checks:** 7 new tests. 31 breakages of the rule, all caught.
+       - **Not checked:** the Windows part of the app code (the window's handle) is not type-checked by anything on the NAS. No cover on Windows: its controls take no file.
+     - **How it would be built (the plan before it was built):** the rule goes into the engine where the NAS tests it: from what the deck says and the queue's song, what the system is told, and for each press what is done. The app holds only the calls to the library. The page stops telling the web view while the engine plays.
    - *On the Mac:* the keyboard's media keys, the Now Playing panel, headphones taken off.
 9. **The favourite (new, Dec 13).** Agreed with Joey in a round of questions:
    - A favourite is Navidrome's own star on the song, whatever each system calls it. One button sets it and takes it off.
@@ -1232,7 +1240,7 @@ Each of these was seen happen, on a library file or on a file made to show it, b
 
 ### How the engine code was checked
 
-- **479 tests**, run on the NAS in the container. 228 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
+- **486 tests**, run on the NAS in the container. 228 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
 - **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails.
   - 30 for covers that move (Dec 12, `still.rs` and the client's cover call). 27 were caught at once. 2 got a test each and were caught then. The last changes nothing: it moves a limit by one byte, and the place it guards is always an even number of bytes in.
   - 161 before the sixth review: 100 in the decoding and `verify` code, 61 in the playing code and the new commands. 11 were not caught at first, and each got a new test. 158 were caught then. Of the other 3, 2 are in a backup guard that no test file can reach (below). The last one switches the Navidrome client off by default in `Cargo.toml`: no test can see that from inside, and `ping` would show it at once.

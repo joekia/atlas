@@ -18,6 +18,10 @@ audio-probe = { path = "../engine" }
 # The system's keychain: Keychain Services on the Mac, the Credential Manager on Windows. Only the Navidrome
 # password goes in it.
 keyring = "4.2"
+# Talks to the system's own media controls: the Mac's Now Playing panel and Windows' media flyout. Pinned
+# to one exact version, and used only in the "system's media controls" part of src/main.rs. The rule for
+# what is told and what a press does is in the engine (system.rs), which knows nothing of this library.
+playwire = "=2.2.0"
 
 # Symphonia is built the release way always, as in engine/Cargo.toml, which says why: its sums are meant to
 # wrap around, and a debug build turns each wrap into a crash. Cargo reads profiles only from the Cargo.toml

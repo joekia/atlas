@@ -44,4 +44,7 @@ pub mod still;
 /// The Navidrome client. See the `navidrome` feature in Cargo.toml for the one case where it is left out.
 #[cfg(feature = "navidrome")]
 pub mod subsonic;
+/// The rule for the system's own media controls: what they are told and what their presses do.
+#[cfg(feature = "navidrome")]
+pub mod system;
 mod bounds;

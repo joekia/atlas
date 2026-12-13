@@ -391,7 +391,7 @@ impl Deck {
         (told.jump, told.base, told.base_handed) = (Some(place), place, feed.handed_over());
     }
 
-    /// What a page is told: `{state, play, song, follows, readout, at, length, lines, upto}`. `state` is
+    /// What a page is told: `{state, play, song, follows, readout, at, length, jumpable, lines, upto}`. `state` is
     /// "idle", "opening", "playing", "paused", "ended", "stopped", "declined" or "failed", and is about
     /// the play numbered `play`, of the song named `song`. `follows` is the number of the play that one
     /// came after by itself, or null when it was asked for. `at` is the place in the song in seconds, by the samples the device has taken, and `length`
@@ -413,6 +413,8 @@ impl Deck {
             "readout": told.readout,
             "at": at,
             "length": told.length,
+            // True while the song that plays can be jumped in.
+            "jumpable": told.feed.is_some() && told.jumpable,
             "lines": lines,
             "upto": told.said,
         })

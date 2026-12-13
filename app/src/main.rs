@@ -34,6 +34,7 @@ use audio_probe::listens::{self, Listens};
 use audio_probe::media;
 use audio_probe::play::{Listed, Output};
 use audio_probe::queue::{Queue, Then};
+use audio_probe::system;
 use audio_probe::sound;
 use audio_probe::subsonic::Server;
 use serde::Serialize;
@@ -120,6 +121,12 @@ impl Lined {
     fn follows(&self) -> Option<String> {
         let queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         queue.follows().and_then(|song| song["id"].as_str()).map(str::to_string)
+    }
+
+    /// The queue as a page is told it.
+    fn told(&self) -> Json {
+        let queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        queue.told(Then::Stay)
     }
 
     /// The id of the song that plays after the current one, when one does.
@@ -549,6 +556,133 @@ fn respond(answer: media::Answer) -> http::Response<Vec<u8>> {
     })
 }
 
+// ---- The system's media controls
+//
+// The one part of the app that knows the library (playwire). The rule is in the engine: `system::Watch`
+// says what the controls are told, and `system::press` what a press does.
+
+/// How often the controls are told how the song stands.
+const SYSTEM_LOOK: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Joins the system's media controls to the engine: twice a second they are told what the engine plays,
+/// and their presses go to the engine or to the page. An app that can't have them runs without.
+fn system_controls(app: &tauri::App) {
+    use tauri::Emitter;
+    let config = playwire::PlayerConfig::new("Atlas");
+    // Windows hangs its controls on a window.
+    #[cfg(target_os = "windows")]
+    let config = match app.get_webview_window("main").and_then(|window| window.hwnd().ok()) {
+        Some(window) => config.hwnd(window.0 as usize as u64).app_media_id(app.config().identifier.clone()),
+        None => config,
+    };
+    let presses = app.handle().clone();
+    let controls = playwire::MediaControls::new(config, move |event| {
+        // Called on a thread of the system's: nothing here waits.
+        let pressed = match event {
+            playwire::Event::Play => system::Press::Play,
+            playwire::Event::Pause => system::Press::Pause,
+            playwire::Event::PlayPause => system::Press::Toggle,
+            playwire::Event::Stop => system::Press::Stop,
+            playwire::Event::Next => system::Press::Next,
+            playwire::Event::Previous => system::Press::Previous,
+            playwire::Event::SeekTo(place) => system::Press::Jump(place.as_secs_f64()),
+            _ => return,
+        };
+        let deck = presses.state::<Arc<Deck>>();
+        let state = deck.told(u64::MAX)["state"].as_str().unwrap_or("idle").to_string();
+        match system::press(pressed, &state) {
+            system::Do::Pause => deck.pause(),
+            system::Do::GoOn => deck.go_on(),
+            system::Do::Jump(seconds) => deck.jump(seconds),
+            system::Do::Page(words) => {
+                let _ = presses.emit("system-press", words);
+            }
+            system::Do::Nothing => {}
+        }
+    });
+    let mut controls = match controls {
+        Ok(controls) => controls,
+        Err(why) => {
+            eprintln!("The system's media controls could not be had, so the app runs without them: {why}");
+            return;
+        }
+    };
+    let handle = app.handle().clone();
+    std::thread::spawn(move || {
+        let mut watch = system::Watch::new();
+        // The cover the controls were last given: its id in Navidrome, and the address of the file it is in.
+        let mut cover = (String::new(), String::new());
+        let mut failed = false;
+        loop {
+            std::thread::sleep(SYSTEM_LOOK);
+            let queue = handle.state::<Lined>().told();
+            let deck = handle.state::<Arc<Deck>>().told(u64::MAX);
+            let state = match watch.look(&queue, &deck, std::time::Instant::now()) {
+                system::Tell::Show(song) => {
+                    if song.cover != cover.0 {
+                        cover = (song.cover.clone(), cover_file(&handle, &song.cover).unwrap_or_default());
+                    }
+                    let seconds = |seconds: f64| std::time::Duration::try_from_secs_f64(seconds).unwrap_or_default();
+                    playwire::PlaybackState {
+                        track: Some(playwire::Track {
+                            id: song.id,
+                            title: song.title,
+                            artists: if song.artist.is_empty() { Vec::new() } else { vec![song.artist] },
+                            album: song.album,
+                            artwork_url: cover.1.clone(),
+                            url: String::new(),
+                        }),
+                        playing: song.playing,
+                        position: seconds(song.at),
+                        duration: song.length.map(seconds),
+                        volume: 1.0,
+                        capabilities: playwire::Capabilities { can_go_next: song.can_next, can_go_previous: true, can_seek: song.can_jump },
+                        ..Default::default()
+                    }
+                }
+                system::Tell::Clear => playwire::PlaybackState::default(),
+                system::Tell::Nothing => continue,
+            };
+            // A refusal is said once, not twice a second.
+            match controls.set_state(&state) {
+                Ok(()) => failed = false,
+                Err(why) if !failed => {
+                    failed = true;
+                    eprintln!("The system's media controls could not be told what plays: {why}");
+                }
+                Err(_) => {}
+            }
+        }
+    });
+}
+
+/// Puts a song's cover in a file of the app's cache folder and gives the file's address, for the system's
+/// media controls: they open a picture by themselves, and are never handed Navidrome's address, which
+/// carries the sign-in. None when there is no cover or it can't be had. Windows' controls take no file,
+/// so there they show no cover.
+fn cover_file(app: &tauri::AppHandle, cover: &str) -> Option<String> {
+    if cover.is_empty() || cfg!(target_os = "windows") {
+        return None;
+    }
+    let server = app.state::<Session>().server().ok()?;
+    // The id as it stands in an address: every mark that means something there is written out of the way.
+    let id: String = cover.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect();
+    let answer = app.state::<Arc<media::Desk>>().answer(&server, &format!("/cover/{id}/400"), None);
+    if answer.status != 200 || answer.body.is_empty() {
+        return None;
+    }
+    let dir = app.path().app_cache_dir().ok()?.join("now-playing");
+    // One file at a time: the folder is emptied first. The name changes with each cover, so that the
+    // system does not show the picture it had for the same address.
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).ok()?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_millis());
+    let file = dir.join(format!("cover-{now}"));
+    std::fs::write(&file, &answer.body).ok()?;
+    let path: String = file.to_str()?.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.~/".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect();
+    Some(format!("file://{path}"))
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .manage(Session::default())
@@ -589,6 +723,7 @@ fn main() {
             app.state::<Arc<Deck>>().tell_with(Box::new(move |played| {
                 let _ = heard.send(played);
             }));
+            system_controls(app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

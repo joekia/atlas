@@ -352,6 +352,10 @@ function markPlaying() {
 //
 // The web view hands these on to the Mac's Now Playing and to Windows' media controls: the keyboard's play,
 // next and previous keys, headphone buttons, and the song shown in the system's own panel.
+//
+// That is for a song the web view's player plays. While the engine has the song, the Rust side tells the
+// system itself, and the web view is told that nothing plays here, so the two do not speak at once. A
+// press on the system's controls that is the page's to act on arrives as "system-press".
 
 const system = navigator.mediaSession;
 // The song the system was last told about: its id and its cover.
@@ -361,7 +365,8 @@ function tellSystem(going) {
   if (!system) {
     return;
   }
-  const song = current();
+  // The engine's song is not the web view's to tell of.
+  const song = engineSong ? null : current();
   const telling = song ? `${song.id} ${song.cover || ""}` : "";
   if (telling !== systemTold) {
     systemTold = telling;
@@ -379,6 +384,34 @@ function tellSystem(going) {
     }
   }
   system.playbackState = song ? (going ? "playing" : "paused") : "none";
+}
+
+// A press on the system's controls, passed on by the Rust side: {press: "next"}, "previous", "play",
+// "pause", "toggle", or {press: "jump", seconds}. Next and Previous always come here. The others come only
+// when the engine has no song, so they are for the web view's player.
+function systemPress(pressed) {
+  note(`keys: the system's controls, ${pressed.press}`);
+  if (pressed.press === "next") {
+    pressNext();
+  } else if (pressed.press === "previous") {
+    pressPrevious();
+  } else if (pressed.press === "toggle") {
+    pressPlay();
+  } else if (pressed.press === "play") {
+    if (!wanted) {
+      pressPlay();
+    }
+  } else if (pressed.press === "pause") {
+    if (wanted) {
+      pressPlay();
+    }
+  } else if (pressed.press === "jump" && loaded && Number.isFinite(pressed.seconds)) {
+    player.currentTime = pressed.seconds;
+  }
+}
+
+if (tauri.event) {
+  tauri.event.listen("system-press", (event) => systemPress(event.payload || {}));
 }
 
 // How long the song is: what the player says once it knows, and until then what Navidrome said.
