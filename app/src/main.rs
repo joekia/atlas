@@ -31,6 +31,7 @@ use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
 use audio_probe::browse::{self, Json};
 use audio_probe::deck::{Deck, Follower};
 use audio_probe::listens::{self, Listens};
+use audio_probe::loved;
 use audio_probe::media;
 use audio_probe::play::{Listed, Output};
 use audio_probe::queue::{Queue, Then};
@@ -383,6 +384,17 @@ fn queue_follow(app: tauri::AppHandle) -> Result<Json, String> {
     lined_up(&app, |queue| Ok(queue.followed()))
 }
 
+/// A press on the favourite button: the current song gets Navidrome's star, or loses it. Answers with the
+/// queue, as every queue command does, and the player stays as it is.
+#[tauri::command]
+async fn love(app: tauri::AppHandle) -> Result<Json, String> {
+    let server = app.state::<Session>().server()?;
+    match tauri::async_runtime::spawn_blocking(move || loved::toggle(&server, &app.state::<Lined>().0)).await {
+        Ok(told) => told,
+        Err(_) => Err("Telling Navidrome stopped part way.".to_string()),
+    }
+}
+
 /// Takes the song at `at` out of the queue.
 #[tauri::command]
 fn queue_remove(app: tauri::AppHandle, at: usize) -> Result<Json, String> {
@@ -656,33 +668,6 @@ fn system_controls(app: &tauri::App) {
     });
 }
 
-/// A test, run only when the app is started with `ATLAS_LIKE_TEST` set: Apple's three feedback commands
-/// (like, dislike, bookmark) are switched on, to see whether the Mac's Now Playing panel, or Alcove's
-/// notch, shows a button for any of them. A press is said in the Terminal window. Nothing is starred.
-#[cfg(target_os = "macos")]
-fn like_test() {
-    use block2::RcBlock;
-    use objc2_foundation::NSString;
-    use objc2_media_player::{MPRemoteCommandCenter, MPRemoteCommandEvent, MPRemoteCommandHandlerStatus};
-    // This runs on the app's main thread, at start-up, as Apple's interface wants.
-    unsafe {
-        let center = MPRemoteCommandCenter::sharedCommandCenter();
-        for (name, title, command) in [("like", "Favourite", center.likeCommand()), ("dislike", "Dislike", center.dislikeCommand()), ("bookmark", "Bookmark", center.bookmarkCommand())] {
-            let handler = RcBlock::new(move |_event: std::ptr::NonNull<MPRemoteCommandEvent>| {
-                eprintln!("like test: the system's {name} button was pressed");
-                MPRemoteCommandHandlerStatus::Success
-            });
-            command.setLocalizedTitle(&NSString::from_str(title));
-            command.setLocalizedShortTitle(&NSString::from_str(title));
-            command.setActive(false);
-            command.setEnabled(true);
-            // The handler stays for as long as the app runs.
-            std::mem::forget(command.addTargetWithHandler(&handler));
-        }
-    }
-    eprintln!("like test: like, dislike and bookmark are switched on. Play a song and look at the Now Playing panel.");
-}
-
 /// Puts a song's cover in a file of the app's cache folder and gives the file's address, for the system's
 /// media controls: they open a picture by themselves, and are never handed Navidrome's address, which
 /// carries the sign-in. None when there is no cover or it can't be had. Windows' controls take no file,
@@ -751,10 +736,6 @@ fn main() {
                 let _ = heard.send(played);
             }));
             system_controls(app);
-            #[cfg(target_os = "macos")]
-            if std::env::var_os("ATLAS_LIKE_TEST").is_some() {
-                like_test();
-            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -780,6 +761,7 @@ fn main() {
             queue_previous,
             queue_ended,
             queue_follow,
+            love,
             queue_remove,
             queue_clear,
             queue_repeat,

@@ -33,7 +33,7 @@ const ARTIST: &str = r#""artist":{"id":"ar-balu","name":"Balu Brigada","albumCou
 
 const ALBUM: &str = r#""album":{"id":"al-portal","name":"Portal","artist":"Balu Brigada","artistId":"ar-balu","coverArt":"al-al-portal_66f1","songCount":3,"duration":560,"year":2025,"song":[
   {"id":"s-1","title":"Designer","artist":"Balu Brigada","album":"Portal","albumId":"al-portal","artistId":"ar-balu","track":1,"discNumber":1,"duration":190,"suffix":"flac","bitDepth":24,"samplingRate":44100,"channelCount":2,"size":25000000,"coverArt":"mf-s-1_66f1"},
-  {"id":"s-2","title":"Find a Way","artist":"Balu Brigada feat. Someone","album":"Portal","albumId":"al-portal","artistId":"ar-balu","track":2,"discNumber":1,"duration":200,"suffix":"flac","bitDepth":24,"samplingRate":44100},
+  {"id":"s-2","title":"Find a Way","artist":"Balu Brigada feat. Someone","album":"Portal","albumId":"al-portal","artistId":"ar-balu","track":2,"discNumber":1,"duration":200,"suffix":"flac","bitDepth":24,"samplingRate":44100,"starred":"2026-11-02T19:04:05Z"},
   {"title":"A song with no id"},
   {"id":"s-3","title":"A Bonus","artist":"Balu Brigada","track":1,"discNumber":2,"duration":170,"suffix":"mp3","bitDepth":0,"samplingRate":44100}]}"#;
 
@@ -150,9 +150,10 @@ fn an_album_comes_with_its_songs_and_how_many_discs_they_are_on() {
     assert_eq!(
         page["tracks"],
         json!([
-            {"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1},
-            {"id": "s-2", "title": "Find a Way", "artist": "Balu Brigada feat. Someone", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": null, "seconds": 200, "readout": "FLAC 24/44.1", "track": 2, "disc": 1},
-            {"id": "s-3", "title": "A Bonus", "artist": "Balu Brigada", "album": null, "album_id": null, "artist_id": null, "cover": null, "seconds": 170, "readout": "MP3 44.1", "track": 1, "disc": 2},
+            {"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1, "loved": false},
+            // The one Navidrome says has a star.
+            {"id": "s-2", "title": "Find a Way", "artist": "Balu Brigada feat. Someone", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": null, "seconds": 200, "readout": "FLAC 24/44.1", "track": 2, "disc": 1, "loved": true},
+            {"id": "s-3", "title": "A Bonus", "artist": "Balu Brigada", "album": null, "album_id": null, "artist_id": null, "cover": null, "seconds": 170, "readout": "MP3 44.1", "track": 1, "disc": 2, "loved": false},
         ])
     );
     let mut rest = page.clone();
@@ -301,7 +302,7 @@ fn a_search_finds_artists_albums_and_songs() {
             "words": "balu",
             "artists": [{"id": "ar-balu", "name": "Balu Brigada", "albums": 2}],
             "albums": [{"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1"}],
-            "songs": [{"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1}],
+            "songs": [{"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1, "loved": false}],
             "more": {"artists": false, "albums": false, "songs": false},
         })
     );

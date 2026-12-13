@@ -22,6 +22,9 @@ pub mod kept;
 #[cfg(feature = "navidrome")]
 pub mod listens;
 /// What the app's pages ask for by address: covers and sound. Needs the Navidrome client.
+/// The favourite: Navidrome's star on a song.
+#[cfg(feature = "navidrome")]
+pub mod loved;
 #[cfg(feature = "navidrome")]
 pub mod media;
 /// Talking to a real sound device. Only on the Mac and on Windows.

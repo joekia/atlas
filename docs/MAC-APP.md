@@ -779,3 +779,41 @@ The Terminal window should say `like test: like, dislike and bookmark are switch
 - **A button shows and its press arrives:** step 9 puts the favourite on it.
 - **No button anywhere:** the Mac's button is dropped, as agreed. The heart lives in the app, with a keyboard shortcut.
 
+**The like test ran on the Mac, Dec 13.** Joey: "no like button". Then: "What the empty sapce is, is actually the shuffle button. I resubscribed to apple music to test it on a native app and that is what is shown." So the Now Playing panel shows no favourite button for this app, and not for Apple's own Music app either: the free place in the panel is where Apple's app has shuffle. The Mac's button is dropped, as agreed. The test's code was taken out again. Not asked yet: whether Joey wants shuffle, which the panel has a place for and the app does not have.
+
+## Phase 2, step 9: the favourite (Dec 13)
+
+**What is new:**
+
+- **A `Love` button on the player bar,** beside `Repeat`. Press it and the song that plays gets Navidrome's star. The button then reads `Loved`. Press it again and the star is taken off.
+- **Command with L** does the same.
+- It works whoever plays the song, the engine or the web player.
+- A song that already has a star in Navidrome shows `Loved` when it plays.
+- The record says `love: "Levitate" is loved now. Navidrome was told`.
+- The Mac's Now Playing panel has no such button, for any app. So there is none there.
+
+**1. Get the code and run the app.**
+
+```
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. Play a song and press `Love`.** The button should read `Loved`. Open Navidrome's own web page: the song should have its heart.
+
+**3. Press `Loved`.** It should read `Love` again, and the heart in Navidrome should be gone after a reload there.
+
+**4. Press Command with L** a few times, slowly. Each press should switch it.
+
+**5. Give a song a heart in Navidrome's web page.** In the app, press Command with R on its album, then play it. The button should read `Loved`.
+
+**6. Go to the next song and back.** The button should follow the song.
+
+**7. Tell Claude** what happened. Say also what you would like the button to be called, and whether you want a sign in place of the word.
+
+**Not known until it runs:**
+
+- **Whether the real Navidrome takes the calls.** On the NAS a pretend one does.
+- **The word on the button** is a first choice: `Love` and `Loved`. It is one line to change.
+
+**Known limit:** a list of songs that is on show keeps what it knew when it was fetched. If you love a song and then start it again from its album's page without a refresh, the button reads `Love` though Navidrome has the star. The next press then stars it again, which changes nothing, and the button is right from there. Command with R on the page puts it right too.
+

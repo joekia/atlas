@@ -60,7 +60,7 @@ fn what_a_page_is_told_says_what_the_player_does_next() {
 #[test]
 fn a_song_is_kept_with_the_known_fields_only() {
     let mut queue = Queue::new();
-    let whole = json!({"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1});
+    let whole = json!({"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1, "loved": true});
     let mut given = whole.clone();
     given["password"] = json!("open-sesame-42");
     given["address"] = json!("https://music.example.net/rest/stream?u=joey&t=abc");
@@ -71,8 +71,13 @@ fn a_song_is_kept_with_the_known_fields_only() {
     queue.play(&json!([{"id": "s-2", "title": ["a", "list"], "seconds": 12.5, "track": -1, "disc": {"n": 1}, "cover": true}]), 0).unwrap();
     assert_eq!(
         queue.told(Then::Play)["songs"][0],
-        json!({"id": "s-2", "title": null, "artist": null, "album": null, "album_id": null, "artist_id": null, "cover": null, "seconds": null, "readout": null, "track": null, "disc": null})
+        json!({"id": "s-2", "title": null, "artist": null, "album": null, "album_id": null, "artist_id": null, "cover": null, "seconds": null, "readout": null, "track": null, "disc": null, "loved": false})
     );
+    // A favourite is one only when the page says true.
+    for not_true in [json!("true"), json!(1), json!(null), json!(false)] {
+        queue.play(&json!([{"id": "s-4", "loved": not_true}]), 0).unwrap();
+        assert_eq!(queue.told(Then::Play)["songs"][0]["loved"], false);
+    }
     // A very long text is cut, by characters.
     queue.play(&json!([{"id": "s-3", "title": "д".repeat(1001), "artist": "д".repeat(1000)}]), 0).unwrap();
     let kept = &queue.told(Then::Play)["songs"][0];
@@ -200,6 +205,24 @@ fn the_song_that_follows_is_the_one_an_end_would_play() {
     queue.add(&songs("ab"), false).unwrap();
     assert_eq!(queue.follows(), None);
     assert_eq!((queue.followed(), queue.at()), (Then::Stop, None));
+}
+
+#[test]
+fn a_song_is_marked_as_a_favourite_at_every_place_it_has_in_the_queue() {
+    let mut queue = Queue::new();
+    assert_eq!(queue.loved(), None, "nothing is current");
+    queue.play(&json!([{"id": "s-a", "title": "a"}, {"id": "s-b", "title": "b", "loved": true}, {"id": "s-a", "title": "a"}]), 0).unwrap();
+    assert_eq!(queue.loved(), Some(("s-a".to_string(), false)));
+    let loved = |queue: &Queue| queue.told(Then::Stay)["songs"].as_array().unwrap().iter().map(|song| song["loved"] == true).collect::<Vec<_>>();
+    assert_eq!((queue.set_loved("s-a", true), loved(&queue), line(&queue)), (Then::Stay, vec![true, true, true], "[a]ba".to_string()));
+    assert_eq!(queue.loved(), Some(("s-a".to_string(), true)));
+    queue.set_loved("s-b", false);
+    assert_eq!(loved(&queue), [true, false, true]);
+    // A song that is not in the queue changes nothing.
+    queue.set_loved("s-z", false);
+    assert_eq!(loved(&queue), [true, false, true]);
+    queue.jump(1).unwrap();
+    assert_eq!(queue.loved(), Some(("s-b".to_string(), false)));
 }
 
 #[test]

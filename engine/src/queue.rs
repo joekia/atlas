@@ -72,7 +72,8 @@ pub struct Queue {
     repeat: Repeat,
 }
 
-/// A song as the queue keeps it: the known fields only, each a text, a whole number or nothing.
+/// A song as the queue keeps it: the known fields only, each a text, a whole number or nothing, and
+/// `loved`, which is true or false.
 fn a_song(given: &Json) -> Result<Json, String> {
     let wrong = || "That is not a song the queue can hold.".to_string();
     let given = given.as_object().ok_or_else(wrong)?;
@@ -89,6 +90,8 @@ fn a_song(given: &Json) -> Result<Json, String> {
         song.insert(field.to_string(), kept);
     }
     song.insert("id".to_string(), json!(id));
+    // True only when the page says so in so many words.
+    song.insert("loved".to_string(), json!(given.get("loved") == Some(&Json::Bool(true))));
     Ok(Json::Object(song))
 }
 
@@ -131,6 +134,21 @@ impl Queue {
     /// The current song.
     pub fn current(&self) -> Option<&Json> {
         self.at.and_then(|at| self.songs.get(at))
+    }
+
+    /// The current song's id, and whether it is marked as a favourite.
+    pub fn loved(&self) -> Option<(String, bool)> {
+        let song = self.current()?;
+        Some((song["id"].as_str()?.to_string(), song["loved"] == true))
+    }
+
+    /// The song with this id is a favourite now, or is none any more: every place it has in the queue
+    /// says so. The player stays as it is.
+    pub fn set_loved(&mut self, id: &str, loved: bool) -> Then {
+        for song in self.songs.iter_mut().filter(|song| song["id"] == id) {
+            song["loved"] = json!(loved);
+        }
+        Then::Stay
     }
 
     /// The queue for a page: `{songs: [song], at, repeat, then}`. `at` is where the current song is in

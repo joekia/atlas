@@ -730,7 +730,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 6. **The queue and the player bar, with sound through the web view.** Written Dec 12. The queue's rules are tested on the NAS. Joey ran the first version: "Spamming buttons breaks and causes freezing". Changed since: quick presses load only the song landed on, plays are reported to Navidrome, and the bar's song, artist and album go to them. Not yet run again: `docs/MAC-APP.md`, step 6.
 7. **The plain look, tidied.** Written Dec 12, with the player bar centred, keyboard shortcuts and media keys. What Phase 1 showed is written into `docs/PLAN.md`. Not yet run on the Mac: `docs/MAC-APP.md`, step 7.
 
-### Phase 2, as planned (written Dec 12; steps 1 to 8 are built and have run on the Mac)
+### Phase 2, as planned (written Dec 12; steps 1 to 8 are built and have run on the Mac, step 9 is built)
 
 The Rust engine plays the sound in the app, in place of the web view's own player. Joey read the steps and said "go ahead step 1" (Dec 12). He has not been asked about each of the others. Each step is small, is tested on the NAS, gets a commit of its own, and ends in something to run on the Mac.
 
@@ -904,6 +904,16 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
    - On Windows the heart is in the app only.
    - **The test is written, Dec 13.** Started with `ATLAS_LIKE_TEST` set, the app switches on Apple's like, dislike and bookmark commands (`like_test` in `app/src/main.rs`, on `objc2-media-player`, the crate playwire is built on) and says in the Terminal window when one is pressed. Nothing is starred. Type-checked for the Mac on the NAS. Not run yet. The steps are in `docs/MAC-APP.md`, "The like test".
    - *Tested on the NAS:* the star and unstar calls against the pretend Navidrome, and the rule for the button.
+   - **The test ran, Dec 13:** "no like button". Joey then tried Apple's own Music app: the free place in the panel is its shuffle button. So the panel has no favourite for any app, and the Mac's button is dropped. The test's code is out of the app again.
+   - **Built Dec 13.**
+     - **Navidrome:** `Server::star` and `Server::unstar`. A song's `starred` is read from every answer that carries songs.
+     - **Songs** are told with `loved`, true or false (`browse.rs`), and the queue keeps it (`queue.rs`): true only when the page says true. `Queue::loved` gives the current song's id and standing. `Queue::set_loved` marks every place the song has in the queue.
+     - **The rule, `engine/src/loved.rs`:** `toggle` stars the current song, or takes the star off when it has one, and only then changes the queue. When Navidrome can't be told, the queue stays as it was and the reason comes back. Navidrome is asked with the queue let go.
+     - **The app:** the command `love`. **The page:** a `Love` button on the bar that reads `Loved` when the song has the star, and Command or Ctrl with L. A second press waits for the first.
+     - **Checks:** 4 new tests and 3 older ones widened. 17 breakages, all caught.
+     - **Known limit:** a list of songs on show keeps what it knew when it was fetched, so a song started again from such a list can show `Love` though it has the star. A press or a refresh puts it right.
+     - **Open:** the word on the button, and whether Joey wants shuffle, which the Mac's panel has a place for.
+   - **Written Dec 13. Not run on the Mac yet.** The steps are in `docs/MAC-APP.md`, "Phase 2, step 9".
 10. **The format readout, and which device.** The bar shows the engine's line the way the design system has it: `FLAC 24/96 → SCARLETT SOLO 96 KHZ` in the bit-perfect colour, or a full sentence when it is not. The device can be picked in the app. A device that goes away, or whose rate something else changes, is said, and the song goes on through the web player.
    - *Tested on the NAS:* each line the readout can show. A pretend device that goes away part way.
    - *On the Mac:* unplug the device while a song plays. Change the rate in Audio MIDI Setup while a song plays.
@@ -1241,7 +1251,7 @@ Each of these was seen happen, on a library file or on a file made to show it, b
 
 ### How the engine code was checked
 
-- **486 tests**, run on the NAS in the container. 228 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
+- **490 tests**, run on the NAS in the container. 228 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
 - **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails.
   - 30 for covers that move (Dec 12, `still.rs` and the client's cover call). 27 were caught at once. 2 got a test each and were caught then. The last changes nothing: it moves a limit by one byte, and the place it guards is always an even number of bytes in.
   - 161 before the sixth review: 100 in the decoding and `verify` code, 61 in the playing code and the new commands. 11 were not caught at first, and each got a new test. 158 were caught then. Of the other 3, 2 are in a backup guard that no test file can reach (below). The last one switches the Navidrome client off by default in `Cargo.toml`: no test can see that from inside, and `ping` would show it at once.

@@ -334,6 +334,10 @@ function drawBar() {
   byId("play").textContent = going ? "Pause" : "Play";
   byId("previous").disabled = !song;
   byId("next").disabled = queue.songs.length === 0;
+  // The favourite: Navidrome's star on the song. "Loved" when it has one.
+  byId("love").disabled = !song || loving;
+  byId("love").textContent = song && song.loved ? "Loved" : "Love";
+  byId("love").classList.toggle("is-on", Boolean(song && song.loved));
   byId("repeat").textContent = `Repeat ${queue.repeat}`;
   byId("repeat").classList.toggle("is-on", queue.repeat !== "off");
   markPlaying();
@@ -384,6 +388,30 @@ function tellSystem(going) {
     }
   }
   system.playbackState = song ? (going ? "playing" : "paused") : "none";
+}
+
+// True while Navidrome is being told of a favourite. A second press waits for the first.
+let loving = false;
+
+// The favourite button, and its key. The Rust side tells Navidrome and answers with the queue, in which
+// the song says whether it is loved now.
+async function pressLove() {
+  const song = current();
+  if (!song || loving) {
+    return;
+  }
+  loving = true;
+  drawBar();
+  try {
+    took(await tauri.core.invoke("love"));
+    const now = queue.songs.find((other) => other.id === song.id);
+    note(`love: "${song.title}" is ${now && now.loved ? "loved now" : "not loved any more"}. Navidrome was told`);
+  } catch (why) {
+    note(`love: Navidrome could not be told. ${why}`);
+    said("bar-said", String(why), true);
+  }
+  loving = false;
+  drawBar();
 }
 
 // A press on the system's controls, passed on by the Rust side: {press: "next"}, "previous", "play",
@@ -1184,6 +1212,7 @@ byId("sound-by").addEventListener("click", pressSoundBy);
 byId("play").addEventListener("click", pressPlay);
 byId("next").addEventListener("click", pressNext);
 byId("previous").addEventListener("click", pressPrevious);
+byId("love").addEventListener("click", pressLove);
 byId("repeat").addEventListener("click", pressRepeat);
 // The song's title and album go to its album in the library, the artist to the artist.
 function toAlbum() {
@@ -1352,6 +1381,8 @@ document.addEventListener("keydown", (event) => {
       repeats = true;
     } else if (key === "[") {
       does = back;
+    } else if (key.toLowerCase() === "l") {
+      does = pressLove;
     }
   } else if (event.shiftKey && !command && !event.altKey) {
     if (key === "ArrowRight") {

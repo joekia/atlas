@@ -102,6 +102,8 @@ pub struct Song {
     /// The ids to ask `album` and `artist` for more.
     pub album_id: Option<String>,
     pub artist_id: Option<String>,
+    /// True when the user has marked the song as a favourite: Navidrome's star.
+    pub starred: bool,
 }
 
 /// One artist, as a list of artists shows one.
@@ -430,6 +432,16 @@ impl Server {
         Ok((album, list(found, "song").iter().filter_map(|song| a_song(song, None)).collect()))
     }
 
+    /// Marks a song as a favourite: Navidrome's star. Starring a song that has one changes nothing.
+    pub fn star(&self, id: &str) -> Result<(), SubsonicError> {
+        self.call_json("star", &[("id", id)]).map(|_| ())
+    }
+
+    /// Takes a song's star off. Taking it off a song that has none changes nothing.
+    pub fn unstar(&self, id: &str) -> Result<(), SubsonicError> {
+        self.call_json("unstar", &[("id", id)]).map(|_| ())
+    }
+
     /// Tells Navidrome that a song is playing now. Nothing is counted: Navidrome shows it as playing, and
     /// passes that on to ListenBrainz when the user has that set up.
     pub fn now_playing(&self, id: &str) -> Result<(), SubsonicError> {
@@ -693,6 +705,8 @@ fn a_song(song: &Value, id: Option<&str>) -> Option<Song> {
         channel_count: number("channelCount").and_then(|n| u32::try_from(n).ok()),
         track: above_zero(song, "track"),
         disc: above_zero(song, "discNumber"),
+        // Navidrome writes when the song was starred, and leaves the field out when it is not.
+        starred: text(song, "starred").is_some_and(|when| !when.is_empty()),
         album_id: text(song, "albumId"),
         artist_id: text(song, "artistId"),
     })

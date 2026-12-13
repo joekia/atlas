@@ -79,7 +79,7 @@ pub fn unless_had(answer: Result<Json, String>, have: Option<&str>) -> Result<Js
 }
 
 /// Why a call failed, in words for the screen.
-fn in_words(why: SubsonicError) -> String {
+pub(crate) fn in_words(why: SubsonicError) -> String {
     match why {
         // The audio test's words for this name its settings. And once signed in, a refusal is most likely
         // Navidrome's block after wrong tries (see `account`), which passes by itself.
@@ -120,10 +120,12 @@ fn a_song(song: &Song) -> Json {
         "readout": song.readout(),
         "track": song.track,
         "disc": song.disc,
+        "loved": song.starred,
     })
 }
 
-/// One song: `{id, title, artist, album, album_id, artist_id, cover, seconds, readout, track, disc}`.
+/// One song: `{id, title, artist, album, album_id, artist_id, cover, seconds, readout, track, disc, loved}`.
+/// `loved` is true when the song has Navidrome's star.
 pub fn song(server: &Server, id: &str) -> Result<Json, String> {
     server.song(id).map(|song| a_song(&song)).map_err(in_words)
 }
