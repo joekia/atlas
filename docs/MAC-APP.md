@@ -750,3 +750,5 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 - **The cover:** it is written to a file in the app's cache folder and the Mac is given that file's address. Whether the panel shows it is not known.
 - **Windows:** the code for it is written but has never been type-checked or run. No cover is shown there.
 
+**Step 8 ran on the Mac, Dec 13.** Joey, with two pictures: "All fn keys work. dynamic island thing works. the notch doesnt appear on screen shots but it is 1 to 1 replication of iOS dynamic island. Web view works." The pictures show the Now Playing panel in the menu bar and in Control Centre with the song ("Levitate", twenty one pilots), its cover, the place (0:07, 2:19 left), and previous, pause and next. So: the song, the cover and the place show; the keyboard's keys work; Alcove's notch shows it; the web player still works. Not said: dragging the panel's slider, headphone buttons, the panel after a long pause. Neither panel shows a favourite button, which is as expected: none is registered yet.
+
