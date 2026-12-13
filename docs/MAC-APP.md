@@ -858,3 +858,9 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Step 9, shuffle and the icon keys ran on the Mac, Dec 13.** Joey: "Looks good. Love button works, shuffle does work." So the icon keys fit and look right, the favourite sets Navidrome's star, and shuffle works. Not said: whether the Mac's Now Playing panel shows a shuffle button for the app, Command with L, and the bar at the window's narrowest. He also asked for a new feature: "a stronger, more algorithmic version of shuffle that fits spotify's 'Smart Shuffle' as default". It is in `docs/PLAN.md`'s feature list, for Phase 6.
 
+**Shuffle does not show in Alcove, Dec 13.** Joey: "Shuffle is not being read in Alcove though." Read in the library's source after that: on the Mac, playwire takes a press on shuffle or repeat, but it never tells the Mac whether they are on. Its own table says it does. So the Mac had no word of shuffle from the app. Fixed in the app, outside the library: when shuffle or repeat changes, the app sets Apple's two commands itself (`mac_modes` in `app/src/main.rs`, on `objc2-media-player`). Type-checked for the Mac on the NAS, not run.
+
+**To look at:** with a song playing through the engine, press shuffle in the app. Does Alcove show shuffle as on? Does a press on Alcove's shuffle switch the app's key? The same for repeat, if Alcove shows it.
+
+**Not known:** whether that is what Alcove reads. It may get shuffle from Apple's Music app and from Spotify by a way of its own that no other app can offer. If Alcove still shows nothing after this, that is the likely reason, and there is nothing more for the app to tell the Mac.
+

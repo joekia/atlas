@@ -251,6 +251,7 @@ version = "0.1.0"
 dependencies = [
  "audio-probe",
  "keyring",
+ "objc2-media-player",
  "playwire",
  "serde",
  "tauri",

@@ -23,6 +23,12 @@ keyring = "4.2"
 # what is told and what a press does is in the engine (system.rs), which knows nothing of this library.
 playwire = "=2.2.0"
 
+# Apple's own interface to the Now Playing panel, for what playwire leaves out: it takes a press on shuffle
+# or repeat, but never tells the Mac whether they are on (read in its source, Dec 13). The same crate
+# playwire is built on, so nothing new is fetched. Used in mac_modes in src/main.rs and nowhere else.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-media-player = { version = "0.3", features = ["MPRemoteCommand", "MPRemoteCommandCenter", "MPRemoteControlTypes"] }
+
 # Symphonia is built the release way always, as in engine/Cargo.toml, which says why: its sums are meant to
 # wrap around, and a debug build turns each wrap into a crash. Cargo reads profiles only from the Cargo.toml
 # of what is being built, so the engine's own list does nothing for the app. tools/nas-check-app.sh checks

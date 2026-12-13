@@ -638,12 +638,23 @@ fn system_controls(app: &tauri::App) {
         // The cover the controls were last given: its id in Navidrome, and the address of the file it is in.
         let mut cover = (String::new(), String::new());
         let mut failed = false;
+        // What the Mac was last told of shuffle and repeat.
+        #[cfg(target_os = "macos")]
+        let mut modes: Option<(bool, String)> = None;
         loop {
             std::thread::sleep(SYSTEM_LOOK);
             let queue = handle.state::<Lined>().told();
             let deck = handle.state::<Arc<Deck>>().told(u64::MAX);
             let state = match watch.look(&queue, &deck, std::time::Instant::now()) {
                 system::Tell::Show(song) => {
+                    // The library does not tell the Mac whether shuffle and repeat are on. So it is told
+                    // here, when either changes, on the app's main thread as Apple's interface wants.
+                    #[cfg(target_os = "macos")]
+                    if modes.as_ref() != Some(&(song.shuffle, song.repeat.clone())) {
+                        let now = (song.shuffle, song.repeat.clone());
+                        modes = Some(now.clone());
+                        let _ = handle.run_on_main_thread(move || mac_modes(now.0, &now.1));
+                    }
                     if song.cover != cover.0 {
                         cover = (song.cover.clone(), cover_file(&handle, &song.cover).unwrap_or_default());
                     }
@@ -684,6 +695,23 @@ fn system_controls(app: &tauri::App) {
             }
         }
     });
+}
+
+/// Tells the Mac whether shuffle is on and how the queue repeats, so that the Now Playing panel, and
+/// whatever reads it, can show them. Must run on the app's main thread.
+#[cfg(target_os = "macos")]
+fn mac_modes(shuffle: bool, repeat: &str) {
+    use objc2_media_player::{MPRemoteCommandCenter, MPRepeatType, MPShuffleType};
+    // Apple's two commands each hold the mode that is on now. Setting it is all this does.
+    unsafe {
+        let center = MPRemoteCommandCenter::sharedCommandCenter();
+        center.changeShuffleModeCommand().setCurrentShuffleType(if shuffle { MPShuffleType::Items } else { MPShuffleType::Off });
+        center.changeRepeatModeCommand().setCurrentRepeatType(match repeat {
+            "all" => MPRepeatType::All,
+            "one" => MPRepeatType::One,
+            _ => MPRepeatType::Off,
+        });
+    }
 }
 
 /// Puts a song's cover in a file of the app's cache folder and gives the file's address, for the system's
