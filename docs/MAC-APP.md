@@ -700,3 +700,5 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 - **A listen in a song's last five seconds can be lost when you press another song right then.** What was heard is said every five seconds and once more when the song is over. If the new song is a web player song, its start can reach the Rust side before that last word. A song that plays to its end, or is followed by an engine song, does not have this.
 - **ListenBrainz:** Navidrome passes a listen on by itself, where you have that set up. Not checked from here.
 
+**Step 7 ran on the Mac, Dec 13.** Joey: "listens does work. Listen count goes up by one half way through". So the real Navidrome counts one play for an engine song, at its half. Not said: whether a song jumped through stayed uncounted, and whether two songs in a row each counted.
+

@@ -730,7 +730,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 6. **The queue and the player bar, with sound through the web view.** Written Dec 12. The queue's rules are tested on the NAS. Joey ran the first version: "Spamming buttons breaks and causes freezing". Changed since: quick presses load only the song landed on, plays are reported to Navidrome, and the bar's song, artist and album go to them. Not yet run again: `docs/MAC-APP.md`, step 6.
 7. **The plain look, tidied.** Written Dec 12, with the player bar centred, keyboard shortcuts and media keys. What Phase 1 showed is written into `docs/PLAN.md`. Not yet run on the Mac: `docs/MAC-APP.md`, step 7.
 
-### Phase 2, as planned (written Dec 12; steps 1 to 6 are built and have run on the Mac, step 7 is built)
+### Phase 2, as planned (written Dec 12; steps 1 to 7 are built and have run on the Mac)
 
 The Rust engine plays the sound in the app, in place of the web view's own player. Joey read the steps and said "go ahead step 1" (Dec 12). He has not been asked about each of the others. Each step is small, is tested on the NAS, gets a commit of its own, and ends in something to run on the Mac.
 
@@ -870,7 +870,7 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
      - **The app:** joins the two at start-up. **The page:** `leaveListen` says the last word on a web player song and then counts nothing while the engine plays. A song the engine declines is counted by the page again.
    - **Broken on purpose:** 25 breakages of the new lines. 21 were caught at once. The other 4 got tests (a third song in one queue; what is heard of a play that is over; a length that is not known; signing out ends the play) and are caught now.
    - **Known limit:** when a web player song is started while an engine song plays, the engine song's last word can arrive after the new song's start, and is dropped. That loses a listen only if the song crossed its half in the five seconds before.
-   - **Written Dec 12. Not run on the Mac yet.** The steps are in `docs/MAC-APP.md`, "Phase 2, step 7".
+   - **Written Dec 12. Ran on the Mac Dec 13: "Listen count goes up by one half way through".** The steps are in `docs/MAC-APP.md`, "Phase 2, step 7".
 8. **The Mac's Now Playing panel and the media keys.** The system is told what plays by the Rust side, and its play, pause, next and previous reach the engine. **Not looked into yet:** which of Apple's interfaces, and whether a library does it. The step starts with reading, and says what it found before anything is built.
    - *Tested on the NAS:* what the system is told, and what each of its presses does. The Mac code is type-checked and no more.
    - *On the Mac:* the keyboard's media keys, the Now Playing panel, headphones taken off.
