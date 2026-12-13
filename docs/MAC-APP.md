@@ -662,3 +662,5 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 - **A change to the queue in a song's last two seconds** comes after the engine has taken the next song. The page then asks for the queue's song in its place. Up to a quarter of a second of the wrong song may be heard. That is a known limit of this step.
 - **A listen is still counted by the page.** That moves to Rust in step 7.
 
+**Step 6 ran on the Mac, Dec 12.** Joey: "All of the requests pass!" Taken to mean that every numbered step above went as it should: the join at one rate, the change of rate, repeat, a change to the queue near a song's end, the pause, the last song. Not said: how long the silence at a change of rate is, and which album was used for the join.
+

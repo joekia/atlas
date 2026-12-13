@@ -730,7 +730,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 6. **The queue and the player bar, with sound through the web view.** Written Dec 12. The queue's rules are tested on the NAS. Joey ran the first version: "Spamming buttons breaks and causes freezing". Changed since: quick presses load only the song landed on, plays are reported to Navidrome, and the bar's song, artist and album go to them. Not yet run again: `docs/MAC-APP.md`, step 6.
 7. **The plain look, tidied.** Written Dec 12, with the player bar centred, keyboard shortcuts and media keys. What Phase 1 showed is written into `docs/PLAN.md`. Not yet run on the Mac: `docs/MAC-APP.md`, step 7.
 
-### Phase 2, as planned (written Dec 12; steps 1 to 5 are built and have run on the Mac, step 6 is built)
+### Phase 2, as planned (written Dec 12; steps 1 to 6 are built and have run on the Mac)
 
 The Rust engine plays the sound in the app, in place of the web view's own player. Joey read the steps and said "go ahead step 1" (Dec 12). He has not been asked about each of the others. Each step is small, is tested on the NAS, gets a commit of its own, and ends in something to run on the Mac.
 
@@ -858,7 +858,7 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
    - **Broken on purpose:** 41 breakages of the new lines. 33 were caught at once. For 5 of the rest a test was added (the new song's length; a stop just as a song has played out; a followed song on a new device can be stopped; nothing of the old song is told while the device opens anew), and they are caught now. 1 was a spare line and is gone: a pause was cleared when a song followed on a new device. 2 are left uncaught. One: saying a song has ended for a moment though another follows. That shows for too short a time to test. Two: each song's gaps counted from its own start. A test for it was unsteady, because the pretend device empties the queue far faster than a real one, and was taken out.
    - **One failure not explained:** one run of all the tests, right after the breakage run, had one failing test. Its name was not kept. It did not come back in 6 more runs of all the tests and 25 of the deck's.
    - **Known limit:** a change to the queue in a song's last two seconds comes after the engine has taken the next song. The page puts it right, after up to a quarter of a second of the wrong song.
-   - **Written Dec 12. Not run on the Mac yet.** The steps are in `docs/MAC-APP.md`, "Phase 2, step 6".
+   - **Written Dec 12. Ran on the Mac the same day: "All of the requests pass!"** The steps are in `docs/MAC-APP.md`, "Phase 2, step 6".
    - *On the Mac:* an album that runs on from song to song (a live one). Then a 16/44.1 song followed by a 24/96 one.
 7. **Plays are counted by the Rust side.** The seconds heard come from the samples the device took, so a jump still counts for nothing. `listens.rs` is told by the engine. The page stops counting while the engine plays.
    - *Tested on the NAS:* against the pretend Navidrome. Half the song or four minutes, once for each play.
