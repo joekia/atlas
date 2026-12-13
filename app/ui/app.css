@@ -172,6 +172,12 @@ details.frame > summary { cursor: pointer; }
 .bar-time .slide { flex: 1; min-width: 0; }
 .bar-time .ma-data { min-width: 40px; color: var(--ink-muted); }
 .bar-time .ma-data:last-child { text-align: right; }
+/* What the engine is doing with the song: the design system's format readout. Its line is in capitals. */
+.bar .about > .ma-readout { display: inline-flex; align-self: flex-start; overflow: hidden; }
+.bar .about > .ma-readout[hidden] { display: none; }
+.bar .ma-readout .what { text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.bar .about > #engine-not-exact { white-space: normal; overflow: visible; color: var(--signal); }
+.sound-devices .device { display: flex; flex-direction: column; gap: var(--space-1); align-items: flex-start; }
 .bar-side { justify-content: flex-end; flex-wrap: nowrap; min-width: 0; }
 /* The bar's keys are signs, not words: six worded keys do not fit beside the song at the window's first
    size. Each says what it is to a screen reader and when the pointer rests on it. A key that is on has a

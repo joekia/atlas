@@ -126,7 +126,9 @@ struct Told {
     /// The play that one came after by itself, when it was not asked for by `Deck::play`.
     follows: Option<u64>,
     /// The readout of the song that plays, once the device is open.
-    readout: Option<String>,
+    readout: Option<play::Shown>,
+    /// True when the play that `state` is about broke off because of the device.
+    device_lost: bool,
     /// The lines for the record, each with its number. The oldest go when there are too many.
     lines: VecDeque<(u64, String)>,
     /// How many lines there have ever been: the number of the newest.
@@ -234,7 +236,7 @@ impl Shared {
     /// A play begins to be opened: from here on what is told is about it.
     fn begins(&self, play: u64, name: &str, follows: Option<u64>) {
         let mut told = self.told();
-        (told.play, told.state, told.song, told.follows, told.readout) = (play, State::Opening, name.to_string(), follows, None);
+        (told.play, told.state, told.song, told.follows, told.readout, told.device_lost) = (play, State::Opening, name.to_string(), follows, None, false);
     }
 
     /// Says what is heard, to whoever the app named.
@@ -262,6 +264,7 @@ impl Deck {
                 song: String::new(),
                 follows: None,
                 readout: None,
+                device_lost: false,
                 lines: VecDeque::new(),
                 said: 0,
                 asked: 0,
@@ -410,7 +413,14 @@ impl Deck {
             "play": told.play,
             "song": told.song,
             "follows": told.follows,
-            "readout": told.readout,
+            "readout": told.readout.as_ref().map(|shown| shown.line.as_str()),
+            // For the player bar: the readout as the design system sets it out, and whether the song
+            // is bit-perfect. Both null when no song plays.
+            "short": told.readout.as_ref().map(|shown| shown.short.as_str()),
+            "exact": told.readout.as_ref().map(|shown| shown.exact),
+            // True when the play broke off because of the device: it went away, its rate was changed, or
+            // it stopped taking samples. The song itself was not at fault.
+            "device_lost": told.device_lost,
             "at": at,
             "length": told.length,
             // True while the song that plays can be jumped in.
@@ -448,6 +458,8 @@ enum Outcome {
     Stopped,
     /// Why it broke off: a sentence without its full stop.
     Failed(String),
+    /// It broke off because of the device, and why: the song itself was not at fault.
+    Lost(String),
 }
 
 /// A reader that keeps the words of its last failure, for whoever asks after the decoder has taken it.
@@ -569,7 +581,7 @@ struct Playing {
     name: String,
     stop: Arc<AtomicBool>,
     song: Opened,
-    readout: String,
+    readout: play::Shown,
 }
 
 /// What the queue has counted, at the moment a song starts in it.
@@ -665,11 +677,11 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
     let never = output.never_exact();
     let device = output.name();
     let verdict = play::verdict(&format, &plan, device_rate, never);
-    let readout = play::readout(&format, &device, device_rate, &verdict);
+    let readout = play::shown(&format, &device, device_rate, &verdict);
     if let Some(note) = note {
         shared.say(&note);
     }
-    shared.say(&readout);
+    shared.say(&readout.line);
     // What the device was asked, and what it says: the one part of this that only a real device can show.
     let rate = |rate: Option<u32>| rate.map_or("a rate that could not be read".to_string(), |rate| format!("{rate} Hz"));
     shared.say(&format!("the device was at {} before, was asked for {} Hz, and reports {} now.", rate(before), plan.rate, rate(device_rate)));
@@ -677,7 +689,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
         let mut told = shared.told();
         (told.play, told.state, told.readout) = (number, State::Playing, Some(readout.clone()));
     }
-    answer(json!({"then": "engine", "play": number, "said": readout, "bit_perfect": matches!(verdict, Verdict::BitPerfect(_)), "paused": paused}));
+    answer(json!({"then": "engine", "play": number, "said": readout.line, "bit_perfect": matches!(verdict, Verdict::BitPerfect(_)), "paused": paused}));
     let length_of = |format: &Format| format.frames.map(|frames| frames as f64 / f64::from(format.sample_rate));
     shared.tell(Played::Started { play: number, song: name.clone(), length: length_of(&format) });
     // How many seconds of the song that plays now the device has taken. Its first sample was the one
@@ -715,7 +727,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             (first, heard_told) = (boundary, 0.0);
             say_end(shared, before.song, &feed, since);
             since = counts(&feed);
-            shared.say(&now.readout);
+            shared.say(&now.readout.line);
             let mut told = shared.told();
             // Not when a stop or another song has come since: the queue is cut then, and this ends below.
             if told.stop.as_ref().is_some_and(|theirs| Arc::ptr_eq(theirs, &before.stop)) {
@@ -784,7 +796,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
                 match open_song(next.reader, &next.stop) {
                     Ok(song) if fits(&song) => {
                         let verdict = play::verdict(&song.format, &plan, device_rate, never);
-                        let readout = play::readout(&song.format, &device, device_rate, &verdict);
+                        let readout = play::shown(&song.format, &device, device_rate, &verdict);
                         let mut song = song;
                         block = std::mem::take(&mut song.block);
                         ahead = Some(Playing { number: 0, name: next.name, stop: next.stop, song, readout });
@@ -804,7 +816,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
                 (taken, moved) = (feed.handed_over(), Instant::now());
             }
             if let Some(why) = feed.failure() {
-                break Outcome::Failed(why);
+                break Outcome::Lost(why);
             }
             if ended && feed.is_played_out() {
                 break Outcome::Ended;
@@ -820,7 +832,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             if handed != taken || feed.is_held() {
                 (taken, moved) = (handed, Instant::now());
             } else if moved.elapsed() >= stalled {
-                break Outcome::Failed("the device stopped taking samples".to_string());
+                break Outcome::Lost("the device stopped taking samples".to_string());
             }
             continue;
         }
@@ -829,7 +841,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             Ok(()) => {}
             // A jump was asked for while this block waited. It is made at the top.
             Err(why) if why == JUMPED => continue,
-            Err(why) => break Outcome::Failed(why),
+            Err(why) => break Outcome::Lost(why),
         }
         let decoding = ahead.as_mut().unwrap_or(&mut now);
         match decoding.song.decoder.next_block(&mut block) {
@@ -848,7 +860,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
     }
     // A stop shows as a queue that was cut, or as a reader that gave up. Either way the flag is set, and
     // that is what tells a stop from something going wrong.
-    if now.stop.load(Ordering::SeqCst) && matches!(outcome, Outcome::Failed(_)) {
+    if now.stop.load(Ordering::SeqCst) && matches!(outcome, Outcome::Failed(_) | Outcome::Lost(_)) {
         outcome = Outcome::Stopped;
     }
     if !matches!(outcome, Outcome::Ended) {
@@ -898,6 +910,11 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
         Outcome::Failed(why) => {
             shared.say(&format!("playing broke off: {}", sentence(&why)));
             shared.stands(number, State::Failed);
+        }
+        Outcome::Lost(why) => {
+            shared.say(&format!("playing broke off: {}", sentence(&why)));
+            let mut told = shared.told();
+            (told.play, told.state, told.readout, told.device_lost) = (number, State::Failed, None, true);
         }
     }
     None

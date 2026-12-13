@@ -730,7 +730,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 6. **The queue and the player bar, with sound through the web view.** Written Dec 12. The queue's rules are tested on the NAS. Joey ran the first version: "Spamming buttons breaks and causes freezing". Changed since: quick presses load only the song landed on, plays are reported to Navidrome, and the bar's song, artist and album go to them. Not yet run again: `docs/MAC-APP.md`, step 6.
 7. **The plain look, tidied.** Written Dec 12, with the player bar centred, keyboard shortcuts and media keys. What Phase 1 showed is written into `docs/PLAN.md`. Not yet run on the Mac: `docs/MAC-APP.md`, step 7.
 
-### Phase 2, as planned (written Dec 12; steps 1 to 9 are built and have run on the Mac)
+### Phase 2, as planned (written Dec 12; steps 1 to 9 are built and have run on the Mac, step 10 is built)
 
 The Rust engine plays the sound in the app, in place of the web view's own player. Joey read the steps and said "go ahead step 1" (Dec 12). He has not been asked about each of the others. Each step is small, is tested on the NAS, gets a commit of its own, and ends in something to run on the Mac.
 
@@ -927,6 +927,14 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
 10. **The format readout, and which device.** The bar shows the engine's line the way the design system has it: `FLAC 24/96 → SCARLETT SOLO 96 KHZ` in the bit-perfect colour, or a full sentence when it is not. The device can be picked in the app. A device that goes away, or whose rate something else changes, is said, and the song goes on through the web player.
    - *Tested on the NAS:* each line the readout can show. A pretend device that goes away part way.
    - *On the Mac:* unplug the device while a song plays. Change the rate in Audio MIDI Setup while a song plays.
+   - **Built Dec 13.**
+     - **The readout:** `play::shown` gives, from the same facts as the record's line, what the bar shows: `FLAC 24/96 → Scarlett Solo 96 kHz` and that it is bit-perfect, or a sentence that says it is not and why. The deck tells it as `short` and `exact`. The page puts it in the design system's `ma-readout`, in capitals, with the cyan dot and `BIT-PERFECT`; when it is not, a sentence in the signal colour. Navidrome's own word on the file is left out of the bar meanwhile.
+     - **Choosing a device:** `play::pick_chosen` plays to the chosen device when one of that exact name is connected, and otherwise to the usual one with a line that says so. `output::open_chosen` opens by it. `sound::devices` takes the choice, marks the chosen device and words the choice. The choice is kept as text made and read by `sound::keep` and `sound::kept`. **The app:** it holds the choice, reads it at start-up from `sound-out.json` in its settings folder, and has the command `sound_pick`. **The page:** a key beside each device, and one to go back.
+     - **A device that goes away:** the deck tells a play that broke off because of the device (it went away, its rate was changed, it stopped taking samples) from one that broke off because of the song: `device_lost`. The page then has the web player play the song on from the place the engine got to. The next song goes to the engine again.
+     - **Found while it was built:** no test had a song break off part way by itself. One was added.
+     - **Checks:** 8 new tests and 5 older ones widened. 31 breakages: 30 caught at once, the last after one more check was added to a test.
+     - **Known limit:** the part of a song the web player plays after taking it over is not counted towards a listen.
+   - **Written Dec 13. Not run on the Mac yet.** The steps are in `docs/MAC-APP.md`, "Phase 2, step 10".
 11. **The volume.** Bit-perfect has no volume of its own. **To decide with Joey first:** the slider at full is untouched, and below full it is a marked digital volume that turns the readout to `NOT bit-perfect`. Or there is no slider while the engine plays, and the level is the device's knob and the Mac's own volume.
 12. **The engine by default.** After Joey has heard it and said so. The switch starts on `ENGINE`. The web player stays for what the engine can't play. `docs/MAC-TEST.md` is run on the Scarlett before this step or at it, whichever comes first.
 13. **Release types on artist pages** (album, EP, single, and the rest). First a check of what Navidrome passes on for these files: that has not been looked at. Then an artist's page is grouped by them.
@@ -1261,7 +1269,7 @@ Each of these was seen happen, on a library file or on a file made to show it, b
 
 ### How the engine code was checked
 
-- **497 tests**, run on the NAS in the container. 228 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
+- **505 tests**, run on the NAS in the container. 230 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
 - **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails.
   - 30 for covers that move (Dec 12, `still.rs` and the client's cover call). 27 were caught at once. 2 got a test each and were caught then. The last changes nothing: it moves a limit by one byte, and the place it guards is always an even number of bytes in.
   - 161 before the sixth review: 100 in the decoding and `verify` code, 61 in the playing code and the new commands. 11 were not caught at first, and each got a new test. 158 were caught then. Of the other 3, 2 are in a backup guard that no test file can reach (below). The last one switches the Navidrome client off by default in `Cargo.toml`: no test can see that from inside, and `ping` would show it at once.

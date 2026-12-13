@@ -26,6 +26,59 @@ function said(id, text, wrong) {
 // them and words every line. The page shows the lines and puts them in the record. No sound is made.
 let soundAsking = false;
 
+// Shows the sound output devices as the Rust side tells them. Each has a key to choose it as the one the
+// engine plays to. With one chosen, a last key goes back to the usual rule.
+function showSound(told) {
+  said("sound-said", told.said, told.wrong);
+  const key = (words, name) => {
+    const button = document.createElement("button");
+    button.className = "ma-btn";
+    button.type = "button";
+    button.textContent = words;
+    button.addEventListener("click", () => pickSound(name));
+    return button;
+  };
+  const rows = told.devices.map((device) => {
+    const row = document.createElement("div");
+    row.className = "device";
+    const text = document.createElement("p");
+    text.className = "small";
+    text.textContent = device.chosen ? `${device.said} You chose it.` : device.said;
+    row.append(text);
+    if (!device.chosen) {
+      row.append(key("Play to this one", device.name));
+    }
+    return row;
+  });
+  if (told.chosen) {
+    rows.push(key("Back to the Scarlett, or the default", null));
+  }
+  byId("sound-devices").replaceChildren(...rows);
+  for (const line of told.lines) {
+    note(line);
+  }
+}
+
+// Chooses the device the engine plays to, or with no name goes back to the usual rule. It holds from the
+// next song on.
+async function pickSound(name) {
+  if (soundAsking) {
+    return;
+  }
+  soundAsking = true;
+  note(name ? `sound out: chosen, ${name}` : "sound out: back to the Scarlett, or the default");
+  try {
+    showSound(await tauri.core.invoke("sound_pick", { name }));
+    if (engineLive()) {
+      said("sound-said", `${byId("sound-said").textContent} The song that plays now stays where it is. The next one goes there.`, false);
+    }
+  } catch (why) {
+    said("sound-said", `The device could not be chosen: ${why}`, true);
+    note(`sound out: FAILED to choose, ${why}`);
+  }
+  soundAsking = false;
+}
+
 async function openSound() {
   if (soundAsking) {
     return;
@@ -34,18 +87,7 @@ async function openSound() {
   byId("sound-ask").disabled = true;
   said("sound-said", "Asking the system.", false);
   try {
-    const told = await tauri.core.invoke("sound_out");
-    said("sound-said", told.said, told.wrong);
-    const rows = told.devices.map((device) => {
-      const row = document.createElement("p");
-      row.className = "small";
-      row.textContent = device.said;
-      return row;
-    });
-    byId("sound-devices").replaceChildren(...rows);
-    for (const line of told.lines) {
-      note(line);
-    }
+    showSound(await tauri.core.invoke("sound_out"));
   } catch (why) {
     said("sound-said", `The sound output devices could not be asked for: ${why}`, true);
     byId("sound-devices").replaceChildren();
@@ -356,7 +398,15 @@ function drawBar() {
   byId("bar-album").disabled = !(song && song.album_id);
   byId("bar-album").hidden = !(song && song.album);
   byId("bar-dot").hidden = !(song && song.artist && song.album);
-  byId("readout").textContent = song ? song.readout || "" : "";
+  // While the engine plays the song, it says what it does with it: bit-perfect in the design system's
+  // readout, or a sentence when it is not. Navidrome's word on the file is then left out: the engine's
+  // line holds it.
+  const engines = Boolean(song && engineSong === song.id && engineShort);
+  byId("readout").textContent = song && !engines ? song.readout || "" : "";
+  byId("engine-readout").hidden = !(engines && engineExact);
+  byId("engine-readout-line").textContent = engines && engineExact ? engineShort : "";
+  byId("engine-not-exact").hidden = !(engines && !engineExact);
+  byId("engine-not-exact").textContent = engines && !engineExact ? engineShort : "";
   byId("play").disabled = queue.songs.length === 0;
   const going = isGoing();
   sign("play", going ? "pause" : "play", going ? "Pause" : "Play");
@@ -613,15 +663,25 @@ function showSong(song) {
 }
 
 // Puts a song's sound in the web view's own player and starts it.
-function loadByWeb(song) {
+// `from` is where in the song to start, in seconds: its start when left out.
+function loadByWeb(song, from = 0) {
   if (loaded === song.id && !player.error && player.readyState > 0) {
     // The same song again: back to its start, without asking for it again.
-    note("sound: the same song again, from its start");
-    player.currentTime = 0;
+    note(from > 0 ? `sound: the same song again, from ${clock(from)}` : "sound: the same song again, from its start");
+    player.currentTime = from;
   } else {
     loaded = song.id;
     player.src = `${mediaBase}/song/${encodeURIComponent(song.id)}`;
     player.load();
+    if (from > 0) {
+      // The place can be set once the player knows the song.
+      const mine = song.id;
+      player.addEventListener("loadedmetadata", () => {
+        if (loaded === mine) {
+          player.currentTime = from;
+        }
+      }, { once: true });
+    }
   }
   drawTime();
   startPlaying();
@@ -660,6 +720,10 @@ let engineAsked = 0;
 // Where the engine's song is and how long it is, in seconds, as the engine last said. 0 when not known.
 let engineAt = 0;
 let engineLength = 0;
+// What the engine does with its song, for the bar: the line, and whether it is bit-perfect. "" until the
+// engine has said.
+let engineShort = "";
+let engineExact = false;
 // Counts the presses that pause the engine, have it go on, or have it jump. How the engine stood is asked
 // all the time, and an answer that was asked for before such a press is not followed: it says how things
 // were, and where the song was.
@@ -726,6 +790,7 @@ async function loadByEngine(song) {
   engineState = "opening";
   engineAt = 0;
   engineLength = 0;
+  engineShort = "";
   drawTime();
   drawBar();
   let answer;
@@ -746,7 +811,7 @@ async function loadByEngine(song) {
     if (engineState !== "paused") {
       engineState = "playing";
     }
-    said("bar-said", answer.said, false);
+    said("bar-said", "", false);
     drawBar();
     engineLines();
   } else if (answer.then === "web") {
@@ -791,6 +856,7 @@ async function engineWentOn(told) {
   engineState = "opening";
   engineAt = 0;
   engineLength = 0;
+  engineShort = "";
   let answer;
   try {
     answer = await tauri.core.invoke("queue_follow");
@@ -825,7 +891,7 @@ async function engineWentOn(told) {
     loadByWeb(song);
     startListen(song);
   } else {
-    said("bar-said", told.readout || "", false);
+    said("bar-said", "", false);
   }
   drawBar();
 }
@@ -856,6 +922,12 @@ async function engineLines() {
       if (told.length !== null) {
         engineLength = told.length;
       }
+      const short = told.short || "";
+      if (short !== engineShort || (told.exact === true) !== engineExact) {
+        engineShort = short;
+        engineExact = told.exact === true;
+        drawBar();
+      }
       drawTime();
     }
     if (enginePlay && told.play === enginePlay && told.state !== engineState && presses === enginePresses) {
@@ -864,7 +936,21 @@ async function engineLines() {
         note("sound: played to its end");
         change(tauri.core.invoke("queue_ended"));
       } else if (told.state === "failed") {
-        said("bar-said", "The engine stopped playing this song. Why is in WHAT HAPPENED.", true);
+        const song = current();
+        if (told.device_lost && song && song.id === engineSong) {
+          // The device went away, or something changed its rate. The song is not at fault: the web
+          // view's player plays it on from where it was. What was heard of it by the engine is counted
+          // by the Rust side. The rest is not counted again.
+          const from = engineAt;
+          note(`sound: the device was lost at ${clock(from)}. The web player plays the song on`);
+          engineSong = "";
+          enginePlay = 0;
+          engineState = "idle";
+          said("bar-said", "The sound device went away or was changed. The web player plays the song on. Why is in WHAT HAPPENED.", true);
+          loadByWeb(song, from);
+        } else {
+          said("bar-said", "The engine stopped playing this song. Why is in WHAT HAPPENED.", true);
+        }
       }
       drawBar();
     }

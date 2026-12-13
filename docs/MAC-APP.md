@@ -866,3 +866,42 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Alcove still shows no shuffle, Dec 13.** Joey, after the app began telling the Mac of shuffle and repeat: "Still nothing for Alcove." So Alcove does not take shuffle from what an app tells the Mac. It most likely gets it from Apple's Music app and from Spotify by a way of its own. The app has nothing more to tell. The fix stays in: the Mac is told the truth, for whatever does read it. Not said: whether the Mac's own Now Playing panel shows shuffle for the app.
 
+## Phase 2, step 10: the readout, choosing a device, a device that goes away (Dec 13)
+
+**What is new while the engine plays:**
+
+- **The bar shows what the engine does with the song,** in the design system's readout: a cyan dot, `BIT-PERFECT`, then `FLAC 24/96 → SCARLETT SOLO USB 96 KHZ`. When the song is not bit-perfect, there is no dot and no cyan: a sentence in red says so and why.
+- **You can choose the device.** In `SOUND OUT`, each device has a key, `[ PLAY TO THIS ONE ]`. The choice holds from the next song on, and is kept when the app is closed. `[ BACK TO THE SCARLETT, OR THE DEFAULT ]` undoes it.
+- **A chosen device that is not connected** is no failure: the song plays to the Scarlett, or else the default, and the record says so.
+- **A device that goes away while a song plays,** or whose rate something else changes: the bar says so in red, and the web player plays the song on from the same place. The next song goes to the engine again.
+
+**Still not there:** the volume slider (step 11).
+
+**1. Get the code and run the app.**
+
+```
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. Play a song through the engine.** Does the bar show the cyan dot, `BIT-PERFECT`, and a line like `FLAC 24/44.1 → SCARLETT SOLO USB 44.1 KHZ`? Is it readable, and does it fit?
+
+**3. Open `SOUND OUT`. Press `[ PLAY TO THIS ONE ]` beside the MacBook's speakers.** Play the next song. It should come out of the speakers, and the readout should name them.
+
+**4. Close the app and run it again.** `SOUND OUT` should still say the speakers are the one you chose.
+
+**5. Press `[ BACK TO THE SCARLETT, OR THE DEFAULT ]`** and play a song. It should go to the Scarlett.
+
+**6. Choose the Scarlett, start a long song, and pull the Scarlett's cable.** The bar should say in red that the device went away, and the song should go on from the same place through the web player, on the Mac's speakers. Plug it in again and play the next song: it should go to the Scarlett.
+
+**7. With a song playing to the Scarlett, change its rate in Audio MIDI Setup.** The same should happen: said in red, and the song goes on through the web player.
+
+**8. Tell Claude** what happened at each step. Paste the `engine:` and `sound:` lines around steps 6 and 7.
+
+**Not known until it runs:**
+
+- **What the Mac does when the cable is pulled.** The engine acts on what the system reports. If the system reports nothing, the engine gives the device up after ten seconds of it taking nothing, and then does the same.
+- **How the readout looks,** and whether a long device name fits. It is cut with three dots when it does not.
+- **A song the engine was not bit-perfect on** has not been seen on a real device yet, so the red sentence has only been seen in tests.
+
+**Known limit:** when the web player takes a song over part way, the part it plays is not counted towards a listen. What the engine played of it is.
+

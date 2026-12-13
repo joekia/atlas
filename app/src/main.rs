@@ -500,21 +500,64 @@ fn listed() -> Result<Vec<Listed>, String> {
 /// which one the engine would play to. Nothing is opened and no sound is made. What is said is worded in
 /// the engine (`audio_probe::sound`).
 #[tauri::command]
-async fn sound_out() -> Result<Json, String> {
+async fn sound_out(chosen: tauri::State<'_, Chosen>) -> Result<Json, String> {
+    let chosen = chosen.now();
     // Asking the system can take a moment, so it runs where waiting holds nothing else up.
-    tauri::async_runtime::spawn_blocking(|| sound::devices(listed())).await.map_err(|_| "Listing the sound output devices stopped part way.".to_string())
+    tauri::async_runtime::spawn_blocking(move || sound::devices(listed(), chosen.as_deref())).await.map_err(|_| "Listing the sound output devices stopped part way.".to_string())
 }
 
-/// The device the engine plays to, made anew for each song: the first with "Scarlett" in its name, or else
-/// the system's default output (`audio_probe::play::pick`). Picking one in the app is a later step.
+/// Chooses the device the engine plays to, by its name, or goes back to the usual rule with nothing. The
+/// choice is kept for the next time the app is opened. It holds from the next song on: the song that
+/// plays now stays on its device. Answers as `sound_out` does.
+#[tauri::command]
+async fn sound_pick(app: tauri::AppHandle, chosen: tauri::State<'_, Chosen>, name: Option<String>) -> Result<Json, String> {
+    let name = name.filter(|name| !name.is_empty() && name.len() <= 500);
+    chosen.set(name.clone());
+    // A choice that can't be written down still holds while the app runs. The reason goes to the Terminal.
+    let kept = chosen_file(&app).and_then(|file| {
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder).map_err(|why| why.to_string())?;
+        }
+        std::fs::write(&file, sound::keep(name.as_deref())).map_err(|why| why.to_string())
+    });
+    if let Err(why) = kept {
+        eprintln!("The chosen sound output device could not be kept for next time: {why}");
+    }
+    tauri::async_runtime::spawn_blocking(move || sound::devices(listed(), name.as_deref())).await.map_err(|_| "Listing the sound output devices stopped part way.".to_string())
+}
+
+/// The device chosen in the app, by its name, or nothing. Kept in a file in the app's settings folder, so
+/// that it holds after the app is closed and opened again.
+#[derive(Clone, Default)]
+struct Chosen(Arc<Mutex<Option<String>>>);
+
+impl Chosen {
+    fn now(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    fn set(&self, name: Option<String>) {
+        *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = name;
+    }
+}
+
+/// Where the chosen device is kept.
+fn chosen_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    Ok(folder.join("sound-out.json"))
+}
+
+/// The device the engine plays to, made anew for each song: the one chosen in the app when it is
+/// connected, or else the first with "Scarlett" in its name, or else the system's default output
+/// (`audio_probe::play::pick_chosen`).
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn device() -> Result<(Box<dyn Output>, Option<String>), String> {
-    audio_probe::output::open(None).map(|(device, note)| (Box::new(device) as Box<dyn Output>, note))
+fn device(chosen: Option<&str>) -> Result<(Box<dyn Output>, Option<String>), String> {
+    audio_probe::output::open_chosen(chosen).map(|(device, note)| (Box::new(device) as Box<dyn Output>, note))
 }
 
 /// The engine has device code for the Mac and for Windows only.
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn device() -> Result<(Box<dyn Output>, Option<String>), String> {
+fn device(_chosen: Option<&str>) -> Result<(Box<dyn Output>, Option<String>), String> {
     Err("this build has no sound output".to_string())
 }
 
@@ -742,13 +785,16 @@ fn cover_file(app: &tauri::AppHandle, cover: &str) -> Option<String> {
 }
 
 fn main() {
+    let chosen = Chosen::default();
+    let for_deck = chosen.clone();
     let app = tauri::Builder::default()
         .manage(Session::default())
         .manage(Lined::default())
         .manage(Arc::new(Listens::new()))
         .manage(Arc::new(Tries::default()))
         // The engine's player. It opens no device until a song is played through it.
-        .manage(Arc::new(Deck::new(Box::new(device))))
+        .manage(Arc::new(Deck::new(Box::new(move || device(for_deck.now().as_deref())))))
+        .manage(chosen)
         // While the app is being built, each thing asked of Navidrome for a picture or a player is written
         // to the Terminal window the app was started from: what, how long it took, what else was going on.
         .manage(Arc::new(media::Desk::new(COVERS_AT_ONCE).recording(|line| eprintln!("{line}"))))
@@ -758,6 +804,10 @@ fn main() {
             match app.path().app_cache_dir() {
                 Ok(dir) => app.state::<Arc<media::Desk>>().keep_on_disk(&dir.join("songs"), media::SONGS_ON_DISK),
                 Err(why) => eprintln!("Songs are not kept on disk: the app's cache folder could not be found ({why})."),
+            }
+            // The device chosen the last time the app ran, when one was.
+            if let Some(name) = chosen_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()).and_then(|text| sound::kept(&text)) {
+                app.state::<Chosen>().set(Some(name));
             }
             // The engine asks what plays after a song, to have it follow with no gap: the queue says
             // which song, and the store hands out its bytes, as for a song that is pressed.
@@ -815,6 +865,7 @@ fn main() {
             playing,
             heard,
             sound_out,
+            sound_pick,
             engine_play,
             engine_stop,
             engine_pause,

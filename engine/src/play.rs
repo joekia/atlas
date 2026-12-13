@@ -170,6 +170,43 @@ pub fn readout(format: &Format, device: &str, device_rate: Option<u32>, verdict:
     format!("{} -> {device}{rate}, {verdict}", format.readout())
 }
 
+/// What the app's player bar shows of a song the engine plays: the same facts as `readout`, set out the
+/// way the design system's format readout has them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    /// The line for the record: what `readout` gives.
+    pub line: String,
+    /// True when it is bit-perfect.
+    pub exact: bool,
+    /// For the bar. Bit-perfect: `FLAC 24/96 → Scarlett Solo 96 kHz`, with a note when there is one.
+    /// Not: a full sentence that says so and why.
+    pub short: String,
+}
+
+/// What the bar shows for a song, from the same facts as `readout`.
+pub fn shown(format: &Format, device: &str, device_rate: Option<u32>, verdict: &Verdict) -> Shown {
+    let rate = device_rate.map(|rate| format!(" {} kHz", crate::decode::khz(rate))).unwrap_or_default();
+    let to = format!("{} \u{2192} {device}{rate}", format.readout());
+    let (exact, short) = match verdict {
+        Verdict::BitPerfect(None) => (true, to),
+        Verdict::BitPerfect(Some(note)) => (true, format!("{to} ({note})")),
+        Verdict::Not(why) => (false, format!("{to}. Not bit-perfect: {why}.")),
+    };
+    Shown { line: readout(format, device, device_rate, verdict), exact, short }
+}
+
+/// Which device to play to when the app has one chosen. The chosen one, when it is connected. When it is
+/// not, the one `pick` gives with nothing asked for (the Scarlett, or else the default), and a line that
+/// says so. With nothing chosen, the same as `pick`.
+pub fn pick_chosen(names: &[String], default: Option<usize>, chosen: Option<&str>) -> Result<(usize, Option<String>), String> {
+    let Some(chosen) = chosen else { return pick(names, default, None) };
+    if let Some(at) = names.iter().position(|name| name == chosen) {
+        return Ok((at, None));
+    }
+    let (at, _) = pick(names, default, None)?;
+    Ok((at, Some(format!("The device chosen in the app, {chosen}, is not connected. Playing to {}.", names[at]))))
+}
+
 /// Lays a block of the file's samples out the way the device takes them: each frame as `device_channels`
 /// samples. A mono file goes to the first two outputs. Outputs the file has nothing for get silence.
 /// Replaces what was in `out`.
@@ -1198,6 +1235,50 @@ mod tests {
             "FLAC 16/44.1 -> Speakers 48000 Hz, NOT bit-perfect: the device is running at 48000 Hz, not the file's 44100 Hz"
         );
         assert_eq!(readout(&file, "Speakers", None, &Verdict::Not("the device's rate could not be read back".into())), "FLAC 24/96 -> Speakers, NOT bit-perfect: the device's rate could not be read back");
+    }
+
+    #[test]
+    fn the_bar_is_shown_the_same_facts_set_out_its_own_way() {
+        let file = flac(24, 96_000, 2);
+        let exact = Verdict::BitPerfect(None);
+        assert_eq!(
+            shown(&file, "Scarlett Solo", Some(96_000), &exact),
+            Shown { line: readout(&file, "Scarlett Solo", Some(96_000), &exact), exact: true, short: "FLAC 24/96 \u{2192} Scarlett Solo 96 kHz".to_string() }
+        );
+        let mono = Verdict::BitPerfect(Some("mono, sent to both outputs"));
+        let told = shown(&flac(24, 44_100, 1), "Scarlett Solo", Some(44_100), &mono);
+        assert_eq!((told.exact, told.short.as_str()), (true, "FLAC 24/44.1 \u{2192} Scarlett Solo 44.1 kHz (mono, sent to both outputs)"));
+        let not = Verdict::Not("the device is running at 48000 Hz, not the file's 44100 Hz".into());
+        let told = shown(&flac(16, 44_100, 2), "Speakers", Some(48_000), &not);
+        assert_eq!(
+            (told.exact, told.short.as_str(), told.line.as_str()),
+            (
+                false,
+                "FLAC 16/44.1 \u{2192} Speakers 48 kHz. Not bit-perfect: the device is running at 48000 Hz, not the file's 44100 Hz.",
+                "FLAC 16/44.1 -> Speakers 48000 Hz, NOT bit-perfect: the device is running at 48000 Hz, not the file's 44100 Hz"
+            )
+        );
+        // A rate that could not be read is left out.
+        assert_eq!(shown(&file, "Speakers", None, &Verdict::Not("why".into())).short, "FLAC 24/96 \u{2192} Speakers. Not bit-perfect: why.");
+    }
+
+    #[test]
+    fn a_device_chosen_in_the_app_is_the_one_when_it_is_connected() {
+        let three: Vec<String> = ["MacBook Pro Speakers", "Scarlett Solo USB", "Scarlett 2i2 USB"].map(String::from).to_vec();
+        assert_eq!(pick_chosen(&three, Some(0), None), pick(&three, Some(0), None), "nothing chosen: the usual rule");
+        assert_eq!(pick_chosen(&three, Some(0), Some("MacBook Pro Speakers")), Ok((0, None)));
+        assert_eq!(pick_chosen(&three, None, Some("Scarlett 2i2 USB")), Ok((2, None)), "not the first Scarlett");
+        // Not connected: the usual one, and a line that says so.
+        let gone = "The device chosen in the app, AirPods Pro, is not connected. Playing to Scarlett Solo USB.";
+        assert_eq!(pick_chosen(&three, Some(0), Some("AirPods Pro")), Ok((1, Some(gone.to_string()))));
+        // A chosen name is a whole name: part of one, or other capitals, is another device.
+        assert_eq!(pick_chosen(&three, Some(0), Some("Speakers")).unwrap().0, 1);
+        assert_eq!(pick_chosen(&three, Some(0), Some("macbook pro speakers")).unwrap().0, 1);
+        let plain: Vec<String> = ["Speakers", "HDMI"].map(String::from).to_vec();
+        assert_eq!(pick_chosen(&plain, Some(1), Some("AirPods Pro")), Ok((1, Some("The device chosen in the app, AirPods Pro, is not connected. Playing to HDMI.".to_string()))));
+        // Nothing to fall back to.
+        assert!(pick_chosen(&plain, None, Some("AirPods Pro")).is_err());
+        assert!(pick_chosen(&[], None, Some("AirPods Pro")).is_err());
     }
 
     #[test]

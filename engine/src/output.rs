@@ -70,12 +70,23 @@ pub struct Device {
 /// Finds the device to play to: see `play::pick` for which. The second part is a line to tell the user, when
 /// the choice is one they may not expect.
 pub fn open(wanted: Option<&str>) -> Result<(Device, Option<String>), String> {
+    open_by(|names, default| play::pick(names, default, wanted))
+}
+
+/// Finds the device to play to for the app, where one may be chosen: see `play::pick_chosen`. A chosen
+/// device that is not connected is no failure: the usual one is played to, and the line says so.
+pub fn open_chosen(chosen: Option<&str>) -> Result<(Device, Option<String>), String> {
+    open_by(|names, default| play::pick_chosen(names, default, chosen))
+}
+
+/// Opens the device that `pick` chooses out of the system's output devices.
+fn open_by(pick: impl Fn(&[String], Option<usize>) -> Result<(usize, Option<String>), String>) -> Result<(Device, Option<String>), String> {
     let host = cpal::default_host();
     let default = host.default_output_device().and_then(|device| device.id().ok());
     let mut devices: Vec<cpal::Device> = host.output_devices().map_err(|err| words(&err))?.collect();
     let names: Vec<String> = devices.iter().map(name_of).collect();
     let default = devices.iter().position(|device| default.is_some() && device.id().ok() == default);
-    let (at, note) = play::pick(&names, default, wanted)?;
+    let (at, note) = pick(&names, default)?;
     Ok((Device { device: devices.swap_remove(at), name: names[at].clone(), stream: None }, note))
 }
 

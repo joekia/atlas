@@ -259,7 +259,7 @@ const NO_GAPS: &str = "engine: played to its end. The device was never left wait
 fn a_song_reaches_the_device_sample_for_sample_and_the_record_says_how_it_went() {
     let rig = Rig::scarlett();
     let deck = rig.deck();
-    assert_eq!(deck.told(0), json!({"state": "idle", "play": 0, "song": "", "follows": null, "readout": null, "at": null, "length": null, "jumpable": false, "lines": [], "upto": 0}));
+    assert_eq!(deck.told(0), json!({"state": "idle", "play": 0, "song": "", "follows": null, "readout": null, "short": null, "exact": null, "device_lost": false, "at": null, "length": null, "jumpable": false, "lines": [], "upto": 0}));
 
     let (file, samples) = tone();
     assert_eq!(play(&deck, file), json!({"then": "engine", "play": 1, "said": READOUT, "bit_perfect": true, "paused": false}));
@@ -284,7 +284,7 @@ fn a_long_song_comes_through_whole_and_says_it_plays_while_it_does() {
     let length = 300_000.0 / 44_100.0;
     assert_eq!(
         deck.told(0),
-        json!({"state": "playing", "play": 1, "song": "song", "follows": null, "readout": READOUT, "at": 0.0, "length": length, "jumpable": true, "lines": [format!("engine: {READOUT}"), RATES], "upto": 2})
+        json!({"state": "playing", "play": 1, "song": "song", "follows": null, "readout": READOUT, "short": "FLAC 16/44.1 \u{2192} Pretend Solo 44.1 kHz", "exact": true, "device_lost": false, "at": 0.0, "length": length, "jumpable": true, "lines": [format!("engine: {READOUT}"), RATES], "upto": 2})
     );
     rig.held.store(false, Ordering::SeqCst);
     until_state(&deck, 1, "ended");
@@ -617,6 +617,7 @@ fn a_pause_is_waited_out_however_long_and_a_device_that_stops_asking_is_given_up
         assert_eq!(play(&deck, file)["then"], "engine");
         until_state(&deck, number, "failed");
         assert_eq!(lines(&deck).last().unwrap(), "engine: playing broke off: The device stopped taking samples.");
+        assert_eq!(deck.told(0)["device_lost"], true);
     }
 }
 
@@ -1368,6 +1369,82 @@ fn a_device_that_goes_away_breaks_the_song_off_and_says_why() {
     until_state(&deck, 1, "failed");
     assert_eq!(lines(&deck).last().unwrap(), "engine: playing broke off: The device went away.");
     assert_eq!(rig.open_now.load(Ordering::SeqCst), 0, "the device was left open after it failed");
+    // It was the device, and not the song: the page can play the song on by other means.
+    let told = deck.told(0);
+    assert_eq!((&told["device_lost"], &told["readout"], &told["short"], &told["exact"]), (&json!(true), &Value::Null, &Value::Null, &Value::Null));
+    assert!(told["at"].as_f64().unwrap() > 0.0, "where it got to is kept");
+}
+
+/// A song whose bytes stop coming part way: the read fails from `at` on.
+struct Breaking {
+    file: Cursor<Vec<u8>>,
+    at: u64,
+}
+
+impl Read for Breaking {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if self.file.position() >= self.at {
+            return Err(std::io::Error::other("the line dropped"));
+        }
+        self.file.read(out)
+    }
+}
+
+impl Seek for Breaking {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(to)
+    }
+}
+
+#[test]
+fn a_song_that_breaks_off_by_itself_is_not_blamed_on_the_device() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    let file = long().0;
+    let at = file.len() as u64 / 2;
+    assert_eq!(deck.play("song", Box::new(Breaking { file: Cursor::new(file), at }), Arc::default())["then"], "engine");
+    until_state(&deck, 1, "failed");
+    let last = lines(&deck).pop().unwrap();
+    assert!(last.starts_with("engine: playing broke off: The song could not be read"), "{last}");
+    assert_eq!(deck.told(0)["device_lost"], false);
+}
+
+#[test]
+fn a_song_after_a_lost_device_starts_with_that_forgotten_and_a_stop_is_no_loss() {
+    let mut rig = Rig::scarlett();
+    rig.fails_after = Some(20_000);
+    let deck = rig.deck();
+    assert_eq!(play(&deck, long().0)["then"], "engine");
+    until_state(&deck, 1, "failed");
+    assert_eq!(deck.told(0)["device_lost"], true);
+    // A short song, all of it out before the device fails again.
+    assert_eq!(play(&deck, tone().0)["then"], "engine");
+    until_state(&deck, 2, "ended");
+    assert_eq!(deck.told(0)["device_lost"], false);
+    // A song that is stopped was not lost, though its queue was cut.
+    let rig = Rig::scarlett();
+    rig.held.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    assert_eq!(play(&deck, long().0)["then"], "engine");
+    deck.stop();
+    until_state(&deck, 1, "stopped");
+    assert_eq!(deck.told(0)["device_lost"], false);
+}
+
+#[test]
+fn a_song_that_is_not_bit_perfect_says_so_in_a_sentence_for_the_bar() {
+    let mut rig = Rig::scarlett();
+    rig.reports = Some(Some(48_000));
+    rig.holds_at = Some(4_000);
+    let deck = rig.deck();
+    assert_eq!(play(&deck, long().0)["bit_perfect"], false);
+    until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
+    let told = deck.told(0);
+    assert_eq!(
+        (&told["exact"], &told["short"]),
+        (&json!(false), &json!("FLAC 16/44.1 \u{2192} Pretend Solo 48 kHz. Not bit-perfect: the device is running at 48000 Hz, not the file's 44100 Hz."))
+    );
+    deck.stop();
 }
 
 #[test]
@@ -1381,6 +1458,7 @@ fn a_device_that_goes_away_while_a_songs_end_plays_out_is_not_called_the_end() {
     until_state(&deck, 1, "failed");
     assert!(began.elapsed() < Duration::from_secs(2));
     assert_eq!(lines(&deck).last().unwrap(), "engine: playing broke off: The device went away.");
+    assert_eq!(deck.told(0)["device_lost"], true, "it was the device here too");
 }
 
 #[test]
