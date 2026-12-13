@@ -618,7 +618,7 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **On the Scarlett, Dec 12.** Joey, after step 5 was sent: "plays on scarlett solo and adjusts the scarlet to proper format." So the engine finds the Scarlett Solo by its name, plays to it, and the Scarlett changes to the file's rate when asked. That is the first time the rate change was seen on the device the app is for. Not said: which rates were tried, whether it was read off Audio MIDI Setup or off the record's lines, how it sounded, and whether the jumps of step 5 were tried. Which Scarlett Solo is still not known.
 
-**Step 5 ran on the Mac, Dec 12.** Joey: "jumps worked, and it downsample and upsamples". So the slider and the keys jump in the engine's song. The second half is taken to mean that the Scarlett's rate goes down and up with the files, as he said before ("adjusts the scarlet to proper format"). The engine has no code that changes samples to fit a rate. He was asked to confirm that reading. Not said: how long a jump takes, a jump with Wi-Fi off, whether a jump clicks.
+**Step 5 ran on the Mac, Dec 12.** Joey: "jumps worked, and it downsample and upsamples". So the slider and the keys jump in the engine's song. The second half is taken to mean that the Scarlett's rate goes down and up with the files, as he said before ("adjusts the scarlet to proper format"). The engine has no code that changes samples to fit a rate. Asked, he confirmed it the same day: "Scarlett's rate changed". Nothing is resampled. Not said: how long a jump takes, a jump with Wi-Fi off, whether a jump clicks.
 
 ## Phase 2, step 6: song after song with no gap (Dec 12)
 
