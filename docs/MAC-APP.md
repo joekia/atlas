@@ -664,3 +664,39 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Step 6 ran on the Mac, Dec 12.** Joey: "All of the requests pass!" Taken to mean that every numbered step above went as it should: the join at one rate, the change of rate, repeat, a change to the queue near a song's end, the pause, the last song. Not said: how long the silence at a change of rate is, and which album was used for the join.
 
+## Phase 2, step 7: plays counted by the Rust side (Dec 12)
+
+**What is new while the engine plays:**
+
+- **Navidrome is told what the engine plays.** When a song starts, it is told the song is playing now. When half of it, or four minutes, has gone to the device, it is told the song was listened to. Once for each play.
+- **The seconds come from the samples the device took.** A jump forward counts for nothing. A pause counts for nothing.
+- **A song that follows by itself is a play of its own,** and so is each round of repeat one.
+- The record says `engine: listen: Navidrome was told this is playing` and `engine: listen: counted. Navidrome was told this song was listened to`.
+- The page no longer counts a song the engine plays. It still counts a song the web player plays, as before.
+
+**Still not there:** the media keys other than Space (step 8), the volume slider.
+
+**1. Get the code and run the app.**
+
+```
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. In Navidrome's own web page, look up a song and note its play count.**
+
+**3. Press `[ PLAY THROUGH THE ENGINE ]` and play that song past its half.** `WHAT HAPPENED` should show the two `engine: listen:` lines, the second one at about the half. Look at the play count in Navidrome: it should be one higher.
+
+**4. Play another song and jump to near its end at once.** It should not be counted: no `counted` line, and the same play count in Navidrome.
+
+**5. Let two songs of an album play through, one after the other.** Each should get its own two lines, and each count goes up by one.
+
+**6. Switch back to the web player and play a song past its half.** It should be counted as before, with `listen:` lines that do not start with `engine:`.
+
+**7. Tell Claude** what the counts did. Paste the `listen:` lines if a count was wrong.
+
+**Not known until it runs:**
+
+- **Whether Navidrome's count goes up by exactly one.** On the NAS a pretend Navidrome gets one call for each listen. The real one has not been tried with the engine.
+- **A listen in a song's last five seconds can be lost when you press another song right then.** What was heard is said every five seconds and once more when the song is over. If the new song is a web player song, its start can reach the Rust side before that last word. A song that plays to its end, or is followed by an engine song, does not have this.
+- **ListenBrainz:** Navidrome passes a listen on by itself, where you have that set up. Not checked from here.
+

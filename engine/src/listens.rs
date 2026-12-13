@@ -10,11 +10,17 @@
 //! song stopped past the half-way mark. This app does not send it. If it ever does, one of the two has to
 //! stop counting, or every song counts twice.
 //!
+//! The web view's player is counted by the page, which calls `started` and `heard`. The engine's songs are
+//! counted here: `follow` takes what the engine says was heard (`deck::Played`) and makes the same two
+//! calls. The seconds come from the samples the device took.
+//!
 //! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
 
-use std::sync::Mutex;
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
 
 use crate::account::sentence;
+use crate::deck::Played;
 use crate::subsonic::Server;
 
 /// A song counts as listened to once this many seconds of it have been heard, however long it is.
@@ -100,3 +106,49 @@ impl Listens {
         self.now().1 = None;
     }
 }
+
+/// Tells Navidrome of the songs the engine plays. What the engine says was heard is sent to the sender
+/// this gives back, and a thread of its own tells Navidrome, so that the engine never waits for the
+/// network. `server` gives the server that is signed in to, or nothing when nobody is. `now_ms` is the
+/// clock: milliseconds since 1970. `say` takes a line for the record. The thread ends when every sender
+/// is gone.
+pub fn follow(
+    listens: Arc<Listens>,
+    server: impl Fn() -> Option<Arc<Server>> + Send + 'static,
+    now_ms: impl Fn() -> u64 + Send + 'static,
+    say: impl Fn(&str) + Send + 'static,
+) -> Sender<Played> {
+    let (sender, inbox) = mpsc::channel::<Played>();
+    std::thread::spawn(move || {
+        // The engine's play that is going on: its number there, its number here, and the song's length.
+        let mut current: Option<(u64, u64, Option<f64>)> = None;
+        for played in inbox {
+            let Some(server) = server() else {
+                // Nobody is signed in: there is no one to tell.
+                current = None;
+                continue;
+            };
+            match played {
+                Played::Started { play, song, length } => {
+                    let (number, told) = listens.started(&server, &song, now_ms());
+                    current = Some((play, number, length));
+                    match told {
+                        Ok(()) => say("listen: Navidrome was told this is playing"),
+                        Err(why) => say(&format!("listen: Navidrome could not be told this is playing. {why}")),
+                    }
+                }
+                Played::Heard { play, seconds } => {
+                    // What is heard of a play that is over counts for nothing.
+                    let Some((_, number, length)) = current.filter(|(theirs, _, _)| *theirs == play) else { continue };
+                    match listens.heard(&server, number, seconds, length.unwrap_or(f64::NAN)) {
+                        Ok(true) => say("listen: counted. Navidrome was told this song was listened to"),
+                        Ok(false) => {}
+                        Err(why) => say(&format!("listen: Navidrome could not be told of this listen. It is tried again. {why}")),
+                    }
+                }
+            }
+        }
+    });
+    sender
+}
+

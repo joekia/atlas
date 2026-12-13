@@ -5,10 +5,13 @@
 
 mod common;
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use audio_probe::listens::{ENOUGH_SECONDS, Listens, counts};
+use audio_probe::deck::Played;
+use audio_probe::listens::{self, ENOUGH_SECONDS, Listens, counts};
 use audio_probe::subsonic::Server;
 use common::*;
 
@@ -177,3 +180,118 @@ fn the_calls_are_navidromes_scrobble_with_the_song_as_a_value() {
     assert_eq!((calls[0].path.as_str(), calls[0].param("id"), calls[0].param("submission"), calls[0].param("time")), ("/rest/scrobble", Some("dc-4eMkl6Pw9FZKaj1QCIz41h:1&submission=true"), Some("false"), None));
     assert_eq!((calls[1].path.as_str(), calls[1].param("id"), calls[1].param("submission"), calls[1].param("time")), ("/rest/scrobble", Some("a b&time=1"), Some("true"), Some("1765500000123")));
 }
+
+// ---- The engine's songs
+
+/// Follows an engine that says what it plays. Gives where to send what the engine says, the lines for the
+/// record, the switch that says whether somebody is signed in, and how many of the engine's words have
+/// been taken up.
+fn following(navidrome: &FakeNavidrome) -> (Sender<Played>, Arc<Mutex<Vec<String>>>, Arc<AtomicBool>, Arc<AtomicUsize>) {
+    let server = Arc::new(sign_in(navidrome));
+    let (lines, signed_in, taken) = (Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicBool::new(true)), Arc::new(AtomicUsize::new(0)));
+    let (theirs, signed, count) = (lines.clone(), signed_in.clone(), taken.clone());
+    // The server is asked for once for each word from the engine.
+    let server = move || {
+        count.fetch_add(1, Ordering::SeqCst);
+        signed.load(Ordering::SeqCst).then(|| server.clone())
+    };
+    let sender = listens::follow(Arc::new(Listens::new()), server, || 1000, move |line| theirs.lock().unwrap().push(line.to_string()));
+    (sender, lines, signed_in, taken)
+}
+
+/// Waits until the record has this many lines, and gives them.
+fn lines_when(lines: &Mutex<Vec<String>>, count: usize) -> Vec<String> {
+    let began = Instant::now();
+    while lines.lock().unwrap().len() < count {
+        assert!(began.elapsed() < Duration::from_secs(10), "the record has {:?}", lines.lock().unwrap());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    lines.lock().unwrap().clone()
+}
+
+fn started(play: u64, song: &str, length: Option<f64>) -> Played {
+    Played::Started { play, song: song.to_string(), length }
+}
+
+fn heard(play: u64, seconds: f64) -> Played {
+    Played::Heard { play, seconds }
+}
+
+const PLAYING: &str = "listen: Navidrome was told this is playing";
+const COUNTED: &str = "listen: counted. Navidrome was told this song was listened to";
+
+#[test]
+fn a_song_the_engine_plays_is_told_as_playing_and_counted_once_when_enough_went_to_the_device() {
+    let navidrome = willing();
+    let (engine, lines, _, _) = following(&navidrome);
+    for played in [
+        started(1, "s-1", Some(200.0)),
+        heard(1, 99.0),
+        heard(1, 100.0),
+        heard(1, 150.0),
+        // A play the engine never said had started.
+        heard(7, 500.0),
+        started(2, "s-2", Some(200.0)),
+        // The play before is over: what is heard of it says nothing of this one.
+        heard(1, 200.0),
+        // A length that is not known: four minutes, and nothing less.
+        started(3, "s-3", None),
+        heard(3, 239.0),
+        started(4, "s-4", None),
+        heard(4, 240.0),
+        started(5, "s-5", Some(10.0)),
+    ] {
+        engine.send(played).unwrap();
+    }
+    assert_eq!(lines_when(&lines, 7), [PLAYING, COUNTED, PLAYING, PLAYING, PLAYING, COUNTED, PLAYING]);
+    assert_eq!(told(&navidrome), ["playing s-1", "listened s-1 at 1000", "playing s-2", "playing s-3", "playing s-4", "listened s-4 at 1000", "playing s-5"]);
+}
+
+#[test]
+fn with_nobody_signed_in_navidrome_is_told_nothing_of_the_engines_songs() {
+    let navidrome = willing();
+    let (engine, lines, signed_in, taken) = following(&navidrome);
+    engine.send(started(9, "s-9", Some(10.0))).unwrap();
+    lines_when(&lines, 1);
+    signed_in.store(false, Ordering::SeqCst);
+    engine.send(started(1, "s-1", Some(10.0))).unwrap();
+    engine.send(heard(1, 6.0)).unwrap();
+    while taken.load(Ordering::SeqCst) < 3 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    signed_in.store(true, Ordering::SeqCst);
+    // Signing out ended the play that was going on, and the song that started with nobody signed in is
+    // not a play. The next one is.
+    engine.send(heard(9, 9.0)).unwrap();
+    engine.send(heard(1, 9.0)).unwrap();
+    engine.send(started(2, "s-2", Some(10.0))).unwrap();
+    assert_eq!(lines_when(&lines, 2), [PLAYING, PLAYING]);
+    assert_eq!(told(&navidrome), ["playing s-9", "playing s-2"]);
+}
+
+#[test]
+fn a_listen_of_an_engine_song_that_could_not_be_told_is_tried_at_the_next_word_and_the_record_says_so() {
+    let down = Arc::new(AtomicBool::new(true));
+    let navidrome = {
+        let down = down.clone();
+        FakeNavidrome::start(move |_| if down.load(Ordering::SeqCst) { Reply::page(502, "text/html", b"Bad Gateway") } else { Reply::ok("") })
+    };
+    let (engine, lines, _, _) = following(&navidrome);
+    engine.send(started(1, "s-1", Some(10.0))).unwrap();
+    engine.send(heard(1, 5.0)).unwrap();
+    lines_when(&lines, 2);
+    down.store(false, Ordering::SeqCst);
+    engine.send(heard(1, 10.0)).unwrap();
+    engine.send(started(2, "s-2", Some(10.0))).unwrap();
+    assert_eq!(
+        lines_when(&lines, 4),
+        [
+            "listen: Navidrome could not be told this is playing. Navidrome's address answered with HTTP 502.",
+            "listen: Navidrome could not be told of this listen. It is tried again. Navidrome's address answered with HTTP 502.",
+            COUNTED,
+            PLAYING,
+        ]
+    );
+    assert_eq!(told(&navidrome), ["playing s-1", "listened s-1 at 1000", "listened s-1 at 1000", "playing s-2"]);
+}
+

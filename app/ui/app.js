@@ -470,6 +470,8 @@ function playSong(song) {
 function loadSong(song) {
   showSong(song);
   if (byEngine) {
+    // The Rust side counts a song the engine plays. The page only says its last word on the song before.
+    leaveListen();
     loadByEngine(song);
   } else {
     if (engineSong) {
@@ -478,8 +480,8 @@ function loadSong(song) {
       engineSong = "";
     }
     loadByWeb(song);
+    startListen(song);
   }
-  startListen(song);
 }
 
 // A song starts: its line in the record, and its cover on the bar.
@@ -535,7 +537,10 @@ function loadByWeb(song) {
 // When a song ends the engine goes on to the next one in the queue by itself, with no gap when the two
 // have the same rate. The page finds out when it asks how the engine stands, and moves the queue on.
 //
-// What the engine can't do yet: count a play in Navidrome. The volume slider does not reach it: it plays
+// A song the engine plays is counted in Navidrome by the Rust side, from the samples the device took. The
+// page does not count it.
+//
+// What the engine can't do yet: the volume slider does not reach it: it plays
 // at full level, and the Mac's own volume or the device's knob sets how loud.
 
 // True when songs are to be played by the engine.
@@ -650,6 +655,7 @@ async function loadByEngine(song) {
     said("bar-said", answer.said, false);
     if (current() && current().id === song.id) {
       loadByWeb(song);
+      startListen(song);
     }
     drawBar();
   } else {
@@ -712,10 +718,10 @@ async function engineWentOn(told) {
     engineState = "idle";
     said("bar-said", "The engine does not play this song. Why is in WHAT HAPPENED.", false);
     loadByWeb(song);
+    startListen(song);
   } else {
     said("bar-said", told.readout || "", false);
   }
-  startListen(song);
   drawBar();
 }
 
@@ -813,6 +819,9 @@ function pressSoundBy() {
 // When a song starts, Navidrome is told it is playing. As it plays, the page counts the seconds that were
 // really heard (not the place in the song: a jump forward is not listening) and tells the Rust side every
 // ten of them. The Rust side decides when that is a listen, and tells Navidrome once.
+//
+// That is for a song the web view's player plays. A song the engine plays is counted by the Rust side
+// alone: its lines in the record start with "engine: listen:".
 
 // This play's number, from the Rust side. 0 until it has answered.
 let play = 0;
@@ -857,6 +866,17 @@ async function startListen(song) {
   } catch (why) {
     note(`listen: Navidrome could not be told this is playing. ${why}`);
   }
+}
+
+// The engine plays the next song, and the Rust side counts it. The page says its last word on the song the
+// web view's player had, and counts nothing until that player has a song again.
+function leaveListen() {
+  tellHeard();
+  play = 0;
+  plays += 1;
+  heard = 0;
+  heardTold = 0;
+  counted = false;
 }
 
 // Tells the Rust side how much of this play has been heard. It answers true the one time that makes it a

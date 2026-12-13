@@ -39,7 +39,10 @@
 //!   taken the old one's last sample. Any other song starts when the old one has played out: the device
 //!   is opened anew, at the new rate. Either way the page is told which play this one follows.
 //!
-//! Not yet (later steps): counting plays.
+//! - **What was heard** (`Deck::tell_with`): the playing thread says when a song starts to play, and
+//!   how many seconds of it the device has taken: now and then while it plays, and a last time when it
+//!   is over. The seconds are counted from the samples the device took, so a jump adds nothing and a
+//!   pause adds nothing. `listens::follow` takes these and tells Navidrome.
 //!
 //! Nothing here knows about Tauri or about a real device: it is tested on the NAS against a pretend one.
 
@@ -81,6 +84,22 @@ pub struct Follower {
 /// Says what plays after the song that is playing now, when something does. Asked on the playing thread.
 pub type Follows = Box<dyn Fn() -> Option<Follower> + Send>;
 
+/// What the engine says of a song as it is heard.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Played {
+    /// The play with this number started: the device is being handed the song named `song`, which is
+    /// `length` seconds long when that is known.
+    Started { play: u64, song: String, length: Option<f64> },
+    /// So many seconds of that play have gone to the device so far.
+    Heard { play: u64, seconds: f64 },
+}
+
+/// Is told what is heard. Called on the playing thread, so it must not wait for anything.
+pub type Tells = Box<dyn Fn(Played) + Send>;
+
+/// While a song plays, what was heard of it is said again each time this many more seconds have gone out.
+pub const HEARD_EVERY: f64 = 5.0;
+
 /// The engine's player. See the top of this file.
 pub struct Deck {
     songs: Sender<Asked>,
@@ -93,6 +112,8 @@ struct Shared {
     stalled: AtomicU64,
     /// Says what plays after a song, once the app has said how to find out.
     follows: Mutex<Option<Follows>>,
+    /// Is told what is heard, once the app has said who to tell.
+    tells: Mutex<Option<Tells>>,
 }
 
 /// How things stand, as a page is told.
@@ -216,6 +237,13 @@ impl Shared {
         (told.play, told.state, told.song, told.follows, told.readout) = (play, State::Opening, name.to_string(), follows, None);
     }
 
+    /// Says what is heard, to whoever the app named.
+    fn tell(&self, played: Played) {
+        if let Some(tells) = self.tells.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() {
+            tells(played);
+        }
+    }
+
     /// What plays after the song that is playing, when the app has said how to find out and something does.
     fn follower(&self) -> Option<Follower> {
         let follows = self.follows.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -250,6 +278,7 @@ impl Deck {
             }),
             stalled: AtomicU64::new(STALLED.as_millis() as u64),
             follows: Mutex::new(None),
+            tells: Mutex::new(None),
         });
         let theirs = shared.clone();
         std::thread::spawn(move || run(inbox, theirs, devices));
@@ -265,6 +294,16 @@ impl Deck {
     /// Says how to find out what plays after a song. Without it every song ends in silence.
     pub fn follow_with(&self, follows: Follows) {
         *self.shared.follows.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(follows);
+    }
+
+    /// Says who is told what is heard. See `Played`.
+    pub fn tell_with(&self, tells: Tells) {
+        *self.shared.tells.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(tells);
+    }
+
+    /// One more line for the record, from whoever follows what the engine plays.
+    pub fn say(&self, text: &str) {
+        self.shared.say(text);
     }
 
     /// Plays a song from its start, in the place of whatever plays now. `name` is given back with what is
@@ -637,6 +676,12 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
         (told.play, told.state, told.readout) = (number, State::Playing, Some(readout.clone()));
     }
     answer(json!({"then": "engine", "play": number, "said": readout, "bit_perfect": matches!(verdict, Verdict::BitPerfect(_)), "paused": paused}));
+    let length_of = |format: &Format| format.frames.map(|frames| frames as f64 / f64::from(format.sample_rate));
+    shared.tell(Played::Started { play: number, song: name.clone(), length: length_of(&format) });
+    // How many seconds of the song that plays now the device has taken. Its first sample was the one
+    // numbered `first` of all the device was handed. A jump adds nothing to this, and neither does a pause.
+    let heard = |first: u64| feed.handed_over().saturating_sub(first) as f64 / per_second as f64;
+    let (mut first, mut heard_told) = (0, 0.0);
 
     // Decode into the queue, which makes this wait whenever it is full. A queue that was cut, or a device
     // that went away, says so here. Then wait for the song's end to play out. A jump can come at any time
@@ -663,6 +708,9 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
         if ahead.is_some() && feed.handed_over() >= boundary {
             let next = ahead.take().expect("looked at a line ago");
             let before = std::mem::replace(&mut now, next);
+            // All of the song before was heard, as far as it was not jumped over.
+            shared.tell(Played::Heard { play: before.number, seconds: boundary.saturating_sub(first) as f64 / per_second as f64 });
+            (first, heard_told) = (boundary, 0.0);
             say_end(shared, before.song, &feed, since);
             since = counts(&feed);
             shared.say(&now.readout);
@@ -675,10 +723,19 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
                 told.stop = Some(now.stop.clone());
                 (told.play, told.state, told.song, told.follows, told.readout) = (now.number, State::Playing, now.name.clone(), Some(before.number), Some(now.readout.clone()));
                 (told.base, told.base_handed, told.jumpable) = (0.0, boundary, now.song.jumpable);
-                told.length = now.song.format.frames.map(|frames| frames as f64 / f64::from(now.song.format.sample_rate));
+                told.length = length_of(&now.song.format);
             }
             drop(told);
+            if now.number != 0 {
+                shared.tell(Played::Started { play: now.number, song: now.name.clone(), length: length_of(&now.song.format) });
+            }
             looked = false;
+        }
+        // What was heard is said now and then, so that a song counts when enough of it has been heard
+        // and not only at its end.
+        if now.number != 0 && heard(first) >= heard_told + HEARD_EVERY {
+            heard_told = heard(first);
+            shared.tell(Played::Heard { play: now.number, seconds: heard_told });
         }
         // A jump. The queue was emptied when it was asked for, and takes nothing until it is filled from
         // the new place.
@@ -796,6 +853,10 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
         feed.cut();
     }
     output.stop();
+    // The last word on what was heard of it. A song that was let go before it got its number says nothing.
+    if now.number != 0 {
+        shared.tell(Played::Heard { play: now.number, seconds: heard(first) });
+    }
     {
         let mut told = shared.told();
         if told.feed.as_ref().is_some_and(|theirs| Arc::ptr_eq(theirs, &feed)) {

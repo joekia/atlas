@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use audio_probe::deck::{Deck, Devices, Follower};
+use audio_probe::deck::{Deck, Devices, Follower, HEARD_EVERY, Played};
 use audio_probe::media::{Desk, PART, Patience};
 use audio_probe::play::{Feed, Offer, Output, Plan, Wire};
 use audio_probe::subsonic::Server;
@@ -1167,6 +1167,107 @@ fn a_stop_that_comes_just_as_a_song_has_played_out_keeps_the_next_one_from_start
     thread::sleep(Duration::from_millis(100));
     assert_eq!(rig.opened().len(), 1, "the next song started after the stop");
     assert_eq!(now(&deck).0, 1);
+}
+
+// ---- What was heard
+
+/// Keeps what the deck says was heard.
+fn listening(deck: &Deck) -> Arc<Mutex<Vec<Played>>> {
+    let heard: Arc<Mutex<Vec<Played>>> = Arc::default();
+    let theirs = heard.clone();
+    deck.tell_with(Box::new(move |played| theirs.lock().unwrap().push(played)));
+    heard
+}
+
+fn started(play: u64, song: &str, length: f64) -> Played {
+    Played::Started { play, song: song.to_string(), length: Some(length) }
+}
+
+/// So many samples of a play went to a device at 44,100 Hz with two outputs.
+fn heard(play: u64, samples: u64) -> Played {
+    Played::Heard { play, seconds: samples as f64 / 88_200.0 }
+}
+
+#[test]
+fn a_song_played_whole_is_said_to_have_started_and_to_have_been_heard_whole() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    let said = listening(&deck);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(tone().0)), Arc::default())["then"], "engine");
+    until_state(&deck, 1, "ended");
+    assert_eq!(*said.lock().unwrap(), [started(1, "a", 0.1), heard(1, 8_820)]);
+}
+
+#[test]
+fn what_was_heard_is_said_while_a_long_song_plays_and_not_only_at_its_end() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    let said = listening(&deck);
+    let (file, samples) = long();
+    assert_eq!(deck.play("a", Box::new(Cursor::new(file)), Arc::default())["then"], "engine");
+    until_state(&deck, 1, "ended");
+    let said = said.lock().unwrap();
+    assert_eq!((said.len(), &said[0], &said[2]), (3, &started(1, "a", samples.len() as f64 / 88_200.0), &heard(1, samples.len() as u64)));
+    let Played::Heard { play: 1, seconds } = said[1] else { panic!("{said:?}") };
+    assert!((HEARD_EVERY..samples.len() as f64 / 88_200.0).contains(&seconds), "{seconds}");
+}
+
+#[test]
+fn a_jump_forward_is_not_heard_and_a_stop_says_how_much_was() {
+    let mut rig = Rig::scarlett();
+    rig.holds_at = Some(100_000);
+    let deck = rig.deck();
+    let said = listening(&deck);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(long().0)), Arc::default())["then"], "engine");
+    until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
+    // From a little over a second in to six seconds in: the song's end is 70,800 samples from there.
+    deck.jump(6.0);
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 1, "ended");
+    assert_eq!(said.lock().unwrap()[1..], [heard(1, 100_352 + 70_800)]);
+
+    // A song that is stopped says how much of it went out.
+    rig.held.store(false, Ordering::SeqCst);
+    said.lock().unwrap().clear();
+    assert_eq!(deck.play("b", Box::new(Cursor::new(long().0)), Arc::default())["then"], "engine");
+    until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
+    deck.stop();
+    until_state(&deck, 2, "stopped");
+    assert_eq!(said.lock().unwrap()[1..], [heard(2, 100_352)]);
+}
+
+#[test]
+fn each_song_that_follows_is_said_to_have_started_with_the_last_word_on_the_one_before_first() {
+    // In the same queue to the device.
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    let said = listening(&deck);
+    followed_by(&deck, vec![("b", short().0), ("c", tone().0)]);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(tone().0)), Arc::default())["then"], "engine");
+    until_state(&deck, 3, "ended");
+    // Each song's seconds are its own, not all that the device took.
+    assert_eq!(
+        *said.lock().unwrap(),
+        [started(1, "a", 0.1), heard(1, 8_820), started(2, "b", 2_000.0 / 44_100.0), heard(2, 4_000), started(3, "c", 0.1), heard(3, 8_820)]
+    );
+
+    // On a device opened anew: 9,600 frames at 96,000 Hz.
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    let said = listening(&deck);
+    followed_by(&deck, vec![("b", fixture_bytes("tone-24-96.flac")), ("b", fixture_bytes("tone-24-96.flac"))]);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(tone().0)), Arc::default())["then"], "engine");
+    until_state(&deck, 2, "ended");
+    assert_eq!(*said.lock().unwrap(), [started(1, "a", 0.1), heard(1, 8_820), started(2, "b", 0.1), Played::Heard { play: 2, seconds: 0.1 }]);
+}
+
+#[test]
+fn a_song_the_engine_does_not_play_is_not_said_to_have_started() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    let said = listening(&deck);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(noise(40_000, 301))), Arc::default())["then"], "web");
+    assert_eq!(*said.lock().unwrap(), []);
 }
 
 // ---- Songs the engine does not play

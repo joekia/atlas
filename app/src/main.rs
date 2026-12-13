@@ -30,7 +30,7 @@ use std::sync::{Arc, Mutex};
 use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
 use audio_probe::browse::{self, Json};
 use audio_probe::deck::{Deck, Follower};
-use audio_probe::listens::Listens;
+use audio_probe::listens::{self, Listens};
 use audio_probe::media;
 use audio_probe::play::{Listed, Output};
 use audio_probe::queue::{Queue, Then};
@@ -576,6 +576,18 @@ fn main() {
                 let stop = Arc::new(AtomicBool::new(false));
                 let reader = handle.state::<Arc<media::Desk>>().reader(&server, &id, stop.clone());
                 Some(Follower { name: id, reader: Box::new(reader), stop })
+            }));
+            // The engine says what was heard of each song it plays, and Navidrome is told from a thread
+            // of its own: playing now, and listened to once enough of it went to the device.
+            let (signed, record) = (app.handle().clone(), app.handle().clone());
+            let heard = listens::follow(
+                app.state::<Arc<Listens>>().inner().clone(),
+                move || signed.state::<Session>().server().ok(),
+                || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| u64::try_from(now.as_millis()).unwrap_or(0)),
+                move |line| record.state::<Arc<Deck>>().say(line),
+            );
+            app.state::<Arc<Deck>>().tell_with(Box::new(move |played| {
+                let _ = heard.send(played);
             }));
             Ok(())
         })
