@@ -730,7 +730,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 6. **The queue and the player bar, with sound through the web view.** Written Dec 12. The queue's rules are tested on the NAS. Joey ran the first version: "Spamming buttons breaks and causes freezing". Changed since: quick presses load only the song landed on, plays are reported to Navidrome, and the bar's song, artist and album go to them. Not yet run again: `docs/MAC-APP.md`, step 6.
 7. **The plain look, tidied.** Written Dec 12, with the player bar centred, keyboard shortcuts and media keys. What Phase 1 showed is written into `docs/PLAN.md`. Not yet run on the Mac: `docs/MAC-APP.md`, step 7.
 
-### Phase 2, as planned (written Dec 12; steps 1 to 8 are built and have run on the Mac, step 9 is built)
+### Phase 2, as planned (written Dec 12; steps 1 to 9 are built and have run on the Mac)
 
 The Rust engine plays the sound in the app, in place of the web view's own player. Joey read the steps and said "go ahead step 1" (Dec 12). He has not been asked about each of the others. Each step is small, is tested on the NAS, gets a commit of its own, and ends in something to run on the Mac.
 
@@ -920,9 +920,9 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
      - **The system's controls** (`system.rs`): what is shown carries `shuffle` and `repeat`, and a press on either goes to the page, which changes the queue.
      - **The app:** the command `queue_shuffle`. **The page:** a `Shuffle off` / `Shuffle on` button.
      - **Checks:** 7 new tests. 32 breakages: 27 caught at once, 2 more after two tests were tightened, 1 spare line taken out. 2 are left uncaught, both in `clear`: emptying the songs' numbers and the straight order. Leaving them full changes nothing that can be seen, because numbers with no song are passed over.
-     - **Not run on the Mac yet.** The steps are in `docs/MAC-APP.md`, "Shuffle".
+     - **Ran on the Mac Dec 13:** "shuffle does work".
    - **The bar's keys are icons, Dec 13.** Joey's first run of the bar with `Love` and `Shuffle` on it showed the keys lying over each other at the window's first size (1280 wide): "We are going to need some icons for this." The six keys use the design system's `ma-icon` now, with signs drawn in the page (`SIGNS` in `app/ui/app.js`): thin lines with square ends, 1.5 wide, in a square of 14. Play is the one filled key, as the PlayerBar component says. A key that is on has a line round it; `Loved` is a filled heart. Words are kept as each key's label and tooltip.
-   - **Written Dec 13. Not run on the Mac yet.** The steps are in `docs/MAC-APP.md`, "Phase 2, step 9".
+   - **Written Dec 13. Ran on the Mac the same day, with shuffle and the icon keys: "Looks good. Love button works, shuffle does work."** Joey asked then for a smart shuffle as the default, for later: it is in `docs/PLAN.md`'s feature list.
 10. **The format readout, and which device.** The bar shows the engine's line the way the design system has it: `FLAC 24/96 → SCARLETT SOLO 96 KHZ` in the bit-perfect colour, or a full sentence when it is not. The device can be picked in the app. A device that goes away, or whose rate something else changes, is said, and the song goes on through the web player.
    - *Tested on the NAS:* each line the readout can show. A pretend device that goes away part way.
    - *On the Mac:* unplug the device while a song plays. Change the rate in Audio MIDI Setup while a song plays.

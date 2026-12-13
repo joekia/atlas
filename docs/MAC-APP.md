@@ -856,3 +856,5 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **To look at:** the bar at the window's first size and at its narrowest, each key's sign, the heart filled and empty, the line round shuffle and repeat when on, and the play key (the one filled key).
 
+**Step 9, shuffle and the icon keys ran on the Mac, Dec 13.** Joey: "Looks good. Love button works, shuffle does work." So the icon keys fit and look right, the favourite sets Navidrome's star, and shuffle works. Not said: whether the Mac's Now Playing panel shows a shuffle button for the app, Command with L, and the bar at the window's narrowest. He also asked for a new feature: "a stronger, more algorithmic version of shuffle that fits spotify's 'Smart Shuffle' as default". It is in `docs/PLAN.md`'s feature list, for Phase 6.
+
