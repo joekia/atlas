@@ -639,8 +639,31 @@ function loadSong(song) {
   }
 }
 
+// Asks Navidrome whether the song that starts is loved. What the song carried may be out of date: the list
+// it was pressed in keeps what it knew when it was fetched, and the heart can be set elsewhere. The answer
+// is the queue, in which the song says so. An answer that comes after another song has started, or while
+// the Love key is at work, is dropped.
+async function checkLoved(song) {
+  try {
+    const answer = await tauri.core.invoke("love_check");
+    const now = current();
+    if (loving || !now || now.id !== song.id) {
+      return;
+    }
+    const was = Boolean(now.loved);
+    took(answer);
+    const is = Boolean(current() && current().loved);
+    if (is !== was) {
+      note(`love: Navidrome says "${song.title}" is ${is ? "loved" : "not loved"}`);
+    }
+  } catch (why) {
+    note(`love: Navidrome could not be asked whether this song is loved. ${why}`);
+  }
+}
+
 // A song starts: its line in the record, and its cover on the bar.
 function showSong(song) {
+  checkLoved(song);
   started = performance.now();
   saidAt = -100;
   stuckAt = -1;

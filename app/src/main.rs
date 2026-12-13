@@ -404,6 +404,17 @@ fn queue_shuffle(app: tauri::AppHandle, on: bool) -> Result<Json, String> {
     lined_up(&app, |queue| Ok(queue.shuffle(on, seed)))
 }
 
+/// Asks Navidrome whether the current song is a favourite, and answers with the queue, in which the song
+/// says so. A page asks this when a song starts: what the song carried may be out of date.
+#[tauri::command]
+async fn love_check(app: tauri::AppHandle) -> Result<Json, String> {
+    let server = app.state::<Session>().server()?;
+    match tauri::async_runtime::spawn_blocking(move || loved::refresh(&server, &app.state::<Lined>().0)).await {
+        Ok(told) => told,
+        Err(_) => Err("Asking Navidrome stopped part way.".to_string()),
+    }
+}
+
 /// Takes the song at `at` out of the queue.
 #[tauri::command]
 fn queue_remove(app: tauri::AppHandle, at: usize) -> Result<Json, String> {
@@ -859,6 +870,7 @@ fn main() {
             queue_follow,
             queue_shuffle,
             love,
+            love_check,
             queue_remove,
             queue_clear,
             queue_repeat,

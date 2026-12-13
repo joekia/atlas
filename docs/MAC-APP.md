@@ -905,3 +905,19 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Known limit:** when the web player takes a song over part way, the part it plays is not counted towards a listen. What the engine played of it is.
 
+**Love did not hold, Dec 13.** Joey, on the Love key: "This wasn't working as in works to pull that to navidrome's love, right? just a test? Replaying the song resets the love and also nothing carries over." And on step 10: "I see the UI changes but I am not able to test scarlett testing as I'm not home."
+
+- **It is meant to be real,** not a test: a press tells Navidrome to star the song.
+- **Why a replay reset it:** the song list on a page keeps what it knew when it was fetched. Pressed again from there, the song came into the queue as not loved. This was the step's "known limit", and it showed at once.
+- **Fixed:** each time a song starts, Navidrome is asked whether it is loved (`loved::refresh`, the command `love_check`), and the key shows what Navidrome says. A heart set in Navidrome's own page or in another player shows too.
+- **Not known:** whether the real Navidrome took the star at all. "Nothing carries over" may mean it did not. The NAS has only tried a pretend Navidrome. The fix makes this easy to see: if the key reads loved again after a replay, Navidrome has the star.
+
+**To look at, once the code is pulled:**
+
+1. Play a song and press the heart. The record should say `love: "..." is loved now. Navidrome was told`. If it says `love: Navidrome could not be told`, paste that line.
+2. Press the same song again in its album. The heart should fill again within a moment.
+3. Open Navidrome's own web page and look at the song. Does it have its heart?
+4. Close the app, run it again, and play the song. Is the heart filled?
+
+**Step 10's device steps (6 and 7 there) wait until Joey is home with the Scarlett.** The readout and the device keys were seen: "I see the UI changes".
+

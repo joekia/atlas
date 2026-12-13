@@ -73,3 +73,40 @@ fn with_nothing_current_nothing_is_asked_of_navidrome() {
     assert_eq!(loved::toggle(&server, &Mutex::new(Queue::new())).unwrap_err(), "Nothing is playing.");
     assert_eq!(asked(&navidrome), Vec::<String>::new());
 }
+
+/// A Navidrome in which the song s-1 has a star and s-2 has none, whatever the queue thinks.
+fn starred_s1() -> FakeNavidrome {
+    FakeNavidrome::start(|call| match (call.path.as_str(), call.param("id")) {
+        ("/rest/getSong", Some("s-1")) => Reply::ok(r#""song":{"id":"s-1","title":"Designer","starred":"2026-12-13T10:00:00Z"}"#),
+        ("/rest/getSong", Some("s-2")) => Reply::ok(r#""song":{"id":"s-2","title":"Find a Way"}"#),
+        _ => Reply::refused(70, "not found"),
+    })
+}
+
+#[test]
+fn when_a_song_starts_navidrome_is_asked_and_what_it_says_is_what_the_queue_holds() {
+    let navidrome = starred_s1();
+    let (server, queue) = (sign_in(&navidrome), queue());
+    // The queue has s-1 as not loved and s-2 as loved. Navidrome says the opposite of both.
+    let told = loved::refresh(&server, &queue).unwrap();
+    assert_eq!((&told["songs"][0]["loved"], &told["songs"][1]["loved"], &told["at"], &told["then"]), (&json!(true), &json!(true), &json!(0), &json!("stay")));
+    queue.lock().unwrap().jump(1).unwrap();
+    let told = loved::refresh(&server, &queue).unwrap();
+    assert_eq!((&told["songs"][0]["loved"], &told["songs"][1]["loved"]), (&json!(true), &json!(false)));
+    assert_eq!(asked(&navidrome), ["getSong s-1", "getSong s-2"]);
+}
+
+#[test]
+fn when_navidrome_cant_be_asked_the_queue_keeps_what_it_had() {
+    let navidrome = FakeNavidrome::start(|_| Reply::page(502, "text/html", b"Bad Gateway"));
+    let (server, queue) = (sign_in(&navidrome), queue());
+    queue.lock().unwrap().jump(1).unwrap();
+    let why = loved::refresh(&server, &queue).unwrap_err();
+    assert!(why.contains("502"), "{why}");
+    assert_eq!(queue.lock().unwrap().loved(), Some(("s-2".to_string(), true)));
+    // With nothing current, nothing is asked.
+    let navidrome = starred_s1();
+    assert_eq!(loved::refresh(&sign_in(&navidrome), &Mutex::new(Queue::new())).unwrap_err(), "Nothing is playing.");
+    assert_eq!(asked(&navidrome), Vec::<String>::new());
+}
+
