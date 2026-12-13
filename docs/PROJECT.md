@@ -912,7 +912,15 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
      - **The app:** the command `love`. **The page:** a `Love` button on the bar that reads `Loved` when the song has the star, and Command or Ctrl with L. A second press waits for the first.
      - **Checks:** 4 new tests and 3 older ones widened. 17 breakages, all caught.
      - **Known limit:** a list of songs on show keeps what it knew when it was fetched, so a song started again from such a list can show `Love` though it has the star. A press or a refresh puts it right.
-     - **Open:** the word on the button, and whether Joey wants shuffle, which the Mac's panel has a place for.
+     - **Open:** the word on the button.
+   - **Shuffle, added Dec 13.** Joey: "Yes, add shuffle".
+     - **The rule, `Queue::shuffle(on, seed)`:** on, the current song goes first and stays current, and the other songs are put in a new order after it. The order they were lined up in is kept, to go back to. Off, they go back to it, with the same song current. The player stays as it is either way. Each song in the queue has a number of its own, so two places of one song are told apart. The order comes from a small run of numbers (xorshift) that starts at `seed`: the app gives the clock, the tests give fixed seeds.
+     - With shuffle on, a list that is played starts with the song pressed and shuffles the rest. Songs added while it is on are not mixed in, and have the same place in the straight order. Clearing the queue leaves shuffle on.
+     - What a page is told of the queue now has `shuffle`.
+     - **The system's controls** (`system.rs`): what is shown carries `shuffle` and `repeat`, and a press on either goes to the page, which changes the queue.
+     - **The app:** the command `queue_shuffle`. **The page:** a `Shuffle off` / `Shuffle on` button.
+     - **Checks:** 7 new tests. 32 breakages: 27 caught at once, 2 more after two tests were tightened, 1 spare line taken out. 2 are left uncaught, both in `clear`: emptying the songs' numbers and the straight order. Leaving them full changes nothing that can be seen, because numbers with no song are passed over.
+     - **Not run on the Mac yet.** The steps are in `docs/MAC-APP.md`, "Shuffle".
    - **Written Dec 13. Not run on the Mac yet.** The steps are in `docs/MAC-APP.md`, "Phase 2, step 9".
 10. **The format readout, and which device.** The bar shows the engine's line the way the design system has it: `FLAC 24/96 → SCARLETT SOLO 96 KHZ` in the bit-perfect colour, or a full sentence when it is not. The device can be picked in the app. A device that goes away, or whose rate something else changes, is said, and the song goes on through the web player.
    - *Tested on the NAS:* each line the readout can show. A pretend device that goes away part way.
@@ -1251,7 +1259,7 @@ Each of these was seen happen, on a library file or on a file made to show it, b
 
 ### How the engine code was checked
 
-- **490 tests**, run on the NAS in the container. 228 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
+- **497 tests**, run on the NAS in the container. 228 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
 - **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails.
   - 30 for covers that move (Dec 12, `still.rs` and the client's cover call). 27 were caught at once. 2 got a test each and were caught then. The last changes nothing: it moves a limit by one byte, and the place it guards is always an even number of bytes in.
   - 161 before the sixth review: 100 in the decoding and `verify` code, 61 in the playing code and the new commands. 11 were not caught at first, and each got a new test. 158 were caught then. Of the other 3, 2 are in a backup guard that no test file can reach (below). The last one switches the Navidrome client off by default in `Cargo.toml`: no test can see that from inside, and `ping` would show it at once.

@@ -817,3 +817,38 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Known limit:** a list of songs that is on show keeps what it knew when it was fetched. If you love a song and then start it again from its album's page without a refresh, the button reads `Love` though Navidrome has the star. The next press then stars it again, which changes nothing, and the button is right from there. Command with R on the page puts it right too.
 
+## Shuffle, built with step 9 (Dec 13)
+
+Joey, asked whether he wants shuffle since the Mac's panel has a place for it: "Yes, add shuffle".
+
+**What is new:**
+
+- **A `Shuffle off` button on the player bar,** beside `Love` and `Repeat`. Press it: it reads `Shuffle on`, the song that plays goes on playing, and every other song in the queue is put in a new order after it. The queue shows the order they will play in.
+- **Press it again:** the songs go back to the order they were lined up in, and the same song is still the one playing.
+- **With shuffle on, an album you press** starts with the song you pressed, and the rest follows shuffled.
+- **Songs added while it is on** are not mixed in: `PLAY NEXT` goes right after the song that plays, and added songs go to the end.
+- **The Mac is told** whether shuffle is on and how the queue repeats, and a press on shuffle or repeat in the system's controls reaches the app.
+
+**1. Get the code and run the app.**
+
+```
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. Play an album from its third song and open the queue.** Press `Shuffle off`. The song should play on with no break, stand first in the queue, and the others should be in a new order.
+
+**3. Press Next a few times.** The songs should come in the order the queue shows.
+
+**4. Press `Shuffle on`.** The queue should be the album in its own order again, with the song that plays marked.
+
+**5. With shuffle on, press a song on another album.** That song should start, with the rest of the album shuffled after it.
+
+**6. Play through the engine and look at the Now Playing panel.** Is there a shuffle button now? Does it show on or off rightly, and does a press on it switch the app's button?
+
+**7. Tell Claude** what happened. This run also covers step 9: the `Love` button.
+
+**Not known until it runs:**
+
+- **Whether the panel shows its shuffle button for this app,** and whether a press arrives. Apple's own app has it there. The library hands it on, by its source.
+- **Known limit:** shuffle turned on or off in a song's last two seconds comes after the engine has taken the next song. The page then asks for the right one, as with any change to the queue that late.
+

@@ -18,6 +18,7 @@ fn queue(at: usize, repeat: &str) -> Value {
         ],
         "at": at,
         "repeat": repeat,
+        "shuffle": false,
         "then": "stay",
     })
 }
@@ -39,6 +40,8 @@ fn alison() -> Shown {
         length: Some(230.4),
         can_next: true,
         can_jump: true,
+        shuffle: false,
+        repeat: "off".to_string(),
     }
 }
 
@@ -71,6 +74,16 @@ fn next_can_be_pressed_unless_the_last_song_plays_and_nothing_repeats() {
     assert!(can(0, "off") && can(1, "off") && !can(2, "off"));
     assert!(can(2, "all"));
     assert!(!can(2, "one"));
+}
+
+#[test]
+fn shuffle_and_repeat_are_shown_as_the_queue_has_them() {
+    let mut shuffled = queue(0, "one");
+    shuffled["shuffle"] = json!(true);
+    let told = shown(&shuffled, &deck("playing", "s-a")).unwrap();
+    assert_eq!((told.shuffle, told.repeat.as_str()), (true, "one"));
+    let told = shown(&queue(0, "all"), &deck("playing", "s-a")).unwrap();
+    assert_eq!((told.shuffle, told.repeat.as_str()), (false, "all"));
 }
 
 #[test]
@@ -134,6 +147,9 @@ fn next_and_previous_are_always_the_pages_and_so_is_every_press_when_the_engine_
     for state in ["playing", "paused", "opening", "idle", "ended", "stopped", "declined", "failed"] {
         assert_eq!(press(Press::Next, state), Do::Page(json!({"press": "next"})), "{state}");
         assert_eq!(press(Press::Previous, state), Do::Page(json!({"press": "previous"})), "{state}");
+        assert_eq!(press(Press::Shuffle(true), state), Do::Page(json!({"press": "shuffle", "on": true})), "{state}");
+        assert_eq!(press(Press::Shuffle(false), state), Do::Page(json!({"press": "shuffle", "on": false})), "{state}");
+        assert_eq!(press(Press::Repeat("all"), state), Do::Page(json!({"press": "repeat", "mode": "all"})), "{state}");
     }
     for state in ["idle", "ended", "stopped", "declined", "failed"] {
         assert_eq!(press(Press::Play, state), Do::Page(json!({"press": "play"})), "{state}");

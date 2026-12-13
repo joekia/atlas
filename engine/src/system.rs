@@ -31,6 +31,10 @@ pub struct Shown {
     pub can_next: bool,
     /// True when the song can be jumped in.
     pub can_jump: bool,
+    /// True while the queue is shuffled.
+    pub shuffle: bool,
+    /// How the queue repeats: "off", "all" or "one".
+    pub repeat: String,
 }
 
 /// What the controls are told at one look.
@@ -84,6 +88,8 @@ pub fn shown(queue: &Json, deck: &Json) -> Option<Shown> {
         length,
         can_next: at + 1 < songs.len() || queue["repeat"] == "all",
         can_jump: deck["jumpable"] == true,
+        shuffle: queue["shuffle"] == true,
+        repeat: queue["repeat"].as_str().unwrap_or("off").to_string(),
     })
 }
 
@@ -135,6 +141,10 @@ pub enum Press {
     Previous,
     /// To this place in the song, in seconds.
     Jump(f64),
+    /// Shuffle on or off.
+    Shuffle(bool),
+    /// Repeat "off", "all" or "one".
+    Repeat(&'static str),
 }
 
 /// What a press does.
@@ -146,8 +156,8 @@ pub enum Do {
     GoOn,
     /// The engine jumps to this place, in seconds.
     Jump(f64),
-    /// The page is told of the press, in these words, and does what its own button does. Next and
-    /// Previous always go this way: the page moves the queue and starts the song.
+    /// The page is told of the press, in these words, and does what its own button does. Next, Previous,
+    /// shuffle and repeat always go this way: the page changes the queue and shows it.
     Page(Json),
     Nothing,
 }
@@ -160,6 +170,8 @@ pub fn press(press: Press, state: &str) -> Do {
     match press {
         Press::Next => page("next"),
         Press::Previous => page("previous"),
+        Press::Shuffle(on) => Do::Page(serde_json::json!({"press": "shuffle", "on": on})),
+        Press::Repeat(mode) => Do::Page(serde_json::json!({"press": "repeat", "mode": mode})),
         _ if !has_song(state) => match press {
             Press::Play => page("play"),
             Press::Pause | Press::Stop => page("pause"),

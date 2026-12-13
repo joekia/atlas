@@ -70,6 +70,16 @@ pub struct Queue {
     /// was taken out with nothing to follow it.
     at: Option<usize>,
     repeat: Repeat,
+    /// A number for each song in `songs`, in the same order, given when the song came in and never given
+    /// twice. It tells two places of the same song apart, which the song's id does not.
+    serials: Vec<u64>,
+    /// The next number to give.
+    serial: u64,
+    /// While the songs are shuffled: their numbers in the order they were lined up in, to go back to.
+    /// None when they are not shuffled.
+    straight: Option<Vec<u64>>,
+    /// Where the shuffling has got to in its run of numbers.
+    luck: u64,
 }
 
 /// A song as the queue keeps it: the known fields only, each a text, a whole number or nothing, and
@@ -151,11 +161,12 @@ impl Queue {
         Then::Stay
     }
 
-    /// The queue for a page: `{songs: [song], at, repeat, then}`. `at` is where the current song is in
+    /// The queue for a page: `{songs: [song], at, repeat, shuffle, then}`. `shuffle` is true while the songs
+    /// are shuffled: `songs` is then in the order they will play. `at` is where the current song is in
     /// `songs`, or null. `repeat` is "off", "all" or "one". `then` is what the player should do now: "play"
     /// the current song from its start, "stop", or "stay" as it is.
     pub fn told(&self, then: Then) -> Json {
-        json!({"songs": self.songs, "at": self.at, "repeat": self.repeat.word(), "then": then.word()})
+        json!({"songs": self.songs, "at": self.at, "repeat": self.repeat.word(), "shuffle": self.straight.is_some(), "then": then.word()})
     }
 
     /// These songs take the queue's place, and the one at `at` plays. Refused, with the queue left as it was,
@@ -165,13 +176,19 @@ impl Queue {
         if at >= songs.len() {
             return Err("That song is not in the list.".to_string());
         }
+        self.serials = self.numbers(songs.len());
         self.songs = songs;
         self.at = Some(at);
+        // With shuffle on, the song pressed plays and the rest of the list follows in a new order.
+        if self.straight.is_some() {
+            self.mix();
+        }
         Ok(Then::Play)
     }
 
     /// Adds songs: right after the current one (`next`), or at the end. With no current song, `next` puts
-    /// them first. What is playing does not change.
+    /// them first. What is playing does not change. While the songs are shuffled they are not mixed in: they
+    /// go where they were asked to, and in the straight order they go to the same place.
     pub fn add(&mut self, songs: &Json, next: bool) -> Result<Then, String> {
         let songs = the_songs(songs)?;
         if self.songs.len() + songs.len() > MOST {
@@ -182,6 +199,16 @@ impl Queue {
             (true, None) => 0,
             (false, _) => self.songs.len(),
         };
+        let numbers = self.numbers(songs.len());
+        if let Some(straight) = self.straight.as_mut() {
+            let spot = match (next, self.at) {
+                (true, Some(at)) => straight.iter().position(|number| *number == self.serials[at]).map_or(straight.len(), |spot| spot + 1),
+                (true, None) => 0,
+                (false, _) => straight.len(),
+            };
+            straight.splice(spot..spot, numbers.iter().copied());
+        }
+        self.serials.splice(place..place, numbers);
         self.songs.splice(place..place, songs);
         Ok(Then::Stay)
     }
@@ -274,6 +301,8 @@ impl Queue {
             return Err(not_there());
         }
         self.songs.remove(at);
+        // Its number may stay in the straight order: a number with no song is passed over there.
+        self.serials.remove(at);
         let Some(current) = self.at else { return Ok(Then::Stay) };
         if at < current {
             self.at = Some(current - 1);
@@ -296,6 +325,10 @@ impl Queue {
     /// Empties the queue.
     pub fn clear(&mut self) -> Then {
         self.songs.clear();
+        self.serials.clear();
+        if let Some(straight) = self.straight.as_mut() {
+            straight.clear();
+        }
         self.at = None;
         Then::Stop
     }
@@ -309,6 +342,71 @@ impl Queue {
             _ => return Err("That is not a way to repeat.".to_string()),
         };
         Ok(Then::Stay)
+    }
+
+    /// Turns shuffle on or off. On: the current song stays where it is in its playing, and every other song
+    /// is put in a new order after it. `seed` sets that order: the app gives the clock. Off: the songs go
+    /// back to the order they were lined up in, with the current song still current. The player stays as
+    /// it is either way. Turning on what is on, or off what is off, changes nothing.
+    pub fn shuffle(&mut self, on: bool, seed: u64) -> Then {
+        if on == self.straight.is_some() {
+            return Then::Stay;
+        }
+        if on {
+            // The run of numbers must not start at nothing.
+            self.luck = seed | 1;
+            self.mix();
+            return Then::Stay;
+        }
+        let straight = self.straight.take().unwrap_or_default();
+        let current = self.at.map(|at| self.serials[at]);
+        let place = |number: &u64| straight.iter().position(|other| other == number).unwrap_or(usize::MAX);
+        let mut lined: Vec<(u64, Json)> = self.serials.drain(..).zip(self.songs.drain(..)).collect();
+        lined.sort_by_key(|(number, _)| place(number));
+        (self.serials, self.songs) = lined.into_iter().unzip();
+        self.at = current.and_then(|current| self.serials.iter().position(|number| *number == current));
+        Then::Stay
+    }
+
+    /// True while the songs are shuffled.
+    pub fn is_shuffled(&self) -> bool {
+        self.straight.is_some()
+    }
+
+    /// So many new numbers for songs that come in.
+    fn numbers(&mut self, count: usize) -> Vec<u64> {
+        let first = self.serial;
+        self.serial += count as u64;
+        (first..self.serial).collect()
+    }
+
+    /// The next number in the run that the shuffling goes by (xorshift).
+    fn chance(&mut self) -> u64 {
+        self.luck ^= self.luck << 13;
+        self.luck ^= self.luck >> 7;
+        self.luck ^= self.luck << 17;
+        self.luck
+    }
+
+    /// Shuffles the songs as they stand now, and keeps the order they were in to go back to. The current
+    /// song goes first and stays current, and the others follow in a new order.
+    fn mix(&mut self) {
+        self.straight = Some(self.serials.clone());
+        let from = match self.at {
+            Some(at) => {
+                self.songs.swap(0, at);
+                self.serials.swap(0, at);
+                self.at = Some(0);
+                1
+            }
+            None => 0,
+        };
+        // Each place from the last down takes a song drawn from those not yet placed.
+        for place in (from + 1..self.songs.len()).rev() {
+            let drawn = from + (self.chance() % (place - from + 1) as u64) as usize;
+            self.songs.swap(place, drawn);
+            self.serials.swap(place, drawn);
+        }
     }
 
     fn go(&mut self, at: usize) -> Then {

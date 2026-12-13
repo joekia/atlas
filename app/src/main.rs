@@ -395,6 +395,15 @@ async fn love(app: tauri::AppHandle) -> Result<Json, String> {
     }
 }
 
+/// Turns shuffle on or off. The current song plays on, and the others are put in a new order or back in
+/// the order they were lined up in.
+#[tauri::command]
+fn queue_shuffle(app: tauri::AppHandle, on: bool) -> Result<Json, String> {
+    // The clock sets the order: another one each time.
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u64);
+    lined_up(&app, |queue| Ok(queue.shuffle(on, seed)))
+}
+
 /// Takes the song at `at` out of the queue.
 #[tauri::command]
 fn queue_remove(app: tauri::AppHandle, at: usize) -> Result<Json, String> {
@@ -598,6 +607,10 @@ fn system_controls(app: &tauri::App) {
             playwire::Event::Next => system::Press::Next,
             playwire::Event::Previous => system::Press::Previous,
             playwire::Event::SeekTo(place) => system::Press::Jump(place.as_secs_f64()),
+            playwire::Event::SetShuffle(on) => system::Press::Shuffle(on),
+            playwire::Event::SetRepeat(playwire::Repeat::Off) => system::Press::Repeat("off"),
+            playwire::Event::SetRepeat(playwire::Repeat::All) => system::Press::Repeat("all"),
+            playwire::Event::SetRepeat(playwire::Repeat::One) => system::Press::Repeat("one"),
             _ => return,
         };
         let deck = presses.state::<Arc<Deck>>();
@@ -648,8 +661,13 @@ fn system_controls(app: &tauri::App) {
                         position: seconds(song.at),
                         duration: song.length.map(seconds),
                         volume: 1.0,
+                        shuffle: song.shuffle,
+                        repeat: match song.repeat.as_str() {
+                            "all" => playwire::Repeat::All,
+                            "one" => playwire::Repeat::One,
+                            _ => playwire::Repeat::Off,
+                        },
                         capabilities: playwire::Capabilities { can_go_next: song.can_next, can_go_previous: true, can_seek: song.can_jump },
-                        ..Default::default()
                     }
                 }
                 system::Tell::Clear => playwire::PlaybackState::default(),
@@ -761,6 +779,7 @@ fn main() {
             queue_previous,
             queue_ended,
             queue_follow,
+            queue_shuffle,
             love,
             queue_remove,
             queue_clear,

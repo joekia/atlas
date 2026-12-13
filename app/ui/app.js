@@ -229,7 +229,7 @@ async function change(asking) {
 // Takes the queue as the Rust side tells it, shows it, and does what the player is told: "play" the current
 // song from its start, "stop", or "stay" as it is.
 function took(answer) {
-  queue = { songs: answer.songs, at: answer.at, repeat: answer.repeat };
+  queue = { songs: answer.songs, at: answer.at, repeat: answer.repeat, shuffle: answer.shuffle === true };
   drawQueue();
   if (answer.then === "play" && current()) {
     playSong(current());
@@ -338,6 +338,8 @@ function drawBar() {
   byId("love").disabled = !song || loving;
   byId("love").textContent = song && song.loved ? "Loved" : "Love";
   byId("love").classList.toggle("is-on", Boolean(song && song.loved));
+  byId("shuffle").textContent = `Shuffle ${queue.shuffle ? "on" : "off"}`;
+  byId("shuffle").classList.toggle("is-on", Boolean(queue.shuffle));
   byId("repeat").textContent = `Repeat ${queue.repeat}`;
   byId("repeat").classList.toggle("is-on", queue.repeat !== "off");
   markPlaying();
@@ -390,6 +392,13 @@ function tellSystem(going) {
   system.playbackState = song ? (going ? "playing" : "paused") : "none";
 }
 
+// Shuffle on or off. The Rust side puts the songs in a new order after the one that plays, or back in the
+// order they were lined up in, and answers with the queue.
+function setShuffle(on) {
+  note(`queue: shuffle ${on ? "on" : "off"}`);
+  change(tauri.core.invoke("queue_shuffle", { on }));
+}
+
 // True while Navidrome is being told of a favourite. A second press waits for the first.
 let loving = false;
 
@@ -415,7 +424,8 @@ async function pressLove() {
 }
 
 // A press on the system's controls, passed on by the Rust side: {press: "next"}, "previous", "play",
-// "pause", "toggle", or {press: "jump", seconds}. Next and Previous always come here. The others come only
+// "pause", "toggle", {press: "jump", seconds}, {press: "shuffle", on} or {press: "repeat", mode}. Next,
+// Previous, shuffle and repeat always come here. The others come only
 // when the engine has no song, so they are for the web view's player.
 function systemPress(pressed) {
   note(`keys: the system's controls, ${pressed.press}`);
@@ -423,6 +433,10 @@ function systemPress(pressed) {
     pressNext();
   } else if (pressed.press === "previous") {
     pressPrevious();
+  } else if (pressed.press === "shuffle") {
+    setShuffle(pressed.on === true);
+  } else if (pressed.press === "repeat") {
+    change(tauri.core.invoke("queue_repeat", { mode: pressed.mode }));
   } else if (pressed.press === "toggle") {
     pressPlay();
   } else if (pressed.press === "play") {
@@ -1213,6 +1227,7 @@ byId("play").addEventListener("click", pressPlay);
 byId("next").addEventListener("click", pressNext);
 byId("previous").addEventListener("click", pressPrevious);
 byId("love").addEventListener("click", pressLove);
+byId("shuffle").addEventListener("click", () => setShuffle(!queue.shuffle));
 byId("repeat").addEventListener("click", pressRepeat);
 // The song's title and album go to its album in the library, the artist to the artist.
 function toAlbum() {

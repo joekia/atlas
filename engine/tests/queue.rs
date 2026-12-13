@@ -28,7 +28,7 @@ fn playing(names: &str, at: usize) -> Queue {
 #[test]
 fn a_new_queue_is_empty_and_nothing_is_current() {
     let queue = Queue::new();
-    assert_eq!(queue.told(Then::Stay), json!({"songs": [], "at": null, "repeat": "off", "then": "stay"}));
+    assert_eq!(queue.told(Then::Stay), json!({"songs": [], "at": null, "repeat": "off", "shuffle": false, "then": "stay"}));
     assert_eq!((queue.len(), queue.is_empty(), queue.at(), queue.current()), (0, true, None, None));
 }
 
@@ -225,6 +225,149 @@ fn a_song_is_marked_as_a_favourite_at_every_place_it_has_in_the_queue() {
     assert_eq!(queue.loved(), Some(("s-b".to_string(), false)));
 }
 
+// ---- Shuffle
+
+/// The queue's songs as letters, in the order they stand.
+fn order(queue: &Queue) -> String {
+    line(queue).replace(['[', ']'], "")
+}
+
+fn sorted(letters: &str) -> String {
+    let mut letters: Vec<char> = letters.chars().collect();
+    letters.sort_unstable();
+    letters.into_iter().collect()
+}
+
+#[test]
+fn shuffle_keeps_the_current_song_playing_and_puts_the_others_in_a_new_order_after_it() {
+    let mut queue = playing("abcdefghij", 3);
+    assert_eq!(queue.told(Then::Stay)["shuffle"], false);
+    assert_eq!(queue.shuffle(true, 7), Then::Stay, "the player is left alone");
+    assert_eq!((queue.told(Then::Stay)["shuffle"].clone(), queue.is_shuffled()), (json!(true), true));
+    let mixed = line(&queue);
+    assert!(mixed.starts_with("[d]"), "the current song goes first and stays current: {mixed}");
+    assert_eq!(sorted(&order(&queue)), "abcdefghij", "every song is still there, once");
+    assert_ne!(order(&queue), "dabcefghij", "the others are in a new order");
+    // Turning on what is on changes nothing.
+    queue.shuffle(true, 99);
+    assert_eq!(line(&queue), mixed);
+    // Another seed, another order. The same seed, the same order.
+    let mut other = playing("abcdefghij", 3);
+    other.shuffle(true, 8);
+    assert_ne!(line(&other), mixed);
+    let mut same = playing("abcdefghij", 3);
+    same.shuffle(true, 7);
+    assert_eq!(line(&same), mixed);
+    // A seed of nothing still shuffles, and as well as any other: it is taken as the seed 1.
+    let (mut zero, mut one) = (playing("abcdefghij", 3), playing("abcdefghij", 3));
+    zero.shuffle(true, 0);
+    one.shuffle(true, 1);
+    assert_eq!(line(&zero), line(&one));
+    assert_eq!(sorted(&order(&zero)), "abcdefghij");
+}
+
+#[test]
+fn every_place_can_be_drawn_for_every_song() {
+    // Over many seeds, each of the three songs after the current one lands in each of the three places.
+    let mut seen = std::collections::BTreeSet::new();
+    for seed in 1..200 {
+        let mut queue = playing("abcd", 0);
+        queue.shuffle(true, seed);
+        seen.insert(line(&queue));
+    }
+    assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["[a]bcd", "[a]bdc", "[a]cbd", "[a]cdb", "[a]dbc", "[a]dcb"]);
+}
+
+#[test]
+fn turning_shuffle_off_puts_the_songs_back_as_they_were_lined_up() {
+    let mut queue = playing("abcdefghij", 3);
+    queue.shuffle(true, 7);
+    // On to another song, which is then the current one.
+    queue.next();
+    queue.next();
+    let current = queue.current().unwrap()["title"].as_str().unwrap().to_string();
+    assert_eq!(queue.shuffle(false, 0), Then::Stay);
+    assert_eq!(order(&queue), "abcdefghij");
+    assert_eq!(queue.current().unwrap()["title"], current.as_str(), "the same song is still current");
+    assert_eq!(queue.told(Then::Stay)["shuffle"], false);
+    // Off when it is off changes nothing.
+    queue.shuffle(false, 0);
+    assert_eq!(order(&queue), "abcdefghij");
+}
+
+#[test]
+fn songs_added_and_taken_out_while_shuffled_are_in_their_places_when_it_is_turned_off() {
+    // The same song twice in the queue: each place is its own.
+    let mut queue = playing("abcab", 1);
+    queue.shuffle(true, 5);
+    assert!(line(&queue).starts_with("[b]"));
+    // Added to play next: right after the current song now, and right after it in the straight order.
+    queue.add(&songs("x"), true).unwrap();
+    assert!(line(&queue).starts_with("[b]x"), "{}", line(&queue));
+    // Added at the end: last in both.
+    queue.add(&songs("yz"), false).unwrap();
+    assert!(line(&queue).ends_with("yz"));
+    // The song after "x" is taken out, whichever it is.
+    let gone = order(&queue).chars().nth(2).unwrap();
+    queue.remove(2).unwrap();
+    queue.shuffle(false, 0);
+    let expected = match gone {
+        'a' => vec!["a[b]xcbyz".to_string(), "[b]xcabyz".to_string()],
+        'b' => vec!["a[b]xcayz".to_string()],
+        'c' => vec!["a[b]xabyz".to_string()],
+        other => panic!("{other}"),
+    };
+    assert!(expected.contains(&line(&queue)), "{} after {gone} went", line(&queue));
+    assert!(line(&queue).contains("[b]x"), "it is the first b that plays, not the second: {}", line(&queue));
+}
+
+#[test]
+fn a_list_played_while_shuffle_is_on_starts_with_the_song_pressed_and_shuffles_the_rest() {
+    let mut queue = Queue::new();
+    queue.shuffle(true, 11);
+    assert_eq!(queue.play(&songs("abcdefghij"), 4), Ok(Then::Play));
+    assert!(line(&queue).starts_with("[e]"), "{}", line(&queue));
+    assert_ne!(order(&queue), "eabcdfghij");
+    assert_eq!(sorted(&order(&queue)), "abcdefghij");
+    // Each list played gets an order of its own.
+    let first = line(&queue);
+    queue.play(&songs("abcdefghij"), 4).unwrap();
+    assert_ne!(line(&queue), first);
+    // Played to the end, every song is heard once.
+    let mut heard = vec![queue.current().unwrap()["title"].as_str().unwrap().to_string()];
+    while queue.ended() == Then::Play {
+        heard.push(queue.current().unwrap()["title"].as_str().unwrap().to_string());
+    }
+    assert_eq!(sorted(&heard.concat()), "abcdefghij");
+    queue.shuffle(false, 0);
+    assert_eq!(order(&queue), "abcdefghij");
+}
+
+#[test]
+fn shuffle_with_nothing_current_or_nothing_at_all() {
+    let mut queue = Queue::new();
+    queue.add(&songs("abcdefgh"), false).unwrap();
+    queue.shuffle(true, 3);
+    assert_eq!((queue.at(), sorted(&order(&queue))), (None, "abcdefgh".to_string()));
+    assert_ne!(order(&queue), "abcdefgh");
+    // With nothing current, a song added to play next goes first, in both orders.
+    queue.add(&songs("x"), true).unwrap();
+    assert!(order(&queue).starts_with('x'));
+    queue.shuffle(false, 0);
+    assert_eq!((queue.at(), order(&queue)), (None, "xabcdefgh".to_string()));
+    // Clearing leaves shuffle on, for the next list.
+    queue.shuffle(true, 3);
+    assert_eq!(queue.clear(), Then::Stop);
+    assert!(queue.is_shuffled());
+    queue.add(&songs("ab"), true).unwrap();
+    queue.shuffle(false, 0);
+    assert_eq!(order(&queue), "ab");
+    // One song alone.
+    let mut one = playing("a", 0);
+    one.shuffle(true, 3);
+    assert_eq!(line(&one), "[a]");
+}
+
 #[test]
 fn previous_starts_the_song_again_once_it_is_three_seconds_in() {
     let mut queue = playing("abc", 1);
@@ -280,7 +423,7 @@ fn taking_the_current_song_out_plays_the_one_after_it() {
     // The only one: a stop, whatever repeats.
     let mut queue = playing("a", 0);
     queue.repeat("all").unwrap();
-    assert_eq!((queue.remove(0), queue.told(Then::Stop)), (Ok(Then::Stop), json!({"songs": [], "at": null, "repeat": "all", "then": "stop"})));
+    assert_eq!((queue.remove(0), queue.told(Then::Stop)), (Ok(Then::Stop), json!({"songs": [], "at": null, "repeat": "all", "shuffle": false, "then": "stop"})));
     // The first one: the second takes its place and plays.
     let mut queue = playing("abc", 0);
     assert_eq!((queue.remove(0), line(&queue)), (Ok(Then::Play), "[b]c".to_string()));
@@ -291,7 +434,7 @@ fn clearing_empties_the_queue_and_stops_the_sound() {
     let mut queue = playing("abc", 1);
     queue.repeat("one").unwrap();
     assert_eq!(queue.clear(), Then::Stop);
-    assert_eq!(queue.told(Then::Stop), json!({"songs": [], "at": null, "repeat": "one", "then": "stop"}), "how it repeats is kept");
+    assert_eq!(queue.told(Then::Stop), json!({"songs": [], "at": null, "repeat": "one", "shuffle": false, "then": "stop"}), "how it repeats is kept");
     assert_eq!(Queue::new().clear(), Then::Stop);
 }
 
