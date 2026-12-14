@@ -173,6 +173,11 @@ the normal way from then on.
   first, whatever its year, when the name says which edition it is (text in brackets or a disambiguation), because
   beets gives a deluxe edition the original's year. A bare name ("Weezer") says nothing, so there the year decides
   as before. Don't put the year back above a full name.
+- slskd rescans what it shares once a day (slskdscan1, Joey's "Yes, daily rescan", Dec 13): `shares.cache.retention:
+  1440` at the end of `/mnt/Main/apps/slskd/data/slskd.yml`. Before it slskd never rescanned by itself and kept
+  offering the library of Nov 19; an album replaced since went out at its old sizes, and downloads of it timed out.
+  slskd rereads slskd.yml by itself (no restart) and checks hourly; it refuses less than 60 minutes. Folders starting
+  with a dot (`.doctor-trash`) are never shared. slskd.yml holds deepcrate's API key: never print it.
 - History (Joey, Dec 10: "Make it like Spotify's history", history1, app 0.6.46): `app/js/history.js`, `#history`.
   Every listen, newest first, under the day its session began; a session ends after half an hour of silence
   (`sessionsOf`). One search box reads names, dates and times (`readQuery`): each date or time it understood shows
