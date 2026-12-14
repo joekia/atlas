@@ -954,3 +954,5 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Known limits:** the volume starts at full each time the app is opened. The dB reading above the slider is not there yet.
 
+**Ran on the Mac, Dec 13.** Joey: "all good on 11". He did not say which device it played to, or how the slider's curve feels.
+

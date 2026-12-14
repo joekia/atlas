@@ -730,7 +730,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 6. **The queue and the player bar, with sound through the web view.** Written Dec 12. The queue's rules are tested on the NAS. Joey ran the first version: "Spamming buttons breaks and causes freezing". Changed since: quick presses load only the song landed on, plays are reported to Navidrome, and the bar's song, artist and album go to them. Not yet run again: `docs/MAC-APP.md`, step 6.
 7. **The plain look, tidied.** Written Dec 12, with the player bar centred, keyboard shortcuts and media keys. What Phase 1 showed is written into `docs/PLAN.md`. Not yet run on the Mac: `docs/MAC-APP.md`, step 7.
 
-### Phase 2, as planned (written Dec 12; steps 1 to 9 are built and have run on the Mac, steps 10 and 11 are built)
+### Phase 2, as planned (written Dec 12; steps 1 to 9 are built and have run on the Mac, steps 10 and 11 are built, 11 has run on the Mac, and 10 has but for its two Scarlett checks)
 
 The Rust engine plays the sound in the app, in place of the web view's own player. Joey read the steps and said "go ahead step 1" (Dec 12). He has not been asked about each of the others. Each step is small, is tested on the NAS, gets a commit of its own, and ends in something to run on the Mac.
 
@@ -944,7 +944,7 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
      - **The app and the page:** the command `engine_volume`. The bar's slider and the volume keys set the engine's volume and the web player's together.
      - **Checks:** 6 new tests. 27 breakages: 25 caught at once, one more after a test was added. The last is not caught: on the way up the gain may pass the one asked for by less than a step for one sample, and is put right at the next. Nothing hears that.
      - **Known limits:** the volume is not kept when the app is closed: it starts at full. Below full nothing is added to hide the rounding (no dither), which matters most for 16-bit devices at low volume. The dB reading above the slider that Joey asked for Dec 12 is not shown yet: the number is told (`db`), the look is Phase 3.
-   - **Written Dec 13. Not run on the Mac yet.** The steps are in `docs/MAC-APP.md`, "Phase 2, step 11".
+   - **Ran on the Mac, Dec 13.** Joey: "all good on 11".
 12. **The engine by default.** After Joey has heard it and said so. The switch starts on `ENGINE`. The web player stays for what the engine can't play. `docs/MAC-TEST.md` is run on the Scarlett before this step or at it, whichever comes first.
 13. **Release types on artist pages** (album, EP, single, and the rest). First a check of what Navidrome passes on for these files: that has not been looked at. Then an artist's page is grouped by them.
 
