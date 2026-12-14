@@ -63,6 +63,28 @@ shares:
 and the backup's sha256 is the one the package was made for (42ad15b4…). slskd logged "Options updated
 successfully" and stayed up.
 
+At its next hourly check (Dec 14, 00:05:02; its clock ticks at five past, counted from its start on Nov 26 at
+15:05) it logged "Beginning scheduled re-scan of shares (previous scan is older than 1440 minutes)". The scan took 25
+seconds: 448 directories and 4,752 files, up from 46 and 538. Its share backup was rewritten at 00:05:28. In it,
+Taro is 102,275,125 bytes, the interludes have their new names, and nothing from `.doctor-trash` is shared.
+slskd logged no "A share scan should be performed" warnings after the scan.
+
+## The History chart counts failed uploads
+
+slskd's History page (Joey's screenshot, Dec 13: up 298.7 GB, down 241.0 GB, ratio 1.24) adds up the file size of
+every upload attempt. In `transfers.db` on Dec 13:
+
+| Uploads | Size counted | Actually sent |
+|---|---|---|
+| All | 320.8 GB | 125.1 GB |
+| Timed out (1,995) | 136.1 GB | 0.3 GB |
+
+Downloads actually received: 217.8 GB, so the real ratio was about 0.57. The chart's hills on Dec 10 and 11 are the
+An Awesome Wave timeouts. The Dec 8–9 hill was real: An Awesome Wave was 59.4 GB, half of everything ever sent.
+Most of it went to one person, who finished 1,725 copies of the same files (394 different person-and-file pairs
+across 33 people). Before that, with about 40 albums shared, uploads were about 2.3 GB a day to about 9 people
+(Nov 20 – Dec 7).
+
 ## Not done
 
 - People who queued the old files still have the old sizes saved and will keep timing out until they search again.
