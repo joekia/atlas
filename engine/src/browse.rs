@@ -185,20 +185,43 @@ pub fn kind(types: &[String], compilation: bool) -> &'static str {
     }
 }
 
-/// An artist's albums by kind: `[{kind, name, at}]`, where `at` are places in the list of albums, in the
-/// order Navidrome gave them. A kind with no album is left out. Empty when Navidrome says of no album
-/// what kind it is: the page then shows them as one list.
+/// An artist's albums by kind: `[{kind, label, at, newest, oldest, name}]`. `at` are places in the list of
+/// albums, in the order Navidrome gave them. `newest` and `oldest` are the same places by year (see
+/// `by_year`), and `name` by the albums' names, whatever their capitals. A kind with no album is left out. When Navidrome says of no album what kind it is, they
+/// are one group with no kind and no label: the page then shows them as one list. No albums, no groups.
 fn groups(albums: &[Album]) -> Vec<Json> {
-    if albums.iter().all(|album| album.release_types.is_empty() && !album.compilation) {
+    let group = |kind: Option<&str>, label: &str, at: Vec<usize>| json!({"kind": kind, "label": label, "newest": by_year(albums, &at, true), "oldest": by_year(albums, &at, false), "name": by_name(albums, &at), "at": at});
+    if albums.is_empty() {
         return Vec::new();
+    }
+    if albums.iter().all(|album| album.release_types.is_empty() && !album.compilation) {
+        return vec![group(None, "", (0..albums.len()).collect())];
     }
     KINDS
         .iter()
         .filter_map(|(wanted, name)| {
             let at: Vec<usize> = albums.iter().enumerate().filter(|(_, album)| kind(&album.release_types, album.compilation) == *wanted).map(|(at, _)| at).collect();
-            (!at.is_empty()).then(|| json!({"kind": wanted, "name": name, "at": at}))
+            (!at.is_empty()).then(|| group(Some(wanted), name, at))
         })
         .collect()
+}
+
+/// These places in the list of albums, by the albums' names. Capitals count for nothing.
+fn by_name(albums: &[Album], at: &[usize]) -> Vec<usize> {
+    let mut sorted = at.to_vec();
+    sorted.sort_by_key(|&at| albums[at].name.to_lowercase());
+    sorted
+}
+
+/// These places in the list of albums, by year: the newest first, or the oldest first. Albums of one year
+/// stay in the order they were in. An album with no year comes last either way: nothing is known of it.
+fn by_year(albums: &[Album], at: &[usize], newest: bool) -> Vec<usize> {
+    let mut sorted = at.to_vec();
+    sorted.sort_by_key(|&at| match albums[at].year {
+        Some(year) => (0, if newest { -i64::from(year) } else { i64::from(year) }),
+        None => (1, 0),
+    });
+    sorted
 }
 
 /// The next `PAGE` albums of the library, leaving out the first `from`: `{albums: [album], next}`. `order` is

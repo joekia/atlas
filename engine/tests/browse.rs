@@ -129,7 +129,7 @@ fn an_artist_comes_with_the_albums_in_navidromes_order() {
         json!({"id": "ar-balu", "name": "Balu Brigada", "albums": [
             {"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1"},
             {"id": "al-ep", "name": "An EP With An Old Name", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": null, "songs": 4, "seconds": 0, "cover": null},
-        ], "groups": []})
+        ], "groups": [{"kind": null, "label": "", "at": [0, 1], "newest": [0, 1], "oldest": [0, 1], "name": [1, 0]}]})
     );
 }
 
@@ -157,30 +157,39 @@ fn an_artists_albums_are_set_out_by_kind_in_a_fixed_order() {
             r#""artist":{"id":"ar-1","name":"Someone","album":[
               {"id":"a-single","name":"A Single","releaseTypes":["single"]},
               {"id":"a-live","name":"Live at Home","releaseTypes":["album","live"]},
-              {"id":"a-album","name":"First","releaseTypes":[" Album "]},
+              {"id":"a-album","name":"First","releaseTypes":[" Album "],"year":2019},
               {"id":"a-none","name":"No Word"},
               {"id":"a-tape","name":"Tape","releaseTypes":["album","mixtape/street"]},
               {"id":"a-ep","name":"Four Songs","releaseTypes":["ep"]},
               {"id":"a-best","name":"Best Of","isCompilation":true},
-              {"id":"a-second","name":"Second","releaseTypes":["album"],"isCompilation":false},
-              {"id":"a-odd","name":"Odd","releaseTypes":["album", 7, ""]}]}"#,
+              {"id":"a-second","name":"Second","releaseTypes":["album"],"isCompilation":false,"year":2023},
+              {"id":"a-odd","name":"Odd","releaseTypes":["album", 7, ""]},
+              {"id":"a-twin","name":"Twin","releaseTypes":["album"],"year":2019},
+              {"id":"a-old","name":"Old","releaseTypes":["album"],"year":1999}]}"#,
         ),
         _ => Reply::refused(70, "not found"),
     });
     let told = browse::artist(&sign_in(&navidrome), "ar-1").unwrap();
-    assert_eq!(told["albums"].as_array().unwrap().len(), 9, "the list itself is as Navidrome gave it");
+    assert_eq!(told["albums"].as_array().unwrap().len(), 11, "the list itself is as Navidrome gave it");
+    let groups: Vec<(&str, &str, &Value)> = told["groups"].as_array().unwrap().iter().map(|group| (group["kind"].as_str().unwrap(), group["label"].as_str().unwrap(), &group["at"])).collect();
     assert_eq!(
-        told["groups"],
-        json!([
-            {"kind": "album", "name": "Albums", "at": [2, 7, 8]},
-            {"kind": "ep", "name": "EPs", "at": [5]},
-            {"kind": "single", "name": "Singles", "at": [0]},
-            {"kind": "mixtape", "name": "Mixtapes", "at": [4]},
-            {"kind": "live", "name": "Live", "at": [1]},
-            {"kind": "compilation", "name": "Compilations", "at": [6]},
-            {"kind": "other", "name": "Other releases", "at": [3]},
-        ])
+        groups,
+        [
+            ("album", "Albums", &json!([2, 7, 8, 9, 10])),
+            ("ep", "EPs", &json!([5])),
+            ("single", "Singles", &json!([0])),
+            ("mixtape", "Mixtapes", &json!([4])),
+            ("live", "Live", &json!([1])),
+            ("compilation", "Compilations", &json!([6])),
+            ("other", "Other releases", &json!([3])),
+        ]
     );
+    // By year, each kind by itself. Two of one year stay as they were, and one with no year is last
+    // both ways.
+    assert_eq!((&told["groups"][0]["newest"], &told["groups"][0]["oldest"]), (&json!([7, 2, 9, 10, 8]), &json!([10, 2, 9, 7, 8])));
+    assert_eq!((&told["groups"][1]["newest"], &told["groups"][1]["oldest"]), (&json!([5]), &json!([5])));
+    // By name: First, Odd, Old, Second, Twin.
+    assert_eq!(told["groups"][0]["name"], json!([2, 8, 10, 7, 9]));
     // The album's own JSON has not changed.
     assert_eq!(told["albums"][1].as_object().unwrap().len(), 8);
 
@@ -189,8 +198,9 @@ fn an_artists_albums_are_set_out_by_kind_in_a_fixed_order() {
         let navidrome = FakeNavidrome::start(move |_| Reply::ok(&format!(r#""artist":{{"id":"ar-1","name":"Someone","album":[{albums}]}}"#)));
         browse::artist(&sign_in(&navidrome), "ar-1").unwrap()["groups"].clone()
     };
-    assert_eq!(groups_of(r#"{"id":"a","name":"Best Of","isCompilation":true}"#), json!([{"kind": "compilation", "name": "Compilations", "at": [0]}]));
-    assert_eq!(groups_of(r#"{"id":"a","name":"A","releaseTypes":["", " "]},{"id":"b","name":"B","releaseTypes":[]}"#), json!([]));
+    assert_eq!(groups_of(r#"{"id":"a","name":"Best Of","isCompilation":true}"#), json!([{"kind": "compilation", "label": "Compilations", "at": [0], "newest": [0], "oldest": [0], "name": [0]}]));
+    assert_eq!(groups_of(r#"{"id":"a","name":"a side","releaseTypes":["", " "]},{"id":"b","name":"B Side","releaseTypes":[],"year":2001}"#), json!([{"kind": null, "label": "", "at": [0, 1], "newest": [1, 0], "oldest": [1, 0], "name": [0, 1]}]));
+    assert_eq!(groups_of(""), json!([]), "no albums, no groups");
 }
 
 #[test]

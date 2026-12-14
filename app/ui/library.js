@@ -154,6 +154,9 @@ function foundLabel(kind, count, more) {
 // How each kind of thing is asked for and drawn. Each hands back a title for the top line, what to put on
 // show, a sentence to say when there is nothing to show, and the marks that came with the answer. With
 // `have`, the marks of what is on show already, each hands back null when nothing has changed.
+// The order an artist's releases are in: "newest" or "oldest" by year, or "name".
+let artistOrder = "newest";
+
 const places = {
   async artists(place, have) {
     const got = await tauri.core.invoke("artists", { have: have ? have[0] : null });
@@ -185,18 +188,32 @@ const places = {
     const head = el("h2", "display-m", artist.name || "No name");
     const count = el("p", "ma-data", plural(artist.albums.length, "album", "albums"));
     const nodes = [head, count];
+    // The order of the releases under each label. It is kept from one artist to the next.
+    const order = place.order || artistOrder;
+    artistOrder = order;
+    if (artist.albums.length > 1) {
+      const orders = el("div", "line");
+      for (const [one, label] of [["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "A to Z"]]) {
+        // Another order takes this one's place. Back does not walk through orders.
+        const pick = press("ma-btn", () => go({ kind: "artist", id: place.id, order: one }, false));
+        pick.textContent = label;
+        pick.classList.toggle("is-on", one === order);
+        orders.append(pick);
+      }
+      nodes.push(orders);
+    }
     // The Rust side sorts the albums by kind of release (album, EP, single and the rest), from what the
-    // files say. With no word on any of them there are no groups, and the albums are one list.
-    const sets = artist.groups && artist.groups.length ? artist.groups : [{ name: "", at: artist.albums.map((album, at) => at) }];
-    for (const set of sets) {
+    // files say, and each kind by year both ways. With no word on any album they are one group with
+    // no name.
+    for (const set of artist.groups || []) {
       const grid = el("div", "grid");
-      for (const at of set.at) {
+      for (const at of set[order] || set.at) {
         if (artist.albums[at]) {
           grid.append(albumCard(artist.albums[at], false));
         }
       }
-      if (set.name) {
-        nodes.push(el("p", "ma-label", `${set.name} · ${set.at.length}`));
+      if (set.label) {
+        nodes.push(el("p", "ma-label", `${set.label} · ${set.at.length}`));
       }
       nodes.push(grid);
     }

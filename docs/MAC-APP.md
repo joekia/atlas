@@ -980,3 +980,9 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **4. Tell Claude** what you see. If an artist's page is one list with no labels at all, say so: that means Navidrome does not pass the types on the way the engine asks for them, which the NAS could not check.
 
+**Ran on the Mac, Dec 13.** Joey: "Heart doesn't flicker. Live versions are separate. Proper grouping, I want be to able to sort by year." He also asked when the large UI overhaul comes, a mix of Atlas and the new system: it is Phase 3's design pass, prototype first.
+
+**Sorting, added Dec 13:** an artist's page has three keys under the count: `[ NEWEST FIRST ]`, `[ OLDEST FIRST ]`, `[ A TO Z ]`. Each kind of release is sorted by itself. A release with no year is last. It starts on newest first, and the choice holds from artist to artist until the app is closed.
+
+**To look at:** open an artist, press each of the three keys, and see that the years run the right way under each label.
+
