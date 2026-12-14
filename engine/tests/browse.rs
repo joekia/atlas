@@ -129,8 +129,68 @@ fn an_artist_comes_with_the_albums_in_navidromes_order() {
         json!({"id": "ar-balu", "name": "Balu Brigada", "albums": [
             {"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1"},
             {"id": "al-ep", "name": "An EP With An Old Name", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": null, "songs": 4, "seconds": 0, "cover": null},
-        ]})
+        ], "groups": []})
     );
+}
+
+// ---- An artist's albums by kind of release
+
+#[test]
+fn an_album_is_shown_under_the_kind_its_files_say_it_is() {
+    let kind = |types: &[&str], compilation: bool| browse::kind(&types.iter().map(|kind| kind.to_string()).collect::<Vec<_>>(), compilation);
+    assert_eq!((kind(&["album"], false), kind(&["ep"], false), kind(&["single"], false)), ("album", "ep", "single"));
+    // What stands beside the main type wins, whichever comes first in the list.
+    assert_eq!((kind(&["album", "live"], false), kind(&["live", "ep"], false)), ("live", "live"));
+    assert_eq!((kind(&["album", "compilation"], false), kind(&["album", "soundtrack"], false), kind(&["album", "remix"], false)), ("compilation", "soundtrack", "remix"));
+    assert_eq!((kind(&["album", "mixtape/street"], false), kind(&["mixtape"], false), kind(&["album", "dj-mix"], false), kind(&["ep", "demo"], false)), ("mixtape", "mixtape", "dj-mix", "demo"));
+    assert_eq!(kind(&["album", "live", "mixtape/street"], false), "mixtape");
+    assert_eq!(kind(&["album", "compilation", "live"], false), "live");
+    // Navidrome's own mark counts only when the files say nothing else.
+    assert_eq!((kind(&[], true), kind(&["album"], true), kind(&["broadcast"], true)), ("compilation", "album", "compilation"));
+    assert_eq!((kind(&[], false), kind(&["audiobook"], false), kind(&["Album"], false)), ("other", "other", "other"));
+}
+
+#[test]
+fn an_artists_albums_are_set_out_by_kind_in_a_fixed_order() {
+    let navidrome = FakeNavidrome::start(|call| match call.path.as_str() {
+        "/rest/getArtist" => Reply::ok(
+            r#""artist":{"id":"ar-1","name":"Someone","album":[
+              {"id":"a-single","name":"A Single","releaseTypes":["single"]},
+              {"id":"a-live","name":"Live at Home","releaseTypes":["album","live"]},
+              {"id":"a-album","name":"First","releaseTypes":[" Album "]},
+              {"id":"a-none","name":"No Word"},
+              {"id":"a-tape","name":"Tape","releaseTypes":["album","mixtape/street"]},
+              {"id":"a-ep","name":"Four Songs","releaseTypes":["ep"]},
+              {"id":"a-best","name":"Best Of","isCompilation":true},
+              {"id":"a-second","name":"Second","releaseTypes":["album"],"isCompilation":false},
+              {"id":"a-odd","name":"Odd","releaseTypes":["album", 7, ""]}]}"#,
+        ),
+        _ => Reply::refused(70, "not found"),
+    });
+    let told = browse::artist(&sign_in(&navidrome), "ar-1").unwrap();
+    assert_eq!(told["albums"].as_array().unwrap().len(), 9, "the list itself is as Navidrome gave it");
+    assert_eq!(
+        told["groups"],
+        json!([
+            {"kind": "album", "name": "Albums", "at": [2, 7, 8]},
+            {"kind": "ep", "name": "EPs", "at": [5]},
+            {"kind": "single", "name": "Singles", "at": [0]},
+            {"kind": "mixtape", "name": "Mixtapes", "at": [4]},
+            {"kind": "live", "name": "Live", "at": [1]},
+            {"kind": "compilation", "name": "Compilations", "at": [6]},
+            {"kind": "other", "name": "Other releases", "at": [3]},
+        ])
+    );
+    // The album's own JSON has not changed.
+    assert_eq!(told["albums"][1].as_object().unwrap().len(), 8);
+
+    // Navidrome's mark alone is a word on the album. An empty type is none.
+    let groups_of = |albums: &'static str| {
+        let navidrome = FakeNavidrome::start(move |_| Reply::ok(&format!(r#""artist":{{"id":"ar-1","name":"Someone","album":[{albums}]}}"#)));
+        browse::artist(&sign_in(&navidrome), "ar-1").unwrap()["groups"].clone()
+    };
+    assert_eq!(groups_of(r#"{"id":"a","name":"Best Of","isCompilation":true}"#), json!([{"kind": "compilation", "name": "Compilations", "at": [0]}]));
+    assert_eq!(groups_of(r#"{"id":"a","name":"A","releaseTypes":["", " "]},{"id":"b","name":"B","releaseTypes":[]}"#), json!([]));
 }
 
 #[test]

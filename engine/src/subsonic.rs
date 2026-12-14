@@ -134,6 +134,12 @@ pub struct Album {
     /// How long the whole album plays, in whole seconds.
     pub duration: Option<u64>,
     pub cover_art: Option<String>,
+    /// What kind of release the files say it is, as MusicBrainz names them, in small letters: "album",
+    /// "ep", "single", and with them "live", "compilation", "soundtrack" and the like. Empty when
+    /// Navidrome says nothing of it.
+    pub release_types: Vec<String>,
+    /// True when Navidrome marks it as a compilation.
+    pub compilation: bool,
 }
 
 /// What a search found, each kind in the order Navidrome gives it.
@@ -732,6 +738,8 @@ fn an_album(album: &Value) -> Option<Album> {
         song_count: album.get("songCount").and_then(Value::as_u64),
         duration: album.get("duration").and_then(Value::as_u64),
         cover_art: text(album, "coverArt"),
+        release_types: list(album, "releaseTypes").iter().filter_map(Value::as_str).map(|kind| kind.trim().to_lowercase()).filter(|kind| !kind.is_empty()).collect(),
+        compilation: album.get("isCompilation").and_then(Value::as_bool).unwrap_or(false),
     })
 }
 

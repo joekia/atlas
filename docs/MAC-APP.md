@@ -964,3 +964,19 @@ Joey: "ive heard the engine on scarlett, do Step 13 and Step 12."
 
 **To look at:** run the app, press a song, and see the cyan `BIT-PERFECT` readout on the bar without having opened `SOUND OUT`.
 
+## Phase 2, step 13: release types on an artist's page (Dec 13)
+
+**What is new:** an artist's page is set out by kind of release, each under its own label with a count: `ALBUMS`, `EPS`, `SINGLES`, `MIXTAPES`, `LIVE`, `COMPILATIONS`, `SOUNDTRACKS`, `REMIXES`, `DJ MIXES`, `DEMOS`, `OTHER RELEASES`. A kind the artist has nothing of is left out. A live album is under `LIVE`, not among the albums.
+
+**1. Get the code and run the app.**
+
+```
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. Open an artist who has albums, EPs and singles.** Are they under separate labels, and is each release under the right one?
+
+**3. Open an artist with a live album, a mixtape or a compilation,** if you have one in mind.
+
+**4. Tell Claude** what you see. If an artist's page is one list with no labels at all, say so: that means Navidrome does not pass the types on the way the engine asks for them, which the NAS could not check.
+

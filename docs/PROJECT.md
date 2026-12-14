@@ -948,6 +948,14 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
 12. **The engine by default.** After Joey has heard it and said so. The switch starts on `ENGINE`. The web player stays for what the engine can't play. `docs/MAC-TEST.md` is run on the Scarlett before this step or at it, whichever comes first.
     - **Done Dec 13.** Joey: "ive heard the engine on scarlett, do Step 13 and Step 12." The page starts with the engine playing, each time the app is opened. The key in `SOUND OUT` now reads `Play through the web view`. Nothing in Rust changed. **Not said by Joey:** whether `docs/MAC-TEST.md`, the command-line test, was run.
 13. **Release types on artist pages** (album, EP, single, and the rest). First a check of what Navidrome passes on for these files: that has not been looked at. Then an artist's page is grouped by them.
+    - **Looked at, Dec 13, from the NAS, reading only:**
+      - **The files have the tags.** Of 400 first songs of albums, every one has `RELEASETYPE` (and `MUSICBRAINZ_ALBUMTYPE`): 293 album, 38 single, 30 EP, and beside the main type soundtrack, compilation, live, remix and mixtape/street.
+      - **Navidrome is 0.65.0 and speaks OpenSubsonic** (its unsigned answer to `ping` says so). OpenSubsonic gives each album a list, `releaseTypes`, and a mark, `isCompilation`.
+      - **Not looked at:** what the real Navidrome answers for a real artist. The NAS has no sign-in for it, and its folder is closed to this user. The first run on the Mac shows it.
+    - **Built Dec 13.** `subsonic::Album` reads `releaseTypes` and `isCompilation`. `browse::kind` says which kind an album is shown under, and `browse::artist` tells the page the groups: Albums, EPs, Singles, Mixtapes, Live, Compilations, Soundtracks, Remixes, DJ mixes, Demos, Other releases, in that order, those with nothing left out. A type beside the main one wins: a live album is under Live. With no word on any album there are no groups and the page shows one list, as before. The page (`app/ui/library.js`) draws a label and a grid for each group.
+    - **Checks:** 2 new tests. 18 breakages: 16 caught at once, 2 after the test was widened.
+    - **Known limits:** in a group the albums are in the order Navidrome gives them. An album the artist only appears on is wherever its own type puts it.
+    - **Written Dec 13. Not run on the Mac yet.** The steps are in `docs/MAC-APP.md`, "Phase 2, step 13".
 
 **Not in these steps:**
 
@@ -1279,7 +1287,7 @@ Each of these was seen happen, on a library file or on a file made to show it, b
 
 ### How the engine code was checked
 
-- **514 tests**, run on the NAS in the container. 233 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
+- **516 tests**, run on the NAS in the container. 233 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
 - **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails.
   - 30 for covers that move (Dec 12, `still.rs` and the client's cover call). 27 were caught at once. 2 got a test each and were caught then. The last changes nothing: it moves a limit by one byte, and the place it guards is always an even number of bytes in.
   - 161 before the sixth review: 100 in the decoding and `verify` code, 61 in the playing code and the new commands. 11 were not caught at first, and each got a new test. 158 were caught then. Of the other 3, 2 are in a backup guard that no test file can reach (below). The last one switches the Navidrome client off by default in `Cargo.toml`: no test can see that from inside, and `ping` would show it at once.

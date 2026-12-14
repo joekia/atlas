@@ -145,7 +145,60 @@ pub fn artists(server: &Server) -> Result<Json, String> {
 /// One artist and the artist's albums: `{id, name, albums: [album]}`.
 pub fn artist(server: &Server, id: &str) -> Result<Json, String> {
     let (artist, albums) = server.artist(id).map_err(in_words)?;
-    Ok(json!({"id": artist.id, "name": artist.name, "albums": albums.iter().map(an_album).collect::<Vec<_>>()}))
+    Ok(json!({"id": artist.id, "name": artist.name, "albums": albums.iter().map(an_album).collect::<Vec<_>>(), "groups": groups(&albums)}))
+}
+
+/// The kinds of release an artist's page is set out in, in the order they are shown, each with its
+/// heading.
+const KINDS: [(&str, &str); 11] = [
+    ("album", "Albums"),
+    ("ep", "EPs"),
+    ("single", "Singles"),
+    ("mixtape", "Mixtapes"),
+    ("live", "Live"),
+    ("compilation", "Compilations"),
+    ("soundtrack", "Soundtracks"),
+    ("remix", "Remixes"),
+    ("dj-mix", "DJ mixes"),
+    ("demo", "Demos"),
+    ("other", "Other releases"),
+];
+
+/// Which kind an album is shown under, from what its files say it is (MusicBrainz's release types, as
+/// Navidrome passes them on) and whether Navidrome marks it as a compilation.
+///
+/// MusicBrainz gives a release one main type (album, EP, single) and any number of others beside it
+/// (live, compilation, soundtrack, remix, mixtape/street, DJ-mix, demo). One of the others wins: a live
+/// album is shown under Live, not among the studio albums. A type not named here, or none, is "other".
+pub fn kind(types: &[String], compilation: bool) -> &'static str {
+    let has = |wanted: &str| types.iter().any(|kind| kind == wanted);
+    if has("mixtape/street") || has("mixtape") {
+        "mixtape"
+    } else if let Some(beside) = ["live", "compilation", "soundtrack", "remix", "dj-mix", "demo"].into_iter().find(|kind| has(kind)) {
+        beside
+    } else if let Some(main) = ["album", "ep", "single"].into_iter().find(|kind| has(kind)) {
+        main
+    } else if compilation {
+        "compilation"
+    } else {
+        "other"
+    }
+}
+
+/// An artist's albums by kind: `[{kind, name, at}]`, where `at` are places in the list of albums, in the
+/// order Navidrome gave them. A kind with no album is left out. Empty when Navidrome says of no album
+/// what kind it is: the page then shows them as one list.
+fn groups(albums: &[Album]) -> Vec<Json> {
+    if albums.iter().all(|album| album.release_types.is_empty() && !album.compilation) {
+        return Vec::new();
+    }
+    KINDS
+        .iter()
+        .filter_map(|(wanted, name)| {
+            let at: Vec<usize> = albums.iter().enumerate().filter(|(_, album)| kind(&album.release_types, album.compilation) == *wanted).map(|(at, _)| at).collect();
+            (!at.is_empty()).then(|| json!({"kind": wanted, "name": name, "at": at}))
+        })
+        .collect()
 }
 
 /// The next `PAGE` albums of the library, leaving out the first `from`: `{albums: [album], next}`. `order` is

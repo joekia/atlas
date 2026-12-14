@@ -182,13 +182,25 @@ const places = {
       return null;
     }
     const artist = got.page;
-    const grid = el("div", "grid");
-    for (const album of artist.albums) {
-      grid.append(albumCard(album, false));
-    }
     const head = el("h2", "display-m", artist.name || "No name");
     const count = el("p", "ma-data", plural(artist.albums.length, "album", "albums"));
-    return { title: "Artist", nodes: [head, count, grid], empty: artist.albums.length ? "" : "Navidrome lists no albums for this artist.", marks: [got.mark] };
+    const nodes = [head, count];
+    // The Rust side sorts the albums by kind of release (album, EP, single and the rest), from what the
+    // files say. With no word on any of them there are no groups, and the albums are one list.
+    const sets = artist.groups && artist.groups.length ? artist.groups : [{ name: "", at: artist.albums.map((album, at) => at) }];
+    for (const set of sets) {
+      const grid = el("div", "grid");
+      for (const at of set.at) {
+        if (artist.albums[at]) {
+          grid.append(albumCard(artist.albums[at], false));
+        }
+      }
+      if (set.name) {
+        nodes.push(el("p", "ma-label", `${set.name} · ${set.at.length}`));
+      }
+      nodes.push(grid);
+    }
+    return { title: "Artist", nodes, empty: artist.albums.length ? "" : "Navidrome lists no albums for this artist.", marks: [got.mark] };
   },
 
   async albums(place, have) {
