@@ -178,6 +178,11 @@ the normal way from then on.
   offering the library of Nov 19; an album replaced since went out at its old sizes, and downloads of it timed out.
   slskd rereads slskd.yml by itself (no restart) and checks hourly; it refuses less than 60 minutes. Folders starting
   with a dot (`.doctor-trash`) are never shared. slskd.yml holds deepcrate's API key: never print it.
+- The Inbox takes MusicBrainz and Spotify (spotlink1, Joey's "Add Spotify links", Dec 14): a release in the search box
+  or as the match is a MusicBrainz release or a Spotify album (`release_id` in `atlas_beets.py`, `SPOTIFY_ALBUM` and
+  `CHOICE` in `doctor_inbox.py`). Spotify's IDs are case-sensitive: never lowercase one. beets puts any source's ID
+  in `mb_albumid`, so an album from Spotify carries a 22-letter Spotify ID there (`data_source: Spotify`); code that
+  sends `mb_albumid` to MusicBrainz or the Cover Art Archive should check its shape first. `tests/beets/inbox_spotify.sh`.
 - History (Joey, Dec 10: "Make it like Spotify's history", history1, app 0.6.46): `app/js/history.js`, `#history`.
   Every listen, newest first, under the day its session began; a session ends after half an hour of silence
   (`sessionsOf`). One search box reads names, dates and times (`readQuery`): each date or time it understood shows

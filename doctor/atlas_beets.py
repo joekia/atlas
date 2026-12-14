@@ -3,11 +3,12 @@
 beets-flask. Library Doctor runs it inside its container (BEETSDIR=/config/beets), one command per process, so a plugin
 or a MusicBrainz hiccup can never take Doctor down:
 
-  atlas_beets.py lookup DIR [--id MBID_OR_URL] [--artist A] [--album T] [--limit 6]
+  atlas_beets.py lookup DIR [--id ID_OR_LINK] [--artist A] [--album T] [--limit 6]
       Every album beets finds in DIR, each with its candidate matches: percent, release details, track-by-track
       comparison (which file went to which track, missing tracks, files left over). Which albums are already in the
-      library is Doctor's to say (doctor_inbox.have_already), asked each time the Inbox is read.
-  atlas_beets.py import DIR [--choice N=MBID|N=asis|N=skip ...] [--dup keep|remove|skip] [--set FIELD=VALUE ...]
+      library is Doctor's to say (doctor_inbox.have_already), asked each time the Inbox is read. --id takes a
+      MusicBrainz release or a Spotify album, as an id or a link.
+  atlas_beets.py import DIR [--choice N=ID|N=asis|N=skip ...] [--dup keep|remove|skip] [--set FIELD=VALUE ...]
                         [--same-titles]
       Imports DIR the way beets would, but with the choices made in Atlas instead of at a prompt. Albums without a
       --choice get beets' best match when beets would apply it on its own (strong recommendation), otherwise skip.
@@ -62,7 +63,11 @@ os.environ.setdefault("NUMBA_CACHE_DIR", "/tmp/numba-cache")
 RETRY_DAYS = 30
 
 MBID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
-DUP = {"keep": "KEEP", "remove": "REMOVE", "skip": "SKIP"}
+# A Spotify album (spotlink1): its 22-letter ID, its open.spotify.com/album/ link (a country part such as intl-de/ and
+# the ?si= on the end are fine) or a spotify:album: URI. beets' Spotify plugin looks it up. Spotify's IDs are
+# case-sensitive, so unlike a MusicBrainz ID it is never lowercased. doctor_inbox.SPOTIFY_ALBUM is the same pattern.
+SPOTIFY = re.compile(r"(?:^|open\.spotify\.com/(?:intl-[A-Za-z-]+/)?album/|spotify:album:)([0-9A-Za-z]{22})(?![0-9A-Za-z])")
+DUP ={"keep": "KEEP", "remove": "REMOVE", "skip": "SKIP"}
 SET_FIELDS = {"album", "albumartist", "artist", "year", "original_year", "genre", "label", "catalognum", "comments",
               "albumtype", "albumdisambig", "country", "media", "composer", "grouping"}
 
@@ -81,6 +86,23 @@ def text(v):
     if isinstance(v, bytes):
         return v.decode("utf-8", "replace")
     return v
+
+
+def release_id(s):
+    """The release a pasted link or id names: a MusicBrainz release ID (lowercased) or a Spotify album ID (as it is).
+    None for anything else."""
+    s = (s or "").strip()
+    m = SPOTIFY.search(s)
+    if m:
+        return m.group(1)
+    m = MBID.search(s)
+    return m.group(0).lower() if m else None
+
+
+def same_release(a, b):
+    """MusicBrainz IDs compare in any case, Spotify's only exactly."""
+    a, b = a or "", b or ""
+    return a == b or bool(MBID.fullmatch(b)) and a.lower() == b.lower()
 
 
 PLUGINS = {}
@@ -321,14 +343,15 @@ def make_session_class():
                 return importer.Action.ASIS
             if want:
                 for m in task.candidates:
-                    if (getattr(m.info, "album_id", "") or "").lower() == want.lower():
+                    if same_release(getattr(m.info, "album_id", ""), want):
                         return self.checked(task, m)
                 # The chosen release wasn't among the candidates found from the tags: look it up by id.
                 task.lookup_candidates([want])
                 for m in task.candidates:
-                    if (getattr(m.info, "album_id", "") or "").lower() == want.lower():
+                    if same_release(getattr(m.info, "album_id", ""), want):
                         return self.checked(task, m)
-                task._atlas_error = f"MusicBrainz didn't return release {want}"
+                task._atlas_error = (f"MusicBrainz didn't return release {want}" if MBID.fullmatch(want)
+                                     else f"Spotify didn't return album {want}")
                 return importer.Action.SKIP
             if self.auto_best and task.candidates and task.rec == autotag.Recommendation.strong:
                 return task.candidates[0]
@@ -380,10 +403,10 @@ def cmd_lookup(a):
     session.set_config(config["import"])
     ids = []
     if a.id:
-        m = MBID.search(a.id)
-        if not m:
-            fail("That doesn't look like a MusicBrainz release link or id.")
-        ids = [m.group(0).lower()]
+        rid = release_id(a.id)
+        if not rid:
+            fail("That doesn't look like a MusicBrainz release or a Spotify album (link or id).")
+        ids = [rid]
     albums = []
     for task in read_tasks(session):
         items = list(task.items)
@@ -452,12 +475,11 @@ def cmd_import(a):
     for c in a.choice or []:
         n, _, v = c.partition("=")
         if not n.isdigit() or not v:
-            fail(f"--choice needs N=MBID, N=asis or N=skip, got {c!r}")
+            fail(f"--choice needs N=ID, N=asis or N=skip, got {c!r}")
         if v not in ("asis", "skip"):
-            m = MBID.search(v)
-            if not m:
-                fail(f"{v!r} isn't a MusicBrainz release id.")
-            v = m.group(0).lower()
+            v = release_id(v)
+            if not v:
+                fail(f"{c.partition('=')[2]!r} isn't a MusicBrainz release id or a Spotify album id.")
         choices[int(n)] = v
     sets = parse_set(a.set)
     config["import"]["resume"] = False

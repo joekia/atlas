@@ -23,6 +23,14 @@
     ? `<a class="pill pill--warn pill--link" href="#album-a${d.id}" title="Open ${esc(d.album)} in your library">In your library <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>`
     : `<span class="pill pill--warn" title="In ${esc(libPath(d))}. Atlas lists it a few minutes after an import.">In your library</span>`);
   const qual = (q) => (q ? [q.format, q.bitdepth && q.samplerate ? `${q.bitdepth}/${(q.samplerate / 1000).toFixed(q.samplerate % 1000 ? 1 : 0)}` : q.bitrate ? Math.round(q.bitrate / 1000) + ' kbps' : ''].filter(Boolean).join(' ') : '');
+  // Where a match comes from: MusicBrainz, or Spotify through beets' Spotify plugin (spotlink1). Each gets a link to
+  // its own page; a Spotify match gives the album Spotify's ID instead of a MusicBrainz one, and says so.
+  const MBID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  const SPOTIFY_LINK = /spotify\.(com|link)\/|^spotify:/i;
+  const fromSpotify = (inf) => !!inf && inf.source === 'Spotify';
+  const srcLink = (inf) => (fromSpotify(inf)
+    ? `<a class="ibx__mb" href="https://open.spotify.com/album/${encodeURIComponent(inf.id)}" target="_blank" rel="noopener" aria-label="Open this album on Spotify">Spotify ↗</a>`
+    : !inf.source || inf.source === 'MusicBrainz' ? `<a class="ibx__mb" href="https://musicbrainz.org/release/${esc(inf.id)}" target="_blank" rel="noopener" aria-label="Open this release on MusicBrainz">MB ↗</a>` : '');
   const pctTone = (p) => (p >= 90 ? 'ok' : p >= 70 ? 'warn' : 'bad');
   const STATE = {
     ready: ['Ready', 'ok', 'A strong match with every track there'],
@@ -86,7 +94,7 @@
       <div class="drow__t"><b><a href="#inbox-${it.key}">${title}</a></b>
         <span>${b && !b.none && b.year ? b.year + ' · ' : ''}${it.files} file${it.files === 1 ? '' : 's'} · ${human(it.size)}${it.quality ? ' · ' + esc(qual(it.quality)) : ''}</span>
         <span class="ibx__folder" title="Folder in the Inbox (/music/review)">${esc(it.name)}</span>
-        <div class="drow__pills">${b && !b.none ? pctBadge(b.pct) : ''}<span class="pill pill--${tone}">${it.looking ? '<span class="ibx__spin" aria-hidden="true"></span>' : ''}${label}</span>${why ? `<span class="pill">${why}</span>` : ''}${it.albums > 1 ? `<span class="pill">${it.albums} albums in this folder</span>` : ''}</div>
+        <div class="drow__pills">${b && !b.none ? pctBadge(b.pct) : ''}${b && !b.none && b.source === 'Spotify' ? '<span class="pill" title="The best match is from Spotify">Spotify</span>' : ''}<span class="pill pill--${tone}">${it.looking ? '<span class="ibx__spin" aria-hidden="true"></span>' : ''}${label}</span>${why ? `<span class="pill">${why}</span>` : ''}${it.albums > 1 ? `<span class="pill">${it.albums} albums in this folder</span>` : ''}</div>
         ${jobLine(it.job)}</div>
       <div class="drow__acts">${busy ? '' : it.state === 'ready' ? `<button class="btn btn--sm" type="button" data-act="import-best" data-key="${it.key}">${ICON.in} Import</button>` : `<a class="btn btn--sm" href="#inbox-${it.key}">Review</a>`}
         ${busy ? '' : `<button class="btn btn--bad btn--sm" type="button" data-act="trash" data-key="${it.key}" aria-label="Trash ${esc(it.name)}">${ICON.trash}</button>`}</div></article>`;
@@ -121,8 +129,8 @@
     const facts = [inf.year, inf.label, inf.country, inf.media, inf.albumdisambig].filter(Boolean).map(esc).join(' · ');
     return `<label class="ibx__cand" data-on="${on}"><input type="radio" name="cand${a.n}" value="${esc(inf.id)}" data-pick="${a.n}" ${on ? 'checked' : ''}>
       ${pctBadge(c.pct)}<span class="ibx__cand__t"><b>${esc(inf.artist || '')} — ${esc(inf.album || '')}</b><span>${facts || 'No release details'}</span>
-      <span class="ibx__cand__pills">${i === 0 ? '<span class="pill pill--accent">beets’ pick</span>' : ''}<span class="pill">${inf.tracks} tracks / ${inf.files} files</span>${c.missing ? `<span class="pill pill--warn">${c.missing} missing</span>` : ''}${c.extra?.length ? `<span class="pill pill--warn">${c.extra.length} extra</span>` : ''}${c.dups?.length ? haveLink(c.dups[0]) : ''}${(c.penalties || []).filter((p) => !/tracks/.test(p)).slice(0, 3).map((p) => `<span class="pill">${esc(p)} differs</span>`).join('')}</span></span>
-      <a class="ibx__mb" href="https://musicbrainz.org/release/${esc(inf.id)}" target="_blank" rel="noopener" aria-label="Open this release on MusicBrainz">MB ↗</a></label>`;
+      <span class="ibx__cand__pills">${i === 0 ? '<span class="pill pill--accent">beets’ pick</span>' : ''}${fromSpotify(inf) ? '<span class="pill">Spotify</span>' : ''}<span class="pill">${inf.tracks} tracks / ${inf.files} files</span>${c.missing ? `<span class="pill pill--warn">${c.missing} missing</span>` : ''}${c.extra?.length ? `<span class="pill pill--warn">${c.extra.length} extra</span>` : ''}${c.dups?.length ? haveLink(c.dups[0]) : ''}${(c.penalties || []).filter((p) => !/tracks/.test(p)).slice(0, 3).map((p) => `<span class="pill">${esc(p)} differs</span>`).join('')}</span></span>
+      ${srcLink(inf)}</label>`;
   }
 
   function trackTable(c) {
@@ -192,6 +200,7 @@
         <div class="ibx__cands">${a.candidates.map((x, i) => candidateCard(a, x, i, chosen)).join('')}
           <label class="ibx__cand ibx__cand--asis" data-on="${chosen === 'asis'}"><input type="radio" name="cand${a.n}" value="asis" data-pick="${a.n}" ${chosen === 'asis' ? 'checked' : ''}>
             <span class="ibx__pct" data-tone="none">—</span><span class="ibx__cand__t"><b>As it is</b><span>Keep the files’ own tags: ${esc(a.tags?.artist || '?')} — ${esc(a.tags?.album || '?')}</span></span></label></div>
+        ${fromSpotify(inf) ? `<p class="small muted">This match is from Spotify, so the album gets Spotify’s ID instead of a MusicBrainz one. Doctor can’t name its missing songs, and the Cover Art Archive and MusicBrainz’s English names won’t find it. beets still looks for a cover in the folder and on iTunes.</p>` : ''}
         ${searchBlock(key, I)}</section>
       <section class="ibx__sec"><h3>${c ? 'Track by track' : 'The files'}</h3>${c ? trackTable(c) : asisTable(a)}</section>
       ${dupBlock(key, a, dups)}
@@ -200,8 +209,8 @@
       ${filesBlock(I)}`;
   }
 
-  const searchBlock = (key, I) => `<form class="ibx__search" data-search="${key}"><span class="small muted">Not right? Paste a MusicBrainz release link, or search:</span>
-    <div class="ibx__searchrow"><input name="q" placeholder="https://musicbrainz.org/release/…  or  Artist - Album" value="${esc(I.searched?.id || (I.searched?.artist ? I.searched.artist + ' - ' + (I.searched.album || '') : ''))}" aria-label="MusicBrainz link or artist and album">
+  const searchBlock = (key, I) => `<form class="ibx__search" data-search="${key}"><span class="small muted">Not right? Paste a MusicBrainz release or Spotify album link, or search:</span>
+    <div class="ibx__searchrow"><input name="q" placeholder="MusicBrainz or Spotify link,  or  Artist - Album" value="${esc(I.searched?.id || (I.searched?.artist ? I.searched.artist + ' - ' + (I.searched.album || '') : ''))}" aria-label="MusicBrainz or Spotify link, or artist and album">
     <button class="btn btn--soft btn--sm" type="submit">${ICON.search} Look up</button></div></form>`;
 
   function actsBlock(key, I, a) {
@@ -294,7 +303,7 @@
         e.preventDefault();
         const q = f.q.value.trim();
         const fields = { key: f.dataset.search };
-        if (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(q)) fields.id = q;
+        if (MBID.test(q) || SPOTIFY_LINK.test(q)) fields.id = q;   // Doctor says if a Spotify link isn't an album's
         else if (q) { const m = q.split(/\s+[-–—]\s+/); if (m.length > 1) { fields.artist = m[0]; fields.album = m.slice(1).join(' - '); } else fields.album = q; }
         Object.keys(st.pick).forEach((k) => { if (k.startsWith(key + ':')) delete st.pick[k]; });
         after(act('inbox_lookup', fields), 'Looking it up…');

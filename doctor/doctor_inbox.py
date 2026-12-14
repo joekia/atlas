@@ -2,7 +2,7 @@
 
 The Inbox is the beets Review inbox, handled from Atlas instead of beets-flask. Every folder in it is looked up with
 beets in the background (atlas_beets.py, one process per lookup, same beets, config, plugins and library as beets-flask),
-and Atlas can import it with any candidate, a MusicBrainz link or as it is, choose what happens when you already have
+and Atlas can import it with any candidate, a MusicBrainz or Spotify link or as it is, choose what happens when you already have
 the album, set a few album fields, trash it, or undo an import.
 
 The trash keeps everything for DOCTOR_TRASH_DAYS (14) days, then a sweep deletes it:
@@ -34,7 +34,7 @@ import threading
 import time
 import traceback
 
-INBOX_VERSION = "2.9.0"
+INBOX_VERSION = "2.10.0"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -194,7 +194,8 @@ def best_of(rec):
                     "year": i.get("year"), "tracks": i.get("tracks"), "files": i.get("files"), "missing": c.get("missing", 0),
                     "extra": len(c.get("extra") or []), "rg": i.get("releasegroup_id"), "dups": len(c.get("dups") or []),
                     "rec": a.get("rec"), "penalties": c.get("penalties") or [], "media": i.get("media"),
-                    "label": i.get("label"), "country": i.get("country"), "alts": len(a.get("candidates") or []) - 1})
+                    "label": i.get("label"), "country": i.get("country"), "alts": len(a.get("candidates") or []) - 1,
+                    "source": i.get("source")})
     return out
 
 
@@ -991,7 +992,11 @@ def start():
 # ---------------------------------------------------------------- actions (POST /api/action)
 
 DUPS = {"keep", "replace", "merge", "skip"}
-CHOICE = re.compile(r"^\d{1,3}=(asis|skip|[0-9a-fA-F-]{36})$")
+# A match is a MusicBrainz release (36 characters) or a Spotify album (22 letters and digits, case-sensitive).
+CHOICE = re.compile(r"^\d{1,3}=(asis|skip|[0-9a-fA-F-]{36}|[0-9A-Za-z]{22})$")
+MBID_IN = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+# Same pattern as atlas_beets.SPOTIFY: a bare ID, an open.spotify.com/album/ link, or a spotify:album: URI.
+SPOTIFY_ALBUM = re.compile(r"(?:^|open\.spotify\.com/(?:intl-[A-Za-z-]+/)?album/|spotify:album:)([0-9A-Za-z]{22})(?![0-9A-Za-z])")
 SET_OK = re.compile(r"^(album|albumartist|artist|year|original_year|genre|label|catalognum|comments|albumtype|albumdisambig|country|media|composer|grouping)=.{0,300}$")
 
 
@@ -1003,8 +1008,10 @@ def action(f):
         if not e:
             return "That folder isn't in the Inbox any more."
         s = {k: f.get(k, "").strip()[:300] for k in ("id", "artist", "album") if f.get(k, "").strip()}
-        if s.get("id") and not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", s["id"], re.I):
-            return "That doesn't look like a MusicBrainz release link."
+        if s.get("id") and not (MBID_IN.search(s["id"]) or SPOTIFY_ALBUM.search(s["id"])):
+            if re.search(r"spotify\.(com|link)/|^spotify:", s["id"], re.I):
+                return "That Spotify link isn't to an album. Paste the album's own link (open.spotify.com/album/…)."
+            return "That doesn't look like a MusicBrainz release link or a Spotify album link."
         with _st["lock"]:
             _st["search"][e["key"]] = s
             _st["fails"].pop(e["key"], None)
