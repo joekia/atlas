@@ -295,6 +295,7 @@
     [/^people$/, 'people'], [/^person-([\w-]+)$/, 'person'], [/^connections(?:-([\w-]+))?$/, 'connections'],
     [/^wishlist$/, 'wishlist'], [/^doctor(?:-([a-z]+))?(?:-([\w-]+))?$/, 'doctor'], [/^stats$/, 'stats'], [/^inbox(?:-([\w-]+))?$/, 'inbox'],
     [/^playlists$/, 'playlists'], [/^playlist-([\w-]+)$/, 'playlist'], [/^lyrics$/, 'lyrics'], [/^history$/, 'history'],
+    [/^soulseek(?:-(search))?$/, 'soulseek'],
   ];
   let current = null, ctx = null, cleanup = null, busy = false, firstLoad = true;
   const main = () => $('#main');
@@ -406,6 +407,7 @@
     ['connections', 'Connections', '#connections', 'Who worked with whom'],
     ['library', 'Library', '#library', 'Every album'],
     ['inbox', 'Inbox', '#inbox', 'New downloads to import'],
+    ['soulseek', 'Soulseek', '#soulseek', 'Search and downloads'],
     ['doctor', 'Doctor', '#doctor', 'Fix what’s broken'],
     ['stats', 'Stats', '#stats', 'Your listening'],
   ];

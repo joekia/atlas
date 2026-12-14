@@ -8,7 +8,8 @@
 4. README's fingerprint command is current.
 5. Doctor's pick between duplicate albums (tests/test_dupes.py), Doctor's "It's fine" (tests/test_fine.py), the
    wishlist's deepcrate hand-off against a fake deepcrate (tests/test_wishlist.py), downloads stuck in slskd's
-   complete folder (tests/test_stuck.py), Atlas building again after the library changes (tests/test_rebuild.py),
+   complete folder (tests/test_stuck.py), the Soulseek page's server side against a fake slskd
+   (tests/test_soulseek.py), Atlas building again after the library changes (tests/test_rebuild.py),
    the animated cover script finding Apple Music's token (tests/test_amtoken.py), and the Playlists page's song states
    and mass wishlist (tests/test_playlists.py), how Atlas serves the app (tests/test_serve.py), and the readable
    names Doctor gives AudioMuse's mood playlists (tests/test_moodlists.py), English names reaching Doctor
@@ -104,6 +105,7 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Doctor's \"It's fine\" and its Undo", "test_fine.py"),
                     ("The wishlist follows each download (fake deepcrate)", "test_wishlist.py"),
                     ("Downloads stuck in slskd's complete folder", "test_stuck.py"),
+                    ("The Soulseek page talks to slskd for Atlas (fake slskd)", "test_soulseek.py"),
                     ("Atlas builds again after the library changes", "test_rebuild.py"),
                     ("The animated cover script finds Apple Music's token", "test_amtoken.py"),
                     ("Playlists: what's in the library, and the mass wishlist", "test_playlists.py"),

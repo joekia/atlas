@@ -186,7 +186,7 @@
     if (el) el.textContent = msg;
   }
   const V = document.currentScript?.src.split('?')[1] || '';
-  const SCRIPTS = ['core', 'api', 'doctor', 'sky', 'wish', 'lab', 'pages', 'stats', 'history', 'connections', 'inbox', 'playlists', 'lyrics', 'main'];
+  const SCRIPTS = ['core', 'api', 'doctor', 'sky', 'wish', 'lab', 'pages', 'stats', 'history', 'connections', 'inbox', 'soulseek', 'playlists', 'lyrics', 'main'];
   // fetch the scripts while the library comes in (they run once it's here)
   for (const n of SCRIPTS) {
     const l = document.createElement('link');

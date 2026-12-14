@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "spotlink1",
+  "release": "soulseek1",
   "installed": "2026-12-14",
   "versions": {
-    "atlas_server": "0.6.25",
-    "atlas_app": "0.6.47",
+    "atlas_server": "0.6.26",
+    "atlas_app": "0.6.48",
     "doctor": "2.19.2",
     "inbox": "2.10.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "820b99b6d98933dd258272a0fff8b3f08cc740d5e225d92ca2b622bb9fcdd268",
+    "scripts/atlas.py": "d63bb56f94bbdb3690136f24954cb57f5d915a81b4ff374f3f8cca64b3dc509b",
     "scripts/library_doctor.py": "2355fae0f6e47407d795300195febdf1032198944dfc353d73801062de651a23",
     "scripts/doctor_inbox.py": "c8259d0b560e4b9da38ce42aed5037605db6ce145dc22c232a1d48922ca0842c",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -22,7 +22,7 @@
     "scripts/cover_upgrade.py": "2a9ace014b8c74dc88b3c86037ea8288304568516163c2faab71b28568a87039",
     "scripts/fixcover.py": "6a204c5c07c65b6c9261cf205467a75849d2198243a19bda05732e825b2c29f4"
   },
-  "app": "3b9404aa3ed8763238a0b2358ed36204d93531980fbaa41f26f1e9eefd8e31db",
+  "app": "d0929fe4210c1009b030fc1ac96538910405ba7e4959797cf8403b77569a194b",
   "history": [
     {
       "release": "doctor-2.0",
@@ -533,6 +533,14 @@
       "commit": "0cc33a7ba4544b298c025fbc9354461c0c1c0592",
       "sha256": "ed0c2ca651b51b7091bd7a49f5348b5fbbdbc980ea85077e6f30232d20e37470",
       "note": "Inbox: paste a Spotify album link (or pick a Spotify match) and import it; Spotify matches are labelled and link to Spotify"
+    },
+    {
+      "release": "soulseek1",
+      "action": "installed",
+      "date": "2026-12-14",
+      "commit": "cd26ca10e5a02d9c7e46bb9b0dc0d0b386b4ddb0",
+      "sha256": "24b6a43e43e0989255fc19ae13301e92b463b1050606bc4b61f227348b2a89ea",
+      "note": "A Soulseek page in Atlas: slskd's downloads (stop, try again, remove from the list), Soulseek search by folder with Get, and links from the Wishlist and Doctor's stuck downloads. Atlas talks to slskd with its own key (slskdkey1)."
     }
   ]
 }

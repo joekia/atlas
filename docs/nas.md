@@ -23,7 +23,8 @@ Reference for anyone changing code in this repo. History and the reasons behind 
 | `ix-navidrome-doctor-1` | Library Doctor + the Inbox + the intake check | Image `metasauce/beets-flask`, `/venv/bin/python` 3.12, beets 2.14, ffmpeg, `/usr/bin/uv`. Listens on 127.0.0.1:8020. Mounts `/config` and `/music` read-write. Time zone EST. Env: `BEETSDIR=/config/beets`, `DOCTOR_BASE=/doctor`, `ND_USER`/`ND_PASS` (secret). |
 | `ix-navidrome-atlas-1` | Atlas | Image `python:3.12-slim`, user 568:568, 127.0.0.1:8030. `/config` is read-only except `/config/beets/atlas`. Packages from `atlas/requirements.txt` into `atlas/py`. Nightly build 10:10 UTC (`ATLAS_BUILD_UTC`), plus one two minutes after beets' library changes (`ATLAS_REBUILD_QUIET`, at most every `ATLAS_REBUILD_GAP` seconds); `POST /api/rebuild` builds now. |
 
-Other apps: `ix-slskd-slskd-1` (Soulseek, 5030), `ix-deepcrate-deepcrate-1` (deepcrate 0.1.29, 8095),
+Other apps: `ix-slskd-slskd-1` (Soulseek, 5030; Atlas's Soulseek page reaches it through its container's gateway with
+its own key, soulseek1), `ix-deepcrate-deepcrate-1` (deepcrate 0.1.29, 8095),
 AudioMuse (Postgres read by Atlas as `atlas_ro`: score, embedding, track_server_map, map_projection_data, and
 task_status since `amtasks1`, `docs/examples/amtasks1-install.sh`).
 
@@ -39,7 +40,7 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   (0.6.25: a build keeps those places; delete the file and rebuild for a fresh map). `covers`, `mb`, `lineage`:
   Atlas's caches.
   `atlas/settings.json` (ListenBrainz user, MusicBrainz contact), `atlas/wants.json` (wishlist).
-  Secrets, never print them: `atlas/deepcrate.json`, `atlas/pg.txt`.
+  Secrets, never print them: `atlas/deepcrate.json`, `atlas/pg.txt`, `atlas/slskd.json` (Atlas's slskd key, slskdkey1).
 - `library-doctor/`: Doctor's state (health, backlog, intake, ignore, lookups, history), `pylib-3.12/` (librosa,
   resampy, beautifulsoup4 for autobpm and lyrics), `backfill.json`.
 - `plugins/genrecap.py`, `plugins/engtitles.py` (English names), `config.yaml` (beets), `genres.txt`.

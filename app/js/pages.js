@@ -511,7 +511,7 @@
         <div style="min-width:0"><b>${esc(w.title)}</b><span class="muted">${esc(w.artist)}${w.year ? ' · ' + esc(w.year) : ''}${w.kind === 'song' ? ' · song' : ''}</span>
           <div class="wrow__meta"><span class="pill ${w.why === 'replace' ? 'pill--warn' : ''}">${esc(A.wantLabel(w))}</span><span>Added ${A.when(Date.parse(w.added) / 1000)}</span>${w.note ? `<span>${esc(w.note)}</span>` : ''}</div>
           ${dlLine(w) ? `<div class="wrow__meta wrow__dl">${dlLine(w)}</div>` : ''}</div>
-        <div class="wrow__acts">${w.status === 'got' ? `<button class="btn btn--ghost btn--sm" type="button" data-w="undo-got">Still need it</button>` : `${dlActs(w)}${dcOn() ? `<button class="btn btn--soft btn--sm" type="button" data-w="hold">${w.hold ? 'Send to deepcrate' : 'I’ll find it'}</button>` : ''}${dcOn() && !w.hold ? '' : `<button class="btn btn--soft btn--sm" type="button" data-w="copy">${SVG.copy} Copy</button>`}<button class="btn btn--soft btn--sm" type="button" data-w="got">${SVG.check} Got it</button><button class="btn btn--ghost btn--sm" type="button" data-w="remove">Remove</button>`}</div></article>`;
+        <div class="wrow__acts">${w.status === 'got' ? `<button class="btn btn--ghost btn--sm" type="button" data-w="undo-got">Still need it</button>` : `${dlActs(w)}${dcOn() ? `<button class="btn btn--soft btn--sm" type="button" data-w="hold">${w.hold ? 'Send to deepcrate' : 'I’ll find it'}</button>` : ''}${dcOn() && !w.hold ? '' : `<button class="btn btn--soft btn--sm" type="button" data-w="find">${SVG.search} Find on Soulseek</button><button class="btn btn--soft btn--sm" type="button" data-w="copy">${SVG.copy} Copy</button>`}<button class="btn btn--soft btn--sm" type="button" data-w="got">${SVG.check} Got it</button><button class="btn btn--ghost btn--sm" type="button" data-w="remove">Remove</button>`}</div></article>`;
       const zone = (id, title, items) => `<div class="wl__zone" data-zone="${id}"><h3 class="label">${title} <span>${items.length}</span></h3>
         <div class="wl">${items.map(row).join('') || '<p class="wl__drop">Nothing here. Drag one in.</p>'}</div></div>`;
       const incRow = ({ album: k, x }) => {
@@ -558,6 +558,7 @@
         if (m) { const [artist, title, album] = m.dataset.miss.split('|'); const w = A.want.add({ kind: 'song', artist, title, album, source: 'stats' }); A.toast(`Added ${title} to the wishlist`, { label: 'Undo', run: () => A.want.remove(w.id) }); return; }
         if (!b) return;
         const id = b.closest('[data-id]').dataset.id, w = S.wants.find((x) => x.id === id);
+        if (b.dataset.w === 'find') A.slsk.find(`${w.artist} ${w.title}`);
         if (b.dataset.w === 'copy') { const ok = await A.copyText(`${w.artist} - ${w.title}`); A.toast(ok ? `Copied “${w.artist} - ${w.title}”` : 'Couldn’t reach the clipboard'); }
         if (b.dataset.w === 'hold') A.want.hold(id, !w.hold);
         if (b.dataset.w === 'got') { A.want.got(id); A.toast(`Marked ${w.title} as got`, { label: 'Undo', run: () => A.want.got(id, false) }); }

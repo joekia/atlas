@@ -406,7 +406,7 @@
     const held = D.intake.held.filter((h) => isOpen('held:' + h.id));
     const stuck = A.doc.stuck().map((x) => plainRow(esc(stuckTitle(x)),
       `${stuckGot(x)} · ${esc(x.size)} · ${x.settled ? 'last file' : 'still arriving, last file'} ${A.when(x.changed)} · <span class="mono">${esc(x.name)}</span>`,
-      x.settled ? `<button class="btn btn--sm" type="button" data-act="stuck-send" data-name="${esc(x.name)}">Send on</button><button class="btn btn--bad btn--sm" type="button" data-act="stuck-trash" data-name="${esc(x.name)}">Move to trash</button>` : '',
+      x.settled ? `<button class="btn btn--soft btn--sm" type="button" data-act="stuck-find" data-q="${esc(x.artist && x.album ? x.artist + ' ' + x.album : x.name)}">Find another copy</button><button class="btn btn--sm" type="button" data-act="stuck-send" data-name="${esc(x.name)}">Send on</button><button class="btn btn--bad btn--sm" type="button" data-act="stuck-trash" data-name="${esc(x.name)}">Move to trash</button>` : '',
       x.settled ? '<span class="pill pill--warn">Stuck</span>' : '<span class="pill">Arriving</span>')).join('');
     const h = held.map((x) => `<article class="card card--flat" style="padding:24px"><div class="spread"><div><b style="font-size:1.125rem;font-weight:500">${esc(x.name)}</b><p class="small muted">From ${x.from} ${A.when(x.when)} · ${x.bad} of ${x.total} files failed</p></div><span class="pill pill--warn">Held</span></div>
       <ul class="files" style="margin-top:16px">${x.files.map(([f, why]) => `<li><b>${esc(f)}</b><span>${esc(why)}</span></li>`).join('')}</ul>
@@ -560,6 +560,7 @@
     'rep-del'(el) { undoToast('Report deleted', A.doc.resolve('rep:' + el.dataset.id)); },
     'held-clean'(el) { const h = D.intake.held.find((x) => x.id === el.dataset.id); A.want.add({ kind: 'album', artist: h.artist, title: h.album, source: 'doctor', note: 'Clean copy: the held download failed the check' }); undoToast(`Asked for a clean copy of ${h.album}`, A.doc.resolve('held:' + h.id)); },
     'held-keep'(el) { undoToast('Kept. It goes on to beets.', A.doc.resolve('held:' + el.dataset.id)); },
+    'stuck-find'(el) { A.slsk.find(el.dataset.q); },
     'stuck-send'(el) { undoToast('Sent on. Doctor checks it, then it’s in the Inbox.', A.doc.resolve('stuck:' + el.dataset.name)); },
     'stuck-trash'(el) { const x = D.intake.stuck.find((s) => s.name === el.dataset.name); D.trash.unshift({ name: 'download ' + x.name, size: x.size }); const u = A.doc.resolve('stuck:' + x.name); undoToast('Moved to the trash', () => { D.trash.shift(); u(); }); },
     'held-trash'(el) { const h = D.intake.held.find((x) => x.id === el.dataset.id); D.trash.unshift({ name: 'download ' + h.name, size: '402 MB' }); const u = A.doc.resolve('held:' + h.id); undoToast('Moved to the trash', () => { D.trash.shift(); u(); }); },
@@ -617,6 +618,7 @@
     'held-clean'(el) { A.api.doctor('want_held', { id: el.dataset.id }).then((r) => { said(r); A.want.reload(); }, (e) => A.fail(e)); },
     'held-keep'(el) { A.doc.resolve('held:' + el.dataset.id, null, null, { call: call('intake_release', { id: el.dataset.id }), ok: said }); },
     async 'held-trash'(el) { const h = D.intake.held.find((x) => x.id === el.dataset.id); if (!(await ask(el, 'Move this download to the trash?', esc(h.name) + ' goes to Doctor’s trash.', 'Move to trash'))) return; A.doc.resolve('held:' + h.id, null, null, { call: call('intake_trash', { id: h.id }), ok: said }); },
+    'stuck-find'(el) { A.slsk.find(el.dataset.q); },
     'stuck-send'(el) { const n = el.dataset.name; A.doc.resolve('stuck:' + n, null, null, { call: call('intake_stuck_send', { name: n }), ok: said }); },
     async 'stuck-trash'(el) { const n = el.dataset.name; if (!(await ask(el, 'Move this folder to the trash?', esc(n) + ' goes to Doctor’s trash.', 'Move to trash'))) return; A.doc.resolve('stuck:' + n, null, null, { call: call('intake_stuck_trash', { name: n }), ok: said }); },
     async 'dupe-keep'(el) {

@@ -1296,3 +1296,14 @@ a.htrk__song:hover b, a.htrk__song:focus-visible b { text-decoration: underline;
   .htrk__n { min-width: 0; }
   .hist__read p { flex-basis: 100%; margin-left: 0; }
 }
+
+/* ------------------------------------------------------------------ SOULSEEK (soulseek1): slskd's downloads and search */
+.slk__status { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); margin-bottom: clamp(28px, 4vh, 40px); }
+.slk__form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.slk__form .field--xl { flex: 1 1 320px; max-width: none; margin-inline: 0; }
+.slk__note { margin: 12px 0 20px; }
+.slk__files { margin-top: 10px; }
+.slk__files summary { cursor: pointer; font-weight: 500; min-height: 28px; color: var(--muted); }
+.slk__files .files { margin-top: 8px; }
+.slk__files li[data-bad] span { color: var(--bad); }
+.slk__row .ibx__folder { display: inline; margin: 0 6px 0 0; }

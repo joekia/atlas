@@ -21,7 +21,7 @@ Open work: `TODO.md`. A walk through the code for Joey: `docs/tour.md` (keep it 
 - Go step by step. When a step is done, say what the next thing to tackle is.
 - Commands for Joey to run himself: one paste, with `sudo`, and no lines starting with `#` (he pastes into the TrueNAS
   shell).
-- Never print secrets (slskd API key, deepcrate password, ListenBrainz token, Postgres password, Navidrome login,
+- Never print secrets (slskd API keys, deepcrate password, ListenBrainz token, Postgres password, Navidrome login,
   Apple Music token), and don't echo his contact email; mask it.
 - No paid services and nothing that sells or mines his data. "No cost" includes his data not being sold.
 - Addresses: the tailnet name `music.tail37e969.ts.net` or `100.100.152.72`. Never LAN IPs.
@@ -178,6 +178,14 @@ the normal way from then on.
   offering the library of Nov 19; an album replaced since went out at its old sizes, and downloads of it timed out.
   slskd rereads slskd.yml by itself (no restart) and checks hourly; it refuses less than 60 minutes. Folders starting
   with a dot (`.doctor-trash`) are never shared. slskd.yml holds deepcrate's API key: never print it.
+- slskd in Atlas (soulseek1 and the one-off slskdkey1, Joey's "1.", Dec 14): the Soulseek page (`app/js/soulseek.js`,
+  `#soulseek`, `#soulseek-search`) works through Atlas's server (`slskd_view`, `slskd_search`, `slskd_action`;
+  `GET api/slskd`, `GET api/slskd/search/<id>`, `POST api/slskd`). Atlas's own key is in `atlas/slskd.json` and in
+  slskd.yml as `api_keys.atlas` (readwrite, cidr 172.16.0.0/12): never print either, never send it to the browser.
+  Atlas isn't on slskd's Docker network; it reaches slskd's published port 5030 through its container's gateway.
+  The key sits inside deepcrate's marked block in slskd.yml, so deepcrate's rollback takes it too (the page then says
+  slskd refused the key). A search, Get, Stop or Try again reaches other people on Soulseek: Joey's to press, never
+  a test's. `tests/test_soulseek.py` (fake slskd). docs/history/soulseek1-NOTES.md.
 - The Inbox takes MusicBrainz and Spotify (spotlink1, Joey's "Add Spotify links", Dec 14): a release in the search box
   or as the match is a MusicBrainz release or a Spotify album (`release_id` in `atlas_beets.py`, `SPOTIFY_ALBUM` and
   `CHOICE` in `doctor_inbox.py`). Spotify's IDs are case-sensitive: never lowercase one. beets puts any source's ID

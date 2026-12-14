@@ -87,6 +87,17 @@ check("History is a page of its own: an address, a tile in the menu among the bl
       and "history: ['void', 'History']" in page and re.search(r"A\.pages\.history = \{\s+theme: 'void', title: 'History', needs: 'listens',", hist) is not None)
 check("its search and its sessions are worked out in the browser: it asks the NAS for nothing", "fetch(" not in hist and "A.api" not in hist and "getJSON" not in hist)
 
+slk = scripts.get("soulseek.js", "")
+check("Soulseek is a page of its own (soulseek1): an address, a tile among the white pages after the Inbox, a heading while it loads",
+      "[/^soulseek(?:-(search))?$/, 'soulseek']" in core and "['soulseek', 'Soulseek', '#soulseek'," in core
+      and core.index("['inbox', 'Inbox'") < core.index("['soulseek', 'Soulseek'") < core.index("['doctor', 'Doctor'")
+      and "soulseek: ['paper', 'Soulseek']" in page and re.search(r"A\.pages\.soulseek = \{\s+theme: 'paper',", slk) is not None)
+check("it talks to Atlas only: no key, no port and no address of slskd's in the browser",
+      "'api/slskd'" in slk and not re.search(r"X-API-Key|5030|https?://|slskd\.json'", slk))
+check("the Wishlist's own finds and Doctor's stuck downloads open its search",
+      "A.slsk.find(`${w.artist} ${w.title}`)" in pages_js and "data-w=\"find\"" in pages_js
+      and "'stuck-find'(el) { A.slsk.find(el.dataset.q); }," in doctor_js and doctor_js.count("'stuck-find'(el)") == 2)
+
 print("\n== The loading splash")
 check("it is the home's black ground", '<html lang="en" data-time="void">' in page and '<meta name="theme-color" content="#0A0A0A">' in page)
 check("and its wordmark, with the loading line beneath", '<section class="lab lab--boot boot" aria-hidden="true"><div class="lab__mark"><p class="lab__wm">Atlas</p>' in page
