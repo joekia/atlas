@@ -986,3 +986,5 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **To look at:** open an artist, press each of the three keys, and see that the years run the right way under each label.
 
+**Ran on the Mac, Dec 13.** Joey: "it works" (the sorting keys) and "Step 12 is good by the way". Phase 2 is done but for step 10's two checks with the Scarlett. Phase 3 started the same day with the rule for how well songs fit (`engine/src/smart.rs`), which has nothing to run on the Mac yet.
+

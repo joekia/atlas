@@ -946,7 +946,7 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
      - **Known limits:** the volume is not kept when the app is closed: it starts at full. Below full nothing is added to hide the rounding (no dither), which matters most for 16-bit devices at low volume. The dB reading above the slider that Joey asked for Dec 12 is not shown yet: the number is told (`db`), the look is Phase 3.
    - **Ran on the Mac, Dec 13.** Joey: "all good on 11".
 12. **The engine by default.** After Joey has heard it and said so. The switch starts on `ENGINE`. The web player stays for what the engine can't play. `docs/MAC-TEST.md` is run on the Scarlett before this step or at it, whichever comes first.
-    - **Done Dec 13.** Joey: "ive heard the engine on scarlett, do Step 13 and Step 12." The page starts with the engine playing, each time the app is opened. The key in `SOUND OUT` now reads `Play through the web view`. Nothing in Rust changed. Step 12 was not spoken of after the run of Dec 13 that showed step 13. **Not said by Joey:** whether `docs/MAC-TEST.md`, the command-line test, was run.
+    - **Done Dec 13.** Joey: "ive heard the engine on scarlett, do Step 13 and Step 12." The page starts with the engine playing, each time the app is opened. The key in `SOUND OUT` now reads `Play through the web view`. Nothing in Rust changed. **Ran on the Mac, Dec 13:** "Step 12 is good by the way". **Not said by Joey:** whether `docs/MAC-TEST.md`, the command-line test, was run.
 13. **Release types on artist pages** (album, EP, single, and the rest). First a check of what Navidrome passes on for these files: that has not been looked at. Then an artist's page is grouped by them.
     - **Looked at, Dec 13, from the NAS, reading only:**
       - **The files have the tags.** Of 400 first songs of albums, every one has `RELEASETYPE` (and `MUSICBRAINZ_ALBUMTYPE`): 293 album, 38 single, 30 EP, and beside the main type soundtrack, compilation, live, remix and mixtape/street.
@@ -956,7 +956,7 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
     - **Checks:** 2 new tests. 18 breakages: 16 caught at once, 2 after the test was widened.
     - **Known limits:** in a group the albums are in the order Navidrome gives them. An album the artist only appears on is wherever its own type puts it.
     - **Ran on the Mac, Dec 13.** Joey: "Live versions are separate. Proper grouping, I want be to able to sort by year." So the real Navidrome passes the types on.
-    - **Sorting, built Dec 13:** each group comes with its places three ways (`newest`, `oldest`, `name`; `by_year`, `by_name` in `browse.rs`). An album with no year is last both ways. The page has three keys, `Newest first`, `Oldest first`, `A to Z`; it starts on newest first and keeps the choice from artist to artist while the app runs. The group's heading is now `label`. 11 breakages: 10 caught at once, one after a test's names were changed. Not run yet.
+    - **Sorting, built Dec 13:** each group comes with its places three ways (`newest`, `oldest`, `name`; `by_year`, `by_name` in `browse.rs`). An album with no year is last both ways. The page has three keys, `Newest first`, `Oldest first`, `A to Z`; it starts on newest first and keeps the choice from artist to artist while the app runs. The group's heading is now `label`. 11 breakages: 10 caught at once, one after a test's names were changed. **Ran on the Mac, Dec 13:** "it works".
 
 **Not in these steps:**
 
@@ -1288,7 +1288,7 @@ Each of these was seen happen, on a library file or on a file made to show it, b
 
 ### How the engine code was checked
 
-- **516 tests**, run on the NAS in the container. 233 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
+- **524 tests**, run on the NAS in the container. 241 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
 - **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails.
   - 30 for covers that move (Dec 12, `still.rs` and the client's cover call). 27 were caught at once. 2 got a test each and were caught then. The last changes nothing: it moves a limit by one byte, and the place it guards is always an even number of bytes in.
   - 161 before the sixth review: 100 in the decoding and `verify` code, 61 in the playing code and the new commands. 11 were not caught at first, and each got a new test. 158 were caught then. Of the other 3, 2 are in a backup guard that no test file can reach (below). The last one switches the Navidrome client off by default in `Cargo.toml`: no test can see that from inside, and `ping` would show it at once.
