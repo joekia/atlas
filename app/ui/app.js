@@ -730,11 +730,12 @@ function loadByWeb(song, from = 0) {
 // A song the engine plays is counted in Navidrome by the Rust side, from the samples the device took. The
 // page does not count it.
 //
-// What the engine can't do yet: the volume slider does not reach it: it plays
-// at full level, and the Mac's own volume or the device's knob sets how loud.
+// The engine plays unless the switch in SOUND OUT is pressed: Joey heard it on the Scarlett, Dec 13. The
+// web view stays for a song the engine can't play, and for one whose device was lost part way. Each time
+// the app is opened it starts on the engine again.
 
 // True when songs are to be played by the engine.
-let byEngine = false;
+let byEngine = true;
 // The id of the song the engine was last asked to play, or "" when the web view has the song.
 let engineSong = "";
 // The engine's number for that play, once it has answered, and how it last said the play stands.
@@ -1007,7 +1008,7 @@ tauri.core
 function pressSoundBy() {
   byEngine = !byEngine;
   byId("sound-by-said").textContent = byEngine
-    ? "The engine plays the sound, untouched, at full level. A song it can't play goes to the web view."
+    ? "The engine plays the sound, untouched while the volume is at full. A song it can't play goes to the web view."
     : "The web view plays the sound.";
   byId("sound-by").textContent = byEngine ? "Play through the web view" : "Play through the engine";
   note(`sound: played through ${byEngine ? "the engine" : "the web view"} from now on`);

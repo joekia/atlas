@@ -956,3 +956,11 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Ran on the Mac, Dec 13.** Joey: "all good on 11". He did not say which device it played to, or how the slider's curve feels.
 
+## Phase 2, step 12: the engine by default (Dec 13)
+
+Joey: "ive heard the engine on scarlett, do Step 13 and Step 12."
+
+**What changed:** the app starts with the engine playing. Nothing needs pressing in `SOUND OUT` first. The key there now reads `[ PLAY THROUGH THE WEB VIEW ]`, and is the way back. The app starts on the engine each time it is opened.
+
+**To look at:** run the app, press a song, and see the cyan `BIT-PERFECT` readout on the bar without having opened `SOUND OUT`.
+

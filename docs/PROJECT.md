@@ -946,6 +946,7 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
      - **Known limits:** the volume is not kept when the app is closed: it starts at full. Below full nothing is added to hide the rounding (no dither), which matters most for 16-bit devices at low volume. The dB reading above the slider that Joey asked for Dec 12 is not shown yet: the number is told (`db`), the look is Phase 3.
    - **Ran on the Mac, Dec 13.** Joey: "all good on 11".
 12. **The engine by default.** After Joey has heard it and said so. The switch starts on `ENGINE`. The web player stays for what the engine can't play. `docs/MAC-TEST.md` is run on the Scarlett before this step or at it, whichever comes first.
+    - **Done Dec 13.** Joey: "ive heard the engine on scarlett, do Step 13 and Step 12." The page starts with the engine playing, each time the app is opened. The key in `SOUND OUT` now reads `Play through the web view`. Nothing in Rust changed. **Not said by Joey:** whether `docs/MAC-TEST.md`, the command-line test, was run.
 13. **Release types on artist pages** (album, EP, single, and the rest). First a check of what Navidrome passes on for these files: that has not been looked at. Then an artist's page is grouped by them.
 
 **Not in these steps:**
