@@ -200,7 +200,8 @@ the normal way from then on.
   left deleted if he deletes it, never a playlist Doctor didn't make. Doctor's record: `library-doctor/nd-playlists.json`.
   Reading a playlist and Import are Joey's to press, never a test's. Tests: `tests/test_spotify_playlists.py` (fake
   Spotify), `tests/test_doctor_playlists.py` (fake Navidrome), `tests/navidrome/playlists.sh` (a throwaway real
-  Navidrome, from nas-check). docs/history/spotplay1-NOTES.md.
+  Navidrome, from nas-check). Since plimport1 (Joey's "Yes, add it") every playlist has Import, Apple Music's too;
+  there's no Import all. docs/history/spotplay1-NOTES.md.
 - The Inbox takes MusicBrainz and Spotify (spotlink1, Joey's "Add Spotify links", Dec 14): a release in the search box
   or as the match is a MusicBrainz release or a Spotify album (`release_id` in `atlas_beets.py`, `SPOTIFY_ALBUM` and
   `CHOICE` in `doctor_inbox.py`). Spotify's IDs are case-sensitive: never lowercase one. beets puts any source's ID

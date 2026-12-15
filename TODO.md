@@ -78,4 +78,6 @@ deepcrate's Weekly Exploration fallback; the optional jury fixes; Jellyfin music
     the export in `documents/code/`. Stars 433 loved songs (3 albums, 16 artists), makes the 73 playlists that have
     songs here ("import all"), and the missing loves (41 albums + 935 songs) go on the wishlist only as he picks.
     Atlas's Playlists page is installed (playlists2) with all 126 playlists and a mass wishlist button.
+    Since plimport1 (Dec 14) each playlist there also has Import: a Navidrome playlist Doctor keeps filled, plus
+    the missing songs on the wishlist. That's the per-playlist way in; the dry run's "import all 73" isn't built.
     See `docs/history/apple1-NOTES.md`.

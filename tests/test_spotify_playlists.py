@@ -336,6 +336,22 @@ code, j = call("POST", "/api/playlists", {"action": "import", "id": "spotify-" +
 new_since = json.load(open(os.path.join(HOME, "nd-playlists.json")))["playlists"][0]["since"]
 check("  Import then starts afresh (a new start time, so Doctor makes it again)", code == 200 and new_since != since, (since, new_since))
 
+print("An Apple Music playlist imports the same way (plimport1)")
+code, j = call("POST", "/api/playlists", {"action": "import", "id": "am1"})
+hand = {e["key"]: e for e in json.load(open(os.path.join(HOME, "nd-playlists.json")))["playlists"]}
+check("its missing song goes on the wishlist, noted as from the Apple Music playlist", code == 200 and j["added"] == 1
+      and any(w["title"] == "There There" and w["note"] == "From your Apple Music playlist “Rock”" for w in atlas.load_wants()), (code, j))
+check("  and it joins the hand-over beside the Spotify one, named and sourced for Doctor", "am1" in hand and "spotify-" + S in hand
+      and hand["am1"]["name"] == "Rock" and hand["am1"]["source"] == "Apple Music" and hand["am1"]["songs"] == [], hand.get("am1"))
+check("  its note for Navidrome has no link", hand["am1"]["comment"] == "From the Apple Music playlist. Atlas adds each song once it's in the library.",
+      hand["am1"]["comment"])
+check("  the page shows it as on, waiting for Doctor", j["playlist"]["nd"]["on"] and j["playlist"]["nd"].get("waiting"), j["playlist"]["nd"])
+row = next(p for p in call("GET", "/api/playlists")[1]["playlists"] if p["id"] == "am1")
+check("  the list knows it's in Navidrome", row["nd"]["on"], row["nd"])
+code, j = call("POST", "/api/playlists", {"action": "ndoff", "id": "am1"})
+check("  and stopping works for it too", code == 200 and "am1" not in {e["key"] for e in json.load(open(os.path.join(HOME, "nd-playlists.json")))["playlists"]})
+atlas.wants_remove({"ids": [w["id"] for w in atlas.load_wants() if w["title"] == "There There"]})
+
 print("Stop, and remove")
 code, j = call("POST", "/api/playlists", {"action": "ndoff", "id": "spotify-" + S})
 check("stop updating Navidrome: gone from the hand-over", code == 200 and json.load(open(os.path.join(HOME, "nd-playlists.json")))["playlists"] == []

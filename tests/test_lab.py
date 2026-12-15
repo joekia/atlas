@@ -109,6 +109,11 @@ check("  Spotify is reached by Atlas on the NAS, never by the browser: only link
       and "target=\"_blank\" rel=\"noopener\"" in pl_js)
 check("  the Navidrome playlist's state comes from Doctor, through Atlas; Navidrome is only linked to",
       "const ndLine = (nd) =>" in pl_js and "`/app/#/playlist/${encodeURIComponent(nd.id)}/show`" in pl_js)
+check("every playlist has Import, Apple Music's too (plimport1), and Wishlist alone stays beside it",
+      "importing = p.n && (!nd.on || nd.gone);" in pl_js and "if (importing) out.push(`<button class=\"btn\" type=\"button\" id=\"plImport\">" in pl_js
+      and "if (p.missing) out.push(`<button class=\"btn${importing || p.spotify ? ' btn--soft' : ''}\" type=\"button\" id=\"plWish\">" in pl_js
+      and "if (nd.on && !nd.gone) out.push(`<button class=\"btn btn--soft\" type=\"button\" id=\"plNdOff\">" in pl_js
+      and "p.nd && p.nd.on ? ' · in Navidrome' : ''" in pl_js)
 check("a playlist link pasted in the Inbox's search goes to the Playlists page instead of to Doctor",
       "if (A.spotifyPlaylist && A.spotifyPlaylist.test(q)) { A.spotifyPlaylist.read(q); return; }" in ibx_js
       and ibx_js.index("A.spotifyPlaylist.test(q)") < ibx_js.index("if (MBID.test(q) || SPOTIFY_LINK.test(q)) fields.id = q;"))
