@@ -1068,6 +1068,12 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .lab__rowacts .is-fix { color: var(--info); } .lab__rowacts .is-fine { color: var(--ok); } .lab__rowacts .is-clean { color: var(--bad); }
 .lab__rowacts :is(.is-fix, .is-fine, .is-clean) { text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
 .lab__rowacts em { padding: 0 11px; font: 400 .6875rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; font-style: normal; color: var(--muted); white-space: nowrap; }
+/* new releases (releases1): rows without the issues' dot, dated in the quiet colour */
+.lab__reltabs { flex-wrap: wrap; margin-top: 22px; }
+.lab__reltabs b { margin-left: 6px; font-weight: 400; color: inherit; opacity: .7; }
+.lab__rows--rel li { grid-template-columns: 44px minmax(0, 1fr) auto; grid-template-areas: 'cov tt acts' 'cov by acts' 'cov why acts'; }
+.lab__rows--rel .lab__why { color: var(--muted); }
+.lab__rows--rel .lab__why i { font-style: normal; opacity: .6; }
 .lab__tally { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 20px !important; }
 .lab__tally a { color: var(--muted); text-decoration: none; }
 .lab__tally a:hover b { text-decoration: underline; text-underline-offset: 4px; }
@@ -1180,6 +1186,10 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
   .lab__col::before { right: calc(var(--pad) * -1); border-right: 0; }
   .lab__rows li { grid-template-columns: 14px 44px minmax(0, 1fr); grid-template-areas: 'dot cov tt' 'dot cov by' 'dot cov why' 'dot acts acts'; }
   .lab__rowacts { margin-left: -11px; }
+  .lab__rows--rel li { grid-template-columns: 44px minmax(0, 1fr); grid-template-areas: 'cov tt' 'cov by' 'cov why' 'acts acts'; }
+  .lab__reltabs { flex-wrap: nowrap; }
+  .lab__reltabs button { padding: 0 9px; letter-spacing: .03em; white-space: nowrap; }
+  .lab__reltabs b { margin-left: 4px; }
   .lab__wants { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .lab__dgrid { grid-template-columns: minmax(0, 1fr); }
   .lab__tiles, .lab__feet { grid-template-columns: repeat(2, minmax(0, 1fr)); }

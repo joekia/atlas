@@ -95,5 +95,21 @@
     return j;
   }
 
-  A.api = { live, doctor, wants, search, discography, playlists, playlistAction, refreshDoctor, errText };
+  /* New releases (releases1): Atlas's daily MusicBrainz pass over the library's artists, each marked owned / wanted;
+     releasesCheck asks for a pass now. */
+  async function releases() {
+    const r = await fetch('api/releases', { credentials: 'same-origin' });
+    const j = await json(r);
+    if (!r.ok || j.error) throw new Error(j.error || `Atlas answered ${r.status}`);
+    return j;
+  }
+  async function releasesCheck() {
+    const r = await fetch('api/releases', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{"action":"check"}' });
+    const j = await json(r);
+    if (r.status === 409) return j;
+    if (!r.ok || j.error) throw new Error(j.error || `Atlas answered ${r.status}`);
+    return j;
+  }
+
+  A.api = { live, doctor, wants, search, discography, playlists, playlistAction, releases, releasesCheck, refreshDoctor, errText };
 })();

@@ -114,6 +114,25 @@ check("every playlist has Import, Apple Music's too (plimport1), and Wishlist al
       and "if (p.missing) out.push(`<button class=\"btn${importing || p.spotify ? ' btn--soft' : ''}\" type=\"button\" id=\"plWish\">" in pl_js
       and "if (nd.on && !nd.gone) out.push(`<button class=\"btn btn--soft\" type=\"button\" id=\"plNdOff\">" in pl_js
       and "p.nd && p.nd.on ? ' · in Navidrome' : ''" in pl_js)
+api_js = scripts.get("api.js", "")
+print("\n== New releases on the home page (releases1)")
+check("a New releases section sits between Wanted and the albums that need a fix",
+      lab.index('id="labWish"') < lab.index('id="labNew"') < lab.index('id="labIssues"') and 'aria-labelledby="labNewT"' in lab)
+check("  its data comes from Atlas (api/releases), never from MusicBrainz in the browser",
+      "fetch('api/releases'" in api_js and "musicbrainz.org" not in lab + api_js and "A.api.releases()" in lab)
+check("  three tabs: albums and EPs, singles, and what's announced; the last three months",
+      "['albums', 'Albums & EPs'], ['singles', 'Singles'], ['coming', 'Coming']" in lab and "relNow() - 90 * DAY" in lab)
+check("  Want it puts the release on the wishlist with Undo, marked as from New releases",
+      "source: 'releases'" in lab and "A.want.add({ kind: 'album', artist: g.artist, title: g.title" in lab and "run: () => A.want.remove(w.id)" in lab)
+check("  one you have links to its album, one on the wishlist says so",
+      '`<a href="#album-${esc(g.owned)}">In your library</a>`' in lab and "'<em>On the wishlist</em>'" in lab)
+check("  pointing at one lights up its artists' songs in the system", "cos.setSpot(li ? relSpot(li.dataset.arids.split(' ')) : null)" in lab)
+check("  Look again now asks Atlas for a pass; the page checks back while it runs",
+      "A.api.releasesCheck()" in lab and "body: '{\"action\":\"check\"}'" in api_js and "relT = setTimeout(loadNew" in lab and "clearTimeout(relT)" in lab)
+check("  artists without a MusicBrainz ID are named, not hidden", "no MusicBrainz ID, so Atlas can’t ask about" in lab)
+check("  the prototype makes a few up from its own catalogue and says so", "S.catalog.filter(" in lab and "made up for the prototype" in lab)
+check("  its rows have no Doctor dot and aren't in Doctor's amber", ".lab__rows--rel li { grid-template-columns: 44px minmax(0, 1fr) auto;" in css
+      and ".lab__rows--rel .lab__why { color: var(--muted); }" in css)
 check("a playlist link pasted in the Inbox's search goes to the Playlists page instead of to Doctor",
       "if (A.spotifyPlaylist && A.spotifyPlaylist.test(q)) { A.spotifyPlaylist.read(q); return; }" in ibx_js
       and ibx_js.index("A.spotifyPlaylist.test(q)") < ibx_js.index("if (MBID.test(q) || SPOTIFY_LINK.test(q)) fields.id = q;"))
@@ -127,10 +146,10 @@ check("the home is not faded in over it", "(r.name === 'lab' || !!main().querySe
 
 print("\n== One page, the system behind all of it")
 chapters = re.search(r"const CHAPTERS = \[([^\]]+)\]", lab)
-check("seven chapters, from the constellation to the listening calendar",
-      bool(chapters) and [c.strip().strip("'") for c in chapters.group(1).split(",")] == ["Constellation", "System", "Album", "Wanted", "Issues", "People", "Listening"])
+check("eight chapters, from the constellation to the listening calendar (New since releases1)",
+      bool(chapters) and [c.strip().strip("'") for c in chapters.group(1).split(",")] == ["Constellation", "System", "Album", "Wanted", "New", "Issues", "People", "Listening"])
 check("one shape only: the system", "function pSys(" in lab and "pGlobe" not in lab and "pField" not in lab and "lab__switch" not in lab + css)
-order = [lab.find(x) for x in ('class="lab__sky"', 'class="lab__hud"', 'class="lab__turn"', 'class="lab__flow"', 'id="labAct"', 'id="labWish"', 'id="labIssues"', 'id="labPeople"', 'id="labListen"', 'id="labHist"')]
+order = [lab.find(x) for x in ('class="lab__sky"', 'class="lab__hud"', 'class="lab__turn"', 'class="lab__flow"', 'id="labAct"', 'id="labWish"', 'id="labNew"', 'id="labIssues"', 'id="labPeople"', 'id="labListen"', 'id="labHist"')]
 check("the sky comes first and every chapter scrolls over it, in order", -1 not in order and order == sorted(order), order)
 check("the sky stays put (sticky) while the chapters pass", re.search(r"\.lab__sky \{ position: sticky; top: 0; height: 100svh;", css) is not None
       and re.search(r"\.lab__flow \{[^}]*margin-top: -100svh;", css) is not None)

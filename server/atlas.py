@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from html import unescape as html_unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.27"
+VERSION = "0.6.28"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -769,6 +769,154 @@ def mb_error(e):
     return 502, {"error": "MusicBrainz didn't answer. Try again in a minute."}
 
 
+# ---------------------------------------------------------------- new releases (releases1, server 0.6.28)
+# Joey, Dec 15: "Any artist I currently have in my library, pull recent releases and store it on the front page,
+# below wishlist above fixes." Once a day Atlas asks MusicBrainz, where beets gets its tags, what the library's
+# artists put out from REL_BACK days ago up to two years ahead (an announced album has its date already). One search
+# covers REL_BATCH artists by their MusicBrainz IDs (arid), so a pass is a dozen or so requests through mb_gate.
+# Nothing but those IDs goes out. An artist without a MusicBrainz ID can't be asked about and is listed instead.
+REL_FILE = os.path.join(HOME, "releases.json")
+REL_EVERY = int(os.environ.get("ATLAS_RELEASES_EVERY", "86400"))
+REL_WAIT = int(os.environ.get("ATLAS_RELEASES_WAIT", "120"))     # after Atlas starts, before the first look
+REL_BACK, REL_AHEAD, REL_BATCH, REL_PAGES = 180, 730, 25, 5
+REL_TYPES = ("album", "ep", "single")
+REL_SKIP = {"compilation", "dj-mix", "interview", "audiobook", "audio drama", "spokenword", "field recording"}
+_rel = {"running": False, "error": "", "failed": 0, "done": 0, "of": 0}
+_rel_lock = threading.Lock()
+
+
+def rel_artists():
+    """({MusicBrainz ID: name} of the library's artists, [names of the ones without an ID]) from the last build."""
+    ids, noid = {}, []
+    for r in (load_json(LIB_FILE, {}) or {}).get("artists") or []:
+        i = text(r[0]).lower()
+        if i == VA_MBID:
+            continue
+        if is_uuid(i):
+            ids[i] = text(r[1])
+        elif text(r[1]).strip():
+            noid.append(text(r[1]))
+    return ids, sorted(noid, key=str.lower)
+
+
+def rel_fetch(q, off):
+    """One page of a release-group search, through the shared one-a-second gap; a busy MusicBrainz is asked again."""
+    url = MB_WS + "/release-group?" + urllib.parse.urlencode({"query": q, "limit": 100, "offset": off, "fmt": "json"})
+    for attempt in range(4):
+        mb_gate()
+        try:
+            return json.loads(http_get(url, timeout=20))
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or attempt == 3:
+                raise
+        except (urllib.error.URLError, OSError, ValueError):
+            if attempt == 3:
+                raise
+        time.sleep(3 + attempt * 4)
+
+
+def rel_group(g, ids):
+    """A release group from the search as a row ({mbid, title, artist, date, type, secondary, arids: the library
+    artists credited}), or None: no date, not an album, EP or single, or a compilation and the like."""
+    gid, date = text(g.get("id")).lower(), text(g.get("first-release-date"))[:10]
+    kind = text(g.get("primary-type")).lower()
+    sec = [text(x).lower() for x in g.get("secondary-types") or []]
+    if not is_uuid(gid) or not date[:4].isdigit() or kind not in REL_TYPES or REL_SKIP.intersection(sec):
+        return None
+    arids = []
+    for c in g.get("artist-credit") or []:
+        i = text(((c.get("artist") or {}) if isinstance(c, dict) else {}).get("id")).lower()
+        if i in ids and i not in arids:
+            arids.append(i)
+    if not arids:
+        return None
+    return {"mbid": gid, "title": text(g.get("title")), "artist": credit_name(g.get("artist-credit")), "date": date,
+            "type": kind, "secondary": sec, "arids": arids}
+
+
+def releases_pass(now=None):
+    """Ask MusicBrainz about every library artist and write releases.json; returns what it wrote. Raises when a
+    search fails for good, and then the last releases.json stays as it was."""
+    now = now or time.time()
+    ids, noid = rel_artists()
+    day = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")
+    frm, to = day(now - REL_BACK * 86400), day(now + REL_AHEAD * 86400)
+    keys = sorted(ids)
+    batches = [keys[i:i + REL_BATCH] for i in range(0, len(keys), REL_BATCH)]
+    _rel.update(done=0, of=len(batches))
+    groups, cut = {}, False
+    for b in batches:
+        q, off = "arid:(%s) AND firstreleasedate:[%s TO %s]" % (" OR ".join(b), frm, to), 0
+        for page_no in range(REL_PAGES):
+            data = rel_fetch(q, off)
+            page = data.get("release-groups") or []
+            for g in page:
+                row = rel_group(g, ids)
+                if not row:
+                    continue
+                old = groups.get(row["mbid"])
+                if old:     # two library artists on one release, asked about in different searches
+                    old["arids"] += [i for i in row["arids"] if i not in old["arids"]]
+                else:
+                    groups[row["mbid"]] = row
+            off += len(page)
+            if not page or off >= int(data.get("count") or 0):
+                break
+            cut = cut or page_no == REL_PAGES - 1
+        _rel["done"] += 1
+    rows = sorted(groups.values(), key=lambda r: r["title"].lower())
+    rows.sort(key=lambda r: r["date"], reverse=True)
+    rec = {"v": 1, "at": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds"), "ts": int(now),
+           "from": frm, "to": to, "checked": len(ids), "noid": noid, "cut": cut, "groups": rows}
+    write_json_atomic(HOME, "releases.json", rec)
+    return rec
+
+
+def releases_run(why):
+    """One pass, unless one is running already (then False)."""
+    with _rel_lock:
+        if _rel["running"]:
+            return False
+        _rel.update(running=True, error="")
+    try:
+        rec = releases_pass()
+        _rel["failed"] = 0
+        log("new releases (%s): %d artists checked, %d release groups" % (why, rec["checked"], len(rec["groups"])))
+    except Exception as e:
+        _rel.update(failed=time.time(), error="MusicBrainz is busy" if isinstance(e, urllib.error.HTTPError) and e.code in (429, 503)
+                    else "MusicBrainz didn't answer")
+        log("new releases failed:", type(e).__name__, str(e)[:200])
+    finally:
+        _rel["running"] = False
+    return True
+
+
+def releases_due(now, last, failed, building):
+    """A pass is due a day after the last one, an hour after a failed one, never during a build."""
+    return not building and now - last >= REL_EVERY and now - failed >= 3600
+
+
+def releases_loop():
+    time.sleep(REL_WAIT)
+    while True:
+        try:
+            if not _rel["running"] and releases_due(time.time(), int((load_json(REL_FILE, {}) or {}).get("ts") or 0),
+                                                    _rel["failed"], STATUS.get("state") == "building"):
+                releases_run("daily")
+        except Exception as e:
+            log("new releases check failed:", e)
+        time.sleep(600)
+
+
+def releases_view():
+    """GET /api/releases: the last pass, each release group marked owned (its album key) and wanted (the want's id)."""
+    rec = load_json(REL_FILE, {}) or {}
+    return {"at": rec.get("at") or "", "ts": rec.get("ts") or 0, "from": rec.get("from") or "", "checked": rec.get("checked") or 0,
+            "noid": rec.get("noid") or [], "cut": bool(rec.get("cut")), "every": REL_EVERY, "running": _rel["running"],
+            "progress": [_rel["done"], _rel["of"]] if _rel["running"] else None, "error": _rel["error"],
+            "groups": mark_albums(rec.get("groups") or [])}
+
+
 def api_mb_search(q):
     kind = text((q.get("kind") or ["album"])[0])
     kind = kind if kind in ("album", "song", "artist") else "album"
@@ -1252,7 +1400,8 @@ def save_settings(s):
 
 WANTS_LOCK = threading.Lock()
 WANT_KINDS = ("album", "song")
-WANT_SOURCES = {"discography", "top-songs", "stats", "wishlist", "doctor", "intake", "manual", "musicbrainz", "playlists"}
+WANT_SOURCES = {"discography", "top-songs", "stats", "wishlist", "doctor", "intake", "manual", "musicbrainz", "playlists",
+                "releases"}
 WANT_FIELDS = {"artist": 200, "title": 300, "album": 300, "type": 12, "why": 12, "year": 4, "mbid": 36, "note": 500, "ref": 120}
 _have_cache = {"mtime": None, "idx": None}
 
@@ -3893,6 +4042,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(wants_view(), ensure_ascii=False))
             if path == "/api/playlists":
                 return self.send(200, json.dumps(playlists_view(), ensure_ascii=False))
+            if path == "/api/releases":
+                return self.send(200, json.dumps(releases_view(), ensure_ascii=False))
             if path.startswith("/api/playlists/"):
                 one = playlists_view(urllib.parse.unquote(path[len("/api/playlists/"):]))
                 return self.send(200 if one else 404, json.dumps(one or {"error": "That playlist isn't there."}, ensure_ascii=False))
@@ -3976,6 +4127,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.playlist_action()
         if path == "/api/slskd":
             return self.slskd_post()
+        if path == "/api/releases":
+            # {"action": "check"}: look again now (the Check now button); the daily pass does the same
+            if _rel["running"]:
+                return self.send(409, '{"error":"Atlas is checking already."}')
+            threading.Thread(target=releases_run, args=("asked",), daemon=True).start()
+            return self.send(202, '{"ok":true}')
         if path == "/api/rebuild":
             if STATUS.get("state") == "building":
                 return self.send(409, '{"ok":false,"reason":"already building"}')
@@ -4164,6 +4321,7 @@ def serve():
     threading.Thread(target=lib_warmer, daemon=True).start()
     threading.Thread(target=dc_loop, daemon=True).start()
     threading.Thread(target=make_live_small, daemon=True).start()
+    threading.Thread(target=releases_loop, daemon=True).start()
     httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     httpd.daemon_threads = True
     log("Atlas %s listening on 127.0.0.1:%d, nightly build at %s UTC · User-Agent %s" % (VERSION, PORT, BUILD_AT_UTC, UA))

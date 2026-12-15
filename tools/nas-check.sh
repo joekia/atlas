@@ -50,7 +50,7 @@ print("  python %d.%d: every .py compiles" % sys.version_info[:2] if not bad els
 sys.exit(1 if bad else 0)' || bad=1
 fi
 if [ -n "$PY" ]; then
-  for t in test_playlists.py test_serve.py test_soulseek.py test_spotify_playlists.py; do
+  for t in test_playlists.py test_serve.py test_soulseek.py test_spotify_playlists.py test_releases.py; do
     out=$(sudo -n docker run --rm --network none -v "$R:/src:ro" "$PY" python3 /src/tests/$t 2>&1) \
       && echo "  python 3.12: tests/$t ($(echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/$t"; bad=1; }
   done

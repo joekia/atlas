@@ -2,8 +2,8 @@
 /* Lab: the home page (it began as a draft beside the home before it, which is gone since Dec 8).
    The library opens as the Atlas wordmark, lets go into the constellation, and settles into one system: a band of
    orbits per decade, oldest in the middle. That system stays behind the whole page and gets more ordered on the
-   way down: the wishlist waits on an orbit outside it, the albums that need a fix come out of it as rows you can
-   deal with, the people light up their part of it, and at the end every song drops onto the day it was last
+   way down: the wishlist waits on an orbit outside it, what your artists just put out lights them up in it
+   (releases1), the albums that need a fix come out of it as rows you can deal with, the people light up their part of it, and at the end every song drops onto the day it was last
    played in the listening calendar, where the page turns from black to white. One song is followed all the way
    (the most played this week, or the dot you click): it opens into its album and lands on its own day. */
 (function () {
@@ -636,7 +636,7 @@
   }
 
   /* ---------------------------------------------------------------- the page */
-  const CHAPTERS = ['Constellation', 'System', 'Album', 'Wanted', 'Issues', 'People', 'Listening'];
+  const CHAPTERS = ['Constellation', 'System', 'Album', 'Wanted', 'New', 'Issues', 'People', 'Listening'];
   const SVG_PLUS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
   const SVG_FIND = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
   function html(t, cal, tiles) {
@@ -675,6 +675,7 @@
           <p class="lab__mono lab__note">Matches come from MusicBrainz · an ID or a link works too</p>
           <div class="lab__acts"><a class="lab__open" href="#wishlist">Open the wishlist</a></div>
         </div></section>
+        <section class="lab__sec" id="labNew" aria-labelledby="labNewT"><div class="lab__col" id="labNewCol"></div></section>
         <section class="lab__sec" id="labIssues" aria-labelledby="labIssuesT"><div class="lab__col" id="labIssuesCol"></div></section>
         <section class="lab__sec" id="labPeople" aria-labelledby="labPeopleT"><div class="lab__col" id="labPeopleCol">
           <h2 class="lab__h" id="labPeopleT">The people behind your records</h2>
@@ -727,7 +728,7 @@
       const $ = (s) => main.querySelector(s);
       const lab = $('#lab'), sky = $('#labSky'), canvas = $('.lab__canvas'), tagEl = $('#labTag'), albumEl = $('#labAlbum');
       const heroEl = $('#labHero'), countEl = $('#labCount'), termEl = $('.lab__term'), logEl = $('#labLog'), readEl = $('#labRead'), songEl = $('#labSong');
-      const actEl = $('#labAct'), issuesEl = $('#labIssues'), wishEl = $('#labWish'), peopleEl = $('#labPeople'), listenEl = $('#labListen');
+      const actEl = $('#labAct'), issuesEl = $('#labIssues'), wishEl = $('#labWish'), newEl = $('#labNew'), newCol = $('#labNewCol'), peopleEl = $('#labPeople'), listenEl = $('#labListen');
       const issuesCol = $('#labIssuesCol'), wishCol = $('#labWishCol'), calStage = $('#labCalStage'), calBox = $('#labCal'), turnEl = $('#labTurn'), detailEl = $('#labDetail');
       let tagW = 0, tagH = 0, stageW = innerWidth, heroBox = null, tagFloor = 1e9;
       let p = 0, introV = A.reduced ? 1 : 0, introDone = A.reduced, openV = 0, tagA = 0, coverBox = null, lastChap = -1, heroOn = false, countOn = false, countBox = null;
@@ -943,6 +944,101 @@
       }
       A.quickAdd(wishCol, { onAdded(w) { paintWish(); say('wishlist', `added: ${w.title} / ${w.artist}`); } });
 
+      /* ---- new releases (releases1): what the library's artists put out, from Atlas's daily MusicBrainz pass */
+      const REL_TABS = [['albums', 'Albums & EPs'], ['singles', 'Singles'], ['coming', 'Coming']];
+      const REL_HEAD = { albums: ['New album or EP', 'New albums and EPs', 'No new albums or EPs'], singles: ['New single', 'New singles', 'No new singles'], coming: ['Coming up', 'Coming up', 'Nothing announced'] };
+      const REL_KIND = { album: 'Album', ep: 'EP', single: 'Single' };
+      const rel = { data: null, tab: 'albums', all: false, err: '' };
+      let relT = 0;
+      const relNow = () => (A.live ? Date.now() / 1000 : S.now);
+      const isoDay = (ts) => new Date(ts * 1000).toISOString().slice(0, 10);
+      // MusicBrainz dates can be a year, a month or a day
+      const relDate = (d) => {
+        const [y, m, dd] = d.split('-').map(Number), thisYear = new Date(relNow() * 1000).getUTCFullYear();
+        if (!m) return String(y);
+        const t = new Date(Date.UTC(y, m - 1, dd || 1)), mon = A.MONTHS[t.getUTCMonth()];
+        return dd ? `${mon} ${dd}${y !== thisYear ? ' ' + y : ''}` : `${mon} ${y}`;
+      };
+      const relLists = (R) => {
+        const today = isoDay(relNow()), from = isoDay(relNow() - 90 * DAY);
+        const recent = R.groups.filter((g) => g.date <= today && g.date >= from);
+        return { albums: recent.filter((g) => g.type !== 'single'), singles: recent.filter((g) => g.type === 'single'), coming: R.groups.filter((g) => g.date > today).reverse(), today };
+      };
+      // the prototype has no MusicBrainz: a few made up from its catalogue, by artists in the sample library
+      function sampleReleases() {
+        const have = new Set(S.albums.map((a) => A.fold(a.artist) + '|' + A.fold(a.title)));
+        const ids = new Map(S.artists.map((a) => [A.fold(a.name), a.id]));
+        const picks = S.catalog.filter(([ar, t]) => ids.has(A.fold(ar)) && !have.has(A.fold(ar) + '|' + A.fold(t))).slice(0, 18);
+        const groups = picks.map(([artist, title], i) => ({ mbid: '', title, artist, date: isoDay(S.now - (i < 3 ? -(25 + i * 40) : i * 5 - 12) * DAY),
+          type: i % 4 === 3 ? 'single' : i % 7 === 5 ? 'ep' : 'album', secondary: [], arids: [ids.get(A.fold(artist))], owned: null, wanted: null }));
+        groups.sort((a, b) => (a.date < b.date ? 1 : -1));
+        return { ts: S.now - 3 * 3600, checked: S.artists.length, noid: [], groups, sample: true };
+      }
+      function loadNew() {
+        clearTimeout(relT);
+        if (!A.live) { rel.data = sampleReleases(); paintNew(); layout(); return; }
+        A.api.releases().then((j) => {
+          const first = !rel.data; rel.data = j; rel.err = ''; paintNew(); layout();
+          if (first && j.ts) { const L2 = relLists(j); say('musicbrainz', `${L2.albums.length} new albums and EPs, ${L2.singles.length} singles from your artists`); }
+          if (j.running || !j.ts) relT = setTimeout(loadNew, j.running ? 10000 : 60000);   // checking, or not checked yet: look again
+        }, (e) => { rel.err = A.api.errText(e); paintNew(); });
+      }
+      const relWanted = (g) => g.wanted || A.want.find(g.artist, g.title);
+      const relRow = (g, today) => {
+        const kind = [REL_KIND[g.type] || 'Release', ...(g.secondary || []).map((x) => x[0].toUpperCase() + x.slice(1))].join(' · ');
+        const act = g.owned ? (db.album[g.owned] ? `<a href="#album-${esc(g.owned)}">In your library</a>` : '<em>In your library</em>')
+          : relWanted(g) ? '<em>On the wishlist</em>' : '<button type="button" data-want>Want it</button>';
+        return `<li data-mb="${esc(g.mbid || g.title)}" data-arids="${esc((g.arids || []).join(' '))}"><img class="lab__rcov" src="${A.wantCover({ kind: 'album', artist: g.artist, title: g.title, mbid: g.mbid })}" alt="" loading="lazy">
+          <span class="lab__tt">${esc(g.title)}</span><span class="lab__by">${esc(g.artist)}</span>
+          <span class="lab__why">${esc(kind)} <i>/</i> ${g.date > today ? 'Out ' : ''}${esc(relDate(g.date))}</span><span class="lab__rowacts">${act}</span></li>`;
+      };
+      function paintNew() {
+        const R = rel.data;
+        if (!R) {
+          newCol.innerHTML = `<h2 class="lab__h" id="labNewT">New from your artists</h2><p class="lab__mono">[ MusicBrainz ] ${rel.err ? esc(rel.err) : 'loading'}</p>`;
+          return;
+        }
+        const Ls = relLists(R), list = Ls[rel.tab], room = innerWidth < 760 ? 4 : 6, rows = rel.all ? list : list.slice(0, room), n = list.length, head = REL_HEAD[rel.tab];
+        const line = R.running ? `checking now${R.progress && R.progress[1] ? `, search ${Math.min(R.progress[0] + 1, R.progress[1])} of ${R.progress[1]}` : ''}`
+          : R.ts ? `${A.fmtN(R.checked)} artists checked ${A.when(R.ts)}${R.sample ? ' <i>/</i> made up for the prototype' : ''}` : 'not checked yet';
+        newCol.innerHTML = `${R.ts ? `<p class="lab__mega num">${A.fmtN(n)}</p>` : ''}
+          <h2 class="lab__h" id="labNewT">${!R.ts ? 'New from your artists' : n === 1 ? head[0] : n ? head[1] : head[2]}</h2>
+          <p class="lab__mono">[ MusicBrainz ] ${line}</p>
+          <p class="lab__lede">${R.ts ? `${rel.tab === 'coming' ? 'Announced by the artists in your library, soonest first.' : 'What the artists in your library put out in the last three months, newest first.'} Want one and it goes on the wishlist.${A.touch ? '' : ' Point at one and its artist lights up.'}`
+            : 'Once a day Atlas asks MusicBrainz what the artists in your library put out. The first look takes a couple of minutes.'}</p>
+          ${R.ts ? `<div class="lab__dnav lab__mono lab__reltabs" role="group" aria-label="What to show">${REL_TABS.map(([k, label]) => `<button type="button" data-tab="${k}" aria-pressed="${rel.tab === k}">${label} <b>${A.fmtN(Ls[k].length)}</b></button>`).join('')}</div>` : ''}
+          ${rows.length ? `<ol class="lab__rows lab__rows--rel">${rows.map((g) => relRow(g, Ls.today)).join('')}</ol>` : ''}
+          ${n > room ? `<p class="lab__more"><button class="lab__open lab__open--quiet" type="button" data-all>${rel.all ? 'Show fewer' : `Show all ${A.fmtN(n)}`}</button></p>` : ''}
+          ${R.error ? `<p class="lab__mono lab__note">The last look didn’t finish: ${esc(R.error)}. Atlas tries again within the hour.</p>` : ''}
+          ${R.noid && R.noid.length ? `<p class="lab__mono lab__note">${R.noid.length === 1 ? '1 artist has' : `${R.noid.length} artists have`} no MusicBrainz ID, so Atlas can’t ask about ${R.noid.length === 1 ? 'it' : 'them'}: ${esc(R.noid.join(', '))}</p>` : ''}
+          ${A.live && !R.running ? '<div class="lab__acts"><button class="lab__open lab__open--quiet" type="button" data-check>Look again now</button></div>' : ''}`;
+      }
+      // pointing at a release lights up its artists' songs in the system, as a person does in the next section but one
+      const relSpot = (ids) => {
+        const set = new Set(ids), out = [];
+        cos.tracks.forEach((t, i) => { if (set.has(t.artistId) || set.has(db.album[t.album]?.artistId)) out.push(i); });
+        return out.length ? out : null;
+      };
+      const relLight = (e) => { const li = e.target.closest?.('li[data-arids]'); cos.setSpot(li ? relSpot(li.dataset.arids.split(' ')) : null); };
+      newCol.addEventListener('pointerover', relLight); newCol.addEventListener('focusin', relLight);
+      newCol.addEventListener('pointerleave', () => cos.setSpot(null)); newCol.addEventListener('focusout', () => cos.setSpot(null));
+      newCol.addEventListener('click', (e) => {
+        const tab = e.target.closest('[data-tab]');
+        if (tab) { rel.tab = tab.dataset.tab; rel.all = false; paintNew(); layout(); newCol.querySelector(`[data-tab="${rel.tab}"]`)?.focus({ preventScroll: true }); return; }
+        if (e.target.closest('[data-all]')) { rel.all = !rel.all; paintNew(); layout(); return; }
+        if (e.target.closest('[data-check]')) {
+          A.api.releasesCheck().then(() => { A.toast('Asking MusicBrainz again. It takes a couple of minutes.'); loadNew(); }, (e2) => A.fail(e2));
+          return;
+        }
+        const li = e.target.closest('li[data-mb]');
+        if (li && e.target.closest('[data-want]') && rel.data) {
+          const g = rel.data.groups.find((x) => (x.mbid || x.title) === li.dataset.mb); if (!g) return;
+          const w = A.want.add({ kind: 'album', artist: g.artist, title: g.title, year: g.date.slice(0, 4), mbid: g.mbid || '', type: g.type, source: 'releases', note: `New release, ${relDate(g.date)}` });
+          A.toast(`Added ${g.title} to the wishlist`, { label: 'Undo', run: () => A.want.remove(w.id) });
+          say('wishlist', `added: ${g.title} / ${g.artist}`);
+        }
+      });
+
       /* ---- the people: each has a part of the system */
       const who = db.whoList.filter((w) => w.kind !== 'artist').concat(db.whoList.filter((w) => w.kind === 'artist')).slice(0, innerWidth < 760 ? 5 : 7);
       const glyph = (w) => {
@@ -1030,7 +1126,7 @@
       function layout() {
         const sy = window.scrollY, top = (el) => el.getBoundingClientRect().top + sy, pad = parseFloat(getComputedStyle(listenEl).paddingTop) || 0;
         const stick = parseFloat(getComputedStyle(calStage).top) || 0, lis = top(listenEl);
-        geo = { vh: innerHeight, act: top(actEl), actH: actEl.offsetHeight, iss: top(issuesEl), wish: top(wishEl), ppl: top(peopleEl), lis,
+        geo = { vh: innerHeight, act: top(actEl), actH: actEl.offsetHeight, iss: top(issuesEl), wish: top(wishEl), rel: top(newEl), ppl: top(peopleEl), lis,
           pin0: lis + pad - stick, pin1: lis + listenEl.offsetHeight - calStage.offsetHeight - stick };
         calDirty = true;
         measure(); update();
@@ -1039,11 +1135,11 @@
         if (!geo) return;
         const y = window.scrollY, vh = geo.vh;
         p = clamp01((y - geo.act) / Math.max(1, geo.actH - vh));
-        // the sections after the album, in page order: the wishlist, the albums that need a fix, the people
+        // the sections after the album, in page order: the wishlist, the new releases, the albums that need a fix, the people
         const vIn = smooth(geo.wish - vh * 0.8, geo.wish - vh * 0.2, y);
         veil = 0.3 * vIn * (1 - smooth(geo.pin0 - vh * 0.2, geo.pin0 + vh * 0.2, y));
         order = smooth(geo.wish - vh * 0.7, geo.ppl + vh * 0.2, y);
-        wantA = smooth(geo.wish - vh * 0.7, geo.wish - vh * 0.2, y) * (1 - smooth(geo.iss - vh * 0.6, geo.iss, y));
+        wantA = smooth(geo.wish - vh * 0.7, geo.wish - vh * 0.2, y) * (1 - smooth(geo.rel - vh * 0.6, geo.rel, y));
         issA = smooth(geo.iss - vh * 0.62, geo.iss - vh * 0.04, y) * (1 - smooth(geo.ppl - vh * 0.95, geo.ppl - vh * 0.4, y));
         q = clamp01((y - geo.pin0) / Math.max(1, geo.pin1 - geo.pin0));
         paint(y);
@@ -1092,7 +1188,8 @@
         lab.style.setProperty('--fade', Math.max(far, geo ? smooth(geo.lis - geo.vh, geo.lis - geo.vh * 0.5, y) : 0).toFixed(3));
         const th = turn > 0.55 ? 'paper' : 'void';
         if (th !== theme) { theme = th; A.setTheme(th); }
-        const ch = q > 0 || (geo && y > geo.lis - geo.vh * 0.5) ? 6 : geo && y > geo.ppl - geo.vh * 0.5 ? 5 : geo && y > geo.iss - geo.vh * 0.5 ? 4 : geo && y > geo.wish - geo.vh * 0.5 ? 3 : p < 0.08 ? 0 : p < 0.52 ? 1 : 2;
+        const ch = q > 0 || (geo && y > geo.lis - geo.vh * 0.5) ? 7 : geo && y > geo.ppl - geo.vh * 0.5 ? 6 : geo && y > geo.iss - geo.vh * 0.5 ? 5
+          : geo && y > geo.rel - geo.vh * 0.5 ? 4 : geo && y > geo.wish - geo.vh * 0.5 ? 3 : p < 0.08 ? 0 : p < 0.52 ? 1 : 2;
         if (ch !== lastChap) {
           lastChap = ch;
           $('#labStage').innerHTML = `<b>0${ch + 1}</b> / 0${CHAPTERS.length} <i>/</i> ${CHAPTERS[ch]}`;
@@ -1115,16 +1212,16 @@
         Promise.race([fonts, new Promise((res) => setTimeout(res, 900))]).then(start);
       }
 
-      follow(); paintIssues(); paintWish(); paintDetail();
+      follow(); paintIssues(); paintWish(); paintNew(); paintDetail(); loadNew();
       calBox.scrollLeft = calBox.scrollWidth;   // a narrow screen starts at this week
       const onScroll = () => { if (!introDone && p > 0.02) introTween?.timeScale(5); update(); };
       addEventListener('scroll', onScroll, { passive: true });
       const ro = new ResizeObserver(() => layout());
       ro.observe($('.lab__flow'));
-      const offs = [A.on('fonts', layout), A.on('doctor', () => { paintIssues(); layout(); }), A.on('wants', () => { paintWish(); paintIssues(); })];
+      const offs = [A.on('fonts', layout), A.on('doctor', () => { paintIssues(); layout(); }), A.on('wants', () => { paintWish(); paintNew(); paintIssues(); })];
       layout();
       return () => {
-        clearTimeout(logT); introTween?.kill(); removeEventListener('scroll', onScroll); ro.disconnect(); offs.forEach((f) => f?.()); offTips?.(); cos.destroy();
+        clearTimeout(logT); clearTimeout(relT); introTween?.kill(); removeEventListener('scroll', onScroll); ro.disconnect(); offs.forEach((f) => f?.()); offTips?.(); cos.destroy();
       };
     },
   };

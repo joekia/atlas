@@ -186,6 +186,18 @@ the normal way from then on.
   The key sits inside deepcrate's marked block in slskd.yml, so deepcrate's rollback takes it too (the page then says
   slskd refused the key). A search, Get, Stop or Try again reaches other people on Soulseek: Joey's to press, never
   a test's. `tests/test_soulseek.py` (fake slskd). docs/history/soulseek1-NOTES.md.
+- New releases on the home page (releases1, Joey's "Any artist I currently have in my library, pull recent releases
+  and store it on the front page, below wishlist above fixes", Dec 15): once a day (`releases_loop`, 2 min after a
+  start, never during a build, an hour after a failure) Atlas asks MusicBrainz which release groups the library's
+  artists (every artist in lib.json with a MusicBrainz ID, featured ones too) put out from 180 days back to two years
+  ahead: `arid:(… OR …) AND firstreleasedate:[from TO to]`, 25 artists to a search, through `mb_gate`, so 317 artists
+  are 13 searches (about 2 minutes). Only those IDs go out. Albums, EPs and singles; compilations, DJ mixes and the
+  spoken kinds are left out; live, remix and soundtrack are kept and labelled. Kept in `atlas/releases.json`;
+  `GET /api/releases` marks each one owned / wanted (`mark_albums`), `POST {"action":"check"}` is Look again now.
+  The home page's section (`lab.js`, chapter New, between Wanted and the fixes) shows the last 90 days in three tabs
+  (Albums & EPs, Singles, Coming), Want it adds to the wishlist (source `releases`), and pointing at a row lights up
+  its artists' songs. Artists without an ID are named under it. `tests/test_releases.py` (fake MusicBrainz).
+  docs/history/releases1-NOTES.md.
 - Spotify playlists from a link (spotplay1, Joey's "If i send over a public playlist, ATLAS gathers as much as it can
   and shoots back the amount it can gather and what it can't" and "Navidrome playlist + get the rest", Dec 14): the
   Playlists page reads a public playlist through Atlas's server, with no account and no key, from Spotify's two public
