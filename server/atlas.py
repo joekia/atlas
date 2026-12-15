@@ -7,6 +7,7 @@
 Atlas only reads beets, Navidrome, AudioMuse and the wishlist. It writes
 plain files into its own folder (/config/beets/atlas) and nothing else.
 """
+import base64
 import calendar
 import gzip
 import hashlib
@@ -29,9 +30,10 @@ import urllib.request
 import zlib
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from html import unescape as html_unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.26"
+VERSION = "0.6.27"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -1295,7 +1297,7 @@ def have_index():
         for k, v in (m.get("albums") or {}).items():
             alb.setdefault(fold(v[1]) + "|" + norm_title(v[0]), k)
         _have_cache.update(mtime=mt, idx={"at": m.get("at") or {}, "rec": m.get("rec") or {}, "t": m.get("t") or {},
-                                          "rg": m.get("rg") or {}, "alb": alb})
+                                          "rg": m.get("rg") or {}, "alb": alb, "nd": m.get("nd") or {}})
     return _have_cache["idx"]
 
 
@@ -1584,6 +1586,7 @@ def playlists_view(pid=None):
     """All playlists with counts, or one (pid) with its songs. None if pid isn't there."""
     idx = have_index()
     wanted = {want_key(w["kind"], w["artist"], w["title"]) for w in load_wants()}
+    on, done = ndpl_on(), ndpl_done()
     out = []
     for p in playlists_load():
         if pid and p["id"] != pid:
@@ -1592,7 +1595,11 @@ def playlists_view(pid=None):
         v = {k: p.get(k) for k in ("id", "name", "source", "kind", "added", "modified")}
         v.update(n=len(rows), have=sum(1 for r in rows if r["state"] == "have"),
                  wanted=sum(1 for r in rows if r["state"] == "wanted"), missing=sum(1 for r in rows if r["state"] == "missing"),
-                 covers=list(dict.fromkeys(r["albumKey"] for r in rows if r["albumKey"]))[:4])
+                 covers=list(dict.fromkeys(r["albumKey"] for r in rows if r["albumKey"]))[:4],
+                 nd=ndpl_view(p["id"], on, done))
+        if p.get("spotify"):
+            v.update({k: p.get(k) for k in ("spotify", "url", "owner", "description", "total", "unread", "maybeMore")})
+            v["skipped"] = (p.get("skipped") or []) if pid else len(p.get("skipped") or [])
         if pid:
             v["items"] = rows
             return v
@@ -1613,6 +1620,365 @@ def playlist_wish(pid):
         DC_KICK.set()
     return {"ok": True, "added": len(new), "ids": [w["id"] for w in new], "already": already, "full": full}
 
+
+# ---------------------------------------------------------------- Spotify playlists (spotplay1, server 0.6.27)
+# Joey pastes a public Spotify playlist's link. Atlas reads Spotify's two public pages for it, with no account and no
+# key:
+# - the embed player (open.spotify.com/embed/playlist/ID): the first 100 songs, with title, artists and length;
+# - the playlist's own page (open.spotify.com/playlist/ID, as Spotify serves it to a program, not a browser): the
+#   name, the owner, how many songs the playlist really has, and the album of the first 30.
+# Songs after the 100th can't be read that way, and Atlas says how many there are. The playlist is kept in
+# atlas/playlists/spotify.json, so the Playlists page shows it like the Apple ones. Only the playlist's ID goes to
+# Spotify, with a plain User-Agent (never the contact address MusicBrainz gets).
+# Import puts the missing songs on the wishlist (deepcrate) and asks Doctor, which has the Navidrome login, to keep a
+# Navidrome playlist of the songs that are in the library: atlas/nd-playlists.json (below) is the hand-over.
+
+SPOTIFY_WEB = os.environ.get("ATLAS_SPOTIFY_URL", "https://open.spotify.com").rstrip("/")
+SP_UA = UA_BASE + " (self-hosted, personal library)"
+SP_FILE = os.path.join(PLAYLISTS_DIR, "spotify.json")
+SP_ID = re.compile(r"^[A-Za-z0-9]{22}$")
+SP_MAX = 100                      # the most songs Spotify's embed page lists
+SP_BYTES = 8 << 20
+SP_HOSTS = {"open.spotify.com", "play.spotify.com"}
+SP_SHORT = {"spotify.link", "spotify.app.link"}
+SP_KINDS = {"album": "an album", "track": "a song", "artist": "an artist", "episode": "a podcast episode",
+            "show": "a podcast", "user": "a profile"}
+_sp_lock = threading.Lock()
+_sp_save = threading.Lock()
+
+
+class SpotifyError(Exception):
+    def __init__(self, msg, code=400):
+        super().__init__(msg)
+        self.code = code
+
+
+class _SpRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only to Spotify's own hosts."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if (urllib.parse.urlsplit(newurl).hostname or "").lower() not in SP_HOSTS | SP_SHORT:
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+SP_OPEN = urllib.request.build_opener(_SpRedirect)
+
+
+def sp_not_playlist(kind):
+    msg = "That Spotify link is to %s, not a playlist." % SP_KINDS.get(kind, "something else")
+    if kind == "album":
+        msg += " To bring in an album, paste its link in the Inbox's search."
+    return msg
+
+
+def spotify_unshort(url):
+    """Where a spotify.link short link leads (it's only ever followed to Spotify's own hosts)."""
+    req = urllib.request.Request(url, headers={"User-Agent": SP_UA, "Accept": "text/html"})
+    try:
+        with SP_OPEN.open(req, timeout=15) as r:
+            final, body = r.geturl(), r.read(1 << 20).decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError, ValueError):
+        raise SpotifyError("Couldn't open that short link. Paste the open.spotify.com link instead "
+                           "(in Spotify: Share → Copy link to playlist).", 502)
+    if (urllib.parse.urlsplit(final).hostname or "").lower() in SP_HOSTS:
+        return final
+    m = re.search(r"https://open\.spotify\.com/(?:intl-[A-Za-z-]+/)?[a-z]+/[A-Za-z0-9]{22}", body)
+    if m:
+        return m.group(0)
+    raise SpotifyError("That short link doesn't lead to a Spotify playlist. Paste the open.spotify.com link instead.")
+
+
+def spotify_playlist_id(s, resolve=True):
+    """The 22-letter ID in a pasted Spotify playlist link, URI or bare ID. It's kept exactly as it is, because
+    Spotify's IDs are case-sensitive. Raises SpotifyError with something to tell Joey."""
+    s = text(s).strip()
+    if SP_ID.match(s):
+        return s
+    m = re.search(r"\bspotify:(?:user:[^:\s]+:)?([a-z]+):([A-Za-z0-9]{22})\b", s)
+    if m and "://" not in s:
+        if m.group(1) == "playlist":
+            return m.group(2)
+        raise SpotifyError(sp_not_playlist(m.group(1)))
+    m = re.search(r"https?://[^\s<>\"']+", s)
+    url = m.group(0) if m else ("https://" + s if re.match(r"^(open\.spotify\.com|spotify\.link)/", s) else "")
+    host = (urllib.parse.urlsplit(url).hostname or "").lower() if url else ""
+    if host in SP_SHORT and resolve:
+        return spotify_playlist_id(spotify_unshort(url), resolve=False)
+    if host not in SP_HOSTS:
+        raise SpotifyError("That isn't a Spotify playlist link. In Spotify, open the playlist, then Share → Copy link "
+                           "to playlist, and paste that.")
+    parts = [p for p in urllib.parse.urlsplit(url).path.split("/") if p]
+    if parts and parts[0].startswith("intl-"):
+        parts = parts[1:]
+    if parts and parts[0] == "embed":
+        parts = parts[1:]
+    if len(parts) >= 4 and parts[0] == "user" and parts[2] == "playlist":
+        parts = parts[2:]
+    if len(parts) >= 2 and SP_ID.match(parts[1]):
+        if parts[0] == "playlist":
+            return parts[1]
+        raise SpotifyError(sp_not_playlist(parts[0]))
+    raise SpotifyError("That Spotify link isn't to a playlist. Open the playlist in Spotify, then Share → Copy link "
+                       "to playlist.")
+
+
+def spotify_get(path):
+    """A public Spotify page as text, or None when Spotify says there's no such page."""
+    req = urllib.request.Request(SPOTIFY_WEB + path, headers={"User-Agent": SP_UA, "Accept": "text/html",
+                                                               "Accept-Language": "en"})
+    try:
+        with SP_OPEN.open(req, timeout=20) as r:
+            return r.read(SP_BYTES).decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 404, 410):
+            return None
+        raise SpotifyError("Spotify answered %d. Try again in a minute." % e.code, 502)
+    except (urllib.error.URLError, OSError, ValueError):
+        raise SpotifyError("Couldn't reach Spotify. Try again in a minute.", 502)
+
+
+def sp_script(page, sid):
+    m = re.search(r'<script[^>]*\bid="%s"[^>]*>(.*?)</script>' % re.escape(sid), page, re.S)
+    return m.group(1).strip() if m else ""
+
+
+def sp_artists(s):
+    """The embed page joins a song's artists with a comma and a no-break space ("Tyler, The Creator" has a plain one)."""
+    return [a.strip() for a in text(s).split(", ") if a.strip()]
+
+
+def sp_song(title, artists, album, secs, uri):
+    return {"artist": artists[0], "artists": artists[:8], "title": title, "album": album, "year": "",
+            "length": max(0, int(secs or 0)), "spotify": uri.rsplit(":", 1)[1] if uri.startswith("spotify:track:") else ""}
+
+
+def sp_item(title, artists, album, secs, uri, kind):
+    """("song", row), or ("skip", {title, why}) for what can't be looked for: a podcast episode, or no artist."""
+    title = re.sub(r"\s+", " ", text(title)).strip()
+    if kind == "episode" or uri.startswith("spotify:episode:"):
+        return "skip", {"title": title or "Untitled", "why": "a podcast episode"}
+    if not (uri.startswith("spotify:track:") or uri.startswith("spotify:local:")):
+        return "skip", {"title": title or "Untitled", "why": "not a song"}
+    if not title or not artists:
+        return "skip", {"title": title or "Untitled", "why": "Spotify gives no artist" if title else "Spotify gives no title"}
+    return "song", sp_song(title, artists, album, secs, uri)
+
+
+def spotify_embed(pid):
+    """The embed player's list: {name, owner, songs, skipped}, the first SP_MAX entries. None if there's no page or
+    it can't be read."""
+    page = spotify_get("/embed/playlist/" + pid)
+    if page is None:
+        return None
+    try:
+        ent = json.loads(sp_script(page, "__NEXT_DATA__"))["props"]["pageProps"]["state"]["data"]["entity"]
+    except (ValueError, KeyError, TypeError):
+        log("spotify: the embed page for", pid, "has no list Atlas can read")
+        return None
+    if not isinstance(ent, dict) or not isinstance(ent.get("trackList"), list):
+        return None
+    out = {"name": text(ent.get("name") or ent.get("title")).strip(), "owner": text(ent.get("subtitle")).strip(),
+           "songs": [], "skipped": [], "listed": 0}
+    for t in ent["trackList"]:
+        if not isinstance(t, dict):
+            continue
+        out["listed"] += 1
+        try:
+            secs = round(float(t.get("duration") or 0) / 1000)
+        except (TypeError, ValueError):
+            secs = 0
+        what, row = sp_item(t.get("title"), sp_artists(t.get("subtitle")), "", secs, text(t.get("uri")),
+                            text(t.get("entityType")).lower())
+        out["songs" if what == "song" else "skipped"].append(row)
+    return out
+
+
+def sp_dig(d, *keys):
+    for k in keys:
+        d = d.get(k) if isinstance(d, dict) else None
+    return d
+
+
+def spotify_page(pid):
+    """The playlist's own page: {name, owner, description, total, songs (the first 30, with albums), skipped}. None
+    if there's no such public playlist; what can't be read is left empty."""
+    page = spotify_get("/playlist/" + pid)
+    if page is None:
+        return None
+    out = {"name": "", "owner": "", "description": "", "total": None, "songs": [], "skipped": [], "listed": 0}
+    m = re.search(r'<meta name="music:song_count" content="(\d+)"', page)
+    if m:
+        out["total"] = int(m.group(1))
+    m = re.search(r'<meta property="og:title" content="([^"]*)"', page)
+    if m:
+        out["name"] = html_unescape(m.group(1)).strip()
+    try:
+        st = json.loads(base64.b64decode(sp_script(page, "initialState") or "e30="))
+    except (ValueError, TypeError):
+        st = {}
+    ent = sp_dig(st, "entities", "items", "spotify:playlist:" + pid)
+    if not isinstance(ent, dict):
+        return out
+    out["name"] = text(ent.get("name")).strip() or out["name"]
+    out["owner"] = text(sp_dig(ent, "ownerV2", "data", "name")).strip()
+    out["description"] = html_unescape(re.sub(r"<[^>]+>", "", text(ent.get("description")))).strip()[:500]
+    total = sp_dig(ent, "content", "totalCount")
+    if isinstance(total, int):
+        out["total"] = total
+    for it in sp_dig(ent, "content", "items") or []:
+        d = sp_dig(it, "itemV3", "data") if isinstance(it, dict) else None
+        if not isinstance(d, dict):
+            continue
+        out["listed"] += 1
+        idt = d.get("identityTrait") or {}
+        kind = text(sp_dig(d, "entityTypeTrait", "type")).lower().replace("entity_type_", "")
+        artists = [text(c.get("name")).strip() for c in sp_dig(idt, "contributors", "items") or []
+                   if isinstance(c, dict) and text(c.get("name")).strip()]
+        album = text(sp_dig(idt, "contentHierarchyParent", "identityTrait", "name")).strip()
+        secs = sp_dig(d, "consumptionExperienceTrait", "duration", "seconds") or 0
+        what, row = sp_item(idt.get("name"), artists, album, secs if isinstance(secs, (int, float)) else 0,
+                            text(d.get("uri")), kind)
+        out["songs" if what == "song" else "skipped"].append(row)
+    return out
+
+
+def spotify_read(pid):
+    """Everything Spotify's public pages give for one playlist, and how much of it they couldn't."""
+    embed = spotify_embed(pid)
+    page = spotify_page(pid)
+    if not embed and not (page and (page["songs"] or page["name"])):
+        raise SpotifyError("Spotify doesn't show that playlist publicly, so Atlas can't read it. If it's yours, make it "
+                           "public in Spotify (the playlist's ⋯ menu → Make public), then try again.", 404)
+    base = embed if embed and embed["listed"] >= (page or {}).get("listed", 0) else page
+    songs, skipped = list(base["songs"]), list(base["skipped"])
+    albums = {s["spotify"]: s["album"] for s in (page or {}).get("songs") or [] if s["spotify"] and s["album"]}
+    for s in songs:
+        s["album"] = s["album"] or albums.get(s["spotify"], "")
+    listed = base["listed"]
+    total = (page or {}).get("total")
+    known = isinstance(total, int) and total >= listed
+    return {"spotify": pid, "name": (page or {}).get("name") or (embed or {}).get("name") or "Spotify playlist",
+            "owner": (page or {}).get("owner") or (embed or {}).get("owner") or "",
+            "description": (page or {}).get("description") or "",
+            "items": songs, "skipped": skipped, "total": total if known else listed,
+            "unread": total - listed if known else 0,
+            "maybeMore": not known and listed >= SP_MAX}
+
+
+def iso_now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def spotify_save(r):
+    """Keep (or refresh) one read playlist in atlas/playlists/spotify.json. Returns its id there."""
+    with _sp_save:
+        d = load_json(SP_FILE, {}) or {}
+        lists = [p for p in (d.get("playlists") if isinstance(d, dict) else None) or [] if isinstance(p, dict)]
+        pid = "spotify-" + r["spotify"]
+        old = next((p for p in lists if p.get("id") == pid), {})
+        now = iso_now()
+        entry = {"id": pid, "spotify": r["spotify"], "name": r["name"], "kind": "Spotify playlist", "owner": r["owner"],
+                 "description": r["description"], "url": "https://open.spotify.com/playlist/" + r["spotify"],
+                 "added": old.get("added") or now, "modified": now, "total": r["total"], "unread": r["unread"],
+                 "maybeMore": r["maybeMore"], "skipped": r["skipped"][:200], "items": r["items"]}
+        if old:
+            lists = [entry if p.get("id") == pid else p for p in lists]
+        else:
+            lists.append(entry)
+        os.makedirs(PLAYLISTS_DIR, exist_ok=True)
+        write_json_atomic(PLAYLISTS_DIR, "spotify.json", {"source": "Spotify", "playlists": lists})
+    log("spotify: read playlist %s: %d songs of %d, %d skipped" % (r["spotify"], len(r["items"]), r["total"],
+                                                                   len(r["skipped"])))
+    return pid
+
+
+def spotify_forget(pid):
+    """Take a read Spotify playlist off the Playlists page. Navidrome and the wishlist keep what they have."""
+    with _sp_save:
+        d = load_json(SP_FILE, {}) or {}
+        lists = [p for p in (d.get("playlists") if isinstance(d, dict) else None) or [] if isinstance(p, dict)]
+        left = [p for p in lists if p.get("id") != pid]
+        if len(left) == len(lists):
+            raise ValueError("That playlist isn't there any more.")
+        write_json_atomic(PLAYLISTS_DIR, "spotify.json", {"source": "Spotify", "playlists": left})
+    ndpl_write(off=pid)
+
+
+# ---- the hand-over to Doctor: atlas/nd-playlists.json lists each playlist Joey imported into Navidrome, with the
+# Navidrome ids of its songs that are in the library, in the playlist's order. Atlas writes it on Import and after
+# every build (new songs have Navidrome ids by then); Doctor makes and fills the playlists (doctor_playlists.py) and
+# says what it did in library-doctor/nd-playlists.json.
+
+ND_PL_FILE = os.path.join(HOME, "nd-playlists.json")
+_ndpl_lock = threading.Lock()
+
+
+def ndpl_on():
+    d = load_json(ND_PL_FILE, {}) or {}
+    return {p["key"]: p for p in (d.get("playlists") if isinstance(d, dict) else None) or []
+            if isinstance(p, dict) and p.get("key")}
+
+
+def ndpl_done():
+    d = load_json(os.path.join(DOCTOR_DIR, "nd-playlists.json"), {})
+    return d if isinstance(d, dict) else {}
+
+
+def ndpl_songs(p, idx):
+    """The Navidrome ids of a playlist's songs that are in the library, in the playlist's order."""
+    nd = (idx or {}).get("nd") or {}
+    out = []
+    for it in p.get("items") or []:
+        if not isinstance(it, dict):
+            continue
+        k = song_in_library(text(it.get("artist")), text(it.get("title")), idx)
+        n = nd.get(k) if k else None
+        if n and n not in out:
+            out.append(n)
+    return out
+
+
+def ndpl_comment(p):
+    src = text(p.get("source")) or "imported"
+    where = (" (" + p["url"].replace("https://", "") + ")") if text(p.get("url")).startswith("https://") else ""
+    return "From the %s playlist%s. Atlas adds each song once it's in the library." % (src, where)
+
+
+def ndpl_write(on=None, off=None):
+    """Rewrite the hand-over with every imported playlist's songs as they are now (turning one on or off first).
+    Only writes when something changed, so Doctor isn't stirred for nothing."""
+    with _ndpl_lock:
+        cur = ndpl_on()
+        if off:
+            cur.pop(off, None)
+        lists = {p["id"]: p for p in playlists_load()}
+        if on and on in lists and on not in cur:
+            cur[on] = {"key": on, "since": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")}
+        idx = have_index()
+        out = [{"key": k, "name": text(lists[k].get("name")).strip()[:200] or "Playlist", "source": text(lists[k].get("source")),
+                "since": e.get("since"), "comment": ndpl_comment(lists[k]), "songs": ndpl_songs(lists[k], idx)}
+               for k, e in cur.items() if k in lists]
+        old = load_json(ND_PL_FILE, {}) or {}
+        if isinstance(old, dict) and old.get("playlists") == out and os.path.exists(ND_PL_FILE):
+            return out
+        write_json_atomic(HOME, os.path.basename(ND_PL_FILE), {"v": 1, "at": iso_now(), "playlists": out})
+        return out
+
+
+def ndpl_view(key, on, done):
+    """What the page shows about a playlist's Navidrome copy."""
+    e = on.get(key)
+    if not e:
+        return {"on": False}
+    st = ((done.get("playlists") or {}) if isinstance(done.get("playlists"), dict) else {}).get(key) or {}
+    v = {"on": True, "since": e.get("since"), "songs": len(e.get("songs") or [])}
+    if done.get("off"):
+        v["off"] = True
+    elif st.get("since") != e.get("since") or not (st.get("id") or st.get("gone") or st.get("error")):
+        v["waiting"] = True
+    else:
+        v.update({k: st.get(k) for k in ("id", "name", "count", "at", "gone", "edited", "error") if st.get(k)})
+    return v
 
 # ---------------------------------------------------------------- lineage for the Connections tree (0.6.5)
 
@@ -2382,8 +2748,10 @@ def sync_listens(user):
 def library_match(tracks, albums, artists):
     """What the stats need to know about the library: how to recognise a listen as one of its songs."""
     m = {"rec": {}, "at": {}, "t": {}, "n": len(tracks), "played": [k for k, t in tracks.items() if t["plays"]],
-         "albums": {}}
+         "albums": {}, "nd": {}}
     for k, t in tracks.items():
+        if t.get("nd"):
+            m["nd"][k] = t["nd"]
         a = albums.get(t["album"]) if t["album"] else None
         aid = next((x[0] for x in t["artists"] if x[0] in artists), None) or \
             (next((x[0] for x in a["artists"] if x[0] in artists), None) if a else None)
@@ -3199,6 +3567,7 @@ def _build():
             continue
         t = tracks[key]
         nd_to_track[ndid] = key
+        t["nd"] = ndid
         t["plays"] = nd["plays"].get(ndid, (0, ""))[0]
         if t["album"] and nd_album and not albums[t["album"]]["nd"]:
             albums[t["album"]]["nd"] = nd_album
@@ -3338,6 +3707,10 @@ def _build():
     with open(MATCH_FILE + ".tmp", "w", encoding="utf-8") as f:
         json.dump(match, f, ensure_ascii=False, separators=(",", ":"))
     os.replace(MATCH_FILE + ".tmp", MATCH_FILE)
+    try:
+        ndpl_write()          # imported playlists: songs that arrived since go to Doctor for Navidrome
+    except Exception as e:
+        log("navidrome playlists: couldn't update the hand-over:", e)
     rows = lib_rows(albums, tracks, artists, people, wish, points, len(vec_ids))
     rows["prints"] = prints
     write_json_atomic(HOME, os.path.basename(LIB_FILE), rows)
@@ -3651,7 +4024,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(400, '{"error":"action must be add, remove or retry"}')
 
     def playlist_action(self):
-        """wish: a playlist's missing songs onto the wishlist. unwish: take those back off (the toast's Undo)."""
+        """wish: a playlist's missing songs onto the wishlist. unwish: take those back off (the toast's Undo).
+        spotify: read a public Spotify playlist from its link (spotplay1). import: wish, and keep a Navidrome playlist
+        of the songs in the library (through Doctor). ndoff: stop keeping it. forget: take a Spotify one off the page."""
         try:
             n = min(int(self.headers.get("Content-Length") or 0), 262144)
             body = json.loads(self.rfile.read(n) or b"{}")
@@ -3660,18 +4035,52 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, OSError):
             return self.send(400, '{"error":"bad request"}')
         action = text(body.get("action")).strip().lower()
+        pid = text(body.get("id"))
         try:
             if action == "wish":
-                return self.send(200, json.dumps(playlist_wish(text(body.get("id"))), ensure_ascii=False))
+                return self.send(200, json.dumps(playlist_wish(pid), ensure_ascii=False))
             if action == "unwish":
                 ids = [text(x) for x in body.get("ids") or []][:5000] if isinstance(body.get("ids"), list) else []
                 return self.send(200, json.dumps({"ok": True, "removed": wants_remove({"ids": ids}) if ids else 0}))
+            if action == "spotify":
+                link = text(body.get("url")).strip()[:2000]
+                if not link:
+                    return self.send(400, json.dumps({"error": "Paste a Spotify playlist link first."}))
+                sid = spotify_playlist_id(link)
+                if not _sp_lock.acquire(blocking=False):
+                    return self.send(409, json.dumps({"error": "Atlas is already reading a playlist. Try again in a moment."}))
+                try:
+                    key = spotify_save(spotify_read(sid))
+                finally:
+                    _sp_lock.release()
+                if key in ndpl_on():
+                    ndpl_write()
+                return self.send(200, json.dumps({"ok": True, "id": key, "playlist": playlists_view(key)}, ensure_ascii=False))
+            if action == "import":
+                v = playlists_view(pid)
+                if not v:
+                    raise ValueError("That playlist isn't there any more.")
+                res = playlist_wish(pid)
+                if v["nd"].get("gone"):
+                    ndpl_write(off=pid)          # deleted in Navidrome: a fresh start, so Doctor makes it again
+                ndpl_write(on=pid)
+                return self.send(200, json.dumps(dict(res, playlist=playlists_view(pid)), ensure_ascii=False))
+            if action == "ndoff":
+                ndpl_write(off=pid)
+                return self.send(200, json.dumps({"ok": True, "playlist": playlists_view(pid)}, ensure_ascii=False))
+            if action == "forget":
+                if not pid.startswith("spotify-"):
+                    raise ValueError("Only a playlist read from a Spotify link can be taken off here.")
+                spotify_forget(pid)
+                return self.send(200, json.dumps({"ok": True}))
+        except SpotifyError as e:
+            return self.send(e.code, json.dumps({"error": str(e)}, ensure_ascii=False))
         except ValueError as e:
-            return self.send(400, json.dumps({"error": str(e)}))
+            return self.send(400, json.dumps({"error": str(e)}, ensure_ascii=False))
         except OSError as e:
-            log("playlists: couldn't save the wishlist", e)
-            return self.send(500, json.dumps({"error": "Couldn't save the wishlist file."}))
-        return self.send(400, '{"error":"action must be wish or unwish"}')
+            log("playlists: couldn't save", e)
+            return self.send(500, json.dumps({"error": "Couldn't save the playlist or wishlist file."}))
+        return self.send(400, '{"error":"action must be wish, unwish, spotify, import, ndoff or forget"}')
 
     def save_settings(self):
         """Set (or clear) the ListenBrainz username the Stats page reads."""

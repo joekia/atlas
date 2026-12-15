@@ -39,6 +39,7 @@ from beets.library import Album, Library  # noqa: E402
 import doctor_intake as intake  # noqa: E402
 import doctor_inbox as inbox  # noqa: E402
 import doctor_lyrics as live  # noqa: E402
+import doctor_playlists as ndlists  # noqa: E402
 
 AUDIO = {".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".aif", ".aiff",
          ".alac", ".wv", ".ape", ".dsf", ".dff", ".wma"}
@@ -466,7 +467,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.19.2"
+DOCTOR_VERSION = "2.20.0"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -603,6 +604,8 @@ ND_URL = os.environ.get("ND_URL", "http://127.0.0.1:4533").rstrip("/")
 ND_USER = os.environ.get("ND_USER", "")
 ND_PASS = os.environ.get("ND_PASS", "")
 ND_PENDING = os.path.join(DATA_DIR, "nd-pending.json")
+# Playlists Atlas asks Doctor to keep in Navidrome (spotplay1): Atlas writes this file, doctor_playlists.py reads it.
+ND_PLAYLISTS_WANT = os.environ.get("DOCTOR_ND_PLAYLISTS") or os.path.join(os.environ["BEETSDIR"], "atlas", "nd-playlists.json")
 _nd = {"lock": threading.Lock(), "token": None, "missing": None, "status": "Not checked yet", "last": None,
        "kick": threading.Event(), "busy": False}
 
@@ -686,6 +689,18 @@ def subsonic(method, **params):
     if out.get("status") != "ok":
         raise RuntimeError(out.get("error", {}).get("message", "Subsonic error"))
     return out
+
+
+def subsonic_form(method, params):
+    """A Subsonic call sent as a form (a list of song ids can be long), with Navidrome's answer as it is: it may say
+    "failed", with Navidrome's error code. For doctor_playlists.py."""
+    salt = secrets.token_hex(6)
+    body = urlencode(dict(u=ND_USER, t=hashlib.md5((ND_PASS + salt).encode()).hexdigest(), s=salt,
+                          v="1.16.1", c="library-doctor", f="json", **params), doseq=True).encode()
+    req = urllib.request.Request(f"{ND_URL}/rest/{method}", data=body, method="POST",
+                                 headers={"Content-Type": "application/x-www-form-urlencoded"})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return json.load(resp)["subsonic-response"]
 
 
 # ---------------------------------------------------------------- live lyrics (2.19): doctor_lyrics.py
@@ -3630,6 +3645,7 @@ if __name__ == "__main__":
     threading.Thread(target=health_worker, daemon=True).start()
     intake.start()
     inbox.start()
+    ndlists.start(subsonic_form, nd_on, ND_PLAYLISTS_WANT, os.path.join(DATA_DIR, "nd-playlists.json"))
     _nd["kick"].set()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     server.daemon_threads = True

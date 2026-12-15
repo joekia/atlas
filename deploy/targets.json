@@ -56,6 +56,11 @@
       "container": "doctor"
     },
     {
+      "src": "doctor/doctor_playlists.py",
+      "dest": "scripts/doctor_playlists.py",
+      "container": "doctor"
+    },
+    {
       "src": "doctor/atlas_beets.py",
       "dest": "scripts/atlas_beets.py",
       "container": "doctor"

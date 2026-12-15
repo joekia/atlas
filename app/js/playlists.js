@@ -1,8 +1,10 @@
 'use strict';
 /* Playlists (night): the playlists brought over from Apple Music (tools/apple_import.py writes them to
-   atlas/playlists/), each song checked against the library on every look: in the library, on the wishlist or
-   missing. One button puts all of a playlist's missing songs on the wishlist, with an Undo. In the claude.ai
-   prototype a few made-up playlists stand in, built from the sample library. */
+   atlas/playlists/) and the ones read from a Spotify link (spotplay1), each song checked against the library on
+   every look: in the library, on the wishlist or missing. One button puts all of a playlist's missing songs on the
+   wishlist, with an Undo. A Spotify playlist also has Import: its missing songs go on the wishlist and Doctor keeps a
+   Navidrome playlist of the songs in the library, adding each one as it arrives. In the claude.ai prototype a few
+   made-up playlists stand in, built from the sample library. */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc;
   const SVG = {
@@ -10,7 +12,12 @@
     chev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
     plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+    link: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
   };
+  // A link that is plainly to a Spotify playlist (the Inbox sends these here). The server reads the ID out of any form,
+  // a spotify.link short link included, and says what's wrong with a link to anything else.
+  const SP_PLAYLIST = /open\.spotify\.com\/(?:intl-[\w-]+\/)?(?:embed\/)?(?:user\/[^/]+\/)?playlist\/|spotify:(?:user:[^:]+:)?playlist:/i;
+  const sp = { pending: '', busy: false };
   const plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
   const ui = { q: '', sort: 'missing', show: 'all', songs: 'all' };
 
@@ -57,6 +64,46 @@
     ids.forEach((id) => A.want.remove(id));
     return Promise.resolve({ ok: true, removed: ids.length });
   }
+  // Spotify (spotplay1): only Atlas on the NAS reaches Spotify; the prototype says so.
+  const onNas = (what) => (A.live ? what() : Promise.reject(new Error('Reading Spotify works on the NAS only.')));
+  const spRead = (url) => onNas(() => A.api.playlistAction({ action: 'spotify', url }));
+  const spImport = (p) => onNas(() => A.api.playlistAction({ action: 'import', id: p.id }));
+  const spAct = (action, p) => onNas(() => A.api.playlistAction({ action, id: p.id }));
+  /* Open the Playlists page and read this link there (a Spotify playlist link pasted somewhere else, like the Inbox). */
+  A.spotifyPlaylist = {
+    test: (s) => SP_PLAYLIST.test(String(s || '')),
+    read(link) { sp.pending = String(link || '').trim(); if (location.hash === '#playlists') A.emit('sp-read'); else A.go('#playlists'); },
+  };
+
+  /* What reading from Spotify gave, in words: how many songs, and what couldn't be read and why. */
+  const nSkipped = (p) => (Array.isArray(p.skipped) ? p.skipped.length : p.skipped || 0);
+  const readLine = (p) => {
+    const got = p.n + nSkipped(p), total = Math.max(p.total || 0, got);
+    return total > got ? `Read ${A.fmtN(got)} of ${plural(total, 'song')}` : `Read all ${plural(got, 'song')}`;
+  };
+  /* Plain text: what couldn't be read, and why. */
+  const unreadText = (p) => {
+    const skipped = nSkipped(p), out = [];
+    if (p.unread) out.push(`Spotify’s public page lists only the first 100 songs, so the last ${plural(p.unread, 'song')} couldn’t be read.`);
+    else if (p.maybeMore) out.push('Spotify’s public page lists at most 100 songs, so there may be more after these.');
+    if (skipped) {
+      const why = Array.isArray(p.skipped) ? [...new Set(p.skipped.map((x) => x.why))].join(', ') : '';
+      out.push(`${plural(skipped, 'entry', 'entries')} left out${why ? ` (${why})` : ''}: nothing to look for.`);
+    }
+    return out.join(' ');
+  };
+  const ndOpen = (nd) => `/app/#/playlist/${encodeURIComponent(nd.id)}/show`;
+  /* The Navidrome copy, as Doctor last left it. */
+  const ndLine = (nd) => {
+    if (!nd || !nd.on) return '';
+    if (nd.off) return 'Doctor has no Navidrome login, so it can’t make the Navidrome playlist.';
+    if (nd.waiting) return 'Doctor makes the Navidrome playlist within a minute or so.';
+    if (nd.gone) return 'The Navidrome playlist was deleted in Navidrome, so Atlas leaves it alone. Import again to make it afresh.';
+    if (nd.error && !nd.id) return `Doctor couldn’t make the Navidrome playlist: ${nd.error}. It tries again in a few minutes.`;
+    const base = `In Navidrome as “${nd.name}”: ${plural(nd.count || 0, 'song')}.`;
+    const edit = nd.edited ? ' You changed it in Navidrome, so Atlas only adds new songs to the end and never takes any out.' : ' Each missing song is added once it’s in the library.';
+    return base + edit + (nd.error ? ` Last try: ${nd.error}.` : '');
+  };
 
   /* ---------------------------------------------------------------- bits */
   const art = (p) => {
@@ -72,6 +119,27 @@
   const dateText = (d) => { const t = Date.parse(d); return Number.isFinite(t) ? new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : ''; };
   const dcOn = () => !!(S.dc && S.dc.on);
 
+  /* Import (Spotify playlists): the missing songs onto the wishlist, and a Navidrome playlist that Doctor keeps filled. */
+  function askImport(btn, p, done) {
+    const rect = btn.getBoundingClientRect(), miss = p.missing || 0;
+    const made = p.have ? `with the ${plural(p.have, 'song')} already in your library` : '(empty for now: none of its songs are in the library yet)';
+    const pop = A.pop(rect.left + rect.width / 2, rect.bottom, `<h3>Import “${esc(p.name)}”?</h3>
+      <p>Doctor makes a Navidrome playlist ${made}${miss ? `, and the ${plural(miss, 'missing song')} go on the wishlist${dcOn() ? ', where deepcrate starts looking for them. Each download waits in the Inbox for you to import' : ''}` : ''}.
+      Every song that reaches the library later is added to the Navidrome playlist.</p>
+      <div class="pop__acts"><button class="btn" type="button" data-yes>${SVG.plus} Import</button><button class="btn btn--soft" type="button" data-no>Not now</button></div>`);
+    pop.panel.onclick = (e) => {
+      if (e.target.closest('[data-no]')) { pop.close('no'); return; }
+      if (!e.target.closest('[data-yes]') || sp.busy) return;
+      pop.close('yes'); sp.busy = true; btn.disabled = true;
+      spImport(p).then((res) => {
+        const more = res.full ? ` ${plural(res.full, 'song')} didn’t fit on the wishlist (it holds 5,000).` : '';
+        A.toast(`Imported. ${res.added ? `${plural(res.added, 'song')} went on the wishlist. ` : ''}Doctor makes the Navidrome playlist next.${more}`);
+        if (A.live) A.want.reload();
+        done(res);
+      }).catch((err) => { btn.disabled = false; A.fail(err, 'Couldn’t import it'); }).finally(() => { sp.busy = false; });
+    };
+  }
+
   /* ---------------------------------------------------------------- the list */
   const SORTS = [['missing', 'Most missing'], ['name', 'Name'], ['have', 'Most in the library'], ['size', 'Biggest'], ['added', 'Newest']];
   const SHOW = [['all', 'All'], ['some', 'Songs to find'], ['done', 'All here']];
@@ -81,6 +149,11 @@
       main.innerHTML = `<div class="page wrap">
         <header class="phead"><div><h1>Playlists</h1><p class="phead__sub" id="plSub">Checking your playlists against the library…</p></div>
           <a class="btn btn--soft" href="#wishlist">Wishlist</a></header>
+        <section class="plsp" aria-label="Import a Spotify playlist">
+          <form class="plsp__form" id="plSp"><label class="field field--xl">${SVG.link}<span class="sr-only">Spotify playlist link</span><input id="plSpQ" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste a Spotify playlist link" value="${esc(sp.pending)}"></label>
+            <button class="btn" type="submit" id="plSpGo">Read it</button></form>
+          <p class="small muted plsp__how">Any public playlist: in Spotify, Share → Copy link to playlist. Atlas reads it, then you choose whether to import it.</p>
+          <div id="plSpOut" aria-live="polite"></div></section>
         <div class="bar"><div class="field">${SVG.search}<input id="plQ" type="search" autocomplete="off" placeholder="Find a playlist" aria-label="Find a playlist" value="${esc(ui.q)}"></div>
           <label class="selwrap"><span class="sr-only">Sort playlists</span><select id="plSort">${SORTS.map(([k, l]) => `<option value="${k}" ${ui.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${SVG.chev}</label>
           <div class="chips" role="group" aria-label="Show" id="plShow"></div></div>
@@ -103,7 +176,7 @@
         const src = [...new Set(lists.map((p) => p.source).filter(Boolean))].join(' and ') || 'imported';
         sub.textContent = lists.length
           ? `${plural(lists.length, 'playlist')} from ${src}: ${A.fmtN(songs)} songs, ${A.fmtN(have)} of them in the library and ${A.fmtN(missing)} missing. Open one to put its missing songs on the wishlist.${j.built ? '' : ' The library index isn’t built yet, so nothing shows as in the library until Atlas’s next build.'}`
-          : 'No playlists here yet. tools/apple_import.py brings your Apple Music playlists over.';
+          : 'No playlists here yet. Paste a Spotify playlist link below, or bring your Apple Music playlists over with tools/apple_import.py.';
       };
       const fetchAll = () => load().then((j) => {
         if (!alive) return;
@@ -114,8 +187,37 @@
       main.querySelector('#plQ').addEventListener('input', (e) => { ui.q = e.target.value; paint(); });
       main.querySelector('#plSort').addEventListener('change', (e) => { ui.sort = e.target.value; paint(); });
       chips.addEventListener('click', (e) => { const b = e.target.closest('[data-show]'); if (b) { ui.show = b.dataset.show; paint(); } });
+
+      /* ---- read a Spotify playlist from its link, say what came over, and offer Import */
+      const spForm = main.querySelector('#plSp'), spQ = main.querySelector('#plSpQ'), spGo = main.querySelector('#plSpGo'), spOut = main.querySelector('#plSpOut');
+      const spShow = (p) => {
+        const left = unreadText(p);
+        spOut.innerHTML = `<div class="plsp__got"><b>${esc(readLine(p))} from “${esc(p.name)}”${p.owner ? ` by ${esc(p.owner)}` : ''}.</b>
+          ${left ? `<p>${esc(left)}</p>` : ''}
+          <p>${p.n ? `${A.fmtN(p.have)} ${p.have === 1 ? 'is' : 'are'} in your library${p.wanted ? `, ${A.fmtN(p.wanted)} on the wishlist` : ''} and ${A.fmtN(p.missing)} ${p.missing === 1 ? 'isn’t' : 'aren’t'}.` : 'There are no songs to look for.'}</p>
+          ${p.nd && p.nd.on ? `<p>${esc(ndLine(p.nd))}</p>` : ''}
+          <div class="pl__acts">${p.n && !(p.nd && p.nd.on) ? `<button class="btn" type="button" data-import>${SVG.plus} Import</button>` : ''}<a class="btn btn--soft" href="#playlist-${esc(p.id)}">Open the playlist</a></div></div>`;
+        spOut.querySelector('[data-import]')?.addEventListener('click', (e) => askImport(e.currentTarget, p, (res) => { spShow(res.playlist || p); fetchAll(); }));
+      };
+      const spRun = (link) => {
+        if (sp.busy || !link) return;
+        sp.busy = true; spGo.disabled = true; spGo.textContent = 'Reading…';
+        spOut.innerHTML = '<p class="muted">Reading the playlist from Spotify…</p>';
+        spRead(link).then((res) => {
+          sp.pending = '';
+          if (!alive) return;
+          spQ.value = '';
+          spShow(res.playlist);
+          fetchAll();
+        }, (err) => { if (alive) spOut.innerHTML = `<p class="plsp__bad">${esc(A.api.errText(err))}</p>`; })
+          .finally(() => { sp.busy = false; if (alive) { spGo.disabled = false; spGo.textContent = 'Read it'; } });
+      };
+      spForm.addEventListener('submit', (e) => { e.preventDefault(); spRun(spQ.value.trim()); });
+      const offRead = A.on('sp-read', () => { spQ.value = sp.pending; spRun(sp.pending); });
+      if (sp.pending) spRun(sp.pending);
+
       const off = A.on('wants', () => { if (!A.live) fetchAll(); });
-      return () => { alive = false; off(); };
+      return () => { alive = false; off(); offRead(); };
     },
   };
 
@@ -143,20 +245,64 @@
         const rows = p.items.map((row, i) => [row, i]).filter(([row]) => ui.songs === 'all' || row.state === ui.songs);
         A.paged(main.querySelector('#plSongs'), rows, songRow, `<li class="empty" style="list-style:none;margin-top:24px"><b>None here</b><span>${ui.songs === 'missing' ? 'Every song is in the library or on the wishlist.' : 'Try another filter.'}</span></li>`, 300);
       };
+      const spInfo = () => {
+        if (!p.spotify) return '';
+        const left = unreadText(p), nd = p.nd || {};
+        const skipped = Array.isArray(p.skipped) && p.skipped.length ? `<details class="plsp__skip"><summary>Left out (${A.fmtN(p.skipped.length)})</summary><ul>${p.skipped.slice(0, 100).map((x) => `<li>${esc(x.title)} <span class="muted">· ${esc(x.why)}</span></li>`).join('')}</ul></details>` : '';
+        return `<div class="plsp__info"><p>${esc(readLine(p))} from Spotify${p.modified ? ` on ${esc(dateText(p.modified))}` : ''}.${left ? ' ' + esc(left) : ''}</p>${skipped}
+          ${nd.on ? `<p class="plsp__nd">${esc(ndLine(nd))}${nd.id ? ` <a class="ulink" href="${ndOpen(nd)}" target="_blank" rel="noopener">Open in Navidrome ↗</a>` : ''}</p>` : ''}</div>`;
+      };
+      const acts = () => {
+        const nd = p.nd || {}, out = [];
+        if (p.spotify && (!nd.on || nd.gone)) out.push(`<button class="btn" type="button" id="plImport">${SVG.plus} Import</button>`);
+        if (p.missing && (!p.spotify || (nd.on && !nd.gone))) out.push(`<button class="btn${p.spotify ? ' btn--soft' : ''}" type="button" id="plWish">${SVG.plus} Wishlist ${plural(p.missing, 'missing song')}</button>`);
+        if (p.spotify) {
+          out.push(`<button class="btn btn--soft" type="button" id="plReread">Read again from Spotify</button>`);
+          if (p.url) out.push(`<a class="btn btn--soft" href="${esc(p.url)}" target="_blank" rel="noopener">Spotify ↗</a>`);
+          if (nd.on && !nd.gone) out.push(`<button class="btn btn--soft" type="button" id="plNdOff">Stop updating Navidrome</button>`);
+          out.push(`<button class="btn btn--soft" type="button" id="plForget">Remove from Atlas</button>`);
+        }
+        if (!out.length) return `<p class="muted">${p.n ? 'Nothing missing: every song is in the library or on the wishlist.' : ''}</p>`;
+        return out.join('');
+      };
       const paint = () => {
         document.title = `${p.name} · Atlas`;
         const added = dateText(p.added);
         box.innerHTML = `<header class="phead pl__head"><div><h1>${esc(p.name)}</h1>
-            <p class="phead__sub">${esc(p.source || 'Imported')} playlist${added ? ' · added ' + esc(added) : ''} · ${plural(p.n, 'song')}</p>
+            <p class="phead__sub">${esc(p.source || 'Imported')} playlist${p.owner ? ' by ' + esc(p.owner) : ''}${added ? ' · added ' + esc(added) : ''} · ${plural(p.n, 'song')}</p>
+            ${spInfo()}
             <div class="nums"><div><b>${A.fmtN(p.have)}</b><span>in the library</span></div><div><b>${A.fmtN(p.wanted)}</b><span>on the wishlist</span></div><div><b>${A.fmtN(p.missing)}</b><span>missing</span></div></div>
             ${bar(p)}</div>
-          <div class="pl__acts">${p.missing ? `<button class="btn" type="button" id="plWish">${SVG.plus} Wishlist ${plural(p.missing, 'missing song')}</button>` : `<p class="muted">${p.n ? 'Nothing missing: every song is in the library or on the wishlist.' : ''}</p>`}</div></header>
+          <div class="pl__acts">${acts()}</div></header>
           <section class="sec"><div class="sec__head"><h2>Songs</h2><div class="seg seg--sm" role="group" aria-label="Show" id="plSeg"></div></div><ol class="tracks" id="plSongs"></ol></section>`;
         paintSongs();
       };
-      const fetchOne = () => load(id).then((j) => { if (!alive) return; p = j; paint(); },
-        (e) => { if (alive) box.innerHTML = `<div class="empty"><b>This playlist isn’t here</b><span>${esc(A.api.errText(e))}</span><a class="btn" href="#playlists">All playlists</a></div>`; });
+      let again = 0, tries = 0;
+      const fetchOne = () => load(id).then((j) => {
+        if (!alive) return;
+        p = j; paint();
+        // While Doctor hasn't made the Navidrome playlist yet, look again every 10 seconds (for up to 5 minutes).
+        clearTimeout(again);
+        if (p.nd && p.nd.waiting && tries++ < 30) again = setTimeout(fetchOne, 10000);
+      }, (e) => { if (alive) box.innerHTML = `<div class="empty"><b>This playlist isn’t here</b><span>${esc(A.api.errText(e))}</span><a class="btn" href="#playlists">All playlists</a></div>`; });
       fetchOne();
+      const spButton = (btn, run, ok) => {
+        if (busy) return;
+        busy = true; btn.disabled = true;
+        run().then((res) => { if (alive) ok(res); }).catch((err) => { btn.disabled = false; A.fail(err, 'Couldn’t do that'); }).finally(() => { busy = false; });
+      };
+      const askForget = (btn) => {
+        const rect = btn.getBoundingClientRect();
+        const pop = A.pop(rect.left + rect.width / 2, rect.bottom, `<h3>Remove “${esc(p.name)}” from Atlas?</h3>
+          <p>It goes from this page.${p.nd && p.nd.on ? ' Atlas stops updating the Navidrome playlist, which stays in Navidrome as it is.' : ''} Songs it put on the wishlist stay there. You can read it again from its link at any time.</p>
+          <div class="pop__acts"><button class="btn" type="button" data-yes>Remove</button><button class="btn btn--soft" type="button" data-no>Keep it</button></div>`);
+        pop.panel.onclick = (e) => {
+          if (e.target.closest('[data-no]')) { pop.close('no'); return; }
+          if (!e.target.closest('[data-yes]')) return;
+          pop.close('yes');
+          spButton(btn, () => spAct('forget', p), () => { A.toast(`Removed “${p.name}” from Atlas.`); A.go('#playlists'); });
+        };
+      };
       const askWish = (btn) => {
         const rect = btn.getBoundingClientRect(), n = p.missing;
         const pop = A.pop(rect.left + rect.width / 2, rect.bottom, `<h3>Put ${plural(n, 'song')} on the wishlist?</h3>
@@ -180,6 +326,20 @@
         const seg = e.target.closest('[data-songs]');
         if (seg) { ui.songs = seg.dataset.songs; paintSongs(); return; }
         if (e.target.closest('#plWish')) { askWish(e.target.closest('#plWish')); return; }
+        const imp = e.target.closest('#plImport');
+        if (imp) { askImport(imp, p, (res) => { if (alive) { tries = 0; if (res.playlist) { p = res.playlist; paint(); } fetchOne(); } }); return; }
+        const rr = e.target.closest('#plReread');
+        if (rr) {
+          spButton(rr, () => spRead(p.url || 'https://open.spotify.com/playlist/' + p.spotify), (res) => {
+            p = res.playlist; paint();
+            A.toast(`${readLine(p)} from Spotify.`);
+          });
+          return;
+        }
+        const nOff = e.target.closest('#plNdOff');
+        if (nOff) { spButton(nOff, () => spAct('ndoff', p), (res) => { p = res.playlist; paint(); A.toast('Atlas stopped updating the Navidrome playlist. It stays in Navidrome as it is.'); }); return; }
+        const fg = e.target.closest('#plForget');
+        if (fg) { askForget(fg); return; }
         const add = e.target.closest('[data-add]');
         if (!add || !p) return;
         const row = p.items[+add.dataset.add];
@@ -188,7 +348,7 @@
         paint();
         A.toast(`Added ${row.title} to the wishlist`, { label: 'Undo', run: () => { A.want.remove(w.id); row.state = 'missing'; p.missing++; p.wanted--; paint(); } });
       });
-      return () => { alive = false; };
+      return () => { alive = false; clearTimeout(again); };
     },
   };
 })();

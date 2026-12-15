@@ -40,6 +40,9 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   (0.6.25: a build keeps those places; delete the file and rebuild for a fresh map). `covers`, `mb`, `lineage`:
   Atlas's caches.
   `atlas/settings.json` (ListenBrainz user, MusicBrainz contact), `atlas/wants.json` (wishlist).
+  `atlas/playlists/` (imported playlists: `apple.json`, and `spotify.json` from Spotify links, spotplay1),
+  `atlas/nd-playlists.json` (the playlists Doctor keeps in Navidrome; Doctor's record of them is
+  `library-doctor/nd-playlists.json`).
   Secrets, never print them: `atlas/deepcrate.json`, `atlas/pg.txt`, `atlas/slskd.json` (Atlas's slskd key, slskdkey1).
 - `library-doctor/`: Doctor's state (health, backlog, intake, ignore, lookups, history), `pylib-3.12/` (librosa,
   resampy, beautifulsoup4 for autobpm and lyrics), `backfill.json`.

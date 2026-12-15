@@ -186,6 +186,21 @@ the normal way from then on.
   The key sits inside deepcrate's marked block in slskd.yml, so deepcrate's rollback takes it too (the page then says
   slskd refused the key). A search, Get, Stop or Try again reaches other people on Soulseek: Joey's to press, never
   a test's. `tests/test_soulseek.py` (fake slskd). docs/history/soulseek1-NOTES.md.
+- Spotify playlists from a link (spotplay1, Joey's "If i send over a public playlist, ATLAS gathers as much as it can
+  and shoots back the amount it can gather and what it can't" and "Navidrome playlist + get the rest", Dec 14): the
+  Playlists page reads a public playlist through Atlas's server, with no account and no key, from Spotify's two public
+  pages: the embed player (the first 100 songs) and the playlist's page as served to a program (name, owner, real
+  length, albums of the first 30). Songs past 100 can't be read that way, and the page says how many. Spotify's Web
+  API was left alone: since Feb 2026 it needs Premium and returns only playlists you own. Reading those pages isn't
+  allowed by Spotify's terms; Joey chose it knowing that. Only the playlist's ID goes to Spotify, with `SP_UA` (never
+  the contact address `UA` carries). Kept in `atlas/playlists/spotify.json`. Import = the missing songs onto the
+  wishlist + `atlas/nd-playlists.json` (Navidrome ids of the songs in the library, in order; rewritten after every
+  build, from `match.json`'s new `nd` map), which Doctor (`doctor/doctor_playlists.py`, it has the Navidrome login)
+  turns into a Navidrome playlist: made once, rewritten while untouched, only added to once Joey changes it there,
+  left deleted if he deletes it, never a playlist Doctor didn't make. Doctor's record: `library-doctor/nd-playlists.json`.
+  Reading a playlist and Import are Joey's to press, never a test's. Tests: `tests/test_spotify_playlists.py` (fake
+  Spotify), `tests/test_doctor_playlists.py` (fake Navidrome), `tests/navidrome/playlists.sh` (a throwaway real
+  Navidrome, from nas-check). docs/history/spotplay1-NOTES.md.
 - The Inbox takes MusicBrainz and Spotify (spotlink1, Joey's "Add Spotify links", Dec 14): a release in the search box
   or as the match is a MusicBrainz release or a Spotify album (`release_id` in `atlas_beets.py`, `SPOTIFY_ALBUM` and
   `CHOICE` in `doctor_inbox.py`). Spotify's IDs are case-sensitive: never lowercase one. beets puts any source's ID

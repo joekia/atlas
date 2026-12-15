@@ -98,6 +98,21 @@ check("the Wishlist's own finds and Doctor's stuck downloads open its search",
       "A.slsk.find(`${w.artist} ${w.title}`)" in pages_js and "data-w=\"find\"" in pages_js
       and "'stuck-find'(el) { A.slsk.find(el.dataset.q); }," in doctor_js and doctor_js.count("'stuck-find'(el)") == 2)
 
+pl_js, ibx_js = scripts.get("playlists.js", ""), scripts.get("inbox.js", "")
+check("Playlists takes a Spotify playlist link (spotplay1): a paste box that reads it, then Import",
+      'id="plSp"' in pl_js and "action: 'spotify', url" in pl_js and "action: 'import', id: p.id" in pl_js
+      and 'data-import' in pl_js and 'id="plImport"' in pl_js)
+check("  it says what couldn't be read: past the first 100, and what was left out",
+      "lists only the first 100 songs, so the last" in pl_js and "left out" in pl_js and "readLine(p)" in pl_js)
+check("  Spotify is reached by Atlas on the NAS, never by the browser: only links for you to open",
+      not re.search(r"fetch\(|XMLHttpRequest|api\.spotify", pl_js) and "A.api.playlistAction" in pl_js
+      and "target=\"_blank\" rel=\"noopener\"" in pl_js)
+check("  the Navidrome playlist's state comes from Doctor, through Atlas; Navidrome is only linked to",
+      "const ndLine = (nd) =>" in pl_js and "`/app/#/playlist/${encodeURIComponent(nd.id)}/show`" in pl_js)
+check("a playlist link pasted in the Inbox's search goes to the Playlists page instead of to Doctor",
+      "if (A.spotifyPlaylist && A.spotifyPlaylist.test(q)) { A.spotifyPlaylist.read(q); return; }" in ibx_js
+      and ibx_js.index("A.spotifyPlaylist.test(q)") < ibx_js.index("if (MBID.test(q) || SPOTIFY_LINK.test(q)) fields.id = q;"))
+
 print("\n== The loading splash")
 check("it is the home's black ground", '<html lang="en" data-time="void">' in page and '<meta name="theme-color" content="#0A0A0A">' in page)
 check("and its wordmark, with the loading line beneath", '<section class="lab lab--boot boot" aria-hidden="true"><div class="lab__mark"><p class="lab__wm">Atlas</p>' in page

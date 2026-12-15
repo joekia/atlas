@@ -1307,3 +1307,19 @@ a.htrk__song:hover b, a.htrk__song:focus-visible b { text-decoration: underline;
 .slk__files .files { margin-top: 8px; }
 .slk__files li[data-bad] span { color: var(--bad); }
 .slk__row .ibx__folder { display: inline; margin: 0 6px 0 0; }
+
+/* ------------------------------------------------------------------ SPOTIFY PLAYLISTS (spotplay1): read a link, import it */
+.plsp { margin: 0 0 clamp(28px, 4vh, 44px); }
+.plsp__form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.plsp__form .field--xl { flex: 1 1 320px; max-width: none; margin-inline: 0; }
+.plsp__how { margin: 10px 0 0; }
+.plsp__got { margin-top: 20px; padding: 20px 24px; border-radius: var(--r-m); background: var(--card); border: 1px solid var(--line2); max-width: 760px; }
+.plsp__got p { margin: 8px 0 0; color: var(--muted); }
+.plsp__got .pl__acts { margin-top: 16px; }
+.plsp__bad { margin-top: 16px; color: var(--bad); }
+.plsp__info { margin-top: 14px; max-width: 70ch; }
+.plsp__info p { margin: 6px 0 0; color: var(--muted); }
+.plsp__nd a { white-space: nowrap; }
+.plsp__skip { margin-top: 8px; }
+.plsp__skip summary { cursor: pointer; color: var(--muted); min-height: 28px; }
+.plsp__skip ul { margin: 6px 0 0; padding-left: 18px; }

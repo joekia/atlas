@@ -302,6 +302,7 @@
         const f = e.target.closest('[data-search]'); if (!f) return;
         e.preventDefault();
         const q = f.q.value.trim();
+        if (A.spotifyPlaylist && A.spotifyPlaylist.test(q)) { A.spotifyPlaylist.read(q); return; }   // a playlist: the Playlists page reads it (spotplay1)
         const fields = { key: f.dataset.search };
         if (MBID.test(q) || SPOTIFY_LINK.test(q)) fields.id = q;   // Doctor says if a Spotify link isn't an album's
         else if (q) { const m = q.split(/\s+[-–—]\s+/); if (m.length > 1) { fields.artist = m[0]; fields.album = m.slice(1).join(' - '); } else fields.album = q; }

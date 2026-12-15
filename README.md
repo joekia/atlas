@@ -42,7 +42,7 @@ through Homebrew if you don't have it).
 Paste this read-only command in the TrueNAS shell. It only reads files and prints checksums:
 
 ```
-sudo bash -c 'cd /mnt/Main/apps/beets/config/beets || exit 1; for f in scripts/atlas.py scripts/library_doctor.py scripts/doctor_inbox.py scripts/doctor_intake.py scripts/doctor_lyrics.py scripts/atlas_beets.py plugins/genrecap.py plugins/engtitles.py scripts/animated_cover.py scripts/cover_upgrade.py scripts/fixcover.py; do if [ -f "$f" ]; then s=$(sha256sum "$f" | cut -c1-64); else s=none; fi; echo "$s  $f"; done; if [ -d atlas/app6 ]; then s=$(cd atlas/app6 && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64); else s=none; fi; echo "$s  atlas/app6/"'
+sudo bash -c 'cd /mnt/Main/apps/beets/config/beets || exit 1; for f in scripts/atlas.py scripts/library_doctor.py scripts/doctor_inbox.py scripts/doctor_intake.py scripts/doctor_lyrics.py scripts/doctor_playlists.py scripts/atlas_beets.py plugins/genrecap.py plugins/engtitles.py scripts/animated_cover.py scripts/cover_upgrade.py scripts/fixcover.py; do if [ -f "$f" ]; then s=$(sha256sum "$f" | cut -c1-64); else s=none; fi; echo "$s  $f"; done; if [ -d atlas/app6 ]; then s=$(cd atlas/app6 && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64); else s=none; fi; echo "$s  atlas/app6/"'
 ```
 
 Paste the output into Claude Code. It should say **The NAS matches deploy/nas-state.json (contact1)**.

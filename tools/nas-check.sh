@@ -50,7 +50,7 @@ print("  python %d.%d: every .py compiles" % sys.version_info[:2] if not bad els
 sys.exit(1 if bad else 0)' || bad=1
 fi
 if [ -n "$PY" ]; then
-  for t in test_playlists.py test_serve.py test_soulseek.py; do
+  for t in test_playlists.py test_serve.py test_soulseek.py test_spotify_playlists.py; do
     out=$(sudo -n docker run --rm --network none -v "$R:/src:ro" "$PY" python3 /src/tests/$t 2>&1) \
       && echo "  python 3.12: tests/$t ($(echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/$t"; bad=1; }
   done
@@ -91,5 +91,13 @@ else
     -v "$R/tests/beets/inbox_spotify.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
   echo "  beets in Doctor's image: fixcover and fixanimcover ask which album and which edition, in a real terminal"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R:/src:ro" "$DOC" /src/tests/beets/fixcover.sh || bad=1
+fi
+ND=$(img ix-navidrome-navidrome-1)
+if [ -z "$DOC" ] || [ -z "$ND" ]; then
+  echo "  skipped Navidrome: Doctor's or Navidrome's container isn't there to borrow from"
+else
+  echo "  Navidrome (a throwaway copy, no network out): Doctor makes and fills imported playlists"
+  out=$(sudo -n env ND_IMAGE="$ND" DOC_IMAGE="$DOC" bash "$R/tests/navidrome/playlists.sh" 2>&1) \
+    && echo "    $(echo "$out" | tail -1)" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/navidrome/playlists.sh"; bad=1; }
 fi
 exit $bad

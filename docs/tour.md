@@ -30,6 +30,7 @@ the wishlist; Atlas talks to deepcrate.
 | The copies that actually run | `/mnt/Main/apps/beets/config/beets/scripts/` (`atlas.py`, `library_doctor.py`, `doctor_inbox.py`, `doctor_intake.py`, `atlas_beets.py`) | not shared |
 | The Atlas web app as deployed | `/mnt/Main/apps/beets/config/beets/atlas/app6/` | not shared |
 | Your wishlist | `.../beets/atlas/wants.json` | |
+| Playlists read from Spotify links | `.../beets/atlas/playlists/spotify.json` | |
 | Your reports ("Report a problem") | `.../beets/library-doctor/backlog.json` | |
 | Everything you've called "It's fine" | `.../beets/library-doctor/ignore.json` | |
 | Doctor's check of each download | `.../beets/library-doctor/intake.json` | |
@@ -50,9 +51,10 @@ the wishlist; Atlas talks to deepcrate.
 | `doctor/library_doctor.py` | Doctor: scans beets, the nightly health check, duplicates, fixes, its own pages, and the API Atlas calls |
 | `doctor/doctor_inbox.py` | The Inbox: beets lookups and imports, the Inbox trash, import history |
 | `doctor/doctor_intake.py` | The download check: decodes every file, holds damaged downloads, passes clean ones to the Inbox |
+| `doctor/doctor_playlists.py` | Makes and fills the Navidrome playlists you import on Atlas's Playlists page (Doctor has the Navidrome login) |
 | `doctor/atlas_beets.py` | The helper Doctor runs to talk to beets |
 | `plugins/genrecap.py` | beets' genre plugin: fixes capitals and keeps your top 3 genres on every import |
-| `app/js/*.js` | Atlas's pages, one file per area: `doctor.js` (Doctor pages and the wishlist store), `pages.js` (Library, Wishlist…), `inbox.js`, `soulseek.js` (slskd's downloads and Soulseek search, through Atlas's server), `lab.js` (the home page), `wish.js` (the quick add both wishlists use), `stats.js` (Stats, and the listening calendar the home page shares), `history.js` (History: every listen by day and session, and its search), `sky.js` (Explore's sky), `real.js` (turns the server's data into what the pages use) |
+| `app/js/*.js` | Atlas's pages, one file per area: `doctor.js` (Doctor pages and the wishlist store), `pages.js` (Library, Wishlist…), `inbox.js`, `soulseek.js` (slskd's downloads and Soulseek search, through Atlas's server), `playlists.js` (Playlists: Apple Music's, and Spotify playlists read from a link and imported), `lab.js` (the home page), `wish.js` (the quick add both wishlists use), `stats.js` (Stats, and the listening calendar the home page shares), `history.js` (History: every listen by day and session, and its search), `sky.js` (Explore's sky), `real.js` (turns the server's data into what the pages use) |
 | `app/css/atlas.css` | All the styling |
 | `tests/` | The checks. `run.py` runs them all |
 | `deploy/` | The release tools and `nas-state.json`, the record of what's on the NAS |
