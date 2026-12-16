@@ -68,7 +68,12 @@ In order.
      2. Read what the real Navidrome gives for a song's BPM and genres, and how songs to choose from can be asked for (by genre, random, similar). Needs Joey's Mac or a sign-in: to ask.
      3. Autoplay: when the queue runs out, the engine side asks for songs, picks by the rule and adds them. A switch and the slider in the app.
      4. Smart shuffle on the same rule, as the default shuffle.
-     5. The key: from AudioMuse through a small Atlas API, or from tags. To decide once looked at.
+     5. The key: from AudioMuse through a small Atlas API, or from tags. **Looked at Dec 16, reading only.** Joey: "Look into audiomuse, but we also should fix this in main atlas so that all songs get imported with a key."
+        - **AudioMuse has it.** Its table `score` holds, for each of 4,372 songs, a key (`E`, `F#`), a scale (`minor`, `major`), a tempo and an energy. None is empty. The library has 4,628 song files, so about 19 in 20 are covered; AudioMuse's last analysis was Dec 14. `Key::read` in `smart.rs` reads `E minor` as it is.
+        - **How its songs are told apart:** `track_server_map.provider_track_id` is Navidrome's id for the song. Atlas reads both tables already, as the user `atlas_ro` (`read_audiomuse` in `../atlas/server/atlas.py`). `score.file_path` is empty for every row.
+        - **How Atlas fills in BPM today:** beets' `autobpm` at import, and a nightly fill-in in Doctor for songs without one (`cmd_backfill` in `../atlas/doctor/atlas_beets.py`). Keys were left out on purpose in Atlas's Phase 1 ("Key tags skipped", `../atlas/docs/history/start-here.md`).
+        - **Not looked at:** whether Navidrome passes a key tag on to a player. If not, the app gets keys from Atlas.
+        - **To decide with Joey:** the fix in Atlas writes a key tag into every song file. That is his to say yes to.
    - **B. Playlists.** 1. List and open Navidrome's playlists, play them. 2. Make, rename, delete, add and take out songs. 3. Folders, made in the app: where the tree is kept is to decide (Navidrome has no folders; the plan says Atlas keeps it, which needs an Atlas release). 4. Custom covers sent to Navidrome: whether 0.65.0 takes them has not been checked. 5. Smart playlists.
    - **C. Explore.** A first page with the daily mix up front and a few albums. What the daily mix is made of is to decide: it can stand on the smart rule.
    - **Then:** what a list shows from a dropdown, icons for Albums, Songs and Artists, artist photos (later), lyrics, mini player, animated covers, the background, queue sync. Then the design pass.
