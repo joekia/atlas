@@ -1288,7 +1288,7 @@ Each of these was seen happen, on a library file or on a file made to show it, b
 
 ### How the engine code was checked
 
-- **524 tests**, run on the NAS in the container. 241 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
+- **525 tests**, run on the NAS in the container. 242 of them also run on the build without the Navidrome client (`tools/nas-cargo.sh test --no-default-features`).
 - **Deliberate breakages:** one line of the engine changed at a time, in a scratch copy, to see that a test fails.
   - 30 for covers that move (Dec 12, `still.rs` and the client's cover call). 27 were caught at once. 2 got a test each and were caught then. The last changes nothing: it moves a limit by one byte, and the place it guards is always an even number of bytes in.
   - 161 before the sixth review: 100 in the decoding and `verify` code, 61 in the playing code and the new commands. 11 were not caught at first, and each got a new test. 158 were caught then. Of the other 3, 2 are in a backup guard that no test file can reach (below). The last one switches the Navidrome client off by default in `Cargo.toml`: no test can see that from inside, and `ping` would show it at once.

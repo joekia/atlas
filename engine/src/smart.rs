@@ -1,8 +1,12 @@
 //! How well one song fits after another, and the choice of a next song by it.
 //!
 //! This is the one rule under autoplay, smart shuffle and smart playlists (Phase 3). It goes by three
-//! things a song's tags say: its tempo (BPM), its genres and its key. Each of them may be missing: what is
+//! things known of a song: its tempo (BPM), its genres and its key. Each of them may be missing: what is
 //! not known is left out, and never counts against a song.
+//!
+//! The key counts half as much as the tempo or the genres. A key is worked out by a program from the
+//! sound, and the program is often a little off: on Joey's library its key was the tagged one about 6 times
+//! in 10, and that or a near one 8 times in 10 (TODO.md, Dec 16). So the key is a hint.
 //!
 //! `fit` gives a number from 0 (nothing in common) to 1 (they go together). `next` picks a song from those
 //! on offer. How much the fit counts is the listener's to say, from 0 (none: any song, by chance alone) to
@@ -72,12 +76,26 @@ fn wheel(text: &str) -> Option<Key> {
     ((1..=12).contains(&number) && (side == 'A' || side == 'B')).then_some(Key { number, minor: side == 'A' })
 }
 
+/// How much the key counts, beside 1 for the tempo and 1 for the genres.
+const KEY_COUNTS: f64 = 0.5;
+
 /// How well `after` fits when it follows `before`: 0 to 1. The mean of what can be compared (tempo,
-/// genres, key). With nothing to compare it is 0.5: neither for the song nor against it.
+/// genres, key), with the key counting half. With nothing to compare it is 0.5: neither for the song nor
+/// against it.
 pub fn fit(before: &Facts, after: &Facts) -> f64 {
-    let parts = [tempo(before.bpm, after.bpm), genres(&before.genres, &after.genres), keys(before.key, after.key)];
-    let known: Vec<f64> = parts.into_iter().flatten().collect();
-    if known.is_empty() { 0.5 } else { known.iter().sum::<f64>() / known.len() as f64 }
+    let parts = [
+        (tempo(before.bpm, after.bpm), 1.0),
+        (genres(&before.genres, &after.genres), 1.0),
+        (keys(before.key, after.key), KEY_COUNTS),
+    ];
+    let (mut sum, mut counts) = (0.0, 0.0);
+    for (part, count) in parts {
+        if let Some(part) = part {
+            sum += part * count;
+            counts += count;
+        }
+    }
+    if counts == 0.0 { 0.5 } else { sum / counts }
 }
 
 /// How close two tempos are. Within 4 in 100 of each other is 1, and it falls to 0 at 25 in 100 apart.
@@ -216,8 +234,24 @@ mod tests {
         assert_eq!(fit(&whole, &song(Some(121.0), &[], None)), 1.0);
         assert_eq!(fit(&whole, &song(None, &["Jazz"], None)), 0.0);
         assert_eq!(fit(&whole, &song(Some(120.0), &["Jazz"], None)), 0.5);
-        assert_eq!(fit(&whole, &song(Some(120.0), &["Rock"], Some("G"))), (1.0 + 1.0 + 0.2) / 3.0);
+        assert_eq!(fit(&whole, &song(Some(120.0), &["Rock"], Some("G"))), (1.0 + 1.0 + 0.2 * 0.5) / 2.5);
         assert_eq!((fit(&whole, &Facts::default()), fit(&Facts::default(), &whole)), (0.5, 0.5));
+    }
+
+    #[test]
+    fn the_key_counts_half_as_much_as_the_tempo_or_the_genres() {
+        let whole = song(Some(120.0), &["Rock"], Some("Am"));
+        // The wrong key costs less than the wrong tempo or the wrong genre does.
+        let (off_key, off_tempo, off_genre) = (song(Some(120.0), &["Rock"], Some("D#m")), song(Some(90.0), &["Rock"], Some("Am")), song(Some(120.0), &["Jazz"], Some("Am")));
+        assert_eq!(fit(&whole, &off_key), (1.0 + 1.0 + 0.2 * 0.5) / 2.5);
+        assert_eq!((fit(&whole, &off_tempo), fit(&whole, &off_genre)), (1.5 / 2.5, 1.5 / 2.5));
+        assert!(fit(&whole, &off_key) > fit(&whole, &off_tempo));
+        // Alone, the key still says all there is to say.
+        let (a_minor, far) = (song(None, &[], Some("Am")), song(None, &[], Some("D#m")));
+        assert_eq!((fit(&a_minor, &a_minor), fit(&a_minor, &far)), (1.0, 0.2));
+        // With one other thing known, the key is a third of the whole.
+        assert_eq!(fit(&song(Some(120.0), &[], Some("Am")), &song(Some(120.0), &[], Some("D#m"))), (1.0 + 0.2 * 0.5) / 1.5);
+        assert_eq!(fit(&song(None, &["Rock"], Some("Am")), &song(None, &["Jazz"], Some("Am"))), 0.5 / 1.5);
     }
 
     #[test]
