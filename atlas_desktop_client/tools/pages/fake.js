@@ -1,0 +1,117 @@
+// A pretend Rust side, for drawing the app's pages on the NAS (tools/nas-show-pages.sh). It stands in for
+// window.__TAURI__ and answers the commands with a made-up library, in the shapes the real ones have.
+"use strict";
+(() => {
+  const KINDS = ["House", "Synthpop", "Ambient", "Hip-Hop", "Shoegaze"];
+  const NAMES = ["Northern Exit", "Paper Lanterns", "Slow Signal", "Glass Harbour", "Night Bus", "Low Orbit", "Soft Static", "Cedar & Salt", "A Very Long Album Title That Does Not Fit On One Line", "Kilo"];
+  const ARTISTS = ["Mira Vale", "Tall Houses", "Oskar Lind", "The Quiet Hours", "Ines Duarte"];
+  const song = (n) => ({
+    id: `s-${n}`, title: ["Opening", "Undertow", "Half Light", "Carousel", "A Song With Quite A Long Name Indeed (feat. Somebody Else)"][n % 5] + (n > 4 ? ` ${n}` : ""),
+    artist: ARTISTS[n % 5], album: NAMES[n % 10], album_id: `al-${n % 10}`, artist_id: `ar-${n % 5}`, cover: `c-${n % 10}`,
+    seconds: 180 + (n * 37) % 140, readout: n % 3 ? "FLAC 24/44.1" : "FLAC 16/44.1", track: (n % 12) + 1, disc: 1, loved: n % 4 === 0,
+    facts: { genres: `${KINDS[n % 5]}, ${KINDS[(n + 2) % 5]}`, tempo: `${90 + (n * 7) % 60} BPM`, bitrate: `${900 + n} kbps`, plays: `${(n * 3) % 17} plays`, size: `${24 + n % 9}.1 MB`, year: String(1990 + n % 30) },
+  });
+  const album = (n) => ({
+    id: `al-${n}`, name: NAMES[n % 10], artist: ARTISTS[n % 5], artist_id: `ar-${n % 5}`, year: 1994 + (n * 3) % 30, songs: 10, seconds: 2400 + n, cover: `c-${n}`,
+    loved: n % 5 === 0, facts: { genres: KINDS[n % 5], plays: `${n * 4} plays`, songs: "10 songs", released: `Mar 1${n % 10}, ${1994 + (n * 3) % 30}` },
+  });
+  const many = (count, make) => Array.from({ length: count }, (unused, n) => make(n));
+  const marked = (page) => ({ mark: "m", page });
+  let queue = { songs: many(5, song), at: 1, repeat: "off", shuffle: false, then: "stay" };
+  const asked = [];
+  // The playlists, kept while the page is open.
+  let turn = 0;
+  let mixes = 0;
+  let folders = [];
+  const held = {};
+  let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
+  const told = (list) => ({ id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${turn}`, fixed: list.fixed });
+  const inList = (id) => lists.find((list) => list.id === id);
+  const count = (list) => list.tracks.forEach((one, at) => (one.at = at + 1));
+  const answers = {
+    about: () => ({ name: "Atlas", version: "0.1.0", system: "macos" }),
+    session: () => (location.hash === "#signed-out" ? { signed_in: false, address: "https://music.example.ts.net", user: "someone", why: null, can_retry: false } : { signed_in: true, note: null }),
+    albums: ({ from }) => marked({ albums: many(60, (n) => album(n + from)), next: from + 60 }),
+    albums_again: () => ({ same: true }),
+    album: ({ id }) => marked({ ...album(Number(id.slice(3))), discs: 1, tracks: many(10, song) }),
+    artists: () => marked(["A", "B", "C"].map((letter) => ({ letter, artists: many(9, (n) => ({ id: `ar-${n}`, name: `${letter} ${ARTISTS[n % 5]}`, albums: n + 1, cover: `ar-${n}` })) }))),
+    artist: () => marked({ id: "ar-1", name: "Tall Houses", albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),
+    search: ({ words }) => marked({ words, artists: [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: many(4, album), songs: many(8, song), more: { artists: false, albums: false, songs: false } }),
+    songs: ({ from }) => marked({ songs: many(100, (n) => song(n + from)), next: from < 200 ? from + 100 : null, total: 4287 }),
+    song_keys: () => Object.fromEntries(many(400, (n) => [`s-${n}`, ["F#m 11A", "C 8B", "Am 8A"][n % 3]])),
+    explore: ({ day, again, have }) => {
+      mixes += again ? 1 : 0;
+      const page = { day, mix: many(30, (n) => song(n * 3 + mixes)), albums: many(8, (n) => album(n + 40)), rows: [{ label: "Played last", albums: many(8, (n) => album(n + 3)) }, { label: "Added last", albums: many(8, album) }] };
+      return have === `m${mixes}` ? { same: true } : { mark: `m${mixes}`, page };
+    },
+    playlists: () => {
+      const within = (id, folder) => Boolean(id) && (id === folder || within((folders.find((one) => one.id === id) || {}).parent, folder));
+      const rows = [];
+      const walk = (parent, depth) => folders.filter((one) => one.parent === parent).forEach((one) => {
+        const holds = lists.filter((list) => within(held[list.id], one.id)).map((list) => list.id);
+        rows.push({ ...one, depth, holds: holds.slice(0, 4), counted: `${holds.length} playlists` });
+        walk(one.id, depth + 1);
+      });
+      walk(null, 0);
+      const page = { lists: lists.map((list) => ({ ...told(list), folder: held[list.id] || null })), folders: window.FAKE_NO_ATLAS ? [] : rows, why: window.FAKE_NO_ATLAS ? "The folders are not here. Atlas can't be reached: it took too long to answer." : null };
+      return { mark: JSON.stringify(page), page };
+    },
+    playlist_put: ({ id, folder }) => ((held[id] = folder), null),
+    folder_make: ({ name, parent }) => (folders.push({ id: `f-${folders.length}`, name, parent }), { id: `f-${folders.length - 1}` }),
+    folder_rename: ({ id, name }) => ((folders.find((one) => one.id === id).name = name), null),
+    folder_move: ({ id, parent }) => ((folders.find((one) => one.id === id).parent = parent), null),
+    folder_delete: ({ id }) => {
+      const gone = folders.find((one) => one.id === id);
+      folders = folders.filter((one) => one !== gone);
+      folders.filter((one) => one.parent === id).forEach((one) => (one.parent = gone.parent));
+      Object.keys(held).filter((list) => held[list] === id).forEach((list) => (held[list] = gone.parent));
+      return null;
+    },
+    playlist: ({ id }) => ({ mark: JSON.stringify(inList(id)) + turn, page: { ...told(inList(id)), tracks: inList(id).tracks.map((one) => ({ ...one })) } }),
+    playlist_make: ({ name, songs }) => {
+      lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
+      return { id: lists[lists.length - 1].id, name };
+    },
+    playlist_rename: ({ id, name }) => ((inList(id).name = name), null),
+    playlist_delete: ({ id }) => ((lists = lists.filter((list) => list.id !== id)), null),
+    playlist_add: ({ id, songs }) => {
+      const list = inList(id);
+      const fresh = songs.filter((one) => !list.tracks.some((had) => had.id === one));
+      list.tracks.push(...fresh.map((one) => song(Number(one.slice(2)))));
+      count(list);
+      return { added: fresh.length, had: songs.length - fresh.length };
+    },
+    playlist_remove: ({ id, at }) => (inList(id).tracks.splice(at - 1, 1), count(inList(id)), null),
+    playlist_move: ({ id, at, to }) => {
+      const list = inList(id);
+      list.tracks.splice(to - 1, 0, ...list.tracks.splice(at - 1, 1));
+      count(list);
+      return null;
+    },
+    playlist_cover: () => ((turn += 1), null),
+    song: ({ id }) => song(Number(id.slice(2))),
+    line: () => ({ up: true, why: null, seconds: 10 }),
+    queue: () => queue,
+    sound_out: () => ({ said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
+    engine_state: () => ({ state: "idle", upto: 0, lines: [] }),
+    ...(window.FAKE_MORE ? window.FAKE_MORE({ many, marked, song, album }) : {}),
+  };
+  window.FAKE_ASKED = asked;
+  const listeners = {};
+  window.FAKE_EMIT = (name, payload) => (listeners[name] || []).forEach((hear) => hear({ payload }));
+  window.__TAURI__ = {
+    core: {
+      invoke: async (name, args) => {
+        asked.push([name, args]);
+        if (!answers[name]) {
+          if (/^(queue_|engine_|love)/.test(name)) {
+            return queue;
+          }
+          throw `The pretend Rust side has no "${name}".`;
+        }
+        return answers[name](args || {});
+      },
+    },
+    event: { listen: async (name, hear) => (listeners[name] = listeners[name] || []).push(hear) },
+  };
+})();

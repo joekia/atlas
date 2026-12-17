@@ -31,7 +31,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .field::placeholder { color: var(--ink-faint); }
 .field:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
 
-/* Signed in: a line along the top (the name, the library's keys, search, who is signed in), the library
+/* Signed in: a line along the top (the name, the library's keys, search, settings), the library
    under it, and the queue in a column at the right. The window is filled and does not scroll. The library
    scrolls in its own box, so the top line, the queue and the player bar stay where they are, also when the
    library is pulled past its end and springs back. */
@@ -46,11 +46,16 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .no-line { flex: none; display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }
 .top .search { flex: 1; min-width: 0; }
 .top .search .field { min-width: 0; }
-.top .who { min-width: 0; }
-.top .who .small { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .library { grid-area: library; align-self: stretch; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; min-height: 0; }
 .library > * { flex: none; }
 .library > :empty { display: none; }
+/* What is on show, and the key that opens the menu of what lists show. */
+.where { position: relative; flex-wrap: nowrap; justify-content: space-between; min-height: 32px; }
+.menu { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 6; display: flex; gap: var(--space-6); padding: var(--space-4); background: var(--surface-1); border: 1px solid var(--line-strong); }
+.menu-part { display: flex; flex-direction: column; gap: var(--space-2); }
+.menu-row { display: flex; align-items: center; gap: var(--space-2); font-size: 14px; line-height: 20px; white-space: nowrap; cursor: pointer; }
+.menu-row input { accent-color: var(--ink); margin: 0; }
+.menu-row input:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
 /* Room under the last thing, so that it can be scrolled clear of the player bar. */
 .library::after { content: ""; flex: none; height: 168px; }
 /* The column is never taller than the room between the top line and the player bar. What does not fit is
@@ -59,7 +64,8 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* These scroll, and do not spring back or pass the scrolling on. */
 .side, .queue, .log { overscroll-behavior: none; }
 .side > * { flex: none; }
-.side .log { max-height: 160px; }
+/* The settings take the library's place, in boxes one under the other. */
+#settings .log { max-height: 420px; }
 .side > :empty { display: none; }
 /* A narrow window: the queue goes under the library, and the two scroll together in one box. */
 @media (max-width: 900px) {
@@ -70,7 +76,6 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
   .library { overflow-y: visible; }
   .library::after { content: none; }
   .side { max-height: none; overflow-y: visible; }
-  .top .who .small { display: none; }
 }
 
 /* A cover: always a square, also while it loads and when there is none. */
@@ -114,9 +119,21 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* An album's songs: number, title, who (when it is not the album's artist), what kind of file, how long. */
 .tracks { border-top: 1px solid var(--line); display: flex; flex-direction: column; }
 .tracks > .ma-label { padding: var(--space-3) var(--space-2) var(--space-1); border-bottom: 1px solid var(--line); }
-.track { cursor: pointer; display: grid; grid-template-columns: 28px minmax(0, 2fr) minmax(0, 1fr) auto 48px auto auto; align-items: center; gap: var(--space-3); padding: var(--space-2); border-bottom: 1px solid var(--line); font-size: 14px; line-height: 20px; }
+.track { cursor: pointer; display: grid; grid-template-columns: 28px minmax(0, 2fr) minmax(0, 1fr) auto 48px auto auto auto; align-items: center; gap: var(--space-3); padding: var(--space-2); border-bottom: 1px solid var(--line); font-size: 14px; line-height: 20px; }
 .track .ma-data { color: var(--ink-muted); }
 .track-number { color: var(--ink-faint); text-align: right; }
+.track-name { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.track-name > * { max-width: 100%; }
+.track-rate { min-width: 96px; }
+/* The facts under a name: only the ones switched on in the menu under Show. */
+.facts { display: flex; flex-wrap: wrap; column-gap: var(--space-3); white-space: nowrap; min-width: 0; font-size: 11px; }
+.track .facts, .card .facts { color: var(--ink-faint); }
+.fact { display: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.library:not(.shows-song-rate) .track-rate { visibility: hidden; }
+.shows-song-genres .is-song-genres, .shows-song-tempo .is-song-tempo, .shows-song-rate .is-song-rate, .shows-song-plays .is-song-plays, .shows-song-size .is-song-size, .shows-song-year .is-song-year,
+.shows-album-genres .is-album-genres, .shows-album-plays .is-album-plays, .shows-album-songs .is-album-songs, .shows-album-released .is-album-released { display: inline; }
+/* Loved: a heart before the name, where a long name does not push it out of sight. */
+.shows-song-loved .track.is-loved .track-title::before, .shows-album-loved .card.is-loved .card-title::before { content: "\2665\00a0"; color: var(--ink-muted); }
 .track-time { text-align: right; }
 /* The song that is playing is marked in a list, as the design system marks it: its number in the signal colour. */
 .track.is-playing .track-title { font-weight: 600; }
@@ -124,6 +141,42 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* The small keys of a row show when the pointer or the keyboard is on that row. */
 .track .mini { opacity: 0; }
 .track:hover .mini, .track:focus-within .mini { opacity: 1; }
+
+/* Explore: the mix's covers, and albums in one row, as many as fit. */
+.mix-covers { display: grid; grid-template-columns: 1fr 1fr; width: 100%; aspect-ratio: 1; background: var(--surface-2); overflow: hidden; }
+.mix-covers > .cover:only-child { grid-column: 1 / -1; }
+.grid.one-row { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
+
+/* A folder of playlists: a frame with up to four covers of what is in it. */
+.folder-covers { box-sizing: border-box; display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: var(--space-2); width: 100%; aspect-ratio: 1; padding: var(--space-3); border: 1px solid var(--line-strong); }
+.card.is-over .folder-covers { border-color: var(--ink); background: var(--surface-2); }
+.link.is-over { color: var(--ink); border-color: var(--ink); }
+.card.is-held { opacity: .4; }
+.is-dragging, .is-dragging * { cursor: grabbing !important; }
+.depth-1 { padding-left: 24px !important; }
+.depth-2 { padding-left: 40px !important; }
+.depth-3 { padding-left: 56px !important; }
+.depth-4 { padding-left: 72px !important; }
+.depth-5, .depth-6, .depth-7 { padding-left: 88px !important; }
+
+/* In a playlist, a row's number is the handle it is moved by. The line shows where it would go in. */
+.grip { font-size: 12px; background: none; border: 0; padding: var(--space-1) 0; margin: 0; cursor: grab; touch-action: none; }
+.track:hover .grip { color: var(--ink); }
+.grip:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.track.is-held { background: var(--surface-2); opacity: .6; }
+.track.is-held .grip { cursor: grabbing; }
+.track.is-before { box-shadow: inset 0 2px 0 0 var(--ink); }
+.track.is-after { box-shadow: inset 0 -2px 0 0 var(--ink); }
+
+/* The box that asks something: a name, a yes, which playlist. */
+.ask { box-sizing: border-box; width: 420px; max-width: calc(100vw - 48px); padding: 0; color: var(--ink); background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--radius-0); }
+.ask::backdrop { background: var(--scrim); }
+.ask-inside { padding: var(--space-4); }
+.ask-part { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; }
+.ask-part > .field { flex: none; }
+.ask-list { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; overscroll-behavior: none; border-top: 1px solid var(--line); }
+.ask-list .name { padding: var(--space-2); flex: none; box-sizing: border-box; }
+.ask-make { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* Small keys at the end of a song's row: add it to the queue. */
 .mini { font-family: var(--font-mono); font-size: 10px; line-height: 14px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; color: var(--ink-muted); background: none; border: 1px solid var(--line); border-radius: var(--radius-0); padding: 2px var(--space-2); margin: 0; cursor: pointer; }
@@ -142,7 +195,6 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .queue-out { font-family: var(--font-mono); font-size: 12px; color: var(--ink-faint); padding: var(--space-2) var(--space-3); }
 .queue-out:hover { color: var(--ink); }
 .frame > .line > .ma-label { flex: 1; }
-details.frame > summary { cursor: pointer; }
 /* The output devices, one line each. */
 .sound-devices { display: flex; flex-direction: column; gap: var(--space-2); }
 
@@ -179,16 +231,16 @@ details.frame > summary { cursor: pointer; }
 .bar .about > #engine-not-exact { white-space: normal; overflow: visible; color: var(--signal); }
 .sound-devices .device { display: flex; flex-direction: column; gap: var(--space-1); align-items: flex-start; }
 .bar-side { justify-content: flex-end; flex-wrap: nowrap; min-width: 0; }
-/* The bar's keys are signs, not words: six worded keys do not fit beside the song at the window's first
+/* Keys that are signs, not words. In the bar because six worded keys do not fit beside the song at the window's first
    size. Each says what it is to a screen reader and when the pointer rests on it. A key that is on has a
    line round it. A key that can't be pressed is faint. */
-.bar .ma-icon { flex: none; padding: 0; }
-.bar .ma-icon svg { display: block; }
-.bar .ma-icon.is-on { border-color: var(--ink); }
-.bar .ma-icon:disabled { color: var(--ink-faint); cursor: default; }
-.bar .ma-icon:disabled:hover { border-color: transparent; }
-.bar .ma-icon.is-main:disabled { background: var(--ink-faint); color: var(--ink-inverse); }
-.bar .ma-icon:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.ma-icon { flex: none; padding: 0; }
+.ma-icon svg { display: block; }
+.ma-icon.is-on { border-color: var(--ink); }
+.ma-icon:disabled { color: var(--ink-faint); cursor: default; }
+.ma-icon:disabled:hover { border-color: transparent; }
+.ma-icon.is-main:disabled { background: var(--ink-faint); color: var(--ink-inverse); }
+.ma-icon:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
 .bar-side .slide { width: 96px; min-width: 48px; flex-shrink: 1; }
 /* Where the right part is too narrow for all three, the word goes and the key and the slider stay. */
 @media (max-width: 1100px) {

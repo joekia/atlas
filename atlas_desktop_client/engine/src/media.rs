@@ -105,7 +105,7 @@ impl Answer {
 /// Range header, when it has one. A failure is an answer too: a status that says what kind, and a sentence.
 pub fn answer(server: &Server, path: &str, range: Option<&str>) -> Answer {
     let mut parts = path.strip_prefix('/').unwrap_or(path).split('/');
-    let (kind, id, more, rest) = (parts.next(), parts.next(), parts.next(), parts.next());
+    let (kind, id, more, rest, over) = (parts.next(), parts.next(), parts.next(), parts.next(), parts.next());
     if !matches!(kind, Some("cover" | "song")) {
         return refuse(404, "there is nothing at that address");
     }
@@ -113,6 +113,9 @@ pub fn answer(server: &Server, path: &str, range: Option<&str>) -> Answer {
         return refuse(400, "that address does not name a cover or a song the way it should");
     };
     let id = id.as_str();
+    // A playlist's cover keeps its id when it changes. So a page may put a mark of the change at the end,
+    // such as "v20261217T0206", which makes it another address. It says nothing else.
+    let rest = rest.filter(|turn| over.is_some() || kind != Some("cover") || !is_a_turn(turn));
     match (kind, more, rest) {
         (Some("cover"), None, None) => cover(server, id, None),
         (Some("cover"), Some(size), None) => match size.parse::<u32>() {
@@ -122,6 +125,10 @@ pub fn answer(server: &Server, path: &str, range: Option<&str>) -> Answer {
         (Some("song"), None, None) => song(server, id, range),
         _ => refuse(404, "there is nothing at that address"),
     }
+}
+
+fn is_a_turn(text: &str) -> bool {
+    text.strip_prefix('v').is_some_and(|turn| turn.len() <= 40 && turn.bytes().all(|byte| byte.is_ascii_alphanumeric()))
 }
 
 /// Decides which covers are asked of Navidrome, and when.

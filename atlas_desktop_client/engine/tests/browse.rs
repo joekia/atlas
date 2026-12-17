@@ -27,13 +27,13 @@ const ARTISTS: &str = r##""artists":{"ignoredArticles":"The El La","index":[
   {"name":"М","artist":[{"id":"ar-md","name":"Молчат Дома","albumCount":3}]}]}"##;
 
 const ARTIST: &str = r#""artist":{"id":"ar-balu","name":"Balu Brigada","albumCount":2,"coverArt":"ar-ar-balu_0","album":[
-  {"id":"al-portal","name":"Portal","artist":"Balu Brigada","artistId":"ar-balu","coverArt":"al-al-portal_66f1","songCount":12,"duration":2467,"year":2025,"created":"2025-09-01T10:00:00Z","genre":"Indie"},
+  {"id":"al-portal","name":"Portal","artist":"Balu Brigada","artistId":"ar-balu","coverArt":"al-al-portal_66f1","songCount":12,"duration":2467,"year":2025,"created":"2025-09-01T10:00:00Z"},
   {"id":"al-ep","title":"An EP With An Old Name","artist":"Balu Brigada","artistId":"ar-balu","songCount":4,"duration":0,"year":0},
   {"name":"An album with no id"}]}"#;
 
 const ALBUM: &str = r#""album":{"id":"al-portal","name":"Portal","artist":"Balu Brigada","artistId":"ar-balu","coverArt":"al-al-portal_66f1","songCount":3,"duration":560,"year":2025,"song":[
-  {"id":"s-1","title":"Designer","artist":"Balu Brigada","album":"Portal","albumId":"al-portal","artistId":"ar-balu","track":1,"discNumber":1,"duration":190,"suffix":"flac","bitDepth":24,"samplingRate":44100,"channelCount":2,"size":25000000,"coverArt":"mf-s-1_66f1"},
-  {"id":"s-2","title":"Find a Way","artist":"Balu Brigada feat. Someone","album":"Portal","albumId":"al-portal","artistId":"ar-balu","track":2,"discNumber":1,"duration":200,"suffix":"flac","bitDepth":24,"samplingRate":44100,"starred":"2026-11-02T19:04:05Z"},
+  {"id":"s-1","bitRate":981,"bpm":120,"playCount":3,"year":2025,"genres":[{"name":"Indie"},{"name":"House"}],"title":"Designer","artist":"Balu Brigada","album":"Portal","albumId":"al-portal","artistId":"ar-balu","track":1,"discNumber":1,"duration":190,"suffix":"flac","bitDepth":24,"samplingRate":44100,"channelCount":2,"size":25000000,"coverArt":"mf-s-1_66f1"},
+  {"id":"s-2","title":"Find a Way","artist":"Balu Brigada feat. Someone","album":"Portal","albumId":"al-portal","artistId":"ar-balu","track":2,"discNumber":1,"duration":200,"suffix":"flac","bitDepth":24,"samplingRate":44100,"genre":"Indie","bpm":0,"starred":"2026-11-02T19:04:05Z"},
   {"title":"A song with no id"},
   {"id":"s-3","title":"A Bonus","artist":"Balu Brigada","track":1,"discNumber":2,"duration":170,"suffix":"mp3","bitDepth":0,"samplingRate":44100}]}"#;
 
@@ -41,7 +41,7 @@ const FOUND: &str = r#""searchResult3":{
   "artist":[{"id":"ar-balu","name":"Balu Brigada","albumCount":2,"coverArt":"ar-ar-balu_0"},{"name":"Nobody, with no id"}],
   "album":[{"id":"al-portal","name":"Portal","artist":"Balu Brigada","artistId":"ar-balu","coverArt":"al-al-portal_66f1","songCount":12,"duration":2467,"year":2025},{"name":"An album with no id"}],
   "song":[
-    {"id":"s-1","title":"Designer","artist":"Balu Brigada","album":"Portal","albumId":"al-portal","artistId":"ar-balu","track":1,"discNumber":1,"duration":190,"suffix":"flac","bitDepth":24,"samplingRate":44100,"coverArt":"mf-s-1_66f1"},
+    {"id":"s-1","bitRate":981,"bpm":120,"playCount":3,"year":2025,"genres":[{"name":"Indie"},{"name":"House"}],"title":"Designer","artist":"Balu Brigada","album":"Portal","albumId":"al-portal","artistId":"ar-balu","track":1,"discNumber":1,"duration":190,"suffix":"flac","bitDepth":24,"samplingRate":44100,"size":25000000,"coverArt":"mf-s-1_66f1"},
     {"title":"A song with no id"}]}"#;
 
 /// As many as were asked for, up to `have`, of things shaped `{"id":"<kind>-<n>", <name>:"<kind> <n>"}`.
@@ -59,7 +59,7 @@ fn library() -> FakeNavidrome {
         "/rest/getArtists" => Reply::ok(ARTISTS),
         "/rest/getArtist" if call.param("id") == Some("ar-balu") => Reply::ok(ARTIST),
         "/rest/getAlbum" if call.param("id") == Some("al-portal") => Reply::ok(ALBUM),
-        "/rest/getSong" if call.param("id") == Some("s-1") => Reply::ok(r#""song":{"id":"s-1","title":"Designer","artist":"Balu Brigada","album":"Portal","albumId":"al-portal","artistId":"ar-balu","track":1,"discNumber":1,"duration":190,"suffix":"flac","bitDepth":24,"samplingRate":44100,"coverArt":"mf-s-1_66f1"}"#),
+        "/rest/getSong" if call.param("id") == Some("s-1") => Reply::ok(r#""song":{"id":"s-1","bitRate":981,"bpm":120,"playCount":3,"year":2025,"genres":[{"name":"Indie"},{"name":"House"}],"title":"Designer","artist":"Balu Brigada","album":"Portal","albumId":"al-portal","artistId":"ar-balu","track":1,"discNumber":1,"duration":190,"suffix":"flac","bitDepth":24,"samplingRate":44100,"size":25000000,"coverArt":"mf-s-1_66f1"}"#),
         "/rest/getAlbumList2" => {
             // A library of 130 albums, handed over the way Navidrome does: `size` of them from `offset`.
             let (size, offset): (usize, usize) = (call.param("size").unwrap().parse().unwrap(), call.param("offset").unwrap().parse().unwrap());
@@ -127,8 +127,8 @@ fn an_artist_comes_with_the_albums_in_navidromes_order() {
     assert_eq!(
         browse::artist(&server, "ar-balu").unwrap(),
         json!({"id": "ar-balu", "name": "Balu Brigada", "albums": [
-            {"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1"},
-            {"id": "al-ep", "name": "An EP With An Old Name", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": null, "songs": 4, "seconds": 0, "cover": null},
+            {"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs", "released": "2025"}},
+            {"id": "al-ep", "name": "An EP With An Old Name", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": null, "songs": 4, "seconds": 0, "cover": null, "loved": false, "facts": {"plays": "0 plays", "songs": "4 songs"}},
         ], "groups": [{"kind": null, "label": "", "at": [0, 1], "newest": [0, 1], "oldest": [0, 1], "name": [1, 0]}]})
     );
 }
@@ -191,7 +191,7 @@ fn an_artists_albums_are_set_out_by_kind_in_a_fixed_order() {
     // By name: First, Odd, Old, Second, Twin.
     assert_eq!(told["groups"][0]["name"], json!([2, 8, 10, 7, 9]));
     // The album's own JSON has not changed.
-    assert_eq!(told["albums"][1].as_object().unwrap().len(), 8);
+    assert_eq!(told["albums"][1].as_object().unwrap().len(), 10);
 
     // Navidrome's mark alone is a word on the album. An empty type is none.
     let groups_of = |albums: &'static str| {
@@ -220,15 +220,15 @@ fn an_album_comes_with_its_songs_and_how_many_discs_they_are_on() {
     assert_eq!(
         page["tracks"],
         json!([
-            {"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1, "loved": false},
+            {"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1, "loved": false, "facts": {"bitrate": "981 kbps", "genres": "Indie, House", "plays": "3 plays", "size": "25.0 MB", "tempo": "120 BPM", "year": "2025"}},
             // The one Navidrome says has a star.
-            {"id": "s-2", "title": "Find a Way", "artist": "Balu Brigada feat. Someone", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": null, "seconds": 200, "readout": "FLAC 24/44.1", "track": 2, "disc": 1, "loved": true},
-            {"id": "s-3", "title": "A Bonus", "artist": "Balu Brigada", "album": null, "album_id": null, "artist_id": null, "cover": null, "seconds": 170, "readout": "MP3 44.1", "track": 1, "disc": 2, "loved": false},
+            {"id": "s-2", "title": "Find a Way", "artist": "Balu Brigada feat. Someone", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": null, "seconds": 200, "readout": "FLAC 24/44.1", "track": 2, "disc": 1, "loved": true, "facts": {"genres": "Indie", "plays": "0 plays"}},
+            {"id": "s-3", "title": "A Bonus", "artist": "Balu Brigada", "album": null, "album_id": null, "artist_id": null, "cover": null, "seconds": 170, "readout": "MP3 44.1", "track": 1, "disc": 2, "loved": false, "facts": {"plays": "0 plays"}},
         ])
     );
     let mut rest = page.clone();
     rest.as_object_mut().unwrap().retain(|key, _| key != "tracks" && key != "discs");
-    assert_eq!(rest, json!({"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 3, "seconds": 560, "cover": "al-al-portal_66f1"}));
+    assert_eq!(rest, json!({"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 3, "seconds": 560, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "3 songs", "released": "2025"}}));
 }
 
 #[test]
@@ -251,7 +251,7 @@ fn albums_come_a_page_at_a_time_until_the_list_runs_out() {
     let server = sign_in(&navidrome);
     let first = browse::albums(&server, "newest", 0).unwrap();
     assert_eq!((first["albums"].as_array().unwrap().len(), &first["next"]), (PAGE, &json!(PAGE)));
-    assert_eq!(first["albums"][0], json!({"id": "al-0", "name": "Album 0", "artist": "Artist 0", "artist_id": "ar-0", "year": 1990, "songs": 10, "seconds": 2400, "cover": "al-al-0_0"}));
+    assert_eq!(first["albums"][0], json!({"id": "al-0", "name": "Album 0", "artist": "Artist 0", "artist_id": "ar-0", "year": 1990, "songs": 10, "seconds": 2400, "cover": "al-al-0_0", "loved": false, "facts": {"plays": "0 plays", "songs": "10 songs", "released": "1990"}}));
     let second = browse::albums(&server, "newest", PAGE).unwrap();
     assert_eq!((second["albums"][0]["id"].as_str(), &second["next"]), (Some("al-60"), &json!(2 * PAGE)));
     let last = browse::albums(&server, "newest", 2 * PAGE).unwrap();
@@ -371,8 +371,8 @@ fn a_search_finds_artists_albums_and_songs() {
         json!({
             "words": "balu",
             "artists": [{"id": "ar-balu", "name": "Balu Brigada", "albums": 2}],
-            "albums": [{"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1"}],
-            "songs": [{"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1, "loved": false}],
+            "albums": [{"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs", "released": "2025"}}],
+            "songs": [{"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1, "loved": false, "facts": {"bitrate": "981 kbps", "genres": "Indie, House", "plays": "3 plays", "size": "25.0 MB", "tempo": "120 BPM", "year": "2025"}}],
             "more": {"artists": false, "albums": false, "songs": false},
         })
     );
@@ -647,4 +647,119 @@ fn only_so_many_pages_of_albums_are_checked() {
     let before = navidrome.calls().len();
     assert_eq!(browse::albums_again(&server, "name", &marks).unwrap(), first);
     assert_eq!(offsets_since(&navidrome, before), ["0"]);
+}
+
+// ---- What a list can show beside a name
+
+#[test]
+fn an_album_says_when_it_came_out_as_far_as_is_known() {
+    let released = |album: &'static str| {
+        let navidrome = FakeNavidrome::start(move |_| Reply::ok(&format!(r#""album":{{"id":"a","name":"A",{album}}}"#)));
+        browse::album(&sign_in(&navidrome), "a").unwrap()
+    };
+    let told = released(r#""year":2024,"playCount":1,"songCount":1,"starred":"2026-01-01T00:00:00Z","genres":[{"name":"House"},{"name":""},{"name":"Pop"}],"releaseDate":{"year":2025,"month":3,"day":14}"#);
+    assert_eq!((&told["loved"], &told["facts"]), (&json!(true), &json!({"genres": "House, Pop", "plays": "1 play", "songs": "1 song", "released": "Mar 14, 2025"})));
+    for (album, said) in [
+        (r#""releaseDate":{"year":2025,"month":12}"#, "Dec 2025"),
+        (r#""releaseDate":{"year":2025}"#, "2025"),
+        // A day with no month, or a month there is none of, says nothing.
+        (r#""releaseDate":{"year":2025,"day":3}"#, "2025"),
+        (r#""releaseDate":{"year":2025,"month":13,"day":3}"#, "2025"),
+        // With none for this release, the first release's.
+        (r#""releaseDate":{},"originalReleaseDate":{"year":1997,"month":5,"day":21},"year":2017"#, "May 21, 1997"),
+        (r#""releaseDate":{},"originalReleaseDate":{},"year":2017"#, "2017"),
+    ] {
+        assert_eq!(released(album)["facts"]["released"], said, "{album}");
+    }
+    assert!(released(r#""year":0"#)["facts"].get("released").is_none());
+}
+
+// ---- Every song, from Navidrome's own API
+
+/// Navidrome's own API with a library of `count` songs. A token works until `spent` of them have been given.
+fn all_songs(count: usize, spent: Arc<AtomicUsize>) -> FakeNavidrome {
+    let given = AtomicUsize::new(0);
+    FakeNavidrome::start(move |call| match call.path.as_str() {
+        "/auth/login" => {
+            let who: Value = serde_json::from_slice(&call.body).unwrap();
+            if who != json!({"username": USER, "password": PASSWORD}) {
+                return Reply::page(401, "application/json", br#"{"error":"Invalid username or password"}"#);
+            }
+            Reply::json(&format!(r#"{{"id":"u","token":"token-{}"}}"#, given.fetch_add(1, Ordering::SeqCst)))
+        }
+        "/api/song" => {
+            let token = call.header("x-nd-authorization").and_then(|held| held.strip_prefix("Bearer token-")).and_then(|number| number.parse::<usize>().ok());
+            if token.is_none_or(|token| token < spent.load(Ordering::SeqCst)) {
+                return Reply::page(401, "application/json", br#"{"error":"Not authenticated"}"#);
+            }
+            let (start, end): (usize, usize) = (call.param("_start").unwrap().parse().unwrap(), call.param("_end").unwrap().parse().unwrap());
+            let songs: Vec<String> = (start..count.min(end)).map(|n| format!(r#"{{"id":"s-{n}","title":"Song {n}","artist":"Someone","artistId":"ar-1","album":"An Album","albumId":"al-1","trackNumber":{n},"discNumber":1,"duration":201.73,"suffix":"flac","bitDepth":24,"sampleRate":48000,"channels":2,"bitRate":1500,"size":812500,"bpm":0,"playCount":2,"year":2020,"starred":true,"genres":[{{"id":"g","name":"House"}}],"missing":{}}}"#, n == 3)).collect();
+            Reply::json(&format!("[{}]", songs.join(",")))
+        }
+        _ => Reply::page(404, "text/plain", b"404 page not found"),
+    })
+}
+
+#[test]
+fn every_song_comes_a_page_at_a_time_with_one_sign_in() {
+    let navidrome = all_songs(130, Arc::new(AtomicUsize::new(0)));
+    let server = sign_in(&navidrome);
+    let first = browse::songs(&server, "title", 0).unwrap();
+    // One whose file is gone is left out, and the next page starts after it all the same.
+    assert_eq!((first["songs"].as_array().unwrap().len(), &first["next"]), (99, &json!(100)));
+    assert_eq!(
+        first["songs"][1],
+        json!({"id": "s-1", "title": "Song 1", "artist": "Someone", "album": "An Album", "album_id": "al-1", "artist_id": "ar-1", "cover": "al-al-1", "seconds": 201, "readout": "FLAC 24/48", "track": 1, "disc": 1, "loved": true,
+               "facts": {"genres": "House", "bitrate": "1500 kbps", "plays": "2 plays", "size": "813 KB", "year": "2020"}})
+    );
+    let last = browse::songs(&server, "plays", 100).unwrap();
+    assert_eq!((last["songs"].as_array().unwrap().len(), &last["next"]), (30, &Value::Null));
+    let calls = navidrome.calls();
+    assert_eq!(calls.iter().map(|call| call.path.as_str()).collect::<Vec<_>>(), ["/auth/login", "/api/song", "/api/song"]);
+    assert_eq!((calls[1].param("_sort"), calls[1].param("_order"), calls[1].param("missing")), (Some("title"), Some("ASC"), Some("false")));
+    assert_eq!((calls[2].param("_sort"), calls[2].param("_order"), calls[2].param("_start"), calls[2].param("_end")), (Some("play_count"), Some("DESC"), Some("100"), Some("200")));
+    // The password goes in what is sent, never in an address.
+    assert!(calls.iter().all(|call| !call.request_line.contains(PASSWORD)));
+    assert_eq!(browse::songs(&server, "random", 0).unwrap_err(), "That is not an order songs can be listed in.");
+}
+
+#[test]
+fn a_token_that_ran_out_is_replaced_once_and_a_wrong_password_is_said() {
+    let spent = Arc::new(AtomicUsize::new(0));
+    let navidrome = all_songs(5, spent.clone());
+    let server = sign_in(&navidrome);
+    browse::songs(&server, "title", 0).unwrap();
+    spent.store(1, Ordering::SeqCst);
+    assert_eq!(browse::songs(&server, "title", 0).unwrap()["songs"].as_array().unwrap().len(), 4);
+    let paths = |from: usize| navidrome.calls()[from..].iter().map(|call| call.path.clone()).collect::<Vec<_>>();
+    assert_eq!(paths(2), ["/api/song", "/auth/login", "/api/song"]);
+    // No token works any more: one new sign-in, and then it is said.
+    spent.store(usize::MAX, Ordering::SeqCst);
+    assert!(browse::songs(&server, "title", 0).unwrap_err().starts_with("Navidrome refused the sign-in just now."));
+    assert_eq!(paths(5), ["/api/song", "/auth/login", "/api/song"]);
+
+    let wrong = Server::new(&navidrome.base, USER, "zebra-9").unwrap();
+    let said = browse::songs(&wrong, "title", 0).unwrap_err();
+    assert!(said.starts_with("Navidrome refused the sign-in just now.") && !said.contains("zebra-9"), "{said}");
+}
+
+// ---- The keys, from Atlas
+
+#[test]
+fn atlas_gives_the_key_of_each_song_and_is_sent_no_sign_in() {
+    let atlas = FakeNavidrome::start(|call| match (call.path.as_str(), call.param("by")) {
+        ("/atlas/api/songkeys", Some("nd")) => Reply::json(r#"{"v":1,"by":"nd","songs":{"s-1":{"tag":"C#","use":"F#m","t":"x"},"s-2":{"use":"C"},"s-3":{"use":"nonsense"},"s-4":{}}}"#),
+        _ => Reply::page(404, "text/plain", b""),
+    });
+    let keys = audio_probe::atlas::keys(&sign_in(&atlas)).unwrap();
+    assert_eq!(keys.into_iter().collect::<Vec<_>>(), [("s-1".to_string(), "F#m 11A".to_string()), ("s-2".to_string(), "C 8B".to_string())]);
+    let call = &atlas.calls()[0];
+    assert_eq!(call.raw_query, "by=nd");
+    assert!(!format!("{call:?}").contains(USER) && !format!("{call:?}").contains(PASSWORD));
+
+    let gone = FakeNavidrome::start(|_| Reply::page(502, "text/html", b"Bad Gateway"));
+    assert_eq!(audio_probe::atlas::keys(&sign_in(&gone)).unwrap_err(), "Atlas answered with HTTP 502.");
+    let odd = FakeNavidrome::start(|_| Reply::json("[]"));
+    assert_eq!(audio_probe::atlas::keys(&sign_in(&odd)).unwrap_err(), "Atlas answered, but with no song keys.");
+    assert_eq!(audio_probe::atlas::keys(&Server::new("http://127.0.0.1:9", USER, PASSWORD).unwrap()).unwrap_err(), "Atlas can't be reached: connection refused.");
 }

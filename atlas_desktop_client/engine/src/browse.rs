@@ -22,10 +22,12 @@ pub use serde_json::Value as Json;
 
 use crate::account::sentence;
 use crate::source::hex;
-use crate::subsonic::{Album, AlbumOrder, Artist, Server, Song, SubsonicError};
+use crate::subsonic::{Album, AlbumOrder, Artist, Server, Song, SongOrder, SubsonicError};
 
 /// How many albums a list of albums is asked for at a time.
 pub const PAGE: usize = 60;
+/// How many songs a list of songs is asked for at a time.
+pub const SONGS_PAGE: usize = 100;
 /// The most a search shows of each kind.
 pub const FOUND_ARTISTS: usize = 12;
 pub const FOUND_ALBUMS: usize = 24;
@@ -94,7 +96,7 @@ fn an_artist(artist: &Artist) -> Json {
     json!({"id": artist.id, "name": artist.name, "albums": artist.album_count})
 }
 
-fn an_album(album: &Album) -> Json {
+pub(crate) fn an_album(album: &Album) -> Json {
     json!({
         "id": album.id,
         "name": album.name,
@@ -104,10 +106,43 @@ fn an_album(album: &Album) -> Json {
         "songs": album.song_count,
         "seconds": album.duration,
         "cover": album.cover_art,
+        "loved": album.starred,
+        "facts": facts([
+            ("genres", album.genres.join(", ")),
+            ("plays", counted(album.plays, "play", "plays")),
+            ("songs", album.song_count.map(|count| counted(count, "song", "songs")).unwrap_or_default()),
+            ("released", album.released.map(a_date).or(album.year.map(|year| year.to_string())).unwrap_or_default()),
+        ]),
     })
 }
 
-fn a_song(song: &Song) -> Json {
+/// What a list can show of a song or an album beside its name, each worded for the screen. What is not known
+/// is left out. Which of them are on show is the page's to choose.
+fn facts<const N: usize>(all: [(&str, String); N]) -> Json {
+    all.into_iter().filter(|(_, said)| !said.is_empty()).map(|(name, said)| (name.to_string(), Json::from(said))).collect::<serde_json::Map<_, _>>().into()
+}
+
+/// "1 play", "12 plays".
+pub(crate) fn counted(count: u64, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+/// "Mar 14, 2025", "Mar 2025" or "2025", as far as the day is known.
+fn a_date((year, month, day): (u32, Option<u32>, Option<u32>)) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    match (month.and_then(|month| MONTHS.get((month as usize).checked_sub(1)?)), day) {
+        (Some(month), Some(day)) => format!("{month} {day}, {year}"),
+        (Some(month), None) => format!("{month} {year}"),
+        _ => year.to_string(),
+    }
+}
+
+/// A file's size as the Mac counts it, a thousand to the next: "24.1 MB", "812 KB".
+fn a_size(bytes: u64) -> String {
+    if bytes >= 1_000_000 { format!("{:.1} MB", bytes as f64 / 1e6) } else { format!("{} KB", bytes.div_ceil(1000)) }
+}
+
+pub(crate) fn a_song(song: &Song) -> Json {
     json!({
         "id": song.id,
         "title": song.title,
@@ -121,11 +156,19 @@ fn a_song(song: &Song) -> Json {
         "track": song.track,
         "disc": song.disc,
         "loved": song.starred,
+        "facts": facts([
+            ("genres", song.genres.join(", ")),
+            ("tempo", song.bpm.map(|bpm| format!("{bpm} BPM")).unwrap_or_default()),
+            ("bitrate", song.bit_rate.map(|rate| format!("{rate} kbps")).unwrap_or_default()),
+            ("plays", counted(song.plays, "play", "plays")),
+            ("size", song.size.map(a_size).unwrap_or_default()),
+            ("year", song.year.map(|year| year.to_string()).unwrap_or_default()),
+        ]),
     })
 }
 
-/// One song: `{id, title, artist, album, album_id, artist_id, cover, seconds, readout, track, disc, loved}`.
-/// `loved` is true when the song has Navidrome's star.
+/// One song: `{id, title, artist, album, album_id, artist_id, cover, seconds, readout, track, disc, loved,
+/// facts}`. `loved` is true when the song has Navidrome's star. `facts` is what a list can show beside it.
 pub fn song(server: &Server, id: &str) -> Result<Json, String> {
     server.song(id).map(|song| a_song(&song)).map_err(in_words)
 }
@@ -238,6 +281,22 @@ pub fn albums(server: &Server, order: &str, from: usize) -> Result<Json, String>
     // A full page means there may be more. A short one is the end.
     let next = (albums.len() >= PAGE).then(|| from + albums.len());
     Ok(json!({"albums": albums.iter().map(an_album).collect::<Vec<_>>(), "next": next}))
+}
+
+/// The next `SONGS_PAGE` songs of the library, leaving out the first `from`: `{songs: [song], next, total}`.
+/// `order` is "title", "artist", "newest" (added last, first) or "plays" (played most, first). `next` is as in
+/// `albums`. `total` is how many songs there are in all, or null.
+pub fn songs(server: &Server, order: &str, from: usize) -> Result<Json, String> {
+    let order = match order {
+        "title" => SongOrder::ByTitle,
+        "artist" => SongOrder::ByArtist,
+        "newest" => SongOrder::Newest,
+        "plays" => SongOrder::MostPlayed,
+        _ => return Err("That is not an order songs can be listed in.".to_string()),
+    };
+    let found = server.songs(order, SONGS_PAGE, from).map_err(in_words)?;
+    let next = (found.taken >= SONGS_PAGE).then(|| from + found.taken);
+    Ok(json!({"songs": found.songs.iter().map(a_song).collect::<Vec<_>>(), "next": next, "total": found.total}))
 }
 
 /// Albums asked for again by a page that has some on show. `have` is the marks of the pages it has, in

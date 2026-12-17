@@ -201,6 +201,9 @@ fn an_address_that_names_nothing_is_refused_and_navidrome_is_not_asked() {
         ("/cover/", 400),
         ("/song/abc/extra", 404),
         ("/cover/abc/300/more", 404),
+        ("/cover/abc/300/v2026-12", 404),
+        ("/cover/abc/300/v2026/v2026", 404),
+        ("/song/abc/300/v2026", 404),
         ("/cover/abc/0", 400),
         ("/cover/abc/big", 400),
         ("/cover/abc/99999", 400),
@@ -226,6 +229,7 @@ fn an_id_with_marks_in_it_reaches_navidrome_as_the_id_and_nothing_more() {
     for (path, id) in [
         ("/cover/dc-2Zn8mPq0%3A2_0/300", "dc-2Zn8mPq0:2_0"),
         ("/cover/dc-2Zn8mPq0:2_0", "dc-2Zn8mPq0:2_0"),
+        ("/cover/pl-abc/300/v20261217T020608179Z", "pl-abc"),
         ("/song/a%26u%3Dsomeone%26id%3Dother", "a&u=someone&id=other"),
         ("/song/a%2Fb%20c%3Fd%23e", "a/b c?d#e"),
         ("/song/%C3%A9t%C3%A9", "été"),

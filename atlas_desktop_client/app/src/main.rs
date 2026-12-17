@@ -28,12 +28,16 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
+use audio_probe::atlas;
 use audio_probe::browse::{self, Json};
+use audio_probe::daily;
 use audio_probe::deck::{Deck, Follower};
+use audio_probe::folders;
 use audio_probe::listens::{self, Listens};
 use audio_probe::loved;
 use audio_probe::media;
 use audio_probe::play::{Listed, Output};
+use audio_probe::playlists;
 use audio_probe::queue::{Queue, Then};
 use audio_probe::system;
 use audio_probe::sound;
@@ -55,8 +59,6 @@ struct Session(Mutex<Option<Signed>>);
 #[derive(Clone)]
 struct Signed {
     server: Arc<Server>,
-    /// True when the sign-in came from ND_URL, ND_USER and ND_PASS, not from the sign-in screen.
-    from_shell: bool,
 }
 
 impl Session {
@@ -175,7 +177,6 @@ struct SessionInfo {
     user: String,
     /// What the server says it is: "navidrome 0.65.0".
     server: String,
-    from_shell: bool,
     /// Something to tell the person beside the sign-in itself.
     note: Option<String>,
     /// Why nobody is signed in, when there is something to say.
@@ -186,7 +187,7 @@ struct SessionInfo {
 
 impl SessionInfo {
     fn signed_in(who: Who) -> SessionInfo {
-        SessionInfo { signed_in: true, address: who.address, user: who.user, server: who.server, from_shell: who.from_shell, note: who.note, ..SessionInfo::default() }
+        SessionInfo { signed_in: true, address: who.address, user: who.user, server: who.server, note: who.note, ..SessionInfo::default() }
     }
 
     fn ask(ask: Ask) -> SessionInfo {
@@ -203,7 +204,7 @@ async fn session(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> R
     let started = tauri::async_runtime::spawn_blocking(move || account::start(&|name| std::env::var(name).ok(), &file, &keychain, CLIENT)).await;
     match started {
         Ok(Start::SignedIn(server, who)) => {
-            session.set(Some(Signed { server: Arc::new(server), from_shell: who.from_shell }));
+            session.set(Some(Signed { server: Arc::new(server) }));
             Ok(SessionInfo::signed_in(who))
         }
         Ok(Start::Ask(ask)) => {
@@ -231,48 +232,11 @@ async fn sign_in(
     let signed = tauri::async_runtime::spawn_blocking(move || account::sign_in(&address, &user, &password, &file, &keychain, CLIENT, &tries)).await;
     match signed {
         Ok(Ok((server, who))) => {
-            session.set(Some(Signed { server: Arc::new(server), from_shell: false }));
+            session.set(Some(Signed { server: Arc::new(server) }));
             Ok(SessionInfo::signed_in(who))
         }
         Ok(Err(why)) => Err(why),
         Err(_) => Err("Signing in stopped part way.".to_string()),
-    }
-}
-
-/// Signs out: the password is taken out of the keychain. The address and user name stay, for next time.
-#[tauri::command]
-async fn sign_out(
-    app: tauri::AppHandle,
-    session: tauri::State<'_, Session>,
-    lined: tauri::State<'_, Lined>,
-    listens: tauri::State<'_, Arc<Listens>>,
-    desk: tauri::State<'_, Arc<media::Desk>>,
-    deck: tauri::State<'_, Arc<Deck>>,
-) -> Result<(), String> {
-    if session.now().is_some_and(|signed| signed.from_shell) {
-        return Err("This sign-in comes from ND_URL, ND_USER and ND_PASS in the Terminal window the app was started from. \
-                    To sign out, close the app and start it from a window that does not have them."
-            .to_string());
-    }
-    let (file, keychain) = places(&app)?;
-    let out = tauri::async_runtime::spawn_blocking(move || account::sign_out(&file, &keychain)).await;
-    match out {
-        Ok(Ok(())) => {
-            session.set(None);
-            // The songs lined up belong to whoever was signed in.
-            lined.change(|queue| {
-                // Which songs are favourites is each user's own.
-                queue.forget_loved();
-                Ok(queue.clear())
-            })?;
-            listens.forget();
-            // So does the song the engine plays, and the songs that were fetched ahead and kept.
-            deck.stop();
-            desk.forget_songs();
-            Ok(())
-        }
-        Ok(Err(why)) => Err(why),
-        Err(_) => Err("Signing out stopped part way.".to_string()),
     }
 }
 
@@ -305,6 +269,108 @@ async fn artist(session: tauri::State<'_, Session>, id: String, have: Option<Str
 #[tauri::command]
 async fn albums(session: tauri::State<'_, Session>, order: String, from: usize) -> Result<Json, String> {
     ask(&session, move |server| browse::unless_had(browse::albums(server, &order, from), None)).await
+}
+
+/// The next songs of the library, leaving out the first `from`. `order` is "title", "artist", "newest" or
+/// "plays".
+#[tauri::command]
+async fn songs(session: tauri::State<'_, Session>, order: String, from: usize, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(browse::songs(server, &order, from), have.as_deref())).await
+}
+
+/// The key of each song, from Atlas, by the song's id and worded for the screen.
+#[tauri::command]
+async fn song_keys(session: tauri::State<'_, Session>) -> Result<Json, String> {
+    ask(&session, |server| atlas::keys(server).map(|keys| keys.into_iter().map(|(id, key)| (id, Json::from(key))).collect())).await
+}
+
+/// The Explore page: the daily mix and rows of albums. `day` is today where the person is, like "2026-12-16".
+/// With `again`, another mix is made for today.
+#[tauri::command]
+async fn explore(app: tauri::AppHandle, session: tauri::State<'_, Session>, day: String, again: bool, have: Option<String>) -> Result<Json, String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u64);
+    ask(&session, move |server| browse::unless_had(daily::page(server, &folder.join("daily-mix.json"), &day, again, seed), have.as_deref())).await
+}
+
+/// Every playlist, and the folders they are in.
+#[tauri::command]
+async fn playlists(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(playlists::shelf(server), have.as_deref())).await
+}
+
+/// One playlist and its songs.
+#[tauri::command]
+async fn playlist(session: tauri::State<'_, Session>, id: String, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(playlists::one(server, &id), have.as_deref())).await
+}
+
+/// Makes a playlist, with these songs in it.
+#[tauri::command]
+async fn playlist_make(session: tauri::State<'_, Session>, name: String, songs: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| playlists::make(server, &name, &songs)).await
+}
+
+#[tauri::command]
+async fn playlist_rename(session: tauri::State<'_, Session>, id: String, name: String) -> Result<Json, String> {
+    ask(&session, move |server| playlists::rename(server, &id, &name)).await
+}
+
+#[tauri::command]
+async fn playlist_delete(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
+    ask(&session, move |server| playlists::delete(server, &id)).await
+}
+
+/// Adds songs at the end of a playlist, each only once.
+#[tauri::command]
+async fn playlist_add(session: tauri::State<'_, Session>, id: String, songs: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| playlists::add(server, &id, &songs)).await
+}
+
+/// Takes `song` out of a playlist, where it is at the place `at`.
+#[tauri::command]
+async fn playlist_remove(session: tauri::State<'_, Session>, id: String, at: usize, song: String) -> Result<Json, String> {
+    ask(&session, move |server| playlists::remove(server, &id, at, &song)).await
+}
+
+/// Moves `song` in a playlist from the place `at` to the place `to`.
+#[tauri::command]
+async fn playlist_move(session: tauri::State<'_, Session>, id: String, at: usize, song: String, to: usize) -> Result<Json, String> {
+    ask(&session, move |server| playlists::shift(server, &id, at, &song, to)).await
+}
+
+/// Gives a playlist a cover, or with none takes its own off.
+#[tauri::command]
+async fn playlist_cover(session: tauri::State<'_, Session>, id: String, picture: Option<Vec<u8>>) -> Result<Json, String> {
+    ask(&session, move |server| playlists::cover(server, &id, picture.as_deref())).await
+}
+
+/// Makes a folder for playlists, in another one or at the top.
+#[tauri::command]
+async fn folder_make(session: tauri::State<'_, Session>, name: String, parent: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| folders::make(server, &name, parent.as_deref())).await
+}
+
+#[tauri::command]
+async fn folder_rename(session: tauri::State<'_, Session>, id: String, name: String) -> Result<Json, String> {
+    ask(&session, move |server| folders::rename(server, &id, &name)).await
+}
+
+#[tauri::command]
+async fn folder_move(session: tauri::State<'_, Session>, id: String, parent: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| folders::shift(server, &id, parent.as_deref())).await
+}
+
+/// Deletes a folder. The playlists in it stay.
+#[tauri::command]
+async fn folder_delete(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
+    ask(&session, move |server| folders::delete(server, &id)).await
+}
+
+/// Puts a playlist into a folder, or at the top.
+#[tauri::command]
+async fn playlist_put(session: tauri::State<'_, Session>, id: String, folder: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| folders::put(server, &id, folder.as_deref())).await
 }
 
 /// Albums asked for again by a page that has some on show. `have` is the marks of the pages it has, in
@@ -806,6 +872,33 @@ fn cover_file(app: &tauri::AppHandle, cover: &str) -> Option<String> {
     Some(format!("file://{path}"))
 }
 
+/// Adds "Settings..." to the app's own menu in the Mac's menu bar, under About, with Command and comma as
+/// its key, as Mac apps have it. The rest of the menu bar is Tauri's usual one. A press brings the window
+/// to the front and tells the page to open its settings.
+#[cfg(target_os = "macos")]
+fn menu_bar(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::Emitter;
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let menu = Menu::default(app.handle())?;
+    if let Some(first) = menu.items()?.first().and_then(|item| item.as_submenu()) {
+        let settings = MenuItem::with_id(app, "settings", "Settings...", true, Some("CmdOrCtrl+,"))?;
+        // After About and the line under it.
+        first.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?;
+    }
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, event| {
+        if event.id() == "settings" {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            let _ = app.emit("open-settings", ());
+        }
+    });
+    Ok(())
+}
+
 fn main() {
     let chosen = Chosen::default();
     let for_deck = chosen.clone();
@@ -821,7 +914,7 @@ fn main() {
         // to the Terminal window the app was started from: what, how long it took, what else was going on.
         .manage(Arc::new(media::Desk::new(COVERS_AT_ONCE).recording(|line| eprintln!("{line}"))))
         // Songs that have arrived whole are kept in the app's cache folder, so that they are still there
-        // after the app is closed and opened again. Signing out deletes them.
+        // after the app is closed and opened again.
         .setup(|app| {
             match app.path().app_cache_dir() {
                 Ok(dir) => app.state::<Arc<media::Desk>>().keep_on_disk(&dir.join("songs"), media::SONGS_ON_DISK),
@@ -854,17 +947,37 @@ fn main() {
                 let _ = heard.send(played);
             }));
             system_controls(app);
+            #[cfg(target_os = "macos")]
+            if let Err(why) = menu_bar(app) {
+                eprintln!("The menu bar has no Settings: {why}");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             about,
             session,
             sign_in,
-            sign_out,
             artists,
             artist,
             albums,
             albums_again,
+            songs,
+            song_keys,
+            explore,
+            playlists,
+            playlist,
+            playlist_make,
+            playlist_rename,
+            playlist_delete,
+            playlist_add,
+            playlist_remove,
+            playlist_move,
+            playlist_cover,
+            playlist_put,
+            folder_make,
+            folder_rename,
+            folder_move,
+            folder_delete,
             album,
             search,
             song,

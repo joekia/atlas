@@ -1,0 +1,161 @@
+//! Playlists: what the app's pages are told about them, and the changes a page asks for.
+//!
+//! The playlists are Navidrome's own, so every other player sees the same ones. A page names a song in a
+//! playlist by its place and its id together. The list may have been changed from somewhere else since the
+//! page was drawn (the phone, or Doctor adding new songs), so before a song is moved or taken out, Navidrome
+//! is asked whether it is still at that place. When it is not, nothing is changed and the page is told.
+
+use std::collections::HashSet;
+
+use serde_json::json;
+
+use crate::browse::{Json, a_song, counted, in_words};
+use crate::folders;
+use crate::subsonic::{Playlist, Server};
+
+/// The most letters a name may have.
+pub const LONGEST_NAME: usize = 200;
+/// The most a cover may weigh: 10 MB. The page sends one of about 300,000 bytes.
+pub const BIGGEST_COVER: usize = 10 * 1024 * 1024;
+
+fn a_playlist(list: &Playlist) -> Json {
+    json!({
+        "id": list.id,
+        "name": list.name,
+        "songs": list.song_count,
+        "counted": counted(list.song_count, "song", "songs"),
+        "seconds": list.duration,
+        "cover": list.cover_art,
+        // Goes in the cover's address, so that a changed cover is another address.
+        "turn": list.changed.chars().filter(char::is_ascii_alphanumeric).take(40).collect::<String>(),
+        "fixed": list.readonly,
+    })
+}
+
+/// Every playlist: `[{id, name, songs, counted, seconds, cover, turn, fixed}]`. `fixed` is true when its
+/// songs can't be changed: a smart playlist, or another user's.
+pub fn all(server: &Server) -> Result<Json, String> {
+    Ok(server.playlists().map_err(in_words)?.iter().map(a_playlist).collect())
+}
+
+/// Every playlist and the folders they are in: `{lists, folders, why}`. `lists` is as `all` gives it, each
+/// with `folder`, the id of the folder it is in, or null. `folders` is as `Folders::told` gives it. When Atlas
+/// can't be asked for the folders, every playlist stands at the top and `why` says so.
+pub fn shelf(server: &Server) -> Result<Json, String> {
+    let lists = server.playlists().map_err(in_words)?;
+    let (folders, why) = match folders::read(server) {
+        Ok(folders) => (folders, None),
+        Err(why) => (folders::Folders::default(), Some(format!("The folders are not here. {why}"))),
+    };
+    let ids: Vec<&str> = lists.iter().map(|list| list.id.as_str()).collect();
+    let told: Vec<Json> = lists
+        .iter()
+        .map(|list| {
+            let mut told = a_playlist(list);
+            told["folder"] = json!(folders.held.get(&list.id).filter(|folder| folders.folders.iter().any(|one| one.id == **folder)));
+            told
+        })
+        .collect();
+    Ok(json!({"lists": told, "folders": folders.told(&ids), "why": why}))
+}
+
+/// One playlist: its fields, and `tracks`: each song as on an album's page, with `at`, its place from 1.
+pub fn one(server: &Server, id: &str) -> Result<Json, String> {
+    let lists = server.playlists().map_err(in_words)?;
+    let list = lists.iter().find(|list| list.id == id).ok_or("That playlist isn't there any more.")?;
+    let songs = server.playlist_songs(id).map_err(in_words)?;
+    let mut page = a_playlist(list);
+    page["tracks"] = songs
+        .iter()
+        .map(|(at, song)| {
+            let mut song = a_song(song);
+            song["at"] = json!(at);
+            song
+        })
+        .collect();
+    Ok(page)
+}
+
+/// A name as it is kept: no space at either end, one space between words.
+pub(crate) fn named(name: &str) -> Result<String, String> {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() {
+        return Err("Give it a name first.".to_string());
+    }
+    if name.chars().count() > LONGEST_NAME {
+        return Err(format!("That name is too long. Use {LONGEST_NAME} letters or fewer."));
+    }
+    Ok(name)
+}
+
+/// Makes a playlist, with `songs` (ids) in it when there are any: `{id, name}`.
+pub fn make(server: &Server, name: &str, songs: &[String]) -> Result<Json, String> {
+    let made = server.new_playlist(&named(name)?).map_err(in_words)?;
+    if !songs.is_empty() {
+        server.playlist_add(&made.id, songs).map_err(|why| format!("The playlist was made, but the songs did not get into it. {}", in_words(why)))?;
+    }
+    Ok(json!({"id": made.id, "name": made.name}))
+}
+
+pub fn rename(server: &Server, id: &str, name: &str) -> Result<Json, String> {
+    server.rename_playlist(id, &named(name)?).map_err(in_words)?;
+    Ok(Json::Null)
+}
+
+pub fn delete(server: &Server, id: &str) -> Result<Json, String> {
+    server.delete_playlist(id).map_err(in_words)?;
+    // Its place in a folder goes with it. When Atlas can't be told, what is left there shows nowhere.
+    let _ = folders::put(server, id, None);
+    Ok(Json::Null)
+}
+
+/// Adds songs at the end. One that is in the playlist already is not put in twice: `{added, had}` says how
+/// many went in and how many were there.
+pub fn add(server: &Server, id: &str, songs: &[String]) -> Result<Json, String> {
+    let mut seen: HashSet<String> = server.playlist_songs(id).map_err(in_words)?.into_iter().map(|(_, song)| song.id).collect();
+    let new: Vec<String> = songs.iter().filter(|song| seen.insert(song.to_string())).cloned().collect();
+    if !new.is_empty() {
+        server.playlist_add(id, &new).map_err(in_words)?;
+    }
+    Ok(json!({"added": new.len(), "had": songs.len() - new.len()}))
+}
+
+/// Nothing when `song` is at the place `at`, or else why the change is not made. Gives how many places there
+/// are.
+fn still_there(server: &Server, id: &str, at: usize, song: &str) -> Result<usize, String> {
+    let songs = server.playlist_songs(id).map_err(in_words)?;
+    if !songs.iter().any(|(place, found)| *place == at && found.id == song) {
+        return Err("The playlist was changed from somewhere else meanwhile. Nothing was done. Refresh, then try again.".to_string());
+    }
+    Ok(songs.iter().map(|(place, _)| *place).max().unwrap_or(0))
+}
+
+/// Takes the song at the place `at` out.
+pub fn remove(server: &Server, id: &str, at: usize, song: &str) -> Result<Json, String> {
+    still_there(server, id, at, song)?;
+    server.playlist_remove(id, at).map_err(in_words)?;
+    Ok(Json::Null)
+}
+
+/// Moves the song at the place `at` to the place `to`.
+pub fn shift(server: &Server, id: &str, at: usize, song: &str, to: usize) -> Result<Json, String> {
+    let last = still_there(server, id, at, song)?;
+    let to = to.clamp(1, last);
+    if to != at {
+        server.playlist_move(id, at, to).map_err(in_words)?;
+    }
+    Ok(Json::Null)
+}
+
+/// Gives the playlist this picture as its cover, or with none takes its own cover off.
+pub fn cover(server: &Server, id: &str, picture: Option<&[u8]>) -> Result<Json, String> {
+    let done = match picture {
+        None => server.playlist_cover_off(id),
+        Some(bytes) if bytes.len() > BIGGEST_COVER => return Err("That picture is too big.".to_string()),
+        Some(bytes) if bytes.starts_with(&[0xff, 0xd8, 0xff]) => server.playlist_cover(id, "image/jpeg", bytes),
+        Some(bytes) if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => server.playlist_cover(id, "image/png", bytes),
+        Some(_) => return Err("That is not a picture Navidrome takes.".to_string()),
+    };
+    done.map_err(in_words)?;
+    Ok(Json::Null)
+}

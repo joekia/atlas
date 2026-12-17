@@ -988,3 +988,93 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Ran on the Mac, Dec 13.** Joey: "it works" (the sorting keys) and "Step 12 is good by the way". Phase 2 is done but for step 10's two checks with the Scarlett. Phase 3 started the same day with the rule for how well songs fit (`engine/src/smart.rs`), which has nothing to run on the Mac yet.
 
+## Phase 3, the window tidied, icons, Songs and the Show menu (Dec 16)
+
+Joey: "Remove Keys", "move "Sound Out" and "What Happened" into a settings tab, with it being able to be pulled via macos menu bar", "Remove the sign-in/sign-out thing in the UI", "Iconize "Search"", and a dropdown for what lists show.
+
+**What changed:**
+
+- The `KEYS` box is gone. The keys themselves still work.
+- `SOUND OUT` and `WHAT HAPPENED` are in the settings. Three ways in: the sliders sign at the right end of the top line, `Settings...` under the app's name in the Mac's menu bar, or `Command` with a comma. `Esc`, Back or the sign again closes them, and the library is where you left it. **Where older steps on this page say `WHAT HAPPENED` or `SOUND OUT`, look there.**
+- Your name, the address and `[ SIGN OUT ]` are gone. The sign-in box comes up only when the app has no sign-in that works.
+- Back, Albums, Songs, Artists, Search and Settings are signs. Resting the pointer on one says what it is.
+- Songs is new: every song, a hundred at a time, in four orders. Pressing one lines up the songs on show and starts there.
+- `[ SHOW ]` above a list opens a menu of what songs and albums show. The choice is kept for next time.
+
+**1. Get the code and run the app.**
+
+```
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. In the Mac's menu bar, press the app's name, then `Settings...`.** Do the settings open? Close them with `Esc` and try `Command` with a comma.
+
+**3. With the app's window put away or behind another one, do the same.** It should come to the front.
+
+**4. Check that copy and paste still work** in the search box, and that `Command` with Q still quits.
+
+**5. Press the note sign.** Do your songs come, with how many there are? Try the four orders and `[ MORE ]`.
+
+**6. Press `[ SHOW ]` and switch things on and off.** `BPM and key` should show a tempo and a key such as `F#m 11A`. Close the app and run it again: is your choice still there?
+
+**7. Tell Claude** what happened at each step.
+
+## Phase 3, playlists and their covers (Dec 16)
+
+**What is new:** the fourth sign in the top line is Playlists. They are Navidrome's own, so your phone shows the same ones. You can make one, rename it, delete it, put songs in and take them out, move songs, and give it a cover.
+
+**1. Get the code and run the app.**
+
+```
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. Press the Playlists sign.** Are all your playlists there, with covers? Open one and press `[ PLAY ]`.
+
+**3. Make a new one to try things on:** `[ NEW PLAYLIST ]`, and give it a name.
+
+**4. Put songs in.** Rest the pointer on a song anywhere and press `+ LIST`, or open an album and press `[ ADD TO PLAYLIST ]`. Type part of the playlist's name and press Return. A song that is in it already is not put in twice.
+
+**5. Move a song:** in the playlist, hold the number at the front of a row and pull it up or down. A line shows where it will go. `X` at the end of a row takes the song out.
+
+**6. Give it a cover:** `[ NEW COVER ]`, and pick a picture. Does it show at once? Does your phone show it too, after a refresh there? `[ COVER OFF ]` goes back to the one Navidrome makes.
+
+**7. Delete it.** The app asks first.
+
+**8. Tell Claude** what happened at each step, above all 5 and 6: the NAS can't try the Mac's own file window.
+
+**Good to know:** a playlist Atlas imported from Spotify stays in step with Doctor until you change it. After that Doctor only adds new songs to it and leaves your order alone.
+
+## Phase 3, folders for playlists (Dec 16)
+
+**What is new:** folders on the Playlists page. Navidrome has none, so Atlas keeps them: Atlas 0.6.30, on the NAS since Dec 16. Your phone shows the same playlists, without the folders.
+
+**1. Press the Playlists sign, then `[ NEW FOLDER ]`.** Give it a name. Make a second one.
+
+**2. Drag a playlist by its cover onto a folder.** The folder's frame lights up when it will go in. Let go: is it inside?
+
+**3. Drag one folder onto the other.** Open it, and drag something onto `Playlists` at the top of the page: it goes back out.
+
+**4. Open a playlist and press `[ MOVE TO FOLDER ]`.** The same without dragging.
+
+**5. Delete a folder.** What was in it should move up one, and no playlist should be gone.
+
+**6. Close the app and run it again.** Are the folders as you left them?
+
+**7. Tell Claude** what happened, above all how the dragging feels.
+
+## Phase 3, Explore and the daily mix (Dec 16)
+
+**What is new:** the app opens on Explore, the compass sign. The daily mix is up front, with albums under it: picked for today, played last, added last, played most.
+
+**How the mix is made:** thirty songs. It starts with one of the ten songs you played last. After that, songs you know (played or loved) and songs you have hardly played take turns. Each is picked by how well it follows the ones before: tempo, genres and key, the same rule autoplay will use. At most two songs of one artist. It stays the same all day.
+
+**1. Run the app.** Does Explore come up by itself? How long does it take the first time of the day?
+
+**2. Press `[ PLAY ]` and listen to a few songs in a row.** Do they follow each other well?
+
+**3. `[ SEE THE SONGS ]`, then `[ ANOTHER MIX ]`.** Do other songs come?
+
+**4. Close the app and run it again.** The mix should be the same one.
+
+**5. Tell Claude** how the mix is. Too much you know, too little, too much of one kind? Each of those is one number to change.

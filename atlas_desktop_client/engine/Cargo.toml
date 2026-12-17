@@ -10,7 +10,7 @@ default = ["navidrome"]
 # The Navidrome client. Always on, except for one thing: type-checking the Mac and Windows code on the NAS
 # (tools/nas-check-targets.sh). Its HTTPS library compiles C code for the machine it will run on, and the NAS
 # has no C compiler for the Mac or for Windows.
-navidrome = ["dep:ureq", "dep:serde_json", "dep:getrandom"]
+navidrome = ["dep:ureq", "dep:serde", "dep:serde_json", "dep:getrandom"]
 
 [dependencies]
 # Decoding. Only the formats the tests cover so far: FLAC (nearly all of the library) and WAV.
@@ -21,6 +21,7 @@ symphonia = { version = "0.6.1", default-features = false, features = ["flac", "
 ureq = { version = "3.6", default-features = false, features = ["rustls"], optional = true }
 md-5 = "0.11"
 getrandom = { version = "0.4", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 
 # Sound output. Only on the Mac and on Windows: the NAS has no sound library to build it against, and nobody
