@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+  <title>Atlas · Design Playground</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../../app/ui/fonts.css">
+  <link rel="stylesheet" href="../../app/ui/tokens.css">
+  <link rel="stylesheet" href="../../app/ui/components.css">
+  <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="scenes.css">
+</head>
+<body>
+  <header id="header"></header>
+  <main id="workbench">
+    <section id="preview" aria-label="Desktop preview"></section>
+    <aside id="inspector" aria-label="Adjustments"></aside>
+    <section id="rail" aria-label="Theme picker"></section>
+  </main>
+  <main id="library" hidden></main>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="status" role="status"></div>
+  <script id="packed" type="application/json">{}</script>
+  <script src="catalog.js"></script>
+  <script src="media.js"></script>
+  <script src="map.js"></script>
+  <script src="scenes.js"></script>
+  <script src="references.js"></script>
+  <script src="saved.js"></script>
+  <script src="player.js"></script>
+  <script src="studio.js"></script>
+</body>
+</html>
