@@ -1,0 +1,421 @@
+// Playlists: the page with all of them, the page of one, and the boxes that ask for a name, a yes, or which
+// playlist a song goes to. The playlists are Navidrome's own. Every change is made by the Rust side, which
+// asks Navidrome first whether things are still as the page shows them.
+//
+// Read after app.js and before library.js, whose functions it uses once things are pressed.
+"use strict";
+
+// ---- The boxes
+//
+// One <dialog> for all of them. While it is open the app's keys rest (app.js looks for it).
+
+const box = byId("ask");
+// What to hand the answer to, while a question is open.
+let answering = null;
+
+// Opens the box with these things in it. Hands back what it was closed with: null when it was put away.
+function askWith(nodes) {
+  byId("ask-inside").replaceChildren(...nodes);
+  box.showModal();
+  return new Promise((answer) => {
+    answering = answer;
+  });
+}
+
+function answerWith(what) {
+  const answer = answering;
+  answering = null;
+  if (box.open) {
+    box.close();
+  }
+  if (answer) {
+    answer(what);
+  }
+}
+box.addEventListener("close", () => answerWith(null));
+// A press outside the box puts it away. The box itself is all that is under the pointer then.
+box.addEventListener("pointerdown", (event) => {
+  if (event.target === box) {
+    answerWith(null);
+  }
+});
+
+function boxKey(words, onPress, type = "button") {
+  const key = el("button", "ma-btn", words);
+  key.type = type;
+  if (onPress) {
+    key.addEventListener("click", onPress);
+  }
+  return key;
+}
+
+// Asks for a name. null when the box was put away.
+function askName(title, value, words) {
+  const form = el("form", "ask-part");
+  const field = el("input", "field");
+  field.type = "text";
+  field.maxLength = 200;
+  field.value = value;
+  field.autocomplete = "off";
+  field.spellcheck = false;
+  field.setAttribute("aria-label", title);
+  const keys = el("div", "line");
+  keys.append(boxKey(words, null, "submit"), boxKey("Cancel", () => answerWith(null)));
+  form.append(el("p", "ma-label", title), field, keys);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (field.value.trim()) {
+      answerWith(field.value);
+    }
+  });
+  const answer = askWith([form]);
+  field.focus();
+  field.select();
+  return answer;
+}
+
+// Asks before something that can't be taken back. True only for the key that does it.
+async function askSure(question, words) {
+  const part = el("div", "ask-part");
+  const keys = el("div", "line");
+  const no = boxKey("Cancel", () => answerWith(false));
+  keys.append(boxKey(words, () => answerWith(true)), no);
+  part.append(el("p", "body", question), keys);
+  const answer = askWith([part]);
+  no.focus();
+  return (await answer) === true;
+}
+
+// ---- Changes
+
+// What was kept for Back shows playlists as they were before a change. It is asked for again once it is back.
+function playlistsChanged() {
+  for (const was of trail) {
+    if (was.place.kind === "playlists" || was.place.kind === "playlist") {
+      was.place.stale = true;
+    }
+  }
+}
+
+// Asks the Rust side for a change and says what went wrong. Hands back its answer, or undefined.
+async function changeList(command, about) {
+  try {
+    const answer = await tauri.core.invoke(command, about);
+    playlistsChanged();
+    return answer;
+  } catch (why) {
+    said("library-said", String(why), true);
+    note(`playlists: ${command} FAILED. ${why}`);
+    return undefined;
+  }
+}
+
+async function newPlaylist() {
+  const name = await askName("New playlist", "", "Make it");
+  if (name === null) {
+    return;
+  }
+  const made = await changeList("playlist_make", { name, songs: [] });
+  if (made) {
+    here.stale = true;
+    go({ kind: "playlist", id: made.id });
+  }
+}
+
+// Asks which playlist these songs go to, and puts them in.
+async function addToPlaylist(songs) {
+  let lists;
+  try {
+    lists = (await tauri.core.invoke("playlists", { have: null })).page.filter((list) => !list.fixed);
+  } catch (why) {
+    said("library-said", String(why), true);
+    return;
+  }
+  const ids = songs.map((song) => song.id);
+  const part = el("div", "ask-part");
+  const rows = el("div", "ask-list");
+  const draw = (words) => {
+    const wanted = words.trim().toLowerCase();
+    const found = lists.filter((list) => list.name.toLowerCase().includes(wanted));
+    rows.replaceChildren(...found.map((list) => {
+      const row = press("name", () => answerWith({ id: list.id, name: list.name }));
+      row.append(el("span", "name-text", list.name || "No name"), el("span", "ma-data", list.songs));
+      return row;
+    }));
+    make.textContent = words.trim() ? `New: ${words.trim()}` : "New playlist";
+    make.disabled = !words.trim();
+  };
+  const form = el("form", "line");
+  const field = el("input", "field");
+  field.type = "text";
+  field.maxLength = 200;
+  field.placeholder = "Find one, or name a new one";
+  field.autocomplete = "off";
+  field.spellcheck = false;
+  field.setAttribute("aria-label", field.placeholder);
+  field.addEventListener("input", () => draw(field.value));
+  const make = boxKey("New playlist", () => answerWith({ make: field.value }));
+  make.classList.add("ask-make");
+  form.append(field);
+  // Enter takes the only one found, or the one with just that name.
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const wanted = field.value.trim().toLowerCase();
+    const found = wanted ? lists.filter((list) => list.name.toLowerCase().includes(wanted)) : [];
+    const one = found.length === 1 ? found[0] : found.find((list) => list.name.toLowerCase() === wanted);
+    if (one) {
+      answerWith({ id: one.id, name: one.name });
+    }
+  });
+  const keys = el("div", "line");
+  keys.append(make, boxKey("Cancel", () => answerWith(null)));
+  part.append(el("p", "ma-label", `Add ${plural(songs.length, "song", "songs")} to`), form, rows, keys);
+  draw("");
+  const asking = askWith([part]);
+  field.focus();
+  const answer = await asking;
+  if (!answer) {
+    return;
+  }
+  if (answer.make) {
+    const made = await changeList("playlist_make", { name: answer.make, songs: ids });
+    if (made) {
+      said("library-said", `${plural(ids.length, "song", "songs")} added to the new playlist ${made.name}.`, false);
+    }
+    return;
+  }
+  const done = await changeList("playlist_add", { id: answer.id, songs: ids });
+  if (done) {
+    const had = done.had ? `${plural(done.had, "was", "were")} in it already.` : "";
+    const added = done.added ? `${plural(done.added, "song", "songs")} added to ${answer.name}.` : `Nothing new for ${answer.name}:`;
+    said("library-said", [added, had].filter(Boolean).join(" "), false);
+  }
+}
+
+// ---- A playlist's cover
+
+// Makes a picture small enough to send: at most 1200 pixels on its longer side, as a JPEG.
+async function smallPicture(file) {
+  const picture = await createImageBitmap(file);
+  const by = Math.min(1, 1200 / Math.max(picture.width, picture.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(picture.width * by));
+  canvas.height = Math.max(1, Math.round(picture.height * by));
+  const paint = canvas.getContext("2d");
+  // A JPEG has no see-through parts. They become the app's black.
+  paint.fillStyle = "#050505";
+  paint.fillRect(0, 0, canvas.width, canvas.height);
+  paint.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  const made = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.9));
+  return Array.from(new Uint8Array(await made.arrayBuffer()));
+}
+
+function chooseCover(id) {
+  const choose = el("input");
+  choose.type = "file";
+  choose.accept = "image/*";
+  choose.addEventListener("change", async () => {
+    const file = choose.files[0];
+    if (!file) {
+      return;
+    }
+    let picture;
+    try {
+      picture = await smallPicture(file);
+    } catch (why) {
+      said("library-said", "That file could not be read as a picture.", true);
+      note(`playlists: a cover could not be read. ${why}`);
+      return;
+    }
+    said("library-said", "Sending the cover to Navidrome.", false);
+    if ((await changeList("playlist_cover", { id, picture })) !== undefined) {
+      refresh();
+    }
+  });
+  choose.click();
+}
+
+// ---- Moving songs
+
+// The song at `at` goes to the place `to`. Then the playlist is asked for again, and drawn as it is now.
+async function moveSong(list, song, to) {
+  if ((await changeList("playlist_move", { id: list.id, at: song.at, song: song.id, to })) === undefined) {
+    return;
+  }
+  await refresh();
+  const grip = view.querySelector(`.track[data-at="${to}"] .grip`);
+  if (grip) {
+    grip.focus({ preventScroll: true });
+  }
+}
+
+// The number at the front of a row is its handle: held and pulled up or down it moves the song. With the
+// keyboard on it, the up and down arrows move the song by one.
+function makeGrip(row, list, songs, at) {
+  const song = songs[at];
+  row.dataset.at = song.at;
+  const grip = press("grip ma-data track-number", (event) => event.stopPropagation());
+  grip.textContent = at + 1;
+  grip.title = "Pull to move";
+  grip.setAttribute("aria-label", `${song.title}, number ${at + 1}. Up and down arrows move it`);
+  row.querySelector(".track-number").replaceWith(grip);
+  grip.addEventListener("keydown", (event) => {
+    const other = { ArrowUp: songs[at - 1], ArrowDown: songs[at + 1] }[event.key];
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      if (other && !event.repeat) {
+        moveSong(list, song, other.at);
+      }
+    }
+  });
+  grip.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    grip.setPointerCapture(event.pointerId);
+    const rows = [...row.parentElement.querySelectorAll(".track")];
+    // The place in the rows it would go to, from 0: in front of the first row whose middle is below the
+    // pointer. Its own row does not count.
+    let to = at;
+    const look = (pointer) => {
+      const others = rows.filter((other) => other !== row);
+      const after = others.findIndex((other) => {
+        const where = other.getBoundingClientRect();
+        return pointer.clientY < where.top + where.height / 2;
+      });
+      to = after < 0 ? others.length : after;
+      rows.forEach((other) => other.classList.remove("is-before", "is-after"));
+      if (to !== at) {
+        // The line where it would go in.
+        if (to < others.length) {
+          others[to].classList.add("is-before");
+        } else {
+          others[others.length - 1].classList.add("is-after");
+        }
+      }
+      // Near an end of the box, the box scrolls on.
+      const edge = scroller().getBoundingClientRect();
+      if (pointer.clientY < edge.top + 40) {
+        scroller().scrollTop -= 12;
+      } else if (pointer.clientY > Math.min(edge.bottom, byId("bar").getBoundingClientRect().top) - 40) {
+        scroller().scrollTop += 12;
+      }
+    };
+    const end = (moved) => {
+      grip.removeEventListener("pointermove", look);
+      grip.removeEventListener("pointerup", up);
+      grip.removeEventListener("pointercancel", off);
+      row.classList.remove("is-held");
+      rows.forEach((other) => other.classList.remove("is-before", "is-after"));
+      if (moved && to !== at) {
+        moveSong(list, song, songs[to].at);
+      }
+    };
+    const up = () => end(true);
+    const off = () => end(false);
+    row.classList.add("is-held");
+    grip.addEventListener("pointermove", look);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", off);
+  });
+}
+
+// ---- The pages
+
+function listFacts(list) {
+  return [list.counted, list.seconds ? longClock(list.seconds) : ""].filter(Boolean).join("  //  ");
+}
+
+// "45 min", "3 h 12 min".
+function longClock(seconds) {
+  const minutes = Math.round(seconds / 60);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+function listCard(list) {
+  const card = press("card", () => go({ kind: "playlist", id: list.id }));
+  card.append(coverImage(list.cover, list.turn), el("span", "card-title", list.name || "No name"), el("span", "small", list.counted));
+  return card;
+}
+
+async function playlistsPlace(place, have) {
+  const got = await tauri.core.invoke("playlists", { have: have ? have[0] : null });
+  if (got.same) {
+    return null;
+  }
+  const keys = el("div", "line");
+  const make = press("ma-btn", newPlaylist);
+  make.textContent = "New playlist";
+  keys.append(make);
+  const grid = el("div", "grid");
+  grid.append(...got.page.map(listCard));
+  return { title: `Playlists · ${got.page.length}`, nodes: [keys, grid], empty: got.page.length ? "" : "There is no playlist yet.", marks: [got.mark] };
+}
+
+async function playlistPlace(place, have) {
+  const got = await tauri.core.invoke("playlist", { id: place.id, have: have ? have[0] : null });
+  if (got.same) {
+    return null;
+  }
+  const list = got.page;
+  const songs = list.tracks;
+  const about = el("div", "about");
+  about.append(el("h2", "display-m", list.name || "No name"), el("p", "ma-data", listFacts(list)));
+  const keysOf = (all) => {
+    const line = el("div", "line");
+    for (const [label, onPress] of all) {
+      const key = press("ma-btn", onPress);
+      key.textContent = label;
+      line.append(key);
+    }
+    about.append(line);
+  };
+  if (songs.length) {
+    keysOf([["Play", () => playSongs(songs, 0)], ["Play next", () => addToQueue(songs, true)], ["Add to queue", () => addToQueue(songs, false)]]);
+  }
+  keysOf([
+    ["Rename", async () => {
+      const name = await askName("Rename the playlist", list.name, "Rename");
+      if (name !== null && (await changeList("playlist_rename", { id: list.id, name })) !== undefined) {
+        refresh();
+      }
+    }],
+    ["New cover", () => chooseCover(list.id)],
+    ["Cover off", async () => {
+      if ((await askSure(`Take the cover of ${list.name} off? Navidrome then makes one from its albums.`, "Take it off")) && (await changeList("playlist_cover", { id: list.id, picture: null })) !== undefined) {
+        refresh();
+      }
+    }],
+    ["Delete", async () => {
+      if ((await askSure(`Delete the playlist ${list.name}? It goes from Navidrome and every player. The songs stay.`, "Delete it")) && (await changeList("playlist_delete", { id: list.id })) !== undefined) {
+        leave({ kind: "playlists" });
+      }
+    }],
+  ]);
+  if (list.fixed) {
+    about.append(el("p", "small", "Navidrome fills this one by itself. Its songs can't be changed here."));
+  }
+  const head = el("div", "album-head");
+  head.append(coverImage(list.cover, list.turn), about);
+  const rows = el("div", "tracks");
+  songs.forEach((song, at) => {
+    const row = songRow(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at));
+    if (!list.fixed) {
+      makeGrip(row, list, songs, at);
+      const out = press("mini", async (event) => {
+        event.stopPropagation();
+        if ((await changeList("playlist_remove", { id: list.id, at: song.at, song: song.id })) !== undefined) {
+          refresh();
+        }
+      });
+      out.textContent = "x";
+      out.title = "Take out of the playlist";
+      out.setAttribute("aria-label", out.title);
+      // In the place of the key that adds it to a playlist.
+      row.lastElementChild.replaceWith(out);
+    }
+    rows.append(row);
+  });
+  return { title: "Playlist", nodes: [head, rows], empty: songs.length ? "" : "Nothing in it yet. Songs and albums have a key that adds them here.", marks: [got.mark] };
+}

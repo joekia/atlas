@@ -16,7 +16,7 @@ use crate::source::hex;
 use crate::still::{self, Seen};
 
 mod native;
-pub use native::{SongOrder, Songs};
+pub use native::{Playlist, SongOrder, Songs};
 
 /// The Subsonic API version asked for. Navidrome accepts it; Doctor uses the same.
 const API_VERSION: &str = "1.16.1";

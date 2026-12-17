@@ -34,6 +34,9 @@ pub mod play;
 /// What the app asks of Atlas. Needs the Navidrome client's way of making calls.
 #[cfg(feature = "navidrome")]
 pub mod atlas;
+/// Playlists: what pages are told of them, and the changes pages ask for.
+#[cfg(feature = "navidrome")]
+pub mod playlists;
 /// How well one song fits after another: the rule under autoplay, smart shuffle and smart playlists.
 pub mod smart;
 /// A song read from the store, for a decoder. Needs the Navidrome client, as the store does.

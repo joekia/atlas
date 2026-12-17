@@ -19,6 +19,12 @@
   const marked = (page) => ({ mark: "m", page });
   let queue = { songs: many(5, song), at: 1, repeat: "off", shuffle: false, then: "stay" };
   const asked = [];
+  // The playlists, kept while the page is open.
+  let turn = 0;
+  let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
+  const told = (list) => ({ id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${turn}`, fixed: list.fixed });
+  const inList = (id) => lists.find((list) => list.id === id);
+  const count = (list) => list.tracks.forEach((one, at) => (one.at = at + 1));
   const answers = {
     about: () => ({ name: "Atlas", version: "0.1.0", system: "macos" }),
     session: () => (location.hash === "#signed-out" ? { signed_in: false, address: "https://music.example.ts.net", user: "someone", why: null, can_retry: false } : { signed_in: true, note: null }),
@@ -30,6 +36,29 @@
     search: ({ words }) => marked({ words, artists: [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: many(4, album), songs: many(8, song), more: { artists: false, albums: false, songs: false } }),
     songs: ({ from }) => marked({ songs: many(100, (n) => song(n + from)), next: from < 200 ? from + 100 : null, total: 4287 }),
     song_keys: () => Object.fromEntries(many(400, (n) => [`s-${n}`, ["F#m 11A", "C 8B", "Am 8A"][n % 3]])),
+    playlists: () => ({ mark: JSON.stringify(lists.map(told)), page: lists.map(told) }),
+    playlist: ({ id }) => ({ mark: JSON.stringify(inList(id)) + turn, page: { ...told(inList(id)), tracks: inList(id).tracks.map((one) => ({ ...one })) } }),
+    playlist_make: ({ name, songs }) => {
+      lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
+      return { id: lists[lists.length - 1].id, name };
+    },
+    playlist_rename: ({ id, name }) => ((inList(id).name = name), null),
+    playlist_delete: ({ id }) => ((lists = lists.filter((list) => list.id !== id)), null),
+    playlist_add: ({ id, songs }) => {
+      const list = inList(id);
+      const fresh = songs.filter((one) => !list.tracks.some((had) => had.id === one));
+      list.tracks.push(...fresh.map((one) => song(Number(one.slice(2)))));
+      count(list);
+      return { added: fresh.length, had: songs.length - fresh.length };
+    },
+    playlist_remove: ({ id, at }) => (inList(id).tracks.splice(at - 1, 1), count(inList(id)), null),
+    playlist_move: ({ id, at, to }) => {
+      const list = inList(id);
+      list.tracks.splice(to - 1, 0, ...list.tracks.splice(at - 1, 1));
+      count(list);
+      return null;
+    },
+    playlist_cover: () => ((turn += 1), null),
     song: ({ id }) => song(Number(id.slice(2))),
     line: () => ({ up: true, why: null, seconds: 10 }),
     queue: () => queue,

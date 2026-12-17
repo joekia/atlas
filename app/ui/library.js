@@ -58,7 +58,8 @@ function press(className, onPress) {
 }
 
 // A cover by its id, or an empty square when there is none. It is asked for only once it comes near view.
-function coverImage(id) {
+// `turn` is a mark of when it last changed, for a cover that keeps its id when it does (a playlist's).
+function coverImage(id, turn) {
   const picture = el("img", "cover");
   picture.alt = "";
   picture.loading = "lazy";
@@ -68,7 +69,7 @@ function coverImage(id) {
     return picture;
   }
   // An id goes into an address with every mark that means something there written out of the way.
-  const path = `/cover/${encodeURIComponent(id)}/400`;
+  const path = `/cover/${encodeURIComponent(id)}/400${turn ? `/v${turn}` : ""}`;
   picture.addEventListener("error", () => coverFailed(picture, path));
   picture.src = mediaBase + path;
   return picture;
@@ -118,8 +119,8 @@ async function addToQueue(songs, next) {
   }
 }
 
-// One song in a list: its number (or none), title, who, what kind of file, how long, and two small keys
-// that add it to the queue. Pressing the row anywhere else does `play`. The title is a button, so the row
+// One song in a list: its number (or none), title, who, what kind of file, how long, and three small
+// keys that add it to the queue or to a playlist. Pressing the row anywhere else does `play`. The title is a button, so the row
 // can be reached and pressed from the keyboard.
 function songRow(song, number, who, play) {
   const row = el("div", "track");
@@ -141,6 +142,12 @@ function songRow(song, number, who, play) {
   });
   last.textContent = "+ Queue";
   last.title = "Add to the end of the queue";
+  const list = press("mini", (event) => {
+    event.stopPropagation();
+    addToPlaylist([song]);
+  });
+  list.textContent = "+ List";
+  list.title = "Add to a playlist";
   const name = el("div", "track-name");
   name.append(title, factsLine("song", song.facts, [["genres", "genres"], ["tempo", "tempo"], ["bitrate", "rate"], ["plays", "plays"], ["size", "size"], ["year", "year"]]));
   row.append(
@@ -151,6 +158,7 @@ function songRow(song, number, who, play) {
     el("span", "ma-data track-time", song.seconds ? clock(song.seconds) : ""),
     next,
     last,
+    list,
   );
   keyOf(row);
   return row;
@@ -283,6 +291,10 @@ function foundLabel(kind, count, more) {
 let artistOrder = "newest";
 
 const places = {
+  // Both are in playlists.js.
+  playlists: (place, have) => playlistsPlace(place, have),
+  playlist: (place, have) => playlistPlace(place, have),
+
   async artists(place, have) {
     const got = await tauri.core.invoke("artists", { have: have ? have[0] : null });
     if (got.same) {
@@ -476,7 +488,7 @@ const places = {
     const songs = album.tracks.map((track) => ({ ...track, cover: track.cover || album.cover, album: track.album || album.name }));
     if (songs.length) {
       const keys = el("div", "line");
-      for (const [label, onPress] of [["Play", () => playSongs(songs, 0)], ["Play next", () => addToQueue(songs, true)], ["Add to queue", () => addToQueue(songs, false)]]) {
+      for (const [label, onPress] of [["Play", () => playSongs(songs, 0)], ["Play next", () => addToQueue(songs, true)], ["Add to queue", () => addToQueue(songs, false)], ["Add to playlist", () => addToPlaylist(songs)]]) {
         const key = press("ma-btn", onPress);
         key.textContent = label;
         keys.append(key);
@@ -631,6 +643,21 @@ function back() {
   markPlaying();
   scroller().scrollTop = was.scroll;
   timed(`back to ${here.kind}`, from);
+  // Something in it was changed since it was drawn.
+  if (here.stale) {
+    here.stale = false;
+    refresh();
+  }
+}
+
+// Leaves what is on show for good, because it is gone: back to where one came from, or to `place` when that
+// is nowhere.
+function leave(place) {
+  if (trail.length) {
+    back();
+  } else {
+    go(place, false);
+  }
 }
 
 // Puts in the record how long the page took over something: to put it in place, and until it was on screen
@@ -763,14 +790,15 @@ function closeSettings() {
 function drawBack() {
   const settings = !byId("settings").hidden;
   byId("back").disabled = trail.length === 0 && !settings;
-  const part = here && !settings ? { album: "albums", artist: "artists" }[here.kind] || here.kind : "";
-  for (const one of ["albums", "songs", "artists"]) {
+  const part = here && !settings ? { album: "albums", artist: "artists", playlist: "playlists" }[here.kind] || here.kind : "";
+  for (const one of ["albums", "songs", "artists", "playlists"]) {
     byId(`go-${one}`).classList.toggle("is-on", one === part);
   }
 }
 
 byId("go-settings").addEventListener("click", () => (byId("settings").hidden ? openSettings() : closeSettings()));
 byId("back").addEventListener("click", back);
+byId("go-playlists").addEventListener("click", () => go({ kind: "playlists" }));
 byId("go-artists").addEventListener("click", () => go({ kind: "artists" }));
 byId("go-songs").addEventListener("click", () => go({ kind: "songs", order: "title" }));
 byId("go-albums").addEventListener("click", () => go({ kind: "albums", order: "newest" }));
@@ -794,7 +822,7 @@ document.addEventListener("keydown", (event) => {
 // and down arrows, Page Up, Page Down, Home and End. Not while a field or a slider has the keyboard, and not
 // with Shift, Command, Ctrl or Alt held, which mean other things.
 document.addEventListener("keydown", (event) => {
-  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || byId("top").hidden) {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || byId("top").hidden || byId("ask").open) {
     return;
   }
   if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) {

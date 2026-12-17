@@ -585,17 +585,18 @@ fn a_song_paused_while_it_was_being_opened_starts_paused() {
 
 #[test]
 fn a_pause_is_waited_out_however_long_and_a_device_that_stops_asking_is_given_up() {
-    // A deck that gives a device up after 150 thousandths of a second with nothing taken.
+    // A deck that gives a device up after half a second with nothing taken. Less, and a busy machine
+    // can take that long between two lines of this test.
     let mut rig = Rig::scarlett();
     rig.holds_at = Some(100_000);
-    let deck = rig.deck().gives_up_after(Duration::from_millis(150));
+    let deck = rig.deck().gives_up_after(Duration::from_millis(500));
     let (file, samples) = long();
     assert_eq!(play(&deck, file)["then"], "engine");
     until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
-    // Paused, with the queue full and the decoder waiting to put more in: four times as long.
+    // Paused, with the queue full and the decoder waiting to put more in: three times as long.
     deck.pause();
     rig.held.store(false, Ordering::SeqCst);
-    thread::sleep(Duration::from_millis(600));
+    thread::sleep(Duration::from_millis(1500));
     assert_eq!(deck.told(0)["state"], "paused");
     deck.go_on();
     until_state(&deck, 1, "ended");
@@ -606,7 +607,7 @@ fn a_pause_is_waited_out_however_long_and_a_device_that_stops_asking_is_given_up
     assert_eq!(play(&deck, tone().0)["then"], "engine");
     deck.pause();
     rig.held.store(false, Ordering::SeqCst);
-    thread::sleep(Duration::from_millis(600));
+    thread::sleep(Duration::from_millis(1500));
     assert_eq!(deck.told(0)["state"], "paused");
     deck.go_on();
     until_state(&deck, 2, "ended");

@@ -123,7 +123,7 @@ fn facts<const N: usize>(all: [(&str, String); N]) -> Json {
 }
 
 /// "1 play", "12 plays".
-fn counted(count: u64, one: &str, many: &str) -> String {
+pub(crate) fn counted(count: u64, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
@@ -142,7 +142,7 @@ fn a_size(bytes: u64) -> String {
     if bytes >= 1_000_000 { format!("{:.1} MB", bytes as f64 / 1e6) } else { format!("{} KB", bytes.div_ceil(1000)) }
 }
 
-fn a_song(song: &Song) -> Json {
+pub(crate) fn a_song(song: &Song) -> Json {
     json!({
         "id": song.id,
         "title": song.title,

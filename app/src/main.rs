@@ -35,6 +35,7 @@ use audio_probe::listens::{self, Listens};
 use audio_probe::loved;
 use audio_probe::media;
 use audio_probe::play::{Listed, Output};
+use audio_probe::playlists;
 use audio_probe::queue::{Queue, Then};
 use audio_probe::system;
 use audio_probe::sound;
@@ -279,6 +280,58 @@ async fn songs(session: tauri::State<'_, Session>, order: String, from: usize, h
 #[tauri::command]
 async fn song_keys(session: tauri::State<'_, Session>) -> Result<Json, String> {
     ask(&session, |server| atlas::keys(server).map(|keys| keys.into_iter().map(|(id, key)| (id, Json::from(key))).collect())).await
+}
+
+/// Every playlist.
+#[tauri::command]
+async fn playlists(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(playlists::all(server), have.as_deref())).await
+}
+
+/// One playlist and its songs.
+#[tauri::command]
+async fn playlist(session: tauri::State<'_, Session>, id: String, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(playlists::one(server, &id), have.as_deref())).await
+}
+
+/// Makes a playlist, with these songs in it.
+#[tauri::command]
+async fn playlist_make(session: tauri::State<'_, Session>, name: String, songs: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| playlists::make(server, &name, &songs)).await
+}
+
+#[tauri::command]
+async fn playlist_rename(session: tauri::State<'_, Session>, id: String, name: String) -> Result<Json, String> {
+    ask(&session, move |server| playlists::rename(server, &id, &name)).await
+}
+
+#[tauri::command]
+async fn playlist_delete(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
+    ask(&session, move |server| playlists::delete(server, &id)).await
+}
+
+/// Adds songs at the end of a playlist, each only once.
+#[tauri::command]
+async fn playlist_add(session: tauri::State<'_, Session>, id: String, songs: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| playlists::add(server, &id, &songs)).await
+}
+
+/// Takes `song` out of a playlist, where it is at the place `at`.
+#[tauri::command]
+async fn playlist_remove(session: tauri::State<'_, Session>, id: String, at: usize, song: String) -> Result<Json, String> {
+    ask(&session, move |server| playlists::remove(server, &id, at, &song)).await
+}
+
+/// Moves `song` in a playlist from the place `at` to the place `to`.
+#[tauri::command]
+async fn playlist_move(session: tauri::State<'_, Session>, id: String, at: usize, song: String, to: usize) -> Result<Json, String> {
+    ask(&session, move |server| playlists::shift(server, &id, at, &song, to)).await
+}
+
+/// Gives a playlist a cover, or with none takes its own off.
+#[tauri::command]
+async fn playlist_cover(session: tauri::State<'_, Session>, id: String, picture: Option<Vec<u8>>) -> Result<Json, String> {
+    ask(&session, move |server| playlists::cover(server, &id, picture.as_deref())).await
 }
 
 /// Albums asked for again by a page that has some on show. `have` is the marks of the pages it has, in
@@ -871,6 +924,15 @@ fn main() {
             albums_again,
             songs,
             song_keys,
+            playlists,
+            playlist,
+            playlist_make,
+            playlist_rename,
+            playlist_delete,
+            playlist_add,
+            playlist_remove,
+            playlist_move,
+            playlist_cover,
             album,
             search,
             song,

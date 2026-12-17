@@ -169,3 +169,109 @@ fn a_native_song(song: &Value) -> Option<Song> {
         year: above_zero(song, "year"),
     })
 }
+
+// ---- Playlists
+//
+// Listing, making, renaming and deleting go through Subsonic. What is in a playlist goes through Navidrome's
+// own API: there each song in it has its place, from 1, and songs are added in one call however many.
+
+/// One playlist, as a list of playlists shows one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Playlist {
+    pub id: String,
+    pub name: String,
+    pub song_count: u64,
+    /// How long it plays, in whole seconds.
+    pub duration: u64,
+    pub cover_art: Option<String>,
+    /// When it was last changed, the way Navidrome writes it. A new cover counts as a change.
+    pub changed: String,
+    /// True when its songs can't be changed: a smart playlist, or another user's.
+    pub readonly: bool,
+}
+
+impl Server {
+    /// Every playlist the user can see, by name.
+    pub fn playlists(&self) -> Result<Vec<Playlist>, SubsonicError> {
+        let answer = self.call_json("getPlaylists", &[])?;
+        let lists = answer.get("playlists").ok_or_else(|| SubsonicError::BadAnswer("no playlists in it".into()))?;
+        Ok(list(lists, "playlist").iter().filter_map(a_playlist).collect())
+    }
+
+    /// Makes a playlist with nothing in it.
+    pub fn new_playlist(&self, name: &str) -> Result<Playlist, SubsonicError> {
+        let answer = self.call_json("createPlaylist", &[("name", name)])?;
+        answer.get("playlist").and_then(a_playlist).ok_or_else(|| SubsonicError::BadAnswer("it does not say which playlist it made".into()))
+    }
+
+    pub fn rename_playlist(&self, id: &str, name: &str) -> Result<(), SubsonicError> {
+        self.call_json("updatePlaylist", &[("playlistId", id), ("name", name)]).map(|_| ())
+    }
+
+    pub fn delete_playlist(&self, id: &str) -> Result<(), SubsonicError> {
+        self.call_json("deletePlaylist", &[("id", id)]).map(|_| ())
+    }
+
+    /// What is in a playlist: each song with its place, from 1. One whose file is gone is left out, and the
+    /// places of the others stay what they are.
+    pub fn playlist_songs(&self, id: &str) -> Result<Vec<(usize, Song)>, SubsonicError> {
+        let answer = native_json(&mut self.native("GET", &format!("/api/playlist/{}/tracks", written_out(id)), &[], None)?)?;
+        let rows = answer.as_array().ok_or_else(|| SubsonicError::BadAnswer("no list of songs in it".into()))?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                // Here `id` is the place in the list, and the song's own id has another name.
+                let place = text(row, "id")?.parse().ok()?;
+                let mut song = a_native_song(row)?;
+                song.id = text(row, "mediaFileId").filter(|id| !id.is_empty())?;
+                Some((place, song))
+            })
+            .collect())
+    }
+
+    /// Adds songs at the end.
+    pub fn playlist_add(&self, id: &str, songs: &[String]) -> Result<(), SubsonicError> {
+        let what = serde_json::json!({"ids": songs}).to_string();
+        self.native("POST", &format!("/api/playlist/{}/tracks", written_out(id)), &[], Some(("application/json", what.as_bytes()))).map(|_| ())
+    }
+
+    /// Takes the song at a place out.
+    pub fn playlist_remove(&self, id: &str, place: usize) -> Result<(), SubsonicError> {
+        self.native("DELETE", &format!("/api/playlist/{}/tracks", written_out(id)), &[("id", &place.to_string())], None).map(|_| ())
+    }
+
+    /// Moves the song at a place to another place. The ones between shift by one.
+    pub fn playlist_move(&self, id: &str, from: usize, to: usize) -> Result<(), SubsonicError> {
+        let what = serde_json::json!({"insert_before": to.to_string()}).to_string();
+        self.native("PUT", &format!("/api/playlist/{}/tracks/{from}", written_out(id)), &[], Some(("application/json", what.as_bytes()))).map(|_| ())
+    }
+
+    /// Gives a playlist a cover of its own. `kind` is what the picture is: "image/jpeg".
+    pub fn playlist_cover(&self, id: &str, kind: &str, picture: &[u8]) -> Result<(), SubsonicError> {
+        // A form with one file in it. The line between its parts must not turn up in the picture.
+        let edge = format!("atlas-{}", new_salt()?);
+        let end = if kind == "image/png" { "png" } else { "jpg" };
+        let mut form = format!("--{edge}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"cover.{end}\"\r\nContent-Type: {kind}\r\n\r\n").into_bytes();
+        form.extend_from_slice(picture);
+        form.extend_from_slice(format!("\r\n--{edge}--\r\n").as_bytes());
+        self.native("POST", &format!("/api/playlist/{}/image", written_out(id)), &[], Some((&format!("multipart/form-data; boundary={edge}"), &form))).map(|_| ())
+    }
+
+    /// Takes a playlist's own cover off. Navidrome then makes one from the covers of its albums.
+    pub fn playlist_cover_off(&self, id: &str) -> Result<(), SubsonicError> {
+        self.native("DELETE", &format!("/api/playlist/{}/image", written_out(id)), &[], None).map(|_| ())
+    }
+}
+
+fn a_playlist(list: &Value) -> Option<Playlist> {
+    let number = |key: &str| list.get(key).and_then(Value::as_u64).unwrap_or(0);
+    Some(Playlist {
+        id: text(list, "id").filter(|id| !id.is_empty())?,
+        name: text(list, "name").unwrap_or_default(),
+        song_count: number("songCount"),
+        duration: number("duration"),
+        cover_art: text(list, "coverArt").filter(|id| !id.is_empty()),
+        changed: text(list, "changed").unwrap_or_default(),
+        readonly: list.get("readonly").and_then(Value::as_bool).unwrap_or(false),
+    })
+}

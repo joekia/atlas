@@ -1018,3 +1018,29 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 **6. Press `[ SHOW ]` and switch things on and off.** `BPM and key` should show a tempo and a key such as `F#m 11A`. Close the app and run it again: is your choice still there?
 
 **7. Tell Claude** what happened at each step.
+
+## Phase 3, playlists and their covers (Dec 16)
+
+**What is new:** the fourth sign in the top line is Playlists. They are Navidrome's own, so your phone shows the same ones. You can make one, rename it, delete it, put songs in and take them out, move songs, and give it a cover.
+
+**1. Get the code and run the app.**
+
+```
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. Press the Playlists sign.** Are all your playlists there, with covers? Open one and press `[ PLAY ]`.
+
+**3. Make a new one to try things on:** `[ NEW PLAYLIST ]`, and give it a name.
+
+**4. Put songs in.** Rest the pointer on a song anywhere and press `+ LIST`, or open an album and press `[ ADD TO PLAYLIST ]`. Type part of the playlist's name and press Return. A song that is in it already is not put in twice.
+
+**5. Move a song:** in the playlist, hold the number at the front of a row and pull it up or down. A line shows where it will go. `X` at the end of a row takes the song out.
+
+**6. Give it a cover:** `[ NEW COVER ]`, and pick a picture. Does it show at once? Does your phone show it too, after a refresh there? `[ COVER OFF ]` goes back to the one Navidrome makes.
+
+**7. Delete it.** The app asks first.
+
+**8. Tell Claude** what happened at each step, above all 5 and 6: the NAS can't try the Mac's own file window.
+
+**Good to know:** a playlist Atlas imported from Spotify stays in step with Doctor until you change it. After that Doctor only adds new songs to it and leaves your order alone.

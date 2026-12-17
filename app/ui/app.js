@@ -342,6 +342,7 @@ const SIGNS = {
   // A sleeve with its record looking out, a note, and a head and shoulders.
   albums: `<path d="M1.5 2.5h8v9h-8zM9.5 4a3.4 3.4 0 0 1 0 6" ${SIGN_LINE}/>`,
   songs: `<path d="M5 10.5V2.5h6v7M5 5h6" ${SIGN_LINE}/><path d="M2 9h3v3H2zM8 8h3v3H8z" fill="currentColor"/>`,
+  playlists: `<path d="M1.5 3h8M1.5 6.5h8M1.5 10h4M8 8.5v4l3.5-2z" ${SIGN_LINE}/>`,
   artists: `<path d="M7 1.8a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8zM2 12.5V11l2-2h6l2 2v1.5" ${SIGN_LINE}/>`,
   search: `<path d="M6 1.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4zM9.2 9.2 12.5 12.5" ${SIGN_LINE}/>`,
   // Two sliders, each with its knob.
@@ -1369,6 +1370,7 @@ sign("back", "back", "Back");
 sign("go-albums", "albums", "Albums");
 sign("go-songs", "songs", "Songs");
 sign("go-artists", "artists", "Artists");
+sign("go-playlists", "playlists", "Playlists");
 sign("search-go", "search", "Search");
 sign("go-settings", "settings", "Settings");
 sign("previous", "previous", "Previous");
@@ -1505,8 +1507,8 @@ function isTyping(target) {
 }
 
 document.addEventListener("keydown", (event) => {
-  // Before anyone is signed in there is nothing to steer.
-  if (byId("bar").hidden) {
+  // Before anyone is signed in there is nothing to steer. A box that asks something has the keys to itself.
+  if (byId("bar").hidden || byId("ask").open) {
     return;
   }
   const typing = isTyping(event.target);
