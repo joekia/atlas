@@ -670,13 +670,11 @@ impl Feed {
         let mut state = self.state();
         // How long since the device last asked. `flowing` still says what the last asking was given: when
         // that was music, more was due by now, and the wait was a stop in the sound.
-        if let Some(now) = now {
-            if let Some(last) = state.asked.replace(now) {
-                let pause = now.saturating_duration_since(last);
-                if state.flowing && !state.played_out && pause >= PAUSE {
-                    state.pauses += 1;
-                    state.longest_pause = state.longest_pause.max(pause);
-                }
+        if let Some(now) = now && let Some(last) = state.asked.replace(now) {
+            let pause = now.saturating_duration_since(last);
+            if state.flowing && !state.played_out && pause >= PAUSE {
+                state.pauses += 1;
+                state.longest_pause = state.longest_pause.max(pause);
             }
         }
         if state.held || state.flushed {
@@ -865,7 +863,7 @@ const SLOW_OPEN: Duration = Duration::from_secs(1);
 /// Whether it is time to open the next song: `decoded` frames of this one are done, and it says it has `all`.
 /// A song that does not say how long it is gives no warning of its end, so then it is time at once.
 fn nearly_over(decoded: u64, all: Option<u64>, rate: u32) -> bool {
-    all.map_or(true, |all| decoded.saturating_add(u64::from(rate) * LEAD_SECONDS) >= all)
+    all.is_none_or(|all| decoded.saturating_add(u64::from(rate) * LEAD_SECONDS) >= all)
 }
 
 /// Plays songs one after another through one device.
@@ -1410,7 +1408,7 @@ mod tests {
         assert_eq!(out, [0; 4]);
         // Turned up to a gain that no whole number of steps lands on: it stops there, and not above.
         let asked = gain(30);
-        assert!(asked % RAMP != 0);
+        assert!(!asked.is_multiple_of(RAMP));
         quiet.volume.store(asked, Ordering::Relaxed);
         for _ in 0..asked / RAMP / 4 + 2 {
             quiet.push(&[loud; 4]).unwrap();

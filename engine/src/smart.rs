@@ -258,7 +258,7 @@ mod tests {
     fn the_song_heard_last_counts_most() {
         let (rock, jazz) = (song(None, &["Rock"], None), song(None, &["Jazz"], None));
         assert_eq!(fit_after(&[], &rock), 0.5);
-        assert_eq!(fit_after(&[rock.clone()], &rock), 1.0);
+        assert_eq!(fit_after(std::slice::from_ref(&rock), &rock), 1.0);
         assert_eq!(fit_after(&[jazz.clone(), rock.clone()], &rock), 2.0 / 3.0);
         assert_eq!(fit_after(&[rock.clone(), jazz.clone()], &rock), 1.0 / 3.0);
         assert_eq!(fit_after(&[rock.clone(), jazz.clone(), jazz.clone()], &rock), 0.25 / 1.75);

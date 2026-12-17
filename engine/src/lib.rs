@@ -21,10 +21,10 @@ pub mod kept;
 /// Telling Navidrome what is playing and what was listened to. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod listens;
-/// What the app's pages ask for by address: covers and sound. Needs the Navidrome client.
 /// The favourite: Navidrome's star on a song.
 #[cfg(feature = "navidrome")]
 pub mod loved;
+/// Covers and sound requested by the app through media URLs. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod media;
 /// Talking to a real sound device. Only on the Mac and on Windows.
@@ -65,3 +65,16 @@ pub mod subsonic;
 #[cfg(feature = "navidrome")]
 pub mod system;
 mod bounds;
+
+/// A count with thousands separators: 1234567 is "1,234,567".
+pub fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}

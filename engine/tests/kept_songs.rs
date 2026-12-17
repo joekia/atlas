@@ -837,7 +837,7 @@ fn a_song_that_is_all_here_goes_to_disk_and_plays_after_the_app_is_opened_again(
     assert_eq!(desk.song_here(&server, "abc"), Some((total, total)));
     let before = navidrome.calls().len();
     assert_eq!(played(&desk, &server, "/song/abc"), song);
-    assert_eq!(desk.look_at_song(&server, "abc").0, true);
+    assert!(desk.look_at_song(&server, "abc").0);
     until("the record to say where it came from", || said(&lines, &format!("/song/abc from disk, {total} bytes")));
     // Navidrome was asked once how long the file is now, could not be reached, and the kept song stays.
     thread::sleep(Duration::from_millis(80));

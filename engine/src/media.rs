@@ -428,10 +428,10 @@ impl Desk {
     /// song as it is fetched ahead and kept (see the top of this file). The first one to ask for a song
     /// starts the fetching.
     pub fn answer_ahead(self: &Arc<Desk>, server: &Arc<Server>, path: &str, range: Option<&str>) -> Answer {
-        if let (Some(id), Some(range)) = (song_id(path), range) {
-            if let Some(answer) = self.part_ahead(server, path, &id, range, None) {
-                return answer;
-            }
+        if let (Some(id), Some(range)) = (song_id(path), range)
+            && let Some(answer) = self.part_ahead(server, path, &id, range, None)
+        {
+            return answer;
         }
         self.answer(server, path, range)
     }
@@ -1062,14 +1062,7 @@ pub fn describe(answer: &Answer) -> String {
         "not a kind of file this knows by its first bytes"
     };
     let kind = answer.header("Content-Type").unwrap_or("no kind given");
-    let count = body.len().to_string();
-    let mut grouped = String::new();
-    for (place, digit) in count.chars().enumerate() {
-        if place > 0 && (count.len() - place) % 3 == 0 {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
+    let grouped = crate::grouped(body.len() as u64);
     format!("{}, {kind}, {grouped} {}, {looks_like}", answer.status, if body.len() == 1 { "byte" } else { "bytes" })
 }
 
