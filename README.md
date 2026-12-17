@@ -1,8 +1,10 @@
-# atlas
+# Atlas
 
-Two projects in one private repo, each with its own history:
+This private repository brings together two projects with separate histories.
 
-- `atlas/`: Atlas and Library Doctor, the web app that runs on the NAS.
-- `atlas_desktop_client/`: the Mac and Windows music player for Navidrome.
+- [Atlas and Library Doctor](atlas/README.md) run on the NAS and manage the music library.
+- [Atlas desktop client](atlas_desktop_client/KICKOFF.md) is the Mac and Windows music player for Navidrome.
 
-This repo is a copy. The work happens in the two separate repos on the NAS, and is brought in here with `git subtree`.
+Each project links to its local checks. The NAS holds the two standalone repositories.
+Their changes come into this checkout through `git subtree`. Changes merged here also need
+to reach the corresponding NAS repository before the next release.

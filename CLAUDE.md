@@ -1,8 +1,10 @@
-# atlas_app
+# Atlas workspace
 
-Two git repos side by side, worked on together from one Claude Code session opened here:
+The GitHub checkout contains both projects in one Git repository. On the NAS they live in two
+separate repositories, imported here with `git subtree`.
 
-- `atlas/`: Atlas and Library Doctor, the web app that runs on this NAS. Read `atlas/CLAUDE.md` before touching it.
-- `atlas_desktop_client/`: the new Mac and Windows music player. Read `atlas_desktop_client/CLAUDE.md`.
+- `atlas/` contains Atlas and Library Doctor. Read `atlas/CLAUDE.md` before touching it.
+- `atlas_desktop_client/` contains the Mac and Windows music player. Read `atlas_desktop_client/CLAUDE.md`.
 
-Each folder's CLAUDE.md rules apply inside it. Commit each repo on its own. Never guess paths; check them.
+Each folder's rules apply inside it. Check paths and the Git root before working. Keep changes to
+each project in separate commits. The NAS release instructions refer to the standalone Atlas checkout.
