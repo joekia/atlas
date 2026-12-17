@@ -7,8 +7,7 @@
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
-IMAGE="$(sed -n 's/^IMAGE=//p' "$ROOT/tools/nas-cargo.sh")"
-[ -n "$IMAGE" ] || { echo "make.sh: couldn't read IMAGE from tools/nas-cargo.sh"; exit 1; }
+IMAGE="$("$ROOT/tools/rust-image.sh")"
 trap 'rm -rf "$HERE/raw"' EXIT
 
 "$ROOT/tools/nas-cargo.sh" test --quiet --test make_fixtures -- --ignored
