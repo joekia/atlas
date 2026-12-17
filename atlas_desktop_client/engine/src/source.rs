@@ -385,10 +385,8 @@ impl Jumpable {
         let mut end = self.len;
         if let (Some(shape), Some(audio_start)) = (self.start.shape(), self.start.found()) {
             let skip = usize::try_from(audio_start.saturating_sub(from)).unwrap_or(usize::MAX);
-            if let Some(audio) = bytes.get(skip..) {
-                if let Some(audio_end) = bounds::end_of_audio(&shape, audio) {
-                    end = from + (skip + audio_end) as u64;
-                }
+            if let Some(audio) = bytes.get(skip..) && let Some(audio_end) = bounds::end_of_audio(&shape, audio) {
+                end = from + (skip + audio_end) as u64;
             }
         }
         self.tail = Some((bytes, end));

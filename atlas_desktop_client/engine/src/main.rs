@@ -13,6 +13,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use audio_probe::decode::{self, Checksum, Decoder};
+use audio_probe::grouped;
 use audio_probe::source::{self, Tally};
 #[cfg(feature = "navidrome")]
 use audio_probe::subsonic::Server;
@@ -450,19 +451,6 @@ fn sentence(text: &str) -> String {
     if text.ends_with(['.', '?', '!']) { text.to_string() } else { format!("{text}.") }
 }
 
-/// A count with thousands separators: 1234567 is "1,234,567".
-fn grouped(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, digit) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
-}
-
 /// The pretend Navidrome that the tests in `tests/` use.
 #[cfg(all(test, feature = "navidrome"))]
 #[path = "../tests/common/mod.rs"]
@@ -487,7 +475,7 @@ mod tests {
         let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tone-16-44.flac");
         let found = opening(OsStr::new(file), &navidrome);
         assert_eq!(found.lines, [file]);
-        let song = found.song.ok().expect("the file is there");
+        let song = found.song.expect("the file is there");
         assert_eq!(song.extension.as_deref(), Some("flac"));
         assert_eq!(song.if_cut_off, "the file could not be read to its end");
         assert!(song.tally.slowest_at_source().is_some(), "a song for `play` is read ahead");
@@ -518,13 +506,13 @@ mod tests {
             found.lines,
             ["song-1", "  There is no file by that name here, so it is taken as a Navidrome song id.", "  Navidrome: \"Test Tone\" by The Fixtures"]
         );
-        let song = found.song.ok().expect("the song is there");
+        let song = found.song.expect("the song is there");
         assert_eq!(song.extension.as_deref(), Some("flac"));
         assert_eq!(song.if_cut_off, "the connection dropped before the whole song arrived. Try again");
         assert!(song.tally.slowest_at_source().is_some(), "a song for `play` is read ahead");
 
         let mut lines = Vec::new();
-        let opened = open_item(OsStr::new("song-1"), &mut signed_in(), false, &mut |line| lines.push(line.to_string())).ok().expect("the song is there");
+        let opened = open_item(OsStr::new("song-1"), &mut signed_in(), false, &mut |line| lines.push(line.to_string())).expect("the song is there");
         assert_eq!(lines.len(), 2);
         assert!(opened.tally.slowest_at_source().is_none(), "a song for `verify` is read as it is needed");
     }

@@ -147,10 +147,8 @@ impl Disk {
         stored.asked = now;
         // The file's date says when it was last asked for, to whoever reads the folder next time. A song
         // that is asked for part after part is dated once, not for every part.
-        if !was_last {
-            if let Ok(file) = File::options().write(true).open(&stored.path) {
-                let _ = file.set_modified(SystemTime::now());
-            }
+        if !was_last && let Ok(file) = File::options().write(true).open(&stored.path) {
+            let _ = file.set_modified(SystemTime::now());
         }
         Some(stored.clone())
     }
