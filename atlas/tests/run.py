@@ -1,9 +1,10 @@
-"""Run every check. Use before any commit that changes code, and before make_release.
+"""Run the local checks before any commit that changes code and before make_release.
 
   python3 tests/run.py
 
 1. Python files compile (server, doctor, deploy, tools, tests).
-2. The app's JavaScript parses (needs node; skipped with a note if node isn't installed).
+2. Node checks the app's syntax and tests history search, animated covers and the lyrics clock.
+   These checks are skipped with a note if Node isn't installed.
 3. The NAS app builds, and how it compares with what's on the NAS (deploy/nas-state.json).
 4. README's fingerprint command is current.
 5. Doctor's pick between duplicate albums (tests/test_dupes.py), Doctor's "It's fine" (tests/test_fine.py), the
@@ -75,7 +76,7 @@ if py12:
 else:
     print("  server/ and doctor/ skipped: they need Python 3.12 or newer (brew install python@3.12; on the NAS: bash tools/nas-check.sh). The installer still checks them inside the containers.")
 
-step("JavaScript parses")
+step("JavaScript syntax and behaviour")
 node = shutil.which("node")
 if not node:
     print("  skipped: node isn't installed (brew install node; on the NAS: bash tools/nas-check.sh)")
@@ -85,7 +86,12 @@ else:
         if r.returncode:
             print("  FAIL", os.path.relpath(f, ROOT), r.stderr.strip().splitlines()[-1:])
             bad += 1
-    print("  done")
+    for test in ("history_search.js", "live_cover.js", "lyrics_clock.js"):
+        step(test)
+        r = subprocess.run([node, os.path.join(ROOT, "tests", test)], cwd=ROOT)
+        if r.returncode:
+            print("  FAIL", test)
+            bad += 1
 
 step("App builds")
 r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "build.py"), "nas"], cwd=ROOT, capture_output=True, text=True)
