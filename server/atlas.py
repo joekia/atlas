@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from html import unescape as html_unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.29"
+VERSION = "0.6.30"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -70,6 +70,7 @@ MATCH_FILE = os.path.join(HOME, "match.json")
 SONGKEYS_FILE = os.path.join(HOME, "songkeys.json")   # each song's musical key (0.6.29; songkeys_merge). "key" here
                                                       # is the key a song is in, never an API key
 WANTS_FILE = os.path.join(HOME, "wants.json")
+PLFOLDERS_FILE = os.path.join(HOME, "playlist-folders.json")   # the folders of Joey's playlists (0.6.30; folders_save)
 LB_API = "https://api.listenbrainz.org/1/"
 STATUS_FILE = os.path.join(HOME, "status.json")
 PG_PASS_FILE = os.path.join(HOME, "pg.txt")
@@ -624,6 +625,84 @@ def songkeys_build(tracks, now=None):
 
 
 _songkeys = {"mt": None, "out": {}}
+
+
+# ---- folders of playlists (0.6.30, folders1; Joey, Dec 16: "I want to be able to actually create folders with a UI")
+#
+# Navidrome has no folders. The desktop app makes them, and Atlas keeps them, so every device can have the same ones:
+# {"v": 3, "folders": [{"id", "name", "parent"}], "in": {Navidrome playlist id: folder id}}. "parent" is a folder's id
+# or null at the top. A playlist that is not under "in" stands at the top. Folders are in the order they are shown in.
+# A save sends the whole of it with the "v" it started from; when that is no longer the one kept here, nothing is
+# saved and the sender gets the newer one (409). The one before the last save stays beside it, as *.prev.json.
+
+PLFOLDERS_MOST, PLFOLDERS_DEEP, PLFOLDERS_LISTS = 500, 8, 10000
+_plf_lock = threading.Lock()
+
+
+def folders_load():
+    """The folders as they are kept. Raises ValueError when the file is there but can't be read: that must never look
+    like "no folders yet", or the next save would write over them."""
+    try:
+        with open(PLFOLDERS_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+    except FileNotFoundError:
+        return {"v": 0, "folders": [], "in": {}}
+    except (OSError, ValueError):
+        raise ValueError("unreadable")
+    if not isinstance(d, dict) or not isinstance(d.get("v"), int) or not isinstance(d.get("folders"), list) or not isinstance(d.get("in"), dict):
+        raise ValueError("unreadable")
+    return d
+
+
+def folders_clean(body):
+    """What was sent, with only what belongs in it, or ValueError with what is wrong with it."""
+    rows, lists = body.get("folders"), body.get("in")
+    if not isinstance(rows, list) or not isinstance(lists, dict):
+        raise ValueError("That is not a set of folders.")
+    if len(rows) > PLFOLDERS_MOST or len(lists) > PLFOLDERS_LISTS:
+        raise ValueError("Those are too many.")
+    folders, parent = [], {}
+    for r in rows:
+        fid, name = (r.get("id"), r.get("name")) if isinstance(r, dict) else (None, None)
+        if not isinstance(fid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", fid) or fid in parent:
+            raise ValueError("A folder has no id of its own.")
+        name = " ".join(name.split()) if isinstance(name, str) else ""
+        if not 1 <= len(name) <= 200:
+            raise ValueError("A folder needs a name of 1 to 200 letters.")
+        parent[fid] = r.get("parent")
+        folders.append({"id": fid, "name": name, "parent": parent[fid]})
+    for fid in parent:
+        at, deep = fid, 0
+        while at is not None:
+            if not isinstance(at, str) or at not in parent:
+                raise ValueError("A folder is in one that isn't there.")
+            at, deep = parent[at], deep + 1
+            if deep > PLFOLDERS_DEEP:
+                raise ValueError("Folders can't be inside themselves, or more than %d deep." % PLFOLDERS_DEEP)
+    for pid, fid in lists.items():
+        if not 1 <= len(pid) <= 64 or not isinstance(fid, str) or fid not in parent:
+            raise ValueError("A playlist is in a folder that isn't there.")
+    return folders, dict(lists)
+
+
+def folders_save(body):
+    """POST /api/playlist-folders. Returns (code, answer)."""
+    with _plf_lock:
+        try:
+            kept = folders_load()
+        except ValueError:
+            return 500, {"error": "Atlas can't read the folders it keeps. Nothing was changed."}
+        try:
+            folders, lists = folders_clean(body)
+        except ValueError as e:
+            return 400, {"error": str(e)}
+        if type(body.get("v")) is not int or body["v"] != kept["v"]:
+            return 409, kept
+        new = {"v": kept["v"] + 1, "folders": folders, "in": lists}
+        if kept["v"]:
+            write_json_atomic(HOME, os.path.basename(PLFOLDERS_FILE)[:-5] + ".prev.json", kept)
+        write_json_atomic(HOME, os.path.basename(PLFOLDERS_FILE), new)
+        return 200, new
 
 
 def api_songkeys(by_nd=False, accept_gzip=False, inm=None):
@@ -4253,6 +4332,11 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/playlists/"):
                 one = playlists_view(urllib.parse.unquote(path[len("/api/playlists/"):]))
                 return self.send(200 if one else 404, json.dumps(one or {"error": "That playlist isn't there."}, ensure_ascii=False))
+            if path == "/api/playlist-folders":
+                try:
+                    return self.send(200, json.dumps(folders_load(), ensure_ascii=False), cache="no-cache")
+                except ValueError:
+                    return self.send(500, '{"error":"Atlas can\'t read the folders it keeps."}')
             if path == "/api/audiomuse/clustering":
                 return self.send(200, json.dumps(audiomuse_clustering()))
             if path == "/api/songkeys":
@@ -4337,6 +4421,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.save_wants()
         if path == "/api/playlists":
             return self.playlist_action()
+        if path == "/api/playlist-folders":
+            return self.save_folders()
         if path == "/api/slskd":
             return self.slskd_post()
         if path == "/api/releases":
@@ -4351,6 +4437,20 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=build, daemon=True).start()
             return self.send(202, '{"ok":true}')
         self.send(404, '{"error":"not found"}')
+
+    def save_folders(self):
+        """The folders of playlists, whole (folders_save). The desktop app calls this."""
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 < n <= 2 * 1024 * 1024:
+                raise ValueError
+            body = json.loads(self.rfile.read(n))
+            if not isinstance(body, dict):
+                raise ValueError
+        except (ValueError, OSError):
+            return self.send(400, '{"error":"bad request"}')
+        code, out = folders_save(body)
+        self.send(code, json.dumps(out, ensure_ascii=False), cache="no-cache")
 
     def save_wants(self):
         """Add to or take from your own wishlist. Atlas pages and Library Doctor both call this."""

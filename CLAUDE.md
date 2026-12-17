@@ -236,6 +236,10 @@ the normal way from then on.
   Spotify), `tests/test_doctor_playlists.py` (fake Navidrome), `tests/navidrome/playlists.sh` (a throwaway real
   Navidrome, from nas-check). Since plimport1 (Joey's "Yes, add it") every playlist has Import, Apple Music's too;
   there's no Import all. docs/history/spotplay1-NOTES.md.
+- **Folders of playlists (0.6.30, folders1):** Navidrome has none, so the desktop app makes them and Atlas keeps them in
+  `atlas/playlist-folders.json`, served and saved whole by `GET`/`POST api/playlist-folders` (`folders_load`,
+  `folders_save` in `server/atlas.py`). A save names the version it started from; an older one gets 409 and the newer
+  set. A file that can't be read is an error, never "no folders". Atlas's own pages don't use them. `tests/test_folders.py`.
 - The Inbox takes MusicBrainz and Spotify (spotlink1, Joey's "Add Spotify links", Dec 14): a release in the search box
   or as the match is a MusicBrainz release or a Spotify album (`release_id` in `atlas_beets.py`, `SPOTIFY_ALBUM` and
   `CHOICE` in `doctor_inbox.py`). Spotify's IDs are case-sensitive: never lowercase one. beets puts any source's ID
