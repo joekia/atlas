@@ -1,20 +1,20 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "releases1",
-  "installed": "2026-12-15",
+  "release": "songkey1",
+  "installed": "2026-12-16",
   "versions": {
-    "atlas_server": "0.6.28",
+    "atlas_server": "0.6.29",
     "atlas_app": "0.6.51",
     "doctor": "2.20.0",
-    "inbox": "2.10.0",
+    "inbox": "2.11.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "0a0eaaaccffb3e79dccaa04a289b9279ca4a30089f14192a4cbee9e82b9c316b",
+    "scripts/atlas.py": "e4221c6479aa6207152ea6c008f2534f12499b15b458706fd9974da0ce2ff28d",
     "scripts/library_doctor.py": "66c76f00f211052bfdd74a418b252df9bad170cbd957eb40b536f05e32d61e07",
-    "scripts/doctor_inbox.py": "c8259d0b560e4b9da38ce42aed5037605db6ce145dc22c232a1d48922ca0842c",
+    "scripts/doctor_inbox.py": "20a49c13891f72fb2af07f00e7b8facaec94769b1d4139405c7a8b8b816220bf",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
-    "scripts/atlas_beets.py": "e07366b6089bed265ab652f336883c11eec982a7a063da405e1c9de4d4f7bd4f",
+    "scripts/atlas_beets.py": "e1fb483869cb3226ccbde0e981c3864017a2475898f8d3fe432aa45561b6934b",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
     "scripts/animated_cover.py": "9241517a883f5e03d71626110f6b37bff05ead1644adb9f70171b5de8313767b",
     "plugins/engtitles.py": "38077131205f29c1b530630746669407d3d720244cd277e85b4d644d9b802b75",
@@ -566,6 +566,14 @@
       "commit": "e97e35011e9028667461148d36e7e1370688c21d",
       "sha256": "53639bbadbd99d34300170121ebe0f758fb68c8aef46bd240d361ed88d79c2e4",
       "note": "New releases on the home page: a daily MusicBrainz pass over the library's artists, between Wanted and the fixes"
+    },
+    {
+      "release": "songkey1",
+      "action": "installed",
+      "date": "2026-12-16",
+      "commit": "31bd1da080f78362f50a51753e951bf7a70af2a0",
+      "sha256": "7bde6a9248274ae5bb22c111ef4ca3e81d29c8c8761114048fa7e99f131c1fd7",
+      "note": "Every song gets its musical key: Atlas keeps and serves AudioMuse's, Doctor can write it into each song file's key tag (off until switched on)"
     }
   ]
 }
