@@ -15,6 +15,9 @@ use serde_json::Value;
 use crate::source::hex;
 use crate::still::{self, Seen};
 
+mod native;
+pub use native::{SongOrder, Songs};
+
 /// The Subsonic API version asked for. Navidrome accepts it; Doctor uses the same.
 const API_VERSION: &str = "1.16.1";
 /// The name Navidrome lists the audio test tool under in its Players list. The app gives its own: `named`.
@@ -104,6 +107,14 @@ pub struct Song {
     pub artist_id: Option<String>,
     /// True when the user has marked the song as a favourite: Navidrome's star.
     pub starred: bool,
+    pub genres: Vec<String>,
+    /// The tempo, in beats a minute.
+    pub bpm: Option<u32>,
+    /// In thousands of bits a second.
+    pub bit_rate: Option<u32>,
+    /// How often the user has played it.
+    pub plays: u64,
+    pub year: Option<u32>,
 }
 
 /// One artist, as a list of artists shows one.
@@ -140,6 +151,12 @@ pub struct Album {
     pub release_types: Vec<String>,
     /// True when Navidrome marks it as a compilation.
     pub compilation: bool,
+    pub genres: Vec<String>,
+    /// How many times the user has played songs of it.
+    pub plays: u64,
+    pub starred: bool,
+    /// The day it came out, as far as it is known: the year, the month, the day.
+    pub released: Option<(u32, Option<u32>, Option<u32>)>,
 }
 
 /// What a search found, each kind in the order Navidrome gives it.
@@ -249,6 +266,8 @@ pub struct Server {
     /// The name Navidrome lists this program under in its Players list.
     client: String,
     agent: ureq::Agent,
+    /// The token for Navidrome's own API, once one was needed (`native`).
+    token: Mutex<Option<String>>,
     reach: Mutex<Reach>,
 }
 
@@ -276,19 +295,9 @@ impl Server {
         if user.is_empty() || password.is_empty() {
             return Err(SubsonicError::Setup("the Navidrome user name and password can't be empty".into()));
         }
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .max_redirects(0)
-            .proxy(None)
-            .https_only(https)
-            .user_agent(concat!("audio-probe/", env!("CARGO_PKG_VERSION")))
-            .timeout_connect(Some(Duration::from_secs(10)))
-            .timeout_recv_response(Some(Duration::from_secs(30)))
-            .timeout_per_read(Some(Duration::from_secs(30)))
-            .build()
-            .into();
+        let agent = agent(&base, Duration::from_secs(30));
         let reach = Mutex::new(Reach { up: true, why: None, since: Instant::now(), heard: None, checking: false });
-        Ok(Server { base, user: user.to_string(), password: password.to_string(), client: CLIENT_NAME.to_string(), agent, reach })
+        Ok(Server { base, user: user.to_string(), password: password.to_string(), client: CLIENT_NAME.to_string(), agent, token: Mutex::new(None), reach })
     }
 
     /// Gives the name Navidrome lists this program under in its Players list. Atlas's Lyrics page shows that
@@ -597,6 +606,22 @@ impl Server {
     }
 }
 
+/// What makes the calls to a server at `base`: no redirects, no proxy, and nothing but https when the address
+/// is https. `patience` is how long an answer may keep it waiting.
+pub(crate) fn agent(base: &str, patience: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .proxy(None)
+        .https_only(starts_with_ignoring_case(base, "https://"))
+        .user_agent(concat!("audio-probe/", env!("CARGO_PKG_VERSION")))
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_recv_response(Some(patience))
+        .timeout_per_read(Some(patience))
+        .build()
+        .into()
+}
+
 /// A refused call for a file comes back as an API answer where the file should be. Gives the refusal, or else
 /// the kind of file the answer says it holds.
 fn not_a_refusal(response: &mut ureq::http::Response<ureq::Body>, if_empty: &str) -> Result<Option<String>, SubsonicError> {
@@ -693,6 +718,23 @@ fn above_zero(value: &Value, key: &str) -> Option<u32> {
     value.get(key).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0)
 }
 
+/// The names in a list of things that each have one: `[{"name": "House"}]`.
+fn names(value: &Value, key: &str) -> Vec<String> {
+    list(value, key).iter().filter_map(|one| text(one, "name")).filter(|name| !name.is_empty()).collect()
+}
+
+/// The genres of a song or an album: the list, or else the one genre older answers give.
+fn genres(value: &Value) -> Vec<String> {
+    let all = names(value, "genres");
+    if all.is_empty() { text(value, "genre").filter(|genre| !genre.is_empty()).into_iter().collect() } else { all }
+}
+
+/// Reads a day: `{"year": 2025, "month": 3, "day": 14}`, of which the later ones may be left out.
+fn a_day(day: &Value) -> Option<(u32, Option<u32>, Option<u32>)> {
+    let month = above_zero(day, "month").filter(|month| *month <= 12);
+    Some((above_zero(day, "year")?, month, month.and(above_zero(day, "day").filter(|day| *day <= 31))))
+}
+
 /// Reads one song out of an answer. `id` is the id it was asked for by, to use when the answer names none.
 /// None when there is no id either way.
 fn a_song(song: &Value, id: Option<&str>) -> Option<Song> {
@@ -715,6 +757,11 @@ fn a_song(song: &Value, id: Option<&str>) -> Option<Song> {
         starred: text(song, "starred").is_some_and(|when| !when.is_empty()),
         album_id: text(song, "albumId"),
         artist_id: text(song, "artistId"),
+        genres: genres(song),
+        bpm: above_zero(song, "bpm"),
+        bit_rate: above_zero(song, "bitRate"),
+        plays: number("playCount").unwrap_or(0),
+        year: above_zero(song, "year"),
     })
 }
 
@@ -740,6 +787,10 @@ fn an_album(album: &Value) -> Option<Album> {
         cover_art: text(album, "coverArt"),
         release_types: list(album, "releaseTypes").iter().filter_map(Value::as_str).map(|kind| kind.trim().to_lowercase()).filter(|kind| !kind.is_empty()).collect(),
         compilation: album.get("isCompilation").and_then(Value::as_bool).unwrap_or(false),
+        genres: genres(album),
+        plays: album.get("playCount").and_then(Value::as_u64).unwrap_or(0),
+        starred: text(album, "starred").is_some_and(|when| !when.is_empty()),
+        released: ["releaseDate", "originalReleaseDate"].iter().find_map(|key| a_day(album.get(*key)?)),
     })
 }
 
@@ -759,7 +810,12 @@ fn read_text(response: &mut ureq::http::Response<ureq::Body>) -> Result<String, 
 /// Says why a call didn't get through, in words that can't hold the address called.
 /// (Some of ureq's own messages quote the address, and the address carries the salt and token.)
 fn unreachable(err: ureq::Error) -> SubsonicError {
-    let why = match err {
+    SubsonicError::Unreachable(plainly(err))
+}
+
+/// The same words, without saying who could not be reached.
+pub(crate) fn plainly(err: ureq::Error) -> String {
+    match err {
         ureq::Error::HostNotFound => "no server by that name. Is Tailscale on?".to_string(),
         ureq::Error::ConnectionFailed => "the connection was refused".to_string(),
         ureq::Error::Timeout(_) => "it took too long to answer".to_string(),
@@ -772,8 +828,7 @@ fn unreachable(err: ureq::Error) -> SubsonicError {
         ureq::Error::BadUri(_) => "ND_URL isn't a web address".to_string(),
         ureq::Error::TooManyRedirects | ureq::Error::RedirectFailed => "it kept sending the call elsewhere".to_string(),
         _ => "the call failed".to_string(),
-    };
-    SubsonicError::Unreachable(why)
+    }
 }
 
 fn is_name_lookup(err: &std::io::Error) -> bool {

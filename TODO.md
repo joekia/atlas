@@ -80,7 +80,11 @@ In order.
         - **In the rule, done Dec 16:** the key counts half as much as the tempo or the genres (`KEY_COUNTS` in `smart.rs`).
    - **B. Playlists.** 1. List and open Navidrome's playlists, play them. 2. Make, rename, delete, add and take out songs. 3. Folders, made in the app: where the tree is kept is to decide (Navidrome has no folders; the plan says Atlas keeps it, which needs an Atlas release). 4. Custom covers sent to Navidrome: whether 0.65.0 takes them has not been checked. 5. Smart playlists.
    - **C. Explore.** A first page with the daily mix up front and a few albums. What the daily mix is made of is to decide: it can stand on the smart rule.
-   - **Then:** what a list shows from a dropdown, icons for Albums, Songs and Artists, artist photos (later), lyrics, mini player, animated covers, the background, queue sync. Then the design pass.
+   - **The window tidied, icons, Songs, and the Show menu: done Dec 16, not run on the Mac yet.** The steps are in `docs/MAC-APP.md`. The songs list comes from Navidrome's own API (`engine/src/subsonic/native.rs`), the keys from Atlas (`engine/src/atlas.rs`). The NAS can draw the pages since then: `tools/nas-show-pages.sh`.
+   - **Order from here, Joey's, Dec 16:** playlists, with folders kept on Atlas ("On Atlas") and covers sent to Navidrome; Explore with the daily mix first. Then autoplay (A).
+   - **Playlist covers, tried Dec 16 on a throwaway Navidrome 0.65.0:** it takes them through its own API: `POST /api/playlist/{id}/image`, a form with the picture as `image`; `DELETE` takes it off. The cover's id stays the same when the picture changes, so the app must forget the one it kept.
+   - **Navidrome's own API does carry a key** (`tags.key` of a song), though Subsonic does not.
+   - **Then:** artist photos (later), lyrics, mini player, animated covers, the background, queue sync. Then the design pass.
 6. Phases 4 to 6: see `docs/PLAN.md`.
 
 Open questions for Joey: `docs/PROJECT.md` section 11 lists all eleven (the first is answered). The ones that block work soonest: which Scarlett and which Mac; how the Mac gets the code; Windows from day one or later; the app's name. Still to confirm too: the now-playing background is the moodboard's top-left (full-window blurred art).

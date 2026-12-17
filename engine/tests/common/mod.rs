@@ -1,7 +1,7 @@
 //! Shared by the tests: the signal the test files were made from, a WAV writer, and a pretend Navidrome.
 #![allow(dead_code)]
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Write, Read};
 
 use md5::Digest;
 use std::net::{TcpListener, TcpStream};
@@ -373,6 +373,8 @@ pub struct Call {
     pub request_line: String,
     /// The header lines that came with it, such as "host: 127.0.0.1:40123".
     pub headers: Vec<String>,
+    /// What was sent with it.
+    pub body: Vec<u8>,
 }
 
 impl Call {
@@ -433,6 +435,9 @@ fn serve(stream: TcpStream, answer: &impl Fn(&Call) -> Reply, seen: &Mutex<Vec<C
         }
         headers.push(line.trim_end().to_string());
     }
+    let length = headers.iter().filter_map(|line| line.split_once(':')).find(|(key, _)| key.eq_ignore_ascii_case("content-length")).and_then(|(_, value)| value.trim().parse().ok()).unwrap_or(0);
+    let mut body = vec![0; length];
+    lines.read_exact(&mut body)?;
     let target = first.split_whitespace().nth(1).unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let call = Call {
@@ -440,6 +445,7 @@ fn serve(stream: TcpStream, answer: &impl Fn(&Call) -> Reply, seen: &Mutex<Vec<C
         raw_query: query.to_string(),
         request_line: first.trim_end().to_string(),
         headers,
+        body,
         query: query
             .split('&')
             .filter(|pair| !pair.is_empty())

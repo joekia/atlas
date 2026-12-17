@@ -6,7 +6,8 @@
 // - The queue and the player bar: the Rust side keeps the songs lined up and decides what plays after what.
 //   The page shows the queue and plays the sound. A picture and the player are given an address that only
 //   the app understands (media://...), which the Rust side answers by asking Navidrome.
-// - The library (library.js): artists, albums, an album's songs, search.
+// - The library (library.js): artists, albums, an album's songs, search. The settings take its place while
+//   they are open: which device the sound goes to, and the record of what happened.
 "use strict";
 
 const tauri = window.__TAURI__;
@@ -107,23 +108,16 @@ function show(which) {
   byId("top").hidden = which !== "signed-in";
   byId("side").hidden = which !== "signed-in";
   byId("library").hidden = which !== "signed-in";
+  byId("settings").hidden = true;
   byId("bar").hidden = which !== "signed-in";
   byId("page").classList.toggle("is-in", which === "signed-in");
-}
-
-// "https://music.example.ts.net" is shown as "music.example.ts.net".
-function plainAddress(address) {
-  return address.startsWith("https://") ? address.slice("https://".length) : address;
 }
 
 // Puts on screen what the Rust side said about the sign-in.
 function showSession(info) {
   if (info.signed_in) {
-    // The top line names who and where. The rest is said in small print under the queue.
-    const from = info.from_shell ? " This sign-in comes from ND_URL, ND_USER and ND_PASS in the Terminal window the app was started from." : "";
-    said("who", `${info.user} · ${plainAddress(info.address)}`, false);
-    byId("who-note").textContent = `Signed in as ${info.user} on ${plainAddress(info.address)}, which is ${info.server}.${from}${info.note ? ` ${info.note}` : ""}`;
-    said("sign-out-said", "", false);
+    // Who is signed in is not shown: there is one user. Only something to mind about the sign-in is said.
+    said("sign-in-note", info.note || "", false);
     byId("password").value = "";
     byId("password").type = "password";
     byId("show-password").textContent = "Show";
@@ -131,11 +125,13 @@ function showSession(info) {
     openLibrary();
     openQueue();
     openSound();
+    openKeys();
     return;
   }
   // The address and user name that are known are filled in, unless something has been typed there already.
   if (!byId("address").value) {
-    byId("address").value = plainAddress(info.address);
+    // "https://music.example.ts.net" is shown as "music.example.ts.net".
+    byId("address").value = info.address.startsWith("https://") ? info.address.slice("https://".length) : info.address;
   }
   if (!byId("user").value) {
     byId("user").value = info.user;
@@ -190,25 +186,6 @@ function showPassword() {
   const shown = byId("password").type === "text";
   byId("password").type = shown ? "password" : "text";
   byId("show-password").textContent = shown ? "Show" : "Hide";
-}
-
-async function signOut() {
-  try {
-    await tauri.core.invoke("sign_out");
-  } catch (why) {
-    said("sign-out-said", String(why), true);
-    return;
-  }
-  // Nothing of the library, the queue or the song that was playing stays behind. The Rust side has emptied
-  // its queue.
-  closeLibrary();
-  took({ songs: [], at: null, repeat: "off", then: "stop" });
-  // The notice about the line belongs to the sign-in that is gone.
-  drawLine({ up: true, why: null, seconds: 0 });
-  noted.length = 0;
-  byId("log").textContent = "";
-  // Asks again who is signed in, and says so on the starting screen if that can't be asked.
-  start();
 }
 
 // ---- The queue and the player bar
@@ -361,6 +338,14 @@ function drawQueue() {
 // and Next are its own. Each is drawn in a square of 14.
 const SIGN_LINE = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter"';
 const SIGNS = {
+  back: `<path d="M8.5 2 3.5 7l5 5" ${SIGN_LINE}/>`,
+  // A sleeve with its record looking out, a note, and a head and shoulders.
+  albums: `<path d="M1.5 2.5h8v9h-8zM9.5 4a3.4 3.4 0 0 1 0 6" ${SIGN_LINE}/>`,
+  songs: `<path d="M5 10.5V2.5h6v7M5 5h6" ${SIGN_LINE}/><path d="M2 9h3v3H2zM8 8h3v3H8z" fill="currentColor"/>`,
+  artists: `<path d="M7 1.8a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8zM2 12.5V11l2-2h6l2 2v1.5" ${SIGN_LINE}/>`,
+  search: `<path d="M6 1.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4zM9.2 9.2 12.5 12.5" ${SIGN_LINE}/>`,
+  // Two sliders, each with its knob.
+  settings: `<path d="M1 4h5M9 4h4M1 10h2M6 10h7M6 2.5h3v3H6zM3 8.5h3v3H3z" ${SIGN_LINE}/>`,
   previous: '<path d="M3 2v10M12 2 5 7l7 5z" fill="currentColor" stroke="currentColor"/>',
   next: '<path d="M11 2v10M2 2l7 5-7 5z" fill="currentColor" stroke="currentColor"/>',
   pause: '<path d="M4 2h2v10H4zM8 2h2v10H8z" fill="currentColor"/>',
@@ -430,7 +415,12 @@ function drawBar() {
 function markPlaying() {
   const song = current();
   for (const row of document.querySelectorAll(".track[data-song]")) {
-    row.classList.toggle("is-playing", Boolean(song) && row.dataset.song === song.id);
+    const same = Boolean(song) && row.dataset.song === song.id;
+    row.classList.toggle("is-playing", same);
+    // The current song's heart is the freshest word there is on it.
+    if (same) {
+      row.classList.toggle("is-loved", Boolean(song.loved));
+    }
   }
 }
 
@@ -534,6 +524,8 @@ function systemPress(pressed) {
 
 if (tauri.event) {
   tauri.event.listen("system-press", (event) => systemPress(event.payload || {}));
+  // "Settings..." in the Mac's menu bar.
+  tauri.event.listen("open-settings", () => openSettings());
 }
 
 // How long the song is: what the player says once it knows, and until then what Navidrome said.
@@ -730,7 +722,7 @@ function loadByWeb(song, from = 0) {
 // A song the engine plays is counted in Navidrome by the Rust side, from the samples the device took. The
 // page does not count it.
 //
-// The engine plays unless the switch in SOUND OUT is pressed: Joey heard it on the Scarlett, Dec 13. The
+// The engine plays unless the switch in the settings is pressed: Joey heard it on the Scarlett, Dec 13. The
 // web view stays for a song the engine can't play, and for one whose device was lost part way. Each time
 // the app is opened it starts on the engine again.
 
@@ -913,7 +905,7 @@ async function engineWentOn(told) {
     engineSong = "";
     enginePlay = 0;
     engineState = "idle";
-    said("bar-said", "The engine does not play this song. Why is in WHAT HAPPENED.", false);
+    said("bar-said", "The engine does not play this song. Why is in Settings, under What happened.", false);
     loadByWeb(song);
     startListen(song);
   } else {
@@ -972,10 +964,10 @@ async function engineLines() {
           engineSong = "";
           enginePlay = 0;
           engineState = "idle";
-          said("bar-said", "The sound device went away or was changed. The web player plays the song on. Why is in WHAT HAPPENED.", true);
+          said("bar-said", "The sound device went away or was changed. The web player plays the song on. Why is in Settings, under What happened.", true);
           loadByWeb(song, from);
         } else {
-          said("bar-said", "The engine stopped playing this song. Why is in WHAT HAPPENED.", true);
+          said("bar-said", "The engine stopped playing this song. Why is in Settings, under What happened.", true);
         }
       }
       drawBar();
@@ -1367,13 +1359,18 @@ setInterval(() => {
 byId("sign-in-form").addEventListener("submit", signIn);
 byId("show-password").addEventListener("click", showPassword);
 byId("retry").addEventListener("click", start);
-byId("sign-out").addEventListener("click", signOut);
 byId("sound-ask").addEventListener("click", openSound);
 byId("sound-by").addEventListener("click", pressSoundBy);
 byId("play").addEventListener("click", pressPlay);
 byId("next").addEventListener("click", pressNext);
 byId("previous").addEventListener("click", pressPrevious);
 // The keys have their signs from the start, before anything has been drawn.
+sign("back", "back", "Back");
+sign("go-albums", "albums", "Albums");
+sign("go-songs", "songs", "Songs");
+sign("go-artists", "artists", "Artists");
+sign("search-go", "search", "Search");
+sign("go-settings", "settings", "Settings");
 sign("previous", "previous", "Previous");
 sign("play", "play", "Play");
 sign("next", "next", "Next");
@@ -1494,7 +1491,7 @@ setInterval(() => {
 // The keys most music players share. Space plays or pauses. Command (or Ctrl) with Right or Left is the next
 // or the previous song, and with Up or Down it is louder or quieter. Shift with Right or Left moves 5 seconds.
 // Command (or Ctrl) with F, or a slash, goes to the search box, and Esc leaves it. Command (or Ctrl) with [,
-// or Alt with Left, goes back. None of them fires while something is being typed, but the two for search.
+// or Alt with Left, goes back. Command (or Ctrl) with a comma opens the settings, and Esc closes them. None of them fires while something is being typed, but the ones for search and settings.
 
 // True when keys pressed there are text being typed.
 function isTyping(target) {
@@ -1525,7 +1522,16 @@ document.addEventListener("keydown", (event) => {
     byId("search").select();
     return;
   }
+  if (command && !event.altKey && !event.shiftKey && key === ",") {
+    event.preventDefault();
+    openSettings();
+    return;
+  }
   if (typing) {
+    return;
+  }
+  if (key === "Escape" && !byId("settings").hidden) {
+    closeSettings();
     return;
   }
   // What the key does, or nothing. Keys held down repeat only where that helps: louder, quieter, on, back.

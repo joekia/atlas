@@ -988,3 +988,33 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **Ran on the Mac, Dec 13.** Joey: "it works" (the sorting keys) and "Step 12 is good by the way". Phase 2 is done but for step 10's two checks with the Scarlett. Phase 3 started the same day with the rule for how well songs fit (`engine/src/smart.rs`), which has nothing to run on the Mac yet.
 
+## Phase 3, the window tidied, icons, Songs and the Show menu (Dec 16)
+
+Joey: "Remove Keys", "move "Sound Out" and "What Happened" into a settings tab, with it being able to be pulled via macos menu bar", "Remove the sign-in/sign-out thing in the UI", "Iconize "Search"", and a dropdown for what lists show.
+
+**What changed:**
+
+- The `KEYS` box is gone. The keys themselves still work.
+- `SOUND OUT` and `WHAT HAPPENED` are in the settings. Three ways in: the sliders sign at the right end of the top line, `Settings...` under the app's name in the Mac's menu bar, or `Command` with a comma. `Esc`, Back or the sign again closes them, and the library is where you left it. **Where older steps on this page say `WHAT HAPPENED` or `SOUND OUT`, look there.**
+- Your name, the address and `[ SIGN OUT ]` are gone. The sign-in box comes up only when the app has no sign-in that works.
+- Back, Albums, Songs, Artists, Search and Settings are signs. Resting the pointer on one says what it is.
+- Songs is new: every song, a hundred at a time, in four orders. Pressing one lines up the songs on show and starts there.
+- `[ SHOW ]` above a list opens a menu of what songs and albums show. The choice is kept for next time.
+
+**1. Get the code and run the app.**
+
+```
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**2. In the Mac's menu bar, press the app's name, then `Settings...`.** Do the settings open? Close them with `Esc` and try `Command` with a comma.
+
+**3. With the app's window put away or behind another one, do the same.** It should come to the front.
+
+**4. Check that copy and paste still work** in the search box, and that `Command` with Q still quits.
+
+**5. Press the note sign.** Do your songs come, with how many there are? Try the four orders and `[ MORE ]`.
+
+**6. Press `[ SHOW ]` and switch things on and off.** `BPM and key` should show a tempo and a key such as `F#m 11A`. Close the app and run it again: is your choice still there?
+
+**7. Tell Claude** what happened at each step.

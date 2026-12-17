@@ -33,8 +33,8 @@ let typing = 0;
 // What scrolls when the library is scrolled: the library's own box. In a narrow window the queue is under
 // the library and the two scroll together, in the box around them. The window itself never scrolls.
 function scroller() {
-  const library = byId("library");
-  return getComputedStyle(library).overflowY === "visible" ? byId("rest") : library;
+  const shown = byId("settings").hidden ? byId("library") : byId("settings");
+  return getComputedStyle(shown).overflowY === "visible" ? byId("rest") : shown;
 }
 
 // Makes an element with a class and, if given, text.
@@ -100,7 +100,13 @@ function plural(count, one, many) {
 function albumCard(album, withArtist) {
   const card = press("card", () => go({ kind: "album", id: album.id }));
   const under = [withArtist ? album.artist : "", album.year].filter(Boolean).join(" · ");
-  card.append(coverImage(album.cover), el("span", "card-title", album.name || "No name"), el("span", "small", under));
+  card.classList.toggle("is-loved", Boolean(album.loved));
+  card.append(
+    coverImage(album.cover),
+    el("span", "card-title", album.name || "No name"),
+    el("span", "small", under),
+    factsLine("album", album.facts, [["genres", "genres"], ["released", "released"], ["songs", "songs"], ["plays", "plays"]]),
+  );
   return card;
 }
 
@@ -119,6 +125,7 @@ function songRow(song, number, who, play) {
   const row = el("div", "track");
   // The id lets the player mark this row while the song plays.
   row.dataset.song = song.id;
+  row.classList.toggle("is-loved", Boolean(song.loved));
   row.addEventListener("click", play);
   const title = el("button", "track-title", song.title || "No title");
   title.type = "button";
@@ -134,16 +141,134 @@ function songRow(song, number, who, play) {
   });
   last.textContent = "+ Queue";
   last.title = "Add to the end of the queue";
+  const name = el("div", "track-name");
+  name.append(title, factsLine("song", song.facts, [["genres", "genres"], ["tempo", "tempo"], ["bitrate", "rate"], ["plays", "plays"], ["size", "size"], ["year", "year"]]));
   row.append(
     el("span", "ma-data track-number", number),
-    title,
+    name,
     el("span", "small track-artist", who),
-    el("span", "ma-data", song.readout),
+    el("span", "ma-data track-rate", song.readout),
     el("span", "ma-data track-time", song.seconds ? clock(song.seconds) : ""),
     next,
     last,
   );
+  keyOf(row);
   return row;
+}
+
+// What a list can show beside a name. Each is switched on and off in the menu under Show, and the choice is
+// kept for the next time the app is opened. Everything is in the page from the start, and the stylesheet
+// shows what is switched on, so a switch draws nothing again.
+const SHOWS = [
+  ["Songs", [["song-genres", "Genres"], ["song-tempo", "BPM and key"], ["song-rate", "Sample rate and bitrate"], ["song-plays", "Plays"], ["song-loved", "Loved"], ["song-size", "Download size"], ["song-year", "Year"]]],
+  ["Albums", [["album-genres", "Genres"], ["album-plays", "Plays"], ["album-songs", "How many songs"], ["album-released", "Release date"], ["album-loved", "Loved"]]],
+];
+const SHOWN_AT_FIRST = ["song-rate", "song-loved", "album-loved"];
+let shows = new Set(SHOWN_AT_FIRST);
+try {
+  const kept = JSON.parse(localStorage.getItem("shows"));
+  if (Array.isArray(kept)) {
+    shows = new Set(kept);
+  }
+} catch (unused) {
+  // Nothing was kept, or it can't be read: what is shown at first.
+}
+
+function drawShows() {
+  for (const [, all] of SHOWS) {
+    for (const [name] of all) {
+      byId("library").classList.toggle(`shows-${name}`, shows.has(name));
+    }
+  }
+}
+
+function fillShowsMenu() {
+  for (const [kind, all] of SHOWS) {
+    const column = el("div", "menu-part");
+    column.append(el("p", "ma-label", kind));
+    for (const [name, words] of all) {
+      const row = el("label", "menu-row");
+      const box = el("input");
+      box.type = "checkbox";
+      box.checked = shows.has(name);
+      box.addEventListener("change", () => {
+        if (box.checked) {
+          shows.add(name);
+        } else {
+          shows.delete(name);
+        }
+        drawShows();
+        try {
+          localStorage.setItem("shows", JSON.stringify([...shows]));
+        } catch (why) {
+          note(`page: what lists show could not be kept for next time. ${why}`);
+        }
+      });
+      row.append(box, el("span", null, words));
+      column.append(row);
+    }
+    byId("shows-menu").append(column);
+  }
+}
+
+function openShows(open) {
+  byId("shows-menu").hidden = !open;
+  byId("shows").setAttribute("aria-expanded", String(open));
+  byId("shows").classList.toggle("is-on", open);
+}
+
+fillShowsMenu();
+drawShows();
+byId("shows").addEventListener("click", () => openShows(byId("shows-menu").hidden));
+// A press anywhere else, or Esc, closes the menu.
+document.addEventListener("pointerdown", (event) => {
+  if (!byId("shows-menu").hidden && !event.target.closest(".where")) {
+    openShows(false);
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !byId("shows-menu").hidden) {
+    openShows(false);
+    byId("shows").focus();
+  }
+});
+
+// The small line under a name: each fact in its turn. The stylesheet shows the ones switched on.
+function factsLine(kind, facts, names) {
+  const line = el("span", "facts ma-data");
+  for (const [fact, under] of names) {
+    if (facts && facts[fact]) {
+      line.append(el("span", `fact is-${kind}-${under}`, facts[fact]));
+    }
+  }
+  return line;
+}
+
+// The key each song is in, by the song's id. Atlas knows them, and is asked once after the sign-in.
+let songKeys = {};
+
+function keyOf(row) {
+  const key = songKeys[row.dataset.song];
+  const line = row.querySelector(".facts");
+  if (key && line && !line.querySelector(".is-key")) {
+    const fact = el("span", "fact is-song-tempo is-key", key);
+    const after = line.querySelector(".is-song-tempo") || line.querySelector(".is-song-genres");
+    if (after) {
+      after.after(fact);
+    } else {
+      line.prepend(fact);
+    }
+  }
+}
+
+async function openKeys() {
+  try {
+    songKeys = await tauri.core.invoke("song_keys");
+    note(`keys of songs: ${Object.keys(songKeys).length} from Atlas`);
+    view.querySelectorAll(".track[data-song]").forEach(keyOf);
+  } catch (why) {
+    note(`keys of songs: none. ${why}`);
+  }
 }
 
 // The line above one kind of thing a search found: "Albums · 24, the first ones. More words find fewer."
@@ -282,6 +407,52 @@ const places = {
     return { title: "Albums", nodes: [orders, grid, more], empty: grid.children.length ? "" : "Navidrome lists no albums.", marks };
   },
 
+  // Every song, so many at a time. Pressing one lines up the songs on show and starts there.
+  async songs(place, have) {
+    const orders = el("div", "line");
+    for (const [order, label] of [["title", "A to Z"], ["artist", "By artist"], ["newest", "Added last"], ["plays", "Most played"]]) {
+      const pick = press("ma-btn", () => go({ kind: "songs", order }, false));
+      pick.textContent = label;
+      pick.classList.toggle("is-on", order === place.order);
+      orders.append(pick);
+    }
+    const rows = el("div", "tracks");
+    const songs = [];
+    let next = 0;
+    const add = (page) => {
+      for (const song of page.songs) {
+        const at = songs.length;
+        songs.push(song);
+        rows.append(songRow(song, "", [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at)));
+      }
+      next = page.next;
+      more.hidden = next === null;
+      markPlaying();
+    };
+    const more = press("ma-btn", async () => {
+      more.disabled = true;
+      try {
+        add((await tauri.core.invoke("songs", { order: place.order, from: next, have: null })).page);
+        if (rows.isConnected) {
+          said("library-said", "", false);
+        }
+      } catch (why) {
+        if (rows.isConnected) {
+          said("library-said", String(why), true);
+        }
+      }
+      more.disabled = false;
+    });
+    more.textContent = "More";
+    const got = await tauri.core.invoke("songs", { order: place.order, from: 0, have: have ? have[0] : null });
+    if (got.same) {
+      return null;
+    }
+    add(got.page);
+    const count = got.page.total;
+    return { title: count ? `Songs · ${count.toLocaleString("en-US")}` : "Songs", nodes: [orders, rows, more], empty: songs.length ? "" : "Navidrome lists no songs.", marks: [got.mark] };
+  },
+
   async album(place, have) {
     const got = await tauri.core.invoke("album", { id: place.id, have: have ? have[0] : null });
     if (got.same) {
@@ -373,6 +544,7 @@ function samePlace(one, other) {
 // press on Albums or on the order the albums are in) goes to its top and asks whether anything has changed.
 // It is not drawn again, and Back does not come back to it.
 async function go(place, keep = true) {
+  closeSettings();
   if (here && shown && samePlace(here, place)) {
     scroller().scrollTop = 0;
     return refresh();
@@ -393,7 +565,7 @@ async function go(place, keep = true) {
   asked += 1;
   const mine = asked;
   coverTold = false;
-  byId("back").disabled = trail.length === 0;
+  drawBack();
   if (!another) {
     byId("where").textContent = "";
     view.replaceChildren();
@@ -428,6 +600,7 @@ async function go(place, keep = true) {
 
 // Called by the player bar. Goes to an artist or an album, unless that is what is on show already.
 function goTo(place) {
+  closeSettings();
   if (here && shown && here.kind === place.kind && here.id === place.id) {
     return;
   }
@@ -436,6 +609,10 @@ function goTo(place) {
 
 // Puts back what was on show before, as it was drawn and where it was scrolled to.
 function back() {
+  if (!byId("settings").hidden) {
+    closeSettings();
+    return;
+  }
   const was = trail.pop();
   if (!was) {
     return;
@@ -447,7 +624,7 @@ function back() {
   searchBox.value = here.kind === "search" ? here.words : "";
   asked += 1;
   coverTold = false;
-  byId("back").disabled = trail.length === 0;
+  drawBack();
   byId("where").textContent = was.title;
   view.replaceChildren(...was.nodes);
   said("library-said", "", false);
@@ -472,6 +649,7 @@ function timed(what, from) {
 // that are on show. Pressing Search does (`again`), which is how to try once more after a failure.
 function search(again) {
   clearTimeout(typing);
+  closeSettings();
   const words = searchBox.value.trim();
   const searching = Boolean(here) && here.kind === "search";
   if (!words || (searching && here.words === words && !again)) {
@@ -548,23 +726,53 @@ function openLibrary() {
   go({ kind: "albums", order: "newest" });
 }
 
-// Called on signing out: nothing of the library stays on the page.
-function closeLibrary() {
-  shown = false;
-  clearTimeout(typing);
-  searchBox.value = "";
-  asked += 1;
-  again = null;
-  trail.length = 0;
-  here = null;
-  byId("back").disabled = true;
-  byId("where").textContent = "";
-  view.replaceChildren();
-  said("library-said", "", false);
+// ---- Settings
+//
+// They take the library's place in the window. The library stays as it was under them, and Back, Esc or a
+// second press on the key goes back to it. Going anywhere in the library closes them.
+
+// How far the library was scrolled when the settings opened: a box that is not on show forgets it.
+let scrolledTo = 0;
+
+function openSettings() {
+  if (byId("top").hidden || !byId("settings").hidden) {
+    return;
+  }
+  scrolledTo = scroller().scrollTop;
+  byId("library").hidden = true;
+  byId("settings").hidden = false;
+  byId("go-settings").classList.add("is-on");
+  byId("log").scrollTop = byId("log").scrollHeight;
+  drawBack();
+  openSound();
 }
 
+function closeSettings() {
+  if (byId("settings").hidden) {
+    return;
+  }
+  byId("settings").hidden = true;
+  byId("library").hidden = false;
+  byId("go-settings").classList.remove("is-on");
+  scroller().scrollTop = scrolledTo;
+  drawBack();
+}
+
+// Back can be pressed when there is somewhere to go back to. The key of the part of the library that is on
+// show has a line round it.
+function drawBack() {
+  const settings = !byId("settings").hidden;
+  byId("back").disabled = trail.length === 0 && !settings;
+  const part = here && !settings ? { album: "albums", artist: "artists" }[here.kind] || here.kind : "";
+  for (const one of ["albums", "songs", "artists"]) {
+    byId(`go-${one}`).classList.toggle("is-on", one === part);
+  }
+}
+
+byId("go-settings").addEventListener("click", () => (byId("settings").hidden ? openSettings() : closeSettings()));
 byId("back").addEventListener("click", back);
 byId("go-artists").addEventListener("click", () => go({ kind: "artists" }));
+byId("go-songs").addEventListener("click", () => go({ kind: "songs", order: "title" }));
 byId("go-albums").addEventListener("click", () => go({ kind: "albums", order: "newest" }));
 byId("search-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -575,14 +783,18 @@ byId("search-form").addEventListener("submit", (event) => {
 document.addEventListener("keydown", (event) => {
   if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "r") {
     event.preventDefault();
-    refresh();
+    if (byId("settings").hidden) {
+      refresh();
+    } else {
+      openSound();
+    }
   }
 });
 // The window itself does not scroll, so the keys that scroll a page are passed on to the library: the up
 // and down arrows, Page Up, Page Down, Home and End. Not while a field or a slider has the keyboard, and not
 // with Shift, Command, Ctrl or Alt held, which mean other things.
 document.addEventListener("keydown", (event) => {
-  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || byId("library").hidden) {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || byId("top").hidden) {
     return;
   }
   if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) {

@@ -31,6 +31,9 @@ pub mod media;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod output;
 pub mod play;
+/// What the app asks of Atlas. Needs the Navidrome client's way of making calls.
+#[cfg(feature = "navidrome")]
+pub mod atlas;
 /// How well one song fits after another: the rule under autoplay, smart shuffle and smart playlists.
 pub mod smart;
 /// A song read from the store, for a decoder. Needs the Navidrome client, as the store does.

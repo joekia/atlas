@@ -46,29 +46,46 @@
         <p class="small" id="no-line-for"></p>
       </div>
       <div class="line">
-        <button class="ma-btn" id="back" type="button" disabled>Back</button>
-        <button class="ma-btn" id="go-albums" type="button">Albums</button>
-        <button class="ma-btn" id="go-artists" type="button">Artists</button>
+        <button class="ma-icon" id="back" type="button" disabled aria-label="Back" title="Back"></button>
+        <button class="ma-icon" id="go-albums" type="button" aria-label="Albums" title="Albums"></button>
+        <button class="ma-icon" id="go-songs" type="button" aria-label="Songs" title="Songs"></button>
+        <button class="ma-icon" id="go-artists" type="button" aria-label="Artists" title="Artists"></button>
       </div>
       <form class="line search" id="search-form" role="search">
         <input class="field" id="search" type="text" maxlength="100" placeholder="Search artists, albums and songs" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search artists, albums and songs">
-        <button class="ma-btn" type="submit">Search</button>
+        <button class="ma-icon" id="search-go" type="submit" aria-label="Search" title="Search"></button>
       </form>
-      <div class="line who">
-        <p class="small" id="who"></p>
-        <button class="ma-btn" id="sign-out" type="button">Sign out</button>
-      </div>
+      <button class="ma-icon" id="go-settings" type="button" aria-label="Settings" title="Settings"></button>
     </header>
 
     <div class="rest" id="rest">
     <section class="library" id="library" hidden>
-      <p class="ma-label" id="where"></p>
+      <div class="line where">
+        <p class="ma-label" id="where"></p>
+        <button class="ma-btn" id="shows" type="button" aria-expanded="false" aria-controls="shows-menu">Show</button>
+        <div class="menu" id="shows-menu" hidden></div>
+      </div>
       <p class="body" id="library-said"></p>
       <div class="view" id="view"></div>
     </section>
 
+    <section class="library" id="settings" hidden>
+      <p class="ma-label">Settings</p>
+      <section class="frame">
+        <p class="ma-label">Sound out</p>
+        <p class="small" id="sound-said"></p>
+        <div class="sound-devices" id="sound-devices"></div>
+        <button class="ma-btn" id="sound-ask" type="button">Ask again</button>
+        <p class="small" id="sound-by-said">The engine plays the sound, untouched while the volume is at full. A song it can't play goes to the web view.</p>
+        <button class="ma-btn" id="sound-by" type="button">Play through the web view</button>
+      </section>
+      <section class="frame">
+        <p class="ma-label">What happened</p>
+        <pre class="log ma-data" id="log"></pre>
+      </section>
+    </section>
+
     <aside class="side" id="side" hidden>
-      <p class="body" id="sign-out-said"></p>
       <section class="frame">
         <div class="line">
           <p class="ma-label" id="queue-title">Queue</p>
@@ -78,35 +95,8 @@
         <div class="queue" id="queue"></div>
       </section>
 
-      <details class="frame">
-        <summary class="ma-label">Keys</summary>
-        <p class="small">Space: play or pause.</p>
-        <p class="small">Command or Ctrl with Right or Left: next or previous song.</p>
-        <p class="small">Shift with Right or Left: 5 seconds on or back.</p>
-        <p class="small">Command or Ctrl with Up or Down: louder or quieter.</p>
-        <p class="small">Command or Ctrl with L: love the song that plays, or take that back.</p>
-        <p class="small">Command or Ctrl with F, or /: search. Esc leaves the search box.</p>
-        <p class="small">Command or Ctrl with [: back. Command or Ctrl with R: refresh.</p>
-        <p class="small">Up, Down, Page Up, Page Down, Home, End: scroll the library.</p>
-        <p class="small">The keyboard's own play, next and previous keys work too.</p>
-      </details>
-
-      <details class="frame" open>
-        <summary class="ma-label">Sound out</summary>
-        <p class="small" id="sound-said"></p>
-        <div class="sound-devices" id="sound-devices"></div>
-        <button class="ma-btn" id="sound-ask" type="button">Ask again</button>
-        <p class="small" id="sound-by-said">The engine plays the sound, untouched while the volume is at full. A song it can't play goes to the web view.</p>
-        <button class="ma-btn" id="sound-by" type="button">Play through the web view</button>
-      </details>
-
-      <details class="frame">
-        <summary class="ma-label">What happened</summary>
-        <pre class="log ma-data" id="log"></pre>
-      </details>
-
       <p class="small is-wrong" id="no-line-why"></p>
-      <p class="small" id="who-note"></p>
+      <p class="small" id="sign-in-note"></p>
     </aside>
     </div>
   </main>
