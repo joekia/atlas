@@ -2,6 +2,10 @@
 
 The look of the new desktop music player for Navidrome and Atlas: a quiet black instrument panel where the album art is the only thing in colour. Built from Joey's moodboard (in Assets) and Atlas's existing rules (dark by default, a condensed display face for headings and big numbers, IBM Plex for text).
 
+## Try the desktop studies
+
+Open the [interactive playground](playground/index.html) to review the pictures, compare treatments and save a direction. The [playground guide](playground/README.md) covers adding references and making an offline copy.
+
 ## The idea in one line
 
 **The chrome is an instrument; the art is the light.** Everything the app draws itself is black, bone white and grey, square, ruled with hairlines and labelled in mono. Colour enters only through the music: the album art, the blurred art backdrop on now playing, and three small state colours.
