@@ -174,6 +174,12 @@ pub enum AlbumOrder {
     Newest,
     ByName,
     ByArtist,
+    /// The one played last comes first. Only albums that were played.
+    PlayedLast,
+    /// The one played most comes first. Only albums that were played.
+    MostPlayed,
+    /// Any, other ones each time.
+    Random,
 }
 
 impl AlbumOrder {
@@ -183,6 +189,9 @@ impl AlbumOrder {
             AlbumOrder::Newest => "newest",
             AlbumOrder::ByName => "alphabeticalByName",
             AlbumOrder::ByArtist => "alphabeticalByArtist",
+            AlbumOrder::PlayedLast => "recent",
+            AlbumOrder::MostPlayed => "frequent",
+            AlbumOrder::Random => "random",
         }
     }
 }
@@ -422,6 +431,12 @@ impl Server {
         let answer = self.call_json("getAlbumList2", &[("type", order.word()), ("size", &count), ("offset", &from)])?;
         // Navidrome leaves the list out altogether when there is nothing in it.
         Ok(answer.get("albumList2").map(|albums| list(albums, "album").iter().filter_map(an_album).collect()).unwrap_or_default())
+    }
+
+    /// Songs from anywhere in the library, other ones each time: `count` of them, 500 at most.
+    pub fn random_songs(&self, count: usize) -> Result<Vec<Song>, SubsonicError> {
+        let answer = self.call_json("getRandomSongs", &[("size", &count.min(MAX_FOUND_AT_ONCE).to_string())])?;
+        Ok(answer.get("randomSongs").map(|songs| list(songs, "song").iter().filter_map(|song| a_song(song, None)).collect()).unwrap_or_default())
     }
 
     /// Searches the library for `words`: at most `artists` artists, `albums` albums and `songs` songs (500 of

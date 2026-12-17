@@ -9,7 +9,28 @@ module.exports = async ({ open, is, shot }) => {
   await page.close();
 
   page = await open(WIDE);
-  is("the albums are on show at the start", (await page.locator("#view .card").count()) === 60);
+  is("Explore is on show at the start, the daily mix first", (await page.locator("#view h2").first().innerText()).toUpperCase() === "DAILY MIX" && (await page.locator("#go-explore.is-on").isVisible()));
+  const box = async (at) => (await page.locator("#view .one-row").first().locator(".card").nth(at).boundingBox());
+  is("albums stand in one row, as many as fit", (await box(4)).y === (await box(0)).y && (await page.locator("#view .one-row").first().boundingBox()).height < 260);
+  await shot(page, "explore");
+  const queued = () => page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").pop());
+  await page.getByText("Play", { exact: true }).click();
+  is("Play plays the whole mix", (await queued())[1].songs.length === 30);
+  await page.getByText("See the songs").click();
+  await page.waitForTimeout(300);
+  is("the mix has a page of its own", (await page.locator("#view .track").count()) === 30);
+  await shot(page, "mix");
+  const firstSong = () => page.locator("#view .track .track-title").first().innerText();
+  const was = await firstSong();
+  await page.getByText("Another mix").click();
+  await page.waitForTimeout(300);
+  is("another mix is another mix", (await firstSong()) !== was);
+  await page.click("#back");
+  await page.waitForTimeout(300);
+  is("and Explore has the new one too", (await page.evaluate(() => here.marks[0])) === "m1");
+  await page.click("#go-albums");
+  await page.waitForTimeout(300);
+  is("the albums are on show", (await page.locator("#view .card").count()) === 60);
   is("no Keys box, name, address or sign-out", !/sign out|ts\.net|play or pause/i.test(await page.locator("body").innerText()));
   await shot(page, "albums");
   await page.locator("#library").evaluate((box) => (box.scrollTop = 700));
@@ -68,6 +89,8 @@ module.exports = async ({ open, is, shot }) => {
   await shot(page, "albums-facts");
   await page.reload();
   await page.waitForTimeout(500);
+  await page.click("#go-albums");
+  await page.waitForTimeout(300);
   is("what lists show is kept for the next time", await page.locator("#view .card .is-album-genres").first().isVisible());
   await page.click("#go-artists");
   await page.waitForTimeout(300);

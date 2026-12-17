@@ -294,6 +294,9 @@ const places = {
   // Both are in playlists.js.
   playlists: (place, have) => playlistsPlace(place, have),
   playlist: (place, have) => playlistPlace(place, have),
+  // And these in explore.js.
+  explore: (place, have) => explorePlace(place, have),
+  mix: (place, have) => mixPlace(place, have),
 
   async artists(place, have) {
     const got = await tauri.core.invoke("artists", { have: have ? have[0] : null });
@@ -753,11 +756,11 @@ async function refresh() {
   }
 }
 
-// Called once someone is signed in: starts at the albums added last.
+// Called once someone is signed in: starts at Explore.
 function openLibrary() {
   trail.length = 0;
   here = null;
-  go({ kind: "albums", order: "newest" });
+  go({ kind: "explore" });
 }
 
 // ---- Settings
@@ -797,14 +800,15 @@ function closeSettings() {
 function drawBack() {
   const settings = !byId("settings").hidden;
   byId("back").disabled = trail.length === 0 && !settings;
-  const part = here && !settings ? { album: "albums", artist: "artists", playlist: "playlists" }[here.kind] || here.kind : "";
-  for (const one of ["albums", "songs", "artists", "playlists"]) {
+  const part = here && !settings ? { album: "albums", artist: "artists", playlist: "playlists", mix: "explore" }[here.kind] || here.kind : "";
+  for (const one of ["explore", "albums", "songs", "artists", "playlists"]) {
     byId(`go-${one}`).classList.toggle("is-on", one === part);
   }
 }
 
 byId("go-settings").addEventListener("click", () => (byId("settings").hidden ? openSettings() : closeSettings()));
 byId("back").addEventListener("click", back);
+byId("go-explore").addEventListener("click", () => go({ kind: "explore" }));
 byId("go-playlists").addEventListener("click", () => go({ kind: "playlists" }));
 byId("go-artists").addEventListener("click", () => go({ kind: "artists" }));
 byId("go-songs").addEventListener("click", () => go({ kind: "songs", order: "title" }));

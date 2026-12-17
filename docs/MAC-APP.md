@@ -1062,3 +1062,19 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 **6. Close the app and run it again.** Are the folders as you left them?
 
 **7. Tell Claude** what happened, above all how the dragging feels.
+
+## Phase 3, Explore and the daily mix (Dec 16)
+
+**What is new:** the app opens on Explore, the compass sign. The daily mix is up front, with albums under it: picked for today, played last, added last, played most.
+
+**How the mix is made:** thirty songs. It starts with one of the ten songs you played last. After that, songs you know (played or loved) and songs you have hardly played take turns. Each is picked by how well it follows the ones before: tempo, genres and key, the same rule autoplay will use. At most two songs of one artist. It stays the same all day.
+
+**1. Run the app.** Does Explore come up by itself? How long does it take the first time of the day?
+
+**2. Press `[ PLAY ]` and listen to a few songs in a row.** Do they follow each other well?
+
+**3. `[ SEE THE SONGS ]`, then `[ ANOTHER MIX ]`.** Do other songs come?
+
+**4. Close the app and run it again.** The mix should be the same one.
+
+**5. Tell Claude** how the mix is. Too much you know, too little, too much of one kind? Each of those is one number to change.

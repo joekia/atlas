@@ -30,6 +30,7 @@ use std::sync::{Arc, Mutex};
 use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
 use audio_probe::atlas;
 use audio_probe::browse::{self, Json};
+use audio_probe::daily;
 use audio_probe::deck::{Deck, Follower};
 use audio_probe::folders;
 use audio_probe::listens::{self, Listens};
@@ -281,6 +282,15 @@ async fn songs(session: tauri::State<'_, Session>, order: String, from: usize, h
 #[tauri::command]
 async fn song_keys(session: tauri::State<'_, Session>) -> Result<Json, String> {
     ask(&session, |server| atlas::keys(server).map(|keys| keys.into_iter().map(|(id, key)| (id, Json::from(key))).collect())).await
+}
+
+/// The Explore page: the daily mix and rows of albums. `day` is today where the person is, like "2026-12-16".
+/// With `again`, another mix is made for today.
+#[tauri::command]
+async fn explore(app: tauri::AppHandle, session: tauri::State<'_, Session>, day: String, again: bool, have: Option<String>) -> Result<Json, String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u64);
+    ask(&session, move |server| browse::unless_had(daily::page(server, &folder.join("daily-mix.json"), &day, again, seed), have.as_deref())).await
 }
 
 /// Every playlist, and the folders they are in.
@@ -953,6 +963,7 @@ fn main() {
             albums_again,
             songs,
             song_keys,
+            explore,
             playlists,
             playlist,
             playlist_make,

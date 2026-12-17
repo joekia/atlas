@@ -83,7 +83,8 @@ In order.
    - **The window tidied, icons, Songs, and the Show menu: done Dec 16, not run on the Mac yet.** The steps are in `docs/MAC-APP.md`. The songs list comes from Navidrome's own API (`engine/src/subsonic/native.rs`), the keys from Atlas (`engine/src/atlas.rs`). The NAS can draw the pages since then: `tools/nas-show-pages.sh`.
    - **Playlists and their covers: done Dec 16, not run on the Mac yet** (`engine/src/playlists.rs`, `app/ui/playlists.js`).
    - **Playlist folders: done Dec 16, not run on the Mac yet.** Atlas 0.6.30 (`folders1`) keeps them (`GET`/`POST api/playlist-folders`), the rules are in `engine/src/folders.rs`.
-   - **Order from here, Joey's, Dec 16:** Explore with the daily mix first. Then autoplay (A).
+   - **Explore with the daily mix: done Dec 16, not run on the Mac yet** (`engine/src/daily.rs`, `app/ui/explore.js`). It is the first user of the smart rule.
+   - **Order up to here was Joey's, Dec 16:** Explore with the daily mix first. Then autoplay (A).
    - **Playlist covers, tried Dec 16 on a throwaway Navidrome 0.65.0:** it takes them through its own API: `POST /api/playlist/{id}/image`, a form with the picture as `image`; `DELETE` takes it off. The cover's id stays the same when the picture changes, so the app must forget the one it kept.
    - **Navidrome's own API does carry a key** (`tags.key` of a song), though Subsonic does not.
    - **Then:** artist photos (later), lyrics, mini player, animated covers, the background, queue sync. Then the design pass.

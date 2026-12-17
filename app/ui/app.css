@@ -142,6 +142,11 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .track .mini { opacity: 0; }
 .track:hover .mini, .track:focus-within .mini { opacity: 1; }
 
+/* Explore: the mix's covers, and albums in one row, as many as fit. */
+.mix-covers { display: grid; grid-template-columns: 1fr 1fr; width: 100%; aspect-ratio: 1; background: var(--surface-2); overflow: hidden; }
+.mix-covers > .cover:only-child { grid-column: 1 / -1; }
+.grid.one-row { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
+
 /* A folder of playlists: a frame with up to four covers of what is in it. */
 .folder-covers { box-sizing: border-box; display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: var(--space-2); width: 100%; aspect-ratio: 1; padding: var(--space-3); border: 1px solid var(--line-strong); }
 .card.is-over .folder-covers { border-color: var(--ink); background: var(--surface-2); }

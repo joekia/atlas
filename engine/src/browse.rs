@@ -96,7 +96,7 @@ fn an_artist(artist: &Artist) -> Json {
     json!({"id": artist.id, "name": artist.name, "albums": artist.album_count})
 }
 
-fn an_album(album: &Album) -> Json {
+pub(crate) fn an_album(album: &Album) -> Json {
     json!({
         "id": album.id,
         "name": album.name,

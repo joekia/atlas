@@ -21,6 +21,7 @@
   const asked = [];
   // The playlists, kept while the page is open.
   let turn = 0;
+  let mixes = 0;
   let folders = [];
   const held = {};
   let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
@@ -38,6 +39,11 @@
     search: ({ words }) => marked({ words, artists: [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: many(4, album), songs: many(8, song), more: { artists: false, albums: false, songs: false } }),
     songs: ({ from }) => marked({ songs: many(100, (n) => song(n + from)), next: from < 200 ? from + 100 : null, total: 4287 }),
     song_keys: () => Object.fromEntries(many(400, (n) => [`s-${n}`, ["F#m 11A", "C 8B", "Am 8A"][n % 3]])),
+    explore: ({ day, again, have }) => {
+      mixes += again ? 1 : 0;
+      const page = { day, mix: many(30, (n) => song(n * 3 + mixes)), albums: many(8, (n) => album(n + 40)), rows: [{ label: "Played last", albums: many(8, (n) => album(n + 3)) }, { label: "Added last", albums: many(8, album) }] };
+      return have === `m${mixes}` ? { same: true } : { mark: `m${mixes}`, page };
+    },
     playlists: () => {
       const within = (id, folder) => Boolean(id) && (id === folder || within((folders.find((one) => one.id === id) || {}).parent, folder));
       const rows = [];

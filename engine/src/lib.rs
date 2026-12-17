@@ -34,6 +34,9 @@ pub mod play;
 /// What the app asks of Atlas. Needs the Navidrome client's way of making calls.
 #[cfg(feature = "navidrome")]
 pub mod atlas;
+/// The Explore page: the daily mix and albums to pick from.
+#[cfg(feature = "navidrome")]
+pub mod daily;
 /// Folders for playlists, which Atlas keeps.
 #[cfg(feature = "navidrome")]
 pub mod folders;

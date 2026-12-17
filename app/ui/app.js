@@ -342,6 +342,8 @@ const SIGNS = {
   // A sleeve with its record looking out, a note, and a head and shoulders.
   albums: `<path d="M1.5 2.5h8v9h-8zM9.5 4a3.4 3.4 0 0 1 0 6" ${SIGN_LINE}/>`,
   songs: `<path d="M5 10.5V2.5h6v7M5 5h6" ${SIGN_LINE}/><path d="M2 9h3v3H2zM8 8h3v3H8z" fill="currentColor"/>`,
+  // A compass.
+  explore: `<path d="M7 1.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z" ${SIGN_LINE}/><path d="M9.8 4.2 8 8 4.2 9.8 6 6z" fill="currentColor"/>`,
   playlists: `<path d="M1.5 3h8M1.5 6.5h8M1.5 10h4M8 8.5v4l3.5-2z" ${SIGN_LINE}/>`,
   artists: `<path d="M7 1.8a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8zM2 12.5V11l2-2h6l2 2v1.5" ${SIGN_LINE}/>`,
   search: `<path d="M6 1.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4zM9.2 9.2 12.5 12.5" ${SIGN_LINE}/>`,
@@ -1367,6 +1369,7 @@ byId("next").addEventListener("click", pressNext);
 byId("previous").addEventListener("click", pressPrevious);
 // The keys have their signs from the start, before anything has been drawn.
 sign("back", "back", "Back");
+sign("go-explore", "explore", "Explore");
 sign("go-albums", "albums", "Albums");
 sign("go-songs", "songs", "Songs");
 sign("go-artists", "artists", "Artists");

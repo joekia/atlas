@@ -16,6 +16,8 @@ pub enum SongOrder {
     Newest,
     /// The ones played most come first.
     MostPlayed,
+    /// The one played last comes first.
+    PlayedLast,
 }
 
 impl SongOrder {
@@ -26,6 +28,7 @@ impl SongOrder {
             SongOrder::ByArtist => ("artist", "ASC"),
             SongOrder::Newest => ("recently_added", "DESC"),
             SongOrder::MostPlayed => ("play_count", "DESC"),
+            SongOrder::PlayedLast => ("play_date", "DESC"),
         }
     }
 }
@@ -43,10 +46,19 @@ pub struct Songs {
 impl Server {
     /// Some of the library's songs: `count` of them, leaving out the first `from`.
     pub fn songs(&self, order: SongOrder, count: usize, from: usize) -> Result<Songs, SubsonicError> {
-        let (sort, way) = order.words();
+        self.some_songs(order.words(), count, from, None)
+    }
+
+    /// Songs with the user's star: `count` at most.
+    pub fn loved_songs(&self, count: usize) -> Result<Vec<Song>, SubsonicError> {
+        Ok(self.some_songs(("title", "ASC"), count, 0, Some(("starred", "true")))?.songs)
+    }
+
+    fn some_songs(&self, (sort, way): (&str, &str), count: usize, from: usize, only: Option<(&str, &str)>) -> Result<Songs, SubsonicError> {
         let (start, end) = (from.to_string(), (from + count).to_string());
         // Navidrome remembers songs whose files are gone. They can't be played, so they are not asked for.
-        let query = [("_sort", sort), ("_order", way), ("_start", start.as_str()), ("_end", end.as_str()), ("missing", "false")];
+        let mut query = vec![("_sort", sort), ("_order", way), ("_start", start.as_str()), ("_end", end.as_str()), ("missing", "false")];
+        query.extend(only);
         let mut response = self.native("GET", "/api/song", &query, None)?;
         let total = header(&response, "x-total-count").and_then(|value| value.parse().ok());
         let answer = native_json(&mut response)?;
