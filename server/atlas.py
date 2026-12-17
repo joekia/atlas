@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from html import unescape as html_unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.28"
+VERSION = "0.6.29"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -67,6 +67,8 @@ PHOTO_FILE = os.path.join(HOME, "photos.json")
 SETTINGS_FILE = os.path.join(HOME, "settings.json")
 LISTENS_FILE = os.path.join(HOME, "listens.json")
 MATCH_FILE = os.path.join(HOME, "match.json")
+SONGKEYS_FILE = os.path.join(HOME, "songkeys.json")   # each song's musical key (0.6.29; songkeys_merge). "key" here
+                                                      # is the key a song is in, never an API key
 WANTS_FILE = os.path.join(HOME, "wants.json")
 LB_API = "https://api.listenbrainz.org/1/"
 STATUS_FILE = os.path.join(HOME, "status.json")
@@ -363,7 +365,7 @@ def abs_path(p):
 
 
 def read_navidrome():
-    out = {"media": {}, "plays": {}, "ok": False}
+    out = {"media": {}, "plays": {}, "keys": {}, "ok": False}
     if not os.path.exists(ND_DB):
         log("navidrome db not found at", ND_DB)
         return out
@@ -380,6 +382,14 @@ def read_navidrome():
                     out["plays"][r[0]] = (num(r[1], int), text(r[2])[:10])
             except sqlite3.Error as e:
                 log("navidrome plays not read:", e)
+            try:        # the key tag as Navidrome read it: it knows KEY as well as INITIALKEY, beets only the second
+                if "tags" in cols:
+                    for r in con.execute("select id, tags from media_file where tags like '%\"key\"%'" + where.replace(" where", " and")):
+                        k = nd_tag_value(r[1], "key")
+                        if k:
+                            out["keys"][r[0]] = k
+            except sqlite3.Error as e:
+                log("navidrome key tags not read:", e)
             con.close()
             out["ok"] = True
             return out
@@ -387,6 +397,16 @@ def read_navidrome():
             log("navidrome read failed, retrying:", e)
             time.sleep(3)
     return out
+
+
+def nd_tag_value(tags, name):
+    """The first value of one tag in Navidrome's media_file.tags ({"key": [{"id": ..., "value": "Em"}]}), or ""."""
+    try:
+        v = json.loads(text(tags)).get(name)
+        v = v[0] if isinstance(v, list) and v else None
+        return text(v.get("value") if isinstance(v, dict) else v).strip()[:16]
+    except (ValueError, AttributeError, TypeError):
+        return ""
 
 
 def parse_pairs(s):
@@ -460,6 +480,182 @@ def audiomuse_clustering():
         v = {"running": None, "why": "%s: %s" % (type(e).__name__, (str(e).strip().splitlines() or [""])[0][:200])}
     _amc.update(t=time.time(), v=v)
     return v
+
+
+# ---------------------------------------------------------------- song keys
+#
+# The key each song is in (0.6.29, songkey1; Joey, Dec 16: "What would be best for longevity and redundancy, do").
+# AudioMuse works one out for every song it analyses. Atlas keeps its own copy in songkeys.json, so the keys outlive
+# AudioMuse, and serves it (GET api/songkeys). Doctor's nightly fill-in reads that file and writes the key into each
+# song file's own key tag where there is none (doctor/atlas_beets.py, fill_keys), so they outlive Atlas too.
+# A worked-out key is a guess: on this library it was the tagged key for about half of the songs that had one.
+# That is why a row says where its key came from, and why a song's own tag is never written over.
+
+SONGKEY_ROOTS = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+SONGKEY_FLATS = {"Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"}
+
+
+def songkey_tag(key, scale):
+    """A key and a scale as AudioMuse names them ("F#", "minor") in the short form key tags carry: "F#m". Sharps
+    only, "m" for minor, nothing for major: one of 24 names, or None. The short form is made here because beets
+    reads a long name wrongly ("A# minor" is stored as "Am"), and it is the form the library's own key tags have."""
+    k, s = text(key).strip(), text(scale).strip().lower()
+    k = k[:1].upper() + k[1:].lower()
+    k = SONGKEY_FLATS.get(k, k)
+    if k not in SONGKEY_ROOTS or s not in ("major", "minor"):
+        return None
+    return k + ("m" if s == "minor" else "")
+
+
+def read_audiomuse_songkeys():
+    """{Navidrome song id: (key, scale)} from AudioMuse's score table, or None when AudioMuse couldn't be asked
+    (which is not the same as its having nothing). A query of its own, apart from read_audiomuse: a change to these
+    columns in a later AudioMuse must not take the moods and the sound map with it, and this needs no numpy."""
+    try:
+        import psycopg
+    except ImportError as e:
+        log("song keys: AudioMuse skipped, missing package:", e)
+        return None
+    try:
+        pw = open(PG_PASS_FILE).read().strip()
+    except OSError:
+        log("song keys: AudioMuse skipped, no password file at", PG_PASS_FILE)
+        return None
+    try:
+        with psycopg.connect(host=PG_HOST, dbname=PG_DB, user=PG_USER, password=pw, connect_timeout=10) as con:
+            rows = con.execute('select m.provider_track_id, s."key", s.scale '
+                               "from track_server_map m join score s on s.item_id = m.item_id").fetchall()
+    except Exception as e:
+        log("song keys: AudioMuse not reachable:", (str(e).strip().splitlines() or [type(e).__name__])[0][:200])
+        return None
+    return {text(pid): (text(k), text(sc)) for pid, k, sc in rows if pid}
+
+
+def own_key_source(item):
+    """"audiomuse" when the key in a song's own tag is the one Doctor's fill-in wrote there, "" otherwise. beets keeps
+    the mark when the key is corrected by hand, so the mark alone doesn't say it: the key must still be that one."""
+    wrote = text(item.get("atlas_key_written"))
+    return "audiomuse" if text(item.get("atlas_key_source")) == "audiomuse" and wrote and wrote == text(item.get("initial_key")) else ""
+
+
+def load_songkeys():
+    """The rows of songkeys.json, {} when there is no file yet. Raises OSError when the file is there and can't be
+    read: the caller must then leave it alone, never start again from nothing."""
+    try:
+        with open(SONGKEYS_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        songs = d.get("songs")
+        if not isinstance(songs, dict) or any(not isinstance(r, dict) for r in songs.values()):
+            raise ValueError("no songs")
+        return songs
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, AttributeError) as e:
+        raise OSError("songkeys.json is unreadable (%s); leaving it alone" % e)
+
+
+def songkeys_merge(last, am, tracks, now):
+    """The rows of songkeys.json after this build: {song: row}, for every song that has a key from anywhere.
+
+    last: the rows kept so far. am: what AudioMuse says now, {Navidrome id: (key, scale)}, or None when it couldn't be
+    asked. tracks: the build's songs, each with "path", "nd", "mbtrk", and "own"/"own_src" (the key its own tag has,
+    and "audiomuse" when Doctor wrote that tag from here).
+
+    A row: path (under the music folder), nd (Navidrome's id), mbt (MusicBrainz's id of the track on its release);
+    key, scale, tag, src, at: the worked-out key as AudioMuse gave it, its short form, where from ("audiomuse") and
+    when Atlas first took this value; own, own_src: what the song's own tag says and who wrote it ("audiomuse" or
+    "file").
+
+    What AudioMuse says now goes first. A song it says nothing of keeps the key it had: AudioMuse being down, a
+    table it rebuilt, or a song it lost track of must never take a key away. A kept key belongs to a file, not to a
+    song number: beets hands a removed song's number to the next one imported, so a kept row is found again by its
+    path, or by its release track id when the file was moved. Songs that left the library drop out."""
+    by_path, by_mbt, seen = {}, {}, Counter(text(r.get("mbt")) for r in last.values())
+    for r in last.values():
+        if text(r.get("tag")):
+            by_path[text(r.get("path"))] = r
+            if text(r.get("mbt")) and seen[text(r.get("mbt"))] == 1:
+                by_mbt[text(r.get("mbt"))] = r
+    now_mbt = Counter(t.get("mbtrk") or "" for t in tracks.values())
+    out = {}
+    for key in sorted(tracks, key=lambda k: (len(k), k)):
+        t = tracks[key]
+        path, nd, mbt = rel_path(t.get("path")), text(t.get("nd")), text(t.get("mbtrk"))
+        old = by_path.get(path) or (by_mbt.get(mbt) if mbt and now_mbt[mbt] == 1 else None)
+        said = (am or {}).get(nd) if nd else None
+        tag = songkey_tag(*said) if said else None
+        row = {"path": path, "nd": nd, "mbt": mbt, "key": "", "scale": "", "tag": "", "src": "", "at": 0}
+        if tag:
+            same = old and text(old.get("tag")) == tag and text(old.get("src")) == "audiomuse"
+            row.update(key=tag.rstrip("m"), scale="minor" if tag.endswith("m") else "major", tag=tag, src="audiomuse",
+                       at=num(old.get("at"), int) if same and num(old.get("at"), int) else int(now))
+        elif old:
+            row.update(key=text(old.get("key")), scale=text(old.get("scale")), tag=text(old.get("tag")),
+                       src=text(old.get("src")), at=num(old.get("at"), int))
+        own = text(t.get("own")).strip()[:16]
+        row["own"] = own
+        row["own_src"] = ("audiomuse" if text(t.get("own_src")) == "audiomuse" else "file") if own else ""
+        if row["tag"] or own:
+            out[key] = row
+    return out
+
+
+def songkeys_build(tracks, now=None):
+    """A build's part for the song keys: the kept rows, what AudioMuse says now, the new rows written when they
+    differ. Never empties the file by accident: an unreadable file is left alone, and so is everything when the build
+    has no songs at all. Returns the rows, or None when nothing could be done."""
+    now = now or time.time()
+    if not tracks:
+        log("song keys: no songs in this build, leaving songkeys.json alone")
+        return None
+    try:
+        last = load_songkeys()
+    except OSError as e:
+        log("song keys:", e)
+        return None
+    am = read_audiomuse_songkeys()
+    songs = songkeys_merge(last, am, tracks, now)
+    n = sum(1 for r in songs.values() if r["tag"])
+    log("song keys:", n, "worked out,", sum(1 for r in songs.values() if r["own"]), "in the songs' own tags,",
+        "AudioMuse answered" if am is not None else "AudioMuse did not answer")
+    if songs != last or not os.path.exists(SONGKEYS_FILE):      # the file's date says when a key last changed
+        write_json_atomic(HOME, os.path.basename(SONGKEYS_FILE), {"v": 1, "at": int(now), "songs": songs})
+    return songs
+
+
+_songkeys = {"mt": None, "out": {}}
+
+
+def api_songkeys(by_nd=False, accept_gzip=False, inm=None):
+    """GET /api/songkeys: songkeys.json as it is, each row with "use" added (the key to go by: the song's own tag
+    when it has one, else the worked-out one). ?by=nd gives the rows under Navidrome's song ids, for players that
+    know a song by that (the desktop app); each row then says its song as "t". Before the first build:
+    {"songs": {}, "none": true}. Returns (code, body, headers)."""
+    try:
+        mt = os.path.getmtime(SONGKEYS_FILE)
+    except OSError:
+        mt = 0
+    if _songkeys["mt"] != mt:
+        d = load_json(SONGKEYS_FILE, None) if mt else None
+        ok = isinstance(d, dict) and isinstance(d.get("songs"), dict)
+        songs = {k: dict(r, use=text(r.get("own")) or text(r.get("tag")))
+                 for k, r in (d["songs"] if ok else {}).items() if isinstance(r, dict)}
+        head = {"v": 1, "at": num(d.get("at"), int) if ok else 0}
+        if not ok:
+            head["none"] = True
+        out = {}
+        for name, rows in (("t", songs), ("nd", {r["nd"]: dict(r, t=k) for k, r in songs.items() if r.get("nd")})):
+            raw = json.dumps(dict(head, by=name, songs=rows), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            out[name] = (raw, gzip.compress(raw, 6))
+        _songkeys.update(mt=mt, out=out)
+    name = "nd" if by_nd else "t"
+    etag = '"songkeys-%s-%d%s"' % (name, int(mt * 1000), "-gz" if accept_gzip else "")
+    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
+    if inm == etag:
+        return 304, b"", extra
+    if accept_gzip:
+        extra["Content-Encoding"] = "gzip"
+    return 200, _songkeys["out"][name][1 if accept_gzip else 0], extra
 
 
 MB_URL = ("https://musicbrainz.org/ws/2/release/%s?inc=recordings+artist-rels+work-rels+"
@@ -3694,6 +3890,7 @@ def _build():
             "genres": genres, "fmt": fmt, "mbrec": text(it.get("mb_trackid")).lower(),
             "mbtrk": text(it.get("mb_releasetrackid")).lower(), "path": text(it.get("path")),
             "credits": [], "plays": 0, "moods": [], "en": text(it.get("subtitle")) or "",
+            "own": text(it.get("initial_key")), "own_src": own_key_source(it),   # songkeys_merge
             "names": {r: multi(it.get(f)) for r, f in (("Composer", "composers"), ("Lyricist", "lyricists"),
                                                          ("Arranger", "arrangers"), ("Remixer", "remixers"))},
         }
@@ -3718,6 +3915,8 @@ def _build():
         nd_to_track[ndid] = key
         t["nd"] = ndid
         t["plays"] = nd["plays"].get(ndid, (0, ""))[0]
+        if not t["own"] and nd["keys"].get(ndid):       # a key tag only Navidrome reads (KEY)
+            t["own"], t["own_src"] = nd["keys"][ndid], ""
         if t["album"] and nd_album and not albums[t["album"]]["nd"]:
             albums[t["album"]]["nd"] = nd_album
     log("navidrome matched", len(nd_to_track), "of", len(nd["media"]))
@@ -3860,6 +4059,13 @@ def _build():
         ndpl_write()          # imported playlists: songs that arrived since go to Doctor for Navidrome
     except Exception as e:
         log("navidrome playlists: couldn't update the hand-over:", e)
+    try:
+        if nd["ok"] and nd_to_track:
+            songkeys_build(tracks)      # each song's key, kept for good and handed to Doctor for the songs' own tags
+        else:                           # without Navidrome's ids there is nothing to ask AudioMuse about
+            log("song keys: Navidrome wasn't read, leaving songkeys.json alone")
+    except Exception:
+        log("song keys step failed\n" + traceback.format_exc())
     rows = lib_rows(albums, tracks, artists, people, wish, points, len(vec_ids))
     rows["prints"] = prints
     write_json_atomic(HOME, os.path.basename(LIB_FILE), rows)
@@ -4049,6 +4255,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200 if one else 404, json.dumps(one or {"error": "That playlist isn't there."}, ensure_ascii=False))
             if path == "/api/audiomuse/clustering":
                 return self.send(200, json.dumps(audiomuse_clustering()))
+            if path == "/api/songkeys":
+                code, body, extra = api_songkeys((q.get("by") or [""])[0] == "nd", "gzip" in (self.headers.get("Accept-Encoding") or ""),
+                                                 self.headers.get("If-None-Match"))
+                if code == 304:
+                    return self.not_modified(extra)
+                return self.send(code, body, cache="no-cache", extra=extra)
             if path == "/api/lyrics" or path.startswith("/api/lyrics/"):
                 code, body = (api_lyrics_have() if path == "/api/lyrics" else api_lyrics_search(q) if path == "/api/lyrics/search"
                               else api_lyrics_one(path[len("/api/lyrics/"):]))

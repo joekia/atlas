@@ -17,9 +17,17 @@ or a MusicBrainz hiccup can never take Doctor down:
       library, keeping the files.
   atlas_beets.py check
       Which beets, which plugins loaded (and which configured ones didn't), where the library is.
-  atlas_beets.py backfill [--no-bpm] [--no-lyrics] [--gap 3]
-      Fills in BPM (autobpm) and lyrics (lyrics plugin) for tracks that don't have them yet; a track where nothing
-      is found is tried again after 30 days. Doctor runs it once after install and then nightly.
+  atlas_beets.py backfill [--no-key] [--key-limit N] [--no-bpm] [--no-lyrics] [--gap 3]
+      Fills in the musical key (from Atlas's songkeys.json, which has AudioMuse's), BPM (autobpm) and lyrics (lyrics
+      plugin) for tracks that don't have them yet; a track where no BPM or lyrics are found is tried again after 30
+      days. The key goes into the file's own key tag and no other tag changes; a file that has a key under any name
+      is left alone. The key step waits until it is switched on (songkeys-on), except when --key-limit is given: that
+      is a trial by hand, and stops once N songs got their key. Doctor runs the fill-in nightly.
+  atlas_beets.py songkeys-on
+      Switches the nightly key step on (the file keys-on in Doctor's data folder).
+  atlas_beets.py songkeys-undo [--dry]
+      Takes the keys the fill-in wrote back out, and switches the key step off so they stay out: only songs whose
+      file and beets both still have the key that was written. --dry counts and changes nothing.
   atlas_beets.py readd PATH [PATH ...]
       Adds files that are back in the library folder (a restore from the trash) to the beets library as one album,
       from the tags already in them.
@@ -44,6 +52,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import time
 import traceback
@@ -108,9 +117,13 @@ def same_release(a, b):
 PLUGINS = {}
 
 
-def setup():
+def setup(wait=None):
+    """beets, its plugins and the library. wait: seconds to wait for a library another program is writing to (beets'
+    own setting is 5)."""
     from beets import config, plugins, ui
     config.resolve()
+    if wait:
+        config["timeout"] = max(float(wait), config["timeout"].as_number())
     plugins.load_plugins()
     want = list(plugins.get_plugin_names())
     have = sorted({getattr(p, "name", p.__class__.__name__.lower()) for p in plugins.find_plugins()})
@@ -143,9 +156,304 @@ def _alive(pid):
         return False
 
 
+# ---------------------------------------------------------------- the musical key (songkey1)
+#
+# Joey, Dec 16: "What would be best for longevity and redundancy, do." Every song gets the key it is in written
+# into its own key tag, so the key is still there when AudioMuse and Atlas are not. Atlas hands the keys over in
+# atlas/songkeys.json (server/atlas.py, songkeys_merge): rows under "t<beets item id>", each with the song's path and
+# the key's short name ("Em", "F#"). The rules, each of them learnt from this library:
+#   - One tag only. The file is opened with MediaFile, the key is set and it is saved, so every other tag stays as
+#     it was. A whole-item write (item.write, try_write) would push every beets field into the file and take out
+#     tags beets holds no value for.
+#   - Never beside or over another key. A file with a key under any name (INITIALKEY, KEY, TKEY, the M4A atom) is
+#     left alone, and so is a song beets has a key for. KEY is one beets can't see, and Navidrome reads both.
+#   - The short name only. beets reads "A# minor" as "Am"; "A#m" goes through as it is. It is checked after setting.
+#   - The file first, then beets, with the file's new time. A key in beets alone would be wiped by the weekly
+#     `beet update`, which copies the file's tags over beets'.
+#   - The row must be this file's: beets hands a removed song's number to the next import, so the row's path has to
+#     be the item's path.
+#   - Nothing is written that isn't noted first. A line goes into the list before the file is saved, so a run that is
+#     cut off can't leave a worked-out key that looks like the file's own.
+#   - A library another program holds for a minute ends the run (sqlite3.OperationalError goes all the way out).
+#     Trying the same store again in the same process does not work: beets has by then forgotten what had changed, or
+#     still holds its own lock. The next night reads the list and tells beets.
+# What was written is marked twice: on the item in beets (atlas_key_source = audiomuse, and atlas_key_written, the key
+# itself, so a key corrected by hand later is known for one), and in DATA/backfill-keys.jsonl, two lines per file: path
+# and key before the save, then again with the file's size and time before ("old") and after ("new"). An empty key
+# means it was taken out. Doctor reads that list to carry "It's fine" marks over to the file's new time
+# (doctor_inbox.carried_fine).
+
+KEY_TAGS = frozenset(r + m for r in ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B") for m in ("", "m"))
+KEY_NAMES = ("key", "initialkey", "initial key", "initial_key", "tkey")
+KEY_SOURCE = "atlas_key_source"
+KEY_WRITTEN = "atlas_key_written"
+KEY_WAIT = 60                    # seconds to wait for a library that is being written to
+
+
+def songkeys_file():
+    return os.environ.get("DOCTOR_SONGKEYS") or os.path.join(os.environ.get("BEETSDIR", "/config/beets"), "atlas", "songkeys.json")
+
+
+def keys_journal():
+    return os.path.join(DATA, "backfill-keys.jsonl")
+
+
+def keys_switch():
+    return os.path.join(DATA, "keys-on")
+
+
+def read_songkeys(path):
+    """Atlas's rows, {song: row}. {} when the file is missing, unreadable or of a kind this helper doesn't know:
+    then there is nothing to do tonight, and that is never an error."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+        songs = d.get("songs") if d.get("v") == 1 else None
+        return songs if isinstance(songs, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def key_tag_names(names):
+    """Which of a file's tag names hold a musical key, whatever the format calls it: Vorbis KEY and INITIALKEY, ID3's
+    TKEY and TXXX:INITIALKEY, the M4A atom ----:com.apple.iTunes:initialkey."""
+    return [n for n in names if str(n).rsplit(":", 1)[-1].strip().lower() in KEY_NAMES]
+
+
+def file_key(f):
+    """The key a file's own tags carry, under any name, or "". f is an open MediaFile. beets knows one name per
+    format; players and Navidrome read more, so the raw tags are looked at too."""
+    try:
+        if f.initial_key:
+            return str(f.initial_key)
+    except Exception:
+        pass
+    tags = getattr(f.mgfile, "tags", None)
+    try:
+        names = key_tag_names(list(tags.keys())) if tags is not None else []
+    except Exception:
+        return ""
+    for n in names:
+        try:
+            v = tags[n]
+            v = getattr(v, "text", v)                 # an ID3 frame
+            vals = [str(text(bytes(x) if isinstance(x, bytes) else x)).strip() for x in (v if isinstance(v, (list, tuple)) else [v])]
+        except Exception:
+            vals = ["?"]
+        for x in vals:                                # every value: the first can be empty and the second not
+            if x:
+                return x
+    return ""
+
+
+def file_stat(path):
+    st = os.stat(path)
+    return [st.st_size, int(st.st_mtime)]
+
+
+def written_keys():
+    """{path under the library: key} of every file the fill-in has written a key into, from its list; "" for a file
+    the key was taken out of again."""
+    out = {}
+    try:
+        with open(keys_journal(), encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    e = json.loads(line)
+                    out[e["path"]] = e["tag"]
+                except (ValueError, KeyError, TypeError):
+                    pass
+    except OSError:
+        pass
+    return out
+
+
+def note_key(relp, tag, old=None, new=None):
+    """One line in the list of written files. Raises when it can't be written: then the file must not be either."""
+    e = {"path": relp, "tag": tag, "at": int(time.time())}
+    if new:
+        e.update(old=old, new=new)
+    with open(keys_journal(), "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(e) + "\n")
+
+
+def open_tags(path, v23):
+    """A file's tags, to be saved as the kind they are: an MP3 with ID3v2.3 tags stays that."""
+    from mediafile import MediaFile
+    f = MediaFile(path, id3v23=v23)
+    if f.type == "mp3" and tuple(getattr(f.mgfile.tags, "version", (2, 4, 0)))[:2] == (2, 3):
+        f.id3v23 = True
+    return f
+
+
+def fill_key(lib, iid, rows, libdir, ours):
+    """One song's key into its file and into beets. Returns "written", or why not. A library that can't be written to
+    raises sqlite3.OperationalError."""
+    from beets import config
+    v23 = config["id3v23"].get(bool)
+    it = lib.get_item(iid)
+    if it is None:
+        return "gone"
+    if it.initial_key:
+        return "has a key"
+    row = rows.get("t%d" % iid) or {}
+    tag = row.get("tag")
+    if tag not in KEY_TAGS:
+        return "no key known"
+    path = os.fsdecode(it.path)
+    relp = os.path.relpath(path, libdir)              # as Doctor names a file (library_doctor.rel)
+    if unicodedata.normalize("NFC", relp) != row.get("path"):
+        return "another file"                         # the number was handed on, or the file moved: Atlas's next build
+    try:
+        before = file_stat(path)
+        f = open_tags(it.path, v23)
+        behind = it.current_mtime() > (it.mtime or 0)     # beets hasn't read this file since it last changed
+    except Exception as ex:
+        print("key: can't read", path, ex)
+        return "unreadable"
+    have = file_key(f)
+    it.initial_key = tag
+    if it.initial_key != tag:
+        return "spelling"
+    if have:
+        if ours.get(relp) != have or have != tag or not f.initial_key:
+            return "file has a key"
+        # Ours: written in an earlier run that was cut off before beets was told. Tell it now.
+    else:
+        try:
+            note_key(relp, tag)                       # before the file, never after it
+        except OSError as ex:
+            print("key: can't write the list of written files, so not the file either:", ex)
+            return "unwritten"
+        try:
+            f.initial_key = tag
+            f.save()
+            if open_tags(it.path, v23).initial_key != tag:
+                raise ValueError("the key doesn't read back")
+        except Exception as ex:
+            print("key: couldn't write", path, ex)
+            try:
+                note_key(relp, "")
+            except OSError:
+                pass
+            return "unwritten"
+        try:
+            note_key(relp, tag, before, file_stat(path))
+        except OSError as ex:
+            print("key: written, but its time isn't in the list:", path, ex)
+    it[KEY_SOURCE], it[KEY_WRITTEN] = "audiomuse", tag
+    if not behind:
+        it.mtime = it.current_mtime()                 # beets is level with the file again; else the weekly update reads it
+    it.store()
+    return "written"
+
+
+def fill_keys(lib, st, save, write, limit=0):
+    """The fill-in's key step: every song beets has no key for and Atlas has one for."""
+    k = {"todo": 0, "done": 0, "written": 0, "left": {}}
+    st["key"] = k
+    if not write:
+        k["off"] = "beets is set not to write tags"
+        return
+    if limit <= 0 and not os.path.exists(keys_switch()):
+        k["off"] = "not switched on yet (atlas_beets.py songkeys-on)"
+        return
+    rows = read_songkeys(songkeys_file())
+    k["known"] = len(rows)
+    libdir = os.path.realpath(os.fsdecode(lib.directory))
+    todo = [it.id for it in lib.items()
+            if not it.initial_key and (rows.get("t%d" % it.id) or {}).get("tag") in KEY_TAGS]
+    k["todo"] = len(todo)
+    st.update(step="key")
+    save()
+    ours = written_keys() if todo else {}
+    for n, iid in enumerate(todo, 1):
+        try:
+            how = fill_key(lib, iid, rows, libdir, ours)
+        except sqlite3.OperationalError:
+            raise
+        except Exception as ex:
+            print("key failed on item", iid, ex)
+            how = "failed"
+        if how == "written":
+            k["written"] += 1
+        else:
+            k["left"][how] = k["left"].get(how, 0) + 1
+        k["done"] = n
+        if n % 25 == 0 or n == len(todo):
+            save()
+        if 0 < limit <= k["written"]:
+            break
+
+
+def cmd_songkeys_on(a):
+    os.makedirs(DATA, exist_ok=True)
+    with open(keys_switch(), "a"):
+        pass
+    done({"ok": True, "on": True})
+
+
+def cmd_songkeys_undo(a):
+    """Take the written keys back out of every song whose file and beets still have the key that was written."""
+    config, lib = setup(wait=KEY_WAIT)
+    from beets import ui
+    v23 = config["id3v23"].get(bool)
+    libdir = os.path.realpath(os.fsdecode(lib.directory))
+    out = {"ok": True, "dry": bool(a.dry), "marked": 0, "removed": 0, "left": {}}
+
+    def left(why):
+        out["left"][why] = out["left"].get(why, 0) + 1
+
+    if not a.dry:
+        if not ui.should_write():
+            fail("beets is set not to write tags.")
+        if os.path.exists(keys_switch()):             # first, or tonight's fill-in puts them all back
+            os.remove(keys_switch())
+    ours = written_keys()
+    for it0 in list(lib.items()):
+        if it0.get(KEY_SOURCE) != "audiomuse":
+            continue
+        out["marked"] += 1
+        it = lib.get_item(it0.id)
+        if it is None:
+            left("gone")
+            continue
+        wrote = it.get(KEY_WRITTEN)
+        relp = os.path.relpath(os.fsdecode(it.path), libdir)
+        try:
+            f = open_tags(it.path, v23)
+            out_already = not f.initial_key and ours.get(relp) == ""      # an undo that was cut off: only beets is left
+            if not wrote or it.initial_key != wrote or (f.initial_key != wrote and not out_already):
+                left("changed since")
+                continue
+            if a.dry:
+                out["removed"] += 1
+                continue
+            behind = it.current_mtime() > (it.mtime or 0)
+            if not out_already:
+                before = file_stat(it.path)
+                note_key(relp, "")
+                del f.initial_key
+                f.save()
+                note_key(relp, "", before, file_stat(it.path))
+        except Exception as ex:
+            print("key: couldn't take it out of", os.fsdecode(it.path), ex)
+            left("unwritten")
+            continue
+        it.initial_key = None
+        del it[KEY_SOURCE]
+        del it[KEY_WRITTEN]
+        if not behind:
+            it.mtime = it.current_mtime()
+        it.store()
+        out["removed"] += 1
+    done(out)
+
+
 def cmd_backfill(a):
-    """Fill in what imports missed: BPM (autobpm) for tracks without one, then lyrics for tracks without them. A track
-    where nothing was found is tried again after RETRY_DAYS. One run at a time; progress in DATA/backfill.json."""
+    """Fill in what imports missed: the musical key from Atlas's list (fill_keys), BPM (autobpm) for tracks without
+    one, then lyrics for tracks without them. A track where no BPM or lyrics were found is tried again after
+    RETRY_DAYS. One run at a time; progress in DATA/backfill.json."""
     os.makedirs(DATA, exist_ok=True)
     lock, status = os.path.join(DATA, "backfill.lock"), os.path.join(DATA, "backfill.json")
     for _ in range(2):
@@ -164,7 +472,7 @@ def cmd_backfill(a):
             os.remove(lock)
     else:
         fail("Couldn't take the backfill lock.")
-    st = {"started": time.time(), "finished": None, "step": "starting", "bpm": None, "lyrics": None, "error": None}
+    st = {"started": time.time(), "finished": None, "step": "starting", "key": None, "bpm": None, "lyrics": None, "error": None}
 
     def save():
         tmp = status + ".tmp"
@@ -174,7 +482,7 @@ def cmd_backfill(a):
 
     save()
     try:
-        config, lib = setup()
+        config, lib = setup(wait=KEY_WAIT)
         from beets import plugins, ui
         by = {getattr(p, "name", ""): p for p in plugins.find_plugins()}
         write = ui.should_write()
@@ -186,6 +494,15 @@ def cmd_backfill(a):
             except (TypeError, ValueError):
                 return True
 
+        if not a.no_key:          # first, and on its own: it needs no plugin and no network, and must not wait
+            try:                  # behind the others or stop them
+                fill_keys(lib, st, save, write, a.key_limit)
+            except sqlite3.OperationalError:
+                raise             # the library is held: nothing more can be stored in this run
+            except Exception as ex:
+                traceback.print_exc()
+                st["key"] = dict(st.get("key") or {}, error=str(ex) or ex.__class__.__name__)
+            save()
         if "autobpm" in by and not a.no_bpm:
             items = [i for i in lib.items("bpm:0") if due(i, "atlas_bpm_tried")]
             st.update(step="bpm", bpm={"todo": len(items), "done": 0, "found": 0})
@@ -918,14 +1235,18 @@ def main():
     r2.add_argument("--mbid")
     r2.add_argument("--english", required=True)
     sub.add_parser("check")
+    sub.add_parser("songkeys-on")
+    sub.add_parser("songkeys-undo").add_argument("--dry", action="store_true")
     b = sub.add_parser("backfill")
+    b.add_argument("--no-key", action="store_true")
+    b.add_argument("--key-limit", type=int, default=0, help="a trial by hand: stop once this many songs got a key")
     b.add_argument("--no-bpm", action="store_true")
     b.add_argument("--no-lyrics", action="store_true")
     b.add_argument("--gap", type=float, default=3.0, help="seconds per track for lyrics (LRCLIB asks for about 45 requests a minute)")
     a = p.parse_args()
     try:
         {"lookup": cmd_lookup, "import": cmd_import, "unimport": cmd_unimport, "readd": cmd_readd, "check": cmd_check,
-         "backfill": cmd_backfill, "rename": cmd_rename, "english": cmd_english,
+         "backfill": cmd_backfill, "songkeys-on": cmd_songkeys_on, "songkeys-undo": cmd_songkeys_undo, "rename": cmd_rename, "english": cmd_english,
          "english-find": cmd_english_find, "artist": cmd_artist}[a.cmd](a)
     except SystemExit:
         raise

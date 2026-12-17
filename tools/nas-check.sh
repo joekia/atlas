@@ -50,7 +50,7 @@ print("  python %d.%d: every .py compiles" % sys.version_info[:2] if not bad els
 sys.exit(1 if bad else 0)' || bad=1
 fi
 if [ -n "$PY" ]; then
-  for t in test_playlists.py test_serve.py test_soulseek.py test_spotify_playlists.py test_releases.py; do
+  for t in test_playlists.py test_serve.py test_songkeys.py test_soulseek.py test_spotify_playlists.py test_releases.py; do
     out=$(sudo -n docker run --rm --network none -v "$R:/src:ro" "$PY" python3 /src/tests/$t 2>&1) \
       && echo "  python 3.12: tests/$t ($(echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/$t"; bad=1; }
   done
@@ -89,6 +89,9 @@ else
   echo "  beets in Doctor's image: Spotify album links in the Inbox (lookup, import, merge)"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
     -v "$R/tests/beets/inbox_spotify.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
+  echo "  beets in Doctor's image: the musical key into song files (one tag, never over a key that is there), and the undo"
+  sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
+    -v "$R/tests/beets/songkeys.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
   echo "  beets in Doctor's image: fixcover and fixanimcover ask which album and which edition, in a real terminal"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R:/src:ro" "$DOC" /src/tests/beets/fixcover.sh || bad=1
 fi

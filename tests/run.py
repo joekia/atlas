@@ -14,7 +14,8 @@
    and mass wishlist (tests/test_playlists.py), Spotify playlists read from a link and imported
    (tests/test_spotify_playlists.py, tests/test_doctor_playlists.py; tests/navidrome/playlists.sh runs Doctor's part
    against a real Navidrome from tools/nas-check.sh), new releases by your artists from a fake MusicBrainz
-   (tests/test_releases.py), how Atlas serves the app (tests/test_serve.py), and the readable
+   (tests/test_releases.py), how Atlas serves the app (tests/test_serve.py), each song's musical key
+   (tests/test_songkeys.py; tests/beets/songkeys.sh writes real files from tools/nas-check.sh), and the readable
    names Doctor gives AudioMuse's mood playlists (tests/test_moodlists.py), English names reaching Doctor
    (tests/test_english_api.py), releases refusing Impeccable's live mode (tests/test_release_guard.py), the
    home page and the two greys every page wears (tests/test_lab.py), live lyrics: where the song is and
@@ -116,6 +117,7 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Doctor keeps imported playlists filled in Navidrome (fake Navidrome)", "test_doctor_playlists.py"),
                     ("New releases: the daily MusicBrainz pass over your artists (fake MusicBrainz)", "test_releases.py"),
                     ("How Atlas serves the app: listens apart, 304s, gzip, the 404 page", "test_serve.py"),
+                    ("Each song's musical key: Atlas's copy, the fill-in's rules, \"It's fine\" carried over", "test_songkeys.py"),
                     ("Readable names for AudioMuse's mood playlists", "test_moodlists.py"),
                     ("English names reach Doctor from the app", "test_english_api.py"),
                     ("Releases refuse to ship Impeccable's live mode", "test_release_guard.py"),

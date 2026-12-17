@@ -44,9 +44,13 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   `atlas/nd-playlists.json` (the playlists Doctor keeps in Navidrome; Doctor's record of them is
   `library-doctor/nd-playlists.json`).
   `atlas/releases.json` (new releases by the library's artists from the daily MusicBrainz pass, releases1).
+  `atlas/songkeys.json` (each song's musical key: AudioMuse's, kept by Atlas for good, and what the song's own tag
+  says; songkey1. Not a secret: "key" there is the key a song is in).
   Secrets, never print them: `atlas/deepcrate.json`, `atlas/pg.txt`, `atlas/slskd.json` (Atlas's slskd key, slskdkey1).
 - `library-doctor/`: Doctor's state (health, backlog, intake, ignore, lookups, history), `pylib-3.12/` (librosa,
-  resampy, beautifulsoup4 for autobpm and lyrics), `backfill.json`.
+  resampy, beautifulsoup4 for autobpm and lyrics), `backfill.json`, `backfill-keys.jsonl` (every song file the
+  fill-in wrote a key into: the key, and the file's size and time before and after; songkey1), `keys-on` (the key
+  step's switch: no file, no keys written).
 - `plugins/genrecap.py`, `plugins/engtitles.py` (English names), `config.yaml` (beets), `genres.txt`.
 - `backups/<release>/`: what each release replaced. `repo-backups/<release>.bundle`: a copy of this repo per release.
 
@@ -64,8 +68,16 @@ deepcrate (wishlist from Atlas, ListenBrainz picks) → slskd downloads → slsk
 damaged → quarantine) → `/music/review` → Atlas Inbox (beets lookup in Doctor; Joey imports, always as a move,
 lyrics and BPM written at import) → library → Navidrome scan. Atlas builds again two minutes after beets' library
 last changed (at most every ten minutes; `rebuild_watcher` in `server/atlas.py`), so imports show in the Library a few
-minutes later. That includes Doctor's nightly BPM and lyrics fill-in (05:15 EST), which runs just after the 10:10 UTC
-nightly build.
+minutes later. That includes Doctor's nightly key, BPM and lyrics fill-in (05:15 EST), which runs just after the
+10:10 UTC nightly build.
+
+A new song gets its musical key the same way round (songkey1): Navidrome scans it, AudioMuse analyses it and works
+out a key, Atlas's next build takes that into `atlas/songkeys.json`, and the next 05:15 fill-in writes it into the
+file's key tag (INITIALKEY in FLAC and Opus, TKEY in MP3, the iTunes atom in M4A) and into beets, marked
+`atlas_key_source = audiomuse`. So a key arrives a night or two after the import, never at it. A file that has a key
+under any name is left alone. `atlas_beets.py songkeys-undo` takes the written keys back out and
+switches the step off (`songkeys-on` switches it on). To remove songkey1 altogether: the undo first, then the
+release's rollback, because the older helper has no undo.
 
 The wishlist follows each item the whole way (`dc_sync` in `server/atlas.py`, every 2 to 10 minutes): deepcrate's task
 while it searches and downloads, then Doctor's records: `intake.json` (checked, held), `/music/review` (in the Inbox),

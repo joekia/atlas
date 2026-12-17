@@ -34,7 +34,7 @@ import threading
 import time
 import traceback
 
-INBOX_VERSION = "2.10.0"
+INBOX_VERSION = "2.11.0"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -486,9 +486,47 @@ def backfill_status():
     return st
 
 
+def carried_fine(lines, ignore):
+    """The "It's fine" marks to add after the fill-in wrote keys into song files (2.11.0, songkey1). A mark on a file
+    that plays short or wrong is tied to the file's size and time (fine_key), so that a changed file is looked at
+    again. A key written into its tags changes the time and nothing you can hear, so the mark goes with the file.
+    lines: the helper's list, one JSON object per file it wrote ({"path", "old": [size, time], "new": [size, time]}).
+    Returns the new marks, without those already there."""
+    new = set()
+    for line in lines:
+        try:
+            e = json.loads(line)
+            old, to = "playok:%s:%d:%d" % (e["path"], e["old"][0], e["old"][1]), "playok:%s:%d:%d" % (e["path"], e["new"][0], e["new"][1])
+        except (ValueError, KeyError, TypeError, IndexError):
+            continue
+        if old in ignore or old in new:          # "or in new": a file written twice (a key taken out and put back)
+            new.add(to)
+    return new - set(ignore)
+
+
+def after_backfill():
+    """What Doctor does once the fill-in's process has ended: carry "It's fine" marks over to files that got a key,
+    and have Navidrome read the library, because its own watching can miss files in a run of thousands."""
+    try:
+        with open(os.path.join(D().DATA_DIR, "backfill-keys.jsonl"), encoding="utf-8") as fh:
+            lines = fh.readlines()
+    except OSError:
+        lines = []
+    if lines:
+        with D()._action_lock:
+            ignore = D().load_ignore()
+            new = carried_fine(lines, ignore)
+            if new:
+                D().save_ignore(ignore | new)
+                print(f"inbox: {len(new)} \"It's fine\" mark(s) carried over to files that got a key", flush=True)
+    st = read_json(os.path.join(D().DATA_DIR, "backfill.json"), None) or {}
+    if ((st.get("key") or {}).get("written") or 0) > 0:
+        D().nd_rescan_async()
+
+
 def run_backfill(why):
-    """BPM and lyrics for tracks that don't have them (the helper's backfill). Runs as its own process; output in
-    backfill.log next to backfill.json."""
+    """The key, BPM and lyrics for tracks that don't have them (the helper's backfill). Runs as its own process;
+    output in backfill.log next to backfill.json."""
     p = _st.get("backfill")
     if p and p.poll() is None:
         return
@@ -509,6 +547,10 @@ def run_backfill(why):
     _st["backfill"] = p
     p.wait()
     log.close()
+    try:
+        after_backfill()
+    except Exception:
+        traceback.print_exc()
 
 
 def seconds_until(hhmm):
@@ -986,7 +1028,7 @@ def start():
     for fn in (lookup_worker, job_worker, purge_worker, backfill_worker, plugins_worker):
         threading.Thread(target=fn, daemon=True).start()
     print(f"Inbox {INBOX_VERSION}: {REVIEW} · trash {INBOX_TRASH} + library trash · kept {TRASH_DAYS:g} days · "
-          f"helper {'found' if os.path.exists(HELPER) else 'MISSING'} ({HELPER}) · BPM and lyrics fill-in nightly at {BACKFILL_AT}", flush=True)
+          f"helper {'found' if os.path.exists(HELPER) else 'MISSING'} ({HELPER}) · key, BPM and lyrics fill-in nightly at {BACKFILL_AT}", flush=True)
 
 
 # ---------------------------------------------------------------- actions (POST /api/action)

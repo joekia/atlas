@@ -116,6 +116,28 @@ the normal way from then on.
   merge has no Undo in the history. Tested with real beets in `tests/beets/inbox_merge.sh`.
 - Apple Music's web token is found by scraping music.apple.com. Its form changes: in late Nov 2026 the JWT header
   started `eyJ0` instead of `eyJh`. If animated covers stop, run the script by hand and read its first line.
+- Every song gets its musical key (songkey1, Joey's "What would be best for longevity and redundancy, do", Dec 16).
+  "key" in these names is the key a song is in, never an API key; `atlas/songkeys.json` is not a secret. AudioMuse
+  works a key out for every song (`score.key`, `score.scale`). Atlas keeps its own copy for good (`songkeys_merge` in
+  `server/atlas.py`, written by each build, served by `GET api/songkeys`, `?by=nd` for Navidrome ids) and Doctor's
+  nightly fill-in writes it into each song file's own key tag and into beets (`fill_key` in `doctor/atlas_beets.py`),
+  so the key outlives AudioMuse and Atlas both. The rules, each learnt on this library:
+  a worked-out key is a guess (it was the tagged key for about half of the 135 songs that had one), so it is marked
+  wherever it goes (`src` in Atlas's rows, `atlas_key_source` and `atlas_key_written` in beets, lines in
+  `library-doctor/backfill-keys.jsonl`, the first one before the file is saved) and a key that is in a file under any name (INITIALKEY, KEY, TKEY, the M4A
+  atom) is never written over or beside: beets can't see a Vorbis KEY tag, Navidrome reads both. Only the short name
+  goes to beets ("A#m"): it stores "A# minor" as "Am". One tag is written, with MediaFile, never `item.write` or
+  `try_write`, which push every beets field into the file and take out tags beets has no value for. The file first,
+  then beets: the weekly `beet update -M` (TrueNAS cron, Sundays 04:17) copies files' tags over beets', so a key in
+  beets alone is wiped. `lib.items("initial_key::^$")` finds nothing (missing keys are NULL). Never empty Atlas's file
+  because AudioMuse was silent or the file unreadable; a kept key belongs to a path, not to a beets number. Navidrome
+  0.65 reads the tag (smart playlists, its own API) but no Subsonic answer carries a key, so players ask Atlas.
+  A written file gets a new time: Doctor plays it through again the next night, and `carried_fine` in
+  `doctor/doctor_inbox.py` moves an "It's fine" mark to the new time. The step runs only while
+  `library-doctor/keys-on` is there (`atlas_beets.py songkeys-on`). `atlas_beets.py songkeys-undo` takes the written
+  keys out again and removes the switch; keys corrected by hand stay. Undo first, then roll back: the old helper has
+  no undo. Run the helper as Doctor's own user, never `docker exec -u 0` (a root-owned list stops the writing). Never
+  retry a failed `item.store()` in the same process: beets has forgotten what had changed, or hangs on its own lock. `tests/test_songkeys.py`, `tests/beets/songkeys.sh`. docs/history/songkey1-NOTES.md.
 - AudioMuse's clustering deletes every Navidrome playlist ending in `_automatic` and makes a new set. Doctor 2.14
   renames each set to readable names (`moodlists.json` in Doctor's data folder keeps the AudioMuse names). Doctor 2.15
   gives them their AudioMuse names back while a run is going (Atlas's `GET /api/audiomuse/clustering` reads
