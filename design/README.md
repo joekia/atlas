@@ -38,6 +38,10 @@ Thin, square-ended line icons at 1.5px, in `ink`. Decorative graphics come from 
 
 Short and plain. Labels are nouns in caps (`QUEUE`, `PLAYING NEXT`); messages are full sentences in sentence case ("Scarlett not found. Playing through the Mac's speakers.").
 
+## Themes of the moodboard
+
+`themes/` holds the moodboard cut into eleven numbered themes, each picture with a code (`3a`). Joey names a theme or a picture when a part of the app is to be redesigned. See `themes/README.md`.
+
 ## Components
 
 - **PlayerBar**: the floating player.
