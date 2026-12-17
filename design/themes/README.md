@@ -15,3 +15,19 @@ Cut from `../moodboard.jpg` (and the yellow screenshot, 3c) on Dec 16, 2026, so 
 | [9 Terrain](09-terrain.png) | Stacked layers, scans and smoke | Backgrounds, playlist covers, genre pages | 9a Layers, 9b Scan field, 9c Scan ring, 9d Smoke, 9e Scanned flower |
 | [10 Orbits and dials](10-orbits-and-dials.png) | Circles with small labels around them | Explore, listening history, the volume dial | 10a Dial, 10b Orbit, 10c Arc, 10d Earth's edge |
 | [11 Control room](11-control-room.png) | Maps and dashboards, dense with data | Stats, the bit-perfect readout, Settings | 11a Field map, 11b Globe board, 11c Blue board, 11d Small chart |
+
+## From Atlas
+
+Pictures of Atlas web as it looked on Dec 16, 2026 (0.6.30), so its look can be named the same way: "theme A3", or one picture, "A3a". They show Joey's real library and listens. Where a theme fits is again Claude's suggestion.
+
+| Theme | What it is | Could fit | Goes with | Pictures |
+|---|---|---|---|---|
+| [A1 Star map](a1-star-map.png) | Every song is a dot, coloured by its genre, on black | Explore, picking songs that sound alike, the daily mix | 7 Point clouds | A1a Constellation, A1b Explore map |
+| [A2 Orbits](a2-orbits.png) | The same dots on rings, one ring for each decade | Albums by year, artist pages, empty pages | 6 Globes, 10 Orbits and dials | A2a Decade rings, A2b Rings and a song |
+| [A3 Terminal readout](a3-terminal-readout.png) | Small mono facts, a running log, brackets, corner ticks | Now playing details, the bit-perfect readout, What happened | 2 Mission plates, 3 Ruled frames | A3a Song tag, A3b Map readout, A3c Running log, A3d Song facts, A3e Chapter meter |
+| [A4 Big type](a4-big-type.png) | Agency capitals, huge counts, one line of facts under them | Album, artist and playlist headers, stats | 2 Mission plates, 5 Posters | A4a 4,348 songs, A4b Albums need a fix, A4c Artist header, A4d Album header |
+| [A5 Cover and track list](a5-cover-and-track-list.png) | The art is the only colour, with a ruled list beside it | Album pages, the queue, now playing | 1 Art as light, 3 Ruled frames | A5a Cover and list, A5b Play bars, A5c Cover grid |
+| [A6 Paper](a6-paper.png) | The same shapes in black on warm white, for sorting and reading | Settings, stats, a light mode | 5 Posters | A6a Library, A6b Album, A6c A day |
+| [A7 Listening data](a7-listening-data.png) | Days as squares, hours as bars, genres as colour | Stats, listening history, what is in a playlist | 8 Signal, 11 Control room | A7a Year in dots, A7b Taste by month, A7c Hours and genres |
+| [A8 People and links](a8-people-and-links.png) | Faces joined by lines, opening out from one person | Artist info, credits, similar artists | 7 Point clouds (the network) | A8a Tree, A8b Everyone |
+| [A9 Menu and buttons](a9-menu-and-buttons.png) | Square tiles, outlined keys in mono capitals, a hairline with a cross | The side list, search, filters, every button | 3 Ruled frames, 4 Soft controls | A9a Search and filters, A9b Buttons, A9c Switches, A9d Top line, A9e Menu tiles |

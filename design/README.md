@@ -40,7 +40,7 @@ Short and plain. Labels are nouns in caps (`QUEUE`, `PLAYING NEXT`); messages ar
 
 ## Themes of the moodboard
 
-`themes/` holds the moodboard cut into eleven numbered themes, each picture with a code (`3a`). Joey names a theme or a picture when a part of the app is to be redesigned. See `themes/README.md`.
+`themes/` holds the moodboard cut into eleven numbered themes, each picture with a code (`3a`). Joey names a theme or a picture when a part of the app is to be redesigned. Atlas web's own look is there too, as themes A1 to A9, from pictures of its pages. See `themes/README.md`.
 
 ## Components
 
