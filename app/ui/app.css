@@ -142,6 +142,18 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .track .mini { opacity: 0; }
 .track:hover .mini, .track:focus-within .mini { opacity: 1; }
 
+/* A folder of playlists: a frame with up to four covers of what is in it. */
+.folder-covers { box-sizing: border-box; display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: var(--space-2); width: 100%; aspect-ratio: 1; padding: var(--space-3); border: 1px solid var(--line-strong); }
+.card.is-over .folder-covers { border-color: var(--ink); background: var(--surface-2); }
+.link.is-over { color: var(--ink); border-color: var(--ink); }
+.card.is-held { opacity: .4; }
+.is-dragging, .is-dragging * { cursor: grabbing !important; }
+.depth-1 { padding-left: 24px !important; }
+.depth-2 { padding-left: 40px !important; }
+.depth-3 { padding-left: 56px !important; }
+.depth-4 { padding-left: 72px !important; }
+.depth-5, .depth-6, .depth-7 { padding-left: 88px !important; }
+
 /* In a playlist, a row's number is the handle it is moved by. The line shows where it would go in. */
 .grip { font-size: 12px; background: none; border: 0; padding: var(--space-1) 0; margin: 0; cursor: grab; touch-action: none; }
 .track:hover .grip { color: var(--ink); }

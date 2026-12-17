@@ -1044,3 +1044,21 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 **8. Tell Claude** what happened at each step, above all 5 and 6: the NAS can't try the Mac's own file window.
 
 **Good to know:** a playlist Atlas imported from Spotify stays in step with Doctor until you change it. After that Doctor only adds new songs to it and leaves your order alone.
+
+## Phase 3, folders for playlists (Dec 16)
+
+**What is new:** folders on the Playlists page. Navidrome has none, so Atlas keeps them: Atlas 0.6.30, on the NAS since Dec 16. Your phone shows the same playlists, without the folders.
+
+**1. Press the Playlists sign, then `[ NEW FOLDER ]`.** Give it a name. Make a second one.
+
+**2. Drag a playlist by its cover onto a folder.** The folder's frame lights up when it will go in. Let go: is it inside?
+
+**3. Drag one folder onto the other.** Open it, and drag something onto `Playlists` at the top of the page: it goes back out.
+
+**4. Open a playlist and press `[ MOVE TO FOLDER ]`.** The same without dragging.
+
+**5. Delete a folder.** What was in it should move up one, and no playlist should be gone.
+
+**6. Close the app and run it again.** Are the folders as you left them?
+
+**7. Tell Claude** what happened, above all how the dragging feels.

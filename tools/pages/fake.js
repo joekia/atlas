@@ -21,6 +21,8 @@
   const asked = [];
   // The playlists, kept while the page is open.
   let turn = 0;
+  let folders = [];
+  const held = {};
   let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
   const told = (list) => ({ id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${turn}`, fixed: list.fixed });
   const inList = (id) => lists.find((list) => list.id === id);
@@ -36,7 +38,29 @@
     search: ({ words }) => marked({ words, artists: [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: many(4, album), songs: many(8, song), more: { artists: false, albums: false, songs: false } }),
     songs: ({ from }) => marked({ songs: many(100, (n) => song(n + from)), next: from < 200 ? from + 100 : null, total: 4287 }),
     song_keys: () => Object.fromEntries(many(400, (n) => [`s-${n}`, ["F#m 11A", "C 8B", "Am 8A"][n % 3]])),
-    playlists: () => ({ mark: JSON.stringify(lists.map(told)), page: lists.map(told) }),
+    playlists: () => {
+      const within = (id, folder) => Boolean(id) && (id === folder || within((folders.find((one) => one.id === id) || {}).parent, folder));
+      const rows = [];
+      const walk = (parent, depth) => folders.filter((one) => one.parent === parent).forEach((one) => {
+        const holds = lists.filter((list) => within(held[list.id], one.id)).map((list) => list.id);
+        rows.push({ ...one, depth, holds: holds.slice(0, 4), counted: `${holds.length} playlists` });
+        walk(one.id, depth + 1);
+      });
+      walk(null, 0);
+      const page = { lists: lists.map((list) => ({ ...told(list), folder: held[list.id] || null })), folders: window.FAKE_NO_ATLAS ? [] : rows, why: window.FAKE_NO_ATLAS ? "The folders are not here. Atlas can't be reached: it took too long to answer." : null };
+      return { mark: JSON.stringify(page), page };
+    },
+    playlist_put: ({ id, folder }) => ((held[id] = folder), null),
+    folder_make: ({ name, parent }) => (folders.push({ id: `f-${folders.length}`, name, parent }), { id: `f-${folders.length - 1}` }),
+    folder_rename: ({ id, name }) => ((folders.find((one) => one.id === id).name = name), null),
+    folder_move: ({ id, parent }) => ((folders.find((one) => one.id === id).parent = parent), null),
+    folder_delete: ({ id }) => {
+      const gone = folders.find((one) => one.id === id);
+      folders = folders.filter((one) => one !== gone);
+      folders.filter((one) => one.parent === id).forEach((one) => (one.parent = gone.parent));
+      Object.keys(held).filter((list) => held[list] === id).forEach((list) => (held[list] = gone.parent));
+      return null;
+    },
     playlist: ({ id }) => ({ mark: JSON.stringify(inList(id)) + turn, page: { ...told(inList(id)), tracks: inList(id).tracks.map((one) => ({ ...one })) } }),
     playlist_make: ({ name, songs }) => {
       lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });

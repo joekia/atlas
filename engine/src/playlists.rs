@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use serde_json::json;
 
 use crate::browse::{Json, a_song, counted, in_words};
+use crate::folders;
 use crate::subsonic::{Playlist, Server};
 
 /// The most letters a name may have.
@@ -37,6 +38,27 @@ pub fn all(server: &Server) -> Result<Json, String> {
     Ok(server.playlists().map_err(in_words)?.iter().map(a_playlist).collect())
 }
 
+/// Every playlist and the folders they are in: `{lists, folders, why}`. `lists` is as `all` gives it, each
+/// with `folder`, the id of the folder it is in, or null. `folders` is as `Folders::told` gives it. When Atlas
+/// can't be asked for the folders, every playlist stands at the top and `why` says so.
+pub fn shelf(server: &Server) -> Result<Json, String> {
+    let lists = server.playlists().map_err(in_words)?;
+    let (folders, why) = match folders::read(server) {
+        Ok(folders) => (folders, None),
+        Err(why) => (folders::Folders::default(), Some(format!("The folders are not here. {why}"))),
+    };
+    let ids: Vec<&str> = lists.iter().map(|list| list.id.as_str()).collect();
+    let told: Vec<Json> = lists
+        .iter()
+        .map(|list| {
+            let mut told = a_playlist(list);
+            told["folder"] = json!(folders.held.get(&list.id).filter(|folder| folders.folders.iter().any(|one| one.id == **folder)));
+            told
+        })
+        .collect();
+    Ok(json!({"lists": told, "folders": folders.told(&ids), "why": why}))
+}
+
 /// One playlist: its fields, and `tracks`: each song as on an album's page, with `at`, its place from 1.
 pub fn one(server: &Server, id: &str) -> Result<Json, String> {
     let lists = server.playlists().map_err(in_words)?;
@@ -55,7 +77,7 @@ pub fn one(server: &Server, id: &str) -> Result<Json, String> {
 }
 
 /// A name as it is kept: no space at either end, one space between words.
-fn named(name: &str) -> Result<String, String> {
+pub(crate) fn named(name: &str) -> Result<String, String> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() {
         return Err("Give it a name first.".to_string());
@@ -82,6 +104,8 @@ pub fn rename(server: &Server, id: &str, name: &str) -> Result<Json, String> {
 
 pub fn delete(server: &Server, id: &str) -> Result<Json, String> {
     server.delete_playlist(id).map_err(in_words)?;
+    // Its place in a folder goes with it. When Atlas can't be told, what is left there shows nowhere.
+    let _ = folders::put(server, id, None);
     Ok(Json::Null)
 }
 

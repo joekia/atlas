@@ -163,6 +163,74 @@ module.exports = async ({ open, is, shot }) => {
   is("or into a new one", (await lastAsked("playlist_make")).songs.length === 10);
   await page.close();
 
+  // Folders.
+  page = await open(WIDE);
+  const card = (words) => page.locator("#view .card").filter({ hasText: words });
+  const drag = async (what, onto, picture) => {
+    const [a, b] = [await what.boundingBox(), await onto.boundingBox()];
+    await page.mouse.move(a.x + 40, a.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 6 });
+    if (picture) {
+      await shot(page, picture);
+    }
+    await page.mouse.up();
+    await now();
+  };
+  await page.click("#go-playlists");
+  await now();
+  const makeFolder = async (name) => {
+    await page.locator("#view").getByText("New folder").click();
+    await page.keyboard.type(name);
+    await page.keyboard.press("Enter");
+    await now();
+  };
+  await makeFolder("Moods");
+  await makeFolder("Years");
+  is("folders are made and come first", (await page.locator("#view .card").first().innerText()).startsWith("Moods"));
+  await drag(card("Late night"), card("Moods"), "folder-drag");
+  is("a playlist dragged onto a folder goes into it", (await card("Late night").count()) === 0 && (await card("1 playlists").count()) === 1);
+  is("and nothing was opened by it", (await page.locator("#where").innerText()).startsWith("PLAYLISTS"));
+  await drag(card("Sunday"), card("Moods"));
+  await drag(card("Years"), card("Moods"));
+  is("a folder goes into a folder", (await card("Years").count()) === 0);
+  await drag(card("Focus"), page.locator("#queue"));
+  is("dropped beside every folder, it stays", (await card("Focus").count()) === 1);
+  await shot(page, "folders");
+  await card("Moods").click();
+  await now();
+  is("a folder opens with what is in it", (await page.locator("#view .card").count()) === 3 && (await card("Late night").count()) === 1);
+  await shot(page, "folder");
+  await card("Years").click();
+  await now();
+  is("an empty folder says what to do", /Drag a playlist/.test(await page.locator("#library-said").innerText()));
+  await page.locator("#view .way").getByText("Moods").click();
+  await now();
+  await drag(card("Late night"), page.locator("#view .way").getByText("Playlists"));
+  is("dropped on the way up, it goes there", (await card("Late night").count()) === 0);
+  await page.locator("#view").getByText("Move", { exact: true }).click();
+  is("a folder is not offered itself or what is in it", (await page.locator("#ask .name").allInnerTexts()).join() === "Not in a folder");
+  await page.keyboard.press("Escape");
+  await page.locator("#view").getByText("Delete folder").click();
+  await page.getByText("Delete it").click();
+  await now();
+  is("deleting a folder keeps what was in it", (await card("Sunday").count()) === 1 && (await card("Years").count()) === 1);
+  await card("Sunday").click();
+  await now();
+  await page.locator("#view").getByText("Move to folder").click();
+  await now();
+  await page.locator("#ask").getByText("Years").click();
+  await now();
+  is("a playlist is moved from its own page", /Sunday is in Years now/.test(await page.locator("#library-said").innerText()));
+  await page.click("#back");
+  await now();
+  is("and Back shows it gone from the top", (await card("Sunday").count()) === 0);
+  await page.evaluate(() => (window.FAKE_NO_ATLAS = true));
+  await page.click("#go-playlists");
+  await now();
+  is("without Atlas every playlist shows, and why", (await page.getByText("The folders are not here").count()) === 1 && (await page.locator("#view").getByText("New folder").count()) === 0);
+  await page.close();
+
   page = await open({ width: 800, height: 700 });
   await page.click("#go-settings");
   is("a narrow window shows the settings too", await shown(page, "settings"));

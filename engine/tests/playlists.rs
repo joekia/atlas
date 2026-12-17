@@ -87,7 +87,8 @@ fn a_playlist_is_made_renamed_and_deleted() {
     playlists::rename(&server, "pl-1", "Öl & Rauch").unwrap();
     playlists::delete(&server, "pl-1").unwrap();
     let calls = navidrome.calls();
-    let (rename, delete) = (&calls[calls.len() - 2], &calls[calls.len() - 1]);
+    let call = |path: &str| calls.iter().find(|call| call.path == path).unwrap();
+    let (rename, delete) = (call("/rest/updatePlaylist"), call("/rest/deletePlaylist"));
     assert_eq!((rename.param("playlistId"), rename.param("name")), (Some("pl-1"), Some("Öl & Rauch")));
     assert_eq!((delete.path.as_str(), delete.param("id")), ("/rest/deletePlaylist", Some("pl-1")));
     // Names that are none.

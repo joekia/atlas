@@ -110,13 +110,17 @@ async function changeList(command, about) {
   }
 }
 
-async function newPlaylist() {
+// Makes a playlist, in this folder or at the top, and goes to it.
+async function newPlaylist(folder) {
   const name = await askName("New playlist", "", "Make it");
   if (name === null) {
     return;
   }
   const made = await changeList("playlist_make", { name, songs: [] });
   if (made) {
+    if (folder) {
+      await changeList("playlist_put", { id: made.id, folder });
+    }
     here.stale = true;
     go({ kind: "playlist", id: made.id });
   }
@@ -126,7 +130,7 @@ async function newPlaylist() {
 async function addToPlaylist(songs) {
   let lists;
   try {
-    lists = (await tauri.core.invoke("playlists", { have: null })).page.filter((list) => !list.fixed);
+    lists = (await tauri.core.invoke("playlists", { have: null })).page.lists.filter((list) => !list.fixed);
   } catch (why) {
     said("library-said", String(why), true);
     return;
@@ -322,6 +326,9 @@ function makeGrip(row, list, songs, at) {
 }
 
 // ---- The pages
+//
+// Folders are kept by Atlas, not by Navidrome. The Rust side puts the two together. When Atlas can't be asked,
+// every playlist is at the top and the page says why.
 
 function listFacts(list) {
   return [list.counted, list.seconds ? longClock(list.seconds) : ""].filter(Boolean).join("  //  ");
@@ -339,18 +346,204 @@ function listCard(list) {
   return card;
 }
 
+// A folder: up to four covers of what is in it, its name, and how many playlists it holds.
+function folderCard(folder, lists) {
+  const card = press("card folder", () => go({ kind: "playlists", id: folder.id }));
+  card.dataset.folder = folder.id;
+  const inside = el("span", "folder-covers");
+  for (const id of folder.holds) {
+    const list = lists.find((one) => one.id === id);
+    if (list) {
+      inside.append(coverImage(list.cover, list.turn));
+    }
+  }
+  card.append(inside, el("span", "card-title", folder.name), el("span", "small", folder.counted));
+  return card;
+}
+
+// Asks for a folder out of all of them: hands back {id}, with no id for the top. `without` is a folder that
+// is left out with all that is in it.
+function askFolder(title, folders, without) {
+  const part = el("div", "ask-part");
+  const rows = el("div", "ask-list");
+  const row = (words, depth, id) => {
+    const one = press(`name depth-${depth}`, () => answerWith({ id }));
+    one.append(el("span", "name-text", words));
+    rows.append(one);
+  };
+  row("Not in a folder", 0, null);
+  let under = null;
+  for (const folder of folders) {
+    // The rows come with each folder's own folders right after it.
+    if (under !== null && folder.depth > under) {
+      continue;
+    }
+    under = folder.id === without ? folder.depth : null;
+    if (under === null) {
+      row(folder.name, folder.depth, folder.id);
+    }
+  }
+  const keys = el("div", "line");
+  keys.append(boxKey("Cancel", () => answerWith(null)));
+  part.append(el("p", "ma-label", title), rows, keys);
+  return askWith([part]);
+}
+
+// A playlist or a folder is dragged by its card onto a folder. Until it has moved a little way it is a press.
+// The browser's own dragging is not used: Windows' web view does not hand it on inside the app's window.
+function makeDraggable(card, drop) {
+  card.addEventListener("dragstart", (event) => event.preventDefault());
+  card.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) {
+      return;
+    }
+    const from = { x: event.clientX, y: event.clientY };
+    let held = false;
+    let over = null;
+    const move = (pointer) => {
+      if (!held && Math.hypot(pointer.clientX - from.x, pointer.clientY - from.y) < 8) {
+        return;
+      }
+      held = true;
+      card.classList.add("is-held");
+      document.body.classList.add("is-dragging");
+      const found = document.elementFromPoint(pointer.clientX, pointer.clientY);
+      const target = found ? found.closest("[data-folder]") : null;
+      if (over && over !== target) {
+        over.classList.remove("is-over");
+      }
+      over = target && target !== card ? target : null;
+      if (over) {
+        over.classList.add("is-over");
+      }
+    };
+    const end = (pointer) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      card.classList.remove("is-held");
+      document.body.classList.remove("is-dragging");
+      if (over) {
+        over.classList.remove("is-over");
+      }
+      if (held) {
+        // The press that ends a drag opens nothing.
+        const still = (click) => {
+          click.preventDefault();
+          click.stopPropagation();
+        };
+        window.addEventListener("click", still, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", still, { capture: true }), 0);
+      }
+      if (over && pointer.type === "pointerup") {
+        drop(over.dataset.folder || null);
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  });
+}
+
+// Makes a change and, when it was made, asks for what is on show again.
+async function changeAndShow(command, about) {
+  const done = await changeList(command, about);
+  if (done !== undefined) {
+    refresh();
+  }
+  return done;
+}
+
+function keyLine(all) {
+  const line = el("div", "line");
+  for (const [label, onPress] of all) {
+    const key = press("ma-btn", onPress);
+    key.textContent = label;
+    line.append(key);
+  }
+  return line;
+}
+
+// The playlists, or what is in one folder of them (`place.id`).
 async function playlistsPlace(place, have) {
   const got = await tauri.core.invoke("playlists", { have: have ? have[0] : null });
   if (got.same) {
     return null;
   }
-  const keys = el("div", "line");
-  const make = press("ma-btn", newPlaylist);
-  make.textContent = "New playlist";
-  keys.append(make);
+  const { lists, folders, why } = got.page;
+  const inside = place.id || null;
+  const folder = folders.find((one) => one.id === inside);
+  if (inside && !folder) {
+    throw why || "That folder isn't there any more.";
+  }
+  const nodes = [];
+  if (folder) {
+    // The way here: each folder above this one, to go to or to drop on.
+    const way = [];
+    for (let at = folder; at; at = folders.find((one) => one.id === at.parent)) {
+      way.unshift(at);
+    }
+    const line = el("div", "line way");
+    const step = (words, id) => {
+      const one = press("link", () => go({ kind: "playlists", id: id || undefined }));
+      one.textContent = words;
+      one.dataset.folder = id || "";
+      return one;
+    };
+    line.append(step("Playlists", null));
+    for (const above of way.slice(0, -1)) {
+      line.append(el("span", "small", "/"), step(above.name, above.id));
+    }
+    nodes.push(line, el("h2", "display-m", folder.name));
+  }
+  const keys = [["New playlist", () => newPlaylist(inside)]];
+  if (!why) {
+    keys.push(["New folder", async () => {
+      const name = await askName("New folder", "", "Make it");
+      if (name !== null) {
+        changeAndShow("folder_make", { name, parent: inside });
+      }
+    }]);
+  }
+  if (folder) {
+    keys.push(
+      ["Rename", async () => {
+        const name = await askName("Rename the folder", folder.name, "Rename");
+        if (name !== null) {
+          changeAndShow("folder_rename", { id: folder.id, name });
+        }
+      }],
+      ["Move", async () => {
+        const to = await askFolder(`Move ${folder.name} to`, folders, folder.id);
+        if (to) {
+          changeAndShow("folder_move", { id: folder.id, parent: to.id });
+        }
+      }],
+      ["Delete folder", async () => {
+        if ((await askSure(`Delete the folder ${folder.name}? The playlists in it stay. They move up one.`, "Delete it")) && (await changeList("folder_delete", { id: folder.id })) !== undefined) {
+          leave({ kind: "playlists", id: folder.parent || undefined });
+        }
+      }],
+    );
+  }
+  nodes.push(keyLine(keys));
+  if (why) {
+    nodes.push(el("p", "small is-wrong", why));
+  }
   const grid = el("div", "grid");
-  grid.append(...got.page.map(listCard));
-  return { title: `Playlists · ${got.page.length}`, nodes: [keys, grid], empty: got.page.length ? "" : "There is no playlist yet.", marks: [got.mark] };
+  for (const one of folders.filter((other) => (other.parent || null) === inside)) {
+    const card = folderCard(one, lists);
+    makeDraggable(card, (to) => changeAndShow("folder_move", { id: one.id, parent: to }));
+    grid.append(card);
+  }
+  for (const list of lists.filter((one) => one.folder === inside)) {
+    const card = listCard(list);
+    makeDraggable(card, (to) => changeAndShow("playlist_put", { id: list.id, folder: to }));
+    grid.append(card);
+  }
+  nodes.push(grid);
+  const empty = grid.children.length ? "" : folder ? "Nothing in this folder yet. Drag a playlist onto it, or make one here." : "There is no playlist yet.";
+  return { title: folder ? "Folder" : `Playlists · ${lists.length}`, nodes, empty, marks: [got.mark] };
 }
 
 async function playlistPlace(place, have) {
@@ -362,15 +555,7 @@ async function playlistPlace(place, have) {
   const songs = list.tracks;
   const about = el("div", "about");
   about.append(el("h2", "display-m", list.name || "No name"), el("p", "ma-data", listFacts(list)));
-  const keysOf = (all) => {
-    const line = el("div", "line");
-    for (const [label, onPress] of all) {
-      const key = press("ma-btn", onPress);
-      key.textContent = label;
-      line.append(key);
-    }
-    about.append(line);
-  };
+  const keysOf = (all) => about.append(keyLine(all));
   if (songs.length) {
     keysOf([["Play", () => playSongs(songs, 0)], ["Play next", () => addToQueue(songs, true)], ["Add to queue", () => addToQueue(songs, false)]]);
   }
@@ -387,9 +572,27 @@ async function playlistPlace(place, have) {
         refresh();
       }
     }],
+    ["Move to folder", async () => {
+      let folders;
+      try {
+        const page = (await tauri.core.invoke("playlists", { have: null })).page;
+        if (page.why) {
+          throw page.why;
+        }
+        folders = page.folders;
+      } catch (why) {
+        said("library-said", String(why), true);
+        return;
+      }
+      const to = await askFolder(`Move ${list.name} to`, folders, null);
+      if (to && (await changeList("playlist_put", { id: list.id, folder: to.id })) !== undefined) {
+        const folder = folders.find((one) => one.id === to.id);
+        said("library-said", folder ? `${list.name} is in ${folder.name} now.` : `${list.name} is in no folder now.`, false);
+      }
+    }],
     ["Delete", async () => {
       if ((await askSure(`Delete the playlist ${list.name}? It goes from Navidrome and every player. The songs stay.`, "Delete it")) && (await changeList("playlist_delete", { id: list.id })) !== undefined) {
-        leave({ kind: "playlists" });
+        leave();
       }
     }],
   ]);

@@ -31,6 +31,7 @@ use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
 use audio_probe::atlas;
 use audio_probe::browse::{self, Json};
 use audio_probe::deck::{Deck, Follower};
+use audio_probe::folders;
 use audio_probe::listens::{self, Listens};
 use audio_probe::loved;
 use audio_probe::media;
@@ -282,10 +283,10 @@ async fn song_keys(session: tauri::State<'_, Session>) -> Result<Json, String> {
     ask(&session, |server| atlas::keys(server).map(|keys| keys.into_iter().map(|(id, key)| (id, Json::from(key))).collect())).await
 }
 
-/// Every playlist.
+/// Every playlist, and the folders they are in.
 #[tauri::command]
 async fn playlists(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
-    ask(&session, move |server| browse::unless_had(playlists::all(server), have.as_deref())).await
+    ask(&session, move |server| browse::unless_had(playlists::shelf(server), have.as_deref())).await
 }
 
 /// One playlist and its songs.
@@ -332,6 +333,34 @@ async fn playlist_move(session: tauri::State<'_, Session>, id: String, at: usize
 #[tauri::command]
 async fn playlist_cover(session: tauri::State<'_, Session>, id: String, picture: Option<Vec<u8>>) -> Result<Json, String> {
     ask(&session, move |server| playlists::cover(server, &id, picture.as_deref())).await
+}
+
+/// Makes a folder for playlists, in another one or at the top.
+#[tauri::command]
+async fn folder_make(session: tauri::State<'_, Session>, name: String, parent: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| folders::make(server, &name, parent.as_deref())).await
+}
+
+#[tauri::command]
+async fn folder_rename(session: tauri::State<'_, Session>, id: String, name: String) -> Result<Json, String> {
+    ask(&session, move |server| folders::rename(server, &id, &name)).await
+}
+
+#[tauri::command]
+async fn folder_move(session: tauri::State<'_, Session>, id: String, parent: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| folders::shift(server, &id, parent.as_deref())).await
+}
+
+/// Deletes a folder. The playlists in it stay.
+#[tauri::command]
+async fn folder_delete(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
+    ask(&session, move |server| folders::delete(server, &id)).await
+}
+
+/// Puts a playlist into a folder, or at the top.
+#[tauri::command]
+async fn playlist_put(session: tauri::State<'_, Session>, id: String, folder: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| folders::put(server, &id, folder.as_deref())).await
 }
 
 /// Albums asked for again by a page that has some on show. `have` is the marks of the pages it has, in
@@ -933,6 +962,11 @@ fn main() {
             playlist_remove,
             playlist_move,
             playlist_cover,
+            playlist_put,
+            folder_make,
+            folder_rename,
+            folder_move,
+            folder_delete,
             album,
             search,
             song,

@@ -271,6 +271,7 @@ dependencies = [
  "cpal",
  "getrandom 0.4.4",
  "md-5",
+ "serde",
  "serde_json",
  "symphonia",
  "ureq",

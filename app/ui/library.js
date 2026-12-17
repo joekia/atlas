@@ -650,13 +650,20 @@ function back() {
   }
 }
 
-// Leaves what is on show for good, because it is gone: back to where one came from, or to `place` when that
-// is nowhere.
+// Leaves what is on show for good, because it is gone: to `place`, or with none back to where one came from.
+// Back does not lead to what is gone any more.
 function leave(place) {
-  if (trail.length) {
+  const gone = here;
+  for (let at = trail.length - 1; at >= 0; at -= 1) {
+    if (samePlace(trail[at].place, gone)) {
+      trail.splice(at, 1);
+    }
+  }
+  const last = trail[trail.length - 1];
+  if (last && (!place || samePlace(last.place, place))) {
     back();
   } else {
-    go(place, false);
+    go(place || { kind: "playlists" }, false);
   }
 }
 

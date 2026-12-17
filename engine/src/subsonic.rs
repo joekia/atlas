@@ -658,7 +658,7 @@ pub fn token(password: &str, salt: &str) -> String {
     hex(&md5.finalize())
 }
 
-fn new_salt() -> Result<String, SubsonicError> {
+pub(crate) fn new_salt() -> Result<String, SubsonicError> {
     let mut bytes = [0u8; 12];
     getrandom::fill(&mut bytes)
         .map_err(|_| SubsonicError::Setup("the system gave no random numbers for the sign-in".into()))?;

@@ -34,6 +34,9 @@ pub mod play;
 /// What the app asks of Atlas. Needs the Navidrome client's way of making calls.
 #[cfg(feature = "navidrome")]
 pub mod atlas;
+/// Folders for playlists, which Atlas keeps.
+#[cfg(feature = "navidrome")]
+pub mod folders;
 /// Playlists: what pages are told of them, and the changes pages ask for.
 #[cfg(feature = "navidrome")]
 pub mod playlists;
