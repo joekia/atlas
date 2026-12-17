@@ -1,0 +1,10 @@
+#!/bin/sh
+# Stands in for a C compiler in tools/nas-check-app.sh. A type-check links nothing, so the object file that a
+# library's build asks for is never read: an empty file where it should be is enough. Never used for a real build.
+out=""
+while [ $# -gt 0 ]; do
+  [ "$1" = "-o" ] && out="$2"
+  shift
+done
+[ -n "$out" ] && : > "$out"
+exit 0

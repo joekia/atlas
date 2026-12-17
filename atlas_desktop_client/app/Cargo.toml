@@ -1,0 +1,62 @@
+[package]
+name = "atlas-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The Atlas desktop client: a Mac and Windows music player for Navidrome and Atlas"
+
+[build-dependencies]
+tauri-build = "2.8"
+
+[dependencies]
+# The window and the bridge between the pages and Rust. It uses the system's own web view: WKWebView on the
+# Mac, WebView2 on Windows.
+tauri = "2.13"
+serde = { version = "1", features = ["derive"] }
+# The Navidrome client, and later the audio engine. Everything in it that needs no window is tested there.
+audio-probe = { path = "../engine" }
+# The system's keychain: Keychain Services on the Mac, the Credential Manager on Windows. Only the Navidrome
+# password goes in it.
+keyring = "4.2"
+# Talks to the system's own media controls: the Mac's Now Playing panel and Windows' media flyout. Pinned
+# to one exact version, and used only in the "system's media controls" part of src/main.rs. The rule for
+# what is told and what a press does is in the engine (system.rs), which knows nothing of this library.
+playwire = "=2.2.0"
+
+# Apple's own interface to the Now Playing panel, for what playwire leaves out: it takes a press on shuffle
+# or repeat, but never tells the Mac whether they are on (read in its source, Dec 13). The same crate
+# playwire is built on, so nothing new is fetched. Used in mac_modes in src/main.rs and nowhere else.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-media-player = { version = "0.3", features = ["MPRemoteCommand", "MPRemoteCommandCenter", "MPRemoteControlTypes"] }
+
+# Symphonia is built the release way always, as in engine/Cargo.toml, which says why: its sums are meant to
+# wrap around, and a debug build turns each wrap into a crash. Cargo reads profiles only from the Cargo.toml
+# of what is being built, so the engine's own list does nothing for the app. tools/nas-check-app.sh checks
+# that the two lists name the same crates.
+[profile.dev.package.symphonia]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-bundle-flac]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-codec-pcm]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-common]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-core]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-format-riff]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-metadata]
+overflow-checks = false
+debug-assertions = false

@@ -1,0 +1,125 @@
+# Desktop music app for Navidrome + Atlas: plan
+
+Dec 10, 2026 · @Joey · Direction chosen: new Tauri app (Dec 10).
+
+## The goal in one paragraph
+
+A Mac and Windows app for playing the Navidrome library, with Feishin's features (word-synced lyrics, animated covers, smart playlists, bit-perfect output to the Scarlett Solo) and a polished, calm, art-led feel like the one you like in Cider. The look is our own, built from Atlas's design language (Agency FB Bold for headings and big numbers, IBM Plex Sans for body, dark by default), not a copy of Cider's layout or styling. It is also a window into Atlas: credits, connections, the sound map and the Inbox are a click away, and Atlas can send music to the app.
+
+## Direction: a new Tauri app (decided Dec 10)
+
+The app is new, built with Tauri: a Rust backend that holds the audio engine and talks to Navidrome, Atlas and slskd, and a front end that starts from Atlas's own plain JavaScript. The first sessions keep the look clean and plain while the features get right; the polished design pass comes after. It takes the best of Feishin's and Cider's feature sets as a list, not their code or their look.
+
+Set aside: forking Feishin (fastest start, but Electron and a large codebase we didn't write) and only extending Atlas (no fix for bit-perfect output). Cider's code is not usable either: Cider 1 is archived and built around Apple Music, and Cider 2 onward is closed.
+
+## Audio output: bit-perfect to the Scarlett
+
+**The problem:** Feishin's MPV backend uses MPV's CoreAudio exclusive ("hog") mode for bit-perfect output on Mac, and that fails with the Scarlett Solo. Its web backend goes through the browser's mixer, which resamples.
+
+**The approach:** a small native audio engine written in Rust, running in Tauri's backend.
+
+- **Decoding:** FLAC, ALAC, WAV, MP3, AAC and Opus with the Symphonia library, streaming from Navidrome's `stream` endpoint with `format=raw` so the server never transcodes.
+- **Mac:** bit-perfect without hog mode. Before each track, set the Scarlett's sample rate to the file's rate through CoreAudio (the same thing Audio MIDI Setup does), then play at that rate with no software volume. Volume stays on the Scarlett's knob, or a clearly marked digital volume that turns bit-perfect off. Hog mode becomes an optional extra, off by default.
+- **Windows:** WASAPI exclusive mode, with shared mode as the fallback. Focusrite's ASIO driver is a later option if WASAPI misbehaves.
+- **Gapless:** pre-open the next track; when the next track has a different sample rate, switch rates between tracks (a tiny gap is unavoidable there).
+- **A visible check:** the player shows the source format and the device's current rate (for example "FLAC 24/96 → Scarlett 96 kHz, bit-perfect") so you can see it is working.
+- **Fallback:** the existing web backend stays available for when the Scarlett is unplugged.
+
+This is the riskiest part, so it is proven first (Phase 0) before anything else is built.
+
+**Two listening modes.** Bit-perfect mode sends the file untouched. Audio Lab mode runs the sound through the engine's own processing: EQ, headphone correction, spatialization, crossfades and key/BPM mixing. The player always shows which mode is on, and turning on any Audio Lab feature switches modes, so bit-perfect is never lost by accident.
+
+## How Atlas integration works
+
+Atlas already runs at `music.tail37e969.ts.net/atlas/` on the tailnet, with URL focus links (`?artist= ?album= ?person=`) and JSON data for artists and people. The app talks to it over the tailnet like any browser.
+
+- **App → Atlas:** an Atlas side panel for the playing song: credits, the connections map, the artist's river, and "See on map". It opens Atlas pages inside the app, focused on what is playing.
+- **Atlas → App:** "Play" buttons in Atlas (albums, artists, Explore selections, wishlist arrivals) open the app through a custom link (`atlas-player://play?album=...`), or queue in the app if it is running. In a browser without the app, they fall back to Navidrome's play queue.
+- **Now playing:** the app reports playback position to Navidrome, so Atlas's live lyrics view and Stats stay in sync.
+- **Inbox and Doctor:** a small badge in the app when the Inbox has albums waiting or Doctor finds issues, opening that Atlas page.
+- **Animated covers:** the app uses the `cover.webp` files the beets script already writes. Shown moving in one place at a time (the player), from the small copies Atlas makes (`/live/<album key>.webp?s=1`, under 2 MB). Never from Navidrome: it hands a moving cover over whole, 1.5 to 79 MB, whatever size is asked for. A grid of those stopped the page and the sound (Dec 12). Everywhere else the app shows the first picture, still (`engine/src/still.rs`).
+- **To check first:** whether Atlas's album and artist ids match Navidrome's ids, or need a lookup table; and whether Atlas needs a small API (for example "what is this Navidrome id in Atlas") for the panel.
+
+## Features: Joey's dream sheet
+
+Every item on the sheet fits the Tauri plan; Cider's audio plugins are the only thing that can't be used as is, so the app gets its own Audio Lab instead. Phases refer to the roadmap below.
+
+| Feature | How it would work | Phase |
+| --- | --- | --- |
+| Enthusiast-level audio engine | Rust engine: bit-perfect mode (device rate follows the file, no hog mode on Mac; WASAPI exclusive on Windows), gapless, a format readout | 0 to 2 |
+| Synced and word-by-word lyrics | Read what nd-lyrics already finds (word-timed TTML) through Navidrome's OpenSubsonic lyrics call; our own lyrics view with a word highlight | 3 |
+| Proper EP, album, mixtape and single split | beets already writes MusicBrainz release types (Album, EP, Single, plus Mixtape/Street, Live, Compilation); Navidrome passes them on; artist pages group by them, with an Atlas override for wrong ones | 2 |
+| Smart playlists | Navidrome's smart playlist rules, with an editor in the app | 3 |
+| Folders for playlists | Navidrome has no folders, so the folder tree lives in Atlas and points at Navidrome playlists; Narjo still sees the playlists, just without folders | 3 |
+| Pop-out mini player | A second small Tauri window, always on top | 3 |
+| Animated covers | The `cover.webp` files the beets script writes, served through Atlas | 3 |
+| Background | Open question: the sheet's line was cut off (see Decisions) | 3 |
+| Smaller covers on a slow line (low priority: most listening is at home) | The app notices a slow line, by a small speed test of its own or by timing the answers it already gets from Navidrome, and then asks for smaller, lighter cover pictures so pages load sooner. Full-size covers again when the line is quick. Asked for Dec 12 | 3 |
+| slskd / Soulseek | Search and download from the app, landing in the beets Inbox like Atlas's wishlist does now; the slskd key stays on the NAS, with Atlas making the calls | 4 |
+| Custom artist name fonts | A per-artist font and display name saved in Atlas, not in Navidrome or the tags; font files on the NAS; shows in the app and in Atlas | 4 |
+| Audio Lab (in the spirit of CiderAudio) | Cider's plugin only runs inside Cider. Ours: parametric EQ, headphone correction from AutoEQ's free measurements, saved presets | 5 |
+| Spatialization | Crossfeed for headphones first, then a virtual speaker option, in the Rust engine | 5 |
+| Music videos | Video files on the NAS matched to songs in Atlas; now playing can switch to the video | 5 |
+| Key and BPM mixing (if possible) | Uses the BPM and key tags from the metadata plan; orders the queue by compatible keys and blends beat-matched transitions | 6 |
+| Smart mixing with AI (asked for Dec 12) | Mixes built from how the songs themselves sound. AudioMuse already runs on the NAS and has a sound fingerprint for each song: Atlas reads them for its sound map and mood playlists. The app would ask for "songs that sound like this one" through a small Atlas API, so nothing leaves home. Not looked into yet: what AudioMuse can answer by itself, and what Atlas would have to work out | 6 |
+| Smart shuffle, as the default shuffle (asked for Dec 13) | Joey: "a stronger, more algorithmic version of shuffle that fits spotify's 'Smart Shuffle' as default". Today's shuffle (built Dec 13) puts the queue's songs in an order drawn by chance. The smart one would choose the order, and it would be what the shuffle key does unless switched to the plain one. As Claude understands Spotify's: it also mixes in songs that are not in the list but fit it. Here those would come from Joey's own library, through the smart mixing above (AudioMuse's sound fingerprints, by way of a small Atlas API). Not decided yet: whether it only orders the queue's own songs better (no two songs of one artist or album in a row, a run that flows by sound) or also adds songs, how many, and how an added song is marked in the queue | 6 |
+| Autoplay (asked for Dec 12) | When the queue runs out, the app carries on with songs that fit, as Spotify does. It would draw on the smart mixing above and on what Navidrome and Atlas already know (genres, the listening history, the sound map) | 6 |
+| The big three of Phase 3 (asked for Dec 13) | Joey: "let's start with the first big three for me". **1. Continuous autoplay**, "with a buildout of the 'SMART' algorithm to allow an easier build out of the smart playlists and smart shuffle", on "analyze bpms, genres, and keys to ensure the next song will fit loosely into the previous ones - with a slider option to help decide how much of this you want to be affecting your autoplay". **2. Playlists:** "full integration of playlists, but also with folders", made in the app ("actually create folders with a UI", not a slash in the name), and "custom covers for playlists that sends that data to navidrome". **3. Explore:** "daily mix up front on page", "a couple albums, with daily mix first". The steps are in `TODO.md`, item 5 | 3 |
+| What a list shows, chosen from a dropdown (asked for Dec 13) | Joey: "similar to Feishin". Genres, BPM and key, sample rate and bitrate, a song's plays, loved or not, download size, an album's plays, how many tracks, date of release, artist info and photo. Joey: the last "will probably be included anyways when we begin merging atlas web with atlas the app" | 3 |
+| Icons for Albums, Songs, Artists; artist photos (asked for Dec 13) | Joey: "Iconize Albums/Songs/Artists. Artists need photo integration, later i know" | 3, photos later |
+| Own player, with AirPlay and hand-over (asked for Dec 12) | The player is the app's own design, not Apple's stock one: the player bar of Phase 1 is the start of it. AirPlay is a must on the Mac and on Windows: pick AirPlay speakers from inside the app. The Mac has AirPlay built in. Windows does not, so there the app would have to send AirPlay itself. Not looked into yet. Hand-over like Spotify's: start on one device, carry on or steer from another. Queue sync and the phone remote (below) are the first parts of it | 3 to 4 |
+| A volume control with feel, and a dB reading (asked for Dec 12) | Joey: "Make the volume more tactile and have a db reading atop". The volume in the player bar should feel like a control, not a web slider, and show its level in dB above it. Not decided yet: what gives it the feel (steps, the scroll wheel, a bigger grip), and what the reading says in bit-perfect mode, where the app has no volume of its own and the Scarlett's knob sets the level (see "Audio output" above) | 3 |
+| Jump from the player to the music (asked for Dec 12) | The song, the artist and the album shown in the player bar can be pressed, and go to them in the library. Built Dec 12 in the plain look | 1 |
+| Missing songs in playlists (if possible) | Playlists keep songs you don't own as greyed placeholders in Atlas, with "Get it" sending them to slskd; they fill in once imported | 6 |
+
+**From Feishin's and Cider's feature sets**, also planned: a queue sidebar; queue sync through Navidrome so Narjo can pick up where the desktop left off; scrobbling to ListenBrainz through Navidrome (as now); media keys and the OS now-playing controls; phone remote control (Atlas on the phone can be the remote); keyboard shortcuts; ReplayGain and crossfade (Audio Lab mode only); lyrics translation; optional Discord status.
+
+## Roadmap
+
+1. **Phase 0: audio test.** A tiny Rust player on your Mac plays a 16/44.1 and a 24/96 FLAC from Navidrome to the Scarlett, switching rates without hog mode. You confirm in Audio MIDI Setup that the rate follows the file. Same test on Windows with WASAPI exclusive. One or two sessions.
+2. **Phase 1: base app.** Tauri app with Atlas's front end code, Navidrome sign-in, browse, search, queue and playback through the web view for now. Plain look. Builds for Mac (and Windows if wanted from day one).
+3. **Phase 2: the engine.** The Rust engine replaces web playback: bit-perfect, gapless, the format readout. Release types (EP, album, mixtape, single) on artist pages. You can use it daily from here.
+4. **Phase 3: daily-driver features.** Word-by-word lyrics, smart playlists, playlist folders, mini player, animated covers, the background, queue sync, media keys. Then the polished design pass: a prototype first, as with Atlas 0.6. **Joey, Dec 13, asked whether the large UI overhaul (a mix of Atlas and the new design system) should come before the features: "Features first". The order stays.**
+5. **Phase 4: Atlas and the library.** Atlas side panel and play links, slskd search and download, custom artist fonts, Inbox badge. Needs Atlas releases through the usual repo loop.
+6. **Phase 5: Audio Lab.** EQ, headphone correction, spatialization, music videos.
+7. **Phase 6: stretch goals.** Key and BPM mixing, smart mixing with AudioMuse, autoplay, missing songs in playlists.
+
+## What Phase 1 showed (written Dec 12)
+
+Phase 1 is built: an app that signs in to Navidrome, shows the library, searches, lines songs up and plays them through the web view. This is what was learnt on the way. The detail is in `docs/PROJECT.md`, section 6, and the steps for the Mac are in `docs/MAC-APP.md`.
+
+**What ran on Joey's Mac and worked** (an M5 on macOS 27.3 RC1):
+
+- **Tauri 2 builds and runs,** and the pages talk to the Rust side. The fonts and the design looked right.
+- **Covers and sound reach the page through the app's own address** (`media://`). The Mac's web view plays a song from it and jumps within it, and Navidrome sends a song in parts, untouched.
+- **Sign-in, with the password in the keychain.** One surprise: Navidrome turns every sign-in away for 20 seconds after five wrong ones, and other apps on the same account are caught by it too. The app now says so.
+- **Browse and search.** On a line of 6.7 Mbit/s, covers first took the line from the song. Sound now goes first, covers take turns behind it and are kept, and a song starts in 0.3 s where it took 7.5 s.
+- **Playing with the Scarlett Solo as the output:** "everything works fine". That is the web view's sound, not the bit-perfect test.
+
+**What ran and showed a problem:**
+
+- **The first queue and player bar:** "Spamming buttons breaks and causes freezing". Every song skipped past was still fetched. Changed so that only the song landed on is. Not yet run again.
+- **A song once stopped to wait about 24 s in,** on the slow line. It did not happen again and is not explained. Both sides keep a record of timings for when it does.
+
+**Built and tested on the NAS, not yet run on the Mac:** the changed queue, the next song starting by itself, reporting plays to Navidrome, the tidied layout, the keyboard shortcuts and the media keys.
+
+**What turned out different from the plan above:**
+
+- **The pages were written fresh.** The plan said the front end starts from Atlas's code. It uses Atlas's fonts and design tokens, but none of Atlas's JavaScript: a player's screens ask the Rust side for everything, and Atlas's code is built around its own data. Atlas's code comes in where the app shows Atlas's own things (Phase 4).
+- **Every rule lives in the Rust side:** who is signed in, what a page is told, what plays after what, when a song counts as a listen. The pages show things and pass presses along. That is because the NAS can test Rust and can't run a page. It also means the engine of Phase 2 can take over the sound without the rules moving.
+- **The code lives on the NAS, not on the Mac.** Claude Code works there. The Mac pulls a copy and runs it. The NAS can't build the app, only check it, so each step waits for a run on the Mac.
+- **Keyboard shortcuts and media keys came forward from Phase 3,** because Joey asked. The media keys go through the web view while the web view plays the sound. When the engine plays (Phase 2), the system's controls have to be fed another way. Not looked into yet.
+- **Plays are reported to Navidrome already,** with its older `scrobble` call only. Its newer call counts plays by itself, and both together would count each song twice.
+- **Nothing has been built or run for Windows.** The engine's code is checked for Windows on the NAS and no more.
+
+**Phase 2 starts without the audio test on the Scarlett** (Phase 0, `docs/MAC-TEST.md`). Joey, Dec 12: "we can continue without Scarlett test". That test was to decide how the engine sets the device's rate, so that part of Phase 2 is built to be tried on any output, and the Scarlett run is still owed.
+
+## Where the work happens
+
+Like Atlas, the code lives in a git repo on your Mac (for example `~/Code/<app name>`) and Claude Code works on it there, with a backup remote on the media share. Builds run on the Mac; the Windows build can come from GitHub Actions or a Windows machine.
+
+## Decisions for Joey
+
+1. Background: the dream sheet says "I want a background similar to" and stops. Similar to what?
+2. A name for the app.
+3. Whether Windows matters from day one or can follow the Mac build.

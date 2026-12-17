@@ -1,0 +1,55 @@
+//! The start of the Atlas desktop client's audio engine (Phase 0).
+//!
+//! Read a song from a file or from Navidrome, decode it, prove the decode is exact, and play it to a sound
+//! device at the file's own rate.
+
+/// Who is signed in to Navidrome, and how that is kept between runs. Needs the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod account;
+/// What the app's pages are told about the library: artists, albums, songs. Needs the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod browse;
+/// A song's file as far as it has arrived, for fetching a song ahead of the player.
+pub mod ahead;
+/// The engine's player, as the app drives it: one song at a time. Needs the JSON library, which comes with
+/// the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod deck;
+pub mod decode;
+/// Songs kept on disk, so that they are still here after the app is closed and opened again.
+pub mod kept;
+/// Telling Navidrome what is playing and what was listened to. Needs the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod listens;
+/// What the app's pages ask for by address: covers and sound. Needs the Navidrome client.
+/// The favourite: Navidrome's star on a song.
+#[cfg(feature = "navidrome")]
+pub mod loved;
+#[cfg(feature = "navidrome")]
+pub mod media;
+/// Talking to a real sound device. Only on the Mac and on Windows.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub mod output;
+pub mod play;
+/// How well one song fits after another: the rule under autoplay, smart shuffle and smart playlists.
+pub mod smart;
+/// A song read from the store, for a decoder. Needs the Navidrome client, as the store does.
+#[cfg(feature = "navidrome")]
+pub mod reader;
+/// The songs lined up to play. Needs the JSON library, which comes with the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod queue;
+/// What the app's pages are told about sound: the output devices. Needs the JSON library, which comes with
+/// the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod sound;
+pub mod source;
+/// Covers that move, made still: the first picture of an animated WebP or GIF, lifted out.
+pub mod still;
+/// The Navidrome client. See the `navidrome` feature in Cargo.toml for the one case where it is left out.
+#[cfg(feature = "navidrome")]
+pub mod subsonic;
+/// The rule for the system's own media controls: what they are told and what their presses do.
+#[cfg(feature = "navidrome")]
+pub mod system;
+mod bounds;

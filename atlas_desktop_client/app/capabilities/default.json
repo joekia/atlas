@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "What the main window's pages may ask of Tauri itself. The app's own commands need no entry here.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""A rough check of the app's pages (app/ui/), for the NAS, which has nothing that can run them.
+
+    tools/check-pages.py
+
+It catches slips, not bugs. It checks that:
+  - in each script, brackets and quotes pair up;
+  - every id a script asks the page for is in the page;
+  - every command a script calls is one the Rust side has (app/src/main.rs);
+  - every file a page or a stylesheet names is there.
+Whether a page looks right and works is seen on the Mac only.
+
+It does not know what a regular expression written between slashes is, and takes `//` inside one for a
+comment. Write such a thing another way, or with `new RegExp("...")`.
+"""
+import os, re, sys
+
+HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app")
+UI = os.path.join(HERE, "ui")
+wrong = []
+
+
+def pairs_up(name, js):
+    """Walks a script once, stepping over comments, strings and templates."""
+    stack, closes, i, line = [], {")": "(", "]": "[", "}": "{"}, 0, 1
+    templates = []  # for each open template: how many of its ${ are open
+    while i < len(js):
+        c = js[i]
+        if c == "\n":
+            line += 1
+        if templates and templates[-1] == 0:
+            # Inside a template's text.
+            if c == "\\":
+                i += 2
+                continue
+            if js.startswith("${", i):
+                templates[-1] = 1
+                stack.append(("${", line))
+                i += 2
+                continue
+            if c == "`":
+                templates.pop()
+            i += 1
+            continue
+        if js.startswith("//", i):
+            i = js.find("\n", i)
+            if i < 0:
+                break
+            continue
+        if js.startswith("/*", i):
+            end = js.find("*/", i)
+            if end < 0:
+                wrong.append(f"{name}, line {line}: a comment is never closed")
+                return
+            line += js.count("\n", i, end)
+            i = end + 2
+            continue
+        if c in "\"'":
+            j = i + 1
+            while j < len(js) and js[j] != c:
+                if js[j] == "\\":
+                    j += 1
+                if j < len(js) and js[j] == "\n":
+                    wrong.append(f"{name}, line {line}: a string runs past the end of its line")
+                    return
+                j += 1
+            i = j + 1
+            continue
+        if c == "`":
+            templates.append(0)
+        elif c in "([{":
+            stack.append((c, line))
+        elif c in ")]}":
+            if c == "}" and stack and stack[-1][0] == "${":
+                stack.pop()
+                templates[-1] = 0
+            elif not stack or stack[-1][0] != closes[c]:
+                wrong.append(f"{name}, line {line}: {c} closes nothing")
+                return
+            else:
+                stack.pop()
+        i += 1
+    for what, at in stack:
+        wrong.append(f"{name}, line {at}: {what} is never closed")
+    if templates:
+        wrong.append(f"{name}: a template string is never closed")
+
+
+def read(path):
+    with open(path, encoding="utf-8") as file:
+        return file.read()
+
+
+pages = sorted(name for name in os.listdir(UI) if name.endswith(".html"))
+scripts = sorted(name for name in os.listdir(UI) if name.endswith(".js"))
+sheets = sorted(name for name in os.listdir(UI) if name.endswith(".css"))
+rust = read(os.path.join(HERE, "src", "main.rs"))
+commands = set()
+for handlers in re.findall(r"generate_handler!\[([^\]]+)\]", rust):
+    commands |= {name.strip() for name in handlers.split(",") if name.strip()}
+
+ids = set()
+for page in pages:
+    html = read(os.path.join(UI, page))
+    ids |= set(re.findall(r'\bid="([^"]+)"', html))
+    for named in re.findall(r'(?:href|src)="([^"]+)"', html):
+        if "://" not in named and not os.path.exists(os.path.join(UI, named)):
+            wrong.append(f"{page}: names {named}, which is not there")
+    if re.search(r"<script(?![^>]*\bsrc=)", html) or re.search(r'\sstyle="', html) or re.search(r"\son[a-z]+=", html):
+        wrong.append(f"{page}: has a script, a style= or an on...= written into the page. The content security policy blocks those")
+for sheet in sheets:
+    css = read(os.path.join(UI, sheet))
+    for named in re.findall(r'url\("?([^")]+)"?\)', css):
+        if named.startswith(("http:", "https:", "//")):
+            wrong.append(f"{sheet}: fetches {named} from the network. The app fetches nothing")
+        elif not named.startswith("data:") and not os.path.exists(os.path.join(UI, named)):
+            wrong.append(f"{sheet}: names {named}, which is not there")
+    if "@import" in css:
+        wrong.append(f"{sheet}: has an @import. Link the stylesheet from the page instead")
+for script in scripts:
+    js = read(os.path.join(UI, script))
+    pairs_up(script, js)
+    for used in sorted(set(re.findall(r'(?:byId|said|getElementById)\("([^"]+)"', js)) - ids):
+        wrong.append(f"{script}: asks for the id {used}, which no page has")
+    for called in sorted(set(re.findall(r'invoke\("([^"]+)"', js)) - commands):
+        wrong.append(f"{script}: calls the command {called}, which the Rust side does not have")
+
+for line in wrong:
+    print(line)
+print(f"check-pages: {len(pages)} pages, {len(scripts)} scripts, {len(sheets)} stylesheets: " + ("nothing found." if not wrong else f"{len(wrong)} found."))
+sys.exit(1 if wrong else 0)

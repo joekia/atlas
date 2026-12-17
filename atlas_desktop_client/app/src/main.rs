@@ -1,0 +1,926 @@
+//! The Atlas desktop client: the app's window, and what its pages ask of it.
+//!
+//! The pages in `ui/` are plain HTML, CSS and JavaScript. They never talk to Navidrome, Atlas or Doctor
+//! themselves, and they are never given a sign-in to keep. They ask this side in two ways:
+//!
+//! - **Commands**, for signing in: `about`, `session`, `sign_in`, `sign_out`. And for the library: `artists`,
+//!   `artist`, `albums`, `album`, `search`, `song`. For the queue: `queue` and the `queue_…` commands, each of
+//!   which answers with the queue and what the player should do next. And `look`, which says why a cover or
+//!   a song did not load. For what Navidrome is told: `playing` when a song starts, and `heard` as it plays,
+//!   which counts it as a listen once enough of it has been heard. And `sound_out`, which lists the
+//!   system's sound output devices and says which one the engine would play to. And for the engine, when
+//!   the page is set to play through it: `engine_play`, `engine_stop`, `engine_pause`, `engine_go_on`,
+//!   `engine_jump` and `engine_state`.
+//! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
+//!   them by asking Navidrome itself.
+//!
+//! What is decided here is little. Who is signed in and how that is kept is in the engine
+//! (`audio_probe::account`), what a page is told about the library (`audio_probe::browse`), and what a
+//! `media:` address is answered with (`audio_probe::media`). What plays after what is there too
+//! (`audio_probe::queue`), and when a song counts as a listen (`audio_probe::listens`). All of it is tested there. This file passes things along, and holds the one part that can't be tested off a Mac
+//! or a Windows machine: the system's keychain.
+
+// On Windows, a release build opens no console window behind the app.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+
+use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
+use audio_probe::browse::{self, Json};
+use audio_probe::deck::{Deck, Follower};
+use audio_probe::listens::{self, Listens};
+use audio_probe::loved;
+use audio_probe::media;
+use audio_probe::play::{Listed, Output};
+use audio_probe::queue::{Queue, Then};
+use audio_probe::system;
+use audio_probe::sound;
+use audio_probe::subsonic::Server;
+use serde::Serialize;
+use tauri::{Manager, http};
+
+/// How many covers are asked of Navidrome at once. A page of albums wants dozens. Navidrome turns callers
+/// away when too many are lined up, and on a slow line each one on its way takes a share from the song.
+const COVERS_AT_ONCE: usize = 3;
+
+/// The name Navidrome lists the app under in its Players list. Atlas's Lyrics page shows it too.
+const CLIENT: &str = "Atlas";
+
+/// Who is signed in to Navidrome, while the app runs.
+#[derive(Default)]
+struct Session(Mutex<Option<Signed>>);
+
+#[derive(Clone)]
+struct Signed {
+    server: Arc<Server>,
+    /// True when the sign-in came from ND_URL, ND_USER and ND_PASS, not from the sign-in screen.
+    from_shell: bool,
+}
+
+impl Session {
+    fn now(&self) -> Option<Signed> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    fn set(&self, signed: Option<Signed>) {
+        *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = signed;
+    }
+
+    fn server(&self) -> Result<Arc<Server>, String> {
+        self.now().map(|signed| signed.server).ok_or_else(|| "Nobody is signed in.".to_string())
+    }
+}
+
+/// The system's keychain. Every entry is filed under the app's identifier.
+struct Keychain {
+    service: String,
+}
+
+impl Keychain {
+    fn entry(&self, account: &str) -> Result<keyring::Entry, String> {
+        keyring::Entry::new(&self.service, account).map_err(|why| why.to_string())
+    }
+}
+
+impl Vault for Keychain {
+    fn password(&self, account: &str) -> Result<Option<String>, String> {
+        match self.entry(account)?.get_password() {
+            Ok(password) => Ok(Some(password)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(why) => Err(why.to_string()),
+        }
+    }
+
+    fn keep(&self, account: &str, password: &str) -> Result<(), String> {
+        self.entry(account)?.set_password(password).map_err(|why| why.to_string())
+    }
+
+    fn forget(&self, account: &str) -> Result<(), String> {
+        match self.entry(account)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(why) => Err(why.to_string()),
+        }
+    }
+}
+
+/// Where the address and the user name are kept, and the keychain the password is kept in.
+/// The songs lined up to play, while the app runs. Closing the app forgets them.
+#[derive(Default)]
+struct Lined(Mutex<Queue>);
+
+impl Lined {
+    /// Changes the queue, and answers a page with how it stands now and what the player should do next.
+    fn change(&self, what: impl FnOnce(&mut Queue) -> Result<Then, String>) -> Result<Json, String> {
+        let mut queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let then = what(&mut queue)?;
+        Ok(queue.told(then))
+    }
+
+    /// The id of the song that plays by itself when the current one ends, when one does.
+    fn follows(&self) -> Option<String> {
+        let queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        queue.follows().and_then(|song| song["id"].as_str()).map(str::to_string)
+    }
+
+    /// The queue as a page is told it.
+    fn told(&self) -> Json {
+        let queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        queue.told(Then::Stay)
+    }
+
+    /// The id of the song that plays after the current one, when one does.
+    fn after(&self) -> Option<String> {
+        let queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        queue.after().and_then(|song| song["id"].as_str()).map(str::to_string)
+    }
+}
+
+/// Changes the queue for a page, and tells the desk which song now plays after the current one, so that it
+/// is fetched ahead and a line that drops does not stop the sound at a song's end.
+fn lined_up(app: &tauri::AppHandle, what: impl FnOnce(&mut Queue) -> Result<Then, String>) -> Result<Json, String> {
+    let lined = app.state::<Lined>();
+    let told = lined.change(what)?;
+    if let Ok(server) = app.state::<Session>().server() {
+        app.state::<Arc<media::Desk>>().then(&server, lined.after().as_deref());
+    }
+    Ok(told)
+}
+
+fn places(app: &tauri::AppHandle) -> Result<(PathBuf, Keychain), String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    Ok((folder.join("sign-in.json"), Keychain { service: app.config().identifier.clone() }))
+}
+
+/// What the app is, for the pages to show.
+#[derive(Serialize)]
+struct About {
+    name: &'static str,
+    version: &'static str,
+    /// "macos" or "windows".
+    system: &'static str,
+}
+
+#[tauri::command]
+fn about() -> About {
+    About { name: "Atlas", version: env!("CARGO_PKG_VERSION"), system: std::env::consts::OS }
+}
+
+/// Who is signed in, or what to put on the sign-in screen. Never a password.
+#[derive(Serialize, Default)]
+struct SessionInfo {
+    signed_in: bool,
+    address: String,
+    user: String,
+    /// What the server says it is: "navidrome 0.65.0".
+    server: String,
+    from_shell: bool,
+    /// Something to tell the person beside the sign-in itself.
+    note: Option<String>,
+    /// Why nobody is signed in, when there is something to say.
+    why: Option<String>,
+    /// True when trying the kept sign-in again could work.
+    can_retry: bool,
+}
+
+impl SessionInfo {
+    fn signed_in(who: Who) -> SessionInfo {
+        SessionInfo { signed_in: true, address: who.address, user: who.user, server: who.server, from_shell: who.from_shell, note: who.note, ..SessionInfo::default() }
+    }
+
+    fn ask(ask: Ask) -> SessionInfo {
+        SessionInfo { address: ask.address, user: ask.user, why: ask.why, can_retry: ask.can_retry, ..SessionInfo::default() }
+    }
+}
+
+/// Works out who is signed in: from the shell's three settings, or from what was kept. Asked when the app
+/// starts, and again by "Try again".
+#[tauri::command]
+async fn session(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> Result<SessionInfo, String> {
+    let (file, keychain) = places(&app)?;
+    // This waits on the keychain and on Navidrome, so it runs where waiting holds nothing else up.
+    let started = tauri::async_runtime::spawn_blocking(move || account::start(&|name| std::env::var(name).ok(), &file, &keychain, CLIENT)).await;
+    match started {
+        Ok(Start::SignedIn(server, who)) => {
+            session.set(Some(Signed { server: Arc::new(server), from_shell: who.from_shell }));
+            Ok(SessionInfo::signed_in(who))
+        }
+        Ok(Start::Ask(ask)) => {
+            session.set(None);
+            Ok(SessionInfo::ask(ask))
+        }
+        Err(_) => Err("Checking the sign-in stopped part way.".to_string()),
+    }
+}
+
+/// Signs in with what was typed. Navidrome is asked first, and only a sign-in it accepts is kept: the address
+/// and user name in the settings folder, the password in the keychain. An error is a sentence for the screen.
+#[tauri::command]
+async fn sign_in(
+    app: tauri::AppHandle,
+    session: tauri::State<'_, Session>,
+    tries: tauri::State<'_, Arc<Tries>>,
+    address: String,
+    user: String,
+    password: String,
+) -> Result<SessionInfo, String> {
+    let (file, keychain) = places(&app)?;
+    // The count of refusals, so the screen can say when Navidrome may be turning every try away.
+    let tries = tries.inner().clone();
+    let signed = tauri::async_runtime::spawn_blocking(move || account::sign_in(&address, &user, &password, &file, &keychain, CLIENT, &tries)).await;
+    match signed {
+        Ok(Ok((server, who))) => {
+            session.set(Some(Signed { server: Arc::new(server), from_shell: false }));
+            Ok(SessionInfo::signed_in(who))
+        }
+        Ok(Err(why)) => Err(why),
+        Err(_) => Err("Signing in stopped part way.".to_string()),
+    }
+}
+
+/// Signs out: the password is taken out of the keychain. The address and user name stay, for next time.
+#[tauri::command]
+async fn sign_out(
+    app: tauri::AppHandle,
+    session: tauri::State<'_, Session>,
+    lined: tauri::State<'_, Lined>,
+    listens: tauri::State<'_, Arc<Listens>>,
+    desk: tauri::State<'_, Arc<media::Desk>>,
+    deck: tauri::State<'_, Arc<Deck>>,
+) -> Result<(), String> {
+    if session.now().is_some_and(|signed| signed.from_shell) {
+        return Err("This sign-in comes from ND_URL, ND_USER and ND_PASS in the Terminal window the app was started from. \
+                    To sign out, close the app and start it from a window that does not have them."
+            .to_string());
+    }
+    let (file, keychain) = places(&app)?;
+    let out = tauri::async_runtime::spawn_blocking(move || account::sign_out(&file, &keychain)).await;
+    match out {
+        Ok(Ok(())) => {
+            session.set(None);
+            // The songs lined up belong to whoever was signed in.
+            lined.change(|queue| {
+                // Which songs are favourites is each user's own.
+                queue.forget_loved();
+                Ok(queue.clear())
+            })?;
+            listens.forget();
+            // So does the song the engine plays, and the songs that were fetched ahead and kept.
+            deck.stop();
+            desk.forget_songs();
+            Ok(())
+        }
+        Ok(Err(why)) => Err(why),
+        Err(_) => Err("Signing out stopped part way.".to_string()),
+    }
+}
+
+/// Asks Navidrome something for a page, as whoever is signed in, where waiting holds nothing else up. An
+/// error is a sentence for the page to show.
+async fn ask(session: &Session, what: impl FnOnce(&Server) -> Result<Json, String> + Send + 'static) -> Result<Json, String> {
+    let server = session.server()?;
+    match tauri::async_runtime::spawn_blocking(move || what(&server)).await {
+        Ok(answer) => answer,
+        Err(_) => Err("Asking Navidrome stopped part way.".to_string()),
+    }
+}
+
+// What a page puts on show comes as `{mark, page}`. A page that has something on show sends that mark back
+// as `have` when it asks again, and is told `{same: true}` when Navidrome's answer has not changed.
+
+/// Every artist, filed by letter.
+#[tauri::command]
+async fn artists(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(browse::artists(server), have.as_deref())).await
+}
+
+/// One artist and the artist's albums.
+#[tauri::command]
+async fn artist(session: tauri::State<'_, Session>, id: String, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(browse::artist(server, &id), have.as_deref())).await
+}
+
+/// The next albums of the library, leaving out the first `from`. `order` is "newest", "name" or "artist".
+#[tauri::command]
+async fn albums(session: tauri::State<'_, Session>, order: String, from: usize) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(browse::albums(server, &order, from), None)).await
+}
+
+/// Albums asked for again by a page that has some on show. `have` is the marks of the pages it has, in
+/// order. `{same: true}` when none of them has changed, or else the first page, to start again from.
+#[tauri::command]
+async fn albums_again(session: tauri::State<'_, Session>, order: String, have: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::albums_again(server, &order, &have)).await
+}
+
+/// One album and its songs.
+#[tauri::command]
+async fn album(session: tauri::State<'_, Session>, id: String, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(browse::album(server, &id), have.as_deref())).await
+}
+
+/// What a search for `words` finds: artists, albums and songs, so many of each.
+#[tauri::command]
+async fn search(session: tauri::State<'_, Session>, words: String, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(browse::search(server, &words), have.as_deref())).await
+}
+
+/// How the line to Navidrome stands, for the notice at the top of the page: up or down, why, and for how
+/// long. Navidrome is asked only when what the other calls have shown is old news.
+#[tauri::command]
+async fn line(session: tauri::State<'_, Session>) -> Result<Json, String> {
+    ask(&session, |server| Ok(browse::line(server))).await
+}
+
+/// One song. No address in it: the page makes the `media:` addresses from the ids.
+#[tauri::command]
+async fn song(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
+    ask(&session, move |server| browse::song(server, &id)).await
+}
+
+/// The queue as it stands. The player is told to stay as it is.
+#[tauri::command]
+fn queue(lined: tauri::State<'_, Lined>) -> Result<Json, String> {
+    lined.change(|_| Ok(Then::Stay))
+}
+
+/// These songs take the queue's place, and the one at `at` plays.
+#[tauri::command]
+fn queue_play(app: tauri::AppHandle, songs: Json, at: usize) -> Result<Json, String> {
+    lined_up(&app, |queue| queue.play(&songs, at))
+}
+
+/// Adds songs: right after the current one (`next`), or at the end.
+#[tauri::command]
+fn queue_add(app: tauri::AppHandle, songs: Json, next: bool) -> Result<Json, String> {
+    lined_up(&app, |queue| queue.add(&songs, next))
+}
+
+/// Plays the song at `at` in the queue.
+#[tauri::command]
+fn queue_jump(app: tauri::AppHandle, at: usize) -> Result<Json, String> {
+    lined_up(&app, |queue| queue.jump(at))
+}
+
+/// A press on Next.
+#[tauri::command]
+fn queue_next(app: tauri::AppHandle) -> Result<Json, String> {
+    lined_up(&app, |queue| Ok(queue.next()))
+}
+
+/// A press on Previous, `played` seconds into the song.
+#[tauri::command]
+fn queue_previous(app: tauri::AppHandle, played: f64) -> Result<Json, String> {
+    lined_up(&app, |queue| Ok(queue.previous(played)))
+}
+
+/// The song that was playing played to its end.
+#[tauri::command]
+fn queue_ended(app: tauri::AppHandle) -> Result<Json, String> {
+    lined_up(&app, |queue| Ok(queue.ended()))
+}
+
+/// The engine went on to the song that follows, by itself. The queue moves to it, and the player is told
+/// to stay as it is.
+#[tauri::command]
+fn queue_follow(app: tauri::AppHandle) -> Result<Json, String> {
+    lined_up(&app, |queue| Ok(queue.followed()))
+}
+
+/// A press on the favourite button: the current song gets Navidrome's star, or loses it. Answers with the
+/// queue, as every queue command does, and the player stays as it is.
+#[tauri::command]
+async fn love(app: tauri::AppHandle) -> Result<Json, String> {
+    let server = app.state::<Session>().server()?;
+    match tauri::async_runtime::spawn_blocking(move || loved::toggle(&server, &app.state::<Lined>().0)).await {
+        Ok(told) => told,
+        Err(_) => Err("Telling Navidrome stopped part way.".to_string()),
+    }
+}
+
+/// Turns shuffle on or off. The current song plays on, and the others are put in a new order or back in
+/// the order they were lined up in.
+#[tauri::command]
+fn queue_shuffle(app: tauri::AppHandle, on: bool) -> Result<Json, String> {
+    // The clock sets the order: another one each time.
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u64);
+    lined_up(&app, |queue| Ok(queue.shuffle(on, seed)))
+}
+
+/// Asks Navidrome whether the current song is a favourite, and answers with the queue, in which the song
+/// says so. A page asks this when a song starts: what the song carried may be out of date.
+#[tauri::command]
+async fn love_check(app: tauri::AppHandle) -> Result<Json, String> {
+    let server = app.state::<Session>().server()?;
+    match tauri::async_runtime::spawn_blocking(move || loved::refresh(&server, &app.state::<Lined>().0)).await {
+        Ok(told) => told,
+        Err(_) => Err("Asking Navidrome stopped part way.".to_string()),
+    }
+}
+
+/// Takes the song at `at` out of the queue.
+#[tauri::command]
+fn queue_remove(app: tauri::AppHandle, at: usize) -> Result<Json, String> {
+    lined_up(&app, |queue| queue.remove(at))
+}
+
+/// Empties the queue.
+#[tauri::command]
+fn queue_clear(app: tauri::AppHandle) -> Result<Json, String> {
+    lined_up(&app, |queue| Ok(queue.clear()))
+}
+
+/// Sets what happens after the last song: "off", "all" or "one".
+#[tauri::command]
+fn queue_repeat(app: tauri::AppHandle, mode: String) -> Result<Json, String> {
+    lined_up(&app, |queue| queue.repeat(&mode))
+}
+
+/// What `playing` answers: this play's number, to name it by in `heard`, and why Navidrome could not be told,
+/// when it could not.
+#[derive(Serialize)]
+struct Play {
+    play: u64,
+    failed: Option<String>,
+}
+
+/// A song started playing. Navidrome is told it is playing now. Nothing is counted yet.
+#[tauri::command]
+async fn playing(session: tauri::State<'_, Session>, listens: tauri::State<'_, Arc<Listens>>, id: String) -> Result<Play, String> {
+    let server = session.server()?;
+    let listens = listens.inner().clone();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "This computer's clock is set before 1970.".to_string())?;
+    let now_ms = u64::try_from(now.as_millis()).map_err(|_| "This computer's clock is set too far ahead.".to_string())?;
+    let told = tauri::async_runtime::spawn_blocking(move || listens.started(&server, &id, now_ms)).await;
+    match told {
+        Ok((play, said)) => Ok(Play { play, failed: said.err() }),
+        Err(_) => Err("Telling Navidrome stopped part way.".to_string()),
+    }
+}
+
+/// So many seconds of a play have been heard, of a song `length` seconds long (nothing when not known). True
+/// the one time this makes it count as a listen and Navidrome has been told.
+#[tauri::command]
+async fn heard(session: tauri::State<'_, Session>, listens: tauri::State<'_, Arc<Listens>>, play: u64, seconds: f64, length: Option<f64>) -> Result<bool, String> {
+    let server = session.server()?;
+    let listens = listens.inner().clone();
+    match tauri::async_runtime::spawn_blocking(move || listens.heard(&server, play, seconds, length.unwrap_or(f64::NAN))).await {
+        Ok(counted) => counted,
+        Err(_) => Err("Telling Navidrome stopped part way.".to_string()),
+    }
+}
+
+/// Says what this side answers for a `media:` address, in a line: "200, image/jpeg, 34,112 bytes, a JPEG
+/// picture", or the status and the reason it was refused. A page can't see why a picture did not load. With
+/// this it can ask, and put the answer in its record.
+#[tauri::command]
+async fn look(session: tauri::State<'_, Session>, path: String) -> Result<String, String> {
+    let server = session.server()?;
+    let said = tauri::async_runtime::spawn_blocking(move || media::describe(&media::answer(&server, &path, None))).await;
+    said.map_err(|_| "The look stopped part way.".to_string())
+}
+
+/// What this side got when it asked for a song's start itself.
+#[derive(serde::Serialize)]
+struct Looked {
+    /// True when the song's start arrived.
+    arrived: bool,
+    /// What arrived, in a line, or the sentence that says why nothing did.
+    said: String,
+}
+
+/// Asks for a song's start from this side, for a player that failed and can only say "not supported".
+#[tauri::command]
+async fn song_look(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, id: String) -> Result<Looked, String> {
+    let (server, desk) = (session.server()?, desk.inner().clone());
+    let looked = tauri::async_runtime::spawn_blocking(move || desk.look_at_song(&server, &id)).await;
+    let (arrived, said) = looked.map_err(|_| "The look stopped part way.".to_string())?;
+    Ok(Looked { arrived, said })
+}
+
+/// The system's sound output devices, as the engine's device code lists them.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn listed() -> Result<Vec<Listed>, String> {
+    audio_probe::output::list()
+}
+
+/// The engine has device code for the Mac and for Windows only.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn listed() -> Result<Vec<Listed>, String> {
+    Err("this build has no sound output".to_string())
+}
+
+/// The sound output devices the system has, each with the rate it runs at now and the rates it offers, and
+/// which one the engine would play to. Nothing is opened and no sound is made. What is said is worded in
+/// the engine (`audio_probe::sound`).
+#[tauri::command]
+async fn sound_out(chosen: tauri::State<'_, Chosen>) -> Result<Json, String> {
+    let chosen = chosen.now();
+    // Asking the system can take a moment, so it runs where waiting holds nothing else up.
+    tauri::async_runtime::spawn_blocking(move || sound::devices(listed(), chosen.as_deref())).await.map_err(|_| "Listing the sound output devices stopped part way.".to_string())
+}
+
+/// Chooses the device the engine plays to, by its name, or goes back to the usual rule with nothing. The
+/// choice is kept for the next time the app is opened. It holds from the next song on: the song that
+/// plays now stays on its device. Answers as `sound_out` does.
+#[tauri::command]
+async fn sound_pick(app: tauri::AppHandle, chosen: tauri::State<'_, Chosen>, name: Option<String>) -> Result<Json, String> {
+    let name = name.filter(|name| !name.is_empty() && name.len() <= 500);
+    chosen.set(name.clone());
+    // A choice that can't be written down still holds while the app runs. The reason goes to the Terminal.
+    let kept = chosen_file(&app).and_then(|file| {
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder).map_err(|why| why.to_string())?;
+        }
+        std::fs::write(&file, sound::keep(name.as_deref())).map_err(|why| why.to_string())
+    });
+    if let Err(why) = kept {
+        eprintln!("The chosen sound output device could not be kept for next time: {why}");
+    }
+    tauri::async_runtime::spawn_blocking(move || sound::devices(listed(), name.as_deref())).await.map_err(|_| "Listing the sound output devices stopped part way.".to_string())
+}
+
+/// The device chosen in the app, by its name, or nothing. Kept in a file in the app's settings folder, so
+/// that it holds after the app is closed and opened again.
+#[derive(Clone, Default)]
+struct Chosen(Arc<Mutex<Option<String>>>);
+
+impl Chosen {
+    fn now(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    fn set(&self, name: Option<String>) {
+        *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = name;
+    }
+}
+
+/// Where the chosen device is kept.
+fn chosen_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    Ok(folder.join("sound-out.json"))
+}
+
+/// The device the engine plays to, made anew for each song: the one chosen in the app when it is
+/// connected, or else the first with "Scarlett" in its name, or else the system's default output
+/// (`audio_probe::play::pick_chosen`).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn device(chosen: Option<&str>) -> Result<(Box<dyn Output>, Option<String>), String> {
+    audio_probe::output::open_chosen(chosen).map(|(device, note)| (Box::new(device) as Box<dyn Output>, note))
+}
+
+/// The engine has device code for the Mac and for Windows only.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn device(_chosen: Option<&str>) -> Result<(Box<dyn Output>, Option<String>), String> {
+    Err("this build has no sound output".to_string())
+}
+
+/// Has the engine play a song from its start, in the place of whatever it plays now. The song comes from
+/// the store the page's player is answered from, so nothing is fetched twice. The answer says who plays it:
+/// `then` is "engine", or "web" with the reason when the engine does not play this song, or "nothing" when
+/// another song was asked for meanwhile. It is worded in the engine (`audio_probe::deck`).
+#[tauri::command]
+async fn engine_play(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, deck: tauri::State<'_, Arc<Deck>>, id: String) -> Result<Json, String> {
+    let (server, desk, deck) = (session.server()?, desk.inner().clone(), deck.inner().clone());
+    // It waits for the song's first bytes and for the device to open, so it runs where that holds nothing up.
+    let asked = tauri::async_runtime::spawn_blocking(move || {
+        let stop = Arc::new(AtomicBool::new(false));
+        deck.play(&id, Box::new(desk.reader(&server, &id, stop.clone())), stop)
+    });
+    asked.await.map_err(|_| "Asking the engine to play stopped part way.".to_string())
+}
+
+/// Stops what the engine plays. The sound stops at once.
+#[tauri::command]
+fn engine_stop(deck: tauri::State<'_, Arc<Deck>>) {
+    deck.stop();
+}
+
+/// Sets the engine's volume, in percent. At 100 the samples go to the device untouched. Below it the
+/// engine turns them down and the song is not bit-perfect, which the readout says (`Deck::set_volume`).
+#[tauri::command]
+fn engine_volume(deck: tauri::State<'_, Arc<Deck>>, percent: u32) -> Json {
+    deck.set_volume(percent)
+}
+
+/// Pauses what the engine plays. The place in the song is kept, and the device stays open.
+#[tauri::command]
+fn engine_pause(deck: tauri::State<'_, Arc<Deck>>) {
+    deck.pause();
+}
+
+/// Goes on after a pause, from where the song was.
+#[tauri::command]
+fn engine_go_on(deck: tauri::State<'_, Arc<Deck>>) {
+    deck.go_on();
+}
+
+/// Has the engine jump to a place in the song that plays, in seconds from its start.
+#[tauri::command]
+fn engine_jump(deck: tauri::State<'_, Arc<Deck>>, seconds: f64) {
+    deck.jump(seconds);
+}
+
+/// How the engine's playing stands, where the song is, and the lines for the record after the one numbered
+/// `since`.
+#[tauri::command]
+fn engine_state(deck: tauri::State<'_, Arc<Deck>>, since: u64) -> Json {
+    deck.told(since)
+}
+
+/// Turns the engine's answer into the kind the window takes.
+fn respond(answer: media::Answer) -> http::Response<Vec<u8>> {
+    let mut response = http::Response::builder().status(answer.status);
+    for (name, value) in &answer.headers {
+        response = response.header(*name, value.as_str());
+    }
+    response.body(answer.body).unwrap_or_else(|_| {
+        let mut broken = http::Response::new(b"The answer could not be put together.".to_vec());
+        *broken.status_mut() = http::StatusCode::INTERNAL_SERVER_ERROR;
+        broken
+    })
+}
+
+// ---- The system's media controls
+//
+// The one part of the app that knows the library (playwire). The rule is in the engine: `system::Watch`
+// says what the controls are told, and `system::press` what a press does.
+
+/// How often the controls are told how the song stands.
+const SYSTEM_LOOK: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Joins the system's media controls to the engine: twice a second they are told what the engine plays,
+/// and their presses go to the engine or to the page. An app that can't have them runs without.
+fn system_controls(app: &tauri::App) {
+    use tauri::Emitter;
+    let config = playwire::PlayerConfig::new("Atlas");
+    // Windows hangs its controls on a window.
+    #[cfg(target_os = "windows")]
+    let config = match app.get_webview_window("main").and_then(|window| window.hwnd().ok()) {
+        Some(window) => config.hwnd(window.0 as usize as u64).app_media_id(app.config().identifier.clone()),
+        None => config,
+    };
+    let presses = app.handle().clone();
+    let controls = playwire::MediaControls::new(config, move |event| {
+        // Called on a thread of the system's: nothing here waits.
+        let pressed = match event {
+            playwire::Event::Play => system::Press::Play,
+            playwire::Event::Pause => system::Press::Pause,
+            playwire::Event::PlayPause => system::Press::Toggle,
+            playwire::Event::Stop => system::Press::Stop,
+            playwire::Event::Next => system::Press::Next,
+            playwire::Event::Previous => system::Press::Previous,
+            playwire::Event::SeekTo(place) => system::Press::Jump(place.as_secs_f64()),
+            playwire::Event::SetShuffle(on) => system::Press::Shuffle(on),
+            playwire::Event::SetRepeat(playwire::Repeat::Off) => system::Press::Repeat("off"),
+            playwire::Event::SetRepeat(playwire::Repeat::All) => system::Press::Repeat("all"),
+            playwire::Event::SetRepeat(playwire::Repeat::One) => system::Press::Repeat("one"),
+            _ => return,
+        };
+        let deck = presses.state::<Arc<Deck>>();
+        let state = deck.told(u64::MAX)["state"].as_str().unwrap_or("idle").to_string();
+        match system::press(pressed, &state) {
+            system::Do::Pause => deck.pause(),
+            system::Do::GoOn => deck.go_on(),
+            system::Do::Jump(seconds) => deck.jump(seconds),
+            system::Do::Page(words) => {
+                let _ = presses.emit("system-press", words);
+            }
+            system::Do::Nothing => {}
+        }
+    });
+    let mut controls = match controls {
+        Ok(controls) => controls,
+        Err(why) => {
+            eprintln!("The system's media controls could not be had, so the app runs without them: {why}");
+            return;
+        }
+    };
+    let handle = app.handle().clone();
+    std::thread::spawn(move || {
+        let mut watch = system::Watch::new();
+        // The cover the controls were last given: its id in Navidrome, and the address of the file it is in.
+        let mut cover = (String::new(), String::new());
+        let mut failed = false;
+        // What the Mac was last told of shuffle and repeat.
+        #[cfg(target_os = "macos")]
+        let mut modes: Option<(bool, String)> = None;
+        loop {
+            std::thread::sleep(SYSTEM_LOOK);
+            let queue = handle.state::<Lined>().told();
+            let deck = handle.state::<Arc<Deck>>().told(u64::MAX);
+            let state = match watch.look(&queue, &deck, std::time::Instant::now()) {
+                system::Tell::Show(song) => {
+                    // The library does not tell the Mac whether shuffle and repeat are on. So it is told
+                    // here, when either changes, on the app's main thread as Apple's interface wants.
+                    #[cfg(target_os = "macos")]
+                    if modes.as_ref() != Some(&(song.shuffle, song.repeat.clone())) {
+                        let now = (song.shuffle, song.repeat.clone());
+                        modes = Some(now.clone());
+                        let _ = handle.run_on_main_thread(move || mac_modes(now.0, &now.1));
+                    }
+                    if song.cover != cover.0 {
+                        cover = (song.cover.clone(), cover_file(&handle, &song.cover).unwrap_or_default());
+                    }
+                    let seconds = |seconds: f64| std::time::Duration::try_from_secs_f64(seconds).unwrap_or_default();
+                    playwire::PlaybackState {
+                        track: Some(playwire::Track {
+                            id: song.id,
+                            title: song.title,
+                            artists: if song.artist.is_empty() { Vec::new() } else { vec![song.artist] },
+                            album: song.album,
+                            artwork_url: cover.1.clone(),
+                            url: String::new(),
+                        }),
+                        playing: song.playing,
+                        position: seconds(song.at),
+                        duration: song.length.map(seconds),
+                        volume: 1.0,
+                        shuffle: song.shuffle,
+                        repeat: match song.repeat.as_str() {
+                            "all" => playwire::Repeat::All,
+                            "one" => playwire::Repeat::One,
+                            _ => playwire::Repeat::Off,
+                        },
+                        capabilities: playwire::Capabilities { can_go_next: song.can_next, can_go_previous: true, can_seek: song.can_jump },
+                    }
+                }
+                system::Tell::Clear => playwire::PlaybackState::default(),
+                system::Tell::Nothing => continue,
+            };
+            // A refusal is said once, not twice a second.
+            match controls.set_state(&state) {
+                Ok(()) => failed = false,
+                Err(why) if !failed => {
+                    failed = true;
+                    eprintln!("The system's media controls could not be told what plays: {why}");
+                }
+                Err(_) => {}
+            }
+        }
+    });
+}
+
+/// Tells the Mac whether shuffle is on and how the queue repeats, so that the Now Playing panel, and
+/// whatever reads it, can show them. Must run on the app's main thread.
+#[cfg(target_os = "macos")]
+fn mac_modes(shuffle: bool, repeat: &str) {
+    use objc2_media_player::{MPRemoteCommandCenter, MPRepeatType, MPShuffleType};
+    // Apple's two commands each hold the mode that is on now. Setting it is all this does.
+    unsafe {
+        let center = MPRemoteCommandCenter::sharedCommandCenter();
+        center.changeShuffleModeCommand().setCurrentShuffleType(if shuffle { MPShuffleType::Items } else { MPShuffleType::Off });
+        center.changeRepeatModeCommand().setCurrentRepeatType(match repeat {
+            "all" => MPRepeatType::All,
+            "one" => MPRepeatType::One,
+            _ => MPRepeatType::Off,
+        });
+    }
+}
+
+/// Puts a song's cover in a file of the app's cache folder and gives the file's address, for the system's
+/// media controls: they open a picture by themselves, and are never handed Navidrome's address, which
+/// carries the sign-in. None when there is no cover or it can't be had. Windows' controls take no file,
+/// so there they show no cover.
+fn cover_file(app: &tauri::AppHandle, cover: &str) -> Option<String> {
+    if cover.is_empty() || cfg!(target_os = "windows") {
+        return None;
+    }
+    let server = app.state::<Session>().server().ok()?;
+    // The id as it stands in an address: every mark that means something there is written out of the way.
+    let id: String = cover.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect();
+    let answer = app.state::<Arc<media::Desk>>().answer(&server, &format!("/cover/{id}/400"), None);
+    if answer.status != 200 || answer.body.is_empty() {
+        return None;
+    }
+    let dir = app.path().app_cache_dir().ok()?.join("now-playing");
+    // One file at a time: the folder is emptied first. The name changes with each cover, so that the
+    // system does not show the picture it had for the same address.
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).ok()?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_millis());
+    let file = dir.join(format!("cover-{now}"));
+    std::fs::write(&file, &answer.body).ok()?;
+    let path: String = file.to_str()?.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.~/".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect();
+    Some(format!("file://{path}"))
+}
+
+fn main() {
+    let chosen = Chosen::default();
+    let for_deck = chosen.clone();
+    let app = tauri::Builder::default()
+        .manage(Session::default())
+        .manage(Lined::default())
+        .manage(Arc::new(Listens::new()))
+        .manage(Arc::new(Tries::default()))
+        // The engine's player. It opens no device until a song is played through it.
+        .manage(Arc::new(Deck::new(Box::new(move || device(for_deck.now().as_deref())))))
+        .manage(chosen)
+        // While the app is being built, each thing asked of Navidrome for a picture or a player is written
+        // to the Terminal window the app was started from: what, how long it took, what else was going on.
+        .manage(Arc::new(media::Desk::new(COVERS_AT_ONCE).recording(|line| eprintln!("{line}"))))
+        // Songs that have arrived whole are kept in the app's cache folder, so that they are still there
+        // after the app is closed and opened again. Signing out deletes them.
+        .setup(|app| {
+            match app.path().app_cache_dir() {
+                Ok(dir) => app.state::<Arc<media::Desk>>().keep_on_disk(&dir.join("songs"), media::SONGS_ON_DISK),
+                Err(why) => eprintln!("Songs are not kept on disk: the app's cache folder could not be found ({why})."),
+            }
+            // The device chosen the last time the app ran, when one was.
+            if let Some(name) = chosen_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()).and_then(|text| sound::kept(&text)) {
+                app.state::<Chosen>().set(Some(name));
+            }
+            // The engine asks what plays after a song, to have it follow with no gap: the queue says
+            // which song, and the store hands out its bytes, as for a song that is pressed.
+            let handle = app.handle().clone();
+            app.state::<Arc<Deck>>().follow_with(Box::new(move || {
+                let id = handle.state::<Lined>().follows()?;
+                let server = handle.state::<Session>().server().ok()?;
+                let stop = Arc::new(AtomicBool::new(false));
+                let reader = handle.state::<Arc<media::Desk>>().reader(&server, &id, stop.clone());
+                Some(Follower { name: id, reader: Box::new(reader), stop })
+            }));
+            // The engine says what was heard of each song it plays, and Navidrome is told from a thread
+            // of its own: playing now, and listened to once enough of it went to the device.
+            let (signed, record) = (app.handle().clone(), app.handle().clone());
+            let heard = listens::follow(
+                app.state::<Arc<Listens>>().inner().clone(),
+                move || signed.state::<Session>().server().ok(),
+                || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| u64::try_from(now.as_millis()).unwrap_or(0)),
+                move |line| record.state::<Arc<Deck>>().say(line),
+            );
+            app.state::<Arc<Deck>>().tell_with(Box::new(move |played| {
+                let _ = heard.send(played);
+            }));
+            system_controls(app);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            about,
+            session,
+            sign_in,
+            sign_out,
+            artists,
+            artist,
+            albums,
+            albums_again,
+            album,
+            search,
+            song,
+            line,
+            look,
+            song_look,
+            queue,
+            queue_play,
+            queue_add,
+            queue_jump,
+            queue_next,
+            queue_previous,
+            queue_ended,
+            queue_follow,
+            queue_shuffle,
+            love,
+            love_check,
+            queue_remove,
+            queue_clear,
+            queue_repeat,
+            playing,
+            heard,
+            sound_out,
+            sound_pick,
+            engine_play,
+            engine_stop,
+            engine_pause,
+            engine_volume,
+            engine_go_on,
+            engine_jump,
+            engine_state
+        ])
+        // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`
+        // (on Windows, `http://media.localhost/...`). Each is answered on a thread of its own, since the
+        // answer waits on Navidrome.
+        .register_asynchronous_uri_scheme_protocol("media", |context, request, responder| {
+            let server = context.app_handle().state::<Session>().server();
+            let desk = context.app_handle().state::<Arc<media::Desk>>().inner().clone();
+            let path = request.uri().path().to_string();
+            let range = request.headers().get(http::header::RANGE).and_then(|value| value.to_str().ok()).map(str::to_string);
+            std::thread::spawn(move || {
+                // The desk has covers take turns behind the sound, and keeps the ones it has fetched. It
+                // fetches a song ahead of the player and keeps that too, so a line that drops does not stop it.
+                let answer = match server {
+                    Ok(server) => desk.answer_ahead(&server, &path, range.as_deref()),
+                    Err(why) => media::Answer {
+                        status: 401,
+                        headers: vec![("Content-Type", "text/plain; charset=utf-8".to_string())],
+                        body: why.into_bytes(),
+                    },
+                };
+                responder.respond(respond(answer));
+            });
+        });
+    if let Err(why) = app.run(tauri::generate_context!()) {
+        eprintln!("Atlas could not start: {why}");
+        std::process::exit(1);
+    }
+}

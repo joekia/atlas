@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Atlas</title>
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="ma-root">
+  <main class="hello" id="page">
+    <p class="ma-label">// Desktop client</p>
+    <h1 class="display-xl">Atlas</h1>
+
+    <section class="frame" id="starting">
+      <p class="ma-label">Starting</p>
+      <p class="body" id="starting-said">Checking the sign-in.</p>
+    </section>
+
+    <section class="frame" id="sign-in" hidden>
+      <p class="ma-label">Sign in to Navidrome</p>
+      <form class="stack" id="sign-in-form">
+        <label class="ma-label" for="address">Address</label>
+        <input class="field" id="address" type="text" placeholder="music.example.ts.net" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <label class="ma-label" for="user">User name</label>
+        <input class="field" id="user" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <label class="ma-label" for="password">Password</label>
+        <div class="line">
+          <input class="field" id="password" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+          <button class="ma-btn" id="show-password" type="button">Show</button>
+        </div>
+        <div class="line">
+          <button class="ma-btn" id="sign-in-go" type="submit">Sign in</button>
+          <button class="ma-btn" id="retry" type="button" hidden>Try again</button>
+        </div>
+      </form>
+      <p class="body" id="sign-in-said"></p>
+      <p class="small">The password is kept in this computer's keychain and nowhere else. The address and the user name are kept with the app's settings.</p>
+    </section>
+
+    <header class="top" id="top" hidden>
+      <p class="wordmark">Atlas</p>
+      <div class="no-line" id="no-line" role="status" hidden>
+        <p class="ma-label is-wrong">No connection</p>
+        <p class="small" id="no-line-for"></p>
+      </div>
+      <div class="line">
+        <button class="ma-btn" id="back" type="button" disabled>Back</button>
+        <button class="ma-btn" id="go-albums" type="button">Albums</button>
+        <button class="ma-btn" id="go-artists" type="button">Artists</button>
+      </div>
+      <form class="line search" id="search-form" role="search">
+        <input class="field" id="search" type="text" maxlength="100" placeholder="Search artists, albums and songs" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search artists, albums and songs">
+        <button class="ma-btn" type="submit">Search</button>
+      </form>
+      <div class="line who">
+        <p class="small" id="who"></p>
+        <button class="ma-btn" id="sign-out" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <div class="rest" id="rest">
+    <section class="library" id="library" hidden>
+      <p class="ma-label" id="where"></p>
+      <p class="body" id="library-said"></p>
+      <div class="view" id="view"></div>
+    </section>
+
+    <aside class="side" id="side" hidden>
+      <p class="body" id="sign-out-said"></p>
+      <section class="frame">
+        <div class="line">
+          <p class="ma-label" id="queue-title">Queue</p>
+          <button class="ma-btn" id="queue-clear" type="button" disabled>Clear</button>
+        </div>
+        <p class="body" id="queue-said"></p>
+        <div class="queue" id="queue"></div>
+      </section>
+
+      <details class="frame">
+        <summary class="ma-label">Keys</summary>
+        <p class="small">Space: play or pause.</p>
+        <p class="small">Command or Ctrl with Right or Left: next or previous song.</p>
+        <p class="small">Shift with Right or Left: 5 seconds on or back.</p>
+        <p class="small">Command or Ctrl with Up or Down: louder or quieter.</p>
+        <p class="small">Command or Ctrl with L: love the song that plays, or take that back.</p>
+        <p class="small">Command or Ctrl with F, or /: search. Esc leaves the search box.</p>
+        <p class="small">Command or Ctrl with [: back. Command or Ctrl with R: refresh.</p>
+        <p class="small">Up, Down, Page Up, Page Down, Home, End: scroll the library.</p>
+        <p class="small">The keyboard's own play, next and previous keys work too.</p>
+      </details>
+
+      <details class="frame" open>
+        <summary class="ma-label">Sound out</summary>
+        <p class="small" id="sound-said"></p>
+        <div class="sound-devices" id="sound-devices"></div>
+        <button class="ma-btn" id="sound-ask" type="button">Ask again</button>
+        <p class="small" id="sound-by-said">The engine plays the sound, untouched while the volume is at full. A song it can't play goes to the web view.</p>
+        <button class="ma-btn" id="sound-by" type="button">Play through the web view</button>
+      </details>
+
+      <details class="frame">
+        <summary class="ma-label">What happened</summary>
+        <pre class="log ma-data" id="log"></pre>
+      </details>
+
+      <p class="small is-wrong" id="no-line-why"></p>
+      <p class="small" id="who-note"></p>
+    </aside>
+    </div>
+  </main>
+
+  <footer class="bar" id="bar" hidden>
+    <div class="bar-song">
+      <img class="cover is-missing" id="cover" alt="">
+      <div class="about">
+        <button class="bar-link title" id="title" type="button" disabled></button>
+        <p class="small bar-by">
+          <button class="bar-link" id="bar-artist" type="button" disabled></button>
+          <span id="bar-dot" hidden>·</span>
+          <button class="bar-link" id="bar-album" type="button" disabled></button>
+        </p>
+        <p class="ma-data" id="readout"></p>
+        <p class="ma-readout" id="engine-readout" hidden><span class="dot"></span><span class="mode">BIT-PERFECT</span><span class="what" id="engine-readout-line"></span></p>
+        <p class="small" id="engine-not-exact" hidden></p>
+        <p class="small bar-said" id="bar-said"></p>
+      </div>
+    </div>
+    <div class="bar-middle">
+      <div class="line">
+        <button class="ma-icon" id="previous" type="button" disabled aria-label="Previous" title="Previous"></button>
+        <button class="ma-icon is-main" id="play" type="button" disabled aria-label="Play" title="Play"></button>
+        <button class="ma-icon" id="next" type="button" disabled aria-label="Next" title="Next"></button>
+      </div>
+      <div class="line bar-time">
+        <span class="ma-data" id="time-at">0:00</span>
+        <input class="slide" id="seek" type="range" min="0" max="0" step="1" value="0" disabled aria-label="Where in the song">
+        <span class="ma-data" id="time-all">0:00</span>
+      </div>
+    </div>
+    <div class="line bar-side">
+      <button class="ma-icon" id="love" type="button" disabled aria-label="Love" title="Love"></button>
+      <button class="ma-icon" id="shuffle" type="button" aria-label="Shuffle is off" title="Shuffle is off"></button>
+      <button class="ma-icon" id="repeat" type="button" aria-label="Repeat is off" title="Repeat is off"></button>
+      <span class="ma-label">Volume</span>
+      <input class="slide" id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
+    </div>
+    <audio id="player" preload="metadata"></audio>
+  </footer>
+  <script src="app.js"></script>
+  <script src="library.js"></script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+# One Rust version everywhere: the NAS container (tools/nas-cargo.sh) and the Mac. Change both together.
+[toolchain]
+channel = "1.100.1"

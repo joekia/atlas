@@ -1,0 +1,314 @@
+//! What the app's pages are told about the library: artists, albums, an album's songs, what a search finds.
+//!
+//! Each function asks Navidrome and hands back JSON for a page to draw, with only what a page needs. No
+//! address is in it and nothing that could sign anyone in: a page makes its `media:` addresses from the ids.
+//! A failure is a sentence for the screen.
+//!
+//! A page that asks again for what it has on show (a refresh, or a press on the place it is at already) is not
+//! handed the same thing twice. Each answer goes out with a mark, made from all that is in it. The page
+//! sends the mark back when it asks again, and when the new answer has the same mark the page is told
+//! `{same: true}` and leaves what it shows alone. Navidrome is asked every time: a mark only says whether
+//! what it answered has changed. A mark means nothing once the app has closed.
+//!
+//! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
+
+use std::time::Duration;
+
+use md5::{Digest, Md5};
+use serde_json::json;
+
+/// JSON, as the app's commands hand it to a page.
+pub use serde_json::Value as Json;
+
+use crate::account::sentence;
+use crate::source::hex;
+use crate::subsonic::{Album, AlbumOrder, Artist, Server, Song, SubsonicError};
+
+/// How many albums a list of albums is asked for at a time.
+pub const PAGE: usize = 60;
+/// The most a search shows of each kind.
+pub const FOUND_ARTISTS: usize = 12;
+pub const FOUND_ALBUMS: usize = 24;
+pub const FOUND_SONGS: usize = 50;
+/// The most characters a search may be.
+pub const LONGEST_SEARCH: usize = 100;
+
+/// The most pages of albums on show that are checked, one call to Navidrome each, when a page asks again.
+/// With more on show than this, the list starts again from its first page.
+pub const MOST_CHECKED: usize = 20;
+
+/// How old what is known of the line to Navidrome may be before a page that asks has it checked: 10 s
+/// while the line is up, 3 s while it is down, so that its coming back shows soon.
+pub const LINE_OLD_UP: Duration = Duration::from_secs(10);
+pub const LINE_OLD_DOWN: Duration = Duration::from_secs(3);
+
+/// How the line to Navidrome stands, for a notice at the top of the page: `{up, why, seconds}`. `why` is a
+/// sentence for the screen while the line is down, and null while it is up. `seconds` is how long it has
+/// stood this way. Navidrome is asked only when what the other calls have shown is old news.
+pub fn line(server: &Server) -> Json {
+    line_checked(server, LINE_OLD_UP, LINE_OLD_DOWN)
+}
+
+/// The same, with how old the news may be said by the caller.
+pub fn line_checked(server: &Server, old_up: Duration, old_down: Duration) -> Json {
+    let line = server.check_line(old_up, old_down);
+    json!({"up": line.up, "why": line.why.as_deref().map(sentence), "seconds": line.lasted.as_secs()})
+}
+
+/// The mark of an answer: the same for the same answer, another for any other.
+fn mark_of(answer: &Json) -> String {
+    hex(&Md5::digest(answer.to_string().as_bytes()))
+}
+
+/// What a page is handed when it has the answer already.
+fn same() -> Json {
+    json!({"same": true})
+}
+
+/// An answer with its mark, the way a page gets it: `{mark, page}`.
+fn marked(answer: Json) -> Json {
+    json!({"mark": mark_of(&answer), "page": answer})
+}
+
+/// An answer for a page that may have it already. `have` is the mark that came with what the page has on
+/// show, when it has something. Hands back `{same: true}` when the answer is the one with that mark, and
+/// `{mark, page}` when it is not. A failure is handed on as it is.
+pub fn unless_had(answer: Result<Json, String>, have: Option<&str>) -> Result<Json, String> {
+    let answer = answer?;
+    Ok(if have == Some(mark_of(&answer).as_str()) { same() } else { marked(answer) })
+}
+
+/// Why a call failed, in words for the screen.
+pub(crate) fn in_words(why: SubsonicError) -> String {
+    match why {
+        // The audio test's words for this name its settings. And once signed in, a refusal is most likely
+        // Navidrome's block after wrong tries (see `account`), which passes by itself.
+        SubsonicError::Refused { code: 40, .. } => "Navidrome refused the sign-in just now. After several wrong passwords, from this app or another, \
+                                                    it turns every call away for up to 20 seconds. Try again in a moment."
+            .to_string(),
+        other => sentence(&other.to_string()),
+    }
+}
+
+fn an_artist(artist: &Artist) -> Json {
+    json!({"id": artist.id, "name": artist.name, "albums": artist.album_count})
+}
+
+fn an_album(album: &Album) -> Json {
+    json!({
+        "id": album.id,
+        "name": album.name,
+        "artist": album.artist,
+        "artist_id": album.artist_id,
+        "year": album.year,
+        "songs": album.song_count,
+        "seconds": album.duration,
+        "cover": album.cover_art,
+    })
+}
+
+fn a_song(song: &Song) -> Json {
+    json!({
+        "id": song.id,
+        "title": song.title,
+        "artist": song.artist,
+        "album": song.album,
+        "album_id": song.album_id,
+        "artist_id": song.artist_id,
+        "cover": song.cover_art,
+        "seconds": song.duration,
+        "readout": song.readout(),
+        "track": song.track,
+        "disc": song.disc,
+        "loved": song.starred,
+    })
+}
+
+/// One song: `{id, title, artist, album, album_id, artist_id, cover, seconds, readout, track, disc, loved}`.
+/// `loved` is true when the song has Navidrome's star.
+pub fn song(server: &Server, id: &str) -> Result<Json, String> {
+    server.song(id).map(|song| a_song(&song)).map_err(in_words)
+}
+
+/// Every artist, filed by letter: `[{letter, artists: [{id, name, albums}]}]`.
+pub fn artists(server: &Server) -> Result<Json, String> {
+    let letters = server.artists().map_err(in_words)?;
+    Ok(letters
+        .iter()
+        .map(|letter| {
+            let artists: Vec<Json> = letter.artists.iter().map(an_artist).collect();
+            json!({"letter": letter.name, "artists": artists})
+        })
+        .collect())
+}
+
+/// One artist and the artist's albums: `{id, name, albums: [album]}`.
+pub fn artist(server: &Server, id: &str) -> Result<Json, String> {
+    let (artist, albums) = server.artist(id).map_err(in_words)?;
+    Ok(json!({"id": artist.id, "name": artist.name, "albums": albums.iter().map(an_album).collect::<Vec<_>>(), "groups": groups(&albums)}))
+}
+
+/// The kinds of release an artist's page is set out in, in the order they are shown, each with its
+/// heading.
+const KINDS: [(&str, &str); 11] = [
+    ("album", "Albums"),
+    ("ep", "EPs"),
+    ("single", "Singles"),
+    ("mixtape", "Mixtapes"),
+    ("live", "Live"),
+    ("compilation", "Compilations"),
+    ("soundtrack", "Soundtracks"),
+    ("remix", "Remixes"),
+    ("dj-mix", "DJ mixes"),
+    ("demo", "Demos"),
+    ("other", "Other releases"),
+];
+
+/// Which kind an album is shown under, from what its files say it is (MusicBrainz's release types, as
+/// Navidrome passes them on) and whether Navidrome marks it as a compilation.
+///
+/// MusicBrainz gives a release one main type (album, EP, single) and any number of others beside it
+/// (live, compilation, soundtrack, remix, mixtape/street, DJ-mix, demo). One of the others wins: a live
+/// album is shown under Live, not among the studio albums. A type not named here, or none, is "other".
+pub fn kind(types: &[String], compilation: bool) -> &'static str {
+    let has = |wanted: &str| types.iter().any(|kind| kind == wanted);
+    if has("mixtape/street") || has("mixtape") {
+        "mixtape"
+    } else if let Some(beside) = ["live", "compilation", "soundtrack", "remix", "dj-mix", "demo"].into_iter().find(|kind| has(kind)) {
+        beside
+    } else if let Some(main) = ["album", "ep", "single"].into_iter().find(|kind| has(kind)) {
+        main
+    } else if compilation {
+        "compilation"
+    } else {
+        "other"
+    }
+}
+
+/// An artist's albums by kind: `[{kind, label, at, newest, oldest, name}]`. `at` are places in the list of
+/// albums, in the order Navidrome gave them. `newest` and `oldest` are the same places by year (see
+/// `by_year`), and `name` by the albums' names, whatever their capitals. A kind with no album is left out. When Navidrome says of no album what kind it is, they
+/// are one group with no kind and no label: the page then shows them as one list. No albums, no groups.
+fn groups(albums: &[Album]) -> Vec<Json> {
+    let group = |kind: Option<&str>, label: &str, at: Vec<usize>| json!({"kind": kind, "label": label, "newest": by_year(albums, &at, true), "oldest": by_year(albums, &at, false), "name": by_name(albums, &at), "at": at});
+    if albums.is_empty() {
+        return Vec::new();
+    }
+    if albums.iter().all(|album| album.release_types.is_empty() && !album.compilation) {
+        return vec![group(None, "", (0..albums.len()).collect())];
+    }
+    KINDS
+        .iter()
+        .filter_map(|(wanted, name)| {
+            let at: Vec<usize> = albums.iter().enumerate().filter(|(_, album)| kind(&album.release_types, album.compilation) == *wanted).map(|(at, _)| at).collect();
+            (!at.is_empty()).then(|| group(Some(wanted), name, at))
+        })
+        .collect()
+}
+
+/// These places in the list of albums, by the albums' names. Capitals count for nothing.
+fn by_name(albums: &[Album], at: &[usize]) -> Vec<usize> {
+    let mut sorted = at.to_vec();
+    sorted.sort_by_key(|&at| albums[at].name.to_lowercase());
+    sorted
+}
+
+/// These places in the list of albums, by year: the newest first, or the oldest first. Albums of one year
+/// stay in the order they were in. An album with no year comes last either way: nothing is known of it.
+fn by_year(albums: &[Album], at: &[usize], newest: bool) -> Vec<usize> {
+    let mut sorted = at.to_vec();
+    sorted.sort_by_key(|&at| match albums[at].year {
+        Some(year) => (0, if newest { -i64::from(year) } else { i64::from(year) }),
+        None => (1, 0),
+    });
+    sorted
+}
+
+/// The next `PAGE` albums of the library, leaving out the first `from`: `{albums: [album], next}`. `order` is
+/// "newest" (added last, first), "name" or "artist". `next` is what to pass as `from` for the ones after
+/// these, or null when the list has run out.
+pub fn albums(server: &Server, order: &str, from: usize) -> Result<Json, String> {
+    let order = match order {
+        "newest" => AlbumOrder::Newest,
+        "name" => AlbumOrder::ByName,
+        "artist" => AlbumOrder::ByArtist,
+        _ => return Err("That is not an order albums can be listed in.".to_string()),
+    };
+    let albums = server.albums(order, PAGE, from).map_err(in_words)?;
+    // A full page means there may be more. A short one is the end.
+    let next = (albums.len() >= PAGE).then(|| from + albums.len());
+    Ok(json!({"albums": albums.iter().map(an_album).collect::<Vec<_>>(), "next": next}))
+}
+
+/// Albums asked for again by a page that has some on show. `have` is the marks of the pages it has, in
+/// order from the first. Each of those pages is asked for again, until one is not what the page has. Hands
+/// back `{same: true}` when every one is, and the page then leaves what it shows alone. When one is not, or
+/// the page has none, or more than `MOST_CHECKED`, hands back the first page as `{mark, page}`, and the
+/// list starts again from there.
+pub fn albums_again(server: &Server, order: &str, have: &[String]) -> Result<Json, String> {
+    let mut first = None;
+    if !have.is_empty() && have.len() <= MOST_CHECKED {
+        let mut all = true;
+        for (at, mark) in have.iter().enumerate() {
+            // Every page before the last one on show is a full one, so the page at `at` starts here.
+            let page = albums(server, order, at * PAGE)?;
+            let is_it = mark_of(&page) == *mark;
+            if at == 0 {
+                first = Some(page);
+            }
+            if !is_it {
+                all = false;
+                break;
+            }
+        }
+        if all {
+            return Ok(same());
+        }
+    }
+    // The first page was asked for a moment ago, when any was. It is not asked for twice.
+    let first = match first {
+        Some(page) => page,
+        None => albums(server, order, 0)?,
+    };
+    Ok(marked(first))
+}
+
+/// One album and its songs: an album's fields, and `discs` (how many discs its songs are on) and
+/// `tracks: [song]`.
+pub fn album(server: &Server, id: &str) -> Result<Json, String> {
+    let (album, songs) = server.album(id).map_err(in_words)?;
+    let mut discs: Vec<Option<u32>> = songs.iter().map(|song| song.disc).collect();
+    discs.sort_unstable();
+    discs.dedup();
+    let mut page = an_album(&album);
+    page["discs"] = json!(discs.len().max(1));
+    page["tracks"] = songs.iter().map(a_song).collect();
+    Ok(page)
+}
+
+/// What a search for `words` finds: `{words, artists: [{id, name, albums}], albums: [album], songs: [song],
+/// more: {artists, albums, songs}}`. `words` is what was searched for, tidied: no space at either end and one
+/// space between words. Each list is cut at what a search shows (`FOUND_ARTISTS` and so on), and `more` says
+/// which lists were cut. With no words, Navidrome is not asked and nothing is found.
+pub fn search(server: &Server, words: &str) -> Result<Json, String> {
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    if words.is_empty() {
+        return Ok(json!({"words": "", "artists": [], "albums": [], "songs": [], "more": {"artists": false, "albums": false, "songs": false}}));
+    }
+    if words.chars().count() > LONGEST_SEARCH {
+        return Err(format!("That is too long to search for. Use {LONGEST_SEARCH} characters or fewer."));
+    }
+    // One more of each is asked for than is shown. When it comes, there is more than is shown.
+    let mut found = server.search(&words, FOUND_ARTISTS + 1, FOUND_ALBUMS + 1, FOUND_SONGS + 1).map_err(in_words)?;
+    let more = json!({"artists": found.artists.len() > FOUND_ARTISTS, "albums": found.albums.len() > FOUND_ALBUMS, "songs": found.songs.len() > FOUND_SONGS});
+    found.artists.truncate(FOUND_ARTISTS);
+    found.albums.truncate(FOUND_ALBUMS);
+    found.songs.truncate(FOUND_SONGS);
+    Ok(json!({
+        "words": words,
+        "artists": found.artists.iter().map(an_artist).collect::<Vec<_>>(),
+        "albums": found.albums.iter().map(an_album).collect::<Vec<_>>(),
+        "songs": found.songs.iter().map(a_song).collect::<Vec<_>>(),
+        "more": more,
+    }))
+}

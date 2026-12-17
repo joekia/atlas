@@ -1,0 +1,21 @@
+# Build output
+target/
+# Raw audio that engine/tests/fixtures/make.sh makes and removes
+engine/tests/fixtures/raw/
+dist/
+node_modules/
+# Files Tauri writes while it builds the app. A build on the Mac writes them again, so they stay out of git:
+# kept in, a later `git pull` on the Mac would stop on them.
+app/gen/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Joey's reference recordings (about 63 MB): they stay in design/, out of git
+design/*.mp4
+
+# Local tool state and anything that could hold a secret
+.claude/settings.local.json
+.env
+.env.*
