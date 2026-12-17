@@ -1,0 +1,329 @@
+"""The Soulseek page's server side (server/atlas.py: slskd_view, slskd_search, slskd_action and the routes), against a
+fake slskd.
+
+  python3 tests/test_soulseek.py
+
+The fake answers like slskd 0.26.2 where Atlas reads it (checked against the real one on Dec 14, 2026): downloads
+and uploads by user, then folder, each file with a state such as "Completed, Rejected"; times in UTC, some without
+the Z; search answers whose file names are peers' paths with backslashes; 401 for a wrong key; a plain JSON string
+when it refuses ("The server connection must be connected and logged in…"). Standard library only.
+"""
+import http.client
+import http.server
+import importlib.util
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import urllib.parse
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TMP = tempfile.mkdtemp(prefix="atlas-soulseek-test-")
+HOME = os.path.join(TMP, "atlas")
+os.makedirs(HOME)
+os.environ.update(ATLAS_HOME=HOME, ATLAS_DOCTOR_DIR=os.path.join(TMP, "doctor"))
+spec = importlib.util.spec_from_file_location("atlas", os.path.join(ROOT, "server", "atlas.py"))
+atlas = importlib.util.module_from_spec(spec)
+try:
+    spec.loader.exec_module(atlas)
+except SyntaxError as e:
+    print("  skipped: server/atlas.py needs a newer Python than %d.%d (%s)" % (sys.version_info[0], sys.version_info[1], e))
+    sys.exit(0)
+atlas.log = lambda *a: None
+
+PASSED, FAILED = [], []
+KEY = "k" * 64
+SID = "5d0c1c8e-4d7e-4c39-9d43-0c6e2f2f6a11"
+
+
+def check(name, cond, detail=""):
+    (PASSED if cond else FAILED).append(name)
+    print("  %s %s%s" % ("ok  " if cond else "FAIL", name, "" if cond else "  " + str(detail)))
+
+
+def tf(user, d, name, state, size=1000, got=None, **more):
+    f = {"id": "%s-%s" % (user, name), "username": user, "direction": "Download", "filename": d + "\\" + name,
+         "size": size, "state": state, "requestedAt": "2026-12-11T06:01:21.1115184",
+         "bytesTransferred": size if got is None else got, "averageSpeed": 2000000.5, "percentComplete": 0}
+    f.update(more)
+    return f
+
+
+class Fake:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.calls, self.offline, self.lock_word = [], False, None
+        A, B, C = "@@aa\\Music\\X\\Wave", "@@bb\\Music\\Y\\Dawn", "@@cc\\Music\\Z\\Dusk"
+        self.downloads = [
+            {"username": "done guy", "directories": [{"directory": A, "fileCount": 2, "files": [
+                tf("done guy", A, "01 a.flac", "Completed, Succeeded", endedAt="2026-12-11T06:01:28.1995276Z"),
+                tf("done guy", A, "02 b.flac", "Completed, Succeeded")]}]},
+            {"username": "half/way", "directories": [{"directory": B, "fileCount": 3, "files": [
+                tf("half/way", B, "01 a.flac", "Completed, Succeeded"),
+                tf("half/way", B, "02 b.flac", "Completed, Rejected", got=0),
+                tf("half/way", B, "03 c.flac", "Completed, TimedOut", got=10)]}]},
+            {"username": "busy", "directories": [{"directory": C, "fileCount": 3, "files": [
+                tf("busy", C, "01 a.flac", "InProgress", got=500, startedAt="2026-12-14T10:00:00Z"),
+                tf("busy", C, "02 b.flac", "Queued, Remotely", got=0, placeInQueue=4),
+                tf("busy", C, "03 c.flac", "Completed, Succeeded")]}]},
+        ]
+        self.uploads = [{"username": "u1", "directories": [{"directory": "d", "files": [
+            {"state": "InProgress"}, {"state": "Queued, Locally"}, {"state": "Queued, Locally"}, {"state": "Completed, Succeeded"}]}]}]
+        f = lambda d, n, size=30000000, **m: dict({"filename": d + "\\" + n, "size": size, "extension": "", "code": 1, "isLocked": False}, **m)
+        self.searches = {SID: {"id": SID, "searchText": "x wave", "isComplete": True, "state": "Completed, TimedOut", "responses": [], "responses_full": [
+            {"username": "queued one", "hasFreeUploadSlot": False, "queueLength": 40, "uploadSpeed": 9000000, "fileCount": 2, "files": [
+                f("@@q\\Music\\X - Wave [24-96]", "01 a.flac", bitDepth=24, sampleRate=96000, length=200),
+                f("@@q\\Music\\X - Wave [24-96]", "02 b.flac", bitDepth=24, sampleRate=96000, length=210)]},
+            {"username": "free one", "hasFreeUploadSlot": True, "queueLength": 0, "uploadSpeed": 1000000, "fileCount": 5, "files": [
+                f("@@f\\Music\\X\\Wave", "01 a.flac", bitDepth=16, sampleRate=44100, length=200),
+                f("@@f\\Music\\X\\Wave", "02 b.flac", bitDepth=16, sampleRate=44100, length=210),
+                f("@@f\\Music\\X\\Wave", "cover.jpg", size=90000),
+                f("@@f\\Music\\X\\Wave", "03 locked c.flac", bitDepth=16, sampleRate=44100, length=10),
+                f("@@f\\Music\\X\\Other", "readme.txt", size=10)]},
+            {"username": "mp3 one", "hasFreeUploadSlot": True, "queueLength": 0, "uploadSpeed": 5000000, "fileCount": 2, "files": [
+                f("@@m\\mp3\\Wave", "01 a.mp3", bitRate=320, length=200),
+                f("@@m\\mp3\\Wave", "02 b.mp3", bitRate=320, length=210)]},
+            {"username": "vbr one", "hasFreeUploadSlot": True, "queueLength": 0, "uploadSpeed": 5000000, "fileCount": 3, "files": [
+                f("@@v\\Wave", "01 a.mp3", bitRate=245, isVariableBitRate=True),
+                f("@@v\\Wave", "02 b.mp3", bitRate=230, isVariableBitRate=True),
+                f("@@v\\Wave", "03 c.mp3", bitRate=260, isVariableBitRate=True)]},
+        ]}}
+
+
+FAKE = Fake()
+
+
+class SlskdHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def reply(self, code, body=None):
+        raw = b"" if body is None else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def handle_any(self, method):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(n)) if n else None
+        u = urllib.parse.urlsplit(self.path)
+        FAKE.calls.append((method, u.path, urllib.parse.parse_qs(u.query), body))
+        if self.headers.get("X-API-Key") != KEY:
+            return self.reply(401)
+        p = u.path[len("/api/v0"):]
+        if method == "GET" and p == "/application":
+            return self.reply(200, {"version": {"current": "0.26.2.0"}, "server": {"state": "Connected, LoggedIn", "isConnected": True, "isLoggedIn": True},
+                                    "user": {"username": "joey-secret-name"}, "shares": {"files": 4752, "directories": 447, "scanning": False}})
+        if method == "GET" and p == "/transfers/downloads":
+            return self.reply(200, FAKE.downloads)
+        if method == "GET" and p == "/transfers/uploads":
+            return self.reply(200, FAKE.uploads)
+        if method == "POST" and p == "/searches":
+            if FAKE.offline:
+                return self.reply(409, "The server connection must be connected and logged in to perform a search (currently: Disconnected)")
+            FAKE.searches[body["id"]] = {"id": body["id"], "searchText": body["searchText"], "isComplete": False, "state": "InProgress", "responses": [], "responses_full": []}
+            return self.reply(200, FAKE.searches[body["id"]])
+        m = re.match(r"^/searches/([^/]+)(/responses)?$", p)
+        if method == "GET" and m:
+            s = FAKE.searches.get(m.group(1))
+            if not s:
+                return self.reply(404)
+            return self.reply(200, s["responses_full"] if m.group(2) else dict((k, v) for k, v in s.items() if k != "responses_full"))
+        if method == "POST" and p == "/transfers/downloads/batches":
+            fails = [{"filename": x["filename"], "message": "File not shared."} for x in body["files"] if FAKE.lock_word and FAKE.lock_word in x["filename"]]
+            return self.reply(200, {"batch": {"id": "b1"}, "failures": fails})
+        if method == "DELETE" and p.startswith("/transfers/downloads/"):
+            return self.reply(204)
+        return self.reply(404)
+
+    def do_GET(self):
+        self.handle_any("GET")
+
+    def do_POST(self):
+        self.handle_any("POST")
+
+    def do_DELETE(self):
+        self.handle_any("DELETE")
+
+
+fake_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SlskdHandler)
+threading.Thread(target=fake_srv.serve_forever, daemon=True).start()
+FAKE_URL = "http://127.0.0.1:%d" % fake_srv.server_address[1]
+CONF = os.path.join(HOME, "slskd.json")
+
+
+def set_conf(key=KEY, url=None):
+    with open(CONF, "w") as f:
+        json.dump({"key": key, "url": url or FAKE_URL}, f)
+
+
+def err(fn, *a):
+    try:
+        fn(*a)
+    except atlas.SlskdError as e:
+        return e
+    return None
+
+
+print("Small pieces")
+check("a peer's path splits on backslashes", atlas.slsk_dir("@@aa\\Music\\X\\01 a.flac") == "@@aa\\Music\\X"
+      and atlas.slsk_base("@@aa\\Music\\X\\01 a.flac") == "01 a.flac" and atlas.slsk_base("@@aa\\Music\\X\\") == "X")
+check("a name without a folder has none", atlas.slsk_dir("song.flac") == "")
+check("slskd's times are UTC with or without the Z",
+      atlas.slskd_time("2026-12-11T06:01:21.1115184") == atlas.slskd_time("2026-12-11T06:01:21Z") == 1796968881
+      and atlas.slskd_time(None) == 0, atlas.slskd_time("2026-12-11T06:01:21Z"))
+check("transfer states in one word", [atlas.slskd_state(s) for s in ("Completed, Succeeded", "Completed, Rejected", "InProgress", "Initializing", "Queued, Remotely", "Requested", "None")]
+      == ["done", "failed", "active", "active", "queued", "queued", "queued"])
+with open(os.path.join(TMP, "route"), "w") as f:
+    f.write("Iface\tDestination\tGateway\tFlags\nbr0\t0006A8C0\t00000000\t0001\neth0\t00000000\t010610AC\t0003\n")
+check("the NAS is the container's default gateway", atlas.default_gateway(os.path.join(TMP, "route")) == "172.16.6.1")
+
+print("\nNo key, a wrong key, no slskd")
+if os.path.exists(CONF):
+    os.remove(CONF)
+e = err(atlas.slskd_view)
+check("no key file: says so, as a missing key", e is not None and e.nokey and e.code == 503 and "no key" in str(e), e)
+set_conf(key="wrong")
+e = err(atlas.slskd_view)
+check("a key slskd refuses: says so", e is not None and e.nokey and str(e) == "slskd refused Atlas's key.", e)
+closed = http.server.HTTPServer(("127.0.0.1", 0), SlskdHandler)
+port = closed.server_address[1]
+closed.server_close()
+set_conf(url="http://127.0.0.1:%d" % port)
+e = err(atlas.slskd_view)
+check("slskd not there: says it didn't answer", e is not None and not e.nokey and str(e) == "slskd didn't answer.", e)
+set_conf()
+
+print("\nStatus and downloads")
+v = atlas.slskd_view()
+check("signed in, the version, what it shares", v["status"] == {"connected": True, "loggedIn": True, "state": "Connected, LoggedIn", "version": "0.26.2.0",
+                                                               "files": 4752, "folders": 447, "scanning": False}, v["status"])
+check("Joey's own Soulseek name isn't passed on", "joey-secret-name" not in json.dumps(v))
+check("uploads counted, not named", v["uploads"] == {"active": 1, "queued": 2}, v["uploads"])
+D = v["downloads"]
+check("one row per folder, the busy one first, then failed, then done", [g["state"] for g in D] == ["active", "partial", "done"], [g["state"] for g in D])
+busy, half, done = D
+check("a busy folder: its counts, bytes so far and speed", busy["count"] == {"active": 1, "queued": 1, "done": 1} and busy["got"] == 500 + 0 + 1000
+      and busy["pct"] == 50.0 and busy["speed"] == 2000000, busy)
+check("a waiting file keeps its place in the queue", [f["place"] for f in busy["files"]] == [None, 4, None])
+check("failed files say why: refused, timed out", [f["why"] for f in half["files"]] == ["", "refused", "timed out"] and half["count"] == {"done": 1, "failed": 2})
+check("the folder's name is the last part of the path, and the full path stays for actions", half["folder"] == "Dawn" and half["dir"] == "@@bb\\Music\\Y\\Dawn" and half["user"] == "half/way")
+check("a finished file counts as all there, whatever slskd says it moved", done["got"] == done["size"] == 2000 and done["pct"] == 100.0)
+check("when: the latest time any file moved", done["at"] == atlas.slskd_time("2026-12-11T06:01:28Z"))
+
+print("\nSearch")
+FAKE.calls = []
+r = atlas.slskd_search_start("  x   wave  ")
+post = [c for c in FAKE.calls if c[0] == "POST"]
+check("a search goes to slskd with Atlas's own id and the words tidied", atlas.is_uuid(r["id"]) and r["q"] == "x wave"
+      and post and post[0][1] == "/api/v0/searches" and post[0][3] == {"id": r["id"], "searchText": "x wave"}, (r, post))
+check("too short: refused before slskd sees it", (err(atlas.slskd_search_start, " a b ") or atlas.SlskdError("")).code == 400)
+FAKE.offline = True
+e = err(atlas.slskd_search_start, "x wave")
+check("slskd not signed in: its refusal in plain words", e is not None and "isn't signed in to Soulseek" in str(e), e)
+FAKE.offline = False
+check("a search name that isn't one: 404 without asking slskd", (err(atlas.slskd_search, "../../x") or atlas.SlskdError("")).code == 404)
+s = atlas.slskd_search(SID)
+R = s["results"]
+check("answers as folders: songs only, a folder with no songs left out", [(x["user"], x["folder"]) for x in R]
+      == [("free one", "Wave"), ("mp3 one", "Wave"), ("vbr one", "Wave"), ("queued one", "X - Wave [24-96]")], [(x["user"], x["folder"]) for x in R])
+check("free slot first, then the better format: lossless, 320, VBR", [x["quality"] for x in R] == ["FLAC 16/44.1", "MP3 320", "MP3 ~245", "FLAC 24/96"], [x["quality"] for x in R])
+free = R[0]
+check("a folder: its songs, all its files, size, length, where it sits", free["songs"] == 3 and free["files"] == 4 and free["length"] == 420
+      and free["parent"] == "X" and free["size"] == 30000000 * 3 + 90000, free)
+check("its songs are listed by name, without the cover", [x["name"] for x in free["list"]] == ["01 a.flac", "02 b.flac", "03 locked c.flac"])
+check("the search's state comes along", s["done"] and s["people"] == 4 and s["q"] == "x wave")
+
+print("\nGet, stop, try again, remove, clear")
+FAKE.calls = []
+r = atlas.slskd_action({"action": "get", "search": SID, "user": "free one", "dir": "@@f\\Music\\X\\Wave"})
+b = [c for c in FAKE.calls if c[0] == "POST"][-1]
+check("get asks slskd for the whole folder (songs and cover), named and sized as the peer sent them",
+      b[1] == "/api/v0/transfers/downloads/batches" and b[3]["username"] == "free one" and b[3]["searchId"] == SID
+      and sorted(x["filename"].split("\\")[-1] for x in b[3]["files"]) == ["01 a.flac", "02 b.flac", "03 locked c.flac", "cover.jpg"]
+      and all(x["size"] for x in b[3]["files"]), b)
+check("and says how many", r["ok"] and r["queued"] == 4 and r["msg"] == "Asked for Wave: 4 files.", r)
+FAKE.lock_word = "locked"
+r = atlas.slskd_action({"action": "get", "search": SID, "user": "free one", "dir": "@@f\\Music\\X\\Wave"})
+check("a file slskd couldn't queue is left out of the count", r["queued"] == 3, r)
+FAKE.lock_word = "\\"
+e = err(atlas.slskd_action, {"action": "get", "search": SID, "user": "free one", "dir": "@@f\\Music\\X\\Wave"})
+check("none queued: slskd's reason", e is not None and str(e) == "File not shared.", e)
+FAKE.lock_word = None
+e = err(atlas.slskd_action, {"action": "get", "search": SID, "user": "free one", "dir": "@@f\\Music\\Nope"})
+check("a folder that isn't in the answers: 404, nothing queued", e is not None and e.code == 404)
+e = err(atlas.slskd_action, {"action": "get", "search": "nope", "user": "free one", "dir": "@@f\\Music\\X\\Wave"})
+check("a search name that isn't one: 404", e is not None and e.code == 404)
+
+FAKE.calls = []
+r = atlas.slskd_action({"action": "cancel", "user": "busy", "dir": "@@cc\\Music\\Z\\Dusk"})
+dels = [c for c in FAKE.calls if c[0] == "DELETE"]
+check("stop cancels only what's still going or waiting, and keeps it in the list",
+      sorted(urllib.parse.unquote(c[1].split("/")[-1]) for c in dels) == ["busy-01 a.flac", "busy-02 b.flac"] and all(c[2]["remove"] == ["false"] for c in dels), dels)
+FAKE.calls = []
+atlas.slskd_action({"action": "retry", "user": "half/way", "dir": "@@bb\\Music\\Y\\Dawn"})
+dels = [c for c in FAKE.calls if c[0] == "DELETE"]
+post = [c for c in FAKE.calls if c[0] == "POST"]
+check("a user name is one piece of the address, slashes and all", dels and all(c[1].startswith("/api/v0/transfers/downloads/half%2Fway/") for c in dels), dels)
+check("try again: the failed files' old records go, then just those are asked for again",
+      len(dels) == 2 and all(c[2]["remove"] == ["true"] for c in dels)
+      and [x["filename"].split("\\")[-1] for x in post[0][3]["files"]] == ["02 b.flac", "03 c.flac"] and "searchId" not in post[0][3], (dels, post))
+r = atlas.slskd_action({"action": "retry", "user": "done guy", "dir": "@@aa\\Music\\X\\Wave"})
+check("try again with nothing failed: says so", r["msg"] == "Nothing in Wave failed.")
+FAKE.calls = []
+r = atlas.slskd_action({"action": "forget", "user": "busy", "dir": "@@cc\\Music\\Z\\Dusk"})
+dels = [c for c in FAKE.calls if c[0] == "DELETE"]
+check("remove from the list: only finished files, and nothing is deleted on disk", [urllib.parse.unquote(c[1].split("/")[-1]) for c in dels] == ["busy-03 c.flac"]
+      and dels[0][2]["remove"] == ["true"] and "files stay" in r["msg"], (dels, r))
+FAKE.calls = []
+atlas.slskd_action({"action": "clear"})
+check("clear finished: slskd's own clear", [(c[0], c[1]) for c in FAKE.calls] == [("DELETE", "/api/v0/transfers/downloads/all/completed")])
+e = err(atlas.slskd_action, {"action": "cancel", "user": "busy", "dir": "@@cc\\gone"})
+check("a folder slskd doesn't have: 404", e is not None and e.code == 404)
+e = err(atlas.slskd_action, {"action": "delete", "user": "busy", "dir": "x"})
+check("anything else: refused", e is not None and e.code == 400)
+e = err(atlas.slskd_action, {"action": "cancel", "user": "", "dir": "x"})
+check("no user: refused", e is not None and e.code == 400)
+
+print("\nThrough Atlas's own server")
+srv = atlas.ThreadingHTTPServer(("127.0.0.1", 0), atlas.Handler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+
+def req(method, path, body=None, headers=None):
+    c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    h = {"Content-Type": "application/json"} if body is not None else {}
+    h.update(headers or {})
+    c.request(method, path, json.dumps(body) if body is not None else None, h)
+    r = c.getresponse()
+    raw = r.read().decode()
+    c.close()
+    return r.status, raw
+
+
+code, raw = req("GET", "/atlas/api/slskd")
+check("GET api/slskd: status and downloads", code == 200 and json.loads(raw)["status"]["files"] == 4752, (code, raw[:200]))
+check("the key never goes to the browser", KEY not in raw)
+code, raw = req("GET", "/atlas/api/slskd/search/" + SID)
+check("GET api/slskd/search/<id>: the folders", code == 200 and len(json.loads(raw)["results"]) == 4, (code, raw[:200]))
+code, raw = req("POST", "/atlas/api/slskd", {"action": "clear"}, {"Sec-Fetch-Site": "cross-site"})
+check("an action from another site: refused before slskd hears of it", code == 403)
+code, raw = req("POST", "/atlas/api/slskd", {"action": "get", "search": SID, "user": "mp3 one", "dir": "@@m\\mp3\\Wave"}, {"Sec-Fetch-Site": "same-origin"})
+check("POST api/slskd from Atlas's page works", code == 200 and json.loads(raw)["queued"] == 2, (code, raw))
+os.remove(CONF)
+code, raw = req("GET", "/atlas/api/slskd")
+j = json.loads(raw)
+check("no key: 503 with nokey, so the page can explain", code == 503 and j["nokey"] and not j["ok"], (code, raw))
+srv.shutdown()
+fake_srv.shutdown()
+shutil.rmtree(TMP, ignore_errors=True)
+
+print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))
+sys.exit(1 if FAILED else 0)

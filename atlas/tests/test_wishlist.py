@@ -1,0 +1,403 @@
+"""The wishlist's deepcrate hand-off (server/atlas.py: dc_sync and the functions around it), against a fake deepcrate.
+
+  python3 tests/test_wishlist.py
+
+The fake behaves like deepcrate 0.1.29 where it matters: one download task per "Artist - Title", reused by any later
+request with that name, and deleting a task also deletes the wishlist entry with that artist and title. Doctor's
+files (intake.json, inbox/history.json), the Inbox, intake and slskd's complete folder are made up in a temporary
+folder.
+Standard library only.
+"""
+import importlib.util
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+import urllib.error
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TMP = tempfile.mkdtemp(prefix="atlas-wishlist-test-")
+os.environ.update(ATLAS_HOME=os.path.join(TMP, "atlas"), ATLAS_DOCTOR_DIR=os.path.join(TMP, "doctor"),
+                  ATLAS_REVIEW_DIR=os.path.join(TMP, "review"), ATLAS_SLSKD_DONE=os.path.join(TMP, "complete"),
+                  ATLAS_INTAKE_DIR=os.path.join(TMP, "intake"))
+for d in ("atlas", "doctor/inbox", "review", "complete", "intake"):
+    os.makedirs(os.path.join(TMP, d))
+spec = importlib.util.spec_from_file_location("atlas", os.path.join(ROOT, "server", "atlas.py"))
+atlas = importlib.util.module_from_spec(spec)
+try:
+    spec.loader.exec_module(atlas)
+except SyntaxError as e:
+    print("  skipped: server/atlas.py needs a newer Python than %d.%d (%s)" % (sys.version_info[0], sys.version_info[1], e))
+    sys.exit(0)
+
+PASSED, FAILED = [], []
+NOW = time.time()
+
+
+def check(name, cond, detail=""):
+    (PASSED if cond else FAILED).append(name)
+    print("  %s %s%s" % ("ok  " if cond else "FAIL", name, "" if cond else "  " + str(detail)))
+
+
+def iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))
+
+
+class FakeDeepcrate:
+    def __init__(self):
+        self.wishlist, self.tasks, self.n, self.calls = {}, {}, 0, []
+
+    def new_id(self):
+        self.n += 1
+        return "id%d" % self.n
+
+    def task(self, artist, title, status, at, folder=None):
+        t = {"id": self.new_id(), "wishlistKey": "%s - %s" % (artist, title), "artist": artist, "album": title,
+             "status": status, "queuedAt": iso(at), "startedAt": iso(at + 5),
+             "completedAt": iso(at + 60) if status == "completed" else None,
+             "slskdDirectory": "@@peer\\Music\\%s" % (folder or title)}
+        self.tasks[t["id"]] = t
+        return t
+
+    def hourly_run(self):
+        """deepcrate's downloader: every unprocessed entry gets the task with its name, old or new."""
+        for e in self.wishlist.values():
+            if e["processedAt"]:
+                continue
+            key = "%s - %s" % (e["artist"], e["title"])
+            if not any(t["wishlistKey"] == key for t in self.tasks.values()):
+                self.task(e["artist"], e["title"], "pending", time.time())
+            e["processedAt"] = iso(time.time())
+
+    def call(self, conf, method, path, body=None, timeout=20):
+        self.calls.append((method, path, body))
+        groups = {"completed": ("completed",), "failed": ("failed",),
+                  "active": ("pending", "searching", "deferred", "pending_selection", "queued", "downloading")}
+        if method == "GET" and path == "/api/v1/wishlist":
+            return {"entries": list(self.wishlist.values())}
+        if method == "POST" and path == "/api/v1/wishlist":
+            e = next((x for x in self.wishlist.values() if (x["artist"], x["title"]) == (body["artist"], body["title"])), None)
+            if not e:
+                e = {"id": self.new_id(), "artist": body["artist"], "title": body["title"], "addedAt": iso(time.time()),
+                     "processedAt": None}
+                self.wishlist[e["id"]] = e
+            return {"entry": e}
+        if method == "DELETE" and path.startswith("/api/v1/wishlist/"):
+            if self.wishlist.pop(path.rsplit("/", 1)[1], None) is None:
+                raise urllib.error.HTTPError(path, 404, "not found", {}, None)
+            return {}
+        if method == "GET" and path.startswith("/api/v1/downloads/"):
+            kind = path.split("/")[4].split("?")[0]
+            return {"items": [t for t in self.tasks.values() if t["status"] in groups[kind]]}
+        if method == "DELETE" and path == "/api/v1/downloads":
+            for tid in body["ids"]:
+                t = self.tasks.pop(tid, None)
+                if t:
+                    for eid in [i for i, e in self.wishlist.items() if (e["artist"], e["title"]) == (t["artist"], t["album"])]:
+                        del self.wishlist[eid]
+            return {"success": len(body["ids"]), "failed": 0, "failures": []}
+        if method == "POST" and path in ("/api/v1/downloads/retry", "/api/v1/wishlist/requeue"):
+            return {}
+        raise AssertionError("unexpected call %s %s" % (method, path))
+
+
+dc = FakeDeepcrate()
+atlas.dc_conf = lambda: {"url": "http://deepcrate.test", "user": "u", "password": "p"}
+atlas.dc_call = dc.call
+atlas.have_index = lambda: None
+atlas.log = lambda *a: None
+
+
+def want(artist, title, **kw):
+    item, _ = atlas.wants_add(dict(kind="album", artist=artist, title=title, **kw))
+    return item["id"]
+
+
+def state(wid):
+    return atlas.DC["states"].get(wid) or {}
+
+
+def write_doctor(passed=(), held=(), imports=()):
+    with open(os.path.join(TMP, "doctor", "intake.json"), "w") as f:
+        json.dump({"held": {h["id"]: h for h in held}, "passed": list(passed), "files": 0, "allowed": []}, f)
+    with open(os.path.join(TMP, "doctor", "inbox", "history.json"), "w") as f:
+        json.dump(list(imports), f)
+    atlas._trail["key"] = None
+
+
+def rec(name, artist, album, when, bad=0, total=10, rid="r1"):
+    r = {"id": rid, "name": name, "from": "slskd", "when": when, "total": total, "bad": bad, "files": [],
+         "artist": artist, "album": album}
+    if not bad:
+        r["to"] = "Review"
+    return r
+
+
+write_doctor()
+
+print("A clean copy of an album deepcrate already downloaded once")
+old = dc.task("The Black Keys", "El Camino", "completed", NOW - 3 * 86400)
+w1 = want("The Black Keys", "El Camino", why="replace", ref="a210", source="doctor")
+atlas.dc_sync()
+check("the old finished download isn't shown as this one", state(w1).get("state") == "waiting", state(w1))
+check("the old task is deleted so deepcrate searches again", old["id"] not in dc.tasks)
+check("the clean copy is in deepcrate's wishlist", any(e["title"] == "El Camino" for e in dc.wishlist.values()))
+dc.hourly_run()
+atlas.dc_sync()
+check("deepcrate makes a new task and the wishlist shows it", state(w1).get("state") == "searching", state(w1))
+
+print("Following a finished download through Doctor")
+t1 = next(t for t in dc.tasks.values() if t["album"] == "El Camino")
+t1.update(status="completed", startedAt=iso(time.time()), completedAt=iso(time.time()))
+atlas.dc_sync()
+check("just finished, nothing from Doctor yet: checking", state(w1).get("state") == "checking", state(w1))
+write_doctor(passed=[rec("El Camino", "The Black Keys", "El Camino", NOW - 3 * 86400)])
+atlas.dc_sync()
+check("an intake record from the earlier download doesn't count", state(w1).get("state") == "checking", state(w1))
+write_doctor(held=[rec("El Camino", "The Black Keys", "El Camino", time.time(), bad=3, total=13)])
+atlas.dc_sync()
+check("damaged files: held, with the count", state(w1).get("state") == "held" and "3 of 13" in state(w1).get("label", ""), state(w1))
+os.makedirs(os.path.join(TMP, "review", "El Camino"))
+write_doctor(passed=[rec("El Camino", "The Black Keys", "El Camino", time.time())])
+atlas.dc_sync()
+check("passed the check and the folder is in the Inbox", state(w1).get("state") == "inbox", state(w1))
+check("  with no 'Get another copy' while it waits for you", not state(w1).get("retry"), state(w1))
+shutil.rmtree(os.path.join(TMP, "review", "El Camino"))
+atlas.dc_sync()
+check("taken out of the Inbox without an import: dropped", state(w1).get("state") == "dropped", state(w1))
+write_doctor(passed=[rec("El Camino", "The Black Keys", "El Camino", time.time())],
+             imports=[{"id": "h1", "at": time.time(), "name": "El Camino", "replaced": None,
+                       "albums": [{"albumId": 311, "albumartist": "The Black Keys", "album": "El Camino"}]}])
+atlas.dc_sync()
+item = next(w for w in atlas.load_wants() if w["id"] == w1)
+check("imported: the clean copy counts as got", (item.get("got") or {}).get("album") == "a311", item.get("got"))
+view = next(w for w in atlas.wants_view()["items"] if w["id"] == w1)
+check("  and the wishlist lists it as got", view["have"] == "a311", view)
+
+print("Matching by folder name when the tags differ")
+w2 = want("Beach House", "Bloom", why="replace", ref="a135", source="doctor")
+atlas.dc_sync()
+dc.hourly_run()
+t2 = next(t for t in dc.tasks.values() if t["album"] == "Bloom")
+t2.update(status="completed", startedAt=iso(time.time()), completedAt=iso(time.time()), slskdDirectory="@@p\\x\\BH - Bloom [FLAC]")
+os.makedirs(os.path.join(TMP, "review", "BH - Bloom [FLAC]"))
+write_doctor(passed=[rec("BH - Bloom [FLAC]", "", "", time.time())])
+atlas.dc_sync()
+check("untagged folder found by its slskd folder name", state(w2).get("state") == "inbox", state(w2))
+
+print("A download Doctor never saw")
+w3 = want("Aphex Twin", "Xylem Tube EP")
+atlas.dc_sync()
+dc.hourly_run()
+t3 = next(t for t in dc.tasks.values() if t["album"] == "Xylem Tube EP")
+t3.update(status="completed", startedAt=iso(time.time() - 7200), completedAt=iso(time.time() - 7000))
+atlas.dc_sync()
+check("finished two hours ago, no files anywhere: lost, with Get another copy",
+      state(w3).get("state") == "lost" and state(w3).get("retry") == "Get another copy", state(w3))
+check("  and it says no files came through", "No files came through" in state(w3).get("label", ""), state(w3))
+
+
+def songs(folder, n, where="complete"):
+    os.makedirs(os.path.join(TMP, where, folder), exist_ok=True)
+    for i in range(n):
+        open(os.path.join(TMP, where, folder, "%02d Song.flac" % (i + 1)), "w").close()
+    open(os.path.join(TMP, where, folder, "cover.jpg"), "w").close()
+
+
+print("A download slskd kept in its complete folder")
+w5 = want("your best friend jippy", "BEAT TAPE 34.")
+atlas.dc_sync()
+dc.hourly_run()
+t5 = next(t for t in dc.tasks.values() if t["album"] == "BEAT TAPE 34.")
+t5.update(status="completed", startedAt=iso(time.time() - 3600), completedAt=iso(time.time() - 60), fileCount=34,
+          slskdDirectory="@@tiraj\\complete\\YJWMY91Bk\\[2020] BEAT TAPE 34")
+songs("[2020] BEAT TAPE 34", 22)
+atlas.dc_sync()
+check("a minute after deepcrate finished: still checking (slskd may be handing it on)", state(w5).get("state") == "checking", state(w5))
+t5["completedAt"] = iso(time.time() - 600)
+atlas.dc_sync()
+check("22 of 34 files in slskd's folder: partial, with the counts",
+      state(w5).get("state") == "partial" and "22 of 34" in state(w5).get("label", ""), state(w5))
+check("  only songs count, not the cover", state(w5).get("got") == 22, state(w5))
+check("  with Get another copy", state(w5).get("retry") == "Get another copy", state(w5))
+songs("[2020] BEAT TAPE 34", 34)
+atlas.dc_sync()
+check("every file there but not handed on: stuck", state(w5).get("state") == "stuck", state(w5))
+shutil.rmtree(os.path.join(TMP, "complete", "[2020] BEAT TAPE 34"))
+t5["completedAt"] = iso(time.time() - 7200)
+songs("[2020] BEAT TAPE 34", 34, where="intake")
+atlas.dc_sync()
+check("sent on and waiting in intake: checking, even hours later", state(w5).get("state") == "checking", state(w5))
+shutil.rmtree(os.path.join(TMP, "intake", "[2020] BEAT TAPE 34"))
+songs("Some Album/[2020] BEAT TAPE 34", 34, where="intake")
+atlas.dc_sync()
+check("  also when it sits one level down, as a disc folder does", state(w5).get("state") == "checking", state(w5))
+
+print("Get another copy")
+msg = atlas.wants_retry({"id": w3})
+item = next(w for w in atlas.load_wants() if w["id"] == w3)
+check("deletes the finished task", t3["id"] not in dc.tasks)
+check("and sends the item again instead of requeueing an entry deepcrate dropped", not item.get("dc"), item)
+atlas.dc_sync()
+check("  sent again on the next pass", any(e["title"] == "Xylem Tube EP" for e in dc.wishlist.values()))
+
+print("It's fine: the clean copy comes off the wishlist and deepcrate stops")
+w4 = want("Radiohead", "Kid A", why="replace", ref="a36", source="doctor")
+atlas.dc_sync()
+dc.hourly_run()
+t4 = next(t for t in dc.tasks.values() if t["album"] == "Kid A")
+t4["status"] = "downloading"
+atlas.dc_sync()
+n = atlas.wants_remove({"ref": "a36"})
+check("removed by the album's ref", n == 1 and not any(w["id"] == w4 for w in atlas.load_wants()))
+check("the running download is queued to stop", t4["id"] in atlas.DC_STOP, atlas.DC_STOP)
+atlas.dc_sync()
+check("deepcrate's task is deleted", t4["id"] not in dc.tasks)
+check("and its wishlist entry", not any(e["title"] == "Kid A" for e in dc.wishlist.values()))
+check("ref only matches clean copies", atlas.wants_remove({"ref": "a999"}) == 0)
+
+print("Still need it, on a clean copy that came in")
+item, already = atlas.wants_add({"kind": "album", "artist": "The Black Keys", "title": "El Camino", "why": "replace", "ref": "a210"})
+check("asks for another: got and the deepcrate link are cleared", already and not item.get("got") and not item.get("dc"), item)
+
+print("The off switch: nothing goes to deepcrate, and what it hasn't finished comes back")
+w5 = want("Slowdive", "Souvlaki")
+atlas.dc_sync()
+dc.hourly_run()
+t5 = next(t for t in dc.tasks.values() if t["album"] == "Souvlaki")
+t5["status"] = "downloading"
+w6 = want("Can", "Tago Mago")
+atlas.dc_sync()
+dc.hourly_run()
+t6 = next(t for t in dc.tasks.values() if t["album"] == "Tago Mago")
+t6.update(status="completed", completedAt=iso(time.time()))
+os.makedirs(os.path.join(TMP, "review", "Tago Mago"))
+write_doctor(passed=[rec("Tago Mago", "Can", "Tago Mago", time.time())])
+atlas.dc_sync()
+check("before: one is downloading, one is in the Inbox", (state(w5).get("state"), state(w6).get("state")) == ("downloading", "inbox"), (state(w5), state(w6)))
+atlas.wants_deepcrate({"on": False})
+check("the switch is kept in the settings file", atlas.dc_paused() and atlas.settings().get("deepcrate_off") is True)
+view = {w["id"]: w for w in atlas.wants_view()["items"]}
+check("the list says so at once: the unfinished one has no download line, the finished one keeps its own",
+      "dl" not in view[w5] and view[w6]["dl"]["state"] == "inbox" and atlas.wants_view()["deepcrate"]["paused"] is True, view[w5])
+w7 = want("Broadcast", "Tender Buttons")
+atlas.dc_sync()
+check("the running download is stopped and its entry is gone", t5["id"] not in dc.tasks and not any(e["title"] == "Souvlaki" for e in dc.wishlist.values()))
+check("the finished download is left alone and still followed", t6["id"] in dc.tasks and state(w6).get("state") == "inbox", state(w6))
+check("a new item is not sent", not any(e["title"] == "Tender Buttons" for e in dc.wishlist.values()))
+by_id = {w["id"]: w for w in atlas.load_wants()}
+check("the items stay on the wishlist, and the one taken back forgets it was sent", w5 in by_id and w7 in by_id and not by_id[w5].get("dc"))
+check("nothing kept back shows as waiting to go", not state(w5) and not state(w7), (state(w5), state(w7)))
+try:
+    atlas.wants_retry({"id": w6})
+    check("Get another copy is refused while it is off", False)
+except ValueError as e:
+    check("Get another copy is refused while it is off", "switched off" in str(e), e)
+atlas.wants_deepcrate({"on": True})
+atlas.dc_sync()
+check("switched on again: both go to deepcrate", {"Souvlaki", "Tender Buttons"} <= {e["title"] for e in dc.wishlist.values()}
+      and not atlas.dc_paused() and "deepcrate_off" not in atlas.settings())
+
+print("One item held: his to find himself")
+dc.hourly_run()
+t7 = next(t for t in dc.tasks.values() if t["album"] == "Tender Buttons")
+t7["status"] = "searching"
+atlas.dc_sync()
+held = atlas.wants_hold({"id": w7, "on": True})
+check("the hold is on the item", held.get("hold") is True and next(w for w in atlas.load_wants() if w["id"] == w7).get("hold") is True)
+atlas.dc_sync()
+check("deepcrate stops looking for it", t7["id"] not in dc.tasks and not any(e["title"] == "Tender Buttons" for e in dc.wishlist.values()))
+check("the others are untouched", any(e["title"] == "Souvlaki" for e in dc.wishlist.values()))
+check("and it has no download line", "dl" not in next(w for w in atlas.wants_view()["items"] if w["id"] == w7))
+item, _ = atlas.wants_add({"kind": "album", "artist": "Stereolab", "title": "Dots and Loops", "hold": True})
+atlas.dc_sync()
+check("an item added as held is never sent", item.get("hold") is True and not any(e["title"] == "Dots and Loops" for e in dc.wishlist.values()))
+atlas.wants_hold({"id": w7, "on": False})
+atlas.dc_sync()
+check("let go again: it is sent", any(e["title"] == "Tender Buttons" for e in dc.wishlist.values())
+      and not next(w for w in atlas.load_wants() if w["id"] == w7).get("hold"))
+try:
+    atlas.wants_hold({"id": "nope", "on": True})
+    check("an unknown id is refused", False)
+except ValueError:
+    check("an unknown id is refused", True)
+
+print("Nothing old about")
+fresh = {"status": "completed", "queuedAt": iso(NOW + 100), "startedAt": iso(NOW + 100), "completedAt": iso(NOW + 200)}
+sent = {"dc": {"id": "x", "sent": iso(NOW)}, "added": iso(NOW - 10)}
+check("a task that finished after the item was sent is this one", not atlas.task_is_old(fresh, sent))
+check("a running task is never old", not atlas.task_is_old(dict(fresh, status="downloading", queuedAt=iso(NOW - 9999)), sent))
+check("a finished task is old for an item not sent yet", atlas.task_is_old(fresh, {"added": iso(NOW)}))
+
+print("A MusicBrainz ID in the quick add")
+RG, REL, REC, ART, NONE = ("6f08439c-805d-4590-952b-4bf4e8447f88", "632db411-6199-4033-aea7-7e75fdd9c65f",
+                           "11111111-2222-4333-8444-555555555555", "99999999-2222-4333-8444-555555555555",
+                           "00000000-2222-4333-8444-555555555555")
+CREDIT = [{"name": "Lewis Del Mar", "joinphrase": ""}]
+GROUP = {"id": RG, "title": "AUGUST", "first-release-date": "2020-08-21", "primary-type": "Album", "secondary-types": [], "artist-credit": CREDIT}
+MB = {"release-group/" + RG: GROUP,
+      "release/" + REL: {"id": REL, "title": "AUGUST", "artist-credit": CREDIT, "release-group": GROUP},
+      "recording/" + REC: {"id": REC, "title": "Rosalie (CH. II)", "length": 201000, "artist-credit": CREDIT, "first-release-date": "2020-06-10",
+                           "releases": [{"title": "AUGUST", "status": "Official", "date": "2020-08-21", "release-group": {"id": RG, "primary-type": "Album"}}]},
+      "artist/" + ART: {"id": ART, "name": "Lewis Del Mar", "type": "Group", "country": "US", "disambiguation": "", "life-span": {"begin": "2014"}}}
+asked = []
+
+
+def fake_mb(url):
+    key = url.split("/ws/2/", 1)[1].split("?")[0]
+    asked.append(url.split("/ws/2/", 1)[1])
+    if key not in MB:
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+    return MB[key]
+
+
+atlas.mb_fetch = fake_mb
+
+
+def find(q, kind="album"):
+    return atlas.api_mb_search({"q": [q], "kind": [kind]})
+
+
+os.makedirs(atlas.MBS_DIR, exist_ok=True)
+with open(os.path.join(atlas.MBS_DIR, atlas.hashlib.sha1(RG.encode("utf-8")).hexdigest() + ".json"), "w") as f:
+    f.write("[]")                               # what Atlas kept when the same text was only searched for as a name
+code, r = find(RG)
+check("an album's ID gives that album, whatever a name search for the same text kept", code == 200 and [(x["mbid"], x["title"], x["artist"], x["year"], x["type"]) for x in r["results"]]
+      == [(RG, "AUGUST", "Lewis Del Mar", "2020", "album")], r)
+code, r = find(REL)
+check("a release's ID gives the album it is a pressing of", [(x["mbid"], x["title"], x["artist"]) for x in r["results"]] == [(RG, "AUGUST", "Lewis Del Mar")], r)
+check("it asked for the credits with it", any(a.startswith("release/" + REL + "?inc=release-groups+artist-credits") for a in asked), asked)
+code, r = find("https://musicbrainz.org/release/%s/cover-art" % REL.upper())
+check("a musicbrainz.org link works too", [x["mbid"] for x in r["results"]] == [RG], r)
+n = len(asked)
+find(RG)
+check("the answer is kept, like a search", len(asked) == n)
+code, r = find(REC)
+check("a song's ID under Albums says it is a song", code == 200 and r["results"] == [] and r.get("is") == "song", r)
+code, r = find(REC, "song")
+check("and under Songs gives the song", [(x["mbid"], x["title"], x["artist"], x["album"], x["rg"], x["length"]) for x in r["results"]]
+      == [(REC, "Rosalie (CH. II)", "Lewis Del Mar", "AUGUST", RG, 201)], r)
+code, r = find("https://musicbrainz.org/artist/" + ART, "album")
+check("an artist's link under Albums says it is an artist", r["results"] == [] and r.get("is") == "artist", r)
+code, r = find(ART, "artist")
+check("and under Artists gives the artist", [(x["mbid"], x["name"], x["begin"]) for x in r["results"]] == [(ART, "Lewis Del Mar", "2014")], r)
+code, r = find(NONE)
+check("an ID MusicBrainz doesn't have gives nothing", code == 200 and r["results"] == [] and "is" not in r, r)
+item, _ = atlas.wants_add({"kind": "album", "artist": "Lewis Del Mar", "title": "AUGUST", "mbid": RG})
+code, r = find("https://musicbrainz.org/release-group/" + RG + "?x=1")
+check("the row says when it is already on the wishlist", r["results"] and r["results"][0].get("wanted") == item["id"], r)
+
+
+def busy(url):
+    raise urllib.error.HTTPError(url, 503, "busy", {}, None)
+
+
+atlas.mb_fetch = busy
+code, r = find("77777777-2222-4333-8444-555555555555")
+check("MusicBrainz being busy is an error, not 'no such ID'", code == 503 and "busy" in r.get("error", ""), (code, r))
+
+shutil.rmtree(TMP, ignore_errors=True)
+print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))
+sys.exit(1 if FAILED else 0)

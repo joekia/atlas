@@ -1,0 +1,579 @@
+{
+  "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
+  "release": "songkey1",
+  "installed": "2026-12-16",
+  "versions": {
+    "atlas_server": "0.6.29",
+    "atlas_app": "0.6.51",
+    "doctor": "2.20.0",
+    "inbox": "2.11.0",
+    "intake": "2.5"
+  },
+  "files": {
+    "scripts/atlas.py": "e4221c6479aa6207152ea6c008f2534f12499b15b458706fd9974da0ce2ff28d",
+    "scripts/library_doctor.py": "66c76f00f211052bfdd74a418b252df9bad170cbd957eb40b536f05e32d61e07",
+    "scripts/doctor_inbox.py": "20a49c13891f72fb2af07f00e7b8facaec94769b1d4139405c7a8b8b816220bf",
+    "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
+    "scripts/atlas_beets.py": "e1fb483869cb3226ccbde0e981c3864017a2475898f8d3fe432aa45561b6934b",
+    "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
+    "scripts/animated_cover.py": "9241517a883f5e03d71626110f6b37bff05ead1644adb9f70171b5de8313767b",
+    "plugins/engtitles.py": "38077131205f29c1b530630746669407d3d720244cd277e85b4d644d9b802b75",
+    "scripts/doctor_lyrics.py": "69dce44a0a6ead5fa9888097734d81034a953fcc4555c6b488e93bb1da05f688",
+    "scripts/cover_upgrade.py": "2a9ace014b8c74dc88b3c86037ea8288304568516163c2faab71b28568a87039",
+    "scripts/fixcover.py": "6a204c5c07c65b6c9261cf205467a75849d2198243a19bda05732e825b2c29f4",
+    "scripts/doctor_playlists.py": "4201aa5ecba9170618e9dcaa5e55a72644ff7754db415413bce4226b9aafbcb2"
+  },
+  "app": "6c7cf40c3c2f03810fe27a07b4748c780327b5da3f31ca733c25525d2ebfd9d8",
+  "history": [
+    {
+      "release": "doctor-2.0",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "doctor-2.1",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "doctor-2.2",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "doctor-2.2.1",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "wish-0.5.2",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas06-step1",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas06-step2",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas06-step3",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas061",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas062",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas063",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "deepcrate1",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas064",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas065",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas066",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas067",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas067b",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "lyrics1",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "atlas068",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "safety1",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "contact1",
+      "how": "hand-built package (before this repo)"
+    },
+    {
+      "release": "dupes1",
+      "action": "installed",
+      "date": "2026-12-03",
+      "commit": "c13075c1e51eb3fdfc32cfbf28bdfa788a9c6b41",
+      "sha256": "71ff7173220de914be1f417d7d455882e21553657aa52e0fb70969a1dd123ebe",
+      "note": "Doctor's Duplicate albums page says why Merge isn't offered when two copies are different editions (app 0.6.10)"
+    },
+    {
+      "release": "fine1",
+      "action": "installed",
+      "date": "2026-12-04",
+      "commit": "d66131bab7eba7a6890ab485112f6d8878de6621",
+      "sha256": "4468a71ca924dc26908f59a97ba07890f5b7a7c3f78df206466393e5449ccdfe",
+      "note": "It's fine closes the report and stops deepcrate; the wishlist follows each download; duplicates pick (Doctor 2.11, Atlas 0.6.8, app 0.6.12); tidy"
+    },
+    {
+      "release": "stuck1",
+      "action": "installed",
+      "date": "2026-12-04",
+      "commit": "544b580d3ce8746552b72716ec71339b7e8682e5",
+      "sha256": "6c49dd08d3cd97fec6e856b9748fe83e100a09657b084cda9cc405f002faabad",
+      "note": "Stuck downloads: the wishlist says how many files came through; Doctor lists folders slskd kept, with Send on and Trash"
+    },
+    {
+      "release": "rebuild1",
+      "action": "installed",
+      "date": "2026-12-04",
+      "commit": "608a2eba90cba5b08c8a2b2ebb6f7d1ff0db418c",
+      "sha256": "955b21af64a4af52cfdcee2aaa6b25fe60fc35017cee5212e2d42d0aa283e284",
+      "note": "Atlas builds again a few minutes after an Inbox import"
+    },
+    {
+      "release": "adopt-genrecap",
+      "action": "recorded",
+      "date": "2026-12-04",
+      "note": "beets' genrecap plugin copied from the NAS into the repo (plugins/genrecap.py), byte-identical; its hash recorded by hand so releases can replace it"
+    },
+    {
+      "release": "genre1",
+      "action": "installed",
+      "date": "2026-12-04",
+      "commit": "22926792cc0220877e57db40aac01ccb519ae89b",
+      "sha256": "5f3191210135bea60d94bde35122f2b02197271f7270fda228e9a2da3e090e4b",
+      "note": "genrecap tidies genres on every import (runs as an import stage)"
+    },
+    {
+      "release": "genre2",
+      "action": "installed",
+      "date": "2026-12-04",
+      "commit": "b70c95e391988b514d5e901b0e07a642595127a4",
+      "sha256": "b2497f442f05cd60d88e6fc7badbd3de417a2647da1e4a347b4ff3f4949c7994",
+      "note": "genrecap also writes the genre tag for as-is imports"
+    },
+    {
+      "release": "albumdel1",
+      "action": "installed",
+      "date": "2026-12-04",
+      "commit": "8fd9d885f0c4cba5c9b12e4d852cf2dae7a943d7",
+      "sha256": "5484c23d4998ce56f200d64edde2d4ab98d432bb94e84ad1987d007bcbd9472f",
+      "note": "Delete album button on Atlas's album page (app 0.6.15)"
+    },
+    {
+      "release": "adopt-animated-cover",
+      "action": "recorded",
+      "date": "2026-12-04",
+      "note": "the animated cover script (beets' album_imported hook) copied from the NAS into the repo (scripts/animated_cover.py), byte-identical; its hash recorded by hand so releases can replace it"
+    },
+    {
+      "release": "cover1",
+      "action": "installed",
+      "date": "2026-12-04",
+      "commit": "fcc1dcc97173116b8a0add7c4d34ccbf542b7640",
+      "sha256": "ecb8d3089075cc5b3c3ff946096aac9f1ff97da708624b40c2accb8b68fb0b87",
+      "note": "Inbox imports: animated cover hook runs with Doctor's Python; replaced copy's cover carries over (inbox 2.8.4)"
+    },
+    {
+      "release": "amcover2",
+      "action": "installed",
+      "date": "2026-12-04",
+      "commit": "f70f231c894ab19175d830fb8b9447cb145d22ec",
+      "sha256": "78fa7b5391b7d7b145cf9ff54a6f9c8d4bb3df8fa9669e72f988c79cb216a34f",
+      "note": "animated_cover.py finds Apple Music's token in its new form"
+    },
+    {
+      "release": "playlists1",
+      "action": "installed",
+      "date": "2026-12-06",
+      "commit": "811cf29ce3bdc01c7ba53021122df1c58cd5af54",
+      "sha256": "17f127f2afad72a5a64cb286e1db5ff5c89f3b7230efd389b38596555c9490b9",
+      "note": "Atlas 0.6.11 + app 0.6.16: Playlists page (imported Apple Music playlists, song states, mass wishlist with Undo)"
+    },
+    {
+      "release": "playlists2",
+      "action": "installed",
+      "date": "2026-12-06",
+      "commit": "fa73ff52401ca5e34a60d7f2fcc47121eb2a56ce",
+      "sha256": "56538d4e1833fd3466389193304218ac2a6ed1c58e2dce96706f1b45efc6a512",
+      "note": "app 0.6.17: real.js loads the Playlists page on the NAS"
+    },
+    {
+      "release": "hovers1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "071426d7d51fe2c31f4db8e6968b90d48c185c51",
+      "sha256": "6772ec857d098e9ed68ebeb218ceaf8399b814913d65e6c578d5ed8ffa86895c",
+      "note": "Atlas app 0.6.18: one hover style (buttons invert and rise, chosen chips and tabs get a ring, text links draw their underline in)"
+    },
+    {
+      "release": "jury1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "f285224685230255b40a3865c4e7705e11042dfb",
+      "sha256": "c1efcf54ebdc6c4524286098105759d80b3048e58ce8df9ec5853ee2647ad9fd",
+      "note": "Atlas app 0.6.19 + server 0.6.12: jury fixes (faster phone load, 404 page, home menu, phone corners, a11y, back keeps scroll, wipe title, link previews)"
+    },
+    {
+      "release": "jury2",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "d18aef1e45852fdbee12e2a913fa72316428e2e7",
+      "sha256": "c76f9a6e2818b58ae662eb6ac344d3c9c43501e0c82f6535e198f0c172794d7a",
+      "note": "Atlas app 0.6.20: inner pages fetch the listening history after their covers"
+    },
+    {
+      "release": "dawn1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "d872fddeee077676841a819aad43cf49f12309ea",
+      "sha256": "268ebc45b69a610278eb6c559f7c8d6c04ab9c6e74d71b50a0da2a5d25a49fa0",
+      "note": "Atlas app 0.6.21: night-to-dawn page colours; Connections map zoom-out reload fixed"
+    },
+    {
+      "release": "rename1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "5065af89116d508e8cd79f43c15651a3fe643bdb",
+      "sha256": "c127b01acf16337a99359b681adf25f8588286266fb0aaac432cc5bde8a0dec0",
+      "note": "Rename on the album page: title and disambiguation. Doctor 2.13 (album_rename + atlas_beets.py rename), Atlas 0.6.13 (disambig column), app 0.6.22."
+    },
+    {
+      "release": "mood1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "077828a349ec534e2410fd10533f5dbf3b499ef4",
+      "sha256": "902393ac03a6c4e2f95e488b95d1c3a90bcdbf065a1392914631ec80838f6d0b",
+      "note": "Doctor 2.14: readable names for AudioMuse's mood playlists; replaces the old set when AudioMuse refreshes."
+    },
+    {
+      "release": "mood2",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "b3cb13d95d4bd759defec9db675ddae61e5c78f6",
+      "sha256": "7975eff8a1f273d09e9e10a566c3bb362b2b9447dbd915e05c709b431a9ed61f",
+      "note": "Doctor 2.15 + Atlas 0.6.14: mood mixes get their AudioMuse names back while it clusters (needs amtasks1)."
+    },
+    {
+      "release": "engtitles1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "333501c01b4cacfd888119b7d46c4bfd3e1e3c33",
+      "sha256": "0cedd24ac242793fb1cd6891a3e9d6688b98b15497cb318547f6bf71f58af3a4",
+      "note": "English names next to foreign titles: engtitles plugin, Doctor 2.16 (album_english), Atlas 0.6.15, app 0.6.23 (Rename sheet)."
+    },
+    {
+      "release": "engtitles3",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "ad2faabebc2e06d9b4fd2c5312ee725651f73d8b",
+      "sha256": "992aa4df335efa48760abfc85bf37d2098f0fcda857c56d3de5bb6379e228cc6",
+      "note": "app 0.6.24: English names sheet on a phone (song list header, song names not in capitals); README fingerprint."
+    },
+    {
+      "release": "engtitles4",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "62e8c0ef4fe34a9f3a4c89336c1b7fe275079907",
+      "sha256": "db414abf20669594ea8f2ea26663920abaaa4a854a4ac436836197db4a011ec3",
+      "note": "Doctor 2.16.1: the Rename sheet's song English names reach beets (the API dropped them)."
+    },
+    {
+      "release": "engartists1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "4dc235d4f4a8c1fcd2af8e81778284f92a348a5a",
+      "sha256": "369efa6abae4bf95617128e4e87d8d68f47cf48c44f5d8103873e6876b97e8a0",
+      "note": "Artists' English names: sort names set from the artist's page; carried over on import (app 0.6.25, server 0.6.16, Doctor 2.17.0)"
+    },
+    {
+      "release": "lab1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "2f960aa4acba5873d729284849325b8a2a4b3fa5",
+      "sha256": "ffc61e7df578d85d2ced971e6555eb92d79c3998de106d0745d87ea28fdaed65",
+      "note": "Three drafts of the new home at #lab: greyscale, one song followed into its album, three shapes to pick from. The daily home is unchanged."
+    },
+    {
+      "release": "lab2",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "bc69602af8d933118f6016ac05368501a838e609",
+      "sha256": "16e19fa52473ba4b2f8d1fcfe1ed667d3e678b354e76a42e8f316e8687bbdc94",
+      "note": "The three drafts at #lab now hold up with the real library: even rings by decade, songs spread over the globe and the field, plays from the listening history."
+    },
+    {
+      "release": "lab3",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "89bafd6332371f369a181f836e8ea1ce45f20b3b",
+      "sha256": "d066b629d4320ed41a2df1476fbd0a778a85c879841ed4ddcdba691ce0558252",
+      "note": "The System home as one page at #lab, and a grey draft of the other pages on a switch (bottom right). App 0.6.28."
+    },
+    {
+      "release": "lab4",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "5b83abb5a5f6d1d653c5ee1b78cff1802d3b6bc7",
+      "sha256": "4fd756ca2bbffcdb29016fda005deebbedef566b522dd180a686fcdf7d7c4dba",
+      "note": "New home: the followed song's colour chip no longer shows inverted during the white turn. App 0.6.29."
+    },
+    {
+      "release": "home1",
+      "action": "installed",
+      "date": "2026-12-07",
+      "commit": "052d09ec116186c472fbe9a6b6798b024cf75147",
+      "sha256": "5b7ae5510a504b529c0786b6fc09350144e13a4265c258ba323ec2ab63c82f70",
+      "note": "The System home is the home page for everyone (plain address, #home, #lab); the previous home is at #home-old; the loading splash matches the new home (app 0.6.30)"
+    },
+    {
+      "release": "follow1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "eca75c2a2c51be7eccf44d7d677e91281119ae4f",
+      "sha256": "8e8d841ac6646142cb1a4e0c417161d0e548a386c73dc73d936eaf42fee2e6f5",
+      "note": "Clicking another song on Home no longer jumps: the system turns smoothly to it, the bracket glides or closes on it, the label fades over (app 0.6.31)"
+    },
+    {
+      "release": "dock1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "e0b34f13bcd2293382c09912c72bded8eec69c0c",
+      "sha256": "9556102db680638e6b6d74a53f6a6399111ea0fb4fd0cde4a45d3059b3893672",
+      "note": "The album's dots land on their rows on Home (they were 22px low) (app 0.6.32)"
+    },
+    {
+      "release": "term1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "ce5d132d2ed4b009a670896204293b0c79003a0c",
+      "sha256": "52a81a1bc71eff93c1d133c41d3112a6b3df575f7ca2b948e17abc39799a0111",
+      "note": "Home: the log is scaled to a phone's width and ends above the wordmark (app 0.6.33)"
+    },
+    {
+      "release": "tag1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "f65fdb20e2257b1c2de4a37d19d521cc421d5512",
+      "sha256": "6e6e032a12999ce8297e45c981cd994525e24dbaea499c8e231c1edf981808a3",
+      "note": "Home: the followed song's tag stays off the headline and the count (app 0.6.34)"
+    },
+    {
+      "release": "wish1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "7e8f027bb27e2dec934ed74d11d6d392147c8860",
+      "sha256": "d57d2936bd72c707c15a61d0a69afe67d16244a5b405c6690a0faa81a287047d",
+      "note": "The new design on every page, Wanted before the fixes, covers and coloured actions on fix rows, Your listening centred, deepcrate's off switch and hold, incomplete albums in the wishlist"
+    },
+    {
+      "release": "lean1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "b1faf2646849d45885de7c3a7b6eecedd9779194",
+      "sha256": "1f99e7df2a56cbac870bc9abe66ede49a94cf10378ecd92b8955db5138c0b211",
+      "note": "The cleanup pass: the old home page, the five old page colours, the skin switch, an unused scroll library and dead CSS are gone; nothing should look different except the menu's black tiles being one shade"
+    },
+    {
+      "release": "v5off1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "96bbd6c6dd8d8b79869b9eb3ae4a4d81116e3917",
+      "sha256": "72a87d06ed07b91e57c7d787a48aa0f5ba83a58a4b6eaea4bb86a3b7358dfb82",
+      "note": "The 0.5 app is gone from the server (its page, connections graph and previews); the home page's quick add and people search show one focus box, not two"
+    },
+    {
+      "release": "mbid1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "3d2b49084141b527d2bdecf04b36029dedff8c6c",
+      "sha256": "dd466b8e9f309c6eefabf686fd18ce0b89a550a7526339d66781ea3b0358ef7e",
+      "note": "The quick add takes a MusicBrainz ID or link and shows that album, song or artist (server 0.6.19, app 0.6.38)"
+    },
+    {
+      "release": "mbid2",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "08ac6d6fb07930360f35297c3777c28427c15ff3",
+      "sha256": "73ad62507617be337aa0adf52e3e6c53ec3aa9fe7f9eaf06a20deae13f70e88b",
+      "note": "An ID lookup no longer reuses the kept answer of a name search for the same text (server 0.6.20)"
+    },
+    {
+      "release": "english1",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "7cae82b81e1e47596feb7481ed5b7279249855b4",
+      "sha256": "18a3556321e701908d0b06fb4fcc595227e6e0cf54e2661b59d00e93e80ebc24",
+      "note": "Doctor looks for English names each night (MusicBrainz, Apple, readings); Atlas shows them as suggestions (Doctor 2.18.0, app 0.6.39)"
+    },
+    {
+      "release": "english2",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "e96f5a48133a5e3db852236fe6cb697ec4f8fc92",
+      "sha256": "e45325f9b0d5389f1eff2a5f38eb5392a71a8f8e8cfa7a642f4e8ef72a6c0e12",
+      "note": "English names: Apple's songs matched by length, readings only for Cyrillic, Greek and Korean; Doctor looks again (Doctor 2.18.1, app 0.6.40)"
+    },
+    {
+      "release": "english3",
+      "action": "installed",
+      "date": "2026-12-08",
+      "commit": "2ab5bd2c60d9c3d87b965f838f7e5e3d246f76dd",
+      "sha256": "9b5b5e3e3189bddfcda9ed78d4e0be31dfed428bde222a41d934fe724770092a",
+      "note": "English names: a reading only when most of the title is in that alphabet; Doctor looks again (Doctor 2.18.2)"
+    },
+    {
+      "release": "live1",
+      "action": "installed",
+      "date": "2026-12-09",
+      "commit": "a8609303dded82cf90ca08bd2e03c5392c3ec254",
+      "sha256": "39789b98613c75425638420636895926f32665820251c4b0df808ccd43f3b793",
+      "note": "Live lyrics: a Lyrics page that follows what is playing in Feishin or Narjo, word by word (Doctor 2.19.0, app 0.6.41)"
+    },
+    {
+      "release": "live2",
+      "action": "installed",
+      "date": "2026-12-09",
+      "commit": "62ab58604d5e3b3c10d145d757eb74dd8c3a2c38",
+      "sha256": "afe4e1456601dce837bf6b28f3559ba4dac73670e22667b9d4c9893ab8703210",
+      "note": "Animated covers on the Lyrics page (server 0.6.21, app 0.6.42)"
+    },
+    {
+      "release": "live3",
+      "action": "installed",
+      "date": "2026-12-09",
+      "commit": "e99bdfd96ebcade6cc0ab464f1cf4c4a0030522d",
+      "sha256": "1e465c7600c70c784553ca83b49ce0b9d40808e987c7a907afaf81e388e3ed91",
+      "note": "Animated covers wherever a cover is shown (server 0.6.22, app 0.6.43)"
+    },
+    {
+      "release": "live4",
+      "action": "installed",
+      "date": "2026-12-09",
+      "commit": "68e4aae9bf6517f836f094e96ab19fc266bc2240",
+      "sha256": "3fd2ed275380065ad9195befa7bd568e25b0ad65915f39b9282eb80d1ce3737c",
+      "note": "Animated covers: small copies stay under 2 MB (server 0.6.23)"
+    },
+    {
+      "release": "dupes3",
+      "action": "installed",
+      "date": "2026-12-09",
+      "commit": "efab2a8839ffebd2cda1a060536bd8877671a48e",
+      "sha256": "a50c98f535eb152ce151bf0a5f768b1f835a4ad0239f37636f98fcefae799dc5",
+      "note": "Duplicates: the same album with its titles in two alphabets is no longer called different editions; the card says when there is nothing to merge (Doctor 2.19.1, app 0.6.44)"
+    },
+    {
+      "release": "merge1",
+      "action": "installed",
+      "date": "2026-12-09",
+      "commit": "554cd1a553c7bdb27635f8ac276e463b81a7ad39",
+      "sha256": "1c22a634e8bf98d9b6d3e6397cabd360da3ad06dbeec22aad3d0dea653dc344f",
+      "note": "Inbox: merge a folder into the album you already have; the already-have choice is checked live (Doctor 2.19.2, Inbox 2.9.0, app 0.6.45)"
+    },
+    {
+      "release": "onefile1",
+      "action": "installed",
+      "date": "2026-12-09",
+      "commit": "0726fd3d62bdbd759c8975212744d2b5bab6e963",
+      "sha256": "d914969b8ad6d07af5541738ca1d68df10d6002a9794fe616a98116ac8805b41",
+      "note": "A build writes one file (atlas/lib.json) instead of the 0.5 app's 2,000; the app's library is unchanged"
+    },
+    {
+      "release": "still1",
+      "action": "installed",
+      "date": "2026-12-09",
+      "commit": "06a57d5aff01f84037b422116fdb8ae5e832f988",
+      "sha256": "dd9d661a1c2ec17a6c7a4f55829d2d65d5f7fbbab849ceca08ef1a33d04d815f",
+      "note": "The sound map holds still: a build keeps every song's place and only places new songs (Atlas server 0.6.25)"
+    },
+    {
+      "release": "history1",
+      "action": "installed",
+      "date": "2026-12-10",
+      "commit": "44b9bf1b91dd436e67b332215d1d6e55d6a4b955",
+      "sha256": "54060f3e7db149c1613c3ed503ebb595736aefec7aa0c71b8d8eb226e557b846",
+      "note": "A History page: every listen by day and listening session, with a search for names, dates and times (Atlas app 0.6.46)"
+    },
+    {
+      "release": "adopt-cover-upgrade",
+      "action": "recorded",
+      "date": "2026-12-12",
+      "note": "the animated cover upgrade script (what fixanimcover runs) copied from the NAS into the repo (scripts/cover_upgrade.py), byte-identical; its hash recorded by hand so releases can replace it"
+    },
+    {
+      "release": "coverpick1",
+      "action": "installed",
+      "date": "2026-12-12",
+      "commit": "4276eff78d5a286336115ffe420dcb2c4eb9558a",
+      "sha256": "86a604cd6c97160f1c2f0d42136e680c7fd783700ddd262286cbe0bd572d7bdb",
+      "note": "fixcover and fixanimcover ask which album and which Apple Music edition (scripts/fixcover.py, cover_upgrade.py, animated_cover.py)"
+    },
+    {
+      "release": "covermatch1",
+      "action": "installed",
+      "date": "2026-12-12",
+      "commit": "30d81ca183fd5fdb4771f12938856a7e4a95f5c0",
+      "sha256": "125a4e018ed1f6e310b8e603c8af265167edcac2db07ceba784f8dedd1cd63b8",
+      "note": "The import hook and fixcover rank an edition named in full like the album before the year (scripts/animated_cover.py, fixcover.py)"
+    },
+    {
+      "release": "spotlink1",
+      "action": "installed",
+      "date": "2026-12-14",
+      "commit": "0cc33a7ba4544b298c025fbc9354461c0c1c0592",
+      "sha256": "ed0c2ca651b51b7091bd7a49f5348b5fbbdbc980ea85077e6f30232d20e37470",
+      "note": "Inbox: paste a Spotify album link (or pick a Spotify match) and import it; Spotify matches are labelled and link to Spotify"
+    },
+    {
+      "release": "soulseek1",
+      "action": "installed",
+      "date": "2026-12-14",
+      "commit": "cd26ca10e5a02d9c7e46bb9b0dc0d0b386b4ddb0",
+      "sha256": "24b6a43e43e0989255fc19ae13301e92b463b1050606bc4b61f227348b2a89ea",
+      "note": "A Soulseek page in Atlas: slskd's downloads (stop, try again, remove from the list), Soulseek search by folder with Get, and links from the Wishlist and Doctor's stuck downloads. Atlas talks to slskd with its own key (slskdkey1)."
+    },
+    {
+      "release": "spotplay1",
+      "action": "installed",
+      "date": "2026-12-14",
+      "commit": "0135748c86252f19366ee3bf5354a910d97d2165",
+      "sha256": "f6c925682bf5801803892da6406f9ea93c6e631afc9fd9b3a08de8b6141f31df",
+      "note": "Spotify playlists from a link: Atlas reads a public playlist (first 100 songs), says what it couldn't read; Import puts the missing songs on the wishlist and Doctor keeps a Navidrome playlist filled"
+    },
+    {
+      "release": "plimport1",
+      "action": "installed",
+      "date": "2026-12-14",
+      "commit": "ee91857432c35326da8ba28f099b851d351524d2",
+      "sha256": "64b0fd68c87b2fee8f19730e0bb58b3ebe785a77c0221ba046321b522ad49587",
+      "note": "Import on every playlist: Apple Music playlists get the same Import button as Spotify ones (wishlist + Navidrome playlist Doctor keeps filled)"
+    },
+    {
+      "release": "releases1",
+      "action": "installed",
+      "date": "2026-12-15",
+      "commit": "e97e35011e9028667461148d36e7e1370688c21d",
+      "sha256": "53639bbadbd99d34300170121ebe0f758fb68c8aef46bd240d361ed88d79c2e4",
+      "note": "New releases on the home page: a daily MusicBrainz pass over the library's artists, between Wanted and the fixes"
+    },
+    {
+      "release": "songkey1",
+      "action": "installed",
+      "date": "2026-12-16",
+      "commit": "31bd1da080f78362f50a51753e951bf7a70af2a0",
+      "sha256": "7bde6a9248274ae5bb22c111ef4ca3e81d29c8c8761114048fa7e99f131c1fd7",
+      "note": "Every song gets its musical key: Atlas keeps and serves AudioMuse's, Doctor can write it into each song file's key tag (off until switched on)"
+    }
+  ]
+}

@@ -1,0 +1,330 @@
+# Atlas + Library Doctor
+
+Joey's self-hosted music companion, running on his TrueNAS NAS next to Navidrome:
+
+- **Atlas** (`server/atlas.py` + `app/`): the web app at `/atlas/`. Sound map, library, wishlist, connections,
+  stats, the listening history, the Inbox, and Doctor's issues.
+- **Library Doctor** (`doctor/`): library health, the download check (intake), and the Inbox engine (beets lookups
+  and imports). Served at `/doctor/` and through Atlas.
+
+How it all runs: `docs/nas.md`. What happened so far and why: `docs/history/` (start with `start-here.md`).
+Open work: `TODO.md`. A walk through the code for Joey: `docs/tour.md` (keep it current when paths or flows change).
+
+## Working with Joey
+
+- He wants consistency, not firefighting: a read-only check first, then a tested package with a checksum guard,
+  a backup, a check, and a rollback. Never a quick fix straight on the NAS.
+- When debugging, build the fix and install it on the NAS yourself (Dec 4, 2026: "your entire job is to push updates
+  direct to NAS when debugging"). Don't stop to ask "should I build it?" or "should I install it?". Still go through
+  the release path below, then check it live and tell him what changed and how to undo it. Ask first only before
+  deleting or moving his music, or changing something outside the releases (slskd, beets config, TrueNAS apps).
+- Go step by step. When a step is done, say what the next thing to tackle is.
+- Commands for Joey to run himself: one paste, with `sudo`, and no lines starting with `#` (he pastes into the TrueNAS
+  shell).
+- Never print secrets (slskd API keys, deepcrate password, ListenBrainz token, Postgres password, Navidrome login,
+  Apple Music token), and don't echo his contact email; mask it.
+- No paid services and nothing that sells or mines his data. "No cost" includes his data not being sold.
+- Addresses: the tailnet name `music.tail37e969.ts.net` or `100.100.152.72`. Never LAN IPs.
+- Design: Agency FB Bold for headings, big numbers and labels only; IBM Plex Sans for body text and tables;
+  dark by default (some Atlas pages have their own brighter themes). Fonts are in `app/fonts/`.
+- Write plainly: say what happened and what he should do, in short sentences.
+- Don't assume, check: when an answer depends on what's on the NAS, ask for a read-only check
+  (`python3 deploy/fingerprint.py` prints one for the deployed files).
+
+## The repo
+
+- `app/`: the Atlas front end. `tools/build.py nas` builds `dist-nas/` (what goes to `atlas/app6` on the NAS).
+  `tools/build.py artifact` builds the claude.ai prototype copy.
+- `server/atlas.py`: Atlas's builder and server. `doctor/`: Doctor, the Inbox, the intake check, and
+  `atlas_beets.py` (the beets helper Doctor runs as a subprocess).
+- `deploy/`: the release tools. `targets.json` says where each file goes. `nas-state.json` is the record of what's
+  on the NAS now. Only `mark_installed.py` changes it.
+- `tests/run.py`: every check. `tests/test_deploy.py`: the release tools, end to end, on a fake NAS.
+  `tests/test_wishlist.py`: the deepcrate hand-off against a fake deepcrate. Doctor's tests lift single functions out
+  of `library_doctor.py` with `tests/pyextract.py`.
+- The working copy lives on the NAS at `/mnt/Main/documents/code/atlas_app/atlas` (the `documents` share; moved
+  there Dec 10, beside `atlas_desktop_client`). There's no Python
+  3.12 or node on the NAS: `bash tools/nas-check.sh` runs both syntax checks in throwaway containers. git there may
+  need `-c safe.directory=$PWD`.
+- `plugins/genrecap.py`: beets' genre plugin (deployed to `plugins/` in the beets folder). `tests/beets/` and the
+  third part of `tools/nas-check.sh` run real beets imports with it in Doctor's image.
+- `scripts/animated_cover.py`: beets' `album_imported` hook (Apple Music animated `cover.webp`), deployed to the beets
+  `scripts/` folder; `am_hunt.py` there reuses its token code. `tests/test_amtoken.py`.
+- `scripts/fixcover.py`: Joey's `fixcover` and `fixanimcover` commands (still and animated cover for one album).
+  `scripts/cover_upgrade.py` does the animated encode. `scripts/fixcover.sh` and `fixanimcover.sh` are the two
+  small files his aliases run, in `/mnt/Main/apps/navidrome`, where releases don't reach (the one-off `covercmd1`
+  put them there; change them the same way). `tests/test_fixcover.py`, `tests/beets/fixcover.sh`.
+- `docs/examples/`: earlier one-off packages (config edits), the pattern for changes the generic installer can't make.
+
+## Changing code
+
+1. Make the change. Keep the style of the file you're in.
+2. Bump the version string of every deployed file you change: `VERSION` in `server/atlas.py`, `DOCTOR_VERSION`,
+   `INBOX_VERSION`, `INTAKE_VERSION` in `doctor/`, and `VERSION` in `tools/build.py` for any change under `app/`
+   (browsers cache by it). `make_release.py` refuses otherwise.
+3. `python3 tests/run.py`. Everything must pass. Add tests for new behaviour where the file has them.
+4. Commit with a message that says what changed for Joey.
+
+## Getting a change onto the NAS
+
+1. Make sure the record is right: if anything might have changed on the NAS outside this repo, run
+   `python3 deploy/fingerprint.py`, have Joey paste the command, then compare his output with
+   `python3 deploy/fingerprint.py --compare` (paste it on stdin). If it disagrees, stop and find out why.
+2. `python3 deploy/make_release.py NAME --note "..." --to /Volumes/media` (the media share must be mounted;
+   without `--to`, Joey drags `release/NAME.tgz` into it). Names are short and new every time (e.g. `dupes1`);
+   the NAS keeps a backup folder per name. The package holds only what changed.
+3. Run the printed install command yourself (on the NAS, `--to /mnt/Main/media` puts the package where it expects).
+4. Read its output.
+   - It ends with `Done: NAME`: run `python3 deploy/mark_installed.py NAME` and commit. The repo has no remote, so
+     there's nothing to push. Then check the change live (logs, the API) and tell Joey what he should see.
+   - It says `STOP:`: nothing changed on the NAS. Don't run mark_installed. Read the reason, fix, make a new release
+     with a new name.
+5. If it has to come back out (`sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-NAME.sh`), run
+   `python3 deploy/mark_installed.py NAME --rolled-back` and commit.
+
+One release at a time: don't build the next one until the last is installed or abandoned.
+
+## What the generic installer doesn't cover
+
+It replaces the files in `deploy/targets.json` and the app folder, and restarts their containers. Anything else
+(beets `config.yaml`, beets-flask config, compose or TrueNAS app changes, snapshot tasks, slskd) needs a one-off
+package in the same style: checks that stop with nothing changed, a backup, a rollback script, a read-back of what it
+wrote, tested on a fake NAS first. See `docs/examples/`. Add a new file to `targets.json` if it should be deployed
+the normal way from then on.
+
+## Facts that bite
+
+- `/music/review`, `/music/library` and the Music dataset root refuse chmod. Never chmod under Music.
+- beets 2.14 uses `genres`/`composers` lists. It sends `import_task_apply` before the album exists and then copies
+  the match's album fields onto it, so a plugin that changes what gets imported must be an import stage. It writes
+  tags only when it applied a match (not for as-is imports). Doctor's Python is 3.12 and `library_doctor.py` uses 3.12-only
+  syntax; the Mac's own Python is 3.9, so the tools in `deploy/` and `tests/` stay 3.9-compatible and standard
+  library only.
+- The installer's shell scripts stay compatible with macOS's bash 3.2 (the tests run them on the Mac).
+- Atlas builds at 10:10 UTC and again two minutes after beets' library file changes (at most every ten minutes),
+  so new imports show a few minutes later. Anything that writes to beets triggers a build.
+- deepcrate keeps one download task per "Artist - Title" and reuses it for any later request with that name, and
+  deleting a task (`DELETE /api/v1/downloads`) also deletes its wishlist entry. Atlas works around both
+  (`task_is_old`, `dc_forget_old`, `wants_retry` in `server/atlas.py`).
+- Doctor's container has `/venv/bin` off its PATH, so a bare `python3` there is the system Python (no requests, no
+  beets). The Inbox helper puts `/venv/bin` first, because beets' hook runs `python3 animated_cover.py`.
+- The Inbox's "you already have this album" (replace, keep both, merge, skip) is asked of the library each time a
+  lookup is read (`have_already` in `doctor/doctor_inbox.py`), never saved with the lookup: a folder looked up
+  before its album came in used to get no choice at all, and beets then skipped it. Merge is Doctor's, not beets':
+  the folder is imported as the release of the album you have (`--same-titles` makes the helper refuse a file whose
+  title isn't that track's), then `merge_songs` moves the songs the album lacks into it and trashes the rest. A
+  merge has no Undo in the history. Tested with real beets in `tests/beets/inbox_merge.sh`.
+- Apple Music's web token is found by scraping music.apple.com. Its form changes: in late Nov 2026 the JWT header
+  started `eyJ0` instead of `eyJh`. If animated covers stop, run the script by hand and read its first line.
+- Every song gets its musical key (songkey1, Joey's "What would be best for longevity and redundancy, do", Dec 16).
+  "key" in these names is the key a song is in, never an API key; `atlas/songkeys.json` is not a secret. AudioMuse
+  works a key out for every song (`score.key`, `score.scale`). Atlas keeps its own copy for good (`songkeys_merge` in
+  `server/atlas.py`, written by each build, served by `GET api/songkeys`, `?by=nd` for Navidrome ids) and Doctor's
+  nightly fill-in writes it into each song file's own key tag and into beets (`fill_key` in `doctor/atlas_beets.py`),
+  so the key outlives AudioMuse and Atlas both. The rules, each learnt on this library:
+  a worked-out key is a guess (it was the tagged key for about half of the 135 songs that had one), so it is marked
+  wherever it goes (`src` in Atlas's rows, `atlas_key_source` and `atlas_key_written` in beets, lines in
+  `library-doctor/backfill-keys.jsonl`, the first one before the file is saved) and a key that is in a file under any name (INITIALKEY, KEY, TKEY, the M4A
+  atom) is never written over or beside: beets can't see a Vorbis KEY tag, Navidrome reads both. Only the short name
+  goes to beets ("A#m"): it stores "A# minor" as "Am". One tag is written, with MediaFile, never `item.write` or
+  `try_write`, which push every beets field into the file and take out tags beets has no value for. The file first,
+  then beets: the weekly `beet update -M` (TrueNAS cron, Sundays 04:17) copies files' tags over beets', so a key in
+  beets alone is wiped. `lib.items("initial_key::^$")` finds nothing (missing keys are NULL). Never empty Atlas's file
+  because AudioMuse was silent or the file unreadable; a kept key belongs to a path, not to a beets number. Navidrome
+  0.65 reads the tag (smart playlists, its own API) but no Subsonic answer carries a key, so players ask Atlas.
+  A written file gets a new time: Doctor plays it through again the next night, and `carried_fine` in
+  `doctor/doctor_inbox.py` moves an "It's fine" mark to the new time. The step runs only while
+  `library-doctor/keys-on` is there (`atlas_beets.py songkeys-on`). `atlas_beets.py songkeys-undo` takes the written
+  keys out again and removes the switch; keys corrected by hand stay. Undo first, then roll back: the old helper has
+  no undo. Run the helper as Doctor's own user, never `docker exec -u 0` (a root-owned list stops the writing). Never
+  retry a failed `item.store()` in the same process: beets has forgotten what had changed, or hangs on its own lock. `tests/test_songkeys.py`, `tests/beets/songkeys.sh`. docs/history/songkey1-NOTES.md.
+- AudioMuse's clustering deletes every Navidrome playlist ending in `_automatic` and makes a new set. Doctor 2.14
+  renames each set to readable names (`moodlists.json` in Doctor's data folder keeps the AudioMuse names). Doctor 2.15
+  gives them their AudioMuse names back while a run is going (Atlas's `GET /api/audiomuse/clustering` reads
+  AudioMuse's `task_status`, which `atlas_ro` may read since the one-off `amtasks1`), so AudioMuse's cleanup replaces
+  them; if that's missed, Doctor deletes the old set itself when a fresh one appears. A mix renamed by hand is left
+  alone. `DOCTOR_MOOD_NAMES=0` turns it off. An AudioMuse update that rebuilds `task_status` drops the grant: the
+  endpoint then says `running: null` and Doctor falls back to swapping after the refresh.
+- English names for foreign titles (Joey, Dec 7): "original (English)" in clients, never by changing `$album` or
+  `$title` (beets would move folders; animated covers break with a suffix). The album's goes in `albumversion`, a
+  song's in `subtitle`; Navidrome appends both in brackets (AppendAlbumVersion/AppendSubtitle, on by default).
+  `albumversion` wins over the MusicBrainz album comment (albumdisambig) in clients, but albumdisambig stays in beets
+  and in folder names. `plugins/engtitles.py` fills them from MusicBrainz pseudo-releases (on import, or
+  `beet engtitles -p`); everything else is typed in Atlas's Rename sheet. Not mbpseudo: it can't run next to the
+  musicbrainz plugin, takes any Latin-script pseudo-release (romaji too), and skips ones with no script set. Not
+  `import.languages: en` either: it swaps artist names for English aliases on import, which renames folders.
+  An English name on an album without a MusicBrainz ID changes its Navidrome ID (albumversion is in PID.Album).
+  One exception to "never by changing `$title`" (Joey, Dec 8: "both"): titles MusicBrainz lists with the English
+  run on after the original (告五人's "爱人错过 Somewhere In Time") were split by the one-off
+  `docs/examples/split1-titles.py`; a MusicBrainz retag puts them back. docs/history/split1-NOTES.md, which also
+  says where the draft of English names for everything else is waiting for his approval.
+- Artists' English names (Joey, Dec 7): the artist's sort name (artist_sort, artists_sort, albumartist_sort,
+  albumartists_sort), never the artist tag (beets would move folders, Navidrome would make a new artist, scrobbles
+  would stop matching). Navidrome searches sort names, so Narjo and Feishin find 草東沒有派對 by "No Party"; it has no
+  setting to show them in brackets. MusicBrainz fills most; Atlas's English-name button on an artist's page sets the
+  rest (`atlas_beets.py artist`). Atlas shows "Last, First" sort names as "First Last". engtitles carries a name over
+  to a new album by the same artist on import, never when two artists share the name. A MusicBrainz retag puts
+  MusicBrainz's spelling back on that album. Don't turn on Navidrome's PreferSortTags without asking Joey.
+- The redesign (Joey, Dec 7; he picked the System shape) is the design of every page since Dec 8 ("push the new
+  format to ATLAS"; it had been a switch). The home page is `app/js/lab.js`, page `lab`, at the plain address,
+  `#home` and `#lab`; the loading splash in `index.html` is its black ground and wordmark. Its order since Dec 8:
+  the song, Wanted, the albums that need a fix, the people, the listening calendar (centred). Its rules: two greys
+  (`[data-time='void']` and `'paper'`), only music carries colour (songs, genres, covers) plus the status colours
+  (on a fix row: Fix blue `--info`, It's fine green, Clean copy red, as he asked), Agency FB in capitals with Plex
+  Mono detail beneath it, square corners, nothing from the internet. `tests/test_lab.py` holds those.
+  docs/history/lab1-NOTES.md, lab3-NOTES.md, home1-NOTES.md, wish1-NOTES.md.
+- The Dec 8 cleanup (lean1; Joey: "less bloat… I know we keep stapling things on"). Gone: the home before this
+  one (`home.js`, `#home-old`), the five old page colours and their night-to-morning scale (a page's `theme` is
+  `'void'` or `'paper'`, nothing else), the skin switch (`data-skin`), ScrollTrigger (`A.reveal` in `core.js`
+  does the one thing it was still used for), the moon in `sky.js` (it is Explore's sky only now). What the old
+  home shared lives in `wish.js` (quick add, a wanted cover) and `stats.js` (the calendar, the year's facts).
+  Before adding a rule or a helper, look for the one that is already there; before keeping an old one "for now",
+  ask whether anything still uses it. The 0.5 app at `/atlas/v5/` went the same day (v5off1: "Remove .5"), with
+  its connections graph and Deezer previews. Its last leftovers went Dec 9 (onefile1, v5gone1: "Yes, clean up"): a
+  build used to write some 2,000 files into `atlas/data/` for the 0.5 pages and `build_lib` put the library back
+  together from them. Now `_build` hands its tables to `lib_rows`, which writes the rows `GET api/lib` sends into one
+  file, `atlas/lib.json`; `build_lib` adds the listens and each album's last play. Nothing is served from a data
+  folder, and a build no longer asks MusicBrainz for discographies or works out nearest sounds (both fed 0.5 pages
+  only). Need a new field in the app? Add it to `lib_rows`, not to a file of its own.
+- Covers ask, they don't guess (Joey, Dec 12: "I have a deluxe and regular version but they have nearly identical
+  names and have different covers", coverpick1 and covercmd1). `fixcover <name>` and `fixanimcover <name>` ask which
+  album when the name matches several, and which Apple Music edition when Apple has several. Without a terminal
+  they list and change nothing. Don't make either pick between editions by itself again.
+- One ranking of Apple's editions for the import hook and the two commands (`album_matches` in
+  `scripts/animated_cover.py`; covermatch1, Joey's "Yes, fix it"): an edition named in full like the album goes
+  first, whatever its year, when the name says which edition it is (text in brackets or a disambiguation), because
+  beets gives a deluxe edition the original's year. A bare name ("Weezer") says nothing, so there the year decides
+  as before. Don't put the year back above a full name.
+- slskd rescans what it shares once a day (slskdscan1, Joey's "Yes, daily rescan", Dec 13): `shares.cache.retention:
+  1440` at the end of `/mnt/Main/apps/slskd/data/slskd.yml`. Before it slskd never rescanned by itself and kept
+  offering the library of Nov 19; an album replaced since went out at its old sizes, and downloads of it timed out.
+  slskd rereads slskd.yml by itself (no restart) and checks hourly; it refuses less than 60 minutes. Folders starting
+  with a dot (`.doctor-trash`) are never shared. slskd.yml holds deepcrate's API key: never print it.
+- slskd in Atlas (soulseek1 and the one-off slskdkey1, Joey's "1.", Dec 14): the Soulseek page (`app/js/soulseek.js`,
+  `#soulseek`, `#soulseek-search`) works through Atlas's server (`slskd_view`, `slskd_search`, `slskd_action`;
+  `GET api/slskd`, `GET api/slskd/search/<id>`, `POST api/slskd`). Atlas's own key is in `atlas/slskd.json` and in
+  slskd.yml as `api_keys.atlas` (readwrite, cidr 172.16.0.0/12): never print either, never send it to the browser.
+  Atlas isn't on slskd's Docker network; it reaches slskd's published port 5030 through its container's gateway.
+  The key sits inside deepcrate's marked block in slskd.yml, so deepcrate's rollback takes it too (the page then says
+  slskd refused the key). A search, Get, Stop or Try again reaches other people on Soulseek: Joey's to press, never
+  a test's. `tests/test_soulseek.py` (fake slskd). docs/history/soulseek1-NOTES.md.
+- New releases on the home page (releases1, Joey's "Any artist I currently have in my library, pull recent releases
+  and store it on the front page, below wishlist above fixes", Dec 15): once a day (`releases_loop`, 2 min after a
+  start, never during a build, an hour after a failure) Atlas asks MusicBrainz which release groups the library's
+  artists (every artist in lib.json with a MusicBrainz ID, featured ones too) put out from 180 days back to two years
+  ahead: `arid:(… OR …) AND firstreleasedate:[from TO to]`, 25 artists to a search, through `mb_gate`, so 317 artists
+  are 13 searches (about 2 minutes). Only those IDs go out. Albums, EPs and singles; compilations, DJ mixes and the
+  spoken kinds are left out; live, remix and soundtrack are kept and labelled. Kept in `atlas/releases.json`;
+  `GET /api/releases` marks each one owned / wanted (`mark_albums`), `POST {"action":"check"}` is Look again now.
+  The home page's section (`lab.js`, chapter New, between Wanted and the fixes) shows the last 90 days in three tabs
+  (Albums & EPs, Singles, Coming), Want it adds to the wishlist (source `releases`), and pointing at a row lights up
+  its artists' songs. Artists without an ID are named under it. `tests/test_releases.py` (fake MusicBrainz).
+  docs/history/releases1-NOTES.md.
+- Spotify playlists from a link (spotplay1, Joey's "If i send over a public playlist, ATLAS gathers as much as it can
+  and shoots back the amount it can gather and what it can't" and "Navidrome playlist + get the rest", Dec 14): the
+  Playlists page reads a public playlist through Atlas's server, with no account and no key, from Spotify's two public
+  pages: the embed player (the first 100 songs) and the playlist's page as served to a program (name, owner, real
+  length, albums of the first 30). Songs past 100 can't be read that way, and the page says how many. Spotify's Web
+  API was left alone: since Feb 2026 it needs Premium and returns only playlists you own. Reading those pages isn't
+  allowed by Spotify's terms; Joey chose it knowing that. Only the playlist's ID goes to Spotify, with `SP_UA` (never
+  the contact address `UA` carries). Kept in `atlas/playlists/spotify.json`. Import = the missing songs onto the
+  wishlist + `atlas/nd-playlists.json` (Navidrome ids of the songs in the library, in order; rewritten after every
+  build, from `match.json`'s new `nd` map), which Doctor (`doctor/doctor_playlists.py`, it has the Navidrome login)
+  turns into a Navidrome playlist: made once, rewritten while untouched, only added to once Joey changes it there,
+  left deleted if he deletes it, never a playlist Doctor didn't make. Doctor's record: `library-doctor/nd-playlists.json`.
+  Reading a playlist and Import are Joey's to press, never a test's. Tests: `tests/test_spotify_playlists.py` (fake
+  Spotify), `tests/test_doctor_playlists.py` (fake Navidrome), `tests/navidrome/playlists.sh` (a throwaway real
+  Navidrome, from nas-check). Since plimport1 (Joey's "Yes, add it") every playlist has Import, Apple Music's too;
+  there's no Import all. docs/history/spotplay1-NOTES.md.
+- The Inbox takes MusicBrainz and Spotify (spotlink1, Joey's "Add Spotify links", Dec 14): a release in the search box
+  or as the match is a MusicBrainz release or a Spotify album (`release_id` in `atlas_beets.py`, `SPOTIFY_ALBUM` and
+  `CHOICE` in `doctor_inbox.py`). Spotify's IDs are case-sensitive: never lowercase one. beets puts any source's ID
+  in `mb_albumid`, so an album from Spotify carries a 22-letter Spotify ID there (`data_source: Spotify`); code that
+  sends `mb_albumid` to MusicBrainz or the Cover Art Archive should check its shape first. `tests/beets/inbox_spotify.sh`.
+- History (Joey, Dec 10: "Make it like Spotify's history", history1, app 0.6.46): `app/js/history.js`, `#history`.
+  Every listen, newest first, under the day its session began; a session ends after half an hour of silence
+  (`sessionsOf`). One search box reads names, dates and times (`readQuery`): each date or time it understood shows
+  as a chip, and pressing a chip puts those words in quotes, which always means words. It is all worked out in
+  the browser from the listens the app already loads: no new endpoint. A new way to write a date or a time goes
+  in `readQuery` with a case in `tests/history_search.js` (run by `tools/nas-check.sh`, in three time zones by hand).
+- The sound map holds still (Joey, Dec 9: "Stay still.", still1, Atlas 0.6.25). A build used to run the layout
+  again from the last one, so every song crept a little each night with nothing changed. Now `sound_map` keeps each
+  song's place from the last build (the places in `lib.json`), `sound_layout` puts a new song among the five that
+  sound most like it, and the whole map is laid out only when the new songs outnumber the placed ones. A place is
+  tied to the fingerprint it was made from (`prints` in `lib.json`), because beets reuses a removed song's number.
+  Don't bring back a layout that runs on every build. A fresh map on purpose: delete `atlas/lib.json`, then rebuild.
+- deepcrate's off switch (Joey, Dec 8). The switch at the top of the Wishlist page (`settings.json`
+  `deepcrate_off`) stops everything going to deepcrate; one item's "I'll find it" (`hold` in `wants.json`) keeps
+  that item his. Either way `dc_take_back` stops what deepcrate hasn't finished and drops its entry; a download
+  that already finished is still followed. The Wishlist shows two lists (deepcrate's, his) and rows drag between
+  them. Incomplete albums show there too: completing one is a fresh copy of the whole album (`why: replace`, like a
+  clean copy), because Doctor only knows a few of the missing songs' names and an album want by name would read as
+  already in the library. "Top songs you're missing" is off unless switched on (kept in the browser).
+- The wishlist follows a download after deepcrate by reading Doctor's `intake.json` and `inbox/history.json` and
+  looking in `/music/review` (all read-only from Atlas). Change those formats and `dc_follow` has to follow.
+
+The quick add also takes a MusicBrainz ID or a musicbrainz.org link (mbid1, Dec 8; Joey: "use the ID to search
+  musicbrainz and populate the data"): `mb_id_rows` in `server/atlas.py` looks it up as what the tab asks for (under
+  Albums a release's ID gives its album) and answers `"is": kind` when the page should switch tabs. A not-found ID
+  must stay different from MusicBrainz being busy.
+
+English names Doctor finds by itself (english1, Dec 8; Joey: "Can I not build it to pull from something automatically
+  without agent help?", then "Also ask Apple"). After the nightly check Doctor (`run_english`) asks the beets helper
+  (`atlas_beets.py english-find`) which albums still lack an English name and has `plugins/engtitles.py`'s `suggest`
+  look, per name: MusicBrainz's English edition, MusicBrainz aliases, Apple's US catalogue (songs matched by length,
+  never by track number: `line_up`), then a reading in Latin letters for Cyrillic, Greek and Korean only (unidecode
+  got 4 of 24 Chinese titles wrong, so Chinese and Japanese get none). Results wait in Doctor's `english.json` and reach Atlas as
+  `state.english`; Doctor's "English names" tab and the Rename sheet show them. Rules: they are suggestions and are
+  never written until Joey uses one (through the existing `album_english`); Apple is sent the artist and album name
+  and nothing else, with a User-Agent that has no contact in it; a suggestion counts only while its name is still
+  empty; Skip is the ignore key `english:<album id>`. Don't add a source that needs an account or sends more. When
+  the way names are found changes, bump `ENGLISH_V` so Doctor drops what it has and looks again.
+  The names stay official (Joey, Dec 9: "Not now. Keep it official."): MusicBrainz and Apple, plus the marked
+  readings. Don't load hand-made or agent-made names into the suggestions.
+
+Live lyrics (live1, Dec 9; Joey: "an Apple Music-style live lyrics view in Atlas for whatever I'm playing in Narjo
+  or Feishin"). The Lyrics page (`app/js/lyrics.js`) asks Doctor every 1.5 s where the song is (`GET api/playing`,
+  Navidrome's getNowPlaying) and once per song for the words (`GET api/lyrics?id=`, getLyricsBySongId with
+  enhanced=true); `doctor/doctor_lyrics.py` turns the answers into rows and TTML. The words are drawn by the
+  am-lyrics web component (`app/js/vendor/am-lyrics.js`, MPL-2.0, the published file byte for byte: `tools/build.py`
+  checks its hash). Rules: no traffic sniffing and no Navidrome plugin of ours, only Navidrome's own API; the
+  component is only ever handed TTML and never a title, artist or ISRC, so it has nothing to look up, and the NAS
+  build takes its `fetch` away (Atlas's CSP blocks outside requests as well); the page can follow a player, never
+  move it. A player that sends OpenSubsonic's reportPlayback (Feishin does, checked Dec 9) is followed exactly,
+  pause and seek included. One that doesn't is timed from when its song was first seen and the page must keep saying
+  that a pause or a seek isn't followed. Narjo sends it too: Joey said "It follows" (Dec 9), and the same evening
+  Doctor's `api/playing` showed Narjo with `reported: true`. Lyrics come from whatever Navidrome picks (ND_LYRICSPRIORITY: nd-lyrics before the files'
+  own); Atlas doesn't choose or store them. To move to a newer am-lyrics, read its source again for new network
+  paths, replace the file, and update `AM_LYRICS` and the NOTICE.
+
+Animated covers (live2 and live3, Dec 9; Joey: "also intergrate live album covers", then "Album page too" and
+  "whenever the cover is shown"). The build marks an album whose folder has an animated `cover.webp` (`live_cover`
+  in `server/atlas.py` reads the WebP header's animation flag): column 17 of an album's row in `GET api/lib`, and
+  `atlas/live.json` ({album key: path}; like `lib.json` it sits in Atlas's folder, none of which is served as files).
+  `GET live/<album key>.webp` passes that one file on in pieces: the path must be in live.json, be named cover.webp
+  and sit under the music folder. The files are big (56 albums, 15 MB on average, 76 MB the largest), so Atlas also
+  makes a small copy of each (`live_small`: 400 px and at most 12 frames a second, stepping down `LIVE_SMALL` until
+  it is under 2 MB; `atlas/live/<key>.v<LIVE_SMALL_V>.webp`, `?s=1` on the same address), in the background when it
+  starts and after each build. Raise `LIVE_SMALL_V` when the recipe changes and the copies are made again. In the app one piece of
+  `core.js` does all of it (`A.liveAttr`, `liveWatch`): a cover of such an album carries `data-live`, and while it
+  is on screen it swaps to the animated one once that has fully arrived, and goes back to the still one off screen.
+  Only the big cover on the album page and the Lyrics page asks for the album's own file; every other cover gets the
+  small copy, never the big one (a grid of 15 MB files would be hundreds of MB). Nothing is asked for with reduced
+  motion or when the browser saves data. A new place that draws an album's cover by hand adds `${A.liveAttr(album)}`
+  to its `<img>`; `A.coverImg` and `A.art` already do. The 3D pages don't draw covers.
+
+## Agent skills
+
+Set up Dec 12, 2026 for Matt Pocock's engineering skills (the `mattpocock-skills` plugin).
+
+### Issue tracker
+
+Issues and specs are markdown files under `.scratch/<feature>/` in this repo. The repo has no remote, so nothing goes to GitHub. `TODO.md` stays the list of open work. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels, written as a `Status:` line in each issue file: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, made when first needed. See `docs/agents/domain.md`.
