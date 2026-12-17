@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "songkey1",
+  "release": "folders1",
   "installed": "2026-12-16",
   "versions": {
-    "atlas_server": "0.6.29",
+    "atlas_server": "0.6.30",
     "atlas_app": "0.6.51",
     "doctor": "2.20.0",
     "inbox": "2.11.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "e4221c6479aa6207152ea6c008f2534f12499b15b458706fd9974da0ce2ff28d",
+    "scripts/atlas.py": "985a317330c9c8fa86698d9c37f0772a9120d220267d0707cb86cb96f4640859",
     "scripts/library_doctor.py": "66c76f00f211052bfdd74a418b252df9bad170cbd957eb40b536f05e32d61e07",
     "scripts/doctor_inbox.py": "20a49c13891f72fb2af07f00e7b8facaec94769b1d4139405c7a8b8b816220bf",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -574,6 +574,14 @@
       "commit": "31bd1da080f78362f50a51753e951bf7a70af2a0",
       "sha256": "7bde6a9248274ae5bb22c111ef4ca3e81d29c8c8761114048fa7e99f131c1fd7",
       "note": "Every song gets its musical key: Atlas keeps and serves AudioMuse's, Doctor can write it into each song file's key tag (off until switched on)"
+    },
+    {
+      "release": "folders1",
+      "action": "installed",
+      "date": "2026-12-16",
+      "commit": "4126ed29283a1c62208e9e8259f5dfd08af57af6",
+      "sha256": "a3edadc59f6321525f51602ba85505c3e7b55ededbc5a4ca6839d0c155c118e3",
+      "note": "Atlas 0.6.30: keeps the folders of playlists for the desktop app"
     }
   ]
 }
