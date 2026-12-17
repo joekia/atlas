@@ -9,7 +9,7 @@
 #   engine/                          mounted read-write (cargo writes Cargo.lock there)
 #   ~/.cache/atlas-desktop-client/   downloaded crates and build output, so nothing built on the NAS lands in the repo
 # The container is removed after each run. The image is the official one from Docker Hub, pinned to the Rust
-# version in engine/rust-toolchain.toml. Change both together (engine/tests/fixtures/make.sh reads IMAGE from here).
+# version shared by the engine and app (see tools/rust-image.sh).
 #
 # What the container can't see:
 #   - Any other folder on the NAS. A path outside engine/ does not exist in there.
@@ -20,8 +20,8 @@
 # for that run (build once without it first, so the crates are already downloaded):
 #   ATLAS_MUSIC_DIR=/mnt/Main/media/Music/library tools/nas-cargo.sh run -q --release -- verify "/music/Artist/Album/01 Song.flac"
 set -eu
-IMAGE=rust:1.100.1-slim-bookworm
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
+IMAGE="$("$HERE/tools/rust-image.sh")"
 CACHE="${ATLAS_CARGO_CACHE:-$HOME/.cache/atlas-desktop-client}"
 [ -d "$HERE/engine" ] || { echo "nas-cargo: no engine/ folder in $HERE"; exit 1; }
 mkdir -p "$CACHE/cargo" "$CACHE/target"

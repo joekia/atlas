@@ -5,7 +5,7 @@
 
 It catches slips, not bugs. It checks that:
   - in each script, brackets and quotes pair up;
-  - every id a script asks the page for is in the page;
+  - each page has unique ids and each id used by a script exists on a page;
   - every command a script calls is one the Rust side has (app/src/main.rs);
   - every file a page or a stylesheet names is there.
 Whether a page looks right and works is seen on the Mac only.
@@ -14,10 +14,25 @@ It does not know what a regular expression written between slashes is, and takes
 comment. Write such a thing another way, or with `new RegExp("...")`.
 """
 import os, re, sys
+from html.parser import HTMLParser
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app")
 UI = os.path.join(HERE, "ui")
 wrong = []
+
+
+class PageIds(HTMLParser):
+    def __init__(self, page):
+        super().__init__()
+        self.page = page
+        self.ids = set()
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if name == "id" and value:
+                if value in self.ids:
+                    wrong.append(f"{self.page}, line {self.getpos()[0]}: duplicate id {value}")
+                self.ids.add(value)
 
 
 def pairs_up(name, js):
@@ -102,7 +117,10 @@ for handlers in re.findall(r"generate_handler!\[([^\]]+)\]", rust):
 ids = set()
 for page in pages:
     html = read(os.path.join(UI, page))
-    ids |= set(re.findall(r'\bid="([^"]+)"', html))
+    parser = PageIds(page)
+    parser.feed(html)
+    parser.close()
+    ids |= parser.ids
     for named in re.findall(r'(?:href|src)="([^"]+)"', html):
         if "://" not in named and not os.path.exists(os.path.join(UI, named)):
             wrong.append(f"{page}: names {named}, which is not there")
