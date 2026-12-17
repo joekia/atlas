@@ -1,4 +1,4 @@
-# Atlas
+# atlas
 
 Two projects in one private repo, each with its own history:
 
