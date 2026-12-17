@@ -2,21 +2,21 @@
 /* Atlas on the NAS: reads the real library and Doctor's findings, puts them in the shapes the app uses
    (the same shapes sample.js makes for the claude.ai copy), then loads the rest of the app.
 
-   GET api/lib (Atlas 0.6.12, v 2) columns:
+   GET api/lib columns (server/atlas.py, lib_rows and build_lib):
      albums  [key, title, artist, artistId, year, fam, added (unix), format, cover file, release mbid,
               credits [[name, role, personId]], accent, type, navidrome id, last played (unix, 0 = never),
-              disambiguation (beets' albumdisambig, Atlas 0.6.13)]
+              disambiguation, English title, animated cover (1 or 0)]
      tracks  [key, title, albumKey, artistId (null = the album's), artist (null = the album's), n, seconds, plays, bpm,
-              disc, [x, y, z] or null (no spot on the sound map yet)]
+              disc, [x, y, z] or null (no spot on the sound map yet), English title]
      artists [id, name, fam, songs, plays, picture, own album keys, English name]
      people  [id, name, {role: songs}, album keys, songs, {artistId: songs}, artistId (same person), top role, family, photo]
+     topMissing [rank, artist, title, album, artistId]
      listensN how many listens GET api/listens has
    GET api/listens: {dt[] (gaps between timestamps: add them up), ti[] (index into tracks or -1), to[] (index into
      outside or -1), outside [[title, artist, album]]}. It is most of the weight, so the first page doesn't wait for
      it: only Home, Stats and History do (A.pages.*.needs = 'listens'); window.ATLAS_LISTENS (asked for on first read) says
      when it's in. Other pages fetch it once their covers are in.
-     topMissing [rank, artist, title, album, artistId]
-   GET /doctor/api/state (Doctor 2.5) is turned into S.doctor by toDoctor() below. */
+   GET /doctor/api/state is turned into S.doctor by toDoctor() below. */
 (function () {
   window.ATLAS_LIVE = true;
   const DOC = '/doctor';

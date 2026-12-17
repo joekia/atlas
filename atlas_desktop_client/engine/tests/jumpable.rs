@@ -66,7 +66,7 @@ fn a_place_counted_from_the_end_is_counted_from_the_end_of_the_audio() {
     let mut some = [0; 3_000];
     source.read_exact(&mut some).unwrap();
     assert!(some[..] == plain[499_000..502_000]);
-    assert_eq!(source.seek(SeekFrom::Current(0)).unwrap(), 502_000);
+    assert_eq!(source.stream_position().unwrap(), 502_000);
     source.seek(SeekFrom::Start(plain.len() as u64 + 50)).unwrap();
     assert_eq!(source.read(&mut some).unwrap(), 0);
     assert!(source.seek(SeekFrom::Current(-(plain.len() as i64) - 100)).is_err(), "a place before the first byte");

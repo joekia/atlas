@@ -1,5 +1,23 @@
-Open a Claude Code session on the NAS in /mnt/Main/documents/code/atlas_app and paste:
+# Atlas desktop client
 
----
+Start in the folder containing this file. Read [the project notes](CLAUDE.md), [open work](TODO.md)
+and [the design system](design/README.md) before making changes.
 
-Read CLAUDE.md here, then atlas/CLAUDE.md and atlas/TODO.md, then atlas_desktop_client/CLAUDE.md, TODO.md, docs/PLAN.md and design/README.md. Do atlas_desktop_client TODO item 1 (git init and first commit). Tell me if you can't read or write either folder, and show the exact error. Then tell me the next step for Phase 0 (docs/PHASE0.md).
+## Quick checks
+
+With Python 3 and rustup installed, run the following from the desktop project directory.
+
+```sh
+tools/check-pages.py
+(cd engine && cargo test --locked)
+```
+
+The engine tests use local fixtures and a simulated Navidrome server. To verify decoding without
+an audio device, run `cargo run --locked -- verify tests/fixtures/tone-16-44.flac` from `engine/`.
+
+On the NAS, use `tools/nas-cargo.sh test --locked` for engine tests, `tools/nas-check-targets.sh`
+for the Mac and Windows engine checks, and `tools/nas-check-app.sh` for the Mac app check.
+The Docker image tag comes from the matching Rust versions in `engine/` and `app/`.
+
+For the native player and audio hardware, see [Mac app checks](docs/MAC-APP.md) and
+[Mac audio tests](docs/MAC-TEST.md).

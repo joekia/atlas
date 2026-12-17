@@ -73,7 +73,7 @@ fn the_first_picture_of_a_moving_webp_is_lifted_out_as_soon_as_it_has_arrived() 
     let first = chunk(b"VP8 ", b"picture");
     let mut chunks = start(1080, 1080);
     let before: usize = 12 + chunks.iter().map(Vec::len).sum::<usize>();
-    chunks.push(frame(1080, 1080, &[first.clone()]));
+    chunks.push(frame(1080, 1080, std::slice::from_ref(&first)));
     chunks.push(frame(1080, 1080, &[chunk(b"VP8 ", b"the second picture")]));
     chunks.push(frame(1080, 1080, &[chunk(b"VP8 ", &noise(5000, 4))]));
     let file = webp(&chunks);

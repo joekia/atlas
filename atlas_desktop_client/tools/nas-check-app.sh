@@ -15,8 +15,8 @@
 # Like nas-check-targets.sh: a throwaway container from the same image, run as you, not root. The whole repo is
 # mounted, since the app will use engine/. Build output goes to ~/.cache/atlas-desktop-client/target-app.
 set -eu
-IMAGE=rust:1.100.1-slim-bookworm
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
+IMAGE="$("$HERE/tools/rust-image.sh")"
 CACHE="${ATLAS_CARGO_CACHE:-$HOME/.cache/atlas-desktop-client}"
 [ -d "$HERE/app" ] || { echo "nas-check-app: no app/ folder in $HERE"; exit 1; }
 mkdir -p "$CACHE/cargo" "$CACHE/target-app" "$CACHE/rustup"

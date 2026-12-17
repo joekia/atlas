@@ -139,7 +139,6 @@
     };
   }
   const R = rng(20261130);
-  const pick = (arr) => arr[Math.floor(R() * arr.length)];
   const gauss = () => { let u = 0, v = 0; while (!u) u = R(); while (!v) v = R(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
   const slug = (s) => {
     const a = s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

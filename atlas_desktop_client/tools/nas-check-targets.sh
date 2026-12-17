@@ -13,8 +13,8 @@
 # under ~/.cache/atlas-desktop-client/: rustup (Rust's own files for the Mac and Windows, about 420 MB, fetched
 # on the first run) and target-cross (what the check builds).
 set -eu
-IMAGE=rust:1.100.1-slim-bookworm
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
+IMAGE="$("$HERE/tools/rust-image.sh")"
 CACHE="${ATLAS_CARGO_CACHE:-$HOME/.cache/atlas-desktop-client}"
 [ -d "$HERE/engine" ] || { echo "nas-check-targets: no engine/ folder in $HERE"; exit 1; }
 mkdir -p "$CACHE/cargo" "$CACHE/target-cross" "$CACHE/rustup"
