@@ -5,7 +5,6 @@ const $$ = (selector,root=document) => [...root.querySelectorAll(selector)];
 const header = $('#header');
 const preview = $('#preview');
 const inspector = $('#inspector');
-const rail = $('#rail');
 const library = $('#library');
 const dialog = $('#dialog');
 const statusBox = $('#status');
@@ -18,39 +17,33 @@ function announce(text) {
   messageTimer = setTimeout(() => statusBox.classList.remove('visible'), 3500);
 }
 
-const firstPair = {A2:'10',A3:'3',A4:'5',A5:'3',playlist:'3'};
-function themeFor(id) {
-  return themeIndex.get(id==='playlist'?'A5':id);
-}
-function preset(id, pair = firstPair[id] || themeFor(id).pairs[0]) {
-  return {
-    id, pair, palette:'genre', paper:id==='A6', density:78, glow:54, type:100,
-    spacing:100, labels:true, player:true, zoom:1, rotation:0, genre:-1, tag:0,
-  };
-}
-let view = preset('A1');
+let view = preset('A2');
 let page = 'playground';
-let railMode = 'atlas';
+let menuOrigin = 'A2';
 let expanded = false;
+let adjusting = window.innerWidth>=1230;
 let comparison = null;
 let divider = 50;
 let saved = [];
 let additions = [];
-let filter = 'all';
+let filter = 'chosen';
 let sourceFocus = '';
 let lightbox = null;
+const drafts = new Map();
 
 function renderHeader() {
-  header.innerHTML = `<div class="brand">${icon('globe',35)}<strong>Atlas</strong><span>Desktop</span></div>
+  header.innerHTML = `<div class="brand">${icon('studio',21)}<strong>Design studio</strong><span>Desktop</span></div>
     <nav aria-label="Design playground">
       ${[['playground','panels','Playground'],['moodboard','grid','Moodboard'],['saved','bookmark','Saved']]
         .map(([key,ico,name]) => `<button data-do="page" data-value="${key}" aria-current="${key===page?'page':'false'}">
-          ${icon(ico,17)}${name}${key==='saved' && saved.length ? `<small>${saved.length}</small>`:''}</button>`).join('')}
+          ${icon(ico,16)}${name}${key==='saved' && saved.length ? `<small>${saved.length}</small>`:''}</button>`).join('')}
     </nav>
     <div class="head-actions">
-      ${page==='playground' ? `<button data-do="compare" aria-pressed="${!!comparison}" class="compare">
-        ${icon('compare',17)}${comparison?'End comparison':'Compare'}</button>
-        <button class="primary" data-do="save">${icon('plus',17)}Save view</button>` :
+      ${page==='playground' ? `<button data-do="compare" aria-pressed="${!!comparison}" class="compare" title="Compare views">
+        ${icon('compare',16)}${comparison?'End comparison':'Compare'}</button>
+        <button class="secondary" data-do="adjust" aria-pressed="${adjusting}" title="Toggle adjustments">
+          ${icon('sliders',17)}Adjust</button>
+        <button class="primary" data-do="save">${icon('plus',16)}Save view</button>` :
         page==='moodboard' ? `<button class="primary" data-do="add">${icon('plus',18)}Add reference</button>` :
         `<button class="primary" data-do="import">${icon('upload',17)}Import view</button>`}
     </div>`;
@@ -70,81 +63,47 @@ function palette(key) {
   return `<span class="swatches">${palettes[key].map(c=>`<i style="background:${c}"></i>`).join('')}</span>${paletteNames[key]}`;
 }
 function renderInspector() {
-  const map = view.id==='A1'||view.id==='A2';
-  const colour = map || view.id==='A7';
-  const ambient = view.pair==='1' || (view.id==='A3' && !view.paper);
+  inspector.hidden=!adjusting;
+  document.body.classList.toggle('adjusting',adjusting);
+  const map = view.id==='A2';
+  const ambient = !!backdrop(view);
   const pair = themeIndex.get(view.pair);
-  const theme = themeFor(view.id);
-  inspector.innerHTML = `<div class="inspector-title"><h2>${icon('sliders',18)}Adjustments</h2>
+  const study = directions[view.id];
+  inspector.innerHTML = `<div class="inspector-title"><h2>${study.name}</h2>
     <button class="quiet" data-do="reset">${icon('reset',14)}Reset</button></div>
     ${pinnedSource()}
     <div class="controls">
-      <div class="setting">
-        <span>Surface</span>
-        <div class="segment">${['Dark','Paper'].map((name,i) => `<button data-do="surface" data-value="${i}"
-          aria-pressed="${view.paper===!!i}">${icon(i?'sun':'moon',16)}${name}</button>`).join('')}</div>
+      <div class="setting"><div class="pair-title"><span>Inspiration</span>
+        <button data-do="details" data-value="${pair.id}">View source ${icon('external',13)}</button></div>
+        <button class="pair-preview" data-do="pair" aria-label="Change inspiration">
+          <span class="sample-picture">${thumbnail(pair)}</span><span>${pair.name}</span>
+          ${icon('down',14)}
+        </button>
       </div>
-      ${colour ? `<div class="setting"><span>Colour</span>
+      ${map ? `<div class="setting"><span>Genre tones</span>
         <details class="choices"><summary>${palette(view.palette)}${icon('down',14)}</summary>
           <div>${Object.keys(palettes).map(k=>`<button data-do="palette" data-value="${k}">
             ${palette(k)}${k===view.palette ?icon('check',15):''}</button>`).join('')}</div>
         </details></div>`:''}
       ${map?tweak('density','Point density',10,100):''}
       ${map||ambient?tweak('glow',map?'Glow':'Cover glow',0,100):''}
-      ${['A5','A6','playlist'].includes(view.id)?tweak('spacing','Row height',80,140,5):''}
-      ${tweak('type','Heading size',70,135,5)}
+      ${['A5','playlist','A7'].includes(view.id)?tweak('spacing','Row height',80,140,5):''}
+      ${view.id==='A9'?'':tweak('type','Heading size',70,135,5)}
+      ${view.id==='A4'?`<button class="secondary" data-do="customise">${icon('edit',15)}Artwork & type</button>`:''}
       ${map?toggle('labels','Song labels'):''}
       ${toggle('player','Show player')}
     </div>
     <div class="pairing">
-      <div class="pair-title"><span>Paired with</span><button data-do="details" data-value="${theme.id}"
-        title="Review ${theme.name} references">View sources ${icon('external',13)}</button></div>
-      <button class="pair-preview" data-do="pair">
-        <span class="sample-picture">${picture(pair.pictures[0][0])}</span><span>${pair.id.padStart(2,'0')} &nbsp;${pair.name}</span>
-        ${icon('down',14)}
-      </button>
+      <div class="pair-title"><span>References</span>
+        <button data-do="page" data-value="moodboard">Moodboard ${icon('external',13)}</button></div>
+      <div class="reference-links">${study.sources.map(key=>`<button data-do="picture" data-value="${key}"
+        title="${pictures.get(key).name}"><span>${cuePreview(key)}</span><small>${key}</small></button>`).join('')}</div>
     </div>`;
 }
 
-// Use close crops in the filmstrip. The reference browser always shows the full picture.
-const thumbnails = {
-  A1:['A1a',[219,345,216,115]], A2:['A2b',[501,303,419,250]],
-  A3:['A3b'], A4:['A4a',[90,275,565,305]], A5:['A5a',[57,230,359,182]],
-  A6:['A6b'], A7:['A7a',[258,286,338,130]], A8:['A8a',[119,252,310,212]],
-  A9:['A9e',[58,1158,546,285]], '3':['3c'], '6':['6a'], '7':['7a'], '10':['10b'],
-};
 function thumbnail(t) {
-  const [id,box] = thumbnails[t.id] || [t.pictures[0][0]];
-  const p = pictures.get(id);
-  return crop(p.theme,box || p.box,p.name,t.id==='A3'?'meet':'slice');
-}
-function renderRail() {
-  const isAtlas = railMode==='atlas';
-  const items = isAtlas?atlasThemes:inspirations;
-  const offset = $('.strip')?.scrollLeft || 0;
-  rail.innerHTML = `<div class="rail-heading">
-    ${[['atlas','Atlas themes',atlasThemes.length],['mood','Moodboard',inspirations.length]].map(([key,name,count]) =>
-      `<button data-do="rail" data-value="${key}" aria-pressed="${railMode===key}">${name} <small>${String(count).padStart(2,'0')}</small></button>`).join('')}
-    <div class="spacer"></div>
-    ${iconButton('previous-theme','left','Previous theme',15)}
-    ${iconButton('next-theme','right','Next theme',15)}
-  </div>
-  <div class="strip" style="--count:${items.length}">
-    ${items.map(t=>`<button data-do="theme" data-value="${t.id}"
-      title="${t.name}" aria-pressed="${t.id===(isAtlas?themeFor(view.id).id:view.pair)}">
-      <span class="thumb">${thumbnail(t)}</span>
-      <span class="tile-label"><small>${t.id.padStart(2,'0')}</small>${t.short || t.name}</span>
-    </button>`).join('')}
-  </div>`;
-  const strip = $('.strip');
-  strip.scrollLeft = offset;
-  const selected = $('[aria-pressed=true]',strip);
-  if (selected) {
-    const bounds = strip.getBoundingClientRect();
-    const tile = selected.getBoundingClientRect();
-    if (tile.left < bounds.left) strip.scrollLeft += tile.left-bounds.left;
-    if (tile.right > bounds.right) strip.scrollLeft += tile.right-bounds.right;
-  }
+  const key = ({'3':'3c','6':'6a','9':'9b','10':'10b',A2:'A2b'})[t.id] || t.pictures[0][0];
+  return picture(key);
 }
 
 function renderPreview() {
@@ -165,8 +124,8 @@ function renderPreview() {
 }
 function drawScenes() {
   const scenes = $$('.scene',preview);
-  if (scenes[0]) drawStars(scenes[0],view);
-  if (scenes[1] && comparison) drawStars(scenes[1],comparison.view);
+  if (scenes[0]) drawIllustration(scenes[0],view);
+  if (scenes[1] && comparison) drawIllustration(scenes[1],comparison.view);
 }
 
 function render() {
@@ -175,12 +134,16 @@ function render() {
   document.body.classList.toggle('expanded',isPlayground && expanded);
   $('#workbench').hidden = !isPlayground;
   library.hidden = isPlayground;
+  // Release hidden canvases and inactive copies of a saved screen.
   if (isPlayground) {
+    library.replaceChildren();
     renderInspector();
-    renderRail();
     renderPreview();
-  } else if (page==='moodboard') renderLibrary();
-  else renderSaved();
+  } else {
+    preview.replaceChildren();
+    if (page==='moodboard') renderLibrary();
+    else renderSaved();
+  }
 }
 
 function openPage(key) {
@@ -189,26 +152,26 @@ function openPage(key) {
   render();
   window.scrollTo(0,0);
 }
-function choose(id, pair) {
-  const next = preset(id,pair);
-  if (['A1','A2'].includes(id) && ['A1','A2'].includes(view.id)) {
-    const {paper,palette,genre,tag,density,glow,type,labels,player} = view;
-    Object.assign(next,{paper,palette,genre,tag,density,glow,type,labels,player});
+function goScreen(id,settings={}) {
+  if (id==='A9' && view.id!=='A9') menuOrigin=view.id;
+  drafts.set(view.id,view);
+  const next = {...(drafts.get(id) || preset(id)),player:view.player};
+  if (['A4','A8'].includes(id) && view.artist) next.artist=view.artist;
+  view={...next,...settings};
+  if (id==='A4' && drafts.get(id)?.artist!==view.artist) {
+    view.lettering=artistProfiles[view.artist].lettering || 'artist';
   }
-  view = next;
-  page = 'playground';
   dialog.close();
-  render();
-  window.scrollTo(0,0);
+  if (page==='playground') render();
+  else openPage('playground');
 }
-function changeTheme(id) {
-  const t = themeIndex.get(id);
-  if (t.pairs) return choose(t.id);
-  const eligible = atlasThemes.filter(a => pairOptions(a.id).includes(t.id));
-  const defaultFor = {'1':'A5','2':'A3','3':'A5','4':'A9','5':'A4','6':'A2','7':'A1','8':'A7','9':'A1','10':'A2','11':'A7'};
-  const destination = eligible.includes(themeFor(view.id)) ? view.id : defaultFor[id] || eligible[0]?.id;
-  if (destination) choose(destination,id);
-  else referenceAction('details',id);
+function changeTheme(key) {
+  const id = studyForSource(key);
+  if (!id) return;
+  const group = pictures.get(key)?.theme.id || key;
+  if (key==='A1b'||key==='A2b') {
+    goScreen('A2',{pair:key==='A1b'?'7':'10',rotation:0,zoom:1});
+  } else goScreen(id,pairOptions(id).includes(group)?{pair:group}:{});
 }
 
 function pop(title,content,kind='') {
@@ -220,9 +183,9 @@ function pop(title,content,kind='') {
 }
 
 function pairDialog() {
-  const theme = themeFor(view.id);
+  const theme = directions[view.id];
   const choices = pairOptions(view.id);
-  pop('Paired with '+theme.name,`<div class="pair-list">
+  pop('Inspiration for '+theme.name,`<p>${theme.description}</p><div class="pair-list">
     ${choices.map(key => {
       const t = themeIndex.get(key);
       return `<button data-do="use-pair" data-value="${key}" aria-pressed="${view.pair===key}">
@@ -230,11 +193,11 @@ function pairDialog() {
         <span><strong>${key.padStart(2,'0')} &nbsp; ${t.name}</strong>${t.look}</span>
         ${view.pair===key ? icon('check') : icon('right',15)}</button>`;
     }).join('')}
-    <button data-do="details" data-value="${theme.id}">View all sources for ${theme.name} ${icon('external',15)}</button>
   </div>`);
 }
 
 function syncClock() {
+  syncPanels();
   for (const control of $$('[data-seek]',preview)) {
     control.value = Math.floor(player.seconds);
     control.parentElement.style.setProperty('--progress', (100*player.seconds/player.track.length)+'%');
@@ -242,23 +205,11 @@ function syncClock() {
   for (const time of $$('.elapsed',preview)) time.textContent = duration(player.seconds);
 }
 
-function goScreen(id) {
-  const {paper,player:show,labels,type,palette} = view;
-  view = {...preset(id),paper,player:show,labels,type,palette};
-  dialog.close();
-  render();
-}
 function setExpanded(value) {
   expanded = value;
   if (value) comparison=null;
   render();
   if (value) window.scrollTo(0,0);
-}
-function nextTheme(delta) {
-  const items = railMode==='atlas'?atlasThemes:inspirations;
-  const selected = railMode==='atlas'?themeFor(view.id).id:view.pair;
-  const i = items.findIndex(t=>t.id===selected);
-  changeTheme(items[(i+delta+items.length)%items.length].id);
 }
 function goAction(button) {
   const {do:action,value} = button.dataset;
@@ -269,17 +220,31 @@ function goAction(button) {
       openPage(value);
       break;
     case 'close': dialog.close(); break;
+    case 'adjust': adjusting=!adjusting; render(); break;
     case 'expand': setExpanded(!expanded); break;
-    case 'screen': goScreen(value); break;
+    case 'screen': goScreen(value==='A9' && view.id==='A9'?menuOrigin:value); break;
     case 'find': goScreen('A9'); $('[data-filter]',preview).focus(); break;
-    case 'rail': railMode=value; renderRail(); break;
     case 'theme': changeTheme(value); break;
-    case 'previous-theme': nextTheme(-1); break;
-    case 'next-theme': nextTheme(1); break;
-    case 'reset': view=preset(view.id); render(); break;
+    case 'reset': {
+      const defaults=preset(view.id);
+      for (const key of ['record','artist','day','session']) {
+        if (key in defaults) defaults[key]=view[key];
+      }
+      view=defaults;
+      render();
+      break;
+    }
     case 'pair': pairDialog(); break;
-    case 'use-pair': view.pair=value; dialog.close(); render(); break;
-    case 'surface': view.paper=value==='1'; renderInspector(); renderPreview(); break;
+    case 'plot':
+    case 'use-pair':
+      if (view.id==='A2' && (value==='7')!==(view.pair==='7')) {
+        view.rotation=0;
+        view.zoom=1;
+      }
+      view.pair=value;
+      dialog.close();
+      render();
+      break;
     case 'palette': view.palette=value; renderInspector(); renderPreview(); break;
     case 'toggle': view[value]=!view[value]; renderInspector(); renderPreview(); break;
     case 'in':
@@ -288,7 +253,12 @@ function goAction(button) {
       renderPreview();
       break;
     case 'center': view.rotation=0; view.zoom=1; renderPreview(); break;
-    case 'star': view.tag=Number(value); drawScenes(); break;
+    case 'song':
+      view.tag=Number(value);
+      if (!view.labels) pop(mix[view.tag].name,`<p>${mix[view.tag].artist} · ${mix[view.tag].year}</p>
+        <div class="button-row"><button class="primary" data-do="play-song" data-value="${value}">Play song</button></div>`);
+      drawScenes();
+      break;
     case 'genre':
       view.genre=view.genre===Number(value)?-1:Number(value);
       if (view.genre>=0) view.tag = mix.findIndex(t=>t.genre===view.genre);
@@ -339,8 +309,18 @@ dialog.addEventListener('submit',event=>{
   }
 });
 document.addEventListener('keydown',event => {
+  if (!dialog.open && page==='playground' && event.key.toLowerCase()==='k' && (event.metaKey||event.ctrlKey)) {
+    event.preventDefault();
+    goScreen('A9');
+    $('[data-filter]',preview).focus();
+  }
   if (event.key==='Escape' && !dialog.open) {
     if ($('.choices[open]')) $('.choices').open=false;
+    else if (page==='playground' && view.id==='A9') {
+      const field=$('[data-filter]',preview);
+      if (field.value) { field.value=''; filterTracks(field); }
+      else goScreen(menuOrigin);
+    }
     else if (expanded) setExpanded(false);
     else if (comparison) { comparison=null; render(); }
   }
@@ -363,6 +343,10 @@ function redraw() {
 
 document.addEventListener('input',event => {
   const el = event.target;
+  if (el.matches('[data-history]')) {
+    $('.session-list',dialog).innerHTML=findSessions(el.value);
+    return;
+  }
   if (el.matches('[data-filter]')) return filterTracks(el);
   if (el.matches('[data-seek]')) {
     player.seconds=Number(el.value);
@@ -382,7 +366,7 @@ document.addEventListener('input',event => {
 let rotating;
 preview.addEventListener('pointerdown',event => {
   if (event.button!==0) return;
-  const handle=event.target.closest('canvas,.divider');
+  const handle=event.target.closest('.sky canvas,.divider');
   if (!handle) return;
   event.preventDefault();
   rotating={handle,x:event.clientX,y:event.clientY,rotation:view.rotation};
@@ -396,8 +380,6 @@ preview.addEventListener('pointermove',event => {
       view.rotation=(rotating.rotation+(event.clientX-rotating.x)/rect.width*TAU)%TAU;
       redraw();
     }
-  } else if (event.target.dataset.day) {
-    $('.day',event.target.closest('.stats-layout')).textContent=event.target.dataset.day;
   }
 });
 preview.addEventListener('pointerup',event => {
@@ -406,7 +388,7 @@ preview.addEventListener('pointerup',event => {
   let closest;
   for (const target of $$('.scene:not([inert]) .target',preview)) {
     const bounds = target.getBoundingClientRect();
-    const d = Math.hypot(event.clientX-bounds.left-8,event.clientY-bounds.top-8);
+    const d = Math.hypot(event.clientX-bounds.left-bounds.width/2,event.clientY-bounds.top-bounds.height/2);
     if (d < distance) {
       distance = d;
       closest = target;
