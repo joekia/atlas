@@ -181,11 +181,11 @@ function renderDetail(t) {
   const mine = additions.filter(p=>p.group===t.id);
   library.innerHTML = `<button class="quiet return" data-do="back">${icon('back')}Moodboard</button>
     <div class="source-intro">
-      <div class="eyebrow">${t.pairs?'From Atlas':'Inspiration'} &nbsp; // &nbsp; ${t.id}</div>
+      <div class="eyebrow">${t.pairs?'From ATLAS':'Inspiration'} &nbsp; // &nbsp; ${t.id}</div>
       <h1>${t.name}</h1>
       <p>${t.look}</p>
-      <div class="paired"><span>Could fit</span>${t.fit}</div>
-      ${related.length?`<div class="paired"><span>Goes with</span>${related.map(detailButton).join('')}</div>`:''}
+      <div class="paired"><span>Original use</span>${t.fit}</div>
+      ${related.length?`<div class="paired"><span>Paired with</span>${related.map(detailButton).join('')}</div>`:''}
       <div class="button-row">
         ${studyForSource(t.id)?`<button class="primary" data-do="theme" data-value="${t.id}">Try in playground ${icon('arrow',15)}</button>`:''}
         <button class="secondary" data-do="picture" data-value="sheet-${t.id}">Open full sheet ${icon('expand',15)}</button>

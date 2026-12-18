@@ -81,6 +81,11 @@ small { font:11px var(--font-mono) }
 .inspector-title { display:flex; align-items:center; justify-content:space-between; padding:0 23px; min-height:68px; border-bottom:1px solid var(--rule) }
 .inspector-title h2 { font-weight:650; letter-spacing:-.04em; font-size:19px }
 .controls { padding:24px; display:flex; flex-direction:column; gap:clamp(16px,3.2vh,32px) }
+.controls:has([data-setting=pitch]) { gap:clamp(14px,2.36vh,30px) }
+@media (max-height:820px) {
+  #inspector:has([data-setting=pitch]) .controls { gap:14px; padding-block:16px }
+  #inspector:has([data-setting=pitch]) .pairing { padding-block:12px }
+}
 .controls, .pairing { font-size:13px; line-height:1.25; font-weight:540 }
 .controls .setting { row-gap:10px }
 

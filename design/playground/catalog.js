@@ -15,7 +15,7 @@ const themes = [
   {
     id: "2", name: "Mission plates",
     look: "Wide bold names, small mono facts, badges and hatching",
-    fit: "Album and artist headers, the Atlas name, About",
+    fit: "Album and artist headers, the ATLAS name, About",
     sheet: "02-mission-plates.png", height: 1859,
     pictures: [
       ["2a", "BlueChip", 49, 195, 923, 518],
@@ -60,8 +60,8 @@ const themes = [
   },
   {
     id: "6", name: "Globes",
-    look: "Line and dot spheres",
-    fit: "Empty pages, loading, the Atlas panel",
+    look: "Line and dot spheres from the original board. Archived for reference.",
+    fit: "Empty pages, loading, the ATLAS panel",
     sheet: "06-globes.png", height: 1329,
     pictures: [
       ["6a", "Wire globe", 49, 195, 475, 477],

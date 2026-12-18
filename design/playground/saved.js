@@ -7,13 +7,24 @@ function readStudy(data) {
   if (data?.version!==1 || typeof data.name!=='string' || !data.name.trim() || typeof data.notes!=='string') return;
   const v = data.view;
   if (!v || typeof v.id!=='string') return;
-  // V1 included two retired layouts, an illustrated connections map and two
-  // high-chroma palettes. Migrate their settings, never their presentation.
+  // Keep the settings from retired layouts, including the globe in older
+  // Orbits studies. These now open on the same disc as the decade rings.
   const legacy = (v.id==='A1' && ['7','9'].includes(v.pair)) ||
-    (v.id==='A6' && v.pair==='5') || (v.id==='A8' && v.pair==='7');
-  const id = legacy?({A1:'A2',A6:'A5',A8:'A8'})[v.id]:v.id;
+    (v.id==='A6' && v.pair==='5') || (v.id==='A8' && v.pair==='7') ||
+    (v.id==='A2' && v.pair==='6');
+  const id = legacy?({A1:'A2',A2:'A2',A6:'A5',A8:'A8'})[v.id]:v.id;
   if (!Object.hasOwn(screens,id) || (!legacy && !pairOptions(id).includes(v.pair))) return;
   const normalized = preset(id,legacy?undefined:v.pair);
+  if (id==='A2') {
+    if (Object.hasOwn(v,'pitch')) {
+      if (!Number.isInteger(v.pitch)||v.pitch<16||v.pitch>90) return;
+      normalized.pitch=v.pitch;
+    }
+    if (Object.hasOwn(v,'spin')) {
+      if (typeof v.spin!=='boolean') return;
+      normalized.spin=v.spin;
+    }
+  }
   if (id==='A5' && v.shelf===undefined) normalized.shelf='strip';
   if (!['ocean','ember'].includes(v.palette)) {
     if (typeof v.palette!=='string' || !Object.hasOwn(palettes,v.palette)) return;
@@ -87,7 +98,7 @@ function renderSaved() {
     <div class="starting-points">
       <div class="eyebrow">Starting points</div>
       ${Object.entries(baseNames).map(([id,name])=>`<button class="secondary" data-do="base" data-value="${id}">
-        ${icon(id==='A2'?'orbit':'disc',16)}${name}${icon('arrow',15)}</button>`).join('')}
+        ${icon(id==='A2'?'rings':'disc',16)}${name}${icon('arrow',15)}</button>`).join('')}
     </div>
     ${saved.length ? `<div class="saved-grid">${saved.map(({name,notes,view:v},i) => `<article>
       <div class="saved-scene"><button class="open-overlay" data-do="restore" data-value="${i}" aria-label="Open ${escapeText(name)}"></button>
@@ -119,7 +130,7 @@ function exportStudy(index) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(study,null,2)],{type:'application/json'}));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'Atlas-'+study.name.replace(/[^\w.-]+/g,'-')+'.json';
+  link.download = 'ATLAS-'+study.name.replace(/[^\w.-]+/g,'-')+'.json';
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
@@ -136,7 +147,7 @@ function importStudy() {
       if (!study) throw Error();
       saveStudy(study);
     } catch {
-      pop('Unable to import','<p>Choose a JSON view exported by the Atlas desktop playground.</p>');
+      pop('Unable to import','<p>Choose a JSON view exported by the ATLAS desktop playground.</p>');
     }
   };
   input.click();

@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {createContext,runInContext} from 'node:vm';
 
 const context=createContext({
+  expanded:false,
   document:{getElementById(id) {
     assert.equal(id,'packed');
     return {textContent:'{}',remove(){}};
@@ -32,6 +33,35 @@ for (const original of [orbits,covers]) {
   for (const [field,value] of Object.entries(original)) assert.equal(start[field],value,field);
   assert.deepEqual(study(original).view,start);
 }
+const disc=startingPoint('A2');
+assert.match(context.sceneView(disc),/aria-label="ATLAS home">ATLAS<\/button>/);
+assert.equal(context.pairOptions('A2').join(','),'10,7');
+assert.equal(context.studyForSource('A2a'),'A2');
+assert.equal(disc.pitch,28);
+assert.equal(disc.spin,true);
+const overhead={...disc,pitch:90,spin:false};
+assert.deepEqual({...study(overhead).view},overhead);
+assert.deepEqual({...study({...orbits,pair:'6',rotation:.25}).view},{...disc,rotation:.25});
+
+let previous=0;
+for (let year=1990;year<2030;year++) {
+  const radius=context.yearRadius(context.decade({year}),year%10);
+  assert(radius>previous && radius<1);
+  previous=radius;
+}
+
+// The drag gesture has to follow the same ellipse as the songs at any tilt.
+for (const pitch of [16,disc.pitch,90]) {
+  const plane=context.discPlane(1140,620,{...disc,pitch});
+  for (const song of run('mix')) {
+    const angle=context.songAngle(song);
+    const radius=context.yearRadius(context.decade(song),song.year%10);
+    const [x,y]=context.discPoint(plane,radius,angle);
+    assert(x>0 && y>0 && x<1140 && y<620,song.name);
+    assert(Math.abs(1-Math.cos(context.discAngle(plane,x,y)-angle))<1e-12,song.name);
+  }
+}
+
 assert.equal(preset('A5').shelf,'grid');
 assert.equal(startingPoint('A5').shelf,'strip');
 assert.deepEqual(Object.keys(screens).sort(),Object.keys(directions).sort());
@@ -61,6 +91,7 @@ for (const [,,,,id] of coverage) {
 
 for (const invalid of [
   {...orbits,id:'constructor'}, {...orbits,tag:1.5}, {...orbits,pair:'1'}, {...orbits,glow:101},
+  {...orbits,pitch:15}, {...orbits,pitch:91}, {...orbits,pitch:37.5}, {...orbits,spin:'true'},
   {...orbits,palette:'unknown'}, {...covers,shelf:'bad'}, {...covers,record:'missing'},
   {...preset('A4'),artist:'unknown'}, {...preset('A7'),day:2,session:2},
 ]) assert.equal(study(invalid),undefined);
@@ -68,4 +99,4 @@ assert(!Object.hasOwn(study({...orbits,markup:'extra'}).view,'markup'));
 assert(run('mix.every(t=>Number.isFinite(songAngle(t)))'));
 assert(run('records.every(r=>r.songs.every(t=>tracks.includes(t) && t.art===r.key))'));
 assert(run('week.every(d=>d.sessions.every(s=>s.songs.length>0 && s.songs.every(t=>tracks.includes(t))))'));
-console.log('Desktop studies, saved settings, references and sample music passed.');
+console.log('Desktop studies, record geometry, saved settings, references and sample music passed.');

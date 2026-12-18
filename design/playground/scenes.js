@@ -44,6 +44,7 @@ function explore(v) {
   const list = mix.filter(t => v.genre === -1 || t.genre === v.genre);
   return `<div class="sky">
     <canvas aria-label="${v.pair==='7'?'Genre groups':'Decade rings'}. Drag to rotate. Select a marked song for details."></canvas>
+    ${v.pair==='10'?'<canvas class="stars" aria-hidden="true"></canvas>':''}
     <div class="targets"></div>
     <div class="mix-title">
       <div class="eyebrow"><i class="hatch"></i> Made for you</div>
@@ -57,7 +58,7 @@ function explore(v) {
         <i style="background:${colours[i]}"></i>${name}</button>`).join('')}</div>
       <div class="zoom-buttons">
         <div class="plot-mode">
-          <button data-do="plot" data-value="10" aria-pressed="${v.pair!=='7'}" title="Decade rings">${icon('orbit',17)}<span>Rings</span></button>
+          <button data-do="plot" data-value="10" aria-pressed="${v.pair!=='7'}" title="Decade rings">${icon('rings',17)}<span>Rings</span></button>
           <button data-do="plot" data-value="7" aria-pressed="${v.pair==='7'}" title="Group by genre">${icon('groups',17)}<span>Genres</span></button>
         </div>
         ${iconButton('out','minus','Zoom out',15,v.zoom<=.6?'disabled':'')}
@@ -68,42 +69,117 @@ function explore(v) {
   </div>`;
 }
 
+// Keep the same buttons while turning the disc, so pointer and keyboard
+// focus stay on the selected track. Only the live scene can spin.
 function drawIllustration(scene,v) {
   if (v.id==='A4') return drawPoster(scene,v);
   const canvas = scene.querySelector('.sky canvas');
   if (!canvas) return;
-  const {dots,annotations} = drawMap(canvas,v);
+  const {dots,annotations,turn} = drawMap(canvas,v);
   const tag = dots.find(d => d.index===v.tag) || dots[0];
   const targets = scene.querySelector('.targets');
-  targets.innerHTML = dots.map(d => {
-    const t = mix[d.index];
-    return `<button class="target" data-do="song" data-value="${d.index}" aria-pressed="${d===tag}"
-      style="left:${d.x}px;top:${d.y}px" aria-label="Select ${t.name} by ${t.artist}" title="${t.name} · ${t.artist}"></button>`;
-  }).join('');
-  if (!tag || !v.labels) return;
-  const {x,y,index} = tag;
-  const t = mix[index];
-  const w = targets.clientWidth, h = targets.clientHeight;
-  const labelWidth=Math.min(230,Math.max(x,w-x)-58);
-  targets.insertAdjacentHTML('beforeend',`<button class="song-tag"
-    style="left:${x}px;top:${y}px;--tag-width:${labelWidth}px" data-do="play-song" data-value="${index}"
-    title="Play ${t.name} in the demo">
-    <svg width="52" height="38" aria-hidden="true"><path d="M0 38L36 2H52" stroke="currentColor" stroke-width="1" fill="none"/></svg>
-    <span><strong>${t.name}</strong><small>${t.artist} &nbsp;/&nbsp; ${t.year}</small></span>
-  </button>`);
+  const dates=annotations.filter(p=>p.year);
+  targets.innerHTML = dates.map(p=>`<small class="decade" style="left:${p.x}px;top:${p.y}px">${p.year}</small>`).join('')+
+    dots.map(d => {
+      const t = mix[d.index];
+      return `<button class="target" data-do="song" data-value="${d.index}" aria-pressed="${d===tag}"
+        style="--star:${palettes[v.palette][t.genre]}" aria-label="Select ${t.name} by ${t.artist}" title="${t.name} · ${t.artist}"></button>`;
+    }).join('');
+  const buttons=$$('.target',targets);
+  const labels=$$('.decade',targets);
+  const w=targets.clientWidth, h=targets.clientHeight;
+  const boxes=controlBoxes(scene,targets);
+  const label=tag && v.labels ? makeSongTag(targets,tag.index) : null;
+  const captions=turn && v.labels && w>=840 ? trackCaptions(dots,buttons,tag) : [];
+  function align() {
+    for (const [i,d] of dots.entries()) {
+      const {x,y}=d;
+      const hidden=x<12 || x>w-12 || y<12 || y>h-12 ||
+        boxes.some(p=>x>p.left-15 && x<p.right+15 && y>p.top-15 && y<p.bottom+15);
+      const b=buttons[i];
+      b.hidden=hidden;
+      if (hidden) continue;
+      b.style.left=x+'px';
+      b.style.top=y+'px';
+    }
+    // Move a date to the other side of its mark if a song passes over it.
+    for (const [i,p] of dates.entries()) {
+      const blocked=x=>dots.some(d=>Math.abs(d.x-x)<33 && Math.abs(d.y-p.y)<18);
+      const left=blocked(p.x);
+      labels[i].classList.toggle('opposite',left);
+      labels[i].hidden=left && blocked(p.x+60);
+    }
+    let selected;
+    if (label) {
+      label.el.hidden=buttons[dots.indexOf(tag)].hidden;
+      if (!label.el.hidden) selected=placeTag(label,tag,dots,annotations,boxes,w,h);
+    }
+    if (captions.length) placeCaptions(captions,dots,annotations,boxes,selected,w,h);
+  }
+  align();
+  if (turn) return angle=>{ turn(angle); align(); };
+}
 
-  // Try all four ends of the leader before covering a song or another label.
-  const label=targets.querySelector('.song-tag');
-  const width=label.offsetWidth, height=label.offsetHeight;
-  const positions=[[false,false],[true,false],[false,true],[true,true]];
-  const blocks=[...annotations,...dots.filter(d=>d!==tag)];
+// A short title in each decade gives the disc a few landmarks like A2b.
+// The selected song, other markers, dates and controls always take priority.
+function trackCaptions(dots,buttons,tag) {
+  const captions=[];
+  for (const [i,dot] of dots.entries()) {
+    if (dot===tag || ![23,3,10,8].includes(dot.index)) continue;
+    const name=document.createElement('small');
+    name.className='track-caption';
+    name.textContent=mix[dot.index].name;
+    buttons[i].append(name);
+    captions.push({name,dot,width:name.offsetWidth});
+  }
+  return captions;
+}
+
+function placeCaptions(captions,dots,annotations,controls,selected,w,h) {
+  const boxes=selected ? [...controls,selected] : [...controls];
+  for (const {name,dot,width} of captions) {
+    const {x,y}=dot;
+    const left=x+6, right=left+width+6;
+    const blocked=right>w-8 || y<15 || y>h-14 ||
+      boxes.some(b=>left<b.right+8 && right>b.left-8 && y>b.top-14 && y<b.bottom+14) ||
+      dots.some(d=>d!==dot && d.x>left-13 && d.x<right+13 && Math.abs(y-d.y)<21) ||
+      annotations.some(p=>p.x>left-p.r && p.x<right+p.r && Math.abs(y-p.y)<20);
+    name.hidden=blocked;
+    if (!blocked) boxes.push({left,right,top:y-8,bottom:y+8});
+  }
+}
+
+function controlBoxes(scene,targets) {
   const bounds=targets.getBoundingClientRect();
-  const scale=bounds.width/w;
-  const controls=Array.from(scene.querySelectorAll('.mix-title > *, .map-tools > *'),el=>{
+  const scale=bounds.width/targets.clientWidth;
+  return Array.from(scene.querySelectorAll('.mix-title > *, .map-tools > *'),el=>{
     const rect=el.getBoundingClientRect();
     return {left:(rect.left-bounds.left)/scale,right:(rect.right-bounds.left)/scale,
       top:(rect.top-bounds.top)/scale,bottom:(rect.bottom-bounds.top)/scale};
   });
+}
+
+function makeSongTag(targets,index) {
+  const t=mix[index];
+  const labelWidth=Math.max(80,Math.min(230,targets.clientWidth/2-64));
+  targets.insertAdjacentHTML('beforeend',`<button class="song-tag"
+    style="--tag-width:${labelWidth}px" data-do="play-song" data-value="${index}"
+    title="Play ${t.name} in the demo">
+    <svg width="52" height="38" aria-hidden="true"><path d="M0 38L36 2H52" stroke="currentColor" stroke-width="1" fill="none"/></svg>
+    <span><strong>${t.name}</strong><small>${t.artist} &nbsp;/&nbsp; ${t.year}</small></span>
+  </button>`);
+  const el=targets.querySelector('.song-tag');
+  return {el,width:el.offsetWidth,height:el.offsetHeight};
+}
+
+function placeTag(label,tag,dots,annotations,controls,w,h) {
+  const {el,width,height}=label;
+  const {x,y}=tag;
+  el.style.left=x+'px';
+  el.style.top=y+'px';
+  // Try all four ends of the leader before covering a song or another label.
+  const positions=[[false,false],[true,false],[false,true],[true,true]];
+  const blocks=[...annotations,...dots.filter(d=>d!==tag)];
   const scored=positions.map(([flip,low])=>{
     const left=x+(flip?-52-width:52), right=left+width;
     const top=y+(low?18:-18-height), bottom=top+height;
@@ -113,11 +189,12 @@ function drawIllustration(scene,v) {
       const r=p.r||11;
       if (p.x+r>left && p.x-r<right && p.y+12>top && p.y-12<bottom) score+=p.r?8:1;
     }
-    return {score,flip,low};
+    return {score,flip,low,left,right,top,bottom};
   });
   const best=scored.sort((a,b)=>a.score-b.score)[0];
-  label.classList.toggle('flip',best.flip);
-  label.classList.toggle('low',best.low);
+  el.classList.toggle('flip',best.flip);
+  el.classList.toggle('low',best.low);
+  return best;
 }
 
 function songRows(list, mode='record',times=[]) {
@@ -135,7 +212,7 @@ function songRows(list, mode='record',times=[]) {
         <span class="sample">FLAC ${t.format} <small>${t.rate} kbps</small></span>`:''}
     </button>
     ${(mode==='mix'||mode==='search') && mix.includes(t) ?
-      iconButton('locate','orbit','Find '+escapeText(t.name)+' in Orbits',18,`data-value="${mix.indexOf(t)}"`):''}
+      iconButton('locate','target','Find '+escapeText(t.name)+' in Orbits',18,`data-value="${mix.indexOf(t)}"`):''}
     ${loveButton(t)}
   </div>`).join('');
 }
@@ -294,12 +371,12 @@ function peopleView(v) {
 
 const menuGroups = [
   ['Listen', [
-    ['screen','A2','Orbits','orbit'], ['screen','A3','Now playing','play'], ['queue','','Queue','queue'],
+    ['screen','A2','Orbits','rings'], ['screen','A3','Now playing','play'], ['queue','','Queue','queue'],
     ['lyrics','','Lyrics','lyrics'], ['screen','A7','History','history'], ['stats','','Stats','bars'],
   ]],
   ['Library', [
     ['screen','A5','Albums','disc'], ['screen','A4','Artists','artist'], ['screen','playlist','Playlists','music'],
-    ['loved','','Loved tracks','heart'], ['screen','A8','People & credits','link'], ['connections','','Connections','globe'],
+    ['loved','','Loved tracks','heart'], ['screen','A8','People & credits','link'], ['connections','','Connections','network'],
   ]],
   ['Manage', [
     ['tool','wishlist','Wishlist','bookmark'], ['tool','soulseek','Soulseek','search'],
@@ -346,7 +423,7 @@ function sceneView(v, compare = false) {
     <div class="scene-nav">
       <div class="identity">
         ${iconButton('screen',v.id==='A9'?'close':'menu',v.id==='A9'?'Close menu':'Browse and search',19,'data-value="A9"')}
-        <button class="logotype" data-do="screen" data-value="A2" aria-label="Atlas home">${icon('orbit',30)}Atlas</button>
+        <button class="home-name" data-do="screen" data-value="A2" aria-label="ATLAS home">ATLAS</button>
       </div>
       <nav aria-label="Desktop">
         ${nav.map(([key,label]) => `<button data-do="screen" data-value="${key}" aria-pressed="${selected===key}">${label}</button>`).join('')}

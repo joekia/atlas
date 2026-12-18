@@ -57,7 +57,7 @@ function cuePreview(id) {
   return crop(p.theme,p.box,'',id==='A3d'||id==='A3a'||id==='A5b'?'meet':'slice');
 }
 
-// All sleeve samples come from the supplied Atlas sheets.
+// All sleeve samples come from the supplied ATLAS sheets.
 const covers = {
   portal: [61,235,121], rainbows: [394,859,149], computer: [560,632,149],
   amnesiac: [61,859,149], bends: [394,632,149], kid: [728,632,149],
@@ -69,7 +69,7 @@ function cover(id) {
 }
 
 const icons = {
-  globe: '<g transform="rotate(-33 12 12)"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="5" ry="10"/><ellipse cx="12" cy="12" rx="10" ry="4.5"/><path d="M2 12h20M12 2v20"/></g>',
+  network: '<circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="m6.5 15.4 4-7.8m3 0 4 7.8M8 18h8"/>',
   panels: '<rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M15 3v18M3 15h12"/>',
   grid: '<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>',
   bookmark: '<path d="M5.5 3h13v18L12 17l-6.5 4z"/>',
@@ -126,7 +126,7 @@ Object.assign(icons, {
 });
 
 Object.assign(icons, {
-  orbit: '<g transform="rotate(-31 12 12)"><circle cx="12" cy="12" r="6"/><ellipse cx="12" cy="12" rx="12" ry="3.3"/></g>',
+  rings: '<ellipse cx="12" cy="12" rx="10.5" ry="7.5"/><ellipse cx="12" cy="12" rx="6" ry="4"/><circle cx="12" cy="12" r=".8"/>',
   groups: '<circle cx="8" cy="8" r="3"/><circle cx="17.5" cy="12" r="3.8"/><circle cx="9" cy="18" r="2.4"/><circle cx="16" cy="4" r=".65"/><circle cx="3" cy="13" r=".65"/><circle cx="16" cy="20" r=".65"/>',
   studio: '<path stroke-width="2.8" d="M1 20 9 4M7 20l8-16m-2 16 8-16"/>',
   history: '<path d="M3 5v5h5M4 9a9 9 0 1 1 0 6M12 6v6l4 2"/>',
