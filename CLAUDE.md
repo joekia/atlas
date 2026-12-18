@@ -220,6 +220,22 @@ the normal way from then on.
   (Albums & EPs, Singles, Coming), Want it adds to the wishlist (source `releases`), and pointing at a row lights up
   its artists' songs. Artists without an ID are named under it. `tests/test_releases.py` (fake MusicBrainz).
   docs/history/releases1-NOTES.md.
+- The quick add page and matches for what was added as is (quickadd1, Joey's TikTok Shortcut, Dec 18):
+  `/atlas/add` (`app/add.html` + `app/js/add.js`, its own small page on atlas.css; not in the tile menu, keep it out)
+  is for an iOS Shortcut in the share sheet: `?q=` fills the search, a link in it (the TikTok video) is kept on what
+  gets added as `link` (never fetched). Songs first, Albums second, source `quickadd`. "Add as is" sends `typed: true`
+  (the main quick add in `wish.js` does too); `typed_loop` (a minute after a start, on every typed add, every ten
+  minutes) asks MusicBrainz once per typed item, through `mb_gate`, both ways round ("Song - Artist" is TikTok's
+  order), and keeps up to three options on the item as `match` (`none` asks again in a week, `error` in ten minutes:
+  MusicBrainz's search is often busy). Ranking, learnt on musicbrainz.org: an exact title before a "(… version)",
+  an artist in the library, then the recording on the most releases (originals are on dozens, covers on one to
+  three; MusicBrainz scores them all the same), then the earliest; live / mix / remix in the title or MusicBrainz's
+  note only when typed. Nothing changes until Joey presses Use this: `POST api/wants` `match` (takes the option's ID,
+  title, artist, album, year; deepcrate's entry under the typed name goes and the item is sent again), `unmatch`
+  (Undo), `nomatch` (None of these). Shown on the Wishlist page and on /add. The search box's "A - B" reads both
+  ways round too (`mb_two_fields`, `mb_query`; quickadd2, server 0.6.32, after the live page found nothing for
+  "Espresso - Sabrina Carpenter"), and kept searches start again under the "2|" key. `tests/test_quickadd.py` (fake
+  MusicBrainz). docs/history/quickadd1-NOTES.md has the Shortcut's steps.
 - Spotify playlists from a link (spotplay1, Joey's "If i send over a public playlist, ATLAS gathers as much as it can
   and shoots back the amount it can gather and what it can't" and "Navidrome playlist + get the rest", Dec 14): the
   Playlists page reads a public playlist through Atlas's server, with no account and no key, from Spotify's two public

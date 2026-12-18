@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from html import unescape as html_unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.30"
+VERSION = "0.6.32"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -797,9 +797,11 @@ def lucene(words):
 
 
 def mb_query(q):
+    """"Artist - Album" searches both fields, either way round (quickadd1: TikTok writes "Song - Artist")."""
     parts = re.split(r"\s+[-\u2013\u2014]\s+", q, maxsplit=1)
     if len(parts) == 2 and parts[0].strip() and parts[1].strip():
-        return "releasegroup:(%s) AND artist:(%s)" % (lucene(parts[1]), lucene(parts[0]))
+        a, b = lucene(parts[0]), lucene(parts[1])
+        return "(releasegroup:(%s) AND artist:(%s)) OR (releasegroup:(%s) AND artist:(%s))" % (b, a, a, b)
     w = lucene(q)
     return "releasegroup:(%s) OR artist:(%s)" % (w, w)
 
@@ -856,22 +858,27 @@ def rg_row(g):
 
 
 def mb_two_fields(q, a_field, b_field):
-    """"Artist - Title" searches both fields; anything else searches either."""
+    """"Artist - Title" searches both fields, either way round (quickadd1: TikTok writes "Song - Artist", and the quick
+    add page is where those get typed); anything else searches either."""
     parts = re.split(r"\s+[-–—]\s+", q, maxsplit=1)
     if len(parts) == 2 and parts[0].strip() and parts[1].strip():
-        return "%s:(%s) AND artist:(%s)" % (b_field, lucene(parts[1]), lucene(parts[0]))
+        a, b = lucene(parts[0]), lucene(parts[1])
+        return "(%s:(%s) AND artist:(%s)) OR (%s:(%s) AND artist:(%s))" % (b_field, b, a, b_field, a, b)
     w = lucene(q)
     return "%s:(%s) OR artist:(%s)" % (b_field, w, w)
 
 
 def pick_release(rels):
-    """The release a song is best known from: an official album first, then EP or single, then anything; oldest first."""
+    """The release a song is best known from: an official album first, then EP or single, then a compilation or
+    anything else; oldest first. A date with only the year counts as that year's end (quickadd1: "Bravo: The Hits
+    2024", dated 2024, came before Chappell Roan's single of 2024-06-28)."""
     def rank(r):
         g = r.get("release-group") or {}
         t = text(g.get("primary-type")).lower()
         sec = g.get("secondary-types") or []
-        return (0 if r.get("status") == "Official" else 1, {"album": 0, "ep": 1, "single": 2}.get(t, 3) + (2 if sec else 0),
-                text(r.get("date")) or "9999")
+        d = text(r.get("date")) or "9999"
+        return (0 if r.get("status") == "Official" else 1, {"album": 0, "ep": 1, "single": 2}.get(t, 3) + (3 if sec else 0),
+                d + "-99" * max(0, (10 - len(d)) // 3))
     rels = [r for r in rels or [] if isinstance(r, dict)]
     return min(rels, key=rank) if rels else None
 
@@ -940,7 +947,8 @@ def mb_search_raw(q, kind="album"):
     ident = mb_id_in(q)
     if ident:                                   # its own key: a name search for the same text may be kept as "nothing"
         norm = "id|%s|%s|%s" % (kind, ident[0] or "", ident[1])
-    key = hashlib.sha1((norm if kind == "album" and not ident else kind + "|" + norm).encode("utf-8")).hexdigest()
+    # "2|": searches since quickadd1 look both ways round; one kept from before may be "nothing" for "Song - Artist"
+    key = hashlib.sha1(("2|" + (norm if kind == "album" and not ident else kind + "|" + norm)).encode("utf-8")).hexdigest()
 
     def fetch():
         if ident:
@@ -1644,12 +1652,16 @@ def fetch_photos(people, artists, tracks, cache, budget):
 
 # ---------------------------------------------------------------- discographies
 
-def norm_title(s):
-    """A title without the remaster / deluxe / feat. dressing, for matching."""
+def title_core(s):
+    """A title without the remaster / deluxe / feat. dressing, as written."""
     s = re.sub(r"\s*[\(\[][^\)\]]*\b(remaster(ed)?|feat\.?|ft\.?|featuring|version|mono|stereo|bonus|deluxe|edition|"
                r"expanded|anniversary|edit)\b[^\)\]]*[\)\]]", "", text(s), flags=re.I)
-    s = re.sub(r"\s+-\s+[^-]*\b(remaster(ed)?|version|mono|stereo|edit|live)\b.*$", "", s, flags=re.I)
-    return fold(s)
+    return re.sub(r"\s+-\s+[^-]*\b(remaster(ed)?|version|mono|stereo|edit|live)\b.*$", "", s, flags=re.I)
+
+
+def norm_title(s):
+    """A title without the remaster / deluxe / feat. dressing, for matching."""
+    return fold(title_core(s))
 
 
 # ---------------------------------------------------------------- listening history (ListenBrainz)
@@ -1676,8 +1688,10 @@ def save_settings(s):
 WANTS_LOCK = threading.Lock()
 WANT_KINDS = ("album", "song")
 WANT_SOURCES = {"discography", "top-songs", "stats", "wishlist", "doctor", "intake", "manual", "musicbrainz", "playlists",
-                "releases"}
-WANT_FIELDS = {"artist": 200, "title": 300, "album": 300, "type": 12, "why": 12, "year": 4, "mbid": 36, "note": 500, "ref": 120}
+                "releases", "quickadd"}
+# link: where Joey heard it (the TikTok video he shared to the quick add page, quickadd1). Kept, never fetched.
+WANT_FIELDS = {"artist": 200, "title": 300, "album": 300, "type": 12, "why": 12, "year": 4, "mbid": 36, "note": 500, "ref": 120,
+               "link": 300}
 _have_cache = {"mtime": None, "idx": None}
 
 
@@ -1789,6 +1803,10 @@ def want_item(body):
         w.pop("why")
     if w.get("ref") and not re.match(r"^a\d+$", w["ref"]):
         w.pop("ref")
+    if w.get("link") and not re.match(r"^https?://[^\s<>\"]+$", w["link"]):
+        w.pop("link")
+    if body.get("typed") in (True, "true") and not w.get("mbid"):
+        w["typed"] = True       # added as typed: Atlas looks for a match on MusicBrainz (typed_loop)
     src = text(body.get("source")).strip().lower()
     w["source"] = src if src in WANT_SOURCES else "manual"
     if body.get("hold") in (True, "true"):
@@ -1861,6 +1879,8 @@ def wants_add(body):
             raise ValueError("the wishlist is full (5,000 items)")
         items.append(new_want(w, key))
         save_wants(items)
+    if want_typed(w):
+        TYPED_KICK.set()
     return w, False
 
 
@@ -1891,6 +1911,246 @@ def wants_remove(body):
     if gone:
         DC_KICK.set()
     return len(gone)
+
+
+# ---------------------------------------------------------------- a match for what was added as typed (quickadd1)
+# Joey, Dec 18: an "Add as is" item has no MusicBrainz ID, so Atlas should "check for the most likely matches, and if it
+# matches, suggest it under the wishlist ... so one click will auto assign it to the proper musicbrainz metadata."
+# typed_loop asks MusicBrainz (one search per item, through mb_gate) and keeps up to three options on the item:
+# w["match"] = {"at", "options": [{mbid, title, artist, album, rg, year, score}]}; {"at", "none": true} when nothing
+# fits (asked again a week later), {"at", "error": true} when MusicBrainz didn't answer (ten minutes later), and
+# {"no": true} once Joey says it's none of them. Nothing about the item changes until he picks one ("match").
+# TikTok writes a sound as "Song - Artist", the quick add's own hint as "Artist - Song": both ways round are tried.
+TYPED_KICK = threading.Event()
+TYPED_RETRY = 7 * 86400     # nothing fitted: ask again a week later
+TYPED_AGAIN = 600           # MusicBrainz didn't answer (its search is often busy): ten minutes later
+TYPED_WAIT = int(os.environ.get("ATLAS_TYPED_WAIT", "60"))
+UNKNOWN_ARTIST = "Unknown artist"
+# a different recording of the song, unless the typed text asks for it
+TYPED_OTHER = re.compile(r"\b(live|remix|mix|instrumental|acoustic|karaoke|sped|slowed|reverb|cover|demo|nightcore|8d)\b", re.I)
+
+
+def want_typed(w):
+    """Added as typed, with no MusicBrainz ID: typed: true, or the note the quick add wrote before quickadd1."""
+    return (not w.get("mbid") and w.get("kind") in WANT_KINDS and w.get("why") != "replace"
+            and bool(w.get("typed") or w.get("note") == "Added as typed"))
+
+
+def words(s):
+    """A name as its words, lower case, without accents: "Beyoncé & Jay-Z" -> ["beyonce", "and", "jay", "z"]."""
+    s = unicodedata.normalize("NFKD", text(s))
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower().replace("&", " and ")
+    return re.findall(r"[^\W_]+", s)
+
+
+def has_run(big, small):
+    """small's words appear together, in order, in big's."""
+    n = len(small)
+    return bool(n) and any(big[i:i + n] == small for i in range(len(big) - n + 1))
+
+
+def typed_parts(w):
+    """What was typed, as ([words of each side of " - "], all its words)."""
+    raw = text(w.get("title")) if text(w.get("artist")) == UNKNOWN_ARTIST else "%s - %s" % (w.get("artist"), w.get("title"))
+    sides = [p for p in re.split(r"\s+[-–—]\s+|\s+by\s+", raw, maxsplit=1, flags=re.I) if p.strip()]
+    return [words(p) for p in sides], words(raw)
+
+
+def typed_score(c, sides, every):
+    """How well one MusicBrainz result fits what was typed: 3 its title is one side and its artist the other, 2 its
+    title and artist are both in the text, 1 its title is all of the text (no artist typed), 0 it doesn't fit."""
+    t = words(title_core(c["title"]))
+    names = [words(n) for n in re.split(r"\s*(?:,|&|\band\b|\bfeat\.?|\bft\.?|\bwith\b|\bx\b)\s*", c["artist"], flags=re.I) if n.strip()]
+    lead = names[0] if names else words(c["artist"])
+    if not t or not has_run(every, t):
+        return 0
+    if TYPED_OTHER.search(c["title"]) and not TYPED_OTHER.search(" ".join(every)):
+        return 0
+    if len(sides) == 2:
+        for a, b in (sides, sides[::-1]):
+            if b == t and (has_run(a, lead) or has_run(a, words(c["artist"]))):
+                return 3
+    if has_run(every, lead):
+        return 2
+    return 1 if len(sides) == 1 and t == every else 0
+
+
+def mb_lookup(entity, query, limit=25):
+    """One MusicBrainz search for the background jobs, through the shared one-a-second gap; busy is asked again."""
+    url = MB_WS + "/%s?" % entity + urllib.parse.urlencode({"query": query, "limit": limit, "fmt": "json"})
+    for attempt in range(3):
+        mb_gate()
+        try:
+            return json.loads(http_get(url, timeout=20))
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or attempt == 2:
+                raise
+        time.sleep(3 + attempt * 4)
+
+
+def typed_options(w):
+    """Up to three MusicBrainz matches for an item added as typed, best first."""
+    sides, every = typed_parts(w)
+    if not every:
+        return []
+    song = w["kind"] == "song"
+    field = "recording" if song else "releasegroup"
+    if len(sides) == 2:
+        a, b = (lucene(" ".join(x)) for x in sides)
+        q = "(%s:(%s) AND artist:(%s)) OR (%s:(%s) AND artist:(%s))" % (field, b, a, field, a, b)
+    else:       # one part: the song's name ("Espresso" alone would bring back every artist called Espresso)
+        q = "%s:(%s)" % (field, lucene(" ".join(every)))
+    data = mb_lookup("recording" if song else "release-group", q, 50 if len(sides) == 2 else 100)
+    lib = library_artists()
+    found = []
+    for r in data.get("recordings" if song else "release-groups") or []:
+        if not is_uuid(text(r.get("id"))) or r.get("video"):
+            continue
+        row = rec_row(r) if song else rg_row(r)
+        sc = typed_score(row, sides, every)
+        if not sc or (TYPED_OTHER.search(text(r.get("disambiguation"))) and not TYPED_OTHER.search(" ".join(every))):
+            continue        # MusicBrainz's own note says live, a mix, a remix ("live, 2024-04-12", "Dolby Atmos mix")
+        # Then: the title as it is before one with a version in it ("Espresso (espressooooo version)"), someone already
+        # in the library, the recording on the most releases (Dec 18 on musicbrainz.org: Sabrina Carpenter's Espresso
+        # is on 73 and Chappell Roan's Good Luck, Babe! on 34, each cover of it on one to three; MusicBrainz's own
+        # score is the same for all of them), then the earliest.
+        row["known"] = any(((c.get("artist") or {}).get("id") in lib) for c in r.get("artist-credit") or [] if isinstance(c, dict))
+        dressed = fold(row["title"]) != fold(title_core(row["title"]))
+        on = len(r.get("releases") or []) if song else (1 if row.get("type") in ("album", "ep", "single") else 0)
+        rank = (-sc, dressed, not row["known"], -on, row.get("year") or "9999", -int(r.get("score") or 0))
+        found.append((rank, row))
+    found.sort(key=lambda x: x[0])
+    out, seen = [], set()
+    for rank, row in found:
+        k = fold(row["artist"]) + "|" + norm_title(row["title"])
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append({"mbid": row["mbid"], "title": row["title"], "artist": row["artist"], "album": row.get("album") or "",
+                    "rg": row.get("rg") or (row["mbid"] if not song else ""), "year": row.get("year") or "",
+                    "type": row.get("type") or "", "score": -rank[0], "known": row["known"]})
+        if len(out) == 3:
+            break
+    return out
+
+
+def typed_due(w, now):
+    m = w.get("match")
+    if not want_typed(w):
+        return False
+    if not m:
+        return True
+    if m.get("no") or m.get("options"):
+        return False
+    return now - (m.get("at") or 0) >= (TYPED_AGAIN if m.get("error") else TYPED_RETRY)
+
+
+def typed_pass(now=None):
+    """Look for a match for each item added as typed that is due. Returns how many were looked up."""
+    now = now or time.time()
+    todo = [w for w in load_wants() if typed_due(w, now)][:20]
+    for w in todo:
+        try:
+            opts = typed_options(w)
+            m = {"at": int(now), "options": opts} if opts else {"at": int(now), "none": True}
+        except Exception as e:
+            log("typed item: MusicBrainz lookup failed for", w.get("id"), type(e).__name__)
+            m = {"at": int(now), "error": True}
+        with WANTS_LOCK:
+            items = load_wants(strict=True)
+            for x in items:     # still there, still as typed and still the same words
+                if x.get("id") == w["id"] and want_typed(x) and (x["artist"], x["title"]) == (w["artist"], w["title"]):
+                    x["match"] = m
+                    save_wants(items)
+                    break
+    return len(todo)
+
+
+def typed_loop():
+    """A minute after a start, then whenever something is added as typed, and every ten minutes for what's due again."""
+    TYPED_KICK.wait(TYPED_WAIT)
+    while True:
+        TYPED_KICK.clear()
+        try:
+            n = typed_pass()
+            if n:
+                log("typed items: looked for a MusicBrainz match for %d" % n)
+        except Exception as e:
+            log("typed items: pass failed:", e)
+        TYPED_KICK.wait(TYPED_AGAIN)
+
+
+def want_dc_reset(w):
+    """An item's name changed: deepcrate's entry under the old name goes (with a download still working on it), and
+    the item is sent again under the new one on the next pass."""
+    d = w.pop("dc", None) or {}
+    if d.get("id"):
+        DC_DELETE.add(d["id"])
+    st = DC["states"].pop(w.get("id"), None) or {}
+    if st.get("task") and not st.get("finished"):
+        DC_STOP.add(st["task"])
+
+
+def wants_match(body, action):
+    """match {id, mbid}: the item takes that suggestion's MusicBrainz ID, title, artist, album and year (an item with
+    the same song already on the list takes its place instead); unmatch {id}: back to how it was typed (Undo);
+    nomatch {id}: none of them, stop suggesting. Returns {"item"} or {"merged": the other item's id}."""
+    wid = text(body.get("id")).strip()
+    with WANTS_LOCK:
+        items = load_wants(strict=True)
+        w = next((x for x in items if x.get("id") == wid), None)
+        if not w:
+            raise ValueError("that item isn't on the wishlist")
+        if action == "nomatch":
+            if not want_typed(w):
+                raise ValueError("that item already has its MusicBrainz match")
+            w["match"] = {"at": int(time.time()), "no": True}
+            save_wants(items)
+            return {"item": w}
+        if action == "unmatch":
+            was = w.get("was")
+            if not was:
+                raise ValueError("there's nothing to undo on that item")
+            for f in ("mbid", "album", "year", "type"):
+                w.pop(f, None)
+            w.update(artist=was["artist"], title=was["title"], typed=True, note=was.get("note") or "Added as typed")
+            for f in ("album", "year", "type"):
+                if was.get(f):
+                    w[f] = was[f]
+            w.pop("was", None)
+            (w.get("match") or {}).pop("chosen", None)
+            want_dc_reset(w)
+            save_wants(items)
+            DC_KICK.set()
+            return {"item": w}
+        mbid = text(body.get("mbid")).strip().lower()
+        opt = next((o for o in (w.get("match") or {}).get("options") or [] if o.get("mbid") == mbid), None)
+        if not want_typed(w) or not opt:
+            raise ValueError("that isn't one of the matches Atlas suggested for it")
+        key = want_key(w["kind"], opt["artist"], opt["title"])
+        other = next((x for x in items if x is not w and (x.get("mbid") == mbid or want_key(x["kind"], x["artist"], x["title"]) == key)), None)
+        if other:
+            items.remove(w)
+            want_dc_reset(w)
+            save_wants(items)
+            DC_KICK.set()
+            return {"merged": other["id"]}
+        w["was"] = {f: w[f] for f in ("artist", "title", "note", "album", "year", "type") if w.get(f)}
+        w.update(artist=opt["artist"][:200], title=opt["title"][:300], mbid=mbid, note="Matched on MusicBrainz")
+        for f in ("album", "year", "type"):
+            w.pop(f, None)
+        if w["kind"] == "song" and opt.get("album"):
+            w["album"] = opt["album"][:300]
+        if text(opt.get("year")).isdigit():
+            w["year"] = text(opt["year"])[:4]
+        if w["kind"] == "album" and opt.get("type") in ("album", "ep", "single"):
+            w["type"] = opt["type"]
+        w.pop("typed", None)
+        w["match"]["chosen"] = mbid
+        want_dc_reset(w)
+        save_wants(items)
+    DC_KICK.set()
+    return {"item": w}
 
 
 # deepcrate's off switch (server 0.6.17). Two ways to keep the wishlist from deepcrate, both on the Wishlist page:
@@ -4303,6 +4563,14 @@ class Handler(BaseHTTPRequestHandler):
             app = APP6_DIR
             if path in ("/", "/index.html"):
                 return self.file(app, "index.html", "no-cache")
+            if path == "/add":     # the quick add page (quickadd1): its own address, not in the menu
+                return self.file(app, "add.html", "no-cache")
+            if path == "/add/":    # its links are relative to /atlas/
+                self.send_response(301)
+                self.send_header("Location", "/atlas/add" + ("?" + urllib.parse.urlsplit(self.path).query if urllib.parse.urlsplit(self.path).query else ""))
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if path in ("/api/lib", "/api/listens"):
                 code, body, extra = api_lib("gzip" in (self.headers.get("Accept-Encoding") or ""),
                                             "listens" if path == "/api/listens" else "lib", self.headers.get("If-None-Match"))
@@ -4481,6 +4749,11 @@ class Handler(BaseHTTPRequestHandler):
             if action == "deepcrate":
                 wants_deepcrate(body)
                 return self.send(200, json.dumps({"ok": True, "paused": dc_paused()}))
+            if action in ("match", "unmatch", "nomatch"):
+                res = wants_match(body, action)
+                if res.get("item"):
+                    res["item"] = {k: v for k, v in res["item"].items() if k != "dc"}
+                return self.send(200, json.dumps(dict(res, ok=True), ensure_ascii=False))
         except urllib.error.HTTPError as e:
             return self.send(502, json.dumps({"error": "deepcrate answered %d" % e.code}))
         except (urllib.error.URLError, TimeoutError):
@@ -4490,7 +4763,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as e:
             log("wants: couldn't save", e)
             return self.send(500, json.dumps({"error": "Couldn't save the wishlist file."}))
-        return self.send(400, '{"error":"action must be add, remove or retry"}')
+        return self.send(400, '{"error":"action must be add, remove, retry, hold, deepcrate, match, unmatch or nomatch"}')
 
     def playlist_action(self):
         """wish: a playlist's missing songs onto the wishlist. unwish: take those back off (the toast's Undo).
@@ -4634,6 +4907,7 @@ def serve():
     threading.Thread(target=dc_loop, daemon=True).start()
     threading.Thread(target=make_live_small, daemon=True).start()
     threading.Thread(target=releases_loop, daemon=True).start()
+    threading.Thread(target=typed_loop, daemon=True).start()
     httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     httpd.daemon_threads = True
     log("Atlas %s listening on 127.0.0.1:%d, nightly build at %s UTC · User-Agent %s" % (VERSION, PORT, BUILD_AT_UTC, UA))

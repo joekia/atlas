@@ -16,7 +16,7 @@ OWN_JS = ['sample', 'core', 'api', 'doctor', 'sky', 'wish', 'lab', 'pages', 'sta
 # as TTML, and this way it cannot look anything up on the internet whatever it is handed.
 AM_LYRICS = ('js/vendor/am-lyrics.js', 'sha384-2+4lPT21cupkqFmrXAqhJr1oy+kiqqTNTYLSP+7gjHv8Ry7+EQHifjjxXyYC+wR6')
 AM_GUARD = "const fetch = () => Promise.reject(new Error('Atlas: the lyrics component has no network'));\n"
-VERSION = '0.6.52'
+VERSION = '0.6.54'
 SITE = 'https://music.tail37e969.ts.net/atlas/'
 
 def build(kind):
@@ -72,6 +72,12 @@ def build(kind):
         for f in (APP / 'fonts').iterdir():
             if f.suffix != '.ttf': shutil.copy(f, out / 'fonts' / f.name)   # the .ttf is the prototype's
         shutil.copy(APP / '404.html', out / '404.html')
+        # the quick add page, /atlas/add (quickadd1): its own small script, the same stylesheet; not in the menu
+        add = (APP / 'add.html').read_text()
+        add = add.replace('<link rel="stylesheet" href="css/atlas.css">', f'<link rel="stylesheet" href="css/atlas.css?v={VERSION}">')
+        add = add.replace('<script src="js/add.js"></script>', f'<script src="js/add.js?v={VERSION}"></script>')
+        assert f'atlas.css?v={VERSION}' in add and f'add.js?v={VERSION}' in add
+        (out / 'add.html').write_text(add); shutil.copy(APP / 'js/add.js', out / 'js/add.js')
         (out / 'img').mkdir(); shutil.copy(APP / 'img/og.png', out / 'img/og.png')
     (out / 'index.html').write_text(html); (out / 'css/atlas.css').write_text(css)
     print(kind, sorted(str(p.relative_to(out)) for p in out.rglob('*') if p.is_file()))

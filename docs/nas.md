@@ -39,7 +39,9 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   loads (0.6.24; before that a `data/` folder of some 2,000 files), and where each song sits on the sound map
   (0.6.25: a build keeps those places; delete the file and rebuild for a fresh map). `covers`, `mb`, `lineage`:
   Atlas's caches.
-  `atlas/settings.json` (ListenBrainz user, MusicBrainz contact), `atlas/wants.json` (wishlist),
+  `atlas/settings.json` (ListenBrainz user, MusicBrainz contact), `atlas/wants.json` (wishlist; since quickadd1 an
+  item added as is carries `typed` and Atlas's MusicBrainz options as `match`, and one from the quick add page its
+  `link`),
   `atlas/playlist-folders.json` (the folders of his Navidrome playlists, made in the desktop app; the one before the last
   save is `playlist-folders.prev.json`).
   `atlas/playlists/` (imported playlists: `apple.json`, and `spotify.json` from Spotify links, spotplay1),

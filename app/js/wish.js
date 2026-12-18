@@ -54,7 +54,7 @@
     const MB_TYPE = { album: 'release_group', song: 'recording', artist: 'artist' };
     const none = (msg) => (isId() ? '<div class="mb__status"><span>MusicBrainz has no album, song or artist with that ID.</span></div>' : `<div class="mb__status"><span>${msg}</span> <a class="ulink" href="https://musicbrainz.org/search?query=${encodeURIComponent(q)}&type=${MB_TYPE[mode]}&method=indexed" target="_blank" rel="noopener">Look it up on MusicBrainz</a></div>`);
     const tagOf = (r, add = `<span class="mbrow__add">${SVG.plus}Add</span>`) => (r.owned ? '<span class="pill">In your library</span>' : r.wanted ? '<span class="pill pill--ok">On the wishlist</span>' : add);
-    const typedRow = () => (isId() ? '' : `<button type="button" class="mbrow mbrow--typed" role="option" id="mbT" aria-selected="false" data-typed="1"><span class="mbrow__blank">${SVG.plus}</span><span class="mbrow__t"><b>Add “${esc(q)}” as typed</b><span>${mode === 'song' ? 'Saved as a song; write it as Artist - Song' : 'Doctor looks for the closest match on its next run'}</span></span></button>`);
+    const typedRow = () => (isId() ? '' : `<button type="button" class="mbrow mbrow--typed" role="option" id="mbT" aria-selected="false" data-typed="1"><span class="mbrow__blank">${SVG.plus}</span><span class="mbrow__t"><b>Add “${esc(q)}” as typed</b><span>${mode === 'song' ? 'Saved as a song; Atlas looks for it on MusicBrainz and suggests a match' : 'Atlas looks for it on MusicBrainz and suggests a match'}</span></span></button>`);
     function renderSongs() {
       const items = results.map((r, i) => {
         const own = r.ownedAlbum && db.album[r.ownedAlbum];
@@ -134,7 +134,7 @@
           <img class="cov" alt="" src="${A.wantCover(r)}" loading="lazy"><span class="mbrow__t"><b>${esc(r.title)}</b><span>${esc(r.artist)}${r.year ? ' · ' + r.year : ''} · ${esc(r.type)}</span></span>${tag}</button>`;
       }).join('');
       res.innerHTML = `<div class="mb">${items || none(`No album came back for “${esc(q)}”.`)}
-        ${isId() ? '' : `<button type="button" class="mbrow mbrow--typed" role="option" id="mbT" aria-selected="false" data-typed="1"><span class="mbrow__blank">${SVG.plus}</span><span class="mbrow__t"><b>Add “${esc(q)}” as typed</b><span>Doctor looks for the closest match on its next run</span></span></button>`}</div>`;
+        ${isId() ? '' : `<button type="button" class="mbrow mbrow--typed" role="option" id="mbT" aria-selected="false" data-typed="1"><span class="mbrow__blank">${SVG.plus}</span><span class="mbrow__t"><b>Add “${esc(q)}” as typed</b><span>Atlas looks for it on MusicBrainz and suggests a match</span></span></button>`}</div>`;
       sel = -1; input.setAttribute('aria-expanded', 'true');
     }
     function search() {
@@ -165,8 +165,8 @@
       else item = { artist: r.artist, title: r.title, year: r.year ? String(r.year) : '', mbid: r.mbid || '', type: (r.type || '').split(' ')[0].toLowerCase(), album: r.album || '' };
       onBefore?.();
       const w = mode === 'song'
-        ? A.want.add({ kind: 'song', artist: item.artist, title: item.title, album: item.album || '', year: item.year || '', mbid: item.mbid || '', source: typed ? 'manual' : 'musicbrainz', note: typed ? 'Added as typed' : '' })
-        : A.want.add({ kind: 'album', artist: item.artist, title: item.title, year: item.year || '', mbid: item.mbid || '', type: ['album', 'ep', 'single'].includes(item.type) ? item.type : '', source: typed ? 'manual' : 'musicbrainz', note: typed ? 'Added as typed' : '' });
+        ? A.want.add({ kind: 'song', artist: item.artist, title: item.title, album: item.album || '', year: item.year || '', mbid: item.mbid || '', source: typed ? 'manual' : 'musicbrainz', note: typed ? 'Added as typed' : '', typed: typed || '' })
+        : A.want.add({ kind: 'album', artist: item.artist, title: item.title, year: item.year || '', mbid: item.mbid || '', type: ['album', 'ep', 'single'].includes(item.type) ? item.type : '', source: typed ? 'manual' : 'musicbrainz', note: typed ? 'Added as typed' : '', typed: typed || '' });
       const img = btn.querySelector('img, .mbrow__blank');
       input.value = ''; field.classList.remove('typing'); input.setAttribute('aria-expanded', 'false');
       const from = img?.getBoundingClientRect();

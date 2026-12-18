@@ -501,6 +501,45 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .wrow.got b { text-decoration: line-through; text-decoration-color: var(--muted); }
 @media (max-width: 520px) { .seg button { padding: 0 13px; } }
 @media (max-width: 640px) { .wrow { grid-template-columns: 64px minmax(0, 1fr); } .wrow .cov { width: 64px; } .wrow__acts { grid-column: 1 / -1; flex-wrap: wrap; } .wrow__acts .btn { flex: 1; } .wrow__acts [data-w=retry], .wrow__acts a.btn { flex-basis: 100%; } }
+/* Added as typed: Atlas's MusicBrainz matches, one press to use one (quickadd1; Wishlist page and the quick add page) */
+.wrow > .wsug { grid-column: 2 / -1; margin-top: 0; max-width: 720px; }
+.wsug { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 12px; padding: 10px; border: 1px dashed var(--line2); border-radius: var(--r-s); }
+.wsug__q { font: 400 .6875rem/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding: 2px 4px 4px; }
+.wsug__opt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--raised); color: var(--ink); text-align: left; cursor: pointer; transition: border-color .2s, background-color .2s; }
+.wsug__opt:hover, .wsug__opt:focus-visible { border-color: var(--line2); background: var(--card); }
+.wsug__opt:disabled { opacity: .5; cursor: progress; }
+.wsug__t { flex: 1; min-width: 0; }
+.wsug__t b { display: block; font-weight: 500; font-size: 1rem; overflow-wrap: anywhere; }
+.wsug__t span { display: block; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
+.wsug__use { flex: none; display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 999px; background: var(--ink); color: var(--ground); font: 500 .875rem/1 var(--body); }
+.wsug__no { align-self: flex-start; min-height: 40px; }
+.wsug--quiet { flex-direction: row; align-items: center; gap: 10px; border-style: solid; border-color: var(--line); color: var(--muted); font-size: .875rem; padding: 10px 12px; }
+
+/* The quick add page, /atlas/add (quickadd1): one column, the search first. Not in the menu. */
+.qa__main { width: 100%; max-width: 680px; margin-inline: auto; padding: max(20px, env(safe-area-inset-top)) var(--pad) max(96px, env(safe-area-inset-bottom)); }
+.qa__top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 28px; }
+.qa__home { font: 700 1.5rem/1 var(--display); letter-spacing: .04em; text-transform: uppercase; text-decoration: none; color: var(--ink); }
+.qa__h { margin: 8px 0 10px; font: 700 var(--t-l)/.95 var(--display); letter-spacing: .01em; text-transform: uppercase; }
+.qa__from { margin: 0 0 18px; color: var(--muted); font-size: .9375rem; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.qa__from .ulink { color: var(--ink); }
+.qa__drop { min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font-size: .8125rem; cursor: pointer; }
+.qa__box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 18px; }
+.qa__hint { margin: 2px 4px 0; color: var(--muted); font-size: .9375rem; max-width: 52ch; }
+.qa__mode .seg { width: max-content; }
+.qa .field--xl { max-width: none; height: 64px; padding: 0 22px; }
+.qa__res:empty { display: none; }
+.qa__res .mbrow[aria-disabled='true'] { cursor: default; }
+.qa__res .mbrow:disabled { opacity: .6; cursor: progress; }
+.qa__recent { margin-top: 48px; }
+.qa__list { display: grid; gap: 10px; margin-top: 14px; }
+.qa__item { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 14px; align-items: start; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); }
+.qa__item .cov, .qa__item .qa__ph { width: 56px; height: 56px; }
+.qa__it b { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.qa__it > .muted { display: block; font-size: .9375rem; overflow-wrap: anywhere; }
+.qa__ph { display: grid; place-items: center; width: 60px; height: 60px; flex: none; border-radius: 13px; background: var(--raised); border: 1px solid var(--line); color: var(--muted); font: 700 1.5rem/1 var(--display); }
+.qa__all { display: inline-block; margin-top: 20px; color: var(--muted); }
+@media (max-width: 640px) { .wrow > .wsug { grid-column: 1 / -1; order: 1; } .wrow > .wrow__acts { order: 2; } .wsug__use { padding: 0 12px; }
+  .qa__h { font-size: 2.75rem; } .qa .field--xl { height: 58px; } .qa__res .mbrow { min-height: 64px; gap: 12px; } .qa__res .mbrow img, .qa__res .qa__ph { width: 48px; height: 48px; } .qa__res .mbrow__add { padding: 0 12px; } }
 .wish--page { padding-block: 0; text-align: left; }
 .wish--page .field--xl { margin-inline: 0; }
 .wish--page .wish__res { margin-inline: 0; }
