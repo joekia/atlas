@@ -23,6 +23,7 @@ function updatePlayer() {
   if (dialog.open && dialog.classList.contains('live-queue') && dialog.dataset.track!==String(tracks.indexOf(player.track))) queueDialog();
   for (const button of $$('.list-heading [data-do=queue]',preview)) button.textContent = 'Queue ('+player.upNext.length+')';
   syncClock();
+  syncSpin();
 }
 
 let lastTime = performance.now();
@@ -32,6 +33,11 @@ function startTrack(track) {
   player.seconds = 0;
   player.playing = true;
   lastTime = performance.now();
+  if (view.id==='A2' && view.pair==='10' && mix.includes(track) &&
+      (view.genre===-1 || view.genre===track.genre)) {
+    view.tag=mix.indexOf(track);
+    drawScenes();
+  }
   updatePlayer();
 }
 function startList(list,mixGenre=null) {
@@ -88,7 +94,7 @@ function demoAction(action,button) {
       break;
     case 'locate': {
       const t=mix[value];
-      const band=Math.floor((t.year-1990)/10);
+      const band=decade(t);
       const angle=[-.3,-.95,-1.12,-1.4][band];
       const dest=view.id==='A2'?view:drafts.get('A2');
       const rotation=dest?.pair==='7'?0:(angle-songAngle(t))%TAU;
@@ -171,7 +177,7 @@ function demoAction(action,button) {
       dialog.close();
       view.tag = Number(value);
       startList([mix[value], ...list.filter(t=>t!==mix[value])],view.genre);
-      drawScenes();
+      if (view.pair==='7') drawScenes();
       break;
     case 'prev':
       if (player.history.length) {

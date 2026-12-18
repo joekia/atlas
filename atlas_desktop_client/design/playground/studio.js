@@ -30,6 +30,8 @@ let filter = 'chosen';
 let sourceFocus = '';
 let lightbox = null;
 const drafts = new Map();
+const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let turnRecord, spinFrame;
 
 function renderHeader() {
   header.innerHTML = `<div class="brand">${icon('studio',21)}<strong>Design studio</strong><span>Desktop</span></div>
@@ -49,10 +51,10 @@ function renderHeader() {
     </div>`;
 }
 
-function tweak(name, label, min, max, step=1) {
+function tweak(name, label, min, max, step=1, unit='%') {
   const value = view[name];
-  return `<label class="adjust">${label}<output>${value}%</output>
-    <input aria-label="${label}" type="range" data-setting="${name}" min="${min}" max="${max}" step="${step}" value="${value}"
+  return `<label class="adjust">${label}<output>${value}${unit}</output>
+    <input aria-label="${label}" type="range" data-setting="${name}" data-unit="${unit}" min="${min}" max="${max}" step="${step}" value="${value}"
       style="--fill:${(value-min)/(max-min)*100}%"></label>`;
 }
 function toggle(name,label) {
@@ -66,6 +68,7 @@ function renderInspector() {
   inspector.hidden=!adjusting;
   document.body.classList.toggle('adjusting',adjusting);
   const map = view.id==='A2';
+  const disc = map && view.pair==='10';
   const ambient = !!backdrop(view);
   const pair = themeIndex.get(view.pair);
   const study = directions[view.id];
@@ -85,11 +88,13 @@ function renderInspector() {
           <div>${Object.keys(palettes).map(k=>`<button data-do="palette" data-value="${k}">
             ${palette(k)}${k===view.palette ?icon('check',15):''}</button>`).join('')}</div>
         </details></div>`:''}
+      ${disc?tweak('pitch','Viewing angle',16,90,1,'°'):''}
       ${map?tweak('density','Point density',10,100):''}
       ${map||ambient?tweak('glow',map?'Glow':'Cover glow',0,100):''}
       ${['A5','playlist','A7'].includes(view.id)?tweak('spacing','Row height',80,140,5):''}
       ${view.id==='A9'?'':tweak('type','Heading size',70,135,5)}
       ${view.id==='A4'?`<button class="secondary" data-do="customise">${icon('edit',15)}Artwork & type</button>`:''}
+      ${disc?(reduceMotion.matches ? '<span class="quiet">Spin paused by Reduce Motion</span>' : toggle('spin','Spin during playback')):''}
       ${map?toggle('labels','Song labels'):''}
       ${toggle('player','Show player')}
     </div>
@@ -102,7 +107,7 @@ function renderInspector() {
 }
 
 function thumbnail(t) {
-  const key = ({'3':'3c','6':'6a','9':'9b','10':'10b',A2:'A2b'})[t.id] || t.pictures[0][0];
+  const key = ({'3':'3c','9':'9b','10':'10b',A2:'A2b'})[t.id] || t.pictures[0][0];
   return picture(key);
 }
 
@@ -124,9 +129,36 @@ function renderPreview() {
 }
 function drawScenes() {
   const scenes = $$('.scene',preview);
-  if (scenes[0]) drawIllustration(scenes[0],view);
+  turnRecord=scenes[0] && drawIllustration(scenes[0],view);
   if (scenes[1] && comparison) drawIllustration(scenes[1],comparison.view);
+  syncSpin();
 }
+
+// The demo record takes three minutes to turn. Keep playback independent
+// of the animation and stop the disc while a listener picks a song.
+function syncSpin() {
+  cancelAnimationFrame(spinFrame);
+  if (!turnRecord || !view.spin || !player.playing || comparison ||
+      reduceMotion.matches || document.hidden || dialog.open) return;
+  const targets=$('.targets',preview);
+  let last=performance.now();
+  function spin(now) {
+    const elapsed=Math.min(100,Math.max(0,now-last));
+    last=now;
+    if (!rotating && !targets.matches(':hover, :focus-within')) {
+      view.rotation=(view.rotation+elapsed*TAU/180000)%TAU;
+      turnRecord(view.rotation);
+    }
+    spinFrame=requestAnimationFrame(spin);
+  }
+  spinFrame=requestAnimationFrame(spin);
+}
+document.addEventListener('visibilitychange',syncSpin);
+dialog.addEventListener('close',syncSpin);
+reduceMotion.addEventListener('change',()=>{
+  if (page==='playground') renderInspector();
+  syncSpin();
+});
 
 function render() {
   renderHeader();
@@ -140,6 +172,8 @@ function render() {
     renderInspector();
     renderPreview();
   } else {
+    turnRecord=null;
+    syncSpin();
     preview.replaceChildren();
     if (page==='moodboard') renderLibrary();
     else renderSaved();
@@ -169,7 +203,7 @@ function changeTheme(key) {
   const id = studyForSource(key);
   if (!id) return;
   const group = pictures.get(key)?.theme.id || key;
-  if (key==='A1b'||key==='A2b') {
+  if (key==='A1b'||key==='A2a'||key==='A2b'||key==='A2') {
     goScreen('A2',{pair:key==='A1b'?'7':'10',rotation:0,zoom:1});
   } else goScreen(id,pairOptions(id).includes(group)?{pair:group}:{});
 }
@@ -179,6 +213,7 @@ function pop(title,content,kind='') {
   dialog.innerHTML = `<div class="modal-title"><h2 id="dialog-title">${escapeText(title)}</h2>
     ${iconButton('close','close','Close')}</div>${content}`;
   if (!dialog.open) dialog.showModal();
+  syncSpin();
   dialog.scrollTop = 0;
 }
 
@@ -358,9 +393,9 @@ document.addEventListener('input',event => {
   const key = el.dataset.setting;
   view[key] = Number(el.value);
   el.style.setProperty('--fill',(view[key]-el.min)/(el.max-el.min)*100+'%');
-  $('output',el.parentElement).textContent=view[key]+'%';
+  $('output',el.parentElement).textContent=view[key]+el.dataset.unit;
   $('.scene',preview).style.setProperty('--'+key,view[key]/100);
-  if (key==='density'||key==='glow') redraw();
+  if (view.id==='A2') redraw();
 });
 
 let rotating;
@@ -370,23 +405,32 @@ preview.addEventListener('pointerdown',event => {
   if (!handle) return;
   event.preventDefault();
   rotating={handle,x:event.clientX,y:event.clientY,rotation:view.rotation};
+  if (turnRecord && handle.matches('canvas')) {
+    const bounds=handle.getBoundingClientRect();
+    const plane=discPlane(bounds.width,bounds.height,view);
+    rotating.angle=(x,y)=>discAngle(plane,x-bounds.left,y-bounds.top);
+  }
   handle.setPointerCapture(event.pointerId);
 });
 preview.addEventListener('pointermove',event => {
   if (rotating && rotating.handle.hasPointerCapture(event.pointerId)) {
     const rect = preview.getBoundingClientRect();
     if (rotating.handle.matches('.divider')) moveDivider((event.clientX-rect.left)/rect.width*100);
-    else if (Math.abs(event.clientX-rotating.x)>3) {
-      view.rotation=(rotating.rotation+(event.clientX-rotating.x)/rect.width*TAU)%TAU;
-      redraw();
+    else if (Math.hypot(event.clientX-rotating.x,event.clientY-rotating.y)>4 || rotating.dragged) {
+      const {x,y,angle,rotation}=rotating;
+      const delta=angle ? angle(event.clientX,event.clientY)-angle(x,y) : (event.clientX-x)/rect.width*TAU;
+      rotating.dragged=true;
+      view.rotation=(rotation+delta)%TAU;
+      if (turnRecord) turnRecord(view.rotation);
+      else redraw();
     }
   }
 });
 preview.addEventListener('pointerup',event => {
-  if (!rotating?.handle.matches('canvas') || Math.hypot(event.clientX-rotating.x,event.clientY-rotating.y)>4) return;
+  if (!rotating?.handle.matches('canvas') || rotating.dragged) return;
   let distance = 85;
   let closest;
-  for (const target of $$('.scene:not([inert]) .target',preview)) {
+  for (const target of $$('.scene:not([inert]) .target:not([hidden])',preview)) {
     const bounds = target.getBoundingClientRect();
     const d = Math.hypot(event.clientX-bounds.left-bounds.width/2,event.clientY-bounds.top-bounds.height/2);
     if (d < distance) {

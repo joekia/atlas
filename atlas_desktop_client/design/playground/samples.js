@@ -107,7 +107,7 @@ function summary(list) {
 function artwork(track) {
   if (track.art) return cover(track.art);
   const i = tracks.indexOf(track);
-  return `<span class="placeholder" style="--tone:${(i*23)%360}deg">${icon('orbit',28)}</span>`;
+  return `<span class="placeholder" style="--tone:${(i*23)%360}deg">${icon('music',28)}</span>`;
 }
 function loveButton(track) {
   const loved = player.loved.has(track);

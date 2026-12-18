@@ -53,18 +53,18 @@
 .scene-nav nav button:hover,.scene-nav nav button[aria-pressed=true] { color:white }
 .scene-nav nav button[aria-pressed=true]::before { content:""; position:absolute; left:-12px; width:4px; height:4px; border-radius:50%; background:currentColor }
 .identity { gap:clamp(13px,1.6cqw,25px) }
-.logotype { font-size:clamp(21px,2.12cqw,35px); font-weight:750; letter-spacing:-.06em; line-height:1; gap:7px }
-.logotype .icon { stroke-width:1.15; width:1.28em; height:1.28em }
+.home-name { font-size:clamp(18px,1.82cqw,28px); font-weight:680; letter-spacing:.09em; line-height:1; min-height:34px }
 .utilities { justify-self:end; gap:clamp(6px,1.2cqw,22px) }
 .scene-nav .icon-button { width:35px; height:35px; border:1px solid var(--wire); border-radius:3px }
 .utilities [data-do=expand] { border:0; color:var(--muted) }
 
-/* A2. Keep controls outside the orbital plane. */
+/* A2. Keep the view of the record open across the entire window. */
 .scene[data-id=A2] .scene-body { overflow:hidden }
 .sky { position:relative; height:100%; overflow:hidden; user-select:none; -webkit-user-select:none }
 .sky canvas,.targets { width:100%; height:100%; position:absolute; inset:0 }
 .sky canvas { cursor:grab; touch-action:none }
 .sky canvas:active { cursor:grabbing }
+.sky .stars { pointer-events:none; inset:auto }
 .mix-title { position:absolute; left:var(--inset); top:45%; transform:translateY(-50%); pointer-events:none }
 .mix-title > * { width:max-content }
 .mix-title .eyebrow { margin-bottom:clamp(15px,2.55cqh,32px); letter-spacing:.15em }
@@ -76,6 +76,20 @@
 .mix-buttons button { pointer-events:auto; height:44px; border-radius:25px }
 .mix-buttons .listen { font-size:14px; padding:0 24px 0 21px }
 .mix-buttons .icon-button { width:44px; border:1px solid #ffffff3d }
+@container (min-width:711px) {
+  [data-pair="10"] .mix-title { left:var(--gutter); top:5.6%; transform:none; isolation:isolate }
+  [data-pair="10"] .mix-title::before {
+    content:""; position:absolute; inset:-70% -44% -50% -74%; z-index:-1;
+    background:radial-gradient(ellipse closest-side,#060709 28%,#060709f5 57%,transparent);
+  }
+  [data-pair="10"] .mix-title h1 { font-size:calc(min(5.45cqw,7.8cqh)*var(--type)) }
+  [data-pair="10"] .mix-title .eyebrow { margin-bottom:clamp(7px,1.2cqh,14px) }
+  [data-pair="10"] .mix-summary { margin-top:clamp(6px,1cqh,14px) }
+  [data-pair="10"] .mix-buttons { margin-top:clamp(12px,2.2cqh,23px) }
+  [data-pair="10"] .mix-buttons button { height:38px }
+  [data-pair="10"] .mix-buttons .icon-button { width:38px; background:#060709b8 }
+  [data-pair="10"] .legend { margin-left:calc(var(--gutter) - var(--inset)) }
+}
 .map-tools { display:flex; align-items:center; justify-content:space-between; position:absolute; bottom:clamp(18px,3.8cqh,48px); inset-inline:var(--inset) var(--gutter); pointer-events:none }
 .legend { display:flex; flex-wrap:wrap; gap:clamp(12px,2.1cqw,35px) }
 .legend button { pointer-events:auto; text-shadow:0 1px 5px #000,0 0 10px #000; justify-content:flex-start; text-align:left; height:28px; color:#bdc1c7; font:clamp(10px,.93cqw,14px) var(--font-mono) }
@@ -89,11 +103,37 @@
 .plot-mode button { height:30px; border:0; padding:0 11px; background:transparent; gap:7px; color:#a5a9b0; font-size:12px; font-weight:550 }
 .plot-mode button[aria-pressed=true],.plot-mode button:hover { background:#ffffff1c; color:var(--ink) }
 .targets { pointer-events:none }
+.decade,.track-caption { background:#060709a8; box-shadow:0 0 7px 3px #0607099c }
+.decade {
+  position:absolute; transform:translate(-50%,-50%); color:#cbd2db;
+  font-size:clamp(10px,.95cqw,14px); letter-spacing:.08em;
+  text-shadow:0 0 3px #000,0 0 6px #000,0 0 8px #000;
+}
+.decade::after { content:""; position:absolute; top:50%; left:calc(100% + 4px); width:7px; height:1px; background:currentColor }
+.decade.opposite { margin-left:60px }
+.decade.opposite::after { left:auto; right:calc(100% + 4px) }
+.track-caption {
+  display:flex; align-items:center; gap:7px; position:absolute; left:16px; white-space:nowrap;
+  text-transform:uppercase; font:clamp(10px,1cqw,14px) var(--font-mono); letter-spacing:.09em;
+  color:#cbd4dd; text-shadow:0 0 4px #000,0 1px 6px #000,0 0 9px #000;
+}
+.track-caption::before { content:""; width:clamp(15px,2cqw,30px); height:1px; background:#becfdf89 }
+.target:is(:hover,:focus-visible) .track-caption { color:white }
 .targets button { position:absolute; pointer-events:auto }
 .target { width:20px; height:20px; transform:translate(-50%,-50%); border-radius:50% }
 .target::after { content:""; position:absolute; width:12px; height:12px; border-radius:50%; border:1px solid #dae5ff47; transition:transform .16s,border-color .16s }
 .target:is(:hover,:focus-visible,[aria-pressed=true])::after { border-color:#fff; transform:scale(1.45) }
 .target[aria-pressed=true]::before { content:""; width:26px; height:26px; position:absolute; border-radius:50%; border:1px solid #e3ebf948 }
+[data-pair="10"] .target::before {
+  content:""; position:absolute; width:4px; height:4px; background:var(--star); border:0; border-radius:1px;
+  box-shadow:0 0 2px #000,0 0 6px var(--star),0 0 calc(23px * var(--glow)) calc(4px * var(--glow)) var(--star);
+}
+[data-pair="10"] .target::after { border-color:#e6ecf789; box-shadow:0 0 0 1px #0204077d }
+[data-pair="10"] .target:is(:hover,:focus-visible,[aria-pressed=true])::before { width:6px; height:6px; background:#fff }
+[data-pair="10"] .target:is(:hover,:focus-visible,[aria-pressed=true])::after {
+  width:22px; height:22px; border-color:#eef4ff; border-radius:0; transform:none;
+  mask:radial-gradient(circle,transparent 13px,#000 13.5px);
+}
 .song-tag {
   display:block; width:max-content; text-align:left; transform:translate(52px,calc(-100% - 18px)); background:#06070990;
   text-shadow:0 2px 3px #020304,1px 0 12px #060709; box-shadow:0 0 24px 11px #0607096b;
@@ -101,6 +141,8 @@
 .song-tag svg { position:absolute; left:-52px; bottom: -19px; color:#f0f1f399; pointer-events:none }
 .song-tag span { display:grid; gap:5px; padding:3px 7px; max-width:var(--tag-width) }
 .song-tag strong { font-size:clamp(14px,1.44cqw,23px); line-height:1.14; letter-spacing:-.035em; font-weight:620 }
+[data-pair="10"] .song-tag strong { font-size:clamp(16px,1.72cqw,28px); letter-spacing:-.045em }
+[data-pair="10"] .song-tag span { gap:4px }
 .song-tag small { line-height:1.4; color:#c3c7ce; font-size:clamp(10px,.95cqw,14px) }
 .song-tag:hover strong { text-decoration:underline; text-underline-offset:4px }
 .song-tag.flip { transform:translate(calc(-100% - 52px),calc(-100% - 18px)); text-align:right }
@@ -381,7 +423,7 @@ dialog .number { width:100% }
   .player-track { gap:4px }
 }
 @container (max-width:865px) {
-  .logotype .icon,.format span,.timeline small,.plot-mode span { display:none }
+  .format span,.timeline small,.plot-mode span { display:none }
   .plot-mode button { width:33px }
   .scene > * { --inset:4.2cqw }
   .mix-title h1 { font-size:calc(7.6cqw*var(--type)) }
@@ -414,7 +456,6 @@ dialog .number { width:100% }
   .scene-nav nav button { font-size:12px; min-height:30px }
   .scene-nav nav button[aria-pressed=true]::before { left:-9px }
   .scene-nav .icon-button { width:30px; height:30px }
-  .scene-nav .logotype .icon { display:block }
   .scene > * { --inset:5cqw }
   .player { gap:9px; min-height:66px }
   .player-track { flex:1 }

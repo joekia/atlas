@@ -17,82 +17,128 @@ function randomSource(seed) {
   };
 }
 
-// Grain and small changes in latitude on the shaded disc echo the Saturn
-// poster. Reuse one texture while dragging, resizing and comparing.
-let planet;
-function sphere() {
-  if (planet) return planet;
-  planet = document.createElement('canvas');
-  const size = 700;
-  planet.width = planet.height = size;
-  const g = planet.getContext('2d');
-  const pixels = g.createImageData(size,size);
-  const random = randomSource(1997);
-  const grain = Array.from({length:size*2},()=>random()-.5);
-  for (let y=0; y<size; y++) for (let x=0; x<size; x++) {
-    const u = (x+.5)*2/size-1;
-    const v = (y+.5)*2/size-1;
-    const z2 = 1-u*u-v*v;
-    if (z2<0) continue;
-    const z = Math.sqrt(z2);
-    const latitude = v*.94 - .34*z;
-    const bands = .07*Math.cos(25*latitude) + .045*Math.sin(73*latitude) +
-      .02*Math.cos(218*latitude) + .10*grain[Math.floor((latitude+1)*size)];
-    const light = Math.max(0,-.38*u-.88*v-.28*z);
-    const rim = (1-z)**3;
-    const lit = Math.pow(light,1.1)*(.88+bands);
-    const brightness = .027 + lit + rim*.36 + .09*Math.max(0,v)*rim +
-      (random()-.5)*(.07+.40*Math.sqrt(lit));
-    const i = (y*size+x)*4;
-    pixels.data[i] = 227*brightness;
-    pixels.data[i+1] = 239*brightness;
-    pixels.data[i+2] = 250*brightness;
-    pixels.data[i+3] = Math.min(255, z2*51000);
-  }
-  g.putImageData(pixels,0,0);
-  return planet;
-}
-
-const levels = [.345,.515,.72,.957];
-const phases = [.32,1.71,.78,-1.4];
-function decadeSongs(band) {
-  return mix.filter(t=>Math.floor((t.year-1990)/10)===band);
+// The sample mix spans four decades. Each decade is a band on the record,
+// with the ten year grooves running from the spindle out to the rim.
+const bandEdges = [.182,.367,.567,.788,1];
+// Stagger the decade starts to keep adjacent songs and dates apart.
+const phases = [1.307,1.997,2.073,-1.052];
+function decade(song) {
+  return Math.floor((song.year-1990)/10);
 }
 function songAngle(song) {
-  const band=Math.floor((song.year-1990)/10);
-  const songs=decadeSongs(band);
+  const band=decade(song);
+  const songs=mix.filter(t=>decade(t)===band);
   return phases[band]+TAU*songs.indexOf(song)/songs.length;
 }
+function yearRadius(band,year) {
+  const inner=bandEdges[band], width=bandEdges[band+1]-inner;
+  return inner+width*(.05+.09*(year+.5));
+}
 
-// Sample the plane once. Rotating the rings must not change a point's genre,
-// regenerate the dust or move songs from one band to another.
+// Project the flat record onto the screen. The grain, engraved lines, song
+// markers and drag gesture share a single scale about the fixed spindle.
+function discPlane(w,h,v) {
+  const compact=w<=710;
+  const round=Math.sin(v.pitch*Math.PI/180);
+  const radius=Math.min(w*(compact ? .471 : .438),h*(compact ? .29 : .36)/round)*v.zoom;
+  const cx=w*(compact ? .5 : .516);
+  const cy=h*(compact ? .525 : .484);
+  return {cx,cy,round,radius};
+}
+function discPoint(plane,r,angle) {
+  const distance=plane.radius*r;
+  return [plane.cx+distance*Math.cos(angle),plane.cy+distance*plane.round*Math.sin(angle)];
+}
+function discAngle(plane,x,y) {
+  return Math.atan2((y-plane.cy)/plane.round,x-plane.cx);
+}
+
+// Scatter a stable field of stars between the etched year lines. The denser
+// streaks follow the grooves. Broader streams curl gently through all four.
 let dust;
 function sampleDust() {
   if (dust) return dust;
   const random=randomSource(8127);
+  const stream=randomSource(9821);
   const bell=()=>random()+random()+random()+random()-2;
-  dust=Array.from({length:47500},(_,i)=>{
-    const band=i%4;
-    const a=random()*TAU;
-    const haze=random()<.1;
-    const offset=bell()*(haze ? .17 : .06);
-    const r=levels[band]+offset*(random()<.58 ? .22 : 1);
-    const x=Math.cos(a)*r + bell()*(haze ? .021 : .002);
-    const y=Math.sin(a)*r + bell()*(haze ? .066 : .008);
-    const genre=Math.floor((a/TAU*5+9+bell()*.55+band*1.3)%5);
-    const size=.42+random()**4*1.36;
-    const weight=.65+.25*Math.sin(a*3-band*2)+.1*Math.sin(a*13);
-    const alpha=(.25+random()*.75)*(haze ? .43 : 1)*weight;
-    return {x,y,genre,size,alpha};
+  dust=Array.from({length:36000},()=>{
+    const band=Math.floor(Math.sqrt(random())*(bandEdges.length-1));
+    const lane=Math.floor(random()*10);
+    const haze=random()<.13;
+    const r=yearRadius(band,lane)+bell()*(haze ? .09 : random()<.40 ? .004 : .019);
+    let a=random()*TAU;
+    const genre=Math.floor((a/TAU*5+9+bell()*.6+band*.86)%5);
+    const arm=.5+.5*Math.cos(3*a+12*r+.44*Math.sin(a*6));
+    const line=.58+.42*Math.sin(r*162+band);
+    const size=(.54+random()**4*1.73)*(.86+.2*arm);
+    const weight=.22+.65*arm**3+.31*line;
+    let alpha=(.26+random()*.78)*(haze ? .35 : 1)*weight;
+    // Pull part of the dust into three loose arms. Keep its radius so
+    // narrowing the view to one genre still reveals the same grooves.
+    if (stream()<.38) {
+      const spread=stream()+stream()+stream()-1.5;
+      a=TAU*Math.floor(stream()*3)/3-4*r+.3*spread+.09*Math.sin(14*r);
+      alpha*=1.32;
+    }
+    return {x:Math.cos(a)*r,y:Math.sin(a)*r,genre,size,alpha};
   });
   return dust;
+}
+
+// Draw the light only when the settings change. The browser can then turn
+// this surface as a single layer instead of redrawing 36,000 stars per frame.
+function starField(canvas,v,plane,dpr) {
+  const {radius,round,cx,cy}=plane;
+  const side=radius*2.34;
+  const pixels=Math.min(3072,Math.round(side*Math.max(dpr,1.5)));
+  Object.assign(canvas.style,{left:cx+'px',top:cy+'px',width:side+'px',height:side+'px'});
+  const project=`translate(-50%,-50%) scaleY(${round})`;
+  const rotate=angle=>{ canvas.style.transform=project+' rotate('+angle+'rad)'; };
+  const key=[pixels,side,round,v.zoom,v.density,v.glow,v.palette,v.genre].join('/');
+  if (canvas.dataset.field===key) return rotate;
+  canvas.width=canvas.height=pixels;
+  const g=canvas.getContext('2d');
+  g.translate(pixels/2,pixels/2);
+  g.scale(pixels/side,pixels/side);
+  const points=sampleDust();
+  const count=Math.round(points.length*v.density/100*Math.min(1,side/850));
+  const scale=Math.max(.72,Math.min(1.45,side/(1270*v.zoom)))*Math.sqrt(v.zoom);
+  const colours=palettes[v.palette];
+  g.globalCompositeOperation='lighter';
+  for (let i=0;i<count;i++) {
+    const p=points[i];
+    if (v.genre!==-1 && v.genre!==p.genre) continue;
+    const x=p.x*radius, y=p.y*radius, diameter=scale*p.size/Math.sqrt(round);
+    const colour=colours[p.genre];
+    g.fillStyle=colour;
+    g.globalAlpha=Math.min(1,p.alpha);
+    g.fillRect(x-diameter/2,y-diameter/2,diameter,diameter);
+    if (i%47===0 && v.glow) {
+      const size=34*scale;
+      const flare=g.createRadialGradient(x,y,0,x,y,size);
+      flare.addColorStop(0,colour);
+      flare.addColorStop(.19,colour+'38');
+      flare.addColorStop(1,colour+'00');
+      g.fillStyle=flare;
+      g.globalAlpha=Math.min(1,p.alpha*v.glow*.006);
+      g.fillRect(x-size,y-size,size*2,size*2);
+    }
+  }
+  g.globalCompositeOperation='destination-out';
+  g.globalAlpha=1;
+  g.fillStyle='#000';
+  g.beginPath();
+  g.arc(0,0,radius*bandEdges[0],0,TAU);
+  g.fill();
+  canvas.dataset.field=key;
+  return rotate;
 }
 
 // A single pixel pass is quicker during drags than tens of thousands of
 // individual canvas fills. Each grain contributes light in proportion to the
 // area it covers on a pixel, including at fractional display scales.
-function addDust(g,v,projection,halo,points=sampleDust()) {
-  const {cx,cy,radius,round,angle,sin,dpr,body}=projection;
+function addDust(g,v,projection,halo,points) {
+  const {cx,cy,radius,dpr}=projection;
   const {width,height}=g.canvas;
   const frame=g.getImageData(0,0,width,height);
   const rgb=palettes[v.palette].map(hex=>hex.slice(1).match(/../g).map(pair=>parseInt(pair,16)));
@@ -103,11 +149,8 @@ function addDust(g,v,projection,halo,points=sampleDust()) {
   for (let i=0;i<total;i++) {
     const p=points[i];
     if (v.genre>=0 && p.genre!==v.genre) continue;
-    const dx=(p.x*u-p.y*t)*radius;
-    const dy=(p.x*t+p.y*u)*radius*round;
-    if (dy<0 && dx*dx+dy*dy<body*body) continue;
-    const x=(cx+dx*angle-dy*sin)*dpr;
-    const y=(cy+dx*sin+dy*angle)*dpr;
+    const x=(cx+(p.x*u-p.y*t)*radius)*dpr;
+    const y=(cy+(p.x*t+p.y*u)*radius)*dpr;
     if (x<0 || y<0 || x>=width || y>=height) continue;
     const s=p.size*scale*dpr;
     const colour=rgb[p.genre];
@@ -131,7 +174,6 @@ function addDust(g,v,projection,halo,points=sampleDust()) {
   }
   g.globalCompositeOperation='source-over';
 }
-
 
 // A1b groups the same songs by genre. These are overlapping point clouds,
 // with a small gap at each label and a common monochrome scale.
@@ -183,7 +225,7 @@ function plotGenres(g,v,projection,halo,marker,labelsDrawn) {
       songs.push({index:mix.indexOf(t),x:sx,y:sy});
     }
   }
-  addDust(g,v,{...projection,body:0,angle:1,sin:0,round:1},halo,genreClouds());
+  addDust(g,v,projection,halo,genreClouds());
   if (v.labels) {
     g.font='12px "DM Mono", monospace';
     g.textAlign='center';
@@ -204,6 +246,93 @@ function plotGenres(g,v,projection,halo,marker,labelsDrawn) {
   for (const {index,x,y} of songs) marker(index,x,y);
 }
 
+// The etched grooves and the light falling on them stay in place.
+function plotDisc(g,v,projection,annotations) {
+  const {cx,cy,radius,round,dpr}=projection;
+  const w=g.canvas.width/dpr, h=g.canvas.height/dpr;
+  const colours=palettes[v.palette];
+  const intensity=v.glow/100;
+  function path(r) {
+    g.beginPath();
+    g.ellipse(cx,cy,r*radius,r*radius*round,0,0,TAU);
+  }
+  function groove(r,opacity,pattern=[]) {
+    g.globalAlpha=opacity;
+    g.setLineDash(pattern);
+    path(r);
+    g.stroke();
+    g.setLineDash([]);
+  }
+
+  // A faint reflection on the two sides facing the light.
+  const shine=g.createConicGradient(0,cx,cy);
+  for (let i=0;i<=160;i++) {
+    const a=i*TAU/160;
+    const weight=Math.abs(Math.cos(Math.atan2(Math.sin(a)/round,Math.cos(a))+.65));
+    shine.addColorStop(i/160,'rgba(163,187,214,'+(.025+intensity*(.083*weight**9+.052*weight**43))+')');
+  }
+  g.globalAlpha=1;
+  path(1.005);
+  g.fillStyle=shine;
+  g.fill();
+  g.lineWidth=.75;
+  g.strokeStyle=colours[1];
+  for (let band=0;band<bandEdges.length-1;band++) {
+    for (let year=0;year<10;year++) groove(yearRadius(band,year),year%3===0 ? .115 : .065);
+  }
+  for (const r of bandEdges) groove(r,.32);
+  groove(.19,.22);
+  groove(1.012,.23);
+  groove(1.094,.29,[26,20]);
+
+  const tickCount=180;
+  g.beginPath();
+  for (let i=0;i<tickCount;i++) {
+    const a=i*TAU/tickCount;
+    g.moveTo(...discPoint(projection,1.028,a));
+    g.lineTo(...discPoint(projection,i%15===0?1.059:1.039,a));
+  }
+  g.globalAlpha=.36;
+  g.stroke();
+
+  const rotate=starField(g.canvas.parentElement.querySelector('.stars'),v,projection,dpr);
+
+  // The quiet centre of the record is open except for the spindle.
+  g.fillStyle='#07080a';
+  path(.18);
+  g.globalAlpha=.98;
+  g.fill();
+  groove(.136,.21,[1,4]);
+  groove(.065,.23);
+  g.globalAlpha=.78;
+  g.lineWidth=1;
+  g.beginPath();
+  g.moveTo(cx-7,cy); g.lineTo(cx+7,cy);
+  g.moveTo(cx,cy-7); g.lineTo(cx,cy+7);
+  g.stroke();
+  annotations.push({x:cx,y:cy,r:20});
+
+  const dots=[];
+  for (const [index,t] of mix.entries()) {
+    if (v.genre!==-1 && v.genre!==t.genre) continue;
+    dots.push({index,groove:yearRadius(decade(t),t.year%10),phase:songAngle(t)});
+  }
+  // Keep type upright and out of the rotating texture.
+  if (v.labels && w>525) {
+    for (const [band,r] of bandEdges.slice(0,-1).entries()) {
+      const [x,y]=discPoint(projection,r,Math.PI/2);
+      if (y<h-56) annotations.push({x:x-30,y,r:25,year:(1990+band*10)+'s'});
+    }
+  }
+  function turn(angle) {
+    rotate(angle);
+    for (const dot of dots) {
+      [dot.x,dot.y]=discPoint(projection,dot.groove,dot.phase+angle);
+    }
+  }
+  turn(v.rotation);
+  return {dots,annotations,turn};
+}
 
 function drawMap(canvas,v) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -221,16 +350,9 @@ function drawMap(canvas,v) {
   g.fillRect(0,0,w,h);
   const random = randomSource(1209);
   const compact = w<710;
-  const cx = w*(compact ? .53 : .628), cy = h*(compact ? .565 : .473);
-  const radius = (compact ? Math.min(w*.54,h*.62) : Math.min(w*.436,h*(h<620 ? .79 : .836)))*v.zoom;
-  const tilt = -.39, angle = Math.cos(tilt), sin = Math.sin(tilt);
-  const round = .365;
-  const body = radius*.206;
   const intensity = v.glow/100;
   const colours = palettes[v.palette];
   const dots = [], annotations = [];
-  const globe = v.pair==='6';
-  const projection={cx,cy,radius,round,angle,sin,dpr,body};
 
   function halo(x,y,r,tint,opacity) {
     if (!opacity) return;
@@ -241,37 +363,22 @@ function drawMap(canvas,v) {
     g.fillStyle=glow;
     g.fillRect(x-r,y-r,r*2,r*2);
   }
-  function project(distance,t) {
-    const u = Math.cos(t)*radius*distance;
-    const v = Math.sin(t)*radius*distance*round;
-    return [cx+u*angle-v*sin, cy+u*sin+v*angle];
-  }
-  function orbit(r,opacity,pattern=[]) {
-    g.globalAlpha=opacity;
-    g.lineWidth=.75;
-    g.strokeStyle=colours[1];
-    g.setLineDash(pattern);
-    g.beginPath();
-    g.ellipse(cx,cy,r*radius,r*radius*round,tilt,0,TAU);
-    g.stroke();
-    g.setLineDash([]);
-  }
-
   function marker(index,x,y) {
     const song=mix[index];
     const colour=colours[song.genre];
     const usable = x>12 && x<w-12 && y>19 && y<h-58 &&
       !(compact ? y<h*.28 : (x<w*.353 && y>h*.18 && y<h*.70));
+    if (!usable) return;
     halo(x,y,index===v.tag?23:14,colour,.1+intensity*.75);
     g.globalAlpha=1;
     g.fillStyle=colour;
     g.beginPath();
     g.arc(x,y,index===v.tag?3.9:2.65,0,TAU);
     g.fill();
-    if (usable) dots.push({x,y,index});
+    dots.push({x,y,index});
   }
 
-  // A quiet background, including a pair of fiducials past the marked rings.
+  // A quiet background behind both plots.
   const skyCount = Math.min(w*h/370,4200);
   g.fillStyle=colours[0];
   for (let i=0; i<skyCount; i++) {
@@ -279,100 +386,11 @@ function drawMap(canvas,v) {
     const s=.4+random();
     g.fillRect(w*random(),h*random(),s,s);
   }
-  if (v.pair==='7') {
-    plotGenres(g,v,projection,halo,marker,annotations);
-    return {dots,annotations};
-  }
-  halo(cx,cy,body*3.3,colours[3],intensity*.25);
-  halo(cx,cy,body*1.4,colours[0],intensity*.43);
-  for (const r of levels) orbit(r,.4);
-  orbit(.257,.15,[2,5]);
-  orbit(.627,.14);
-  orbit(.864,.18);
-  orbit(1.056,.25,[1,5]);
-  orbit(1.185,.12);
-  for (let i=0;i<180;i++) {
-    const t=i*TAU/180;
-    const major=i%15===0;
-    const [px,py]=project(1.056,t);
-    const [qx,qy]=project(major?1.086:1.065,t);
-    g.globalAlpha=major ? .54 : .17;
-    g.beginPath();
-    g.moveTo(px,py);
-    g.lineTo(qx,qy);
-    g.stroke();
-  }
+  if (v.pair==='10') return plotDisc(g,v,{...discPlane(w,h,v),dpr},annotations);
 
-  // Occlude the far arcs, then draw the near arcs over the disc.
-  g.save();
-  g.translate(cx,cy);
-  g.rotate(tilt);
-  g.globalAlpha=1;
-  if (globe) {
-    g.fillStyle='#090a0c';
-    g.beginPath();
-    g.arc(0,0,body,0,TAU);
-    g.fill();
-    g.lineWidth=.65;
-    for (let j=0;j<10;j++) {
-      g.globalAlpha=.68;
-      g.beginPath();
-      g.ellipse(0,0,body*Math.cos(j*.15),body,0,0,TAU);
-      g.stroke();
-      const y=(j-5)/5*body;
-      g.beginPath();
-      g.ellipse(0,y,Math.sqrt(body*body-y*y),body*.025,0,0,TAU);
-      g.stroke();
-    }
-  } else g.drawImage(sphere(),-body,-body,2*body,2*body);
-  g.restore();
-  g.save();
-  g.beginPath();
-  g.arc(cx,cy,body+.7,0,TAU);
-  g.clip();
-  for (const r of levels.slice(0,2)) {
-    g.beginPath();
-    g.globalAlpha=.52;
-    g.ellipse(cx,cy,r*radius,r*radius*round,tilt,0,Math.PI);
-    g.stroke();
-  }
-  g.restore();
-  addDust(g,v,projection,halo);
-
-  const songsPerBand=levels.map((_,i)=>decadeSongs(i));
-  for (const [band,songs] of songsPerBand.entries()) {
-    for (const [i,song] of songs.entries()) {
-      if (v.genre>=0 && song.genre!==v.genre) continue;
-      const phase=phases[band]+TAU*i/songs.length+v.rotation;
-      const [x,y]=project(levels[band],phase);
-      if (Math.sin(phase)<0 && Math.hypot(x-cx,y-cy)<body) continue;
-      marker(mix.indexOf(song),x,y);
-    }
-  }
-  if (v.labels && w>525) {
-    g.font='11px "DM Mono", monospace';
-    g.textAlign='left';
-    g.fillStyle=colours[0];
-    g.globalAlpha=.83;
-    // Move the four dates as a group to keep a readable axis between
-    // markers. Prefer the near arc, where the rings are furthest apart.
-    const axes = [1.65,1.56,1.75,1.44,1.86,1.34,1.23,1.12,1.02,.92,.82,.72,.62];
-    const dates = axes.map(a=>levels.map(r=>project(r,a)));
-    function clearance(labels) {
-      return Math.min(...labels.map(([x,y])=>Math.min(y-15,h-y-74,w-x-50,
-        ...dots.map(t=>Math.hypot(t.x-x-16,t.y-y-10)))));
-    }
-    const positions = dates.find(set=>clearance(set)>22) ||
-      dates.reduce((a,b)=>clearance(a)>clearance(b)?a:b);
-    g.shadowColor='#060709';
-    g.shadowBlur=3;
-    for (const [i,[x,y]] of positions.entries()) {
-      if (y>h-54 || x>w-42) continue;
-      g.fillText((1990+i*10)+'s',x+3,y+14);
-      annotations.push({x:x+18,y:y+10,r:21});
-    }
-    g.shadowBlur=0;
-  }
+  const cx = w*(compact ? .53 : .628), cy = h*(compact ? .565 : .473);
+  const radius = (compact ? Math.min(w*.54,h*.62) : Math.min(w*.436,h*(h<620 ? .79 : .836)))*v.zoom;
+  plotGenres(g,v,{cx,cy,radius,dpr},halo,marker,annotations);
   g.globalAlpha=1;
   return {dots,annotations};
 }
