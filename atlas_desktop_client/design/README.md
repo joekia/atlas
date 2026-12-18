@@ -4,7 +4,9 @@ The look of the new desktop music player for Navidrome and Atlas: a quiet black 
 
 ## Try the desktop studies
 
-Open the [interactive playground](playground/index.html) to review the pictures, compare treatments and save a direction. The [playground guide](playground/README.md) covers adding references and making an offline copy.
+Open the [interactive playground](playground/index.html) to try the new desktop direction. It starts in Orbits. The feature map under Moodboard connects all 13 web destinations to proposed desktop workflows. The [playground guide](playground/README.md) covers the two saved starting points, artwork, session history and offline review.
+
+The playground uses its own typography, dark surfaces and navigation. The design rules below describe the earlier system used by the desktop client. They remain in place for that client during design review.
 
 ## The idea in one line
 

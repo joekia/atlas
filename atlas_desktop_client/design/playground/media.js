@@ -51,7 +51,13 @@ function picture(id, box) {
   return crop(p.theme, box || p.box, p.name);
 }
 
-// The current cover and portrait samples are all in the supplied Atlas sheets.
+function cuePreview(id) {
+  const p=pictures.get(id);
+  if (id==='A9d') return picture(id,[65,967,185,101]);
+  return crop(p.theme,p.box,'',id==='A3d'||id==='A3a'||id==='A5b'?'meet':'slice');
+}
+
+// All sleeve samples come from the supplied Atlas sheets.
 const covers = {
   portal: [61,235,121], rainbows: [394,859,149], computer: [560,632,149],
   amnesiac: [61,859,149], bends: [394,632,149], kid: [728,632,149],
@@ -70,8 +76,6 @@ const icons = {
   compare: '<path d="M9 4H3v16h6M15 4h6v16h-6M12 2v20"/>',
   plus: '<path d="M5 12h14M12 5v14"/>',
   minus: '<path d="M5 12h14"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
-  moon: '<path d="M20.5 14a8.8 8.8 0 0 1-10.7-10.6A8.95 8.95 0 1 0 20.5 14Z"/>',
   sliders: '<path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
   reset: '<path d="M3.5 5v5h5M4 10a8.3 8.3 0 1 1 1 7"/>',
   close: '<path d="m5 5 14 14M19 5 5 19"/>',
@@ -119,4 +123,20 @@ Object.assign(icons, {
   image: '<rect x="3" y="3" width="18" height="18"/><circle cx="9" cy="9" r="2"/><path d="m3 19 6-5 3 3 4-5 5 5"/>',
   folder: '<path d="M2 5h8l2 3h10v12H2z"/>',
   hide: '<path d="M2 2l20 20M9 5c5-2 10 1 13 7-1 2-2 3-3 4M5 7c-1 1-2 2-3 5 4 7 9 9 14 6M9 9a4 4 0 0 0 6 6"/>',
+});
+
+Object.assign(icons, {
+  orbit: '<g transform="rotate(-31 12 12)"><circle cx="12" cy="12" r="6"/><ellipse cx="12" cy="12" rx="12" ry="3.3"/></g>',
+  groups: '<circle cx="8" cy="8" r="3"/><circle cx="17.5" cy="12" r="3.8"/><circle cx="9" cy="18" r="2.4"/><circle cx="16" cy="4" r=".65"/><circle cx="3" cy="13" r=".65"/><circle cx="16" cy="20" r=".65"/>',
+  studio: '<path stroke-width="2.8" d="M1 20 9 4M7 20l8-16m-2 16 8-16"/>',
+  history: '<path d="M3 5v5h5M4 9a9 9 0 1 1 0 6M12 6v6l4 2"/>',
+  more: '<path stroke-width="3.2" stroke-linecap="round" d="M5 12h.1M12 12h.1M19 12h.1"/>',
+  signal: '<path d="M2 10v4m4-8v12m4-16v20m4-16v12m4-10v8m4-6v4"/>',
+  lyrics: '<path d="M3 4h18M3 10h12M3 16h18M3 22h10"/>',
+  disc: '<circle cx="12" cy="12" r="9.6"/><circle cx="12" cy="12" r="2.1"/><path d="M5.6 12a6.5 6.5 0 0 1 6.5-6.5"/>',
+  artist: '<circle cx="12" cy="7.5" r="4.7"/><path d="M3.5 21a8.5 7.6 0 0 1 17 0"/>',
+  inbox: '<path d="M2 13 6 4h12l4 9v6H2zm0 0h6l2 3h4l2-3h6"/>',
+  tools: '<path d="M2 12h5L10 4l4 16 3-8h5"/>',
+  calendar: '<path d="M3 5h18v16H3zM7 2v6M17 2v6M3 11h18"/>',
+  bars: '<path stroke-width="2.4" d="M4 19v-8m5 8V4m6 15V8m5 11v-5"/>',
 });

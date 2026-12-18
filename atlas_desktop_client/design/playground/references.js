@@ -97,12 +97,12 @@ async function loadPictures() {
   if (page==='moodboard') renderLibrary();
 }
 function addDialog() {
-  const selected = sourceFocus || themeFor(view.id).id;
+  const selected = sourceFocus || view.pair;
   pop('Add reference',`<form data-form="image">
     <label>Picture<input type="file" name="picture" accept="${imageTypes.join(',')}" required></label>
     <label>Name<input name="title" maxlength="80" placeholder="Use the file name"></label>
     <label>Pair with<select name="group"><option value="">New direction</option>
-      ${[...atlasThemes,...inspirations].map(t=>`<option value="${t.id}" ${t.id===selected?'selected':''}>${t.id} · ${t.name}</option>`).join('')}</select></label>
+      ${[...inspirations,...atlasThemes].map(t=>`<option value="${t.id}" ${t.id===selected?'selected':''}>${t.id} · ${t.name}</option>`).join('')}</select></label>
     <label>Notes<textarea name="notes" maxlength="1000" rows="3" placeholder="What would you like to try?"></textarea></label>
     <p>Pictures stay in this browser. Keep your original file for the next design round.</p>
     <p class="error" role="alert"></p>
@@ -148,18 +148,31 @@ function extraCard(item) {
 function renderLibrary() {
   if (sourceFocus) return renderDetail(themeIndex.get(sourceFocus));
   const categories = [
-    ['all','All themes',themes.length],['atlas','Atlas',atlasThemes.length],
-    ['mood','Inspiration',inspirations.length],['mine','Added',additions.length],
+    ['chosen','Desktop selection',Object.keys(webCues).length],['mood','Inspiration',inspirations.length],
+    ['mine','Added',additions.length],['atlas','Web archive',atlasThemes.length],
   ];
-  const sets = (filter==='atlas'?[atlasThemes]:filter==='mood'?[inspirations]:filter==='mine'?[]:[atlasThemes,inspirations]);
+  const sets = filter==='atlas'?[atlasThemes]:filter==='mine'?[]:[inspirations];
   library.innerHTML = `<div class="library-heading">
     <div><span class="eyebrow">${themes.length} themes &nbsp; // &nbsp; ${pictures.size} source pictures</span><h1>Moodboard</h1></div>
-    <button class="secondary" data-do="picture" data-value="board">${icon('expand',16)}Original board</button>
+    <div class="button-row">
+      <button class="secondary" data-do="coverage">${icon('panels',16)}Feature map</button>
+      <button class="secondary" data-do="picture" data-value="board">${icon('expand',16)}Original board</button>
+    </div>
   </div>
   <div class="filters">${categories.map(([key,label,count])=>`<button data-do="filter" data-value="${key}"
     aria-pressed="${filter===key}">${label} <small>${count}</small></button>`).join('')}</div>
+  ${filter==='chosen'?`<div class="sources curated">${Object.entries(webCues).map(([key,[name,copy]])=>`
+    <div class="selected-source">
+      <button class="source-card" data-do="picture" data-value="${key}">
+        <span class="source-thumb">${cuePreview(key)}</span>
+        <span class="source-name"><small>${key.startsWith('A1')||key.startsWith('A9')?key:key.slice(0,-1)}</small>
+          ${name}${icon('expand',15)}</span>
+        <span class="source-copy">${copy}</span>
+      </button>
+      <button class="quiet" data-do="theme" data-value="${key}">Try ${key==='A1b'?'genre groups':directions[studyForSource(key)].name} ${icon('arrow',14)}</button>
+    </div>`).join('')}</div><h2 class="inspiration-label">Original inspiration</h2>`:''}
   ${sets.map(set=>`<div class="sources">${set.map(sourceCard).join('')}</div>`).join('')}
-  ${filter==='mine'||filter==='all'?`<div class="sources">
+  ${filter==='mine'||filter==='chosen'?`<div class="sources">
     ${additions.map(extraCard).join('')}<button class="add-tile" data-do="add">${icon('plus',24)}Add reference</button>
   </div>`:''}`;
 }
@@ -174,7 +187,7 @@ function renderDetail(t) {
       <div class="paired"><span>Could fit</span>${t.fit}</div>
       ${related.length?`<div class="paired"><span>Goes with</span>${related.map(detailButton).join('')}</div>`:''}
       <div class="button-row">
-        <button class="primary" data-do="theme" data-value="${t.id}">Try in playground ${icon('arrow',15)}</button>
+        ${studyForSource(t.id)?`<button class="primary" data-do="theme" data-value="${t.id}">Try in playground ${icon('arrow',15)}</button>`:''}
         <button class="secondary" data-do="picture" data-value="sheet-${t.id}">Open full sheet ${icon('expand',15)}</button>
       </div>
     </div>
@@ -199,7 +212,8 @@ function openPicture(key) {
   const title = p ? key+' · '+p.name : item?.name || sheet?.name || 'Original moodboard';
   const list = p ? p.theme.pictures.map(([id])=>id) : item ? additions.map(entry=>'U'+entry.id) : [key];
   const index = list.indexOf(key);
-  const group = p?.theme.id || item?.group || sheet?.id;
+  const group = p?.id || item?.group || sheet?.id;
+  const study = group && studyForSource(group);
   const media = p ? crop(p.theme,p.box,p.name,'meet') :
     `<img src="${item?.url || asset(sheet?'../themes/'+sheet.sheet:boardPath)}" alt="${escapeText(title)}">`;
   lightbox = {key,list,media,title};
@@ -212,7 +226,7 @@ function openPicture(key) {
       <div class="spacer"></div>
       ${item ? iconButton('remove-image','trash','Remove added picture',17,`data-value="${item.id}"`) : ''}
       <button class="secondary" data-do="pin">Pin to preview</button>
-      ${group ? `<button class="primary" data-do="theme" data-value="${group}">Try ${group} ${icon('arrow',15)}</button>` : ''}
+      ${study ? `<button class="primary" data-do="theme" data-value="${group}">Try ${group==='A1b'?'genre groups':directions[study].name} ${icon('arrow',15)}</button>` : ''}
     </div>`,'picture-dialog');
 }
 function stepPicture(direction) {
@@ -222,6 +236,8 @@ function stepPicture(direction) {
 
 function referenceAction(action,value) {
   switch (action) {
+    case 'coverage': coverageDialog(); break;
+    case 'visit': visitFeature(value); break;
     case 'filter': filter=value; sourceFocus=''; renderLibrary(); break;
     case 'details':
       dialog.close(); sourceFocus=value; openPage('moodboard'); break;
@@ -229,6 +245,7 @@ function referenceAction(action,value) {
     case 'picture': openPicture(value); break;
     case 'pin':
       pinned=lightbox;
+      adjusting=true;
       dialog.close();
       openPage('playground');
       inspector.scrollTop=0;

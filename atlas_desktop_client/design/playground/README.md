@@ -1,53 +1,69 @@
 # Atlas desktop playground
 
-Open [index.html](index.html) in a browser to try desktop layouts. The playground lives in the desktop design folder and reads its fonts, tokens and player styles from the desktop project. It has no Tauri commands, network calls, real audio or access to the music library. The song names, listening figures, queue and device readouts are sample content.
+Open [index.html](index.html) in a current browser. The portable file opens directly from Finder or Explorer. There is no install, server or sign-in. Everything here is a desktop design study. The player uses a silent clock, sample tracks and an in-memory queue. No action reaches Navidrome, the NAS or the music library.
+
+The goal is one Atlas experience on Mac and Windows. The website can keep serving iPhone and iPad independently. Use the web feature list to check that desktop covers the same work. Use the original moodboard to design the screens.
 
 ## First review
 
-Start in **Moodboard**. The original collage, 11 inspiration themes and nine Atlas themes share the picture codes in [the reference index](../themes/README.md). Choose a theme to see where it could fit. Open a picture, use the arrow keys to move within the group, then **Pin to preview** to keep it beside the controls.
+1. Start on **Orbits**. Each ring represents a decade in the mix. Drag to rotate, select a marked song, then click its label to start the demo. The fine dust suggests a larger collection. The track count opens all playable songs, including those behind the sphere.
+2. Switch between **Rings** and **Genres**. Genre groups use the same tracks, selection and player. Pick a genre at the bottom to filter, then pick it again to clear. The three scales are Silver, Graphite and Glacier.
+3. Open **Albums**. Choose among nine sample releases on the left. The list changes in place. The image button highlights the current cover while keeping all the others within reach. The grid button restores the shelf.
+4. Under **Artists**, switch between Radiohead and Balu Brigada. **Artwork & type** accepts an image or a local WOFF, WOFF2, TTF or OTF file. Change the name treatment independently of body text. Test short and long names with the built-in posters before choosing permanent artist art.
+5. In **History**, each mark is a song and its height represents duration. Choose a day, open a session and replay it. Search for a song, artist, day or time such as `21:07`. **Weekly stats** links the most played releases back to the shelf.
+6. Open **Playlists** to test the proposed December controls. Play, Play Next and Play Last act on the shared queue. Edit holds Rename, New cover, Cover off and Move to folder. Delete can be undone. Portal is a sample cover. Check the plays, resolution, bitrate and heart at the right of each row.
+7. Click the current track in the player for **Now playing**. The menu opens all destinations. Command-K or Control-K focuses library search. Search results can take a song back to Orbits. The expand icon hides the design tools. Escape returns to the studio.
 
-The strongest thread across the two sets is a quiet frame around something expressive. The cover, the constellation or the listening history gets the colour. A single display face and small mono labels tie the screens together.
+## The two starting points
 
-| Study | What to look for |
-| --- | --- |
-| A1 + 7, A2 + 10 or 6 | Compare a discovery map with the same mix on decade rings or a globe. Try 9 for stacked contours. |
-| A3 + 2 or 3 | Compare a strong nameplate with a quieter format readout. A cover glow from 1 is a third option. |
-| A4 + 2 or 5 | Test how large the artist name can get before the records lose their place. |
-| A5 + 1 or 3, A6 + 5 | Compare a cover-lit album, a ruled track list and the same hierarchy on warm paper. |
-| A7 + 8 or 11 | Inspect listening by day and hour, then try the denser chart. |
-| A8 + 7 | Trace a band's credits through a small network of faces. |
-| A9 + 3 or 4 | Search the sample tracks and compare square menu tiles with softer controls. |
+Find these under **Saved**. The original version 1 files can also be imported unchanged.
 
-These pairings are proposals. The playground keeps the supplied suggestions on the source pages.
+| Saved direction | Main reference | Settings carried over |
+| --- | --- | --- |
+| Orbits · 1 | 10, Orbits and dials | Density 100%, glow 57%, heading 95%, spacing 100% |
+| Cover and track list · 2 | 1, Art as light | Glow 17%, heading 85%, spacing 105%, highlighted cover with a strip of other releases |
 
-## Try a direction
+The genre palette key now means silver tones. The legacy `paper` field stays false for file compatibility. Old Star map and Paper studies open in Orbits and Albums. The standalone single-release screen is retired. Its cover and track list live in the collection.
 
-- On **Explore**, drag the stars to rotate. Select a bright point and click the song label to start its silent demo clock. The smaller particles illustrate a larger library. Click a genre twice to filter and clear it.
-- Choose a theme in the bottom strip. Switch between Dark and Paper, change the type size, then try a different source under **Paired with**. **Reset** restores that study. The expand icon hides the design tools. Escape brings them back.
-- **Playlists** opens December with the proposed Play, Play Next, Play Last, Edit and Delete icons. Edit groups Rename, New cover, Cover off and Move to folder. Each track ends with plays, sample details and a heart. All playlist changes are temporary. The supplied Portal artwork stands in for the playlist cover.
-- **Compare** pins a baseline on the left. Drag the divider or use its arrow keys. Adjustments apply to the right. **Save view** keeps the layout, settings and notes. A saved view can also be the baseline.
-- Use the download icon in **Saved** to export JSON. Send the JSON with your feedback or import it on another computer. It excludes pictures, playback state and playlist edits.
+**Adjust** changes the current screen. Swap the inspiration or alter the controls. **Compare** pins the starting point, another treatment or a saved view on the left. Move the divider by dragging or using the arrow keys. **Save view** keeps adjustments and notes in this browser. Use the download icon in Saved to export JSON. Save important views before changing browsers or moving files.
 
-## Bring more references
+JSON contains settings and notes only. Uploaded artist art, font files, playlist edits, queue and playback state stay in this session. A custom artist name falls back to its sample lettering when the file is unavailable. Moodboard additions use separate local storage. A reference marked temporary lasts until reload.
 
-**Moodboard → Add reference** accepts an image, a note and an optional theme. Choose **New direction** for an unrelated idea. Open the added picture to pin it while exploring a design. Added images and saved views live in the current browser profile. An image is marked temporary if storage is unavailable or full. Keep the originals and export important views before changing files or browsers.
+## What comes across from web
 
-For permanent additions, keep the existing IDs stable. Add a sheet under `../themes/` and an entry to `catalog.js`. Each picture has a code, a caption and its left, top, width and height on a 1600-pixel sheet. For a new interactive theme, add its renderer to `screens` in `scenes.js` and its default pairing in `studio.js`. Add any new adjustments to the saved-view validation too.
+**Moodboard → Feature map** opens all 13 destinations from the web menu inside this prototype. The table describes the intended desktop workflow. Production support needs to be checked separately, including features already present in the desktop client.
 
-## One-file copy
+| Web destinations | Try now in desktop | Work to verify in the real app |
+| --- | --- | --- |
+| Home, Explore | Daily Mix, decade rings, genre groups and song location | Releases, alerts, full library, plays, tempo and similarity layers |
+| Library, Playlists | Album grid, shared list, folder and cover actions, search, loves and queue | Release types, filters, playlist imports, missing tracks, folder and cover sync |
+| People, Connections | Artist posters, lettering, roles and band members | Artist metadata, custom media, full credits and shared recordings |
+| Lyrics | Original timing sample within Now playing | Track-specific words, timing and device playback position |
+| History, Stats | Seven days, session search and replay, ranked albums | Full history, flexible date queries, listening trends and breakdowns |
+| Wishlist, Soulseek, Inbox, Doctor | Linked read-only sample panels under Manage | Real search, transfers, matching, review, import, corrections and undo |
 
-From this folder, Python 3 can make a portable copy for private review.
+Review the listening path and navigation first. Then validate artist identity, history detail and the management flows against actual desktop data. Keep the player and queue alive across these transitions. Real changes to the library and testing with the audio engine belong to implementation after design review.
+
+## References and new directions
+
+The desktop selection keeps A1b for tone and genre, A2 for orbits, A3 for small readouts, A5 for cover and list, and A9d for the top rule. Composition comes from the 11 original inspiration groups. **Web archive** preserves the original nine web sheets for comparison. The [picture codes](../themes/README.md) still identify all 71 references.
+
+Open a picture, use the arrow keys to step through its group and **Pin to preview** to keep it beside the controls. **Add reference** accepts a picture, a note and an optional group. Choose **New direction** for an unrelated idea. Keep the original files for future rounds.
+
+For permanent additions, preserve the IDs in `catalog.js`. Picture coordinates use the 1600 px sheets under `../themes/`. The active desktop treatments are in `directions.js`. When adding an interactive screen, include its renderer in `scenes.js`, new options in `saved.js` and round-trip checks in `check.mjs`.
+
+## Portable review copy
+
+Python 3 bundles the scripts, styles, local fonts, licences and reference sheets. The optional `--pictures PATH` points at the extracted `pictures` directory of the original theme ZIP for higher-resolution zooming. Keep the generated file out of Git. It includes the supplied private screenshots and covers.
 
 ```sh
-python3 pack.py ~/Atlas-Playground.html
+python3 pack.py ~/Atlas-Desktop.html
 ```
 
-An optional `--pictures PATH` takes the extracted `pictures` directory from the theme ZIP. This includes the individual originals for zooming. The default build crops the existing sheets. Both builds work offline. Keep generated copies out of Git. They contain personal reference screenshots, album art and the desktop fonts.
+The playground uses Manrope and DM Mono for interface text. Doto and Bodoni Moda are sample artist faces. The Latin WOFF2 files come from [Fontsource](https://fontsource.org/). The SIL Open Font Licences in `fonts/` are also embedded in the portable copy. The prototype loads no hosted fonts and shares no styles with the shipping app.
 
-## Check a change
+## Checks
 
-1. Open both the source and bundled file. Check the full set of theme buttons, all source groups and a tall picture such as 7a.
-2. Filter the mix, select a song, adjust a slider and compare with a second layout.
-3. Exercise Play Next and Play Last in December. Check the queue order, edit menu and hearts.
-4. Save a view with a note, export, reload and import it. Add a picture, pin it and remove it.
-5. Check for network requests outside the local files and check the desktop layout at 1280 × 800.
+- Run `node check.mjs` for the starting points, saved-view compatibility, references, desktop destinations and shared sample tracks.
+- Run the desktop page check and engine tests in the parent project's instructions.
+- In Chromium and WebKit, open the source and portable versions. Check the review path above, including fresh imports, save and reload, the comparison divider, a pinned picture, a custom artist font and both playlist queue orders. Inspect the layout at laptop size and in expanded mode. Check that the standalone file makes no network requests.

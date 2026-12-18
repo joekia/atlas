@@ -1,4 +1,4 @@
-"""Bundle the design playground, the desktop fonts and the existing reference sheets."""
+"""Bundle the design playground, its fonts and the existing reference sheets."""
 
 import argparse
 import base64
@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FONTS = HERE / "../../app/ui/fonts"
+FONTS = HERE / "fonts"
 
 
 def encoded(file):
@@ -48,7 +48,7 @@ def build(pictures=None):
         if codes.difference(files):
             raise ValueError("Missing pictures: " + ", ".join(sorted(codes.difference(files))))
     html = html.replace('type="application/json">{}', 'type="application/json">' + json.dumps(files))
-    license_text = (FONTS / "IBM-Plex-OFL.txt").read_text(encoding="utf-8")
+    license_text = "\n".join(f.read_text(encoding="utf-8") for f in sorted(FONTS.glob("*-OFL.txt")))
     return html.replace("</body>", f"<!--\n{license_text}\n-->\n</body>")
 
 

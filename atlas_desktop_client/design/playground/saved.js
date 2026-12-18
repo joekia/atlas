@@ -3,18 +3,24 @@
 // Only design choices travel with a view. Imported files have no access to audio,
 // playlist edits, user pictures or markup.
 const storageKey = 'atlas.desktop.views.1';
-const variants = {A1:['9'],A3:['1']};
-function pairOptions(id) {
-  return [...themeFor(id).pairs,...(variants[id]||[])];
-}
 function readStudy(data) {
-  if (data?.version !== 1 || typeof data.name!=='string' || !data.name.trim() || typeof data.notes!=='string') return;
+  if (data?.version!==1 || typeof data.name!=='string' || !data.name.trim() || typeof data.notes!=='string') return;
   const v = data.view;
-  if (!v || typeof v.id !== 'string' || !Object.hasOwn(screens,v.id) || !pairOptions(v.id).includes(v.pair)) return;
-  if (typeof v.palette!=='string'|| !Object.hasOwn(palettes,v.palette)) return;
-  const normalized = preset(v.id,v.pair);
-  normalized.palette = v.palette;
-  for (const field of ['paper','labels','player']) {
+  if (!v || typeof v.id!=='string') return;
+  // V1 included two retired layouts, an illustrated connections map and two
+  // high-chroma palettes. Migrate their settings, never their presentation.
+  const legacy = (v.id==='A1' && ['7','9'].includes(v.pair)) ||
+    (v.id==='A6' && v.pair==='5') || (v.id==='A8' && v.pair==='7');
+  const id = legacy?({A1:'A2',A6:'A5',A8:'A8'})[v.id]:v.id;
+  if (!Object.hasOwn(screens,id) || (!legacy && !pairOptions(id).includes(v.pair))) return;
+  const normalized = preset(id,legacy?undefined:v.pair);
+  if (id==='A5' && v.shelf===undefined) normalized.shelf='strip';
+  if (!['ocean','ember'].includes(v.palette)) {
+    if (typeof v.palette!=='string' || !Object.hasOwn(palettes,v.palette)) return;
+    normalized.palette = v.palette;
+  }
+  if (typeof v.paper!=='boolean') return;
+  for (const field of ['labels','player']) {
     if (typeof v[field]!=='boolean') return;
     normalized[field] = v[field];
   }
@@ -25,6 +31,18 @@ function readStudy(data) {
     if (!Number.isFinite(n)||n<min||n>max) return;
     if ((field==='genre'||field==='tag') && !Number.isInteger(n)) return;
     normalized[field] = n;
+  }
+  for (const [key,options] of [
+    ['record',records.map(r=>r.key)], ['artist',artistNames], ['lettering',['artist','house']],
+    ['day',week.map((_,i)=>i)], ['shelf',['grid','strip']],
+  ]) {
+    if (!Object.hasOwn(normalized,key) || !Object.hasOwn(v,key)) continue;
+    if (!options.includes(v[key])) return;
+    normalized[key]=v[key];
+  }
+  if (id==='A7' && Object.hasOwn(v,'session')) {
+    if (!Number.isInteger(v.session) || !week[normalized.day].sessions[v.session]) return;
+    normalized.session=v.session;
   }
   return {version:1,name:data.name.trim().slice(0,80),notes:data.notes.slice(0,1500),view:normalized};
 }
@@ -44,7 +62,7 @@ function persist() {
   }
 }
 function viewName(v) {
-  return v.id==='playlist'?'Playlist':themeFor(v.id).name;
+  return directions[v.id].name;
 }
 function saveDialog() {
   pop('Save view',`<form data-form="save">
@@ -66,11 +84,16 @@ function renderSaved() {
   library.innerHTML = `<div class="library-heading">
     <div><span class="eyebrow">Desktop // Local collection</span><h1>Saved views</h1></div>
     <button class="secondary" data-do="page" data-value="playground">${icon('back',16)}Playground</button></div>
+    <div class="starting-points">
+      <div class="eyebrow">Starting points</div>
+      ${Object.entries(baseNames).map(([id,name])=>`<button class="secondary" data-do="base" data-value="${id}">
+        ${icon(id==='A2'?'orbit':'disc',16)}${name}${icon('arrow',15)}</button>`).join('')}
+    </div>
     ${saved.length ? `<div class="saved-grid">${saved.map(({name,notes,view:v},i) => `<article>
       <div class="saved-scene"><button class="open-overlay" data-do="restore" data-value="${i}" aria-label="Open ${escapeText(name)}"></button>
         ${sceneView(v,true)}</div>
       <div class="saved-main">
-        <div class="saved-info">${themeFor(v.id).id} + ${v.pair} &nbsp; // &nbsp; ${v.paper?'Paper':'Dark'} &nbsp; // &nbsp; ${v.type}% type</div>
+        <div class="saved-info">${viewName(v)} &nbsp; / &nbsp; ${themeIndex.get(v.pair).name} &nbsp; // &nbsp; ${v.type}% type</div>
         <h2>${escapeText(name)}</h2>
         <p>${escapeText(notes)}</p>
         <div class="button-row"><button class="secondary" data-do="restore" data-value="${i}">Open</button>
@@ -87,7 +110,7 @@ function renderSaved() {
     const scene = $('.scene',frame);
     if (!scene) return;
     const canvas = $('canvas',scene);
-    if (canvas) drawStars(scene,saved[i].view);
+    if (canvas) drawIllustration(scene,saved[i].view);
   });
   syncClock();
 }
@@ -125,18 +148,17 @@ function compareDialog() {
     render();
     return;
   }
+  const other = pairOptions(view.id).find(key=>key!==view.pair);
+  const pair = themeIndex.get(other);
   pop('Compare current view with',`<div class="pair-list">
     <button data-do="baseline" data-value="default">
-      <span class="pair-thumb">${thumbnail(themeFor(view.id))}</span>
-      <span><strong>${viewName(view)}</strong>Original theme settings</span>${icon('right',16)}</button>
-    <button data-do="baseline" data-value="surface">
-      <span class="pair-thumb">${icon(view.paper?'moon':'sun',24)}</span>
-      <span><strong>${view.paper?'Dark':'Paper'} surface</strong>Same layout and adjustments</span>${icon('right',16)}</button>
-    ${view.id==='A1'||view.id==='A2'?`<button data-do="baseline" data-value="other">
-      <span class="pair-thumb">${thumbnail(themeIndex.get(view.id==='A1'?'A2':'A1'))}</span>
-      <span><strong>${view.id==='A1'?'Orbits':'Star map'}</strong>Same mix and colours</span>${icon('right',16)}</button>`:''}
+      <span class="pair-thumb">${thumbnail(themeIndex.get(pairOptions(view.id)[0]))}</span>
+      <span><strong>${baseNames[view.id] || viewName(view)}</strong>Starting settings</span>${icon('right',16)}</button>
+    <button data-do="baseline" data-value="${other}">
+      <span class="pair-thumb">${thumbnail(pair)}</span>
+      <span><strong>${pair.name}</strong>Same adjustments with another reference</span>${icon('right',16)}</button>
     ${saved.map((s,i)=>`<button data-do="against" data-value="${i}">
-      <span class="pair-thumb">${thumbnail(themeFor(s.view.id))}</span>
+      <span class="pair-thumb">${thumbnail(themeIndex.get(s.view.pair))}</span>
       <span><strong>${escapeText(s.name)}</strong>Saved view</span>${icon('right',16)}</button>`).join('')}
     </div><p>Drag the line to compare. Adjustments change the right side.</p>`);
 }
@@ -151,21 +173,19 @@ function savedAction(action,value) {
     case 'save': saveDialog(); break;
     case 'export': exportStudy(value); break;
     case 'import': importStudy(); break;
+    case 'base':
     case 'restore':
-      view={...saved[value].view};
+      drafts.set(view.id,view);
+      view=action==='base'?startingPoint(value):{...saved[value].view};
       comparison=null;
       openPage('playground');
       break;
     case 'compare': compareDialog(); break;
     case 'against': startComparison(saved[value]); break;
     case 'baseline': {
-      let left = preset(view.id);
-      if (value==='surface') left={...view,paper:!view.paper};
-      if (value==='other') {
-        const id = view.id==='A1'?'A2':'A1';
-        left = {...view,id,pair:preset(id).pair};
-      }
-      startComparison({name:value==='surface'?(left.paper?'Paper':'Dark'):viewName(left),view:left});
+      const left = value==='default' ? startingPoint(view.id) : {...view,pair:value};
+      const name = value==='default' ? (baseNames[left.id] || viewName(left)) : themeIndex.get(value).name;
+      startComparison({name,view:left});
       break;
     }
     case 'remove':
