@@ -108,11 +108,10 @@ function browseSongs(action,button) {
   if (action==='songs-columns') {
     const active=!view.columns.includes(key);
     view.columns=active?[...view.columns,key]:view.columns.filter(k=>k!==key);
-    const menu=button.closest('details');
     button.setAttribute('aria-pressed',active);
     if (active) button.insertAdjacentHTML('beforeend',icon('check',14));
     else $('svg',button).remove();
-    const list=$('.song-scroll',menu.closest('.songs-view'));
+    const list=$('.song-scroll',button.closest('.songs-view'));
     const top=list.scrollTop;
     refreshSongs();
     $('.song-scroll',preview).scrollTop=top;
@@ -130,6 +129,13 @@ function browseSongs(action,button) {
     button.insertAdjacentHTML('beforeend',icon('check',14));
     $('summary',menu).focus();
   }
-  songBrowser.page=action==='songs-go'?Number(key):0;
+  const go=action==='songs-go';
+  const forward=go&&Number(key)>songBrowser.page;
+  const focus=go&&button.matches(':focus-visible');
+  songBrowser.page=go?Number(key):0;
   refreshSongs();
+  if (focus) {
+    const options=$$('[data-do=songs-go]:enabled',preview);
+    options[forward?options.length-1:0]?.focus({preventScroll:true});
+  }
 }

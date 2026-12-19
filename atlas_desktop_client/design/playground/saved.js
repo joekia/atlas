@@ -30,6 +30,11 @@ function readStudy(data) {
   const limits = {density:[10,100],glow:[0,100],type:[70,135],spacing:[80,140],zoom:[minZoom,maxZoom],
     rotation:[-TAU,TAU],genre:[-1,genres.length-1],tag:[0,Number.MAX_SAFE_INTEGER]};
   if (id==='A2') {
+    for (const key of ['ordered','wishlist','motion']) {
+      if (!Object.hasOwn(v,key)) continue;
+      if (typeof v[key]!=='boolean') return;
+      normalized[key]=v[key];
+    }
     const cameraLimits={tilt:[normalized.pair==='7'?-Math.PI/2:.09,Math.PI/2],
       panX:[-maxZoom,maxZoom],panY:[-maxZoom,maxZoom]};
     for (const [field,range] of Object.entries(cameraLimits)) {
@@ -201,7 +206,7 @@ function savedAction(action,value) {
     case 'against': startComparison(saved[value]); break;
     case 'baseline': {
       const left = value==='default' ? startingPoint(view.id) : {...view,pair:value};
-      if (view.id==='A2' && value!=='default') Object.assign(left,homeCamera(value));
+      if (view.id==='A2' && value!=='default') Object.assign(left,homeCamera(value,left.ordered));
       const name = value==='default' ? (baseNames[left.id] || viewName(left)) : themeIndex.get(value).name;
       startComparison({name,view:left});
       break;

@@ -11,7 +11,7 @@ const context=createContext({
     return {textContent:'{}',remove(){}};
   }},
 });
-for (const file of ['catalog','media','map','samples','library','navigation','listening','posters','dials','now-playing','songs','scenes','directions','saved','panels']) {
+for (const file of ['catalog','media','map','samples','home-sample','library','navigation','listening','posters','dials','now-playing','songs','scenes','directions','saved','panels']) {
   const path=new URL('./'+file+'.js',import.meta.url);
   runInContext(readFileSync(path,'utf8'),context,{filename:path.pathname});
 }
@@ -54,7 +54,7 @@ assert.equal(context.dailyMix(disc)[0],mix[0]);
 assert(context.dailyMix({...disc,genre:1}).every(t=>t.genre===1));
 assert.equal(skyModel.songs.length,4348);
 assert.equal(skyModel.groups.length,9);
-assert.equal(skyModel.bands.length,7);
+assert.equal(context.orbitLayout(skyModel,false).rings.length,7);
 assert.equal(skyModel.index.size,skyModel.songs.length);
 assert.equal(new Set(skyModel.songs.map(t=>t.artist+'/'+t.name)).size,skyModel.songs.length);
 assert.equal(study({...disc,tag:4347}).view.tag,4347);
@@ -78,56 +78,135 @@ assert.doesNotMatch(context.sceneView(disc),/rim-index|per minute played|Track 0
 assert.match(context.sceneView(preset('A4')),/data-do="love-artist"/);
 assert(!context.sceneView(preset('A4')).toLowerCase().includes('favourite'));
 
-// Count actual draw calls, including the selected song. A point must be
-// visible initially and remain pickable by the same index in both layouts.
-function plot(model,v,w=1170,h=550) {
-  const marks=new Set();
+// Draw the two formations with the same frame object used by the browser.
+// Dust has no hit coordinates. At zoom 1 the near edge is intentionally
+// cropped, while zooming out reveals the rest of the library.
+function plot(model,v,w=1440,h=900,still=false) {
   const noop=()=>{};
-  const ctx={setTransform:noop,clearRect:noop,beginPath:noop,moveTo:noop,lineTo:noop,closePath:noop,stroke:noop,
-    fillRect(x,y,width,height) {
-      assert(width===height && width>0);
-      assert(x+width/2>=0 && x+width/2<=w && y+height/2>=0 && y+height/2<=h);
-      marks.add(x+'/'+y);
-    }};
-  const canvas={clientWidth:w,clientHeight:h,getContext:()=>ctx};
-  const frame=context.drawMap(canvas,model,{...v,labels:false});
-  const expected=v.genre<0?model.songs.length:model.groups[v.genre].indices.length;
-  assert.equal(marks.size,expected,`${v.pair}, ${w}×${h}, ${expected} distinct songs`);
+  const calls={dots:0,squares:0,labels:[],blends:[],marks:[],bottom:0};
+  const ctx={
+    setTransform:noop,beginPath:noop,moveTo:noop,lineTo(x,y) { calls.bottom=Math.max(calls.bottom,y); },stroke:noop,arc:noop,
+    set globalCompositeOperation(value) { calls.blends.push(value); },
+    fillRect(x,y,s,t) {
+      assert([x,y,s,t].every(Number.isFinite));
+      if (s===t) calls.dots++;
+      if (s===13||t===13) calls.marks.push([x,y,s,t]);
+    },
+    fillText(label) { calls.labels.push(label); },
+    strokeRect(x,y,s,t) { assert(s===7&&t===7); calls.squares++; },
+  };
+  const frame=context.createOrbitFrame(ctx,model,v,Math.min(w,h)<600);
+  frame.calls=calls;
+  frame.update(w,h,1,still);
+  frame.draw();
   return frame;
 }
+function step(frame,count) {
+  for (let i=0;i<count;i++) frame.advance(.05);
+  frame.draw();
+}
+const homeModel=run('mapModel(homeSongs,6)');
+const ref=run('homeStar');
+assert.equal(homeModel.songs.length,883);
+assert.equal(homeModel.songs[ref].name,'Fertilizer');
+assert.equal(homeModel.songs[ref].artist,'Frank Ocean');
+assert.equal(homeModel.colours[0],'#2BC4A5');
+const layout=context.orbitLayout(homeModel,false);
+assert.equal(layout.rings.length,8);
+assert.equal(layout.BG.length,130);
+assert.equal(layout.sites.length,7);
+assert.equal(layout.D,5600);
+assert.equal(layout.DG,2400);
+const small=context.orbitLayout(homeModel,true);
+assert.equal(small.D,2600);
+assert.equal(small.DG,1300);
+assert.equal(small.M,3483);
+assert.equal(layout.edge[0],.16);
+const shot=plot(homeModel,{...disc,tag:ref,wishlist:true});
+assert.equal(shot.cam.x,1440*.58);
+assert.equal(shot.cam.y,450);
+assert.equal(shot.cam.RS,1440*.52);
+assert(shot.px.some(x=>x>1440));
+assert(shot.calls.bottom>900); // The outer band can cross even if the latest years are empty.
+assert(shot.calls.dots>layout.N+4000);
+assert.equal(shot.calls.squares,6);
+assert.equal(shot.calls.marks.length,2);
+assert(shot.calls.labels.includes('1950S'));
+assert(shot.calls.labels.includes('PITCH THE BABY'));
+assert(shot.calls.blends.includes('lighter'));
+const bearing=i=>Math.atan2((shot.py[i]-shot.cam.y)/.4,shot.px[i]-shot.cam.x);
+assert(Math.abs(bearing(ref)+.97)<1e-5);
+const x0=shot.px.slice();
+step(shot,100);
+assert.notDeepEqual(shot.px,x0);
+assert.equal(shot.px[ref],x0[ref]);
+const held=plot(homeModel,{...disc,tag:ref},1440,900,true);
+step(held,100);
+assert.deepEqual(held.px,x0);
+const clicked=shot.px.findIndex((x,i)=>x<560&&x>130&&shot.py[i]>200&&shot.py[i]<650);
+assert(clicked>=0);
+assert.equal(context.pickSong(shot,shot.px[clicked],shot.py[clicked]),clicked);
+shot.v.tag=clicked;
+shot.update(1440,900,1,false);
+const start=shot.px[clicked];
+shot.draw();
+assert(Math.abs(start-shot.px[clicked])<.001);
+step(shot,29);
+assert(Math.abs(bearing(clicked)+.97)<1e-5);
+shot.v.pair='7';
+Object.assign(shot.v,context.homeCamera('7'));
+shot.update(1440,900,1,false);
+step(shot,14);
+assert(Math.abs(shot.morph-.5)<1e-6);
+const mid=shot.px.slice();
+step(shot,15);
+assert.equal(shot.morph,0);
+assert(mid.some((x,i)=>Math.abs(x-shot.px[i])>10&&Math.abs(x-x0[i])>10));
+shot.velocity=.1;
+step(shot,1);
+assert.equal(shot.velocity,.1*.94);
+shot.v.pair='10';
+shot.v.ordered=true;
+Object.assign(shot.v,context.homeCamera('10',true));
+assert.equal(Math.sin(shot.v.tilt),.68);
+assert(Math.abs(Math.cos(context.wrapDrag(Math.PI*2+.02)*.5)-Math.cos(Math.PI+.01))<1e-10);
+shot.update(1440,900,1,true);
+assert.equal(shot.morph,1);
+assert.equal(shot.order,1);
+assert.equal(shot.velocity,0);
 for (const model of [skyModel,context.mapModel(context.sampleLibrary(4000)),context.mapModel(context.sampleLibrary(12000))]) {
-  let inner=0, centreCount=0;
-  for (const band of model.bands) {
-    for (const i of band.ids) {
-      const radius=Math.hypot(...model.disc[i]);
-      if (!radius) centreCount++;
-      assert(radius>=inner && radius<band.edge);
-    }
-    inner=band.edge;
-  }
-  assert.equal(centreCount,1);
-  assert(Math.abs(inner-1)<1e-9);
+  const layout=context.orbitLayout(model,false);
+  assert.equal(layout.N,model.songs.length);
+  assert.equal(layout.M,model.songs.length+5600);
+  assert(Math.abs(layout.edge.at(-1)-1)<1e-9);
+  const max=Math.max(...model.songs.map(t=>t.plays));
+  model.songs.forEach((t,i)=>{
+    const q=(Math.log1p(t.plays)/Math.log1p(max))**1.6;
+    assert(Math.abs(layout.size[i]-(1.3+2.4*q))<1e-6);
+    assert(Math.abs(layout.base[i]-(.66+.34*q))<1e-6);
+    const k=layout.rings.indexOf(Math.floor(t.year/10)*10+'s');
+    assert(layout.ar[i]>layout.edge[k]&&layout.ar[i]<layout.edge[k+1]);
+    assert(Math.abs(layout.ar2[i]-layout.yearR(k,t.year%10))<1e-6);
+    assert(Math.abs(layout.aw[i]-Math.min(9,layout.ar[i]**-1.5))<1e-5);
+  });
   for (const pair of ['10','7']) {
     const v=preset('A2',pair);
-    for (const [w,h] of [[1140,620],[1024,415],[390,370]]) {
+    for (const [w,h] of [[1140,620],[1024,415],[390,770]]) {
       const frame=plot(model,v,w,h);
-      const index=model.songs.length-1;
-      const [x,y]=frame.screen.slice(3*index,3*index+2);
-      assert.equal(context.pickSong(frame,x,y),index);
-      assert.equal(context.pickSong(frame,-10,-10),-1);
+      assert.equal(frame.px.length,model.songs.length);
+      const i=model.songs.length-1;
+      assert.equal(context.pickSong(frame,frame.px[i],frame.py[i]),i);
     }
-    plot(model,{...v,rotation:.51,tilt:.82});
     const filtered=plot(model,{...v,genre:1,tag:2});
-    assert.equal(filtered.groups.length,1);
-    const p=(pair==='10'?model.disc:model.points)[7];
-    const cam=context.camera(model,v,950,510), [x,y]=cam.project(p,[]);
-    context.zoomAround(v,cam,2,x,y);
-    const next=context.camera(model,v,950,510);
-    const [u,z]=next.project(p,[]);
-    assert(Math.hypot(u-x,z-y)<1e-8);
-    context.panCamera(v,next,-40,15);
-    const [a,b]=context.camera(model,v,950,510).project(p,[]);
-    assert(Math.hypot(a-x+40,b-y-15)<1e-8);
+    assert.equal(filtered.pa.filter(x=>x>0).length,model.groups[1].indices.length);
+    const before=plot(model,v);
+    const x=before.px[7],y=before.py[7];
+    context.zoomAround(v,before.cam,2,x,y);
+    const next=plot(model,v);
+    assert(Math.hypot(next.px[7]-x,next.py[7]-y)<.001);
+    context.panCamera(v,next.cam,-40,15);
+    const after=plot(model,v);
+    assert(Math.hypot(after.px[7]-x+40,after.py[7]-y-15)<.001);
   }
 }
 
@@ -139,19 +218,21 @@ assert.equal(local.artist,'Artist');
 assert.equal(local.plays,7);
 assert.equal(local.genre,0);
 assert.equal(local.g.join(','),'0.2,0.5,0.1');
-assert.equal(context.soundMap([local])[0].join(','),'0.2,0.4,0.1');
+assert.equal(context.soundMap([local])[0].join(','),'0.2,0.5,0.1');
 const duplicates=context.mapModel(Array.from({length:100},(_,key)=>({...local,key})));
 const constellation=preset('A2','7');
 const stack=plot(duplicates,constellation);
 for (let i=0;i<duplicates.songs.length;i++) {
-  assert.equal(context.pickSong(stack,stack.screen[i*3],stack.screen[i*3+1]),i);
+  assert.equal(context.pickSong(stack,stack.px[i],stack.py[i]),i);
   assert.equal(duplicates.songs[i].g.join(','),'0.2,0.5,0.1');
 }
-const one=context.mapModel([{...local,g:[100,200,300]}]);
-const centered=plot(one,constellation);
-context.zoomAround(constellation,centered.cam,12);
-const closeUp=plot(one,constellation);
-assert.deepEqual(closeUp.screen,centered.screen);
+const familyFile={...input,families:[]};
+familyFile.families[6]=['Rock & alt','#12AE45'];
+assert.equal(context.mapModel(context.snapshotSongs(familyFile)).colours[0],'#12AE45');
+familyFile.families[6][1]='url(https://example.invalid/)';
+assert.equal(context.mapModel(context.snapshotSongs(familyFile)).colours[0],'#2BC4A5');
+assert.equal(study({...disc,motion:'false'}),undefined);
+assert.equal(study({...disc,ordered:true,wishlist:true}).view.ordered,true);
 assert(context.timeScale(86400).length<5000);
 assert.throws(()=>context.snapshotSongs({...input,tracks:input.tracks.concat(input.tracks)}));
 assert.throws(()=>context.snapshotSongs({...input,albums:[]}));

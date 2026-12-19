@@ -58,81 +58,112 @@ function mixButton(v) {
     ${icon(pause?'pause':'play',16)}${pause?'Pause mix':'Play mix'}</button>`;
 }
 
-function selectedSong(v) {
-  const t=skyModel.songs[v.tag];
-  return `<button class="song-tag" data-do="play-song" data-value="${v.tag}" title="Play ${escapeText(t.name)} in the demo"
-    style="--tone:${palettes[v.palette][t.genre]}">
+function selectedSong(i) {
+  const t=skyModel.songs[i];
+  const weekly=skyModel.songs===homeSongs && i===homeStar;
+  const plays=weekly?3:t.plays;
+  const reason=weekly?'Most played this week':i!==0?'You picked this':
+    skyModel.songs===sampleSongs?'Daily mix':'In your library';
+  return `<button class="song-tag" data-do="play-song" data-value="${i}"
+    title="Play ${escapeText(t.name)} · ${duration(t.length)}">
     <strong>${escapeText(t.name)}</strong>
-    <span class="tag-artist">${escapeText(t.artist)} <b>/</b> ${t.year||'Undated'}</span>
-    <span class="tag-details">${icon('play',12)}${duration(t.length)} <b>/</b> ${t.plays.toLocaleString('en-US')} ${t.plays===1?'play':'plays'}</span>
+    <span class="tag-artist">${escapeText(t.artist)}</span>
+    <span class="tag-details">[ ${reason} ] ${plays.toLocaleString('en-US')} ${plays===1?'play':'plays'}</span>
   </button>`;
 }
 
+function mapReadout(v) {
+  const t=skyModel.songs[v.tag];
+  const coords=skyModel.points[v.tag].map(n=>(n<0?'':'+')+n.toFixed(3)).join(' ');
+  const colour=mapColours(skyModel,v.palette)[t.genre];
+  return `<div><dt>Following</dt><dd class="cut">${escapeText(t.name)}</dd></div>
+    <div><dt>Map</dt><dd>${coords}</dd></div>
+    <div><dt>Genre</dt><dd class="cut"><i style="background:${colour}"></i>${escapeText(skyModel.groups[t.genre].name)}</dd></div>
+    <div><dt>Year</dt><dd>${t.year||'Undated'}</dd></div>`;
+}
+
+function mapFacts(list,count,albums,byYear) {
+  // A quiet echo of the original home log, using only this library's data.
+  const lines=[['atlas',libraryName()],['library',`${count} songs / ${albums} albums`],
+    ['render',`${count} of ${skyModel.songs.length.toLocaleString('en-US')} songs`]];
+  const totals=new Map();
+  for (const t of list) {
+    const group=byYear?(t.year?Math.floor(t.year/10)*10+'s':'Undated'):skyModel.groups[t.genre].name;
+    totals.set(group,(totals.get(group)||0)+1);
+  }
+  for (const [key,num] of [...totals].sort().slice(0,10)) {
+    lines.push([byYear?'orbit':'genre',key+' / '+num.toLocaleString('en-US')]);
+  }
+  return lines.map(([label,text])=>`<div><b>${label}</b>${escapeText(text)}</div>`).join('');
+}
+
 function explore(v) {
-  // A saved camera may be opened on a different (or smaller) library.
   v={...v,...mapSelection(v)};
-  const colours=palettes[v.palette];
+  const colours=mapColours(skyModel,v.palette);
   const byYear=v.pair==='10',list=songsInView(v);
   const count=list.length.toLocaleString('en-US');
-  const artists=new Set(list.map(t=>t.artist)).size.toLocaleString('en-US');
+  const albums=new Set(list.map(t=>t.albumKey??t.artist+' / '+t.album)).size;
+  const artists=new Set(list.map(t=>t.artist)).size;
+  const families=new Set(list.map(t=>t.genre)).size;
   const hours=list.reduce((n,t)=>n+t.length,0)/3600;
   const tracksInMix=dailyMix(v).length;
-  const name=skyModel.songs===sampleSongs?'Sample library':'Local library';
+  const amount=(n,name)=>n.toLocaleString('en-US')+' '+name+(n===1?'':'s');
+  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const motion=reduced?'Reduced motion is on':v.motion?'Pause map motion':'Resume map motion';
   return `<div class="sky">
-    <canvas tabindex="0" aria-label="${count} songs, ${byYear?'oldest at the centre':'grouped by sound'}. One dot per song. Drag or use arrows to rotate. Hold Shift to pan. Scroll or press plus and minus to zoom. Zero resets the view. Enter plays the selection."></canvas>
+    <canvas tabindex="0" aria-label="${count} songs, ${byYear?'oldest at the centre':'grouped by sound'}. Drag or use arrows to rotate. Hold Shift to pan. Scroll or press plus and minus to zoom. Zero resets the view. Enter plays the selection."></canvas>
     <span class="hover-song" hidden></span>
-    <div class="map-key">
-      <span>${byYear?'Orbits by decade':'Genres by sound'}</span>
-      <span>${byYear?'Oldest at the centre':'One dot per song'}</span>
-    </div>
+    <div class="map-log" aria-hidden="true">${mapFacts(list,count,albums,byYear)}</div>
+    ${v.labels?`<dl class="map-readout">${mapReadout(v)}</dl>${selectedSong(v.tag)}`:''}
     <div class="mix-title">
-      <div class="mix-summary">
-        <button class="library-label" data-do="library-list" title="Browse and locate songs">
-          ${v.genre<0?name:escapeText(genres[v.genre])}${icon('right',13)}
-        </button>
-        <span class="song-count">${count}</span>
-        <span class="song-unit">${list.length===1?'Song':'Songs'}</span>
-      </div>
-      <div class="library-stats">${artists} ${artists==='1'?'artist':'artists'} <b>/</b> ${hours>=1?Math.round(hours).toLocaleString('en-US')+' h':listeningTime(list)}</div>
+      ${byYear?`<div class="song-count${count.includes(',')?' separated':''}" style="--digits:${count.length}">${count}</div>
+        <div class="song-unit">${list.length===1?'Song':'Songs'}</div>`:
+        '<div class="song-unit">Every dot is a song</div>'}
+      <button class="library-stats" data-do="library-list" title="Browse songs in this view">
+        ${byYear?`${amount(albums,'album')} <b>/</b> ${amount(artists,'artist')} <b>/</b> ${amount(families,'genre')} <b>/</b> ${hours>=1?amount(Math.round(hours),'hour'):listeningTime(list)}`:
+          `${count} songs <b>/</b> ${amount(families,'genre')} <b>/</b> Grouped by sound`}
+      </button>
+      <span class="map-key">${byYear?(v.ordered?'One orbit per year':'Orbits by decade')+', oldest at the centre':'Drag to turn / Shift-drag to pan / Scroll to zoom'}</span>
     </div>
-    <div class="mix-buttons">
+    <div class="map-tools">
+      <div class="mix-buttons">
         ${mixButton(v)}
         ${iconButton('shuffle','shuffle','Shuffle mix',16)}
-        <button class="mix-list" data-do="mix-list" title="Browse the Daily Mix">${tracksInMix} ${tracksInMix===1?'song':'songs'}${icon('right',13)}</button>
-    </div>
-    ${v.labels?selectedSong(v):''}
-    <div class="map-tools">
-      <div class="legend">${skyModel.groups.map(({name,genre:i,indices})=>!indices.length?'':`<button data-do="genre" data-value="${i}"
-        aria-pressed="${v.genre===i}" title="${escapeText(name)} · ${indices.length} songs"
-        class="${v.genre>=0 && v.genre!==i?'dim':''}">
-        <i style="background:${colours[i]}"></i>${escapeText(name)}</button>`).join('')}</div>
+        <button class="mix-list" data-do="mix-list" title="Browse the Daily Mix" aria-label="Browse the Daily Mix"><span>${tracksInMix} ${tracksInMix===1?'song':'songs'}</span>${icon('right',13)}</button>
+      </div>
       <div class="zoom-buttons">
+        <details class="choices legend">
+          <summary title="Filter by genre" aria-label="Filter by genre">${icon('sliders',15)}
+            <span class="cut">${v.genre<0?'All genres':escapeText(skyModel.groups[v.genre].name)}</span>${icon('down',13)}</summary>
+          <div>
+            <button data-do="genre" data-value="-1" aria-pressed="${v.genre===-1}">All genres <small>${skyModel.songs.length.toLocaleString('en-US')}</small></button>
+            ${skyModel.groups.map(({name,genre:i,indices})=>!indices.length?'':`<button data-do="genre" data-value="${i}"
+              aria-pressed="${v.genre===i}"><i style="background:${colours[i]}"></i><span class="cut">${escapeText(name)}</span>
+              <small>${indices.length.toLocaleString('en-US')}</small></button>`).join('')}
+          </div>
+        </details>
         <div class="plot-mode">
           <button data-do="plot" data-value="10" aria-pressed="${byYear}" aria-label="Rings" title="Rings by decade">${icon('rings',17)}<span>Rings</span></button>
-          <button data-do="plot" data-value="7" aria-pressed="${!byYear}" aria-label="Genres" title="Group by genre">${icon('groups',17)}<span>Genres</span></button>
+          <button data-do="plot" data-value="7" aria-pressed="${!byYear}" aria-label="Genres" title="Group by sound">${icon('groups',17)}<span>Genres</span></button>
         </div>
+        ${byYear?`${iconButton('toggle','grid','Year grid',16,`data-value="ordered" aria-pressed="${v.ordered}"`)}
+          ${iconButton('toggle','bookmark','Wishlist orbit · '+skyModel.wanted+' wanted',16,`data-value="wishlist" aria-pressed="${v.wishlist}" ${skyModel.wanted?'':'disabled'}`)}`:''}
+        ${iconButton('toggle',v.motion&&!reduced?'pause':'play',motion,15,`data-value="motion" ${reduced?'disabled':''}`)}
         ${iconButton('out','minus','Zoom out',15)}
         ${iconButton('in','plus','Zoom in',15)}
         ${iconButton('center','target','Reset map position, tilt and zoom',17)}
       </div>
     </div>
-    <div class="map-help">Drag to rotate <b>/</b> Shift-drag to pan <b>/</b> Scroll to zoom</div>
   </div>`;
 }
 
 function drawIllustration(scene,v) {
   const canvas=scene.querySelector('.sky canvas');
   if (!canvas) return;
-  const current={...v,...mapSelection(v)};
-  if (!mapFrames.has(canvas) && !scene.hasAttribute('inert')) bindMap(canvas);
-  const frame=drawMap(canvas,skyModel,current);
-  if (!frame) return;
-  let label=scene.querySelector('.song-tag');
-  if (label && Number(label.dataset.value)!==current.tag) {
-    label.outerHTML=selectedSong(current);
-    label=scene.querySelector('.song-tag');
-  }
-  if (label) connectSong(canvas,label,frame,current);
+  const frozen=scene.hasAttribute('inert');
+  if (!mapFrames.has(canvas) && !frozen) bindMap(canvas);
+  const current=frozen?{...v,...mapSelection(v)}:v;
+  drawMap(canvas,skyModel,current,frozen);
   scene.querySelector('[data-do=in]').disabled=current.zoom>=maxZoom;
   scene.querySelector('[data-do=out]').disabled=current.zoom<=minZoom;
 }

@@ -58,169 +58,6 @@
 .scene-nav .icon-button { width:35px; height:35px; border:1px solid var(--wire); border-radius:3px }
 .utilities [data-do=expand] { border:0; color:var(--muted) }
 
-/* A2 is one continuous library surface. The plot is a single pickable
-   layer. The readouts and controls occupy the corners around it. */
-.scene[data-id=A2] .scene-body { overflow:hidden }
-.sky {
-  --font-mono:"IBM Plex Mono",monospace; --tools:clamp(76px,10.5cqh,115px);
-  position:relative; height:100%; overflow:hidden; user-select:none; -webkit-user-select:none;
-  font-family:var(--font-mono); color:#e6ebef;
-}
-.sky canvas {
-  position:absolute; inset:0; width:100%; height:calc(100% - var(--tools));
-  cursor:grab; touch-action:none; outline:none;
-}
-.sky canvas:active { cursor:grabbing }
-.sky canvas:focus-visible:not(.pointer-focus) { outline:1px solid #8397a8; outline-offset:-3px }
-.sky canvas.pointer-focus { outline:none }
-.hover-song {
-  position:absolute; z-index:3; pointer-events:none; background:#0a0c0ff5;
-  border:1px solid var(--wire); min-height:26px; padding:5px 9px;
-  font:12px/1.35 var(--font-mono); white-space:nowrap; max-width:70%; overflow:hidden; text-overflow:ellipsis;
-}
-.map-key,.mix-title,.map-help,.song-tag { text-shadow:0 0 4px #060709,0 0 12px #060709 }
-.map-key,.mix-title,.map-help { position:absolute; pointer-events:none }
-.mix-buttons { position:absolute; right:var(--gutter); bottom:calc(var(--tools) + 5.4cqh) }
-.map-key {
-  top:5.8%; left:var(--gutter); display:grid; gap:6px; text-transform:uppercase;
-  font:clamp(10px,.82cqw,14px)/1.35 var(--font-mono); color:#9da7af; letter-spacing:.06em;
-}
-.map-key span:first-child { color:#d4dee7 }
-.mix-title { left:var(--gutter); bottom:calc(var(--tools) + 1.3cqh); width:max-content }
-.mix-summary {
-  display:grid; gap:0; color:inherit; justify-items:start; text-align:left;
-  position:relative; isolation:isolate;
-}
-.mix-summary::before {
-  content:""; position:absolute; inset:0; pointer-events:none; z-index:-1;
-  background:radial-gradient(ellipse closest-side,#060709d9 30%,transparent);
-}
-.library-label,.song-unit,.library-stats { display:flex; align-items:center; text-transform:uppercase }
-.library-label { pointer-events:auto; padding:3px 0; font-size:clamp(10px,.82cqw,14px); line-height:1.4; color:#a6b2bd; gap:7px; letter-spacing:.1em }
-.song-count {
-  font:400 calc(clamp(48px,min(7.8cqw,11cqh),162px)*var(--type))/1 var(--font-mono);
-  letter-spacing:-.08em; margin:.095em 0 .04em -.053em; color:#f0f2f4;
-}
-.song-unit { font-size:calc(clamp(15px,1.94cqw,38px)*var(--type)); letter-spacing:.02em; line-height:1.1 }
-.library-label:hover { color:#fff; text-decoration:underline; text-underline-offset:3px }
-.library-stats { color:#acb5bc; gap:10px; letter-spacing:.05em; margin-top:1.55cqh; font-size:clamp(10px,.83cqw,14px) }
-.library-stats b,.map-help b,.song-tag b { opacity:.5 }
-.mix-buttons { display:flex; align-items:center; gap:9px }
-.mix-buttons button { pointer-events:auto; border-radius:24px; height:35px; min-height:35px }
-.mix-buttons .listen { font:12px var(--font-mono); padding:0 17px 0 14px }
-.mix-buttons .icon-button { width:35px; border:1px solid #ffffff3d }
-.mix-list { color:#b7c0c9; font-size:11px; gap:3px; padding:0 3px }
-.mix-list:hover { color:#fff }
-.map-help {
-  bottom:calc(var(--tools) + 1.6cqh); right:var(--gutter);
-  font:clamp(10px,.78cqw,14px)/1.4 var(--font-mono); color:#99a3ad;
-}
-.map-help b { margin:0 .2em }
-.map-tools { display:flex; align-items:center; justify-content:space-between; position:absolute; bottom:0; height:var(--tools); inset-inline:var(--gutter); gap:2cqw }
-.legend { display:flex; flex-wrap:wrap; gap:0 clamp(10px,1.26cqw,24px); align-content:center }
-.legend button {
-  gap:7px; white-space:nowrap; justify-content:flex-start; text-align:left; height:25px;
-  color:#bdc6cc; font:clamp(10px,.82cqw,14px) var(--font-mono);
-}
-.legend i { width:6px; height:6px; flex:none }
-.legend .dim { color:#89919a }
-.legend .dim i { opacity:.45 }
-.legend button:is(:hover,[aria-pressed=true]) { color:white }
-.legend button:is(:hover,[aria-pressed=true]) i { outline:1px solid currentColor; outline-offset:3px; opacity:1 }
-.zoom-buttons { display:flex; align-items:center; gap:6px }
-.zoom-buttons button { border:1px solid #ffffff30; border-radius:3px; background:#0d0f13a8; color:#c8cbd0 }
-.plot-mode { display:flex; margin-right:10px; gap:1px; border-radius:4px; overflow:hidden; background:#0e1014b8; border:1px solid var(--wire) }
-.plot-mode button { height:30px; border:0; padding:0 11px; background:transparent; gap:7px; color:#a5a9b0; font-size:12px }
-.plot-mode button[aria-pressed=true],.plot-mode button:hover { background:#ffffff1c; color:var(--ink) }
-
-.song-tag {
-  display:grid; width:max-content; max-width:22%; gap:5px; justify-items:end; text-align:right;
-  position:absolute; top:4.2%; right:var(--gutter); line-height:1.35; isolation:isolate;
-}
-.song-tag.left { right:auto; left:var(--gutter); justify-items:start; text-align:left }
-.sky:has(.song-tag.left) .map-key { left:auto; right:var(--gutter); justify-items:end }
-.song-tag::before {
-  content:""; position:absolute; inset:0; z-index:-1;
-  background:radial-gradient(ellipse closest-side,#060709ea 36%,transparent); pointer-events:none;
-}
-.song-tag strong {
-  font:400 clamp(16px,1.94cqw,34px)/1.15 var(--font-mono); letter-spacing:-.055em;
-  margin:3px 0; max-width:100%; text-overflow:ellipsis; white-space:nowrap; overflow:hidden;
-}
-.song-tag > span { font-size:clamp(11px,1cqw,17px); color:#ced7dd }
-.tag-artist { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.song-tag .tag-details { display:flex; align-items:center; gap:10px; color:#b3b9c1; margin-top:2px }
-.tag-details svg { color:var(--tone) }
-.song-tag:hover strong { text-decoration:underline; text-underline-offset:4px }
-.song-tag.offscreen { opacity:.78 }
-@container (min-width:711px) {
-  .mix-summary { grid-template-columns:auto 1fr; align-items:baseline }
-  .song-count { grid-column:1/-1; grid-row:1 }
-  .song-unit { grid-row:2; grid-column:1 }
-  .library-label { grid-column:2; grid-row:2; margin-left:1em; letter-spacing:.035em; gap:3px }
-  .library-stats { margin-top:.85cqh }
-}
-@container (min-width:711px) and (max-width:879px) {
-  .mix-buttons .mix-list,.library-stats { display:none }
-  .library-label { grid-row:3; grid-column:1/-1; margin:4px 0 0 }
-  .song-tag { top:2.6%; max-width:21%; gap:1px }
-  .song-tag strong { font-size:16px }
-  .song-tag .tag-details { font-size:10px; margin:0 }
-}
-@container (min-width:880px) and (max-width:1240px) {
-  .legend { display:grid; grid-template-columns:repeat(5,auto); column-gap:1.4cqw }
-}
-@container (min-width:711px) and (max-width:879px) {
-  .legend { display:grid; grid-template-columns:repeat(3,auto) }
-  .legend button { height:22px }
-}
-@container (max-width:1060px) {
-  .legend { gap:0 14px }
-  .map-help { font-size:9px }
-  .song-tag .tag-details { gap:5px }
-  .mix-buttons { gap:5px }
-  .mix-buttons .listen { padding-inline:12px; font-size:11px }
-}
-@container (min-width:711px) and (max-height:680px) {
-  .mix-title { bottom:calc(var(--tools) + 6px) }
-  .mix-buttons { bottom:calc(var(--tools) + 4.9cqh) }
-  .song-count { font-size:calc(8cqh*var(--type)) }
-  .library-stats { margin-top:7px }
-  .song-tag { top:2.5%; gap:2px }
-  .song-tag strong { font-size:clamp(16px,3.1cqh,22px) }
-}
-@container (max-width:710px) {
-  .sky { --tools:125px }
-  .map-key,.map-help,.library-stats { display:none }
-  .sky canvas { top:63px; height:calc(100% - 130px - var(--tools)) }
-  .mix-title { left:var(--gutter); right:var(--gutter); top:14px; bottom:auto; width:auto }
-  .mix-summary { display:flex; flex-wrap:wrap; justify-content:start; align-items:baseline; gap:0 8px; width:60% }
-  .song-count { font-size:calc(32px*var(--type)) }
-  .song-unit { font-size:13px }
-  .library-label { flex-basis:100%; font-size:9px; gap:2px; letter-spacing:0 }
-  .mix-buttons { top:20px; bottom:auto; gap:6px }
-  .mix-list { display:none }
-  .song-tag,.song-tag.left {
-    top:auto!important; bottom:calc(var(--tools) + 8px); left:var(--gutter); width:92%; gap:2px;
-    justify-items:start; text-align:left;
-  }
-  .song-tag { max-width:90% }
-  .song-tag .tag-details { display:none }
-  .song-tag strong { margin:0; font-size:15px; -webkit-line-clamp:1 }
-  .map-tools { flex-direction:column-reverse; justify-content:center; gap:12px }
-  .legend { justify-content:center; gap:1px 13px }
-  .legend button { height:19px; font-size:10px; gap:5px }
-  .legend i { width:5px; height:5px }
-  .plot-mode button { padding:0 }
-  .plot-mode { margin-right:5px }
-}
-@container (max-width:440px) {
-  .mix-buttons [data-do=shuffle] { display:none }
-  .sky { --tools:145px }
-  .legend { gap:2px 10px }
-  .legend button { font-size:9px }
-}
-
 /* The player, track rows and audio facts are shared across the prototype. */
 .player {
   border-top:1px solid var(--wire); min-height:clamp(74px,10.6cqh,116px);
@@ -649,7 +486,6 @@ dialog .artist-credit { font-size:11px; margin-top:16px }
   .track-button { gap:7px }
   .player .icon-button { width:28px }
   .transport .icon { width:18px }
-  .legend i { width:5px; height:5px }
   .albums-layout,.people-layout { height:auto; grid-template-columns:100%; grid-template-rows:auto auto; gap:27px }
   .collection,.credits-poster { width:min(100%,45cqh) }
   .now-layout { height:auto; grid-template-columns:100%; grid-template-rows:auto auto; gap:3cqh; padding:3cqh var(--inset) }
@@ -698,7 +534,6 @@ dialog .artist-credit { font-size:11px; margin-top:16px }
   .menu-grid button { font-size:13px; gap:7px }
   .menu-grid button svg:last-child { display:none }
   .search-input input { font-size:clamp(16px,4.4cqw,23px) }
-  .song-tag strong { font-size:14px }
 }
 @container (max-width:470px) {
   .menu-grid { grid-template-columns:100% }

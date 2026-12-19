@@ -56,7 +56,7 @@ function toggle(name,label) {
     ${label}<i></i></button>`;
 }
 function palette(key) {
-  return `<span class="swatches">${palettes[key].map(c=>`<i style="background:${c}"></i>`).join('')}</span>${paletteNames[key]}`;
+  return `<span class="swatches">${mapColours(skyModel,key).map(c=>`<i style="background:${c}"></i>`).join('')}</span>${paletteNames[key]}`;
 }
 function renderInspector() {
   inspector.hidden=!adjusting;
@@ -83,7 +83,7 @@ function renderInspector() {
         </details></div>`:''}
       <div class="controls-dials">
       ${map?dial({key:'tilt',label:'Tilt',value:Math.round(view.tilt*180/Math.PI),
-        min:view.pair==='7'?-90:6,max:90,unit:'°',reset:Math.round(homeCamera(view.pair).tilt*180/Math.PI)}):''}
+        min:view.pair==='7'?-90:6,max:90,unit:'°',reset:Math.round(homeTilt(view.pair,view.ordered)*180/Math.PI)}):''}
       ${ambient?tweak('glow','Cover glow',0,100):''}
       ${['A5','songs','playlist','A7'].includes(view.id)?tweak('spacing','Row height',80,140,5):''}
       ${view.id==='A9'?'':tweak('type','Heading',70,135,5)}
@@ -92,10 +92,13 @@ function renderInspector() {
       ${map?toggle('labels','Song labels'):''}
       ${toggle('player','Show player')}
       ${map||view.id==='songs'?`<div class="setting map-library">
-        <div class="pair-title"><span>${skyModel.songs===sampleSongs?'Sample library':'Local library'}</span>
-          ${skyModel.songs!==sampleSongs?'<button data-do="sample">Use sample</button>':''}</div>
+        <div class="pair-title"><span>Library</span><span>${skyModel.songs.length.toLocaleString('en-US')} songs</span></div>
+        <div class="sample-picker">
+          <button data-do="sample" aria-pressed="${skyModel.songs===sampleSongs}">Desktop · 4,348</button>
+          <button data-do="home-sample" aria-pressed="${skyModel.songs===homeSongs}">Home · 883</button>
+        </div>
         <button class="secondary" data-do="library-file">${icon('upload',15)}Open ATLAS library</button>
-        <p>${skyModel.songs===sampleSongs?'Sample plays and sound positions. ':''}An ATLAS lib.json file stays in this window.</p>
+        <p>${skyModel.songs===homeSongs?'Original home page sample. ':skyModel.songs===sampleSongs?'Sample plays and sound positions. ':''}An ATLAS lib.json file stays in this window.</p>
       </div>`:''}
     </div>
     <div class="pairing">
@@ -116,6 +119,7 @@ function renderPreview() {
   const body = $('.scene-body',preview);
   const scroll = body?.scrollTop || 0;
   const id = $('.scene',preview)?.dataset.id;
+  const canvas=$('.scene:not([inert]) .sky canvas',preview);
   preview.innerHTML = sceneView(view) + (comparison?`
     <div class="baseline">${sceneView(comparison.view, true)}</div>
     <div class="compare-label left">A · ${escapeText(comparison.name)}</div>
@@ -123,6 +127,13 @@ function renderPreview() {
     <label class="divider">${icon('compare',20)}
       <input type="range" min="5" max="95" value="${divider}" aria-label="Compare views" data-split>
     </label>`:'');
+  // Keep the same particles, clock and transition when the controls change.
+  const frame=mapFrames.get(canvas);
+  if (frame && frame.model===skyModel && frame.v===view) {
+    $('.sky canvas',preview).replaceWith(canvas);
+    frame.hover=-1;
+    frame.velocity=0;
+  }
   preview.style.setProperty('--split',divider+'%');
   if (view.id===id) $('.scene-body',preview).scrollTop = scroll;
   drawScenes();
@@ -134,7 +145,9 @@ function drawScenes() {
   if (scenes[0]) drawIllustration(scenes[0],view);
   const tilt=$('[data-setting=tilt]',inspector);
   if (tilt && view.id==='A2') {
-    const angle=Math.round(view.tilt*180/Math.PI);
+    const portrait=mapFrames.get($('.sky canvas',preview))?.cam.portrait;
+    const angle=Math.round(cameraTilt(view,portrait)*180/Math.PI);
+    tilt.dataset.reset=Math.round(homeTilt(view.pair,view.ordered,portrait)*180/Math.PI);
     if (+tilt.value!==angle) { tilt.value=angle; paintDial(tilt); }
   }
   if (scenes[1] && comparison) drawIllustration(scenes[1],comparison.view);
@@ -248,6 +261,7 @@ function goAction(button) {
       for (const key of ['record','artist','day','session']) {
         if (key in defaults) defaults[key]=view[key];
       }
+      if (view.id==='A2' && skyModel.songs===homeSongs) defaults.tag=homeStar;
       view=defaults;
       render();
       break;
@@ -256,24 +270,30 @@ function goAction(button) {
     case 'plot':
     case 'use-pair':
       if (view.id==='A2' && (value==='7')!==(view.pair==='7')) {
-        Object.assign(view,homeCamera(value));
+        Object.assign(view,homeCamera(value,view.ordered));
       }
       view.pair=value;
       dialog.close();
       render();
       break;
     case 'palette': view.palette=value; renderInspector(); renderPreview(); break;
-    case 'toggle': view[value]=!view[value]; renderInspector(); renderPreview(); break;
+    case 'toggle':
+      view[value]=!view[value];
+      if (value==='ordered') view.tilt=homeTilt(view.pair,view.ordered);
+      renderInspector();
+      renderPreview();
+      break;
     case 'library-file': chooseLibrary(); break;
     case 'sample': setLibrary(sampleSongs); break;
+    case 'home-sample': setLibrary(homeSongs); break;
     case 'in':
     case 'out': {
       const canvas=preview.querySelector('.sky canvas');
-      zoomAround(view,camera(skyModel,view,canvas.clientWidth,canvas.clientHeight),view.zoom*(action==='in'?1.25:.8));
+      zoomAround(view,camera(view,canvas.clientWidth,canvas.clientHeight),view.zoom*(action==='in'?1.25:.8));
       drawScenes();
       break;
     }
-    case 'center': Object.assign(view,homeCamera(view.pair)); drawScenes(); break;
+    case 'center': resetMap($('.sky canvas',preview)); drawScenes(); break;
     case 'genre':
       view.genre=view.genre===Number(value)?-1:Number(value);
       Object.assign(view,mapSelection(view));
@@ -395,7 +415,7 @@ document.addEventListener('input',event => {
   const key = el.dataset.setting;
   paintDial(el);
   if (key==='tilt') {
-    view.tilt=Number(el.value)*Math.PI/180;
+    view.tilt=el.value===el.dataset.reset?homeTilt(view.pair,view.ordered):Number(el.value)*Math.PI/180;
     redraw();
     return;
   }
@@ -418,6 +438,12 @@ preview.addEventListener('pointermove',event=>{
   }
 });
 document.fonts.ready.then(redraw);
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change',()=>{
+  if (page==='playground' && view.id==='A2') renderPreview();
+});
+document.addEventListener('visibilitychange',()=>{
+  if (!document.hidden && page==='playground') redraw();
+});
 
 bindDials();
 bindLyrics();

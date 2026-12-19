@@ -28,7 +28,7 @@ function sampleLibrary(size=4348) {
 }
 
 // The web app's lib.json and /api/lib use positional album and track rows.
-// Only read the fields the map needs. Ignore all account, path, image,
+// Read the fields used by Orbits and Songs. Ignore all account, path, image,
 // listen history and service fields. A repeated title can be another
 // recording, but a repeated track key would draw the same song twice.
 function snapshotSongs(data) {
@@ -39,11 +39,14 @@ function snapshotSongs(data) {
   for (const row of data.albums) {
     if (!Array.isArray(row)||!key(row[0])||albums.has(row[0])) throw Error();
     const [id,name,artist,,year,family,added,format]=row;
-    const familyName=text(data.families?.[family]?.[0] || webFamilies[family]).toLowerCase();
-    const genre=genres.findIndex(name=>name.toLowerCase()===familyName);
+    const familyRow=Number.isInteger(family)&&Array.isArray(data.families?.[family])?data.families[family]:[];
+    const familyName=text(familyRow[0])||webFamilies[family]||'Other';
+    const colour=typeof familyRow[1]==='string'&&/^#[0-9a-f]{6}$/i.test(familyRow[1])?familyRow[1]:null;
+    const known=genres.findIndex(name=>name.toLowerCase()===familyName.toLowerCase());
+    const genre=known<0?genres.indexOf(webFamilies[family]||'Other'):known;
     albums.set(id,{album:text(name)||'Unknown album',artist:text(artist)||'Unknown artist',
       added:Number.isSafeInteger(added)&&added>0?added:0,format:text(format).slice(0,35),
-      year:Number.isInteger(year) && year>0 && year<10000 ? year:0,genre:genre<0?genres.length-1:genre});
+      year:Number.isInteger(year) && year>0 && year<10000 ? year:0,genre,familyName,colour});
   }
   return data.tracks.map(row=>{
     if (!Array.isArray(row)) throw Error();
@@ -61,9 +64,15 @@ function snapshotSongs(data) {
 }
 
 const sampleSongs=sampleLibrary();
+const homeSongs=snapshotSongs(homeSample());
+const homeStar=homeSongs.findIndex(t=>t.name==='Fertilizer'&&t.artist==='Frank Ocean');
+function libraryName() {
+  return skyModel.songs===sampleSongs?'Sample library':skyModel.songs===homeSongs?'Home sample':'Local library';
+}
 const tracks=sampleSongs.slice();
 const trackIndex=new Map(tracks.map((t,i)=>[t,i]));
-let skyModel=mapModel(sampleSongs);
+// The desktop example includes one pending wishlist album. The home sample has six.
+let skyModel=mapModel(sampleSongs,1);
 
 function mapSelection(v) {
   let genre=v.genre, tag=v.tag;
@@ -83,8 +92,8 @@ function dailyMix(v) {
   return skyModel.groups[v.genre].indices.slice(0,24).map(i=>skyModel.songs[i]);
 }
 
-function setLibrary(songs) {
-  const model=mapModel(songs);
+function setLibrary(songs,wanted=songs===sampleSongs?1:songs===homeSongs?6:0) {
+  const model=mapModel(songs,wanted);
   // Restore sample playback if the old local file is no longer available.
   const sample=t=>trackIndex.get(t)<sampleSongs.length;
   player.mixGenre=null;
@@ -104,10 +113,13 @@ function setLibrary(songs) {
   skyModel=model;
   Object.assign(songBrowser,{query:'',page:0});
   comparison=null;
-  const orbits=view.id==='A2'?view:drafts.get('A2');
-  if (orbits) Object.assign(orbits,homeCamera(orbits.pair),{genre:-1,tag:0});
+  const orbits=view.id==='A2'?view:drafts.get('A2')||preset('A2');
+  Object.assign(orbits,homeCamera(orbits.pair,orbits.ordered),{genre:-1,tag:songs===homeSongs?homeStar:0,wishlist:false});
+  drafts.set('A2',orbits);
+  const table=view.id==='songs'?view:drafts.get('songs');
+  if (table?.order==='newest'&&!songs.some(t=>t.added)) table.order='title';
   render();
-  announce(songs.length.toLocaleString('en-US')+' songs · '+(songs===sampleSongs?'Sample library':'Local file'));
+  announce(songs.length.toLocaleString('en-US')+' songs · '+libraryName());
 }
 
 function chooseLibrary() {
@@ -117,14 +129,16 @@ function chooseLibrary() {
   input.onchange=async()=>{
     const file=input.files[0];
     if (!file) return;
-    let songs;
+    let songs,wanted=0;
     try {
-      songs=snapshotSongs(JSON.parse(await file.text()));
+      const data=JSON.parse(await file.text());
+      songs=snapshotSongs(data);
+      if (Array.isArray(data.wants)) wanted=data.wants.filter(w=>w&&!w.have&&w.status!=='got').length;
     } catch {
       pop('Couldn’t read the library','<p>Choose an ATLAS lib.json file with albums and one row per song. The current map has been kept.</p>');
       return;
     }
-    if (page==='playground' && ['A2','songs'].includes(view.id)) setLibrary(songs);
+    if (page==='playground' && ['A2','songs'].includes(view.id)) setLibrary(songs,wanted);
   };
   input.click();
 }
