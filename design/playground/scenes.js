@@ -137,6 +137,18 @@ function drawIllustration(scene,v) {
   scene.querySelector('[data-do=out]').disabled=current.zoom<=minZoom;
 }
 
+function queueActions(t) {
+  const title=escapeText(t.name);
+  return `<span class="row-queue">
+    <button data-do="song-next" data-value="${trackIndex.get(t)}" title="Play next" aria-label="Play ${title} next">
+      ${icon('playNext',16)}<span>Next</span>
+    </button>
+    <button data-do="song-last" data-value="${trackIndex.get(t)}" title="Add to queue" aria-label="Add ${title} to queue">
+      ${icon('plus',15)}<span>Add to queue</span>
+    </button>
+  </span>`;
+}
+
 function songRows(list, mode='record',times=[],offset=0) {
   const playlistRow = mode==='playlist';
   const showArt = ['queue','loved','session','mix','library'].includes(mode);
@@ -151,6 +163,7 @@ function songRows(list, mode='record',times=[],offset=0) {
       ${playlistRow?`<span class="plays">${t.plays}</span>
         <span class="sample">FLAC ${t.format} <small>${t.rate} kbps</small></span>`:''}
     </button>
+    ${mode==='record'?queueActions(t):''}
     ${['mix','library','loved'].includes(mode) && skyModel.index.has(t) ?
       iconButton('locate','target','Find '+escapeText(t.name)+' in Orbits',18,`data-value="${skyModel.index.get(t)}"`):''}
     ${loveButton(t)}

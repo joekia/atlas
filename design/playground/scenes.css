@@ -8,7 +8,7 @@
 .scene > * { --gutter:clamp(20px,3.1cqw,66px); --inset:clamp(26px,5.2cqw,100px) }
 .scene-body { min-height:0; position:relative; overflow:auto; scrollbar-width:thin; scrollbar-color:#64697140 transparent }
 .scene-body > * { min-height:100%; width:100% }
-.scene h1 { letter-spacing:-.054em; font-size:calc(clamp(44px,6cqw,110px)*var(--type)); font-weight:600; line-height:1.02; overflow-wrap:anywhere }
+.scene h1 { font:700 calc(clamp(44px,6cqw,110px)*var(--type))/.95 var(--font-display); letter-spacing:.012em; text-transform:uppercase; overflow-wrap:anywhere }
 .eyebrow { font:11px/1.5 var(--font-mono); letter-spacing:.1em; text-transform:uppercase; display:flex; align-items:center; gap:11px; color:#c7cbd1 }
 .hatch { display:inline-block; height:11px; width:32px; background:repeating-linear-gradient(115deg,currentColor 0 2px,transparent 2px 5px) }
 .byline { color:var(--muted); font-weight:500; font-size:clamp(13px,1.22cqw,18px); display:flex; align-items:center; gap:11px }
@@ -53,7 +53,7 @@
 .scene-nav nav button:hover,.scene-nav nav button[aria-pressed=true] { color:white }
 .scene-nav nav button[aria-pressed=true]::before { content:""; position:absolute; left:-12px; width:4px; height:4px; border-radius:50%; background:currentColor }
 .identity { gap:clamp(13px,1.6cqw,25px) }
-.home-name { font-size:clamp(18px,1.82cqw,28px); font-weight:680; letter-spacing:.09em; line-height:1; min-height:34px }
+.home-name { font:700 clamp(25px,2.35cqw,38px)/1 var(--font-display); letter-spacing:.045em; min-height:34px }
 .utilities { justify-self:end; gap:clamp(6px,1.2cqw,22px) }
 .scene-nav .icon-button { width:35px; height:35px; border:1px solid var(--wire); border-radius:3px }
 .utilities [data-do=expand] { border:0; color:var(--muted) }
@@ -268,7 +268,7 @@
 .song-row:has([data-do=locate]) { grid-template-columns:minmax(0,1fr) 36px 36px }
 .song-row [data-do=locate] { color:var(--muted,var(--quiet)) }
 .song-row:last-child { border-bottom:1px solid var(--wire,var(--rule)) }
-.song-row:hover { background:var(--pale,#ffffff08) }
+.song-row:is(:hover,:focus-within) { background:var(--pale,#ffffff08) }
 .song-row > [data-do=track],.row-head {
   min-width:0; display:grid; align-items:center; gap:10px; font-weight:520; text-align:left;
   grid-template-columns:clamp(24px,2.1cqw,38px) minmax(0,1fr) 55px;
@@ -279,12 +279,38 @@
 .number { text-align:center }
 .number svg { margin:auto }
 .song-row.current .number { color:#dae6f1 }
-.song-row.current .cut { font-weight:750 }
+.song-row.current .cut { font-weight:600 }
 .song-row .cut { font-size:clamp(13px,1.17cqw,18px); letter-spacing:-.01em }
 .song-row .cut small,.sample small { display:block; color:var(--muted,var(--quiet)); font-size:11px; overflow:hidden; text-overflow:ellipsis }
 .song-row .cut small { font:500 12px var(--font-sans); margin-top:1px }
 .song-row:has(.row-art) [data-do=track] {
   grid-template-columns:22px 35px minmax(0,1fr) 48px; min-height:calc(53px*var(--spacing,1));
+}
+/* Keep titles, clocks and hearts on the same baseline when the actions appear. */
+.record .track-list { container-type:inline-size; container-name:record-tracks }
+.song-row[data-mode=record] { position:relative; --action-space:202px }
+.row-queue {
+  position:absolute; right:94px; display:flex; align-items:center; gap:4px;
+  visibility:hidden; padding-inline:4px;
+}
+.row-queue button {
+  min-height:28px; border:1px solid var(--wire); padding:0 8px;
+  font:500 12px var(--font-sans); gap:5px; white-space:nowrap; border-radius:3px;
+}
+.row-queue button:hover,.row-queue button:focus-visible { background:var(--ink); color:var(--ground) }
+.song-row:is(:hover,:focus-within) .row-queue { visibility:visible }
+.song-row[data-mode=record]:is(:hover,:focus-within) .cut { margin-right:var(--action-space) }
+@container record-tracks (max-width:495px) {
+  .song-row[data-mode=record] { --action-space:80px }
+  .row-queue button { width:32px; padding:0 }
+  .row-queue button span { display:none }
+}
+@media (hover:none), (pointer:coarse) {
+  .row-queue { visibility:visible }
+  .row-queue button { width:32px; padding:0; min-height:32px }
+  .row-queue button span { display:none }
+  .song-row[data-mode=record] { --action-space:80px }
+  .song-row[data-mode=record] .cut { margin-right:var(--action-space) }
 }
 .row-art { width:32px; border-radius:2px }
 .row-art .placeholder svg { width:16px }
@@ -328,7 +354,7 @@ dialog .number { width:100% }
 .collection[data-shelf=grid] .discography button:focus-visible { outline:2px solid var(--accent); outline-offset:3px }
 .record { display:flex; flex-direction:column; min-height:0; max-height:100%; justify-self:stretch }
 .record .eyebrow { margin-bottom:clamp(13px,2.1cqh,26px) }
-.record h1 { font-size:calc(min(6.2cqw,8.2cqh)*var(--type)); line-height:1.04; text-wrap:balance }
+.record h1 { font-size:calc(min(7.5cqw,10cqh)*var(--type)); line-height:.95; text-wrap:balance }
 .record > .byline { margin:clamp(8px,1.25cqh,18px) 0 clamp(11px,1.85cqh,26px); gap:7px }
 .record .icon-button { border:1px solid var(--wire); border-radius:50% }
 .record [data-do=record-play],.list-actions [data-do=list-play] { color:var(--ground); background:var(--ink); border-color:var(--ink) }
@@ -339,7 +365,7 @@ dialog .number { width:100% }
 /* Cover and timed lines share one view. The player provides the timeline. */
 .people-layout { grid-template-columns:minmax(0,.97fr) minmax(0,1fr); padding-block:6cqh }
 .credits-poster { width:min(100%,58cqh); justify-self:center; box-shadow:0 18px 45px #0004 }
-.scene[data-pair="2"] .people-layout h1 { font-weight:800; letter-spacing:-.055em; font-size:calc(5.4cqw*var(--type)) }
+.scene[data-pair="2"] .people-layout h1 { font-size:calc(5.4cqw*var(--type)) }
 .now-layout {
   height:100%; display:grid; grid-template-columns:minmax(0, .94fr) minmax(0,1.1fr);
   grid-template-rows:minmax(0,1fr); align-items:center; gap:clamp(28px,6cqw,135px);
@@ -349,8 +375,8 @@ dialog .number { width:100% }
 .readout .sleeve { width:100%; box-shadow:0 14px 48px #0005 }
 .song-heading { margin-top:clamp(14px,2.65cqh,36px); display:flex; align-items:center; gap:12px }
 .readout h1 {
-  font-size:calc(clamp(19px,min(2.5cqw,3.55cqh),52px)*var(--type)); line-height:1.12;
-  text-wrap:balance; letter-spacing:-.046em; font-weight:675;
+  font-size:calc(clamp(26px,min(3.45cqw,4.8cqh),64px)*var(--type)); line-height:1.12;
+  text-wrap:balance;
 }
 .song-heading .icon-button { margin-left:auto; margin-right:-5px; color:#dbdbe0 }
 .song-heading .icon { width:21px; height:21px }
@@ -450,7 +476,7 @@ dialog .number { width:100% }
 .artist-top button[aria-pressed=true] { color:white; background:#ffffff26; box-shadow:inset 0 0 0 1px #ffffff26 }
 .portrait { width:26px; height:26px; border-radius:50%; overflow:hidden }
 .portrait > * { width:100%; height:100%; object-fit:cover }
-.artist-banner h1 { font-size:calc(min(8.3cqw,11.6cqh)*var(--type)); letter-spacing:-.065em; font-weight:740; line-height:1.08; text-shadow:0 2px 35px #0007 }
+.artist-banner h1 { font-size:calc(min(9.2cqw,12.6cqh)*var(--type)); line-height:.95; text-shadow:0 2px 35px #0007 }
 .artist-banner .wordmark img {
   display:block; width:calc(53cqw*var(--type)); height:auto; max-height:22cqh;
   object-fit:contain; object-position:left bottom; filter:drop-shadow(0 3px 14px #0004);
@@ -466,8 +492,8 @@ dialog .number { width:100% }
 }
 .artist-banner .wide-mark { font-weight:360; font-size:calc(4.45cqw*var(--type)); letter-spacing:.35em; text-transform:uppercase }
 .artist-banner h1[data-face=dots] { font-family:Doto,monospace; font-weight:900; letter-spacing:.02em; text-transform:uppercase }
-.artist-banner h1[data-face=serif] { font-family:"Bodoni Moda",Georgia,serif; font-weight:600; font-style:italic; line-height:1.16; letter-spacing:-.055em }
-.artist-banner h1[data-face=custom] { font-family:var(--artist-font),var(--font-sans); font-weight:400; letter-spacing:0 }
+.artist-banner h1[data-face=serif] { text-transform:none; font-family:"Bodoni Moda",Georgia,serif; font-weight:600; font-style:italic; line-height:1.16; letter-spacing:-.055em }
+.artist-banner h1[data-face=custom] { text-transform:none; font-family:var(--artist-font),var(--font-sans); font-weight:400; letter-spacing:0 }
 .artist-actions { display:flex; align-items:center; gap:clamp(12px,1.2cqw,24px); margin-top:clamp(20px,3.3cqh,50px) }
 .artist-actions .icon-button {
   width:clamp(42px,5.3cqh,64px); height:auto; aspect-ratio:1; border-radius:50%; color:var(--tint);
@@ -482,7 +508,7 @@ dialog .number { width:100% }
 .artist-actions button:active { transform:translateY(2px); box-shadow:inset 0 2px 5px #0007 }
 .releases { padding:clamp(10px,1.7cqh,32px) var(--inset) clamp(18px,3.6cqh,52px) }
 .release-heading { display:flex; align-items:center; margin-bottom:clamp(12px,2cqh,26px); gap:20px }
-.release-heading h2 { font-size:clamp(18px,1.55cqw,28px); letter-spacing:-.04em; font-weight:680 }
+.release-heading h2 { font:700 clamp(22px,1.95cqw,34px)/1 var(--font-display); letter-spacing:.012em; text-transform:uppercase }
 .release-heading button { font-size:14px; font-weight:540; padding:5px 0 }
 .release-heading .place { font:12px var(--font-mono); color:var(--muted); border-right:1px solid var(--wire); padding-right:20px }
 .releases button:hover span,.release-heading button:hover { text-decoration:underline; text-underline-offset:3px }
@@ -514,7 +540,7 @@ dialog .artist-credit { font-size:11px; margin-top:16px }
    the actual sessions that produced it. */
 .history-layout { height:100%; display:grid; grid-template-rows:auto auto minmax(180px,1fr); padding:clamp(22px,4.6cqh,60px) var(--inset); gap:clamp(18px,3.4cqh,44px) }
 .timeline-head { display:flex; align-items:flex-end; justify-content:space-between }
-.timeline-head h1 { font-size:calc(min(5.3cqw,7.7cqh)*var(--type)); margin-top:9px }
+.timeline-head h1 { font-size:calc(min(6.4cqw,9.2cqh)*var(--type)); margin-top:9px }
 .totals { display:flex; align-items:center; gap:2.2cqw }
 .totals > div { color:var(--muted); font:12px/1.65 var(--font-mono); padding-left:2.2cqw; margin-top:11px; border-left:1px solid var(--wire) }
 .week-meta .icon-button { width:37px; height:37px; border-radius:50%; border:1px solid #ffffff36 }
