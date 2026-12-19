@@ -45,10 +45,25 @@ This plan joins the two: screen by screen, the real app takes the playground's l
 
 ## To decide before step 1
 
-1. **The typefaces.** The design rules say Agency FB for display, IBM Plex Sans for text, IBM Plex Mono for data. The playground uses Manrope for text and headings, and Plex Mono and DM Mono for data. Which set does the app take? This changes `design/tokens.json` and `design/README.md` either way.
+1. **The typefaces.** Answered in part, Dec 19. Joey to Astra: "Keep the large text, bring back Agency FB in areas where it was originally. The current font's are not working for me." So Agency FB is the display face again (headings, big numbers, labels, as in Atlas), and the large sizes stay. Still to hear: the text and data faces. My reading, not his words: IBM Plex Sans and IBM Plex Mono, as the design rules say. Settle it on Astra's next update.
 2. **Square or soft.** The design rules say square corners, with the floating player as the one rounded thing. The playground has round buttons and dials. Is that the new rule?
 3. **The order below**, and whether it replaces "Features first".
 4. **Which screens are locked today.** As of Dec 18 Joey is not happy with the design yet. Step 1 waits for the shell and at least one screen.
+
+## Joey's notes to Astra, Dec 19
+
+Sent by Joey with the Orbits brief (`design/briefs/orbits/README.md`). His words:
+
+- "Keep the large text, bring back Agency FB in areas where it was originally. The current font's are not working for me."
+- "on highlighting specific songs in "albums", show a "Next" and "add to queue" option."
+- "Add a "songs" tab which shows all songs."
+- "Then, wrap this up into a nice handoff with exact aesthetic and ui desgins for easy replication across other agents."
+
+What that means for the app, checked in the code Dec 19:
+
+- **Next and Add to queue on one song.** To build, pages only. An album has both today (`app/ui/library.js`), a single song row only plays. The Rust side is ready: `queue_add` takes a list of songs and a `next` flag.
+- **A Songs tab.** The app has a Songs list already (`go-songs`). The design gets a place for it.
+- **The handoff.** When Astra sends it, it becomes the source for each step's "Locked" stage below, and this plan points at it.
 
 ## The steps, in order
 
