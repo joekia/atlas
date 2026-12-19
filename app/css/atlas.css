@@ -750,6 +750,15 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .ibx__table tr[data-miss] td { background: color-mix(in srgb, var(--warn) 7%, transparent); }
 .ibx__table tr[data-extra] td { background: color-mix(in srgb, var(--muted) 6%, transparent); }
 .ibx__warn { color: var(--warn); font-weight: 600; }
+.ibx__table .ibx__x { width: 1%; padding: 6px 10px 6px 4px; vertical-align: middle; text-align: right; }
+/* on a phone the table scrolls sideways: the bin stays at the right edge, the rest slides under it */
+.ibx__table td.ibx__x, .ibx__table th.ibx__x { position: sticky; right: 0; background: var(--card); box-shadow: inset 0 -1px var(--line); }
+.ibx__table tr:last-child td.ibx__x { box-shadow: none; }
+.ibx__table tr[data-miss] td.ibx__x { background: color-mix(in srgb, var(--warn) 7%, var(--card)); }
+.ibx__table tr[data-extra] td.ibx__x, .ibx__table tr[data-gone] td.ibx__x { background: color-mix(in srgb, var(--muted) 6%, var(--card)); }
+.ibx__table .btn.ibx__fx { padding: 0; width: 44px; min-height: 44px; justify-content: center; }
+.ibx__table .ibx__fx svg { width: 18px; height: 18px; }
+.ibx__table tr[data-gone] td { background: color-mix(in srgb, var(--muted) 6%, transparent); }
 .ibx__search { display: grid; gap: 8px; margin-top: 18px; }
 .ibx__searchrow { display: flex; gap: 8px; }
 .ibx__searchrow input, .ibx__field input { flex: 1; min-width: 0; min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line2); background: var(--card); color: var(--ink); font: 400 1rem var(--body); }

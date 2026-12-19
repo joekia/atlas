@@ -1,7 +1,8 @@
 'use strict';
 /* The Inbox (/music/review), handled in Atlas instead of beets-flask. Library Doctor does the work in its
    container with the same beets, config and library (atlas_beets.py): it looks every folder up in the background,
-   and imports, trashes, restores and undoes on request. Trash keeps everything 14 days.
+   and imports, trashes, restores and undoes on request. Single files can go to the trash too (a second copy of a song,
+   a stray track): the bin icon on a file's row, with an Undo. Trash keeps everything 14 days.
    Routes: #inbox, #inbox-<key> (one folder), #inbox-trash, #inbox-history.
    In the claude.ai prototype it runs on a made-up inbox built from the sample library and changes nothing real. */
 (function () {
@@ -133,21 +134,28 @@
       ${srcLink(inf)}</label>`;
   }
 
+  // One file out of the folder (Dec 18: a second copy of a song in another format, a stray track). Doctor moves it to
+  // the trash and beets looks the folder up again; until then its row says so.
+  const fileName = (f) => (f.gone ? `<s class="muted">${esc(f.file)}</s> <span class="pill">In the trash</span>` : esc(f.file));
+  const fileBin = (f) => (f && f.rel && !f.gone
+    ? `<button class="btn btn--bad btn--sm ibx__fx" type="button" data-act="trash-file" data-rel="${esc(f.rel)}" aria-label="Trash ${esc(f.file)}" title="Trash this file">${ICON.trash}</button>` : '');
+  const binHead = '<th class="ibx__x"><span class="sr-only">Trash a file</span></th>';
+
   function trackTable(c) {
     const rows = c.rows.map((r) => {
       const f = r.file, t = r.track;
-      const diff = f ? Math.abs(r.lengthDiff || 0) : 0;
-      return `<tr ${!f ? 'data-miss' : ''}><td class="num">${t.medium > 1 || c.info.mediums > 1 ? t.medium + '-' : ''}${t.medium_index || t.index || ''}</td><td>${esc(t.title || '')}</td><td class="num">${A.dur(t.length)}</td>
-        <td>${f ? `${r.titleSame ? '' : '<span class="ibx__warn" title="The file’s title is different">≠</span> '}${esc(f.file)}` : '<span class="pill pill--warn">Missing</span>'}</td>
-        <td class="num">${f ? A.dur(f.length) : ''}${f && diff > 5 ? ` <span class="ibx__warn" title="Length differs by ${diff.toFixed(0)} s">±${diff.toFixed(0)}s</span>` : ''}</td></tr>`;
+      const diff = f && !f.gone ? Math.abs(r.lengthDiff || 0) : 0;
+      return `<tr ${!f ? 'data-miss' : f.gone ? 'data-gone' : ''}><td class="num">${t.medium > 1 || c.info.mediums > 1 ? t.medium + '-' : ''}${t.medium_index || t.index || ''}</td><td>${esc(t.title || '')}</td><td class="num">${A.dur(t.length)}</td>
+        <td>${f ? `${r.titleSame || f.gone ? '' : '<span class="ibx__warn" title="The file’s title is different">≠</span> '}${fileName(f)}` : '<span class="pill pill--warn">Missing</span>'}</td>
+        <td class="num">${f && !f.gone ? A.dur(f.length) : ''}${diff > 5 ? ` <span class="ibx__warn" title="Length differs by ${diff.toFixed(0)} s">±${diff.toFixed(0)}s</span>` : ''}</td><td class="ibx__x">${fileBin(f)}</td></tr>`;
     }).join('');
-    const extra = (c.extra || []).map((f) => `<tr data-extra><td class="num">·</td><td><span class="pill">Not on this release</span></td><td></td><td>${esc(f.file)}</td><td class="num">${A.dur(f.length)}</td></tr>`).join('');
-    return `<div class="ibx__tablewrap"><table class="ibx__table"><thead><tr><th class="num">#</th><th>MusicBrainz track</th><th class="num">Length</th><th>Your file</th><th class="num">Length</th></tr></thead><tbody>${rows}${extra}</tbody></table></div>`;
+    const extra = (c.extra || []).map((f) => `<tr data-extra ${f.gone ? 'data-gone' : ''}><td class="num">·</td><td><span class="pill">Not on this release</span></td><td></td><td>${fileName(f)}</td><td class="num">${f.gone ? '' : A.dur(f.length)}</td><td class="ibx__x">${fileBin(f)}</td></tr>`).join('');
+    return `<div class="ibx__tablewrap"><table class="ibx__table"><thead><tr><th class="num">#</th><th>MusicBrainz track</th><th class="num">Length</th><th>Your file</th><th class="num">Length</th>${binHead}</tr></thead><tbody>${rows}${extra}</tbody></table></div>`;
   }
 
   function asisTable(a) {
-    return `<div class="ibx__tablewrap"><table class="ibx__table"><thead><tr><th class="num">#</th><th>Title (from the file)</th><th>Artist</th><th>File</th><th class="num">Length</th></tr></thead><tbody>${
-      a.files.map((f) => `<tr><td class="num">${f.track || ''}</td><td>${esc(f.title || '')}</td><td>${esc(f.artist || '')}</td><td>${esc(f.file)}</td><td class="num">${A.dur(f.length)}</td></tr>`).join('')}</tbody></table></div>`;
+    return `<div class="ibx__tablewrap"><table class="ibx__table"><thead><tr><th class="num">#</th><th>Title (from the file)</th><th>Artist</th><th>File</th><th class="num">Length</th>${binHead}</tr></thead><tbody>${
+      a.files.map((f) => `<tr ${f.gone ? 'data-gone' : ''}><td class="num">${f.track || ''}</td><td>${esc(f.title || '')}</td><td>${esc(f.artist || '')}</td><td>${fileName(f)}</td><td class="num">${f.gone ? '' : A.dur(f.length)}</td><td class="ibx__x">${fileBin(f)}</td></tr>`).join('')}</tbody></table></div>`;
   }
 
   // A folder with fewer songs than the copy you have is a part of that album: merge it by default, don't replace.
@@ -194,6 +202,7 @@
       <div class="ibx__hero">${coverOf({ rg: inf?.releasegroup_id }, I.name)}
         <div><p class="ibx__folder">Folder: ${esc(I.name)}${I.searched?.id || I.searched?.artist ? ' · searched by hand' : ''}</p><h2 class="ibx__h">${heroTitle}</h2>
           <div class="meta">${inf?.year ? `<span>${inf.year}</span>` : ''}<span>${a.files.length} files</span><span>${human(I.size)}</span>${q ? `<span>${esc(qual(q))}</span>` : ''}${I.lookedUp ? `<span>looked up ${ago(I.lookedUp)}</span>` : ''}</div>
+          ${I.stale && !(I.job && I.job.state !== 'done' && I.job.state !== 'failed') ? '<p class="ibx__job"><span class="pill pill--accent"><span class="ibx__spin" aria-hidden="true"></span>The folder changed: beets is looking it up again</span></p>' : ''}
           ${jobLine(I.job)}</div></div>
       ${albums.length > 1 ? `<div class="seg" role="group" aria-label="Albums in this folder" style="margin-top:24px">${albums.map((x, i) => `<button type="button" data-album-n="${i}" aria-pressed="${i === n}">${esc(x.tags?.album || 'Album ' + (i + 1))}${x.dir && x.dir !== '.' ? ' · ' + esc(x.dir) : ''}</button>`).join('')}</div>` : ''}
       <section class="ibx__sec"><h3>Pick the match</h3><p class="small muted">${a.candidates.length ? `beets found ${a.candidates.length} release${a.candidates.length > 1 ? 's' : ''}. The percentage is how closely the files fit.` : 'beets found no release for these files.'}</p>
@@ -215,14 +224,14 @@
 
   function actsBlock(key, I, a) {
     const busy = I.job && (I.job.state === 'queued' || I.job.state === 'running') || I.looking;
-    return `<div class="ibx__acts">${a ? `<button class="btn btn--lg" type="button" data-act="import" data-key="${key}" ${busy ? 'disabled' : ''}>${ICON.in} Import</button>` : ''}
+    return `<div class="ibx__acts">${a ? `<button class="btn btn--lg" type="button" data-act="import" data-key="${key}" ${busy || I.stale ? 'disabled' : ''}>${ICON.in} Import</button>` : ''}
       <button class="btn btn--bad" type="button" data-act="trash" data-key="${key}" ${busy ? 'disabled' : ''}>${ICON.trash} Trash this folder</button>
       <span class="small muted">Trash keeps it ${st.list?.trashDays || 14} days.</span></div>`;
   }
   const filesBlock = (I) => (I.all && I.all.length ? `<details class="ibx__files"><summary>All ${I.all.length} files in the folder</summary><ul>${I.all.map((f) => `<li${f.audio ? '' : ' class="muted"'}>${esc(f.rel)} <small>${human(f.size)}</small></li>`).join('')}</ul></details>` : '');
 
   /* ---------------------------------------------------------------- trash and history */
-  const ORIGIN = { inbox: 'Trashed from the Inbox', leftovers: 'Left over after an import', replace: 'Replaced by an import', library: 'Removed from the library' };
+  const ORIGIN = { inbox: 'Trashed from the Inbox', file: 'Taken out of an Inbox folder', leftovers: 'Left over after an import', replace: 'Replaced by an import', library: 'Removed from the library' };
   function binHTML() {
     const B = st.bin;
     if (!B) return `<div class="empty"><b>Opening the trash…</b></div>`;
@@ -327,6 +336,16 @@
           A.toast(`Trashing ${it?.name || 'it'}. It stays in the trash ${st.list?.trashDays || 14} days.`);
           return;
         }
+        if (a === 'trash-file') {
+          const rel = b.dataset.rel, name = rel.split('/').pop();
+          b.disabled = true;
+          act('inbox_trash_file', { key, rel }).then((res) => {
+            const u = res && res.undo;
+            A.toast(`${name} is in the trash. beets looks the folder up again.`, u ? { label: 'Undo', run: () => after(act(u.op, { id: u.id }), 'Putting it back…') } : null);
+            return refresh(true);
+          }).catch((e) => { b.disabled = false; A.fail(e); });
+          return;
+        }
         if (a === 'trash-sel') { const keys = [...st.sel]; st.sel.clear(); after(act('inbox_trash', { keys }), `Moving ${keys.length} to the trash…`); return; }
         if (a === 'import') {
           const I = st.item[key]; if (!I?.lookup) return;
@@ -361,7 +380,7 @@
     const mk = (i, name, kind) => {
       const al = pickA(i), tr = tracksOf(al);
       const len = (t, j) => t.len || 180 + ((A.hash(t.title) % 120) | 0) + j;
-      const files = tr.map((t, j) => ({ file: `${String(j + 1).padStart(2, '0')} ${t.title}.flac`, title: t.title, artist: al.artist, track: j + 1, length: len(t, j), format: 'FLAC', bitdepth: i % 2 ? 24 : 16, samplerate: i % 2 ? 96000 : 44100 }));
+      const files = tr.map((t, j) => ({ file: `${String(j + 1).padStart(2, '0')} ${t.title}.flac`, rel: `${String(j + 1).padStart(2, '0')} ${t.title}.flac`, title: t.title, artist: al.artist, track: j + 1, length: len(t, j), format: 'FLAC', bitdepth: i % 2 ? 24 : 16, samplerate: i % 2 ? 96000 : 44100 }));
       const drop = kind === 'look' ? 1 : 0;
       const myFiles = files.slice(0, files.length - drop);
       const cand = (pct, id, extraTitle) => ({ pct, penalties: pct < 90 ? ['album'] : [], info: { id, album: al.title + (extraTitle || ''), artist: al.artist, year: al.year, label: 'Sample Records', country: 'US', media: 'Digital Media', mediums: 1, tracks: files.length, files: myFiles.length, releasegroup_id: '' },
@@ -408,6 +427,7 @@
         if (op === 'bin_delete') { const i = bin.findIndex((b) => b.id === f.id); bin.splice(i, 1); return Promise.resolve({ ok: true, msg: 'Deleted for good.' }); }
         if (op === 'inbox_undo') { const r = hist.find((h) => h.id === f.id); if (r) { r.undone = Date.now() / 1000; r.undoable = false; items.push(r.item); } return Promise.resolve({ ok: true, msg: 'Back in the Inbox.' }); }
         if (op === 'inbox_lookup') return Promise.resolve({ ok: true, msg: 'On the NAS this asks MusicBrainz again.' });
+        if (op === 'inbox_trash_file') { const it = items.find((x) => x.key === f.key); for (const x of it ? it.lookup.albums[0].files : []) if (x.rel === f.rel) x.gone = true; return Promise.resolve({ ok: true, msg: 'On the NAS this moves the file to the trash.', undo: null }); }
         return Promise.resolve({ ok: true, msg: '' });
       },
     };

@@ -3,10 +3,12 @@
 The Inbox is the beets Review inbox, handled from Atlas instead of beets-flask. Every folder in it is looked up with
 beets in the background (atlas_beets.py, one process per lookup, same beets, config, plugins and library as beets-flask),
 and Atlas can import it with any candidate, a MusicBrainz or Spotify link or as it is, choose what happens when you already have
-the album, set a few album fields, trash it, or undo an import.
+the album, set a few album fields, trash it, trash single files out of it (a second copy, a stray track), or undo an
+import.
 
 The trash keeps everything for DOCTOR_TRASH_DAYS (14) days, then a sweep deletes it:
-  - folders trashed from the Inbox, and the leftovers of an import, go to <music>/.inbox-trash
+  - folders trashed from the Inbox, single files taken out of a folder, and the leftovers of an import, go to
+    <music>/.inbox-trash
   - files Doctor takes out of the library (including the old copy when an import replaces it) go to
     <library>/.doctor-trash as before
 Every batch carries a .batch.json (when, what, from where) and can be restored until it expires. Batches from before
@@ -34,7 +36,7 @@ import threading
 import time
 import traceback
 
-INBOX_VERSION = "2.11.0"
+INBOX_VERSION = "2.12.0"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -276,10 +278,28 @@ def api_item(key):
                 files.append({"rel": os.path.relpath(full, e["path"]), "size": D().fsize(full), "audio": is_audio(f)})
     except OSError:
         pass
+    mark_files(rec.get("result"), e["path"])
     return {"key": key, "name": e["name"], "path": e["path"], "files": e["files"], "size": e["size"], "changed": e["changed"],
             "lookup": rec.get("result"), "error": rec.get("error"), "lookedUp": rec.get("at"), "stale": rec.get("stale"),
             "searched": rec.get("searched"), "job": job_for(key), "looking": _st["lookup"] == key, "all": files,
             "readyPct": READY_PCT}
+
+
+def mark_files(result, root):
+    """Each file in a lookup gets its place in the folder ("rel", what the page sends back to trash it) and "gone" once
+    it isn't there any more: trashed a moment ago, before beets has looked the folder up again."""
+    def one(f):
+        if isinstance(f, dict) and f.get("path"):
+            f["rel"] = os.path.relpath(f["path"], root)
+            f["gone"] = not os.path.exists(f["path"])
+    for a in (result or {}).get("albums") or []:
+        for f in a.get("files") or []:
+            one(f)
+        for c in a.get("candidates") or []:
+            for r in c.get("rows") or []:
+                one(r.get("file"))
+            for f in c.get("extra") or []:
+                one(f)
 
 
 def summary():
@@ -616,7 +636,107 @@ def trash_folder(e, label=None, origin="inbox", **extra):
     return batch
 
 
+def file_in(e, rel):
+    """The file `rel` names inside an Inbox folder, or None. Only a plain file under the folder: no way out of it, no
+    folder, no link, nothing hidden that the page doesn't list."""
+    parts = (rel or "").split("/")
+    if not rel or len(rel) > 1000 or "\0" in rel or any(p in ("", ".", "..") for p in parts) \
+            or any(p.startswith(".") for p in parts[:-1]):
+        return None
+    root = e["path"]
+    if not os.path.isdir(root):
+        return None
+    full = os.path.join(root, *parts)
+    if os.path.islink(full) or not os.path.isfile(full):
+        return None
+    real = os.path.realpath(root)
+    if os.path.commonpath([os.path.realpath(full), real]) != real:
+        return None
+    return full
+
+
+def trash_file(e, rel):
+    """Move one file out of an Inbox folder into a trash batch of its own (Joey, Dec 18: "an option to delete a specific
+    file from the import", a second copy of a song in another format). The batch keeps it under the folder's name and
+    its place in it, so Restore puts it back where it was. Then beets looks the folder up again, with the same search
+    if one was typed. Returns the batch, or None if there's no such file."""
+    full = file_in(e, rel)
+    if not full:
+        return None
+    rel = os.path.relpath(full, e["path"])
+    os.makedirs(INBOX_TRASH, exist_ok=True)
+    name = os.path.basename(full)
+    safe = re.sub(r"[^\w\- ]+", "_", name)[:60].strip() or "file"
+    batch = free_name(os.path.join(INBOX_TRASH, time.strftime("%Y-%m-%d_%H%M%S") + " " + safe))
+    stamp(batch, name, "file", **{"from": full, "folder": e["name"], "rel": rel})
+    dest = os.path.join(batch, e["name"], rel)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    try:
+        D().intake.move_any(full, dest)
+    except BaseException:
+        shutil.rmtree(batch, ignore_errors=True)
+        raise
+    rec = read_json(lookup_file(e["key"]), None) or {}
+    with _st["lock"]:
+        if rec.get("searched") and e["key"] not in _st["search"]:
+            _st["search"][e["key"]] = rec["searched"]
+        _st["fails"].pop(e["key"], None)
+        if e["key"] not in _st["prio"]:
+            _st["prio"].append(e["key"])
+    _st["list"] = (0, None)
+    _st["kick"].set()
+    return batch
+
+
+def trash_file_action(f):
+    """(message, trash batch id or None) for POST inbox_trash_file {key, rel}."""
+    e = entry(f.get("key", ""))
+    if not e:
+        return "That folder isn't in the Inbox any more.", None
+    j = job_for(e["key"])
+    if j and j.get("state") in ("queued", "running"):
+        return "That folder is already being worked on. Try again when it's done.", None
+    batch = trash_file(e, f.get("rel", ""))
+    if not batch:
+        return "That file isn't in this folder any more.", None
+    print(time.strftime("%F %T"), "inbox: trashed", os.path.join(e["name"], f.get("rel", "")), flush=True)
+    return f"Moved {os.path.basename(f.get('rel', ''))} to the trash (kept {TRASH_DAYS:g} days). beets looks the folder up again.", \
+        batch_id(batch)
+
+
+def restore_file_batch(path, m):
+    """A file taken out of an Inbox folder goes back to its place in that folder. If the folder has gone (imported or
+    trashed since), it comes back as a folder of its own with the old name; a name that's taken gets a number."""
+    moved = []
+    for f in batch_files(path):
+        rel = os.path.relpath(f, path)
+        dest = os.path.join(REVIEW, rel)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        stem, ext = os.path.splitext(dest)
+        n = 2
+        while os.path.exists(dest):          # a new copy came in since: "01 Song (2).mp3", not "01 Song.mp3 (2)"
+            dest, n = f"{stem} ({n}){ext}", n + 1
+        D().intake.move_any(f, dest)
+        moved.append(os.path.relpath(dest, REVIEW))
+    shutil.rmtree(path, ignore_errors=True)
+    _st["list"] = (0, None)
+    folder = m.get("folder") or ""
+    e = next((x for x in entries() if x["name"] == folder), None) if folder else None
+    if e:
+        with _st["lock"]:
+            rec = read_json(lookup_file(e["key"]), None) or {}
+            if rec.get("searched") and e["key"] not in _st["search"]:
+                _st["search"][e["key"]] = rec["searched"]
+            if e["key"] not in _st["prio"]:
+                _st["prio"].append(e["key"])
+        _st.setdefault("back", []).append(folder)
+    _st["kick"].set()
+    return "Back in the Inbox: " + ", ".join(moved) if moved else "That batch was empty."
+
+
 def restore_inbox_batch(path, m):
+    if m.get("origin") == "file":
+        return restore_file_batch(path, m)
     moved = []
     for child in sorted(os.listdir(path)):
         if child == META:
@@ -1092,6 +1212,8 @@ def action(f):
         if not started:
             return "Nothing was ready to import on its own (it needs a 90%+ match, no missing tracks and no copy already in the library)."
         return f"Importing {len(started)}…" + (f" Left {len(skipped)} for you to look at." if skipped else "")
+    if op == "inbox_trash_file":
+        return trash_file_action(f)[0]
     if op == "inbox_trash":
         keys = [k for k in multi.get("keys", []) if k] or [f.get("key", "")]
         n = 0

@@ -114,6 +114,11 @@ the normal way from then on.
   the folder is imported as the release of the album you have (`--same-titles` makes the helper refuse a file whose
   title isn't that track's), then `merge_songs` moves the songs the album lacks into it and trashes the rest. A
   merge has no Undo in the history. Tested with real beets in `tests/beets/inbox_merge.sh`.
+- One file out of an Inbox folder (filetrash1, Joey, Dec 18: "an option to delete a specific file from the import"):
+  the bin on a file's row in Track by track sends `inbox_trash_file {key, rel}`. Doctor moves just that file to a trash
+  batch of its own (origin `file`, kept under the folder's name, so Restore and the toast's Undo put it back in place),
+  then beets looks the folder up again first, with the same typed search. Until it has, the row says "In the trash" and
+  Import waits. `file_in` refuses anything that isn't a plain file inside the folder. `tests/beets/inbox_file.sh`.
 - Apple Music's web token is found by scraping music.apple.com. Its form changes: in late Nov 2026 the JWT header
   started `eyJ0` instead of `eyJh`. If animated covers stop, run the script by hand and read its first line.
 - Every song gets its musical key (songkey1, Joey's "What would be best for longevity and redundancy, do", Dec 16).

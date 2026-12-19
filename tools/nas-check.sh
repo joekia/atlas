@@ -89,6 +89,9 @@ else
   echo "  beets in Doctor's image: Spotify album links in the Inbox (lookup, import, merge)"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
     -v "$R/tests/beets/inbox_spotify.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
+  echo "  beets in Doctor's image: trash one file out of an Inbox folder (JSON API, refusals, Undo puts it back)"
+  sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
+    -v "$R/tests/beets/inbox_file.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
   echo "  beets in Doctor's image: the musical key into song files (one tag, never over a key that is there), and the undo"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
     -v "$R/tests/beets/songkeys.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
