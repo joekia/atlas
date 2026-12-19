@@ -35,7 +35,7 @@
 }
 .song-titles .length { text-align:right; padding-right:9px }
 .song-table .song-row .cut small { display:none }
-.song-table :is(.song-meta,.song-row .number,.song-row .length) {
+.song-table .song-row :is(.song-meta,.number,.length) {
   color:var(--muted); font:clamp(11px,1cqw,14px) var(--font-mono);
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }

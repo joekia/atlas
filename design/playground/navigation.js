@@ -76,6 +76,20 @@ function resetMap(canvas) {
   Object.assign(view,homeCamera(view.pair,view.ordered));
 }
 
+// Genres extends past the preview edges. An explicit "Find in Orbits"
+// action should never strand its target under the transport or off stage.
+function revealSong(canvas,index) {
+  const f=mapFrames.get(canvas);
+  if (!f) return;
+  const {cam,px,py,room}=f;
+  const x=px[index],y=py[index];
+  const blocked=x<20 || x>cam.w-20 || y<room.ceiling || y>room.floor ||
+    (x<room.keep[2] && y>room.keep[1]);
+  if (!blocked) return;
+  panCamera(view,cam,cam.w*.58-x,cam.h*.43-y);
+  drawScenes();
+}
+
 function selectSong(index) {
   view.tag=index;
   const t=skyModel.songs[index];

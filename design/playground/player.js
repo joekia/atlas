@@ -121,6 +121,7 @@ function demoAction(action,button) {
       const from=view.id==='A2'?view:drafts.get('A2')||preset('A2');
       goScreen('A2',{...homeCamera(from.pair,from.ordered),tag:Number(value),labels:true,
         genre:from.genre===t.genre?from.genre:-1});
+      revealSong($('.sky canvas',preview),Number(value));
       break;
     }
     case 'artist': goScreen('A4',{artist:value}); break;
