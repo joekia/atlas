@@ -1,0 +1,1034 @@
+{
+  "engine": "WebKit",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "units": "CSS px",
+  "rect": [
+    "x",
+    "y",
+    "width",
+    "height"
+  ],
+  "screens": {
+    "library": {
+      ".scene-nav": {
+        "rect": [
+          44.63,
+          0,
+          1350.75,
+          81.89
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(237, 237, 237)"
+      },
+      ".home-name": {
+        "rect": [
+          102.66,
+          23.44,
+          79.27,
+          34
+        ],
+        "family": "Agency FB",
+        "size": 33.84,
+        "weight": 700,
+        "line": "33.84px",
+        "tracking": "1.5228px",
+        "color": "rgb(237, 237, 237)"
+      },
+      ".scene-nav nav button": {
+        "rect": [
+          468.08,
+          22.44,
+          47.22,
+          36
+        ],
+        "family": "IBM Plex Sans",
+        "size": 16.56,
+        "weight": 550,
+        "line": "23.183998px",
+        "tracking": "normal",
+        "color": "rgb(255, 255, 255)"
+      },
+      ".player": {
+        "rect": [
+          44.63,
+          804.61,
+          1350.75,
+          95.39
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(237, 237, 237)"
+      },
+      ".player .cover": {
+        "rect": [
+          44.63,
+          824.91,
+          55.8,
+          55.8
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(237, 237, 237)"
+      },
+      ".transport [data-do=play]": {
+        "rect": [
+          476.58,
+          833.3,
+          39,
+          39
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(8, 9, 11)"
+      },
+      ".time-scale": {
+        "rect": [
+          626.05,
+          836.8,
+          416.67,
+          32
+        ],
+        "family": "IBM Plex Mono",
+        "size": 13,
+        "weight": 400,
+        "line": "normal",
+        "tracking": "normal",
+        "color": "rgb(166, 170, 178)"
+      },
+      ".compact-dial .dial-wheel": {
+        "rect": [
+          1285.53,
+          834.95,
+          52.19,
+          52.19
+        ],
+        "family": "IBM Plex Mono",
+        "size": 11,
+        "weight": 400,
+        "line": "13.75px",
+        "tracking": "normal",
+        "color": "rgb(237, 237, 237)"
+      }
+    },
+    "rings": {
+      ".sky canvas": {
+        "rect": [
+          0,
+          0,
+          1440,
+          900
+        ],
+        "family": "IBM Plex Mono",
+        "size": 11,
+        "weight": 400,
+        "line": "17.049999px",
+        "tracking": "normal",
+        "color": "rgb(237, 237, 237)"
+      },
+      ".song-count": {
+        "rect": [
+          65.52,
+          452.13,
+          348.13,
+          198.42
+        ],
+        "family": "Agency FB",
+        "size": 254.4,
+        "weight": 700,
+        "line": "198.431992px",
+        "tracking": "-2.544px",
+        "color": "rgba(237, 237, 237, 0.74)"
+      },
+      ".song-unit": {
+        "rect": [
+          65.52,
+          654.55,
+          348.13,
+          65.36
+        ],
+        "family": "Agency FB",
+        "size": 72.64,
+        "weight": 700,
+        "line": "65.375999px",
+        "tracking": "0.87168px",
+        "color": "rgba(237, 237, 237, 0.74)"
+      },
+      ".library-stats": {
+        "rect": [
+          65.52,
+          735.91,
+          344.28,
+          17.05
+        ],
+        "family": "IBM Plex Mono",
+        "size": 11,
+        "weight": 400,
+        "line": "17.049999px",
+        "tracking": "0.88px",
+        "color": "rgb(189, 189, 189)"
+      },
+      ".map-readout": {
+        "rect": [
+          1188.42,
+          116,
+          186.06,
+          77.19
+        ],
+        "family": "IBM Plex Mono",
+        "size": 11,
+        "weight": 400,
+        "line": "17.049999px",
+        "tracking": "0.88px",
+        "color": "rgb(153, 153, 153)"
+      },
+      ".song-tag": {
+        "rect": [
+          793,
+          244,
+          246.84,
+          71.53
+        ],
+        "family": "IBM Plex Mono",
+        "size": 11,
+        "weight": 400,
+        "line": "17.049999px",
+        "tracking": "normal",
+        "color": "rgb(160, 160, 160)"
+      },
+      ".song-tag strong": {
+        "rect": [
+          793,
+          244,
+          246.84,
+          26.59
+        ],
+        "family": "Agency FB",
+        "size": 28,
+        "weight": 700,
+        "line": "26.6px",
+        "tracking": "0.56px",
+        "color": "rgb(237, 237, 237)"
+      },
+      ".tag-artist": {
+        "rect": [
+          793,
+          275.59,
+          246.84,
+          16.89
+        ],
+        "family": "IBM Plex Sans",
+        "size": 13,
+        "weight": 400,
+        "line": "16.9px",
+        "tracking": "normal",
+        "color": "rgb(160, 160, 160)"
+      },
+      ".tag-details": {
+        "rect": [
+          793,
+          298.48,
+          246.84,
+          17.05
+        ],
+        "family": "IBM Plex Mono",
+        "size": 11,
+        "weight": 400,
+        "line": "17.049999px",
+        "tracking": "0.88px",
+        "color": "rgb(160, 160, 160)"
+      },
+      ".map-tools": {
+        "rect": [
+          65.52,
+          846.2,
+          1308.97,
+          34
+        ],
+        "family": "IBM Plex Mono",
+        "size": 11,
+        "weight": 400,
+        "line": "17.049999px",
+        "tracking": "normal",
+        "color": "rgb(237, 237, 237)"
+      },
+      ".plot-mode": {
+        "rect": [
+          951.27,
+          846.2,
+          177.22,
+          34
+        ],
+        "family": "IBM Plex Mono",
+        "size": 11,
+        "weight": 400,
+        "line": "17.049999px",
+        "tracking": "normal",
+        "color": "rgb(178, 178, 178)"
+      }
+    },
+    "genres": {
+      ".song-unit": {
+        "rect": [
+          65.52,
+          654.55,
+          546.72,
+          65.36
+        ],
+        "family": "Agency FB",
+        "size": 72.64,
+        "weight": 700,
+        "line": "65.375999px",
+        "tracking": "0.87168px",
+        "color": "rgb(237, 237, 237)"
+      },
+      ".map-key": {
+        "rect": [
+          65.52,
+          756.95,
+          546.72,
+          17.05
+        ],
+        "family": "IBM Plex Mono",
+        "size": 11,
+        "weight": 400,
+        "line": "17.049999px",
+        "tracking": "0.88px",
+        "color": "rgb(189, 189, 189)"
+      },
+      ".song-tag": {
+        "rect": [
+          430,
+          533,
+          246.84,
+          71.53
+        ],
+        "family": "IBM Plex Mono",
+        "size": 11,
+        "weight": 400,
+        "line": "17.049999px",
+        "tracking": "normal",
+        "color": "rgb(160, 160, 160)"
+      },
+      ".mix-buttons .listen": {
+        "rect": [
+          65.52,
+          846.2,
+          110.64,
+          34
+        ],
+        "family": "IBM Plex Mono",
+        "size": 12,
+        "weight": 400,
+        "line": "normal",
+        "tracking": "-0.12px",
+        "color": "rgb(8, 10, 12)"
+      },
+      ".zoom-buttons": {
+        "rect": [
+          886.25,
+          846.2,
+          488.23,
+          34
+        ],
+        "family": "IBM Plex Mono",
+        "size": 11,
+        "weight": 400,
+        "line": "17.049999px",
+        "tracking": "normal",
+        "color": "rgb(237, 237, 237)"
+      }
+    },
+    "albums": {
+      ".collection": {
+        "rect": [
+          74.88,
+          184.72,
+          523.16,
+          517.06
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".collection .discography": {
+        "rect": [
+          74.88,
+          234.31,
+          523.16,
+          467.47
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".collection .discography button": {
+        "rect": [
+          74.88,
+          234.31,
+          116.75,
+          143.34
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(255, 255, 255)"
+      },
+      ".record": {
+        "rect": [
+          691.63,
+          130.8,
+          673.48,
+          624.89
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".record h1": {
+        "rect": [
+          691.63,
+          166.19,
+          673.48,
+          72.67
+        ],
+        "family": "Agency FB",
+        "size": 76.5,
+        "weight": 700,
+        "line": "72.675003px",
+        "tracking": "0.918px",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".record .song-row": {
+        "rect": [
+          691.63,
+          298.75,
+          673.48,
+          45.59
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".record .cut": {
+        "rect": [
+          725.63,
+          312.95,
+          538.48,
+          18.19
+        ],
+        "family": "IBM Plex Sans",
+        "size": 13,
+        "weight": 520,
+        "line": "18.200001px",
+        "tracking": "-0.13px",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".record .number": {
+        "rect": [
+          691.63,
+          315.05,
+          24,
+          14
+        ],
+        "family": "IBM Plex Mono",
+        "size": 11,
+        "weight": 400,
+        "line": "normal",
+        "tracking": "normal",
+        "color": "rgb(189, 193, 200)"
+      },
+      ".record .song-row:nth-child(3) [data-do=song-next]": {
+        "rect": [
+          1087.08,
+          399.23,
+          64.81,
+          28
+        ],
+        "family": "IBM Plex Sans",
+        "size": 12,
+        "weight": 500,
+        "line": "normal",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".record .song-row:nth-child(3) [data-do=song-last]": {
+        "rect": [
+          1155.89,
+          399.23,
+          111.22,
+          28
+        ],
+        "family": "IBM Plex Sans",
+        "size": 12,
+        "weight": 500,
+        "line": "normal",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      }
+    },
+    "songs": {
+      ".songs-heading h1": {
+        "rect": [
+          74.88,
+          115.19,
+          207.3,
+          86.39
+        ],
+        "family": "Agency FB",
+        "size": 86.4,
+        "weight": 700,
+        "line": "86.400002px",
+        "tracking": "1.0368px",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".songs-heading .search-input": {
+        "rect": [
+          794.72,
+          139.88,
+          316.8,
+          37
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".song-titles": {
+        "rect": [
+          74.88,
+          234.88,
+          1290.25,
+          35
+        ],
+        "family": "IBM Plex Mono",
+        "size": 11,
+        "weight": 400,
+        "line": "normal",
+        "tracking": "0.88px",
+        "color": "rgb(165, 169, 177)"
+      },
+      ".song-table .song-row": {
+        "rect": [
+          74.88,
+          269.88,
+          1290.25,
+          51.39
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".song-table .cut": {
+        "rect": [
+          128.88,
+          284.28,
+          378.91,
+          23.58
+        ],
+        "family": "IBM Plex Sans",
+        "size": 16.85,
+        "weight": 520,
+        "line": "23.5872px",
+        "tracking": "-0.16848px",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".song-table .song-row .song-performer": {
+        "rect": [
+          517.78,
+          285.5,
+          280.67,
+          21.14
+        ],
+        "family": "IBM Plex Sans",
+        "size": 15.12,
+        "weight": 400,
+        "line": "21.168001px",
+        "tracking": "-0.1512px",
+        "color": "rgb(187, 191, 198)"
+      },
+      ".song-table .song-row .song-meta": {
+        "rect": [
+          1099.11,
+          287.06,
+          57,
+          18
+        ],
+        "family": "IBM Plex Mono",
+        "size": 14,
+        "weight": 400,
+        "line": "normal",
+        "tracking": "normal",
+        "color": "rgb(165, 169, 177)"
+      },
+      ".song-pagination": {
+        "rect": [
+          74.88,
+          750.61,
+          1290.25,
+          54
+        ],
+        "family": "IBM Plex Mono",
+        "size": 12,
+        "weight": 400,
+        "line": "normal",
+        "tracking": "normal",
+        "color": "rgb(165, 169, 177)"
+      }
+    },
+    "artists": {
+      ".artist-banner": {
+        "rect": [
+          0,
+          81.89,
+          1440,
+          454.47
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".artist-banner h1": {
+        "rect": [
+          74.88,
+          234.02,
+          136.97,
+          171.42
+        ],
+        "family": "IBM Plex Sans",
+        "size": 65.7,
+        "weight": 800,
+        "line": "57.159px",
+        "tracking": "1.314px",
+        "color": "rgb(255, 146, 59)"
+      },
+      ".artist-actions": {
+        "rect": [
+          74.88,
+          435.13,
+          198.75,
+          68.84
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".releases": {
+        "rect": [
+          0,
+          536.36,
+          1440,
+          268.25
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".release-heading h2": {
+        "rect": [
+          74.88,
+          552.41,
+          157.47,
+          28.08
+        ],
+        "family": "Agency FB",
+        "size": 28.08,
+        "weight": 700,
+        "line": "28.08px",
+        "tracking": "0.33696px",
+        "color": "rgb(240, 241, 243)"
+      }
+    },
+    "playlist": {
+      ".list-heading .sleeve": {
+        "rect": [
+          74.88,
+          158.11,
+          270,
+          270
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".list-heading h1": {
+        "rect": [
+          388.06,
+          237.44,
+          307.52,
+          79.05
+        ],
+        "family": "Agency FB",
+        "size": 83.23,
+        "weight": 700,
+        "line": "79.070404px",
+        "tracking": "0.998784px",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".row-head": {
+        "rect": [
+          74.88,
+          477.61,
+          1290.25,
+          37
+        ],
+        "family": "IBM Plex Mono",
+        "size": 10,
+        "weight": 400,
+        "line": "normal",
+        "tracking": "0.7px",
+        "color": "rgb(165, 169, 177)"
+      },
+      ".list-layout .song-row": {
+        "rect": [
+          74.88,
+          514.61,
+          1290.25,
+          70.92
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      }
+    },
+    "history": {
+      ".totals h1": {
+        "rect": [
+          74.88,
+          148.78,
+          335.22,
+          78.66
+        ],
+        "family": "Agency FB",
+        "size": 82.8,
+        "weight": 700,
+        "line": "78.660004px",
+        "tracking": "0.9936px",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".timeline": {
+        "rect": [
+          74.88,
+          258.03,
+          1290.25,
+          157.5
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".session-list": {
+        "rect": [
+          74.88,
+          446.13,
+          457.73,
+          317.09
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".session .song-row": {
+        "rect": [
+          619,
+          488.13,
+          746.13,
+          54
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      }
+    },
+    "credits": {
+      ".credits-poster": {
+        "rect": [
+          108.47,
+          165.5,
+          522,
+          555.5
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".people-layout h1": {
+        "rect": [
+          757.67,
+          274.56,
+          607.44,
+          73.86
+        ],
+        "family": "Agency FB",
+        "size": 77.76,
+        "weight": 700,
+        "line": "73.872002px",
+        "tracking": "0.93312px",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".cast button": {
+        "rect": [
+          757.67,
+          376.42,
+          607.44,
+          54
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      }
+    },
+    "menu": {
+      ".menu-layout .search-input": {
+        "rect": [
+          122.39,
+          143.08,
+          1195.22,
+          75
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".menu-grid": {
+        "rect": [
+          122.39,
+          273.88,
+          1195.22,
+          435.66
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".menu-grid button": {
+        "rect": [
+          122.39,
+          306.38,
+          350.41,
+          57.59
+        ],
+        "family": "IBM Plex Sans",
+        "size": 18.72,
+        "weight": 520,
+        "line": "26.207998px",
+        "tracking": "-0.3744px",
+        "color": "rgb(240, 241, 243)"
+      }
+    },
+    "now-playing": {
+      ".readout .sleeve": {
+        "rect": [
+          131.59,
+          152.25,
+          477,
+          477
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".song-heading h1": {
+        "rect": [
+          131.59,
+          653.09,
+          359.75,
+          48.36
+        ],
+        "family": "Agency FB",
+        "size": 43.2,
+        "weight": 700,
+        "line": "48.383999px",
+        "tracking": "0.5184px",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".verse-heading": {
+        "rect": [
+          718.58,
+          155.25,
+          613.42,
+          32
+        ],
+        "family": "IBM Plex Mono",
+        "size": 12,
+        "weight": 400,
+        "line": "normal",
+        "tracking": "normal",
+        "color": "rgb(189, 193, 200)"
+      },
+      ".verse-scroll": {
+        "rect": [
+          718.58,
+          199.84,
+          613.42,
+          473.81
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".signal-path": {
+        "rect": [
+          718.58,
+          686.25,
+          613.42,
+          45
+        ],
+        "family": "IBM Plex Mono",
+        "size": 12,
+        "weight": 400,
+        "line": "normal",
+        "tracking": "0.54px",
+        "color": "rgb(203, 204, 207)"
+      }
+    },
+    "audio": {
+      ".sound-dialog": {
+        "rect": [
+          260,
+          122.45,
+          920,
+          655.08
+        ],
+        "family": "IBM Plex Sans",
+        "size": 14,
+        "weight": 400,
+        "line": "19.6px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".rack": {
+        "rect": [
+          294.83,
+          211.47,
+          850.34,
+          492.64
+        ],
+        "family": "IBM Plex Mono",
+        "size": 12,
+        "weight": 400,
+        "line": "16.799999px",
+        "tracking": "0.84px",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".master-control .dial-wheel": {
+        "rect": [
+          308.34,
+          385.86,
+          174,
+          174
+        ],
+        "family": "IBM Plex Mono",
+        "size": 12,
+        "weight": 400,
+        "line": "15px",
+        "tracking": "0.48px",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".trace": {
+        "rect": [
+          601.44,
+          334.86,
+          529.73,
+          117
+        ],
+        "family": "IBM Plex Mono",
+        "size": 12,
+        "weight": 400,
+        "line": "16.799999px",
+        "tracking": "0.84px",
+        "color": "rgb(240, 241, 243)"
+      },
+      ".eq-dials .dial-wheel": {
+        "rect": [
+          555.44,
+          500.86,
+          92,
+          92
+        ],
+        "family": "IBM Plex Mono",
+        "size": 12,
+        "weight": 400,
+        "line": "15px",
+        "tracking": "normal",
+        "color": "rgb(240, 241, 243)"
+      }
+    }
+  }
+}
