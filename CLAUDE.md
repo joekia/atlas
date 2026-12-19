@@ -119,6 +119,13 @@ the normal way from then on.
   batch of its own (origin `file`, kept under the folder's name, so Restore and the toast's Undo put it back in place),
   then beets looks the folder up again first, with the same typed search. Until it has, the row says "In the trash" and
   Import waits. `file_in` refuses anything that isn't a plain file inside the folder. `tests/beets/inbox_file.sh`.
+- A file on the wrong track isn't "ready" (wrongtrack1, Joey's "Yes, fix it", Dec 19). beets put a second copy of a
+  song (01 - Dying In Reverse.mp3 beside the FLAC) on the missing track 8 "Cherry Cola", so nothing looked missing.
+  At 90%+ that folder would read as ready, and "Import all ready" would bring the copy in as "Cherry Cola".
+  `misplaced(c)` in doctor_inbox.py marks a row when the file's title (or its name without the number) is another
+  track's and not the one it sits on (`looksLike`, `copy` when that track has its own file), and `state_of` doesn't
+  call it ready. It only goes by titles that name a track on the release: a title in another language or a typo is
+  still beets' call. `tests/beets/inbox_odd.sh` (real beets makes the same mapping).
 - Apple Music's web token is found by scraping music.apple.com. Its form changes: in late Nov 2026 the JWT header
   started `eyJ0` instead of `eyJh`. If animated covers stop, run the script by hand and read its first line.
 - Every song gets its musical key (songkey1, Joey's "What would be best for longevity and redundancy, do", Dec 16).

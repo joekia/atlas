@@ -36,7 +36,7 @@
   const STATE = {
     ready: ['Ready', 'ok', 'A strong match with every track there'],
     dupe: ['Already in your library', 'warn', 'You have this album: choose to replace it, keep both, merge or skip'],
-    look: ['Needs a look', 'warn', 'The best match is unsure or tracks are missing'],
+    look: ['Needs a look', 'warn', 'The best match is unsure, tracks are missing or a file is on the wrong track'],
     nomatch: ['No match', 'bad', 'beets found nothing on MusicBrainz: search, paste a link or import as it is'],
     waiting: ['Looking it up', 'accent', 'beets is checking MusicBrainz'],
     error: ['Lookup failed', 'bad', ''],
@@ -86,7 +86,7 @@
     const b = (it.best || [])[0];
     const [label, tone] = STATE[it.state] || ['', ''];
     const title = b && !b.none ? `${esc(b.artist || '')} — ${esc(b.album || '')}` : esc(it.name);
-    const why = it.state === 'look' && b ? [b.pct < 90 ? `${b.pct}% match` : '', b.missing ? `${b.missing} track${b.missing > 1 ? 's' : ''} missing` : '', b.extra ? `${b.extra} extra file${b.extra > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')
+    const why = it.state === 'look' && b ? [b.pct < 90 ? `${b.pct}% match` : '', b.missing ? `${b.missing} track${b.missing > 1 ? 's' : ''} missing` : '', b.misplaced ? `${b.misplaced} file${b.misplaced > 1 ? 's' : ''} on the wrong track` : '', b.extra ? `${b.extra} extra file${b.extra > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')
       : it.state === 'error' ? esc(it.error || '') : '';
     const busy = it.job && (it.job.state === 'queued' || it.job.state === 'running');
     return `<article class="drow ibx__row" data-key="${it.key}">
@@ -130,7 +130,7 @@
     const facts = [inf.year, inf.label, inf.country, inf.media, inf.albumdisambig].filter(Boolean).map(esc).join(' · ');
     return `<label class="ibx__cand" data-on="${on}"><input type="radio" name="cand${a.n}" value="${esc(inf.id)}" data-pick="${a.n}" ${on ? 'checked' : ''}>
       ${pctBadge(c.pct)}<span class="ibx__cand__t"><b>${esc(inf.artist || '')} — ${esc(inf.album || '')}</b><span>${facts || 'No release details'}</span>
-      <span class="ibx__cand__pills">${i === 0 ? '<span class="pill pill--accent">beets’ pick</span>' : ''}${fromSpotify(inf) ? '<span class="pill">Spotify</span>' : ''}<span class="pill">${inf.tracks} tracks / ${inf.files} files</span>${c.missing ? `<span class="pill pill--warn">${c.missing} missing</span>` : ''}${c.extra?.length ? `<span class="pill pill--warn">${c.extra.length} extra</span>` : ''}${c.dups?.length ? haveLink(c.dups[0]) : ''}${(c.penalties || []).filter((p) => !/tracks/.test(p)).slice(0, 3).map((p) => `<span class="pill">${esc(p)} differs</span>`).join('')}</span></span>
+      <span class="ibx__cand__pills">${i === 0 ? '<span class="pill pill--accent">beets’ pick</span>' : ''}${fromSpotify(inf) ? '<span class="pill">Spotify</span>' : ''}<span class="pill">${inf.tracks} tracks / ${inf.files} files</span>${c.missing ? `<span class="pill pill--warn">${c.missing} missing</span>` : ''}${c.misplaced ? `<span class="pill pill--warn">${c.misplaced} on the wrong track</span>` : ''}${c.extra?.length ? `<span class="pill pill--warn">${c.extra.length} extra</span>` : ''}${c.dups?.length ? haveLink(c.dups[0]) : ''}${(c.penalties || []).filter((p) => !/tracks/.test(p)).slice(0, 3).map((p) => `<span class="pill">${esc(p)} differs</span>`).join('')}</span></span>
       ${srcLink(inf)}</label>`;
   }
 
@@ -141,12 +141,24 @@
     ? `<button class="btn btn--bad btn--sm ibx__fx" type="button" data-act="trash-file" data-rel="${esc(f.rel)}" aria-label="Trash ${esc(f.file)}" title="Trash this file">${ICON.trash}</button>` : '');
   const binHead = '<th class="ibx__x"><span class="sr-only">Trash a file</span></th>';
 
+  // A file beets put on a track that isn't its own (Dec 18: a second copy of track 1 on the missing track 8). Doctor
+  // marks the row with the track the file's title names (looksLike), and the folder isn't counted as ready.
+  const trackNo = (t, c) => `${t.medium > 1 || c.info.mediums > 1 ? t.medium + '-' : ''}${t.medium_index || t.index || ''}`;
+  const looksLike = (L, c) => (L.copy ? `Second copy of track ${trackNo(L, c)}` : `Track ${trackNo(L, c)}’s title`);
+  function oddNote(c) {
+    const odd = (c.rows || []).filter((r) => r.looksLike);
+    if (!odd.length) return '';
+    if (odd.length > 1) return `<p class="ibx__odd">beets put ${odd.length} files on tracks that aren’t theirs; they’re marked below. Imported with this match, each would come in under the title of the track it’s on. Trash the ones you don’t want and beets looks the folder up again.</p>`;
+    const r = odd[0], L = r.looksLike, on = `track ${trackNo(r.track, c)} “${esc(r.track.title || '')}”`;
+    return `<p class="ibx__odd">beets put <b>${esc(r.file.file)}</b> on ${on}, but ${L.copy ? 'it’s a second copy of' : 'its title is'} track ${trackNo(L, c)} “${esc(L.title || '')}”. Imported with this match, it would come in as “${esc(r.track.title || '')}”. ${L.copy ? 'Trash it with its bin and beets looks the folder up again.' : 'If that’s the song you want there, import away; if not, trash it or pick another match.'}</p>`;
+  }
+
   function trackTable(c) {
     const rows = c.rows.map((r) => {
       const f = r.file, t = r.track;
       const diff = f && !f.gone ? Math.abs(r.lengthDiff || 0) : 0;
-      return `<tr ${!f ? 'data-miss' : f.gone ? 'data-gone' : ''}><td class="num">${t.medium > 1 || c.info.mediums > 1 ? t.medium + '-' : ''}${t.medium_index || t.index || ''}</td><td>${esc(t.title || '')}</td><td class="num">${A.dur(t.length)}</td>
-        <td>${f ? `${r.titleSame || f.gone ? '' : '<span class="ibx__warn" title="The file’s title is different">≠</span> '}${fileName(f)}` : '<span class="pill pill--warn">Missing</span>'}</td>
+      return `<tr ${!f ? 'data-miss' : f.gone ? 'data-gone' : r.looksLike ? 'data-odd' : ''}><td class="num">${trackNo(t, c)}</td><td>${esc(t.title || '')}</td><td class="num">${A.dur(t.length)}</td>
+        <td>${f ? `${r.titleSame || f.gone ? '' : '<span class="ibx__warn" title="The file’s title is different">≠</span> '}${fileName(f)}${r.looksLike ? ` <span class="pill pill--warn pill--wrap">${looksLike(r.looksLike, c)}</span>` : ''}` : '<span class="pill pill--warn">Missing</span>'}</td>
         <td class="num">${f && !f.gone ? A.dur(f.length) : ''}${diff > 5 ? ` <span class="ibx__warn" title="Length differs by ${diff.toFixed(0)} s">±${diff.toFixed(0)}s</span>` : ''}</td><td class="ibx__x">${fileBin(f)}</td></tr>`;
     }).join('');
     const extra = (c.extra || []).map((f) => `<tr data-extra ${f.gone ? 'data-gone' : ''}><td class="num">·</td><td><span class="pill">Not on this release</span></td><td></td><td>${fileName(f)}</td><td class="num">${f.gone ? '' : A.dur(f.length)}</td><td class="ibx__x">${fileBin(f)}</td></tr>`).join('');
@@ -211,7 +223,7 @@
             <span class="ibx__pct" data-tone="none">—</span><span class="ibx__cand__t"><b>As it is</b><span>Keep the files’ own tags: ${esc(a.tags?.artist || '?')} — ${esc(a.tags?.album || '?')}</span></span></label></div>
         ${fromSpotify(inf) ? `<p class="small muted">This match is from Spotify, so the album gets Spotify’s ID instead of a MusicBrainz one. Doctor can’t name its missing songs, and the Cover Art Archive and MusicBrainz’s English names won’t find it. beets still looks for a cover in the folder and on iTunes.</p>` : ''}
         ${searchBlock(key, I)}</section>
-      <section class="ibx__sec"><h3>${c ? 'Track by track' : 'The files'}</h3>${c ? trackTable(c) : asisTable(a)}</section>
+      <section class="ibx__sec"><h3>${c ? 'Track by track' : 'The files'}</h3>${c ? oddNote(c) + trackTable(c) : asisTable(a)}</section>
       ${dupBlock(key, a, dups)}
       ${editBlock(key, a, c)}
       ${actsBlock(key, I, a)}

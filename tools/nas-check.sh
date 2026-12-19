@@ -92,6 +92,9 @@ else
   echo "  beets in Doctor's image: trash one file out of an Inbox folder (JSON API, refusals, Undo puts it back)"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
     -v "$R/tests/beets/inbox_file.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
+  echo "  beets in Doctor's image: a second copy beets puts on a missing track is marked, and the folder isn't ready"
+  sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
+    -v "$R/tests/beets/inbox_odd.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
   echo "  beets in Doctor's image: the musical key into song files (one tag, never over a key that is there), and the undo"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
     -v "$R/tests/beets/songkeys.sh:/check.sh:ro" "$DOC" /check.sh || bad=1

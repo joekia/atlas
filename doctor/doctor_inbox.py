@@ -35,8 +35,9 @@ import sys
 import threading
 import time
 import traceback
+import unicodedata
 
-INBOX_VERSION = "2.12.0"
+INBOX_VERSION = "2.13.0"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -197,8 +198,48 @@ def best_of(rec):
                     "extra": len(c.get("extra") or []), "rg": i.get("releasegroup_id"), "dups": len(c.get("dups") or []),
                     "rec": a.get("rec"), "penalties": c.get("penalties") or [], "media": i.get("media"),
                     "label": i.get("label"), "country": i.get("country"), "alts": len(a.get("candidates") or []) - 1,
-                    "source": i.get("source")})
+                    "source": i.get("source"), "misplaced": misplaced(c)})
     return out
+
+
+def _tnorm(s):
+    """A title the way atlas_beets.same_title compares two: case, punctuation and a bracketed note (Remastered) aside."""
+    return re.sub(r"[\W_]+", "", re.sub(r"[\(\[][^\)\]]*[\)\]]", "", unicodedata.normalize("NFKC", s or "").casefold()))
+
+
+def file_title(f):
+    """The song a file says it is: its title tag, or its name without the number in front ("01 - Song.mp3")."""
+    if f.get("title"):
+        return f["title"]
+    return re.sub(r"^\s*(\d+[\s._-]+)+", "", os.path.splitext(f.get("file") or "")[0])
+
+
+def misplaced(c):
+    """Files beets put on a track that isn't theirs: the file's title is another track's on the release, not the one it
+    sits on (Dec 18: a second copy of track 1, in MP3, put on the missing track 8, so the album looked complete and the
+    folder read as ready). Each such row gets "looksLike", the track the file names, with "copy" when that track has a
+    file of its own. Returns how many, also kept as c["misplaced"]. Titles that don't name any track are left alone:
+    a file tagged in another language or with no title is beets' call, as before."""
+    rows = c.get("rows") or []
+    names = [_tnorm((r.get("track") or {}).get("title")) for r in rows]
+    n = 0
+    for i, r in enumerate(rows):
+        r.pop("looksLike", None)
+        f = r.get("file")
+        if not f or f.get("gone"):
+            continue
+        ft = _tnorm(file_title(f))
+        if not ft or ft == names[i]:
+            continue
+        j = next((j for j, x in enumerate(names) if j != i and x == ft), None)
+        if j is None:
+            continue
+        t, other = rows[j].get("track") or {}, rows[j].get("file")
+        r["looksLike"] = {"title": t.get("title"), "index": t.get("index"), "medium": t.get("medium"),
+                          "medium_index": t.get("medium_index"), "copy": bool(other and not other.get("gone"))}
+        n += 1
+    c["misplaced"] = n
+    return n
 
 
 def quality_of(rec):
@@ -222,7 +263,7 @@ def state_of(e, rec, best):
         return "nomatch"
     if any(b.get("dups") for b in best):
         return "dupe"
-    if all(b["pct"] >= READY_PCT and not b["missing"] for b in best):
+    if all(b["pct"] >= READY_PCT and not b["missing"] and not b.get("misplaced") for b in best):
         return "ready"
     return "look"
 
@@ -279,6 +320,9 @@ def api_item(key):
     except OSError:
         pass
     mark_files(rec.get("result"), e["path"])
+    for a in (rec.get("result") or {}).get("albums") or []:
+        for c in a.get("candidates") or []:
+            misplaced(c)
     return {"key": key, "name": e["name"], "path": e["path"], "files": e["files"], "size": e["size"], "changed": e["changed"],
             "lookup": rec.get("result"), "error": rec.get("error"), "lookedUp": rec.get("at"), "stale": rec.get("stale"),
             "searched": rec.get("searched"), "job": job_for(key), "looking": _st["lookup"] == key, "all": files,
@@ -1210,7 +1254,7 @@ def action(f):
             if queue({"op": "import", "key": k, "name": e["name"], "choices": choices, "dup": "skip"}):
                 started.append(e["name"])
         if not started:
-            return "Nothing was ready to import on its own (it needs a 90%+ match, no missing tracks and no copy already in the library)."
+            return "Nothing was ready to import on its own (it needs a 90%+ match, no missing tracks, no file on another song’s track and no copy already in the library)."
         return f"Importing {len(started)}…" + (f" Left {len(skipped)} for you to look at." if skipped else "")
     if op == "inbox_trash_file":
         return trash_file_action(f)[0]
