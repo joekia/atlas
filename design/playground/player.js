@@ -12,11 +12,14 @@ function updatePlayer() {
     row.classList.toggle('current',t===player.track);
     $('.number',row).innerHTML = player.playing && player.track===t ?
       icon('play',13) : String(Number(button.dataset.index)+1).padStart(2,'0');
-    $('[data-do=love]',row).setAttribute('aria-pressed',player.loved.has(t));
+    const heart=$('[data-do=love]',row);
+    heart.setAttribute('aria-pressed',player.loved.has(t));
+    heart.title=loveLabel(t);
+    heart.setAttribute('aria-label',heart.title);
   }
   for (const scene of $$('.scene[data-id=A3]',preview)) {
     const layout=$('.now-layout',scene);
-    if (Number(layout.dataset.playing)===tracks.indexOf(player.track)) {
+    if (Number(layout.dataset.playing)===trackIndex.get(player.track)) {
       $('[data-do=love]',layout).outerHTML=loveButton(player.track);
       continue;
     }
@@ -25,7 +28,7 @@ function updatePlayer() {
     if (light) light.innerHTML = artwork(player.track);
   }
   if (dialog.open && dialog.classList.contains('loved-dialog')) lovedDialog();
-  if (dialog.open && dialog.classList.contains('live-queue') && dialog.dataset.track!==String(tracks.indexOf(player.track))) queueDialog();
+  if (dialog.open && dialog.classList.contains('live-queue') && dialog.dataset.track!==String(trackIndex.get(player.track))) queueDialog();
   for (const button of $$('.list-heading [data-do=queue]',preview)) button.textContent = 'Queue ('+player.upNext.length+')';
   syncClock();
   syncSound();
@@ -38,9 +41,9 @@ function startTrack(track) {
   player.seconds = 0;
   player.playing = true;
   lastTime = performance.now();
-  if (view.id==='A2' && mix.includes(track) &&
+  if (view.id==='A2' && skyModel.index.has(track) &&
       (view.genre===-1 || view.genre===track.genre)) {
-    view.tag=mix.indexOf(track);
+    view.tag=skyModel.index.get(track);
     drawScenes();
   }
   updatePlayer();
@@ -62,8 +65,8 @@ function nextTrack() {
 }
 
 function queueDialog() {
-  dialog.dataset.track=tracks.indexOf(player.track);
-  pop('Play queue',`<div class="queue-title">Playing &nbsp; // &nbsp; ${player.track.name}</div>
+  dialog.dataset.track=trackIndex.get(player.track);
+  pop('Play queue',`<div class="queue-title">Playing &nbsp; // &nbsp; ${escapeText(player.track.name)}</div>
     <div class="queue-scroll">${songRows(player.upNext,'queue') || '<p>The queue is empty.</p>'}</div>
     <div class="button-row"><button class="secondary" data-do="clear-queue"
       ${!player.upNext.length?'disabled':''}>Clear queue</button></div>`,'queue-dialog live-queue');
@@ -73,7 +76,7 @@ function playFromRow(button) {
   const {mode,value,index} = button.dataset;
   const lists = {
     queue:()=>player.upNext, record:()=>recordsByKey.get(view.record).songs, playlist:()=>december,
-    mix:()=>mix.filter(t=>view.genre<0 || t.genre===view.genre),
+    mix:()=>dailyMix(view),
     highlight:()=>recordsByKey.get(tracks[value].art).songs,
     session:()=>week[view.day].sessions[view.session].songs, loved:()=>[...player.loved],
   };
@@ -89,18 +92,31 @@ function queueList(list,next) {
 }
 
 function demoAction(action,button) {
-  const list = mix.filter(t => view.genre < 0 || t.genre===view.genre);
+  const list = dailyMix(view);
   const value = button.dataset.value;
   const p = artistProfiles[view.artist];
   const record = recordsByKey.get(view.record);
   switch (action) {
+    case 'library-list':
+      pop('Songs',`<label class="search-input">${icon('search',18)}<input data-songs type="search"
+        placeholder="Search songs, artists and albums" aria-label="Search visible songs"></label>
+        <div class="queue-scroll library-page"></div>`,'queue-dialog');
+      renderSongPage($('.library-page',dialog),songsInView(view));
+      break;
+    case 'songs-page': {
+      const field=$('[data-songs]',dialog);
+      if (dialog.open && field) filterLibrary(field,Number(value));
+      else filterTracks($('[data-filter]',preview),Number(value));
+      break;
+    }
     case 'mix-list':
       pop('Daily Mix',`<div class="queue-title">${summary(list)}</div><div class="queue-scroll">${songRows(list,'mix')}</div>`,'queue-dialog');
       break;
     case 'locate': {
-      const t=mix[value];
-      goScreen('A2',{tag:Number(value),rotation:0,zoom:1,labels:true,
-        genre:view.genre===t.genre?view.genre:-1});
+      const t=skyModel.songs[value];
+      const from=view.id==='A2'?view:drafts.get('A2')||preset('A2');
+      goScreen('A2',{...homeCamera(from.pair),tag:Number(value),labels:true,
+        genre:from.genre===t.genre?from.genre:-1});
       break;
     }
     case 'artist': goScreen('A4',{artist:value}); break;
@@ -196,7 +212,7 @@ function demoAction(action,button) {
     case 'play-song':
       dialog.close();
       view.tag = Number(value);
-      startList([mix[value], ...list.filter(t=>t!==mix[value])],view.genre);
+      startList([skyModel.songs[value], ...list.filter(t=>t!==skyModel.songs[value])]);
       break;
     case 'prev':
       if (player.history.length) {
@@ -268,7 +284,25 @@ function replaceCover(next) {
   renderInspector();
 }
 
-function filterTracks(input) {
+function matchSongs(list,term) {
+  return term ? list.filter(t=>(t.name+' '+t.artist+' '+t.album).toLowerCase().includes(term)) : list;
+}
+// Search, play and locate every song without creating thousands of controls.
+function renderSongPage(section,songs,offset=0) {
+  const size=50, end=Math.min(offset+size,songs.length);
+  const controls=songs.length<=size?'':`<div class="song-pages">
+    <span>${offset+1}–${end} of ${songs.length.toLocaleString('en-US')}</span>
+    ${iconButton('songs-page','left','Previous songs',16,`data-value="${offset-size}" ${offset?'':'disabled'}`)}
+    ${iconButton('songs-page','right','Next songs',16,`data-value="${end}" ${end===songs.length?'disabled':''}`)}
+  </div>`;
+  section.innerHTML=controls+(songRows(songs.slice(offset,end),'library',[],offset)||'<p>No matching songs.</p>');
+  section.scrollTop=0;
+}
+function filterLibrary(input,offset=0) {
+  const songs=matchSongs(songsInView(view),input.value.trim().toLowerCase());
+  renderSongPage($('.library-page',dialog),songs,offset);
+}
+function filterTracks(input,offset=0) {
   const term = input.value.trim().toLowerCase();
   const section = input.closest('.menu-layout');
   $('.menu-grid',section).hidden = !!term;
@@ -277,12 +311,16 @@ function filterTracks(input) {
   if (!term) { results.replaceChildren(); return; }
   const albums=records.filter(r=>r.title.toLowerCase().includes(term));
   const people=artistNames.filter(name=>name.toLowerCase().includes(term));
-  const matches=tracks.filter(t=>(t.name+' '+t.artist).toLowerCase().includes(term));
+  const matches=matchSongs(skyModel.songs,term);
   const found = albums.length || people.length || matches.length;
   results.innerHTML = found ? `<div class="found">
     ${people.map(name=>`<button class="action" data-do="artist" data-value="${name}">${icon('artist',16)}${name}</button>`).join('')}
     ${albums.map(r=>`<button class="action" data-do="record" data-value="${r.key}">${icon('disc',16)}${r.title}</button>`).join('')}
-    </div>${songRows(matches,'search')}` : '<p>No matching sample music.</p>';
+    </div><div class="song-results"></div>` : '<p>No matching music.</p>';
+  if (matches.length) {
+    renderSongPage($('.song-results',results),matches,offset);
+    section.closest('.scene-body').scrollTop=0;
+  }
 }
 
 setInterval(() => {

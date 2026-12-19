@@ -82,14 +82,21 @@ function renderInspector() {
             ${palette(k)}${k===view.palette ?icon('check',15):''}</button>`).join('')}</div>
         </details></div>`:''}
       <div class="controls-dials">
-      ${map?tweak('density','Density',10,100):''}
-      ${map||ambient?tweak('glow',map?'Glow':'Cover glow',0,100):''}
+      ${map?dial({key:'tilt',label:'Tilt',value:Math.round(view.tilt*180/Math.PI),
+        min:view.pair==='7'?-90:6,max:90,unit:'°',reset:Math.round(homeCamera(view.pair).tilt*180/Math.PI)}):''}
+      ${ambient?tweak('glow','Cover glow',0,100):''}
       ${['A5','playlist','A7'].includes(view.id)?tweak('spacing','Row height',80,140,5):''}
       ${view.id==='A9'?'':tweak('type','Heading',70,135,5)}
       </div>
       ${view.id==='A4'?`<button class="secondary" data-do="customise">${icon('edit',15)}Artwork & type</button>`:''}
       ${map?toggle('labels','Song labels'):''}
       ${toggle('player','Show player')}
+      ${map?`<div class="setting map-library">
+        <div class="pair-title"><span>${skyModel.songs===sampleSongs?'Sample library':'Local library'}</span>
+          ${skyModel.songs!==sampleSongs?'<button data-do="sample">Use sample</button>':''}</div>
+        <button class="secondary" data-do="library-file">${icon('upload',15)}Open ATLAS library</button>
+        <p>${skyModel.songs===sampleSongs?'Sample plays and sound positions. ':''}An ATLAS lib.json file stays in this window.</p>
+      </div>`:''}
     </div>
     <div class="pairing">
       <div class="pair-title"><span>References</span>
@@ -105,6 +112,7 @@ function thumbnail(t) {
 }
 
 function renderPreview() {
+  if (view.id==='A2') Object.assign(view,mapSelection(view));
   const body = $('.scene-body',preview);
   const scroll = body?.scrollTop || 0;
   const id = $('.scene',preview)?.dataset.id;
@@ -124,6 +132,11 @@ function renderPreview() {
 function drawScenes() {
   const scenes = $$('.scene',preview);
   if (scenes[0]) drawIllustration(scenes[0],view);
+  const tilt=$('[data-setting=tilt]',inspector);
+  if (tilt && view.id==='A2') {
+    const angle=Math.round(view.tilt*180/Math.PI);
+    if (+tilt.value!==angle) { tilt.value=angle; paintDial(tilt); }
+  }
   if (scenes[1] && comparison) drawIllustration(scenes[1],comparison.view);
 }
 
@@ -173,7 +186,8 @@ function changeTheme(key) {
   if (!id) return;
   const group = pictures.get(key)?.theme.id || key;
   if (key==='A1b'||key==='A2a'||key==='A2b'||key==='A2') {
-    goScreen('A2',{pair:key==='A1b'?'7':'10',rotation:0,zoom:1});
+    const pair=key==='A1b'?'7':'10';
+    goScreen('A2',{pair,...homeCamera(pair)});
   } else goScreen(id,pairOptions(id).includes(group)?{pair:group}:{});
 }
 
@@ -242,8 +256,7 @@ function goAction(button) {
     case 'plot':
     case 'use-pair':
       if (view.id==='A2' && (value==='7')!==(view.pair==='7')) {
-        view.rotation=0;
-        view.zoom=1;
+        Object.assign(view,homeCamera(value));
       }
       view.pair=value;
       dialog.close();
@@ -251,21 +264,19 @@ function goAction(button) {
       break;
     case 'palette': view.palette=value; renderInspector(); renderPreview(); break;
     case 'toggle': view[value]=!view[value]; renderInspector(); renderPreview(); break;
+    case 'library-file': chooseLibrary(); break;
+    case 'sample': setLibrary(sampleSongs); break;
     case 'in':
-    case 'out':
-      view.zoom=Math.max(.6,Math.min(2,Math.round((view.zoom+(action==='in' ? .2 : -.2))*10)/10));
-      renderPreview();
-      break;
-    case 'center': view.rotation=0; view.zoom=1; renderPreview(); break;
-    case 'song':
-      view.tag=Number(value);
-      if (!view.labels) pop(mix[view.tag].name,`<p>${mix[view.tag].artist} · ${mix[view.tag].year}</p>
-        <div class="button-row"><button class="primary" data-do="play-song" data-value="${value}">Play song</button></div>`);
+    case 'out': {
+      const canvas=preview.querySelector('.sky canvas');
+      zoomAround(view,camera(skyModel,view,canvas.clientWidth,canvas.clientHeight),view.zoom*(action==='in'?1.25:.8));
       drawScenes();
       break;
+    }
+    case 'center': Object.assign(view,homeCamera(view.pair)); drawScenes(); break;
     case 'genre':
       view.genre=view.genre===Number(value)?-1:Number(value);
-      if (view.genre>=0) view.tag = mix.findIndex(t=>t.genre===view.genre);
+      Object.assign(view,mapSelection(view));
       renderPreview();
       break;
     default: demoAction(action,button);
@@ -355,6 +366,7 @@ document.addEventListener('input',event => {
     $('.session-list',dialog).innerHTML=findSessions(el.value);
     return;
   }
+  if (el.matches('[data-songs]')) return filterLibrary(el);
   if (el.matches('[data-filter]')) return filterTracks(el);
   if (el.matches('[data-seek]')) {
     player.seconds=Number(el.value);
@@ -366,54 +378,30 @@ document.addEventListener('input',event => {
   if (el.hasAttribute('data-audio')) return changeSound(el.dataset.audio,Number(el.value));
   if (!el.dataset.setting) return;
   const key = el.dataset.setting;
-  view[key] = Number(el.value);
   paintDial(el);
+  if (key==='tilt') {
+    view.tilt=Number(el.value)*Math.PI/180;
+    redraw();
+    return;
+  }
+  view[key] = Number(el.value);
   $('.scene',preview).style.setProperty('--'+key,view[key]/100);
   if (view.id==='A2' || view.id==='A3') redraw();
 });
 
-let rotating;
-preview.addEventListener('pointerdown',event => {
-  if (event.button!==0) return;
-  const handle=event.target.closest('.sky canvas,.divider');
-  if (!handle) return;
+preview.addEventListener('pointerdown',event=>{
+  const handle=event.target.closest('.divider');
+  if (!handle || event.button!==0) return;
   event.preventDefault();
-  rotating={handle,x:event.clientX,y:event.clientY,rotation:view.rotation};
-  if (handle.matches('canvas')) {
-    const bounds=handle.getBoundingClientRect();
-    const plane=discPlane(bounds.width,bounds.height,view);
-    rotating.angle=(x,y)=>discAngle(plane,x-bounds.left,y-bounds.top);
-  }
   handle.setPointerCapture(event.pointerId);
 });
-preview.addEventListener('pointermove',event => {
-  if (rotating && rotating.handle.hasPointerCapture(event.pointerId)) {
-    const rect = preview.getBoundingClientRect();
-    if (rotating.handle.matches('.divider')) moveDivider((event.clientX-rect.left)/rect.width*100);
-    else if (Math.hypot(event.clientX-rotating.x,event.clientY-rotating.y)>4 || rotating.dragged) {
-      const {x,y,angle,rotation}=rotating;
-      const delta=angle ? angle(event.clientX,event.clientY)-angle(x,y) : (event.clientX-x)/rect.width*TAU;
-      rotating.dragged=true;
-      view.rotation=(rotation+delta)%TAU;
-      redraw();
-    }
+preview.addEventListener('pointermove',event=>{
+  const handle=event.target.closest('.divider');
+  if (handle?.hasPointerCapture(event.pointerId)) {
+    const rect=preview.getBoundingClientRect();
+    moveDivider((event.clientX-rect.left)/rect.width*100);
   }
 });
-preview.addEventListener('pointerup',event => {
-  if (!rotating?.handle.matches('canvas') || rotating.dragged) return;
-  let distance = 85;
-  let closest;
-  for (const target of $$('.scene:not([inert]) .target:not([hidden])',preview)) {
-    const bounds = target.getBoundingClientRect();
-    const d = Math.hypot(event.clientX-bounds.left-bounds.width/2,event.clientY-bounds.top-bounds.height/2);
-    if (d < distance) {
-      distance = d;
-      closest = target;
-    }
-  }
-  if (closest) goAction(closest);
-});
-preview.addEventListener('lostpointercapture',()=>{rotating=null;});
 document.fonts.ready.then(redraw);
 
 bindDials();

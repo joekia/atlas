@@ -17,7 +17,7 @@ const sampleLines=[
     'Draw a line between us','All the way back home'],
 ];
 function sampleCues(t) {
-  const lines=sampleLines[tracks.indexOf(t)%sampleLines.length];
+  const lines=sampleLines[trackIndex.get(t)%sampleLines.length];
   const result=[];
   for (let time=0,i=0;time<t.length;i++) {
     result.push({time,text:lines[i%lines.length]});
@@ -86,17 +86,17 @@ function nowView() {
   const r=recordsByKey.get(t.art);
   const own=lyricFiles.has(t);
   const cues=lyricFiles.get(t)||sampleCues(t);
-  return `<div class="now-layout" data-playing="${tracks.indexOf(t)}">
+  return `<div class="now-layout" data-playing="${trackIndex.get(t)}">
     <div class="readout">
       ${r?`<button class="sleeve" data-do="record" data-value="${r.key}" title="Open ${r.title}" aria-label="Open ${r.title} in Albums">${artwork(t)}</button>`
         :`<div class="sleeve">${artwork(t)}</div>`}
       <div class="song-heading">
-        <h1>${t.name}</h1>${loveButton(t)}
+        <h1>${escapeText(t.name)}</h1>${loveButton(t)}
       </div>
       <div class="byline">
-        ${artistNames.includes(t.artist)?`<button data-do="artist" data-value="${t.artist}">${t.artist}</button>`:t.artist}
+        ${artistNames.includes(t.artist)?`<button data-do="artist" data-value="${t.artist}">${t.artist}</button>`:escapeText(t.artist)}
         <b>·</b>
-        ${r?`<button data-do="record" data-value="${r.key}">${r.title}</button>`:t.album}
+        ${r?`<button data-do="record" data-value="${r.key}">${r.title}</button>`:escapeText(t.album)}
       </div>
     </div>
     <section class="verse" aria-label="Lyrics">

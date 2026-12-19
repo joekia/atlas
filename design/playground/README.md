@@ -6,8 +6,8 @@ The goal is one ATLAS experience on Mac and Windows. The website can keep servin
 
 ## First review
 
-1. Start on **Orbits**. Select a bright marker and click the song label to play it. Click the track count to browse the whole mix. Playback leaves the circle still. Drag to turn it manually and use the target button to reset the orientation and zoom.
-2. Switch between **Rings** and **Genres**. The same 24 songs, current selection and player carry across. Pick a genre at the bottom to filter and pick it again to clear. Compare the Silver, Graphite and Glacier palettes.
+1. **Orbits** opens on 4,348 songs. Hover to read a title, click a dot to select it, then click its label to start the silent player. Choose **Sample library** beside the count to search the collection and locate any song. The 24-song Daily Mix has its own play, shuffle and list controls.
+2. Switch between **Rings** and **Genres** with the same selection. Drag to rotate and tilt, Shift-drag or right-drag to pan, and scroll or pinch to zoom. The target button resets the camera. Under **Adjust**, turn **Tilt** to 90° for a face-on record. Click a genre to filter and again to clear. Try ATLAS, Graphite and Glacier under **Genre tones**.
 3. Click the **cover in the player** for **Now playing**. The large sleeve and timed lines appear together. Click a line to seek. Scroll ahead or use the arrow keys, then choose **Follow**. Click the player cover again to return. The upload icon accepts a local LRC or TTML file for the current song. The built-in lines are original timing samples.
 4. Drag the **volume dial** in the player. Open **EQ** for the larger controls, presets and response graph. Drag left to decrease and right to increase. The face stays centred. Vertical movement has no effect, including at the rim. Shift gives finer control. The wheel and arrow keys work too. Double-click to reset. Try the same gestures on the design controls under **Adjust**.
 5. Under **Artists**, compare Radiohead and Balu Brigada. The three-dot button opens **Artwork & type**. Change the portrait, background and wordmark separately. Switch to a typeface or try a local WOFF, WOFF2, TTF or OTF file. Use the heart beside Play to add or remove an artist in **Loved**. The menu shows loved artists and tracks together. Open **Credits** to follow band members.
@@ -18,11 +18,19 @@ The goal is one ATLAS experience on Mac and Windows. The website can keep servin
 
 ## What each mark means
 
-- **Rings** uses IBM Plex Mono throughout. The earliest track sits at the centre and every following year adds a groove. The sample runs from 1983 to 2025. The numbered rim follows the original mix clockwise. Arc length represents track duration. Short ticks mark minutes and long ticks separate songs. The amber leader identifies the selection. Each bar above the heading represents one song's length.
-- **Listening dots** belong to individual songs. The small dots represent one minute each at full density, estimated from sample play counts and duration. Lower density shows a stable subset. Each selectable marker grows with the song's play count. Genre sets the hue.
-- **Genres** groups tracks by their sound coordinates. Overlapping families are intentional. The study uses fixed sample positions in place of library analysis. Filtering preserves the positions of the other tracks.
-- **Playback** uses a time scale. The tallest ticks mark minutes and the next size marks 15 seconds. Lyrics follow the same clock. The study reads line starts from LRC timestamps or TTML `begin` values. Input stays local. It does not perform a lyrics lookup.
+- **One dot represents one song** in both views, including the song inside the selection brackets. The player's clock never moves the map. Colour indicates genre. Only distance from the camera and zoom affect dot size. Plays appear in the label. They add no extra marks or glow.
+- **Rings** uses IBM Plex Mono and one closed ring per decade. The oldest song sits at the centre. Within a band, year determines radial order and similar sound directions sit near each other. Busy decades get more space. Songs without a year sit in an outer Undated band.
+- **Genres** projects three sound coordinates into the same perspective camera. A track without coordinates sits near analysed tracks on its album, or in its genre's region if none are analysed. These rules follow ATLAS web. Pins at identical coordinates spread slightly to keep them selectable. Filtering leaves positions intact.
+- **Playback** marks 15 seconds and whole minutes for ordinary songs. Longer recordings use wider intervals. Lyrics follow the same clock. The study reads line starts from LRC timestamps or TTML `begin` values. Input stays local. It does not perform a lyrics lookup.
 - **Sound** shows a calculated five-band response at the displayed sample rate. The master level is separate from that curve. At 0 dB with mute off and flat or bypassed EQ, the indicator reads **Bit-perfect**. Changing the signal switches it to **Audio Lab**. Both are simulated states. No audio device is controlled.
+
+## Try your own library locally
+
+In **Orbits → Adjust**, choose **Open ATLAS library** and select an existing ATLAS `lib.json` file or saved `/api/lib` response. This is optional. The study reads the web format's positional album and track rows, including years, genre families, durations, play counts and optional XYZ positions. Duplicate track IDs or invalid rows leave the current map intact. Use the sample button or reload to clear the file. No upload or server is involved.
+
+The file replaces Orbits and song search for this session. It can drive the silent player and queue. Albums, artists, playlists and history remain review examples. The source checkout includes 132 named example tracks and fills the map with numbered test tracks. The private copy adds 4,216 distinct named catalog entries instead. Both samples use illustrative play counts and sound positions.
+
+For keyboard control, focus the map. Arrows turn and tilt the camera, Shift with arrows pans, plus and minus zoom, and Home or zero resets. Enter plays the selection. The searchable list provides a keyboard path to every song.
 
 ## The two starting points
 
@@ -30,14 +38,14 @@ Find these under **Saved**. The original version 1 files can also be imported un
 
 | Saved direction | Main reference | Settings carried over |
 | --- | --- | --- |
-| Orbits · 1 | 10, Orbits and dials | Density 100%, glow 57%, heading 95%, spacing 100% |
+| Orbits · 1 | 10, Orbits and dials | Heading 95%, 25° tilt, decade rings |
 | Cover and track list · 2 | 1, Art as light | Glow 17%, heading 85%, spacing 105%, highlighted cover with a strip of other releases |
 
-Saved Orbits studies keep the manual orientation. Retired tilt and automatic rotation settings are ignored. Old globe and Star map studies open in Orbits. The genre palette uses silver tones. The legacy `paper` field stays false and old Paper studies open in Albums. The cover and track list share the collection view.
+Saved Orbits studies keep rotation, tilt, zoom, pan, genre and the selected index. Legacy density, glow and automatic rotation settings have no effect on the map. Old globe and Star map studies open in Orbits. The legacy `paper` field stays false and old Paper studies open in Albums. The cover and track list share the collection view.
 
 **Adjust** changes the current screen. Swap the inspiration or alter the controls. **Compare** pins the starting point, another treatment or a saved view on the left. Move the divider by dragging or using the arrow keys. **Save view** keeps adjustments and notes in this browser. Use the download icon in Saved to export JSON. Save important views before changing browsers or moving files.
 
-JSON contains settings and notes only. Local artwork, fonts, timed text, playlist edits, hearts, volume, EQ, queue and playback state stay in this session. A custom artist name falls back to its sample lettering when the file is unavailable. Moodboard additions use separate local storage. A reference marked temporary lasts until reload.
+Exported JSON contains settings and notes only. Local library data, artwork, fonts, timed text, playlist edits, hearts, volume, EQ, queue and playback state stay in this session. A custom artist name falls back to its sample lettering when the file is unavailable. Moodboard additions use separate local storage. A reference marked temporary lasts until reload.
 
 ## What comes across from web
 
@@ -45,7 +53,7 @@ JSON contains settings and notes only. Local artwork, fonts, timed text, playlis
 
 | Web destinations | Try now in desktop | Work to verify in the real app |
 | --- | --- | --- |
-| Home, Explore | Daily Mix, year rings, genre groups and song location | Releases, alerts, full library, plays, tempo and similarity layers |
+| Home, Explore | Library map, decade rings, 3D genre groups, Daily Mix and song location | Live library sync, releases, alerts, tempo and similarity layers |
 | Library, Playlists | Album grid, shared list, folder and cover actions, search, loves and queue | Release types, filters, playlist imports, missing tracks, folder and cover sync |
 | People, Connections | Artist backdrops, logos, lettering, roles and band members | Artist metadata, custom media, full credits and shared recordings |
 | Lyrics | Timed text inside Now playing, file import and line seeking | Track-specific words, timing and device playback position |
@@ -74,7 +82,8 @@ The default build includes the sheets, a Radiohead concert photo, local fonts, l
 
 - `--pictures PATH` accepts the extracted `pictures` folder from the original reference ZIP. It checks for all 71 originals.
 - `--artwork PATH` embeds JPG and PNG files from a dedicated local folder. Include only images meant for the review. Album files use the release keys in `samples.js`, for example `rainbows.jpg` and `moon.jpg`. Standalone tracks use their `sleeve` keys. Portraits use `radiohead.jpg` and `balu.jpg`. Optional transparent logos use `radiohead-logo.png` and `balu-logo.png`. With the current Radiohead portrait, the stacked lettering can be framed directly from that image.
-- Keep private screenshots, catalog images and generated review files outside Git. The private copy uses Apple's public catalog artwork. The playground makes no network requests.
+- `--sample PATH` accepts a JSON list of additional demo rows, each shaped like `[title, artist, album, year, genre, seconds]`. Genre is a zero-based index in `map.js`. Use public sample metadata here. Local library snapshots are read only through the file picker.
+- Keep private screenshots, catalog data and generated review files outside Git. The private copy uses Apple's public catalog artwork. The playground makes no network requests.
 
 **Type** uses the desktop client's local IBM Plex Mono file for Orbits, levels and timing. Manrope and DM Mono handle the remaining interface. Doto and Bodoni Moda are sample artist faces. The four Latin WOFF2 files in `fonts/` come from [Fontsource](https://fontsource.org/). All five font licences are embedded.
 
@@ -84,6 +93,6 @@ Keep the desktop client and web app independent during design review. When an im
 
 ## Checks
 
-- Run `node check.mjs` for the two starting points, song positions, elapsed-time arcs, filter response, timing parser, saved views, references and all desktop treatments.
+- Run `node check.mjs` for the two starting points, one mark per song at multiple library sizes, camera and picking behaviour, local snapshot validation, filter response, timing parser, saved views, references and all desktop treatments.
 - Run the desktop page check and engine tests in the parent project's instructions.
 - In Chromium and WebKit, open the source and portable versions. Check the review path above, including fresh imports, save and reload, the comparison divider, a pinned picture, a custom artist font and both playlist queue orders. Inspect the layout at laptop size and in expanded mode. Check that the standalone file makes no network requests.

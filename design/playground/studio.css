@@ -336,3 +336,15 @@ dialog.picture-dialog { width:min(1320px,94vw); max-height:96dvh; background:#0d
   .coverage :is(.eyebrow,button) { grid-template-columns:27% 1fr 16px }
   .coverage :is(.eyebrow,button) span:nth-child(3) { display:none }
 }
+
+.map-library p { margin:0; color:var(--quiet); font-size:12px; line-height:1.5 }
+.queue-dialog .search-input { padding:0 0 12px }
+.queue-dialog .search-input input { font:500 16px var(--font-sans); letter-spacing:-.01em }
+.song-pages {
+  position:sticky; inset-block-start:0; z-index:1; display:flex; align-items:center; gap:5px;
+  padding:6px; background:var(--surface-1); color:var(--quiet); font:12px var(--font-mono);
+}
+.song-pages span { margin-right:auto }
+.song-pages button { border:1px solid var(--rule) }
+.library-page { margin-top:12px }
+.song-row[data-mode=library] > [data-do=track] { grid-template-columns:40px 35px minmax(0,1fr) 48px }

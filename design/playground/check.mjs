@@ -5,13 +5,13 @@ import {readFileSync} from 'node:fs';
 import {createContext,runInContext} from 'node:vm';
 
 const context=createContext({
-  expanded:false,
+  expanded:false,window:{devicePixelRatio:1},
   document:{getElementById(id) {
     assert.equal(id,'packed');
     return {textContent:'{}',remove(){}};
   }},
 });
-for (const file of ['catalog','media','map','samples','listening','posters','dials','now-playing','scenes','directions','saved','panels']) {
+for (const file of ['catalog','media','map','samples','library','navigation','listening','posters','dials','now-playing','scenes','directions','saved','panels']) {
   const path=new URL('./'+file+'.js',import.meta.url);
   runInContext(readFileSync(path,'utf8'),context,{filename:path.pathname});
 }
@@ -45,48 +45,105 @@ for (const spin of [true,false]) {
 assert.deepEqual({...study({...orbits,pair:'6',rotation:.25}).view},{...disc,rotation:.25});
 assert.equal(study({...disc,genre:3,tag:0}).view.tag,run('mix.findIndex(t=>t.genre===3)'));
 
-const {mix,frequencies,curves,sound}=run('({mix,frequencies,curves,sound})');
-const {firstYear,lastYear}=run('({firstYear,lastYear})');
-assert.equal(firstYear,1983);
-assert.equal(lastYear,2025);
-assert.equal(context.yearRadius(firstYear),0);
-for (let year=firstYear+1;year<=lastYear;year++) {
-  const r=context.yearRadius(year);
-  assert(r>context.yearRadius(year-1) && r<1);
-}
-const turn=2*Math.PI;
-const rim=context.timeline(mix);
-const total=mix.reduce((n,t)=>n+t.length,0);
-assert.equal(rim[0].start,-Math.PI/2);
-assert.equal(rim.at(-1).end-rim[0].start,turn);
-for (const {index,start,end} of rim) {
-  if (index) assert.equal(rim[index-1].end,start);
-  assert(Math.abs((end-start)/turn*total-mix[index].length)<1e-9);
-}
+const {mix,frequencies,curves,sound,skyModel}=run('({mix,frequencies,curves,sound,skyModel})');
+assert.equal(mix.length,24);
+const shuffled=context.dailyMix(disc);
+assert.deepEqual(shuffled,mix);
+shuffled.reverse();
+assert.equal(context.dailyMix(disc)[0],mix[0]);
+assert(context.dailyMix({...disc,genre:1}).every(t=>t.genre===1));
+assert.equal(skyModel.songs.length,4348);
+assert.equal(skyModel.groups.length,9);
+assert.equal(skyModel.bands.length,7);
+assert.equal(skyModel.index.size,skyModel.songs.length);
+assert.equal(new Set(skyModel.songs.map(t=>t.artist+'/'+t.name)).size,skyModel.songs.length);
+assert.equal(study({...disc,tag:4347}).view.tag,4347);
+assert.equal(study({...disc,tag:123456}).view.tag,0);
+const moved={...disc,rotation:.7,tilt:.32,zoom:4,panX:.2,panY:-.1};
+assert.deepEqual({...study(moved).view},moved);
+assert.doesNotMatch(context.sceneView(disc),/rim-index|per minute played|Track 01/);
+assert.match(context.sceneView(preset('A4')),/data-do="love-artist"/);
+assert(!context.sceneView(preset('A4')).toLowerCase().includes('favourite'));
 
-for (const pair of ['10','7']) {
-  const v={...disc,pair};
-  const songs=context.positions(v);
-  const field=context.listeningCloud(pair);
-  assert.equal(field.length,mix.length);
-  assert.equal(context.listeningCloud(pair),field);
-  for (const {index,r,phase} of songs) {
-    const song=mix[index];
-    assert.equal(field[index].length,Math.round(song.plays*song.length/60));
-    if (pair==='10') assert.equal(r,context.yearRadius(song.year));
-    else {
-      assert(Math.abs(r*Math.cos(phase)-song.x)<1e-10);
-      assert(Math.abs(r*Math.sin(phase)-song.y)<1e-10);
+// Count actual draw calls, including the selected song. A point must be
+// visible initially and remain pickable by the same index in both layouts.
+function plot(model,v,w=1170,h=550) {
+  const marks=new Set();
+  const noop=()=>{};
+  const ctx={setTransform:noop,clearRect:noop,beginPath:noop,moveTo:noop,lineTo:noop,closePath:noop,stroke:noop,
+    fillRect(x,y,width,height) {
+      assert(width===height && width>0);
+      assert(x+width/2>=0 && x+width/2<=w && y+height/2>=0 && y+height/2<=h);
+      marks.add(x+'/'+y);
+    }};
+  const canvas={clientWidth:w,clientHeight:h,getContext:()=>ctx};
+  const frame=context.drawMap(canvas,model,{...v,labels:false});
+  const expected=v.genre<0?model.songs.length:model.groups[v.genre].indices.length;
+  assert.equal(marks.size,expected,`${v.pair}, ${w}×${h}, ${expected} distinct songs`);
+  return frame;
+}
+for (const model of [skyModel,context.mapModel(context.sampleLibrary(4000)),context.mapModel(context.sampleLibrary(12000))]) {
+  let inner=0, centreCount=0;
+  for (const band of model.bands) {
+    for (const i of band.ids) {
+      const radius=Math.hypot(...model.disc[i]);
+      if (!radius) centreCount++;
+      assert(radius>=inner && radius<band.edge);
     }
-    for (const [w,h] of [[1140,620],[1024,457],[390,599]]) {
-      const plane=context.discPlane(w,h,v);
-      const [x,y]=context.discPoint(plane,r,phase);
-      assert(x>0 && y>0 && x<w && y<h,song.name);
-      if (r) assert(Math.abs(1-Math.cos(context.discAngle(plane,x,y)-phase))<1e-12,song.name);
-      else assert(x===plane.cx && y===plane.cy);
+    inner=band.edge;
+  }
+  assert.equal(centreCount,1);
+  assert(Math.abs(inner-1)<1e-9);
+  for (const pair of ['10','7']) {
+    const v=preset('A2',pair);
+    for (const [w,h] of [[1140,620],[1024,415],[390,370]]) {
+      const frame=plot(model,v,w,h);
+      const index=model.songs.length-1;
+      const [x,y]=frame.screen.slice(3*index,3*index+2);
+      assert.equal(context.pickSong(frame,x,y),index);
+      assert.equal(context.pickSong(frame,-10,-10),-1);
     }
+    plot(model,{...v,rotation:.51,tilt:.82});
+    const filtered=plot(model,{...v,genre:1,tag:2});
+    assert.equal(filtered.groups.length,1);
+    const p=(pair==='10'?model.disc:model.points)[7];
+    const cam=context.camera(model,v,950,510), [x,y]=cam.project(p,[]);
+    context.zoomAround(v,cam,2,x,y);
+    const next=context.camera(model,v,950,510);
+    const [u,z]=next.project(p,[]);
+    assert(Math.hypot(u-x,z-y)<1e-8);
+    context.panCamera(v,next,-40,15);
+    const [a,b]=context.camera(model,v,950,510).project(p,[]);
+    assert(Math.hypot(a-x+40,b-y-15)<1e-8);
   }
 }
+
+// Only the selected file's song fields should enter the playground.
+const input={albums:[['a','Record','Artist',null,1988,6]],
+  tracks:[['key','Title','a',null,null,1,193,7,0,1,[.2,.5,.1]]]};
+const [local]=context.snapshotSongs(input);
+assert.equal(local.artist,'Artist');
+assert.equal(local.plays,7);
+assert.equal(local.genre,0);
+assert.equal(local.g.join(','),'0.2,0.5,0.1');
+assert.equal(context.soundMap([local])[0].join(','),'0.2,0.4,0.1');
+const duplicates=context.mapModel(Array.from({length:100},(_,key)=>({...local,key})));
+const constellation=preset('A2','7');
+const stack=plot(duplicates,constellation);
+for (let i=0;i<duplicates.songs.length;i++) {
+  assert.equal(context.pickSong(stack,stack.screen[i*3],stack.screen[i*3+1]),i);
+  assert.equal(duplicates.songs[i].g.join(','),'0.2,0.5,0.1');
+}
+const one=context.mapModel([{...local,g:[100,200,300]}]);
+const centered=plot(one,constellation);
+context.zoomAround(constellation,centered.cam,12);
+const closeUp=plot(one,constellation);
+assert.deepEqual(closeUp.screen,centered.screen);
+assert(context.timeScale(86400).length<5000);
+assert.throws(()=>context.snapshotSongs({...input,tracks:input.tracks.concat(input.tracks)}));
+assert.throws(()=>context.snapshotSongs({...input,albums:[]}));
+assert.throws(()=>context.snapshotSongs({tracks:[],albums:[]}));
+assert.doesNotMatch(context.songRows([{...local,name:'<b>test</b>',artist:'<img>'}],'library'),/<img>|<b>test/);
 
 // The displayed response is the sum of the five filter responses in dB.
 // At an isolated band's centre, its response should equal its gain.
@@ -114,6 +171,40 @@ Object.assign(sound,{gains:[...curves.Flat],bypass:false,muted:false});
 assert.equal(context.angleOf(-60,-60,0),-135);
 assert.equal(context.angleOf(0,-12,12),0);
 assert.equal(context.angleOf(0,-60,0),135);
+
+// Exercise the real pointer listeners. Moving vertically or moving a second
+// pointer must not alter the value, even after crossing the dial's rim.
+{
+  const handlers=new Map();
+  context.document.addEventListener=context.window.addEventListener=(type,f)=>handlers.set(type,f);
+  context.Event=Event;
+  context.bindDials();
+  let captured;
+  const input={min:'-60',max:'0',value:'0',focus(){},dispatchEvent(){},
+    setPointerCapture(id){captured=id;},hasPointerCapture(id){return captured===id;},
+    releasePointerCapture(){captured=null;},
+    closest:()=>({classList:{add(){},remove(){}}})};
+  const send=(type,clientX,clientY,extra={})=>handlers.get(type)({
+    type,clientX,clientY,pointerId:3,button:0,target:{closest:()=>input},preventDefault(){},...extra,
+  });
+  send('pointerdown',250,90);
+  send('pointermove',250,480);
+  send('pointermove',205,480,{pointerId:4});
+  assert.equal(input.value,'0');
+  send('pointermove',170,50);
+  assert.equal(input.value,'-20');
+  send('pointermove',190,410,{shiftKey:true});
+  assert.equal(input.value,'-19');
+  send('pointermove',360,55);
+  assert.equal(input.value,'0');
+  send('pointermove',356,55);
+  assert.equal(input.value,'-1');
+  send('pointercancel',356,55);
+  send('pointermove',150,0);
+  assert.equal(input.value,'-1');
+  assert.equal(captured,null);
+}
+
 assert.match(context.sceneView(preset('A3')),/class="verse-scroll"/);
 assert.doesNotMatch(context.sceneView(preset('A9')),/Lyrics/);
 const words=context.timedCues('[offset:100]\n[00:03.50]Two\n[00:01.2][00:06]One\n[00:70]Bad\n[05:00]Late',120);
@@ -153,6 +244,7 @@ for (const [,,,,id] of coverage) {
 }
 
 for (const invalid of [
+  {...disc,panX:Infinity},{...disc,tilt:-.1},{...disc,zoom:99},
   {...orbits,id:'constructor'}, {...orbits,tag:1.5}, {...orbits,pair:'1'}, {...orbits,glow:101},
   {...orbits,genre:-2}, {...orbits,genre:2.1}, {...preset('A4'),lettering:'unknown'},
   {...orbits,palette:'unknown'}, {...covers,shelf:'bad'}, {...covers,record:'missing'},
@@ -161,7 +253,7 @@ for (const invalid of [
 assert(!Object.hasOwn(study({...orbits,markup:'extra'}).view,'markup'));
 assert(run("records.filter(r=>r.artist==='Radiohead').length===9"));
 assert(run("recordsByKey.get('portal').songs.length===16 && listeningTime(recordsByKey.get('portal').songs)==='59 min'"));
-assert(run('tracks.every(t=>t.art?recordsByKey.has(t.art):t.album&&t.sleeve)'));
+assert(run('examples.every(t=>t.art?recordsByKey.has(t.art):t.album&&t.sleeve)'));
 assert(run("['Radiohead','Balu Brigada'].every(artist=>!artistView({...preset('A4'),artist}).includes('undefined'))"));
 assert(run('records.every(r=>r.songs.every(t=>tracks.includes(t) && t.art===r.key))'));
 assert(run('week.every(d=>d.sessions.every(s=>s.songs.length>0 && s.songs.every(t=>tracks.includes(t))))'));
