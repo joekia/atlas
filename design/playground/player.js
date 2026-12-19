@@ -11,7 +11,7 @@ function updatePlayer() {
     const t = tracks[button.dataset.value];
     row.classList.toggle('current',t===player.track);
     $('.number',row).innerHTML = player.playing && player.track===t ?
-      icon('play',13) : String(Number(button.dataset.index)+1).padStart(2,'0');
+      icon('play',13) : String(button.dataset.number||Number(button.dataset.index)+1).padStart(2,'0');
     const heart=$('[data-do=love]',row);
     heart.setAttribute('aria-pressed',player.loved.has(t));
     heart.title=loveLabel(t);
@@ -76,7 +76,7 @@ function playFromRow(button) {
   const {mode,value,index} = button.dataset;
   const lists = {
     queue:()=>player.upNext, record:()=>recordsByKey.get(view.record).songs, playlist:()=>december,
-    mix:()=>dailyMix(view),
+    mix:()=>dailyMix(view), songs:()=>songPage(view).items,
     highlight:()=>recordsByKey.get(tracks[value].art).songs,
     session:()=>week[view.day].sessions[view.session].songs, loved:()=>[...player.loved],
   };
@@ -98,6 +98,9 @@ function demoAction(action,button) {
   const p = artistProfiles[view.artist];
   const record = recordsByKey.get(view.record);
   switch (action) {
+    case 'songs-sort':
+    case 'songs-columns':
+    case 'songs-go': return browseSongs(action,button);
     case 'library-list':
       pop('Songs',`<label class="search-input">${icon('search',18)}<input data-songs type="search"
         placeholder="Search songs, artists and albums" aria-label="Search visible songs"></label>

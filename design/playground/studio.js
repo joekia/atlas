@@ -85,13 +85,13 @@ function renderInspector() {
       ${map?dial({key:'tilt',label:'Tilt',value:Math.round(view.tilt*180/Math.PI),
         min:view.pair==='7'?-90:6,max:90,unit:'°',reset:Math.round(homeCamera(view.pair).tilt*180/Math.PI)}):''}
       ${ambient?tweak('glow','Cover glow',0,100):''}
-      ${['A5','playlist','A7'].includes(view.id)?tweak('spacing','Row height',80,140,5):''}
+      ${['A5','songs','playlist','A7'].includes(view.id)?tweak('spacing','Row height',80,140,5):''}
       ${view.id==='A9'?'':tweak('type','Heading',70,135,5)}
       </div>
       ${view.id==='A4'?`<button class="secondary" data-do="customise">${icon('edit',15)}Artwork & type</button>`:''}
       ${map?toggle('labels','Song labels'):''}
       ${toggle('player','Show player')}
-      ${map?`<div class="setting map-library">
+      ${map||view.id==='songs'?`<div class="setting map-library">
         <div class="pair-title"><span>${skyModel.songs===sampleSongs?'Sample library':'Local library'}</span>
           ${skyModel.songs!==sampleSongs?'<button data-do="sample">Use sample</button>':''}</div>
         <button class="secondary" data-do="library-file">${icon('upload',15)}Open ATLAS library</button>
@@ -283,8 +283,12 @@ function goAction(button) {
   }
 }
 
+function dismissChoices(event) {
+  for (const menu of $$('.choices[open]')) if (!menu.contains(event.target)) menu.open=false;
+}
+document.addEventListener('focusin',dismissChoices);
 document.addEventListener('click',event => {
-  if (!event.target.closest('.choices')) $('.choices[open]')?.removeAttribute('open');
+  dismissChoices(event);
   const button = event.target.closest('button[data-do]');
   if (!button || button.disabled) return;
   const restore = button.matches(':focus-visible') && event.detail===0;
@@ -330,7 +334,7 @@ document.addEventListener('keydown',event => {
     $('[data-filter]',preview).focus();
   }
   if (event.key==='Escape' && !dialog.open) {
-    if ($('.choices[open]')) $('.choices').open=false;
+    if ($('.choices[open]')) $('.choices[open]').open=false;
     else if (page==='playground' && view.id==='A9') {
       const field=$('[data-filter]',preview);
       if (field.value) { field.value=''; filterTracks(field); }
@@ -364,6 +368,17 @@ document.addEventListener('input',event => {
   const el = event.target;
   if (el.matches('[data-history]')) {
     $('.session-list',dialog).innerHTML=findSessions(el.value);
+    return;
+  }
+  if (el.matches('[data-song-query]')) {
+    Object.assign(songBrowser,{query:el.value,page:0});
+    refreshSongs();
+    return;
+  }
+  if (el.matches('[data-song-jump]')) {
+    songBrowser.page=Number(el.value);
+    refreshSongs();
+    $('[data-song-jump]',preview).focus();
     return;
   }
   if (el.matches('[data-songs]')) return filterLibrary(el);

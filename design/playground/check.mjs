@@ -11,7 +11,7 @@ const context=createContext({
     return {textContent:'{}',remove(){}};
   }},
 });
-for (const file of ['catalog','media','map','samples','library','navigation','listening','posters','dials','now-playing','scenes','directions','saved','panels']) {
+for (const file of ['catalog','media','map','samples','library','navigation','listening','posters','dials','now-playing','songs','scenes','directions','saved','panels']) {
   const path=new URL('./'+file+'.js',import.meta.url);
   runInContext(readFileSync(path,'utf8'),context,{filename:path.pathname});
 }
@@ -59,6 +59,19 @@ assert.equal(skyModel.index.size,skyModel.songs.length);
 assert.equal(new Set(skyModel.songs.map(t=>t.artist+'/'+t.name)).size,skyModel.songs.length);
 assert.equal(study({...disc,tag:4347}).view.tag,4347);
 assert.equal(study({...disc,tag:123456}).view.tag,0);
+const table=preset('songs');
+assert.equal(context.songPage(table).total,4348);
+const end=context.songPage(table,'',43);
+assert.equal(end.offset,4300);
+assert.equal(end.items.length,48);
+assert.equal(context.songPage(table,'weird fishes').items[0],mix[1]);
+assert.equal(context.songPage(table,'No song here').total,0);
+assert.equal(context.songPage({...table,order:'plays'}).items[0].plays,
+  Math.max(...skyModel.songs.map(t=>t.plays)));
+assert.equal(study({...table,order:'constructor'}),undefined);
+assert.equal(study({...table,columns:['plays','<script>']}),undefined);
+assert.equal(study({...table,query:'private'}).view.query,undefined);
+assert.match(context.sceneView(preset('A5')),/data-do="song-next"[\s\S]+data-do="song-last"/);
 const moved={...disc,rotation:.7,tilt:.32,zoom:4,panX:.2,panY:-.1};
 assert.deepEqual({...study(moved).view},moved);
 assert.doesNotMatch(context.sceneView(disc),/rim-index|per minute played|Track 01/);
