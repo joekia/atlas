@@ -1,0 +1,172 @@
+# Bringing the new design into the app: plan
+
+Dec 18, 2026 · written for Joey, who asked for it: "How can I get a comprehensive plan to integrate this UI into the current planning?"
+
+**Status: a proposal. The order of the steps waits for Joey's word.** Until he gives it, "Features first" (Dec 13, `docs/PLAN.md`) stands.
+
+## What this is
+
+Astra (ChatGPT, through Codex) drew a new look for the app as a **design playground**: a page you open in a browser, with pretend music. It has the screens and the controls. It has no features: a silent clock, sample songs, a queue kept in memory. It reaches nothing.
+
+The real app (`app/`, `engine/`) is the other way round. It plays the library bit-perfect and knows the queue, the playlists and the daily mix. It still wears the plain look.
+
+This plan joins the two: screen by screen, the real app takes the playground's look, and gets the features a screen shows that the app does not have yet.
+
+## Where the design is
+
+- GitHub, `joekia/atlas`, pull request 2, branch `codex/desktop-design-playground`. Last reviewed commit: `dd32dc6` (Dec 18).
+- The files: `atlas_desktop_client/design/playground/`. Start at its `README.md`.
+- **It is not in this repo yet.** Joey said "Not yet" on Dec 18. It does not have to come in for work to start, but it is easier to point at once it has.
+
+## Who does what
+
+- **Joey** decides the look and says when a screen is locked.
+- **Astra** designs, in the playground, and sends pull requests. Nothing else. It does not need the NAS.
+- **Claude Code** watches for pull requests, reviews and tests them, tells Joey, and brings them in on his yes. It builds every screen into the real app, builds the missing features in Rust, and makes the Atlas releases.
+
+## How one screen goes from picture to app
+
+1. **Locked.** Joey says the screen is right, or right except for named things. Nothing is built from a screen he still dislikes.
+2. **Mapped.** Each control on the screen is matched to what the engine already does. What has no match is a feature to build.
+3. **Built.** The rule lives in Rust (`engine/`), tested on the NAS. The page (`app/ui/`) shows it and passes presses along.
+4. **Checked on the NAS.** `tools/nas-cargo.sh test`, `tools/nas-check-targets.sh`, `tools/nas-check-app.sh`, `tools/check-pages.py`, `tools/nas-show-pages.sh` with a new step for the screen.
+5. **Committed**, one step at a time.
+6. **Run on the Mac** by Joey, from `docs/MAC-APP.md`. What the run shows is fixed before the next screen.
+
+## What carries over from the playground, and what does not
+
+**Carries over:** the layout of each screen, the sizes and spacing, the colours, the type, the shape of each control (the dials, the ruled lists, the top line), and how the screens link to each other.
+
+**Does not carry over:**
+- **The code as it is.** It runs on sample data and its own clock. The app's pages are rewritten in the app's own way, on the design tokens and the `ma-` classes.
+- **The studio around the preview:** Adjust, Compare, Save view, Moodboard. Those are Astra's tools, not part of the app.
+- **The sample music, the sample lyrics and the two backdrop pictures.**
+- **The pretend controls:** the EQ button, the management panels. They get real when their feature is built (steps 11 and 12).
+
+## To decide before step 1
+
+1. **The typefaces.** The design rules say Agency FB for display, IBM Plex Sans for text, IBM Plex Mono for data. The playground uses Manrope for text and headings, and Plex Mono and DM Mono for data. Which set does the app take? This changes `design/tokens.json` and `design/README.md` either way.
+2. **Square or soft.** The design rules say square corners, with the floating player as the one rounded thing. The playground has round buttons and dials. Is that the new rule?
+3. **The order below**, and whether it replaces "Features first".
+4. **Which screens are locked today.** As of Dec 18 Joey is not happy with the design yet. Step 1 waits for the shell and at least one screen.
+
+## The steps, in order
+
+Each step says what the playground shows, what is real today, and what is still to build.
+
+### 1. Colours and type
+
+- **Shows:** near-black ground, bone text, hairlines, mono labels, the three state colours.
+- **Real today:** `design/tokens.json`, `app/ui/tokens.css`, `app/ui/components.css`, in the plain look.
+- **To build:** the playground's values written into the tokens (after decisions 1 and 2), and `design/README.md` brought in step. No page changes its layout yet, but every page changes its feel.
+- **Mac:** blur and backdrops are tried here first, on WKWebView. Windows (WebView2) is owed the same test.
+
+### 2. The shell: top line, menu, player bar
+
+- **Shows:** `ATLAS` in plain capitals, five places in a row (Orbits, Albums, Artists, Playlists, History), a menu button, search, the player bar with cover, heart, three keys, a waveform line, the format readout, a volume dial with a dB reading, the queue button.
+- **Real today:** all of the player bar's work: play, pause, jump, volume, love, shuffle, repeat, the queue, the format readout, the media keys (`queue_*`, `engine_*`, `love`, `playing` in `app/src/main.rs`). Search. The settings tab (`SOUND OUT`, `WHAT HAPPENED`). `NO CONNECTION`.
+- **To build:** the new top line and bar. The volume as a dial with the dB reading (asked for Dec 12: "Make the volume more tactile and have a db reading atop"). The waveform line: a real one needs the song's shape worked out in Rust; a plain line is the fallback, to decide. The EQ button stays hidden until step 12.
+- **Not in the design yet:** the queue panel, search results as a page, the settings tab, the sign-in screen, the `NO CONNECTION` notice. Astra is asked for them (see "Asked of the design").
+
+### 3. Now playing, with lyrics
+
+- **Shows:** the cover large, the song and artist, timed lyrics you can press to jump, the signal readout, the cover's colour as light behind it all.
+- **Real today:** the song, the cover, the format, the jump (`engine_jump`), the time.
+- **To build:**
+  - **Lyrics.** The engine asks Navidrome for the song's words (OpenSubsonic `getLyricsBySongId`, with `enhanced=true`; nd-lyrics already finds word-timed TTML). A new part in `engine/` reads the answer into timed lines, tested on the NAS against the pretend Navidrome. Line by line first, word by word after. A song with no words says so.
+  - **The backdrop** from the cover (theme 1, "Art as light").
+  - **The moving cover**, here only, from Atlas's small copies (`/live/<album key>.webp?s=1`). Never from Navidrome (`docs/PLAN.md`, "Animated covers").
+- **To check first:** what the real Navidrome answers for a song with word timing, and for one with none. Needs one read-only call from Joey's Mac or the NAS.
+
+### 4. Albums
+
+- **Shows:** a shelf of covers at the left and the chosen album's songs at the right, changing in place; a strip view; play, play next, play last.
+- **Real today:** albums, an album's songs, covers, release types, the Show menu (`albums`, `album`, `look`), and Play, Play next and Add to queue (`queue_add`).
+- **To build:** the shelf-and-list layout.
+
+### 5. Playlists
+
+- **Shows:** a ruled list with plays, resolution, bitrate and heart on each row; one Edit menu (rename, new cover, cover off, move to folder); delete with undo.
+- **Real today:** all of it but undo: `playlist_*`, `folder_*`, `playlist_cover`, with the folders kept by Atlas 0.6.30.
+- **To build:** the layout, and undo for delete.
+
+### 6. Artists
+
+- **Shows:** a wide photo behind the artist's name, the name in the artist's own lettering, the albums in a row with years, a Credits link.
+- **Real today:** artist pages grouped by release type (`artist`).
+- **To build, in two parts:**
+  - **6a, no Atlas change:** the layout, with a backdrop made from the artist's covers.
+  - **6b, needs Atlas:** a photo and a name font for each artist, saved in Atlas (`docs/PLAN.md`, "Custom artist name fonts"). One small Atlas API and one Atlas release.
+
+### 7. Autoplay and smart shuffle
+
+No screen holds this up. It is a feature Joey has asked for since Dec 13, and **it can move to any place in this order**, first included.
+
+- **Real today:** the rule (`engine/src/smart.rs`, `next` with a strength from 0 to 100), the keys from Atlas, the daily mix as its first user.
+- **To build:** autoplay when the queue runs out, with the next song in the queue before the playing one ends (`Queue::follows` is asked early, for no gap). A switch and the strength slider. Smart shuffle as the default shuffle. This is section A of Phase 3 in `TODO.md`.
+- **Automixing** (crossfade, beat-matched blends) changes the samples, so it belongs to Audio Lab mode, step 12.
+
+### 8. Orbits
+
+- **Shows:** the daily mix as a flat disc: a groove for each release year, the 24 songs numbered round the rim, dots for minutes played; a Genres view of the same songs.
+- **Real today:** the daily mix and its facts (`engine/src/daily.rs`, `explore`).
+- **To build:** the drawing, on a canvas, with real songs. It is the hardest screen to draw and the one most likely to be slow, so it comes after the easier screens. Tried on the Mac early, on a big mix.
+- **Later:** the Genres view placed by how songs sound needs Atlas's sound map (AudioMuse). A small Atlas API.
+
+### 9. History and stats
+
+- **Shows:** a week with one mark per song, sessions you can replay, search by song or time, the most played albums.
+- **Real today:** plays are counted and sent to Navidrome, and on to ListenBrainz (`listens.rs`). The app cannot read them back.
+- **To build:** Atlas already shows history and stats on the web. The app needs them as data: one Atlas API (to check what Atlas has), then the screen, then "replay this session" into the queue.
+
+### 10. Credits and connections
+
+- **Shows:** a short list of people and roles for an artist, and band members to follow.
+- **Real today:** nothing in the app. Atlas has the people and the connections.
+- **To build:** first the easy way: the Atlas page opened inside the app, focused on what is playing (`?artist=`, `?album=`, `?person=`). Then, if wanted, the same data drawn by the app.
+- **To check first:** whether Atlas's ids match Navidrome's (`docs/PLAN.md`, "To check first").
+
+### 11. The Atlas tools: Wishlist, Soulseek, Inbox, Doctor
+
+- **Shows:** four sample panels under the menu.
+- **Real today:** nothing in the app. All four work in Atlas on the web.
+- **To build:** first, each one as its Atlas page inside the app, with a badge when the Inbox or Doctor has something waiting. Then "Play" buttons in Atlas that open the app (`atlas-player://play?album=...`). Native panels only where the web page inside the app falls short. The slskd key stays on the NAS; Atlas makes the calls.
+
+### 12. Audio Lab, behind the EQ button
+
+- **Shows:** an EQ button in the player bar.
+- **Real today:** bit-perfect mode only.
+- **To build:** Phase 5 of `docs/PLAN.md`: EQ, headphone correction, crossfade and blends. The bar always says which mode is on.
+
+## What Atlas has to give
+
+Each line is a small change in `../atlas`, released by Atlas's own loop, one at a time.
+
+| For step | What | Known today |
+| --- | --- | --- |
+| 3 | The small moving cover | Atlas makes them already |
+| 6b | An artist's photo and name font | New |
+| 8 | Where a song sits on the sound map | Atlas reads AudioMuse already; an API for the app is new |
+| 9 | Listening history and stats as data | To check |
+| 10 | Credits and connections as data, and ids that match Navidrome's | To check |
+| 11 | A count of what waits in the Inbox and in Doctor | To check |
+
+## Asked of the design
+
+The app has these and the playground does not draw them yet. Astra is asked for each before its step:
+
+- The sign-in screen.
+- The settings tab: `SOUND OUT`, `WHAT HAPPENED`.
+- The queue panel.
+- Search results.
+- The Songs list with its Show menu.
+- `NO CONNECTION`, a song that will not play, an empty library, a slow line.
+- Explore's albums under the daily mix.
+- A small window, for the mini player.
+
+## What stays as it is
+
+- Every rule in Rust, where the NAS can test it. Pages only show things and pass presses along, and never get a sign-in.
+- Bit-perfect by default. Nothing in the new look touches the samples.
+- An original design. Features from Feishin and Cider as a list, never their code, layout or styling.
+- Small tested steps, each one committed, each one run on the Mac before the next.

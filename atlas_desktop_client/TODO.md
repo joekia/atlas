@@ -88,6 +88,7 @@ In order.
    - **Playlist covers, tried Dec 16 on a throwaway Navidrome 0.65.0:** it takes them through its own API: `POST /api/playlist/{id}/image`, a form with the picture as `image`; `DELETE` takes it off. The cover's id stays the same when the picture changes, so the app must forget the one it kept.
    - **Navidrome's own API does carry a key** (`tags.key` of a song), though Subsonic does not.
    - **Then:** artist photos (later), lyrics, mini player, animated covers, the background, queue sync. Then the design pass.
+   - **The new look, Dec 18:** Astra (ChatGPT) designs in a playground and sends pull requests; Claude Code builds the screens into the app. The plan, screen by screen, is `docs/REDESIGN.md`. It is a proposal: the order, the typefaces and which screens are locked wait for Joey.
 6. Phases 4 to 6: see `docs/PLAN.md`.
 
 Open questions for Joey: `docs/PROJECT.md` section 11 lists all eleven (the first is answered). The ones that block work soonest: which Scarlett and which Mac; how the Mac gets the code; Windows from day one or later; the app's name. Still to confirm too: the now-playing background is the moodboard's top-left (full-window blurred art).
