@@ -1,14 +1,16 @@
-# Music app design system
+# ATLAS desktop design system
 
-The look of the new desktop music player for Navidrome and Atlas: a quiet black instrument panel where the album art is the only thing in colour. Built from Joey's moodboard (in Assets) and Atlas's existing rules (dark by default, a condensed display face for headings and big numbers, IBM Plex for text).
+Start with the [desktop handoff](playground/handoff/README.md) for the current review. It includes measured screens, camera formulas, keyboard behaviour, motion tests and the mapping to the existing client. The [Orbits brief](briefs/orbits/README.md) defines the drawing.
 
 ## Try the desktop studies
 
-Open the [interactive playground](playground/index.html) to try the new desktop direction. **ATLAS** appears in plain capitals. Orbits opens on a stationary record of 4,348 sample songs, one dot per song, with closed decade rings and IBM Plex Mono labels. Drag to rotate, Shift-drag to pan and scroll to zoom. Try the same gestures in Genres. Switch artists, choose Loved, click the player's cover for timed lyrics or drag the volume and EQ dials horizontally.
+Open the [interactive playground](playground/index.html). Under **Adjust**, choose **Desktop · 4,348** or **Home · 883**. Switch between Rings and Genres, drag to rotate, Shift-drag to pan and scroll to zoom. Use **Songs** to search the whole library. Hover or focus an album track for **Next** and **Add to queue**. The player's cover opens timed lyrics. Volume and EQ use horizontal drags.
 
-**Moodboard → Feature map** connects all 13 web destinations to proposed desktop workflows. The [review guide](playground/README.md) explains the sample data, saved designs, offline file and desktop handoff.
+**Moodboard → Feature map** connects 13 web destinations to proposed desktop workflows. The [review guide](playground/README.md) covers sample files, saved views and the offline build.
 
-The playground uses its own typography, dark surfaces and navigation. The design rules below describe the earlier system used by the desktop client. They remain in place for that client during design review.
+## Existing client baseline
+
+The following rules and [tokens](tokens.json) describe the earlier desktop client system. For the v6 prototype's exact colours, spacing and exceptions, use the handoff above. The client and web pages have no changes in this design review.
 
 ## The idea in one line
 
@@ -32,7 +34,7 @@ Now playing fills the window with the current cover, blurred heavily (about 80px
 - **Display** (`display-xl`, `display-l`, `display-m`): Agency FB Bold, as in Atlas, uppercase, tight leading. Artist names, album titles, big numbers. An artist can carry its own display font (custom artist fonts, stored in Atlas); it replaces the display face on that artist's pages and on now playing.
 - **Text** (`title`, `body`, `small`, `lyric`): IBM Plex Sans.
 - **Mono** (`label`, `data`, `data-l`): IBM Plex Mono. Labels are uppercase with 0.12em tracking and often framed by `//` or brackets: `NOW PLAYING // 03 OF 12`, `[ SHUFFLE ]`. Data (times, formats, BPM, key) is always mono.
-- Agency FB is not a free web font: its file needs copying from Atlas's `app/fonts/` into `fonts/`. Until then the display face falls back to Barlow Condensed.
+- [The desktop font sheet](../app/ui/fonts.css) already declares Agency FB Bold and IBM Plex locally. Keep the supplied Agency file within its licensed use.
 
 ## Motion
 
@@ -60,7 +62,6 @@ Short and plain. Labels are nouns in caps (`QUEUE`, `PLAYING NEXT`); messages ar
 
 The components are CSS classes in `components/bundle.css` (prefix `ma-`), written for the app's plain-JavaScript front end; there is no React bundle.
 
-## Open
+## Open decisions
 
-- The app's name (this system is titled for now).
-- The Agency FB file (above).
+The [implementation plan](../docs/REDESIGN.md) records the proposed rollout. Review each screen with Joey before porting it. The current reference uses ATLAS in capitals and the original three font families.
