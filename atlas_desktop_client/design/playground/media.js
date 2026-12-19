@@ -57,13 +57,26 @@ function cuePreview(id) {
   return crop(p.theme,p.box,'',id==='A3d'||id==='A3a'||id==='A5b'?'meet':'slice');
 }
 
-// All sleeve samples come from the supplied ATLAS sheets.
+// A private export can supply full-size covers, portraits and transparent logos.
+// In the repository the sleeves come from the supplied ATLAS reference sheets.
+function catalogImage(id,ext='jpg') {
+  const key = 'catalog/'+id+'.'+ext;
+  return packed[key] ? asset(key) : '';
+}
 const covers = {
   portal: [61,235,121], rainbows: [394,859,149], computer: [560,632,149],
   amnesiac: [61,859,149], bends: [394,632,149], kid: [728,632,149],
   thief: [228,859,149], pablo: [228,632,149], limbs: [728,859,149],
 };
 function cover(id) {
+  const src = catalogImage(id);
+  if (src) return `<img class="crop" src="${src}" alt="">`;
+  if (id==='moon') return `<svg class="crop" aria-hidden="true" viewBox="0 0 200 200">
+    <rect width="200" height="200" fill="#d0d1cd"/>
+    <g font-family="IBM Plex Mono,monospace" fill="#252729" font-size="12">
+      <text x="12" y="24">RADIOHEAD</text><text x="12" y="184">A MOON SHAPED POOL</text>
+    </g><circle cx="100" cy="100" r="52" fill="#343536"/>
+    <circle cx="115" cy="94" r="47" fill="#d0d1cd"/></svg>`;
   const [x,y,w] = covers[id];
   return crop(themeIndex.get('A5'), [x,y,w,w]);
 }
@@ -126,6 +139,7 @@ Object.assign(icons, {
 });
 
 Object.assign(icons, {
+  star: '<path d="m12 2 3 6.3 7 .95-5 4.9 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-4.9 7-.95Z"/>',
   rings: '<ellipse cx="12" cy="12" rx="10.5" ry="7.5"/><ellipse cx="12" cy="12" rx="6" ry="4"/><circle cx="12" cy="12" r=".8"/>',
   groups: '<circle cx="8" cy="8" r="3"/><circle cx="17.5" cy="12" r="3.8"/><circle cx="9" cy="18" r="2.4"/><circle cx="16" cy="4" r=".65"/><circle cx="3" cy="13" r=".65"/><circle cx="16" cy="20" r=".65"/>',
   studio: '<path stroke-width="2.8" d="M1 20 9 4M7 20l8-16m-2 16 8-16"/>',

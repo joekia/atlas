@@ -3,12 +3,12 @@
 // Archive codes persist in saved views, even when the desktop design and
 // navigation have moved on. Pairings here are a curated subset of the board.
 const directions = {
-  A2: {name:'Orbits', pairs:['10','7'], sources:['A2a','A2b','A1b','A3a'], description:'One disc of songs, grouped by decade or by genre.'},
+  A2: {name:'Orbits', pairs:['10','7'], sources:['A2a','A2b','A1b','A3a'], description:'Release years and mix order, or genres on a sound map.'},
   A5: {name:'Albums', pairs:['1','3'], sources:['A5a','1a','3b'], description:'Browse releases without leaving the shelf.'},
-  A4: {name:'Artists', pairs:['5','2','9'], sources:['5a','2b','9b'], description:'A poster, a wordmark and a discography.'},
+  A4: {name:'Artists', pairs:['5','2','9'], sources:['5a','2b','9b'], description:'Artist artwork, wordmarks and a discography.'},
   playlist: {name:'Playlists', pairs:['3','1'], sources:['A5b','3c','4a'], description:'One edit menu and a ruled list.'},
   A7: {name:'History', pairs:['8','11'], sources:['8b','11d'], description:'One mark per song, grouped by day.'},
-  A3: {name:'Now playing', pairs:['3','1','2'], sources:['A3d','1a','2a'], description:'Cover light and a small signal readout.'},
+  A3: {name:'Now playing', pairs:['3','1','2'], sources:['A3d','1a','2a'], description:'The cover, timed lyrics and signal readout.'},
   A8: {name:'Credits', pairs:['2','3'], sources:['2a','3a'], description:'A compact list of people and roles.'},
   A9: {name:'Browse & search', pairs:['3','4'], sources:['A9d','4b'], description:'All of ATLAS behind one menu.'},
 };
@@ -21,7 +21,7 @@ function preset(id,pair=pairOptions(id)[0]) {
   };
   // Values from the two exported studies. Keep the legacy genre key and
   // paper:false for round trips. Genre now uses the low-chroma Silver scale.
-  if (id==='A2') Object.assign(v,{density:100,glow:57,type:95,pitch:28,spin:true});
+  if (id==='A2') Object.assign(v,{density:100,glow:57,type:95});
   if (id==='A5') Object.assign(v,{glow:17,type:85,spacing:105,record:'rainbows',shelf:'grid'});
   if (id==='playlist') Object.assign(v,{glow:17,type:85,spacing:105});
   if (id==='A7') Object.assign(v,{day:6,session:0,glow:12});
@@ -38,7 +38,7 @@ function startingPoint(id) {
 // The web picture archive is independent from the active desktop directions.
 const webCues = {
   A1b:['Genre groups','Group the same mix by genre on a silver scale.','A2'],
-  A2b:['Decade rings','Orbits is home. Each decade has ten year grooves.','A2'],
+  A2b:['Decade rings','Oldest at the centre. The rim follows the mix.','A2'],
   A3d:['Song facts','Use small annotations for source and playback.','A3'],
   A5a:['Cover and track list','Light from the sleeve falls across a shared shelf.','A5'],
   A9d:['Top line','One line for navigation, menu and search.','A9'],
@@ -61,9 +61,9 @@ const coverage = [
   ['Explore', 'Rings / Genres', 'Rotate, filter and find songs', 'Full library, plays, tempo and sound similarity', 'A2'],
   ['Library', 'Albums', 'Change covers with the list in place', 'Release types, library filters and metadata', 'A5'],
   ['Playlists', 'Playlists', 'Artwork, edit menu and queue order', 'Synced folders, imports and missing songs', 'playlist'],
-  ['People', 'Artists / Credits', 'Poster art, lettering and roles', 'Artist profiles, fonts and full credits', 'A4'],
+  ['People', 'Artists / Credits', 'Artwork, lettering and roles', 'Artist profiles, fonts and full credits', 'A4'],
   ['Connections', 'People & credits', 'Follow band members', 'Shared recording and production links', 'connections'],
-  ['Lyrics', 'Now playing', 'Seek through a timing sample', 'Real lyrics and word timing', 'lyrics'],
+  ['Lyrics', 'Now playing', 'Follow or seek timed lines', 'Library lyrics and device timing', 'A3'],
   ['History', 'History', 'Search a week and replay sessions', 'Complete listening history and date ranges', 'A7'],
   ['Stats', 'History / Stats', 'Open ranked releases', 'Listening trends, periods and breakdowns', 'stats'],
   ['Wishlist', 'Manage / Wishlist', 'Preview an item on hold', 'Additions, holds and fulfilment', 'wishlist'],
@@ -85,8 +85,7 @@ function coverageDialog() {
 function visitFeature(key) {
   comparison=null;
   if (Object.hasOwn(screens,key)) return goScreen(key);
-  if (key==='lyrics') { goScreen('A3'); lyricsDialog(); }
-  else if (key==='stats') { goScreen('A7'); statsDialog(); }
+  if (key==='stats') { goScreen('A7'); statsDialog(); }
   else if (key==='connections') { goScreen('A8'); connectionsDialog(); }
   else { goScreen('A9'); toolDialog(key); }
 }
