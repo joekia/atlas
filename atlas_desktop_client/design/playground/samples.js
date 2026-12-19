@@ -29,24 +29,12 @@ const mix = [
 ].map(([name,artist,art,length,genre,year,sleeve,album]) =>
   ({name,artist,art,length,genre,year,sleeve,album}));
 
-const years=mix.map(t=>t.year);
-const firstYear=Math.min(...years),lastYear=Math.max(...years);
-
-// The same sample listening history feeds both projections. Positions stand
-// in for the sound map that the web app receives from the library. Tracks on
-// one record sit close together, inside broader, overlapping genre families.
-const mixHistory = [
-  // Plays, horizontal and vertical sound coordinates
-  [96, .16,.39], [247,-.15,.28], [142,-.21,-.34], [201,-.24,.33],
-  [117,-.42,-.06], [161,-.17,-.09], [192,-.09,.39], [132,.04,-.21],
-  [138,-.36,.48], [180,-.05,-.37], [109,.16,-.43], [143,-.32,.71],
-  [116,.26,.09], [72,-.27,.09], [174,-.51,-.23], [122,.38,-.47],
-  [183,-.26,-.18], [159,.55,-.33], [167,.04,.05], [143,-.42,.32],
-  [131,.24,-.12], [133,.45,-.68], [69,-.47,.11], [183,-.21,.54],
-];
+// Listening totals for the original mix. Ambient belongs to Electronic in
+// the web library's nine families.
+const mixPlays=[96,247,142,201,117,161,192,132,138,180,109,143,116,72,174,122,183,159,167,143,131,133,69,183];
 mix.forEach((t,i)=>{
-  const [plays,x,y]=mixHistory[i];
-  Object.assign(t,{plays,x,y,minutes:Math.round(plays*t.length/60)});
+  t.plays=mixPlays[i];
+  if (t.genre===2) t.genre=1;
 });
 
 // Reuse a track object across the mix, shelves, history and queue so its heart
@@ -112,11 +100,12 @@ const records = [
 ];
 const recordsByKey = new Map(records.map(r=>[r.key,r]));
 const december = [
-  {name:'Lights Burn Dimmer', artist:'Fred again.. & Jamie T', sleeve:'lights', album:'Lights Burn Dimmer', plays:16, format:'24/192', rate:3333, length:260},
-  {name:'Down Is the New Up', artist:'Radiohead', sleeve:'rainbows2', album:'In Rainbows Disk 2', plays:8, format:'24/44.1', rate:1629, length:299},
-  {name:'Breakfast in America', artist:'Supertramp', sleeve:'super', album:'Breakfast in America', plays:23, format:'16/44.1', rate:1001, length:159},
+  {name:'Lights Burn Dimmer', artist:'Fred again.. & Jamie T', sleeve:'lights', album:'Lights Burn Dimmer', year:2024, genre:1, plays:16, format:'24/192', rate:3333, length:260},
+  {name:'Down Is the New Up', artist:'Radiohead', sleeve:'rainbows2', album:'In Rainbows Disk 2', year:2007, genre:0, plays:8, format:'24/44.1', rate:1629, length:299},
+  {name:'Breakfast in America', artist:'Supertramp', sleeve:'super', album:'Breakfast in America', year:1979, genre:0, plays:23, format:'16/44.1', rate:1001, length:159},
 ];
-const tracks = [...new Set([...mix,...records.flatMap(r=>r.songs),...december])];
+const examples = [...new Set([...mix,...records.flatMap(r=>r.songs),...december])];
+for (const t of examples) t.album ??= recordsByKey.get(t.art).title;
 const playlist = {name:'December', art:'portal', folder:'Playlists', removed:false};
 const player = {
   track: mix[1], playing: false, seconds: 84, loved: new Set([december[0]]),
@@ -135,11 +124,13 @@ function summary(list) {
 function artwork(track) {
   if (track.art) return cover(track.art);
   if (track.sleeve && catalogImage(track.sleeve)) return cover(track.sleeve);
-  const i = tracks.indexOf(track);
-  return `<span class="placeholder" style="--tone:${(i*23)%360}deg">${icon('music',28)}</span>`;
+  return `<span class="placeholder">${icon('music',28)}</span>`;
+}
+function loveLabel(track) {
+  return (player.loved.has(track)?'Unlove ':'Love ')+track.name;
 }
 function loveButton(track) {
   const loved = player.loved.has(track);
-  return iconButton('love','heart',(loved?'Unlove ':'Love ') + escapeText(track.name),17,
-    `data-track="${tracks.indexOf(track)}" aria-pressed="${loved}"`);
+  return iconButton('love','heart',escapeText(loveLabel(track)),17,
+    `data-track="${trackIndex.get(track)}" aria-pressed="${loved}"`);
 }

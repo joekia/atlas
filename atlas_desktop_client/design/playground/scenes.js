@@ -1,13 +1,14 @@
 'use strict';
 
 // Time divisions stay anchored in seconds when the window changes size.
-// A taller graduation marks each quarter minute and each whole minute.
+// Mark 15 s and 60 s for songs, coarsening the scale for long recordings.
 function timeScale(seconds) {
   let minor='',major='';
-  for (let s=0;s<=seconds;s+=2.5) {
-    const half=s%60===0?12:s%15===0?9:s%5===0?6:3;
-    const tick=`M${s} ${16-half}v${half*2}`;
-    if (s%5===0) major+=tick;
+  const step=[2.5,5,10,15,30,60,120,300,600].find(n=>seconds/n<=240);
+  for (let i=0;i*step<=seconds;i++) {
+    const half=i%24===0?12:i%6===0?9:i%2===0?6:3;
+    const tick=`M${i*step} ${16-half}v${half*2}`;
+    if (i%2===0) major+=tick;
     else minor+=tick;
   }
   return `<svg aria-hidden="true" viewBox="0 0 ${seconds} 32" preserveAspectRatio="none">
@@ -20,11 +21,12 @@ function playerBar(id) {
   const t = player.track;
   const title=id==='A3'?'Back to '+directions[playingOrigin].name:'Now playing · Cover and lyrics';
   const scale = timeScale(t.length);
+  const name=escapeText(t.name),artist=escapeText(t.artist);
   return `<div class="player">
     <div class="player-track">
-      <button class="track-button" data-do="now" title="${title}" aria-label="${title} · ${t.name} by ${t.artist}">
+      <button class="track-button" data-do="now" title="${title}" aria-label="${title} · ${name} by ${artist}">
         <span class="cover">${artwork(t)}</span>
-        <span class="detail"><strong>${t.name}</strong><span>${t.artist}</span></span>
+        <span class="detail"><strong>${name}</strong><span>${artist}</span></span>
       </button>
       ${loveButton(t)}
     </div>
@@ -57,80 +59,100 @@ function mixButton(v) {
 }
 
 function selectedSong(v) {
-  const t=mix[v.tag];
-  return `<button class="song-tag" data-do="play-song" data-value="${v.tag}" title="Play ${t.name} in the demo">
-    <small>Track ${String(v.tag+1).padStart(2,'0')} / ${mix.length}</small>
-    <strong>${t.name}</strong>
-    <span>${t.artist} · ${t.year}</span>
-    <span class="tag-details">${icon('play',12)}${duration(t.length)} <b>/</b> ${t.plays} plays</span>
+  const t=skyModel.songs[v.tag];
+  return `<button class="song-tag" data-do="play-song" data-value="${v.tag}" title="Play ${escapeText(t.name)} in the demo"
+    style="--tone:${palettes[v.palette][t.genre]}">
+    <strong>${escapeText(t.name)}</strong>
+    <span class="tag-artist">${escapeText(t.artist)} <b>/</b> ${t.year||'Undated'}</span>
+    <span class="tag-details">${icon('play',12)}${duration(t.length)} <b>/</b> ${t.plays.toLocaleString('en-US')} ${t.plays===1?'play':'plays'}</span>
   </button>`;
 }
 
 function explore(v) {
-  const colours = palettes[v.palette];
-  const list = mix.filter(t => v.genre === -1 || t.genre === v.genre);
-  const byYear=v.pair==='10';
-  const longest=Math.max(...mix.map(t=>t.length));
+  // A saved camera may be opened on a different (or smaller) library.
+  v={...v,...mapSelection(v)};
+  const colours=palettes[v.palette];
+  const byYear=v.pair==='10',list=songsInView(v);
+  const count=list.length.toLocaleString('en-US');
+  const artists=new Set(list.map(t=>t.artist)).size.toLocaleString('en-US');
+  const hours=list.reduce((n,t)=>n+t.length,0)/3600;
+  const tracksInMix=dailyMix(v).length;
+  const name=skyModel.songs===sampleSongs?'Sample library':'Local library';
   return `<div class="sky">
-    <canvas aria-label="${byYear?'Years from the centre, mix order around the rim':'Similar sounds grouped by genre'}. Drag to turn. Select a song for details."></canvas>
-    <div class="targets"></div>
+    <canvas tabindex="0" aria-label="${count} songs, ${byYear?'oldest at the centre':'grouped by sound'}. One dot per song. Drag or use arrows to rotate. Hold Shift to pan. Scroll or press plus and minus to zoom. Zero resets the view. Enter plays the selection."></canvas>
+    <span class="hover-song" hidden></span>
+    <div class="map-key">
+      <span>${byYear?'Orbits by decade':'Genres by sound'}</span>
+      <span>${byYear?'Oldest at the centre':'One dot per song'}</span>
+    </div>
     <div class="mix-title">
-      <div class="eyebrow"><i class="lengths" aria-label="Track durations in mix order">${list.map(s=>`<i style="height:${s.length*100/longest}%"></i>`).join('')}</i>
-        ${v.genre<0?'Made for you':genres[v.genre]}</div>
-      <h1>Daily Mix</h1>
-      <button class="mix-summary" data-do="mix-list" aria-label="Browse tracks in this mix">${summary(list)}${icon('right',14)}</button>
-      <div class="mix-buttons">${mixButton(v)}${iconButton('shuffle','shuffle','Shuffle mix',18)}</div>
+      <div class="mix-summary">
+        <button class="library-label" data-do="library-list" title="Browse and locate songs">
+          ${v.genre<0?name:escapeText(genres[v.genre])}${icon('right',13)}
+        </button>
+        <span class="song-count">${count}</span>
+        <span class="song-unit">${list.length===1?'Song':'Songs'}</span>
+      </div>
+      <div class="library-stats">${artists} ${artists==='1'?'artist':'artists'} <b>/</b> ${hours>=1?Math.round(hours).toLocaleString('en-US')+' h':listeningTime(list)}</div>
+    </div>
+    <div class="mix-buttons">
+        ${mixButton(v)}
+        ${iconButton('shuffle','shuffle','Shuffle mix',16)}
+        <button class="mix-list" data-do="mix-list" title="Browse the Daily Mix">${tracksInMix} ${tracksInMix===1?'song':'songs'}${icon('right',13)}</button>
     </div>
     ${v.labels?selectedSong(v):''}
-    <div class="map-key">
-      <div><i class="${byYear?'key-circle':'key-cluster'}"></i>${byYear?`Release year · ${firstYear}–${lastYear}`:'Grouped by sound'}</div>
-      ${byYear?'<div><i class="key-arc"></i>Rim · Track duration</div>':''}
-      <div><i class="key-point"></i><span class="point-unit"></span></div>
-    </div>
     <div class="map-tools">
-      <div class="legend">${genres.map((name,i) => `<button data-do="genre" data-value="${i}"
-        aria-pressed="${v.genre===i}" class="${v.genre >= 0 && v.genre!==i ? 'dim' : ''}">
-        <i style="background:${colours[i]}"></i>${name}</button>`).join('')}</div>
+      <div class="legend">${skyModel.groups.map(({name,genre:i,indices})=>!indices.length?'':`<button data-do="genre" data-value="${i}"
+        aria-pressed="${v.genre===i}" title="${escapeText(name)} · ${indices.length} songs"
+        class="${v.genre>=0 && v.genre!==i?'dim':''}">
+        <i style="background:${colours[i]}"></i>${escapeText(name)}</button>`).join('')}</div>
       <div class="zoom-buttons">
         <div class="plot-mode">
-          <button data-do="plot" data-value="10" aria-pressed="${v.pair!=='7'}" aria-label="Rings" title="Year rings">${icon('rings',17)}<span>Rings</span></button>
-          <button data-do="plot" data-value="7" aria-pressed="${v.pair==='7'}" aria-label="Genres" title="Group by genre">${icon('groups',17)}<span>Genres</span></button>
+          <button data-do="plot" data-value="10" aria-pressed="${byYear}" aria-label="Rings" title="Rings by decade">${icon('rings',17)}<span>Rings</span></button>
+          <button data-do="plot" data-value="7" aria-pressed="${!byYear}" aria-label="Genres" title="Group by genre">${icon('groups',17)}<span>Genres</span></button>
         </div>
-        ${iconButton('out','minus','Zoom out',15,v.zoom<=.6?'disabled':'')}
-        ${iconButton('in','plus','Zoom in',15,v.zoom>=2?'disabled':'')}
-        ${iconButton('center','target','Reset orbit position',17)}
+        ${iconButton('out','minus','Zoom out',15)}
+        ${iconButton('in','plus','Zoom in',15)}
+        ${iconButton('center','target','Reset map position, tilt and zoom',17)}
       </div>
     </div>
+    <div class="map-help">Drag to rotate <b>/</b> Shift-drag to pan <b>/</b> Scroll to zoom</div>
   </div>`;
 }
 
 function drawIllustration(scene,v) {
   const canvas=scene.querySelector('.sky canvas');
   if (!canvas) return;
-  const label=scene.querySelector('.song-tag');
-  if (label && Number(label.dataset.value)!==v.tag) label.outerHTML=selectedSong(v);
-  const key=scene.querySelector('.point-unit');
-  key.textContent=v.density===100 ? 'One dot per minute played' : v.density+'% of listening minutes';
-  const chart=drawMap(canvas,v);
-  if (chart) annotateMap(scene,v,chart);
+  const current={...v,...mapSelection(v)};
+  if (!mapFrames.has(canvas) && !scene.hasAttribute('inert')) bindMap(canvas);
+  const frame=drawMap(canvas,skyModel,current);
+  if (!frame) return;
+  let label=scene.querySelector('.song-tag');
+  if (label && Number(label.dataset.value)!==current.tag) {
+    label.outerHTML=selectedSong(current);
+    label=scene.querySelector('.song-tag');
+  }
+  if (label) connectSong(canvas,label,frame,current);
+  scene.querySelector('[data-do=in]').disabled=current.zoom>=maxZoom;
+  scene.querySelector('[data-do=out]').disabled=current.zoom<=minZoom;
 }
 
-function songRows(list, mode='record',times=[]) {
+function songRows(list, mode='record',times=[],offset=0) {
   const playlistRow = mode==='playlist';
-  const showArt = ['queue','search','loved','session','mix'].includes(mode);
+  const showArt = ['queue','loved','session','mix','library'].includes(mode);
   return list.map((t,i) => `<div class="song-row ${player.track===t?'current':''}" data-mode="${mode}">
-    <button data-do="track" data-mode="${mode}" data-value="${tracks.indexOf(t)}" data-index="${i}">
-      <span class="number">${player.track===t && player.playing ? icon('play',13) : String(i+1).padStart(2,'0')}</span>
+    <button data-do="track" data-mode="${mode}" data-value="${trackIndex.get(t)}" data-index="${i+offset}">
+      <span class="number">${player.track===t && player.playing ? icon('play',13) : String(i+offset+1).padStart(2,'0')}</span>
       ${showArt?`<span class="row-art">${artwork(t)}</span>`:''}
-      <span class="cut">${t.name}${showArt?`<small>${t.artist}</small>`:''}</span>
-      ${playlistRow?`<span class="artist cut">${t.artist}</span>`:''}
+      <span class="cut">${escapeText(t.name)}${showArt?`<small>${escapeText(t.artist)}</small>`:''}</span>
+      ${playlistRow?`<span class="artist cut">${escapeText(t.artist)}</span>`:''}
       ${times[i]?`<span class="play-time">${times[i]}</span>`:''}
       <span class="length">${duration(t.length)}</span>
       ${playlistRow?`<span class="plays">${t.plays}</span>
         <span class="sample">FLAC ${t.format} <small>${t.rate} kbps</small></span>`:''}
     </button>
-    ${(mode==='mix'||mode==='search') && mix.includes(t) ?
-      iconButton('locate','target','Find '+escapeText(t.name)+' in Orbits',18,`data-value="${mix.indexOf(t)}"`):''}
+    ${['mix','library','loved'].includes(mode) && skyModel.index.has(t) ?
+      iconButton('locate','target','Find '+escapeText(t.name)+' in Orbits',18,`data-value="${skyModel.index.get(t)}"`):''}
     ${loveButton(t)}
   </div>`).join('');
 }

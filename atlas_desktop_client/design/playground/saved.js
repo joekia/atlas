@@ -15,7 +15,8 @@ function readStudy(data) {
   const id = legacy?({A1:'A2',A2:'A2',A6:'A5',A8:'A8'})[v.id]:v.id;
   if (!Object.hasOwn(screens,id) || (!legacy && !pairOptions(id).includes(v.pair))) return;
   const normalized = preset(id,legacy?undefined:v.pair);
-  // Older pitch and spin options are deliberately left out of this flat map.
+  // Legacy pitch and spin were animation settings. Only the manually placed
+  // camera is restored. Early JSON exports didn't have tilt or panning.
   if (id==='A5' && v.shelf===undefined) normalized.shelf='strip';
   if (!['ocean','ember'].includes(v.palette)) {
     if (typeof v.palette!=='string' || !Object.hasOwn(palettes,v.palette)) return;
@@ -26,8 +27,15 @@ function readStudy(data) {
     if (typeof v[field]!=='boolean') return;
     normalized[field] = v[field];
   }
-  const limits = {density:[10,100],glow:[0,100],type:[70,135],spacing:[80,140],zoom:[.6,2],
-    rotation:[-TAU,TAU],genre:[-1,genres.length-1],tag:[0,mix.length-1]};
+  const limits = {density:[10,100],glow:[0,100],type:[70,135],spacing:[80,140],zoom:[minZoom,maxZoom],
+    rotation:[-TAU,TAU],genre:[-1,genres.length-1],tag:[0,Number.MAX_SAFE_INTEGER]};
+  if (id==='A2') {
+    const cameraLimits={tilt:[normalized.pair==='7'?-Math.PI/2:.09,Math.PI/2],
+      panX:[-maxZoom,maxZoom],panY:[-maxZoom,maxZoom]};
+    for (const [field,range] of Object.entries(cameraLimits)) {
+      if (Object.hasOwn(v,field)) limits[field]=range;
+    }
+  }
   for (const [field,[min,max]] of Object.entries(limits)) {
     const n = v[field];
     if (!Number.isFinite(n)||n<min||n>max) return;
@@ -42,9 +50,7 @@ function readStudy(data) {
     if (!options.includes(v[key])) return;
     normalized[key]=v[key];
   }
-  if (id==='A2' && normalized.genre>=0 && mix[normalized.tag].genre!==normalized.genre) {
-    normalized.tag=mix.findIndex(t=>t.genre===normalized.genre);
-  }
+  if (id==='A2') Object.assign(normalized,mapSelection(normalized));
   if (id==='A7' && Object.hasOwn(v,'session')) {
     if (!Number.isInteger(v.session) || !week[normalized.day].sessions[v.session]) return;
     normalized.session=v.session;
@@ -189,6 +195,7 @@ function savedAction(action,value) {
     case 'against': startComparison(saved[value]); break;
     case 'baseline': {
       const left = value==='default' ? startingPoint(view.id) : {...view,pair:value};
+      if (view.id==='A2' && value!=='default') Object.assign(left,homeCamera(value));
       const name = value==='default' ? (baseNames[left.id] || viewName(left)) : themeIndex.get(value).name;
       startComparison({name,view:left});
       break;
