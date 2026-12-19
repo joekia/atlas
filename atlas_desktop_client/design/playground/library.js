@@ -38,21 +38,23 @@ function snapshotSongs(data) {
   const key=value=>typeof value==='string'?value.length>0:Number.isSafeInteger(value);
   for (const row of data.albums) {
     if (!Array.isArray(row)||!key(row[0])||albums.has(row[0])) throw Error();
-    const [id,name,artist,,year,family]=row;
+    const [id,name,artist,,year,family,added,format]=row;
     const familyName=text(data.families?.[family]?.[0] || webFamilies[family]).toLowerCase();
     const genre=genres.findIndex(name=>name.toLowerCase()===familyName);
     albums.set(id,{album:text(name)||'Unknown album',artist:text(artist)||'Unknown artist',
+      added:Number.isSafeInteger(added)&&added>0?added:0,format:text(format).slice(0,35),
       year:Number.isInteger(year) && year>0 && year<10000 ? year:0,genre:genre<0?genres.length-1:genre});
   }
   return data.tracks.map(row=>{
     if (!Array.isArray(row)) throw Error();
-    const [id,title,albumId,,artist,,seconds,plays,,,point]=row;
+    const [id,title,albumId,,artist,,seconds,plays,bpm,,point]=row;
     const album=albums.get(albumId);
     if (!key(id)||keys.has(id)||!album) throw Error();
     keys.add(id);
     const g=Array.isArray(point) && point.length===3 && point.every(n=>Number.isFinite(n)&&Math.abs(n)<1e6)
       ? point : null;
     return {...album,key:id,albumKey:albumId,name:text(title)||'Untitled',artist:text(artist)||album.artist,g,
+      bpm:Number.isFinite(bpm)&&bpm>0&&bpm<1000?Math.round(bpm):0,
       length:Number.isFinite(seconds)?clamp(Math.round(seconds),1,86400):1,
       plays:Number.isSafeInteger(plays)&&plays>0?plays:0};
   });
@@ -100,8 +102,10 @@ function setLibrary(songs) {
     tracks.push(t);
   }
   skyModel=model;
+  Object.assign(songBrowser,{query:'',page:0});
   comparison=null;
-  Object.assign(view,homeCamera(view.pair),{genre:-1,tag:0});
+  const orbits=view.id==='A2'?view:drafts.get('A2');
+  if (orbits) Object.assign(orbits,homeCamera(orbits.pair),{genre:-1,tag:0});
   render();
   announce(songs.length.toLocaleString('en-US')+' songs · '+(songs===sampleSongs?'Sample library':'Local file'));
 }
@@ -120,7 +124,7 @@ function chooseLibrary() {
       pop('Couldn’t read the library','<p>Choose an ATLAS lib.json file with albums and one row per song. The current map has been kept.</p>');
       return;
     }
-    if (page==='playground' && view.id==='A2') setLibrary(songs);
+    if (page==='playground' && ['A2','songs'].includes(view.id)) setLibrary(songs);
   };
   input.click();
 }

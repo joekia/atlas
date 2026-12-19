@@ -50,6 +50,12 @@ function readStudy(data) {
     if (!options.includes(v[key])) return;
     normalized[key]=v[key];
   }
+  if (id==='songs') {
+    if (!Object.hasOwn(songOrders,v.order)||!Array.isArray(v.columns)||
+        !v.columns.every(k=>typeof k==='string'&&Object.hasOwn(songFields,k))) return;
+    normalized.order=v.order;
+    normalized.columns=Array.from(new Set(v.columns));
+  }
   if (id==='A2') Object.assign(normalized,mapSelection(normalized));
   if (id==='A7' && Object.hasOwn(v,'session')) {
     if (!Number.isInteger(v.session) || !week[normalized.day].sessions[v.session]) return;

@@ -258,7 +258,7 @@ const menuGroups = [
     ['format','','Audio controls','sliders'], ['screen','A7','History','history'], ['stats','','Stats','bars'],
   ]],
   ['Library', [
-    ['screen','A5','Albums','disc'], ['screen','A4','Artists','artist'], ['screen','playlist','Playlists','music'],
+    ['screen','A5','Albums','disc'], ['screen','songs','Songs','queue'], ['screen','A4','Artists','artist'], ['screen','playlist','Playlists','music'],
     ['loved','','Loved','heart'], ['screen','A8','People & credits','link'], ['connections','','Connections','network'],
   ]],
   ['Manage', [
@@ -279,7 +279,7 @@ function menuView() {
 }
 
 const screens = {
-  A2:explore, A3:nowView, A4:artistView, A5:albumsView, playlist:playlistView,
+  A2:explore, A3:nowView, A4:artistView, A5:albumsView, songs:songsView, playlist:playlistView,
   A7:historyView, A8:peopleView, A9:menuView,
 };
 
@@ -295,7 +295,7 @@ function backdrop(v) {
 
 function sceneView(v, compare = false) {
   const nav = [
-    ['A2','Orbits'],['A5','Albums'],['A4','Artists'],['playlist','Playlists'],['A7','History'],
+    ['A2','Orbits'],['A5','Albums'],['songs','Songs'],['A4','Artists'],['playlist','Playlists'],['A7','History'],
   ];
   const selected = v.id==='A8'?'A4':v.id;
   const light = backdrop(v);
