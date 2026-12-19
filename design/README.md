@@ -4,7 +4,9 @@ The look of the new desktop music player for Navidrome and Atlas: a quiet black 
 
 ## Try the desktop studies
 
-Open the [interactive playground](playground/index.html) to try the new desktop direction. Use **ATLAS** in plain capitals without a logo. The planet has been retired. Orbits opens on a disc of stars with one groove per year. The feature map under Moodboard connects all 13 web destinations to proposed desktop workflows. The [playground guide](playground/README.md) covers the two saved starting points, artwork, session history and offline review.
+Open the [interactive playground](playground/index.html) to try the new desktop direction. **ATLAS** appears in plain capitals. Orbits opens on a stationary, full circle with a groove for each release year and IBM Plex Mono labels. Try Genres, switch artists, click the player's cover for timed lyrics or turn the volume and EQ dials.
+
+**Moodboard → Feature map** connects all 13 web destinations to proposed desktop workflows. The [review guide](playground/README.md) explains the sample data, saved designs, offline file and desktop handoff.
 
 The playground uses its own typography, dark surfaces and navigation. The design rules below describe the earlier system used by the desktop client. They remain in place for that client during design review.
 

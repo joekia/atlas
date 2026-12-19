@@ -5,7 +5,7 @@ function updatePlayer() {
   for (const button of $$('.mix-buttons .listen',preview)) {
     button.outerHTML = mixButton(button.closest('.baseline') ? comparison.view : view);
   }
-  for (const bar of $$('.player', preview)) bar.outerHTML = playerBar();
+  for (const bar of $$('.player', preview)) bar.outerHTML = playerBar(bar.closest('.scene').dataset.id);
   for (const row of $$('.song-row')) {
     const button = $('[data-do=track]',row);
     const t = tracks[button.dataset.value];
@@ -15,6 +15,11 @@ function updatePlayer() {
     $('[data-do=love]',row).setAttribute('aria-pressed',player.loved.has(t));
   }
   for (const scene of $$('.scene[data-id=A3]',preview)) {
+    const layout=$('.now-layout',scene);
+    if (Number(layout.dataset.playing)===tracks.indexOf(player.track)) {
+      $('[data-do=love]',layout).outerHTML=loveButton(player.track);
+      continue;
+    }
     $('.scene-body',scene).innerHTML = nowView();
     const light = $('.ambient',scene);
     if (light) light.innerHTML = artwork(player.track);
@@ -23,7 +28,7 @@ function updatePlayer() {
   if (dialog.open && dialog.classList.contains('live-queue') && dialog.dataset.track!==String(tracks.indexOf(player.track))) queueDialog();
   for (const button of $$('.list-heading [data-do=queue]',preview)) button.textContent = 'Queue ('+player.upNext.length+')';
   syncClock();
-  syncSpin();
+  syncSound();
 }
 
 let lastTime = performance.now();
@@ -33,7 +38,7 @@ function startTrack(track) {
   player.seconds = 0;
   player.playing = true;
   lastTime = performance.now();
-  if (view.id==='A2' && view.pair==='10' && mix.includes(track) &&
+  if (view.id==='A2' && mix.includes(track) &&
       (view.genre===-1 || view.genre===track.genre)) {
     view.tag=mix.indexOf(track);
     drawScenes();
@@ -94,21 +99,34 @@ function demoAction(action,button) {
       break;
     case 'locate': {
       const t=mix[value];
-      const band=decade(t);
-      const angle=[-.3,-.95,-1.12,-1.4][band];
-      const dest=view.id==='A2'?view:drafts.get('A2');
-      const rotation=dest?.pair==='7'?0:(angle-songAngle(t))%TAU;
-      goScreen('A2',{tag:Number(value),rotation,zoom:1,labels:true,
+      goScreen('A2',{tag:Number(value),rotation:0,zoom:1,labels:true,
         genre:view.genre===t.genre?view.genre:-1});
       break;
     }
     case 'artist': goScreen('A4',{artist:value}); break;
     case 'artist-play': startList(records.filter(r=>r.artist===view.artist).flatMap(r=>r.songs)); break;
     case 'customise': artistDialog(); break;
-    case 'artist-cover': chooseImage(file=>setArtistImage(p,URL.createObjectURL(file))); break;
-    case 'reset-cover': setArtistImage(p,null); break;
+    case 'favourite':
+      p.favourite=!p.favourite;
+      for (const star of $$('.artist-layout[data-artist="'+p.id+'"] [data-do=favourite]',preview)) {
+        star.setAttribute('aria-pressed',p.favourite);
+      }
+      announce((p.favourite?'Favourited ':'Removed from favourites · ')+view.artist);
+      break;
+    case 'artist-cover':
+    case 'artist-logo':
+    case 'artist-background':
+      chooseImage(file=>{
+        if (view.id==='A4' && artistProfiles[view.artist]===p) {
+          setArtistImage(p,action.slice('artist-'.length),URL.createObjectURL(file));
+        }
+      });
+      break;
     case 'artist-font': chooseFont(); break;
-    case 'reset-font': setArtistFont(p,null); break;
+    case 'restore-art':
+      if (value==='font') setArtistFont(p,null);
+      else setArtistImage(p,value,null);
+      break;
     case 'lettering':
       p.lettering=value;
       view.lettering=value;
@@ -119,11 +137,14 @@ function demoAction(action,button) {
     case 'credits': goScreen('A8',{artist:value}); break;
     case 'person': personDialog(button.dataset.artist||view.artist,value); break;
     case 'tool': toolDialog(value); break;
-    case 'lyrics': lyricsDialog(); break;
+    case 'now': goScreen(view.id==='A3'?playingOrigin:'A3'); break;
+    case 'load-lyrics': chooseLyrics(); break;
+    case 'clear-lyrics': lyricFiles.delete(player.track); renderPreview(); break;
+    case 'follow': followLyrics(); break;
     case 'cue':
-      player.seconds=Math.floor(player.seconds/16)*16+Number(value)*4;
-      if (player.seconds>=player.track.length) player.seconds=Number(value)*4;
+      player.seconds=Number(value);
       lastTime=performance.now();
+      followLyrics();
       syncClock();
       break;
     case 'search-history': historyDialog(); break;
@@ -153,7 +174,6 @@ function demoAction(action,button) {
     case 'list-play': startList(december); break;
     case 'list-next': queueList(december,true); break;
     case 'list-last': queueList(december,false); break;
-    case 'lyric-play':
     case 'play':
       lastTime = performance.now();
       player.playing = !player.playing;
@@ -177,7 +197,6 @@ function demoAction(action,button) {
       dialog.close();
       view.tag = Number(value);
       startList([mix[value], ...list.filter(t=>t!==mix[value])],view.genre);
-      if (view.pair==='7') drawScenes();
       break;
     case 'prev':
       if (player.history.length) {
@@ -194,10 +213,13 @@ function demoAction(action,button) {
       updatePlayer();
       break;
     }
-    case 'format':
-      pop('Output preview',`<p>The player simulates playback with a silent clock and a sample queue. It has no connection to your devices.</p>
-        <div class="facts"><div>Source <span>FLAC ${player.track.format||'24/44.1'}</span></div>
-        <div>Mode <span class="perfect">● Bit-perfect</span></div></div>`);
+    case 'format': soundDialog(); break;
+    case 'mute': sound.muted=!sound.muted; syncSound(); break;
+    case 'bypass': sound.bypass=!sound.bypass; syncSound(); break;
+    case 'curve':
+      sound.gains=[...curves[value]];
+      sound.bypass=false;
+      syncSound();
       break;
     case 'queue': queueDialog(); break;
     case 'clear-queue': player.upNext = []; updatePlayer(); queueDialog(); break;

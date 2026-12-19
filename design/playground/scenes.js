@@ -1,13 +1,28 @@
 'use strict';
 
-function playerBar() {
+// Time divisions stay anchored in seconds when the window changes size.
+// A taller graduation marks each quarter minute and each whole minute.
+function timeScale(seconds) {
+  let minor='',major='';
+  for (let s=0;s<=seconds;s+=2.5) {
+    const half=s%60===0?12:s%15===0?9:s%5===0?6:3;
+    const tick=`M${s} ${16-half}v${half*2}`;
+    if (s%5===0) major+=tick;
+    else minor+=tick;
+  }
+  return `<svg aria-hidden="true" viewBox="0 0 ${seconds} 32" preserveAspectRatio="none">
+    <path d="${major}" vector-effect="non-scaling-stroke"/>
+    <path class="minor" d="${minor}" vector-effect="non-scaling-stroke"/>
+  </svg>`;
+}
+
+function playerBar(id) {
   const t = player.track;
-  const wave = randomSource(tracks.indexOf(t)+16);
-  const bars = Array.from({length:164}, (_,i) =>
-    `<i style="height:${8+wave()*52+Math.sin(i*.125)**4*34}%"></i>`).join('');
+  const title=id==='A3'?'Back to '+directions[playingOrigin].name:'Now playing · Cover and lyrics';
+  const scale = timeScale(t.length);
   return `<div class="player">
     <div class="player-track">
-      <button class="track-button" data-do="screen" data-value="A3" title="Now playing">
+      <button class="track-button" data-do="now" title="${title}" aria-label="${title} · ${t.name} by ${t.artist}">
         <span class="cover">${artwork(t)}</span>
         <span class="detail"><strong>${t.name}</strong><span>${t.artist}</span></span>
       </button>
@@ -20,15 +35,17 @@ function playerBar() {
     </div>
     <div class="scrubber">
       <span class="elapsed">${duration(player.seconds)}</span>
-      <div class="wave">
-        <div class="wavebars">${bars}</div><div class="wavebars played">${bars}</div>
+      <div class="time-scale" title="Seek · Long marks every minute, medium marks every 15 seconds">
+        <div class="graduations">${scale}</div><div class="graduations played">${scale}</div>
         <input type="range" aria-label="Seek demo" min="0" max="${t.length}" value="${player.seconds}" data-seek>
       </div>
       <span>${duration(t.length)}</span>
     </div>
-    <button class="format" data-do="format" title="Simulated output details">
-      ${icon('signal',18)}<span>Bit-perfect<small>FLAC &nbsp; ${t.format||'24/44.1'}</small></span>
+    <button class="format" data-do="format" aria-label="Audio controls, volume and equalizer" title="Audio controls · Volume and EQ">
+      <span class="eq-key">${icon('sliders',16)} EQ</span>
+      <span class="source-format"><span data-mode-label>${signalMode()}</span><small>FLAC &nbsp; ${t.format||'24/44.1'}</small></span>
     </button>
+    ${volumeDial(true)}
     ${iconButton('queue','queue','Play queue',20)}
   </div>`;
 }
@@ -39,18 +56,36 @@ function mixButton(v) {
     ${icon(pause?'pause':'play',16)}${pause?'Pause mix':'Play mix'}</button>`;
 }
 
+function selectedSong(v) {
+  const t=mix[v.tag];
+  return `<button class="song-tag" data-do="play-song" data-value="${v.tag}" title="Play ${t.name} in the demo">
+    <small>Track ${String(v.tag+1).padStart(2,'0')} / ${mix.length}</small>
+    <strong>${t.name}</strong>
+    <span>${t.artist} · ${t.year}</span>
+    <span class="tag-details">${icon('play',12)}${duration(t.length)} <b>/</b> ${t.plays} plays</span>
+  </button>`;
+}
+
 function explore(v) {
   const colours = palettes[v.palette];
   const list = mix.filter(t => v.genre === -1 || t.genre === v.genre);
+  const byYear=v.pair==='10';
+  const longest=Math.max(...mix.map(t=>t.length));
   return `<div class="sky">
-    <canvas aria-label="${v.pair==='7'?'Genre groups':'Decade rings'}. Drag to rotate. Select a marked song for details."></canvas>
-    ${v.pair==='10'?'<canvas class="stars" aria-hidden="true"></canvas>':''}
+    <canvas aria-label="${byYear?'Years from the centre, mix order around the rim':'Similar sounds grouped by genre'}. Drag to turn. Select a song for details."></canvas>
     <div class="targets"></div>
     <div class="mix-title">
-      <div class="eyebrow"><i class="hatch"></i> Made for you</div>
+      <div class="eyebrow"><i class="lengths" aria-label="Track durations in mix order">${list.map(s=>`<i style="height:${s.length*100/longest}%"></i>`).join('')}</i>
+        ${v.genre<0?'Made for you':genres[v.genre]}</div>
       <h1>Daily Mix</h1>
       <button class="mix-summary" data-do="mix-list" aria-label="Browse tracks in this mix">${summary(list)}${icon('right',14)}</button>
-      <div class="mix-buttons">${mixButton(v)}${iconButton('shuffle','shuffle','Shuffle mix',19)}</div>
+      <div class="mix-buttons">${mixButton(v)}${iconButton('shuffle','shuffle','Shuffle mix',18)}</div>
+    </div>
+    ${v.labels?selectedSong(v):''}
+    <div class="map-key">
+      <div><i class="${byYear?'key-circle':'key-cluster'}"></i>${byYear?`Release year · ${firstYear}–${lastYear}`:'Grouped by sound'}</div>
+      ${byYear?'<div><i class="key-arc"></i>Rim · Track duration</div>':''}
+      <div><i class="key-point"></i><span class="point-unit"></span></div>
     </div>
     <div class="map-tools">
       <div class="legend">${genres.map((name,i) => `<button data-do="genre" data-value="${i}"
@@ -58,8 +93,8 @@ function explore(v) {
         <i style="background:${colours[i]}"></i>${name}</button>`).join('')}</div>
       <div class="zoom-buttons">
         <div class="plot-mode">
-          <button data-do="plot" data-value="10" aria-pressed="${v.pair!=='7'}" title="Decade rings">${icon('rings',17)}<span>Rings</span></button>
-          <button data-do="plot" data-value="7" aria-pressed="${v.pair==='7'}" title="Group by genre">${icon('groups',17)}<span>Genres</span></button>
+          <button data-do="plot" data-value="10" aria-pressed="${v.pair!=='7'}" aria-label="Rings" title="Year rings">${icon('rings',17)}<span>Rings</span></button>
+          <button data-do="plot" data-value="7" aria-pressed="${v.pair==='7'}" aria-label="Genres" title="Group by genre">${icon('groups',17)}<span>Genres</span></button>
         </div>
         ${iconButton('out','minus','Zoom out',15,v.zoom<=.6?'disabled':'')}
         ${iconButton('in','plus','Zoom in',15,v.zoom>=2?'disabled':'')}
@@ -69,132 +104,15 @@ function explore(v) {
   </div>`;
 }
 
-// Keep the same buttons while turning the disc, so pointer and keyboard
-// focus stay on the selected track. Only the live scene can spin.
 function drawIllustration(scene,v) {
-  if (v.id==='A4') return drawPoster(scene,v);
-  const canvas = scene.querySelector('.sky canvas');
+  const canvas=scene.querySelector('.sky canvas');
   if (!canvas) return;
-  const {dots,annotations,turn} = drawMap(canvas,v);
-  const tag = dots.find(d => d.index===v.tag) || dots[0];
-  const targets = scene.querySelector('.targets');
-  const dates=annotations.filter(p=>p.year);
-  targets.innerHTML = dates.map(p=>`<small class="decade" style="left:${p.x}px;top:${p.y}px">${p.year}</small>`).join('')+
-    dots.map(d => {
-      const t = mix[d.index];
-      return `<button class="target" data-do="song" data-value="${d.index}" aria-pressed="${d===tag}"
-        style="--star:${palettes[v.palette][t.genre]}" aria-label="Select ${t.name} by ${t.artist}" title="${t.name} · ${t.artist}"></button>`;
-    }).join('');
-  const buttons=$$('.target',targets);
-  const labels=$$('.decade',targets);
-  const w=targets.clientWidth, h=targets.clientHeight;
-  const boxes=controlBoxes(scene,targets);
-  const label=tag && v.labels ? makeSongTag(targets,tag.index) : null;
-  const captions=turn && v.labels && w>=840 ? trackCaptions(dots,buttons,tag) : [];
-  function align() {
-    for (const [i,d] of dots.entries()) {
-      const {x,y}=d;
-      const hidden=x<12 || x>w-12 || y<12 || y>h-12 ||
-        boxes.some(p=>x>p.left-15 && x<p.right+15 && y>p.top-15 && y<p.bottom+15);
-      const b=buttons[i];
-      b.hidden=hidden;
-      if (hidden) continue;
-      b.style.left=x+'px';
-      b.style.top=y+'px';
-    }
-    // Move a date to the other side of its mark if a song passes over it.
-    for (const [i,p] of dates.entries()) {
-      const blocked=x=>dots.some(d=>Math.abs(d.x-x)<33 && Math.abs(d.y-p.y)<18);
-      const left=blocked(p.x);
-      labels[i].classList.toggle('opposite',left);
-      labels[i].hidden=left && blocked(p.x+60);
-    }
-    let selected;
-    if (label) {
-      label.el.hidden=buttons[dots.indexOf(tag)].hidden;
-      if (!label.el.hidden) selected=placeTag(label,tag,dots,annotations,boxes,w,h);
-    }
-    if (captions.length) placeCaptions(captions,dots,annotations,boxes,selected,w,h);
-  }
-  align();
-  if (turn) return angle=>{ turn(angle); align(); };
-}
-
-// A short title in each decade gives the disc a few landmarks like A2b.
-// The selected song, other markers, dates and controls always take priority.
-function trackCaptions(dots,buttons,tag) {
-  const captions=[];
-  for (const [i,dot] of dots.entries()) {
-    if (dot===tag || ![23,3,10,8].includes(dot.index)) continue;
-    const name=document.createElement('small');
-    name.className='track-caption';
-    name.textContent=mix[dot.index].name;
-    buttons[i].append(name);
-    captions.push({name,dot,width:name.offsetWidth});
-  }
-  return captions;
-}
-
-function placeCaptions(captions,dots,annotations,controls,selected,w,h) {
-  const boxes=selected ? [...controls,selected] : [...controls];
-  for (const {name,dot,width} of captions) {
-    const {x,y}=dot;
-    const left=x+6, right=left+width+6;
-    const blocked=right>w-8 || y<15 || y>h-14 ||
-      boxes.some(b=>left<b.right+8 && right>b.left-8 && y>b.top-14 && y<b.bottom+14) ||
-      dots.some(d=>d!==dot && d.x>left-13 && d.x<right+13 && Math.abs(y-d.y)<21) ||
-      annotations.some(p=>p.x>left-p.r && p.x<right+p.r && Math.abs(y-p.y)<20);
-    name.hidden=blocked;
-    if (!blocked) boxes.push({left,right,top:y-8,bottom:y+8});
-  }
-}
-
-function controlBoxes(scene,targets) {
-  const bounds=targets.getBoundingClientRect();
-  const scale=bounds.width/targets.clientWidth;
-  return Array.from(scene.querySelectorAll('.mix-title > *, .map-tools > *'),el=>{
-    const rect=el.getBoundingClientRect();
-    return {left:(rect.left-bounds.left)/scale,right:(rect.right-bounds.left)/scale,
-      top:(rect.top-bounds.top)/scale,bottom:(rect.bottom-bounds.top)/scale};
-  });
-}
-
-function makeSongTag(targets,index) {
-  const t=mix[index];
-  const labelWidth=Math.max(80,Math.min(230,targets.clientWidth/2-64));
-  targets.insertAdjacentHTML('beforeend',`<button class="song-tag"
-    style="--tag-width:${labelWidth}px" data-do="play-song" data-value="${index}"
-    title="Play ${t.name} in the demo">
-    <svg width="52" height="38" aria-hidden="true"><path d="M0 38L36 2H52" stroke="currentColor" stroke-width="1" fill="none"/></svg>
-    <span><strong>${t.name}</strong><small>${t.artist} &nbsp;/&nbsp; ${t.year}</small></span>
-  </button>`);
-  const el=targets.querySelector('.song-tag');
-  return {el,width:el.offsetWidth,height:el.offsetHeight};
-}
-
-function placeTag(label,tag,dots,annotations,controls,w,h) {
-  const {el,width,height}=label;
-  const {x,y}=tag;
-  el.style.left=x+'px';
-  el.style.top=y+'px';
-  // Try all four ends of the leader before covering a song or another label.
-  const positions=[[false,false],[true,false],[false,true],[true,true]];
-  const blocks=[...annotations,...dots.filter(d=>d!==tag)];
-  const scored=positions.map(([flip,low])=>{
-    const left=x+(flip?-52-width:52), right=left+width;
-    const top=y+(low?18:-18-height), bottom=top+height;
-    let score=left<5 || right>w-5 || top<5 || bottom>h-5 ? 1000:0;
-    if (controls.some(p=>left<p.right+5 && right>p.left-5 && top<p.bottom+5 && bottom>p.top-5)) score+=100;
-    for (const p of blocks) {
-      const r=p.r||11;
-      if (p.x+r>left && p.x-r<right && p.y+12>top && p.y-12<bottom) score+=p.r?8:1;
-    }
-    return {score,flip,low,left,right,top,bottom};
-  });
-  const best=scored.sort((a,b)=>a.score-b.score)[0];
-  el.classList.toggle('flip',best.flip);
-  el.classList.toggle('low',best.low);
-  return best;
+  const label=scene.querySelector('.song-tag');
+  if (label && Number(label.dataset.value)!==v.tag) label.outerHTML=selectedSong(v);
+  const key=scene.querySelector('.point-unit');
+  key.textContent=v.density===100 ? 'One dot per minute played' : v.density+'% of listening minutes';
+  const chart=drawMap(canvas,v);
+  if (chart) annotateMap(scene,v,chart);
 }
 
 function songRows(list, mode='record',times=[]) {
@@ -256,30 +174,6 @@ function albumsView(v) {
   </div>`;
 }
 
-function nowView() {
-  const t = player.track;
-  const r = recordsByKey.get(t.art);
-  return `<div class="now-layout">
-    <div class="sleeve">${artwork(t)}</div>
-    <div class="readout">
-      <div class="eyebrow"><i class="hatch"></i> Now playing</div>
-      <h1>${t.name}</h1>
-      <div class="byline">${r?`<button data-do="artist" data-value="${r.artist}">${t.artist}</button>
-        <b>·</b><button data-do="record" data-value="${t.art}">${r.title}</button>`:t.artist}</div>
-      <div class="facts">
-        <div>Source <span>FLAC &nbsp; ${t.format || '24/44.1'}</span></div>
-        <div>Mode <span>● Bit-perfect</span></div>
-        <div>Output <span>Sample device</span></div>
-      </div>
-      <div class="row-actions">
-        <button class="action" data-do="lyrics">${icon('lyrics',15)}Lyrics</button>
-        <button class="action" data-do="queue">${icon('queue',16)}Queue</button>
-        ${loveButton(t)}
-      </div>
-    </div>
-  </div>`;
-}
-
 function playlistView() {
   if (playlist.removed) return `<div class="empty"><h1>Playlist removed</h1>
     <button class="action" data-do="restore-playlist">Undo</button></div>`;
@@ -307,52 +201,6 @@ function playlistView() {
   </div>`;
 }
 
-
-// Artist art can be swapped without changing the house type or other artists.
-const artistProfiles = {
-  Radiohead: {place:'Oxford, UK', key:'kid', face:'dots', members:[
-    ['Thom Yorke','Vocals, guitar'], ['Jonny Greenwood','Guitar, keyboards'],
-    ['Colin Greenwood','Bass'], ['Philip Selway','Drums'], ['Ed O’Brien','Guitar, vocals'],
-  ]},
-  'Balu Brigada': {place:'Auckland, NZ', key:'portal', face:'serif', members:[
-    ['Henry Beasley','Vocals, guitar'], ['Pierre Beasley','Vocals, bass'],
-  ]},
-};
-const artistNames = Object.keys(artistProfiles);
-function artistView(v) {
-  const p = artistProfiles[v.artist];
-  const releases = records.filter(r=>r.artist===v.artist).sort((a,b)=>b.year-a.year);
-  const art = p.cover ? `<img src="${p.cover}" alt="">` : v.pair==='2' ? cover(p.key) :
-    '<canvas class="landscape" aria-hidden="true"></canvas>';
-  const face = v.lettering==='artist' ? (p.font?'custom':p.face) : 'house';
-  return `<div class="artist-layout">
-    <div class="artist-banner" data-face="${face}" style="--artist-font:Artist${artistNames.indexOf(v.artist)}">
-      <div class="artist-art">${art}</div>
-      <div class="artist-top">
-        <div class="eyebrow"><i class="hatch"></i>Artists</div>
-        <div class="spacer"></div>
-        ${artistNames.map(name=>`<button data-do="artist" data-value="${name}" aria-pressed="${v.artist===name}">${name}</button>`).join('')}
-      </div>
-      <h1>${v.artist}</h1>
-      <div class="byline">${p.place}<b>·</b>${releases.length} ${releases.length===1?'release':'releases'}</div>
-      <div class="row-actions">
-        <button class="listen" data-do="artist-play">${icon('play',15)}Play artist</button>
-        <button class="action" data-do="screen" data-value="A8">${icon('link',15)}Credits</button>
-        <button class="action" data-do="customise">${icon('edit',15)}Artwork & type</button>
-      </div>
-    </div>
-    <div class="releases">
-      ${releases.length===1?`<div class="highlight">
-        <button class="release-feature" data-do="record" data-value="${releases[0].key}">
-          <span class="sleeve">${cover(releases[0].key)}</span>
-          <span><small class="eyebrow">Featured release</small>
-            <strong>${releases[0].title}</strong><small>${releases[0].year}</small></span>
-        </button>
-        <div class="top-tracks">${songRows(releases[0].songs.slice(0,3),'highlight')}</div>
-      </div>`:`<div class="eyebrow">Discography</div>${albumShelf(null,releases)}`}
-    </div>
-  </div>`;
-}
 function peopleView(v) {
   const {members,key} = artistProfiles[v.artist];
   return `<div class="people-layout">
@@ -372,7 +220,7 @@ function peopleView(v) {
 const menuGroups = [
   ['Listen', [
     ['screen','A2','Orbits','rings'], ['screen','A3','Now playing','play'], ['queue','','Queue','queue'],
-    ['lyrics','','Lyrics','lyrics'], ['screen','A7','History','history'], ['stats','','Stats','bars'],
+    ['format','','Audio controls','sliders'], ['screen','A7','History','history'], ['stats','','Stats','bars'],
   ]],
   ['Library', [
     ['screen','A5','Albums','disc'], ['screen','A4','Artists','artist'], ['screen','playlist','Playlists','music'],
@@ -434,6 +282,6 @@ function sceneView(v, compare = false) {
       </div>
     </div>
     <div class="scene-body">${screens[v.id](v)}</div>
-    ${v.player?playerBar():''}
+    ${v.player?playerBar(v.id):''}
   </div>`;
 }

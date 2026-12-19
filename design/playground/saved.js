@@ -15,16 +15,7 @@ function readStudy(data) {
   const id = legacy?({A1:'A2',A2:'A2',A6:'A5',A8:'A8'})[v.id]:v.id;
   if (!Object.hasOwn(screens,id) || (!legacy && !pairOptions(id).includes(v.pair))) return;
   const normalized = preset(id,legacy?undefined:v.pair);
-  if (id==='A2') {
-    if (Object.hasOwn(v,'pitch')) {
-      if (!Number.isInteger(v.pitch)||v.pitch<16||v.pitch>90) return;
-      normalized.pitch=v.pitch;
-    }
-    if (Object.hasOwn(v,'spin')) {
-      if (typeof v.spin!=='boolean') return;
-      normalized.spin=v.spin;
-    }
-  }
+  // Older pitch and spin options are deliberately left out of this flat map.
   if (id==='A5' && v.shelf===undefined) normalized.shelf='strip';
   if (!['ocean','ember'].includes(v.palette)) {
     if (typeof v.palette!=='string' || !Object.hasOwn(palettes,v.palette)) return;
@@ -44,12 +35,15 @@ function readStudy(data) {
     normalized[field] = n;
   }
   for (const [key,options] of [
-    ['record',records.map(r=>r.key)], ['artist',artistNames], ['lettering',['artist','house']],
+    ['record',records.map(r=>r.key)], ['artist',artistNames], ['lettering',['artist','font','house']],
     ['day',week.map((_,i)=>i)], ['shelf',['grid','strip']],
   ]) {
     if (!Object.hasOwn(normalized,key) || !Object.hasOwn(v,key)) continue;
     if (!options.includes(v[key])) return;
     normalized[key]=v[key];
+  }
+  if (id==='A2' && normalized.genre>=0 && mix[normalized.tag].genre!==normalized.genre) {
+    normalized.tag=mix.findIndex(t=>t.genre===normalized.genre);
   }
   if (id==='A7' && Object.hasOwn(v,'session')) {
     if (!Number.isInteger(v.session) || !week[normalized.day].sessions[v.session]) return;

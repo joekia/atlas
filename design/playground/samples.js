@@ -4,29 +4,50 @@
 const mix = [
   ['Golden Gate Girl','Balu Brigada','portal',198,0,2025],
   ['Weird Fishes/Arpeggi','Radiohead','rainbows',318,0,2007],
-  ['Two Thousand and Seventeen','Four Tet',null,252,1,2017],
+  ['Two Thousand and Seventeen','Four Tet',null,252,1,2017,'energy','New Energy'],
   ['All I Need','Radiohead','rainbows',228,0,2007],
-  ['Daydreaming','Radiohead',null,384,2,2016],
-  ['Roads','Portishead',null,305,1,1994],
+  ['Daydreaming','Radiohead','moon',384,2,2016],
+  ['Roads','Portishead',null,304,1,1994,'dummy','Dummy'],
   ['Nude','Radiohead','rainbows',255,0,2007],
-  ['La femme d’argent','Air',null,428,1,1998],
-  ['The Smoke','The Smile',null,219,0,2022],
+  ['La femme d’argent','Air',null,427,1,1998,'moon-safari','Moon Safari'],
+  ['The Smoke','The Smile',null,220,0,2022,'attention','A Light for Attracting Attention'],
   ['Lotus Flower','Radiohead','limbs',301,1,2011],
-  ['Sunset Lover','Petit Biscuit',null,237,1,2015],
-  ['Lover, You Should’ve Come Over','Jeff Buckley',null,404,0,1994],
-  ['On Melancholy Hill','Gorillaz',null,233,3,2010],
+  ['Sunset Lover','Petit Biscuit',null,238,1,2015,'biscuit','Petit Biscuit'],
+  ['Lover, You Should’ve Come Over','Jeff Buckley',null,404,0,1994,'grace','Grace'],
+  ['On Melancholy Hill','Gorillaz',null,234,3,2010,'plastic','Plastic Beach'],
   ['Treefingers','Radiohead','kid',222,2,2000],
-  ['A Walk','Tycho',null,317,2,2011],
-  ['So We Won’t Forget','Khruangbin',null,299,4,2020],
+  ['A Walk','Tycho',null,317,2,2011,'dive','Dive'],
+  ['So We Won’t Forget','Khruangbin',null,298,4,2020,'mordechai','Mordechai'],
   ['Everything In Its Right Place','Radiohead','kid',251,1,2000],
-  ['Time Moves Slow','BADBADNOTGOOD',null,273,4,2016],
-  ['Space Song','Beach House',null,320,3,2015],
+  ['Time Moves Slow','BADBADNOTGOOD & Samuel T. Herring',null,274,4,2016,'iv','IV'],
+  ['Space Song','Beach House',null,320,3,2015,'depression','Depression Cherry'],
   ['No Surprises','Radiohead','computer',229,0,1997],
-  ['Cherry-coloured Funk','Cocteau Twins',null,192,3,1990],
+  ['Cherry-coloured Funk','Cocteau Twins',null,192,3,1990,'vegas','Heaven or Las Vegas'],
   ['The National Anthem','Radiohead','kid',351,4,2000],
-  ['An Ending (Ascent)','Brian Eno',null,266,2,1993],
+  ['An Ending (Ascent)','Brian Eno',null,266,2,1983,'apollo','Apollo: Atmospheres and Soundtracks'],
   ['High and Dry','Radiohead','bends',257,0,1995],
-].map(([name,artist,art,length,genre,year]) => ({name,artist,art,length,genre,year}));
+].map(([name,artist,art,length,genre,year,sleeve,album]) =>
+  ({name,artist,art,length,genre,year,sleeve,album}));
+
+const years=mix.map(t=>t.year);
+const firstYear=Math.min(...years),lastYear=Math.max(...years);
+
+// The same sample listening history feeds both projections. Positions stand
+// in for the sound map that the web app receives from the library. Tracks on
+// one record sit close together, inside broader, overlapping genre families.
+const mixHistory = [
+  // Plays, horizontal and vertical sound coordinates
+  [96, .16,.39], [247,-.15,.28], [142,-.21,-.34], [201,-.24,.33],
+  [117,-.42,-.06], [161,-.17,-.09], [192,-.09,.39], [132,.04,-.21],
+  [138,-.36,.48], [180,-.05,-.37], [109,.16,-.43], [143,-.32,.71],
+  [116,.26,.09], [72,-.27,.09], [174,-.51,-.23], [122,.38,-.47],
+  [183,-.26,-.18], [159,.55,-.33], [167,.04,.05], [143,-.42,.32],
+  [131,.24,-.12], [133,.45,-.68], [69,-.47,.11], [183,-.21,.54],
+];
+mix.forEach((t,i)=>{
+  const [plays,x,y]=mixHistory[i];
+  Object.assign(t,{plays,x,y,minutes:Math.round(plays*t.length/60)});
+});
 
 // Reuse a track object across the mix, shelves, history and queue so its heart
 // and transport state agree everywhere. Timings and play counts are illustrative.
@@ -76,17 +97,24 @@ const records = [
     ['Anyone Can Play Guitar',218], ['Ripcord',190], ['Vegetable',193], ['Prove Yourself',145],
     ['I Can’t',253], ['Lurgee',188], ['Blow Out',282],
   ]),
-  // The ten tracks visible on the A5a reference.
+  release('moon','A Moon Shaped Pool',2016,[
+    ['Burn the Witch',221], ['Daydreaming',384], ['Decks Dark',281], ['Desert Island Disk',225],
+    ['Ful Stop',367], ['Glass Eyes',173], ['Identikit',267], ['The Numbers',346], ['Present Tense',307],
+    ['Tinker Tailor Soldier Sailor Rich Man Poor Man Beggar Man Thief',304], ['True Love Waits',283],
+  ]),
+  // A5a uses the original album year. Include the six tracks behind “+6 more”.
   release('portal','Portal (The Otherside)',2025,[
-    ['The Portal',60], ['So Cold',201], ['Golden Gate Girl',198], ['Sideways',188], ['Birthday Interlude',78],
-    ['Backseat',383], ['Politix',273], ['The Question',256], ['4:25',277], ['Isolation',242],
+    ['The Portal',60], ['So Cold',201], ['Golden Gate Girl',198], ['Sideways',188], ['Birthday Interlude',77],
+    ['Backseat',383], ['Politix',273], ['The Question',197], ['4:25',277], ['Isolation',242],
+    ['What Do We Ever Really Know?',233], ['Butterfly Boy',302], ['One Eye',229],
+    ['BedHead',303], ['But I Do',128], ['The End.',232],
   ],'Balu Brigada'),
 ];
 const recordsByKey = new Map(records.map(r=>[r.key,r]));
 const december = [
-  {name:'Lights Burn Dimmer', artist:'Fred again.. & Jamie T', plays:16, format:'24/192', rate:3333, length:260},
-  {name:'Down Is the New Up', artist:'Radiohead', art:'rainbows', plays:8, format:'24/44.1', rate:1629, length:299},
-  {name:'Breakfast in America', artist:'Supertramp', plays:23, format:'16/44.1', rate:1001, length:159},
+  {name:'Lights Burn Dimmer', artist:'Fred again.. & Jamie T', sleeve:'lights', album:'Lights Burn Dimmer', plays:16, format:'24/192', rate:3333, length:260},
+  {name:'Down Is the New Up', artist:'Radiohead', sleeve:'rainbows2', album:'In Rainbows Disk 2', plays:8, format:'24/44.1', rate:1629, length:299},
+  {name:'Breakfast in America', artist:'Supertramp', sleeve:'super', album:'Breakfast in America', plays:23, format:'16/44.1', rate:1001, length:159},
 ];
 const tracks = [...new Set([...mix,...records.flatMap(r=>r.songs),...december])];
 const playlist = {name:'December', art:'portal', folder:'Playlists', removed:false};
@@ -106,6 +134,7 @@ function summary(list) {
 }
 function artwork(track) {
   if (track.art) return cover(track.art);
+  if (track.sleeve && catalogImage(track.sleeve)) return cover(track.sleeve);
   const i = tracks.indexOf(track);
   return `<span class="placeholder" style="--tone:${(i*23)%360}deg">${icon('music',28)}</span>`;
 }

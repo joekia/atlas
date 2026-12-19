@@ -30,9 +30,6 @@ let filter = 'chosen';
 let sourceFocus = '';
 let lightbox = null;
 const drafts = new Map();
-const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
-let turnRecord, spinFrame;
-
 function renderHeader() {
   header.innerHTML = `<div class="brand">${icon('studio',21)}<strong>Design studio</strong><span>Desktop</span></div>
     <nav aria-label="Design playground">
@@ -51,11 +48,8 @@ function renderHeader() {
     </div>`;
 }
 
-function tweak(name, label, min, max, step=1, unit='%') {
-  const value = view[name];
-  return `<label class="adjust">${label}<output>${value}${unit}</output>
-    <input aria-label="${label}" type="range" data-setting="${name}" data-unit="${unit}" min="${min}" max="${max}" step="${step}" value="${value}"
-      style="--fill:${(value-min)/(max-min)*100}%"></label>`;
+function tweak(key,label,min,max,step=1) {
+  return dial({key,label,min,max,step,value:view[key],reset:preset(view.id)[key]});
 }
 function toggle(name,label) {
   return `<button class="toggle" role="switch" aria-checked="${view[name]}" data-do="toggle" data-value="${name}">
@@ -68,7 +62,6 @@ function renderInspector() {
   inspector.hidden=!adjusting;
   document.body.classList.toggle('adjusting',adjusting);
   const map = view.id==='A2';
-  const disc = map && view.pair==='10';
   const ambient = !!backdrop(view);
   const pair = themeIndex.get(view.pair);
   const study = directions[view.id];
@@ -88,13 +81,13 @@ function renderInspector() {
           <div>${Object.keys(palettes).map(k=>`<button data-do="palette" data-value="${k}">
             ${palette(k)}${k===view.palette ?icon('check',15):''}</button>`).join('')}</div>
         </details></div>`:''}
-      ${disc?tweak('pitch','Viewing angle',16,90,1,'°'):''}
-      ${map?tweak('density','Point density',10,100):''}
+      <div class="controls-dials">
+      ${map?tweak('density','Density',10,100):''}
       ${map||ambient?tweak('glow',map?'Glow':'Cover glow',0,100):''}
       ${['A5','playlist','A7'].includes(view.id)?tweak('spacing','Row height',80,140,5):''}
-      ${view.id==='A9'?'':tweak('type','Heading size',70,135,5)}
+      ${view.id==='A9'?'':tweak('type','Heading',70,135,5)}
+      </div>
       ${view.id==='A4'?`<button class="secondary" data-do="customise">${icon('edit',15)}Artwork & type</button>`:''}
-      ${disc?(reduceMotion.matches ? '<span class="quiet">Spin paused by Reduce Motion</span>' : toggle('spin','Spin during playback')):''}
       ${map?toggle('labels','Song labels'):''}
       ${toggle('player','Show player')}
     </div>
@@ -126,39 +119,13 @@ function renderPreview() {
   if (view.id===id) $('.scene-body',preview).scrollTop = scroll;
   drawScenes();
   syncClock();
+  syncSound();
 }
 function drawScenes() {
   const scenes = $$('.scene',preview);
-  turnRecord=scenes[0] && drawIllustration(scenes[0],view);
+  if (scenes[0]) drawIllustration(scenes[0],view);
   if (scenes[1] && comparison) drawIllustration(scenes[1],comparison.view);
-  syncSpin();
 }
-
-// The demo record takes three minutes to turn. Keep playback independent
-// of the animation and stop the disc while a listener picks a song.
-function syncSpin() {
-  cancelAnimationFrame(spinFrame);
-  if (!turnRecord || !view.spin || !player.playing || comparison ||
-      reduceMotion.matches || document.hidden || dialog.open) return;
-  const targets=$('.targets',preview);
-  let last=performance.now();
-  function spin(now) {
-    const elapsed=Math.min(100,Math.max(0,now-last));
-    last=now;
-    if (!rotating && !targets.matches(':hover, :focus-within')) {
-      view.rotation=(view.rotation+elapsed*TAU/180000)%TAU;
-      turnRecord(view.rotation);
-    }
-    spinFrame=requestAnimationFrame(spin);
-  }
-  spinFrame=requestAnimationFrame(spin);
-}
-document.addEventListener('visibilitychange',syncSpin);
-dialog.addEventListener('close',syncSpin);
-reduceMotion.addEventListener('change',()=>{
-  if (page==='playground') renderInspector();
-  syncSpin();
-});
 
 function render() {
   renderHeader();
@@ -172,8 +139,6 @@ function render() {
     renderInspector();
     renderPreview();
   } else {
-    turnRecord=null;
-    syncSpin();
     preview.replaceChildren();
     if (page==='moodboard') renderLibrary();
     else renderSaved();
@@ -188,6 +153,10 @@ function openPage(key) {
 }
 function goScreen(id,settings={}) {
   if (id==='A9' && view.id!=='A9') menuOrigin=view.id;
+  if (id==='A3' && view.id!=='A3') {
+    const previous=view.id==='A9'?menuOrigin:view.id;
+    if (previous!=='A3') playingOrigin=previous;
+  }
   drafts.set(view.id,view);
   const next = {...(drafts.get(id) || preset(id)),player:view.player};
   if (['A4','A8'].includes(id) && view.artist) next.artist=view.artist;
@@ -213,7 +182,6 @@ function pop(title,content,kind='') {
   dialog.innerHTML = `<div class="modal-title"><h2 id="dialog-title">${escapeText(title)}</h2>
     ${iconButton('close','close','Close')}</div>${content}`;
   if (!dialog.open) dialog.showModal();
-  syncSpin();
   dialog.scrollTop = 0;
 }
 
@@ -232,9 +200,10 @@ function pairDialog() {
 }
 
 function syncClock() {
-  syncPanels();
+  syncLyrics();
   for (const control of $$('[data-seek]',preview)) {
     control.value = Math.floor(player.seconds);
+    control.setAttribute('aria-valuetext',duration(player.seconds)+' of '+duration(player.track.length));
     control.parentElement.style.setProperty('--progress', (100*player.seconds/player.track.length)+'%');
   }
   for (const time of $$('.elapsed',preview)) time.textContent = duration(player.seconds);
@@ -373,7 +342,11 @@ function moveDivider(next) {
 let pendingDraw;
 function redraw() {
   if (pendingDraw) return;
-  pendingDraw=requestAnimationFrame(()=>{pendingDraw=null; drawScenes();});
+  pendingDraw=requestAnimationFrame(()=>{
+    pendingDraw=null;
+    drawScenes();
+    syncLyrics(true);
+  });
 }
 
 document.addEventListener('input',event => {
@@ -386,16 +359,17 @@ document.addEventListener('input',event => {
   if (el.matches('[data-seek]')) {
     player.seconds=Number(el.value);
     lastTime=performance.now();
+    followLyrics();
     syncClock();
   }
   if (el.matches('[data-split]')) moveDivider(Number(el.value));
+  if (el.hasAttribute('data-audio')) return changeSound(el.dataset.audio,Number(el.value));
   if (!el.dataset.setting) return;
   const key = el.dataset.setting;
   view[key] = Number(el.value);
-  el.style.setProperty('--fill',(view[key]-el.min)/(el.max-el.min)*100+'%');
-  $('output',el.parentElement).textContent=view[key]+el.dataset.unit;
+  paintDial(el);
   $('.scene',preview).style.setProperty('--'+key,view[key]/100);
-  if (view.id==='A2') redraw();
+  if (view.id==='A2' || view.id==='A3') redraw();
 });
 
 let rotating;
@@ -405,7 +379,7 @@ preview.addEventListener('pointerdown',event => {
   if (!handle) return;
   event.preventDefault();
   rotating={handle,x:event.clientX,y:event.clientY,rotation:view.rotation};
-  if (turnRecord && handle.matches('canvas')) {
+  if (handle.matches('canvas')) {
     const bounds=handle.getBoundingClientRect();
     const plane=discPlane(bounds.width,bounds.height,view);
     rotating.angle=(x,y)=>discAngle(plane,x-bounds.left,y-bounds.top);
@@ -421,8 +395,7 @@ preview.addEventListener('pointermove',event => {
       const delta=angle ? angle(event.clientX,event.clientY)-angle(x,y) : (event.clientX-x)/rect.width*TAU;
       rotating.dragged=true;
       view.rotation=(rotation+delta)%TAU;
-      if (turnRecord) turnRecord(view.rotation);
-      else redraw();
+      redraw();
     }
   }
 });
@@ -441,7 +414,10 @@ preview.addEventListener('pointerup',event => {
   if (closest) goAction(closest);
 });
 preview.addEventListener('lostpointercapture',()=>{rotating=null;});
+document.fonts.ready.then(redraw);
 
+bindDials();
+bindLyrics();
 loadSaved();
 loadPictures();
 render();

@@ -2,22 +2,29 @@
 
 function artistDialog() {
   const p = artistProfiles[view.artist];
-  pop(view.artist,`<p>Try a cover and a name treatment. Files stay in this window until you close or reload it.</p>
-    <div class="edit-items">
-      <button data-do="artist-cover">${icon('image')}Choose cover</button>
-      ${p.cover?`<button data-do="reset-cover">${icon('reset')}Use sample artwork</button>`:''}
-      <button data-do="artist-font">${icon('upload')}Choose a font</button>
-      ${p.font?`<button data-do="reset-font">${icon('reset')}Use sample lettering</button>`:''}
+  const slots=[['cover','Profile picture','artist'],['background','Background','image'],
+    ['logo','Wordmark','upload'],['font','Typeface','upload']];
+  pop(view.artist,`<p>Artwork & type · Choose files for this artist. They stay in this window until you reload or close it.</p>
+    <div class="edit-items artist-choices">
+      ${slots.map(([id,name,ico])=>`<div>
+        <button data-do="artist-${id}">${icon(ico)}${name}<small>${p[id]?'Replace':'Choose'}</small></button>
+        ${p[id]?iconButton('restore-art','reset','Reset '+name.toLowerCase(),17,`data-value="${id}"`):''}
+      </div>`).join('')}
     </div>
-    <div class="segment">
-      ${[['artist','Artist font'],['house','House font']].map(([key,name])=>
+    <div class="segment artist-lettering">
+      ${[['artist','Wordmark'],['font','Typeface'],['house','House type']].map(([key,name])=>
         `<button data-do="lettering" data-value="${key}" aria-pressed="${view.lettering===key}">${name}</button>`).join('')}
-    </div>`);
+    </div>
+    <p class="artist-credit">${p.id==='radiohead'?
+      'Stage photo · Radiohead New Jersey 2012 by haiderzs, CC BY 2.0. Cropped and shaded.':
+      'Background · Original AI-generated study for Portal.'}
+      ${catalogImage(p.id)?'Catalog artwork · Apple Music.':''}</p>`);
 }
 
-function setArtistImage(p,url) {
-  if (p.cover) URL.revokeObjectURL(p.cover);
-  p.cover=url;
+function setArtistImage(p,slot,url) {
+  if (p[slot]) URL.revokeObjectURL(p[slot]);
+  p[slot]=url;
+  if (slot==='logo') view.lettering=p.lettering='artist';
   dialog.close();
   renderPreview();
 }
@@ -26,8 +33,7 @@ function setArtistFont(p,face) {
   if (p.font) document.fonts.delete(p.font);
   if (face) document.fonts.add(face);
   p.font=face;
-  p.lettering='artist';
-  view.lettering='artist';
+  view.lettering=p.lettering=face?'font':'artist';
   dialog.close();
   renderPreview();
 }
@@ -70,33 +76,16 @@ function connectionsDialog() {
     <div class="button-row"><button class="secondary" data-do="credits" data-value="${name}">View credits ${icon('arrow',15)}</button></div>`);
 }
 
-// A timing study with invented lines, independent of the selected recording.
-const timingLines = ['Inside a quiet room','A needle finds the groove','The outline of a sound','And every circle turns'];
-function lyricsDialog() {
-  pop('Lyrics',`<p>Timing sample · Original test lines</p>
-    <div class="timing">${timingLines.map((line,i)=>`<button data-do="cue" data-value="${i}">${line}</button>`).join('')}</div>
-    <div class="button-row"><span class="elapsed"></span>
-    <button class="secondary" data-do="lyric-play">${player.playing?'Pause':'Play'} sample</button></div>`,'lyrics-dialog');
-  syncClock();
-}
-function syncPanels() {
-  if (!dialog.open || !dialog.classList.contains('lyrics-dialog')) return;
-  const line=Math.floor(player.seconds/4)%timingLines.length;
-  for (const b of $$('[data-do=cue]',dialog)) b.setAttribute('aria-pressed',line===Number(b.dataset.value));
-  $('.elapsed',dialog).textContent=duration(player.seconds);
-  $('[data-do=lyric-play]',dialog).textContent=(player.playing?'Pause':'Play')+' sample';
-}
-
 // These panels establish where the remaining web tools live. They never
 // contact a service or mutate the real library.
 const management = {
-  wishlist: {name:'Wishlist',title:'Waiting for a release', detail:'A Moon Shaped Pool · Radiohead',
-    facts:[['Status','On hold'],['Release','2016'],['Tracks','11']],
+  wishlist: {name:'Wishlist',title:'Waiting for a release', detail:'OKNOTOK 1997 2017 · Radiohead',
+    facts:[['Status','On hold'],['Release','2017'],['Tracks','23']],
     next:'soulseek',action:'See sample search'},
-  soulseek: {name:'Soulseek',title:'Search results',detail:'A Moon Shaped Pool · Radiohead',
-    facts:[['Format','FLAC 16/44.1'],['Files','11 of 11'],['Size','312 MB']],
+  soulseek: {name:'Soulseek',title:'Search results',detail:'OKNOTOK 1997 2017 · Radiohead',
+    facts:[['Format','FLAC 16/44.1'],['Files','23 of 23'],['Size','625 MB']],
     next:'inbox',action:'Preview in Inbox'},
-  inbox: {name:'Inbox',title:'Review a match',detail:'A Moon Shaped Pool · Radiohead',
+  inbox: {name:'Inbox',title:'Review a match',detail:'OKNOTOK 1997 2017 · Radiohead',
     facts:[['Tracks matched','11 of 11'],['Artwork','Found'],['Ready for review','1 release']],
     next:'doctor',action:'Open Library Doctor'},
   doctor: {name:'Library Doctor',title:'Review an issue',detail:'In Rainbows · Radiohead',

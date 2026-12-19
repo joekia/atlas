@@ -30,11 +30,20 @@ def script(match):
     return f"<script>\n{code}\n</script>"
 
 
-def build(pictures=None):
+def build(pictures=None, artwork=None):
     html = (HERE / "index.html").read_text(encoding="utf-8")
     html = re.sub(r'<link rel="stylesheet" href="([^"]+)">', stylesheet, html)
     html = re.sub(r'<script src="([^"]+)"></script>', script, html)
     files = {"../moodboard.jpg": ["image/jpeg", encoded(HERE / "../moodboard.jpg")]}
+    for path in sorted((HERE / "artwork").glob("*.webp")):
+        files["artwork/" + path.name] = ["image/webp", encoded(path)]
+    if artwork:
+        if not artwork.is_dir():
+            raise ValueError("Choose a folder of local artwork")
+        types = {".jpg": "image/jpeg", ".png": "image/png"}
+        for path in sorted(artwork.iterdir()):
+            if path.suffix in types and re.fullmatch(r"[a-z0-9-]+", path.stem) and path.is_file():
+                files["catalog/" + path.name] = [types[path.suffix], encoded(path)]
     catalog = (HERE / "catalog.js").read_text(encoding="utf-8")
     for name in sorted(set(re.findall(r'sheet: "([^"]+\.png)"', catalog))):
         key = "../themes/" + name
@@ -48,7 +57,9 @@ def build(pictures=None):
         if codes.difference(files):
             raise ValueError("Missing pictures: " + ", ".join(sorted(codes.difference(files))))
     html = html.replace('type="application/json">{}', 'type="application/json">' + json.dumps(files))
-    license_text = "\n".join(f.read_text(encoding="utf-8") for f in sorted(FONTS.glob("*-OFL.txt")))
+    credits = [*sorted(FONTS.glob("*-OFL.txt")), HERE / "../../app/ui/fonts/IBM-Plex-OFL.txt",
+               HERE / "artwork/README.md"]
+    license_text = "\n".join(f.read_text(encoding="utf-8") for f in credits)
     return html.replace("</body>", f"<!--\n{license_text}\n-->\n</body>")
 
 
@@ -56,8 +67,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Path for the standalone HTML file")
     parser.add_argument("--pictures", type=Path, help="Optional original pictures folder from the theme ZIP")
+    parser.add_argument("--artwork", type=Path, help="Optional folder of local JPG sleeves and PNG wordmarks")
     args = parser.parse_args()
     target = args.output
     if target.suffix.lower() != ".html" or target.resolve() == HERE / "index.html":
         parser.error("Choose a new HTML file, separate from the playground entry point.")
-    target.write_text(build(args.pictures), encoding="utf-8")
+    target.write_text(build(args.pictures, args.artwork), encoding="utf-8")
