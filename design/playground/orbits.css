@@ -1,0 +1,153 @@
+/* One stage, edge to edge. Navigation, transport and the type sit over it.
+   Use the home page's units relative to the preview, including in Compare. */
+.scene[data-id=A2] { --ground:#0a0a0a; --ink:#ededed; --muted:#a0a0a0 }
+.scene[data-id=A2] .scene-body { position:absolute; inset:0; overflow:hidden }
+.scene[data-id=A2] .player {
+  grid-row:3; position:relative; z-index:1; background:#0a0a0ae0;
+}
+.scene[data-id=A2] .scene-nav { background:linear-gradient(#0a0a0acc,transparent) }
+.sky {
+  --deck:0px; --pad:clamp(30px,4.55cqw,88px);
+  position:relative; height:100%; overflow:hidden; user-select:none; -webkit-user-select:none;
+  font:400 11px/1.55 var(--font-mono); color:var(--ink);
+}
+.with-player .sky { --deck:clamp(74px,10.6cqh,116px) }
+.sky canvas { position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:none; outline:none }
+.sky canvas:active { cursor:grabbing }
+.sky canvas:focus-visible:not(.pointer-focus) { outline:1px solid #8397a8; outline-offset:-3px }
+.hover-song {
+  position:absolute; z-index:3; pointer-events:none; background:rgb(10 10 10 / .92);
+  border:1px solid var(--wire); padding:7px 11px; line-height:1.3; letter-spacing:.06em;
+  text-transform:uppercase; white-space:nowrap; max-width:70%; overflow:hidden; text-overflow:ellipsis;
+}
+.map-log,.map-readout,.mix-title { position:absolute; pointer-events:none; letter-spacing:.08em; text-transform:uppercase }
+.map-log {
+  left:var(--pad); top:clamp(105px,17cqh,175px); width:min(40%,510px); opacity:.22;
+  mask-image:linear-gradient(transparent,#000 48%,#0008 87%,transparent);
+  max-height:27cqh; overflow:hidden; font:12px/1.62 var(--font-mono); text-transform:none; letter-spacing:0;
+}
+.map-log div { white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.map-log b { display:inline-block; width:10ch; font-weight:400; opacity:.6 }
+.map-readout { right:var(--pad); top:clamp(88px,12.89cqh,125px); margin:0; display:grid; gap:3px; max-width:36%; color:#999 }
+.map-readout div { display:flex; gap:14px; justify-content:end; min-width:0; color:#888 }
+.map-readout dd { color:var(--ink); margin:0; font-variant-numeric:tabular-nums }
+.map-readout dd i,.legend i { width:7px; height:7px; display:inline-block; margin-right:8px; vertical-align:1px }
+.map-readout dd.cut { max-width:20cqw }
+.song-tag {
+  display:block; position:absolute; top:0; left:0; text-align:left; width:max-content;
+  max-width:min(340px,72cqw); z-index:1; opacity:0; will-change:transform;
+  background:#0a0a0abd; outline:8px solid #0a0a0abd; color:var(--muted); visibility:hidden;
+}
+.song-tag[data-flip=x] { text-align:right }
+.song-tag:hover strong { text-decoration:underline; text-underline-offset:3px }
+.song-tag strong { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  font:700 28px/.95 var(--font-display); letter-spacing:.02em; text-transform:uppercase; color:var(--ink); overflow-wrap:anywhere }
+.song-tag span { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.song-tag .tag-artist { margin-top:5px; font:400 13px/1.3 var(--font-sans) }
+.song-tag .tag-details { margin-top:6px; font:400 11px/1.55 var(--font-mono); letter-spacing:.08em; text-transform:uppercase }
+.mix-title {
+  left:var(--pad); bottom:max(calc(var(--deck) + 72px),14cqh); width:max-content; isolation:isolate;
+  max-width:65%; color:var(--muted); text-shadow:0 0 5px var(--ground);
+}
+.mix-title::before {
+  content:""; position:absolute; inset:-32% -18%; z-index:-1;
+  background:radial-gradient(ellipse closest-side,#0a0a0a96 10%,transparent 100%);
+}
+
+.song-count.separated { margin-bottom:.157em }
+.song-count,.song-unit { color:var(--ink); font:700 calc(clamp(40px,20.8px + 3.6cqw,84px)*var(--type)/.95)/.9 var(--font-display); letter-spacing:.012em }
+.song-count {
+  font-size:calc(min(clamp(96px,24px + 16cqw,272px),29cqh,165cqw / var(--digits))*var(--type)/.95);
+  line-height:.78; letter-spacing:-.01em; margin-bottom:4px;
+}
+.scene[data-pair="10"] .song-unit,.scene[data-pair="10"] .song-count { color:rgb(237 237 237 / .74); text-shadow:none }
+.library-stats {
+  pointer-events:auto; text-transform:uppercase; letter-spacing:inherit;
+  margin-top:16px; display:flex; gap:10px; text-align:left;
+}
+.library-stats,.map-key,.map-tools .mix-list { color:#bdbdbd; text-shadow:0 1px 2px #000,0 0 4px #000,0 0 11px #000 }
+.library-stats:hover { color:white }
+.library-stats b { opacity:.55 }
+.map-key { display:block; margin-top:4px }
+.map-tools { position:absolute; inset-inline:var(--pad); bottom:calc(var(--deck) + clamp(15px,2.2cqh,26px));
+  display:flex; align-items:center; justify-content:space-between; gap:12px; pointer-events:none; z-index:2 }
+.mix-buttons,.zoom-buttons,.plot-mode { display:flex; align-items:center; gap:7px; pointer-events:auto }
+.map-tools :is(button,summary) { height:34px; min-height:34px; font:400 12px var(--font-mono); white-space:nowrap }
+.map-tools .icon-button,.plot-mode,.legend summary { border:1px solid #ffffff3d; border-radius:3px; background:#0a0a0add }
+.map-tools .icon-button { width:34px }
+.map-tools .icon-button[aria-pressed=true],.plot-mode button[aria-pressed=true] { background:#ffffff26; color:white }
+.map-tools .icon-button:hover:enabled,.plot-mode button:hover,.legend summary:hover { background:#303032 }
+.mix-buttons .listen { padding:0 15px; border-radius:20px }
+.mix-buttons .icon-button { border-radius:50% }
+.mix-list { padding:0 3px; gap:4px; color:#c1c1c1 }
+.mix-list:hover { color:white }
+.plot-mode { height:34px; gap:0; color:#b2b2b2 }
+.plot-mode button { height:32px; min-height:32px; padding:0 12px; gap:7px }
+.legend summary { padding:0 11px; gap:8px }
+.legend summary .cut { max-width:13ch }
+.legend > div {
+  top:auto; bottom:calc(100% + 6px); width:236px; max-width:80cqw; max-height:52cqh;
+  overflow:auto; background:#111; border-color:#ffffff36;
+}
+.legend button { gap:4px; text-align:left }
+.legend button[aria-pressed=true] { background:#232425 }
+.legend small { margin-left:auto; color:#aaa }
+.sample-picker { display:flex; gap:5px }
+.sample-picker button { border:1px solid var(--rule); height:33px; border-radius:3px; font-size:12px; flex:1 }
+.sample-picker button[aria-pressed=true] { background:#ffffff1d; border-color:#ffffff50 }
+.sample-picker button:hover { border-color:var(--quiet) }
+
+@container (max-width:1100px) {
+  .sky { --pad:var(--gutter) }
+  .legend summary .cut,.legend summary svg:last-child { display:none }
+  .legend summary { width:34px; padding:0; justify-content:center }
+  .legend summary svg { margin:0 }
+  .map-tools .mix-list span { display:none }
+  .map-tools .mix-list { width:23px }
+  .library-stats,.map-key,.map-readout { font-size:10px }
+}
+@container (max-width:880px) {
+  .plot-mode span { display:none }
+  .plot-mode button { padding:0 9px }
+  .map-log { font-size:10px; top:16cqh }
+  .song-tag strong { font-size:24px }
+  .song-tag .tag-details { font-size:10px }
+  .library-stats { gap:6px }
+}
+@container (max-height:735px) {
+  .song-count { font-size:calc(min(23cqh,16cqw,135cqw / var(--digits))*var(--type)) }
+  .song-unit { font-size:calc(min(7.8cqh,5cqw)*var(--type)) }
+  .library-stats { margin-top:9px }
+  .map-log { max-height:21cqh }
+}
+@container (max-width:710px) {
+  .with-player .sky { --deck:66px }
+  .map-log,.map-readout,.map-key,.library-stats,.mix-buttons [data-do=shuffle] { display:none }
+  .mix-title { max-width:90%; bottom:calc(var(--deck) + 68px) }
+  .song-tag strong { font-size:22px }
+  .song-tag .tag-details { font-size:9px }
+  .map-tools,.zoom-buttons { gap:5px }
+  .map-tools .listen { padding:0 10px; font-size:11px }
+  .zoom-buttons .icon-button,.legend summary { width:31px }
+  .legend > div { left:0 }
+  .plot-mode button { padding:0 7px }
+}
+@container (max-width:520px) {
+  .map-tools { align-items:flex-end; flex-direction:column; gap:8px; inset-inline:10px; bottom:calc(var(--deck) + 10px) }
+  .zoom-buttons { align-self:center; gap:4px }
+  .mix-buttons { gap:1px }
+  .map-tools .mix-list { width:16px }
+  .mix-buttons { margin-right:10px }
+  .mix-title { bottom:calc(var(--deck) + 54px); max-width:59%; left:18px }
+  .song-unit { font-size:calc(25px*var(--type)) }
+  .song-count { font-size:calc(min(16cqw,105cqw / var(--digits))*var(--type)) }
+  .song-tag strong { font-size:18px }
+  .song-tag .tag-artist { font-size:12px }
+  .song-tag .tag-details { display:none }
+}
+@container (max-height:480px) {
+  .map-log,.map-readout,.library-stats,.map-key { display:none }
+  .mix-title { bottom:calc(var(--deck) + 60px) }
+  .song-count { font-size:calc(12cqh*var(--type)) }
+  .song-unit { font-size:calc(5cqh*var(--type)) }
+}

@@ -22,7 +22,7 @@ function preset(id,pair=pairOptions(id)[0]) {
   };
   // Values from the two exported studies. Keep the legacy genre key and
   // paper:false for round trips. Density and glow no longer drive Orbits.
-  if (id==='A2') Object.assign(v,{density:100,glow:57,type:95,...homeCamera(pair)});
+  if (id==='A2') Object.assign(v,{density:100,glow:57,type:95,ordered:false,wishlist:false,motion:true,...homeCamera(pair)});
   if (id==='A5') Object.assign(v,{glow:17,type:85,spacing:105,record:'rainbows',shelf:'grid'});
   if (id==='songs') Object.assign(v,{order:'title',columns:['plays','year','loved']});
   if (id==='playlist') Object.assign(v,{glow:17,type:85,spacing:105});
