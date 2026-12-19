@@ -26,7 +26,7 @@ function angleOf(value,min,max) {
 function dial({key,label,value,min,max,step=1,unit='%',reset=0,audio=false,small=false}) {
   const text=readDial(value,unit);
   const angle=angleOf(value,min,max);
-  const hint=label+' · Drag up or right to increase · Shift for fine control · Double-click to reset';
+  const hint=label+' · Drag left to decrease, right to increase · Shift for fine control · Double-click to reset';
   return `<label class="dial${small?' compact-dial':''}" style="--angle:${angle}deg">
     <span class="dial-name">${label}</span>
     <span class="dial-wheel" title="${hint}">
@@ -68,49 +68,30 @@ function bindDials() {
     event.preventDefault();
     input.focus({preventScroll:true});
     input.setPointerCapture(event.pointerId);
-    const face=input.closest('.dial-wheel');
-    const box=face.getBoundingClientRect();
-    const x=event.clientX,y=event.clientY;
-    const cx=box.left+box.width/2,cy=box.top+box.height/2;
-    // The fluted rim follows an arc. Dragging the centre gives a long,
-    // precise throw without requiring the pointer to stay over the dial.
-    const radial=Math.hypot(x-cx,y-cy)>box.width*.36;
-    grip={input,face,x,y,cx,cy,radial,lastX:x,lastY:y,value:Number(input.value),id:event.pointerId};
-    face.classList.add('held');
+    // The rim and the centre have exactly the same throw. Keep the part of a
+    // step that the native range rounds off, including during fine adjustment.
+    grip={input,id:event.pointerId,x:event.clientX,value:Number(input.value)};
+    input.closest('.dial-wheel').classList.add('held');
   });
   document.addEventListener('pointermove',event=>{
     if (!grip || grip.id!==event.pointerId) return;
-    const {input,face,x,y,cx,cy,radial,lastX,lastY}=grip;
-    const dx=event.clientX-x,dy=event.clientY-y;
-    const span=input.max-input.min;
-    let change;
-    if (radial) {
-      // Measure incremental turns across the bottom seam. At an end stop,
-      // continuing to turn must never jump from minimum to maximum.
-      const before=Math.atan2(lastY-cy,lastX-cx);
-      const after=Math.atan2(event.clientY-cy,event.clientX-cx);
-      const arc=Math.atan2(Math.sin(after-before),Math.cos(after-before));
-      change=arc/(Math.PI*1.5);
-    } else {
-      change=(event.clientX-lastX-event.clientY+lastY)/176;
-    }
-    grip.lastX=event.clientX;
-    grip.lastY=event.clientY;
-    grip.value=Math.max(+input.min,Math.min(+input.max,grip.value+span*change*(event.shiftKey ? .2 : 1)));
+    const {input,x}=grip;
+    const dx=event.clientX-x;
+    if (!dx) return;
+    grip.x=event.clientX;
+    const delta=dx*(input.max-input.min)/(event.shiftKey?1200:240);
+    grip.value=Math.max(+input.min,Math.min(+input.max,grip.value+delta));
     moveDial(input,grip.value);
-    const length=Math.max(18,Math.hypot(dx,dy));
-    face.style.setProperty('--lean-x',6*dx/length+'%');
-    face.style.setProperty('--lean-y',6*dy/length+'%');
   });
   function release(event) {
-    if (!grip || grip.id!==event.pointerId) return;
-    const {face}=grip;
+    if (!grip || (event.type!=='blur' && grip.id!==event.pointerId)) return;
+    const {input,id}=grip;
     grip=null;
-    face.classList.remove('held');
-    face.style.removeProperty('--lean-x');
-    face.style.removeProperty('--lean-y');
+    input.closest('.dial-wheel').classList.remove('held');
+    if (input.hasPointerCapture(id)) input.releasePointerCapture(id);
   }
   for (const event of ['pointerup','pointercancel','lostpointercapture']) document.addEventListener(event,release);
+  window.addEventListener('blur',release);
   document.addEventListener('dblclick',event=>{
     const input=event.target.closest('.dial input');
     if (input) moveDial(input,Number(input.dataset.reset));
@@ -119,6 +100,7 @@ function bindDials() {
     const input=event.target.closest('.dial input');
     if (!input || event.ctrlKey || !event.deltaY) return;
     event.preventDefault();
+    if (grip) return;
     const n=event.shiftKey?1:2;
     moveDial(input,Number(input.value)-Math.sign(event.deltaY)*Number(input.step)*n);
   },{passive:false});
@@ -177,7 +159,7 @@ function soundDialog() {
     <div class="curves"><span>EQ preset</span>${Object.keys(curves).map(name=>
       `<button class="rack-key" data-do="curve" data-value="${name}">${name}</button>`).join('')}</div>
   </div>
-  <p>Drag a dial or use the arrow keys. Hold Shift while dragging for finer steps. Double-click to reset.</p>`,'sound-dialog');
+  <p>Drag left or right, or use the arrow keys. Hold Shift while dragging for finer steps. Double-click to reset.</p>`,'sound-dialog');
   syncSound();
 }
 function changeSound(key,value) {

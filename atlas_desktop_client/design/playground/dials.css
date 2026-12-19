@@ -1,5 +1,4 @@
-/* A recessed socket, a floating grip and a separate indicator. The cap
-   shifts under pressure while the scale and the reading stay still. */
+/* Fixed socket and grip. Only the indicator turns about the centre. */
 .dial {
   --dial:64px; --metal:#b5c1cf; --screen:#d6e3ef;
   display:flex; flex-direction:column; align-items:center; gap:6px; min-width:0;
@@ -13,7 +12,7 @@
 }
 .dial input[type=range] {
   position:absolute; inset:0; opacity:0; width:100%; height:100%; border-radius:50%;
-  appearance:none; cursor:grab; touch-action:none; z-index:2;
+  appearance:none; cursor:ew-resize; touch-action:none; z-index:2;
 }
 .dial-wheel:has(input:focus-visible) { outline:2px solid var(--metal); outline-offset:3px }
 .dial-wheel span,.dial-wheel i { position:absolute; display:block; pointer-events:none; border-radius:50% }
@@ -31,7 +30,6 @@
   inset:8%;
   background:radial-gradient(ellipse at 36% 24%,#62666c,#363a40 46%,#191b20 75%,#0d0f12);
   box-shadow:inset 1px 1px 1px #ffffff30,inset -1px -2px 2px #0007,0 3px 6px #000e;
-  transform:translate(var(--lean-x,0),var(--lean-y,0)); transition:transform .16s ease-out;
 }
 .dial .dial-face {
   inset:19%; background:linear-gradient(125deg,#2c2f35,#383c42);
@@ -47,14 +45,11 @@
 .dial .dial-face i { left:46%; top:20%; width:8%; height:8%; background:#171a1f; box-shadow:0 1px #ffffff25 }
 .dial .dial-face i:nth-child(2) { left:25%; top:59% }
 .dial .dial-face i:nth-child(3) { left:67%; top:59% }
-.dial-wheel.held .dial-grip { transition:transform .04s }
-.dial-wheel.held .needle { transition:transform .04s linear }
+.dial-wheel.held .needle { transition:none }
 .dial-wheel:is(:hover,.held,:focus-within) .dial-scale { opacity:1 }
 .dial-wheel:is(:hover,.held) .dial-grip { filter:brightness(1.18) }
-.dial-wheel.held input[type=range] { cursor:grabbing }
 .dial-wheel.held .dial-face {
   box-shadow:inset 2px 3px 5px #070910b5,0 1px 1px #ffffff24;
-  transform:translate(var(--lean-x),var(--lean-y));
 }
 .dial output { color:var(--screen); white-space:nowrap }
 .dial.muted { --metal:#888; --screen:#b4b8c2 }
@@ -181,11 +176,11 @@ dialog.sound-dialog {
   .equalizer { gap:12px; padding:14px 0 17px }
   .eq-dials { gap:4px }
   .eq-dials .dial { --dial:clamp(41px,13.5vw,70px); font-size:10px }
-  .rack .eq-dials output { font-size:10px; min-width:0; padding:4px 2px }
+  .rack .eq-dials output { font-size:10px; min-width:8.5ch; padding:4px 2px }
   .curves span { display:none }
   .rack-key { padding-inline:9px }
   .curves .rack-key { min-width:0; flex:1; padding-inline:2px }
 }
 @media (prefers-reduced-motion:reduce) {
-  .dial-wheel .dial-grip,.dial-wheel .needle { transition:none }
+  .dial-wheel .needle { transition:none }
 }
