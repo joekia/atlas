@@ -9,8 +9,8 @@ The goal is one ATLAS experience on Mac and Windows. The website can keep servin
 1. Start on **Orbits**. Select a bright marker and click the song label to play it. Click the track count to browse the whole mix. Playback leaves the circle still. Drag to turn it manually and use the target button to reset the orientation and zoom.
 2. Switch between **Rings** and **Genres**. The same 24 songs, current selection and player carry across. Pick a genre at the bottom to filter and pick it again to clear. Compare the Silver, Graphite and Glacier palettes.
 3. Click the **cover in the player** for **Now playing**. The large sleeve and timed lines appear together. Click a line to seek. Scroll ahead or use the arrow keys, then choose **Follow**. Click the player cover again to return. The upload icon accepts a local LRC or TTML file for the current song. The built-in lines are original timing samples.
-4. Drag the **volume dial** in the player. Open **EQ** for the larger controls, presets and response graph. Drag up or right from the centre, or turn the rim. Shift gives finer control. The wheel and arrow keys work too. Double-click to reset. Try the same gestures on the design controls under **Adjust**.
-5. Under **Artists**, compare Radiohead and Balu Brigada. The three-dot button opens **Artwork & type**. Change the portrait, background and wordmark separately. Switch to a typeface or try a local WOFF, WOFF2, TTF or OTF file. The star marks a favourite for the session. Open **Credits** to follow band members.
+4. Drag the **volume dial** in the player. Open **EQ** for the larger controls, presets and response graph. Drag left to decrease and right to increase. The face stays centred. Vertical movement has no effect, including at the rim. Shift gives finer control. The wheel and arrow keys work too. Double-click to reset. Try the same gestures on the design controls under **Adjust**.
+5. Under **Artists**, compare Radiohead and Balu Brigada. The three-dot button opens **Artwork & type**. Change the portrait, background and wordmark separately. Switch to a typeface or try a local WOFF, WOFF2, TTF or OTF file. Use the heart beside Play to add or remove an artist in **Loved**. The menu shows loved artists and tracks together. Open **Credits** to follow band members.
 6. **Albums** keeps the shelf visible as the track list changes. Browse all nine Radiohead studio albums and the 16-track *Portal (The Otherside)* study. Switch between the grid and a large sleeve with a strip of nearby releases.
 7. In **History**, each mark is a song and its height represents duration. Choose a day, open a session and replay it. Search for a song, artist, day or time such as `21:07`. **Weekly stats** links the most played releases back to the shelf.
 8. Under **Playlists**, try Play, Play Next and Play Last on December. Edit holds Rename, New cover, Cover off and Move to folder. Deleting the sample playlist can be undone. Check plays, resolution, bitrate and hearts on the right.
@@ -37,7 +37,7 @@ Saved Orbits studies keep the manual orientation. Retired tilt and automatic rot
 
 **Adjust** changes the current screen. Swap the inspiration or alter the controls. **Compare** pins the starting point, another treatment or a saved view on the left. Move the divider by dragging or using the arrow keys. **Save view** keeps adjustments and notes in this browser. Use the download icon in Saved to export JSON. Save important views before changing browsers or moving files.
 
-JSON contains settings and notes only. Local artwork, fonts, timed text, playlist edits, favourites, volume, EQ, queue and playback state stay in this session. A custom artist name falls back to its sample lettering when the file is unavailable. Moodboard additions use separate local storage. A reference marked temporary lasts until reload.
+JSON contains settings and notes only. Local artwork, fonts, timed text, playlist edits, hearts, volume, EQ, queue and playback state stay in this session. A custom artist name falls back to its sample lettering when the file is unavailable. Moodboard additions use separate local storage. A reference marked temporary lasts until reload.
 
 ## What comes across from web
 
@@ -70,7 +70,7 @@ Run the following in the playground directory for a self-contained review file.
 python3 pack.py ~/ATLAS-Desktop.html
 ```
 
-The default build includes the sheets, two artist backgrounds, local fonts, licences and scripts. The repository uses the A5 reference sleeves, a typographic cover for *A Moon Shaped Pool* and sample lettering. The [artwork credits](artwork/README.md) are included in the portable file.
+The default build includes the sheets, a Radiohead concert photo, local fonts, licences and scripts. The repository uses the A5 reference sleeves, a typographic cover for *A Moon Shaped Pool* and sample lettering. The [artwork credits](artwork/README.md) are included in the portable file.
 
 - `--pictures PATH` accepts the extracted `pictures` folder from the original reference ZIP. It checks for all 71 originals.
 - `--artwork PATH` embeds JPG and PNG files from a dedicated local folder. Include only images meant for the review. Album files use the release keys in `samples.js`, for example `rainbows.jpg` and `moon.jpg`. Standalone tracks use their `sleeve` keys. Portraits use `radiohead.jpg` and `balu.jpg`. Optional transparent logos use `radiohead-logo.png` and `balu-logo.png`. With the current Radiohead portrait, the stacked lettering can be framed directly from that image.

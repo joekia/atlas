@@ -7,7 +7,7 @@ const artistProfiles = {
     ['Thom Yorke','Vocals, guitar'], ['Jonny Greenwood','Guitar, keyboards'],
     ['Colin Greenwood','Bass'], ['Philip Selway','Drums'], ['Ed O’Brien','Guitar, vocals'],
   ]},
-  'Balu Brigada': {id:'balu',place:'Auckland, NZ',key:'portal',backdrop:'portal',face:'serif',members:[
+  'Balu Brigada': {id:'balu',place:'Auckland, NZ',key:'portal',face:'serif',members:[
     ['Henry Beasley','Vocals, guitar'], ['Pierre Beasley','Vocals, bass'],
   ]},
 };
@@ -35,8 +35,8 @@ function wordmark(v,p) {
 function artistView(v) {
   const p=artistProfiles[v.artist];
   const releases=records.filter(r=>r.artist===v.artist).sort((a,b)=>b.year-a.year);
-  const useSleeve=v.pair==='2' && !p.background;
-  const backdrop=p.background || asset('artwork/'+p.backdrop+'.webp');
+  const backdrop=p.background || (p.backdrop ? asset('artwork/'+p.backdrop+'.webp') : catalogImage(p.id));
+  const useSleeve=!backdrop || (v.pair==='2' && !p.background);
   return `<div class="artist-layout" data-artist="${p.id}">
     <div class="artist-banner">
       <div class="artist-art ${useSleeve?'art-sleeve':''}">
@@ -50,7 +50,7 @@ function artistView(v) {
       <div class="artist-actions">
         ${iconButton('customise','more','Artwork & type',21)}
         ${iconButton('artist-play','play','Play '+v.artist,25)}
-        ${iconButton('favourite','star','Favourite '+v.artist,21,`aria-pressed="${!!p.favourite}"`)}
+        ${iconButton('love-artist','heart','Loved · '+v.artist,21,`aria-pressed="${!!p.loved}"`)}
       </div>
     </div>
     <div class="releases">

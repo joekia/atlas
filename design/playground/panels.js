@@ -17,7 +17,7 @@ function artistDialog() {
     </div>
     <p class="artist-credit">${p.id==='radiohead'?
       'Stage photo · Radiohead New Jersey 2012 by haiderzs, CC BY 2.0. Cropped and shaded.':
-      'Background · Original AI-generated study for Portal.'}
+      catalogImage(p.id)?'':'Cover · Portal (The Otherside), from the ATLAS reference sheet.'}
       ${catalogImage(p.id)?'Catalog artwork · Apple Music.':''}</p>`);
 }
 
@@ -58,7 +58,13 @@ function chooseFont() {
 }
 
 function lovedDialog() {
-  pop('Loved tracks',`<div class="queue-scroll">${songRows([...player.loved],'loved') ||
+  const artists=artistNames.filter(name=>artistProfiles[name].loved);
+  pop('Loved',`${artists.length?`<div class="queue-title">Artists</div><div class="edit-items loved-artists">
+      ${artists.map(name=>`<button data-do="artist" data-value="${name}">
+        <span class="portrait">${portrait(artistProfiles[name])}</span>${name}${icon('right',15)}</button>`).join('')}
+    </div>`:''}
+    <div class="queue-title">Tracks</div>
+    <div class="queue-scroll">${songRows([...player.loved],'loved') ||
     '<p>Tap a heart in the player or a track list to add a song here.</p>'}</div>`,'queue-dialog loved-dialog');
 }
 function personDialog(artist,i) {

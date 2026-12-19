@@ -224,7 +224,7 @@ const menuGroups = [
   ]],
   ['Library', [
     ['screen','A5','Albums','disc'], ['screen','A4','Artists','artist'], ['screen','playlist','Playlists','music'],
-    ['loved','','Loved tracks','heart'], ['screen','A8','People & credits','link'], ['connections','','Connections','network'],
+    ['loved','','Loved','heart'], ['screen','A8','People & credits','link'], ['connections','','Connections','network'],
   ]],
   ['Manage', [
     ['tool','wishlist','Wishlist','bookmark'], ['tool','soulseek','Soulseek','search'],

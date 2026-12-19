@@ -357,7 +357,9 @@ dialog .number { width:100% }
 .artist-art { z-index:-1; overflow:hidden; background:var(--ground) }
 .artist-art > * { object-fit:cover }
 [data-artist=radiohead] .artist-art > img:not(.custom) { object-position:50% 59% }
-[data-artist=balu] .artist-art > img:not(.custom) { object-position:72% 51% }
+[data-artist=balu] .artist-art:not(.art-sleeve) > img:not(.custom) {
+  width:74%; left:26%; object-position:50% 41%; mask-image:linear-gradient(90deg,transparent,#000 32%);
+}
 .artist-art::after {
   content:""; background:linear-gradient(0deg,var(--ground),#06070922 31%,transparent 65%),
     linear-gradient(90deg,#050609cb,#0506093b 49%,transparent 75%),linear-gradient(180deg,#06070955,transparent 25%);

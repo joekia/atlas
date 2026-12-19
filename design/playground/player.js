@@ -106,12 +106,12 @@ function demoAction(action,button) {
     case 'artist': goScreen('A4',{artist:value}); break;
     case 'artist-play': startList(records.filter(r=>r.artist===view.artist).flatMap(r=>r.songs)); break;
     case 'customise': artistDialog(); break;
-    case 'favourite':
-      p.favourite=!p.favourite;
-      for (const star of $$('.artist-layout[data-artist="'+p.id+'"] [data-do=favourite]',preview)) {
-        star.setAttribute('aria-pressed',p.favourite);
+    case 'love-artist':
+      p.loved=!p.loved;
+      for (const heart of $$('.artist-layout[data-artist="'+p.id+'"] [data-do=love-artist]',preview)) {
+        heart.setAttribute('aria-pressed',p.loved);
       }
-      announce((p.favourite?'Favourited ':'Removed from favourites · ')+view.artist);
+      announce((p.loved?'Added to Loved · ':'Removed from Loved · ')+view.artist);
       break;
     case 'artist-cover':
     case 'artist-logo':
@@ -243,7 +243,7 @@ function demoAction(action,button) {
       break;
     case 'cover-off': replaceCover(''); dialog.close(); renderPreview(); break;
     case 'move':
-      pop('Move to folder',`<div class="edit-items">${['Playlists','Favourites','To listen','Monthly mixes'].map(name =>
+      pop('Move to folder',`<div class="edit-items">${['Playlists','Loved','To listen','Monthly mixes'].map(name =>
         `<button data-do="folder" data-value="${name}">${icon('folder')}${name}
           ${playlist.folder===name?icon('check'):''}</button>`).join('')}</div>`);
       break;

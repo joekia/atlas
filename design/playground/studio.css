@@ -267,6 +267,7 @@ dialog.picture-dialog { width:min(1320px,94vw); max-height:96dvh; background:#0d
 .selected-source .quiet { color:var(--accent) }
 .inspiration-label { margin-top:40px; font-size:24px; padding-top:32px; border-top:1px solid var(--rule) }
 .edit-items { margin-top:20px }
+.loved-artists { margin:0 0 22px }
 .edit-items + .segment { margin-top:14px }
 .edit-items small { margin-left:auto; color:var(--quiet) }
 .management h3 { font-size:24px; margin:20px 0 5px; letter-spacing:-.05em }
