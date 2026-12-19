@@ -88,7 +88,8 @@ function queueList(list,next) {
   if (next) player.upNext.unshift(...list);
   else player.upNext.push(...list);
   updatePlayer();
-  announce(`Playing ${next?'next':'last'} · ${list.length} tracks`);
+  const what=list.length===1?list[0].name:list.length+' tracks';
+  announce((next?'Playing next · ':'Added to queue · ')+what);
 }
 
 function demoAction(action,button) {
@@ -184,6 +185,8 @@ function demoAction(action,button) {
       renderPreview();
       break;
     }
+    case 'song-next':
+    case 'song-last': queueList([tracks[value]],action==='song-next'); break;
     case 'record-play': startList(record.songs); break;
     case 'record-next-up': queueList(record.songs,true); break;
     case 'record-last': queueList(record.songs,false); break;

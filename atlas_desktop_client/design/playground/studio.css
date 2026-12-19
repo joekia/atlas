@@ -1,16 +1,11 @@
-@font-face {
-  font-family:Manrope; src:url("fonts/manrope.woff2") format("woff2");
-  font-weight:200 800; font-style:normal; font-display:swap;
-}
-@font-face { font-family:"IBM Plex Mono"; src:url("../../app/ui/fonts/IBMPlexMono-Regular.woff2") format("woff2"); font-display:swap }
-@font-face { font-family:"DM Mono"; src:url("fonts/dm-mono.woff2") format("woff2"); font-display:swap }
 @font-face { font-family:"Bodoni Moda"; src:url("fonts/bodoni-moda.woff2") format("woff2"); font-style:italic; font-weight:600; font-display:swap }
 @font-face { font-family:Doto; src:url("fonts/doto.woff2") format("woff2"); font-weight:900; font-display:swap }
 * { box-sizing:border-box }
 :root {
   color-scheme:dark;
-  --font-sans:Manrope,Arial,sans-serif;
-  --font-mono:"DM Mono",monospace;
+  --font-display:"Agency FB","Arial Narrow",sans-serif;
+  --font-sans:"IBM Plex Sans",Arial,sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,monospace;
   --ground:#060709;
   --surface-1:#111215;
   --ink:#f0f1f3;
@@ -149,7 +144,7 @@ input[type=range] { cursor:pointer; margin:0; padding:0; width:100%; accent-colo
 /* Reference and study libraries */
 #library { padding:clamp(26px,5vh,74px) clamp(26px,5.1vw,112px) 84px; max-width:1900px; margin:auto }
 .library-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:18px; flex-wrap:wrap }
-#library h1 { font:630 clamp(42px,5vw,80px)/1 var(--font-sans); letter-spacing:-.065em; margin:12px 0 0 }
+#library h1 { font:700 clamp(42px,5vw,80px)/.95 var(--font-display); letter-spacing:.012em; text-transform:uppercase; margin:12px 0 0 }
 #library .eyebrow { color:var(--quiet) }
 .filters { display:flex; gap:clamp(16px,2.7vw,46px); border-bottom:1px solid var(--rule); margin-top:24px; overflow:auto }
 .filters button { gap:9px; padding:14px 0; border-bottom:2px solid transparent; color:var(--quiet); font-weight:500; white-space:nowrap }
