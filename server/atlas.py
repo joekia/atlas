@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from html import unescape as html_unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.32"
+VERSION = "0.6.33"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -3563,6 +3563,11 @@ SLSKD_PORT = int(os.environ.get("ATLAS_SLSKD_PORT", "5030"))
 SLSKD_WHY = {"Errored": "failed", "Rejected": "refused", "Cancelled": "cancelled", "TimedOut": "timed out",
              "Aborted": "stopped"}
 SLSKD_FOLDERS = 120     # search results sent to the page, best first
+SLSKD_LIST = 30         # searches in the page's list, newest first
+# slskd's answer to a request that came while it was busy with another (Dec 18, searches1). It can come back even
+# though the search started: nine "Tweaker Poem" searches ran while the page said "The search didn't go".
+SLSKD_BUSY = re.compile(r"only one concurrent operation|wait until the previous request", re.I)
+SLSKD_TRIES = 3
 SLSKD_SONGS = 60        # songs listed per folder
 
 
@@ -3765,13 +3770,52 @@ def slskd_folders(responses):
     return out[:SLSKD_FOLDERS]
 
 
-def slskd_search_start(q):
+def slskd_has_search(sid):
+    try:
+        return bool(slskd_call("GET", "/searches/" + sid))
+    except SlskdError:
+        return False
+
+
+def slskd_search_start(q, wait=2.0):
+    """Start a search with Atlas's own id. slskd can answer "only one concurrent operation" while it's busy with
+    another request, and still have started the search: then the page follows it as if nothing went wrong. If it
+    really didn't start, ask again a few times, a little later each time."""
     q = " ".join(text(q).split())[:200]
     if len(q.replace(" ", "")) < 3:
         raise SlskdError("Type at least three letters to search.", 400)
     sid = str(uuid.uuid4())
-    slskd_call("POST", "/searches", {"id": sid, "searchText": q})
-    return {"ok": True, "id": sid, "q": q}
+    for n in range(SLSKD_TRIES):
+        try:
+            slskd_call("POST", "/searches", {"id": sid, "searchText": q})
+            return {"ok": True, "id": sid, "q": q}
+        except SlskdError as e:
+            if n and slskd_has_search(sid):         # an earlier try got through after all
+                return {"ok": True, "id": sid, "q": q}
+            if not SLSKD_BUSY.search(str(e)):
+                raise
+        time.sleep(wait * 0.5)
+        if slskd_has_search(sid):
+            return {"ok": True, "id": sid, "q": q}
+        if n < SLSKD_TRIES - 1:
+            time.sleep(wait * (n + 1))
+    raise SlskdError("slskd is busy with other searches and didn't take this one. Try again in a moment: "
+                     "the searches it's running are listed below.", 503)
+
+
+def slskd_searches():
+    """GET api/slskd/searches: slskd's searches, newest first, the ones still running marked (Joey, Dec 18: "show
+    current searches, not just the latest one pushed")."""
+    rows = []
+    for s in slskd_call("GET", "/searches") or []:
+        if not isinstance(s, dict) or not is_uuid(s.get("id")):
+            continue
+        rows.append({"id": text(s.get("id")), "q": text(s.get("searchText")), "state": text(s.get("state")),
+                     "done": bool(s.get("isComplete")), "people": int(s.get("responseCount") or 0),
+                     "files": int(s.get("fileCount") or 0), "locked": int(s.get("lockedFileCount") or 0),
+                     "started": slskd_time(s.get("startedAt")), "ended": slskd_time(s.get("endedAt"))})
+    rows.sort(key=lambda r: (r["done"], -r["started"]))
+    return {"ok": True, "running": sum(1 for r in rows if not r["done"]), "total": len(rows), "searches": rows[:SLSKD_LIST]}
 
 
 def slskd_search(sid):
@@ -4626,7 +4670,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/mb/search":
                 code, body = api_mb_search(q)
                 return self.send(code, json.dumps(body, ensure_ascii=False), cache="private, max-age=300" if code == 200 else "no-cache")
-            if path == "/api/slskd" or path.startswith("/api/slskd/search/"):
+            if path in ("/api/slskd", "/api/slskd/searches") or path.startswith("/api/slskd/search/"):
                 return self.slskd_get(path)
             if path.startswith("/api/caa/"):
                 return self.caa(path[9:].lower())
@@ -4635,9 +4679,10 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def slskd_get(self, path):
-        """The Soulseek page's reads: slskd's state and downloads, or how one search is going."""
+        """The Soulseek page's reads: slskd's state and downloads, its searches, or how one search is going."""
         try:
-            body = slskd_view() if path == "/api/slskd" else slskd_search(path[len("/api/slskd/search/"):])
+            body = slskd_view() if path == "/api/slskd" else slskd_searches() if path == "/api/slskd/searches" \
+                else slskd_search(path[len("/api/slskd/search/"):])
             return self.send(200, json.dumps(body, ensure_ascii=False))
         except SlskdError as e:
             return self.send(e.code, json.dumps({"ok": False, "error": str(e), "nokey": e.nokey}, ensure_ascii=False))

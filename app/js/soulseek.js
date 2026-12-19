@@ -3,7 +3,10 @@
    Downloads: what slskd is getting and what it got, with Stop, Try again and Remove from the list. Search: Soulseek's
    answers as folders, best first, and Get asks slskd for the whole folder. Everything still lands in slskd's complete
    folder, so Doctor checks it and it waits in the Inbox. Atlas's server holds the key (atlas/slskd.json); this page
-   only talks to Atlas (GET api/slskd, GET api/slskd/search/<id>, POST api/slskd).
+   only talks to Atlas (GET api/slskd, GET api/slskd/searches, GET api/slskd/search/<id>, POST api/slskd).
+   Under the search box, slskd's searches (searches1; Joey, Dec 18: "show current searches, not just the latest one
+   pushed"): the running ones first, then the newest. Each opens its results, so a search slskd ran while it said it
+   was busy isn't lost, and a new search doesn't hide the one before it.
    Routes: #soulseek (downloads), #soulseek-search. A.slsk.find(words) opens the search with those words: the Wishlist
    and Doctor's "Stuck in slskd" list use it. In the claude.ai prototype it shows made-up downloads and changes nothing. */
 (function () {
@@ -15,6 +18,7 @@
   const human = (n) => { n = Math.max(0, +n || 0); for (const u of ['B', 'KB', 'MB', 'GB', 'TB']) { if (n < 1024 || u === 'TB') return (u === 'B' || u === 'KB' ? Math.round(n) : n.toFixed(1)) + ' ' + u; n /= 1024; } return ''; };
   const speed = (b) => (b > 0 ? human(b) + '/s' : '');
   const plural = (n, w) => `${A.fmtN(n)} ${w}${n === 1 ? '' : 's'}`;
+  const people = (n) => (n === 1 ? '1 person' : `${A.fmtN(n)} people`);
   const LAST = 'atlas-slsk-search';   // the last search ({id, q}), so coming back to the page shows it again (this tab only)
 
   /* Words for a Soulseek search from a title or a folder name: brackets, years in them and punctuation go. A word that
@@ -34,7 +38,7 @@
   }
   const act = (body) => ask('POST', 'api/slskd', body);
 
-  const st = { view: null, err: null, search: null, sErr: null, asked: new Set(), poll: null, sPoll: null, pending: '' };
+  const st = { view: null, err: null, search: null, sErr: null, asked: new Set(), poll: null, sPoll: null, pending: '', list: null, allS: false, lPoll: null };
   try { st.last = JSON.parse(sessionStorage.getItem(LAST) || 'null'); } catch { st.last = null; }
 
   A.slsk = {
@@ -117,16 +121,32 @@
         <details class="slk__files"><summary>Songs</summary><ul class="files">${x.list.map((s) => `<li><b>${esc(s.name)}</b><span>${s.length ? A.dur(s.length) + ' · ' : ''}${human(s.size)}</span></li>`).join('')}${x.songs > x.list.length ? `<li><span>and ${x.songs - x.list.length} more</span></li>` : ''}</ul></details></div>
       <div class="drow__acts">${asked ? '<a class="btn btn--soft btn--sm" href="#soulseek">Asked · Downloads</a>' : `<button class="btn btn--sm" type="button" data-s="get">${ICON.get} Get</button>`}</div></article>`;
   }
+  const SHOWN = 5;
+  function searchesHTML() {
+    const L = st.list;
+    if (!L || !L.searches.length) return '';
+    const cur = st.search?.id;
+    const row = (x) => {
+      const what = !x.done ? `<span class="ibx__spin" aria-hidden="true"></span>Searching${x.people ? ': ' + people(x.people) + ' so far' : ''}`
+        : x.people ? `${people(x.people)} · ${plural(x.files, 'file')}` : 'Nobody answered';
+      return `<button type="button" class="slk__srow" data-s="open" data-id="${esc(x.id)}" ${x.id === cur ? 'aria-current="true"' : ''} ${x.done ? '' : 'data-run'}>
+        <b>${esc(x.q)}</b><span>${what}</span><small>${x.started ? A.when(x.started) : ''}</small></button>`;
+    };
+    const rows = st.allS ? L.searches : L.searches.slice(0, SHOWN);
+    const more = L.searches.length > SHOWN ? `<button type="button" class="btn btn--quiet btn--sm slk__more" data-s="all">${st.allS ? 'Fewer' : `All ${L.searches.length}`}</button>` : '';
+    return `<section class="slk__searches" aria-label="Searches"><h2 class="slk__h">Searches${L.running ? ` <span class="pill pill--accent">${L.running} running</span>` : ''}</h2>
+      <div class="slk__slist">${rows.map(row).join('')}</div>${more}</section>`;
+  }
   function searchHTML() {
     const s = st.search, q = st.pending || s?.q || st.last?.q || '';
     const form = `<form class="slk__form" data-s="form" role="search"><div class="field field--xl">${ICON.search}<input name="q" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" maxlength="200" placeholder="Artist and album" aria-label="Search Soulseek: artist and album" value="${esc(q)}"></div>
       <button class="btn" type="submit">Search</button></form>
       <p class="small muted slk__note">Soulseek looks for every word in people’s folder and file names. A word starting with a dash leaves out what has it. Get asks for the whole folder.</p>`;
-    if (st.sErr) return form + `<div class="empty"><b>The search didn’t go</b><span>${esc(st.sErr)}</span></div>`;
-    if (!s) return form;
+    if (st.sErr) return form + `<div class="empty"><b>The search didn’t go</b><span>${esc(st.sErr)}</span></div>` + searchesHTML();
+    if (!s) return form + searchesHTML();
     const running = !s.done;
-    const head = `<p class="ibx__now">${running ? '<span class="ibx__spin" aria-hidden="true"></span>Searching' : 'Searched'} for “${esc(s.q)}”: ${plural(s.people, 'person')} answered, ${plural(s.results.length, 'folder')} with songs${running ? '…' : '.'}</p>`;
-    return form + head + (s.results.length ? `<div class="dlist">${s.results.map(resultRow).join('')}</div>`
+    const head = `<p class="ibx__now">${running ? '<span class="ibx__spin" aria-hidden="true"></span>Searching' : 'Searched'} for “${esc(s.q)}”: ${people(s.people)} answered, ${plural(s.results.length, 'folder')} with songs${running ? '…' : '.'}</p>`;
+    return form + searchesHTML() + head + (s.results.length ? `<div class="dlist">${s.results.map(resultRow).join('')}</div>`
       : running ? '' : `<div class="empty"><b>Nothing with songs</b><span>Try fewer words, or the album’s name alone.</span></div>`);
   }
 
@@ -165,6 +185,22 @@
         paint();
         if (alive && st.search && !st.search.done && !st.sErr) st.sPoll = setTimeout(() => follow(id), 1500);
       };
+      const loadList = async () => {
+        try { st.list = await ask('GET', 'api/slskd/searches'); } catch { /* the list waits for the next try; the status line says if slskd is gone */ }
+      };
+      const listLoop = async () => {
+        clearTimeout(st.lPoll);
+        if (!alive || view !== 'search') return;
+        if (!document.hidden) { await loadList(); paint(); }
+        if (alive) st.lPoll = setTimeout(listLoop, st.list?.running || (st.search && !st.search.done) ? 3000 : 20000);
+      };
+      const openSearch = (id) => {
+        const x = st.list?.searches.find((y) => y.id === id);
+        if (!x) return;
+        st.search = { id, q: x.q, done: x.done, people: x.people, results: [] }; st.sErr = null; st.pending = ''; st.asked.clear();
+        st.last = { id, q: x.q }; try { sessionStorage.setItem(LAST, JSON.stringify(st.last)); } catch { /* it lasts until the page goes */ }
+        paint(); follow(id);
+      };
       const start = async (q) => {
         q = String(q || '').trim(); st.pending = '';
         if (!q) return;
@@ -174,10 +210,12 @@
           st.last = { id: j.id, q: j.q }; try { sessionStorage.setItem(LAST, JSON.stringify(st.last)); } catch { /* it lasts until the page goes */ }
           follow(j.id);
         } catch (e) { st.search = null; st.sErr = e.message; paint(); }
+        listLoop();   // the new search, or one slskd started all the same, shows in the list
       };
       paint();
       refresh().then(schedule);
       if (view === 'search') {
+        listLoop();
         if (st.pending) start(st.pending);
         else if (!st.search && st.last?.id) follow(st.last.id);
         else if (st.search?.id) follow(st.search.id);
@@ -197,6 +235,8 @@
         const who = row ? { user: row.dataset.user, dir: row.dataset.dir } : {};
         const after = (p) => { b.disabled = true; return p.then((j) => { A.toast(j.msg || 'Done'); return refresh(); }, (err) => { b.disabled = false; A.fail(err, 'slskd didn’t do it'); }); };
         if (a === 'reload') { refresh().then(schedule); return; }
+        if (a === 'open') { openSearch(b.dataset.id); return; }
+        if (a === 'all') { st.allS = !st.allS; paint(); return; }
         if (a === 'clear') { after(act({ action: 'clear' })); return; }
         if (a === 'cancel' || a === 'retry' || a === 'forget') { after(act(Object.assign({ action: a }, who))).then(schedule); return; }
         if (a === 'get' && st.search?.id) {
@@ -208,7 +248,7 @@
           }, (err) => { b.disabled = false; A.fail(err, 'slskd didn’t take it'); });
         }
       });
-      return () => { alive = false; clearTimeout(st.poll); clearTimeout(st.sPoll); offFind(); };
+      return () => { alive = false; clearTimeout(st.poll); clearTimeout(st.sPoll); clearTimeout(st.lPoll); offFind(); };
     },
   };
 
@@ -235,6 +275,10 @@
     return {
       ask(method, path, body) {
         if (method === 'GET' && path === 'api/slskd') return Promise.resolve(view());
+        if (method === 'GET' && path === 'api/slskd/searches') {
+          const L = [st.last?.q, ...al.slice(4, 8).map((a) => a.artist + ' ' + a.title)].filter(Boolean).map((q, i) => ({ id: i ? 'proto' + i : 'proto', q, state: 'Completed, TimedOut', done: true, people: 40 + i * 13, files: 400 + i * 90, locked: 0, started: now - 300 - i * 900, ended: now - 240 - i * 900 }));
+          return Promise.resolve({ ok: true, running: 0, total: L.length, searches: L });
+        }
         if (method === 'GET' && path.startsWith('api/slskd/search/')) return Promise.resolve({ ok: true, id: 'proto', q: st.last?.q || '', done: true, people: 6, results: results(st.last?.q || '') });
         if (body?.action === 'search') return Promise.resolve({ ok: true, id: 'proto', q: body.q });
         return Promise.resolve({ ok: true, msg: 'Prototype: on the NAS this asks slskd.' });

@@ -209,6 +209,12 @@ the normal way from then on.
   `#soulseek`, `#soulseek-search`) works through Atlas's server (`slskd_view`, `slskd_search`, `slskd_action`;
   `GET api/slskd`, `GET api/slskd/search/<id>`, `POST api/slskd`). Atlas's own key is in `atlas/slskd.json` and in
   slskd.yml as `api_keys.atlas` (readwrite, cidr 172.16.0.0/12): never print either, never send it to the browser.
+- slskd's searches in Atlas (searches1, Joey, Dec 18: "show current searches, not just the latest one pushed"):
+  `GET api/slskd/searches` (`slskd_searches`) lists them under the search box, running first, and each opens its
+  results. slskd 0.26 can answer a new search with "Only one concurrent operation is permitted…" and still run it
+  (nine "Tweaker Poem" searches ran while the page said "The search didn't go", so he kept pressing). So
+  `slskd_search_start` checks whether its id started before calling it a failure, and asks again (three tries) only
+  if it didn't. Starting a search stays Joey's press; tests use the fake slskd in `tests/test_soulseek.py`.
   Atlas isn't on slskd's Docker network; it reaches slskd's published port 5030 through its container's gateway.
   The key sits inside deepcrate's marked block in slskd.yml, so deepcrate's rollback takes it too (the page then says
   slskd refused the key). A search, Get, Stop or Try again reaches other people on Soulseek: Joey's to press, never

@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "filetrash1",
+  "release": "searches1",
   "installed": "2026-12-18",
   "versions": {
-    "atlas_server": "0.6.32",
-    "atlas_app": "0.6.55",
+    "atlas_server": "0.6.33",
+    "atlas_app": "0.6.56",
     "doctor": "2.21.0",
     "inbox": "2.12.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "87b041c318b931fa684e0ed244f7ee67f0feb53a8388e8ce335e431cd0d8881f",
+    "scripts/atlas.py": "d657137c7f600cb3db04299f02ce1ffb762d6f61e10ed2fb9001b1b017d03e85",
     "scripts/library_doctor.py": "cf7ae739f287a84dcebb26e9b883a7b892b00b820d48ff2a512bfcdb9a2378c1",
     "scripts/doctor_inbox.py": "9136d483c274a090f3385e161e55d4e071d1592bbed6132e85947b980a158912",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -23,7 +23,7 @@
     "scripts/fixcover.py": "6a204c5c07c65b6c9261cf205467a75849d2198243a19bda05732e825b2c29f4",
     "scripts/doctor_playlists.py": "4201aa5ecba9170618e9dcaa5e55a72644ff7754db415413bce4226b9aafbcb2"
   },
-  "app": "87a17e82336380d93e6c6265c39d12c24101e4390239842347f1f14121932f12",
+  "app": "2fea41dc557524056b2175e8bdab7ed1cb332c66f7b1d5ecab52bb48ae744872",
   "history": [
     {
       "release": "doctor-2.0",
@@ -614,6 +614,14 @@
       "commit": "3a351a6d669b7827b9f586d9a8bb59d076cc11a9",
       "sha256": "8022c3628a7a16d515ca6d9d3a62c03df79dea6cd0151f418aa831e80d2e0be5",
       "note": "Doctor 2.21 / Inbox 2.12 / app 0.6.55: trash one file out of an Inbox folder (bin on each file row, Undo, restore puts it back in its folder; beets looks the folder up again)"
+    },
+    {
+      "release": "searches1",
+      "action": "installed",
+      "date": "2026-12-18",
+      "commit": "09afcb98b9e85e882a66f14da394ce6937c512ff",
+      "sha256": "e20557f1c45147129329efa27f4b80ce707a761731d5628144a639cef76152d1",
+      "note": "Atlas 0.6.33 / app 0.6.56: Soulseek page lists slskd's searches (running first), each opens its results; a search slskd started while answering busy is followed, else asked again"
     }
   ]
 }

@@ -58,6 +58,7 @@ class Fake:
 
     def reset(self):
         self.calls, self.offline, self.lock_word = [], False, None
+        self.busy, self.busy_starts = 0, False   # refuse the next N searches as busy; whether a refused one still runs
         A, B, C = "@@aa\\Music\\X\\Wave", "@@bb\\Music\\Y\\Dawn", "@@cc\\Music\\Z\\Dusk"
         self.downloads = [
             {"username": "done guy", "directories": [{"directory": A, "fileCount": 2, "files": [
@@ -75,7 +76,9 @@ class Fake:
         self.uploads = [{"username": "u1", "directories": [{"directory": "d", "files": [
             {"state": "InProgress"}, {"state": "Queued, Locally"}, {"state": "Queued, Locally"}, {"state": "Completed, Succeeded"}]}]}]
         f = lambda d, n, size=30000000, **m: dict({"filename": d + "\\" + n, "size": size, "extension": "", "code": 1, "isLocked": False}, **m)
-        self.searches = {SID: {"id": SID, "searchText": "x wave", "isComplete": True, "state": "Completed, TimedOut", "responses": [], "responses_full": [
+        self.searches = {SID: {"id": SID, "searchText": "x wave", "isComplete": True, "state": "Completed, TimedOut", "responses": [],
+                               "startedAt": "2026-12-19T04:21:27.1Z", "endedAt": "2026-12-19T04:21:51.4Z", "responseCount": 4, "fileCount": 12,
+                               "lockedFileCount": 0, "token": 7, "responses_full": [
             {"username": "queued one", "hasFreeUploadSlot": False, "queueLength": 40, "uploadSpeed": 9000000, "fileCount": 2, "files": [
                 f("@@q\\Music\\X - Wave [24-96]", "01 a.flac", bitDepth=24, sampleRate=96000, length=200),
                 f("@@q\\Music\\X - Wave [24-96]", "02 b.flac", bitDepth=24, sampleRate=96000, length=210)]},
@@ -128,8 +131,17 @@ class SlskdHandler(http.server.BaseHTTPRequestHandler):
         if method == "POST" and p == "/searches":
             if FAKE.offline:
                 return self.reply(409, "The server connection must be connected and logged in to perform a search (currently: Disconnected)")
-            FAKE.searches[body["id"]] = {"id": body["id"], "searchText": body["searchText"], "isComplete": False, "state": "InProgress", "responses": [], "responses_full": []}
-            return self.reply(200, FAKE.searches[body["id"]])
+            new = {"id": body["id"], "searchText": body["searchText"], "isComplete": False, "state": "InProgress", "responses": [],
+                   "startedAt": "2026-12-19T04:2%d:00Z" % (len(FAKE.searches) % 10), "responseCount": 0, "fileCount": 0, "responses_full": []}
+            if FAKE.busy:     # slskd 0.26 when another request is still going: sometimes the search runs all the same
+                FAKE.busy -= 1
+                if FAKE.busy_starts:
+                    FAKE.searches[body["id"]] = new
+                return self.reply(500, "Only one concurrent operation is permitted. Wait until the previous request completes")
+            FAKE.searches[body["id"]] = new
+            return self.reply(200, new)
+        if method == "GET" and p == "/searches":
+            return self.reply(200, [dict((k, v) for k, v in x.items() if k != "responses_full") for x in FAKE.searches.values()])
         m = re.match(r"^/searches/([^/]+)(/responses)?$", p)
         if method == "GET" and m:
             s = FAKE.searches.get(m.group(1))
@@ -229,6 +241,32 @@ FAKE.offline = True
 e = err(atlas.slskd_search_start, "x wave")
 check("slskd not signed in: its refusal in plain words", e is not None and "isn't signed in to Soulseek" in str(e), e)
 FAKE.offline = False
+FAKE.calls, FAKE.busy, FAKE.busy_starts = [], 1, True
+n0 = len(FAKE.searches)
+r = atlas.slskd_search_start("tweaker poem", wait=0.01)
+posts = [c for c in FAKE.calls if c[0] == "POST"]
+check("slskd says it's busy but started the search: Atlas follows it, no second search", r["ok"] and r["id"] in FAKE.searches
+      and len(posts) == 1 and len(FAKE.searches) == n0 + 1, (r, posts))
+FAKE.calls, FAKE.busy, FAKE.busy_starts = [], 1, False
+r = atlas.slskd_search_start("tweaker poem", wait=0.01)
+posts = [c for c in FAKE.calls if c[0] == "POST"]
+check("busy and it didn't start: asked again with the same id, one search", r["ok"] and len(posts) == 2
+      and posts[0][3]["id"] == posts[1][3]["id"] == r["id"] and len(FAKE.searches) == n0 + 2, (r, posts))
+FAKE.calls, FAKE.busy, FAKE.busy_starts = [], 9, False
+e = err(atlas.slskd_search_start, "tweaker poem", 0.01)
+posts = [c for c in FAKE.calls if c[0] == "POST"]
+check("busy every time: three tries, then plain words and a pointer to the list", e is not None and e.code == 503
+      and "busy" in str(e) and "listed below" in str(e) and len(posts) == atlas.SLSKD_TRIES == 3 and len(FAKE.searches) == n0 + 2, (e, posts))
+FAKE.busy = 0
+L = atlas.slskd_searches()
+S3 = L["searches"]
+check("the searches: running ones first, newest first, then the finished one", [x["done"] for x in S3] == [False, False, False, True]
+      and [x["started"] for x in S3[:3]] == sorted([x["started"] for x in S3[:3]], reverse=True)
+      and S3[-1]["id"] == SID and L["running"] == 3 and L["total"] == 4, L)
+x = L["searches"][-1]
+check("each says its words, state, answers, files and times", x["q"] == "x wave" and x["people"] == 4 and x["files"] == 12
+      and x["started"] == atlas.slskd_time("2026-12-19T04:21:27Z") and x["ended"] == atlas.slskd_time("2026-12-19T04:21:51Z")
+      and "responses" not in x and "token" not in x, x)
 check("a search name that isn't one: 404 without asking slskd", (err(atlas.slskd_search, "../../x") or atlas.SlskdError("")).code == 404)
 s = atlas.slskd_search(SID)
 R = s["results"]
@@ -311,6 +349,8 @@ def req(method, path, body=None, headers=None):
 code, raw = req("GET", "/atlas/api/slskd")
 check("GET api/slskd: status and downloads", code == 200 and json.loads(raw)["status"]["files"] == 4752, (code, raw[:200]))
 check("the key never goes to the browser", KEY not in raw)
+code, raw = req("GET", "/atlas/api/slskd/searches")
+check("GET api/slskd/searches: the list", code == 200 and len(json.loads(raw)["searches"]) == 4 and KEY not in raw, (code, raw[:200]))
 code, raw = req("GET", "/atlas/api/slskd/search/" + SID)
 check("GET api/slskd/search/<id>: the folders", code == 200 and len(json.loads(raw)["results"]) == 4, (code, raw[:200]))
 code, raw = req("POST", "/atlas/api/slskd", {"action": "clear"}, {"Sec-Fetch-Site": "cross-site"})

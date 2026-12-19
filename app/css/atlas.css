@@ -1360,6 +1360,20 @@ a.htrk__song:hover b, a.htrk__song:focus-visible b { text-decoration: underline;
 .slk__files .files { margin-top: 8px; }
 .slk__files li[data-bad] span { color: var(--bad); }
 .slk__row .ibx__folder { display: inline; margin: 0 6px 0 0; }
+/* slskd's searches under the search box (searches1): running first, the open one marked */
+.slk__searches { margin: 0 0 28px; }
+.slk__h { display: flex; align-items: center; gap: 12px; font: 700 1.75rem/1 var(--display); margin-bottom: 12px; }
+.slk__slist { border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow: hidden; }
+.slk__srow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 18px; width: 100%; min-height: 52px; padding: 10px 18px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: 400 .9375rem/1.35 var(--body); text-align: left; cursor: pointer; }
+.slk__srow:last-child { border-bottom: 0; }
+.slk__srow b { font-weight: 600; overflow-wrap: anywhere; }
+.slk__srow span { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); white-space: nowrap; }
+.slk__srow small { color: var(--muted); white-space: nowrap; font-size: .8125rem; }
+.slk__srow[data-run] span { color: var(--ink); }
+.slk__srow[aria-current='true'] { background: color-mix(in srgb, var(--ink) 6%, transparent); box-shadow: inset 3px 0 var(--ink); }
+@media (hover: hover) { .slk__srow:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); } }
+.slk__more { margin-top: 10px; }
+@media (max-width: 640px) { .slk__srow { grid-template-columns: minmax(0, 1fr) auto; } .slk__srow b { grid-column: 1 / -1; } .slk__srow span { min-width: 0; white-space: normal; } }
 
 /* ------------------------------------------------------------------ SPOTIFY PLAYLISTS (spotplay1): read a link, import it */
 .plsp { margin: 0 0 clamp(28px, 4vh, 44px); }
