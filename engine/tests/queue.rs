@@ -715,6 +715,7 @@ fn a_full_queue_is_mixed_smartly_with_every_song_kept() {
     let started = std::time::Instant::now();
     queue.shuffle(true, 12_345);
     // A press on Shuffle must not be felt, also in a build that is not tuned for speed.
+    eprintln!("smart shuffle of {MOST}: {:?}", started.elapsed());
     assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
     let mut all = ids(&queue);
     assert_eq!((all[0].as_str(), queue.at()), ("s4321", Some(0)));

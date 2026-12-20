@@ -468,7 +468,9 @@ impl Queue {
         }
         let straight = self.straight.take().unwrap_or_default();
         let current = self.at.map(|at| self.serials[at]);
-        let place = |number: &u64| straight.iter().position(|other| other == number).unwrap_or(usize::MAX);
+        // Where each song stood, looked up and not searched for: a long queue goes back at once.
+        let stood: HashMap<u64, usize> = straight.iter().enumerate().map(|(place, number)| (*number, place)).collect();
+        let place = |number: &u64| stood.get(number).copied().unwrap_or(usize::MAX);
         let mut lined: Vec<(u64, Json)> = self.serials.drain(..).zip(self.songs.drain(..)).collect();
         lined.sort_by_key(|(number, _)| place(number));
         (self.serials, self.songs) = lined.into_iter().unzip();
@@ -525,30 +527,35 @@ impl Queue {
     /// (`smart::next`). A song by the artist of the one before is passed over while the handful holds
     /// another. The current song, when there is one, stands before `from` and is what the first follows.
     fn mix_by_fit(&mut self, from: usize) {
-        let artist = |song: &Json| song["artist"].as_str().unwrap_or_default().to_lowercase();
-        let mut recent: Vec<Facts> = self.songs[..from].iter().map(|song| self.facts(song)).collect();
-        let mut before = self.songs[..from].last().map(artist).unwrap_or_default();
+        // What is known of each song and who plays it, worked out once. They move with their songs.
+        let mut known: Vec<Facts> = self.songs.iter().map(|song| self.facts(song)).collect();
+        let mut artists: Vec<String> = self.songs.iter().map(|song| song["artist"].as_str().unwrap_or_default().to_lowercase()).collect();
         for place in from..self.songs.len() {
             let left = self.songs.len() - place;
             let handful = left.min(HANDFUL);
             for nth in 0..handful {
                 let drawn = place + nth + (self.chance() % (left - nth) as u64) as usize;
-                self.songs.swap(place + nth, drawn);
-                self.serials.swap(place + nth, drawn);
+                self.swap(place + nth, drawn);
+                known.swap(place + nth, drawn);
+                artists.swap(place + nth, drawn);
             }
-            let others: Vec<usize> = (place..place + handful).filter(|at| before.is_empty() || artist(&self.songs[*at]) != before).collect();
+            let before = if place > 0 { artists[place - 1].as_str() } else { "" };
+            let others: Vec<usize> = (place..place + handful).filter(|at| before.is_empty() || artists[*at] != before).collect();
             let offered: Vec<usize> = if others.is_empty() { (place..place + handful).collect() } else { others };
-            let known: Vec<Facts> = offered.iter().map(|at| self.facts(&self.songs[*at])).collect();
+            let on_offer: Vec<Facts> = offered.iter().map(|at| known[*at].clone()).collect();
+            // The songs before this place, three at most, are what the pick follows.
             let mut luck = self.chance();
-            let picked = smart::next(&known, &recent, self.fit, &mut luck).unwrap_or(0);
-            self.songs.swap(place, offered[picked]);
-            self.serials.swap(place, offered[picked]);
-            before = artist(&self.songs[place]);
-            recent.push(known[picked].clone());
-            if recent.len() > 3 {
-                recent.remove(0);
-            }
+            let picked = smart::next(&on_offer, &known[place.saturating_sub(3)..place], self.fit, &mut luck).unwrap_or(0);
+            self.swap(place, offered[picked]);
+            known.swap(place, offered[picked]);
+            artists.swap(place, offered[picked]);
         }
+    }
+
+    /// Two songs change places, each with its number.
+    fn swap(&mut self, one: usize, other: usize) {
+        self.songs.swap(one, other);
+        self.serials.swap(one, other);
     }
 
     fn go(&mut self, at: usize) -> Then {
