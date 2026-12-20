@@ -15,6 +15,9 @@ use serde_json::{Map, Value as Json, json};
 pub const MOST: usize = 10_000;
 /// A press on Previous this many seconds into a song, or later, starts the same song again.
 pub const AGAIN_AFTER: f64 = 3.0;
+/// With fewer songs than this lined up after the current one, autoplay lines up more (`autoplay`). Two, and
+/// not one: the engine asks what follows a song well before it ends, and the songs take a moment to come.
+pub const AHEAD: usize = 2;
 
 /// The fields of a song that are kept, as `browse` tells them.
 const FIELDS: [&str; 11] = ["id", "title", "artist", "album", "album_id", "artist_id", "cover", "seconds", "readout", "track", "disc"];
@@ -108,6 +111,10 @@ fn a_song(given: &Json) -> Result<Json, String> {
     song.insert("id".to_string(), json!(id));
     // True only when the page says so in so many words.
     song.insert("loved".to_string(), json!(given.get("loved") == Some(&Json::Bool(true))));
+    // A song autoplay lined up says so, and a page can show that. Any other song has no such field.
+    if given.get("auto") == Some(&Json::Bool(true)) {
+        song.insert("auto".to_string(), json!(true));
+    }
     Ok(Json::Object(song))
 }
 
@@ -150,6 +157,27 @@ impl Queue {
     /// The current song.
     pub fn current(&self) -> Option<&Json> {
         self.at.and_then(|at| self.songs.get(at))
+    }
+
+    /// The songs lined up, in the order they play.
+    pub fn songs(&self) -> &[Json] {
+        &self.songs
+    }
+
+    /// True when the queue is about to run out, so that autoplay should line up more: a song is current,
+    /// fewer than `AHEAD` come after it, nothing repeats, and there is room. A queue that repeats never runs
+    /// out, and one with no current song is not playing.
+    pub fn wants_more(&self) -> bool {
+        match self.at {
+            Some(at) => self.repeat == Repeat::Off && self.songs.len() < MOST && self.songs.len() - (at + 1).min(self.songs.len()) < AHEAD,
+            None => false,
+        }
+    }
+
+    /// What tells one line-up of songs from another: the number of each song, in order. It is the same
+    /// after a change only when the same songs stand in the same places. Which song is current is not in it.
+    pub fn stamp(&self) -> Vec<u64> {
+        self.serials.clone()
     }
 
     /// The current song's id, and whether it is marked as a favourite.

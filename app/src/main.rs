@@ -5,7 +5,8 @@
 //!
 //! - **Commands**, for signing in: `about`, `session`, `sign_in`, `sign_out`. And for the library: `artists`,
 //!   `artist`, `albums`, `album`, `search`, `song`. For the queue: `queue` and the `queue_…` commands, each of
-//!   which answers with the queue and what the player should do next. And `look`, which says why a cover or
+//!   which answers with the queue and what the player should do next. `autoplay` and `autoplay_set` for
+//!   whether songs are lined up when the queue is about to run out. And `look`, which says why a cover or
 //!   a song did not load. For what Navidrome is told: `playing` when a song starts, and `heard` as it plays,
 //!   which counts it as a listen once enough of it has been heard. And `sound_out`, which lists the
 //!   system's sound output devices and says which one the engine would play to. And for the engine, when
@@ -24,11 +25,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
 use audio_probe::atlas;
+use audio_probe::autoplay::{self, Asked, Setting};
 use audio_probe::browse::{self, Json};
 use audio_probe::daily;
 use audio_probe::deck::{Deck, Follower};
@@ -132,6 +134,18 @@ impl Lined {
         queue.told(Then::Stay)
     }
 
+    /// How the queue stands, when autoplay should line up more songs.
+    fn asked(&self) -> Option<Asked> {
+        let queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        autoplay::asked(&queue)
+    }
+
+    /// Lines up the songs autoplay picked, unless the queue was changed meanwhile.
+    fn line_up(&self, asked: &Asked, songs: &[Json]) -> Option<Json> {
+        let mut queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        autoplay::line_up(&mut queue, asked, songs)
+    }
+
     /// The id of the song that plays after the current one, when one does.
     fn after(&self) -> Option<String> {
         let queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -147,7 +161,95 @@ fn lined_up(app: &tauri::AppHandle, what: impl FnOnce(&mut Queue) -> Result<Then
     if let Ok(server) = app.state::<Session>().server() {
         app.state::<Arc<media::Desk>>().then(&server, lined.after().as_deref());
     }
+    top_up(app);
     Ok(told)
+}
+
+/// Autoplay: the listener's setting, and whether songs are being picked right now. The setting is kept in
+/// a file in the app's settings folder. The rules are in the engine (`audio_probe::autoplay`).
+#[derive(Default)]
+struct Auto {
+    setting: Mutex<Setting>,
+    busy: AtomicBool,
+}
+
+impl Auto {
+    fn now(&self) -> Setting {
+        *self.setting.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn set(&self, setting: Setting) {
+        *self.setting.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = setting;
+    }
+}
+
+/// Where the autoplay setting is kept.
+fn autoplay_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    Ok(folder.join("autoplay.json"))
+}
+
+/// Has autoplay line up more songs when it is on and the queue is about to run out. Navidrome is asked on
+/// a thread of its own, one lot at a time, and the page hears of the longer queue as `queue-more`. A
+/// failure is told as `autoplay-failed` and leaves the queue as it is.
+fn top_up(app: &tauri::AppHandle) {
+    use tauri::Emitter;
+    let auto = app.state::<Auto>();
+    let setting = auto.now();
+    if !setting.on {
+        return;
+    }
+    let Ok(server) = app.state::<Session>().server() else { return };
+    let Some(asked) = app.state::<Lined>().asked() else { return };
+    if auto.busy.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u64);
+        let picked = autoplay::more(&server, &asked, setting.strength, seed);
+        let told = picked.as_ref().ok().and_then(|songs| app.state::<Lined>().line_up(&asked, songs));
+        app.state::<Auto>().busy.store(false, Ordering::SeqCst);
+        match (picked, told) {
+            (Err(why), _) => {
+                let _ = app.emit("autoplay-failed", why);
+            }
+            (Ok(_), Some(told)) => {
+                app.state::<Arc<media::Desk>>().then(&server, app.state::<Lined>().after().as_deref());
+                let _ = app.emit("queue-more", told);
+            }
+            // The queue was changed while the songs were picked. If it still wants more, they are picked
+            // anew for the queue as it is now. A library with nothing left to offer is left alone.
+            (Ok(songs), None) if !songs.is_empty() => top_up(&app),
+            (Ok(_), None) => {}
+        }
+    });
+}
+
+/// Whether autoplay is on, and how much the fit counts: `{on, strength}`.
+#[tauri::command]
+fn autoplay(auto: tauri::State<'_, Auto>) -> Json {
+    auto.now().told()
+}
+
+/// Switches autoplay on or off and sets how much the fit counts, from 0 (any song) to 100 (a close fit).
+/// Kept for the next time the app runs. Songs already lined up stay. Answers as `autoplay` does.
+#[tauri::command]
+fn autoplay_set(app: tauri::AppHandle, auto: tauri::State<'_, Auto>, on: bool, strength: u32) -> Json {
+    let setting = Setting::new(on, strength);
+    auto.set(setting);
+    // A setting that can't be written down still holds while the app runs. The reason goes to the Terminal.
+    let kept = autoplay_file(&app).and_then(|file| {
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder).map_err(|why| why.to_string())?;
+        }
+        std::fs::write(&file, setting.keep()).map_err(|why| why.to_string())
+    });
+    if let Err(why) = kept {
+        eprintln!("The autoplay setting could not be kept for next time: {why}");
+    }
+    top_up(&app);
+    setting.told()
 }
 
 fn places(app: &tauri::AppHandle) -> Result<(PathBuf, Keychain), String> {
@@ -905,6 +1007,7 @@ fn main() {
     let app = tauri::Builder::default()
         .manage(Session::default())
         .manage(Lined::default())
+        .manage(Auto::default())
         .manage(Arc::new(Listens::new()))
         .manage(Arc::new(Tries::default()))
         // The engine's player. It opens no device until a song is played through it.
@@ -923,6 +1026,10 @@ fn main() {
             // The device chosen the last time the app ran, when one was.
             if let Some(name) = chosen_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()).and_then(|text| sound::kept(&text)) {
                 app.state::<Chosen>().set(Some(name));
+            }
+            // Autoplay as it was set the last time the app ran. A new app starts with it on.
+            if let Some(text) = autoplay_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
+                app.state::<Auto>().set(Setting::read(&text));
             }
             // The engine asks what plays after a song, to have it follow with no gap: the queue says
             // which song, and the store hands out its bytes, as for a song that is pressed.
@@ -998,6 +1105,8 @@ fn main() {
             queue_remove,
             queue_clear,
             queue_repeat,
+            autoplay,
+            autoplay_set,
             playing,
             heard,
             sound_out,

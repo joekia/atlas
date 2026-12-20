@@ -195,6 +195,12 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .queue-out { font-family: var(--font-mono); font-size: 12px; color: var(--ink-faint); padding: var(--space-2) var(--space-3); }
 .queue-out:hover { color: var(--ink); }
 .frame > .line > .ma-label { flex: 1; }
+/* Autoplay, under the queue: the switch, then how closely its songs fit. */
+.frame > .autoplay { flex-wrap: nowrap; margin-top: var(--space-2); }
+.frame > .autoplay > .ma-label { flex: 0 0 auto; margin-left: var(--space-2); }
+.autoplay .slide { flex: 1; min-width: 48px; }
+.autoplay .ma-data { flex: 0 0 auto; min-width: 3ch; text-align: right; }
+.queue-row.is-auto .queue-title { color: var(--ink-muted); }
 /* The output devices, one line each. */
 .sound-devices { display: flex; flex-direction: column; gap: var(--space-2); }
 

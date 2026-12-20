@@ -90,7 +90,7 @@ In order.
    - **Then:** artist photos (later), lyrics, mini player, animated covers, the background, queue sync. Then the design pass.
    - **The new look, Dec 18:** Astra (ChatGPT) designs in a playground and sends pull requests; Claude Code builds the screens into the app. The plan, screen by screen, is `docs/REDESIGN.md`. It is a proposal: the order, the typefaces and which screens are locked wait for Joey.
    - **Dec 19: the playground and its handoff came in (`design/playground/`, pull request 2), and Joey put features first again:** "Technical and essential features first. So the UI is nice and all, but retool to go back how we were prior to the redesign. The barebones need to be fleshed out, with implementation into the UI." The redesign's steps wait (`docs/REDESIGN.md`). The order from here, Claude Code's proposal on his Dec 16 order ("Then autoplay"):
-     1. Autoplay: a switch and the strength slider (A3).
+     1. Autoplay: a switch and the strength slider (A3). **Written Dec 19. Not run on the Mac yet.** The rules are in `engine/src/autoplay.rs` (when: `Queue::wants_more`, fewer than two songs after the current one and no repeat; what: five songs picked by `smart::next` from 300 random ones; the setting, kept in `autoplay.json`). The app picks on a thread of its own and tells the page with `queue-more`. Under the queue: `[ AUTOPLAY ]` and the `FIT` slider. It starts on. Steps for the Mac: `docs/MAC-APP.md`, "Phase 3, autoplay".
      2. Smart shuffle as the default shuffle (A4).
      3. Play next and Add to queue on one song (asked Dec 19; an album has both).
      4. Lyrics in the app, timed.

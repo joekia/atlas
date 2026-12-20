@@ -1078,3 +1078,31 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 **4. Close the app and run it again.** The mix should be the same one.
 
 **5. Tell Claude** how the mix is. Too much you know, too little, too much of one kind? Each of those is one number to change.
+
+## Phase 3, autoplay (Dec 19)
+
+**What is new:** under the queue there is an `[ AUTOPLAY ]` key and a slider, `FIT`. With autoplay on, the music goes on when the queue is about to run out: five songs are lined up after the last one, and five more each time it gets near the end again. It starts on.
+
+**How the songs are picked:** from 300 songs Navidrome hands over at random, each by how well it follows the ones before it: tempo, genres and key, the rule the daily mix uses. Never a song that is in the queue already, one song of an artist in each five, nothing under a minute or over fifteen. `FIT` says how much the fit counts: at 0 any song comes, at 100 almost always the closest. A change to the slider counts from the next five on. The songs lined up stay.
+
+**When it holds back:** while repeat is on (the queue never runs out), and while nobody is signed in. Songs autoplay lined up say `autoplay` under their name.
+
+Get the newest code and run it:
+
+```
+cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+```
+
+**1. Play one song by itself,** from a search. Within a second or two five more should appear under it in the queue, each marked `autoplay`.
+
+**2. Let the song play to its end.** Does the next one start with no gap? Then let it run on. When one song is left, five more should come.
+
+**3. Move `FIT` to 100 and press `[ CLEAR ]`, then play a song with a clear style.** Are the five close to it? Do the same at 0. Are they from all over?
+
+**4. Press `[ AUTOPLAY ]` off and play an album.** At its last song nothing should be added, and the music should stop at the end.
+
+**5. Switch repeat on with autoplay on.** Nothing should be added.
+
+**6. Close the app and run it again.** The key and the slider should be as you left them.
+
+**7. Tell Claude** how the picks are: too alike, too far off, too much of one artist. Each is one number to change. If nothing is lined up, the reason is in Settings under "What happened", on a line that starts `autoplay:`.
