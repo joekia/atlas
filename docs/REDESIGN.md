@@ -14,9 +14,10 @@ This plan joins the two: screen by screen, the real app takes the playground's l
 
 ## Where the design is
 
-- GitHub, `joekia/atlas`, pull request 2, branch `codex/desktop-design-playground`. Last reviewed commit: `dd32dc6` (Dec 18).
-- The files: `atlas_desktop_client/design/playground/`. Start at its `README.md`.
-- **It is not in this repo yet.** Joey said "Not yet" on Dec 18. It does not have to come in for work to start, but it is easier to point at once it has.
+- In this repo since Dec 19 (Joey: "Okay, bring it in"): `design/playground/`. Open `design/playground/index.html` in a browser.
+- **The handoff:** `design/playground/handoff/README.md`. Sizes, colours, the Orbits formulas, and which app command each control maps to, with 16 pictures and `screens/measurements.json`. Each step's "Locked" and "Mapped" stages start from it.
+- **The Orbits drawing:** `design/briefs/orbits/README.md` says what it must be; `design/playground/map.js` is the port of Atlas's own drawing.
+- It came from GitHub `joekia/atlas`, pull request 2, last commit `bbeca3c`.
 
 ## Who does what
 
@@ -123,10 +124,9 @@ No screen holds this up. It is a feature Joey has asked for since Dec 13, and **
 
 ### 8. Orbits
 
-- **Shows:** the daily mix as a flat disc: a groove for each release year, the 24 songs numbered round the rim, dots for minutes played; a Genres view of the same songs.
-- **Real today:** the daily mix and its facts (`engine/src/daily.rs`, `explore`).
-- **To build:** the drawing, on a canvas, with real songs. It is the hardest screen to draw and the one most likely to be slow, so it comes after the easier screens. Tried on the Mac early, on a big mix.
-- **Later:** the Genres view placed by how songs sound needs Atlas's sound map (AudioMuse). A small Atlas API.
+- **Shows:** the whole library as Atlas's home page draws it: every song a dot, on orbits by decade (Rings) or placed by how it sounds (Genres), one song followed, the wishlist on an orbit outside. Play mix plays the daily mix.
+- **Real today:** the drawing itself, in `design/playground/map.js` (redraws in under 4 ms with 4,348 songs on the NAS). The daily mix (`engine/src/daily.rs`, `explore`).
+- **To build:** the data. For every song the drawing needs its Navidrome id, year, genre family and colour, play count and three sound numbers, plus the wishlist's count. Atlas's `GET api/lib` has all of these but the Navidrome id per song, which is to check. So: a reader for Atlas's library in `engine/src/atlas.rs`, one command, and the page. Tried on the Mac early: the canvas and its glow are what WKWebView may draw slowly.
 
 ### 9. History and stats
 
