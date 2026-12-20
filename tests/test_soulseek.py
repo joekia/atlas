@@ -61,6 +61,10 @@ class Fake:
         self.calls, self.offline, self.lock_word = [], False, None
         self.busy, self.busy_starts = 0, False   # refuse the next N searches as busy; whether a refused one still runs
         self.stamp_now = False                   # new searches start "now" (the same-words check looks at that)
+        self.hist_q = []
+        D = "@@f\\Music\\X\\Wave"
+        self.dirs = {"free one": [{"filename": n, "size": 30000000, "extension": "", "length": 200} for n in
+                                  ("01 a.flac", "02 b.flac", "03 locked c.flac", "04 d.flac", "05 e.flac", "cover.jpg")]}
         A, B, C = "@@aa\\Music\\X\\Wave", "@@bb\\Music\\Y\\Dawn", "@@cc\\Music\\Z\\Dusk"
         self.downloads = [
             {"username": "done guy", "directories": [{"directory": A, "fileCount": 2, "files": [
@@ -152,6 +156,32 @@ class SlskdHandler(http.server.BaseHTTPRequestHandler):
             if not s:
                 return self.reply(404)
             return self.reply(200, s["responses_full"] if m.group(2) else dict((k, v) for k, v in s.items() if k != "responses_full"))
+        m = re.match(r"^/searches/([^/]+)$", p)
+        if method in ("PUT", "DELETE") and m:
+            if m.group(1) not in FAKE.searches:
+                return self.reply(404)
+            if method == "PUT":
+                FAKE.searches[m.group(1)]["isComplete"] = True
+            else:
+                if not FAKE.searches[m.group(1)].get("isComplete"):
+                    return self.reply(409, "A search can't be removed while it's running")
+                del FAKE.searches[m.group(1)]
+            return self.reply(204)
+        m = re.match(r"^/users/([^/]+)/directory$", p)
+        if method == "POST" and m:
+            user = urllib.parse.unquote(m.group(1))
+            if user not in FAKE.dirs:
+                return self.reply(500, "Failed to establish a direct or indirect message connection")
+            return self.reply(200, [{"name": body["directory"], "fileCount": len(FAKE.dirs[user]), "files": FAKE.dirs[user]}])
+        if method == "GET" and p.startswith("/telemetry/reports/transfers/"):
+            kind = p.rsplit("/", 1)[-1]
+            ok = lambda b, n, u: {"Succeeded": {"totalBytes": b, "count": n, "distinctUsers": u}, "Rejected": {"totalBytes": 9, "count": 9, "distinctUsers": 9}}
+            if kind == "summary":
+                return self.reply(200, {"Download": ok(1000, 10, 3), "Upload": ok(2290, 20, 4)})
+            if kind == "histogram":
+                FAKE.hist_q.append(urllib.parse.parse_qs(u.query))
+                return self.reply(200, {"2026-12-01T00:00:00Z": {}, "2026-12-02T00:00:00Z": {"Download": ok(600, 6, 2)},
+                                        "2026-12-03T00:00:00Z": {"Download": ok(400, 4, 1), "Upload": ok(2290, 20, 4)}})
         if method == "POST" and p == "/transfers/downloads/batches":
             fails = [{"filename": x["filename"], "message": "File not shared."} for x in body["files"] if FAKE.lock_word and FAKE.lock_word in x["filename"]]
             return self.reply(200, {"batch": {"id": "b1"}, "failures": fails})
@@ -167,6 +197,9 @@ class SlskdHandler(http.server.BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         self.handle_any("DELETE")
+
+    def do_PUT(self):
+        self.handle_any("PUT")
 
 
 fake_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SlskdHandler)
@@ -357,6 +390,59 @@ check("anything else: refused", e is not None and e.code == 400)
 e = err(atlas.slskd_action, {"action": "cancel", "user": "", "dir": "x"})
 check("no user: refused", e is not None and e.code == 400)
 
+print("\nSort numbers, a folder's other files, the whole folder, clearing searches, stats (slskmerge1)")
+R = atlas.slskd_search(SID)["results"]
+q24 = next(x for x in R if x["user"] == "queued one")
+check("each folder says its bit depth, sample rate and bitrate", q24["depth"] == 24 and q24["rate"] == 96000, q24)
+check("a lossless folder's bitrate comes from size and length", q24["kbps"] == round(30000000 * 8 / 205 / 1000) or q24["kbps"] == round(30000000 * 8 / 200 / 1000), q24["kbps"])
+m3 = next(x for x in R if x["user"] == "mp3 one")
+check("an MP3 folder's bitrate is what the files say", m3["kbps"] == 320 and m3["depth"] == 0, m3)
+FAKE.calls = []
+b = atlas.slskd_action({"action": "browse", "user": "free one", "dir": "@@f\\Music\\X\\Wave"})
+post = [c for c in FAKE.calls if c[0] == "POST"]
+check("browse asks the person for the folder by its full path", post and post[0][1] == "/api/v0/users/free%20one/directory"
+      and post[0][3] == {"directory": "@@f\\Music\\X\\Wave"}, post)
+check("and lists its songs (5) and other files (the cover)", b["songs"] == 5 and b["files"] == 6 and [x["name"] for x in b["other"]] == ["cover.jpg"]
+      and b["list"][3]["name"] == "04 d.flac", b)
+e = err(atlas.slskd_action, {"action": "browse", "user": "queued one", "dir": "@@q\\x"})
+check("someone who can't be reached: slskd's reason", e is not None and "connection" in str(e), e)
+FAKE.calls = []
+r = atlas.slskd_action({"action": "get", "search": SID, "user": "free one", "dir": "@@f\\Music\\X\\Wave", "whole": True})
+bt = [c for c in FAKE.calls if c[1].endswith("/batches")][-1]
+check("get with the whole folder: every file in it, by full path", sorted(x["filename"] for x in bt[3]["files"]) == sorted(
+      "@@f\\Music\\X\\Wave\\" + n for n in ("01 a.flac", "02 b.flac", "03 locked c.flac", "04 d.flac", "05 e.flac", "cover.jpg")), bt[3])
+check("and says how many more than the search showed", r["queued"] == 6 and "2 more than the search showed" in r["msg"], r)
+r = atlas.slskd_action({"action": "get", "search": SID, "user": "mp3 one", "dir": "@@m\\mp3\\Wave", "whole": True})
+check("the folder can't be listed: what the search showed, and why", r["queued"] == 2 and "only what the search showed" in r["msg"], r)
+keep = dict(FAKE.searches)
+FAKE.searches["11111111-2222-3333-4444-555555555555"] = {"id": "11111111-2222-3333-4444-555555555555", "searchText": "running", "isComplete": False, "responses_full": []}
+FAKE.calls = []
+r = atlas.slskd_action({"action": "forget-search", "id": SID})
+check("forget one search: only that one goes", r["cleared"] == 1 and SID not in FAKE.searches and len(FAKE.searches) == len(keep), (r, list(FAKE.searches)))
+e = err(atlas.slskd_action, {"action": "forget-search", "id": SID})
+check("a search that's gone already: 404", e is not None and e.code == 404, e)
+FAKE.calls = []
+r = atlas.slskd_action({"action": "clear-searches"})
+ways = [(c[0], c[1].rsplit("/", 1)[-1][:8]) for c in FAKE.calls if c[0] in ("PUT", "DELETE")]
+check("clear all: a running search is stopped first, then every one is forgotten", not FAKE.searches and r["cleared"] == len(keep)
+      and ("PUT", "11111111") in ways and ways.index(("PUT", "11111111")) < ways.index(("DELETE", "11111111")), (r, ways))
+check("and no download or file is touched", not [c for c in FAKE.calls if "/transfers/" in c[1] and c[0] != "GET"])
+r = atlas.slskd_action({"action": "clear-searches"})
+check("nothing left: says so", r["cleared"] == 0 and r["msg"] == "No searches to clear.", r)
+FAKE.searches.update(keep)
+FAKE.hist_q = []
+st_ = atlas.slskd_stats("30d", now=atlas.slskd_time("2026-12-19T00:00:00Z"))
+check("stats as slskd adds them up: every transfer, finished or not, and the finished part apart",
+      st_["down"] == {"bytes": 1009, "files": 19, "okBytes": 1000, "okFiles": 10} and st_["up"] == {"bytes": 2299, "files": 29, "okBytes": 2290, "okFiles": 20}, st_)
+check("  the ratio is slskd's (all up over all down), people are those a transfer finished with", st_["ratio"] == round(2299 / 1009, 2) and st_["peers"] == 7, st_)
+check("the chart: one point per bucket, oldest first, empty days at 0", [(b["down"], b["up"]) for b in st_["buckets"]] == [(0, 0), (609, 0), (409, 2299)], st_["buckets"])
+check("30 days: 30 buckets from 30 days back", FAKE.hist_q[-1]["buckets"] == ["30"] and FAKE.hist_q[-1]["start"][0].startswith("2026-11-19"), FAKE.hist_q)
+check("and it says if slskd is signed in, and the uploads", st_["status"]["loggedIn"] and st_["uploads"] == {"active": 1, "queued": 2}, st_["status"])
+FAKE.hist_q = []
+st_ = atlas.slskd_stats("all", now=atlas.slskd_time("2026-12-19T00:00:00Z"))
+check("all of it: starts on the first day slskd kept anything", st_["start"] == atlas.slskd_time("2026-12-02T00:00:00Z") and len(FAKE.hist_q) == 2, (st_["start"], FAKE.hist_q))
+check("an unknown range is 30 days", atlas.slskd_stats("forever")["range"] == "30d")
+
 print("\nThrough Atlas's own server")
 srv = atlas.ThreadingHTTPServer(("127.0.0.1", 0), atlas.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -382,6 +468,8 @@ code, raw = req("GET", "/atlas/api/slskd/search/" + SID)
 check("GET api/slskd/search/<id>: the folders", code == 200 and len(json.loads(raw)["results"]) == 4, (code, raw[:200]))
 code, raw = req("POST", "/atlas/api/slskd", {"action": "clear"}, {"Sec-Fetch-Site": "cross-site"})
 check("an action from another site: refused before slskd hears of it", code == 403)
+code, raw = req("GET", "/atlas/api/slskd/stats?range=7d")
+check("GET api/slskd/stats?range=7d", code == 200 and json.loads(raw)["range"] == "7d" and KEY not in raw, (code, raw[:200]))
 code, raw = req("POST", "/atlas/api/slskd", {"action": "get", "search": SID, "user": "mp3 one", "dir": "@@m\\mp3\\Wave"}, {"Sec-Fetch-Site": "same-origin"})
 check("POST api/slskd from Atlas's page works", code == 200 and json.loads(raw)["queued"] == 2, (code, raw))
 os.remove(CONF)

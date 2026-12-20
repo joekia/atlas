@@ -231,6 +231,25 @@ the normal way from then on.
   another: eleven trips between Downloads and Search meant eleven searches per paste. The router's `unmount` now
   swaps `#main` for an empty copy of itself. Don't keep a reference to `#main` across pages. The server also follows
   a running search for the same words (started in the last 2 minutes) instead of starting another.
+- Soulseek lives in the Inbox (slskmerge1, Joey, Dec 19: "merge Soulseek and Inbox", with a list of asks). The Inbox's
+  tabs are Inbox · Downloads · Search · History; Trash is the button next to the filters; "Soulseek stats" is a
+  panel under the tabs on every Inbox view (slskd's History: `GET api/slskd/stats?range=` from slskd's
+  `/telemetry/reports/transfers/summary` and `/histogram`, added up like slskd's page: every transfer in any state,
+  finished or not, with the finished count beside it; distinct peers is slskd's own sum of the Succeeded upload and
+  download people). soulseek.js is no page of its own any more: `A.slsk.mount(el, 'downloads'|'search')`
+  and `A.slsk.stats(el)`, hosted by inbox.js; `#soulseek` and `#soulseek-search` lead to `#inbox-downloads` and
+  `#inbox-search`. Downloads are compact like slskd's list, every folder's files shown, with Fold all. Searches open in
+  place, several at once, each following its answers live; answers sort by best, bit depth and sample rate, bitrate
+  (a lossless file's comes from size and length), size or speed. "Search for more files in this folder" asks the
+  peer for the folder (`POST /users/{u}/directory`, action `browse`), and Get with `whole` (or "Get whole folders")
+  queues everything in it. Clear all (press twice) stops and forgets slskd's searches; ✕ forgets one. Nothing there
+  touches a file. Looking in a folder reaches the peer, like a search: Joey's press.
+- Library has tabs (slskmerge1, Joey: "'Library' and 'Playlists' can be merged under just Library"): Albums and
+  Playlists (`#library-playlists`, `A.playlistsTab`), which opens on "Not imported yet": the Apple Music and Spotify
+  playlists Doctor doesn't keep a Navidrome copy of. `#playlists` leads there; the Playlists tile is gone; playlist
+  pages are white now. Search the library also lists Atlas's pages (`FINDS` in core.js: Soulseek, Playlists,
+  Wishlist, Trash...). Home's new releases have Ignore (`releases-ignored.json`, `POST api/releases` action
+  `ignore`/`unignore`; by MusicBrainz ID, else artist and title), with Undo and "N ignored / Show them".
 - New releases on the home page (releases1, Joey's "Any artist I currently have in my library, pull recent releases
   and store it on the front page, below wishlist above fixes", Dec 15): once a day (`releases_loop`, 2 min after a
   start, never during a build, an hour after a failure) Atlas asks MusicBrainz which release groups the library's

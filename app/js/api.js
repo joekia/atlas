@@ -111,5 +111,14 @@
     return j;
   }
 
-  A.api = { live, doctor, wants, search, discography, playlists, playlistAction, releases, releasesCheck, refreshDoctor, errText };
+  // Ignore on the home page (slskmerge1): keeps a release off it, on every device; on=false brings it back
+  async function releasesIgnore(g, on) {
+    const r = await fetch('api/releases', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: on ? 'ignore' : 'unignore', mbid: g.mbid || '', artist: g.artist, title: g.title }) });
+    const j = await json(r);
+    if (!r.ok || j.error) throw new Error(j.error || `Atlas answered ${r.status}`);
+    return j;
+  }
+
+  A.api = { live, doctor, wants, search, discography, playlists, playlistAction, releases, releasesCheck, releasesIgnore, refreshDoctor, errText };
 })();

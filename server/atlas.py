@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from html import unescape as html_unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.34"
+VERSION = "0.6.36"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -1191,13 +1191,46 @@ def releases_loop():
         time.sleep(600)
 
 
+REL_IGNORE = "releases-ignored.json"
+
+
+def rel_ignore_key(g):
+    return text(g.get("mbid")).lower() if is_uuid(g.get("mbid")) else fold(text(g.get("artist"))) + "|" + norm_title(text(g.get("title")))
+
+
+def releases_ignored():
+    d = load_json(os.path.join(HOME, REL_IGNORE), {}) or {}
+    return [x for x in d.get("ignored") or [] if isinstance(x, dict) and x.get("key")]
+
+
+_rel_ign = threading.Lock()
+
+
+def releases_ignore(body):
+    """POST /api/releases {"action": "ignore"|"unignore", "mbid", "artist", "title"}: keep a new release off the home
+    page, or bring it back (Joey, Dec 19: "add a click to say 'Ignore', which removes the ignored EPs from the
+    homepage", slskmerge1). Kept in atlas/releases-ignored.json; the daily pass doesn't touch it."""
+    g = {"mbid": text(body.get("mbid"))[:40], "artist": text(body.get("artist"))[:300], "title": text(body.get("title"))[:300]}
+    if not is_uuid(g["mbid"]) and not (g["artist"].strip() and g["title"].strip()):
+        return 400, {"error": "Say which release."}
+    key = rel_ignore_key(g)
+    with _rel_ign:
+        rows = [x for x in releases_ignored() if x["key"] != key]
+        if body.get("action") == "ignore":
+            rows.append(dict(g, key=key, at=int(time.time())))
+        write_json_atomic(HOME, REL_IGNORE, {"ignored": rows[-2000:]})
+    return 200, {"ok": True, "ignored": len(rows)}
+
+
 def releases_view():
-    """GET /api/releases: the last pass, each release group marked owned (its album key) and wanted (the want's id)."""
+    """GET /api/releases: the last pass, each release group marked owned (its album key), wanted (the want's id) and
+    ignored (Ignore on the home page)."""
     rec = load_json(REL_FILE, {}) or {}
+    ign = {x["key"] for x in releases_ignored()}
     return {"at": rec.get("at") or "", "ts": rec.get("ts") or 0, "from": rec.get("from") or "", "checked": rec.get("checked") or 0,
             "noid": rec.get("noid") or [], "cut": bool(rec.get("cut")), "every": REL_EVERY, "running": _rel["running"],
             "progress": [_rel["done"], _rel["of"]] if _rel["running"] else None, "error": _rel["error"],
-            "groups": mark_albums(rec.get("groups") or [])}
+            "groups": [dict(g, ignored=rel_ignore_key(g) in ign) for g in mark_albums(rec.get("groups") or [])]}
 
 
 def api_mb_search(q):
@@ -3737,6 +3770,16 @@ def slsk_quality(songs):
     return label, 3 if k >= 310 else 2.5 if k >= 240 else 2 if k >= 190 else 1
 
 
+def slsk_numbers(songs):
+    """A folder's numbers for sorting (Joey, Dec 19: "sort via bitrate/sample size", slskmerge1): the usual bit depth
+    and sample rate, and the bitrate. A lossless file seldom says its bitrate, so that comes from its size and length."""
+    common = lambda xs: Counter(x for x in xs if x).most_common(1)[0][0] if any(xs) else 0
+    rates = sorted(s["kbps"] or (round(s["size"] * 8 / s["length"] / 1000) if s["length"] else 0) for s in songs)
+    rates = [k for k in rates if k]
+    return {"depth": common([s["depth"] for s in songs]), "rate": common([s["rate"] for s in songs]),
+            "kbps": rates[len(rates) // 2] if rates else 0}
+
+
 def slskd_folders(responses):
     """A search's answers as folders you can ask for: one per user and folder that holds songs, best first (a free
     upload slot, then the better format, then the shorter queue and the faster upload)."""
@@ -3758,12 +3801,13 @@ def slskd_folders(responses):
             if not songs:
                 continue
             label, rank = slsk_quality(songs)
+            nums = slsk_numbers(songs)
             parts = [p for p in re.split(r"[\\/]", dirname) if p]
             out.append({"user": text(r.get("username")), "dir": dirname, "folder": parts[-1] if parts else dirname,
                         "parent": parts[-2] if len(parts) > 1 else "", "songs": len(songs), "files": len(files),
                         "size": sum(int(f.get("size") or 0) for f in files), "length": sum(s["length"] for s in songs),
                         "quality": label, "rank": rank, "free": bool(r.get("hasFreeUploadSlot")),
-                        "queue": int(r.get("queueLength") or 0), "speed": int(r.get("uploadSpeed") or 0),
+                        "queue": int(r.get("queueLength") or 0), "speed": int(r.get("uploadSpeed") or 0), **nums,
                         "list": [{"name": s["name"], "size": s["size"], "length": s["length"]}
                                  for s in sorted(songs, key=lambda s: s["name"].lower())[:SLSKD_SONGS]]})
     out.sort(key=lambda x: (not x["free"], -x["rank"], x["queue"], -x["speed"], -x["songs"]))
@@ -3876,6 +3920,126 @@ def slskd_queue(user, files, sid=None):
     return len(files) - len(failed)
 
 
+def slskd_retry(method, path, body=None, tries=3):
+    """One call that slskd may refuse as busy with another (SLSKD_BUSY): asked again a moment later."""
+    for n in range(tries):
+        try:
+            return slskd_call(method, path, body)
+        except SlskdError as e:
+            if not SLSKD_BUSY.search(str(e)) or n == tries - 1:
+                raise
+            time.sleep(0.4 * (n + 1))
+
+
+def slskd_clear_searches(only=None):
+    """Stop and forget slskd's searches (Joey, Dec 19: "give an option to clear all searches", slskmerge1), or the
+    one search `only`. A search is only slskd's record of who answered; no file is touched."""
+    rows = [s for s in slskd_call("GET", "/searches") or [] if isinstance(s, dict) and is_uuid(s.get("id"))]
+    if only:
+        rows = [s for s in rows if s["id"] == only]
+        if not rows:
+            raise SlskdError("That search isn't there any more.", 404)
+    gone = 0
+    for s in rows:
+        sid = urllib.parse.quote(text(s["id"]), safe="")
+        try:
+            if not s.get("isComplete"):
+                slskd_retry("PUT", "/searches/" + sid)
+            slskd_retry("DELETE", "/searches/" + sid)
+            gone += 1
+        except SlskdError as e:
+            if e.code != 404:
+                log("slskd: couldn't clear a search -", e)
+    if only:
+        return {"ok": True, "cleared": gone, "msg": "Cleared that search."}
+    return {"ok": True, "cleared": gone, "msg": ("Cleared %d search%s." % (gone, "" if gone == 1 else "es")) if gone
+            else "No searches to clear."}
+
+
+def slskd_browse_files(user, dirname):
+    """Everything in one folder of someone's share, asked from them now (slskd's "Search for Additional Files in This
+    Directory"): a search only shows the files whose names matched, a folder holds the whole album."""
+    res = slskd_call("POST", "/users/%s/directory" % urllib.parse.quote(user, safe=""), {"directory": dirname}, timeout=40)
+    d = (res or [None])[0] if isinstance(res, list) else res
+    if not isinstance(d, dict):
+        raise SlskdError("%s didn't send the folder." % user, 404)
+    out = []
+    for f in d.get("files") or []:
+        name = slsk_base(f.get("filename"))
+        if name:
+            out.append(dict(f, filename=dirname + "\\" + name))
+    return out
+
+
+def slskd_browse(user, dirname):
+    """POST api/slskd {"action": "browse"}: the folder's files as the page lists them, songs first."""
+    files = slskd_browse_files(user, dirname)
+    songs, other = [], []
+    for f in files:
+        name = slsk_base(f.get("filename"))
+        ext = (text(f.get("extension")) or os.path.splitext(name)[1]).lower().lstrip(".")
+        row = {"name": name, "size": int(f.get("size") or 0), "length": int(f.get("length") or 0)}
+        (songs if "." + ext in DL_AUDIO else other).append(row)
+    songs.sort(key=lambda x: x["name"].lower())
+    other.sort(key=lambda x: x["name"].lower())
+    return {"ok": True, "user": user, "dir": dirname, "songs": len(songs), "files": len(files),
+            "size": sum(x["size"] for x in songs + other), "list": songs[:200], "other": other[:60]}
+
+
+SLSKD_RANGES = {"24h": (86400, 24), "7d": (7 * 86400, 28), "30d": (30 * 86400, 30), "90d": (90 * 86400, 45),
+                "180d": (180 * 86400, 60), "1y": (365 * 86400, 52), "all": (None, 60)}
+
+
+def slskd_iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))
+
+
+def slskd_stats(rng="30d", now=None):
+    """GET api/slskd/stats?range=: slskd's own transfer history (its History page: what came down, what went up, the
+    share ratio, how many people, and a chart), plus whether it's signed in and what it shares (slskmerge1)."""
+    rng = rng if rng in SLSKD_RANGES else "30d"
+    now = int(now or time.time())
+    span, buckets = SLSKD_RANGES[rng]
+    start = now - span if span else None
+    if not span:            # all of it: from the first day slskd kept, found on a coarse pass
+        rough = slskd_call("GET", "/telemetry/reports/transfers/histogram?start=%s&end=%s&buckets=120" % (
+            slskd_iso(now - 10 * 365 * 86400), slskd_iso(now))) or {}
+        used = [slskd_time(k) for k, v in rough.items() if v]
+        start = min(used) if used else now - 30 * 86400
+    q = "start=%s&end=%s" % (slskd_iso(start), slskd_iso(now))
+    summ = slskd_call("GET", "/telemetry/reports/transfers/summary?" + q) or {}
+    hist = slskd_call("GET", "/telemetry/reports/transfers/histogram?%s&buckets=%d" % (q, buckets)) or {}
+    # slskd's History adds up every transfer, whatever became of it (finished, refused, cancelled, failed), and so
+    # does Atlas, so the numbers match slskd's page; "ok" is the part that finished
+    ok = lambda d, way: ((d or {}).get(way) or {}).get("Succeeded") or {}
+    def every(d, way, k):
+        return sum(int((x or {}).get(k) or 0) for x in (((d or {}).get(way) or {}).values()))
+    down, up = ok(summ, "Download"), ok(summ, "Upload")
+    rows = []
+    for k in sorted(hist, key=slskd_time):
+        h = hist[k]
+        rows.append({"t": slskd_time(k), "down": every(h, "Download", "totalBytes"), "up": every(h, "Upload", "totalBytes"),
+                     "downN": every(h, "Download", "count"), "upN": every(h, "Upload", "count")})
+    a = slskd_call("GET", "/application") or {}
+    srv, sh = a.get("server") or {}, a.get("shares") or {}
+    upn = Counter(slskd_state(f.get("state")) for u in slskd_call("GET", "/transfers/uploads") or []
+                  for d in u.get("directories") or [] for f in d.get("files") or [])
+    db_, ub = every(summ, "Download", "totalBytes"), every(summ, "Upload", "totalBytes")
+    side = lambda way, s: {"bytes": every(summ, way, "totalBytes"), "files": every(summ, way, "count"),
+                           "okBytes": int(s.get("totalBytes") or 0), "okFiles": int(s.get("count") or 0)}
+    return {"ok": True, "range": rng, "start": start, "end": now, "every": (now - start) // max(1, len(rows) or buckets),
+            "down": side("Download", down), "up": side("Upload", up),
+            "ratio": round(ub / db_, 2) if db_ else None,
+            # slskd's own count: the people you uploaded to plus the people you downloaded from
+            "peers": int(up.get("distinctUsers") or 0) + int(down.get("distinctUsers") or 0),
+            "buckets": rows,
+            "status": {"connected": bool(srv.get("isConnected")), "loggedIn": bool(srv.get("isLoggedIn")),
+                       "state": text(srv.get("state")), "version": text((a.get("version") or {}).get("current")),
+                       "files": int(sh.get("files") or 0), "folders": int(sh.get("directories") or 0),
+                       "scanning": bool(sh.get("scanning"))},
+            "uploads": {"active": upn["active"], "queued": upn["queued"]}}
+
+
 def slskd_action(body):
     """POST api/slskd: search, get (a whole folder from a search), cancel, retry, forget (one folder off the list)
     and clear (every finished download off the list). Nothing here deletes a file."""
@@ -3883,26 +4047,46 @@ def slskd_action(body):
     user, dirname = text(body.get("user")), text(body.get("dir"))
     if action == "search":
         return slskd_search_start(body.get("q"))
+    if action == "clear-searches":
+        return slskd_clear_searches()
+    if action == "forget-search":
+        if not is_uuid(body.get("id")):
+            raise SlskdError("There's no search with that name.", 404)
+        return slskd_clear_searches(text(body.get("id")))
     if action == "clear":
         slskd_call("DELETE", "/transfers/downloads/all/completed")
         return {"ok": True, "msg": "Cleared the finished downloads from the list. Their files stay where they are."}
-    if action not in ("get", "cancel", "retry", "forget"):
-        raise SlskdError("action must be search, get, cancel, retry, forget or clear", 400)
+    if action not in ("get", "browse", "cancel", "retry", "forget"):
+        raise SlskdError("action must be search, get, browse, cancel, retry, forget, clear, clear-searches or forget-search", 400)
     if not user or not dirname or len(user) > 200 or len(dirname) > 2000:
         raise SlskdError("Say whose folder.", 400)
     who, name = urllib.parse.quote(user, safe=""), slsk_base(dirname)
     one = lambda f, remove: slskd_call("DELETE", "/transfers/downloads/%s/%s?remove=%s" % (
         who, urllib.parse.quote(text(f.get("id")), safe=""), "true" if remove else "false"))
+    if action == "browse":
+        return slskd_browse(user, dirname)
     if action == "get":
         sid = text(body.get("search"))
         if not is_uuid(sid):
             raise SlskdError("That search isn't there any more. Search again.", 404)
         r = next((x for x in slskd_call("GET", "/searches/%s/responses" % sid) or [] if text(x.get("username")) == user), None)
         files = [f for f in (r or {}).get("files") or [] if slsk_dir(f.get("filename")) == dirname]
+        note = ""
+        if body.get("whole"):       # the rest of the album too: everything in the folder, asked from them now
+            try:
+                whole = slskd_browse_files(user, dirname)
+                extra = len(whole) - len(files)
+                if whole:
+                    files = whole
+                    note = " (%d more than the search showed)" % extra if extra > 0 else ""
+            except SlskdError as e:
+                if not files:
+                    raise
+                note = " (only what the search showed: %s)" % str(e).rstrip(".")
         if not files:
             raise SlskdError("That folder isn't in the search's results any more. Search again.", 404)
         n = slskd_queue(user, files, sid)
-        return {"ok": True, "queued": n, "msg": "Asked for %s: %d file%s." % (name, n, "" if n == 1 else "s")}
+        return {"ok": True, "queued": n, "msg": "Asked for %s: %d file%s%s." % (name, n, "" if n == 1 else "s", note)}
     files = slskd_folder_files(user, dirname)
     if not files:
         raise SlskdError("That folder isn't in slskd's downloads any more.", 404)
@@ -4697,18 +4881,19 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/mb/search":
                 code, body = api_mb_search(q)
                 return self.send(code, json.dumps(body, ensure_ascii=False), cache="private, max-age=300" if code == 200 else "no-cache")
-            if path in ("/api/slskd", "/api/slskd/searches") or path.startswith("/api/slskd/search/"):
-                return self.slskd_get(path)
+            if path in ("/api/slskd", "/api/slskd/searches", "/api/slskd/stats") or path.startswith("/api/slskd/search/"):
+                return self.slskd_get(path, q)
             if path.startswith("/api/caa/"):
                 return self.caa(path[9:].lower())
             return self.file(app, path, "no-cache")
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-    def slskd_get(self, path):
-        """The Soulseek page's reads: slskd's state and downloads, its searches, or how one search is going."""
+    def slskd_get(self, path, q=None):
+        """The Soulseek pages' reads: slskd's state and downloads, its searches, how one search is going, its stats."""
         try:
             body = slskd_view() if path == "/api/slskd" else slskd_searches() if path == "/api/slskd/searches" \
+                else slskd_stats(text(((q or {}).get("range") or ["30d"])[0])) if path == "/api/slskd/stats" \
                 else slskd_search(path[len("/api/slskd/search/"):])
             return self.send(200, json.dumps(body, ensure_ascii=False))
         except SlskdError as e:
@@ -4766,7 +4951,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/slskd":
             return self.slskd_post()
         if path == "/api/releases":
-            # {"action": "check"}: look again now (the Check now button); the daily pass does the same
+            # {"action": "check"}: look again now (the Check now button); the daily pass does the same.
+            # {"action": "ignore"|"unignore", ...}: Ignore on the home page (releases_ignore)
+            try:
+                n = min(int(self.headers.get("Content-Length") or 0), 8192)
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except (ValueError, OSError):
+                body = None
+            if not isinstance(body, dict):
+                return self.send(400, '{"error":"bad request"}')
+            if text(body.get("action")) in ("ignore", "unignore"):
+                code, res = releases_ignore(body)
+                return self.send(code, json.dumps(res, ensure_ascii=False))
             if _rel["running"]:
                 return self.send(409, '{"error":"Atlas is checking already."}')
             threading.Thread(target=releases_run, args=("asked",), daemon=True).start()

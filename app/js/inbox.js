@@ -3,7 +3,10 @@
    container with the same beets, config and library (atlas_beets.py): it looks every folder up in the background,
    and imports, trashes, restores and undoes on request. Single files can go to the trash too (a second copy of a song,
    a stray track): the bin icon on a file's row, with an Undo. Trash keeps everything 14 days.
-   Routes: #inbox, #inbox-<key> (one folder), #inbox-trash, #inbox-history.
+   Soulseek lives here too (slskmerge1; Joey, Dec 19: "merge Soulseek and Inbox"): the Downloads and Search tabs and the
+   "Soulseek stats" panel under the tabs come from soulseek.js (A.slsk.mount, A.slsk.stats). Trash is the button next
+   to the filters.
+   Routes: #inbox, #inbox-<key> (one folder), #inbox-downloads, #inbox-search, #inbox-trash, #inbox-history.
    In the claude.ai prototype it runs on a made-up inbox built from the sample library and changes nothing real. */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc;
@@ -66,8 +69,10 @@
   async function loadItem(key) { st.item[key] = await getJSON('/api/inbox/item/' + key); return st.item[key]; }
 
   /* ---------------------------------------------------------------- shared bits */
-  const tabs = (cur, c) => `<nav class="dtabs" aria-label="Inbox pages">${[['', 'Inbox', c?.all], ['trash', 'Trash', st.bin?.batches?.length], ['history', 'History', null]].map(([id, label, n]) =>
-    `<a class="dtab" href="#inbox${id ? '-' + id : ''}" ${cur === id ? 'aria-current="page"' : ''}>${label}${n ? ` <b>${n}</b>` : ''}</a>`).join('')}</nav>`;
+  const SLSK = ['downloads', 'search'], OWN = ['trash', 'history', ...SLSK];
+  const tabs = (cur, c) => `<nav class="dtabs" aria-label="Inbox pages">${[['', 'Inbox', c?.all], ['downloads', 'Downloads', A.slsk?.busy()], ['search', 'Search', null], ['history', 'History', null]].map(([id, label, n]) =>
+    `<a class="dtab" href="#inbox${id ? '-' + id : ''}" ${cur === id || (id === '' && cur === 'trash') ? 'aria-current="page"' : ''}>${label}${n ? ` <b>${n}</b>` : ''}</a>`).join('')}</nav>`;
+  const trashBtn = () => `<a class="btn btn--soft btn--sm ibx__trashbtn" href="#inbox-trash">${ICON.trash} Trash${st.bin?.batches?.length ? ` <b>${A.fmtN(st.bin.batches.length)}</b>` : ''}</a>`;
   const head = (sub) => `<header class="phead"><div><h1>Inbox</h1><p class="phead__sub">${sub}</p></div>
     ${A.live ? '<div class="row"><a class="btn btn--soft btn--sm" href="' + (location.protocol + '//' + location.hostname) + ':8443/" target="_blank" rel="noopener">beets-flask ↗</a></div>' : ''}</header>`;
   const coverOf = (b, name) => A.coverImg({ key: 'ibx:' + (b?.rg || name), mbid: b?.rg || '', fam: A.hash(name) % 8 }, 'ibx__cov');
@@ -115,7 +120,7 @@
       <div class="ibx__bar"><div class="seg" role="group" aria-label="Show">${FILTERS.map(([id, label]) => {
         const n = id ? (id === 'look' ? (c.look || 0) + (c.error || 0) : c[id] || 0) : c.all || 0;
         return `<button type="button" data-filter="${id}" aria-pressed="${st.filter === id}">${label} ${n}</button>`; }).join('')}</div>
-        ${ready && !st.sel.size ? `<button class="btn btn--sm" type="button" data-act="import-all-ready">${ICON.in} Import all ${ready} ready</button>` : ''}</div>
+        <div class="row">${ready && !st.sel.size ? `<button class="btn btn--sm" type="button" data-act="import-all-ready">${ICON.in} Import all ${ready} ready</button>` : ''}${trashBtn()}</div></div>
       ${items.length ? `<div class="dlist">${items.map(rowHTML).join('')}</div>` : `<div class="empty"><b>${L.items.length ? 'Nothing here' : 'The Inbox is empty'}</b><span>${L.items.length ? 'Try another filter.' : 'New downloads land here once Doctor has checked them.'}</span></div>`}
       ${st.sel.size ? `<div class="ibx__selbar" role="region" aria-label="Selected folders"><span><b>${st.sel.size}</b> selected</span>
         <button class="btn btn--sm" type="button" data-act="import-sel" ${selReady ? '' : 'disabled'}>${ICON.in} Import ${selReady} ready</button>
@@ -247,8 +252,8 @@
   function binHTML() {
     const B = st.bin;
     if (!B) return `<div class="empty"><b>Opening the trash…</b></div>`;
-    if (!B.batches.length) return `<div class="empty"><b>The trash is empty</b><span>Anything trashed stays here ${B.days} days, then it’s deleted for good.</span></div>`;
-    return `<p class="small muted ibx__lead">Everything stays ${B.days} days, then it’s deleted for good. ${human(B.size)} in all.</p><div class="dlist">${B.batches.map((b) => {
+    if (!B.batches.length) return `<h2 class="ibx__h2">Trash</h2><div class="empty"><b>The trash is empty</b><span>Anything trashed stays here ${B.days} days, then it’s deleted for good.</span></div>`;
+    return `<h2 class="ibx__h2">Trash</h2><p class="small muted ibx__lead">Everything stays ${B.days} days, then it’s deleted for good. ${human(B.size)} in all.</p><div class="dlist">${B.batches.map((b) => {
       const left = Math.max(0, b.daysLeft), frac = Math.max(0.02, Math.min(1, left / B.days));
       return `<article class="drow drow--plain ibx__binrow"><div class="drow__t"><b>${esc(b.label || '')}</b>
         <span>${ORIGIN[b.origin] || ORIGIN[b.where]} · ${new Date(b.created * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ${b.audio} song${b.audio === 1 ? '' : 's'}${b.files > b.audio ? ` + ${b.files - b.audio} other` : ''} · ${human(b.size)}</span>
@@ -271,14 +276,30 @@
   /* ---------------------------------------------------------------- the page */
   A.pages.inbox = {
     theme: 'paper',
-    title: (r) => (r.params[0] && !['trash', 'history'].includes(r.params[0]) ? `${st.item[r.params[0]]?.name || 'Folder'} · Inbox` : r.params[0] === 'trash' ? 'Trash · Inbox' : r.params[0] === 'history' ? 'History · Inbox' : 'Inbox'),
+    title: (r) => (r.params[0] && !OWN.includes(r.params[0]) ? `${st.item[r.params[0]]?.name || 'Folder'} · Inbox` : ({ trash: 'Trash', history: 'History', downloads: 'Downloads', search: 'Search' }[r.params[0]] ? `${{ trash: 'Trash', history: 'History', downloads: 'Downloads', search: 'Search' }[r.params[0]]} · Inbox` : 'Inbox')),
     render(main, r) {
       const view = r.params[0] || '';
-      const key = view && !['trash', 'history'].includes(view) ? view : null;
-      main.innerHTML = `<div class="page wrap doctor ibx">${head('New downloads, checked by Doctor and matched by beets. Import them, fix the match, or trash them: the trash keeps everything 14 days.')}
-        <div id="itabs"></div>${A.live ? '' : '<p class="proto-note">Prototype: a made-up inbox from the sample library. On the NAS these buttons ask Doctor to run beets.</p>'}<div id="ibody"></div></div>`;
+      const key = view && !OWN.includes(view) ? view : null;
+      const sub = view === 'downloads' ? 'What slskd is getting and what it got. Each finished folder goes through Doctor’s check, then waits in the Inbox.'
+        : view === 'search' ? 'Search Soulseek and get a whole folder. What comes in goes through Doctor’s check to the Inbox, like every download.'
+          : 'New downloads, checked by Doctor and matched by beets. Import them, fix the match, or trash them: the trash keeps everything 14 days.';
+      main.innerHTML = `<div class="page wrap doctor ibx slk">${head(sub)}
+        <div id="itabs"></div><div id="istats"></div>${A.live ? '' : `<p class="proto-note">${SLSK.includes(view) ? 'Prototype: made-up downloads and results. On the NAS this asks slskd through Atlas.' : 'Prototype: a made-up inbox from the sample library. On the NAS these buttons ask Doctor to run beets.'}</p>`}<div id="ibody"></div></div>`;
       const tabsEl = main.querySelector('#itabs'), body = main.querySelector('#ibody');
+      const offStats = A.slsk ? A.slsk.stats(main.querySelector('#istats')) : () => {};
       let alive = true;
+      const offPeek = A.slsk && !SLSK.includes(view) ? A.slsk.onChange(() => { if (alive) tabsEl.innerHTML = tabs(key ? '' : view, st.list?.counts); }) : () => {};
+      if (A.slsk && !SLSK.includes(view)) A.slsk.peek();
+      if (SLSK.includes(view)) {
+        // Downloads and Search: soulseek.js draws the body; the Inbox count on the tab still comes from Doctor
+        const paintTabs = () => { if (alive) tabsEl.innerHTML = tabs(view, st.list?.counts); };
+        paintTabs();
+        const offTabs = A.slsk.onChange(paintTabs);
+        const off = A.slsk.mount(body, view);
+        const countLoop = () => { loadList().then(paintTabs, () => {}); st.poll = setTimeout(countLoop, 30000); };
+        countLoop();
+        return () => { alive = false; clearTimeout(st.poll); off(); offTabs(); offStats(); };
+      }
       const paint = () => {
         if (!alive) return;
         tabsEl.innerHTML = tabs(key ? '' : view, st.list?.counts);
@@ -293,7 +314,7 @@
           if (key) await loadItem(key);
           if (view === 'trash') st.bin = await getJSON('/api/bin');
           if (view === 'history') st.hist = await getJSON('/api/inbox/history');
-          if (!st.bin && view !== 'trash') getJSON('/api/bin').then((b) => { st.bin = b; if (alive) tabsEl.innerHTML = tabs(key ? '' : view, st.list?.counts); }).catch(() => {});
+          if (!st.bin && view !== 'trash') getJSON('/api/bin').then((b) => { st.bin = b; if (alive && !view) paint(); }).catch(() => {});
         } catch (e) { if (!quiet) A.fail(e, 'Couldn’t reach Doctor'); }
         if (key && !st.item[key] && alive) { body.innerHTML = `<div class="empty"><b>That folder isn’t in the Inbox any more</b><span><a class="link" href="#inbox">Back to the Inbox</a></span></div>`; return; }
         if (!(key && document.activeElement?.closest?.('#ibody input, #ibody details'))) paint();
@@ -379,7 +400,7 @@
         }
         if (a === 'undo') { after(act('inbox_undo', { id: b.dataset.id }), 'Undoing…'); return; }
       };
-      return () => { alive = false; clearTimeout(st.poll); };
+      return () => { alive = false; clearTimeout(st.poll); offStats(); offPeek(); };
     },
   };
 

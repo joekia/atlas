@@ -948,7 +948,7 @@
       const REL_TABS = [['albums', 'Albums & EPs'], ['singles', 'Singles'], ['coming', 'Coming']];
       const REL_HEAD = { albums: ['New album or EP', 'New albums and EPs', 'No new albums or EPs'], singles: ['New single', 'New singles', 'No new singles'], coming: ['Coming up', 'Coming up', 'Nothing announced'] };
       const REL_KIND = { album: 'Album', ep: 'EP', single: 'Single' };
-      const rel = { data: null, tab: 'albums', all: false, err: '' };
+      const rel = { data: null, tab: 'albums', all: false, err: '', showIgn: false };
       let relT = 0;
       const relNow = () => (A.live ? Date.now() / 1000 : S.now);
       const isoDay = (ts) => new Date(ts * 1000).toISOString().slice(0, 10);
@@ -961,8 +961,11 @@
       };
       const relLists = (R) => {
         const today = isoDay(relNow()), from = isoDay(relNow() - 90 * DAY);
-        const recent = R.groups.filter((g) => g.date <= today && g.date >= from);
-        return { albums: recent.filter((g) => g.type !== 'single'), singles: recent.filter((g) => g.type === 'single'), coming: R.groups.filter((g) => g.date > today).reverse(), today };
+        // Ignore (slskmerge1): an ignored release stays off the home page unless you ask to see the ignored ones
+        const shown = R.groups.filter((g) => !g.ignored || rel.showIgn), ign = R.groups.filter((g) => g.ignored);
+        const recent = shown.filter((g) => g.date <= today && g.date >= from);
+        return { albums: recent.filter((g) => g.type !== 'single'), singles: recent.filter((g) => g.type === 'single'), coming: shown.filter((g) => g.date > today).reverse(), today,
+          ignored: { albums: ign.filter((g) => g.date <= today && g.date >= from && g.type !== 'single').length, singles: ign.filter((g) => g.date <= today && g.date >= from && g.type === 'single').length, coming: ign.filter((g) => g.date > today).length } };
       };
       // the prototype has no MusicBrainz: a few made up from its catalogue, by artists in the sample library
       function sampleReleases() {
@@ -988,9 +991,11 @@
         const kind = [REL_KIND[g.type] || 'Release', ...(g.secondary || []).map((x) => x[0].toUpperCase() + x.slice(1))].join(' · ');
         const act = g.owned ? (db.album[g.owned] ? `<a href="#album-${esc(g.owned)}">In your library</a>` : '<em>In your library</em>')
           : relWanted(g) ? '<em>On the wishlist</em>' : '<button type="button" data-want>Want it</button>';
-        return `<li data-mb="${esc(g.mbid || g.title)}" data-arids="${esc((g.arids || []).join(' '))}"><img class="lab__rcov" src="${A.wantCover({ kind: 'album', artist: g.artist, title: g.title, mbid: g.mbid })}" alt="" loading="lazy">
+        const ign = g.ignored ? `<button type="button" data-unignore aria-label="Show ${esc(g.title)} again">Show again</button>`
+          : g.owned ? '' : `<button type="button" data-ignore aria-label="Ignore ${esc(g.title)}">Ignore</button>`;
+        return `<li data-mb="${esc(g.mbid || g.title)}" data-arids="${esc((g.arids || []).join(' '))}"${g.ignored ? ' data-ign' : ''}><img class="lab__rcov" src="${A.wantCover({ kind: 'album', artist: g.artist, title: g.title, mbid: g.mbid })}" alt="" loading="lazy">
           <span class="lab__tt">${esc(g.title)}</span><span class="lab__by">${esc(g.artist)}</span>
-          <span class="lab__why">${esc(kind)} <i>/</i> ${g.date > today ? 'Out ' : ''}${esc(relDate(g.date))}</span><span class="lab__rowacts">${act}</span></li>`;
+          <span class="lab__why">${esc(kind)} <i>/</i> ${g.date > today ? 'Out ' : ''}${esc(relDate(g.date))}</span><span class="lab__rowacts">${g.ignored ? '<em>Ignored</em>' : act}${ign}</span></li>`;
       };
       function paintNew() {
         const R = rel.data;
@@ -1009,6 +1014,7 @@
           ${R.ts ? `<div class="lab__dnav lab__mono lab__reltabs" role="group" aria-label="What to show">${REL_TABS.map(([k, label]) => `<button type="button" data-tab="${k}" aria-pressed="${rel.tab === k}">${label} <b>${A.fmtN(Ls[k].length)}</b></button>`).join('')}</div>` : ''}
           ${rows.length ? `<ol class="lab__rows lab__rows--rel">${rows.map((g) => relRow(g, Ls.today)).join('')}</ol>` : ''}
           ${n > room ? `<p class="lab__more"><button class="lab__open lab__open--quiet" type="button" data-all>${rel.all ? 'Show fewer' : `Show all ${A.fmtN(n)}`}</button></p>` : ''}
+          ${Ls.ignored[rel.tab] ? `<p class="lab__mono lab__note">${A.fmtN(Ls.ignored[rel.tab])} ignored <i>/</i> <button class="lab__open lab__open--quiet lab__ign" type="button" data-showign>${rel.showIgn ? 'Hide them' : 'Show them'}</button></p>` : ''}
           ${R.error ? `<p class="lab__mono lab__note">The last look didn’t finish: ${esc(R.error)}. Atlas tries again within the hour.</p>` : ''}
           ${R.noid && R.noid.length ? `<p class="lab__mono lab__note">${R.noid.length === 1 ? '1 artist has' : `${R.noid.length} artists have`} no MusicBrainz ID, so Atlas can’t ask about ${R.noid.length === 1 ? 'it' : 'them'}: ${esc(R.noid.join(', '))}</p>` : ''}
           ${A.live && !R.running ? '<div class="lab__acts"><button class="lab__open lab__open--quiet" type="button" data-check>Look again now</button></div>' : ''}`;
@@ -1026,6 +1032,20 @@
         const tab = e.target.closest('[data-tab]');
         if (tab) { rel.tab = tab.dataset.tab; rel.all = false; paintNew(); layout(); newCol.querySelector(`[data-tab="${rel.tab}"]`)?.focus({ preventScroll: true }); return; }
         if (e.target.closest('[data-all]')) { rel.all = !rel.all; paintNew(); layout(); return; }
+        if (e.target.closest('[data-showign]')) { rel.showIgn = !rel.showIgn; paintNew(); layout(); return; }
+        const ib = e.target.closest('[data-ignore], [data-unignore]'), ili = ib && ib.closest('li[data-mb]');
+        if (ili && rel.data) {
+          const g = rel.data.groups.find((x) => (x.mbid || x.title) === ili.dataset.mb); if (!g) return;
+          const set = (on) => {
+            g.ignored = on; paintNew(); layout();
+            if (A.live) return A.api.releasesIgnore(g, on).catch((e2) => { g.ignored = !on; paintNew(); layout(); A.fail(e2); });
+            return null;
+          };
+          const on = ib.hasAttribute('data-ignore');
+          set(on);
+          if (on) { A.toast(`Ignored ${g.title}`, { label: 'Undo', run: () => set(false) }); say('musicbrainz', `ignored: ${g.title} / ${g.artist}`); }
+          return;
+        }
         if (e.target.closest('[data-check]')) {
           A.api.releasesCheck().then(() => { A.toast('Asking MusicBrainz again. It takes a couple of minutes.'); loadNew(); }, (e2) => A.fail(e2));
           return;

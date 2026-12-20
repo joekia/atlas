@@ -291,7 +291,7 @@
   };
   // Plain hash names (#library, #album-a4, #doctor-album-a4), so a view can be bookmarked or sent.
   const routes = [
-    [/^(?:home|lab)?$/, 'lab'], [/^explore(?:-([\w-]+))?$/, 'explore'], [/^library$/, 'library'], [/^album-([\w-]+)$/, 'album'],
+    [/^(?:home|lab)?$/, 'lab'], [/^explore(?:-([\w-]+))?$/, 'explore'], [/^library(?:-(playlists))?$/, 'library'], [/^album-([\w-]+)$/, 'album'],
     [/^people$/, 'people'], [/^person-([\w-]+)$/, 'person'], [/^connections(?:-([\w-]+))?$/, 'connections'],
     [/^wishlist$/, 'wishlist'], [/^doctor(?:-([a-z]+))?(?:-([\w-]+))?$/, 'doctor'], [/^stats$/, 'stats'], [/^inbox(?:-([\w-]+))?$/, 'inbox'],
     [/^playlists$/, 'playlists'], [/^playlist-([\w-]+)$/, 'playlist'], [/^lyrics$/, 'lyrics'], [/^history$/, 'history'],
@@ -322,7 +322,7 @@
     document.title = (page.title ? (typeof page.title === 'function' ? page.title(r) : page.title) + ' · ' : '') + 'Atlas';
     document.documentElement.dataset.page = r.name;
     { const mh = $('#mhead span'), t = titleOf(r); if (mh) mh.innerHTML = t && t !== 'Atlas' ? `<i>/</i> ${esc(t)}` : ''; }
-    $$('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', (a.dataset.nav === 'home' ? r.name === 'lab' : a.dataset.nav === r.name) || (r.name === 'album' && a.dataset.nav === 'library') || (r.name === 'person' && a.dataset.nav === 'people') || (r.name === 'playlist' && a.dataset.nav === 'playlists')));
+    $$('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', (a.dataset.nav === 'home' ? r.name === 'lab' : a.dataset.nav === r.name) || (r.name === 'album' && a.dataset.nav === 'library') || (r.name === 'person' && a.dataset.nav === 'people') || ((r.name === 'playlist' || r.name === 'playlists') && a.dataset.nav === 'library')));
     A.menuVisible(true);
   }
   function unmount() {
@@ -403,15 +403,13 @@
     // the black pages first, then the white ones
     ['home', 'Home', '#home', 'Map, wishlist, issues, people'],
     ['explore', 'Explore', '#explore', 'The whole map, by layer'],
-    ['playlists', 'Playlists', '#playlists', 'Your Apple Music playlists'],
     ['lyrics', 'Lyrics', '#lyrics', 'The words, as they’re sung'],
     ['history', 'History', '#history', 'Every listen, by session'],
     ['wishlist', 'Wishlist', '#wishlist', 'What you want next'],
     ['people', 'People', '#people', 'Artists and credits'],
     ['connections', 'Connections', '#connections', 'Who worked with whom'],
-    ['library', 'Library', '#library', 'Every album'],
-    ['inbox', 'Inbox', '#inbox', 'New downloads to import'],
-    ['soulseek', 'Soulseek', '#soulseek', 'Search and downloads'],
+    ['library', 'Library', '#library', 'Every album, your playlists'],
+    ['inbox', 'Inbox', '#inbox', 'New downloads, Soulseek search'],
     ['doctor', 'Doctor', '#doctor', 'Fix what’s broken'],
     ['stats', 'Stats', '#stats', 'Your listening'],
   ];
@@ -431,7 +429,7 @@
     if (id === 'inbox') return S.inboxCount != null ? `<span class="tile__num small">${A.fmtN(S.inboxCount)}</span>` : (A.live ? '' : '<span class="tile__num small">5</span>');
     return '';
   }
-  const navOf = (name) => ({ album: 'library', person: 'people', playlist: 'playlists' }[name] || name);
+  const navOf = (name) => ({ album: 'library', person: 'people', playlist: 'library', playlists: 'library', soulseek: 'inbox' }[name] || name);
   function buildMenu() {
     const nav = $('#menu');
     nav.innerHTML = `<div class="menu__panel" data-lenis-prevent>
@@ -489,6 +487,39 @@
       ${r.album ? A.coverImg(r.album, 'srow__cov') : A.face(r.who, 'srow__face')}
       <span class="srow__t"><b>${esc(r.title)}</b>${r.sub ? `<span>${esc(r.sub)}</span>` : ''}</span><span class="srow__k">${esc(r.kind)}</span></a>`).join('')
     : '<p class="srow__none">Nothing in the library matches that.</p>';
+  /* Atlas's own pages in the search (slskmerge1; Joey, Dec 19: '"Search the Library" will also return some of the pages
+     if you type in something like "Soulseek" or "Playlists", "wishlists"'): each with the words that find it. A word
+     of the query has to start a word of the page's name or its other words. */
+  const FINDS = [
+    ['Home', '#home', 'The map, the wishlist, new releases', 'home map start front'],
+    ['Explore', '#explore', 'The whole map, by layer', 'explore map galaxy'],
+    ['Library', '#library', 'Every album', 'library albums collection'],
+    ['Playlists', '#library-playlists', 'Apple Music and Spotify playlists, in the Library', 'playlists playlist apple music spotify navidrome'],
+    ['Lyrics', '#lyrics', 'The words, as they’re sung', 'lyrics words karaoke sing'],
+    ['Listening history', '#history', 'Every listen, by session', 'history listens listening scrobbles sessions plays'],
+    ['Wishlist', '#wishlist', 'What you want next', 'wishlist wishlists wants want deepcrate'],
+    ['Quick add', 'add.html', 'Add to the wishlist from a link or a name', 'quick add tiktok link'],
+    ['People', '#people', 'Artists and credits', 'people artists credits producers'],
+    ['Connections', '#connections', 'Who worked with whom', 'connections network graph'],
+    ['Inbox', '#inbox', 'New downloads to import', 'inbox imports import downloads beets review'],
+    ['Soulseek search', '#inbox-search', 'Search Soulseek and get a whole folder, in the Inbox', 'soulseek slsk slskd search find download'],
+    ['Soulseek downloads', '#inbox-downloads', 'What slskd is getting, in the Inbox', 'soulseek slsk slskd downloads transfers queue'],
+    ['Soulseek stats', '#inbox-downloads', 'Uploaded, downloaded, share ratio, in the Inbox', 'soulseek slsk slskd stats statistics ratio uploads uploaded peers', 'stats'],
+    ['Trash', '#inbox-trash', 'What was trashed from the Inbox, kept 14 days', 'trash bin deleted restore'],
+    ['Import history', '#inbox-history', 'Every import from the Inbox, with Undo', 'import history undo imported'],
+    ['Doctor', '#doctor', 'Fix what’s broken', 'doctor fix issues broken health covers tags'],
+    ['Stats', '#stats', 'Your listening', 'stats statistics listening charts top'],
+  ];
+  const pageHits = (v) => {
+    const q = A.fold(v).split(/\s+/).filter(Boolean);
+    if (!q.length || q.join('').length < 2) return [];
+    return FINDS.filter(([name, , sub, words]) => {
+      const ws = A.fold(name + ' ' + words).split(/\s+/);
+      return q.every((w) => ws.some((x) => x.startsWith(w)));
+    }).slice(0, 4);
+  };
+  const PAGE_ICON = '<span class="srow__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M15 3v4h4"/></svg></span>';
+  const pageRows = (L) => (L.length ? `<div class="search__pages">${L.map(([name, href, sub, , open]) => `<a class="srow srow--page" href="${href}"${open ? ` data-open-stats` : ''}>${PAGE_ICON}<span class="srow__t"><b>${esc(name)}</b><span>${esc(sub)}</span></span><span class="srow__k">Page</span></a>`).join('')}</div>` : '');
   A.openSearch = function () {
     const s = A.sheet(`<div class="search"><label class="label" for="q">Search the library</label>
       <div class="field field--xl"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
@@ -512,7 +543,8 @@
     };
     input.oninput = () => {
       const v = input.value.trim();
-      res.innerHTML = v ? A.searchRows(db.search(v)) : '';
+      const pages = v ? pageHits(v) : [], hits = v ? db.search(v) : [];
+      res.innerHTML = v ? pageRows(pages) + (hits.length || !pages.length ? A.searchRows(hits) : '') : '';
       clearTimeout(lt); lseq++;
       if (A.live && window.AtlasReal && v.length >= 3) lt = setTimeout(() => lyricsFor(v), 280);
     };
@@ -524,6 +556,7 @@
         setTimeout(() => A.openLyrics(b.dataset.lyr, v), b.dataset.album ? 650 : 380);
         return;
       }
+      if (e.target.closest('[data-open-stats]')) { try { localStorage.setItem('atlas-slsk-stats', '1'); } catch { /* the panel stays as it was */ } }
       if (e.target.closest('a')) s.close();
     };
   };

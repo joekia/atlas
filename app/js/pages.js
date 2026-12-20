@@ -109,14 +109,20 @@
   const SORTS = [['added', 'Recently added'], ['artist', 'Artist'], ['title', 'Title'], ['year', 'Newest first'], ['plays', 'Most played']];
   const acard = (a, sub) => `<a class="acard" href="#album-${a.key}"><div class="acard__art">${A.art(a, 'cov')}${A.doc.issuesFor(a.key).length ? '<span class="pill pill--bad acard__flag">Needs a fix</span>' : ''}</div><b>${esc(a.title)}</b><span>${sub ?? `${esc(a.artist)}${A.yr(a.year)}`}</span></a>`;
   A.acard = acard;
+  /* Library's tabs (slskmerge1; Joey, Dec 19: "'Library' and 'Playlists' can be merged under just Library"): every
+     album, and the playlists brought over from Apple Music and Spotify (playlists.js), opening on the ones not imported. */
+  A.libTabs = (cur) => `<nav class="dtabs" aria-label="Library pages"><a class="dtab" href="#library" ${cur ? '' : 'aria-current="page"'}>Albums <b>${A.fmtN(db.totals().albums)}</b></a>`
+    + `<a class="dtab" href="#library-playlists" ${cur === 'playlists' ? 'aria-current="page"' : ''}>Playlists <b data-pltodo>${S.plTodo ? A.fmtN(S.plTodo) : ''}</b></a></nav>`;
   A.pages.library = {
-    theme: 'paper', title: 'Library',
-    render(main) {
+    theme: 'paper', title: (r) => (r.params[0] === 'playlists' ? 'Playlists · Library' : 'Library'),
+    render(main, r) {
+      if (r && r.params[0] === 'playlists') return A.playlistsTab(main, A.libTabs('playlists'));
       const t = db.totals();
       const fams = db.families.map(([n, c], i) => [i, n, c, db.albums.filter((a) => a.fam === i).length]).filter((f) => f[3]);
       main.innerHTML = `<div class="page wrap">
         <header class="phead"><div><h1>Library</h1><p class="phead__sub">${t.albums} albums, ${A.fmtN(t.songs)} songs, about ${A.fmtN(Math.round(t.hours))} hours of music.</p></div>
           <div class="row"><a class="btn btn--soft" href="#wishlist">Wishlist</a><button class="btn btn--ghost" type="button" data-report>${SVG.flag} Report a problem</button></div></header>
+        ${A.libTabs('')}
         <div class="bar"><div class="field">${SVG.search}<input id="libQ" type="search" autocomplete="off" placeholder="Find an album or artist" aria-label="Find an album or artist" value="${esc(lib.q)}"></div>
           <label class="selwrap"><span class="sr-only">Sort albums</span><select id="libSort">${SORTS.map(([k, l]) => `<option value="${k}" ${lib.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${SVG.chev}</label>
           <div class="chips" role="group" aria-label="Genre"><button class="chip" type="button" data-fam="-1" aria-pressed="${lib.fam < 0}">All <b>${t.albums}</b></button>${fams.map(([i, n, c, k]) => `<button class="chip" type="button" data-fam="${i}" aria-pressed="${lib.fam === i}"><i style="--c:${c}"></i>${esc(n)} <b>${k}</b></button>`).join('')}</div></div>

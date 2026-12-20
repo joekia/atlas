@@ -1,5 +1,7 @@
 'use strict';
-/* Playlists (night): the playlists brought over from Apple Music (tools/apple_import.py writes them to
+/* Playlists, a tab of the Library (slskmerge1, Dec 19: "Playlists will just be a tab where you can see unmerged apple
+   music/spotify playlists not yet dealt with"; #library-playlists, opening on the ones not imported yet): the
+   playlists brought over from Apple Music (tools/apple_import.py writes them to
    atlas/playlists/) and the ones read from a Spotify link (spotplay1), each song checked against the library on
    every look: in the library, on the wishlist or missing. One button puts all of a playlist's missing songs on the
    wishlist, with an Undo. Every playlist also has Import (Spotify's since spotplay1, Apple Music's since plimport1):
@@ -19,7 +21,9 @@
   const SP_PLAYLIST = /open\.spotify\.com\/(?:intl-[\w-]+\/)?(?:embed\/)?(?:user\/[^/]+\/)?playlist\/|spotify:(?:user:[^:]+:)?playlist:/i;
   const sp = { pending: '', busy: false };
   const plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
-  const ui = { q: '', sort: 'missing', show: 'all', songs: 'all' };
+  const ui = { q: '', sort: 'missing', show: 'todo', songs: 'all' };
+  const imported = (p) => !!(p.nd && p.nd.on);
+  const HOME = '#library-playlists';
 
   /* ---------------------------------------------------------------- data */
   let sampleLists = null;
@@ -72,7 +76,7 @@
   /* Open the Playlists page and read this link there (a Spotify playlist link pasted somewhere else, like the Inbox). */
   A.spotifyPlaylist = {
     test: (s) => SP_PLAYLIST.test(String(s || '')),
-    read(link) { sp.pending = String(link || '').trim(); if (location.hash === '#playlists') A.emit('sp-read'); else A.go('#playlists'); },
+    read(link) { sp.pending = String(link || '').trim(); if (location.hash === HOME) A.emit('sp-read'); else A.go(HOME); },
   };
 
   /* What reading from Spotify gave, in words: how many songs, and what couldn't be read and why. */
@@ -142,13 +146,18 @@
 
   /* ---------------------------------------------------------------- the list */
   const SORTS = [['missing', 'Most missing'], ['name', 'Name'], ['have', 'Most in the library'], ['size', 'Biggest'], ['added', 'Newest']];
-  const SHOW = [['all', 'All'], ['some', 'Songs to find'], ['done', 'All here']];
+  const SHOW = [['todo', 'Not imported yet'], ['all', 'All'], ['some', 'Songs to find'], ['done', 'All here']];
+  const shows = (p, k) => (k === 'all' || (k === 'todo' ? !imported(p) : k === 'some' ? p.missing : p.n && !p.missing));
+  // the old #playlists address leads to the Library's tab
   A.pages.playlists = {
-    theme: 'void', title: 'Playlists',
-    render(main) {
+    theme: 'paper', title: 'Library',
+    render(main) { main.innerHTML = '<div class="page wrap"></div>'; setTimeout(() => location.replace(HOME), 0); },
+  };
+  A.playlistsTab = function (main, tabs) {
+    {
       main.innerHTML = `<div class="page wrap">
-        <header class="phead"><div><h1>Playlists</h1><p class="phead__sub" id="plSub">Checking your playlists against the library…</p></div>
-          <a class="btn btn--soft" href="#wishlist">Wishlist</a></header>
+        <header class="phead"><div><h1>Library</h1><p class="phead__sub" id="plSub">Checking your playlists against the library…</p></div>
+          <a class="btn btn--soft" href="#wishlist">Wishlist</a></header>${tabs || ''}
         <section class="plsp" aria-label="Import a Spotify playlist">
           <form class="plsp__form" id="plSp"><label class="field field--xl">${SVG.link}<span class="sr-only">Spotify playlist link</span><input id="plSpQ" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste a Spotify playlist link" value="${esc(sp.pending)}"></label>
             <button class="btn" type="submit" id="plSpGo">Read it</button></form>
@@ -163,19 +172,23 @@
       const paint = () => {
         if (!lists) return;
         const f = A.fold(ui.q.trim());
-        const nIn = { all: lists.length, some: lists.filter((p) => p.missing).length, done: lists.filter((p) => p.n && !p.missing).length };
+        const nIn = Object.fromEntries(SHOW.map(([k]) => [k, lists.filter((p) => shows(p, k)).length]));
         chips.innerHTML = SHOW.map(([k, l]) => `<button class="chip" type="button" data-show="${k}" aria-pressed="${ui.show === k}">${l} <b>${A.fmtN(nIn[k])}</b></button>`).join('');
-        let list = lists.filter((p) => (ui.show === 'all' || (ui.show === 'some' ? p.missing : p.n && !p.missing)) && (!f || A.fold(p.name).includes(f)));
+        let list = lists.filter((p) => shows(p, ui.show) && (!f || A.fold(p.name).includes(f)));
         const by = { missing: (a, b) => b.missing - a.missing, name: (a, b) => a.name.localeCompare(b.name), have: (a, b) => b.have - a.have, size: (a, b) => b.n - a.n, added: (a, b) => String(b.added || '').localeCompare(String(a.added || '')) }[ui.sort];
         list = list.sort((a, b) => by(a, b) || a.name.localeCompare(b.name));
         cnt.textContent = list.length === lists.length ? '' : list.length ? plural(list.length, 'playlist') : '';
-        A.paged(grid, list, card, `<div class="empty" style="grid-column:1/-1"><b>No playlists match</b><span>Try another word.</span></div>`, 120);
+        A.paged(grid, list, card, ui.show === 'todo' && !f && lists.length
+          ? '<div class="empty" style="grid-column:1/-1"><b>Every playlist is imported</b><span>Each one is a Navidrome playlist that Doctor keeps filled.</span><button class="btn btn--soft" type="button" data-show="all">Show them all</button></div>'
+          : `<div class="empty" style="grid-column:1/-1"><b>No playlists match</b><span>Try another word.</span></div>`, 120);
       };
       const head = (j) => {
         const songs = lists.reduce((s, p) => s + p.n, 0), have = lists.reduce((s, p) => s + p.have, 0), missing = lists.reduce((s, p) => s + p.missing, 0);
         const src = [...new Set(lists.map((p) => p.source).filter(Boolean))].join(' and ') || 'imported';
+        const todo = lists.filter((p) => !imported(p)).length;
+        S.plTodo = todo; main.querySelectorAll('[data-pltodo]').forEach((b) => { b.textContent = todo ? A.fmtN(todo) : ''; });
         sub.textContent = lists.length
-          ? `${plural(lists.length, 'playlist')} from ${src}: ${A.fmtN(songs)} songs, ${A.fmtN(have)} of them in the library and ${A.fmtN(missing)} missing. Open one to import it into Navidrome or put its missing songs on the wishlist.${j.built ? '' : ' The library index isn’t built yet, so nothing shows as in the library until Atlas’s next build.'}`
+          ? `${plural(lists.length, 'playlist')} from ${src}: ${A.fmtN(songs)} songs, ${A.fmtN(have)} of them in the library and ${A.fmtN(missing)} missing. ${todo ? `${plural(todo, 'playlist')} ${todo === 1 ? 'isn’t' : 'aren’t'} imported yet: open one to make it a Navidrome playlist or put its missing songs on the wishlist.` : 'Every one is imported into Navidrome.'}${j.built ? '' : ' The library index isn’t built yet, so nothing shows as in the library until Atlas’s next build.'}`
           : 'No playlists here yet. Paste a Spotify playlist link below, or bring your Apple Music playlists over with tools/apple_import.py.';
       };
       const fetchAll = () => load().then((j) => {
@@ -187,6 +200,7 @@
       main.querySelector('#plQ').addEventListener('input', (e) => { ui.q = e.target.value; paint(); });
       main.querySelector('#plSort').addEventListener('change', (e) => { ui.sort = e.target.value; paint(); });
       chips.addEventListener('click', (e) => { const b = e.target.closest('[data-show]'); if (b) { ui.show = b.dataset.show; paint(); } });
+      grid.addEventListener('click', (e) => { const b = e.target.closest('[data-show]'); if (b) { ui.show = b.dataset.show; paint(); } });
 
       /* ---- read a Spotify playlist from its link, say what came over, and offer Import */
       const spForm = main.querySelector('#plSp'), spQ = main.querySelector('#plSpQ'), spGo = main.querySelector('#plSpGo'), spOut = main.querySelector('#plSpOut');
@@ -218,16 +232,16 @@
 
       const off = A.on('wants', () => { if (!A.live) fetchAll(); });
       return () => { alive = false; off(); offRead(); };
-    },
+    }
   };
 
   /* ---------------------------------------------------------------- one playlist */
   const STATES = [['all', 'All'], ['missing', 'Missing'], ['have', 'In the library'], ['wanted', 'On the wishlist']];
   A.pages.playlist = {
-    theme: 'void', title: 'Playlist',
+    theme: 'paper', title: 'Playlist',
     render(main, r) {
       const id = r.params[0];
-      main.innerHTML = `<div class="page wrap"><a class="pl__back ulink" href="#playlists">${SVG.back} All playlists</a><div id="plOne"><p class="phead__sub">Checking the songs against the library…</p></div></div>`;
+      main.innerHTML = `<div class="page wrap"><a class="pl__back ulink" href="${HOME}">${SVG.back} All playlists</a><div id="plOne"><p class="phead__sub">Checking the songs against the library…</p></div></div>`;
       const box = main.querySelector('#plOne');
       let p = null, alive = true, busy = false;
       const stateCell = (row, i) => {
@@ -290,7 +304,7 @@
         // While Doctor hasn't made the Navidrome playlist yet, look again every 10 seconds (for up to 5 minutes).
         clearTimeout(again);
         if (p.nd && p.nd.waiting && tries++ < 30) again = setTimeout(fetchOne, 10000);
-      }, (e) => { if (alive) box.innerHTML = `<div class="empty"><b>This playlist isn’t here</b><span>${esc(A.api.errText(e))}</span><a class="btn" href="#playlists">All playlists</a></div>`; });
+      }, (e) => { if (alive) box.innerHTML = `<div class="empty"><b>This playlist isn’t here</b><span>${esc(A.api.errText(e))}</span><a class="btn" href="${HOME}">All playlists</a></div>`; });
       fetchOne();
       const spButton = (btn, run, ok) => {
         if (busy) return;
@@ -306,7 +320,7 @@
           if (e.target.closest('[data-no]')) { pop.close('no'); return; }
           if (!e.target.closest('[data-yes]')) return;
           pop.close('yes');
-          spButton(btn, () => spAct('forget', p), () => { A.toast(`Removed “${p.name}” from Atlas.`); A.go('#playlists'); });
+          spButton(btn, () => spAct('forget', p), () => { A.toast(`Removed “${p.name}” from Atlas.`); A.go(HOME); });
         };
       };
       const askWish = (btn) => {
