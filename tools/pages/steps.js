@@ -76,6 +76,27 @@ module.exports = async ({ open, is, shot }) => {
   await page.locator("#view .card").first().click();
   await page.waitForTimeout(300);
   await shot(page, "album");
+  // One song's own keys: they show when the row is pointed at or reached with the keyboard.
+  const third = page.locator("#view .track").nth(2);
+  const shows = (key) => key.evaluate((mini) => getComputedStyle(mini).opacity === "1");
+  const added = () => page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_add").pop()[1]);
+  const playCount = () => page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length);
+  await page.mouse.move(0, 0);
+  is("a song's keys stay out of sight until it is pointed at", !(await shows(third.getByText("+ Next"))));
+  await third.hover();
+  is("pointed at, a song shows Next, Queue and List", (await shows(third.getByText("+ Next"))) && (await shows(third.getByText("+ Queue"))) && (await shows(third.getByText("+ List"))));
+  await shot(page, "album-song-keys");
+  const plays = await playCount();
+  await third.getByText("+ Next").click();
+  let one = await added();
+  is("Next lines up that one song right after the current one", one.next === true && one.songs.length === 1 && one.songs[0].title === (await third.locator(".track-title").innerText()) && /1 song added to the queue, to play next/.test(await page.locator("#library-said").innerText()));
+  await third.getByText("+ Queue").click();
+  one = await added();
+  is("Queue puts that one song at the end", one.next === false && one.songs.length === 1 && /1 song added to the queue\.$/.test(await page.locator("#library-said").innerText()));
+  is("and neither starts it playing", (await playCount()) === plays);
+  await page.mouse.move(0, 0);
+  await third.locator(".track-title").focus();
+  is("the keys show from the keyboard too", await shows(third.getByText("+ Next")));
   await page.click("#go-songs");
   await page.waitForTimeout(300);
   is("Songs shows the first hundred and how many there are", (await page.locator("#view .track").count()) === 100 && /4,287/.test(await page.locator("#where").innerText()));

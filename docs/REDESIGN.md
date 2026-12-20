@@ -64,7 +64,7 @@ Sent by Joey with the Orbits brief (`design/briefs/orbits/README.md`). His words
 
 What that means for the app, checked in the code Dec 19:
 
-- **Next and Add to queue on one song.** To build, pages only. An album has both today (`app/ui/library.js`), a single song row only plays. The Rust side is ready: `queue_add` takes a list of songs and a `next` flag.
+- **Next and Add to queue on one song.** In the app already, since Dec 12: every song row has `+ Next`, `+ Queue` and `+ List`, which show when the row is pointed at (`songRow` in `app/ui/library.js`). An earlier line here said a song row only plays. That was wrong. What is left is the look: the handoff names them `Next` and `Add to queue`.
 - **A Songs tab.** The app has a Songs list already (`go-songs`). The design gets a place for it.
 - **The handoff.** When Astra sends it, it becomes the source for each step's "Locked" stage below, and this plan points at it.
 
