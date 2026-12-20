@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from html import unescape as html_unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.30"
+VERSION = "0.6.37"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -797,9 +797,11 @@ def lucene(words):
 
 
 def mb_query(q):
+    """"Artist - Album" searches both fields, either way round (quickadd1: TikTok writes "Song - Artist")."""
     parts = re.split(r"\s+[-\u2013\u2014]\s+", q, maxsplit=1)
     if len(parts) == 2 and parts[0].strip() and parts[1].strip():
-        return "releasegroup:(%s) AND artist:(%s)" % (lucene(parts[1]), lucene(parts[0]))
+        a, b = lucene(parts[0]), lucene(parts[1])
+        return "(releasegroup:(%s) AND artist:(%s)) OR (releasegroup:(%s) AND artist:(%s))" % (b, a, a, b)
     w = lucene(q)
     return "releasegroup:(%s) OR artist:(%s)" % (w, w)
 
@@ -856,22 +858,27 @@ def rg_row(g):
 
 
 def mb_two_fields(q, a_field, b_field):
-    """"Artist - Title" searches both fields; anything else searches either."""
+    """"Artist - Title" searches both fields, either way round (quickadd1: TikTok writes "Song - Artist", and the quick
+    add page is where those get typed); anything else searches either."""
     parts = re.split(r"\s+[-–—]\s+", q, maxsplit=1)
     if len(parts) == 2 and parts[0].strip() and parts[1].strip():
-        return "%s:(%s) AND artist:(%s)" % (b_field, lucene(parts[1]), lucene(parts[0]))
+        a, b = lucene(parts[0]), lucene(parts[1])
+        return "(%s:(%s) AND artist:(%s)) OR (%s:(%s) AND artist:(%s))" % (b_field, b, a, b_field, a, b)
     w = lucene(q)
     return "%s:(%s) OR artist:(%s)" % (b_field, w, w)
 
 
 def pick_release(rels):
-    """The release a song is best known from: an official album first, then EP or single, then anything; oldest first."""
+    """The release a song is best known from: an official album first, then EP or single, then a compilation or
+    anything else; oldest first. A date with only the year counts as that year's end (quickadd1: "Bravo: The Hits
+    2024", dated 2024, came before Chappell Roan's single of 2024-06-28)."""
     def rank(r):
         g = r.get("release-group") or {}
         t = text(g.get("primary-type")).lower()
         sec = g.get("secondary-types") or []
-        return (0 if r.get("status") == "Official" else 1, {"album": 0, "ep": 1, "single": 2}.get(t, 3) + (2 if sec else 0),
-                text(r.get("date")) or "9999")
+        d = text(r.get("date")) or "9999"
+        return (0 if r.get("status") == "Official" else 1, {"album": 0, "ep": 1, "single": 2}.get(t, 3) + (3 if sec else 0),
+                d + "-99" * max(0, (10 - len(d)) // 3))
     rels = [r for r in rels or [] if isinstance(r, dict)]
     return min(rels, key=rank) if rels else None
 
@@ -940,7 +947,8 @@ def mb_search_raw(q, kind="album"):
     ident = mb_id_in(q)
     if ident:                                   # its own key: a name search for the same text may be kept as "nothing"
         norm = "id|%s|%s|%s" % (kind, ident[0] or "", ident[1])
-    key = hashlib.sha1((norm if kind == "album" and not ident else kind + "|" + norm).encode("utf-8")).hexdigest()
+    # "2|": searches since quickadd1 look both ways round; one kept from before may be "nothing" for "Song - Artist"
+    key = hashlib.sha1(("2|" + (norm if kind == "album" and not ident else kind + "|" + norm)).encode("utf-8")).hexdigest()
 
     def fetch():
         if ident:
@@ -1183,13 +1191,46 @@ def releases_loop():
         time.sleep(600)
 
 
+REL_IGNORE = "releases-ignored.json"
+
+
+def rel_ignore_key(g):
+    return text(g.get("mbid")).lower() if is_uuid(g.get("mbid")) else fold(text(g.get("artist"))) + "|" + norm_title(text(g.get("title")))
+
+
+def releases_ignored():
+    d = load_json(os.path.join(HOME, REL_IGNORE), {}) or {}
+    return [x for x in d.get("ignored") or [] if isinstance(x, dict) and x.get("key")]
+
+
+_rel_ign = threading.Lock()
+
+
+def releases_ignore(body):
+    """POST /api/releases {"action": "ignore"|"unignore", "mbid", "artist", "title"}: keep a new release off the home
+    page, or bring it back (Joey, Dec 19: "add a click to say 'Ignore', which removes the ignored EPs from the
+    homepage", slskmerge1). Kept in atlas/releases-ignored.json; the daily pass doesn't touch it."""
+    g = {"mbid": text(body.get("mbid"))[:40], "artist": text(body.get("artist"))[:300], "title": text(body.get("title"))[:300]}
+    if not is_uuid(g["mbid"]) and not (g["artist"].strip() and g["title"].strip()):
+        return 400, {"error": "Say which release."}
+    key = rel_ignore_key(g)
+    with _rel_ign:
+        rows = [x for x in releases_ignored() if x["key"] != key]
+        if body.get("action") == "ignore":
+            rows.append(dict(g, key=key, at=int(time.time())))
+        write_json_atomic(HOME, REL_IGNORE, {"ignored": rows[-2000:]})
+    return 200, {"ok": True, "ignored": len(rows)}
+
+
 def releases_view():
-    """GET /api/releases: the last pass, each release group marked owned (its album key) and wanted (the want's id)."""
+    """GET /api/releases: the last pass, each release group marked owned (its album key), wanted (the want's id) and
+    ignored (Ignore on the home page)."""
     rec = load_json(REL_FILE, {}) or {}
+    ign = {x["key"] for x in releases_ignored()}
     return {"at": rec.get("at") or "", "ts": rec.get("ts") or 0, "from": rec.get("from") or "", "checked": rec.get("checked") or 0,
             "noid": rec.get("noid") or [], "cut": bool(rec.get("cut")), "every": REL_EVERY, "running": _rel["running"],
             "progress": [_rel["done"], _rel["of"]] if _rel["running"] else None, "error": _rel["error"],
-            "groups": mark_albums(rec.get("groups") or [])}
+            "groups": [dict(g, ignored=rel_ignore_key(g) in ign) for g in mark_albums(rec.get("groups") or [])]}
 
 
 def api_mb_search(q):
@@ -1644,18 +1685,47 @@ def fetch_photos(people, artists, tracks, cache, budget):
 
 # ---------------------------------------------------------------- discographies
 
-def norm_title(s):
-    """A title without the remaster / deluxe / feat. dressing, for matching."""
+def title_core(s):
+    """A title without the remaster / deluxe / feat. dressing, as written."""
     s = re.sub(r"\s*[\(\[][^\)\]]*\b(remaster(ed)?|feat\.?|ft\.?|featuring|version|mono|stereo|bonus|deluxe|edition|"
                r"expanded|anniversary|edit)\b[^\)\]]*[\)\]]", "", text(s), flags=re.I)
-    s = re.sub(r"\s+-\s+[^-]*\b(remaster(ed)?|version|mono|stereo|edit|live)\b.*$", "", s, flags=re.I)
-    return fold(s)
+    return re.sub(r"\s+-\s+[^-]*\b(remaster(ed)?|version|mono|stereo|edit|live)\b.*$", "", s, flags=re.I)
+
+
+def norm_title(s):
+    """A title without the remaster / deluxe / feat. dressing, for matching."""
+    return fold(title_core(s))
 
 
 # ---------------------------------------------------------------- listening history (ListenBrainz)
 
+# settings.json holds the ListenBrainz username, the contact for the User-Agent and deepcrate's off switch.
+# settings1 (Dec 20): one save wrote {"deepcrate_off": true} over the whole file, and History and Stats went to 0.
+# A read that fails used to load as {}, and the next save wrote that back. Now: a file that is there but can't be
+# read is never saved over (the save refuses and says so), every save keeps the one before as settings.prev.json,
+# and saves take a lock, so two at once can't drop each other's change.
+_settings_lock = threading.RLock()
+SETTINGS_PREV = os.path.join(HOME, "settings.prev.json")
+
+
+class SettingsUnreadable(Exception):
+    pass
+
+
+def settings_read():
+    """(the file's settings, ok). A missing file is fine ({}); one Atlas can't read or parse is not."""
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            s = json.load(f)
+    except FileNotFoundError:
+        return {}, True
+    except (OSError, ValueError):
+        return {}, False
+    return (s, True) if isinstance(s, dict) else ({}, False)
+
+
 def settings():
-    s = load_json(SETTINGS_FILE, {})
+    s, _ = settings_read()
     env = os.environ.get("ATLAS_LB_USER", "").strip()
     if env and "listenbrainz" not in s:
         s["listenbrainz"] = env
@@ -1663,11 +1733,51 @@ def settings():
 
 
 def save_settings(s):
-    os.makedirs(HOME, exist_ok=True)
-    with open(SETTINGS_FILE + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(s, f)
-    os.replace(SETTINGS_FILE + ".tmp", SETTINGS_FILE)
+    with _settings_lock:
+        _, ok = settings_read()
+        if not ok:
+            log("settings: settings.json is there but can't be read; not saving over it")
+            raise SettingsUnreadable("Atlas couldn't read its settings file, so it changed nothing. Nothing was lost.")
+        os.makedirs(HOME, exist_ok=True)
+        if os.path.exists(SETTINGS_FILE):
+            shutil.copyfile(SETTINGS_FILE, SETTINGS_PREV)
+        with open(SETTINGS_FILE + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(s, f)
+        os.replace(SETTINGS_FILE + ".tmp", SETTINGS_FILE)
     refresh_ua()
+
+
+def change_settings(fn):
+    """Read, change and save the settings under the lock: fn(s) changes s in place."""
+    with _settings_lock:
+        s, ok = settings_read()
+        if not ok:
+            log("settings: settings.json is there but can't be read; not saving over it")
+            raise SettingsUnreadable("Atlas couldn't read its settings file, so it changed nothing. Nothing was lost.")
+        env = os.environ.get("ATLAS_LB_USER", "").strip()
+        if env and "listenbrainz" not in s:
+            s["listenbrainz"] = env
+        fn(s)
+        save_settings(s)
+        return s
+
+
+def settings_heal():
+    """At start: a settings file that has lost the ListenBrainz username (no key at all, which Atlas never writes:
+    clearing it saves "") takes it back from listens.json, which records whose listens it holds."""
+    s, ok = settings_read()
+    if not ok or "listenbrainz" in s or os.environ.get("ATLAS_LB_USER", "").strip():
+        return False
+    user = text(load_json(LISTENS_FILE, {}).get("user")).strip()
+    if not user:
+        return False
+    try:
+        change_settings(lambda x: x.setdefault("listenbrainz", user))
+    except (SettingsUnreadable, OSError) as e:
+        log("settings: couldn't put the ListenBrainz username back:", e)
+        return False
+    log("settings: the ListenBrainz username was missing; put back from listens.json")
+    return True
 
 
 
@@ -1676,8 +1786,10 @@ def save_settings(s):
 WANTS_LOCK = threading.Lock()
 WANT_KINDS = ("album", "song")
 WANT_SOURCES = {"discography", "top-songs", "stats", "wishlist", "doctor", "intake", "manual", "musicbrainz", "playlists",
-                "releases"}
-WANT_FIELDS = {"artist": 200, "title": 300, "album": 300, "type": 12, "why": 12, "year": 4, "mbid": 36, "note": 500, "ref": 120}
+                "releases", "quickadd"}
+# link: where Joey heard it (the TikTok video he shared to the quick add page, quickadd1). Kept, never fetched.
+WANT_FIELDS = {"artist": 200, "title": 300, "album": 300, "type": 12, "why": 12, "year": 4, "mbid": 36, "note": 500, "ref": 120,
+               "link": 300}
 _have_cache = {"mtime": None, "idx": None}
 
 
@@ -1789,6 +1901,10 @@ def want_item(body):
         w.pop("why")
     if w.get("ref") and not re.match(r"^a\d+$", w["ref"]):
         w.pop("ref")
+    if w.get("link") and not re.match(r"^https?://[^\s<>\"]+$", w["link"]):
+        w.pop("link")
+    if body.get("typed") in (True, "true") and not w.get("mbid"):
+        w["typed"] = True       # added as typed: Atlas looks for a match on MusicBrainz (typed_loop)
     src = text(body.get("source")).strip().lower()
     w["source"] = src if src in WANT_SOURCES else "manual"
     if body.get("hold") in (True, "true"):
@@ -1861,6 +1977,8 @@ def wants_add(body):
             raise ValueError("the wishlist is full (5,000 items)")
         items.append(new_want(w, key))
         save_wants(items)
+    if want_typed(w):
+        TYPED_KICK.set()
     return w, False
 
 
@@ -1891,6 +2009,246 @@ def wants_remove(body):
     if gone:
         DC_KICK.set()
     return len(gone)
+
+
+# ---------------------------------------------------------------- a match for what was added as typed (quickadd1)
+# Joey, Dec 18: an "Add as is" item has no MusicBrainz ID, so Atlas should "check for the most likely matches, and if it
+# matches, suggest it under the wishlist ... so one click will auto assign it to the proper musicbrainz metadata."
+# typed_loop asks MusicBrainz (one search per item, through mb_gate) and keeps up to three options on the item:
+# w["match"] = {"at", "options": [{mbid, title, artist, album, rg, year, score}]}; {"at", "none": true} when nothing
+# fits (asked again a week later), {"at", "error": true} when MusicBrainz didn't answer (ten minutes later), and
+# {"no": true} once Joey says it's none of them. Nothing about the item changes until he picks one ("match").
+# TikTok writes a sound as "Song - Artist", the quick add's own hint as "Artist - Song": both ways round are tried.
+TYPED_KICK = threading.Event()
+TYPED_RETRY = 7 * 86400     # nothing fitted: ask again a week later
+TYPED_AGAIN = 600           # MusicBrainz didn't answer (its search is often busy): ten minutes later
+TYPED_WAIT = int(os.environ.get("ATLAS_TYPED_WAIT", "60"))
+UNKNOWN_ARTIST = "Unknown artist"
+# a different recording of the song, unless the typed text asks for it
+TYPED_OTHER = re.compile(r"\b(live|remix|mix|instrumental|acoustic|karaoke|sped|slowed|reverb|cover|demo|nightcore|8d)\b", re.I)
+
+
+def want_typed(w):
+    """Added as typed, with no MusicBrainz ID: typed: true, or the note the quick add wrote before quickadd1."""
+    return (not w.get("mbid") and w.get("kind") in WANT_KINDS and w.get("why") != "replace"
+            and bool(w.get("typed") or w.get("note") == "Added as typed"))
+
+
+def words(s):
+    """A name as its words, lower case, without accents: "Beyoncé & Jay-Z" -> ["beyonce", "and", "jay", "z"]."""
+    s = unicodedata.normalize("NFKD", text(s))
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower().replace("&", " and ")
+    return re.findall(r"[^\W_]+", s)
+
+
+def has_run(big, small):
+    """small's words appear together, in order, in big's."""
+    n = len(small)
+    return bool(n) and any(big[i:i + n] == small for i in range(len(big) - n + 1))
+
+
+def typed_parts(w):
+    """What was typed, as ([words of each side of " - "], all its words)."""
+    raw = text(w.get("title")) if text(w.get("artist")) == UNKNOWN_ARTIST else "%s - %s" % (w.get("artist"), w.get("title"))
+    sides = [p for p in re.split(r"\s+[-–—]\s+|\s+by\s+", raw, maxsplit=1, flags=re.I) if p.strip()]
+    return [words(p) for p in sides], words(raw)
+
+
+def typed_score(c, sides, every):
+    """How well one MusicBrainz result fits what was typed: 3 its title is one side and its artist the other, 2 its
+    title and artist are both in the text, 1 its title is all of the text (no artist typed), 0 it doesn't fit."""
+    t = words(title_core(c["title"]))
+    names = [words(n) for n in re.split(r"\s*(?:,|&|\band\b|\bfeat\.?|\bft\.?|\bwith\b|\bx\b)\s*", c["artist"], flags=re.I) if n.strip()]
+    lead = names[0] if names else words(c["artist"])
+    if not t or not has_run(every, t):
+        return 0
+    if TYPED_OTHER.search(c["title"]) and not TYPED_OTHER.search(" ".join(every)):
+        return 0
+    if len(sides) == 2:
+        for a, b in (sides, sides[::-1]):
+            if b == t and (has_run(a, lead) or has_run(a, words(c["artist"]))):
+                return 3
+    if has_run(every, lead):
+        return 2
+    return 1 if len(sides) == 1 and t == every else 0
+
+
+def mb_lookup(entity, query, limit=25):
+    """One MusicBrainz search for the background jobs, through the shared one-a-second gap; busy is asked again."""
+    url = MB_WS + "/%s?" % entity + urllib.parse.urlencode({"query": query, "limit": limit, "fmt": "json"})
+    for attempt in range(3):
+        mb_gate()
+        try:
+            return json.loads(http_get(url, timeout=20))
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or attempt == 2:
+                raise
+        time.sleep(3 + attempt * 4)
+
+
+def typed_options(w):
+    """Up to three MusicBrainz matches for an item added as typed, best first."""
+    sides, every = typed_parts(w)
+    if not every:
+        return []
+    song = w["kind"] == "song"
+    field = "recording" if song else "releasegroup"
+    if len(sides) == 2:
+        a, b = (lucene(" ".join(x)) for x in sides)
+        q = "(%s:(%s) AND artist:(%s)) OR (%s:(%s) AND artist:(%s))" % (field, b, a, field, a, b)
+    else:       # one part: the song's name ("Espresso" alone would bring back every artist called Espresso)
+        q = "%s:(%s)" % (field, lucene(" ".join(every)))
+    data = mb_lookup("recording" if song else "release-group", q, 50 if len(sides) == 2 else 100)
+    lib = library_artists()
+    found = []
+    for r in data.get("recordings" if song else "release-groups") or []:
+        if not is_uuid(text(r.get("id"))) or r.get("video"):
+            continue
+        row = rec_row(r) if song else rg_row(r)
+        sc = typed_score(row, sides, every)
+        if not sc or (TYPED_OTHER.search(text(r.get("disambiguation"))) and not TYPED_OTHER.search(" ".join(every))):
+            continue        # MusicBrainz's own note says live, a mix, a remix ("live, 2024-04-12", "Dolby Atmos mix")
+        # Then: the title as it is before one with a version in it ("Espresso (espressooooo version)"), someone already
+        # in the library, the recording on the most releases (Dec 18 on musicbrainz.org: Sabrina Carpenter's Espresso
+        # is on 73 and Chappell Roan's Good Luck, Babe! on 34, each cover of it on one to three; MusicBrainz's own
+        # score is the same for all of them), then the earliest.
+        row["known"] = any(((c.get("artist") or {}).get("id") in lib) for c in r.get("artist-credit") or [] if isinstance(c, dict))
+        dressed = fold(row["title"]) != fold(title_core(row["title"]))
+        on = len(r.get("releases") or []) if song else (1 if row.get("type") in ("album", "ep", "single") else 0)
+        rank = (-sc, dressed, not row["known"], -on, row.get("year") or "9999", -int(r.get("score") or 0))
+        found.append((rank, row))
+    found.sort(key=lambda x: x[0])
+    out, seen = [], set()
+    for rank, row in found:
+        k = fold(row["artist"]) + "|" + norm_title(row["title"])
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append({"mbid": row["mbid"], "title": row["title"], "artist": row["artist"], "album": row.get("album") or "",
+                    "rg": row.get("rg") or (row["mbid"] if not song else ""), "year": row.get("year") or "",
+                    "type": row.get("type") or "", "score": -rank[0], "known": row["known"]})
+        if len(out) == 3:
+            break
+    return out
+
+
+def typed_due(w, now):
+    m = w.get("match")
+    if not want_typed(w):
+        return False
+    if not m:
+        return True
+    if m.get("no") or m.get("options"):
+        return False
+    return now - (m.get("at") or 0) >= (TYPED_AGAIN if m.get("error") else TYPED_RETRY)
+
+
+def typed_pass(now=None):
+    """Look for a match for each item added as typed that is due. Returns how many were looked up."""
+    now = now or time.time()
+    todo = [w for w in load_wants() if typed_due(w, now)][:20]
+    for w in todo:
+        try:
+            opts = typed_options(w)
+            m = {"at": int(now), "options": opts} if opts else {"at": int(now), "none": True}
+        except Exception as e:
+            log("typed item: MusicBrainz lookup failed for", w.get("id"), type(e).__name__)
+            m = {"at": int(now), "error": True}
+        with WANTS_LOCK:
+            items = load_wants(strict=True)
+            for x in items:     # still there, still as typed and still the same words
+                if x.get("id") == w["id"] and want_typed(x) and (x["artist"], x["title"]) == (w["artist"], w["title"]):
+                    x["match"] = m
+                    save_wants(items)
+                    break
+    return len(todo)
+
+
+def typed_loop():
+    """A minute after a start, then whenever something is added as typed, and every ten minutes for what's due again."""
+    TYPED_KICK.wait(TYPED_WAIT)
+    while True:
+        TYPED_KICK.clear()
+        try:
+            n = typed_pass()
+            if n:
+                log("typed items: looked for a MusicBrainz match for %d" % n)
+        except Exception as e:
+            log("typed items: pass failed:", e)
+        TYPED_KICK.wait(TYPED_AGAIN)
+
+
+def want_dc_reset(w):
+    """An item's name changed: deepcrate's entry under the old name goes (with a download still working on it), and
+    the item is sent again under the new one on the next pass."""
+    d = w.pop("dc", None) or {}
+    if d.get("id"):
+        DC_DELETE.add(d["id"])
+    st = DC["states"].pop(w.get("id"), None) or {}
+    if st.get("task") and not st.get("finished"):
+        DC_STOP.add(st["task"])
+
+
+def wants_match(body, action):
+    """match {id, mbid}: the item takes that suggestion's MusicBrainz ID, title, artist, album and year (an item with
+    the same song already on the list takes its place instead); unmatch {id}: back to how it was typed (Undo);
+    nomatch {id}: none of them, stop suggesting. Returns {"item"} or {"merged": the other item's id}."""
+    wid = text(body.get("id")).strip()
+    with WANTS_LOCK:
+        items = load_wants(strict=True)
+        w = next((x for x in items if x.get("id") == wid), None)
+        if not w:
+            raise ValueError("that item isn't on the wishlist")
+        if action == "nomatch":
+            if not want_typed(w):
+                raise ValueError("that item already has its MusicBrainz match")
+            w["match"] = {"at": int(time.time()), "no": True}
+            save_wants(items)
+            return {"item": w}
+        if action == "unmatch":
+            was = w.get("was")
+            if not was:
+                raise ValueError("there's nothing to undo on that item")
+            for f in ("mbid", "album", "year", "type"):
+                w.pop(f, None)
+            w.update(artist=was["artist"], title=was["title"], typed=True, note=was.get("note") or "Added as typed")
+            for f in ("album", "year", "type"):
+                if was.get(f):
+                    w[f] = was[f]
+            w.pop("was", None)
+            (w.get("match") or {}).pop("chosen", None)
+            want_dc_reset(w)
+            save_wants(items)
+            DC_KICK.set()
+            return {"item": w}
+        mbid = text(body.get("mbid")).strip().lower()
+        opt = next((o for o in (w.get("match") or {}).get("options") or [] if o.get("mbid") == mbid), None)
+        if not want_typed(w) or not opt:
+            raise ValueError("that isn't one of the matches Atlas suggested for it")
+        key = want_key(w["kind"], opt["artist"], opt["title"])
+        other = next((x for x in items if x is not w and (x.get("mbid") == mbid or want_key(x["kind"], x["artist"], x["title"]) == key)), None)
+        if other:
+            items.remove(w)
+            want_dc_reset(w)
+            save_wants(items)
+            DC_KICK.set()
+            return {"merged": other["id"]}
+        w["was"] = {f: w[f] for f in ("artist", "title", "note", "album", "year", "type") if w.get(f)}
+        w.update(artist=opt["artist"][:200], title=opt["title"][:300], mbid=mbid, note="Matched on MusicBrainz")
+        for f in ("album", "year", "type"):
+            w.pop(f, None)
+        if w["kind"] == "song" and opt.get("album"):
+            w["album"] = opt["album"][:300]
+        if text(opt.get("year")).isdigit():
+            w["year"] = text(opt["year"])[:4]
+        if w["kind"] == "album" and opt.get("type") in ("album", "ep", "single"):
+            w["type"] = opt["type"]
+        w.pop("typed", None)
+        w["match"]["chosen"] = mbid
+        want_dc_reset(w)
+        save_wants(items)
+    DC_KICK.set()
+    return {"item": w}
 
 
 # deepcrate's off switch (server 0.6.17). Two ways to keep the wishlist from deepcrate, both on the Wishlist page:
@@ -1925,12 +2283,12 @@ def wants_hold(body):
 def wants_deepcrate(body):
     """{on}: the switch at the top of the Wishlist page."""
     on = bool(body.get("on"))
-    s = settings()
-    if on:
-        s.pop("deepcrate_off", None)
-    else:
-        s["deepcrate_off"] = True
-    save_settings(s)
+    def flip(s):
+        if on:
+            s.pop("deepcrate_off", None)
+        else:
+            s["deepcrate_off"] = True
+    change_settings(flip)
     log("deepcrate: switched %s on the Wishlist page" % ("on" if on else "off"))
     DC_KICK.set()
 
@@ -3303,6 +3661,11 @@ SLSKD_PORT = int(os.environ.get("ATLAS_SLSKD_PORT", "5030"))
 SLSKD_WHY = {"Errored": "failed", "Rejected": "refused", "Cancelled": "cancelled", "TimedOut": "timed out",
              "Aborted": "stopped"}
 SLSKD_FOLDERS = 120     # search results sent to the page, best first
+SLSKD_LIST = 30         # searches in the page's list, newest first
+# slskd's answer to a request that came while it was busy with another (Dec 18, searches1). It can come back even
+# though the search started: nine "Tweaker Poem" searches ran while the page said "The search didn't go".
+SLSKD_BUSY = re.compile(r"only one concurrent operation|wait until the previous request", re.I)
+SLSKD_TRIES = 3
 SLSKD_SONGS = 60        # songs listed per folder
 
 
@@ -3472,6 +3835,16 @@ def slsk_quality(songs):
     return label, 3 if k >= 310 else 2.5 if k >= 240 else 2 if k >= 190 else 1
 
 
+def slsk_numbers(songs):
+    """A folder's numbers for sorting (Joey, Dec 19: "sort via bitrate/sample size", slskmerge1): the usual bit depth
+    and sample rate, and the bitrate. A lossless file seldom says its bitrate, so that comes from its size and length."""
+    common = lambda xs: Counter(x for x in xs if x).most_common(1)[0][0] if any(xs) else 0
+    rates = sorted(s["kbps"] or (round(s["size"] * 8 / s["length"] / 1000) if s["length"] else 0) for s in songs)
+    rates = [k for k in rates if k]
+    return {"depth": common([s["depth"] for s in songs]), "rate": common([s["rate"] for s in songs]),
+            "kbps": rates[len(rates) // 2] if rates else 0}
+
+
 def slskd_folders(responses):
     """A search's answers as folders you can ask for: one per user and folder that holds songs, best first (a free
     upload slot, then the better format, then the shorter queue and the faster upload)."""
@@ -3493,25 +3866,92 @@ def slskd_folders(responses):
             if not songs:
                 continue
             label, rank = slsk_quality(songs)
+            nums = slsk_numbers(songs)
             parts = [p for p in re.split(r"[\\/]", dirname) if p]
             out.append({"user": text(r.get("username")), "dir": dirname, "folder": parts[-1] if parts else dirname,
                         "parent": parts[-2] if len(parts) > 1 else "", "songs": len(songs), "files": len(files),
                         "size": sum(int(f.get("size") or 0) for f in files), "length": sum(s["length"] for s in songs),
                         "quality": label, "rank": rank, "free": bool(r.get("hasFreeUploadSlot")),
-                        "queue": int(r.get("queueLength") or 0), "speed": int(r.get("uploadSpeed") or 0),
+                        "queue": int(r.get("queueLength") or 0), "speed": int(r.get("uploadSpeed") or 0), **nums,
                         "list": [{"name": s["name"], "size": s["size"], "length": s["length"]}
                                  for s in sorted(songs, key=lambda s: s["name"].lower())[:SLSKD_SONGS]]})
     out.sort(key=lambda x: (not x["free"], -x["rank"], x["queue"], -x["speed"], -x["songs"]))
     return out[:SLSKD_FOLDERS]
 
 
-def slskd_search_start(q):
+def slskd_has_search(sid):
+    try:
+        return bool(slskd_call("GET", "/searches/" + sid))
+    except SlskdError:
+        return False
+
+
+def slskd_search_start(q, wait=2.0):
+    """Start a search with Atlas's own id. slskd can answer "only one concurrent operation" while it's busy with
+    another request, and still have started the search: then the page follows it as if nothing went wrong. If it
+    really didn't start, ask again a few times, a little later each time."""
     q = " ".join(text(q).split())[:200]
     if len(q.replace(" ", "")) < 3:
         raise SlskdError("Type at least three letters to search.", 400)
+    with _slsk_start:
+        same = slskd_running_like(q)
+        if same:
+            return {"ok": True, "id": same, "q": q, "again": True}
+        return slskd_search_post(q, wait)
+
+
+_slsk_start = threading.Lock()
+SLSKD_SAME = 120        # seconds: the same words asked again while that search still runs follow it instead
+
+
+def slskd_running_like(q):
+    """The id of a search for the same words that slskd is still running and started in the last two minutes (Joey,
+    Dec 19: "Searches keep duplicating when only pasted once"; dupsearch1). None if there's none or slskd won't say."""
+    key, now = q.casefold(), time.time()
+    try:
+        for s in slskd_call("GET", "/searches") or []:
+            if (isinstance(s, dict) and is_uuid(s.get("id")) and not s.get("isComplete")
+                    and " ".join(text(s.get("searchText")).split()).casefold() == key
+                    and now - slskd_time(s.get("startedAt")) < SLSKD_SAME):
+                return text(s.get("id"))
+    except SlskdError:
+        pass
+    return None
+
+
+def slskd_search_post(q, wait):
     sid = str(uuid.uuid4())
-    slskd_call("POST", "/searches", {"id": sid, "searchText": q})
-    return {"ok": True, "id": sid, "q": q}
+    for n in range(SLSKD_TRIES):
+        try:
+            slskd_call("POST", "/searches", {"id": sid, "searchText": q})
+            return {"ok": True, "id": sid, "q": q}
+        except SlskdError as e:
+            if n and slskd_has_search(sid):         # an earlier try got through after all
+                return {"ok": True, "id": sid, "q": q}
+            if not SLSKD_BUSY.search(str(e)):
+                raise
+        time.sleep(wait * 0.5)
+        if slskd_has_search(sid):
+            return {"ok": True, "id": sid, "q": q}
+        if n < SLSKD_TRIES - 1:
+            time.sleep(wait * (n + 1))
+    raise SlskdError("slskd is busy with other searches and didn't take this one. Try again in a moment: "
+                     "the searches it's running are listed below.", 503)
+
+
+def slskd_searches():
+    """GET api/slskd/searches: slskd's searches, newest first, the ones still running marked (Joey, Dec 18: "show
+    current searches, not just the latest one pushed")."""
+    rows = []
+    for s in slskd_call("GET", "/searches") or []:
+        if not isinstance(s, dict) or not is_uuid(s.get("id")):
+            continue
+        rows.append({"id": text(s.get("id")), "q": text(s.get("searchText")), "state": text(s.get("state")),
+                     "done": bool(s.get("isComplete")), "people": int(s.get("responseCount") or 0),
+                     "files": int(s.get("fileCount") or 0), "locked": int(s.get("lockedFileCount") or 0),
+                     "started": slskd_time(s.get("startedAt")), "ended": slskd_time(s.get("endedAt"))})
+    rows.sort(key=lambda r: (r["done"], -r["started"]))
+    return {"ok": True, "running": sum(1 for r in rows if not r["done"]), "total": len(rows), "searches": rows[:SLSKD_LIST]}
 
 
 def slskd_search(sid):
@@ -3545,6 +3985,126 @@ def slskd_queue(user, files, sid=None):
     return len(files) - len(failed)
 
 
+def slskd_retry(method, path, body=None, tries=3):
+    """One call that slskd may refuse as busy with another (SLSKD_BUSY): asked again a moment later."""
+    for n in range(tries):
+        try:
+            return slskd_call(method, path, body)
+        except SlskdError as e:
+            if not SLSKD_BUSY.search(str(e)) or n == tries - 1:
+                raise
+            time.sleep(0.4 * (n + 1))
+
+
+def slskd_clear_searches(only=None):
+    """Stop and forget slskd's searches (Joey, Dec 19: "give an option to clear all searches", slskmerge1), or the
+    one search `only`. A search is only slskd's record of who answered; no file is touched."""
+    rows = [s for s in slskd_call("GET", "/searches") or [] if isinstance(s, dict) and is_uuid(s.get("id"))]
+    if only:
+        rows = [s for s in rows if s["id"] == only]
+        if not rows:
+            raise SlskdError("That search isn't there any more.", 404)
+    gone = 0
+    for s in rows:
+        sid = urllib.parse.quote(text(s["id"]), safe="")
+        try:
+            if not s.get("isComplete"):
+                slskd_retry("PUT", "/searches/" + sid)
+            slskd_retry("DELETE", "/searches/" + sid)
+            gone += 1
+        except SlskdError as e:
+            if e.code != 404:
+                log("slskd: couldn't clear a search -", e)
+    if only:
+        return {"ok": True, "cleared": gone, "msg": "Cleared that search."}
+    return {"ok": True, "cleared": gone, "msg": ("Cleared %d search%s." % (gone, "" if gone == 1 else "es")) if gone
+            else "No searches to clear."}
+
+
+def slskd_browse_files(user, dirname):
+    """Everything in one folder of someone's share, asked from them now (slskd's "Search for Additional Files in This
+    Directory"): a search only shows the files whose names matched, a folder holds the whole album."""
+    res = slskd_call("POST", "/users/%s/directory" % urllib.parse.quote(user, safe=""), {"directory": dirname}, timeout=40)
+    d = (res or [None])[0] if isinstance(res, list) else res
+    if not isinstance(d, dict):
+        raise SlskdError("%s didn't send the folder." % user, 404)
+    out = []
+    for f in d.get("files") or []:
+        name = slsk_base(f.get("filename"))
+        if name:
+            out.append(dict(f, filename=dirname + "\\" + name))
+    return out
+
+
+def slskd_browse(user, dirname):
+    """POST api/slskd {"action": "browse"}: the folder's files as the page lists them, songs first."""
+    files = slskd_browse_files(user, dirname)
+    songs, other = [], []
+    for f in files:
+        name = slsk_base(f.get("filename"))
+        ext = (text(f.get("extension")) or os.path.splitext(name)[1]).lower().lstrip(".")
+        row = {"name": name, "size": int(f.get("size") or 0), "length": int(f.get("length") or 0)}
+        (songs if "." + ext in DL_AUDIO else other).append(row)
+    songs.sort(key=lambda x: x["name"].lower())
+    other.sort(key=lambda x: x["name"].lower())
+    return {"ok": True, "user": user, "dir": dirname, "songs": len(songs), "files": len(files),
+            "size": sum(x["size"] for x in songs + other), "list": songs[:200], "other": other[:60]}
+
+
+SLSKD_RANGES = {"24h": (86400, 24), "7d": (7 * 86400, 28), "30d": (30 * 86400, 30), "90d": (90 * 86400, 45),
+                "180d": (180 * 86400, 60), "1y": (365 * 86400, 52), "all": (None, 60)}
+
+
+def slskd_iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))
+
+
+def slskd_stats(rng="30d", now=None):
+    """GET api/slskd/stats?range=: slskd's own transfer history (its History page: what came down, what went up, the
+    share ratio, how many people, and a chart), plus whether it's signed in and what it shares (slskmerge1)."""
+    rng = rng if rng in SLSKD_RANGES else "30d"
+    now = int(now or time.time())
+    span, buckets = SLSKD_RANGES[rng]
+    start = now - span if span else None
+    if not span:            # all of it: from the first day slskd kept, found on a coarse pass
+        rough = slskd_call("GET", "/telemetry/reports/transfers/histogram?start=%s&end=%s&buckets=120" % (
+            slskd_iso(now - 10 * 365 * 86400), slskd_iso(now))) or {}
+        used = [slskd_time(k) for k, v in rough.items() if v]
+        start = min(used) if used else now - 30 * 86400
+    q = "start=%s&end=%s" % (slskd_iso(start), slskd_iso(now))
+    summ = slskd_call("GET", "/telemetry/reports/transfers/summary?" + q) or {}
+    hist = slskd_call("GET", "/telemetry/reports/transfers/histogram?%s&buckets=%d" % (q, buckets)) or {}
+    # slskd's History adds up every transfer, whatever became of it (finished, refused, cancelled, failed), and so
+    # does Atlas, so the numbers match slskd's page; "ok" is the part that finished
+    ok = lambda d, way: ((d or {}).get(way) or {}).get("Succeeded") or {}
+    def every(d, way, k):
+        return sum(int((x or {}).get(k) or 0) for x in (((d or {}).get(way) or {}).values()))
+    down, up = ok(summ, "Download"), ok(summ, "Upload")
+    rows = []
+    for k in sorted(hist, key=slskd_time):
+        h = hist[k]
+        rows.append({"t": slskd_time(k), "down": every(h, "Download", "totalBytes"), "up": every(h, "Upload", "totalBytes"),
+                     "downN": every(h, "Download", "count"), "upN": every(h, "Upload", "count")})
+    a = slskd_call("GET", "/application") or {}
+    srv, sh = a.get("server") or {}, a.get("shares") or {}
+    upn = Counter(slskd_state(f.get("state")) for u in slskd_call("GET", "/transfers/uploads") or []
+                  for d in u.get("directories") or [] for f in d.get("files") or [])
+    db_, ub = every(summ, "Download", "totalBytes"), every(summ, "Upload", "totalBytes")
+    side = lambda way, s: {"bytes": every(summ, way, "totalBytes"), "files": every(summ, way, "count"),
+                           "okBytes": int(s.get("totalBytes") or 0), "okFiles": int(s.get("count") or 0)}
+    return {"ok": True, "range": rng, "start": start, "end": now, "every": (now - start) // max(1, len(rows) or buckets),
+            "down": side("Download", down), "up": side("Upload", up),
+            "ratio": round(ub / db_, 2) if db_ else None,
+            # slskd's own count: the people you uploaded to plus the people you downloaded from
+            "peers": int(up.get("distinctUsers") or 0) + int(down.get("distinctUsers") or 0),
+            "buckets": rows,
+            "status": {"connected": bool(srv.get("isConnected")), "loggedIn": bool(srv.get("isLoggedIn")),
+                       "state": text(srv.get("state")), "version": text((a.get("version") or {}).get("current")),
+                       "files": int(sh.get("files") or 0), "folders": int(sh.get("directories") or 0),
+                       "scanning": bool(sh.get("scanning"))},
+            "uploads": {"active": upn["active"], "queued": upn["queued"]}}
+
+
 def slskd_action(body):
     """POST api/slskd: search, get (a whole folder from a search), cancel, retry, forget (one folder off the list)
     and clear (every finished download off the list). Nothing here deletes a file."""
@@ -3552,26 +4112,46 @@ def slskd_action(body):
     user, dirname = text(body.get("user")), text(body.get("dir"))
     if action == "search":
         return slskd_search_start(body.get("q"))
+    if action == "clear-searches":
+        return slskd_clear_searches()
+    if action == "forget-search":
+        if not is_uuid(body.get("id")):
+            raise SlskdError("There's no search with that name.", 404)
+        return slskd_clear_searches(text(body.get("id")))
     if action == "clear":
         slskd_call("DELETE", "/transfers/downloads/all/completed")
         return {"ok": True, "msg": "Cleared the finished downloads from the list. Their files stay where they are."}
-    if action not in ("get", "cancel", "retry", "forget"):
-        raise SlskdError("action must be search, get, cancel, retry, forget or clear", 400)
+    if action not in ("get", "browse", "cancel", "retry", "forget"):
+        raise SlskdError("action must be search, get, browse, cancel, retry, forget, clear, clear-searches or forget-search", 400)
     if not user or not dirname or len(user) > 200 or len(dirname) > 2000:
         raise SlskdError("Say whose folder.", 400)
     who, name = urllib.parse.quote(user, safe=""), slsk_base(dirname)
     one = lambda f, remove: slskd_call("DELETE", "/transfers/downloads/%s/%s?remove=%s" % (
         who, urllib.parse.quote(text(f.get("id")), safe=""), "true" if remove else "false"))
+    if action == "browse":
+        return slskd_browse(user, dirname)
     if action == "get":
         sid = text(body.get("search"))
         if not is_uuid(sid):
             raise SlskdError("That search isn't there any more. Search again.", 404)
         r = next((x for x in slskd_call("GET", "/searches/%s/responses" % sid) or [] if text(x.get("username")) == user), None)
         files = [f for f in (r or {}).get("files") or [] if slsk_dir(f.get("filename")) == dirname]
+        note = ""
+        if body.get("whole"):       # the rest of the album too: everything in the folder, asked from them now
+            try:
+                whole = slskd_browse_files(user, dirname)
+                extra = len(whole) - len(files)
+                if whole:
+                    files = whole
+                    note = " (%d more than the search showed)" % extra if extra > 0 else ""
+            except SlskdError as e:
+                if not files:
+                    raise
+                note = " (only what the search showed: %s)" % str(e).rstrip(".")
         if not files:
             raise SlskdError("That folder isn't in the search's results any more. Search again.", 404)
         n = slskd_queue(user, files, sid)
-        return {"ok": True, "queued": n, "msg": "Asked for %s: %d file%s." % (name, n, "" if n == 1 else "s")}
+        return {"ok": True, "queued": n, "msg": "Asked for %s: %d file%s%s." % (name, n, "" if n == 1 else "s", note)}
     files = slskd_folder_files(user, dirname)
     if not files:
         raise SlskdError("That folder isn't in slskd's downloads any more.", 404)
@@ -4303,6 +4883,14 @@ class Handler(BaseHTTPRequestHandler):
             app = APP6_DIR
             if path in ("/", "/index.html"):
                 return self.file(app, "index.html", "no-cache")
+            if path == "/add":     # the quick add page (quickadd1): its own address, not in the menu
+                return self.file(app, "add.html", "no-cache")
+            if path == "/add/":    # its links are relative to /atlas/
+                self.send_response(301)
+                self.send_header("Location", "/atlas/add" + ("?" + urllib.parse.urlsplit(self.path).query if urllib.parse.urlsplit(self.path).query else ""))
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if path in ("/api/lib", "/api/listens"):
                 code, body, extra = api_lib("gzip" in (self.headers.get("Accept-Encoding") or ""),
                                             "listens" if path == "/api/listens" else "lib", self.headers.get("If-None-Match"))
@@ -4358,18 +4946,20 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/mb/search":
                 code, body = api_mb_search(q)
                 return self.send(code, json.dumps(body, ensure_ascii=False), cache="private, max-age=300" if code == 200 else "no-cache")
-            if path == "/api/slskd" or path.startswith("/api/slskd/search/"):
-                return self.slskd_get(path)
+            if path in ("/api/slskd", "/api/slskd/searches", "/api/slskd/stats") or path.startswith("/api/slskd/search/"):
+                return self.slskd_get(path, q)
             if path.startswith("/api/caa/"):
                 return self.caa(path[9:].lower())
             return self.file(app, path, "no-cache")
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-    def slskd_get(self, path):
-        """The Soulseek page's reads: slskd's state and downloads, or how one search is going."""
+    def slskd_get(self, path, q=None):
+        """The Soulseek pages' reads: slskd's state and downloads, its searches, how one search is going, its stats."""
         try:
-            body = slskd_view() if path == "/api/slskd" else slskd_search(path[len("/api/slskd/search/"):])
+            body = slskd_view() if path == "/api/slskd" else slskd_searches() if path == "/api/slskd/searches" \
+                else slskd_stats(text(((q or {}).get("range") or ["30d"])[0])) if path == "/api/slskd/stats" \
+                else slskd_search(path[len("/api/slskd/search/"):])
             return self.send(200, json.dumps(body, ensure_ascii=False))
         except SlskdError as e:
             return self.send(e.code, json.dumps({"ok": False, "error": str(e), "nokey": e.nokey}, ensure_ascii=False))
@@ -4426,7 +5016,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/slskd":
             return self.slskd_post()
         if path == "/api/releases":
-            # {"action": "check"}: look again now (the Check now button); the daily pass does the same
+            # {"action": "check"}: look again now (the Check now button); the daily pass does the same.
+            # {"action": "ignore"|"unignore", ...}: Ignore on the home page (releases_ignore)
+            try:
+                n = min(int(self.headers.get("Content-Length") or 0), 8192)
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except (ValueError, OSError):
+                body = None
+            if not isinstance(body, dict):
+                return self.send(400, '{"error":"bad request"}')
+            if text(body.get("action")) in ("ignore", "unignore"):
+                code, res = releases_ignore(body)
+                return self.send(code, json.dumps(res, ensure_ascii=False))
             if _rel["running"]:
                 return self.send(409, '{"error":"Atlas is checking already."}')
             threading.Thread(target=releases_run, args=("asked",), daemon=True).start()
@@ -4479,8 +5080,16 @@ class Handler(BaseHTTPRequestHandler):
                 item.pop("dc", None)
                 return self.send(200, json.dumps({"ok": True, "item": item}, ensure_ascii=False))
             if action == "deepcrate":
-                wants_deepcrate(body)
+                try:
+                    wants_deepcrate(body)
+                except SettingsUnreadable as e:
+                    return self.send(503, json.dumps({"error": str(e)}))
                 return self.send(200, json.dumps({"ok": True, "paused": dc_paused()}))
+            if action in ("match", "unmatch", "nomatch"):
+                res = wants_match(body, action)
+                if res.get("item"):
+                    res["item"] = {k: v for k, v in res["item"].items() if k != "dc"}
+                return self.send(200, json.dumps(dict(res, ok=True), ensure_ascii=False))
         except urllib.error.HTTPError as e:
             return self.send(502, json.dumps({"error": "deepcrate answered %d" % e.code}))
         except (urllib.error.URLError, TimeoutError):
@@ -4490,7 +5099,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as e:
             log("wants: couldn't save", e)
             return self.send(500, json.dumps({"error": "Couldn't save the wishlist file."}))
-        return self.send(400, '{"error":"action must be add, remove or retry"}')
+        return self.send(400, '{"error":"action must be add, remove, retry, hold, deepcrate, match, unmatch or nomatch"}')
 
     def playlist_action(self):
         """wish: a playlist's missing songs onto the wishlist. unwish: take those back off (the toast's Undo).
@@ -4558,11 +5167,14 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(n) or b"{}")
         except (ValueError, OSError):
             return self.send(400, '{"error":"bad request"}')
+        if not isinstance(body, dict):
+            return self.send(400, '{"error":"bad request"}')
         user = text(body.get("listenbrainz")).strip()
-        s = settings()
         if not user:
-            s["listenbrainz"] = ""
-            save_settings(s)
+            try:
+                change_settings(lambda s: s.__setitem__("listenbrainz", ""))
+            except SettingsUnreadable as e:
+                return self.send(503, json.dumps({"error": str(e)}))
             return self.send(200, '{"ok":true}')
         if len(user) > 64 or re.search(r"[/?#\\\x00-\x1f]", user):
             return self.send(400, json.dumps({"error": "That doesn't look like a ListenBrainz username."}))
@@ -4573,8 +5185,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404 if e.code == 404 else 502, json.dumps({"error": msg}))
         except Exception:
             return self.send(502, json.dumps({"error": "Couldn't reach ListenBrainz. Try again in a minute."}))
-        s["listenbrainz"] = user
-        save_settings(s)
+        try:
+            change_settings(lambda s: s.__setitem__("listenbrainz", user))
+        except SettingsUnreadable as e:
+            return self.send(503, json.dumps({"error": str(e)}))
         STATUS["listens"] = {"state": "syncing", "user": user}
         threading.Thread(target=refresh_listens, daemon=True).start()
         return self.send(200, json.dumps({"ok": True, "count": count}))
@@ -4621,6 +5235,7 @@ def rebuild_watcher():
 
 def serve():
     os.makedirs(HOME, exist_ok=True)
+    settings_heal()
     refresh_ua()
     prev = load_json(STATUS_FILE, {})
     for k in ("started", "finished"):
@@ -4634,6 +5249,7 @@ def serve():
     threading.Thread(target=dc_loop, daemon=True).start()
     threading.Thread(target=make_live_small, daemon=True).start()
     threading.Thread(target=releases_loop, daemon=True).start()
+    threading.Thread(target=typed_loop, daemon=True).start()
     httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     httpd.daemon_threads = True
     log("Atlas %s listening on 127.0.0.1:%d, nightly build at %s UTC · User-Agent %s" % (VERSION, PORT, BUILD_AT_UTC, UA))

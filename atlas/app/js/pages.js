@@ -109,14 +109,20 @@
   const SORTS = [['added', 'Recently added'], ['artist', 'Artist'], ['title', 'Title'], ['year', 'Newest first'], ['plays', 'Most played']];
   const acard = (a, sub) => `<a class="acard" href="#album-${a.key}"><div class="acard__art">${A.art(a, 'cov')}${A.doc.issuesFor(a.key).length ? '<span class="pill pill--bad acard__flag">Needs a fix</span>' : ''}</div><b>${esc(a.title)}</b><span>${sub ?? `${esc(a.artist)}${A.yr(a.year)}`}</span></a>`;
   A.acard = acard;
+  /* Library's tabs (slskmerge1; Joey, Dec 19: "'Library' and 'Playlists' can be merged under just Library"): every
+     album, and the playlists brought over from Apple Music and Spotify (playlists.js), opening on the ones not imported. */
+  A.libTabs = (cur) => `<nav class="dtabs" aria-label="Library pages"><a class="dtab" href="#library" ${cur ? '' : 'aria-current="page"'}>Albums <b>${A.fmtN(db.totals().albums)}</b></a>`
+    + `<a class="dtab" href="#library-playlists" ${cur === 'playlists' ? 'aria-current="page"' : ''}>Playlists <b data-pltodo>${S.plTodo ? A.fmtN(S.plTodo) : ''}</b></a></nav>`;
   A.pages.library = {
-    theme: 'paper', title: 'Library',
-    render(main) {
+    theme: 'paper', title: (r) => (r.params[0] === 'playlists' ? 'Playlists · Library' : 'Library'),
+    render(main, r) {
+      if (r && r.params[0] === 'playlists') return A.playlistsTab(main, A.libTabs('playlists'));
       const t = db.totals();
       const fams = db.families.map(([n, c], i) => [i, n, c, db.albums.filter((a) => a.fam === i).length]).filter((f) => f[3]);
       main.innerHTML = `<div class="page wrap">
         <header class="phead"><div><h1>Library</h1><p class="phead__sub">${t.albums} albums, ${A.fmtN(t.songs)} songs, about ${A.fmtN(Math.round(t.hours))} hours of music.</p></div>
           <div class="row"><a class="btn btn--soft" href="#wishlist">Wishlist</a><button class="btn btn--ghost" type="button" data-report>${SVG.flag} Report a problem</button></div></header>
+        ${A.libTabs('')}
         <div class="bar"><div class="field">${SVG.search}<input id="libQ" type="search" autocomplete="off" placeholder="Find an album or artist" aria-label="Find an album or artist" value="${esc(lib.q)}"></div>
           <label class="selwrap"><span class="sr-only">Sort albums</span><select id="libSort">${SORTS.map(([k, l]) => `<option value="${k}" ${lib.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${SVG.chev}</label>
           <div class="chips" role="group" aria-label="Genre"><button class="chip" type="button" data-fam="-1" aria-pressed="${lib.fam < 0}">All <b>${t.albums}</b></button>${fams.map(([i, n, c, k]) => `<button class="chip" type="button" data-fam="${i}" aria-pressed="${lib.fam === i}"><i style="--c:${c}"></i>${esc(n)} <b>${k}</b></button>`).join('')}</div></div>
@@ -493,6 +499,18 @@
         return (go ? `<a class="btn btn--sm" href="${go[0]}">${go[1]}</a>` : '') +
           (w.dl.retry && !paused() && !w.hold ? `<button class="btn btn--soft btn--sm" type="button" data-w="retry">${esc(w.dl.retry)}</button>` : '');
       };
+      // Added as typed (no MusicBrainz ID): Atlas's suggestions for it, one press to use one (quickadd1).
+      const sugLine = (w) => {
+        if (w.status === 'got' || !A.want.typed(w)) return '';
+        const m = w.match || {};
+        if (m.options?.length) return `<div class="wsug" role="group" aria-label="MusicBrainz matches for ${esc(w.title)}"><span class="wsug__q">Did you mean</span>
+          ${m.options.map((o) => `<button class="wsug__opt" type="button" data-w="match" data-mbid="${esc(o.mbid)}"><span class="wsug__t"><b>${esc(o.title)}</b><span>${esc(o.artist)}${o.album && o.album !== o.title ? ' · ' + esc(o.album) : ''}${o.year ? ' · ' + esc(o.year) : ''}${o.known ? ' · in your library' : ''}</span></span><span class="wsug__use">Use this</span></button>`).join('')}
+          <button class="btn btn--ghost btn--sm wsug__no" type="button" data-w="nomatch">None of these</button></div>`;
+        if (m.no) return '';
+        const say = m.none ? 'Nothing on MusicBrainz fits yet. Atlas looks again in a week.' : m.error ? 'MusicBrainz was busy. Atlas asks again in a few minutes.' : '<span class="mb__spin"></span>Looking for it on MusicBrainz…';
+        return `<div class="wsug wsug--quiet">${say}</div>`;
+      };
+      const heard = (w) => (w.link ? `<a class="ulink" href="${esc(w.link)}" target="_blank" rel="noopener">${/tiktok\.com/i.test(w.link) ? 'TikTok' : 'Where you heard it'} ↗</a>` : '');
       const sw = (id, label, on) => `<button class="swt" type="button" role="switch" aria-checked="${on}" data-sw="${id}"><i aria-hidden="true"></i>${label} <b>${on ? 'On' : 'Off'}</b></button>`;
       const head = () => {
         const sub = main.querySelector('#wlSub'), note = main.querySelector('#wlDc');
@@ -508,10 +526,10 @@
       };
       // With deepcrate set up, a wanted item is either deepcrate's to find or yours (hold): two lists, and a row can be dragged from one to the other.
       const row = (w) => `<article class="wrow ${w.status === 'got' ? 'got' : ''}" data-id="${w.id}"${dcOn() && w.status !== 'got' ? ' draggable="true"' : ''}><img class="cov" alt="" src="${A.wantCover(w)}" draggable="false">
-        <div style="min-width:0"><b>${esc(w.title)}</b><span class="muted">${esc(w.artist)}${w.year ? ' · ' + esc(w.year) : ''}${w.kind === 'song' ? ' · song' : ''}</span>
-          <div class="wrow__meta"><span class="pill ${w.why === 'replace' ? 'pill--warn' : ''}">${esc(A.wantLabel(w))}</span><span>Added ${A.when(Date.parse(w.added) / 1000)}</span>${w.note ? `<span>${esc(w.note)}</span>` : ''}</div>
+        <div style="min-width:0">${A.want.typed(w) ? `<b>${esc(w.artist === 'Unknown artist' ? w.title : w.artist + ' - ' + w.title)}</b><span class="muted">${w.kind === 'song' ? 'A song' : 'An album'}, as you typed it</span>` : `<b>${esc(w.title)}</b><span class="muted">${esc(w.artist)}${w.year ? ' · ' + esc(w.year) : ''}${w.kind === 'song' ? ' · song' : ''}</span>`}
+          <div class="wrow__meta"><span class="pill ${w.why === 'replace' ? 'pill--warn' : ''}">${esc(A.wantLabel(w))}</span><span>Added ${A.when(Date.parse(w.added) / 1000)}</span>${w.note && !A.want.typed(w) ? `<span>${esc(w.note)}</span>` : ''}${heard(w)}</div>
           ${dlLine(w) ? `<div class="wrow__meta wrow__dl">${dlLine(w)}</div>` : ''}</div>
-        <div class="wrow__acts">${w.status === 'got' ? `<button class="btn btn--ghost btn--sm" type="button" data-w="undo-got">Still need it</button>` : `${dlActs(w)}${dcOn() ? `<button class="btn btn--soft btn--sm" type="button" data-w="hold">${w.hold ? 'Send to deepcrate' : 'I’ll find it'}</button>` : ''}${dcOn() && !w.hold ? '' : `<button class="btn btn--soft btn--sm" type="button" data-w="find">${SVG.search} Find on Soulseek</button><button class="btn btn--soft btn--sm" type="button" data-w="copy">${SVG.copy} Copy</button>`}<button class="btn btn--soft btn--sm" type="button" data-w="got">${SVG.check} Got it</button><button class="btn btn--ghost btn--sm" type="button" data-w="remove">Remove</button>`}</div></article>`;
+        <div class="wrow__acts">${w.status === 'got' ? `<button class="btn btn--ghost btn--sm" type="button" data-w="undo-got">Still need it</button>` : `${dlActs(w)}${dcOn() ? `<button class="btn btn--soft btn--sm" type="button" data-w="hold">${w.hold ? 'Send to deepcrate' : 'I’ll find it'}</button>` : ''}${dcOn() && !w.hold ? '' : `<button class="btn btn--soft btn--sm" type="button" data-w="find">${SVG.search} Find on Soulseek</button><button class="btn btn--soft btn--sm" type="button" data-w="copy">${SVG.copy} Copy</button>`}<button class="btn btn--soft btn--sm" type="button" data-w="got">${SVG.check} Got it</button><button class="btn btn--ghost btn--sm" type="button" data-w="remove">Remove</button>`}</div>${sugLine(w)}</article>`;
       const zone = (id, title, items) => `<div class="wl__zone" data-zone="${id}"><h3 class="label">${title} <span>${items.length}</span></h3>
         <div class="wl">${items.map(row).join('') || '<p class="wl__drop">Nothing here. Drag one in.</p>'}</div></div>`;
       const incRow = ({ album: k, x }) => {
@@ -565,6 +583,14 @@
         if (b.dataset.w === 'undo-got') A.want.got(id, false);
         if (b.dataset.w === 'retry') { b.disabled = true; A.want.retry(id).catch((err) => { b.disabled = false; A.fail(err, 'deepcrate didn’t take it'); }); }
         if (b.dataset.w === 'remove') { const undo = A.want.remove(id); A.toast(`Removed ${w.title}`, { label: 'Undo', run: undo }); }
+        if (b.dataset.w === 'match') {
+          b.disabled = true;
+          A.want.match(id, b.dataset.mbid).then((r) => {
+            if (r?.merged) A.toast(`${w.title} was on the wishlist already: kept that one`);
+            else A.toast(`Matched ${(r?.item || w).title} on MusicBrainz`, { label: 'Undo', run: () => A.want.unmatch(id) });
+          }, () => { b.disabled = false; });
+        }
+        if (b.dataset.w === 'nomatch') A.want.nomatch(id);
       });
       /* Dragging: a wishlist row between the two lists, or an incomplete album onto either. The buttons do the same. */
       const overOff = () => main.querySelectorAll('.is-over').forEach((x) => x.classList.remove('is-over'));

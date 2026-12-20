@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en" data-time="void">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0A0A0A">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex, nofollow">
+<title>Quick add · Atlas</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%2307090D'/%3E%3Ccircle cx='16' cy='16' r='8.5' fill='%23D6E5F5'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/atlas.css">
+</head>
+<!-- The quick add page (quickadd1, Joey Dec 18): its own address, /atlas/add, for an iOS Shortcut in the share sheet.
+     Not in the tile menu. ?q= fills the search (a link in it is kept with what gets added); ?link= is a link alone. -->
+<body class="qa">
+<main class="qa__main" id="main">
+  <header class="qa__top"><a class="qa__home" href="./">Atlas</a><span class="label">Quick add</span></header>
+  <h1 class="qa__h">Add a song</h1>
+  <p class="qa__from" id="qaFrom" hidden></p>
+  <div class="qa__box">
+    <div class="qa__mode"><div class="seg" role="group" aria-label="Look for">
+      <button type="button" data-mode="song" aria-pressed="true">Songs</button><button type="button" data-mode="album" aria-pressed="false">Albums</button></div></div>
+    <div class="field field--xl"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input id="qaQ" type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"
+        placeholder="Song, or Artist - Song" aria-label="Song to find on MusicBrainz" aria-controls="qaRes" aria-expanded="false"></div>
+    <p class="qa__hint" id="qaHint">Type the song and the artist from the video, either way round. Pick it from MusicBrainz, or add it as is and Atlas finds the match.</p>
+    <div class="qa__res" id="qaRes" aria-live="polite"></div>
+  </div>
+  <section class="qa__recent" id="qaRecent" hidden>
+    <h2 class="label">Added here</h2>
+    <div class="qa__list" id="qaList"></div>
+    <a class="ulink qa__all" href="./#wishlist">The whole wishlist</a>
+  </section>
+</main>
+<div class="toast" id="qaToast" role="status" aria-live="polite"></div>
+<script src="js/add.js"></script>
+</body>
+</html>

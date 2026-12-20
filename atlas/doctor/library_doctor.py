@@ -467,7 +467,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.20.0"
+DOCTOR_VERSION = "2.21.0"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -2280,7 +2280,7 @@ API_REFUSED = ("Error", "Unknown action", "Refused", "That path isn't", "That al
                "That's not", "Navidrome login isn't", "Couldn't", "Can't find", "MusicBrainz lookup failed",
                "This album has no MusicBrainz ID", "Tick at least one problem", "A check is already running",
                "That folder isn't", "That trash batch isn't", "That import isn't", "Nothing to trash",
-               "Nothing was ready", "That doesn't look", "That folder is already")
+               "Nothing was ready", "That doesn't look", "That folder is already", "That file isn't")
 
 
 def same_site(headers):
@@ -3550,6 +3550,9 @@ class Handler(BaseHTTPRequestHandler):
                 elif op == "artist_english":
                     msg, after = artist_english(f.get("name"), f.get("mbid"), f.get("english"))
                     extra = {"artist": after} if after else {}
+                elif op == "inbox_trash_file":     # one file out of an Inbox folder; Undo restores its trash batch
+                    msg, bid = inbox.trash_file_action(f)
+                    undo = {"op": "bin_restore", "id": bid} if bid else None
                 else:
                     msg = do_action(f)
             if isinstance(msg, tuple):

@@ -1,18 +1,18 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "folders1",
-  "installed": "2026-12-16",
+  "release": "settings1",
+  "installed": "2026-12-20",
   "versions": {
-    "atlas_server": "0.6.30",
-    "atlas_app": "0.6.51",
-    "doctor": "2.20.0",
-    "inbox": "2.11.0",
+    "atlas_server": "0.6.37",
+    "atlas_app": "0.6.62",
+    "doctor": "2.21.0",
+    "inbox": "2.13.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "985a317330c9c8fa86698d9c37f0772a9120d220267d0707cb86cb96f4640859",
-    "scripts/library_doctor.py": "66c76f00f211052bfdd74a418b252df9bad170cbd957eb40b536f05e32d61e07",
-    "scripts/doctor_inbox.py": "20a49c13891f72fb2af07f00e7b8facaec94769b1d4139405c7a8b8b816220bf",
+    "scripts/atlas.py": "10d0e7e5666ebe357060d98d42c44319bc9d13964919c146654c02126dc3fad7",
+    "scripts/library_doctor.py": "cf7ae739f287a84dcebb26e9b883a7b892b00b820d48ff2a512bfcdb9a2378c1",
+    "scripts/doctor_inbox.py": "2868e29793b940fc47fc9d2b8b2cb936e79a9816ab60f8c6f1753489e6749709",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "e1fb483869cb3226ccbde0e981c3864017a2475898f8d3fe432aa45561b6934b",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
@@ -23,7 +23,7 @@
     "scripts/fixcover.py": "6a204c5c07c65b6c9261cf205467a75849d2198243a19bda05732e825b2c29f4",
     "scripts/doctor_playlists.py": "4201aa5ecba9170618e9dcaa5e55a72644ff7754db415413bce4226b9aafbcb2"
   },
-  "app": "6c7cf40c3c2f03810fe27a07b4748c780327b5da3f31ca733c25525d2ebfd9d8",
+  "app": "1522798536b954dd18fddf6e60e0393e179f1b56d98d7fa6b911a8b371d0451d",
   "history": [
     {
       "release": "doctor-2.0",
@@ -582,6 +582,102 @@
       "commit": "4126ed29283a1c62208e9e8259f5dfd08af57af6",
       "sha256": "a3edadc59f6321525f51602ba85505c3e7b55ededbc5a4ca6839d0c155c118e3",
       "note": "Atlas 0.6.30: keeps the folders of playlists for the desktop app"
+    },
+    {
+      "release": "quickadd1",
+      "action": "installed",
+      "date": "2026-12-18",
+      "commit": "79e830826a8fff8e61fc98be324a402d18d20f44",
+      "sha256": "117303d522e8639a80cc599d4d43110b722eba0eab745583e49c832674897100",
+      "note": "Quick add page at /atlas/add for an iOS Shortcut, and MusicBrainz matches for what was added as is (Use this on the Wishlist page and /add). Atlas 0.6.31, app 0.6.53."
+    },
+    {
+      "release": "quickadd2",
+      "action": "installed",
+      "date": "2026-12-18",
+      "commit": "79e830826a8fff8e61fc98be324a402d18d20f44",
+      "sha256": "7c41d75a8dd2a25d6d5f5cc6ebc25ca767a84290aa5f32bfed8c97414525c13c",
+      "note": "Atlas 0.6.32: the search box reads Song - Artist both ways round (TikTok's order), as the quickadd1 matcher already did."
+    },
+    {
+      "release": "quickadd3",
+      "action": "installed",
+      "date": "2026-12-18",
+      "commit": "79e830826a8fff8e61fc98be324a402d18d20f44",
+      "sha256": "1bfb97278d4a8ae7518fdd3640ddaa6f98ed1def7004fa42506753899ce382c3",
+      "note": "Atlas app 0.6.54: the quick add page asks a busy MusicBrainz again by itself."
+    },
+    {
+      "release": "filetrash1",
+      "action": "installed",
+      "date": "2026-12-18",
+      "commit": "3a351a6d669b7827b9f586d9a8bb59d076cc11a9",
+      "sha256": "8022c3628a7a16d515ca6d9d3a62c03df79dea6cd0151f418aa831e80d2e0be5",
+      "note": "Doctor 2.21 / Inbox 2.12 / app 0.6.55: trash one file out of an Inbox folder (bin on each file row, Undo, restore puts it back in its folder; beets looks the folder up again)"
+    },
+    {
+      "release": "searches1",
+      "action": "installed",
+      "date": "2026-12-18",
+      "commit": "09afcb98b9e85e882a66f14da394ce6937c512ff",
+      "sha256": "e20557f1c45147129329efa27f4b80ce707a761731d5628144a639cef76152d1",
+      "note": "Atlas 0.6.33 / app 0.6.56: Soulseek page lists slskd's searches (running first), each opens its results; a search slskd started while answering busy is followed, else asked again"
+    },
+    {
+      "release": "wrongtrack1",
+      "action": "installed",
+      "date": "2026-12-19",
+      "commit": "4641b6acabbf8f97ea99b70ed34196ad9d5584b4",
+      "sha256": "2a5e0bc5c3144b7a5a127fb4f33cd92db4669556a8901a93563d82cbaccd5320",
+      "note": "Inbox 2.13 / app 0.6.57: a file beets put on a track whose title is another track's (a second copy on a missing track) is marked, and the folder needs a look instead of ready"
+    },
+    {
+      "release": "dupsearch1",
+      "action": "installed",
+      "date": "2026-12-19",
+      "commit": "3effaa4a2440e6b1788d870873299049edf806b6",
+      "sha256": "9861dd3cf98135374657648e1bf8544dcacfd72d0d6352f9eb6d25ae55971664",
+      "note": "One paste starts one Soulseek search: a page's listeners go when you leave it; the server follows a running search for the same words"
+    },
+    {
+      "release": "slskmerge1",
+      "action": "installed",
+      "date": "2026-12-19",
+      "commit": "9f0a0e97d1bedb2f7807abcee2d8077d18615458",
+      "sha256": "8a46c415b6bd049133f7fc98f3f2b3bdbb36e027ba989b9825b521d54165b101",
+      "note": "Soulseek in the Inbox (stats, compact downloads, live searches, sort, look in a folder, clear all); Ignore on new releases; pages in the search; Playlists as a Library tab"
+    },
+    {
+      "release": "slskmerge2",
+      "action": "installed",
+      "date": "2026-12-19",
+      "commit": "9f0a0e97d1bedb2f7807abcee2d8077d18615458",
+      "sha256": "a79996b3accc0518917a70dc8cf05927b91a24fa7239b7ff0fb1e87a17875441",
+      "note": "Soulseek stats add up transfers like slskd's History page (every state), with the finished count beside"
+    },
+    {
+      "release": "slskmerge3",
+      "action": "installed",
+      "date": "2026-12-19",
+      "commit": "5c60e71874286bf302805159f952788d8565ae47",
+      "sha256": "061d5b0b356170db9bab283648fc9ffeb8ed517366d940cbe512f31f17520aec",
+      "note": "Soulseek stats: day labels on the 30-day and longer charts"
+    },
+    {
+      "release": "slskmerge4",
+      "action": "installed",
+      "date": "2026-12-19",
+      "commit": "57256607f50a0cd524bf94617d188a0a2c2e289e",
+      "sha256": "e02b4d5f21cddb12a66de5758e01fa531e4d97cfeb472ba3590f58e994c683cc",
+      "note": "Soulseek stats: the chart's pointer line stays hidden until you point"
+    },
+    {
+      "release": "settings1",
+      "action": "installed",
+      "date": "2026-12-20",
+      "commit": "2c7b4de008a1080328e316d39238401dfb1a0929",
+      "sha256": "68f794c400ed55afae4f2c51f3f10987ba002712c80d71d18c0b564cbb24136d",
+      "note": "settings.json is never saved over by a failed read; a lost ListenBrainz username comes back from listens.json"
     }
   ]
 }

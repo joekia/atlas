@@ -1,8 +1,12 @@
 'use strict';
 /* The Inbox (/music/review), handled in Atlas instead of beets-flask. Library Doctor does the work in its
    container with the same beets, config and library (atlas_beets.py): it looks every folder up in the background,
-   and imports, trashes, restores and undoes on request. Trash keeps everything 14 days.
-   Routes: #inbox, #inbox-<key> (one folder), #inbox-trash, #inbox-history.
+   and imports, trashes, restores and undoes on request. Single files can go to the trash too (a second copy of a song,
+   a stray track): the bin icon on a file's row, with an Undo. Trash keeps everything 14 days.
+   Soulseek lives here too (slskmerge1; Joey, Dec 19: "merge Soulseek and Inbox"): the Downloads and Search tabs and the
+   "Soulseek stats" panel under the tabs come from soulseek.js (A.slsk.mount, A.slsk.stats). Trash is the button next
+   to the filters.
+   Routes: #inbox, #inbox-<key> (one folder), #inbox-downloads, #inbox-search, #inbox-trash, #inbox-history.
    In the claude.ai prototype it runs on a made-up inbox built from the sample library and changes nothing real. */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc;
@@ -35,7 +39,7 @@
   const STATE = {
     ready: ['Ready', 'ok', 'A strong match with every track there'],
     dupe: ['Already in your library', 'warn', 'You have this album: choose to replace it, keep both, merge or skip'],
-    look: ['Needs a look', 'warn', 'The best match is unsure or tracks are missing'],
+    look: ['Needs a look', 'warn', 'The best match is unsure, tracks are missing or a file is on the wrong track'],
     nomatch: ['No match', 'bad', 'beets found nothing on MusicBrainz: search, paste a link or import as it is'],
     waiting: ['Looking it up', 'accent', 'beets is checking MusicBrainz'],
     error: ['Lookup failed', 'bad', ''],
@@ -65,8 +69,10 @@
   async function loadItem(key) { st.item[key] = await getJSON('/api/inbox/item/' + key); return st.item[key]; }
 
   /* ---------------------------------------------------------------- shared bits */
-  const tabs = (cur, c) => `<nav class="dtabs" aria-label="Inbox pages">${[['', 'Inbox', c?.all], ['trash', 'Trash', st.bin?.batches?.length], ['history', 'History', null]].map(([id, label, n]) =>
-    `<a class="dtab" href="#inbox${id ? '-' + id : ''}" ${cur === id ? 'aria-current="page"' : ''}>${label}${n ? ` <b>${n}</b>` : ''}</a>`).join('')}</nav>`;
+  const SLSK = ['downloads', 'search'], OWN = ['trash', 'history', ...SLSK];
+  const tabs = (cur, c) => `<nav class="dtabs" aria-label="Inbox pages">${[['', 'Inbox', c?.all], ['downloads', 'Downloads', A.slsk?.busy()], ['search', 'Search', null], ['history', 'History', null]].map(([id, label, n]) =>
+    `<a class="dtab" href="#inbox${id ? '-' + id : ''}" ${cur === id || (id === '' && cur === 'trash') ? 'aria-current="page"' : ''}>${label}${n ? ` <b>${n}</b>` : ''}</a>`).join('')}</nav>`;
+  const trashBtn = () => `<a class="btn btn--soft btn--sm ibx__trashbtn" href="#inbox-trash">${ICON.trash} Trash${st.bin?.batches?.length ? ` <b>${A.fmtN(st.bin.batches.length)}</b>` : ''}</a>`;
   const head = (sub) => `<header class="phead"><div><h1>Inbox</h1><p class="phead__sub">${sub}</p></div>
     ${A.live ? '<div class="row"><a class="btn btn--soft btn--sm" href="' + (location.protocol + '//' + location.hostname) + ':8443/" target="_blank" rel="noopener">beets-flask ↗</a></div>' : ''}</header>`;
   const coverOf = (b, name) => A.coverImg({ key: 'ibx:' + (b?.rg || name), mbid: b?.rg || '', fam: A.hash(name) % 8 }, 'ibx__cov');
@@ -85,7 +91,7 @@
     const b = (it.best || [])[0];
     const [label, tone] = STATE[it.state] || ['', ''];
     const title = b && !b.none ? `${esc(b.artist || '')} — ${esc(b.album || '')}` : esc(it.name);
-    const why = it.state === 'look' && b ? [b.pct < 90 ? `${b.pct}% match` : '', b.missing ? `${b.missing} track${b.missing > 1 ? 's' : ''} missing` : '', b.extra ? `${b.extra} extra file${b.extra > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')
+    const why = it.state === 'look' && b ? [b.pct < 90 ? `${b.pct}% match` : '', b.missing ? `${b.missing} track${b.missing > 1 ? 's' : ''} missing` : '', b.misplaced ? `${b.misplaced} file${b.misplaced > 1 ? 's' : ''} on the wrong track` : '', b.extra ? `${b.extra} extra file${b.extra > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')
       : it.state === 'error' ? esc(it.error || '') : '';
     const busy = it.job && (it.job.state === 'queued' || it.job.state === 'running');
     return `<article class="drow ibx__row" data-key="${it.key}">
@@ -114,7 +120,7 @@
       <div class="ibx__bar"><div class="seg" role="group" aria-label="Show">${FILTERS.map(([id, label]) => {
         const n = id ? (id === 'look' ? (c.look || 0) + (c.error || 0) : c[id] || 0) : c.all || 0;
         return `<button type="button" data-filter="${id}" aria-pressed="${st.filter === id}">${label} ${n}</button>`; }).join('')}</div>
-        ${ready && !st.sel.size ? `<button class="btn btn--sm" type="button" data-act="import-all-ready">${ICON.in} Import all ${ready} ready</button>` : ''}</div>
+        <div class="row">${ready && !st.sel.size ? `<button class="btn btn--sm" type="button" data-act="import-all-ready">${ICON.in} Import all ${ready} ready</button>` : ''}${trashBtn()}</div></div>
       ${items.length ? `<div class="dlist">${items.map(rowHTML).join('')}</div>` : `<div class="empty"><b>${L.items.length ? 'Nothing here' : 'The Inbox is empty'}</b><span>${L.items.length ? 'Try another filter.' : 'New downloads land here once Doctor has checked them.'}</span></div>`}
       ${st.sel.size ? `<div class="ibx__selbar" role="region" aria-label="Selected folders"><span><b>${st.sel.size}</b> selected</span>
         <button class="btn btn--sm" type="button" data-act="import-sel" ${selReady ? '' : 'disabled'}>${ICON.in} Import ${selReady} ready</button>
@@ -129,25 +135,44 @@
     const facts = [inf.year, inf.label, inf.country, inf.media, inf.albumdisambig].filter(Boolean).map(esc).join(' · ');
     return `<label class="ibx__cand" data-on="${on}"><input type="radio" name="cand${a.n}" value="${esc(inf.id)}" data-pick="${a.n}" ${on ? 'checked' : ''}>
       ${pctBadge(c.pct)}<span class="ibx__cand__t"><b>${esc(inf.artist || '')} — ${esc(inf.album || '')}</b><span>${facts || 'No release details'}</span>
-      <span class="ibx__cand__pills">${i === 0 ? '<span class="pill pill--accent">beets’ pick</span>' : ''}${fromSpotify(inf) ? '<span class="pill">Spotify</span>' : ''}<span class="pill">${inf.tracks} tracks / ${inf.files} files</span>${c.missing ? `<span class="pill pill--warn">${c.missing} missing</span>` : ''}${c.extra?.length ? `<span class="pill pill--warn">${c.extra.length} extra</span>` : ''}${c.dups?.length ? haveLink(c.dups[0]) : ''}${(c.penalties || []).filter((p) => !/tracks/.test(p)).slice(0, 3).map((p) => `<span class="pill">${esc(p)} differs</span>`).join('')}</span></span>
+      <span class="ibx__cand__pills">${i === 0 ? '<span class="pill pill--accent">beets’ pick</span>' : ''}${fromSpotify(inf) ? '<span class="pill">Spotify</span>' : ''}<span class="pill">${inf.tracks} tracks / ${inf.files} files</span>${c.missing ? `<span class="pill pill--warn">${c.missing} missing</span>` : ''}${c.misplaced ? `<span class="pill pill--warn">${c.misplaced} on the wrong track</span>` : ''}${c.extra?.length ? `<span class="pill pill--warn">${c.extra.length} extra</span>` : ''}${c.dups?.length ? haveLink(c.dups[0]) : ''}${(c.penalties || []).filter((p) => !/tracks/.test(p)).slice(0, 3).map((p) => `<span class="pill">${esc(p)} differs</span>`).join('')}</span></span>
       ${srcLink(inf)}</label>`;
+  }
+
+  // One file out of the folder (Dec 18: a second copy of a song in another format, a stray track). Doctor moves it to
+  // the trash and beets looks the folder up again; until then its row says so.
+  const fileName = (f) => (f.gone ? `<s class="muted">${esc(f.file)}</s> <span class="pill">In the trash</span>` : esc(f.file));
+  const fileBin = (f) => (f && f.rel && !f.gone
+    ? `<button class="btn btn--bad btn--sm ibx__fx" type="button" data-act="trash-file" data-rel="${esc(f.rel)}" aria-label="Trash ${esc(f.file)}" title="Trash this file">${ICON.trash}</button>` : '');
+  const binHead = '<th class="ibx__x"><span class="sr-only">Trash a file</span></th>';
+
+  // A file beets put on a track that isn't its own (Dec 18: a second copy of track 1 on the missing track 8). Doctor
+  // marks the row with the track the file's title names (looksLike), and the folder isn't counted as ready.
+  const trackNo = (t, c) => `${t.medium > 1 || c.info.mediums > 1 ? t.medium + '-' : ''}${t.medium_index || t.index || ''}`;
+  const looksLike = (L, c) => (L.copy ? `Second copy of track ${trackNo(L, c)}` : `Track ${trackNo(L, c)}’s title`);
+  function oddNote(c) {
+    const odd = (c.rows || []).filter((r) => r.looksLike);
+    if (!odd.length) return '';
+    if (odd.length > 1) return `<p class="ibx__odd">beets put ${odd.length} files on tracks that aren’t theirs; they’re marked below. Imported with this match, each would come in under the title of the track it’s on. Trash the ones you don’t want and beets looks the folder up again.</p>`;
+    const r = odd[0], L = r.looksLike, on = `track ${trackNo(r.track, c)} “${esc(r.track.title || '')}”`;
+    return `<p class="ibx__odd">beets put <b>${esc(r.file.file)}</b> on ${on}, but ${L.copy ? 'it’s a second copy of' : 'its title is'} track ${trackNo(L, c)} “${esc(L.title || '')}”. Imported with this match, it would come in as “${esc(r.track.title || '')}”. ${L.copy ? 'Trash it with its bin and beets looks the folder up again.' : 'If that’s the song you want there, import away; if not, trash it or pick another match.'}</p>`;
   }
 
   function trackTable(c) {
     const rows = c.rows.map((r) => {
       const f = r.file, t = r.track;
-      const diff = f ? Math.abs(r.lengthDiff || 0) : 0;
-      return `<tr ${!f ? 'data-miss' : ''}><td class="num">${t.medium > 1 || c.info.mediums > 1 ? t.medium + '-' : ''}${t.medium_index || t.index || ''}</td><td>${esc(t.title || '')}</td><td class="num">${A.dur(t.length)}</td>
-        <td>${f ? `${r.titleSame ? '' : '<span class="ibx__warn" title="The file’s title is different">≠</span> '}${esc(f.file)}` : '<span class="pill pill--warn">Missing</span>'}</td>
-        <td class="num">${f ? A.dur(f.length) : ''}${f && diff > 5 ? ` <span class="ibx__warn" title="Length differs by ${diff.toFixed(0)} s">±${diff.toFixed(0)}s</span>` : ''}</td></tr>`;
+      const diff = f && !f.gone ? Math.abs(r.lengthDiff || 0) : 0;
+      return `<tr ${!f ? 'data-miss' : f.gone ? 'data-gone' : r.looksLike ? 'data-odd' : ''}><td class="num">${trackNo(t, c)}</td><td>${esc(t.title || '')}</td><td class="num">${A.dur(t.length)}</td>
+        <td>${f ? `${r.titleSame || f.gone ? '' : '<span class="ibx__warn" title="The file’s title is different">≠</span> '}${fileName(f)}${r.looksLike ? ` <span class="pill pill--warn pill--wrap">${looksLike(r.looksLike, c)}</span>` : ''}` : '<span class="pill pill--warn">Missing</span>'}</td>
+        <td class="num">${f && !f.gone ? A.dur(f.length) : ''}${diff > 5 ? ` <span class="ibx__warn" title="Length differs by ${diff.toFixed(0)} s">±${diff.toFixed(0)}s</span>` : ''}</td><td class="ibx__x">${fileBin(f)}</td></tr>`;
     }).join('');
-    const extra = (c.extra || []).map((f) => `<tr data-extra><td class="num">·</td><td><span class="pill">Not on this release</span></td><td></td><td>${esc(f.file)}</td><td class="num">${A.dur(f.length)}</td></tr>`).join('');
-    return `<div class="ibx__tablewrap"><table class="ibx__table"><thead><tr><th class="num">#</th><th>MusicBrainz track</th><th class="num">Length</th><th>Your file</th><th class="num">Length</th></tr></thead><tbody>${rows}${extra}</tbody></table></div>`;
+    const extra = (c.extra || []).map((f) => `<tr data-extra ${f.gone ? 'data-gone' : ''}><td class="num">·</td><td><span class="pill">Not on this release</span></td><td></td><td>${fileName(f)}</td><td class="num">${f.gone ? '' : A.dur(f.length)}</td><td class="ibx__x">${fileBin(f)}</td></tr>`).join('');
+    return `<div class="ibx__tablewrap"><table class="ibx__table"><thead><tr><th class="num">#</th><th>MusicBrainz track</th><th class="num">Length</th><th>Your file</th><th class="num">Length</th>${binHead}</tr></thead><tbody>${rows}${extra}</tbody></table></div>`;
   }
 
   function asisTable(a) {
-    return `<div class="ibx__tablewrap"><table class="ibx__table"><thead><tr><th class="num">#</th><th>Title (from the file)</th><th>Artist</th><th>File</th><th class="num">Length</th></tr></thead><tbody>${
-      a.files.map((f) => `<tr><td class="num">${f.track || ''}</td><td>${esc(f.title || '')}</td><td>${esc(f.artist || '')}</td><td>${esc(f.file)}</td><td class="num">${A.dur(f.length)}</td></tr>`).join('')}</tbody></table></div>`;
+    return `<div class="ibx__tablewrap"><table class="ibx__table"><thead><tr><th class="num">#</th><th>Title (from the file)</th><th>Artist</th><th>File</th><th class="num">Length</th>${binHead}</tr></thead><tbody>${
+      a.files.map((f) => `<tr ${f.gone ? 'data-gone' : ''}><td class="num">${f.track || ''}</td><td>${esc(f.title || '')}</td><td>${esc(f.artist || '')}</td><td>${fileName(f)}</td><td class="num">${f.gone ? '' : A.dur(f.length)}</td><td class="ibx__x">${fileBin(f)}</td></tr>`).join('')}</tbody></table></div>`;
   }
 
   // A folder with fewer songs than the copy you have is a part of that album: merge it by default, don't replace.
@@ -194,6 +219,7 @@
       <div class="ibx__hero">${coverOf({ rg: inf?.releasegroup_id }, I.name)}
         <div><p class="ibx__folder">Folder: ${esc(I.name)}${I.searched?.id || I.searched?.artist ? ' · searched by hand' : ''}</p><h2 class="ibx__h">${heroTitle}</h2>
           <div class="meta">${inf?.year ? `<span>${inf.year}</span>` : ''}<span>${a.files.length} files</span><span>${human(I.size)}</span>${q ? `<span>${esc(qual(q))}</span>` : ''}${I.lookedUp ? `<span>looked up ${ago(I.lookedUp)}</span>` : ''}</div>
+          ${I.stale && !(I.job && I.job.state !== 'done' && I.job.state !== 'failed') ? '<p class="ibx__job"><span class="pill pill--accent"><span class="ibx__spin" aria-hidden="true"></span>The folder changed: beets is looking it up again</span></p>' : ''}
           ${jobLine(I.job)}</div></div>
       ${albums.length > 1 ? `<div class="seg" role="group" aria-label="Albums in this folder" style="margin-top:24px">${albums.map((x, i) => `<button type="button" data-album-n="${i}" aria-pressed="${i === n}">${esc(x.tags?.album || 'Album ' + (i + 1))}${x.dir && x.dir !== '.' ? ' · ' + esc(x.dir) : ''}</button>`).join('')}</div>` : ''}
       <section class="ibx__sec"><h3>Pick the match</h3><p class="small muted">${a.candidates.length ? `beets found ${a.candidates.length} release${a.candidates.length > 1 ? 's' : ''}. The percentage is how closely the files fit.` : 'beets found no release for these files.'}</p>
@@ -202,7 +228,7 @@
             <span class="ibx__pct" data-tone="none">—</span><span class="ibx__cand__t"><b>As it is</b><span>Keep the files’ own tags: ${esc(a.tags?.artist || '?')} — ${esc(a.tags?.album || '?')}</span></span></label></div>
         ${fromSpotify(inf) ? `<p class="small muted">This match is from Spotify, so the album gets Spotify’s ID instead of a MusicBrainz one. Doctor can’t name its missing songs, and the Cover Art Archive and MusicBrainz’s English names won’t find it. beets still looks for a cover in the folder and on iTunes.</p>` : ''}
         ${searchBlock(key, I)}</section>
-      <section class="ibx__sec"><h3>${c ? 'Track by track' : 'The files'}</h3>${c ? trackTable(c) : asisTable(a)}</section>
+      <section class="ibx__sec"><h3>${c ? 'Track by track' : 'The files'}</h3>${c ? oddNote(c) + trackTable(c) : asisTable(a)}</section>
       ${dupBlock(key, a, dups)}
       ${editBlock(key, a, c)}
       ${actsBlock(key, I, a)}
@@ -215,19 +241,19 @@
 
   function actsBlock(key, I, a) {
     const busy = I.job && (I.job.state === 'queued' || I.job.state === 'running') || I.looking;
-    return `<div class="ibx__acts">${a ? `<button class="btn btn--lg" type="button" data-act="import" data-key="${key}" ${busy ? 'disabled' : ''}>${ICON.in} Import</button>` : ''}
+    return `<div class="ibx__acts">${a ? `<button class="btn btn--lg" type="button" data-act="import" data-key="${key}" ${busy || I.stale ? 'disabled' : ''}>${ICON.in} Import</button>` : ''}
       <button class="btn btn--bad" type="button" data-act="trash" data-key="${key}" ${busy ? 'disabled' : ''}>${ICON.trash} Trash this folder</button>
       <span class="small muted">Trash keeps it ${st.list?.trashDays || 14} days.</span></div>`;
   }
   const filesBlock = (I) => (I.all && I.all.length ? `<details class="ibx__files"><summary>All ${I.all.length} files in the folder</summary><ul>${I.all.map((f) => `<li${f.audio ? '' : ' class="muted"'}>${esc(f.rel)} <small>${human(f.size)}</small></li>`).join('')}</ul></details>` : '');
 
   /* ---------------------------------------------------------------- trash and history */
-  const ORIGIN = { inbox: 'Trashed from the Inbox', leftovers: 'Left over after an import', replace: 'Replaced by an import', library: 'Removed from the library' };
+  const ORIGIN = { inbox: 'Trashed from the Inbox', file: 'Taken out of an Inbox folder', leftovers: 'Left over after an import', replace: 'Replaced by an import', library: 'Removed from the library' };
   function binHTML() {
     const B = st.bin;
     if (!B) return `<div class="empty"><b>Opening the trash…</b></div>`;
-    if (!B.batches.length) return `<div class="empty"><b>The trash is empty</b><span>Anything trashed stays here ${B.days} days, then it’s deleted for good.</span></div>`;
-    return `<p class="small muted ibx__lead">Everything stays ${B.days} days, then it’s deleted for good. ${human(B.size)} in all.</p><div class="dlist">${B.batches.map((b) => {
+    if (!B.batches.length) return `<h2 class="ibx__h2">Trash</h2><div class="empty"><b>The trash is empty</b><span>Anything trashed stays here ${B.days} days, then it’s deleted for good.</span></div>`;
+    return `<h2 class="ibx__h2">Trash</h2><p class="small muted ibx__lead">Everything stays ${B.days} days, then it’s deleted for good. ${human(B.size)} in all.</p><div class="dlist">${B.batches.map((b) => {
       const left = Math.max(0, b.daysLeft), frac = Math.max(0.02, Math.min(1, left / B.days));
       return `<article class="drow drow--plain ibx__binrow"><div class="drow__t"><b>${esc(b.label || '')}</b>
         <span>${ORIGIN[b.origin] || ORIGIN[b.where]} · ${new Date(b.created * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ${b.audio} song${b.audio === 1 ? '' : 's'}${b.files > b.audio ? ` + ${b.files - b.audio} other` : ''} · ${human(b.size)}</span>
@@ -250,14 +276,30 @@
   /* ---------------------------------------------------------------- the page */
   A.pages.inbox = {
     theme: 'paper',
-    title: (r) => (r.params[0] && !['trash', 'history'].includes(r.params[0]) ? `${st.item[r.params[0]]?.name || 'Folder'} · Inbox` : r.params[0] === 'trash' ? 'Trash · Inbox' : r.params[0] === 'history' ? 'History · Inbox' : 'Inbox'),
+    title: (r) => (r.params[0] && !OWN.includes(r.params[0]) ? `${st.item[r.params[0]]?.name || 'Folder'} · Inbox` : ({ trash: 'Trash', history: 'History', downloads: 'Downloads', search: 'Search' }[r.params[0]] ? `${{ trash: 'Trash', history: 'History', downloads: 'Downloads', search: 'Search' }[r.params[0]]} · Inbox` : 'Inbox')),
     render(main, r) {
       const view = r.params[0] || '';
-      const key = view && !['trash', 'history'].includes(view) ? view : null;
-      main.innerHTML = `<div class="page wrap doctor ibx">${head('New downloads, checked by Doctor and matched by beets. Import them, fix the match, or trash them: the trash keeps everything 14 days.')}
-        <div id="itabs"></div>${A.live ? '' : '<p class="proto-note">Prototype: a made-up inbox from the sample library. On the NAS these buttons ask Doctor to run beets.</p>'}<div id="ibody"></div></div>`;
+      const key = view && !OWN.includes(view) ? view : null;
+      const sub = view === 'downloads' ? 'What slskd is getting and what it got. Each finished folder goes through Doctor’s check, then waits in the Inbox.'
+        : view === 'search' ? 'Search Soulseek and get a whole folder. What comes in goes through Doctor’s check to the Inbox, like every download.'
+          : 'New downloads, checked by Doctor and matched by beets. Import them, fix the match, or trash them: the trash keeps everything 14 days.';
+      main.innerHTML = `<div class="page wrap doctor ibx slk">${head(sub)}
+        <div id="itabs"></div><div id="istats"></div>${A.live ? '' : `<p class="proto-note">${SLSK.includes(view) ? 'Prototype: made-up downloads and results. On the NAS this asks slskd through Atlas.' : 'Prototype: a made-up inbox from the sample library. On the NAS these buttons ask Doctor to run beets.'}</p>`}<div id="ibody"></div></div>`;
       const tabsEl = main.querySelector('#itabs'), body = main.querySelector('#ibody');
+      const offStats = A.slsk ? A.slsk.stats(main.querySelector('#istats')) : () => {};
       let alive = true;
+      const offPeek = A.slsk && !SLSK.includes(view) ? A.slsk.onChange(() => { if (alive) tabsEl.innerHTML = tabs(key ? '' : view, st.list?.counts); }) : () => {};
+      if (A.slsk && !SLSK.includes(view)) A.slsk.peek();
+      if (SLSK.includes(view)) {
+        // Downloads and Search: soulseek.js draws the body; the Inbox count on the tab still comes from Doctor
+        const paintTabs = () => { if (alive) tabsEl.innerHTML = tabs(view, st.list?.counts); };
+        paintTabs();
+        const offTabs = A.slsk.onChange(paintTabs);
+        const off = A.slsk.mount(body, view);
+        const countLoop = () => { loadList().then(paintTabs, () => {}); st.poll = setTimeout(countLoop, 30000); };
+        countLoop();
+        return () => { alive = false; clearTimeout(st.poll); off(); offTabs(); offStats(); };
+      }
       const paint = () => {
         if (!alive) return;
         tabsEl.innerHTML = tabs(key ? '' : view, st.list?.counts);
@@ -272,7 +314,7 @@
           if (key) await loadItem(key);
           if (view === 'trash') st.bin = await getJSON('/api/bin');
           if (view === 'history') st.hist = await getJSON('/api/inbox/history');
-          if (!st.bin && view !== 'trash') getJSON('/api/bin').then((b) => { st.bin = b; if (alive) tabsEl.innerHTML = tabs(key ? '' : view, st.list?.counts); }).catch(() => {});
+          if (!st.bin && view !== 'trash') getJSON('/api/bin').then((b) => { st.bin = b; if (alive && !view) paint(); }).catch(() => {});
         } catch (e) { if (!quiet) A.fail(e, 'Couldn’t reach Doctor'); }
         if (key && !st.item[key] && alive) { body.innerHTML = `<div class="empty"><b>That folder isn’t in the Inbox any more</b><span><a class="link" href="#inbox">Back to the Inbox</a></span></div>`; return; }
         if (!(key && document.activeElement?.closest?.('#ibody input, #ibody details'))) paint();
@@ -327,6 +369,16 @@
           A.toast(`Trashing ${it?.name || 'it'}. It stays in the trash ${st.list?.trashDays || 14} days.`);
           return;
         }
+        if (a === 'trash-file') {
+          const rel = b.dataset.rel, name = rel.split('/').pop();
+          b.disabled = true;
+          act('inbox_trash_file', { key, rel }).then((res) => {
+            const u = res && res.undo;
+            A.toast(`${name} is in the trash. beets looks the folder up again.`, u ? { label: 'Undo', run: () => after(act(u.op, { id: u.id }), 'Putting it back…') } : null);
+            return refresh(true);
+          }).catch((e) => { b.disabled = false; A.fail(e); });
+          return;
+        }
         if (a === 'trash-sel') { const keys = [...st.sel]; st.sel.clear(); after(act('inbox_trash', { keys }), `Moving ${keys.length} to the trash…`); return; }
         if (a === 'import') {
           const I = st.item[key]; if (!I?.lookup) return;
@@ -348,7 +400,7 @@
         }
         if (a === 'undo') { after(act('inbox_undo', { id: b.dataset.id }), 'Undoing…'); return; }
       };
-      return () => { alive = false; clearTimeout(st.poll); };
+      return () => { alive = false; clearTimeout(st.poll); offStats(); offPeek(); };
     },
   };
 
@@ -361,7 +413,7 @@
     const mk = (i, name, kind) => {
       const al = pickA(i), tr = tracksOf(al);
       const len = (t, j) => t.len || 180 + ((A.hash(t.title) % 120) | 0) + j;
-      const files = tr.map((t, j) => ({ file: `${String(j + 1).padStart(2, '0')} ${t.title}.flac`, title: t.title, artist: al.artist, track: j + 1, length: len(t, j), format: 'FLAC', bitdepth: i % 2 ? 24 : 16, samplerate: i % 2 ? 96000 : 44100 }));
+      const files = tr.map((t, j) => ({ file: `${String(j + 1).padStart(2, '0')} ${t.title}.flac`, rel: `${String(j + 1).padStart(2, '0')} ${t.title}.flac`, title: t.title, artist: al.artist, track: j + 1, length: len(t, j), format: 'FLAC', bitdepth: i % 2 ? 24 : 16, samplerate: i % 2 ? 96000 : 44100 }));
       const drop = kind === 'look' ? 1 : 0;
       const myFiles = files.slice(0, files.length - drop);
       const cand = (pct, id, extraTitle) => ({ pct, penalties: pct < 90 ? ['album'] : [], info: { id, album: al.title + (extraTitle || ''), artist: al.artist, year: al.year, label: 'Sample Records', country: 'US', media: 'Digital Media', mediums: 1, tracks: files.length, files: myFiles.length, releasegroup_id: '' },
@@ -408,6 +460,7 @@
         if (op === 'bin_delete') { const i = bin.findIndex((b) => b.id === f.id); bin.splice(i, 1); return Promise.resolve({ ok: true, msg: 'Deleted for good.' }); }
         if (op === 'inbox_undo') { const r = hist.find((h) => h.id === f.id); if (r) { r.undone = Date.now() / 1000; r.undoable = false; items.push(r.item); } return Promise.resolve({ ok: true, msg: 'Back in the Inbox.' }); }
         if (op === 'inbox_lookup') return Promise.resolve({ ok: true, msg: 'On the NAS this asks MusicBrainz again.' });
+        if (op === 'inbox_trash_file') { const it = items.find((x) => x.key === f.key); for (const x of it ? it.lookup.albums[0].files : []) if (x.rel === f.rel) x.gone = true; return Promise.resolve({ ok: true, msg: 'On the NAS this moves the file to the trash.', undo: null }); }
         return Promise.resolve({ ok: true, msg: '' });
       },
     };

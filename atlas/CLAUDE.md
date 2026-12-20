@@ -114,6 +114,18 @@ the normal way from then on.
   the folder is imported as the release of the album you have (`--same-titles` makes the helper refuse a file whose
   title isn't that track's), then `merge_songs` moves the songs the album lacks into it and trashes the rest. A
   merge has no Undo in the history. Tested with real beets in `tests/beets/inbox_merge.sh`.
+- One file out of an Inbox folder (filetrash1, Joey, Dec 18: "an option to delete a specific file from the import"):
+  the bin on a file's row in Track by track sends `inbox_trash_file {key, rel}`. Doctor moves just that file to a trash
+  batch of its own (origin `file`, kept under the folder's name, so Restore and the toast's Undo put it back in place),
+  then beets looks the folder up again first, with the same typed search. Until it has, the row says "In the trash" and
+  Import waits. `file_in` refuses anything that isn't a plain file inside the folder. `tests/beets/inbox_file.sh`.
+- A file on the wrong track isn't "ready" (wrongtrack1, Joey's "Yes, fix it", Dec 19). beets put a second copy of a
+  song (01 - Dying In Reverse.mp3 beside the FLAC) on the missing track 8 "Cherry Cola", so nothing looked missing.
+  At 90%+ that folder would read as ready, and "Import all ready" would bring the copy in as "Cherry Cola".
+  `misplaced(c)` in doctor_inbox.py marks a row when the file's title (or its name without the number) is another
+  track's and not the one it sits on (`looksLike`, `copy` when that track has its own file), and `state_of` doesn't
+  call it ready. It only goes by titles that name a track on the release: a title in another language or a typo is
+  still beets' call. `tests/beets/inbox_odd.sh` (real beets makes the same mapping).
 - Apple Music's web token is found by scraping music.apple.com. Its form changes: in late Nov 2026 the JWT header
   started `eyJ0` instead of `eyJh`. If animated covers stop, run the script by hand and read its first line.
 - Every song gets its musical key (songkey1, Joey's "What would be best for longevity and redundancy, do", Dec 16).
@@ -204,10 +216,46 @@ the normal way from then on.
   `#soulseek`, `#soulseek-search`) works through Atlas's server (`slskd_view`, `slskd_search`, `slskd_action`;
   `GET api/slskd`, `GET api/slskd/search/<id>`, `POST api/slskd`). Atlas's own key is in `atlas/slskd.json` and in
   slskd.yml as `api_keys.atlas` (readwrite, cidr 172.16.0.0/12): never print either, never send it to the browser.
+- slskd's searches in Atlas (searches1, Joey, Dec 18: "show current searches, not just the latest one pushed"):
+  `GET api/slskd/searches` (`slskd_searches`) lists them under the search box, running first, and each opens its
+  results. slskd 0.26 can answer a new search with "Only one concurrent operation is permitted…" and still run it
+  (nine "Tweaker Poem" searches ran while the page said "The search didn't go", so he kept pressing). So
+  `slskd_search_start` checks whether its id started before calling it a failure, and asks again (three tries) only
+  if it didn't. Starting a search stays Joey's press; tests use the fake slskd in `tests/test_soulseek.py`.
   Atlas isn't on slskd's Docker network; it reaches slskd's published port 5030 through its container's gateway.
   The key sits inside deepcrate's marked block in slskd.yml, so deepcrate's rollback takes it too (the page then says
   slskd refused the key). A search, Get, Stop or Try again reaches other people on Soulseek: Joey's to press, never
   a test's. `tests/test_soulseek.py` (fake slskd). docs/history/soulseek1-NOTES.md.
+- A page's listeners on `#main` go when you leave it (dupsearch1, Joey, Dec 19: "Searches keep duplicating when only
+  pasted once"). `#main` stays between pages, and pages add listeners to it in `render`, so each visit added
+  another: eleven trips between Downloads and Search meant eleven searches per paste. The router's `unmount` now
+  swaps `#main` for an empty copy of itself. Don't keep a reference to `#main` across pages. The server also follows
+  a running search for the same words (started in the last 2 minutes) instead of starting another.
+- settings.json is never saved over by a read that failed (settings1, Dec 20: one save wrote only
+  `{"deepcrate_off": true}` over it on Dec 18 and History and Stats went to 0; the review in
+  atlas_desktop_client/docs/PROJECT.md had it as A10). Change it only through `change_settings(fn)` (a lock, a strict
+  read, `settings.prev.json` kept); a file that is there but unreadable makes saves refuse with a 503, not write {}.
+  At start, `settings_heal()` puts a missing `listenbrainz` key back from listens.json's `user` (a username cleared
+  on purpose is saved as "", and stays cleared).
+- Soulseek lives in the Inbox (slskmerge1, Joey, Dec 19: "merge Soulseek and Inbox", with a list of asks). The Inbox's
+  tabs are Inbox · Downloads · Search · History; Trash is the button next to the filters; "Soulseek stats" is a
+  panel under the tabs on every Inbox view (slskd's History: `GET api/slskd/stats?range=` from slskd's
+  `/telemetry/reports/transfers/summary` and `/histogram`, added up like slskd's page: every transfer in any state,
+  finished or not, with the finished count beside it; distinct peers is slskd's own sum of the Succeeded upload and
+  download people). soulseek.js is no page of its own any more: `A.slsk.mount(el, 'downloads'|'search')`
+  and `A.slsk.stats(el)`, hosted by inbox.js; `#soulseek` and `#soulseek-search` lead to `#inbox-downloads` and
+  `#inbox-search`. Downloads are compact like slskd's list, every folder's files shown, with Fold all. Searches open in
+  place, several at once, each following its answers live; answers sort by best, bit depth and sample rate, bitrate
+  (a lossless file's comes from size and length), size or speed. "Search for more files in this folder" asks the
+  peer for the folder (`POST /users/{u}/directory`, action `browse`), and Get with `whole` (or "Get whole folders")
+  queues everything in it. Clear all (press twice) stops and forgets slskd's searches; ✕ forgets one. Nothing there
+  touches a file. Looking in a folder reaches the peer, like a search: Joey's press.
+- Library has tabs (slskmerge1, Joey: "'Library' and 'Playlists' can be merged under just Library"): Albums and
+  Playlists (`#library-playlists`, `A.playlistsTab`), which opens on "Not imported yet": the Apple Music and Spotify
+  playlists Doctor doesn't keep a Navidrome copy of. `#playlists` leads there; the Playlists tile is gone; playlist
+  pages are white now. Search the library also lists Atlas's pages (`FINDS` in core.js: Soulseek, Playlists,
+  Wishlist, Trash...). Home's new releases have Ignore (`releases-ignored.json`, `POST api/releases` action
+  `ignore`/`unignore`; by MusicBrainz ID, else artist and title), with Undo and "N ignored / Show them".
 - New releases on the home page (releases1, Joey's "Any artist I currently have in my library, pull recent releases
   and store it on the front page, below wishlist above fixes", Dec 15): once a day (`releases_loop`, 2 min after a
   start, never during a build, an hour after a failure) Atlas asks MusicBrainz which release groups the library's
@@ -220,6 +268,22 @@ the normal way from then on.
   (Albums & EPs, Singles, Coming), Want it adds to the wishlist (source `releases`), and pointing at a row lights up
   its artists' songs. Artists without an ID are named under it. `tests/test_releases.py` (fake MusicBrainz).
   docs/history/releases1-NOTES.md.
+- The quick add page and matches for what was added as is (quickadd1, Joey's TikTok Shortcut, Dec 18):
+  `/atlas/add` (`app/add.html` + `app/js/add.js`, its own small page on atlas.css; not in the tile menu, keep it out)
+  is for an iOS Shortcut in the share sheet: `?q=` fills the search, a link in it (the TikTok video) is kept on what
+  gets added as `link` (never fetched). Songs first, Albums second, source `quickadd`. "Add as is" sends `typed: true`
+  (the main quick add in `wish.js` does too); `typed_loop` (a minute after a start, on every typed add, every ten
+  minutes) asks MusicBrainz once per typed item, through `mb_gate`, both ways round ("Song - Artist" is TikTok's
+  order), and keeps up to three options on the item as `match` (`none` asks again in a week, `error` in ten minutes:
+  MusicBrainz's search is often busy). Ranking, learnt on musicbrainz.org: an exact title before a "(… version)",
+  an artist in the library, then the recording on the most releases (originals are on dozens, covers on one to
+  three; MusicBrainz scores them all the same), then the earliest; live / mix / remix in the title or MusicBrainz's
+  note only when typed. Nothing changes until Joey presses Use this: `POST api/wants` `match` (takes the option's ID,
+  title, artist, album, year; deepcrate's entry under the typed name goes and the item is sent again), `unmatch`
+  (Undo), `nomatch` (None of these). Shown on the Wishlist page and on /add. The search box's "A - B" reads both
+  ways round too (`mb_two_fields`, `mb_query`; quickadd2, server 0.6.32, after the live page found nothing for
+  "Espresso - Sabrina Carpenter"), and kept searches start again under the "2|" key. `tests/test_quickadd.py` (fake
+  MusicBrainz). docs/history/quickadd1-NOTES.md has the Shortcut's steps.
 - Spotify playlists from a link (spotplay1, Joey's "If i send over a public playlist, ATLAS gathers as much as it can
   and shoots back the amount it can gather and what it can't" and "Navidrome playlist + get the rest", Dec 14): the
   Playlists page reads a public playlist through Atlas's server, with no account and no key, from Spotify's two public

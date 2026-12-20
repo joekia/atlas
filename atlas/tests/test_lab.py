@@ -88,10 +88,11 @@ check("History is a page of its own: an address, a tile in the menu among the bl
 check("its search and its sessions are worked out in the browser: it asks the NAS for nothing", "fetch(" not in hist and "A.api" not in hist and "getJSON" not in hist)
 
 slk = scripts.get("soulseek.js", "")
-check("Soulseek is a page of its own (soulseek1): an address, a tile among the white pages after the Inbox, a heading while it loads",
-      "[/^soulseek(?:-(search))?$/, 'soulseek']" in core and "['soulseek', 'Soulseek', '#soulseek'," in core
-      and core.index("['inbox', 'Inbox'") < core.index("['soulseek', 'Soulseek'") < core.index("['doctor', 'Doctor'")
-      and "soulseek: ['paper', 'Soulseek']" in page and re.search(r"A\.pages\.soulseek = \{\s+theme: 'paper',", slk) is not None)
+check("Soulseek lives in the Inbox (slskmerge1): no tile of its own, the old addresses lead to the Inbox's Downloads and Search",
+      "[/^soulseek(?:-(search))?$/, 'soulseek']" in core and "['soulseek', 'Soulseek'" not in core
+      and "['inbox', 'Inbox', '#inbox', 'New downloads, Soulseek search']," in core and "soulseek: 'inbox'" in core
+      and re.search(r"A\.pages\.soulseek = \{\s+theme: 'paper',", slk) is not None and "'#inbox-search' : '#inbox-downloads'" in slk
+      and "A.slsk.mount(body, view)" in scripts.get("inbox.js", "") and "A.slsk.stats(" in scripts.get("inbox.js", ""))
 check("it talks to Atlas only: no key, no port and no address of slskd's in the browser",
       "'api/slskd'" in slk and not re.search(r"X-API-Key|5030|https?://|slskd\.json'", slk))
 check("the Wishlist's own finds and Doctor's stuck downloads open its search",

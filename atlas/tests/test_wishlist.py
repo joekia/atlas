@@ -300,6 +300,55 @@ atlas.dc_sync()
 check("switched on again: both go to deepcrate", {"Souvlaki", "Tender Buttons"} <= {e["title"] for e in dc.wishlist.values()}
       and not atlas.dc_paused() and "deepcrate_off" not in atlas.settings())
 
+print("The settings file is never saved over by a read that failed (settings1)")
+SF = atlas.SETTINGS_FILE
+with open(SF, "w", encoding="utf-8") as f:
+    json.dump({"contact": "qa contact", "listenbrainz": "qa_user"}, f)
+atlas.wants_deepcrate({"on": False})
+s1 = json.load(open(SF, encoding="utf-8"))
+check("the switch joins what was there: the username and contact stay", s1 == {"contact": "qa contact", "listenbrainz": "qa_user", "deepcrate_off": True}, s1)
+check("  the one before is kept beside it", json.load(open(atlas.SETTINGS_PREV, encoding="utf-8")) == {"contact": "qa contact", "listenbrainz": "qa_user"})
+with open(SF, "w", encoding="utf-8") as f:
+    f.write('{"contact": "qa contact", "listenbr')
+try:
+    atlas.wants_deepcrate({"on": True})
+    check("a file Atlas can't read is not saved over", False)
+except atlas.SettingsUnreadable as e:
+    check("a file Atlas can't read is not saved over", open(SF, encoding="utf-8").read() == '{"contact": "qa contact", "listenbr' and "Nothing was lost" in str(e), e)
+with open(SF, "w", encoding="utf-8") as f:
+    f.write("[1, 2]")
+try:
+    atlas.change_settings(lambda x: x.update(a=1))
+    check("  nor one that isn't settings at all", False)
+except atlas.SettingsUnreadable:
+    check("  nor one that isn't settings at all", open(SF, encoding="utf-8").read() == "[1, 2]")
+import threading as _th
+with open(SF, "w", encoding="utf-8") as f:
+    json.dump({"listenbrainz": "qa_user"}, f)
+ths = [_th.Thread(target=atlas.change_settings, args=((lambda k: (lambda x: x.__setitem__(k, True)))("k%d" % i),)) for i in range(12)]
+[t.start() for t in ths]; [t.join() for t in ths]
+s2 = json.load(open(SF, encoding="utf-8"))
+check("twelve changes at once: none drops another", all(s2.get("k%d" % i) for i in range(12)) and s2["listenbrainz"] == "qa_user", s2)
+print("A lost username comes back from listens.json at start")
+with open(SF, "w", encoding="utf-8") as f:
+    json.dump({"deepcrate_off": True}, f)
+LF = atlas.LISTENS_FILE
+had = open(LF, encoding="utf-8").read() if os.path.exists(LF) else None
+with open(LF, "w", encoding="utf-8") as f:
+    json.dump({"user": "qa_user", "rows": [], "count": 0}, f)
+check("healed", atlas.settings_heal() is True and json.load(open(SF, encoding="utf-8")) == {"deepcrate_off": True, "listenbrainz": "qa_user"})
+check("  only once: a username there already is left alone", atlas.settings_heal() is False)
+with open(SF, "w", encoding="utf-8") as f:
+    json.dump({"listenbrainz": ""}, f)
+check("  a username cleared on purpose (\"\") stays cleared", atlas.settings_heal() is False and json.load(open(SF, encoding="utf-8")) == {"listenbrainz": ""})
+if had is None:
+    os.remove(LF)
+else:
+    with open(LF, "w", encoding="utf-8") as f:
+        f.write(had)
+os.remove(SF)
+atlas.wants_deepcrate({"on": True})
+
 print("One item held: his to find himself")
 dc.hourly_run()
 t7 = next(t for t in dc.tasks.values() if t["album"] == "Tender Buttons")

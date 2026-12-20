@@ -13,7 +13,7 @@
   /* ---------------------------------------------------------------- the wishlist */
   let wseq = 100;
   // On the NAS every change goes to Atlas's wishlist file at once; the page changes first and puts itself back if Atlas says no.
-  const WANT_FIELDS = ['kind', 'artist', 'title', 'album', 'type', 'why', 'year', 'mbid', 'note', 'ref', 'source', 'hold'];
+  const WANT_FIELDS = ['kind', 'artist', 'title', 'album', 'type', 'why', 'year', 'mbid', 'note', 'ref', 'source', 'hold', 'typed', 'link'];
   const saveWant = (item) => {
     const body = { action: 'add' };
     for (const k of WANT_FIELDS) if (item[k] != null && item[k] !== '') body[k] = String(item[k]);
@@ -66,6 +66,26 @@
       S.dc = Object.assign({}, S.dc, { paused: off }); A.emit('wants');
       if (A.live) A.api.wants({ action: 'deepcrate', on: !off }).then(() => A.want.reload()).catch((e) => { S.dc.paused = !off; A.emit('wants'); A.fail(e, 'Couldn’t switch deepcrate'); });
     },
+    // Added as typed: Atlas looks for it on MusicBrainz and keeps up to three matches on the item (w.match.options,
+    // server typed_loop). Use one: the item takes its ID, title, artist and album (Undo puts the typed words back).
+    typed: (w) => !w.mbid && w.why !== 'replace' && !!(w.typed || w.note === 'Added as typed'),
+    match(id, mbid) {
+      const w = S.wants.find((x) => x.id === id); if (!w) return Promise.resolve();
+      const o = (w.match?.options || []).find((x) => x.mbid === mbid); if (!o) return Promise.resolve();
+      const was = { artist: w.artist, title: w.title };
+      if (!A.live) { Object.assign(w, { artist: o.artist, title: o.title, album: o.album || '', year: o.year || '', mbid: o.mbid, note: 'Matched on MusicBrainz', typed: false, was }); w.match.chosen = mbid; A.emit('wants'); return Promise.resolve(w); }
+      return A.api.wants({ action: 'match', id, mbid }).then((r) => A.want.reload().then(() => r), (e) => { A.fail(e, 'Couldn’t use that match'); throw e; });
+    },
+    unmatch(id) {
+      const w = S.wants.find((x) => x.id === id); if (!w) return Promise.resolve();
+      if (!A.live) { Object.assign(w, w.was || {}, { mbid: '', album: '', year: '', note: 'Added as typed', typed: true }); delete w.was; delete w.match.chosen; A.emit('wants'); return Promise.resolve(); }
+      return A.api.wants({ action: 'unmatch', id }).then(() => A.want.reload(), (e) => A.fail(e, 'Couldn’t undo it'));
+    },
+    nomatch(id) {
+      const w = S.wants.find((x) => x.id === id); if (!w) return;
+      const m = w.match; w.match = { no: true }; A.emit('wants');
+      if (A.live) A.api.wants({ action: 'nomatch', id }).then(() => A.want.reload()).catch((e) => { w.match = m; A.emit('wants'); A.fail(e, 'Couldn’t change it'); });
+    },
     got(id, on = true) {
       const w = S.wants.find((x) => x.id === id); if (!w) return;
       w.status = on ? 'got' : 'wanted'; A.emit('wants');
@@ -74,7 +94,7 @@
   };
   // Where a wishlist item's download stands (Atlas's wishlist sends the words; {when} is filled in here).
   A.dlText = (d) => String(d.label || '').replace('{when}', d.at ? A.when(d.at) : '').trim();
-  A.wantLabel = (w) => ({ manual: 'Added by you', discography: 'From the discography', stats: 'From your listening', 'top-songs': 'From top songs', doctor: 'Clean copy from Doctor', musicbrainz: 'From MusicBrainz', playlists: 'From a playlist' }[w.source] || 'Added by you');
+  A.wantLabel = (w) => ({ manual: 'Added by you', discography: 'From the discography', stats: 'From your listening', 'top-songs': 'From top songs', doctor: 'Clean copy from Doctor', musicbrainz: 'From MusicBrainz', playlists: 'From a playlist', releases: 'From new releases', quickadd: 'From quick add' }[w.source] || 'Added by you');
 
   /* ---------------------------------------------------------------- the problem model */
   const done = new Set();         // resolved issue ids
