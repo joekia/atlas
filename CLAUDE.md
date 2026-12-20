@@ -231,6 +231,12 @@ the normal way from then on.
   another: eleven trips between Downloads and Search meant eleven searches per paste. The router's `unmount` now
   swaps `#main` for an empty copy of itself. Don't keep a reference to `#main` across pages. The server also follows
   a running search for the same words (started in the last 2 minutes) instead of starting another.
+- settings.json is never saved over by a read that failed (settings1, Dec 20: one save wrote only
+  `{"deepcrate_off": true}` over it on Dec 18 and History and Stats went to 0; the review in
+  atlas_desktop_client/docs/PROJECT.md had it as A10). Change it only through `change_settings(fn)` (a lock, a strict
+  read, `settings.prev.json` kept); a file that is there but unreadable makes saves refuse with a 503, not write {}.
+  At start, `settings_heal()` puts a missing `listenbrainz` key back from listens.json's `user` (a username cleared
+  on purpose is saved as "", and stays cleared).
 - Soulseek lives in the Inbox (slskmerge1, Joey, Dec 19: "merge Soulseek and Inbox", with a list of asks). The Inbox's
   tabs are Inbox · Downloads · Search · History; Trash is the button next to the filters; "Soulseek stats" is a
   panel under the tabs on every Inbox view (slskd's History: `GET api/slskd/stats?range=` from slskd's

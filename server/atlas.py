@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from html import unescape as html_unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.36"
+VERSION = "0.6.37"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -1699,8 +1699,33 @@ def norm_title(s):
 
 # ---------------------------------------------------------------- listening history (ListenBrainz)
 
+# settings.json holds the ListenBrainz username, the contact for the User-Agent and deepcrate's off switch.
+# settings1 (Dec 20): one save wrote {"deepcrate_off": true} over the whole file, and History and Stats went to 0.
+# A read that fails used to load as {}, and the next save wrote that back. Now: a file that is there but can't be
+# read is never saved over (the save refuses and says so), every save keeps the one before as settings.prev.json,
+# and saves take a lock, so two at once can't drop each other's change.
+_settings_lock = threading.RLock()
+SETTINGS_PREV = os.path.join(HOME, "settings.prev.json")
+
+
+class SettingsUnreadable(Exception):
+    pass
+
+
+def settings_read():
+    """(the file's settings, ok). A missing file is fine ({}); one Atlas can't read or parse is not."""
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            s = json.load(f)
+    except FileNotFoundError:
+        return {}, True
+    except (OSError, ValueError):
+        return {}, False
+    return (s, True) if isinstance(s, dict) else ({}, False)
+
+
 def settings():
-    s = load_json(SETTINGS_FILE, {})
+    s, _ = settings_read()
     env = os.environ.get("ATLAS_LB_USER", "").strip()
     if env and "listenbrainz" not in s:
         s["listenbrainz"] = env
@@ -1708,11 +1733,51 @@ def settings():
 
 
 def save_settings(s):
-    os.makedirs(HOME, exist_ok=True)
-    with open(SETTINGS_FILE + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(s, f)
-    os.replace(SETTINGS_FILE + ".tmp", SETTINGS_FILE)
+    with _settings_lock:
+        _, ok = settings_read()
+        if not ok:
+            log("settings: settings.json is there but can't be read; not saving over it")
+            raise SettingsUnreadable("Atlas couldn't read its settings file, so it changed nothing. Nothing was lost.")
+        os.makedirs(HOME, exist_ok=True)
+        if os.path.exists(SETTINGS_FILE):
+            shutil.copyfile(SETTINGS_FILE, SETTINGS_PREV)
+        with open(SETTINGS_FILE + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(s, f)
+        os.replace(SETTINGS_FILE + ".tmp", SETTINGS_FILE)
     refresh_ua()
+
+
+def change_settings(fn):
+    """Read, change and save the settings under the lock: fn(s) changes s in place."""
+    with _settings_lock:
+        s, ok = settings_read()
+        if not ok:
+            log("settings: settings.json is there but can't be read; not saving over it")
+            raise SettingsUnreadable("Atlas couldn't read its settings file, so it changed nothing. Nothing was lost.")
+        env = os.environ.get("ATLAS_LB_USER", "").strip()
+        if env and "listenbrainz" not in s:
+            s["listenbrainz"] = env
+        fn(s)
+        save_settings(s)
+        return s
+
+
+def settings_heal():
+    """At start: a settings file that has lost the ListenBrainz username (no key at all, which Atlas never writes:
+    clearing it saves "") takes it back from listens.json, which records whose listens it holds."""
+    s, ok = settings_read()
+    if not ok or "listenbrainz" in s or os.environ.get("ATLAS_LB_USER", "").strip():
+        return False
+    user = text(load_json(LISTENS_FILE, {}).get("user")).strip()
+    if not user:
+        return False
+    try:
+        change_settings(lambda x: x.setdefault("listenbrainz", user))
+    except (SettingsUnreadable, OSError) as e:
+        log("settings: couldn't put the ListenBrainz username back:", e)
+        return False
+    log("settings: the ListenBrainz username was missing; put back from listens.json")
+    return True
 
 
 
@@ -2218,12 +2283,12 @@ def wants_hold(body):
 def wants_deepcrate(body):
     """{on}: the switch at the top of the Wishlist page."""
     on = bool(body.get("on"))
-    s = settings()
-    if on:
-        s.pop("deepcrate_off", None)
-    else:
-        s["deepcrate_off"] = True
-    save_settings(s)
+    def flip(s):
+        if on:
+            s.pop("deepcrate_off", None)
+        else:
+            s["deepcrate_off"] = True
+    change_settings(flip)
     log("deepcrate: switched %s on the Wishlist page" % ("on" if on else "off"))
     DC_KICK.set()
 
@@ -5015,7 +5080,10 @@ class Handler(BaseHTTPRequestHandler):
                 item.pop("dc", None)
                 return self.send(200, json.dumps({"ok": True, "item": item}, ensure_ascii=False))
             if action == "deepcrate":
-                wants_deepcrate(body)
+                try:
+                    wants_deepcrate(body)
+                except SettingsUnreadable as e:
+                    return self.send(503, json.dumps({"error": str(e)}))
                 return self.send(200, json.dumps({"ok": True, "paused": dc_paused()}))
             if action in ("match", "unmatch", "nomatch"):
                 res = wants_match(body, action)
@@ -5099,11 +5167,14 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(n) or b"{}")
         except (ValueError, OSError):
             return self.send(400, '{"error":"bad request"}')
+        if not isinstance(body, dict):
+            return self.send(400, '{"error":"bad request"}')
         user = text(body.get("listenbrainz")).strip()
-        s = settings()
         if not user:
-            s["listenbrainz"] = ""
-            save_settings(s)
+            try:
+                change_settings(lambda s: s.__setitem__("listenbrainz", ""))
+            except SettingsUnreadable as e:
+                return self.send(503, json.dumps({"error": str(e)}))
             return self.send(200, '{"ok":true}')
         if len(user) > 64 or re.search(r"[/?#\\\x00-\x1f]", user):
             return self.send(400, json.dumps({"error": "That doesn't look like a ListenBrainz username."}))
@@ -5114,8 +5185,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404 if e.code == 404 else 502, json.dumps({"error": msg}))
         except Exception:
             return self.send(502, json.dumps({"error": "Couldn't reach ListenBrainz. Try again in a minute."}))
-        s["listenbrainz"] = user
-        save_settings(s)
+        try:
+            change_settings(lambda s: s.__setitem__("listenbrainz", user))
+        except SettingsUnreadable as e:
+            return self.send(503, json.dumps({"error": str(e)}))
         STATUS["listens"] = {"state": "syncing", "user": user}
         threading.Thread(target=refresh_listens, daemon=True).start()
         return self.send(200, json.dumps({"ok": True, "count": count}))
@@ -5162,6 +5235,7 @@ def rebuild_watcher():
 
 def serve():
     os.makedirs(HOME, exist_ok=True)
+    settings_heal()
     refresh_ua()
     prev = load_json(STATUS_FILE, {})
     for k in ("started", "finished"):

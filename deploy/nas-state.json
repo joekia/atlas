@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "slskmerge4",
-  "installed": "2026-12-19",
+  "release": "settings1",
+  "installed": "2026-12-20",
   "versions": {
-    "atlas_server": "0.6.36",
+    "atlas_server": "0.6.37",
     "atlas_app": "0.6.62",
     "doctor": "2.21.0",
     "inbox": "2.13.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "38173b86f8762d7b4f850a2a4d218974a10f5c0da1f114cffd58cf9962646318",
+    "scripts/atlas.py": "10d0e7e5666ebe357060d98d42c44319bc9d13964919c146654c02126dc3fad7",
     "scripts/library_doctor.py": "cf7ae739f287a84dcebb26e9b883a7b892b00b820d48ff2a512bfcdb9a2378c1",
     "scripts/doctor_inbox.py": "2868e29793b940fc47fc9d2b8b2cb936e79a9816ab60f8c6f1753489e6749709",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -670,6 +670,14 @@
       "commit": "57256607f50a0cd524bf94617d188a0a2c2e289e",
       "sha256": "e02b4d5f21cddb12a66de5758e01fa531e4d97cfeb472ba3590f58e994c683cc",
       "note": "Soulseek stats: the chart's pointer line stays hidden until you point"
+    },
+    {
+      "release": "settings1",
+      "action": "installed",
+      "date": "2026-12-20",
+      "commit": "2c7b4de008a1080328e316d39238401dfb1a0929",
+      "sha256": "68f794c400ed55afae4f2c51f3f10987ba002712c80d71d18c0b564cbb24136d",
+      "note": "settings.json is never saved over by a failed read; a lost ListenBrainz username comes back from listens.json"
     }
   ]
 }
