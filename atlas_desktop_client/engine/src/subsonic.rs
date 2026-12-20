@@ -390,12 +390,29 @@ impl Server {
 
     /// Checks the address and the sign-in.
     pub fn ping(&self) -> Result<ServerInfo, SubsonicError> {
-        let answer = self.call_json("ping", &[])?;
-        Ok(ServerInfo {
+        Ok(Self::server_info(self.call_json("ping", &[])?))
+    }
+
+    /// Only a previously accepted account can open local data without a reply. Keep the normal
+    /// timeouts for interactive sign-in and streaming. A refusal or a bad reply is still an error.
+    pub(crate) fn saved_ping(&self) -> Result<Option<ServerInfo>, SubsonicError> {
+        let within = Duration::from_secs(2);
+        let result = self.request("ping", &[], None)?.config().timeout_global(Some(within)).build().call();
+        let offline = result.as_ref().is_err_and(connection_lost);
+        let response = self.response(result, None);
+        if offline {
+            return Ok(None);
+        }
+        let answer = unwrap_answer(&read_text(&mut response?)?)?;
+        Ok(Some(Self::server_info(answer)))
+    }
+
+    fn server_info(answer: Value) -> ServerInfo {
+        ServerInfo {
             kind: text(&answer, "type"),
             version: text(&answer, "serverVersion"),
             open_subsonic: answer.get("openSubsonic").and_then(Value::as_bool).unwrap_or(false),
-        })
+        }
     }
 
     /// Looks one song up by its Navidrome id.
@@ -585,6 +602,14 @@ impl Server {
     /// Makes one call, as `call` does. With `within`, the whole call gives up after that long. What the
     /// call shows of the line is noted (`line`).
     fn call_within(&self, method: &str, params: &[(&str, &str)], part: Option<(u64, u64)>, within: Option<Duration>) -> Result<ureq::http::Response<ureq::Body>, SubsonicError> {
+        let mut request = self.request(method, params, part)?;
+        if let Some(within) = within {
+            request = request.config().timeout_global(Some(within)).build();
+        }
+        self.response(request.call(), part)
+    }
+
+    fn request(&self, method: &str, params: &[(&str, &str)], part: Option<(u64, u64)>) -> Result<ureq::RequestBuilder<ureq::typestate::WithoutBody>, SubsonicError> {
         // An address can only be so long, and ureq stops the whole program when one is longer.
         if params.iter().any(|(_, value)| value.len() > MAX_PARAM_BYTES) {
             return Err(SubsonicError::Setup("that is far too long to send to Navidrome".into()));
@@ -605,10 +630,11 @@ impl Server {
         if let Some((from, to)) = part {
             request = request.header("Range", format!("bytes={from}-{to}"));
         }
-        if let Some(within) = within {
-            request = request.config().timeout_global(Some(within)).build();
-        }
-        let response = match request.call() {
+        Ok(request)
+    }
+
+    fn response(&self, result: Result<ureq::http::Response<ureq::Body>, ureq::Error>, part: Option<(u64, u64)>) -> Result<ureq::http::Response<ureq::Body>, SubsonicError> {
+        let response = match result {
             Ok(response) => response,
             Err(why) => {
                 let why = unreachable(why);
@@ -830,6 +856,19 @@ fn read_text(response: &mut ureq::http::Response<ureq::Body>) -> Result<String, 
         .map_err(|_| SubsonicError::BadAnswer("it couldn't be read as text".into()))
 }
 
+/// Check the transport error before reducing it to words. In particular, an untrusted
+/// certificate, a malformed URL or an unexpected response must never select offline mode.
+fn connection_lost(error: &ureq::Error) -> bool {
+    use std::io::ErrorKind::*;
+    match error {
+        ureq::Error::HostNotFound | ureq::Error::ConnectionFailed | ureq::Error::Timeout(_) => true,
+        ureq::Error::Io(e) => is_name_lookup(e) || matches!(e.kind(),
+            ConnectionRefused | ConnectionReset | ConnectionAborted | NotConnected | NetworkDown |
+            NetworkUnreachable | HostUnreachable | TimedOut | AddrNotAvailable | BrokenPipe),
+        _ => false,
+    }
+}
+
 /// Says why a call didn't get through, in words that can't hold the address called.
 /// (Some of ureq's own messages quote the address, and the address carries the salt and token.)
 fn unreachable(err: ureq::Error) -> SubsonicError {
@@ -935,6 +974,15 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn only_a_lost_connection_allows_local_startup() {
+        assert!(connection_lost(&ureq::Error::ConnectionFailed));
+        assert!(connection_lost(&ureq::Error::HostNotFound));
+        assert!(connection_lost(&ureq::Error::Io(std::io::ErrorKind::NetworkUnreachable.into())));
+        assert!(!connection_lost(&ureq::Error::Io(std::io::ErrorKind::InvalidData.into())));
+        assert!(!connection_lost(&ureq::Error::BadUri("bad address".into())));
     }
 
     #[test]

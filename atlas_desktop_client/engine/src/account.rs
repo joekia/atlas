@@ -111,9 +111,12 @@ fn tidy(address: &str) -> String {
 /// Signs in and checks the sign-in with Navidrome. An error is a sentence without its full stop.
 fn check(address: &str, user: &str, password: &str, client: &str) -> Result<(Server, String), SubsonicError> {
     let server = Server::new(address, user, password)?.named(client);
-    let info = server.ping()?;
-    let said = [info.kind.unwrap_or_else(|| "a Subsonic server".to_string()), info.version.unwrap_or_default()];
-    Ok((server, said.join(" ").trim().to_string()))
+    let said = server_name(server.ping()?);
+    Ok((server, said))
+}
+
+fn server_name(info: crate::subsonic::ServerInfo) -> String {
+    [info.kind.unwrap_or_else(|| "a Subsonic server".to_string()), info.version.unwrap_or_default()].join(" ").trim().to_string()
 }
 
 /// Why a sign-in typed into the screen did not work, in words that fit the screen.
@@ -183,8 +186,14 @@ pub fn start(shell: &dyn Fn(&str) -> Option<String>, file: &Path, vault: &dyn Va
         Ok(None) => return ask(None, false),
         Err(why) => return ask(Some(format!("The password could not be read from the keychain: {}.", why.trim_end_matches('.'))), true),
     };
-    match check(&address, &user, &password, client) {
-        Ok((server, said)) => Start::SignedIn(server, Who { address, user, server: said, from_shell: false, note: None }),
+    // Only this branch has both a kept account and its password in the system keychain.
+    // Use the same Server after a failed ping so its connection monitor starts out down.
+    let server = match Server::new(&address, &user, &password) {
+        Ok(server) => server.named(client),
+        Err(why) => return ask(Some(sentence(&in_words(&why))), false),
+    };
+    match server.saved_ping() {
+        Ok(info) => Start::SignedIn(server, Who { address, user, server: info.map(server_name).unwrap_or_default(), from_shell: false, note: None }),
         Err(SubsonicError::Refused { code: 40, .. }) => ask(Some("Navidrome no longer accepts the saved password. Type it again.".to_string()), false),
         Err(why) => ask(Some(sentence(&in_words(&why))), true),
     }

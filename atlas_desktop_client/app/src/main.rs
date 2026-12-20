@@ -352,6 +352,7 @@ fn about() -> About {
 #[derive(Serialize, Default)]
 struct SessionInfo {
     signed_in: bool,
+    offline: bool,
     address: String,
     user: String,
     /// What the server says it is: "navidrome 0.65.0".
@@ -365,8 +366,8 @@ struct SessionInfo {
 }
 
 impl SessionInfo {
-    fn signed_in(who: Who) -> SessionInfo {
-        SessionInfo { signed_in: true, address: who.address, user: who.user, server: who.server, note: who.note, ..SessionInfo::default() }
+    fn signed_in(who: Who, offline: bool) -> SessionInfo {
+        SessionInfo { signed_in: true, offline, address: who.address, user: who.user, server: who.server, note: who.note, ..SessionInfo::default() }
     }
 
     fn ask(ask: Ask) -> SessionInfo {
@@ -385,8 +386,9 @@ async fn session(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> R
         Ok(Start::SignedIn(server, who)) => {
             // Before anyone counts as signed in: the queue is written down only from then on.
             bring_back(&app, &server);
+            let info = SessionInfo::signed_in(who, !server.line().up);
             session.set(Some(Signed { server: Arc::new(server) }));
-            Ok(SessionInfo::signed_in(who))
+            Ok(info)
         }
         Ok(Start::Ask(ask)) => {
             session.set(None);
@@ -414,8 +416,9 @@ async fn sign_in(
     match signed {
         Ok(Ok((server, who))) => {
             bring_back(&app, &server);
+            let info = SessionInfo::signed_in(who, !server.line().up);
             session.set(Some(Signed { server: Arc::new(server) }));
-            Ok(SessionInfo::signed_in(who))
+            Ok(info)
         }
         Ok(Err(why)) => Err(why),
         Err(_) => Err("Signing in stopped part way.".to_string()),
