@@ -27,10 +27,16 @@ pub mod loved;
 /// Covers and sound requested by the app through media URLs. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod media;
+/// A song's lyrics, as a page shows them. Needs the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod lyrics;
 /// Talking to a real sound device. Only on the Mac and on Windows.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod output;
 pub mod play;
+/// Autoplay: songs that fit, lined up when the queue is about to run out. Needs the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod autoplay;
 /// What the app asks of Atlas. Needs the Navidrome client's way of making calls.
 #[cfg(feature = "navidrome")]
 pub mod atlas;

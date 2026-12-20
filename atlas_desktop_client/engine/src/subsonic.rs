@@ -405,6 +405,14 @@ impl Server {
         a_song(song, Some(id)).ok_or_else(|| SubsonicError::BadAnswer("the song has no id".into()))
     }
 
+    /// A song's lyrics, as OpenSubsonic words them: the list `structuredLyrics`, one set for each kind and
+    /// language Navidrome has, with the times of each word where it knows them (`enhanced`). An empty list
+    /// when it has no words for the song.
+    pub fn lyrics(&self, id: &str) -> Result<Value, SubsonicError> {
+        let answer = self.call_json("getLyricsBySongId", &[("id", id), ("enhanced", "true")])?;
+        Ok(answer.get("lyricsList").and_then(|list| list.get("structuredLyrics")).filter(|sets| sets.is_array()).cloned().unwrap_or_else(|| Value::Array(Vec::new())))
+    }
+
     /// Every artist who has an album, filed by letter the way Navidrome files them.
     pub fn artists(&self) -> Result<Vec<Letter>, SubsonicError> {
         let answer = self.call_json("getArtists", &[])?;

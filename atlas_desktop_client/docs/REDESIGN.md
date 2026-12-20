@@ -2,7 +2,9 @@
 
 Dec 18, 2026 · written for Joey, who asked for it: "How can I get a comprehensive plan to integrate this UI into the current planning?"
 
-**Status: a proposal. The order of the steps waits for Joey's word.** Until he gives it, "Features first" (Dec 13, `docs/PLAN.md`) stands.
+**Status, Dec 19: on hold as a programme. Features come first.** Joey, after the playground came in: "Technical and essential features first. So the UI is nice and all, but retool to go back how we were prior to the redesign. The barebones need to be fleshed out, with implementation into the UI."
+
+So the work goes on as it did before Dec 18 (`TODO.md`, Phase 3): one feature at a time, rules in Rust, tested on the NAS, each with its controls in the app's pages. The screen-by-screen steps below wait. My reading, not his words: when a feature needs a new control, and the handoff has drawn that control, it is built the handoff's way, so it is not built twice.
 
 ## What this is
 
@@ -62,7 +64,7 @@ Sent by Joey with the Orbits brief (`design/briefs/orbits/README.md`). His words
 
 What that means for the app, checked in the code Dec 19:
 
-- **Next and Add to queue on one song.** To build, pages only. An album has both today (`app/ui/library.js`), a single song row only plays. The Rust side is ready: `queue_add` takes a list of songs and a `next` flag.
+- **Next and Add to queue on one song.** In the app already, since Dec 12: every song row has `+ Next`, `+ Queue` and `+ List`, which show when the row is pointed at (`songRow` in `app/ui/library.js`). An earlier line here said a song row only plays. That was wrong. What is left is the look: the handoff names them `Next` and `Add to queue`.
 - **A Songs tab.** The app has a Songs list already (`go-songs`). The design gets a place for it.
 - **The handoff.** When Astra sends it, it becomes the source for each step's "Locked" stage below, and this plan points at it.
 

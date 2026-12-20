@@ -18,6 +18,9 @@
   const many = (count, make) => Array.from({ length: count }, (unused, n) => make(n));
   const marked = (page) => ({ mark: "m", page });
   let queue = { songs: many(5, song), at: 1, repeat: "off", shuffle: false, then: "stay" };
+  let auto = { on: true, strength: 70 };
+  // What autoplay would tell the page after lining up two songs by itself.
+  window.FAKE_MORE_SONGS = () => ({ ...queue, songs: [...queue.songs, ...many(2, (n) => ({ ...song(n + 40), auto: true }))], then: "stay" });
   const asked = [];
   // The playlists, kept while the page is open.
   let turn = 0;
@@ -92,6 +95,19 @@
     song: ({ id }) => song(Number(id.slice(2))),
     line: () => ({ up: true, why: null, seconds: 10 }),
     queue: () => queue,
+    // Lyrics: timed for most songs, plain for the song numbered 3, none for the one numbered 4.
+    lyrics: ({ id }) => {
+      const n = Number(id.slice(2));
+      const lines = ["Paper boats on the tide", "Hold on, hold on", "The harbour lights are low", "And nobody is home", "Carry me over", "Carry me home"];
+      if (n === 4) {
+        return { timing: "none", lang: "", lines: [] };
+      }
+      return n === 3
+        ? { timing: "plain", lang: "en", lines: lines.map((text) => ({ at: null, end: null, text })) }
+        : { timing: "lines", lang: "en", lines: lines.map((text, at) => ({ at: at * 10000, end: at * 10000 + 9000, text })) };
+    },
+    autoplay: () => auto,
+    autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),
     sound_out: () => ({ said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
     engine_state: () => ({ state: "idle", upto: 0, lines: [] }),
     ...(window.FAKE_MORE ? window.FAKE_MORE({ many, marked, song, album }) : {}),

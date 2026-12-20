@@ -26,13 +26,14 @@ pub const OF_ONE: usize = 2;
 /// How much the fit counts in picking, 0 to 100 (`smart::next`).
 const STRENGTH: u32 = 70;
 /// Shorter or longer than this is an interlude or a whole set, not a song for a mix. In seconds.
-const LENGTHS: std::ops::RangeInclusive<u64> = 60..=900;
+pub(crate) const LENGTHS: std::ops::RangeInclusive<u64> = 60..=900;
 /// A song played this often is known. One played less is still news.
 const KNOWN: u64 = 3;
 /// Goes up when what is kept in the file changes shape.
 const SHAPE: u64 = 1;
 
-fn facts(song: &Song, keys: &BTreeMap<String, String>) -> Facts {
+/// What is known of a song for fitting it to others. `keys` are Atlas's, by Navidrome's song id.
+pub(crate) fn facts(song: &Song, keys: &BTreeMap<String, String>) -> Facts {
     Facts {
         bpm: song.bpm.map(f64::from),
         genres: song.genres.clone(),

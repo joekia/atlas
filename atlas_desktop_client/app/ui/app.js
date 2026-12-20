@@ -109,6 +109,7 @@ function show(which) {
   byId("side").hidden = which !== "signed-in";
   byId("library").hidden = which !== "signed-in";
   byId("settings").hidden = true;
+  byId("now").hidden = true;
   byId("bar").hidden = which !== "signed-in";
   byId("page").classList.toggle("is-in", which === "signed-in");
 }
@@ -250,6 +251,8 @@ async function change(asking) {
 function took(answer) {
   queue = { songs: answer.songs, at: answer.at, repeat: answer.repeat, shuffle: answer.shuffle === true };
   drawQueue();
+  // The Now playing view is for the queue's current song.
+  nowSong(current());
   if (answer.then === "play" && current()) {
     playSong(current());
   } else if (answer.then === "stop") {
@@ -295,9 +298,61 @@ function addSongs(songs, next) {
   return change(tauri.core.invoke("queue_add", { songs, next }));
 }
 
-// Called once someone is signed in: shows the queue as the Rust side has it.
-function openQueue() {
-  change(tauri.core.invoke("queue"));
+// Called once someone is signed in: shows the queue as the Rust side has it. That is the queue of the last
+// run when there was one: its current song is put on the bar, cover and all, and waits for a press on Play.
+async function openQueue() {
+  openAutoplay();
+  await change(tauri.core.invoke("queue"));
+  const song = current();
+  if (song && !coverPath && !isGoing()) {
+    note(`queue: ${queue.songs.length} songs brought back from the last run, at "${song.title}"`);
+    showCover(song);
+    checkLoved(song);
+  }
+}
+
+// Autoplay: whether songs that fit are lined up when the queue is about to run out, and how much the fit
+// counts, 0 to 100. The Rust side keeps it and does the lining up. This is how it stood when last told.
+let autoplay = { on: true, strength: 70 };
+
+// How much the fit counts, in words.
+function fitInWords(strength) {
+  return strength === 0 ? "Any song" : strength < 35 ? "Loose" : strength < 70 ? "Fairly close" : strength < 100 ? "Close" : "Closest";
+}
+
+function drawAutoplay() {
+  const key = byId("autoplay");
+  key.classList.toggle("is-on", autoplay.on);
+  key.setAttribute("aria-pressed", String(autoplay.on));
+  const fit = byId("autoplay-fit");
+  // The fit is shuffle's too, so the slider stays live while autoplay is off.
+  fit.value = String(autoplay.strength);
+  fit.setAttribute("aria-valuetext", fitInWords(autoplay.strength));
+  byId("autoplay-fit-said").textContent = String(autoplay.strength);
+  const how = autoplay.strength === 0 ? "Any songs from the library" : `Songs that fit the last ones (${fitInWords(autoplay.strength).toLowerCase()}, by tempo, genre and key)`;
+  const auto = autoplay.on ? `${how} are lined up when the queue is about to run out.` : "Autoplay is off. The music stops when the queue ends.";
+  const mixed = autoplay.strength === 0 ? "Shuffle is by chance alone." : "Shuffle keeps songs that fit together, and artists apart.";
+  said("autoplay-said", `${auto} ${mixed}`, false);
+}
+
+async function openAutoplay() {
+  try {
+    autoplay = await tauri.core.invoke("autoplay");
+  } catch (why) {
+    note(`autoplay: the setting could not be read. ${why}`);
+  }
+  drawAutoplay();
+}
+
+// Switches autoplay, or sets how much the fit counts. The Rust side answers with how it stands now.
+async function setAutoplay(on, strength) {
+  try {
+    autoplay = await tauri.core.invoke("autoplay_set", { on, strength });
+  } catch (why) {
+    said("autoplay-said", String(why), true);
+    return;
+  }
+  drawAutoplay();
 }
 
 // The list of what is lined up. Pressing a song plays it. The x beside it takes it out.
@@ -314,7 +369,11 @@ function drawQueue() {
     title.textContent = song.title || "No title";
     const who = document.createElement("span");
     who.className = "small";
-    who.textContent = song.artist || "";
+    // A song that autoplay lined up says so.
+    who.textContent = [song.artist, song.auto ? "autoplay" : ""].filter(Boolean).join(" · ");
+    if (song.auto) {
+      row.classList.add("is-auto");
+    }
     name.append(title, who);
     name.addEventListener("click", () => change(tauri.core.invoke("queue_jump", { at })));
     const out = document.createElement("button");
@@ -529,6 +588,9 @@ if (tauri.event) {
   tauri.event.listen("system-press", (event) => systemPress(event.payload || {}));
   // "Settings..." in the Mac's menu bar.
   tauri.event.listen("open-settings", () => openSettings());
+  // Autoplay lined up more songs, by itself: the queue as it stands now. What plays stays as it is.
+  tauri.event.listen("queue-more", (event) => took(event.payload));
+  tauri.event.listen("autoplay-failed", (event) => note(`autoplay: no songs were lined up. ${event.payload}`));
 }
 
 // How long the song is: what the player says once it knows, and until then what Navidrome said.
@@ -559,6 +621,23 @@ function drawTime() {
   }
   byId("time-at").textContent = clock(at);
   byId("time-all").textContent = clock(length);
+  // The lyrics follow the song, not a slider that is being held.
+  followLyrics(playingAt());
+}
+
+// How far into the song the sound is, in seconds.
+function playingAt() {
+  return engineSong ? engineAt : player.currentTime || 0;
+}
+
+// Jumps to a place in the song, in seconds from its start. Nothing happens while no song is in a player.
+function jumpTo(seconds) {
+  const length = songLength();
+  if (engineLive() && length > 0) {
+    jumpEngine(seconds);
+  } else if (loaded && length > 0) {
+    player.currentTime = Math.min(Math.max(0, seconds), length);
+  }
 }
 
 // Takes the song out of the player and its cover off the bar.
@@ -667,6 +746,11 @@ function showSong(song) {
   // Each song starts the count of seconds again, under a line of its own.
   note(`---- song: "${song.title}" by ${song.artist}, ${song.readout || "kind of file not known"}`);
   said("bar-said", "", false);
+  showCover(song);
+}
+
+// Puts a song's cover on the bar.
+function showCover(song) {
   // An id goes into an address with every mark that means something there written out of the way.
   coverPath = song.cover ? `/cover/${encodeURIComponent(song.cover)}/400` : "";
   cover.classList.toggle("is-missing", !coverPath);
@@ -1401,6 +1485,10 @@ byId("bar-artist").addEventListener("click", () => {
   }
 });
 byId("queue-clear").addEventListener("click", () => change(tauri.core.invoke("queue_clear")));
+byId("autoplay").addEventListener("click", () => setAutoplay(!autoplay.on, autoplay.strength));
+// While the slider is dragged only the number follows. The Rust side is told when it is let go.
+byId("autoplay-fit").addEventListener("input", (event) => (byId("autoplay-fit-said").textContent = event.target.value));
+byId("autoplay-fit").addEventListener("change", (event) => setAutoplay(autoplay.on, Number(event.target.value)));
 // While the slider is held it shows where it would go. Let go, the song jumps there.
 seek.addEventListener("input", () => {
   held = true;
@@ -1537,6 +1625,10 @@ document.addEventListener("keydown", (event) => {
   }
   if (key === "Escape" && !byId("settings").hidden) {
     closeSettings();
+    return;
+  }
+  if (key === "Escape" && nowIsOpen()) {
+    closeNow();
     return;
   }
   // What the key does, or nothing. Keys held down repeat only where that helps: louder, quieter, on, back.

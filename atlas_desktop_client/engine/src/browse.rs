@@ -156,6 +156,9 @@ pub(crate) fn a_song(song: &Song) -> Json {
         "track": song.track,
         "disc": song.disc,
         "loved": song.starred,
+        // For the queue: what smart shuffle goes by (`queue`). Shown through `facts`.
+        "bpm": song.bpm,
+        "genres": song.genres,
         "facts": facts([
             ("genres", song.genres.join(", ")),
             ("tempo", song.bpm.map(|bpm| format!("{bpm} BPM")).unwrap_or_default()),
