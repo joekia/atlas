@@ -1148,3 +1148,21 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 **6. Pause, then play.** The bright line should hold still and go on.
 
 **7. Tell Claude** what you see, and above all whether the lines are in time. If they are off by the same amount every time, that is one number.
+
+## Phase 3, the queue kept between runs (Dec 19)
+
+**What is new:** the queue is still there when you open the app again. The songs, which one was current, repeat, and shuffle with the order to go back to. The current song is on the bar with its cover and waits: nothing plays until you press Play, and it starts from the song's beginning.
+
+**How:** the app writes the queue to a file in its settings folder, within a second of each change (`queue.json`, beside `sound-out.json`). It is brought back when you are signed in, and only for the same server and user. A file that can't be read is left alone and the queue starts empty.
+
+**Not yet:** the place within the song. It starts the current song over.
+
+**1. Line up an album, skip to its third song, and quit the app** (wait a second or two after the skip). **Run it again.** Is the queue there, with the third song on the bar and its cover?
+
+**2. Press Play.** Does that song start, and the next follow it?
+
+**3. Switch Shuffle and Repeat on, quit, run again.** Are both still on? Switch Shuffle off: are the songs back in album order?
+
+**4. Press `[ CLEAR ]`, quit, run again.** The queue should be empty.
+
+**5. Tell Claude** if anything came back wrong, and whether you want it to go on from the same second of the song.

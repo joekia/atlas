@@ -112,7 +112,8 @@ impl Vault for Keychain {
 }
 
 /// Where the address and the user name are kept, and the keychain the password is kept in.
-/// The songs lined up to play, while the app runs. Closing the app forgets them.
+/// The songs lined up to play. They are written down as they change and brought back the next time the
+/// app runs (`keep_queue`, `bring_back`).
 #[derive(Default)]
 struct Lined(Mutex<Queue>);
 
@@ -175,6 +176,68 @@ fn lined_up(app: &tauri::AppHandle, what: impl FnOnce(&mut Queue) -> Result<Then
     }
     top_up(app);
     Ok(told)
+}
+
+/// Where the queue is written down between runs of the app.
+fn queue_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    Ok(folder.join("queue.json"))
+}
+
+/// Whose queue it is: the server and the user. Another person on this Mac does not get this one's songs.
+fn whose(server: &Server) -> String {
+    format!("{} {}", server.address(), server.user())
+}
+
+/// Brings back the queue of the last run for the person who is signing in, when nothing is lined up yet.
+/// Nothing plays by it: the current song waits for a press on Play. What can't be read is left alone,
+/// and the app starts with an empty queue (`audio_probe::queue::kept`).
+fn bring_back(app: &tauri::AppHandle, server: &Server) {
+    let lined = app.state::<Lined>();
+    let mut queue = lined.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !queue.is_empty() {
+        return;
+    }
+    let Some(text) = queue_file(app).ok().and_then(|file| std::fs::read_to_string(file).ok()) else { return };
+    if let Some(mut back) = audio_probe::queue::kept(&text, &whose(server)) {
+        back.set_fit(queue.fit());
+        *queue = back;
+    }
+}
+
+/// Writes the queue down whenever it has changed, a second later at most, so that it is there the next
+/// time the app runs. On a thread of its own, for as long as the app runs. Only while someone is signed
+/// in: the queue is theirs. The file is written beside its place and then moved there, so that a stop
+/// part way never leaves half a queue.
+fn keep_queue(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut written: Option<u64> = None;
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            let Ok(server) = app.state::<Session>().server() else { continue };
+            let (standing, text) = {
+                let lined = app.state::<Lined>();
+                let queue = lined.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                if written == Some(queue.standing()) {
+                    continue;
+                }
+                (queue.standing(), queue.keep(&whose(&server)))
+            };
+            let kept = queue_file(&app).and_then(|file| {
+                if let Some(folder) = file.parent() {
+                    std::fs::create_dir_all(folder).map_err(|why| why.to_string())?;
+                }
+                let beside = file.with_extension("json.new");
+                std::fs::write(&beside, text).and_then(|()| std::fs::rename(&beside, &file)).map_err(|why| why.to_string())
+            });
+            // A queue that can't be written down still holds while the app runs. The reason is said once
+            // for each change, in the Terminal.
+            if let Err(why) = kept {
+                eprintln!("The queue could not be kept for next time: {why}");
+            }
+            written = Some(standing);
+        }
+    });
 }
 
 /// Autoplay: the listener's setting, and whether songs are being picked right now. The setting is kept in
@@ -320,6 +383,8 @@ async fn session(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> R
     let started = tauri::async_runtime::spawn_blocking(move || account::start(&|name| std::env::var(name).ok(), &file, &keychain, CLIENT)).await;
     match started {
         Ok(Start::SignedIn(server, who)) => {
+            // Before anyone counts as signed in: the queue is written down only from then on.
+            bring_back(&app, &server);
             session.set(Some(Signed { server: Arc::new(server) }));
             Ok(SessionInfo::signed_in(who))
         }
@@ -348,6 +413,7 @@ async fn sign_in(
     let signed = tauri::async_runtime::spawn_blocking(move || account::sign_in(&address, &user, &password, &file, &keychain, CLIENT, &tries)).await;
     match signed {
         Ok(Ok((server, who))) => {
+            bring_back(&app, &server);
             session.set(Some(Signed { server: Arc::new(server) }));
             Ok(SessionInfo::signed_in(who))
         }
@@ -1085,6 +1151,7 @@ fn main() {
             app.state::<Arc<Deck>>().tell_with(Box::new(move |played| {
                 let _ = heard.send(played);
             }));
+            keep_queue(app.handle().clone());
             system_controls(app);
             #[cfg(target_os = "macos")]
             if let Err(why) = menu_bar(app) {

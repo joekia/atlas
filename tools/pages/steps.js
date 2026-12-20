@@ -14,6 +14,9 @@ module.exports = async ({ open, is, shot }) => {
   const box = async (at) => (await page.locator("#view .one-row").first().locator(".card").nth(at).boundingBox());
   is("albums stand in one row, as many as fit", (await box(4)).y === (await box(0)).y && (await page.locator("#view .one-row").first().boundingBox()).height < 260);
   await shot(page, "explore");
+  // The queue of the last run is there when the app opens, its current song on the bar and waiting.
+  is("a queue brought back shows its current song and cover on the bar, and nothing plays", (await page.locator("#title").innerText()) === "Undertow" && /\/cover\/c-1\/400$/.test(await page.locator("#cover").getAttribute("src")) && !(await page.locator("#cover.is-missing").count()) && (await page.locator("#play").getAttribute("aria-label")) === "Play" && (await page.locator("#queue .queue-row.is-current .queue-title").innerText()) === "Undertow");
+  is("the record says where the queue came from", /5 songs brought back from the last run, at "Undertow"/.test(await page.locator("#log").textContent()));
   // Autoplay, under the queue.
   const autoSet = () => page.evaluate(() => (window.FAKE_ASKED.filter(([name]) => name === "autoplay_set").pop() || [])[1]);
   const autoSaid = () => page.locator("#autoplay-said").innerText();

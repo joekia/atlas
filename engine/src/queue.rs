@@ -31,6 +31,8 @@ const LONGEST_GENRE: usize = 100;
 /// Smart shuffle picks each next song from this many, drawn by chance from those not yet placed. So the
 /// order is still a shuffle, and a long queue is mixed in no time.
 const HANDFUL: usize = 24;
+/// Goes up when what `Queue::keep` writes changes shape.
+const KEPT_SHAPE: u64 = 1;
 
 /// What happens when the last song ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -159,9 +161,72 @@ fn not_there() -> String {
     "That song is not in the queue.".to_string()
 }
 
+/// The queue that `Queue::keep` wrote down, for the same person. None for another person's, for a queue
+/// with nothing in it, and for anything that can't be read or does not hold together: the app then starts
+/// with an empty queue, as it did before. Every song is checked as if a page had handed it over. Which
+/// songs are favourites may be old news: the app asks Navidrome about the current one.
+pub fn kept(text: &str, who: &str) -> Option<Queue> {
+    let held: Json = serde_json::from_str(text).ok()?;
+    if held["shape"] != KEPT_SHAPE || held["who"] != who {
+        return None;
+    }
+    let songs = the_songs(&held["songs"]).ok()?;
+    let at = match &held["at"] {
+        Json::Null => None,
+        at => Some(usize::try_from(at.as_u64()?).ok().filter(|at| *at < songs.len())?),
+    };
+    let repeat = match held["repeat"].as_str()? {
+        "off" => Repeat::Off,
+        "all" => Repeat::All,
+        "one" => Repeat::One,
+        _ => return None,
+    };
+    let numbers = |list: &Json| -> Option<Vec<u64>> { list.as_array()?.iter().map(Json::as_u64).collect() };
+    let serials = numbers(&held["serials"])?;
+    let mut sorted = serials.clone();
+    sorted.sort_unstable();
+    // A number for each song, and none twice.
+    if serials.len() != songs.len() || sorted.windows(2).any(|pair| pair[0] == pair[1]) {
+        return None;
+    }
+    // The order to go back to must name the same songs. One that does not is let go: the songs stay as
+    // they stand, with shuffle off.
+    let straight = numbers(&held["straight"]).filter(|straight| {
+        let mut straight = straight.clone();
+        straight.sort_unstable();
+        straight == sorted
+    });
+    Some(Queue {
+        songs,
+        at,
+        repeat,
+        serial: sorted.last().map_or(0, |last| last + 1),
+        serials,
+        straight,
+        luck: held["luck"].as_u64().unwrap_or(1) | 1,
+        ..Queue::default()
+    })
+}
+
 impl Queue {
     pub fn new() -> Queue {
         Queue::default()
+    }
+
+    /// The queue as it is written down between runs of the app, for `who` (the server and the user): the
+    /// songs, which one is current, how it repeats, and the order to go back to when it is shuffled.
+    /// `kept` reads it back.
+    pub fn keep(&self, who: &str) -> String {
+        json!({"shape": KEPT_SHAPE, "who": who, "songs": self.songs, "at": self.at, "repeat": self.repeat.word(), "serials": self.serials, "straight": self.straight, "luck": self.luck}).to_string()
+    }
+
+    /// A number that is another one whenever the songs, their order, the current song, the repeat or the
+    /// shuffle has changed. The app writes the queue down when this has moved.
+    pub fn standing(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (&self.serials, self.at, self.repeat.word(), &self.straight).hash(&mut hasher);
+        hasher.finish()
     }
 
     /// How many songs are lined up.

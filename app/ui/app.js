@@ -298,10 +298,17 @@ function addSongs(songs, next) {
   return change(tauri.core.invoke("queue_add", { songs, next }));
 }
 
-// Called once someone is signed in: shows the queue as the Rust side has it.
-function openQueue() {
-  change(tauri.core.invoke("queue"));
+// Called once someone is signed in: shows the queue as the Rust side has it. That is the queue of the last
+// run when there was one: its current song is put on the bar, cover and all, and waits for a press on Play.
+async function openQueue() {
   openAutoplay();
+  await change(tauri.core.invoke("queue"));
+  const song = current();
+  if (song && !coverPath && !isGoing()) {
+    note(`queue: ${queue.songs.length} songs brought back from the last run, at "${song.title}"`);
+    showCover(song);
+    checkLoved(song);
+  }
 }
 
 // Autoplay: whether songs that fit are lined up when the queue is about to run out, and how much the fit
@@ -739,6 +746,11 @@ function showSong(song) {
   // Each song starts the count of seconds again, under a line of its own.
   note(`---- song: "${song.title}" by ${song.artist}, ${song.readout || "kind of file not known"}`);
   said("bar-said", "", false);
+  showCover(song);
+}
+
+// Puts a song's cover on the bar.
+function showCover(song) {
   // An id goes into an address with every mark that means something there written out of the way.
   coverPath = song.cover ? `/cover/${encodeURIComponent(song.cover)}/400` : "";
   cover.classList.toggle("is-missing", !coverPath);

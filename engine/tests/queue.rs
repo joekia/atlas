@@ -725,3 +725,110 @@ fn a_full_queue_is_mixed_smartly_with_every_song_kept() {
     queue.shuffle(false, 0);
     assert_eq!((ids(&queue)[4_321].as_str(), queue.at()), ("s4321", Some(4_321)));
 }
+
+#[test]
+fn a_queue_written_down_comes_back_as_it_was() {
+    use audio_probe::queue::kept;
+    let mut queue = Queue::new();
+    queue.play(&two_kinds(), 7).unwrap();
+    queue.add(&json!([{"id": "auto1", "title": "auto 1", "auto": true}]), false).unwrap();
+    queue.repeat("all").unwrap();
+    queue.next();
+    let text = queue.keep("https://music.example joey");
+    let back = kept(&text, "https://music.example joey").unwrap();
+    assert_eq!(back.told(Then::Stay), queue.told(Then::Stay));
+    assert_eq!((back.at(), back.len(), back.is_shuffled()), (Some(8), 61, false));
+    // The tempo, the genres and autoplay's mark come back with the songs.
+    let told = back.told(Then::Stay);
+    assert_eq!((told["songs"][0]["bpm"].clone(), told["songs"][60]["auto"].clone(), told["repeat"].clone()), (json!(122), json!(true), json!("all")));
+    assert_eq!(back.standing(), queue.standing());
+    // It goes on as the first would have: the next song lined up gets a number nobody has.
+    let (mut one, mut other) = (queue.clone(), back);
+    for queue in [&mut one, &mut other] {
+        queue.add(&songs("z"), true).unwrap();
+        queue.remove(0).unwrap();
+        queue.next();
+    }
+    assert_eq!(one.told(Then::Stay), other.told(Then::Stay));
+    assert_eq!(one.stamp(), other.stamp());
+}
+
+#[test]
+fn a_shuffled_queue_comes_back_shuffled_and_still_knows_the_order_to_go_back_to() {
+    use audio_probe::queue::kept;
+    let mut queue = playing("abcdefghij", 3);
+    queue.set_fit(60);
+    queue.shuffle(true, 77);
+    queue.next();
+    let mut back = kept(&queue.keep("me"), "me").unwrap();
+    assert_eq!((line(&back), back.is_shuffled()), (line(&queue), true));
+    back.shuffle(false, 0);
+    queue.shuffle(false, 0);
+    assert_eq!(line(&back), line(&queue));
+    assert_eq!(sorted(&order(&back)), "abcdefghij");
+}
+
+#[test]
+fn what_was_written_for_someone_else_or_does_not_hold_together_is_not_read() {
+    use audio_probe::queue::kept;
+    let queue = playing("abc", 1);
+    let text = queue.keep("me");
+    assert!(kept(&text, "me").is_some());
+    // Another person, or another server.
+    assert!(kept(&text, "you").is_none());
+    // Nothing lined up is nothing to bring back.
+    assert!(kept(&Queue::new().keep("me"), "me").is_none());
+    assert!(kept("", "me").is_none() && kept("not a queue", "me").is_none() && kept("[]", "me").is_none());
+    let broken = |change: &dyn Fn(&mut Value)| {
+        let mut held: Value = serde_json::from_str(&text).unwrap();
+        change(&mut held);
+        kept(&held.to_string(), "me")
+    };
+    assert!(broken(&|_| {}).is_some());
+    assert!(broken(&|held| held["shape"] = json!(99)).is_none());
+    assert!(broken(&|held| held["at"] = json!(3)).is_none(), "a current song past the end");
+    assert!(broken(&|held| held["at"] = json!("first")).is_none());
+    assert!(broken(&|held| held["repeat"] = json!("twice")).is_none());
+    assert!(broken(&|held| held["serials"] = json!([0, 1])).is_none(), "a number short");
+    assert!(broken(&|held| held["serials"] = json!([0, 1, 1])).is_none(), "a number twice");
+    assert!(broken(&|held| held["songs"][1] = json!({"title": "no id"})).is_none());
+    assert!(broken(&|held| held["songs"] = json!("abc")).is_none());
+    // Nothing current is fine: the queue ended and its current song was taken out.
+    assert_eq!(broken(&|held| held["at"] = json!(null)).unwrap().at(), None);
+    // An order to go back to that names other songs is let go, and the songs stay.
+    let odd = broken(&|held| held["straight"] = json!([7, 8, 9])).unwrap();
+    assert_eq!((line(&odd), odd.is_shuffled()), ("a[b]c".to_string(), false));
+    // A song is checked as if a page had handed it over: what a song may not hold is not kept.
+    let trimmed = broken(&|held| held["songs"][0]["password"] = json!("x")).unwrap();
+    assert!(trimmed.told(Then::Stay)["songs"][0].get("password").is_none());
+}
+
+#[test]
+fn the_standing_moves_with_every_change_that_is_worth_writing_down() {
+    let mut queue = playing("abcd", 0);
+    let mut seen = vec![queue.standing()];
+    let mut moved = |queue: &Queue, what: &str| {
+        assert!(!seen.contains(&queue.standing()), "{what}");
+        seen.push(queue.standing());
+    };
+    queue.next();
+    moved(&queue, "another song is current");
+    queue.add(&songs("e"), false).unwrap();
+    moved(&queue, "a song came in");
+    queue.remove(0).unwrap();
+    moved(&queue, "a song went out");
+    // Back to how it stood is back to the same number: nothing to write.
+    let with = queue.standing();
+    queue.add(&songs("f"), false).unwrap();
+    queue.remove(queue.len() - 1).unwrap();
+    assert_eq!(queue.standing(), with);
+    queue.repeat("one").unwrap();
+    moved(&queue, "it repeats");
+    queue.shuffle(true, 5);
+    moved(&queue, "it is shuffled");
+    // Asking leaves it where it was.
+    let before = queue.standing();
+    queue.told(Then::Stay);
+    queue.follows();
+    assert_eq!(queue.standing(), before);
+}
