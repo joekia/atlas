@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from html import unescape as html_unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.33"
+VERSION = "0.6.34"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -3784,6 +3784,33 @@ def slskd_search_start(q, wait=2.0):
     q = " ".join(text(q).split())[:200]
     if len(q.replace(" ", "")) < 3:
         raise SlskdError("Type at least three letters to search.", 400)
+    with _slsk_start:
+        same = slskd_running_like(q)
+        if same:
+            return {"ok": True, "id": same, "q": q, "again": True}
+        return slskd_search_post(q, wait)
+
+
+_slsk_start = threading.Lock()
+SLSKD_SAME = 120        # seconds: the same words asked again while that search still runs follow it instead
+
+
+def slskd_running_like(q):
+    """The id of a search for the same words that slskd is still running and started in the last two minutes (Joey,
+    Dec 19: "Searches keep duplicating when only pasted once"; dupsearch1). None if there's none or slskd won't say."""
+    key, now = q.casefold(), time.time()
+    try:
+        for s in slskd_call("GET", "/searches") or []:
+            if (isinstance(s, dict) and is_uuid(s.get("id")) and not s.get("isComplete")
+                    and " ".join(text(s.get("searchText")).split()).casefold() == key
+                    and now - slskd_time(s.get("startedAt")) < SLSKD_SAME):
+                return text(s.get("id"))
+    except SlskdError:
+        pass
+    return None
+
+
+def slskd_search_post(q, wait):
     sid = str(uuid.uuid4())
     for n in range(SLSKD_TRIES):
         try:

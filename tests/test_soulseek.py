@@ -18,6 +18,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -59,6 +60,7 @@ class Fake:
     def reset(self):
         self.calls, self.offline, self.lock_word = [], False, None
         self.busy, self.busy_starts = 0, False   # refuse the next N searches as busy; whether a refused one still runs
+        self.stamp_now = False                   # new searches start "now" (the same-words check looks at that)
         A, B, C = "@@aa\\Music\\X\\Wave", "@@bb\\Music\\Y\\Dawn", "@@cc\\Music\\Z\\Dusk"
         self.downloads = [
             {"username": "done guy", "directories": [{"directory": A, "fileCount": 2, "files": [
@@ -133,6 +135,8 @@ class SlskdHandler(http.server.BaseHTTPRequestHandler):
                 return self.reply(409, "The server connection must be connected and logged in to perform a search (currently: Disconnected)")
             new = {"id": body["id"], "searchText": body["searchText"], "isComplete": False, "state": "InProgress", "responses": [],
                    "startedAt": "2026-12-19T04:2%d:00Z" % (len(FAKE.searches) % 10), "responseCount": 0, "fileCount": 0, "responses_full": []}
+            if FAKE.stamp_now:
+                new["startedAt"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
             if FAKE.busy:     # slskd 0.26 when another request is still going: sometimes the search runs all the same
                 FAKE.busy -= 1
                 if FAKE.busy_starts:
@@ -278,6 +282,29 @@ check("a folder: its songs, all its files, size, length, where it sits", free["s
       and free["parent"] == "X" and free["size"] == 30000000 * 3 + 90000, free)
 check("its songs are listed by name, without the cover", [x["name"] for x in free["list"]] == ["01 a.flac", "02 b.flac", "03 locked c.flac"])
 check("the search's state comes along", s["done"] and s["people"] == 4 and s["q"] == "x wave")
+
+print("\nThe same words twice (dupsearch1)")
+keep = dict(FAKE.searches)
+FAKE.calls, FAKE.stamp_now = [], True
+r1 = atlas.slskd_search_start("The Living Faces Jane!")
+r2 = atlas.slskd_search_start("  the living   faces JANE! ")
+posts = [c for c in FAKE.calls if c[0] == "POST"]
+check("asked again while it runs: the page follows the first search, slskd gets one", r1["id"] == r2["id"] and r2.get("again")
+      and len(posts) == 1, (r1, r2, posts))
+FAKE.searches[r1["id"]]["isComplete"] = True
+r3 = atlas.slskd_search_start("The Living Faces Jane!")
+check("once it's finished, the same words search again", r3["id"] != r1["id"] and not r3.get("again"), r3)
+FAKE.searches[r3["id"]]["startedAt"] = "2026-01-01T00:00:00Z"
+r4 = atlas.slskd_search_start("The Living Faces Jane!")
+check("a search for the same words that started long ago doesn't count", r4["id"] != r3["id"], r4)
+FAKE.calls = []
+got = []
+ths = [threading.Thread(target=lambda: got.append(atlas.slskd_search_start("ivri Tower of Memories")["id"])) for _ in range(6)]
+[t.start() for t in ths]
+[t.join() for t in ths]
+posts = [c for c in FAKE.calls if c[0] == "POST"]
+check("six presses at once: one search, all six follow it", len(posts) == 1 and len(set(got)) == 1 and len(got) == 6, (posts, got))
+FAKE.searches.clear(); FAKE.searches.update(keep); FAKE.stamp_now = False
 
 print("\nGet, stop, try again, remove, clear")
 FAKE.calls = []

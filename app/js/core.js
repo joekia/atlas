@@ -329,6 +329,10 @@
     try { cleanup?.(); } catch (e) { console.error(e); }
     cleanup = null; ctx?.revert(); ctx = null;
     reveals.splice(0).forEach((io) => io.disconnect());
+    // A page's listeners on #main go with it (dupsearch1): #main stays between pages, so a listener a page added to it
+    // kept running after you left, and each visit added another. Joey, Dec 19: "Searches keep duplicating when only
+    // pasted once": eleven trips between Downloads and Search meant eleven searches for one paste.
+    const m = main(); if (m) m.replaceWith(m.cloneNode(false));
   }
   async function go() {
     // the browser's own scroll restore is set per history entry, and each new #page entry starts on 'auto'

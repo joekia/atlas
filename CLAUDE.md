@@ -226,6 +226,11 @@ the normal way from then on.
   The key sits inside deepcrate's marked block in slskd.yml, so deepcrate's rollback takes it too (the page then says
   slskd refused the key). A search, Get, Stop or Try again reaches other people on Soulseek: Joey's to press, never
   a test's. `tests/test_soulseek.py` (fake slskd). docs/history/soulseek1-NOTES.md.
+- A page's listeners on `#main` go when you leave it (dupsearch1, Joey, Dec 19: "Searches keep duplicating when only
+  pasted once"). `#main` stays between pages, and pages add listeners to it in `render`, so each visit added
+  another: eleven trips between Downloads and Search meant eleven searches per paste. The router's `unmount` now
+  swaps `#main` for an empty copy of itself. Don't keep a reference to `#main` across pages. The server also follows
+  a running search for the same words (started in the last 2 minutes) instead of starting another.
 - New releases on the home page (releases1, Joey's "Any artist I currently have in my library, pull recent releases
   and store it on the front page, below wishlist above fixes", Dec 15): once a day (`releases_loop`, 2 min after a
   start, never during a build, an hour after a failure) Atlas asks MusicBrainz which release groups the library's

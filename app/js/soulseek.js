@@ -159,7 +159,7 @@
       main.innerHTML = `<div class="page wrap doctor slk"><header class="phead"><div><h1>Soulseek</h1><p class="phead__sub">slskd in Atlas: search Soulseek, get a whole folder and follow it. What comes in goes through Doctor’s check to the Inbox, like every download.</p></div></header>
         <div id="sstat"></div><div id="stabs"></div>${A.live ? '' : '<p class="proto-note">Prototype: made-up downloads and results. On the NAS this page asks slskd through Atlas.</p>'}<div id="sbody"></div></div>`;
       const statEl = main.querySelector('#sstat'), tabsEl = main.querySelector('#stabs'), body = main.querySelector('#sbody');
-      let alive = true;
+      let alive = true, starting = false;
       const paint = () => {
         if (!alive) return;
         statEl.innerHTML = statusHTML();
@@ -203,10 +203,12 @@
       };
       const start = async (q) => {
         q = String(q || '').trim(); st.pending = '';
-        if (!q) return;
+        if (!q || starting) return;   // a second press while the first is on its way (dupsearch1)
+        starting = true;
         st.search = { id: '', q, done: false, people: 0, results: [] }; st.sErr = null; st.asked.clear(); paint();
         try {
-          const j = await act({ action: 'search', q });
+          const j = await act({ action: 'search', q }).finally(() => { starting = false; });
+          if (j.again) A.toast('Already searching for that: following it');
           st.last = { id: j.id, q: j.q }; try { sessionStorage.setItem(LAST, JSON.stringify(st.last)); } catch { /* it lasts until the page goes */ }
           follow(j.id);
         } catch (e) { st.search = null; st.sErr = e.message; paint(); }
