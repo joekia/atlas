@@ -757,9 +757,19 @@ async function refresh() {
 }
 
 // Called once someone is signed in: starts at Explore.
-function openLibrary() {
+function openLibrary(offline = false) {
   trail.length = 0;
   here = null;
+  for (const id of ["go-explore", "go-albums", "go-songs", "go-artists", "go-playlists", "search", "search-go", "shows"]) {
+    byId(id).disabled = offline;
+  }
+  if (offline) {
+    view.replaceChildren();
+    byId("where").textContent = "Offline";
+    said("library-said", "You can play songs saved on this computer from the queue. Your library will open when Navidrome reconnects.", false);
+    drawBack();
+    return;
+  }
   go({ kind: "explore" });
 }
 

@@ -293,21 +293,50 @@ fn a_saved_password_that_navidrome_no_longer_takes_asks_for_it_again() {
 }
 
 #[test]
-fn a_server_that_is_away_at_the_start_can_be_tried_again() {
+fn a_saved_account_opens_its_local_queue_when_the_server_is_offline() {
+    let address = format!("http://{}", std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap());
     let file = settings();
-    let address = {
-        let navidrome = navidrome();
-        account::sign_in(&navidrome.base, USER, PASSWORD, &file, &Pretend::default(), "Atlas", &Tries::default()).unwrap();
-        navidrome.base.clone()
-    };
-    // The same sign-in, kept, and a server that answers with an error page now.
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, format!(r#"{{"address":"{address}","user":"joey"}}"#)).unwrap();
+    let vault = Pretend::holding(&format!("joey@{address}"), PASSWORD);
+    let Start::SignedIn(server, who) = account::start(&no_shell, &file, &vault, "Atlas") else { panic!("saved account did not open") };
+    assert!(!server.line().up);
+    assert_eq!((who.address, who.user), (address.clone(), USER.into()));
+    assert_eq!((server.address(), server.user()), (address.as_str(), USER));
+    assert_eq!(vault.all().len(), 1);
+
+    // A settings file alone cannot open the queue. A new sign-in still requires a live answer.
+    assert!(!asked(account::start(&no_shell, &file, &Pretend::default(), "Atlas")).can_retry);
+    assert!(account::sign_in(&address, USER, PASSWORD, &file, &vault, "Atlas", &Tries::default()).is_err());
+}
+
+#[test]
+fn a_stalled_server_does_not_hold_the_player_at_sign_in() {
+    use std::time::{Duration, Instant};
+    let slow = FakeNavidrome::start(|_| {
+        std::thread::sleep(Duration::from_secs(8));
+        Reply::ok("")
+    });
+    let file = settings();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, format!(r#"{{"address":"{}","user":"joey"}}"#, slow.base)).unwrap();
+    let vault = Pretend::holding(&format!("joey@{}", slow.base), PASSWORD);
+    let started = Instant::now();
+    let Start::SignedIn(server, _) = account::start(&no_shell, &file, &vault, "Atlas") else { panic!("waiting for sign-in") };
+    assert!(!server.line().up);
+    assert!(started.elapsed() < Duration::from_secs(6));
+}
+
+#[test]
+fn a_response_from_a_broken_gateway_still_offers_retry() {
+    let file = settings();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let broken = FakeNavidrome::start(|_| Reply::page(502, "text/html", b"Bad Gateway"));
     std::fs::write(&file, format!(r#"{{"address":"{}","user":"joey"}}"#, broken.base)).unwrap();
     let vault = Pretend::holding(&format!("joey@{}", broken.base), PASSWORD);
     let ask = asked(account::start(&no_shell, &file, &vault, "Atlas"));
     assert_eq!(ask, Ask { address: broken.base.clone(), user: USER.into(), why: Some("Navidrome's address answered with HTTP 502.".into()), can_retry: true });
     assert_eq!(vault.all().len(), 1, "the password is kept for the next try");
-    let _ = address;
 }
 
 #[test]

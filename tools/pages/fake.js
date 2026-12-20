@@ -33,7 +33,9 @@
   const count = (list) => list.tracks.forEach((one, at) => (one.at = at + 1));
   const answers = {
     about: () => ({ name: "Atlas", version: "0.1.0", system: "macos" }),
-    session: () => (location.hash === "#signed-out" ? { signed_in: false, address: "https://music.example.ts.net", user: "someone", why: null, can_retry: false } : { signed_in: true, note: null }),
+    session: () => (location.hash === "#signed-out"
+      ? { signed_in: false, address: "https://music.example.ts.net", user: "someone", why: null, can_retry: false }
+      : { signed_in: true, offline: location.hash === "#offline", note: null }),
     albums: ({ from }) => marked({ albums: many(60, (n) => album(n + from)), next: from + 60 }),
     albums_again: () => ({ same: true }),
     album: ({ id }) => marked({ ...album(Number(id.slice(3))), discs: 1, tracks: many(10, song) }),
@@ -93,7 +95,7 @@
     },
     playlist_cover: () => ((turn += 1), null),
     song: ({ id }) => song(Number(id.slice(2))),
-    line: () => ({ up: true, why: null, seconds: 10 }),
+    line: () => ({ up: location.hash !== "#offline", why: null, seconds: 10 }),
     queue: () => queue,
     // Lyrics: timed for most songs, plain for the song numbered 3, none for the one numbered 4.
     lyrics: ({ id }) => {

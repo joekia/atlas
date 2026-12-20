@@ -9,6 +9,24 @@ module.exports = async ({ open, is, shot }) => {
   await shot(page, "sign-in");
   await page.close();
 
+  page = await open(WIDE, "#offline");
+  is("offline startup leaves sign-in and shows the connection notice", await shown(page, "no-line") && !(await shown(page, "sign-in")) && !(await shown(page, "starting")));
+  is("the saved queue is ready without starting playback", (await page.locator("#title").innerText()) === "Undertow" && (await page.locator("#play").getAttribute("aria-label")) === "Play");
+  is("online requests wait for a connection", await page.locator("#search").isDisabled() &&
+    await page.evaluate(() => !window.FAKE_ASKED.some(([name]) => ["song_keys", "explore", "love_check"].includes(name))));
+  await shot(page, "offline-start");
+  await page.evaluate(() => { location.hash = "#connected"; });
+  await page.locator("#view h2").first().waitFor({ timeout: 10000 });
+  is("reconnection opens the library without restarting the queue", !(await shown(page, "no-line")) && await page.locator("#search").isEnabled() &&
+    await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue").length === 1));
+  await page.close();
+
+  page = await open(WIDE, "#offline");
+  await page.evaluate(() => { location.hash = "#signed-out"; });
+  await page.locator("#sign-in").waitFor({ timeout: 10000 });
+  is("a refused sign-in on reconnection hides the player", !(await shown(page, "bar")) && !(await shown(page, "side")));
+  await page.close();
+
   page = await open(WIDE);
   is("Explore is on show at the start, the daily mix first", (await page.locator("#view h2").first().innerText()).toUpperCase() === "DAILY MIX" && (await page.locator("#go-explore.is-on").isVisible()));
   const box = async (at) => (await page.locator("#view .one-row").first().locator(".card").nth(at).boundingBox());

@@ -114,6 +114,9 @@ function show(which) {
   byId("page").classList.toggle("is-in", which === "signed-in");
 }
 
+// A saved queue can be used before the library is reachable.
+let offlineStart = false;
+
 // Puts on screen what the Rust side said about the sign-in.
 function showSession(info) {
   if (info.signed_in) {
@@ -123,10 +126,14 @@ function showSession(info) {
     byId("password").type = "password";
     byId("show-password").textContent = "Show";
     show("signed-in");
-    openLibrary();
+    offlineStart = Boolean(info.offline);
+    drawLine({ up: !offlineStart, seconds: 0 });
+    openLibrary(offlineStart);
     openQueue();
     openSound();
-    openKeys();
+    if (!offlineStart) {
+      openKeys();
+    }
     return;
   }
   // The address and user name that are known are filled in, unless something has been typed there already.
@@ -306,8 +313,10 @@ async function openQueue() {
   const song = current();
   if (song && !coverPath && !isGoing()) {
     note(`queue: ${queue.songs.length} songs brought back from the last run, at "${song.title}"`);
-    showCover(song);
-    checkLoved(song);
+    if (!offlineStart) {
+      showCover(song);
+      checkLoved(song);
+    }
   }
 }
 
@@ -389,7 +398,8 @@ function drawQueue() {
   byId("queue").replaceChildren(...rows);
   byId("queue-title").textContent = queue.songs.length ? `Queue · ${queue.songs.length}` : "Queue";
   byId("queue-clear").disabled = queue.songs.length === 0;
-  said("queue-said", queue.songs.length ? "" : "Nothing is lined up. Press a song in an album or in a search.", false);
+  const empty = offlineStart ? "No saved queue for this account." : "Nothing is lined up. Press a song in an album or in a search.";
+  said("queue-said", queue.songs.length ? "" : empty, false);
 }
 
 // The player bar: what the current song is, and which keys can be pressed.
@@ -1543,9 +1553,30 @@ async function checkLine() {
   lineAsked = true;
   try {
     const line = await tauri.core.invoke("line");
-    if (!byId("top").hidden) {
-      drawLine(line);
+    if (byId("top").hidden) {
+      return;
     }
+    if (offlineStart && line.up) {
+      // A reachable server can still reject the saved sign-in. Check before opening the library.
+      const info = await tauri.core.invoke("session");
+      if (info.offline) {
+        return;
+      }
+      offlineStart = false;
+      if (!info.signed_in) {
+        took({ songs: [], at: null, repeat: "off", then: "stop" });
+        showSession(info);
+        return;
+      }
+      openLibrary();
+      openKeys();
+      drawQueue();
+      if (current()) {
+        showCover(current());
+        checkLoved(current());
+      }
+    }
+    drawLine(line);
   } catch (unused) {
     // Nobody is signed in any more. The notice goes when the top line does.
   } finally {

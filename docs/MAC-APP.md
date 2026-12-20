@@ -357,7 +357,7 @@ Joey chose this as the next thing: "we can do songs on disk next".
 - Signing out deletes every kept song.
 - Each kept song is one file with a name of 32 letters and digits that says nothing about the song. The file is the song as it is on the server, after one line of text.
 
-**What it does not do:** let you browse with no connection. Albums and artists still come from Navidrome each time, and the queue is forgotten when the app closes. So with no connection at all, a freshly opened app has kept songs and no way to reach them. That is a later step.
+**Offline browsing is still pending.** The saved queue and fully cached songs are available after restart. See “Offline startup” below.
 
 17. **Play two or three songs, each to where the Terminal says `kept on disk`.** The line looks like `/song/<id> kept on disk. 3 songs there, 212.4 MB`.
 18. **Close the app and start it again.** The Terminal should say `songs on disk: 3 kept, ...` near the top. Play one of those songs: it should start at once, and the Terminal should say `from disk`.
@@ -1148,6 +1148,26 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 **6. Pause, then play.** The bright line should hold still and go on.
 
 **7. Tell Claude** what you see, and above all whether the lines are in time. If they are off by the same amount every time, that is one number.
+
+## Offline startup
+
+1. **While online**, update your local copy and build the app. Sign in once through the app so the Mac keychain has the password. Using only the temporary shell settings skips the saved account.
+
+   ```sh
+   cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+   ```
+
+2. Play a song until the Terminal reports `kept on disk`. Leave it in the queue, wait two seconds, and quit. Disconnect the Mac from the NAS.
+3. **While offline**, run the existing build from your local Mac drive.
+
+   ```sh
+   cd ~/Code/atlas_desktop_client/app && cargo run --offline
+   ```
+
+4. The saved sign-in checks the connection for up to two seconds. Look for **No connection**, the saved queue, and the current song paused on the bar. Press Play on the song from step 2. A song listed in the queue might only be partly downloaded, and only complete files can play offline.
+5. Reconnect. Explore and search should return without reopening the app or restarting playback. A rejected password should bring back the sign-in form.
+
+The Cargo flag only affects build downloads. The player still uses Navidrome whenever it can reach it. Library pages, covers and lyrics still need a connection.
 
 ## Phase 3, the queue kept between runs (Dec 19)
 

@@ -97,6 +97,8 @@ In order.
      5. The queue and the lists kept between runs, so the app opens with no connection.
         - **Queue persistence, awaiting a Mac run.** The settings folder holds a separate file for each server and user under `queues/`. The old `queue.json` is read only when the account has no file yet. `SavedQueue` in `engine/src/queue/file.rs` saves changes on the next one-second tick and retries failed writes. The current song waits on the bar for Play. See “Phase 3, the queue kept between runs” in `docs/MAC-APP.md`. Still to do are saving the place in the song and a final write on quit.
         - **The lists, and opening with no connection: to do.**
+          - **Dec 20, offline startup implemented and awaiting a Mac run.** A saved account with its keychain password opens the queue when the initial connection fails. The app checks the saved sign-in again before opening the library on reconnect. See “Offline startup” in `docs/MAC-APP.md`.
+          - **Remaining work.** Cache library pages, track lists, lyrics and covers on disk, separately for each server and user.
      6. MP3, AAC and Opus through the engine (69 songs still play in the web view).
      7. Then: mini player, animated covers, the background, queue sync, artist photos.
 6. Phases 4 to 6: see `docs/PLAN.md`.
