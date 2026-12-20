@@ -7,9 +7,11 @@
 //! A song is kept as the page was told it by `browse` (`{id, title, artist, …}`), with only those fields.
 //! Nothing here talks to Navidrome or knows about Tauri: it is tested on the NAS.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Map, Value as Json, json};
+
+use crate::smart::{self, Facts, Key};
 
 /// The most songs a queue holds.
 pub const MOST: usize = 10_000;
@@ -23,6 +25,12 @@ pub const AHEAD: usize = 2;
 const FIELDS: [&str; 11] = ["id", "title", "artist", "album", "album_id", "artist_id", "cover", "seconds", "readout", "track", "disc"];
 /// The longest text kept in one field.
 const LONGEST_TEXT: usize = 1000;
+/// The most genres kept of one song, and the longest name of one.
+const MOST_GENRES: usize = 20;
+const LONGEST_GENRE: usize = 100;
+/// Smart shuffle picks each next song from this many, drawn by chance from those not yet placed. So the
+/// order is still a shuffle, and a long queue is mixed in no time.
+const HANDFUL: usize = 24;
 
 /// What happens when the last song ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -89,6 +97,11 @@ pub struct Queue {
     /// favourite key, and from asking Navidrome. A song that comes in from a page is marked by this, where
     /// it is known: the page's word can be older.
     known: HashMap<String, bool>,
+    /// How much the fit of one song after another counts when the songs are shuffled, 0 to 100
+    /// (`smart::next`). At 0 a shuffle is by chance alone.
+    fit: u32,
+    /// The songs' keys by id, as Atlas names them ("F#m 11A"), for the fit. Empty until they are given.
+    keys: BTreeMap<String, String>,
 }
 
 /// A song as the queue keeps it: the known fields only, each a text, a whole number or nothing, and
@@ -111,6 +124,17 @@ fn a_song(given: &Json) -> Result<Json, String> {
     song.insert("id".to_string(), json!(id));
     // True only when the page says so in so many words.
     song.insert("loved".to_string(), json!(given.get("loved") == Some(&Json::Bool(true))));
+    // The tempo and the genres, when the page knows them: smart shuffle goes by these. A song without
+    // them has no such fields, and is fitted by what is known of it.
+    if let Some(bpm) = given.get("bpm").and_then(Json::as_u64).filter(|bpm| (1..=1000).contains(bpm)) {
+        song.insert("bpm".to_string(), json!(bpm));
+    }
+    if let Some(genres) = given.get("genres").and_then(Json::as_array) {
+        let genres: Vec<&str> = genres.iter().filter_map(Json::as_str).filter(|genre| !genre.is_empty() && genre.chars().count() <= LONGEST_GENRE).take(MOST_GENRES).collect();
+        if !genres.is_empty() {
+            song.insert("genres".to_string(), json!(genres));
+        }
+    }
     // A song autoplay lined up says so, and a page can show that. Any other song has no such field.
     if given.get("auto") == Some(&Json::Bool(true)) {
         song.insert("auto".to_string(), json!(true));
@@ -395,8 +419,41 @@ impl Queue {
         Ok(Then::Stay)
     }
 
+    /// Sets how much the fit counts when songs are shuffled, 0 to 100. From the next shuffle on: an order
+    /// already made stays.
+    pub fn set_fit(&mut self, strength: u32) {
+        self.fit = strength.min(100);
+    }
+
+    /// How much the fit counts when songs are shuffled.
+    pub fn fit(&self) -> u32 {
+        self.fit
+    }
+
+    /// Gives the songs' keys, by id, as Atlas names them. They count in the fit from the next shuffle on.
+    pub fn set_keys(&mut self, keys: BTreeMap<String, String>) {
+        self.keys = keys;
+    }
+
+    /// True once keys were given.
+    pub fn has_keys(&self) -> bool {
+        !self.keys.is_empty()
+    }
+
+    /// What is known of a song in the queue for fitting it to others.
+    fn facts(&self, song: &Json) -> Facts {
+        Facts {
+            bpm: song["bpm"].as_f64(),
+            genres: song["genres"].as_array().map(|genres| genres.iter().filter_map(Json::as_str).map(str::to_string).collect()).unwrap_or_default(),
+            // "F#m 11A": the name comes first.
+            key: song["id"].as_str().and_then(|id| self.keys.get(id)).and_then(|key| Key::read(key.split(' ').next()?)),
+        }
+    }
+
     /// Turns shuffle on or off. On: the current song stays where it is in its playing, and every other song
-    /// is put in a new order after it. `seed` sets that order: the app gives the clock. Off: the songs go
+    /// is put in a new order after it. With a fit set (`set_fit`) the order is a smart one: each song is
+    /// picked, from a handful drawn by chance, by how well it follows the ones before it, and not the same
+    /// artist twice running where that can be helped. `seed` sets that order: the app gives the clock. Off: the songs go
     /// back to the order they were lined up in, with the current song still current. The player stays as
     /// it is either way. Turning on what is on, or off what is off, changes nothing.
     pub fn shuffle(&mut self, on: bool, seed: u64) -> Then {
@@ -452,11 +509,45 @@ impl Queue {
             }
             None => 0,
         };
+        if self.fit > 0 {
+            return self.mix_by_fit(from);
+        }
         // Each place from the last down takes a song drawn from those not yet placed.
         for place in (from + 1..self.songs.len()).rev() {
             let drawn = from + (self.chance() % (place - from + 1) as u64) as usize;
             self.songs.swap(place, drawn);
             self.serials.swap(place, drawn);
+        }
+    }
+
+    /// The smart order, for the songs from `from` on: place by place, a handful of those not yet placed is
+    /// drawn by chance, and one of them is picked by how well it follows the songs before it
+    /// (`smart::next`). A song by the artist of the one before is passed over while the handful holds
+    /// another. The current song, when there is one, stands before `from` and is what the first follows.
+    fn mix_by_fit(&mut self, from: usize) {
+        let artist = |song: &Json| song["artist"].as_str().unwrap_or_default().to_lowercase();
+        let mut recent: Vec<Facts> = self.songs[..from].iter().map(|song| self.facts(song)).collect();
+        let mut before = self.songs[..from].last().map(artist).unwrap_or_default();
+        for place in from..self.songs.len() {
+            let left = self.songs.len() - place;
+            let handful = left.min(HANDFUL);
+            for nth in 0..handful {
+                let drawn = place + nth + (self.chance() % (left - nth) as u64) as usize;
+                self.songs.swap(place + nth, drawn);
+                self.serials.swap(place + nth, drawn);
+            }
+            let others: Vec<usize> = (place..place + handful).filter(|at| before.is_empty() || artist(&self.songs[*at]) != before).collect();
+            let offered: Vec<usize> = if others.is_empty() { (place..place + handful).collect() } else { others };
+            let known: Vec<Facts> = offered.iter().map(|at| self.facts(&self.songs[*at])).collect();
+            let mut luck = self.chance();
+            let picked = smart::next(&known, &recent, self.fit, &mut luck).unwrap_or(0);
+            self.songs.swap(place, offered[picked]);
+            self.serials.swap(place, offered[picked]);
+            before = artist(&self.songs[place]);
+            recent.push(known[picked].clone());
+            if recent.len() > 3 {
+                recent.remove(0);
+            }
         }
     }
 

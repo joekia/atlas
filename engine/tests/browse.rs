@@ -220,10 +220,10 @@ fn an_album_comes_with_its_songs_and_how_many_discs_they_are_on() {
     assert_eq!(
         page["tracks"],
         json!([
-            {"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1, "loved": false, "facts": {"bitrate": "981 kbps", "genres": "Indie, House", "plays": "3 plays", "size": "25.0 MB", "tempo": "120 BPM", "year": "2025"}},
+            {"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1, "loved": false, "bpm": 120, "genres": ["Indie", "House"], "facts": {"bitrate": "981 kbps", "genres": "Indie, House", "plays": "3 plays", "size": "25.0 MB", "tempo": "120 BPM", "year": "2025"}},
             // The one Navidrome says has a star.
-            {"id": "s-2", "title": "Find a Way", "artist": "Balu Brigada feat. Someone", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": null, "seconds": 200, "readout": "FLAC 24/44.1", "track": 2, "disc": 1, "loved": true, "facts": {"genres": "Indie", "plays": "0 plays"}},
-            {"id": "s-3", "title": "A Bonus", "artist": "Balu Brigada", "album": null, "album_id": null, "artist_id": null, "cover": null, "seconds": 170, "readout": "MP3 44.1", "track": 1, "disc": 2, "loved": false, "facts": {"plays": "0 plays"}},
+            {"id": "s-2", "title": "Find a Way", "artist": "Balu Brigada feat. Someone", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": null, "seconds": 200, "readout": "FLAC 24/44.1", "track": 2, "disc": 1, "loved": true, "bpm": null, "genres": ["Indie"], "facts": {"genres": "Indie", "plays": "0 plays"}},
+            {"id": "s-3", "title": "A Bonus", "artist": "Balu Brigada", "album": null, "album_id": null, "artist_id": null, "cover": null, "seconds": 170, "readout": "MP3 44.1", "track": 1, "disc": 2, "loved": false, "bpm": null, "genres": [], "facts": {"plays": "0 plays"}},
         ])
     );
     let mut rest = page.clone();
@@ -372,7 +372,7 @@ fn a_search_finds_artists_albums_and_songs() {
             "words": "balu",
             "artists": [{"id": "ar-balu", "name": "Balu Brigada", "albums": 2}],
             "albums": [{"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs", "released": "2025"}}],
-            "songs": [{"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1, "loved": false, "facts": {"bitrate": "981 kbps", "genres": "Indie, House", "plays": "3 plays", "size": "25.0 MB", "tempo": "120 BPM", "year": "2025"}}],
+            "songs": [{"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1, "loved": false, "bpm": 120, "genres": ["Indie", "House"], "facts": {"bitrate": "981 kbps", "genres": "Indie, House", "plays": "3 plays", "size": "25.0 MB", "tempo": "120 BPM", "year": "2025"}}],
             "more": {"artists": false, "albums": false, "songs": false},
         })
     );
@@ -709,7 +709,7 @@ fn every_song_comes_a_page_at_a_time_with_one_sign_in() {
     assert_eq!((first["songs"].as_array().unwrap().len(), &first["next"]), (99, &json!(100)));
     assert_eq!(
         first["songs"][1],
-        json!({"id": "s-1", "title": "Song 1", "artist": "Someone", "album": "An Album", "album_id": "al-1", "artist_id": "ar-1", "cover": "al-al-1", "seconds": 201, "readout": "FLAC 24/48", "track": 1, "disc": 1, "loved": true,
+        json!({"id": "s-1", "title": "Song 1", "artist": "Someone", "album": "An Album", "album_id": "al-1", "artist_id": "ar-1", "cover": "al-al-1", "seconds": 201, "readout": "FLAC 24/48", "track": 1, "disc": 1, "loved": true, "bpm": null, "genres": ["House"],
                "facts": {"genres": "House", "bitrate": "1500 kbps", "plays": "2 plays", "size": "813 KB", "year": "2020"}})
     );
     let last = browse::songs(&server, "plays", 100).unwrap();

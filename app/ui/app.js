@@ -315,12 +315,14 @@ function drawAutoplay() {
   key.classList.toggle("is-on", autoplay.on);
   key.setAttribute("aria-pressed", String(autoplay.on));
   const fit = byId("autoplay-fit");
+  // The fit is shuffle's too, so the slider stays live while autoplay is off.
   fit.value = String(autoplay.strength);
-  fit.disabled = !autoplay.on;
   fit.setAttribute("aria-valuetext", fitInWords(autoplay.strength));
   byId("autoplay-fit-said").textContent = String(autoplay.strength);
   const how = autoplay.strength === 0 ? "Any songs from the library" : `Songs that fit the last ones (${fitInWords(autoplay.strength).toLowerCase()}, by tempo, genre and key)`;
-  said("autoplay-said", autoplay.on ? `${how} are lined up when the queue is about to run out.` : "Autoplay is off. The music stops when the queue ends.", false);
+  const auto = autoplay.on ? `${how} are lined up when the queue is about to run out.` : "Autoplay is off. The music stops when the queue ends.";
+  const mixed = autoplay.strength === 0 ? "Shuffle is by chance alone." : "Shuffle keeps songs that fit together, and artists apart.";
+  said("autoplay-said", `${auto} ${mixed}`, false);
 }
 
 async function openAutoplay() {

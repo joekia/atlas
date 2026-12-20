@@ -28,9 +28,11 @@ module.exports = async ({ open, is, shot }) => {
   await slide("0", ["input", "change"]);
   is("at 0 it says any song comes", /^Any songs from the library/.test(await autoSaid()));
   await page.click("#autoplay");
-  is("the switch turns autoplay off and says so", JSON.stringify(await autoSet()) === '{"on":false,"strength":0}' && !(await page.locator("#autoplay.is-on").count()) && (await page.locator("#autoplay-fit").isDisabled()) && /Autoplay is off/.test(await autoSaid()));
+  is("the switch turns autoplay off and says so", JSON.stringify(await autoSet()) === '{"on":false,"strength":0}' && !(await page.locator("#autoplay.is-on").count()) && !(await page.locator("#autoplay-fit").isDisabled()) && /Autoplay is off/.test(await autoSaid()) && /Shuffle is by chance alone/.test(await autoSaid()));
+  await slide("60", ["input", "change"]);
+  is("the fit is shuffle's too: the slider works with autoplay off, and says what shuffle does", JSON.stringify(await autoSet()) === '{"on":false,"strength":60}' && /Shuffle keeps songs that fit together/.test(await autoSaid()));
   await page.click("#autoplay");
-  is("and on again", (await page.locator("#autoplay.is-on").count()) === 1 && !(await page.locator("#autoplay-fit").isDisabled()));
+  is("and on again", (await page.locator("#autoplay.is-on").count()) === 1 && JSON.stringify(await autoSet()) === '{"on":true,"strength":60}');
   const queued = () => page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").pop());
   await page.getByText("Play", { exact: true }).click();
   is("Play plays the whole mix", (await queued())[1].songs.length === 30);

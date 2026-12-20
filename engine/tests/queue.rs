@@ -543,3 +543,184 @@ fn the_song_that_plays_after_the_current_one_is_named_without_changing_the_queue
     emptied.remove(1).unwrap();
     assert_eq!((emptied.at(), id(&emptied)), (None, None));
 }
+
+/// Sixty songs as a page hands them over: thirty of one kind and thirty of another, turn about, six
+/// artists to a kind.
+fn two_kinds() -> Value {
+    (0..60)
+        .map(|n| {
+            let (kind, bpm, genre) = if n % 2 == 0 { ("house", 122, "House") } else { ("polka", 85, "Polka") };
+            json!({"id": format!("{kind}{n}"), "title": format!("{kind} {n}"), "artist": format!("{kind} artist {}", n % 12), "bpm": bpm, "genres": [genre]})
+        })
+        .collect()
+}
+
+/// The ids of the queue's songs, in order.
+fn ids(queue: &Queue) -> Vec<String> {
+    queue.told(Then::Stay)["songs"].as_array().unwrap().iter().map(|song| song["id"].as_str().unwrap().to_string()).collect()
+}
+
+/// How often a song of one kind is followed by a song of the other.
+fn turns(ids: &[String]) -> usize {
+    ids.windows(2).filter(|pair| pair[0].starts_with("house") != pair[1].starts_with("house")).count()
+}
+
+#[test]
+fn a_song_keeps_its_tempo_and_genres_when_the_page_knows_them() {
+    let mut queue = Queue::new();
+    let given = json!([
+        {"id": "a", "title": "a", "bpm": 120, "genres": ["House", "Deep House"]},
+        {"id": "b", "title": "b"},
+        {"id": "c", "title": "c", "bpm": 0, "genres": []},
+        {"id": "d", "title": "d", "bpm": "fast", "genres": "House"},
+        {"id": "e", "title": "e", "bpm": 5000, "genres": ["", 7, "x".repeat(101), "Ok"]},
+        {"id": "f", "title": "f", "genres": (0..30).map(|n| format!("g{n}")).collect::<Vec<_>>()},
+    ]);
+    queue.play(&given, 0).unwrap();
+    let told = queue.told(Then::Stay);
+    let song = |at: usize| told["songs"][at].clone();
+    assert_eq!((song(0)["bpm"].clone(), song(0)["genres"].clone()), (json!(120), json!(["House", "Deep House"])));
+    // What is not known, or is not a tempo or a list of names, is left out.
+    for at in 1..=3 {
+        assert!(song(at).get("bpm").is_none() && song(at).get("genres").is_none(), "{}", song(at));
+    }
+    assert_eq!((song(4).get("bpm"), song(4)["genres"].clone()), (None, json!(["Ok"])));
+    assert_eq!(song(5)["genres"].as_array().unwrap().len(), 20);
+}
+
+#[test]
+fn with_a_fit_set_shuffle_keeps_songs_that_go_together_near_each_other() {
+    let (mut smart, mut plain) = (0, 0);
+    for seed in 1..=20 {
+        let mut queue = Queue::new();
+        queue.play(&two_kinds(), 0).unwrap();
+        let mut by_chance = queue.clone();
+        queue.set_fit(100);
+        assert_eq!(queue.fit(), 100);
+        assert_eq!(queue.shuffle(true, seed * 7_777), Then::Stay);
+        by_chance.shuffle(true, seed * 7_777);
+        let order = ids(&queue);
+        assert_eq!(order[0], "house0", "the current song goes first and stays current");
+        assert_eq!(queue.at(), Some(0));
+        let mut all = order.clone();
+        all.sort();
+        let mut given = ids(&by_chance);
+        given.sort();
+        assert_eq!(all, given, "every song is still there, once");
+        smart += turns(&order);
+        plain += turns(&ids(&by_chance));
+    }
+    // By chance alone the kind changes at about every other song: some 30 times in 59. With the fit at
+    // full it changes a few times in a whole queue.
+    assert!(plain > 20 * 22, "{plain}");
+    assert!(smart < 20 * 8, "{smart}");
+}
+
+#[test]
+fn a_fit_of_nothing_shuffles_by_chance_alone_as_before() {
+    let mut queue = Queue::new();
+    queue.play(&two_kinds(), 0).unwrap();
+    let mut set = queue.clone();
+    set.set_fit(0);
+    queue.shuffle(true, 5);
+    set.shuffle(true, 5);
+    assert_eq!(ids(&queue), ids(&set));
+    // Over 100 is 100.
+    set.set_fit(500);
+    assert_eq!(set.fit(), 100);
+}
+
+#[test]
+fn smart_shuffle_does_not_play_one_artist_twice_running_where_it_can_be_helped() {
+    // Thirty songs that all go together, by three artists.
+    let songs: Value = (0..30).map(|n| json!({"id": format!("s{n}"), "title": format!("s {n}"), "artist": format!("artist {}", n % 3), "bpm": 120, "genres": ["House"]})).collect();
+    let artist_of = |queue: &Queue| -> Vec<String> { queue.told(Then::Stay)["songs"].as_array().unwrap().iter().map(|song| song["artist"].as_str().unwrap().to_string()).collect() };
+    let (mut smart, mut plain) = (0, 0);
+    for seed in 1..=20 {
+        let mut queue = Queue::new();
+        queue.play(&songs, 0).unwrap();
+        let mut by_chance = queue.clone();
+        queue.set_fit(60);
+        queue.shuffle(true, seed * 31);
+        by_chance.shuffle(true, seed * 31);
+        smart += artist_of(&queue).windows(2).filter(|pair| pair[0] == pair[1]).count();
+        plain += artist_of(&by_chance).windows(2).filter(|pair| pair[0] == pair[1]).count();
+    }
+    // By chance about a third of the 29 pairs are one artist twice. Smart, only the end of a queue can be,
+    // when one artist's songs are all that is left.
+    assert!(plain > 20 * 5, "{plain}");
+    assert!(smart <= 20, "{smart}");
+}
+
+#[test]
+fn smart_shuffle_takes_songs_nothing_is_known_of_and_goes_back_to_the_order_they_were_lined_up_in() {
+    let mut queue = playing("abcdefghij", 3);
+    queue.set_fit(80);
+    queue.shuffle(true, 7);
+    assert!(line(&queue).starts_with("[d]"));
+    assert_eq!(sorted(&order(&queue)), "abcdefghij");
+    assert_ne!(order(&queue), "dabcefghij");
+    // The same seed, the same order. Another seed, another.
+    let (mut same, mut other) = (playing("abcdefghij", 3), playing("abcdefghij", 3));
+    same.set_fit(80);
+    other.set_fit(80);
+    same.shuffle(true, 7);
+    other.shuffle(true, 8);
+    assert_eq!(line(&same), line(&queue));
+    assert_ne!(line(&other), line(&queue));
+    queue.shuffle(false, 0);
+    assert_eq!(line(&queue), "abc[d]efghij");
+    // A list played while it is on starts with the song pressed.
+    queue.shuffle(true, 9);
+    queue.play(&two_kinds(), 5).unwrap();
+    assert_eq!((ids(&queue)[0].as_str(), queue.at(), queue.len()), ("polka5", Some(0), 60));
+    // Nothing lined up, or one song: nothing to do, and no harm.
+    let mut empty = Queue::new();
+    empty.set_fit(80);
+    empty.shuffle(true, 3);
+    assert!(empty.is_empty() && empty.is_shuffled());
+}
+
+#[test]
+fn the_songs_keys_count_in_a_smart_shuffle_once_they_are_given() {
+    // Forty songs alike in all but the key: twenty in A minor, twenty a long way off in E flat minor.
+    let songs: Value = (0..40).map(|n| json!({"id": format!("{}{n}", if n % 2 == 0 { "near" } else { "far" }), "title": format!("t{n}"), "artist": format!("artist {n}"), "bpm": 120, "genres": ["House"]})).collect();
+    let keys: std::collections::BTreeMap<String, String> = (0..40).map(|n| if n % 2 == 0 { (format!("near{n}"), "Am 8A".to_string()) } else { (format!("far{n}"), "Ebm 2A".to_string()) }).collect();
+    let changes = |ids: &[String]| ids.windows(2).filter(|pair| pair[0].starts_with("near") != pair[1].starts_with("near")).count();
+    let (mut with, mut without) = (0, 0);
+    for seed in 1..=20 {
+        let mut queue = Queue::new();
+        queue.play(&songs, 0).unwrap();
+        queue.set_fit(100);
+        let mut keyed = queue.clone();
+        assert!(!keyed.has_keys());
+        keyed.set_keys(keys.clone());
+        assert!(keyed.has_keys());
+        queue.shuffle(true, seed * 911);
+        keyed.shuffle(true, seed * 911);
+        without += changes(&ids(&queue));
+        with += changes(&ids(&keyed));
+    }
+    // The key counts half as much as the tempo or the genres, so it leans the order and does not rule it:
+    // the key changes clearly less often, not never.
+    assert!(with * 4 < without * 3, "{with} with keys, {without} without");
+}
+
+#[test]
+fn a_full_queue_is_mixed_smartly_with_every_song_kept() {
+    let songs: Value = (0..MOST).map(|n| json!({"id": format!("s{n}"), "title": format!("s{n}"), "artist": format!("artist {}", n % 400), "bpm": 60 + n % 120, "genres": [format!("genre {}", n % 9), "Other"]})).collect();
+    let mut queue = Queue::new();
+    queue.play(&songs, 4_321).unwrap();
+    queue.set_fit(70);
+    let started = std::time::Instant::now();
+    queue.shuffle(true, 12_345);
+    // A press on Shuffle must not be felt, also in a build that is not tuned for speed.
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    let mut all = ids(&queue);
+    assert_eq!((all[0].as_str(), queue.at()), ("s4321", Some(0)));
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), MOST);
+    queue.shuffle(false, 0);
+    assert_eq!((ids(&queue)[4_321].as_str(), queue.at()), ("s4321", Some(4_321)));
+}

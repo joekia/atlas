@@ -1106,3 +1106,23 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 **6. Close the app and run it again.** The key and the slider should be as you left them.
 
 **7. Tell Claude** how the picks are: too alike, too far off, too much of one artist. Each is one number to change. If nothing is lined up, the reason is in Settings under "What happened", on a line that starts `autoplay:`.
+
+## Phase 3, smart shuffle (Dec 19)
+
+**What is new:** Shuffle no longer goes by chance alone. With the `FIT` slider above 0, it puts songs that go together near each other, by tempo, genre and key, and keeps one artist from playing twice running where it can. It is still a shuffle: each press gives another order. With `FIT` at 0 it is the old shuffle, by chance alone.
+
+**How the order is made:** the song that plays stays first. For each place after it, 24 of the songs not yet placed are drawn by chance, and one of them is picked by how well it follows the last three. `FIT` is the same slider autoplay uses. It works with autoplay off too.
+
+**What you won't see change:** an order already made stays when you move the slider. Switch shuffle off and on for a new one.
+
+**1. Play a playlist or a long album list with mixed styles, then press Shuffle.** Read down the queue. Do like songs sit together in runs? Does one artist come twice in a row?
+
+**2. Move `FIT` to 0, switch Shuffle off and on.** The order should look random, artists side by side now and then.
+
+**3. Move `FIT` to 100, off and on again.** The runs should be longer.
+
+**4. Switch Shuffle off.** The songs should be back in the order they were lined up in.
+
+**5. Shuffle a big list** (every song, from Songs, as far as it has loaded). Does the press feel instant?
+
+**6. Tell Claude** how the order is: too clumped, too random, runs too long. Each is one number to change.

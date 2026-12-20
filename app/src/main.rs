@@ -134,6 +134,16 @@ impl Lined {
         queue.told(Then::Stay)
     }
 
+    /// Sets how much the fit counts when the songs are shuffled, 0 to 100.
+    fn set_fit(&self, strength: u32) {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_fit(strength);
+    }
+
+    /// True once the queue was given the songs' keys.
+    fn has_keys(&self) -> bool {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).has_keys()
+    }
+
     /// How the queue stands, when autoplay should line up more songs.
     fn asked(&self) -> Option<Asked> {
         let queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -233,11 +243,13 @@ fn autoplay(auto: tauri::State<'_, Auto>) -> Json {
 }
 
 /// Switches autoplay on or off and sets how much the fit counts, from 0 (any song) to 100 (a close fit).
-/// Kept for the next time the app runs. Songs already lined up stay. Answers as `autoplay` does.
+/// The fit is shuffle's too, from the next time the songs are shuffled. Kept for the next time the app
+/// runs. Songs already lined up stay, and so does an order already made. Answers as `autoplay` does.
 #[tauri::command]
 fn autoplay_set(app: tauri::AppHandle, auto: tauri::State<'_, Auto>, on: bool, strength: u32) -> Json {
     let setting = Setting::new(on, strength);
     auto.set(setting);
+    app.state::<Lined>().set_fit(setting.strength);
     // A setting that can't be written down still holds while the app runs. The reason goes to the Terminal.
     let kept = autoplay_file(&app).and_then(|file| {
         if let Some(folder) = file.parent() {
@@ -568,9 +580,17 @@ async fn love(app: tauri::AppHandle) -> Result<Json, String> {
 }
 
 /// Turns shuffle on or off. The current song plays on, and the others are put in a new order or back in
-/// the order they were lined up in.
+/// the order they were lined up in. The new order is a smart one, by the fit set with `autoplay_set`: at
+/// 0 it is by chance alone. The first time, the songs' keys are asked of Atlas for it. Without Atlas the
+/// order goes by tempo and genres.
 #[tauri::command]
-fn queue_shuffle(app: tauri::AppHandle, on: bool) -> Result<Json, String> {
+async fn queue_shuffle(app: tauri::AppHandle, on: bool) -> Result<Json, String> {
+    if on && !app.state::<Lined>().has_keys() {
+        if let Ok(server) = app.state::<Session>().server() {
+            let keys = tauri::async_runtime::spawn_blocking(move || atlas::keys(&server).unwrap_or_default()).await.unwrap_or_default();
+            app.state::<Lined>().0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_keys(keys);
+        }
+    }
     // The clock sets the order: another one each time.
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u64);
     lined_up(&app, |queue| Ok(queue.shuffle(on, seed)))
@@ -1031,6 +1051,8 @@ fn main() {
             if let Some(text) = autoplay_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
                 app.state::<Auto>().set(Setting::read(&text));
             }
+            // Shuffle goes by the same fit.
+            app.state::<Lined>().set_fit(app.state::<Auto>().now().strength);
             // The engine asks what plays after a song, to have it follow with no gap: the queue says
             // which song, and the store hands out its bytes, as for a song that is pressed.
             let handle = app.handle().clone();
