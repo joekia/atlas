@@ -1,10 +1,10 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "slskmerge2",
+  "release": "slskmerge3",
   "installed": "2026-12-19",
   "versions": {
     "atlas_server": "0.6.36",
-    "atlas_app": "0.6.60",
+    "atlas_app": "0.6.61",
     "doctor": "2.21.0",
     "inbox": "2.13.0",
     "intake": "2.5"
@@ -23,7 +23,7 @@
     "scripts/fixcover.py": "6a204c5c07c65b6c9261cf205467a75849d2198243a19bda05732e825b2c29f4",
     "scripts/doctor_playlists.py": "4201aa5ecba9170618e9dcaa5e55a72644ff7754db415413bce4226b9aafbcb2"
   },
-  "app": "eec7b20945864bf864db8fee68b0bb4ce6f152b851a3647c937d63ef5ea9b648",
+  "app": "99a85a663b31ab8edbe7816eba3f6e0fbd7d456fa9e6e5edd0fe49e9353680d5",
   "history": [
     {
       "release": "doctor-2.0",
@@ -654,6 +654,14 @@
       "commit": "9f0a0e97d1bedb2f7807abcee2d8077d18615458",
       "sha256": "a79996b3accc0518917a70dc8cf05927b91a24fa7239b7ff0fb1e87a17875441",
       "note": "Soulseek stats add up transfers like slskd's History page (every state), with the finished count beside"
+    },
+    {
+      "release": "slskmerge3",
+      "action": "installed",
+      "date": "2026-12-19",
+      "commit": "5c60e71874286bf302805159f952788d8565ae47",
+      "sha256": "061d5b0b356170db9bab283648fc9ffeb8ed517366d940cbe512f31f17520aec",
+      "note": "Soulseek stats: day labels on the 30-day and longer charts"
     }
   ]
 }

@@ -324,7 +324,7 @@
   const RANGES = [['24h', '24h'], ['7d', '7d'], ['30d', '30d'], ['90d', '90d'], ['180d', '180d'], ['1y', '1y'], ['all', 'All']];
   const bucketName = (t, every) => {
     const d = new Date(t * 1000), day = `${A.MONTHS[d.getMonth()]} ${d.getDate()}`;
-    return every < 86400 ? `${day}, ${d.toLocaleTimeString('en-US', { hour: 'numeric' })}` : day;
+    return every < 43200 ? `${day}, ${d.toLocaleTimeString('en-US', { hour: 'numeric' })}` : day;   // hours only when points are hours apart (24h, 7d)
   };
   function chartHTML(s) {
     const B = s.buckets;
