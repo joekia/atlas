@@ -42,7 +42,7 @@ use audio_probe::lyrics as words;
 use audio_probe::media;
 use audio_probe::play::{Listed, Output};
 use audio_probe::playlists;
-use audio_probe::queue::{Queue, Then};
+use audio_probe::queue::{Queue, SavedQueue, Then};
 use audio_probe::system;
 use audio_probe::sound;
 use audio_probe::subsonic::Server;
@@ -115,53 +115,56 @@ impl Vault for Keychain {
 /// The songs lined up to play. They are written down as they change and brought back the next time the
 /// app runs (`keep_queue`, `bring_back`).
 #[derive(Default)]
-struct Lined(Mutex<Queue>);
+struct Lined {
+    queue: Mutex<Queue>,
+    saved: SavedQueue,
+}
 
 impl Lined {
     /// Changes the queue, and answers a page with how it stands now and what the player should do next.
     fn change(&self, what: impl FnOnce(&mut Queue) -> Result<Then, String>) -> Result<Json, String> {
-        let mut queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut queue = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let then = what(&mut queue)?;
         Ok(queue.told(then))
     }
 
     /// The id of the song that plays by itself when the current one ends, when one does.
     fn follows(&self) -> Option<String> {
-        let queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let queue = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         queue.follows().and_then(|song| song["id"].as_str()).map(str::to_string)
     }
 
     /// The queue as a page is told it.
     fn told(&self) -> Json {
-        let queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let queue = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         queue.told(Then::Stay)
     }
 
     /// Sets how much the fit counts when the songs are shuffled, 0 to 100.
     fn set_fit(&self, strength: u32) {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_fit(strength);
+        self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_fit(strength);
     }
 
     /// True once the queue was given the songs' keys.
     fn has_keys(&self) -> bool {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).has_keys()
+        self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).has_keys()
     }
 
     /// How the queue stands, when autoplay should line up more songs.
     fn asked(&self) -> Option<Asked> {
-        let queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let queue = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         autoplay::asked(&queue)
     }
 
     /// Lines up the songs autoplay picked, unless the queue was changed meanwhile.
     fn line_up(&self, asked: &Asked, songs: &[Json]) -> Option<Json> {
-        let mut queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut queue = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         autoplay::line_up(&mut queue, asked, songs)
     }
 
     /// The id of the song that plays after the current one, when one does.
     fn after(&self) -> Option<String> {
-        let queue = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let queue = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         queue.after().and_then(|song| song["id"].as_str()).map(str::to_string)
     }
 }
@@ -178,64 +181,34 @@ fn lined_up(app: &tauri::AppHandle, what: impl FnOnce(&mut Queue) -> Result<Then
     Ok(told)
 }
 
-/// Where the queue is written down between runs of the app.
-fn queue_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
-    Ok(folder.join("queue.json"))
-}
-
-/// Whose queue it is: the server and the user. Another person on this Mac does not get this one's songs.
-fn whose(server: &Server) -> String {
-    format!("{} {}", server.address(), server.user())
-}
-
-/// Brings back the queue of the last run for the person who is signing in, when nothing is lined up yet.
-/// Nothing plays by it: the current song waits for a press on Play. What can't be read is left alone,
-/// and the app starts with an empty queue (`audio_probe::queue::kept`).
+/// Restore only on a change of account. A page reload keeps the queue in memory.
 fn bring_back(app: &tauri::AppHandle, server: &Server) {
     let lined = app.state::<Lined>();
-    let mut queue = lined.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !queue.is_empty() {
-        return;
-    }
-    let Some(text) = queue_file(app).ok().and_then(|file| std::fs::read_to_string(file).ok()) else { return };
-    if let Some(mut back) = audio_probe::queue::kept(&text, &whose(server)) {
-        back.set_fit(queue.fit());
-        *queue = back;
+    let who = format!("{} {}", server.address(), server.user());
+    // The sign-in settings already came from this folder (places).
+    if let Ok(folder) = app.path().app_config_dir() {
+        lined.saved.sign_in(&folder, who, &lined.queue);
     }
 }
 
-/// Writes the queue down whenever it has changed, a second later at most, so that it is there the next
-/// time the app runs. On a thread of its own, for as long as the app runs. Only while someone is signed
-/// in: the queue is theirs. The file is written beside its place and then moved there, so that a stop
-/// part way never leaves half a queue.
+/// Check once a second on a thread of its own. Retry a failed write without filling the log.
 fn keep_queue(app: tauri::AppHandle) {
     std::thread::spawn(move || {
-        let mut written: Option<u64> = None;
+        let lined = app.state::<Lined>();
+        let mut reported = false;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
-            let Ok(server) = app.state::<Session>().server() else { continue };
-            let (standing, text) = {
-                let lined = app.state::<Lined>();
-                let queue = lined.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                if written == Some(queue.standing()) {
-                    continue;
-                }
-                (queue.standing(), queue.keep(&whose(&server)))
-            };
-            let kept = queue_file(&app).and_then(|file| {
-                if let Some(folder) = file.parent() {
-                    std::fs::create_dir_all(folder).map_err(|why| why.to_string())?;
-                }
-                let beside = file.with_extension("json.new");
-                std::fs::write(&beside, text).and_then(|()| std::fs::rename(&beside, &file)).map_err(|why| why.to_string())
-            });
-            // A queue that can't be written down still holds while the app runs. The reason is said once
-            // for each change, in the Terminal.
-            if let Err(why) = kept {
-                eprintln!("The queue could not be kept for next time: {why}");
+            if app.state::<Session>().now().is_none() {
+                continue;
             }
-            written = Some(standing);
+            if let Err(why) = lined.saved.save(&lined.queue) {
+                if !reported {
+                    eprintln!("The queue could not be kept for next time: {why}");
+                }
+                reported = true;
+            } else {
+                reported = false;
+            }
         }
     });
 }
@@ -383,7 +356,6 @@ async fn session(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> R
     let started = tauri::async_runtime::spawn_blocking(move || account::start(&|name| std::env::var(name).ok(), &file, &keychain, CLIENT)).await;
     match started {
         Ok(Start::SignedIn(server, who)) => {
-            // Before anyone counts as signed in: the queue is written down only from then on.
             bring_back(&app, &server);
             session.set(Some(Signed { server: Arc::new(server) }));
             Ok(SessionInfo::signed_in(who))
@@ -649,7 +621,7 @@ fn queue_follow(app: tauri::AppHandle) -> Result<Json, String> {
 #[tauri::command]
 async fn love(app: tauri::AppHandle) -> Result<Json, String> {
     let server = app.state::<Session>().server()?;
-    match tauri::async_runtime::spawn_blocking(move || loved::toggle(&server, &app.state::<Lined>().0)).await {
+    match tauri::async_runtime::spawn_blocking(move || loved::toggle(&server, &app.state::<Lined>().queue)).await {
         Ok(told) => told,
         Err(_) => Err("Telling Navidrome stopped part way.".to_string()),
     }
@@ -664,7 +636,7 @@ async fn queue_shuffle(app: tauri::AppHandle, on: bool) -> Result<Json, String> 
     if on && !app.state::<Lined>().has_keys() {
         if let Ok(server) = app.state::<Session>().server() {
             let keys = tauri::async_runtime::spawn_blocking(move || atlas::keys(&server).unwrap_or_default()).await.unwrap_or_default();
-            app.state::<Lined>().0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_keys(keys);
+            app.state::<Lined>().queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_keys(keys);
         }
     }
     // The clock sets the order: another one each time.
@@ -677,7 +649,7 @@ async fn queue_shuffle(app: tauri::AppHandle, on: bool) -> Result<Json, String> 
 #[tauri::command]
 async fn love_check(app: tauri::AppHandle) -> Result<Json, String> {
     let server = app.state::<Session>().server()?;
-    match tauri::async_runtime::spawn_blocking(move || loved::refresh(&server, &app.state::<Lined>().0)).await {
+    match tauri::async_runtime::spawn_blocking(move || loved::refresh(&server, &app.state::<Lined>().queue)).await {
         Ok(told) => told,
         Err(_) => Err("Asking Navidrome stopped part way.".to_string()),
     }

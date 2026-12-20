@@ -1153,9 +1153,11 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **What is new:** the queue is still there when you open the app again. The songs, which one was current, repeat, and shuffle with the order to go back to. The current song is on the bar with its cover and waits: nothing plays until you press Play, and it starts from the song's beginning.
 
-**How:** the app writes the queue to a file in its settings folder, within a second of each change (`queue.json`, beside `sound-out.json`). It is brought back when you are signed in, and only for the same server and user. A file that can't be read is left alone and the queue starts empty.
+Each server and user has a separate file in the settings folder under `queues/`. On the first run after upgrading, the app can still read your original `queue.json`. It leaves that file untouched. Clearing the queue and waiting for the save keeps the old songs from coming back.
 
-**Not yet:** the place within the song. It starts the current song over.
+If the account's file is damaged, the queue starts empty. When you change the queue, the app keeps the damaged file beside its replacement with a numbered `.damaged-1` suffix. A failed save is retried on the next one-second check.
+
+The app restarts the song from the beginning. Quitting less than a second after a change can still lose it.
 
 **1. Line up an album, skip to its third song, and quit the app** (wait a second or two after the skip). **Run it again.** Is the queue there, with the third song on the bar and its cover?
 
@@ -1163,6 +1165,8 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **3. Switch Shuffle and Repeat on, quit, run again.** Are both still on? Switch Shuffle off: are the songs back in album order?
 
-**4. Press `[ CLEAR ]`, quit, run again.** The queue should be empty.
+**4. Press `[ CLEAR ]`, wait two seconds, quit and run again.** The queue should be empty. If you upgraded with an existing queue, check that the old songs stay gone.
 
-**5. Tell Claude** if anything came back wrong, and whether you want it to go on from the same second of the song.
+**5. If you use a second account**, line up different albums on each account, waiting two seconds before quitting each time. Reopen each in turn and check that it has its own album.
+
+**6. Report anything that came back wrong** and whether you want playback to resume from the same second of the song.
