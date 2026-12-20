@@ -2,7 +2,9 @@
 
 Dec 18, 2026 · written for Joey, who asked for it: "How can I get a comprehensive plan to integrate this UI into the current planning?"
 
-**Status: a proposal. The order of the steps waits for Joey's word.** Until he gives it, "Features first" (Dec 13, `docs/PLAN.md`) stands.
+**Status, Dec 19: on hold as a programme. Features come first.** Joey, after the playground came in: "Technical and essential features first. So the UI is nice and all, but retool to go back how we were prior to the redesign. The barebones need to be fleshed out, with implementation into the UI."
+
+So the work goes on as it did before Dec 18 (`TODO.md`, Phase 3): one feature at a time, rules in Rust, tested on the NAS, each with its controls in the app's pages. The screen-by-screen steps below wait. My reading, not his words: when a feature needs a new control, and the handoff has drawn that control, it is built the handoff's way, so it is not built twice.
 
 ## What this is
 

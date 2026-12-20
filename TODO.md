@@ -89,6 +89,14 @@ In order.
    - **Navidrome's own API does carry a key** (`tags.key` of a song), though Subsonic does not.
    - **Then:** artist photos (later), lyrics, mini player, animated covers, the background, queue sync. Then the design pass.
    - **The new look, Dec 18:** Astra (ChatGPT) designs in a playground and sends pull requests; Claude Code builds the screens into the app. The plan, screen by screen, is `docs/REDESIGN.md`. It is a proposal: the order, the typefaces and which screens are locked wait for Joey.
+   - **Dec 19: the playground and its handoff came in (`design/playground/`, pull request 2), and Joey put features first again:** "Technical and essential features first. So the UI is nice and all, but retool to go back how we were prior to the redesign. The barebones need to be fleshed out, with implementation into the UI." The redesign's steps wait (`docs/REDESIGN.md`). The order from here, Claude Code's proposal on his Dec 16 order ("Then autoplay"):
+     1. Autoplay: a switch and the strength slider (A3).
+     2. Smart shuffle as the default shuffle (A4).
+     3. Play next and Add to queue on one song (asked Dec 19; an album has both).
+     4. Lyrics in the app, timed.
+     5. The queue and the lists kept between runs, so the app opens with no connection.
+     6. MP3, AAC and Opus through the engine (69 songs still play in the web view).
+     7. Then: mini player, animated covers, the background, queue sync, artist photos.
 6. Phases 4 to 6: see `docs/PLAN.md`.
 
 Open questions for Joey: `docs/PROJECT.md` section 11 lists all eleven (the first is answered). The ones that block work soonest: which Scarlett and which Mac; how the Mac gets the code; Windows from day one or later; the app's name. Still to confirm too: the now-playing background is the moodboard's top-left (full-window blurred art).
