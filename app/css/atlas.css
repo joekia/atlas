@@ -1483,6 +1483,7 @@ a.htrk__song:hover b, a.htrk__song:focus-visible b { text-decoration: underline;
 .sst__l--up { stroke: var(--ok); }
 .sst__l--down { stroke: var(--ink); }
 .sst__cur { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.sst__cur[hidden] { display: none; }   /* WebKit ignores hidden on SVG elements */
 .sst__x { position: absolute; left: 0; right: 0; bottom: 0; height: 18px; }
 .sst__x span { position: absolute; transform: translateX(-50%); white-space: nowrap; color: var(--muted); font: 400 .6875rem/1 var(--mono); }
 .sst__x span:first-child { transform: none; }
