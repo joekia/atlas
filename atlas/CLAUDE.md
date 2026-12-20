@@ -387,7 +387,7 @@ Set up Dec 12, 2026 for Matt Pocock's engineering skills (the `mattpocock-skills
 
 ### Issue tracker
 
-Issues and specs are markdown files under `.scratch/<feature>/` in this repo. The repo has no remote, so nothing goes to GitHub. `TODO.md` stays the list of open work. See `docs/agents/issue-tracker.md`.
+Issues and specs are markdown files under `.scratch/<feature>/` in this repo. This repo has no remote of its own: it reaches GitHub as the `atlas/` folder of the private joekia/atlas repo (with atlas_desktop_client beside it), brought in with `git subtree` ("Bring in atlas from the NAS" merges), and only when Joey asks. `TODO.md` stays the list of open work. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
