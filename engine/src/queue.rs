@@ -13,6 +13,9 @@ use serde_json::{Map, Value as Json, json};
 
 use crate::smart::{self, Facts, Key};
 
+mod file;
+pub use file::SavedQueue;
+
 /// The most songs a queue holds.
 pub const MOST: usize = 10_000;
 /// A press on Previous this many seconds into a song, or later, starts the same song again.
@@ -166,11 +169,16 @@ fn not_there() -> String {
 /// with an empty queue, as it did before. Every song is checked as if a page had handed it over. Which
 /// songs are favourites may be old news: the app asks Navidrome about the current one.
 pub fn kept(text: &str, who: &str) -> Option<Queue> {
+    restore(text, who).filter(|queue| !queue.is_empty())
+}
+
+// A saved empty queue is a deliberate clear, distinct from a broken file.
+fn restore(text: &str, who: &str) -> Option<Queue> {
     let held: Json = serde_json::from_str(text).ok()?;
     if held["shape"] != KEPT_SHAPE || held["who"] != who {
         return None;
     }
-    let songs = the_songs(&held["songs"]).ok()?;
+    let songs = if held["songs"].as_array()?.is_empty() { Vec::new() } else { the_songs(&held["songs"]).ok()? };
     let at = match &held["at"] {
         Json::Null => None,
         at => Some(usize::try_from(at.as_u64()?).ok().filter(|at| *at < songs.len())?),
@@ -185,6 +193,10 @@ pub fn kept(text: &str, who: &str) -> Option<Queue> {
     let serials = numbers(&held["serials"])?;
     let mut sorted = serials.clone();
     sorted.sort_unstable();
+    // Leave room for the next numbers even if the file was damaged.
+    if sorted.last().is_some_and(|&last| last > i64::MAX as u64) {
+        return None;
+    }
     // A number for each song, and none twice.
     if serials.len() != songs.len() || sorted.windows(2).any(|pair| pair[0] == pair[1]) {
         return None;
