@@ -33,7 +33,7 @@ let typing = 0;
 // What scrolls when the library is scrolled: the library's own box. In a narrow window the queue is under
 // the library and the two scroll together, in the box around them. The window itself never scrolls.
 function scroller() {
-  const shown = byId("settings").hidden ? byId("library") : byId("settings");
+  const shown = nowIsOpen() ? byId("now") : byId("settings").hidden ? byId("library") : byId("settings");
   return getComputedStyle(shown).overflowY === "visible" ? byId("rest") : shown;
 }
 
@@ -624,7 +624,7 @@ function goTo(place) {
 
 // Puts back what was on show before, as it was drawn and where it was scrolled to.
 function back() {
-  if (!byId("settings").hidden) {
+  if (!byId("settings").hidden || nowIsOpen()) {
     closeSettings();
     return;
   }
@@ -775,6 +775,7 @@ function openSettings() {
   if (byId("top").hidden || !byId("settings").hidden) {
     return;
   }
+  closeNow();
   scrolledTo = scroller().scrollTop;
   byId("library").hidden = true;
   byId("settings").hidden = false;
@@ -784,7 +785,9 @@ function openSettings() {
   openSound();
 }
 
+// Called before anything else is put on show, so it closes the Now playing view too.
 function closeSettings() {
+  closeNow();
   if (byId("settings").hidden) {
     return;
   }
@@ -798,7 +801,8 @@ function closeSettings() {
 // Back can be pressed when there is somewhere to go back to. The key of the part of the library that is on
 // show has a line round it.
 function drawBack() {
-  const settings = !byId("settings").hidden;
+  // The settings and the Now playing view stand in the library's place: Back leaves them.
+  const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
   const part = here && !settings ? { album: "albums", artist: "artists", playlist: "playlists", mix: "explore" }[here.kind] || here.kind : "";
   for (const one of ["explore", "albums", "songs", "artists", "playlists"]) {

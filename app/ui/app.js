@@ -109,6 +109,7 @@ function show(which) {
   byId("side").hidden = which !== "signed-in";
   byId("library").hidden = which !== "signed-in";
   byId("settings").hidden = true;
+  byId("now").hidden = true;
   byId("bar").hidden = which !== "signed-in";
   byId("page").classList.toggle("is-in", which === "signed-in");
 }
@@ -250,6 +251,8 @@ async function change(asking) {
 function took(answer) {
   queue = { songs: answer.songs, at: answer.at, repeat: answer.repeat, shuffle: answer.shuffle === true };
   drawQueue();
+  // The Now playing view is for the queue's current song.
+  nowSong(current());
   if (answer.then === "play" && current()) {
     playSong(current());
   } else if (answer.then === "stop") {
@@ -611,6 +614,23 @@ function drawTime() {
   }
   byId("time-at").textContent = clock(at);
   byId("time-all").textContent = clock(length);
+  // The lyrics follow the song, not a slider that is being held.
+  followLyrics(playingAt());
+}
+
+// How far into the song the sound is, in seconds.
+function playingAt() {
+  return engineSong ? engineAt : player.currentTime || 0;
+}
+
+// Jumps to a place in the song, in seconds from its start. Nothing happens while no song is in a player.
+function jumpTo(seconds) {
+  const length = songLength();
+  if (engineLive() && length > 0) {
+    jumpEngine(seconds);
+  } else if (loaded && length > 0) {
+    player.currentTime = Math.min(Math.max(0, seconds), length);
+  }
 }
 
 // Takes the song out of the player and its cover off the bar.
@@ -1593,6 +1613,10 @@ document.addEventListener("keydown", (event) => {
   }
   if (key === "Escape" && !byId("settings").hidden) {
     closeSettings();
+    return;
+  }
+  if (key === "Escape" && nowIsOpen()) {
+    closeNow();
     return;
   }
   // What the key does, or nothing. Keys held down repeat only where that helps: louder, quieter, on, back.

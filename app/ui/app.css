@@ -195,6 +195,29 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .queue-out { font-family: var(--font-mono); font-size: 12px; color: var(--ink-faint); padding: var(--space-2) var(--space-3); }
 .queue-out:hover { color: var(--ink); }
 .frame > .line > .ma-label { flex: 1; }
+/* Now playing: the song large at the left, its lyrics at the right. The words scroll in a box of their own. */
+.cover-key { display: block; padding: 0; margin: 0; border: 0; background: none; cursor: pointer; border-radius: 10px; }
+.cover-key:focus-visible, .cover-key.is-on { outline: 1px solid var(--ink); outline-offset: 2px; }
+.library.now { display: grid; grid-template-columns: minmax(200px, 2fr) minmax(0, 3fr); gap: var(--space-8); align-items: start; overflow-y: hidden; }
+.library.now::after { content: none; }
+.now-song { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; max-width: 420px; }
+.now-song .cover { margin-bottom: var(--space-2); }
+.now-words { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; min-height: 0; }
+.now-words > .line > .ma-label { flex: 1; }
+.words { overflow-y: auto; overscroll-behavior: contain; max-height: calc(100vh - 330px); min-height: 120px; padding-right: var(--space-3); }
+.word-line { display: block; width: 100%; font: inherit; font-size: 22px; line-height: 30px; text-align: left; color: var(--ink-faint); background: none; border: 0; border-radius: var(--radius-0); padding: 6px 0; margin: 0; }
+button.word-line { cursor: pointer; }
+button.word-line:hover { color: var(--ink-muted); }
+button.word-line:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+p.word-line { color: var(--ink-muted); font-size: 18px; line-height: 26px; padding: 3px 0; }
+.word-line.is-sung { color: var(--ink-muted); }
+.word-line.is-now, button.word-line.is-now:hover { color: var(--ink); font-weight: 500; }
+@media (max-width: 900px) {
+  .library.now { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+  .now-song { flex-direction: row; align-items: center; max-width: none; }
+  .now-song .cover { width: 96px; margin: 0 var(--space-2) 0 0; }
+  .words { max-height: none; overflow-y: visible; }
+}
 /* Autoplay, under the queue: the switch, then how closely its songs fit. */
 .frame > .autoplay { flex-wrap: nowrap; margin-top: var(--space-2); }
 .frame > .autoplay > .ma-label { flex: 0 0 auto; margin-left: var(--space-2); }

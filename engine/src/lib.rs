@@ -27,6 +27,9 @@ pub mod loved;
 /// Covers and sound requested by the app through media URLs. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod media;
+/// A song's lyrics, as a page shows them. Needs the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod lyrics;
 /// Talking to a real sound device. Only on the Mac and on Windows.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod output;

@@ -12,6 +12,7 @@
 //!   system's sound output devices and says which one the engine would play to. And for the engine, when
 //!   the page is set to play through it: `engine_play`, `engine_stop`, `engine_pause`, `engine_go_on`,
 //!   `engine_jump` and `engine_state`.
+//!   `lyrics` for a song's words, with the moment of each line where Navidrome knows it.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
@@ -37,6 +38,7 @@ use audio_probe::deck::{Deck, Follower};
 use audio_probe::folders;
 use audio_probe::listens::{self, Listens};
 use audio_probe::loved;
+use audio_probe::lyrics as words;
 use audio_probe::media;
 use audio_probe::play::{Listed, Output};
 use audio_probe::playlists;
@@ -517,6 +519,14 @@ async fn line(session: tauri::State<'_, Session>) -> Result<Json, String> {
 #[tauri::command]
 async fn song(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
     ask(&session, move |server| browse::song(server, &id)).await
+}
+
+/// A song's lyrics: `{timing, lang, lines: [{at, end, text}]}`, as `audio_probe::lyrics::read` tells them.
+/// `timing` is "lines" when each line has its moment in the song, "plain" when not, "none" when Navidrome
+/// has no words for the song.
+#[tauri::command]
+async fn lyrics(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
+    ask(&session, move |server| words::page(server, &id)).await
 }
 
 /// The queue as it stands. The player is told to stay as it is.
@@ -1110,6 +1120,7 @@ fn main() {
             album,
             search,
             song,
+            lyrics,
             line,
             look,
             song_look,

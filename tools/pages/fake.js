@@ -95,6 +95,17 @@
     song: ({ id }) => song(Number(id.slice(2))),
     line: () => ({ up: true, why: null, seconds: 10 }),
     queue: () => queue,
+    // Lyrics: timed for most songs, plain for the song numbered 3, none for the one numbered 4.
+    lyrics: ({ id }) => {
+      const n = Number(id.slice(2));
+      const lines = ["Paper boats on the tide", "Hold on, hold on", "The harbour lights are low", "And nobody is home", "Carry me over", "Carry me home"];
+      if (n === 4) {
+        return { timing: "none", lang: "", lines: [] };
+      }
+      return n === 3
+        ? { timing: "plain", lang: "en", lines: lines.map((text) => ({ at: null, end: null, text })) }
+        : { timing: "lines", lang: "en", lines: lines.map((text, at) => ({ at: at * 10000, end: at * 10000 + 9000, text })) };
+    },
     autoplay: () => auto,
     autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),
     sound_out: () => ({ said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),

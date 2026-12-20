@@ -87,6 +87,22 @@
       </section>
     </section>
 
+    <section class="library now" id="now" hidden>
+      <div class="now-song">
+        <img class="cover is-missing" id="now-cover" alt="">
+        <h2 class="display-m" id="now-title"></h2>
+        <p class="body" id="now-by"></p>
+      </div>
+      <div class="now-words">
+        <div class="line">
+          <p class="ma-label">Lyrics</p>
+          <button class="ma-btn" id="now-follow" type="button" hidden>Follow</button>
+        </div>
+        <p class="small" id="now-said"></p>
+        <div class="words" id="words"></div>
+      </div>
+    </section>
+
     <aside class="side" id="side" hidden>
       <section class="frame">
         <div class="line">
@@ -114,7 +130,7 @@
 
   <footer class="bar" id="bar" hidden>
     <div class="bar-song">
-      <img class="cover is-missing" id="cover" alt="">
+      <button class="cover-key" id="open-now" type="button" aria-label="Now playing and lyrics" title="Now playing and lyrics"><img class="cover is-missing" id="cover" alt=""></button>
       <div class="about">
         <button class="bar-link title" id="title" type="button" disabled></button>
         <p class="small bar-by">
@@ -149,6 +165,7 @@
     </div>
     <audio id="player" preload="metadata"></audio>
   </footer>
+  <script src="lyrics.js"></script>
   <script src="app.js"></script>
   <script src="playlists.js"></script>
   <script src="explore.js"></script>

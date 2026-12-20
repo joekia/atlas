@@ -1126,3 +1126,25 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 **5. Shuffle a big list** (every song, from Songs, as far as it has loaded). Does the press feel instant?
 
 **6. Tell Claude** how the order is: too clumped, too random, runs too long. Each is one number to change.
+
+## Phase 3, lyrics and the Now playing view (Dec 19)
+
+**What is new:** the cover on the player bar is a key. Press it and the library gives way to the song that plays: its cover, its name, and its lyrics. Press it again, or Esc, or Back, and the library is back where you left it.
+
+**The lyrics** come from Navidrome, which takes them from the nd-lyrics plugin or from the file's own tags. Where each line has its moment in the song, the line being sung is bright, the ones before it are dimmer, and the list keeps it in view. A press on a line jumps the song there. Scroll the words by hand and they stop following; `[ FOLLOW ]` brings them back.
+
+**Not yet:** word by word. Where Navidrome times every word, the app still goes by the line. Translations and a second voice's own lines are left out too.
+
+**1. Play a song you know has timed lyrics, and press the cover on the bar.** Do the words come? Is the bright line the one being sung, or early or late? By how much?
+
+**2. Press a line further down.** Does the song jump there? Then drag the slider on the bar back. Does the bright line follow?
+
+**3. Scroll the words by hand.** `[ FOLLOW ]` should appear, and the words should stay put until you press it.
+
+**4. Let the song end.** The next song's words should take their place by themselves.
+
+**5. Try a song with plain lyrics and one with none.** Each should say which it is.
+
+**6. Pause, then play.** The bright line should hold still and go on.
+
+**7. Tell Claude** what you see, and above all whether the lines are in time. If they are off by the same amount every time, that is one number.

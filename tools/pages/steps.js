@@ -3,6 +3,7 @@
 module.exports = async ({ open, is, shot }) => {
   const WIDE = { width: 1280, height: 800 };
   const shown = (page, id) => page.locator(`#${id}`).isVisible();
+  const now300 = (page) => page.waitForTimeout(300);
   let page = await open(WIDE, "#signed-out");
   is("signed out: the sign-in form is on show", await shown(page, "sign-in"));
   await shot(page, "sign-in");
@@ -33,6 +34,37 @@ module.exports = async ({ open, is, shot }) => {
   is("the fit is shuffle's too: the slider works with autoplay off, and says what shuffle does", JSON.stringify(await autoSet()) === '{"on":false,"strength":60}' && /Shuffle keeps songs that fit together/.test(await autoSaid()));
   await page.click("#autoplay");
   is("and on again", (await page.locator("#autoplay.is-on").count()) === 1 && JSON.stringify(await autoSet()) === '{"on":true,"strength":60}');
+  // Now playing, with the lyrics: the cover on the bar opens it.
+  const nowLines = () => page.locator("#words .word-line");
+  await page.click("#open-now");
+  await now300(page);
+  is("the cover on the bar opens Now playing in the library's place", (await shown(page, "now")) && !(await shown(page, "library")) && (await page.locator("#now-title").innerText()).toUpperCase() === "UNDERTOW");
+  is("the lyrics come as lines, the first one marked at the song's start", (await nowLines().count()) === 6 && (await page.locator("#words .is-now").innerText()) === "Paper boats on the tide");
+  await page.evaluate(() => followLyrics(25));
+  is("the line being sung is marked as the song moves on, and the ones before it as sung", (await page.locator("#words .is-now").innerText()) === "The harbour lights are low" && (await page.locator("#words .is-sung").count()) === 2);
+  await shot(page, "now-playing");
+  await page.evaluate(() => (window.jumpTo = (seconds) => (window.JUMPED = seconds)));
+  await nowLines().nth(4).click();
+  is("a press on a line jumps the song to it", (await page.evaluate(() => window.JUMPED)) === 40 && (await page.locator("#words .is-now").innerText()) === "Carry me over");
+  await page.locator("#words").dispatchEvent("wheel");
+  is("scrolling the words by hand shows Follow", await shown(page, "now-follow"));
+  await page.click("#now-follow");
+  is("and Follow hides again", !(await shown(page, "now-follow")));
+  await page.evaluate(() => nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }));
+  await now300(page);
+  is("lyrics with no times are plain lines and say so", (await page.locator("#words p.word-line").count()) === 6 && /no times/.test(await page.locator("#now-said").innerText()));
+  await page.evaluate(() => nowSong({ id: "s-4", title: "A Song", artist: "Ines Duarte" }));
+  await now300(page);
+  is("a song with no lyrics says so", (await nowLines().count()) === 0 && /no lyrics for this song/.test(await page.locator("#now-said").innerText()));
+  await page.keyboard.press("Escape");
+  is("Esc goes back to the library", (await shown(page, "library")) && !(await shown(page, "now")));
+  await page.click("#open-now");
+  await page.click("#go-settings");
+  is("the settings take its place", (await shown(page, "settings")) && !(await shown(page, "now")));
+  await page.click("#open-now");
+  is("and it takes the settings' place", (await shown(page, "now")) && !(await shown(page, "settings")));
+  await page.click("#open-now");
+  is("the cover closes it again", (await shown(page, "library")) && !(await shown(page, "now")));
   const queued = () => page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").pop());
   await page.getByText("Play", { exact: true }).click();
   is("Play plays the whole mix", (await queued())[1].songs.length === 30);
