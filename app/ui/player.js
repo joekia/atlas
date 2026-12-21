@@ -42,7 +42,13 @@ function connectPlayer() {
   const toggle = byId("toggle-queue");
   sign("toggle-queue", "queue", "Queue");
   toggle.addEventListener("click", () => {
-    const closed = byId("page").classList.toggle("queue-closed");
+    const root = byId("page");
+    // Orbits opens full width. Keep the listening queue and other pages' preference intact.
+    if (root.classList.contains("on-map")) {
+      toggle.setAttribute("aria-expanded", String(root.classList.toggle("map-queue")));
+      return;
+    }
+    const closed = root.classList.toggle("queue-closed");
     toggle.setAttribute("aria-expanded", String(!closed));
     if (!closed && matchMedia("(max-width: 900px)").matches) {
       byId("side").scrollIntoView({ block: "start" });

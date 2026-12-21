@@ -40,6 +40,7 @@ use audio_probe::listens::{self, Listens};
 use audio_probe::loved;
 use audio_probe::lyrics as words;
 use audio_probe::media;
+use audio_probe::orbits;
 use audio_probe::play::{Listed, Output};
 use audio_probe::playlists;
 use audio_probe::queue::{Queue, SavedQueue, Then};
@@ -444,6 +445,12 @@ async fn albums(session: tauri::State<'_, Session>, order: String, from: usize) 
 #[tauri::command]
 async fn songs(session: tauri::State<'_, Session>, order: String, from: usize, have: Option<String>) -> Result<Json, String> {
     page(&session, format!("songs/{order}/{from}"), have, move |server| browse::songs(server, &order, from)).await
+}
+
+/// Full map saved as one snapshot, scoped to this server and account.
+#[tauri::command]
+async fn orbit_library(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
+    page(&session, "orbits/v1".into(), have, orbits::page).await
 }
 
 /// The key of each song, from Atlas, by the song's id and worded for the screen.
@@ -1181,6 +1188,7 @@ fn main() {
             albums_again,
             songs,
             song_keys,
+            orbit_library,
             explore,
             playlists,
             playlist,

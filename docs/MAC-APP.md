@@ -6,6 +6,15 @@ The app (`app/`) can only be built and run on the Mac. The NAS type-checks it an
 
 The audio test tool has its own steps: `docs/MAC-TEST.md`.
 
+## Desktop navigation and Orbits · Dec 21
+
+The app opens on Orbits. It reads the signed-in library from Navidrome and adds sound positions from ATLAS when available. The count comes from the active library. Missing sound analysis does not remove a song from the map. A first load needs all the library pages. Revisit Orbits to reuse the map, or press ⌘R to fetch changes.
+
+- Select a dot to see the song. Click its title or Play song to start it. Next and Add to queue work on the selection without changing the current song.
+- Rings groups by decade, Years lines up release years, and Genres shows positions in three dimensions. The camera stays still until you move it. Drag to turn, Shift-drag or right-drag to pan, and scroll or pinch to zoom. With the canvas focused, use arrows, Shift-arrows, plus, minus and Home. Enter plays the selected song.
+- Explore still holds the daily mix. ⌘K and ⌘F focus search. The queue can open beside Orbits independently of the list pages.
+- The app saves the full map for this account. If the map has never loaded on this Mac, an offline start falls back to Explore. Only tracks stored in full can play offline.
+
 ## Step 1: an app that opens. Done Dec 11
 
 It ran on Joey's Mac: the window opened and `[ ASK AGAIN ]` answered every time (he pressed it 26 times). Whether the fonts and the layout looked as described was not said.

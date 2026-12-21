@@ -4,6 +4,8 @@ Dec 21 · [Mac test tally](docs/MAC-CHECKLIST.md) · [Desktop design progress](d
 
 **Mac results, Dec 21.** Joey confirmed all 13 checks through M11, including seeking during startup (M02a) and MP3, AAC and Opus playback (M05) on build `d26e53e`. See the [checklist](docs/MAC-CHECKLIST.md) for steps.
 
+**Ready for Mac review.** Navigation and Orbits are in the desktop app. M12–M14 cover the library count, camera and playback controls, small windows and offline use. The existing Explore tab keeps the daily mix accessible.
+
 ## Desktop delivery backlog
 
 - [ ] **Package ATLAS.app for macOS.** Launch from Applications or the Dock, online or offline, without Terminal, Git or Cargo. Preserve the existing account, queue, saved position and downloads.

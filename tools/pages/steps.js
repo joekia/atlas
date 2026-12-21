@@ -114,7 +114,98 @@ module.exports = async ({ open, is, shot }) => {
   }));
   await page.close();
 
+  page = await open({ width: 1440, height: 900 });
+  const sky = page.locator("atlas-orbits");
+  const canvas = sky.locator("canvas");
+  await canvas.waitFor({ timeout: 5000 });
+  is("online opens Orbits with exactly one pickable point per recording", await sky.evaluate(m =>
+    m.frame.px.length === 4348 && new Set(m.frame.model.songs.map(t => t.key)).size === 4348 &&
+    m.querySelector(".orbit-count strong").textContent === "4,348" && !m.next) &&
+    await page.locator("#go-orbits.is-on").isVisible());
+  await shot(page, "orbits");
+  await page.keyboard.press("Control+k");
+  is("the search shortcut focuses the existing search", await page.evaluate(() => document.activeElement === byId("search")));
+  await page.keyboard.press("Escape");
+  const spot = await sky.evaluate(m => {
+    const f = m.frame;
+    const i = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 &&
+      x > 570 && x < 880 && f.py[i] > 355 && f.py[i] < 590 &&
+      !f.px.some((other, j) => j !== i && Math.hypot(other - x, f.py[j] - f.py[i]) < 3));
+    return { x: f.px[i], y: f.py[i], id: f.model.songs[i].key };
+  });
+  await page.mouse.click(spot.x, spot.y);
+  is("selecting a real dot leaves playback and queue alone", await sky.evaluate((m, id) =>
+    m.frame.model.songs[m.state.tag].key === id && !window.FAKE_ASKED.some(([n]) => n === "queue_play" || n === "queue_add"), spot.id));
+  await sky.getByText("Next", { exact: true }).click();
+  await sky.getByText("Add to queue", { exact: true }).click();
+  is("both map queue actions use the selected ID and do not play", await page.evaluate(id => {
+    const adds = window.FAKE_ASKED.filter(([n]) => n === "queue_add");
+    return adds.length === 2 && adds[0][1].next && !adds[1][1].next &&
+      adds.every(([, data]) => data.songs.length === 1 && data.songs[0].id === id) &&
+      !window.FAKE_ASKED.some(([n]) => n === "queue_play");
+  }, spot.id));
+  await canvas.press("Enter");
+  is("Enter plays the selected recording exactly once", await page.evaluate(id => {
+    const asks = window.FAKE_ASKED.filter(([n]) => n === "queue_play");
+    return asks.length === 1 && asks[0][1].songs[0].id === id;
+  }, spot.id));
+  await sky.getByRole("button", { name: "Genres", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 0, null, { timeout: 8000 });
+  is("Genres keeps the selection when the shape changes", await sky.evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, spot.id));
+  await shot(page, "genres");
+  await canvas.press("ArrowLeft");
+  await canvas.press("Shift+ArrowRight");
+  await canvas.press("=");
+  is("map keys turn, pan and zoom without touching the transport", await sky.evaluate(m =>
+    m.state.rotation < 0 && m.state.panX > 0 && m.state.zoom > 1 && !window.FAKE_ASKED.some(([n]) => n === "queue_previous")));
+  await canvas.press("Home");
+  await sky.locator("select").selectOption("1");
+  is("genre filter counts only matching tracks and keeps a visible selection", await sky.evaluate(m => {
+    const group = m.frame.model.groups[1];
+    return m.state.zoom === 1 && m.state.rotation === 0 && m.state.panX === 0 && group.indices.includes(m.state.tag) &&
+      m.querySelector(".orbit-count strong").textContent === group.indices.length.toLocaleString("en-US") &&
+      m.frame.pa.every((a, i) => !a || m.frame.model.songs[i].genre === 1);
+  }));
+  await page.click("#go-songs");
+  await page.locator("#view .track").first().waitFor({ timeout: 5000 });
+  await page.click("#back");
+  is("Back restores the same filtered map without another request", await sky.evaluate(m =>
+    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
+  await page.click("#go-albums");
+  await page.locator("#view .card").first().waitFor({ timeout: 5000 });
+  await page.click("#go-orbits");
+  is("revisiting Orbits reuses the previous view and camera", await sky.evaluate(m =>
+    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
+  await page.setViewportSize({width: 900, height: 600});
+  await page.click("#toggle-queue");
+  is("the map, queue and global controls fit at minimum size", await sky.evaluate(m => {
+    const row = m.querySelector(".orbit-tools").getBoundingClientRect();
+    const buttons = m.querySelector(".orbit-actions").getBoundingClientRect();
+    return row.right <= byId("side").getBoundingClientRect().left && row.bottom < buttons.top &&
+      buttons.bottom < byId("bar").getBoundingClientRect().top && byId("top").scrollWidth <= byId("top").clientWidth;
+  }));
+  await page.close();
+
+  page = await open(WIDE, "#offline-map");
+  await page.locator("atlas-orbits canvas").waitFor({ timeout: 5000 });
+  is("a saved map opens offline with the queue paused and no online lookups", await shown(page, "no-line") &&
+    await page.evaluate(() => !window.FAKE_ASKED.some(([n]) => ["song_keys", "engine_play", "explore"].includes(n))));
+  await page.close();
+
+  page = await open(WIDE, "#large-map");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("button", {name: "Order rings by year"}).click();
+  is("12,000 songs fit and reduced motion switches instantly", await page.locator("atlas-orbits").evaluate(m =>
+    m.frame.px.length === 12000 && m.frame.order === 1 && m.frame.still && !m.frame.active));
+  await page.close();
+
+  page = await open(WIDE, "#no-songs");
+  is("an empty library has no example points", await page.locator("atlas-orbits").count() === 0 &&
+    (await page.locator("#library-said").textContent()).includes("No playable songs"));
+  await page.close();
+
   page = await open({ width: 900, height: 600 });
+  await page.click("#go-explore");
   is("transport, scale and dial fit at minimum size", await page.evaluate(() => {
     const bar = document.getElementById("bar");
     return bar.scrollWidth <= bar.clientWidth && ["volume", "love", "repeat", "seek", "toggle-queue"]
@@ -148,6 +239,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.close();
 
   page = await open(WIDE);
+  await page.click("#go-explore");
   await page.click("#toggle-queue");
   await page.click("#open-now");
   await page.locator("#words .is-now").waitFor({ timeout: 5000 });
@@ -173,7 +265,8 @@ module.exports = async ({ open, is, shot }) => {
   await page.close();
 
   page = await open(WIDE);
-  is("Explore is on show at the start, the daily mix first", (await page.locator("#view h2").first().innerText()).toUpperCase() === "DAILY MIX" && (await page.locator("#go-explore.is-on").isVisible()));
+  await page.click("#go-explore");
+  is("Explore opens with the daily mix first", (await page.locator("#view h2").first().innerText()).toUpperCase() === "DAILY MIX" && (await page.locator("#go-explore.is-on").isVisible()));
   const box = async (at) => (await page.locator("#view .one-row").first().locator(".card").nth(at).boundingBox());
   is("albums stand in one row, as many as fit", (await box(4)).y === (await box(0)).y && (await page.locator("#view .one-row").first().boundingBox()).height < 260);
   await shot(page, "explore");
@@ -388,7 +481,7 @@ module.exports = async ({ open, is, shot }) => {
   // The picture is made by the page itself, from a file.
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByText("New cover").click()]);
   await chooser.setFiles({ name: "c.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
-  await page.waitForTimeout(500);
+  await page.locator('#view .album-head img[src$="/v1"]').waitFor({ timeout: 10000 });
   const sent = await lastAsked("playlist_cover");
   is("a cover goes out as a JPEG", sent.picture.slice(0, 3).join() === "255,216,255");
   is("and the new cover has another address", (await page.locator("#view .album-head img").getAttribute("src")).endsWith("/v1"));

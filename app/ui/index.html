@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="player.css">
+  <link rel="stylesheet" href="orbits.css">
 </head>
 <body class="ma-root">
   <main class="hello" id="page">
@@ -41,21 +42,24 @@
     </section>
 
     <header class="top" id="top" hidden>
-      <p class="wordmark">ATLAS</p>
+      <div class="identity">
+        <button class="ma-icon" id="back" type="button" disabled aria-label="Back" title="Back"></button>
+        <p class="wordmark">ATLAS</p>
+      </div>
       <div class="no-line" id="no-line" role="status" hidden>
         <p class="ma-label is-wrong">No connection</p>
         <p class="small" id="no-line-for"></p>
       </div>
-      <div class="line">
-        <button class="ma-icon" id="back" type="button" disabled aria-label="Back" title="Back"></button>
-        <button class="ma-icon" id="go-explore" type="button" aria-label="Explore" title="Explore"></button>
-        <button class="ma-icon" id="go-albums" type="button" aria-label="Albums" title="Albums"></button>
-        <button class="ma-icon" id="go-songs" type="button" aria-label="Songs" title="Songs"></button>
-        <button class="ma-icon" id="go-artists" type="button" aria-label="Artists" title="Artists"></button>
-        <button class="ma-icon" id="go-playlists" type="button" aria-label="Playlists" title="Playlists"></button>
-      </div>
+      <nav aria-label="Library">
+        <button type="button" id="go-orbits">Orbits</button>
+        <button type="button" id="go-albums">Albums</button>
+        <button type="button" id="go-songs">Songs</button>
+        <button type="button" id="go-artists">Artists</button>
+        <button type="button" id="go-playlists">Playlists</button>
+        <button type="button" id="go-explore">Explore</button>
+      </nav>
       <form class="line search" id="search-form" role="search">
-        <input class="field" id="search" type="text" maxlength="100" placeholder="Search artists, albums and songs" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search artists, albums and songs">
+        <input class="field" id="search" type="text" maxlength="100" placeholder="Search" aria-keyshortcuts="Meta+k Control+k" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search artists, albums and songs">
         <button class="ma-icon" id="search-go" type="submit" aria-label="Search" title="Search"></button>
       </form>
       <button class="ma-icon" id="go-settings" type="button" aria-label="Settings" title="Settings"></button>
@@ -184,6 +188,8 @@
   <script src="app.js"></script>
   <script src="playlists.js"></script>
   <script src="explore.js"></script>
+  <script src="orbit-map.js"></script>
+  <script src="orbits.js"></script>
   <script src="library.js"></script>
 </body>
 </html>

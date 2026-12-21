@@ -42,6 +42,9 @@ pub mod autoplay;
 /// What the app asks of Atlas. Needs the Navidrome client's way of making calls.
 #[cfg(feature = "navidrome")]
 pub mod atlas;
+/// Library-wide desktop Orbits.
+#[cfg(feature = "navidrome")]
+pub mod orbits;
 /// The Explore page: the daily mix and albums to pick from.
 #[cfg(feature = "navidrome")]
 pub mod daily;

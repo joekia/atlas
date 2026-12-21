@@ -1,16 +1,22 @@
 # ATLAS desktop · Mac test tally
 
-Dec 21 · **13 passed, 0 open** · M00–M11 and M02a
+Dec 21 · **13 passed · 3 new** · M12–M14
 
 Joey confirmed the final two checks on the Mac with build `d26e53e`. Seeking while a track opens passed, as did MP3, AAC and Opus playback.
 
-**NAS verification** · 589 engine tests and 117 WebKit checks passed. Mac and Windows engine code and the Mac app passed type-checking. A separate read-only run decoded and sought through all 59 compressed tracks. These checks used a simulated output device or no audio device.
+**NAS verification** · 592 engine tests and 131 WebKit checks passed. Mac and Windows engine code and the Mac app passed type-checking. A separate read-only run decoded and sought through all 59 compressed tracks. These checks used a simulated output device or no audio device.
 
 Update once while online. Keep headphone volume low on the device before trying full output.
 
 ```sh
 cd ~/Code/atlas_desktop_client && git pull --ff-only && cd app && cargo run
 ```
+
+## New desktop checks
+
+- [ ] **M12 · Navigation and count.** Open ATLAS online. Compare the total on Orbits with Songs. Try ⌘K for search and switch between Albums, Artists, Playlists and Explore. Use Back. The current song, queue and position should stay intact.
+- [ ] **M13 · Map and playback.** Pick a dot while music plays. The selection alone should leave playback alone. Switch between Rings, Genres and Years. Drag to rotate, Shift-drag to pan, scroll or pinch to zoom and reset. Filter by genre. Try Next, Add to queue and Play song on a selected recording. Check the title matches each time.
+- [ ] **M14 · Small window and offline map.** At the smallest window size, toggle the queue over the map. Check all controls are reachable. After the map loads online, quit normally, disconnect and reopen with the offline command under M09. Try a downloaded song, then reconnect. The queue should stay put.
 
 ## Confirmed on the Mac
 

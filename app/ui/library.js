@@ -311,6 +311,7 @@ const places = {
   // Both are in playlists.js.
   playlists: (place, have) => playlistsPlace(place, have),
   playlist: (place, have) => playlistPlace(place, have),
+  orbits: (place, have) => orbitPlace(place, have),
   // And these in explore.js.
   explore: (place, have) => explorePlace(place, have),
   mix: (place, have) => mixPlace(place, have),
@@ -615,7 +616,7 @@ async function go(place, keep = true) {
     byId("where").textContent = "";
     view.replaceChildren();
   }
-  said("library-said", lineUp ? "Asking Navidrome." : "Opening saved copy.", false);
+  said("library-said", !lineUp ? "Opening saved copy." : place.kind === "orbits" ? "Loading your library…" : "Asking Navidrome.", false);
   const from = performance.now();
   try {
     const made = await places[place.kind](place);
@@ -753,7 +754,7 @@ async function refresh() {
   clearTimeout(typing);
   asked += 1;
   const mine = asked;
-  said("library-said", lineUp ? "Asking Navidrome." : "Opening saved copy.", false);
+  said("library-said", !lineUp ? "Opening saved copy." : place.kind === "orbits" ? "Loading your library…" : "Asking Navidrome.", false);
   const from = performance.now();
   try {
     const made = await places[place.kind](place, [...place.marks]);
@@ -788,11 +789,16 @@ async function refresh() {
   }
 }
 
-// Called once someone is signed in: starts at Explore.
-function openLibrary() {
+// Keep offline startup immediately usable with an older Explore snapshot.
+async function openLibrary() {
   trail.length = 0;
   here = null;
-  go({ kind: "explore" });
+  byId("page").classList.remove("map-queue");
+  const home = { kind: "orbits" };
+  await go(home);
+  if (here === home && !lineUp && !shown && !byId("top").hidden) {
+    go({ kind: "explore" }, false);
+  }
 }
 
 // Reload the visible page without disturbing playback or navigating away from lyrics.
@@ -854,13 +860,21 @@ function drawBack() {
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
   const part = here && !settings ? { album: "albums", artist: "artists", playlist: "playlists", mix: "explore" }[here.kind] || here.kind : "";
-  for (const one of ["explore", "albums", "songs", "artists", "playlists"]) {
-    byId(`go-${one}`).classList.toggle("is-on", one === part);
+  const map = part === "orbits";
+  const root = byId("page");
+  root.classList.toggle("on-map", map);
+  byId("toggle-queue").setAttribute("aria-expanded", String(map ? root.classList.contains("map-queue") : !root.classList.contains("queue-closed")));
+  for (const button of byId("top").querySelectorAll("nav button")) {
+    const active = button.id === "go-" + part;
+    button.classList.toggle("is-on", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
   }
 }
 
 byId("go-settings").addEventListener("click", () => (byId("settings").hidden ? openSettings() : closeSettings()));
 byId("back").addEventListener("click", back);
+byId("go-orbits").addEventListener("click", () => go({ kind: "orbits" }));
 byId("go-explore").addEventListener("click", () => go({ kind: "explore" }));
 byId("go-playlists").addEventListener("click", () => go({ kind: "playlists" }));
 byId("go-artists").addEventListener("click", () => go({ kind: "artists" }));

@@ -1594,11 +1594,6 @@ byId("next").addEventListener("click", pressNext);
 byId("previous").addEventListener("click", pressPrevious);
 // The keys have their signs from the start, before anything has been drawn.
 sign("back", "back", "Back");
-sign("go-explore", "explore", "Explore");
-sign("go-albums", "albums", "Albums");
-sign("go-songs", "songs", "Songs");
-sign("go-artists", "artists", "Artists");
-sign("go-playlists", "playlists", "Playlists");
 sign("search-go", "search", "Search");
 sign("go-settings", "settings", "Settings");
 sign("previous", "previous", "Previous");
@@ -1774,7 +1769,7 @@ document.addEventListener("keydown", (event) => {
     event.target.blur();
     return;
   }
-  if (command && !event.altKey && !event.shiftKey && key.toLowerCase() === "f") {
+  if (command && !event.altKey && !event.shiftKey && ["f", "k"].includes(key.toLowerCase())) {
     event.preventDefault();
     byId("search").focus();
     byId("search").select();

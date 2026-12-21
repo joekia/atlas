@@ -36,7 +36,11 @@ pub(crate) enum Saved {
 }
 
 pub(crate) fn get(server: &Server, path: &str) -> Result<Value, String> {
-    let agent = subsonic::agent(server.address(), Duration::from_secs(30));
+    get_with_timeout(server, path, Duration::from_secs(30))
+}
+
+pub(crate) fn get_with_timeout(server: &Server, path: &str, timeout: Duration) -> Result<Value, String> {
+    let agent = subsonic::agent(server.address(), timeout);
     read(agent.get(format!("{}/atlas{path}", server.address())).call()).and_then(|(status, answer)| if status == 200 { Ok(answer) } else { Err(refused(status, &answer)) })
 }
 
