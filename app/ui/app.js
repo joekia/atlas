@@ -510,6 +510,14 @@ const SIGNS = {
   playNext: `<path d="M1 1.5h12M1 5h5M1 9h3" ${SIGN_LINE}/><path d="M8 4v9l6-4.5z" fill="currentColor"/>`,
   playLast: `<path d="M1 1.5h12M1 5h12M1 8.5h5" ${SIGN_LINE}/><path d="M8 7v7l6-3.5z" fill="currentColor"/>`,
   listAdd: `<path d="M1 2h12M1 6h5M1 10h4M8 9h5M10.5 6.5v5" ${SIGN_LINE}/>`,
+  // The map's: orbits with a song on one, songs that sound alike, a page of a calendar, the middle, and out of sight.
+  rings: `<circle cx="7" cy="7" r="5.6" ${SIGN_LINE}/><circle cx="7" cy="7" r="2" ${SIGN_LINE}/><path d="M9.4 1.2h3.2v3.2H9.4z" fill="currentColor"/>`,
+  genres: `<path d="M3 3.5 7 7l4.5-3M7 7l-2.5 4.5M7 7l4 3.5" fill="none" stroke="currentColor"/><path d="M1.7 2.2h2.6v2.6H1.7zM5.4 5.4h3.2v3.2H5.4zM10.4 2.9h2.2v2.2h-2.2zM3.4 10.4h2.2v2.2H3.4zM9.8 9.3h2.4v2.4H9.8z" fill="currentColor"/>`,
+  years: `<path d="M1.5 3h11v9.5h-11zM1.5 6h11M4.5 1.2V3M9.5 1.2V3" ${SIGN_LINE}/>`,
+  less: `<path d="M3 7h8" ${SIGN_LINE}/>`,
+  more: `<path d="M3 7h8M7 3v8" ${SIGN_LINE}/>`,
+  centre: `<path d="M7 1.5v2.2M7 10.3v2.2M1.5 7h2.2M10.3 7h2.2" ${SIGN_LINE}/><path d="M5.7 5.7h2.6v2.6H5.7z" fill="currentColor"/>`,
+  hide: `<path d="M1 7c1.8-2.7 3.8-4 6-4s4.2 1.3 6 4c-1.8 2.7-3.8 4-6 4S2.8 9.7 1 7zM2.5 12.5l9-11" ${SIGN_LINE}/>`,
   queue: `<path d="M1 2h12M1 6h12M1 10h5" ${SIGN_LINE}/><path d="M9 8v5l4-2.5z" fill="currentColor"/>`,
   back: `<path d="M8.5 2 3.5 7l5 5" ${SIGN_LINE}/>`,
   // A sleeve with its record looking out, a note, and a head and shoulders.
@@ -1771,6 +1779,7 @@ document.addEventListener("keydown", (event) => {
   }
   if (command && !event.altKey && !event.shiftKey && ["f", "k"].includes(key.toLowerCase())) {
     event.preventDefault();
+    mapOnly(false);
     byId("search").focus();
     byId("search").select();
     return;
@@ -1798,7 +1807,10 @@ document.addEventListener("keydown", (event) => {
     if (event.code === "Space") {
       does = pressPlay;
     } else if (key === "/") {
-      does = () => byId("search").focus();
+      does = () => {
+        mapOnly(false);
+        byId("search").focus();
+      };
     }
   } else if (command && !event.altKey && !event.shiftKey) {
     if (key === "ArrowRight") {

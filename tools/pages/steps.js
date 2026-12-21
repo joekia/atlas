@@ -136,8 +136,12 @@ module.exports = async ({ open, is, shot }) => {
   await page.mouse.click(spot.x, spot.y);
   is("selecting a real dot leaves playback and queue alone", await sky.evaluate((m, id) =>
     m.frame.model.songs[m.state.tag].key === id && !window.FAKE_ASKED.some(([n]) => n === "queue_play" || n === "queue_add"), spot.id));
-  await sky.getByText("Next", { exact: true }).click();
-  await sky.getByText("Add to queue", { exact: true }).click();
+  await sky.getByRole("button", { name: /^Next ·/ }).click();
+  await sky.getByRole("button", { name: /^Add to queue ·/ }).click();
+  is("the map's keys are signs with their names for the pointer and a screen reader", await sky.evaluate(m => {
+    const keys = [...m.querySelectorAll(".orbit-tools button, .orbit-actions button:not(.ma-pill)")];
+    return keys.length === 9 && keys.every(key => key.textContent === "" && key.querySelector("svg") && key.title && key.getAttribute("aria-label"));
+  }));
   is("both map queue actions use the selected ID and do not play", await page.evaluate(id => {
     const adds = window.FAKE_ASKED.filter(([n]) => n === "queue_add");
     return adds.length === 2 && adds[0][1].next && !adds[1][1].next &&
@@ -188,8 +192,49 @@ module.exports = async ({ open, is, shot }) => {
       m.querySelector(".orbit-count strong").textContent === group.indices.length.toLocaleString("en-US") &&
       m.frame.pa.every((a, i) => !a || m.frame.model.songs[i].genre === 1);
   }));
-  await page.click("#go-songs");
+  // The map alone, and back.
+  const rest = ["#top", "#bar", ".orbit-guide", ".orbit-count", ".orbit-facts", ".orbit-actions", ".orbit-tools"];
+  const inSight = () => page.evaluate(all => all.filter(one => document.querySelector(one).getClientRects().length).length, rest);
+  const camera = () => sky.evaluate(m => JSON.stringify([m.state.zoom, m.state.rotation, m.state.tilt, m.state.panX, m.state.panY, m.state.tag, m.state.genre, m.state.mode]));
+  const stood = await camera();
+  await sky.getByRole("button", { name: "Hide all but the map" }).click();
+  is("the eye hides everything but the map, which keeps the keyboard", (await inSight()) === 0 && (await page.locator(".orbit-song").isVisible()) &&
+    await page.evaluate(() => document.activeElement.tagName === "CANVAS"));
+  is("hiding the rest leaves the camera, the filter and the selection", (await camera()) === stood);
+  await page.keyboard.press("Escape");
+  is("Esc brings everything back as it was", (await inSight()) === rest.length && (await camera()) === stood);
+  await page.keyboard.press("h");
+  await page.keyboard.press("y");
+  is("H hides it too, and Y goes to the years meanwhile", (await inSight()) === 0 && await sky.evaluate(m => m.state.ordered && m.state.mode === "rings"));
+  await page.keyboard.press("r");
+  await page.keyboard.press("g");
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 0, null, { timeout: 8000 });
+  await shot(page, "map-only");
+  await page.evaluate(() => {
+    const press = window.pressPlay;
+    window.pressPlay = () => { window.FAKE_PRESSES += 1; window.pressPlay = press; };
+  });
+  await page.keyboard.press("Space");
+  is("Space still pauses with everything hidden", await page.evaluate(() => window.FAKE_PRESSES === 2));
+  await page.keyboard.press("Control+k");
+  is("the search shortcut brings the search back and goes to it", (await inSight()) === rest.length && await page.evaluate(() => document.activeElement === byId("search")));
+  await page.keyboard.type("h");
+  is("an H typed into the search is a letter", (await inSight()) === rest.length && (await page.inputValue("#search")) === "h");
+  await page.fill("#search", "");
+  await page.keyboard.press("Escape");
+  const clear = await sky.evaluate(m => {
+    for (let y = 300; y < 640; y += 5) for (let x = 20; x < 1200; x += 5) {
+      if (!m.frame.px.some((px, i) => m.frame.pa[i] && Math.hypot(px - x, m.frame.py[i] - y) < 14) && document.elementFromPoint(x, y) === m.canvas) return { x, y };
+    }
+  });
+  await page.mouse.dblclick(clear.x, clear.y);
+  is("a double click beside the dots hides it as well", (await inSight()) === 0);
+  await page.mouse.dblclick(clear.x, clear.y);
+  is("and another brings it back", (await inSight()) === rest.length);
+  await page.keyboard.press("h");
+  await page.evaluate(() => go({ kind: "songs", order: "title" }));
   await page.locator("#view .track").first().waitFor({ timeout: 5000 });
+  is("leaving the map brings the header and the player back", await shown(page, "top") && await shown(page, "bar"));
   await page.click("#back");
   is("Back restores the same filtered map without another request", await sky.evaluate(m =>
     m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
@@ -198,6 +243,19 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-orbits");
   is("revisiting Orbits reuses the previous view and camera", await sky.evaluate(m =>
     m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
+  await sky.locator("select").selectOption("-1");
+  await page.keyboard.press("Escape");
+  await sky.getByRole("button", { name: "Rings", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 1, null, { timeout: 8000 });
+  const names = (zoom) => sky.evaluate((m, zoom) => { m.state.zoom = zoom; m.paint(); return m.frame.years; }, zoom);
+  const far = await names(.5);
+  await names(1.4);
+  is("zoomed out, each decade that is named has a line to itself", far.length >= 2 && far.length < 8 &&
+    far.every((y, at) => at === 0 || far[at - 1] - y >= 30));
+  await shot(page, "orbits-near");
+  await names(.6);
+  await shot(page, "orbits-far");
+  await names(1);
   await page.setViewportSize({width: 900, height: 600});
   await page.click("#toggle-queue");
   is("the map, queue and global controls fit at minimum size", await sky.evaluate(m => {

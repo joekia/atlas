@@ -27,6 +27,34 @@ async function orbitPlace(place, have) {
   return { title: "Orbits", nodes: [map], marks: [got.mark], empty: "" };
 }
 
+// The map alone: the header, the count, the keys and the player bar go, and nothing else changes. What is
+// drawn on the map itself stays, so a ring still has its decade and the selected song its name. The class
+// only counts while the map is on show, and leaving the map takes it off (drawBack).
+function mapOnly(on) {
+  const root = byId("page");
+  if (root.classList.contains("map-only") === on) return;
+  root.classList.toggle("map-only", on);
+  const map = document.querySelector("atlas-orbits");
+  // The key that was pressed is gone now. The map takes the keyboard, and draws in the room it has.
+  if (on) map?.canvas.focus({ preventScroll: true });
+  map?.measure();
+}
+
+// H, G, R and Y, wherever the keyboard is while the map is on show. Esc brings everything back.
+document.addEventListener("keydown", event => {
+  const root = byId("page");
+  const map = document.querySelector("atlas-orbits");
+  if (!map || !root.classList.contains("on-map") || byId("bar").hidden || byId("ask").open) return;
+  if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  // In a list of choices a letter goes to the choice that starts with it.
+  if (isTyping(event.target) || event.target.tagName === "SELECT") return;
+  const bare = root.classList.contains("map-only");
+  const does = event.key === "Escape" ? bare && (() => mapOnly(false)) : { h: () => mapOnly(!bare), ...map.shapes }[event.key.toLowerCase()];
+  if (!does) return;
+  event.preventDefault();
+  does();
+});
+
 // Back reattaches the original element. Stop drawing when detached, in the
 // background, or under Settings or Now playing. Keep only the camera state.
 class LibraryOrbits extends HTMLElement {
@@ -43,7 +71,7 @@ class LibraryOrbits extends HTMLElement {
     const canvas = this.canvas = el("canvas");
     canvas.tabIndex = 0;
     canvas.setAttribute("aria-label", "Music map. Select a dot to inspect it. Arrows rotate, Shift and arrows pan. Plus and minus zoom. Home resets. Enter plays the selection.");
-    const frame = this.frame = OrbitMap.createOrbitFrame(canvas.getContext("2d", {alpha: false}), model, state, false);
+    const frame = this.frame = OrbitMap.createOrbitFrame(canvas.getContext("2d", {alpha: false}), model, state);
     const heading = this.heading = el("div", "orbit-count");
     const total = el("strong"), noun = el("span"), totals = el("p"), caption = el("p");
     heading.append(total, noun, totals, caption);
@@ -56,23 +84,27 @@ class LibraryOrbits extends HTMLElement {
     const hint = el("div", "hover-song");
     hint.hidden = true;
     const guide = el("div", "orbit-guide");
-    guide.append(el("span", "", "Drag to rotate"), el("span", "", "Shift + drag to pan"), el("span", "", "Scroll to zoom"));
-    this.append(canvas, hint, heading, facts, guide, callout, actions, tools);
+    guide.append(el("span", "", "Drag to rotate"), el("span", "", "Shift + drag to pan"), el("span", "", "Scroll to zoom"), el("span", "", "H to hide all but the map"));
+    this.append(canvas, hint, heading, facts, guide, callout, actions, tools, el("p", "orbit-return", "H or Esc brings the rest back"));
 
     const chosen = () => songs[state.tag].song;
     const play = () => playSongs([chosen()], 0);
-    const control = (parent, label, handle, description = label) => {
+    // A key with a word on it, or with one of the signs in app.js. `letter` is the key that does the same.
+    const control = (parent, label, handle, icon, letter) => {
       const key = press("orbit-key", handle);
-      key.textContent = label;
-      key.title = description;
-      key.setAttribute("aria-label", description);
+      if (icon) buttonIcon(key, icon, label);
+      else key.textContent = label;
+      key.dataset.does = label;
+      key.setAttribute("aria-label", label);
+      key.title = letter ? label + " · " + letter : label;
+      if (letter) key.setAttribute("aria-keyshortcuts", letter);
       parent.append(key);
       return key;
     };
     const playKey = control(actions, "Play song", play);
     playKey.classList.add("ma-pill");
-    const next = control(actions, "Next", () => addToQueue([chosen()], true));
-    const add = control(actions, "Add to queue", () => addToQueue([chosen()], false));
+    const next = control(actions, "Next", () => addToQueue([chosen()], true), "playNext");
+    const add = control(actions, "Add to queue", () => addToQueue([chosen()], false), "playLast");
     const filter = el("select", "orbit-key");
     filter.setAttribute("aria-label", "Filter by genre");
     filter.add(new Option("All genres", "-1"));
@@ -81,15 +113,21 @@ class LibraryOrbits extends HTMLElement {
     }
     filter.value = String(state.genre);
     tools.append(filter);
-    const rings = control(tools, "Rings", () => mode("rings"));
-    const genres = control(tools, "Genres", () => mode("genres"));
-    const years = control(tools, "Years", () => {
-      state.ordered = !state.ordered;
-      mode("rings");
-    }, "Order rings by year");
-    const out = control(tools, "−", () => zoom(.8), "Zoom out");
-    const inward = control(tools, "+", () => zoom(1.25), "Zoom in");
-    control(tools, "Reset", () => reset(), "Reset camera");
+    const shapes = this.shapes = {
+      r: () => mode("rings"),
+      g: () => mode("genres"),
+      y: () => {
+        state.ordered = !state.ordered;
+        mode("rings");
+      },
+    };
+    const rings = control(tools, "Rings", shapes.r, "rings", "R");
+    const genres = control(tools, "Genres", shapes.g, "genres", "G");
+    const years = control(tools, "Order rings by year", shapes.y, "years", "Y");
+    const out = control(tools, "Zoom out", () => zoom(.8), "less");
+    const inward = control(tools, "Zoom in", () => zoom(1.25), "more");
+    control(tools, "Reset camera", () => reset(), "centre");
+    control(tools, "Hide all but the map", () => mapOnly(true), "hide", "H");
 
     const redraw = () => {
       out.disabled = state.zoom <= .45;
@@ -115,7 +153,9 @@ class LibraryOrbits extends HTMLElement {
       state.tag = i;
       state.follow = songs[i].key;
       for (const button of [playKey, next, add, callout]) {
-        button.setAttribute("aria-label", (button === callout ? "Play" : button.textContent) + " · " + songs[i].name);
+        const words = (button === callout ? "Play" : button.dataset.does) + " · " + songs[i].name;
+        button.setAttribute("aria-label", words);
+        if (button !== callout) button.title = words;
       }
       facts.replaceChildren();
       const t = songs[i];
@@ -166,7 +206,7 @@ class LibraryOrbits extends HTMLElement {
       callout.style.visibility = alpha < .05 ? "hidden" : "visible";
       callout.disabled = i !== state.tag;
     };
-    OrbitMap.bindMap(canvas, frame, select, reset, play, redraw);
+    OrbitMap.bindMap(canvas, frame, select, reset, play, redraw, () => mapOnly(!byId("page").classList.contains("map-only")));
     facts.setAttribute("aria-live", "polite");
     describe();
     select(tag);
@@ -179,6 +219,8 @@ class LibraryOrbits extends HTMLElement {
     this.resize.observe(this.heading);
     this.reduced.addEventListener("change", this.measure);
     document.addEventListener("visibilitychange", this.measure);
+    // A canvas draws in another face until its own has been read.
+    document.fonts.ready.then(this.measure);
     this.measure();
   }
 
@@ -208,9 +250,11 @@ class LibraryOrbits extends HTMLElement {
     this.canvas.width = Math.round(width * ratio);
     this.canvas.height = Math.round(height * ratio);
     const box = this.heading;
+    const bare = byId("page").classList.contains("map-only");
     this.frame.room = {
+      bare,
       keep: [box.offsetLeft, box.offsetTop, box.offsetLeft + box.offsetWidth, box.offsetTop + box.offsetHeight],
-      ceiling: byId("top").offsetHeight + 12, floor: this.tools.offsetTop - 12,
+      ceiling: bare ? 24 : byId("top").offsetHeight + 12, floor: bare ? height - 24 : this.tools.offsetTop - 12,
       w: this.callout.offsetWidth, h: this.callout.offsetHeight,
     };
     this.paint();

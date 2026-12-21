@@ -464,10 +464,11 @@ async function changeAndShow(command, about) {
 function keyLine(all, onlineOnly = false) {
   const line = el("div", "line");
   if (onlineOnly) line.classList.add("online-only");
-  for (const [label, onPress, needsLine] of all) {
-    const key = press("ma-btn", onPress);
+  for (const [label, onPress, needsLine, icon] of all) {
+    const key = press(icon ? "mini" : "ma-btn", onPress);
     if (needsLine) key.classList.add("online-only");
-    key.textContent = label;
+    if (icon) buttonIcon(key, icon, label);
+    else key.textContent = label;
     line.append(key);
   }
   return line;
@@ -566,7 +567,7 @@ async function playlistPlace(place, have) {
   about.append(el("h2", "display-m", list.name || "No name"), el("p", "ma-data", listFacts(list)));
   const keysOf = (all, onlineOnly) => about.append(keyLine(all, onlineOnly));
   if (songs.length) {
-    keysOf([["Play", () => playSongs(songs, 0)], ["Play next", () => addToQueue(songs, true)], ["Add to queue", () => addToQueue(songs, false)]]);
+    keysOf([["Play", () => playSongs(songs, 0)], ["Play next", () => addToQueue(songs, true), false, "playNext"], ["Add to queue", () => addToQueue(songs, false), false, "playLast"]]);
   }
   keysOf([
     ["Rename", async () => {

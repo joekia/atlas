@@ -180,6 +180,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 
 /* Small keys at the end of a song's row: add it to the queue. */
 .mini { font-family: var(--font-mono); font-size: 10px; line-height: 14px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; color: var(--ink-muted); background: none; border: 1px solid var(--line); border-radius: var(--radius-0); padding: 2px var(--space-2); margin: 0; cursor: pointer; }
+.mini[data-sign] { display: grid; place-items: center; width: 32px; height: 28px; padding: 0; border-radius: 3px; }
 .mini:hover { color: var(--ink); border-color: var(--line-strong); }
 
 /* The queue: what is lined up, in the column at the right. The current song is marked. It is as tall as the
@@ -279,12 +280,9 @@ p.word-line { color: #c9cdd2; font-size: 20px; padding: 5px 0; }
 .album-songs .track-artist { max-width: 16cqw; }
 .album-songs .track-rate { margin-left: 10px; }
 .album-songs .track-time { grid-column: 8; grid-row: 1; }
-.album-songs .mini { display: grid; place-items: center; height: 28px; min-width: 32px; padding: 0 8px; text-transform: none; font: 500 12px var(--font-sans); letter-spacing: 0; color: #f0f1f3; border: 1px solid #ffffff40; border-radius: 3px; }
+.album-songs .mini { color: #f0f1f3; border: 1px solid #ffffff40; }
 .album-songs .mini:hover { border-color: var(--ink); }
-.album-songs .mini:not(.online-only) svg { display: none; }
 @container (max-width: 640px) {
-  .album-songs .mini:not(.online-only) svg { display: block; }
-  .album-songs .mini span { display: none; }
   .album-songs .track-artist { display: none; }
   .album-songs .track-rate { grid-column: 4; }
 }
