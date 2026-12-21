@@ -53,6 +53,64 @@ module.exports = async ({ open, is, shot }) => {
   is("a refused sign-in on reconnection hides the player", !(await shown(page, "bar")) && !(await shown(page, "side")));
   await page.close();
 
+  page = await open({ width: 900, height: 600 });
+  is("transport, scale and dial fit at minimum size", await page.evaluate(() => {
+    const bar = document.getElementById("bar");
+    return bar.scrollWidth <= bar.clientWidth && ["volume", "love", "repeat", "seek", "toggle-queue"]
+      .every(id => document.getElementById(id).offsetWidth > 0);
+  }));
+  const dial = page.locator("#volume");
+  const rect = await dial.boundingBox();
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 80);
+  is("vertical drag has no effect on the dial", (await dial.inputValue()) === "100");
+  await page.mouse.move(x - 120, y - 80);
+  is("horizontal travel changes the volume and tells the engine", (await dial.inputValue()) === "50" &&
+    await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "engine_volume").pop()[1].percent === 50));
+  is("half volume reports the engine gain", (await page.locator("#volume-value").textContent()) === "-18.1 dB");
+  await page.keyboard.down("Shift");
+  await page.mouse.move(x - 60, y);
+  await page.keyboard.up("Shift");
+  await page.mouse.up();
+  is("Shift makes the dial five times finer", (await dial.inputValue()) === "55");
+  await dial.press("ArrowLeft");
+  is("the dial keeps native arrow keys and exposes the value", (await dial.getAttribute("aria-valuetext")) === "54%");
+  await dial.dblclick();
+  is("double click returns to full volume", (await dial.inputValue()) === "100");
+  await page.click("#toggle-queue");
+  is("queue collapses without clearing it", !(await shown(page, "side")) && (await page.locator("#queue .queue-row").count()) === 5);
+  await page.click("#toggle-queue");
+  is("queue reopens at the current song", await shown(page, "side") && (await page.locator("#queue .is-current .queue-title").innerText()) === "Undertow");
+  await page.close();
+
+  page = await open(WIDE);
+  await page.click("#toggle-queue");
+  await page.click("#open-now");
+  await page.locator("#words .is-now").waitFor({ timeout: 5000 });
+  await page.evaluate(() => {
+    engineSong = current().id;
+    engineShort = "MP3 44.1 kHz → Scarlett Solo 44.1 kHz. Not bit-perfect: MP3 is a lossy codec.";
+    engineExact = false;
+    drawBar();
+    drawScale(217, 90);
+  });
+  is("the scale marks elapsed time, quarters and minutes", (await page.locator("#ticks .minute").count()) === 4 &&
+    (await page.locator("#ticks .quarter").count()) === 11 && (await page.locator("#ticks .elapsed").count()) === 19);
+  await page.click("#signal-path summary");
+  is("a lossy signal names the codec and explains the verdict", (await page.locator("#mode").textContent()) === "Not bit-perfect" &&
+    (await page.locator("#engine-readout").innerText()).includes("MP3 is a lossy codec"));
+  await shot(page, "signal-path");
+  await page.keyboard.press("Escape");
+  is("Escape closes details and keeps Now playing", !(await shown(page, "engine-readout")) && await shown(page, "now"));
+  await page.click("#now-album");
+  await page.locator("#view .track").first().waitFor({ timeout: 5000 });
+  is("the large cover opens the album without changing songs", !(await shown(page, "now")) &&
+    (await page.locator("#title").innerText()) === "Undertow" && !(await shown(page, "side")));
+  await page.close();
+
   page = await open(WIDE);
   is("Explore is on show at the start, the daily mix first", (await page.locator("#view h2").first().innerText()).toUpperCase() === "DAILY MIX" && (await page.locator("#go-explore.is-on").isVisible()));
   const box = async (at) => (await page.locator("#view .one-row").first().locator(".card").nth(at).boundingBox());
@@ -154,6 +212,8 @@ module.exports = async ({ open, is, shot }) => {
   await shot(page, "search");
   await page.locator("#view .card").first().click();
   await page.waitForTimeout(300);
+  is("album transport offers Play, Play Next and Play Last in order", await page.locator(".release-actions button").evaluateAll(keys =>
+    keys.map(key => key.getAttribute("aria-label")).join("/") === "Play/Play Next/Play Last/Add to playlist"));
   await shot(page, "album");
   // One song's own keys: they show when the row is pointed at or reached with the keyboard.
   const third = page.locator("#view .track").nth(2);
@@ -161,21 +221,23 @@ module.exports = async ({ open, is, shot }) => {
   const added = () => page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_add").pop()[1]);
   const playCount = () => page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length);
   await page.mouse.move(0, 0);
-  is("a song's keys stay out of sight until it is pointed at", !(await shows(third.getByText("+ Next"))));
+  is("a song's keys stay out of sight until it is pointed at", !(await shows(third.getByRole("button", { name: /^Next ·/ }))));
+  const beforeHover = await third.locator(".track-time").boundingBox();
   await third.hover();
-  is("pointed at, a song shows Next, Queue and List", (await shows(third.getByText("+ Next"))) && (await shows(third.getByText("+ Queue"))) && (await shows(third.getByText("+ List"))));
+  is("album actions leave duration in place", (await third.locator(".track-time").boundingBox()).x === beforeHover.x);
+  is("pointed at, a song shows Next, Queue and List", (await shows(third.getByRole("button", { name: /^Next ·/ }))) && (await shows(third.getByRole("button", { name: /^Add to queue ·/ }))) && (await shows(third.getByRole("button", { name: /^Add to playlist ·/ }))));
   await shot(page, "album-song-keys");
   const plays = await playCount();
-  await third.getByText("+ Next").click();
+  await third.getByRole("button", { name: /^Next ·/ }).click();
   let one = await added();
   is("Next lines up that one song right after the current one", one.next === true && one.songs.length === 1 && one.songs[0].title === (await third.locator(".track-title").innerText()) && /1 song added to the queue, to play next/.test(await page.locator("#library-said").innerText()));
-  await third.getByText("+ Queue").click();
+  await third.getByRole("button", { name: /^Add to queue ·/ }).click();
   one = await added();
   is("Queue puts that one song at the end", one.next === false && one.songs.length === 1 && /1 song added to the queue\.$/.test(await page.locator("#library-said").innerText()));
   is("and neither starts it playing", (await playCount()) === plays);
   await page.mouse.move(0, 0);
   await third.locator(".track-title").focus();
-  is("the keys show from the keyboard too", await shows(third.getByText("+ Next")));
+  is("the keys show from the keyboard too", await shows(third.getByRole("button", { name: /^Next ·/ })));
   await page.click("#go-songs");
   await page.waitForTimeout(300);
   is("Songs shows the first hundred and how many there are", (await page.locator("#view .track").count()) === 100 && /4,287/.test(await page.locator("#where").innerText()));
@@ -290,7 +352,7 @@ module.exports = async ({ open, is, shot }) => {
   await now();
   await page.locator("#view .card").first().click();
   await now();
-  await page.locator("#view").getByText("Add to playlist").click();
+  await page.locator(".release-actions").getByRole("button", { name: "Add to playlist", exact: true }).click();
   await now();
   is("the box lists the playlists that can be changed", (await page.locator("#ask .name").count()) === 5);
   await shot(page, "add-to-playlist");
@@ -298,7 +360,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.keyboard.press("Enter");
   await now();
   is("songs go in once", /added to Sunday\..*in it already/.test(await page.locator("#library-said").innerText()));
-  await page.locator("#view").getByText("Add to playlist").click();
+  await page.locator(".release-actions").getByRole("button", { name: "Add to playlist", exact: true }).click();
   await now();
   await page.keyboard.type("Brand new");
   await page.locator(".ask-make").click();

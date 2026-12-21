@@ -504,6 +504,10 @@ function drawQueue() {
 // and Next are its own. Each is drawn in a square of 14.
 const SIGN_LINE = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter"';
 const SIGNS = {
+  playNext: `<path d="M1 1.5h12M1 5h5M1 9h3" ${SIGN_LINE}/><path d="M8 4v9l6-4.5z" fill="currentColor"/>`,
+  playLast: `<path d="M1 1.5h12M1 5h12M1 8.5h5" ${SIGN_LINE}/><path d="M8 7v7l6-3.5z" fill="currentColor"/>`,
+  listAdd: `<path d="M1 2h12M1 6h5M1 10h4M8 9h5M10.5 6.5v5" ${SIGN_LINE}/>`,
+  queue: `<path d="M1 2h12M1 6h12M1 10h5" ${SIGN_LINE}/><path d="M9 8v5l4-2.5z" fill="currentColor"/>`,
   back: `<path d="M8.5 2 3.5 7l5 5" ${SIGN_LINE}/>`,
   // A sleeve with its record looking out, a note, and a head and shoulders.
   albums: `<path d="M1.5 2.5h8v9h-8zM9.5 4a3.4 3.4 0 0 1 0 6" ${SIGN_LINE}/>`,
@@ -530,7 +534,10 @@ const SIGNS = {
 // Puts a sign on a key, and what the key is in words, for a screen reader and for the pointer resting on
 // it. Nothing is redrawn when the key shows that sign already.
 function sign(id, name, words) {
-  const key = byId(id);
+  buttonIcon(byId(id), name, words);
+}
+
+function buttonIcon(key, name, words) {
   if (key.dataset.sign !== name) {
     key.dataset.sign = name;
     key.innerHTML = `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">${SIGNS[name]}</svg>`;
@@ -552,15 +559,14 @@ function drawBar() {
   byId("bar-album").disabled = !(song && song.album_id);
   byId("bar-album").hidden = !(song && song.album);
   byId("bar-dot").hidden = !(song && song.artist && song.album);
-  // While the engine plays the song, it says what it does with it: bit-perfect in the design system's
-  // readout, or a sentence when it is not. Navidrome's word on the file is then left out: the engine's
-  // line holds it.
   const engines = Boolean(song && engineSong === song.id && engineShort);
-  byId("readout").textContent = song && !engines ? song.readout || "" : "";
-  byId("engine-readout").hidden = !(engines && engineExact);
-  byId("engine-readout-line").textContent = engines && engineExact ? engineShort : "";
-  byId("engine-not-exact").hidden = !(engines && !engineExact);
-  byId("engine-not-exact").textContent = engines && !engineExact ? engineShort : "";
+  const signal = byId("signal-path");
+  const format = engines ? engineShort.split(" → ")[0] : song && song.readout;
+  byId("readout").textContent = format || "Audio";
+  byId("mode").textContent = engines ? (engineExact ? "Bit-perfect" : "Not bit-perfect") : loaded ? "Web player" : "Source";
+  signal.classList.toggle("exact", engines && engineExact);
+  paintVolume(Number(byId("volume").value));
+  byId("engine-readout").textContent = engines ? engineShort : loaded ? "Playing through the web player." : "Output details appear when playback starts.";
   byId("play").disabled = queue.songs.length === 0;
   const going = isGoing();
   sign("play", going ? "pause" : "play", going ? "Pause" : "Play");
@@ -726,6 +732,7 @@ function drawTime() {
   if (!held) {
     seek.value = String(Math.floor(at));
   }
+  drawScale(length, at);
   byId("time-at").textContent = clock(at);
   byId("time-all").textContent = clock(length);
   // The lyrics follow the song, not a slider that is being held.
@@ -1206,7 +1213,7 @@ tauri.core
 function pressSoundBy() {
   byEngine = !byEngine;
   byId("sound-by-said").textContent = byEngine
-    ? "The engine plays the sound, untouched while the volume is at full. A song it can't play goes to the web view."
+    ? "The engine plays supported files. Check the signal path on the player for bit-perfect output. A song it can't play goes to the web view."
     : "The web view plays the sound.";
   byId("sound-by").textContent = byEngine ? "Play through the web view" : "Play through the engine";
   note(`sound: played through ${byEngine ? "the engine" : "the web view"} from now on`);
@@ -1437,6 +1444,7 @@ function seekBy(seconds) {
 function setVolume(percent) {
   const loud = Math.min(Math.max(0, Math.round(percent)), 100);
   byId("volume").value = String(loud);
+  paintVolume(loud);
   player.volume = loud / 100;
   // The engine has the same volume. At 100 it leaves the samples untouched. Below it the song is not
   // bit-perfect, and the readout on the bar says so.
@@ -1600,6 +1608,7 @@ function toAlbum() {
 }
 byId("title").addEventListener("click", toAlbum);
 byId("bar-album").addEventListener("click", toAlbum);
+byId("now-album").addEventListener("click", toAlbum);
 byId("bar-artist").addEventListener("click", () => {
   const song = current();
   if (song && song.artist_id) {
@@ -1862,6 +1871,7 @@ if (system) {
     }
   }
 }
+connectPlayer();
 drawBar();
 drawTime();
 // The page is started at the end of library.js, once both scripts have been read.

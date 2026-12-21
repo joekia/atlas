@@ -126,7 +126,7 @@ async function addToQueue(songs, next) {
 // One song in a list: its number (or none), title, who, what kind of file, how long, and three small
 // keys that add it to the queue or to a playlist. Pressing the row anywhere else does `play`. The title is a button, so the row
 // can be reached and pressed from the keyboard.
-function songRow(song, number, who, play) {
+function songRow(song, number, who, play, albumRow = false) {
   const row = el("div", "track");
   // The id lets the player mark this row while the song plays.
   row.dataset.song = song.id;
@@ -159,6 +159,12 @@ function songRow(song, number, who, play) {
   });
   list.textContent = "+ List";
   list.title = "Add to a playlist";
+  if (albumRow) {
+    for (const [key, icon, label] of [[next, "playNext", "Next"], [last, "playLast", "Add to queue"], [list, "listAdd", "Add to playlist"]]) {
+      buttonIcon(key, icon, label + " · " + title.textContent);
+      if (key !== list) key.append(el("span", "", label));
+    }
+  }
   const name = el("div", "track-name");
   name.append(title, factsLine("song", song.facts, [["genres", "genres"], ["tempo", "tempo"], ["bitrate", "rate"], ["plays", "plays"], ["size", "size"], ["year", "year"]]));
   row.append(
@@ -501,19 +507,31 @@ const places = {
     // A song with no cover or album of its own takes the album's.
     const songs = album.tracks.map((track) => ({ ...track, cover: track.cover || album.cover, album: track.album || album.name }));
     if (songs.length) {
-      const keys = el("div", "line");
-      for (const [label, onPress] of [["Play", () => playSongs(songs, 0)], ["Play next", () => addToQueue(songs, true)], ["Add to queue", () => addToQueue(songs, false)], ["Add to playlist", () => addToPlaylist(songs)]]) {
-        const key = press("ma-btn", onPress);
-        key.textContent = label;
-        if (label === "Add to playlist") key.classList.add("online-only");
+      const keys = el("div", "line release-actions");
+      for (const [icon, label, onPress] of [
+        ["play", "Play", () => playSongs(songs, 0)],
+        ["playNext", "Play Next", () => addToQueue(songs, true)],
+        ["playLast", "Play Last", () => addToQueue(songs, false)],
+        ["listAdd", "Add to playlist", () => addToPlaylist(songs)],
+      ]) {
+        const key = press("ma-icon", onPress);
+        buttonIcon(key, icon, label);
+        if (icon === "listAdd") key.classList.add("online-only");
+        if (icon === "play") key.classList.add("is-main");
         keys.append(key);
       }
       about.append(keys);
     }
-    const head = el("div", "album-head");
-    head.append(coverImage(album.cover), about);
+    const head = el("div", "album-head release");
+    const cover = coverImage(album.cover);
+    if (album.cover) {
+      const light = cover.cloneNode();
+      light.className = "release-light";
+      head.append(light);
+    }
+    head.append(cover, about);
 
-    const rows = el("div", "tracks");
+    const rows = el("div", "tracks album-songs");
     let disc;
     songs.forEach((song, at) => {
       if (album.discs > 1 && song.disc !== disc) {
@@ -521,7 +539,7 @@ const places = {
         rows.append(el("p", "ma-label", disc ? `Disc ${disc}` : "No disc number"));
       }
       // Pressing a song lines the whole album up and starts at that song.
-      rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, at)));
+      rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, at), true));
     });
     return { title: "Album", nodes: [head, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
   },
