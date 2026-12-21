@@ -12,7 +12,8 @@
 //!   system's sound output devices and says which one the engine would play to. And for the engine, when
 //!   the page is set to play through it: `engine_play`, `engine_stop`, `engine_pause`, `engine_go_on`,
 //!   `engine_jump` and `engine_state`.
-//!   `lyrics` for a song's words, with the moment of each line where Navidrome knows it.
+//!   `lyrics` for a song's words, with the moment of each line where Navidrome knows it. `waveform` for how
+//!   loud a song is from its start to its end, once all of it is here.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
@@ -47,6 +48,7 @@ use audio_probe::queue::{Queue, SavedQueue, Then};
 use audio_probe::system;
 use audio_probe::sound;
 use audio_probe::subsonic::Server;
+use audio_probe::waveform::Waveforms;
 use serde::Serialize;
 use tauri::{Manager, http};
 
@@ -451,6 +453,14 @@ async fn songs(session: tauri::State<'_, Session>, order: String, from: usize, h
 #[tauri::command]
 async fn orbit_library(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
     page(&session, "orbits/v1".into(), have, orbits::page).await
+}
+
+/// How loud a song is from its start to its end, for the player bar: see `Waveforms::of`. Measured from the
+/// copy of the song that is kept here, so it says `waiting` until all of the song has come.
+#[tauri::command]
+async fn waveform(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, waveforms: tauri::State<'_, Arc<Waveforms>>, id: String) -> Result<Json, String> {
+    let (desk, waveforms) = (desk.inner().clone(), waveforms.inner().clone());
+    ask(&session, move |server| Ok(waveforms.of(&desk, server, &id))).await
 }
 
 /// The key of each song, from Atlas, by the song's id and worded for the screen.
@@ -1116,6 +1126,7 @@ fn main() {
         .manage(Auto::default())
         .manage(Arc::new(Listens::new()))
         .manage(Arc::new(Tries::default()))
+        .manage(Arc::new(Waveforms::default()))
         // The engine's player. It opens no device until a song is played through it.
         .manage(Arc::new(Deck::new(Box::new(move || device(for_deck.now().as_deref())))))
         .manage(chosen)
@@ -1131,6 +1142,7 @@ fn main() {
                     desk.keep_on_disk(&dir.join("songs"), media::SONGS_ON_DISK);
                     desk.keep_covers(&dir.join("covers"));
                     app.state::<Session>().pages.open(&dir.join("pages-v1"), 64);
+                    app.state::<Arc<Waveforms>>().open(&dir.join("waveforms-v1"), 64);
                 }
                 Err(why) => eprintln!("Songs are not kept on disk: the app's cache folder could not be found ({why})."),
             }
@@ -1188,6 +1200,7 @@ fn main() {
             albums_again,
             songs,
             song_keys,
+            waveform,
             orbit_library,
             explore,
             playlists,

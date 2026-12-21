@@ -594,6 +594,8 @@ function drawBar() {
   sign("repeat", queue.repeat === "one" ? "repeatOne" : "repeat", `Repeat is ${queue.repeat === "one" ? "on for this one song" : queue.repeat === "all" ? "on for the whole queue" : "off"}`);
   byId("repeat").classList.toggle("is-on", queue.repeat !== "off");
   markPlaying();
+  // Another song has another waveform. The one of the song before goes at once.
+  if (followWave(song)) drawTime();
   tellSystem(going);
 }
 

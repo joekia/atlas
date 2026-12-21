@@ -327,11 +327,38 @@ module.exports = async ({ open, is, shot }) => {
     engineSong = current().id;
     engineShort = "MP3 44.1 kHz → Scarlett Solo 44.1 kHz. Not bit-perfect: MP3 is a lossy codec.";
     engineExact = false;
+    engineLength = 217;
+    engineAt = 90;
     drawBar();
-    drawScale(217, 90);
+    drawTime();
   });
-  is("the scale marks elapsed time, quarters and minutes", (await page.locator("#ticks .minute").count()) === 4 &&
-    (await page.locator("#ticks .quarter").count()) === 11 && (await page.locator("#ticks .elapsed").count()) === 19);
+  await page.waitForFunction(() => wave.shape, null, { timeout: 5000 });
+  // How tall what is drawn is, and how bright, at a place between 0 and 1 of the song.
+  const drawn = (place) => page.evaluate((place) => {
+    const canvas = byId("wave"), pen = canvas.getContext("2d");
+    const x = Math.floor((place * canvas.clientWidth) / 3) * 3;
+    const dots = pen.getImageData(Math.floor((x * canvas.width) / canvas.clientWidth), 0, 1, canvas.height).data;
+    const rows = Array.from({ length: canvas.height }, (unused, y) => dots[y * 4 + 3]);
+    return { tall: rows.filter((seen) => seen > 100).length / canvas.height, bright: dots[Math.floor(canvas.height / 2) * 4] };
+  }, place);
+  const places = await Promise.all([0.1, 0.35, 0.615, 0.8].map(drawn));
+  is("the player draws the waveform the engine measured", places[0].tall < 0.25 && places[1].tall > 0.65 && places[2].tall < 0.1 && places[3].tall > 0.65);
+  is("what was heard is brighter than what is to come", places[1].bright > 220 && places[3].bright < 170);
+  await shot(page, "waveform");
+  await page.evaluate(() => { took({ ...queue, at: 4, then: "stay" }); });
+  await now300(page);
+  is("a song that has not arrived has a plain line and is asked about again", (await drawn(0.8)).tall < 0.1 &&
+    await page.waitForFunction(() => window.FAKE_ASKED.filter(([n, data]) => n === "waveform" && data.id === "s-4").length >= 2, null, { timeout: 5000 }).then(() => true));
+  await page.evaluate(() => { took({ ...queue, at: 3, then: "stay" }); });
+  await page.waitForTimeout(900);
+  is("a song that can't be measured keeps the plain line and is asked about once", (await drawn(0.8)).tall < 0.1 &&
+    await page.evaluate(() => window.FAKE_ASKED.filter(([n, data]) => n === "waveform" && data.id === "s-3").length === 1));
+  await page.evaluate(() => {
+    took({ ...queue, at: 1, then: "stay" });
+    engineSong = current().id;
+    engineShort = "MP3 44.1 kHz → Scarlett Solo 44.1 kHz. Not bit-perfect: MP3 is a lossy codec.";
+    drawBar();
+  });
   await page.click("#signal-path summary");
   is("a lossy signal names the codec and explains the verdict", (await page.locator("#mode").textContent()) === "Not bit-perfect" &&
     (await page.locator("#engine-readout").innerText()).includes("MP3 is a lossy codec"));

@@ -46,7 +46,7 @@
 //! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -55,6 +55,7 @@ use std::time::{Duration, Instant};
 use crate::ahead::Held;
 use crate::kept::{self, Disk};
 use crate::reader::SongReader;
+use crate::source::Song;
 use crate::subsonic::{Server, SubsonicError};
 
 /// The most of a song that one answer holds: 1 MB.
@@ -515,6 +516,18 @@ impl Desk {
             return Some((held.here(), held.total()));
         }
         shelf.disk.as_ref().and_then(|disk| disk.total(&kept::key(&name))).map(|total| (total, total))
+    }
+
+    /// All of a song, to read beside whoever plays it, and how long its file is. None until all of it is
+    /// here. This is no player's asking: which song is fetched next, and from where, stays as it is.
+    pub fn whole_song(&self, server: &Server, id: &str) -> Option<(u64, Box<dyn Song>)> {
+        let name = song_name(server, id);
+        let shelf = self.shelf();
+        if let Some(held) = shelf.songs.get(&name).and_then(|song| song.held.as_ref()).filter(|held| held.whole()) {
+            return Some((held.total(), Box::new(Cursor::new(held.read(0, held.total()).to_vec()))));
+        }
+        let stored = shelf.disk.as_ref()?.peek(&kept::key(&name))?;
+        Some((stored.total, Box::new(stored.open().ok()?)))
     }
 
     /// True when a song is kept on disk.

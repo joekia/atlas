@@ -123,6 +123,15 @@
         ? { timing: "plain", lang: "en", lines: lines.map((text) => ({ at: null, end: null, text })) }
         : { timing: "lines", lang: "en", lines: lines.map((text, at) => ({ at: at * 10000, end: at * 10000 + 9000, text })) };
     },
+    // A waveform: quiet for its first fifth, then loud, with a hole at three fifths. The song numbered 4
+    // never arrives, and the one numbered 3 can't be measured.
+    waveform: ({ id }) => {
+      const n = Number(id.slice(2));
+      if (n === 4) return { state: "waiting" };
+      if (n === 3) return { state: "none", why: "can't decode this" };
+      const loud = many(1200, (at) => (at < 240 ? 40 : at >= 720 && at < 760 ? 0 : 200 + Math.round(55 * Math.sin(at * 1.7 + n))));
+      return { state: "here", loud };
+    },
     autoplay: () => auto,
     autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),
     sound_out: () => ({ said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),

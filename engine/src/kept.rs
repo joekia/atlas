@@ -71,6 +71,42 @@ impl Stored {
         }
         Ok(bytes)
     }
+
+    /// The song's bytes as a file of their own, to read from its start to its end or anywhere in it. It goes
+    /// on reading what it opened when the song is deleted from the folder meanwhile.
+    pub fn open(&self) -> io::Result<StoredSong> {
+        Ok(StoredSong { file: File::open(&self.path)?, start: self.start, total: self.total, at: 0 })
+    }
+}
+
+/// A kept song, opened: see `Stored::open`.
+pub struct StoredSong {
+    file: File,
+    start: u64,
+    total: u64,
+    at: u64,
+}
+
+impl Read for StoredSong {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let most = usize::try_from(self.total.saturating_sub(self.at)).unwrap_or(usize::MAX).min(out.len());
+        self.file.seek(SeekFrom::Start(self.start + self.at))?;
+        let count = self.file.read(&mut out[..most])?;
+        self.at += count as u64;
+        Ok(count)
+    }
+}
+
+impl Seek for StoredSong {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let place = match to {
+            SeekFrom::Start(place) => Some(place),
+            SeekFrom::Current(by) => self.at.checked_add_signed(by),
+            SeekFrom::End(by) => self.total.checked_add_signed(by),
+        };
+        self.at = place.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "that place is before the song's first byte"))?;
+        Ok(self.at)
+    }
 }
 
 /// The folder of kept songs.
@@ -136,6 +172,11 @@ impl Disk {
     /// How long a kept song's file is. Looking does not count as asking for it.
     pub fn total(&self, key: &str) -> Option<u64> {
         self.songs.get(key).map(|stored| stored.total)
+    }
+
+    /// A kept song, to look at without asking for it: the order in which songs go stays as it is.
+    pub fn peek(&self, key: &str) -> Option<&Stored> {
+        self.songs.get(key)
     }
 
     /// A kept song, to read from. Asking counts: this one is now the one asked for last.

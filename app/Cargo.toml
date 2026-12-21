@@ -33,49 +33,66 @@ objc2-media-player = { version = "0.3", features = ["MPRemoteCommand", "MPRemote
 # wrap around, and a debug build turns each wrap into a crash. Cargo reads profiles only from the Cargo.toml
 # of what is being built, so the engine's own list does nothing for the app. tools/nas-check-app.sh checks
 # that the two lists name the same crates.
+#
+# They are built fast in `cargo run` too, and so is the engine: a waveform is measured by decoding the whole
+# song. A 5-minute FLAC took 5 seconds without this and takes under half a second with it (NAS, Dec 21).
+[profile.dev.package.audio-probe]
+opt-level = 3
+
 [profile.dev.package.symphonia]
 overflow-checks = false
 debug-assertions = false
+opt-level = 3
 
 [profile.dev.package.symphonia-bundle-flac]
 overflow-checks = false
 debug-assertions = false
+opt-level = 3
 
 [profile.dev.package.symphonia-codec-pcm]
 overflow-checks = false
 debug-assertions = false
+opt-level = 3
 
 [profile.dev.package.symphonia-common]
 overflow-checks = false
 debug-assertions = false
+opt-level = 3
 
 [profile.dev.package.symphonia-core]
 overflow-checks = false
 debug-assertions = false
+opt-level = 3
 
 [profile.dev.package.symphonia-format-riff]
 overflow-checks = false
 debug-assertions = false
+opt-level = 3
 
 [profile.dev.package.symphonia-metadata]
 overflow-checks = false
 debug-assertions = false
+opt-level = 3
 
 [profile.dev.package.symphonia-bundle-mp3]
 overflow-checks = false
 debug-assertions = false
+opt-level = 3
 
 [profile.dev.package.symphonia-codec-aac]
 overflow-checks = false
 debug-assertions = false
+opt-level = 3
 
 [profile.dev.package.symphonia-format-isomp4]
 overflow-checks = false
 debug-assertions = false
+opt-level = 3
 
 [profile.dev.package.symphonia-format-ogg]
 overflow-checks = false
 debug-assertions = false
+opt-level = 3
 
 # The CELT bit masks in opus-decoder 0.1.1 rely on wrapping shifts.
 # Keep the decoder fast enough for live audio in cargo run, too.

@@ -29,13 +29,7 @@
 .bar .ma-icon.is-on, .bar #toggle-queue[aria-expanded=true] { border-color: #ffffff36; background: #ffffff0b; }
 .bar-time { gap: 10px; color: #a5a9b1; }
 .time-scale { flex: 1; position: relative; height: 32px; }
-#ticks, #seek { position: absolute; inset: 0; height: 100%; width: 100%; }
-#ticks i { position: absolute; top: 50%; transform: translateY(-50%); width: 1px; height: 9px; background: #717882; }
-#ticks i.quarter { height: 17px; }
-#ticks i.minute { height: 25px; }
-#ticks i.elapsed { background: #f1f4f8; }
-#ticks::after { content: ""; position: absolute; top: 1px; bottom: 1px; width: 2px; left: clamp(0px, calc(var(--position) - 1px), calc(100% - 2px)); background: #ffca85; }
-#ticks:empty::after { display: none; }
+#wave, #seek { position: absolute; inset: 0; height: 100%; width: 100%; }
 #seek { appearance: none; opacity: 0; }
 #seek::-webkit-slider-thumb { appearance: none; width: 2px; height: 32px; }
 .time-scale:has(input:focus-visible) { outline: 1px solid var(--ink); }
