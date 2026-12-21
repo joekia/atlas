@@ -1157,7 +1157,7 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
    cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
    ```
 
-2. Play a song until the Terminal reports `kept on disk`. Leave it in the queue, wait two seconds, and quit. Disconnect the Mac from the NAS.
+2. Open an album, its artist, Songs and a playlist. Play a song and click its cover to see the lyrics. When the song shows ↓, pause about 25 seconds in. Quit with Command+Q and disconnect from the NAS.
 3. **While offline**, run the existing build from your local Mac drive.
 
    ```sh
@@ -1165,28 +1165,29 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
    ```
 
 4. The saved sign-in checks the connection for up to two seconds. Look for **No connection**, the saved queue, and the current song paused on the bar. Press Play on the song from step 2. A song listed in the queue might only be partly downloaded, and only complete files can play offline.
-5. Reconnect. Explore and search should return without reopening the app or restarting playback. A rejected password should bring back the sign-in form.
+5. Check that playback resumes near the saved second. Revisit the pages from step 2 and check the covers and lyrics. Tracks marked ↓ have a complete local file. Playing an album or mix offline queues only its available tracks. Pages you never opened can be missing.
+6. Reconnect. The visible page should refresh and search and playlist editing should return without restarting playback. A rejected password should bring back the sign-in form.
 
-The Cargo flag only affects build downloads. The player still uses Navidrome whenever it can reach it. Library pages, covers and lyrics still need a connection.
+The Cargo flag only affects build downloads. The player still uses Navidrome whenever it can reach it. ATLAS saves the pages and lyrics you open (64 MiB) and cover images it loads (256 MiB). These caches are separate from the 4 GiB audio cache. The least recently used entries can be evicted. Each key includes the server and account.
 
 ## Phase 3, the queue kept between runs (Dec 19)
 
-**What is new:** the queue is still there when you open the app again. The songs, which one was current, repeat, and shuffle with the order to go back to. The current song is on the bar with its cover and waits: nothing plays until you press Play, and it starts from the song's beginning.
+The app restores the songs, current track, repeat, shuffle and original order on startup. Press Play to resume the current track from the saved position. Selecting a row starts a fresh play.
 
 Each server and user has a separate file in the settings folder under `queues/`. On the first run after upgrading, the app can still read your original `queue.json`. It leaves that file untouched. Clearing the queue and waiting for the save keeps the old songs from coming back.
 
 If the account's file is damaged, the queue starts empty. When you change the queue, the app keeps the damaged file beside its replacement with a numbered `.damaged-1` suffix. A failed save is retried on the next one-second check.
 
-The app restarts the song from the beginning. Quitting less than a second after a change can still lose it.
+A normal quit saves the latest reported whole second and pending queue edits. During playback, position alone triggers a save every 30 seconds. A forced quit may lose recent progress. Tracks without a known duration or seek support can start at the beginning.
 
-**1. Line up an album, skip to its third song, and quit the app** (wait a second or two after the skip). **Run it again.** Is the queue there, with the third song on the bar and its cover?
+**1. Line up an album, skip to its third song, and quit the app** as soon as it appears. **Run it again.** Is the queue there, with the third song on the bar and its cover?
 
 **2. Press Play.** Does that song start, and the next follow it?
 
 **3. Switch Shuffle and Repeat on, quit, run again.** Are both still on? Switch Shuffle off: are the songs back in album order?
 
-**4. Press `[ CLEAR ]`, wait two seconds, quit and run again.** The queue should be empty. If you upgraded with an existing queue, check that the old songs stay gone.
+**4. Press `[ CLEAR ]`, quit immediately and run again.** The queue should be empty. If you upgraded with an existing queue, check that the old songs stay gone.
 
 **5. If you use a second account**, line up different albums on each account, waiting two seconds before quitting each time. Reopen each in turn and check that it has its own album.
 
-**6. Report anything that came back wrong** and whether you want playback to resume from the same second of the song.
+**6. Repeat with the same song twice.** The second copy should start at the beginning.

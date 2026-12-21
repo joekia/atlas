@@ -200,6 +200,7 @@ impl State {
 
 /// One song to play.
 struct Asked {
+    from: f64,
     number: u64,
     name: String,
     reader: Box<dyn Song>,
@@ -333,6 +334,11 @@ impl Deck {
     /// and `said` a sentence. With "engine" comes `paused`: true when the song was paused while it was
     /// being opened, and so starts paused.
     pub fn play(&self, name: &str, reader: Box<dyn Song>, stop: Arc<AtomicBool>) -> Json {
+        self.play_from(name, reader, stop, 0.0)
+    }
+
+    /// Start at a saved position before any samples reach the output.
+    pub fn play_from(&self, name: &str, reader: Box<dyn Song>, stop: Arc<AtomicBool>, from: f64) -> Json {
         let (reply, answer) = mpsc::channel();
         let number = {
             let mut told = self.shared.told();
@@ -348,7 +354,7 @@ impl Deck {
             (told.held, told.length, told.at_end) = (false, None, None);
             // Sent before the lock is let go, so that songs reach the playing thread in the order of their
             // numbers.
-            let sent = self.songs.send(Asked { number: told.asked, name: name.to_string(), reader, stop, reply: Some(reply), follows: None });
+            let sent = self.songs.send(Asked { from, number: told.asked, name: name.to_string(), reader, stop, reply: Some(reply), follows: None });
             (told.asked, sent)
         };
         let (number, sent) = number;
@@ -631,7 +637,7 @@ fn counts(feed: &Feed) -> (u64, u64, u64) {
 /// Plays one song: to its end, or until it is stopped. Gives back the song that follows it, when that one
 /// has to start on a device opened anew.
 fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
-    let Asked { number, name, reader, stop, reply, follows } = asked;
+    let Asked { from, number, name, reader, stop, reply, follows } = asked;
     let answer = |answer: Json| {
         if let Some(reply) = &reply {
             let _ = reply.send(answer);
@@ -703,6 +709,11 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             (told.base, told.base_handed, told.jump, told.jumpable) = (0.0, 0, None, song.jumpable);
             told.per_second = per_second;
             told.length = format.frames.map(|frames| frames as f64 / f64::from(format.sample_rate));
+            if song.jumpable && from > 0.0 && told.length.is_some_and(|length| from < length) {
+                feed.flush();
+                told.base = from;
+                told.jump = Some(from);
+            }
         }
         (superseded, told.held)
     };
@@ -937,7 +948,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
                 told.stop = Some(next.stop.clone());
                 // A pause that came in this moment holds: the next song starts paused.
                 (told.length, told.at_end) = (None, None);
-                Some(Asked { number: told.asked, name: next.name, reader: next.reader, stop: next.stop, reply: None, follows: Some(number) })
+                Some(Asked { from: 0.0, number: told.asked, name: next.name, reader: next.reader, stop: next.stop, reply: None, follows: Some(number) })
             });
             if next.is_none() {
                 shared.stands(number, State::Ended);

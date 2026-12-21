@@ -25,10 +25,20 @@ impl SavedQueue {
         *current = Some(file);
     }
 
+    /// Write queue edits on every tick, but avoid serializing thousands of songs
+    /// every second solely because the playhead moved.
+    pub fn tick(&self, queue: &Mutex<Queue>) -> io::Result<()> {
+        self.write(queue, false)
+    }
+
     pub fn save(&self, queue: &Mutex<Queue>) -> io::Result<()> {
+        self.write(queue, true)
+    }
+
+    fn write(&self, queue: &Mutex<Queue>, flush: bool) -> io::Result<()> {
         let mut current = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match current.as_mut() {
-            Some(file) => file.save(queue),
+            Some(file) => file.save(queue, flush),
             None => Ok(()),
         }
     }
@@ -38,6 +48,7 @@ struct QueueFile {
     who: String,
     path: PathBuf,
     written: u64,
+    position: u64,
     damaged: bool,
 }
 
@@ -61,18 +72,20 @@ impl QueueFile {
         let queue = back.unwrap_or_default();
         // The initial state, even an empty queue after a failed read, is not a change.
         let written = queue.standing();
-        (Self { who, path, written, damaged }, queue)
+        (Self { who, path, written, position: queue.position, damaged }, queue)
     }
 
     /// Release the player's lock before touching the disk. A failed write stays due for the next tick.
-    fn save(&mut self, queue: &Mutex<Queue>) -> io::Result<()> {
-        let (standing, text) = {
+    fn save(&mut self, queue: &Mutex<Queue>, flush: bool) -> io::Result<()> {
+        let (standing, position, text) = {
             let queue = queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             let standing = queue.standing();
-            if self.written == standing {
+            let moved = queue.position != self.position;
+            let due = flush || queue.position == 0 || queue.position.abs_diff(self.position) >= 30;
+            if self.written == standing && !(moved && due) {
                 return Ok(());
             }
-            (standing, queue.keep(&self.who))
+            (standing, queue.position, queue.keep(&self.who))
         };
         fs::create_dir_all(self.path.parent().unwrap())?;
         let beside = self.path.with_extension("json.new");
@@ -90,6 +103,7 @@ impl QueueFile {
         }
         fs::rename(beside, &self.path)?;
         self.written = standing;
+        self.position = position;
         Ok(())
     }
 }

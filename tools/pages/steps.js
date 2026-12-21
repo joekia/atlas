@@ -13,15 +13,41 @@ module.exports = async ({ open, is, shot }) => {
   is("offline startup leaves sign-in and shows the connection notice", await shown(page, "no-line") && !(await shown(page, "sign-in")) && !(await shown(page, "starting")));
   is("the saved queue is ready without starting playback", (await page.locator("#title").innerText()) === "Undertow" && (await page.locator("#play").getAttribute("aria-label")) === "Play");
   is("online requests wait for a connection", await page.locator("#search").isDisabled() &&
-    await page.evaluate(() => !window.FAKE_ASKED.some(([name]) => ["song_keys", "explore", "love_check"].includes(name))));
+    await page.evaluate(() => !window.FAKE_ASKED.some(([name]) => ["song_keys", "search", "love_check"].includes(name))));
+  is("the saved position, cover and audio availability are shown offline",
+    (await page.locator("#time-at").innerText()) === "0:25" && (await page.locator("#queue .on-disk").count()) === 2 &&
+    /c-1\/400$/.test(await page.locator("#cover").getAttribute("src")));
+  await page.click("#open-now");
+  await page.locator("#words .is-now").waitFor({ timeout: 5000 });
+  is("lyrics open at the saved line", (await page.locator("#words .is-now").innerText()) === "The harbour lights are low");
+  await page.click("#open-now");
+  await page.click("#go-albums");
+  await page.locator("#view .card").first().click();
+  await page.locator("#view .track.on-disk").first().waitFor({ timeout: 5000 });
+  is("saved albums open and playlist edits are hidden offline", (await page.locator("#view .track").count()) === 10 &&
+    (await page.locator("#view .online-only:visible").count()) === 0);
+  await page.locator("#view .needs-download .track-title").first().click();
+  is("an unavailable track leaves the queue alone", await page.evaluate(() => !window.FAKE_ASKED.some(([name]) => name === "queue_play")));
   await shot(page, "offline-start");
+  await page.click("#play");
+  await now300(page);
+  is("only Play starts the engine at the saved position", await page.evaluate(() => {
+    const plays = window.FAKE_ASKED.filter(([name]) => name === "engine_play");
+    return plays.length === 1 && plays[0][1].from === 25;
+  }));
   await page.evaluate(() => { location.hash = "#connected"; });
-  await page.locator("#view h2").first().waitFor({ timeout: 10000 });
+  await page.waitForFunction(() => document.getElementById("no-line").hidden, null, { timeout: 10000 });
+  await page.waitForFunction(() => window.FAKE_ASKED.filter(([name]) => name === "album").length === 2, null, { timeout: 5000 });
   is("reconnection opens the library without restarting the queue", !(await shown(page, "no-line")) && await page.locator("#search").isEnabled() &&
     await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue").length === 1));
   await page.close();
 
   page = await open(WIDE, "#offline");
+  await page.locator("#view .album-head button").filter({ hasText: /^Play$/i }).first().click();
+  is("offline mix playback includes complete files beyond the visible queue", await page.evaluate(() => {
+    const request = window.FAKE_ASKED.find(([name]) => name === "queue_play");
+    return request && request[1].songs.map(song => song.id).join(",") === "s-3,s-24";
+  }));
   await page.evaluate(() => { location.hash = "#signed-out"; });
   await page.locator("#sign-in").waitFor({ timeout: 10000 });
   is("a refused sign-in on reconnection hides the player", !(await shown(page, "bar")) && !(await shown(page, "side")));

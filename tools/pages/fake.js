@@ -96,7 +96,9 @@
     playlist_cover: () => ((turn += 1), null),
     song: ({ id }) => song(Number(id.slice(2))),
     line: () => ({ up: location.hash !== "#offline", why: null, seconds: 10 }),
-    queue: () => queue,
+    available: ({ ids }) => ids.filter(id => id === "s-1" || id === "s-3" || id === "s-24"),
+    queue: () => location.hash === "#offline" ? { ...queue, serial: 1, position: 25 } : queue,
+    engine_play: () => ({ then: "engine", play: 1 }),
     // Lyrics: timed for most songs, plain for the song numbered 3, none for the one numbered 4.
     lyrics: ({ id }) => {
       const n = Number(id.slice(2));

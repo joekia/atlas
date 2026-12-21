@@ -1029,3 +1029,57 @@ fn a_folder_that_cant_be_used_keeps_songs_in_memory_as_before() {
     assert_eq!(std::fs::read(&blocked.0).unwrap(), b"a file");
     std::mem::forget(blocked);
 }
+
+#[test]
+fn library_snapshots_survive_a_restart_are_private_and_refresh_on_reconnection() {
+    use audio_probe::offline::Snapshots;
+    use serde_json::json;
+    let nav = FakeNavidrome::start(|call| match call.path.as_str() {
+        "/rest/getCoverArt" => Reply::page(200, "image/jpeg", b"a picture"),
+        _ => Reply::page(503, "text/plain", b"down"),
+    });
+    let server = sign_in(&nav);
+    let other = Server::new(&nav.base, "other", PASSWORD).unwrap();
+    let folder = Folder::new();
+    let open = || {
+        let pages = Snapshots::default();
+        pages.open(&folder.0, 1);
+        pages
+    };
+    open().page(&server, "songs/title/0", || Ok(json!([1]))).unwrap();
+    let pages = open();
+    assert!(pages.page(&server, "songs/title/0", || Err("refused".into())).is_err());
+    let address = nav.base.clone();
+    assert!(server.ping().is_err());
+    assert!(other.ping().is_err());
+    assert_eq!(pages.page(&server, "songs/title/0", || panic!()).unwrap(), json!([1]));
+    assert!(pages.page(&server, "songs/title/100", || panic!()).is_err());
+    assert!(pages.page(&other, "songs/title/0", || panic!()).is_err());
+    let back = Server::new(&address, USER, PASSWORD).unwrap();
+    pages.page(&back, "songs/title/0", || Ok(json!([2]))).unwrap();
+    assert_eq!(pages.page(&server, "songs/title/0", || panic!()).unwrap(), json!([2]));
+}
+
+#[test]
+fn offline_cover_is_scoped_to_the_account_and_revision() {
+    let nav = FakeNavidrome::start(|call| match call.path.as_str() {
+        "/rest/getCoverArt" => Reply::page(200, "image/jpeg", b"a picture"),
+        _ => Reply::page(503, "text/plain", b"down"),
+    });
+    let server = sign_in(&nav);
+    let other = Server::new(&nav.base, "other", PASSWORD).unwrap();
+    let folder = Folder::new();
+    let first = Desk::new(1);
+    first.keep_covers(&folder.0);
+    let path = "/cover/abc/400/v1";
+    assert_eq!(first.answer(&server, path, None).status, 200);
+    assert!(server.ping().is_err());
+    assert!(other.ping().is_err());
+    let second = Desk::new(1);
+    second.keep_covers(&folder.0);
+    let picture = second.answer(&server, path, None);
+    assert_eq!(picture.header("Content-Type"), Some("image/jpeg"));
+    assert_eq!(picture.body, b"a picture");
+    assert_eq!(second.answer(&other, path, None).status, 404);
+    assert_eq!(second.answer(&server, "/cover/abc/400/v2", None).status, 404);
+}

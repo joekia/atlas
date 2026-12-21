@@ -285,3 +285,16 @@ p.word-line { color: var(--ink-muted); font-size: 18px; line-height: 26px; paddi
 
 /* A record of what happened, to copy out. */
 .log { min-height: 64px; max-height: 220px; overflow: auto; white-space: pre-wrap; color: var(--ink-muted); background: var(--surface-1); border: 1px solid var(--line); padding: var(--space-2) var(--space-3); user-select: text; -webkit-user-select: text; cursor: text; }
+
+/* A complete file in the local audio cache. */
+.on-disk .track-title::after, .on-disk .queue-title::after {
+  content: " ↓";
+  font-family: var(--font-mono);
+  color: var(--ink-muted);
+}
+.offline .needs-download .track-title, .offline .needs-download .queue-song {
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}
+.offline .online-only { display: none; }
+.offline .grip { cursor: default; }

@@ -78,7 +78,7 @@ function coverImage(id, turn) {
 // A page is not told why a picture failed. The Rust side can say what it answers for that address.
 async function coverFailed(picture, path) {
   picture.classList.add("is-missing");
-  if (coverTold || !picture.isConnected) {
+  if (!lineUp || coverTold || !picture.isConnected) {
     return;
   }
   coverTold = true;
@@ -114,6 +114,10 @@ function albumCard(album, withArtist) {
 // Adds songs to the queue, right after the current one (`next`) or at the end, and says so. A refusal is
 // said in the queue's own box.
 async function addToQueue(songs, next) {
+  if (!lineUp) {
+    songs = await savedSongs(songs);
+    if (!songs.length) return;
+  }
   if (await addSongs(songs, next)) {
     said("library-said", `${plural(songs.length, "song", "songs")} added to the queue${next ? ", to play next" : ""}.`, false);
   }
@@ -127,7 +131,14 @@ function songRow(song, number, who, play) {
   // The id lets the player mark this row while the song plays.
   row.dataset.song = song.id;
   row.classList.toggle("is-loved", Boolean(song.loved));
-  row.addEventListener("click", play);
+  markFiles();
+  row.addEventListener("click", () => {
+    if (!lineUp && !savedIds.has(song.id)) {
+      said("library-said", "This song needs a connection.", false);
+      return;
+    }
+    play();
+  });
   const title = el("button", "track-title", song.title || "No title");
   title.type = "button";
   const next = press("mini", (event) => {
@@ -142,7 +153,7 @@ function songRow(song, number, who, play) {
   });
   last.textContent = "+ Queue";
   last.title = "Add to the end of the queue";
-  const list = press("mini", (event) => {
+  const list = press("mini online-only", (event) => {
     event.stopPropagation();
     addToPlaylist([song]);
   });
@@ -494,6 +505,7 @@ const places = {
       for (const [label, onPress] of [["Play", () => playSongs(songs, 0)], ["Play next", () => addToQueue(songs, true)], ["Add to queue", () => addToQueue(songs, false)], ["Add to playlist", () => addToPlaylist(songs)]]) {
         const key = press("ma-btn", onPress);
         key.textContent = label;
+        if (label === "Add to playlist") key.classList.add("online-only");
         keys.append(key);
       }
       about.append(keys);
@@ -585,7 +597,7 @@ async function go(place, keep = true) {
     byId("where").textContent = "";
     view.replaceChildren();
   }
-  said("library-said", "Asking Navidrome.", false);
+  said("library-said", lineUp ? "Asking Navidrome." : "Opening saved copy.", false);
   const from = performance.now();
   try {
     const made = await places[place.kind](place);
@@ -642,6 +654,7 @@ function back() {
   drawBack();
   byId("where").textContent = was.title;
   view.replaceChildren(...was.nodes);
+  markFiles();
   said("library-said", "", false);
   markPlaying();
   scroller().scrollTop = was.scroll;
@@ -687,6 +700,7 @@ function timed(what, from) {
 function search(again) {
   clearTimeout(typing);
   closeSettings();
+  if (!lineUp) return;
   const words = searchBox.value.trim();
   const searching = Boolean(here) && here.kind === "search";
   if (!words || (searching && here.words === words && !again)) {
@@ -721,7 +735,7 @@ async function refresh() {
   clearTimeout(typing);
   asked += 1;
   const mine = asked;
-  said("library-said", "Asking Navidrome.", false);
+  said("library-said", lineUp ? "Asking Navidrome." : "Opening saved copy.", false);
   const from = performance.now();
   try {
     const made = await places[place.kind](place, [...place.marks]);
@@ -757,20 +771,27 @@ async function refresh() {
 }
 
 // Called once someone is signed in: starts at Explore.
-function openLibrary(offline = false) {
+function openLibrary() {
   trail.length = 0;
   here = null;
-  for (const id of ["go-explore", "go-albums", "go-songs", "go-artists", "go-playlists", "search", "search-go", "shows"]) {
-    byId(id).disabled = offline;
-  }
-  if (offline) {
-    view.replaceChildren();
-    byId("where").textContent = "Offline";
-    said("library-said", "You can play songs saved on this computer from the queue. Your library will open when Navidrome reconnects.", false);
-    drawBack();
-    return;
-  }
   go({ kind: "explore" });
+}
+
+// Reload the visible page without disturbing playback or navigating away from lyrics.
+function refreshLibrary() {
+  wordsOf.clear();
+  if (nowIsOpen()) drawNow();
+  for (const old of trail) old.place.stale = true;
+  if (!here) return;
+  const active = here;
+  if (shown) {
+    // Ask for a fresh rendering even if the metadata is identical. Missing
+    // cover images also need to be fetched again.
+    active.marks = [];
+    refresh();
+  } else if (!nowIsOpen() && byId("settings").hidden) {
+    go(active, false);
+  }
 }
 
 // ---- Settings

@@ -57,7 +57,7 @@ function mixHead(page, whole) {
     if (!whole) {
       keys.push(["See the songs", () => go({ kind: "mix" })]);
     }
-    keys.push(["Add to queue", () => addToQueue(songs, false)], ["Keep as playlist", () => addToPlaylist(songs)], ["Another mix", anotherMix]);
+    keys.push(["Add to queue", () => addToQueue(songs, false)], ["Keep as playlist", () => addToPlaylist(songs), true], ["Another mix", anotherMix, true]);
     about.append(keyLine(keys));
   } else {
     about.append(el("p", "body", "There are no songs to make a mix from yet."));

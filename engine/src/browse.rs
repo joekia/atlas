@@ -308,12 +308,17 @@ pub fn songs(server: &Server, order: &str, from: usize) -> Result<Json, String> 
 /// the page has none, or more than `MOST_CHECKED`, hands back the first page as `{mark, page}`, and the
 /// list starts again from there.
 pub fn albums_again(server: &Server, order: &str, have: &[String]) -> Result<Json, String> {
+    check_albums(have, |from| albums(server, order, from))
+}
+
+/// Check each visible page with the same loader used by the More button.
+pub fn check_albums(have: &[String], load: impl Fn(usize) -> Result<Json, String>) -> Result<Json, String> {
     let mut first = None;
     if !have.is_empty() && have.len() <= MOST_CHECKED {
         let mut all = true;
         for (at, mark) in have.iter().enumerate() {
             // Every page before the last one on show is a full one, so the page at `at` starts here.
-            let page = albums(server, order, at * PAGE)?;
+            let page = load(at * PAGE)?;
             let is_it = mark_of(&page) == *mark;
             if at == 0 {
                 first = Some(page);
@@ -330,7 +335,7 @@ pub fn albums_again(server: &Server, order: &str, have: &[String]) -> Result<Jso
     // The first page was asked for a moment ago, when any was. It is not asked for twice.
     let first = match first {
         Some(page) => page,
-        None => albums(server, order, 0)?,
+        None => load(0)?,
     };
     Ok(marked(first))
 }

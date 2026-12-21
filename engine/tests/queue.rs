@@ -871,6 +871,29 @@ mod on_disk {
     }
 
     #[test]
+    fn quit_saves_progress_between_ticks_and_another_occurrence_starts_fresh() {
+        let folder = Folder::new();
+        let (saved, queue) = folder.open("me");
+        queue.lock().unwrap().play(&json!([{"id":"a","seconds":120},{"id":"a","seconds":120}]), 0).unwrap();
+        saved.tick(&queue).unwrap();
+        let serial = queue.lock().unwrap().told(Then::Stay)["serial"].as_u64().unwrap();
+        queue.lock().unwrap().progress("a", serial, 8);
+        saved.save(&queue).unwrap();
+        let (saved, queue) = folder.open("me");
+        let mut q = queue.lock().unwrap();
+        assert_eq!(q.told(Then::Stay)["position"], 8);
+        q.shuffle(true, 33);
+        assert_eq!(q.told(Then::Stay)["position"], 8);
+        q.next();
+        q.progress("a", serial, 30);
+        assert_eq!(q.told(Then::Stay)["position"], 0);
+        q.clear();
+        drop(q);
+        saved.save(&queue).unwrap();
+        assert!(folder.open("me").1.lock().unwrap().is_empty());
+    }
+
+    #[test]
     fn each_server_and_user_keeps_its_own_queue_even_when_their_standings_match() {
         let folder = Folder::new();
         let legacy = folder.0.join("queue.json");

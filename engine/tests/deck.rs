@@ -1812,3 +1812,14 @@ fn the_volume_turned_while_a_song_plays_is_told_and_said_once_each_way() {
     deck.stop();
 }
 
+
+#[test]
+fn resume_sends_no_samples_from_before_the_saved_position() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    let (file, samples) = long();
+    assert_eq!(deck.play_from("song", Box::new(Cursor::new(file)), Arc::default(), 3.0)["then"], "engine");
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard == samples[264_600..]);
+    assert_eq!(place(&deck), samples.len());
+}

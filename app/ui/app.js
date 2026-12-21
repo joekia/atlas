@@ -128,7 +128,10 @@ function showSession(info) {
     show("signed-in");
     offlineStart = Boolean(info.offline);
     drawLine({ up: !offlineStart, seconds: 0 });
-    openLibrary(offlineStart);
+    fileRequest += 1;
+    savedIds.clear();
+    wordsOf.clear();
+    openLibrary();
     openQueue();
     openSound();
     if (!offlineStart) {
@@ -204,6 +207,73 @@ const seek = byId("seek");
 // The queue as the Rust side last told it: { songs, at, repeat }. `at` is where the current song is in
 // `songs`, or null.
 let queue = { songs: [], at: null, repeat: "off" };
+let resumeAt = 0;
+
+// Ask once per group of rows, and again as downloads finish or make room on disk.
+const savedIds = new Set();
+let checkingFiles = 0;
+let fileRequest = 0;
+async function onDisk(ids) {
+  return new Set(await tauri.core.invoke("available", { ids: [...new Set(ids)] }));
+}
+
+// A mix may be played directly from Explore, without ever drawing its tracks.
+async function savedSongs(songs) {
+  try {
+    const ids = await onDisk(songs.map(song => song.id));
+    const local = songs.filter(song => ids.has(song.id));
+    for (const id of ids) savedIds.add(id);
+    if (!local.length) said("library-said", "These songs need a connection.", false);
+    return local;
+  } catch (why) {
+    said("library-said", String(why), true);
+    return [];
+  }
+}
+
+function markFiles() {
+  if (checkingFiles) return;
+  checkingFiles = requestAnimationFrame(async () => {
+    checkingFiles = 0;
+    const request = ++fileRequest;
+    const rows = [...document.querySelectorAll("[data-song]")];
+    const ids = rows.map(row => row.dataset.song);
+    if (!ids.length || byId("top").hidden) return;
+    try {
+      const saved = await onDisk(ids);
+      if (request !== fileRequest) return;
+      savedIds.clear();
+      for (const id of saved) savedIds.add(id);
+      for (const row of rows) {
+        const local = savedIds.has(row.dataset.song);
+        row.classList.toggle("on-disk", local);
+        row.classList.toggle("needs-download", !local);
+        const button = row.querySelector(".track-title, .queue-song");
+        button.title = local ? "Available offline" : "Requires a connection";
+      }
+    } catch (why) {
+      note(`Could not check saved songs. ${why}`);
+    }
+  });
+}
+setInterval(() => {
+  if (lineUp && isGoing()) markFiles();
+}, 10000);
+
+// Never report the previous player's position while the next song is opening.
+function saveProgress() {
+  const song = current();
+  if (!song || pending || queue.serial == null) return;
+  if (engineSong ? engineSong !== song.id || !enginePlay || !engineLive()
+                 : loaded !== song.id || !player.readyState || player.ended || player.error) return;
+  const seconds = Math.floor(playingAt());
+  if (seconds !== queue.lastSecond && Number.isFinite(seconds) && seconds >= 0) {
+    queue.lastSecond = seconds;
+    tauri.core.invoke("queue_progress", { id: song.id, serial: queue.serial, seconds })
+      .catch(why => note(`Could not save the playback position. ${why}`));
+  }
+}
+setInterval(saveProgress, 1000);
 // The id of the song the player holds, or "" when it holds none.
 let loaded = "";
 // True while the slider for the place in the song is held, so the song's own progress does not move it.
@@ -256,7 +326,8 @@ async function change(asking) {
 // Takes the queue as the Rust side tells it, shows it, and does what the player is told: "play" the current
 // song from its start, "stop", or "stay" as it is.
 function took(answer) {
-  queue = { songs: answer.songs, at: answer.at, repeat: answer.repeat, shuffle: answer.shuffle === true };
+  if (answer.then !== "stay" || answer.serial !== queue.serial) resumeAt = 0;
+  queue = { serial: answer.serial, songs: answer.songs, at: answer.at, repeat: answer.repeat, shuffle: answer.shuffle === true };
   drawQueue();
   // The Now playing view is for the queue's current song.
   nowSong(current());
@@ -296,7 +367,14 @@ function isGoing() {
 }
 
 // Called by the library. These songs take the queue's place, and the one at `at` plays.
-function playSongs(songs, at) {
+async function playSongs(songs, at) {
+  if (!lineUp) {
+    const local = await savedSongs(songs);
+    if (!local.length) return false;
+    at = at === 0 ? 0 : local.indexOf(songs[at]);
+    if (at < 0) return false;
+    songs = local;
+  }
   return change(tauri.core.invoke("queue_play", { songs, at }));
 }
 
@@ -309,12 +387,23 @@ function addSongs(songs, next) {
 // run when there was one: its current song is put on the bar, cover and all, and waits for a press on Play.
 async function openQueue() {
   openAutoplay();
-  await change(tauri.core.invoke("queue"));
+  let answer;
+  try {
+    answer = await tauri.core.invoke("queue");
+  } catch (why) {
+    said("queue-said", String(why), true);
+    return;
+  }
+  took(answer);
+  if (!loaded && !engineSong) {
+    resumeAt = answer.position || 0;
+    drawTime();
+  }
   const song = current();
   if (song && !coverPath && !isGoing()) {
     note(`queue: ${queue.songs.length} songs brought back from the last run, at "${song.title}"`);
+    showCover(song);
     if (!offlineStart) {
-      showCover(song);
       checkLoved(song);
     }
   }
@@ -369,6 +458,7 @@ function drawQueue() {
   const rows = [];
   queue.songs.forEach((song, at) => {
     const row = document.createElement("div");
+    row.dataset.song = song.id;
     row.className = at === queue.at ? "queue-row is-current" : "queue-row";
     const name = document.createElement("button");
     name.type = "button";
@@ -384,7 +474,13 @@ function drawQueue() {
       row.classList.add("is-auto");
     }
     name.append(title, who);
-    name.addEventListener("click", () => change(tauri.core.invoke("queue_jump", { at })));
+    name.addEventListener("click", () => {
+      if (!lineUp && !savedIds.has(song.id)) {
+        said("queue-said", "This song needs a connection.", false);
+        return;
+      }
+      change(tauri.core.invoke("queue_jump", { at }));
+    });
     const out = document.createElement("button");
     out.type = "button";
     out.className = "queue-out";
@@ -396,6 +492,7 @@ function drawQueue() {
     rows.push(row);
   });
   byId("queue").replaceChildren(...rows);
+  markFiles();
   byId("queue-title").textContent = queue.songs.length ? `Queue · ${queue.songs.length}` : "Queue";
   byId("queue-clear").disabled = queue.songs.length === 0;
   const empty = offlineStart ? "No saved queue for this account." : "Nothing is lined up. Press a song in an album or in a search.";
@@ -472,7 +569,7 @@ function drawBar() {
   byId("previous").disabled = !song;
   byId("next").disabled = queue.songs.length === 0;
   // The favourite: Navidrome's star on the song. "Loved" when it has one.
-  byId("love").disabled = !song || loving;
+  byId("love").disabled = !lineUp || !song || loving;
   const loved = Boolean(song && song.loved);
   sign("love", loved ? "loved" : "love", loved ? "Loved. Press to take it back" : "Love");
   sign("shuffle", "shuffle", `Shuffle is ${queue.shuffle ? "on" : "off"}`);
@@ -548,7 +645,7 @@ let loving = false;
 // the song says whether it is loved now.
 async function pressLove() {
   const song = current();
-  if (!song || loving) {
+  if (!lineUp || !song || loving) {
     return;
   }
   loving = true;
@@ -619,7 +716,7 @@ function songLength() {
 function drawTime() {
   const length = songLength();
   // The engine says where its song is. The web view's player says where its own is.
-  const at = held ? Number(seek.value) : engineSong ? engineAt : player.currentTime || 0;
+  const at = held ? Number(seek.value) : playingAt();
   seek.max = String(Math.floor(length));
   seek.disabled = !(loaded || engineLive()) || length === 0;
   if (seek.disabled) {
@@ -637,7 +734,7 @@ function drawTime() {
 
 // How far into the song the sound is, in seconds.
 function playingAt() {
-  return engineSong ? engineAt : player.currentTime || 0;
+  return resumeAt || (engineSong ? engineAt : player.currentTime || 0);
 }
 
 // Jumps to a place in the song, in seconds from its start. Nothing happens while no song is in a player.
@@ -707,18 +804,28 @@ function playSong(song) {
 
 // Puts a song in the player and starts it: its cover on the bar, its sound in the player.
 function loadSong(song) {
+  if (!lineUp && !savedIds.has(song.id)) {
+    if (engineLive()) stopEngine();
+    engineSong = "";
+    emptyPlayer();
+    showCover(song);
+    said("bar-said", "This song needs a connection. Choose a song marked ↓.", false);
+    return;
+  }
+  const from = resumeAt;
+  resumeAt = 0;
   showSong(song);
   if (byEngine) {
     // The Rust side counts a song the engine plays. The page only says its last word on the song before.
     leaveListen();
-    loadByEngine(song);
+    loadByEngine(song, from);
   } else {
     if (engineSong) {
       // The engine had a song. The web view's player takes over.
       stopEngine();
       engineSong = "";
     }
-    loadByWeb(song);
+    loadByWeb(song, from);
     startListen(song);
   }
 }
@@ -749,7 +856,7 @@ async function checkLoved(song) {
 
 // A song starts: its line in the record, and its cover on the bar.
 function showSong(song) {
-  checkLoved(song);
+  if (lineUp) checkLoved(song);
   started = performance.now();
   saidAt = -100;
   stuckAt = -1;
@@ -861,6 +968,7 @@ function engineLive() {
 function pauseEngine() {
   enginePresses += 1;
   engineState = "paused";
+  saveProgress();
   note(`sound: paused at ${clock(engineAt)}`);
   tauri.core.invoke("engine_pause").catch((why) => note(`engine: FAILED to pause, ${why}`));
   drawBar();
@@ -872,6 +980,7 @@ function jumpEngine(seconds) {
   const to = Math.max(0, length > 0 ? Math.min(seconds, length) : seconds);
   enginePresses += 1;
   engineAt = to;
+  saveProgress();
   note(`sound: jumping to ${clock(to)}`);
   tauri.core.invoke("engine_jump", { seconds: to }).catch((why) => note(`engine: FAILED to jump, ${why}`));
   drawTime();
@@ -889,7 +998,7 @@ function goOnEngine() {
 
 // Has the engine play a song from its start. The web view's player is emptied first, so that it makes no
 // sound and asks for nothing.
-async function loadByEngine(song) {
+async function loadByEngine(song, from) {
   wanted = false;
   player.pause();
   if (loaded) {
@@ -903,14 +1012,14 @@ async function loadByEngine(song) {
   engineSong = song.id;
   enginePlay = 0;
   engineState = "opening";
-  engineAt = 0;
+  engineAt = from;
   engineLength = 0;
   engineShort = "";
   drawTime();
   drawBar();
   let answer;
   try {
-    answer = await tauri.core.invoke("engine_play", { id: song.id });
+    answer = await tauri.core.invoke("engine_play", { id: song.id, from });
   } catch (why) {
     note(`engine: FAILED, ${why}`);
     answer = { then: "web", play: 0, said: `The engine could not be asked to play: ${why}` };
@@ -939,7 +1048,7 @@ async function loadByEngine(song) {
     }
     said("bar-said", answer.said, false);
     if (current() && current().id === song.id) {
-      loadByWeb(song);
+      loadByWeb(song, from);
       startListen(song);
     }
     drawBar();
@@ -1310,7 +1419,7 @@ function pressNext() {
 // Previous starts the same song again once it is a few seconds in. The Rust side decides, from the time.
 function pressPrevious() {
   if (current()) {
-    change(tauri.core.invoke("queue_previous", { played: engineSong ? engineAt : player.currentTime || 0 }));
+    change(tauri.core.invoke("queue_previous", { played: playingAt() }));
   }
 }
 
@@ -1351,6 +1460,7 @@ cover.addEventListener("error", async () => {
     return;
   }
   cover.classList.add("is-missing");
+  if (!lineUp) return;
   note("cover: did NOT load");
   // The page is not told why. The Rust side can say what it answers for that address.
   try {
@@ -1392,6 +1502,8 @@ player.addEventListener("error", () => {
 });
 player.addEventListener("loadedmetadata", () => note(`sound: ready, the player says it is ${clock(player.duration)} long`));
 player.addEventListener("canplay", () => note("sound: enough has arrived to start"));
+player.addEventListener("pause", saveProgress);
+player.addEventListener("seeked", saveProgress);
 player.addEventListener("playing", () => note(`sound: playing from ${clock(player.currentTime)}`));
 player.addEventListener("pause", () => note(`sound: paused at ${clock(player.currentTime)}`));
 player.addEventListener("waiting", () => note(`sound: waiting for more at ${clock(player.currentTime)}`));
@@ -1537,9 +1649,13 @@ let lineAsked = false;
 function drawLine(line) {
   byId("no-line").hidden = line.up;
   byId("no-line-for").textContent = line.up ? "" : `for ${clock(line.seconds)}`;
-  said("no-line-why", line.up ? "" : `Navidrome can't be reached. ${line.why || ""} Songs that are already here play on, and the app keeps trying.`, true);
+  said("no-line-why", line.up ? "" : `Navidrome can't be reached. ${line.why || ""} Songs marked ↓ are available offline. Search and edits return when connected.`, true);
+  document.body.classList.toggle("offline", !line.up);
+  byId("search").disabled = byId("search-go").disabled = !line.up;
   if (line.up !== lineUp) {
     lineUp = line.up;
+    markFiles();
+    drawBar();
     note(line.up ? `line: connected again, after ${clock(lineDownFor)}` : `line: NO CONNECTION. ${line.why || ""}`);
   }
   lineDownFor = line.up ? 0 : line.seconds;
@@ -1556,6 +1672,7 @@ async function checkLine() {
     if (byId("top").hidden) {
       return;
     }
+    const returned = !lineUp && line.up;
     if (offlineStart && line.up) {
       // A reachable server can still reject the saved sign-in. Check before opening the library.
       const info = await tauri.core.invoke("session");
@@ -1568,7 +1685,10 @@ async function checkLine() {
         showSession(info);
         return;
       }
-      openLibrary();
+    }
+    drawLine(line);
+    if (returned) {
+      refreshLibrary();
       openKeys();
       drawQueue();
       if (current()) {
@@ -1576,7 +1696,6 @@ async function checkLine() {
         checkLoved(current());
       }
     }
-    drawLine(line);
   } catch (unused) {
     // Nobody is signed in any more. The notice goes when the top line does.
   } finally {

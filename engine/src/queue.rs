@@ -83,6 +83,8 @@ impl Then {
 /// The songs lined up, and which one is current.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Queue {
+    /// Position of this occurrence only, in whole seconds.
+    position: u64,
     songs: Vec<Json>,
     /// Where the current song is in `songs`. None when nothing is: an empty queue, or one whose current song
     /// was taken out with nothing to follow it.
@@ -208,7 +210,13 @@ fn restore(text: &str, who: &str) -> Option<Queue> {
         straight.sort_unstable();
         straight == sorted
     });
+    let position = at.and_then(|i| {
+        let seconds = held["position"].as_u64()?;
+        let length = songs[i]["seconds"].as_u64()?;
+        (seconds < length).then_some(seconds)
+    }).unwrap_or_default();
     Some(Queue {
+        position,
         songs,
         at,
         repeat,
@@ -229,7 +237,16 @@ impl Queue {
     /// songs, which one is current, how it repeats, and the order to go back to when it is shuffled.
     /// `kept` reads it back.
     pub fn keep(&self, who: &str) -> String {
-        json!({"shape": KEPT_SHAPE, "who": who, "songs": self.songs, "at": self.at, "repeat": self.repeat.word(), "serials": self.serials, "straight": self.straight, "luck": self.luck}).to_string()
+        json!({"shape": KEPT_SHAPE, "who": who, "position": self.position, "songs": self.songs, "at": self.at, "repeat": self.repeat.word(), "serials": self.serials, "straight": self.straight, "luck": self.luck}).to_string()
+    }
+
+    /// Ignore late player updates, including the same song elsewhere in the queue.
+    pub fn progress(&mut self, id: &str, serial: u64, seconds: u64) {
+        let Some(at) = self.at else { return };
+        let song = &self.songs[at];
+        if self.serials[at] == serial && song["id"] == id {
+            self.position = if seconds < song["seconds"].as_u64().unwrap_or(0) { seconds } else { 0 };
+        }
     }
 
     /// A number that is another one whenever the songs, their order, the current song, the repeat or the
@@ -318,7 +335,12 @@ impl Queue {
     /// `songs`, or null. `repeat` is "off", "all" or "one". `then` is what the player should do now: "play"
     /// the current song from its start, "stop", or "stay" as it is.
     pub fn told(&self, then: Then) -> Json {
-        json!({"songs": self.songs, "at": self.at, "repeat": self.repeat.word(), "shuffle": self.straight.is_some(), "then": then.word()})
+        let mut answer = json!({"songs": self.songs, "at": self.at, "repeat": self.repeat.word(), "shuffle": self.straight.is_some(), "then": then.word()});
+        if let Some(at) = self.at {
+            answer["serial"] = self.serials[at].into();
+            answer["position"] = self.position.into();
+        }
+        answer
     }
 
     /// These songs take the queue's place, and the one at `at` plays. Refused, with the queue left as it was,
@@ -328,6 +350,7 @@ impl Queue {
         if at >= songs.len() {
             return Err("That song is not in the list.".to_string());
         }
+        self.position = 0;
         self.serials = self.numbers(songs.len());
         self.songs = songs;
         self.at = Some(at);
@@ -370,8 +393,7 @@ impl Queue {
         if at >= self.songs.len() {
             return Err(not_there());
         }
-        self.at = Some(at);
-        Ok(Then::Play)
+        Ok(self.go(at))
     }
 
     /// A press on Next. After the last song it goes to the first when all repeat, and stays put otherwise.
@@ -425,6 +447,7 @@ impl Queue {
     /// A song played to its end. The same again when one repeats. Otherwise the next, or the first after the
     /// last when all repeat, or a stop.
     pub fn ended(&mut self) -> Then {
+        self.position = 0;
         match self.at {
             None => Then::Stop,
             Some(_) if self.repeat == Repeat::One => Then::Play,
@@ -440,7 +463,7 @@ impl Queue {
     pub fn previous(&mut self, played: f64) -> Then {
         match self.at {
             None => Then::Stay,
-            Some(_) if played >= AGAIN_AFTER => Then::Play,
+            Some(at) if played >= AGAIN_AFTER => self.go(at),
             Some(0) if self.repeat == Repeat::All => self.go(self.songs.len() - 1),
             Some(at) => self.go(at.saturating_sub(1)),
         }
@@ -463,6 +486,7 @@ impl Queue {
         if at > current {
             return Ok(Then::Stay);
         }
+        self.position = 0;
         // The current song went. The one after it has moved into its place.
         if current < self.songs.len() {
             return Ok(Then::Play);
@@ -476,6 +500,7 @@ impl Queue {
 
     /// Empties the queue.
     pub fn clear(&mut self) -> Then {
+        self.position = 0;
         self.songs.clear();
         self.serials.clear();
         if let Some(straight) = self.straight.as_mut() {
@@ -636,6 +661,7 @@ impl Queue {
     }
 
     fn go(&mut self, at: usize) -> Then {
+        self.position = 0;
         self.at = Some(at);
         Then::Play
     }
