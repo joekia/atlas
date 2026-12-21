@@ -2,7 +2,7 @@
 
 Dec 21 · [Mac test tally](docs/MAC-CHECKLIST.md) · [Desktop design progress](docs/REDESIGN.md) · [Swift idea, parked](docs/PLAN.md#future-option--swift-on-apple-devices)
 
-**Mac results, Dec 21.** Joey confirmed M01–M04 and M06–M11. The player now keeps the last seek made while a song opens. Retest this on the Mac (M02a) and listen to MP3, AAC and Opus (M05). See the [checklist](docs/MAC-CHECKLIST.md) for steps.
+**Mac results, Dec 21.** Joey confirmed all 13 checks through M11, including seeking during startup (M02a) and MP3, AAC and Opus playback (M05) on build `d26e53e`. See the [checklist](docs/MAC-CHECKLIST.md) for steps.
 
 In order.
 
@@ -101,7 +101,7 @@ In order.
      5. The queue and the lists kept between runs, so the app opens with no connection.
         - **Offline startup confirmed on Mac.** With a saved account, ATLAS opens the paused queue when Navidrome cannot be reached. It rechecks the sign-in on reconnect.
         - **M08 and M09 passed on the Mac Dec 21.** Saved library pages, track lists, lyrics and covers are scoped to the server and user. A ↓ marks complete audio files. Search and playlist edits require a connection. Normal quit flushes the queue and playback position. See “Offline startup” in `docs/MAC-APP.md`.
-     6. **Dec 21.** MP3, AAC-LC and Ogg Opus through the engine. The 59 library files passed the NAS decode and seek check. Listening on the Mac is M05. Ten surround tracks remain separate.
+     6. **Dec 21.** MP3, AAC-LC and Ogg Opus through the engine. The 59 library files passed the NAS decode and seek check. Listening on the Mac passed M05. Ten surround tracks remain separate.
      7. Then: mini player, animated covers, the background, queue sync, artist photos.
 6. Phases 4 to 6: see `docs/PLAN.md`.
 
