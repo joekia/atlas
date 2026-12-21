@@ -467,7 +467,7 @@ Not decided yet: see section 11.
 | Shell | Tauri 2 | System web view: WKWebView on Mac, WebView2 (Chromium) on Windows. Visual effects (blur, animated backdrops, animated WebP) must be tried on both |
 | Front end | Plain HTML, CSS, JavaScript | No framework, few dependencies, like Atlas. Tokens from `design/tokens.json` as CSS custom properties; classes with the `ma-` prefix from `design/components/bundle.css` |
 | Backend | Rust | Holds the audio engine and talks to Navidrome, Atlas and (through Atlas) slskd |
-| Decoding | Symphonia | FLAC, ALAC, WAV, MP3, AAC, Opus |
+| Decoding | Symphonia and opus-decoder | FLAC, WAV, MP3, AAC-LC, Ogg Opus |
 | Output, Mac | CoreAudio | Set the device's nominal sample rate per track; float samples at exactly that rate; no hog mode |
 | Output, Windows | WASAPI exclusive | cpal's WASAPI backend looks shared-only (section 8), so a crate that does exclusive mode is needed. Focusrite's ASIO driver only if WASAPI misbehaves |
 | Credentials | OS keychain | Env vars `ND_URL`, `ND_USER`, `ND_PASS` while prototyping |
@@ -752,7 +752,7 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
 | Take the next song from the queue by itself | `queue.rs` is asked by the page today | 6 |
 | Count the seconds heard | The page does it today | 7 |
 | Feed the Mac's Now Playing panel and take the media keys | The web view does it today, and only while it plays the sound | 8 |
-| MP3, AAC and Opus (59 songs), six channels (10 songs) | Symphonia is built with FLAC and WAV only | Stay on the web player for now |
+| Six channels (10 songs) | Surround output is still pending | Retain the existing fallback |
 
 **Rules for every step:**
 
@@ -961,7 +961,7 @@ The Rust engine plays the sound in the app, in place of the web view's own playe
 **Not in these steps:**
 
 - **Windows.** The engine there needs exclusive mode through another library (section 8). Question 3 of section 11 is still open.
-- **MP3, AAC, Opus, and six channels.** 69 songs in all. They play through the web player. Adding MP3 and AAC to the engine is a small later step. They are never `bit-perfect` in the sense of a lossless file.
+- **Six channels.** Ten surround songs are separate from the 59 lossy tracks. For the later decoder work see the Dec 21 note below.
 - **Converting the rate for a device that does not offer the file's rate.** That is Audio Lab's kind of work (Phase 5). Until then such a song goes through the web player.
 - **A queue between the decoder and the device with no lock in it** (section 8). The record of each run says the longest the device was kept waiting. It is built only if that number says so.
 
@@ -1203,6 +1203,14 @@ These rows add up to 4,266. The other 40 are lossy files, which have no bit dept
 So the engine switches between five rates (44.1, 48, 88.2, 96 and 192 kHz), nearly everything is FLAC, and nothing in the library is stored as 32-bit. The ten six-channel songs can't go untouched to a two-output device; they wait for a later phase.
 
 **Files that are not clean.** Checked Dec 11: see "What the library check found" below. In short, 163 of the library's 4,267 FLAC files fail the reference decoder's test, and 162 of those play whole all the same. The engine still needs a rule for a song that won't decode: skip it and say so.
+
+**Dec 21 update.** The desktop engine now reads MP3, AAC-LC in M4A and mono or stereo Ogg Opus. Symphonia handles the containers, MP3 and AAC. The Rust crate `opus-decoder` decodes Opus at 48 kHz. All three use the existing device and queue, and always report lossy output. MP3 uses the decoder's trim, Opus uses pre-skip and the last granule, and AAC uses iTunSMPB when its length agrees with the sample table. AAC files with only an edit list can retain encoder delay. Do not promise gapless joins for those files.
+
+The opt-in test decoded 39 MP3, 19 AAC and one Opus file and sought to the midpoint of each. To repeat on the NAS, build `bash tools/nas-cargo.sh test --release --locked --no-default-features --test lossy` first, then run the following. The library mount is read-only and the container has no network.
+
+```sh
+ATLAS_MUSIC_DIR=/mnt/Main/media/Music/library bash tools/nas-cargo.sh test --release --locked --no-default-features --test lossy -- --ignored --nocapture
+```
 
 **Checked Dec 11, in Symphonia 0.6.1's own list:** it decodes FLAC, MP3, AAC-LC (in MP4 files), ALAC, Vorbis and WAV. **It does not decode Opus.** The plan lists Opus, and one song in the library is Opus: that song needs another decoder later, or the engine skips it. The same list says AAC has no gapless support. Only FLAC and WAV are switched on and tested so far. Two kinds are refused on purpose (below): FLAC of more than 24 bits, and WAV with floating-point samples. Nothing in the library is either.
 

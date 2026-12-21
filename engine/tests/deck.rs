@@ -1823,3 +1823,17 @@ fn resume_sends_no_samples_from_before_the_saved_position() {
     assert!(rig.opened()[0].heard == samples[264_600..]);
     assert_eq!(place(&deck), samples.len());
 }
+
+#[test]
+fn lossy_audio_uses_the_device_without_a_bit_perfect_claim() {
+    for name in ["tone.mp3", "tone.m4a", "tone.opus"] {
+        let rig = Rig::scarlett();
+        let deck = rig.deck();
+        let reply = play(&deck, fixture_bytes(name));
+        assert_eq!(reply["then"], "engine", "{name}: {reply}");
+        assert_eq!(reply["bit_perfect"], false);
+        assert!(reply["said"].as_str().unwrap().contains("lossy"));
+        until_state(&deck, 1, "ended");
+        assert!(rig.opened()[0].heard.iter().any(|&sample| sample != 0));
+    }
+}

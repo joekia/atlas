@@ -13,9 +13,10 @@ default = ["navidrome"]
 navidrome = ["dep:ureq", "dep:serde", "dep:serde_json", "dep:getrandom"]
 
 [dependencies]
-# Decoding. Only the formats the tests cover so far: FLAC (nearly all of the library) and WAV.
+# Decoding. Symphonia reads the containers. Opus packets use a separate pure Rust decoder.
 # id3v2 is there so a tag in front of a FLAC file is stepped over, however big it is and whatever is in it.
-symphonia = { version = "0.6.1", default-features = false, features = ["flac", "wav", "pcm", "id3v2"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["flac", "wav", "pcm", "id3v2", "mp3", "aac", "isomp4", "ogg"] }
+opus-decoder = "0.1.1"
 # HTTPS to Navidrome, with ureq's own default for TLS (rustls with aws-lc-rs). gzip is left out on purpose:
 # a song must arrive byte for byte.
 ureq = { version = "3.6", default-features = false, features = ["rustls"], optional = true }
@@ -60,3 +61,25 @@ debug-assertions = false
 [profile.dev.package.symphonia-metadata]
 overflow-checks = false
 debug-assertions = false
+
+[profile.dev.package.symphonia-bundle-mp3]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-codec-aac]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-format-isomp4]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-format-ogg]
+overflow-checks = false
+debug-assertions = false
+
+# The CELT bit masks in opus-decoder 0.1.1 rely on wrapping shifts.
+# Keep the decoder fast enough for live audio in cargo run, too.
+[profile.dev.package.opus-decoder]
+overflow-checks = false
+opt-level = 3

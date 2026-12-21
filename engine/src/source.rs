@@ -312,6 +312,9 @@ impl<T: Read + Seek + Send> Song for T {}
 
 /// A source the decoder can jump in. See `jumpable`.
 struct Jumpable {
+    // Only the Ogg reader needs the physical end to seek. Recognise the
+    // capture pattern even when the first four bytes arrive separately.
+    magic: [u8; 4],
     /// The song. Behind a lock only because Symphonia wants a source that threads could share: it is
     /// never shared, and the lock is never waited for.
     reader: Mutex<Box<dyn Song>>,
@@ -351,6 +354,10 @@ impl Jumpable {
             match self.song().read(out) {
                 Ok(n) => {
                     if at == self.fed {
+                        if at < 4 {
+                            let end = (at as usize + n).min(4);
+                            self.magic[at as usize..end].copy_from_slice(&out[..end - at as usize]);
+                        }
                         self.start.feed(&out[..n]);
                         self.fed += n as u64;
                     }
@@ -437,11 +444,10 @@ impl MediaSource for Jumpable {
         true
     }
 
-    /// Not said, though it is known. Symphonia looks for tags at the end of any source that says how long
-    /// it is, before it reads the start: for a song that is still arriving, that would fetch the song's
-    /// end first, for every song. A jump finds the end by moving there, and that still works.
+    /// Keep the length private until we recognise Ogg. Otherwise the probe
+    /// would fetch the end of every streaming song before its first byte.
     fn byte_len(&self) -> Option<u64> {
-        None
+        (self.magic == *b"OggS").then_some(self.len)
     }
 }
 
@@ -457,7 +463,7 @@ pub fn jumpable(mut reader: Box<dyn Song>) -> Result<Box<dyn MediaSource>, (io::
         Ok(len) => len,
         Err(why) => return Err((why, reader)),
     };
-    Ok(Box::new(Jumpable { reader: Mutex::new(reader), len, at: 0, reader_at: None, start: StartOfAudio::default(), fed: 0, tail: None }))
+    Ok(Box::new(Jumpable { magic: [0; 4], reader: Mutex::new(reader), len, at: 0, reader_at: None, start: StartOfAudio::default(), fed: 0, tail: None }))
 }
 
 /// Wraps any reader as a source for the decoder, plus the tally of what it reads. The reader is asked for

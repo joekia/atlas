@@ -4,10 +4,12 @@
 //! 24-bit sample in the top 24. That is how Symphonia's FLAC decoder hands them over, and it gives every bit
 //! depth one shape.
 
+mod packets;
+
 use std::fmt;
 use std::io::{self, Seek, SeekFrom};
 
-use symphonia::core::codecs::audio::{AudioCodecId, AudioDecoder, AudioDecoderOptions, VerificationCheck, well_known};
+use symphonia::core::codecs::audio::{AudioCodecId, VerificationCheck, well_known};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
@@ -20,7 +22,7 @@ use crate::bounds;
 /// What a file is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Format {
-    /// "FLAC" or "WAV".
+    /// Codec name, e.g. "FLAC", "AAC" or "Opus".
     pub kind: String,
     pub sample_rate: u32,
     /// Bits per sample as stored, when the format says.
@@ -33,6 +35,10 @@ pub struct Format {
 }
 
 impl Format {
+    pub fn lossy(&self) -> bool {
+        matches!(self.kind.as_str(), "MP3" | "AAC" | "Opus")
+    }
+
     /// The short readout, such as "FLAC 24/96" or "FLAC 16/44.1".
     pub fn readout(&self) -> String {
         match self.bits {
@@ -110,7 +116,7 @@ pub struct Summary {
 pub struct Decoder {
     /// The reader of the file. None only after a jump that failed part way: the song is lost then.
     reader: Option<Box<dyn FormatReader>>,
-    decoder: Box<dyn AudioDecoder>,
+    decoder: packets::Packets,
     track_id: u32,
     format: Format,
     frames: u64,
@@ -147,7 +153,7 @@ impl Decoder {
         if let Some(extension) = extension {
             hint.with_extension(extension);
         }
-        let reader = symphonia::default::get_probe()
+        let mut reader = symphonia::default::get_probe()
             .probe(&hint, stream, FormatOptions::default(), MetadataOptions::default())
             .map_err(open_error)?;
 
@@ -166,10 +172,6 @@ impl Decoder {
             ));
         }
 
-        // `verify` makes the decoder keep a running checksum of everything it decodes.
-        let options = AudioDecoderOptions::default().verify(true);
-        let decoder = symphonia::default::get_codecs().make_audio_decoder(params, &options).map_err(open_error)?;
-
         let sample_rate = params
             .sample_rate
             .filter(|rate| *rate > 0)
@@ -178,8 +180,15 @@ impl Decoder {
         if channels == 0 {
             return Err(DecodeError::Unsupported("it doesn't say how many channels it has".into()));
         }
-        let format = Format {
-            kind: kind_name(reader.format_info().short_name),
+        let decoder = packets::Packets::open(params, channels)?;
+        let codec = params.codec;
+        let mut format = Format {
+            kind: match codec {
+                well_known::CODEC_ID_MP3 => "MP3".into(),
+                well_known::CODEC_ID_AAC => "AAC".into(),
+                well_known::CODEC_ID_OPUS => "Opus".into(),
+                _ => kind_name(reader.format_info().short_name),
+            },
             sample_rate,
             bits: params.bits_per_sample.or(params.bits_per_coded_sample),
             channels,
@@ -191,7 +200,21 @@ impl Decoder {
         if let Some(bits) = format.bits.filter(|bits| *bits > 24 && format.kind == "FLAC") {
             return Err(DecodeError::Unsupported(format!("it is {bits}-bit FLAC. This build reads FLAC of up to 24 bits")));
         }
-        let (track_id, song_start) = (track.id, track.start_ts.get());
+        let (track_id, mut song_start) = (track.id, track.start_ts.get());
+        if format.lossy() {
+            // A coded sample size in an MP4 header isn't a source PCM depth.
+            format.bits = None;
+            if codec == well_known::CODEC_ID_OPUS {
+                song_start = song_start.saturating_add(i64::from(track.delay.unwrap_or(0)));
+                format.frames = track.num_frames.and_then(|end| end.checked_sub(song_start.max(0) as u64));
+            } else if codec == well_known::CODEC_ID_AAC
+                && let Some(frames) = format.frames
+                && let Some((delay, length)) = packets::apple_trim(reader.as_mut(), frames)
+            {
+                song_start = i64::try_from(delay).unwrap_or(i64::MAX);
+                format.frames = Some(length);
+            }
+        }
         let flac_bits = format.bits.filter(|_| format.kind == "FLAC");
 
         Ok(Decoder {
@@ -238,8 +261,14 @@ impl Decoder {
         stream.seek(SeekFrom::Start(0)).map_err(|err| DecodeError::Read(err.to_string()))?;
         let mut fresh = Decoder::open_stream(stream, None)?;
         let place = fresh.song_start.saturating_add(i64::try_from(frame).unwrap_or(i64::MAX));
-        let to = SeekTo::Timestamp { ts: Timestamp::new(place), track_id: fresh.track_id };
-        fresh.reader.as_mut().ok_or_else(lost)?.seek(SeekMode::Accurate, to).map_err(read_error)?;
+        // Warm up the filter bank, bit reservoir and Opus prediction state.
+        // Discard that pre-roll before giving the first samples to the device.
+        let preroll = if fresh.format.lossy() { i64::from(fresh.format.sample_rate / 10) } else { 0 };
+        let seek = place.saturating_sub(preroll);
+        if preroll == 0 || seek > fresh.song_start {
+            let to = SeekTo::Timestamp { ts: Timestamp::new(seek), track_id: fresh.track_id };
+            fresh.reader.as_mut().ok_or_else(lost)?.seek(SeekMode::Accurate, to).map_err(read_error)?;
+        }
         (fresh.jumped, fresh.jump_to) = (true, Some(place));
         // Damage found before the jump is still damage.
         (fresh.damaged_blocks, fresh.unmeasured_blocks) = (self.damaged_blocks, self.unmeasured_blocks);
@@ -291,13 +320,20 @@ impl Decoder {
                 continue;
             }
             let handed_over = packet.data.len() as u64;
-            let start = packet.pts.get();
+            // The MP3 decoder already drops the encoder delay. Its first
+            // packet timestamp still includes that negative lead-in.
+            let start = packet.pts.get().saturating_add(packet.trim_start.get() as i64);
+            // A final MP3 packet can consist entirely of encoder padding.
+            // Its timestamp is beyond the end of the audible samples.
+            if self.format.kind == "MP3" && self.format.frames.is_some_and(|n| start >= 0 && start as u64 >= n) {
+                continue;
+            }
             match self.next_start {
                 Some(expected) if expected != start => self.damaged_blocks += 1,
                 Some(_) => {}
                 // The first block after a jump starts where the jump went, and that is not a late start.
                 None if self.jumped => {}
-                None => self.starts_late = start != self.song_start,
+                None => self.starts_late = start > self.song_start || (!self.format.lossy() && start != self.song_start),
             }
             let after_it = start.saturating_add(i64::try_from(packet.dur.get()).unwrap_or(i64::MAX));
             let block = match self.flac_bits.map(|bits| bounds::whole_block(&packet.data, bits)) {
@@ -317,24 +353,30 @@ impl Decoder {
             };
             self.block_bytes += block;
             self.spare = handed_over - block;
-            match self.decoder.decode(&packet) {
-                Ok(block) => {
-                    self.frames += block.frames() as u64;
-                    let after = start.saturating_add(block.frames() as i64);
+            match self.decoder.decode(&packet, &self.format, out) {
+                Ok(frames) => {
+                    let after = start.saturating_add(frames as i64);
                     self.next_start = Some(after);
                     let mut from = start;
-                    if let Some(place) = self.jump_to {
-                        // The reader lands on the block that holds the place, or on one before it.
-                        if after <= place {
-                            continue;
+                    if self.format.lossy() {
+                        from = from.max(self.song_start);
+                        if self.format.kind == "AAC" && let Some(length) = self.format.frames {
+                            let end = self.song_start.saturating_add(length.min(i64::MAX as u64) as i64);
+                            let keep = end.saturating_sub(start).clamp(0, frames as i64) as usize;
+                            out.truncate(keep * self.format.channels);
                         }
-                        self.jump_to = None;
-                        from = place.max(start);
                     }
-                    block.copy_to_vec_interleaved(out);
+                    if let Some(place) = self.jump_to {
+                        from = place.max(from);
+                    }
                     // What the block holds before the place asked for is not handed on.
-                    let before = usize::try_from(from - start).unwrap_or(0) * self.format.channels;
+                    let before = usize::try_from(from.saturating_sub(start)).unwrap_or(usize::MAX).saturating_mul(self.format.channels);
                     out.drain(..before.min(out.len()));
+                    if out.is_empty() {
+                        continue;
+                    }
+                    self.jump_to = None;
+                    self.frames += (out.len() / self.format.channels) as u64;
                     self.block_start = u64::try_from(from.saturating_sub(self.song_start)).unwrap_or(0);
                     return Ok(true);
                 }
@@ -362,7 +404,7 @@ impl Decoder {
     ///
     /// Also reads whatever is left of the source, so that anything counting its bytes sees the whole of it.
     pub fn finish(mut self) -> Summary {
-        let checksum = match self.decoder.finalize().verify_ok {
+        let checksum = match self.decoder.verified() {
             // The checksum is of the whole song in order. After a jump nothing can be held against it.
             _ if self.jumped => Checksum::Absent,
             Some(true) => Checksum::Match,
@@ -421,7 +463,7 @@ pub fn exact_in_f32(bits: u32) -> bool {
     bits <= 24
 }
 
-const NOT_A_KIND_WE_READ: &str = "it is not FLAC or WAV, the only kinds this build reads. Or the file is empty";
+const NOT_A_KIND_WE_READ: &str = "the file is empty or its audio format is unsupported";
 /// For a file that starts like FLAC or WAV and then ends before any audio was found. The second reason is one of
 /// Symphonia's habits: it takes no block from a FLAC file whose blocks are numbered by sample and are all one
 /// size, and so reads to the end of it.
