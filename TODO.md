@@ -2,9 +2,11 @@
 
 Dec 21 · [Mac test tally](docs/MAC-CHECKLIST.md) · [Desktop design progress](docs/REDESIGN.md) · [Swift idea, parked](docs/PLAN.md#future-option--swift-on-apple-devices)
 
-**Mac results, Dec 21.** Joey confirmed all 13 checks through M11, including seeking during startup (M02a) and MP3, AAC and Opus playback (M05) on build `d26e53e`. See the [checklist](docs/MAC-CHECKLIST.md) for steps.
+**Mac results, Dec 21.** Joey confirmed every check through M14: the player, seeking during startup (M02a), MP3, AAC and Opus (M05), navigation and Orbits. See the [checklist](docs/MAC-CHECKLIST.md) for steps.
 
-**Ready for Mac review.** Navigation and Orbits are in the desktop app. M12–M14 cover the library count, camera and playback controls, small windows and offline use. The existing Explore tab keeps the daily mix accessible.
+**Ready for Mac review.** M16 and M22–M25: the map alone (H), Space, the real waveform, the calmer map from far away, and icons for Rings, Genres, Years, Next and Add to queue.
+
+**Waiting for Joey: Astra's 0.2.0.** A packaged ATLAS.app with a song menu, Song Radio, artist pages, history, playlist editing and an updater. It was built on `a151626` and is on neither the NAS nor GitHub: Joey shares the source ZIP when he can download it. It also changes the map, so it has to be merged with the commits made here since. Until then nothing is done on the .app here, and none of those features is built twice.
 
 ## Desktop delivery backlog
 

@@ -1,10 +1,12 @@
 # ATLAS desktop · Mac test tally
 
-Dec 21 · **13 passed · 3 new** · M12–M14
+Dec 21 · **16 passed · 5 new** · M16, M22–M25
 
-Joey confirmed the final two checks on the Mac with build `d26e53e`. Seeking while a track opens passed, as did MP3, AAC and Opus playback.
+Joey, Dec 21: "M12,13,14 works." The same run showed that Space started the selected song over instead of pausing, and drew a white frame round the window. Both are fixed (M22).
 
-**NAS verification** · 592 engine tests and 131 WebKit checks passed. Mac and Windows engine code and the Mac app passed type-checking. A separate read-only run decoded and sought through all 59 compressed tracks. These checks used a simulated output device or no audio device.
+M15 and M17–M21 belong to Astra's 0.2.0, a packaged app that is not in this repo yet. M16 is the same feature in both, with the same keys.
+
+**NAS verification** · 604 engine tests and 149 WebKit checks passed. Mac and Windows engine code and the Mac app passed type-checking. The waveform was also measured from six FLAC files of the library, read only. None of this ran on a Mac.
 
 Update once while online. Keep headphone volume low on the device before trying full output.
 
@@ -14,9 +16,11 @@ cd ~/Code/atlas_desktop_client && git pull --ff-only && cd app && cargo run
 
 ## New desktop checks
 
-- [ ] **M12 · Navigation and count.** Open ATLAS online. Compare the total on Orbits with Songs. Try ⌘K for search and switch between Albums, Artists, Playlists and Explore. Use Back. The current song, queue and position should stay intact.
-- [ ] **M13 · Map and playback.** Pick a dot while music plays. The selection alone should leave playback alone. Switch between Rings, Genres and Years. Drag to rotate, Shift-drag to pan, scroll or pinch to zoom and reset. Filter by genre. Try Next, Add to queue and Play song on a selected recording. Check the title matches each time.
-- [ ] **M14 · Small window and offline map.** At the smallest window size, toggle the queue over the map. Check all controls are reachable. After the map loads online, quit normally, disconnect and reopen with the offline command under M09. Try a downloaded song, then reconnect. The queue should stay put.
+- [ ] **M16 · The map alone.** Press H on Orbits. The header, labels, keys, queue and player go, and the map stays where it was. Drag, Shift-drag and scroll. Try G, R and Y. H or Esc brings everything back, with the same song, camera and filter. A double-click beside the dots does the same as H. Play goes on throughout.
+- [ ] **M22 · Space.** Click a dot, then press Space twice while a song plays. It should pause, then go on from the same place. No white frame should show round the window.
+- [ ] **M23 · Waveform.** Play a song you know with a quiet opening or a break. Once it has arrived (↓) the plain line should become its waveform. Check that the quiet part sits where you hear it. Click in it to seek. Skip through a few songs: each has its own, and nothing should stutter while one is drawn. Say how long it takes to appear.
+- [ ] **M24 · Zoomed out.** Zoom all the way out in Rings and Genres. The dots should be fine and even, with no glow. No two decade names should touch. Zoom in: the names and colours come back.
+- [ ] **M25 · Icons.** Find Rings, Genres, Years, Next and Add to queue without words, on the map and in an album, Songs and a playlist. Rest the pointer on one to read its name. Say which one is not clear.
 
 ## Confirmed on the Mac
 
@@ -38,5 +42,8 @@ cd ~/Code/atlas_desktop_client/app && cargo run --offline
 
 - [x] **M10 · Rate change.** Play consecutive 44.1 and 96 kHz files. Compare the signal path and Audio MIDI Setup at each rate. Listen for gaps or pitch changes.
 - [x] **M11 · Disconnect.** At safe listening volume, disconnect the selected Scarlett during playback. Check the notice, fallback output and playback position. Reconnect and select it again.
+- [x] **M12 · Navigation and count.** Open ATLAS online. Compare the total on Orbits with Songs. Try ⌘K for search and switch between Albums, Artists, Playlists and Explore. Use Back. The current song, queue and position should stay intact.
+- [x] **M13 · Map and playback.** Pick a dot while music plays. The selection alone should leave playback alone. Switch between Rings, Genres and Years. Drag to rotate, Shift-drag to pan, scroll or pinch to zoom and reset. Filter by genre. Try Next, Add to queue and Play song on a selected recording. Check the title matches each time.
+- [x] **M14 · Small window and offline map.** At the smallest window size, toggle the queue over the map. Check all controls are reachable. After the map loads online, quit normally, disconnect and reopen with the offline command under M09. Try a downloaded song, then reconnect. The queue should stay put.
 
 The longer procedures are in [MAC-APP.md](MAC-APP.md).
