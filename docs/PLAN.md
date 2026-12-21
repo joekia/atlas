@@ -12,6 +12,14 @@ The app is new, built with Tauri: a Rust backend that holds the audio engine and
 
 Set aside: forking Feishin (fastest start, but Electron and a large codebase we didn't write) and only extending Atlas (no fix for bit-perfect output). Cider's code is not usable either: Cider 1 is archived and built around Apple Music, and Cider 2 onward is closed.
 
+## Desktop packaging and updates
+
+Requested Dec 21. Both items are on the backlog.
+
+1. **ATLAS.app.** Build a standalone macOS bundle with Tauri. Test a Finder launch with the network disconnected and the source folder unavailable. Keep the bundle identifier and data locations stable so upgrading preserves sign-in, downloaded music, settings, queue and playback position.
+2. **Quick updates from GitHub.** Offer an in-app check that shows the installed and available versions. Use signed, versioned GitHub release artifacts so the installed app needs no Git checkout or developer tools. Publish releases only when the delivery workflow is set up. Check signatures and compatibility before activation. Keep the previous working version if an update fails or the connection drops.
+3. **Keep the music playing.** Apply compatible interface changes in place, preserving playback, queue, view and controls. Test during playback and while paused. Native engine or Tauri changes need a new process. Download those in the background and activate on the next normal launch, with an optional earlier relaunch. Never force a restart mid-song.
+
 ## Future option · Swift on Apple devices
 
 Parked at Joey’s request. There is no Swift target or migration scheduled.
