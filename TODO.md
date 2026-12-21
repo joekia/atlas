@@ -1,4 +1,6 @@
-# Open work (as of Dec 12, 2026)
+# Open work
+
+Dec 21 · [Mac test tally](docs/MAC-CHECKLIST.md) · [Desktop design progress](docs/REDESIGN.md) · [Swift idea, parked](docs/PLAN.md#future-option--swift-on-apple-devices)
 
 In order.
 
@@ -97,7 +99,7 @@ In order.
      5. The queue and the lists kept between runs, so the app opens with no connection.
         - **Offline startup confirmed on Mac.** With a saved account, ATLAS opens the paused queue when Navidrome cannot be reached. It rechecks the sign-in on reconnect.
         - **Dec 21, awaiting a Mac run.** Saved library pages, track lists, lyrics and covers are scoped to the server and user. A ↓ marks complete audio files. Search and playlist edits require a connection. Normal quit flushes the queue and playback position. See “Offline startup” in `docs/MAC-APP.md`.
-     6. MP3, AAC and Opus through the engine (69 songs still play in the web view).
+     6. **Dec 21.** MP3, AAC-LC and Ogg Opus through the engine. The 59 library files passed the NAS decode and seek check. Listening on the Mac is M05. Ten surround tracks remain separate.
      7. Then: mini player, animated covers, the background, queue sync, artist photos.
 6. Phases 4 to 6: see `docs/PLAN.md`.
 

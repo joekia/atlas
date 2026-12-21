@@ -1,5 +1,7 @@
 # The app on the Mac
 
+Start with the [current Mac test tally](MAC-CHECKLIST.md). The dated steps below describe earlier builds. The player now has a horizontal volume dial, a seek scale and a clickable format label for the signal path.
+
 The app (`app/`) can only be built and run on the Mac. The NAS type-checks it and no more. These are the steps for the Mac, kept in step with the app. Run every command in Terminal on the Mac.
 
 The audio test tool has its own steps: `docs/MAC-TEST.md`.

@@ -12,13 +12,19 @@ The app is new, built with Tauri: a Rust backend that holds the audio engine and
 
 Set aside: forking Feishin (fastest start, but Electron and a large codebase we didn't write) and only extending Atlas (no fix for bit-perfect output). Cider's code is not usable either: Cider 1 is archived and built around Apple Music, and Cider 2 onward is closed.
 
+## Future option · Swift on Apple devices
+
+Parked at Joey’s request. There is no Swift target or migration scheduled.
+
+If revisited, start with a SwiftUI Mac player bar and use AppKit for window and keyboard behaviour where needed. Keep playback, the queue, offline storage and Navidrome in the shared Rust engine. Evaluate a small UniFFI bridge for commands and playback events. Compare device changes, gapless playback and offline resume with the Tauri client before considering more screens. Profile Orbits before investing in a Metal renderer. A later iOS or iPadOS client could reuse the same engine. Windows stays on Tauri.
+
 ## Audio output: bit-perfect to the Scarlett
 
 **The problem:** Feishin's MPV backend uses MPV's CoreAudio exclusive ("hog") mode for bit-perfect output on Mac, and that fails with the Scarlett Solo. Its web backend goes through the browser's mixer, which resamples.
 
 **The approach:** a small native audio engine written in Rust, running in Tauri's backend.
 
-- **Decoding:** FLAC, ALAC, WAV, MP3, AAC and Opus with the Symphonia library, streaming from Navidrome's `stream` endpoint with `format=raw` so the server never transcodes.
+- **Decoding:** FLAC, WAV, MP3 and AAC-LC with Symphonia, plus Ogg Opus with opus-decoder, streaming from Navidrome's `stream` endpoint with `format=raw` so the server never transcodes. ALAC remains a future format.
 - **Mac:** bit-perfect without hog mode. Before each track, set the Scarlett's sample rate to the file's rate through CoreAudio (the same thing Audio MIDI Setup does), then play at that rate with no software volume. Volume stays on the Scarlett's knob, or a clearly marked digital volume that turns bit-perfect off. Hog mode becomes an optional extra, off by default.
 - **Windows:** WASAPI exclusive mode, with shared mode as the fallback. Focusrite's ASIO driver is a later option if WASAPI misbehaves.
 - **Gapless:** pre-open the next track; when the next track has a different sample rate, switch rates between tracks (a tiny gap is unavoidable there).
