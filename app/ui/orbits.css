@@ -49,7 +49,8 @@ atlas-orbits { display: block; position: fixed; inset: 0; color: #ededed; backgr
   container-type: size; font: 400 11px/1.7 var(--font-mono); font-variant-numeric: tabular-nums; }
 atlas-orbits canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 atlas-orbits canvas:active { cursor: grabbing; }
-atlas-orbits canvas:focus-visible:not(.pointer-focus) { outline-offset: -3px; }
+atlas-orbits canvas:focus-visible { outline: 0; }
+atlas-orbits canvas.tabbed-to { outline: 2px solid #dae6f0; outline-offset: -3px; }
 .orbit-count, .orbit-facts, .orbit-tools, .orbit-actions, .orbit-song, .hover-song { position: absolute; }
 .orbit-guide { position: absolute; top: calc(var(--header) + 30px); left: 4.5cqw; display: grid; pointer-events: none;
   text-transform: uppercase; letter-spacing: .08em; color: #969696; font-size: 10px; }

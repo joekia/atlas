@@ -149,6 +149,28 @@ module.exports = async ({ open, is, shot }) => {
     const asks = window.FAKE_ASKED.filter(([n]) => n === "queue_play");
     return asks.length === 1 && asks[0][1].songs[0].id === id;
   }, spot.id));
+  // The pretend engine never says a song is going, so what Space reaches is watched in place of the sound.
+  await page.evaluate(() => {
+    window.FAKE_PRESSES = 0;
+    const press = window.pressPlay;
+    window.pressPlay = () => { window.FAKE_PRESSES += 1; window.pressPlay = press; };
+  });
+  // A click beside every dot: it gives the map the keyboard and leaves the selection.
+  const empty = await sky.evaluate(m => {
+    for (let y = 300; y < 640; y += 5) for (let x = 20; x < 700; x += 5) {
+      if (!m.frame.px.some((px, i) => Math.hypot(px - x, m.frame.py[i] - y) < 14) && document.elementFromPoint(x, y) === m.canvas) return { x, y };
+    }
+  });
+  await page.mouse.click(empty.x, empty.y);
+  await page.keyboard.press("Space");
+  is("Space on the map is the player's Play and Pause, and starts nothing over", await page.evaluate(() =>
+    document.activeElement.tagName === "CANVAS" && window.FAKE_PRESSES === 1 &&
+    window.FAKE_ASKED.filter(([n]) => n === "queue_play").length === 1));
+  const outline = () => canvas.evaluate(c => getComputedStyle(c).outlineStyle);
+  is("a key pressed after a click draws no frame round the window", (await outline()) === "none");
+  await canvas.evaluate(c => c.blur());
+  await canvas.evaluate(c => { c.focus(); c.dispatchEvent(new KeyboardEvent("keyup", { key: "Tab" })); });
+  is("Tab to the map still shows where the keyboard is", (await outline()) === "solid");
   await sky.getByRole("button", { name: "Genres", exact: true }).click();
   await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 0, null, { timeout: 8000 });
   is("Genres keeps the selection when the shape changes", await sky.evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, spot.id));

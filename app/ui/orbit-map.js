@@ -579,9 +579,9 @@ function mapKey(event,frame,view,resetMap,play,redraw) {
   } else if (['+','=','-'].includes(key)) {
     zoomAround(view,cam,view.zoom*(key==='-' ? .8 : 1.25));
   } else if (key==='0'||key==='Home') resetMap();
-  else if (key==='Enter'||key===' ') {
-    play();
-  } else return;
+  else if (key==='Enter') play();
+  // Space is the player's, here as everywhere: it pauses and goes on.
+  else return;
   event.preventDefault();
   event.stopPropagation();
   redraw();
@@ -616,16 +616,18 @@ function bindMap(canvas, frame, selectSong, resetMap, play, redraw) {
   }
   canvas.addEventListener('pointerleave',clearHover);
   canvas.addEventListener('contextmenu',event=>event.preventDefault());
-  canvas.addEventListener('blur',()=>canvas.classList.remove('pointer-focus'));
+  // The outline is for someone who got here with Tab. The map fills the window, so after a click and a key
+  // press the browser's own rule would draw a frame round everything.
+  canvas.addEventListener('keyup',event=>{ if (event.key==='Tab') canvas.classList.add('tabbed-to'); });
+  canvas.addEventListener('blur',()=>canvas.classList.remove('tabbed-to'));
   canvas.addEventListener('keydown',event=>{
-    canvas.classList.remove('pointer-focus');
     clearHover();
     mapKey(event,frame,view,resetMap,play,redraw);
   });
   canvas.addEventListener('pointerdown',event=>{
     if (pointers.size>=2 || event.button>2) return;
     event.preventDefault();
-    canvas.classList.add('pointer-focus');
+    canvas.classList.remove('tabbed-to');
     canvas.focus({preventScroll:true});
     canvas.setPointerCapture(event.pointerId);
     clearHover();
