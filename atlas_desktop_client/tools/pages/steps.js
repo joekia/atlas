@@ -9,8 +9,264 @@ module.exports = async ({ open, is, shot }) => {
   await shot(page, "sign-in");
   await page.close();
 
+  page = await open(WIDE, "#offline");
+  is("offline startup leaves sign-in and shows the connection notice", await shown(page, "no-line") && !(await shown(page, "sign-in")) && !(await shown(page, "starting")));
+  is("the saved queue is ready without starting playback", (await page.locator("#title").innerText()) === "Undertow" && (await page.locator("#play").getAttribute("aria-label")) === "Play");
+  is("online requests wait for a connection", await page.locator("#search").isDisabled() &&
+    await page.evaluate(() => !window.FAKE_ASKED.some(([name]) => ["song_keys", "search", "love_check"].includes(name))));
+  is("the saved position, cover and audio availability are shown offline",
+    (await page.locator("#time-at").innerText()) === "0:25" && (await page.locator("#queue .on-disk").count()) === 2 &&
+    /c-1\/400$/.test(await page.locator("#cover").getAttribute("src")));
+  await page.click("#open-now");
+  await page.locator("#words .is-now").waitFor({ timeout: 5000 });
+  is("lyrics open at the saved line", (await page.locator("#words .is-now").innerText()) === "The harbour lights are low");
+  await page.click("#open-now");
+  await page.click("#go-albums");
+  await page.locator("#view .card").first().click();
+  await page.locator("#view .track.on-disk").first().waitFor({ timeout: 5000 });
+  is("saved albums open and playlist edits are hidden offline", (await page.locator("#view .track").count()) === 10 &&
+    (await page.locator("#view .online-only:visible").count()) === 0);
+  await page.locator("#view .needs-download .track-title").first().click();
+  is("an unavailable track leaves the queue alone", await page.evaluate(() => !window.FAKE_ASKED.some(([name]) => name === "queue_play")));
+  await shot(page, "offline-start");
+  await page.click("#play");
+  await now300(page);
+  is("only Play starts the engine at the saved position", await page.evaluate(() => {
+    const plays = window.FAKE_ASKED.filter(([name]) => name === "engine_play");
+    return plays.length === 1 && plays[0][1].from === 25;
+  }));
+  await page.evaluate(() => { location.hash = "#connected"; });
+  await page.waitForFunction(() => document.getElementById("no-line").hidden, null, { timeout: 10000 });
+  await page.waitForFunction(() => window.FAKE_ASKED.filter(([name]) => name === "album").length === 2, null, { timeout: 5000 });
+  is("reconnection opens the library without restarting the queue", !(await shown(page, "no-line")) && await page.locator("#search").isEnabled() &&
+    await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue").length === 1));
+  await page.close();
+
+  page = await open(WIDE, "#offline");
+  await page.locator("#view .album-head button").filter({ hasText: /^Play$/i }).first().click();
+  is("offline mix playback includes complete files beyond the visible queue", await page.evaluate(() => {
+    const request = window.FAKE_ASKED.find(([name]) => name === "queue_play");
+    return request && request[1].songs.map(song => song.id).join(",") === "s-3,s-24";
+  }));
+  await page.evaluate(() => { location.hash = "#signed-out"; });
+  await page.locator("#sign-in").waitFor({ timeout: 10000 });
+  is("a refused sign-in on reconnection hides the player", !(await shown(page, "bar")) && !(await shown(page, "side")));
+  await page.close();
+
+  // Hold the engine's reply so the slider is used before any audio is ready.
+  page = await open(WIDE, "#opening");
+  await page.click("#play");
+  await page.click("#seek");
+  is("a click halfway along the scale seeks while the engine is opening", await page.evaluate(() => {
+    const jumps = window.FAKE_ASKED.filter(([name]) => name === "engine_jump");
+    return jumps.length === 1 && Math.abs(jumps[0][1].seconds - 108.5) <= 2;
+  }));
+  await page.evaluate(() => {
+    jumpTo(72);
+    seekBy(5);
+    window.FAKE_READY({ then: "engine", play: 1 });
+  });
+  await page.waitForFunction(() => enginePlay === 1, null, { timeout: 5000 });
+  is("the newest jump survives the engine's reply", (await page.locator("#time-at").innerText()) === "1:17" &&
+    await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "engine_jump").pop()[1].seconds === 77));
+  is("rapid skips use the selected song's duration and keep its seek bar live", await page.evaluate(() => {
+    engineLength = 217;
+    lastAsked = performance.now();
+    took({ ...queue, at: 2, then: "play" });
+    seek.value = "95";
+    seek.dispatchEvent(new Event("input"));
+    seek.dispatchEvent(new Event("change"));
+    seekBy(5);
+    return !seek.disabled && seek.max === "254" && byId("time-at").textContent === "1:40";
+  }));
+  await page.waitForFunction(() => window.FAKE_ASKED.some(([name, data]) => name === "engine_play" && data.id === "s-2"), null, { timeout: 5000 });
+  is("a seek made before loading goes with the new play", await page.evaluate(() =>
+    window.FAKE_ASKED.filter(([name]) => name === "engine_play").pop()[1].from === 100));
+  await page.evaluate(() => {
+    lastAsked = performance.now();
+    took({ ...queue, at: 3, then: "play" });
+    jumpTo(70);
+    took({ ...queue, at: 4, then: "play" });
+  });
+  await page.waitForFunction(() => window.FAKE_ASKED.some(([name, data]) => name === "engine_play" && data.id === "s-4"), null, { timeout: 5000 });
+  is("skipping a song discards its pending seek", await page.evaluate(() => {
+    const plays = window.FAKE_ASKED.filter(([name]) => name === "engine_play");
+    return plays.length === 3 && plays[2][1].from === 0;
+  }));
+  await page.close();
+
+  page = await open(WIDE, "#opening");
+  await page.click("#play");
+  await page.evaluate(() => {
+    // Supply metadata by hand, without fetching audio from the fake library.
+    Object.defineProperties(player, { src: { writable: true }, currentTime: { value: 0, writable: true } });
+    player.load = () => {};
+    player.play = () => Promise.resolve();
+    jumpTo(70);
+    window.FAKE_READY({ then: "web", play: 1, said: "Use the fallback player" });
+  });
+  await page.waitForFunction(() => loaded === "s-1", null, { timeout: 5000 });
+  is("fallback playback inherits an early seek and honours a later one before metadata", await page.evaluate(() => {
+    const first = playingAt();
+    jumpTo(97);
+    player.dispatchEvent(new Event("loadedmetadata"));
+    return first === 70 && player.currentTime === 97;
+  }));
+  await page.close();
+
+  page = await open({ width: 1440, height: 900 });
+  const sky = page.locator("atlas-orbits");
+  const canvas = sky.locator("canvas");
+  await canvas.waitFor({ timeout: 5000 });
+  is("online opens Orbits with exactly one pickable point per recording", await sky.evaluate(m =>
+    m.frame.px.length === 4348 && new Set(m.frame.model.songs.map(t => t.key)).size === 4348 &&
+    m.querySelector(".orbit-count strong").textContent === "4,348" && !m.next) &&
+    await page.locator("#go-orbits.is-on").isVisible());
+  await shot(page, "orbits");
+  await page.keyboard.press("Control+k");
+  is("the search shortcut focuses the existing search", await page.evaluate(() => document.activeElement === byId("search")));
+  await page.keyboard.press("Escape");
+  const spot = await sky.evaluate(m => {
+    const f = m.frame;
+    const i = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 &&
+      x > 570 && x < 880 && f.py[i] > 355 && f.py[i] < 590 &&
+      !f.px.some((other, j) => j !== i && Math.hypot(other - x, f.py[j] - f.py[i]) < 3));
+    return { x: f.px[i], y: f.py[i], id: f.model.songs[i].key };
+  });
+  await page.mouse.click(spot.x, spot.y);
+  is("selecting a real dot leaves playback and queue alone", await sky.evaluate((m, id) =>
+    m.frame.model.songs[m.state.tag].key === id && !window.FAKE_ASKED.some(([n]) => n === "queue_play" || n === "queue_add"), spot.id));
+  await sky.getByText("Next", { exact: true }).click();
+  await sky.getByText("Add to queue", { exact: true }).click();
+  is("both map queue actions use the selected ID and do not play", await page.evaluate(id => {
+    const adds = window.FAKE_ASKED.filter(([n]) => n === "queue_add");
+    return adds.length === 2 && adds[0][1].next && !adds[1][1].next &&
+      adds.every(([, data]) => data.songs.length === 1 && data.songs[0].id === id) &&
+      !window.FAKE_ASKED.some(([n]) => n === "queue_play");
+  }, spot.id));
+  await canvas.press("Enter");
+  is("Enter plays the selected recording exactly once", await page.evaluate(id => {
+    const asks = window.FAKE_ASKED.filter(([n]) => n === "queue_play");
+    return asks.length === 1 && asks[0][1].songs[0].id === id;
+  }, spot.id));
+  await sky.getByRole("button", { name: "Genres", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 0, null, { timeout: 8000 });
+  is("Genres keeps the selection when the shape changes", await sky.evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, spot.id));
+  await shot(page, "genres");
+  await canvas.press("ArrowLeft");
+  await canvas.press("Shift+ArrowRight");
+  await canvas.press("=");
+  is("map keys turn, pan and zoom without touching the transport", await sky.evaluate(m =>
+    m.state.rotation < 0 && m.state.panX > 0 && m.state.zoom > 1 && !window.FAKE_ASKED.some(([n]) => n === "queue_previous")));
+  await canvas.press("Home");
+  await sky.locator("select").selectOption("1");
+  is("genre filter counts only matching tracks and keeps a visible selection", await sky.evaluate(m => {
+    const group = m.frame.model.groups[1];
+    return m.state.zoom === 1 && m.state.rotation === 0 && m.state.panX === 0 && group.indices.includes(m.state.tag) &&
+      m.querySelector(".orbit-count strong").textContent === group.indices.length.toLocaleString("en-US") &&
+      m.frame.pa.every((a, i) => !a || m.frame.model.songs[i].genre === 1);
+  }));
+  await page.click("#go-songs");
+  await page.locator("#view .track").first().waitFor({ timeout: 5000 });
+  await page.click("#back");
+  is("Back restores the same filtered map without another request", await sky.evaluate(m =>
+    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
+  await page.click("#go-albums");
+  await page.locator("#view .card").first().waitFor({ timeout: 5000 });
+  await page.click("#go-orbits");
+  is("revisiting Orbits reuses the previous view and camera", await sky.evaluate(m =>
+    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
+  await page.setViewportSize({width: 900, height: 600});
+  await page.click("#toggle-queue");
+  is("the map, queue and global controls fit at minimum size", await sky.evaluate(m => {
+    const row = m.querySelector(".orbit-tools").getBoundingClientRect();
+    const buttons = m.querySelector(".orbit-actions").getBoundingClientRect();
+    return row.right <= byId("side").getBoundingClientRect().left && row.bottom < buttons.top &&
+      buttons.bottom < byId("bar").getBoundingClientRect().top && byId("top").scrollWidth <= byId("top").clientWidth;
+  }));
+  await page.close();
+
+  page = await open(WIDE, "#offline-map");
+  await page.locator("atlas-orbits canvas").waitFor({ timeout: 5000 });
+  is("a saved map opens offline with the queue paused and no online lookups", await shown(page, "no-line") &&
+    await page.evaluate(() => !window.FAKE_ASKED.some(([n]) => ["song_keys", "engine_play", "explore"].includes(n))));
+  await page.close();
+
+  page = await open(WIDE, "#large-map");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("button", {name: "Order rings by year"}).click();
+  is("12,000 songs fit and reduced motion switches instantly", await page.locator("atlas-orbits").evaluate(m =>
+    m.frame.px.length === 12000 && m.frame.order === 1 && m.frame.still && !m.frame.active));
+  await page.close();
+
+  page = await open(WIDE, "#no-songs");
+  is("an empty library has no example points", await page.locator("atlas-orbits").count() === 0 &&
+    (await page.locator("#library-said").textContent()).includes("No playable songs"));
+  await page.close();
+
+  page = await open({ width: 900, height: 600 });
+  await page.click("#go-explore");
+  is("transport, scale and dial fit at minimum size", await page.evaluate(() => {
+    const bar = document.getElementById("bar");
+    return bar.scrollWidth <= bar.clientWidth && ["volume", "love", "repeat", "seek", "toggle-queue"]
+      .every(id => document.getElementById(id).offsetWidth > 0);
+  }));
+  const dial = page.locator("#volume");
+  const rect = await dial.boundingBox();
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 80);
+  is("vertical drag has no effect on the dial", (await dial.inputValue()) === "100");
+  await page.mouse.move(x - 120, y - 80);
+  is("horizontal travel changes the volume and tells the engine", (await dial.inputValue()) === "50" &&
+    await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "engine_volume").pop()[1].percent === 50));
+  is("half volume reports the engine gain", (await page.locator("#volume-value").textContent()) === "-18.1 dB");
+  await page.keyboard.down("Shift");
+  await page.mouse.move(x - 60, y);
+  await page.keyboard.up("Shift");
+  await page.mouse.up();
+  is("Shift makes the dial five times finer", (await dial.inputValue()) === "55");
+  await dial.press("ArrowLeft");
+  is("the dial keeps native arrow keys and exposes the value", (await dial.getAttribute("aria-valuetext")) === "54%");
+  await dial.dblclick();
+  is("double click returns to full volume", (await dial.inputValue()) === "100");
+  await page.click("#toggle-queue");
+  is("queue collapses without clearing it", !(await shown(page, "side")) && (await page.locator("#queue .queue-row").count()) === 5);
+  await page.click("#toggle-queue");
+  is("queue reopens at the current song", await shown(page, "side") && (await page.locator("#queue .is-current .queue-title").innerText()) === "Undertow");
+  await page.close();
+
   page = await open(WIDE);
-  is("Explore is on show at the start, the daily mix first", (await page.locator("#view h2").first().innerText()).toUpperCase() === "DAILY MIX" && (await page.locator("#go-explore.is-on").isVisible()));
+  await page.click("#go-explore");
+  await page.click("#toggle-queue");
+  await page.click("#open-now");
+  await page.locator("#words .is-now").waitFor({ timeout: 5000 });
+  await page.evaluate(() => {
+    engineSong = current().id;
+    engineShort = "MP3 44.1 kHz → Scarlett Solo 44.1 kHz. Not bit-perfect: MP3 is a lossy codec.";
+    engineExact = false;
+    drawBar();
+    drawScale(217, 90);
+  });
+  is("the scale marks elapsed time, quarters and minutes", (await page.locator("#ticks .minute").count()) === 4 &&
+    (await page.locator("#ticks .quarter").count()) === 11 && (await page.locator("#ticks .elapsed").count()) === 19);
+  await page.click("#signal-path summary");
+  is("a lossy signal names the codec and explains the verdict", (await page.locator("#mode").textContent()) === "Not bit-perfect" &&
+    (await page.locator("#engine-readout").innerText()).includes("MP3 is a lossy codec"));
+  await shot(page, "signal-path");
+  await page.keyboard.press("Escape");
+  is("Escape closes details and keeps Now playing", !(await shown(page, "engine-readout")) && await shown(page, "now"));
+  await page.click("#now-album");
+  await page.locator("#view .track").first().waitFor({ timeout: 5000 });
+  is("the large cover opens the album without changing songs", !(await shown(page, "now")) &&
+    (await page.locator("#title").innerText()) === "Undertow" && !(await shown(page, "side")));
+  await page.close();
+
+  page = await open(WIDE);
+  await page.click("#go-explore");
+  is("Explore opens with the daily mix first", (await page.locator("#view h2").first().innerText()).toUpperCase() === "DAILY MIX" && (await page.locator("#go-explore.is-on").isVisible()));
   const box = async (at) => (await page.locator("#view .one-row").first().locator(".card").nth(at).boundingBox());
   is("albums stand in one row, as many as fit", (await box(4)).y === (await box(0)).y && (await page.locator("#view .one-row").first().boundingBox()).height < 260);
   await shot(page, "explore");
@@ -110,6 +366,8 @@ module.exports = async ({ open, is, shot }) => {
   await shot(page, "search");
   await page.locator("#view .card").first().click();
   await page.waitForTimeout(300);
+  is("album transport offers Play, Play Next and Play Last in order", await page.locator(".release-actions button").evaluateAll(keys =>
+    keys.map(key => key.getAttribute("aria-label")).join("/") === "Play/Play Next/Play Last/Add to playlist"));
   await shot(page, "album");
   // One song's own keys: they show when the row is pointed at or reached with the keyboard.
   const third = page.locator("#view .track").nth(2);
@@ -117,21 +375,23 @@ module.exports = async ({ open, is, shot }) => {
   const added = () => page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_add").pop()[1]);
   const playCount = () => page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length);
   await page.mouse.move(0, 0);
-  is("a song's keys stay out of sight until it is pointed at", !(await shows(third.getByText("+ Next"))));
+  is("a song's keys stay out of sight until it is pointed at", !(await shows(third.getByRole("button", { name: /^Next ·/ }))));
+  const beforeHover = await third.locator(".track-time").boundingBox();
   await third.hover();
-  is("pointed at, a song shows Next, Queue and List", (await shows(third.getByText("+ Next"))) && (await shows(third.getByText("+ Queue"))) && (await shows(third.getByText("+ List"))));
+  is("album actions leave duration in place", (await third.locator(".track-time").boundingBox()).x === beforeHover.x);
+  is("pointed at, a song shows Next, Queue and List", (await shows(third.getByRole("button", { name: /^Next ·/ }))) && (await shows(third.getByRole("button", { name: /^Add to queue ·/ }))) && (await shows(third.getByRole("button", { name: /^Add to playlist ·/ }))));
   await shot(page, "album-song-keys");
   const plays = await playCount();
-  await third.getByText("+ Next").click();
+  await third.getByRole("button", { name: /^Next ·/ }).click();
   let one = await added();
   is("Next lines up that one song right after the current one", one.next === true && one.songs.length === 1 && one.songs[0].title === (await third.locator(".track-title").innerText()) && /1 song added to the queue, to play next/.test(await page.locator("#library-said").innerText()));
-  await third.getByText("+ Queue").click();
+  await third.getByRole("button", { name: /^Add to queue ·/ }).click();
   one = await added();
   is("Queue puts that one song at the end", one.next === false && one.songs.length === 1 && /1 song added to the queue\.$/.test(await page.locator("#library-said").innerText()));
   is("and neither starts it playing", (await playCount()) === plays);
   await page.mouse.move(0, 0);
   await third.locator(".track-title").focus();
-  is("the keys show from the keyboard too", await shows(third.getByText("+ Next")));
+  is("the keys show from the keyboard too", await shows(third.getByRole("button", { name: /^Next ·/ })));
   await page.click("#go-songs");
   await page.waitForTimeout(300);
   is("Songs shows the first hundred and how many there are", (await page.locator("#view .track").count()) === 100 && /4,287/.test(await page.locator("#where").innerText()));
@@ -221,7 +481,7 @@ module.exports = async ({ open, is, shot }) => {
   // The picture is made by the page itself, from a file.
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByText("New cover").click()]);
   await chooser.setFiles({ name: "c.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
-  await page.waitForTimeout(500);
+  await page.locator('#view .album-head img[src$="/v1"]').waitFor({ timeout: 10000 });
   const sent = await lastAsked("playlist_cover");
   is("a cover goes out as a JPEG", sent.picture.slice(0, 3).join() === "255,216,255");
   is("and the new cover has another address", (await page.locator("#view .album-head img").getAttribute("src")).endsWith("/v1"));
@@ -246,7 +506,7 @@ module.exports = async ({ open, is, shot }) => {
   await now();
   await page.locator("#view .card").first().click();
   await now();
-  await page.locator("#view").getByText("Add to playlist").click();
+  await page.locator(".release-actions").getByRole("button", { name: "Add to playlist", exact: true }).click();
   await now();
   is("the box lists the playlists that can be changed", (await page.locator("#ask .name").count()) === 5);
   await shot(page, "add-to-playlist");
@@ -254,7 +514,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.keyboard.press("Enter");
   await now();
   is("songs go in once", /added to Sunday\..*in it already/.test(await page.locator("#library-said").innerText()));
-  await page.locator("#view").getByText("Add to playlist").click();
+  await page.locator(".release-actions").getByRole("button", { name: "Add to playlist", exact: true }).click();
   await now();
   await page.keyboard.type("Brand new");
   await page.locator(".ask-make").click();

@@ -64,6 +64,9 @@ function nowSong(song) {
 function drawNow() {
   const song = nowFor;
   const picture = byId("now-cover");
+  const light = byId("cover-light");
+  light.hidden = !(song && song.cover);
+  byId("now-album").disabled = !(song && song.album_id);
   byId("now-title").textContent = song ? song.title || "No title" : "Nothing is playing";
   byId("now-by").textContent = song ? [song.artist, song.album].filter(Boolean).join(" · ") : "";
   picture.classList.toggle("is-missing", !(song && song.cover));
@@ -71,9 +74,11 @@ function drawNow() {
     const address = `${mediaBase}/cover/${encodeURIComponent(song.cover)}/400`;
     if (picture.src !== address) {
       picture.src = address;
+      light.src = address;
     }
   } else {
     picture.removeAttribute("src");
+    light.removeAttribute("src");
   }
   lineNow = -1;
   following = true;

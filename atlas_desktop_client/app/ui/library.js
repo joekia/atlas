@@ -78,7 +78,7 @@ function coverImage(id, turn) {
 // A page is not told why a picture failed. The Rust side can say what it answers for that address.
 async function coverFailed(picture, path) {
   picture.classList.add("is-missing");
-  if (coverTold || !picture.isConnected) {
+  if (!lineUp || coverTold || !picture.isConnected) {
     return;
   }
   coverTold = true;
@@ -114,6 +114,10 @@ function albumCard(album, withArtist) {
 // Adds songs to the queue, right after the current one (`next`) or at the end, and says so. A refusal is
 // said in the queue's own box.
 async function addToQueue(songs, next) {
+  if (!lineUp) {
+    songs = await savedSongs(songs);
+    if (!songs.length) return;
+  }
   if (await addSongs(songs, next)) {
     said("library-said", `${plural(songs.length, "song", "songs")} added to the queue${next ? ", to play next" : ""}.`, false);
   }
@@ -122,12 +126,19 @@ async function addToQueue(songs, next) {
 // One song in a list: its number (or none), title, who, what kind of file, how long, and three small
 // keys that add it to the queue or to a playlist. Pressing the row anywhere else does `play`. The title is a button, so the row
 // can be reached and pressed from the keyboard.
-function songRow(song, number, who, play) {
+function songRow(song, number, who, play, albumRow = false) {
   const row = el("div", "track");
   // The id lets the player mark this row while the song plays.
   row.dataset.song = song.id;
   row.classList.toggle("is-loved", Boolean(song.loved));
-  row.addEventListener("click", play);
+  markFiles();
+  row.addEventListener("click", () => {
+    if (!lineUp && !savedIds.has(song.id)) {
+      said("library-said", "This song needs a connection.", false);
+      return;
+    }
+    play();
+  });
   const title = el("button", "track-title", song.title || "No title");
   title.type = "button";
   const next = press("mini", (event) => {
@@ -142,12 +153,18 @@ function songRow(song, number, who, play) {
   });
   last.textContent = "+ Queue";
   last.title = "Add to the end of the queue";
-  const list = press("mini", (event) => {
+  const list = press("mini online-only", (event) => {
     event.stopPropagation();
     addToPlaylist([song]);
   });
   list.textContent = "+ List";
   list.title = "Add to a playlist";
+  if (albumRow) {
+    for (const [key, icon, label] of [[next, "playNext", "Next"], [last, "playLast", "Add to queue"], [list, "listAdd", "Add to playlist"]]) {
+      buttonIcon(key, icon, label + " · " + title.textContent);
+      if (key !== list) key.append(el("span", "", label));
+    }
+  }
   const name = el("div", "track-name");
   name.append(title, factsLine("song", song.facts, [["genres", "genres"], ["tempo", "tempo"], ["bitrate", "rate"], ["plays", "plays"], ["size", "size"], ["year", "year"]]));
   row.append(
@@ -294,6 +311,7 @@ const places = {
   // Both are in playlists.js.
   playlists: (place, have) => playlistsPlace(place, have),
   playlist: (place, have) => playlistPlace(place, have),
+  orbits: (place, have) => orbitPlace(place, have),
   // And these in explore.js.
   explore: (place, have) => explorePlace(place, have),
   mix: (place, have) => mixPlace(place, have),
@@ -490,18 +508,31 @@ const places = {
     // A song with no cover or album of its own takes the album's.
     const songs = album.tracks.map((track) => ({ ...track, cover: track.cover || album.cover, album: track.album || album.name }));
     if (songs.length) {
-      const keys = el("div", "line");
-      for (const [label, onPress] of [["Play", () => playSongs(songs, 0)], ["Play next", () => addToQueue(songs, true)], ["Add to queue", () => addToQueue(songs, false)], ["Add to playlist", () => addToPlaylist(songs)]]) {
-        const key = press("ma-btn", onPress);
-        key.textContent = label;
+      const keys = el("div", "line release-actions");
+      for (const [icon, label, onPress] of [
+        ["play", "Play", () => playSongs(songs, 0)],
+        ["playNext", "Play Next", () => addToQueue(songs, true)],
+        ["playLast", "Play Last", () => addToQueue(songs, false)],
+        ["listAdd", "Add to playlist", () => addToPlaylist(songs)],
+      ]) {
+        const key = press("ma-icon", onPress);
+        buttonIcon(key, icon, label);
+        if (icon === "listAdd") key.classList.add("online-only");
+        if (icon === "play") key.classList.add("is-main");
         keys.append(key);
       }
       about.append(keys);
     }
-    const head = el("div", "album-head");
-    head.append(coverImage(album.cover), about);
+    const head = el("div", "album-head release");
+    const cover = coverImage(album.cover);
+    if (album.cover) {
+      const light = cover.cloneNode();
+      light.className = "release-light";
+      head.append(light);
+    }
+    head.append(cover, about);
 
-    const rows = el("div", "tracks");
+    const rows = el("div", "tracks album-songs");
     let disc;
     songs.forEach((song, at) => {
       if (album.discs > 1 && song.disc !== disc) {
@@ -509,7 +540,7 @@ const places = {
         rows.append(el("p", "ma-label", disc ? `Disc ${disc}` : "No disc number"));
       }
       // Pressing a song lines the whole album up and starts at that song.
-      rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, at)));
+      rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, at), true));
     });
     return { title: "Album", nodes: [head, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
   },
@@ -585,7 +616,7 @@ async function go(place, keep = true) {
     byId("where").textContent = "";
     view.replaceChildren();
   }
-  said("library-said", "Asking Navidrome.", false);
+  said("library-said", !lineUp ? "Opening saved copy." : place.kind === "orbits" ? "Loading your library…" : "Asking Navidrome.", false);
   const from = performance.now();
   try {
     const made = await places[place.kind](place);
@@ -642,6 +673,7 @@ function back() {
   drawBack();
   byId("where").textContent = was.title;
   view.replaceChildren(...was.nodes);
+  markFiles();
   said("library-said", "", false);
   markPlaying();
   scroller().scrollTop = was.scroll;
@@ -687,6 +719,7 @@ function timed(what, from) {
 function search(again) {
   clearTimeout(typing);
   closeSettings();
+  if (!lineUp) return;
   const words = searchBox.value.trim();
   const searching = Boolean(here) && here.kind === "search";
   if (!words || (searching && here.words === words && !again)) {
@@ -721,7 +754,7 @@ async function refresh() {
   clearTimeout(typing);
   asked += 1;
   const mine = asked;
-  said("library-said", "Asking Navidrome.", false);
+  said("library-said", !lineUp ? "Opening saved copy." : place.kind === "orbits" ? "Loading your library…" : "Asking Navidrome.", false);
   const from = performance.now();
   try {
     const made = await places[place.kind](place, [...place.marks]);
@@ -756,11 +789,33 @@ async function refresh() {
   }
 }
 
-// Called once someone is signed in: starts at Explore.
-function openLibrary() {
+// Keep offline startup immediately usable with an older Explore snapshot.
+async function openLibrary() {
   trail.length = 0;
   here = null;
-  go({ kind: "explore" });
+  byId("page").classList.remove("map-queue");
+  const home = { kind: "orbits" };
+  await go(home);
+  if (here === home && !lineUp && !shown && !byId("top").hidden) {
+    go({ kind: "explore" }, false);
+  }
+}
+
+// Reload the visible page without disturbing playback or navigating away from lyrics.
+function refreshLibrary() {
+  wordsOf.clear();
+  if (nowIsOpen()) drawNow();
+  for (const old of trail) old.place.stale = true;
+  if (!here) return;
+  const active = here;
+  if (shown) {
+    // Ask for a fresh rendering even if the metadata is identical. Missing
+    // cover images also need to be fetched again.
+    active.marks = [];
+    refresh();
+  } else if (!nowIsOpen() && byId("settings").hidden) {
+    go(active, false);
+  }
 }
 
 // ---- Settings
@@ -805,13 +860,21 @@ function drawBack() {
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
   const part = here && !settings ? { album: "albums", artist: "artists", playlist: "playlists", mix: "explore" }[here.kind] || here.kind : "";
-  for (const one of ["explore", "albums", "songs", "artists", "playlists"]) {
-    byId(`go-${one}`).classList.toggle("is-on", one === part);
+  const map = part === "orbits";
+  const root = byId("page");
+  root.classList.toggle("on-map", map);
+  byId("toggle-queue").setAttribute("aria-expanded", String(map ? root.classList.contains("map-queue") : !root.classList.contains("queue-closed")));
+  for (const button of byId("top").querySelectorAll("nav button")) {
+    const active = button.id === "go-" + part;
+    button.classList.toggle("is-on", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
   }
 }
 
 byId("go-settings").addEventListener("click", () => (byId("settings").hidden ? openSettings() : closeSettings()));
 byId("back").addEventListener("click", back);
+byId("go-orbits").addEventListener("click", () => go({ kind: "orbits" }));
 byId("go-explore").addEventListener("click", () => go({ kind: "explore" }));
 byId("go-playlists").addEventListener("click", () => go({ kind: "playlists" }));
 byId("go-artists").addEventListener("click", () => go({ kind: "artists" }));

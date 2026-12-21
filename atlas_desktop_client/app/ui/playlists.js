@@ -99,6 +99,10 @@ function playlistsChanged() {
 
 // Asks the Rust side for a change and says what went wrong. Hands back its answer, or undefined.
 async function changeList(command, about) {
+  if (!lineUp) {
+    said("library-said", "Reconnect to edit playlists.", false);
+    return undefined;
+  }
   try {
     const answer = await tauri.core.invoke(command, about);
     playlistsChanged();
@@ -264,6 +268,7 @@ function makeGrip(row, list, songs, at) {
   grip.setAttribute("aria-label", `${song.title}, number ${at + 1}. Up and down arrows move it`);
   row.querySelector(".track-number").replaceWith(grip);
   grip.addEventListener("keydown", (event) => {
+    if (!lineUp) return;
     const other = { ArrowUp: songs[at - 1], ArrowDown: songs[at + 1] }[event.key];
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
@@ -273,6 +278,7 @@ function makeGrip(row, list, songs, at) {
     }
   });
   grip.addEventListener("pointerdown", (event) => {
+    if (!lineUp) return;
     if (event.button !== 0) {
       return;
     }
@@ -394,6 +400,7 @@ function askFolder(title, folders, without) {
 function makeDraggable(card, drop) {
   card.addEventListener("dragstart", (event) => event.preventDefault());
   card.addEventListener("pointerdown", (event) => {
+    if (!lineUp) return;
     if (event.button !== 0) {
       return;
     }
@@ -454,10 +461,12 @@ async function changeAndShow(command, about) {
   return done;
 }
 
-function keyLine(all) {
+function keyLine(all, onlineOnly = false) {
   const line = el("div", "line");
-  for (const [label, onPress] of all) {
+  if (onlineOnly) line.classList.add("online-only");
+  for (const [label, onPress, needsLine] of all) {
     const key = press("ma-btn", onPress);
+    if (needsLine) key.classList.add("online-only");
     key.textContent = label;
     line.append(key);
   }
@@ -526,7 +535,7 @@ async function playlistsPlace(place, have) {
       }],
     );
   }
-  nodes.push(keyLine(keys));
+  nodes.push(keyLine(keys, true));
   if (why) {
     nodes.push(el("p", "small is-wrong", why));
   }
@@ -555,7 +564,7 @@ async function playlistPlace(place, have) {
   const songs = list.tracks;
   const about = el("div", "about");
   about.append(el("h2", "display-m", list.name || "No name"), el("p", "ma-data", listFacts(list)));
-  const keysOf = (all) => about.append(keyLine(all));
+  const keysOf = (all, onlineOnly) => about.append(keyLine(all, onlineOnly));
   if (songs.length) {
     keysOf([["Play", () => playSongs(songs, 0)], ["Play next", () => addToQueue(songs, true)], ["Add to queue", () => addToQueue(songs, false)]]);
   }
@@ -595,7 +604,7 @@ async function playlistPlace(place, have) {
         leave();
       }
     }],
-  ]);
+  ], true);
   if (list.fixed) {
     about.append(el("p", "small", "Navidrome fills this one by itself. Its songs can't be changed here."));
   }
@@ -612,6 +621,7 @@ async function playlistPlace(place, have) {
           refresh();
         }
       });
+      out.classList.add("online-only");
       out.textContent = "x";
       out.title = "Take out of the playlist";
       out.setAttribute("aria-label", out.title);

@@ -2,16 +2,18 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Atlas</title>
+  <title>ATLAS</title>
   <link rel="stylesheet" href="fonts.css">
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="player.css">
+  <link rel="stylesheet" href="orbits.css">
 </head>
 <body class="ma-root">
   <main class="hello" id="page">
     <p class="ma-label">// Desktop client</p>
-    <h1 class="display-xl">Atlas</h1>
+    <h1 class="display-xl">ATLAS</h1>
 
     <section class="frame" id="starting">
       <p class="ma-label">Starting</p>
@@ -40,21 +42,24 @@
     </section>
 
     <header class="top" id="top" hidden>
-      <p class="wordmark">Atlas</p>
+      <div class="identity">
+        <button class="ma-icon" id="back" type="button" disabled aria-label="Back" title="Back"></button>
+        <p class="wordmark">ATLAS</p>
+      </div>
       <div class="no-line" id="no-line" role="status" hidden>
         <p class="ma-label is-wrong">No connection</p>
         <p class="small" id="no-line-for"></p>
       </div>
-      <div class="line">
-        <button class="ma-icon" id="back" type="button" disabled aria-label="Back" title="Back"></button>
-        <button class="ma-icon" id="go-explore" type="button" aria-label="Explore" title="Explore"></button>
-        <button class="ma-icon" id="go-albums" type="button" aria-label="Albums" title="Albums"></button>
-        <button class="ma-icon" id="go-songs" type="button" aria-label="Songs" title="Songs"></button>
-        <button class="ma-icon" id="go-artists" type="button" aria-label="Artists" title="Artists"></button>
-        <button class="ma-icon" id="go-playlists" type="button" aria-label="Playlists" title="Playlists"></button>
-      </div>
+      <nav aria-label="Library">
+        <button type="button" id="go-orbits">Orbits</button>
+        <button type="button" id="go-albums">Albums</button>
+        <button type="button" id="go-songs">Songs</button>
+        <button type="button" id="go-artists">Artists</button>
+        <button type="button" id="go-playlists">Playlists</button>
+        <button type="button" id="go-explore">Explore</button>
+      </nav>
       <form class="line search" id="search-form" role="search">
-        <input class="field" id="search" type="text" maxlength="100" placeholder="Search artists, albums and songs" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search artists, albums and songs">
+        <input class="field" id="search" type="text" maxlength="100" placeholder="Search" aria-keyshortcuts="Meta+k Control+k" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search artists, albums and songs">
         <button class="ma-icon" id="search-go" type="submit" aria-label="Search" title="Search"></button>
       </form>
       <button class="ma-icon" id="go-settings" type="button" aria-label="Settings" title="Settings"></button>
@@ -78,7 +83,7 @@
         <p class="small" id="sound-said"></p>
         <div class="sound-devices" id="sound-devices"></div>
         <button class="ma-btn" id="sound-ask" type="button">Ask again</button>
-        <p class="small" id="sound-by-said">The engine plays the sound, untouched while the volume is at full. A song it can't play goes to the web view.</p>
+        <p class="small" id="sound-by-said">The engine plays supported files. Check the signal path on the player for bit-perfect output. A song it can't play goes to the web view.</p>
         <button class="ma-btn" id="sound-by" type="button">Play through the web view</button>
       </section>
       <section class="frame">
@@ -89,7 +94,10 @@
 
     <section class="library now" id="now" hidden>
       <div class="now-song">
-        <img class="cover is-missing" id="now-cover" alt="">
+        <img id="cover-light" alt="" hidden>
+        <button class="cover-key" id="now-album" type="button" aria-label="Open album" title="Open album" disabled>
+          <img class="cover is-missing" id="now-cover" alt="">
+        </button>
         <h2 class="display-m" id="now-title"></h2>
         <p class="body" id="now-by"></p>
       </div>
@@ -138,37 +146,50 @@
           <span id="bar-dot" hidden>·</span>
           <button class="bar-link" id="bar-album" type="button" disabled></button>
         </p>
-        <p class="ma-data" id="readout"></p>
-        <p class="ma-readout" id="engine-readout" hidden><span class="dot"></span><span class="mode">BIT-PERFECT</span><span class="what" id="engine-readout-line"></span></p>
-        <p class="small" id="engine-not-exact" hidden></p>
-        <p class="small bar-said" id="bar-said"></p>
       </div>
-    </div>
-    <div class="bar-middle">
-      <div class="line">
-        <button class="ma-icon" id="previous" type="button" disabled aria-label="Previous" title="Previous"></button>
-        <button class="ma-icon is-main" id="play" type="button" disabled aria-label="Play" title="Play"></button>
-        <button class="ma-icon" id="next" type="button" disabled aria-label="Next" title="Next"></button>
-      </div>
-      <div class="line bar-time">
-        <span class="ma-data" id="time-at">0:00</span>
-        <input class="slide" id="seek" type="range" min="0" max="0" step="1" value="0" disabled aria-label="Where in the song">
-        <span class="ma-data" id="time-all">0:00</span>
-      </div>
-    </div>
-    <div class="line bar-side">
       <button class="ma-icon" id="love" type="button" disabled aria-label="Love" title="Love"></button>
-      <button class="ma-icon" id="shuffle" type="button" aria-label="Shuffle is off" title="Shuffle is off"></button>
-      <button class="ma-icon" id="repeat" type="button" aria-label="Repeat is off" title="Repeat is off"></button>
-      <span class="ma-label">Volume</span>
-      <input class="slide" id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
     </div>
+    <div class="transport">
+      <button class="ma-icon" id="shuffle" type="button" aria-label="Shuffle is off" title="Shuffle is off"></button>
+      <button class="ma-icon" id="previous" type="button" disabled aria-label="Previous" title="Previous"></button>
+      <button class="ma-icon is-main" id="play" type="button" disabled aria-label="Play" title="Play"></button>
+      <button class="ma-icon" id="next" type="button" disabled aria-label="Next" title="Next"></button>
+      <button class="ma-icon" id="repeat" type="button" aria-label="Repeat is off" title="Repeat is off"></button>
+    </div>
+    <div class="bar-time">
+      <span class="ma-data" id="time-at">0:00</span>
+      <div class="time-scale">
+        <div id="ticks" aria-hidden="true"></div>
+        <input class="slide" id="seek" type="range" min="0" max="0" step="1" value="0" disabled aria-label="Where in the song">
+      </div>
+      <span class="ma-data" id="time-all">0:00</span>
+    </div>
+    <details id="signal-path">
+      <summary title="Audio details"><span id="readout"></span><span id="mode"></span></summary>
+      <div class="signal-detail">
+        <p class="ma-label">Signal path</p>
+        <p class="small" id="engine-readout"></p>
+      </div>
+    </details>
+    <div class="dial">
+      <span class="dial-wheel" title="Drag left or right · Shift for fine adjustment · Double-click for full volume">
+        <span class="dial-scale"></span>
+        <span class="socket"><span class="dial-grip"><span class="dial-face"></span><span class="needle"></span></span></span>
+        <input class="slide" id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
+      </span>
+      <span id="volume-value" aria-hidden="true">0.0 dB</span>
+    </div>
+    <button class="ma-icon" id="toggle-queue" type="button" aria-controls="side" aria-expanded="true" aria-label="Queue"></button>
+    <p class="small bar-said" id="bar-said" role="status"></p>
     <audio id="player" preload="metadata"></audio>
   </footer>
   <script src="lyrics.js"></script>
+  <script src="player.js"></script>
   <script src="app.js"></script>
   <script src="playlists.js"></script>
   <script src="explore.js"></script>
+  <script src="orbit-map.js"></script>
+  <script src="orbits.js"></script>
   <script src="library.js"></script>
 </body>
 </html>

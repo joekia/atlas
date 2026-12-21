@@ -1,8 +1,19 @@
 # The app on the Mac
 
+Start with the [current Mac test tally](MAC-CHECKLIST.md). The dated steps below describe earlier builds. The player now has a horizontal volume dial, a seek scale and a clickable format label for the signal path.
+
 The app (`app/`) can only be built and run on the Mac. The NAS type-checks it and no more. These are the steps for the Mac, kept in step with the app. Run every command in Terminal on the Mac.
 
 The audio test tool has its own steps: `docs/MAC-TEST.md`.
+
+## Desktop navigation and Orbits · Dec 21
+
+The app opens on Orbits. It reads the signed-in library from Navidrome and adds sound positions from ATLAS when available. The count comes from the active library. Missing sound analysis does not remove a song from the map. A first load needs all the library pages. Revisit Orbits to reuse the map, or press ⌘R to fetch changes.
+
+- Select a dot to see the song. Click its title or Play song to start it. Next and Add to queue work on the selection without changing the current song.
+- Rings groups by decade, Years lines up release years, and Genres shows positions in three dimensions. The camera stays still until you move it. Drag to turn, Shift-drag or right-drag to pan, and scroll or pinch to zoom. With the canvas focused, use arrows, Shift-arrows, plus, minus and Home. Enter plays the selected song.
+- Explore still holds the daily mix. ⌘K and ⌘F focus search. The queue can open beside Orbits independently of the list pages.
+- The app saves the full map for this account. If the map has never loaded on this Mac, an offline start falls back to Explore. Only tracks stored in full can play offline.
 
 ## Step 1: an app that opens. Done Dec 11
 
@@ -357,7 +368,7 @@ Joey chose this as the next thing: "we can do songs on disk next".
 - Signing out deletes every kept song.
 - Each kept song is one file with a name of 32 letters and digits that says nothing about the song. The file is the song as it is on the server, after one line of text.
 
-**What it does not do:** let you browse with no connection. Albums and artists still come from Navidrome each time, and the queue is forgotten when the app closes. So with no connection at all, a freshly opened app has kept songs and no way to reach them. That is a later step.
+**Offline browsing is still pending.** The saved queue and fully cached songs are available after restart. See “Offline startup” below.
 
 17. **Play two or three songs, each to where the Terminal says `kept on disk`.** The line looks like `/song/<id> kept on disk. 3 songs there, 212.4 MB`.
 18. **Close the app and start it again.** The Terminal should say `songs on disk: 3 kept, ...` near the top. Play one of those songs: it should start at once, and the Terminal should say `from disk`.
@@ -1149,20 +1160,45 @@ cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
 
 **7. Tell Claude** what you see, and above all whether the lines are in time. If they are off by the same amount every time, that is one number.
 
+## Offline startup
+
+1. **While online**, update your local copy and build the app. Sign in once through the app so the Mac keychain has the password. Using only the temporary shell settings skips the saved account.
+
+   ```sh
+   cd ~/Code/atlas_desktop_client && git pull && cd app && cargo run
+   ```
+
+2. Open an album, its artist, Songs and a playlist. Play a song and click its cover to see the lyrics. When the song shows ↓, pause about 25 seconds in. Quit with Command+Q and disconnect from the NAS.
+3. **While offline**, run the existing build from your local Mac drive.
+
+   ```sh
+   cd ~/Code/atlas_desktop_client/app && cargo run --offline
+   ```
+
+4. The saved sign-in checks the connection for up to two seconds. Look for **No connection**, the saved queue, and the current song paused on the bar. Press Play on the song from step 2. A song listed in the queue might only be partly downloaded, and only complete files can play offline.
+5. Check that playback resumes near the saved second. Revisit the pages from step 2 and check the covers and lyrics. Tracks marked ↓ have a complete local file. Playing an album or mix offline queues only its available tracks. Pages you never opened can be missing.
+6. Reconnect. The visible page should refresh and search and playlist editing should return without restarting playback. A rejected password should bring back the sign-in form.
+
+The Cargo flag only affects build downloads. The player still uses Navidrome whenever it can reach it. ATLAS saves the pages and lyrics you open (64 MiB) and cover images it loads (256 MiB). These caches are separate from the 4 GiB audio cache. The least recently used entries can be evicted. Each key includes the server and account.
+
 ## Phase 3, the queue kept between runs (Dec 19)
 
-**What is new:** the queue is still there when you open the app again. The songs, which one was current, repeat, and shuffle with the order to go back to. The current song is on the bar with its cover and waits: nothing plays until you press Play, and it starts from the song's beginning.
+The app restores the songs, current track, repeat, shuffle and original order on startup. Press Play to resume the current track from the saved position. Selecting a row starts a fresh play.
 
-**How:** the app writes the queue to a file in its settings folder, within a second of each change (`queue.json`, beside `sound-out.json`). It is brought back when you are signed in, and only for the same server and user. A file that can't be read is left alone and the queue starts empty.
+Each server and user has a separate file in the settings folder under `queues/`. On the first run after upgrading, the app can still read your original `queue.json`. It leaves that file untouched. Clearing the queue and waiting for the save keeps the old songs from coming back.
 
-**Not yet:** the place within the song. It starts the current song over.
+If the account's file is damaged, the queue starts empty. When you change the queue, the app keeps the damaged file beside its replacement with a numbered `.damaged-1` suffix. A failed save is retried on the next one-second check.
 
-**1. Line up an album, skip to its third song, and quit the app** (wait a second or two after the skip). **Run it again.** Is the queue there, with the third song on the bar and its cover?
+A normal quit saves the latest reported whole second and pending queue edits. During playback, position alone triggers a save every 30 seconds. A forced quit may lose recent progress. Tracks without a known duration or seek support can start at the beginning.
+
+**1. Line up an album, skip to its third song, and quit the app** as soon as it appears. **Run it again.** Is the queue there, with the third song on the bar and its cover?
 
 **2. Press Play.** Does that song start, and the next follow it?
 
 **3. Switch Shuffle and Repeat on, quit, run again.** Are both still on? Switch Shuffle off: are the songs back in album order?
 
-**4. Press `[ CLEAR ]`, quit, run again.** The queue should be empty.
+**4. Press `[ CLEAR ]`, quit immediately and run again.** The queue should be empty. If you upgraded with an existing queue, check that the old songs stay gone.
 
-**5. Tell Claude** if anything came back wrong, and whether you want it to go on from the same second of the song.
+**5. If you use a second account**, line up different albums on each account, waiting two seconds before quitting each time. Reopen each in turn and check that it has its own album.
+
+**6. Repeat with the same song twice.** The second copy should start at the beginning.

@@ -412,7 +412,7 @@ fn what_is_not_music_is_said_and_the_next_song_plays() {
     let mut device = Pretend::scarlett();
     let (played, finished, lines) = play_all(&mut device, vec![b"Not music at all. ".repeat(200), fixture_bytes("tone-16-44.flac")]);
     assert_eq!((played, finished), (vec![false, true], true), "{lines:?}");
-    assert_eq!(lines[0], "  Problem: can't decode this: it is not FLAC or WAV, the only kinds this build reads. Or the file is empty.");
+    assert_eq!(lines[0], "  Problem: can't decode this: the file is empty or its audio format is unsupported.");
     assert!(device.opened()[0].heard == expected(16, 2, 4_410));
 }
 

@@ -33,7 +33,9 @@
   const count = (list) => list.tracks.forEach((one, at) => (one.at = at + 1));
   const answers = {
     about: () => ({ name: "Atlas", version: "0.1.0", system: "macos" }),
-    session: () => (location.hash === "#signed-out" ? { signed_in: false, address: "https://music.example.ts.net", user: "someone", why: null, can_retry: false } : { signed_in: true, note: null }),
+    session: () => (location.hash === "#signed-out"
+      ? { signed_in: false, address: "https://music.example.ts.net", user: "someone", why: null, can_retry: false }
+      : { signed_in: true, offline: location.hash.startsWith("#offline"), note: null }),
     albums: ({ from }) => marked({ albums: many(60, (n) => album(n + from)), next: from + 60 }),
     albums_again: () => ({ same: true }),
     album: ({ id }) => marked({ ...album(Number(id.slice(3))), discs: 1, tracks: many(10, song) }),
@@ -41,6 +43,17 @@
     artist: () => marked({ id: "ar-1", name: "Tall Houses", albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),
     search: ({ words }) => marked({ words, artists: [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: many(4, album), songs: many(8, song), more: { artists: false, albums: false, songs: false } }),
     songs: ({ from }) => marked({ songs: many(100, (n) => song(n + from)), next: from < 200 ? from + 100 : null, total: 4287 }),
+    orbit_library: ({ have }) => {
+      if (location.hash === "#offline") throw "No saved copy";
+      if (have === "m") return { same: true };
+      if (location.hash === "#no-songs") return marked([]);
+      const size = location.hash === "#large-map" ? 12000 : 4348;
+      return marked(many(size, n => ({
+        song: { ...song(n), album_id: `al-${Math.floor(n / 12)}`, artist_id: `ar-${n % 310}` },
+        plays: (n * 7) % 59, family: n % 9, year: n % 100 ? 1960 + n % 67 : null,
+        g: n % 4 ? [Math.sin(n * 23) * .6, Math.sin(n) * .25, Math.cos(n * 9) * .6] : null,
+      })));
+    },
     song_keys: () => Object.fromEntries(many(400, (n) => [`s-${n}`, ["F#m 11A", "C 8B", "Am 8A"][n % 3]])),
     explore: ({ day, again, have }) => {
       mixes += again ? 1 : 0;
@@ -93,8 +106,12 @@
     },
     playlist_cover: () => ((turn += 1), null),
     song: ({ id }) => song(Number(id.slice(2))),
-    line: () => ({ up: true, why: null, seconds: 10 }),
-    queue: () => queue,
+    line: () => ({ up: !location.hash.startsWith("#offline"), why: null, seconds: 10 }),
+    available: ({ ids }) => ids.filter(id => id === "s-1" || id === "s-3" || id === "s-24"),
+    queue: () => location.hash === "#offline" ? { ...queue, serial: 1, position: 25 } : queue,
+    engine_play: () => location.hash === "#opening"
+      ? new Promise(resolve => { window.FAKE_READY = resolve; })
+      : { then: "engine", play: 1 },
     // Lyrics: timed for most songs, plain for the song numbered 3, none for the one numbered 4.
     lyrics: ({ id }) => {
       const n = Number(id.slice(2));

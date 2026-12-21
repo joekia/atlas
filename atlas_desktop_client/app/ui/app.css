@@ -35,13 +35,13 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
    under it, and the queue in a column at the right. The window is filled and does not scroll. The library
    scrolls in its own box, so the top line, the queue and the player bar stay where they are, also when the
    library is pulled past its end and springs back. */
-.hello.is-in { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top top" "library side"; column-gap: var(--space-6); row-gap: var(--space-4); align-items: start; height: 100vh; min-height: 0; overflow: hidden; padding: 0 var(--space-6); }
+.hello.is-in { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top top" "library side"; column-gap: var(--space-6); row-gap: var(--space-4); align-items: start; height: calc(100vh - var(--deck)); min-height: 0; overflow: hidden; padding: 0 var(--space-6); }
 /* The box around the library and the queue. In a wide window it is not there, as far as the layout goes. */
 .rest { display: contents; }
 .hello.is-in > .ma-label, .hello.is-in > .display-xl { display: none; }
 .top { grid-area: top; position: sticky; top: 0; z-index: 5; box-sizing: border-box; height: 64px; display: flex; align-items: center; gap: var(--space-4); background: var(--ground); border-bottom: 1px solid var(--line); }
 .top > .line { flex-wrap: nowrap; }
-.wordmark { font-family: var(--font-display); font-size: 32px; line-height: 1; font-weight: 700; text-transform: uppercase; margin: 0; }
+.wordmark { font-family: var(--font-display); font-size: 34px; letter-spacing: .045em; line-height: 1; font-weight: 700; text-transform: uppercase; margin: 0; }
 /* Shown while Navidrome can't be reached: the words, and under them for how long. */
 .no-line { flex: none; display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }
 .top .search { flex: 1; min-width: 0; }
@@ -57,10 +57,10 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .menu-row input { accent-color: var(--ink); margin: 0; }
 .menu-row input:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
 /* Room under the last thing, so that it can be scrolled clear of the player bar. */
-.library::after { content: ""; flex: none; height: 168px; }
+.library::after { content: ""; flex: none; height: 16px; }
 /* The column is never taller than the room between the top line and the player bar. What does not fit is
    scrolled to inside it. */
-.side { grid-area: side; box-sizing: border-box; max-height: calc(100vh - 240px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.side { grid-area: side; box-sizing: border-box; max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 /* These scroll, and do not spring back or pass the scrolling on. */
 .side, .queue, .log { overscroll-behavior: none; }
 .side > * { flex: none; }
@@ -72,7 +72,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
   .hello.is-in { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "library"; }
   .rest { grid-area: library; align-self: stretch; display: flex; flex-direction: column; gap: var(--space-4); overflow-y: auto; min-width: 0; min-height: 0; }
   .rest > * { flex: none; }
-  .rest::after { content: ""; flex: none; height: 168px; }
+  .rest::after { content: ""; flex: none; height: 16px; }
   .library { overflow-y: visible; }
   .library::after { content: none; }
   .side { max-height: none; overflow-y: visible; }
@@ -184,7 +184,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 
 /* The queue: what is lined up, in the column at the right. The current song is marked. It is as tall as the
    window leaves room for, above the player bar. */
-.queue { position: relative; display: flex; flex-direction: column; max-height: max(160px, calc(100vh - 480px)); overflow-y: auto; border-top: 1px solid var(--line); }
+.queue { position: relative; display: flex; flex-direction: column; max-height: max(160px, calc(100vh - var(--deck) - 320px)); overflow-y: auto; border-top: 1px solid var(--line); }
 .queue:empty { border-top: 0; }
 .queue-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--line); }
 .queue-row:hover { background: var(--surface-2); }
@@ -196,27 +196,33 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .queue-out:hover { color: var(--ink); }
 .frame > .line > .ma-label { flex: 1; }
 /* Now playing: the song large at the left, its lyrics at the right. The words scroll in a box of their own. */
-.cover-key { display: block; padding: 0; margin: 0; border: 0; background: none; cursor: pointer; border-radius: 10px; }
+.cover-key { display: block; padding: 0; margin: 0; border: 0; background: none; cursor: pointer; border-radius: 3px; }
 .cover-key:focus-visible, .cover-key.is-on { outline: 1px solid var(--ink); outline-offset: 2px; }
-.library.now { display: grid; grid-template-columns: minmax(200px, 2fr) minmax(0, 3fr); gap: var(--space-8); align-items: start; overflow-y: hidden; }
+/* The glow uses the same cached sleeve as the player. */
+.library.now { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: clamp(24px, 4vw, 72px); align-items: center; overflow: hidden; padding: 20px clamp(18px, 3vw, 48px); }
 .library.now::after { content: none; }
-.now-song { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; max-width: 420px; }
-.now-song .cover { margin-bottom: var(--space-2); }
-.now-words { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; min-height: 0; }
+#cover-light { position: absolute; left: -12%; top: -20%; height: 140%; width: 110%; object-fit: cover; z-index: -1; opacity: .29; filter: blur(78px); mask-image: linear-gradient(to right, black, transparent); pointer-events: none; }
+.now-song { min-width: 0; max-height: 100%; overflow: auto; }
+#now-album { width: min(100%, 53vh, calc(100vh - 350px)); margin-bottom: 18px; }
+#now-album:disabled { cursor: default; }
+#now-title { font: 700 clamp(36px, 3.9vw, 72px)/1 var(--font-display); text-transform: uppercase; letter-spacing: .012em; overflow-wrap: anywhere; margin: 0; }
+#now-by { color: #a5a9b1; margin-top: 8px; font-size: 16px; }
+.now-words { display: flex; flex-direction: column; gap: 12px; max-height: 100%; min-width: 0; min-height: 0; }
+.now-words > .line { min-height: 32px; }
 .now-words > .line > .ma-label { flex: 1; }
-.words { overflow-y: auto; overscroll-behavior: contain; max-height: calc(100vh - 330px); min-height: 120px; padding-right: var(--space-3); }
-.word-line { display: block; width: 100%; font: inherit; font-size: 22px; line-height: 30px; text-align: left; color: var(--ink-faint); background: none; border: 0; border-radius: var(--radius-0); padding: 6px 0; margin: 0; }
+.words { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding-right: 12px; }
+.word-line { display: block; width: 100%; font: 500 clamp(20px, 2vw, 35px)/1.28 var(--font-sans); text-align: left; color: #9297a1; background: none; border: 0; padding: 9px 0; margin: 0; overflow-wrap: anywhere; }
 button.word-line { cursor: pointer; }
-button.word-line:hover { color: var(--ink-muted); }
-button.word-line:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
-p.word-line { color: var(--ink-muted); font-size: 18px; line-height: 26px; padding: 3px 0; }
-.word-line.is-sung { color: var(--ink-muted); }
-.word-line.is-now, button.word-line.is-now:hover { color: var(--ink); font-weight: 500; }
+button.word-line:hover { color: #c9cdd2; }
+button.word-line:focus-visible { outline: 1px solid var(--ink); outline-offset: -1px; }
+p.word-line { color: #c9cdd2; font-size: 20px; padding: 5px 0; }
+.word-line.is-sung { color: #878b92; }
+.word-line.is-now, button.word-line.is-now:hover { color: #f0f1f3; font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  .word-line { transition: color 120ms ease-out; }
+}
 @media (max-width: 900px) {
-  .library.now { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
-  .now-song { flex-direction: row; align-items: center; max-width: none; }
-  .now-song .cover { width: 96px; margin: 0 var(--space-2) 0 0; }
-  .words { max-height: none; overflow-y: visible; }
+  .library.now { height: calc(100vh - var(--deck) - 100px); box-sizing: border-box; }
 }
 /* Autoplay, under the queue: the switch, then how closely its songs fit. */
 .frame > .autoplay { flex-wrap: nowrap; margin-top: var(--space-2); }
@@ -227,39 +233,7 @@ p.word-line { color: var(--ink-muted); font-size: 18px; line-height: 26px; paddi
 /* The output devices, one line each. */
 .sound-devices { display: flex; flex-direction: column; gap: var(--space-2); }
 
-/* The player bar floats over the bottom of the window. It is the one rounded, shadowed thing in the app.
-   Three parts: the song at the left, the keys and the slider in the middle, repeat and volume at the right.
-   The two outer parts are always as wide as each other, so the middle one sits in the middle of the window
-   whatever is in them. The middle part is twice as wide as an outer one, so the slider grows and shrinks with
-   the window. */
-.bar { position: fixed; left: var(--space-4); right: var(--space-4); bottom: var(--space-4); z-index: 10; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 2fr) minmax(0, 1fr); column-gap: var(--space-6); align-items: center; padding: var(--space-3) var(--space-4); color: var(--ink); background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-player); box-shadow: var(--shadow-float); }
-.bar-song { display: grid; grid-template-columns: 72px minmax(0, 1fr); column-gap: var(--space-3); align-items: center; min-width: 0; }
-.bar .cover { border-radius: 10px; }
-.bar .about { gap: 2px; }
-.bar .about > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bar .about > :empty { display: none; }
-/* A message about the song is read whole, on as many lines as it takes. */
-.bar .about > .bar-said { white-space: normal; overflow: visible; }
-/* The song's title, artist and album in the bar are pressed to go to them. They look like the text they are. */
-.bar-link { font: inherit; color: inherit; background: none; border: 0; border-radius: var(--radius-0); padding: 0; margin: 0; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bar-link:enabled { cursor: pointer; }
-.bar-link:enabled:hover { text-decoration: underline; }
-.bar-link:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
-.bar-link.title { font-size: 18px; line-height: 24px; font-weight: 500; }
-.bar-by { display: flex; gap: var(--space-1); min-width: 0; }
-.bar-by .bar-link { color: var(--ink-muted); }
-.bar-middle { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.bar-middle > .line { justify-content: center; flex-wrap: nowrap; }
-.bar-time .slide { flex: 1; min-width: 0; }
-.bar-time .ma-data { min-width: 40px; color: var(--ink-muted); }
-.bar-time .ma-data:last-child { text-align: right; }
-/* What the engine is doing with the song: the design system's format readout. Its line is in capitals. */
-.bar .about > .ma-readout { display: inline-flex; align-self: flex-start; overflow: hidden; }
-.bar .about > .ma-readout[hidden] { display: none; }
-.bar .ma-readout .what { text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.bar .about > #engine-not-exact { white-space: normal; overflow: visible; color: var(--signal); }
 .sound-devices .device { display: flex; flex-direction: column; gap: var(--space-1); align-items: flex-start; }
-.bar-side { justify-content: flex-end; flex-wrap: nowrap; min-width: 0; }
 /* Keys that are signs, not words. In the bar because six worded keys do not fit beside the song at the window's first
    size. Each says what it is to a screen reader and when the pointer rests on it. A key that is on has a
    line round it. A key that can't be pressed is faint. */
@@ -270,18 +244,50 @@ p.word-line { color: var(--ink-muted); font-size: 18px; line-height: 26px; paddi
 .ma-icon:disabled:hover { border-color: transparent; }
 .ma-icon.is-main:disabled { background: var(--ink-faint); color: var(--ink-inverse); }
 .ma-icon:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
-.bar-side .slide { width: 96px; min-width: 48px; flex-shrink: 1; }
-/* Where the right part is too narrow for all three, the word goes and the key and the slider stay. */
-@media (max-width: 1100px) {
-  .bar-side .ma-label { display: none; }
-}
-/* A narrow window: the song and the middle part only. Repeat and volume have their keys. */
-@media (max-width: 900px) {
-  .bar { grid-template-columns: minmax(0, 1fr) minmax(260px, 1.4fr); }
-  .bar-side { display: none; }
-}
 .slide { margin: 0; height: 16px; accent-color: var(--ink); cursor: pointer; }
 .slide:disabled { cursor: default; }
 
 /* A record of what happened, to copy out. */
 .log { min-height: 64px; max-height: 220px; overflow: auto; white-space: pre-wrap; color: var(--ink-muted); background: var(--surface-1); border: 1px solid var(--line); padding: var(--space-2) var(--space-3); user-select: text; -webkit-user-select: text; cursor: text; }
+
+/* A complete file in the local audio cache. */
+.on-disk .track-title::after, .on-disk .queue-title::after {
+  content: " ↓";
+  font-family: var(--font-mono);
+  color: var(--ink-muted);
+}
+.offline .needs-download .track-title, .offline .needs-download .queue-song {
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}
+.offline .online-only { display: none !important; }
+.offline .grip { cursor: default; }
+
+/* Album detail. Keep a sharp sleeve over light from that release alone. */
+.release { position: relative; isolation: isolate; overflow: hidden; grid-template-columns: clamp(172px, 19vw, 306px) minmax(0, 1fr); gap: clamp(18px, 2.6vw, 44px); padding: 18px; margin-bottom: 8px; }
+.release-light { position: absolute; z-index: -1; width: 105%; height: 160%; top: -30%; left: -5%; object-fit: cover; opacity: .17; filter: blur(clamp(46px,7.4vw,142px)); mask-image: linear-gradient(to right, black 32%, transparent); pointer-events: none; }
+.release .display-m { font-size: clamp(48px, 5.3vw, 88px); line-height: .98; letter-spacing: .012em; }
+.release .link { font-size: 17px; line-height: 1.3; color: #c1c4ca; }
+.release .ma-data { color: #a5a9b1; }
+.release-actions { margin-top: 8px; }
+.release-actions .ma-icon { width: 39px; height: 39px; border-color: #ffffff36; }
+.release-actions .ma-icon:hover { border-color: var(--ink); }
+.release-actions .online-only { margin-left: 8px; }
+.album-songs { container-type: inline-size; }
+.album-songs .track { grid-template-columns: 28px minmax(0, 1fr) minmax(0, auto) auto auto auto auto 48px; gap: 4px; min-height: 46px; padding: 4px 8px; box-sizing: border-box; }
+.album-songs .track-name { padding-left: 10px; }
+.album-songs .track-artist { max-width: 16cqw; }
+.album-songs .track-rate { margin-left: 10px; }
+.album-songs .track-time { grid-column: 8; grid-row: 1; }
+.album-songs .mini { display: grid; place-items: center; height: 28px; min-width: 32px; padding: 0 8px; text-transform: none; font: 500 12px var(--font-sans); letter-spacing: 0; color: #f0f1f3; border: 1px solid #ffffff40; border-radius: 3px; }
+.album-songs .mini:hover { border-color: var(--ink); }
+.album-songs .mini:not(.online-only) svg { display: none; }
+@container (max-width: 640px) {
+  .album-songs .mini:not(.online-only) svg { display: block; }
+  .album-songs .mini span { display: none; }
+  .album-songs .track-artist { display: none; }
+  .album-songs .track-rate { grid-column: 4; }
+}
+@media (hover: none) {
+  .album-songs .mini { opacity: 1; }
+}

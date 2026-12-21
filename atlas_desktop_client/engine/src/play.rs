@@ -151,6 +151,9 @@ pub fn verdict(format: &Format, plan: &Plan, device_rate: Option<u32>, never: Op
     if device_rate != format.sample_rate {
         return Verdict::Not(format!("the device is running at {device_rate} Hz, not the file's {} Hz", format.sample_rate));
     }
+    if format.lossy() {
+        return Verdict::Not(format!("{} is a lossy codec", format.kind));
+    }
     let Some(bits) = format.bits else {
         return Verdict::Not("the file doesn't say how many bits its samples have".to_string());
     };

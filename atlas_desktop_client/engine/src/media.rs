@@ -235,6 +235,7 @@ pub struct Desk {
     gate: Gate,
     room: usize,
     kept: Mutex<Kept>,
+    covers: crate::offline::Snapshots,
     /// When the desk was set up: the record counts its seconds from here.
     since: Instant,
     /// Where a line goes for each thing asked of Navidrome, when someone wants to read them.
@@ -345,6 +346,7 @@ impl Desk {
             gate: Gate::new(covers_at_once),
             room,
             kept: Mutex::default(),
+            covers: Default::default(),
             since: Instant::now(),
             record: None,
             shelf: Mutex::default(),
@@ -390,6 +392,22 @@ impl Desk {
         self
     }
 
+    /// Cache rendered stills by server, user, cover id, revision and size.
+    pub fn keep_covers(&self, dir: &Path) {
+        self.covers.open(dir, 256);
+    }
+
+    fn offline_cover(&self, name: &str) -> Answer {
+        let Some((kind, body)) = self.covers.get(name) else {
+            return refuse(404, "This cover has not been saved on this computer.");
+        };
+        Answer {
+            status: 200,
+            headers: vec![("Content-Type", kind), ("Content-Length", body.len().to_string()), ("Cache-Control", "no-store".into())],
+            body,
+        }
+    }
+
     /// The gate its covers go through.
     pub fn gate(&self) -> &Gate {
         &self.gate
@@ -415,11 +433,17 @@ impl Desk {
         if let Some(kept) = self.kept(&name) {
             return kept;
         }
+        if !server.line().up && self.covers.enabled() {
+            return self.offline_cover(&name);
+        }
         let (waited, others) = (asked.elapsed(), self.gate.busy());
         let fetched = answer(server, path, None);
         self.note(asked, path, None, waited, &fetched, (others.0, others.1 - 1, others.2));
         if fetched.status == 200 && fetched.body.len() <= TOO_BIG_TO_KEEP.min(self.room) {
+            self.covers.put(&name, fetched.header("Content-Type").unwrap_or("application/octet-stream"), &fetched.body);
             self.keep(name, &fetched);
+        } else if fetched.status != 200 && !server.line().up && self.covers.enabled() {
+            return self.offline_cover(&name);
         }
         fetched
     }

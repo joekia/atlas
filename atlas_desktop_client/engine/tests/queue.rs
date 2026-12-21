@@ -791,6 +791,7 @@ fn what_was_written_for_someone_else_or_does_not_hold_together_is_not_read() {
     assert!(broken(&|held| held["repeat"] = json!("twice")).is_none());
     assert!(broken(&|held| held["serials"] = json!([0, 1])).is_none(), "a number short");
     assert!(broken(&|held| held["serials"] = json!([0, 1, 1])).is_none(), "a number twice");
+    assert!(broken(&|held| held["serials"] = json!([0, 1, u64::MAX])).is_none(), "no room for the next song");
     assert!(broken(&|held| held["songs"][1] = json!({"title": "no id"})).is_none());
     assert!(broken(&|held| held["songs"] = json!("abc")).is_none());
     // Nothing current is fine: the queue ended and its current song was taken out.
@@ -831,4 +832,140 @@ fn the_standing_moves_with_every_change_that_is_worth_writing_down() {
     queue.told(Then::Stay);
     queue.follows();
     assert_eq!(queue.standing(), before);
+}
+
+mod on_disk {
+    use super::*;
+    use audio_probe::queue::SavedQueue;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new() -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let path = std::env::temp_dir().join(format!("atlas-queue-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            fs::create_dir(&path).unwrap();
+            Folder(path)
+        }
+
+        fn open(&self, who: &str) -> (SavedQueue, Mutex<Queue>) {
+            let saved = SavedQueue::default();
+            let queue = Mutex::new(Queue::new());
+            saved.sign_in(&self.0, who.to_owned(), &queue);
+            (saved, queue)
+        }
+
+        fn read(&self, who: &str) -> String {
+            line(&self.open(who).1.into_inner().unwrap())
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn quit_saves_progress_between_ticks_and_another_occurrence_starts_fresh() {
+        let folder = Folder::new();
+        let (saved, queue) = folder.open("me");
+        queue.lock().unwrap().play(&json!([{"id":"a","seconds":120},{"id":"a","seconds":120}]), 0).unwrap();
+        saved.tick(&queue).unwrap();
+        let serial = queue.lock().unwrap().told(Then::Stay)["serial"].as_u64().unwrap();
+        queue.lock().unwrap().progress("a", serial, 8);
+        saved.save(&queue).unwrap();
+        let (saved, queue) = folder.open("me");
+        let mut q = queue.lock().unwrap();
+        assert_eq!(q.told(Then::Stay)["position"], 8);
+        q.shuffle(true, 33);
+        assert_eq!(q.told(Then::Stay)["position"], 8);
+        q.next();
+        q.progress("a", serial, 30);
+        assert_eq!(q.told(Then::Stay)["position"], 0);
+        q.clear();
+        drop(q);
+        saved.save(&queue).unwrap();
+        assert!(folder.open("me").1.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn each_server_and_user_keeps_its_own_queue_even_when_their_standings_match() {
+        let folder = Folder::new();
+        let legacy = folder.0.join("queue.json");
+        let original = playing("ab", 1).keep("server one");
+        fs::write(&legacy, &original).unwrap();
+        let (saved, queue) = folder.open("server two");
+        assert!(queue.lock().unwrap().is_empty());
+        saved.save(&queue).unwrap();
+        assert!(!folder.0.join("queues").exists());
+        queue.lock().unwrap().play(&songs("cd"), 1).unwrap();
+        saved.save(&queue).unwrap();
+        saved.sign_in(&folder.0, "other two".into(), &queue);
+        assert!(queue.lock().unwrap().is_empty());
+        queue.lock().unwrap().play(&songs("ef"), 1).unwrap();
+        saved.save(&queue).unwrap();
+        saved.sign_in(&folder.0, "server one".into(), &queue);
+        assert_eq!(line(&queue.lock().unwrap()), "a[b]");
+        queue.lock().unwrap().clear();
+        saved.save(&queue).unwrap();
+        assert_eq!(folder.read("server one"), "", "clear must override the old file");
+        assert_eq!(folder.read("server two"), "c[d]");
+        assert_eq!(folder.read("other two"), "e[f]");
+        assert_eq!(fs::read_to_string(legacy).unwrap(), original);
+    }
+
+    #[test]
+    fn damaged_original_is_untouched_on_sign_in_and_after_a_real_change() {
+        let folder = Folder::new();
+        let legacy = folder.0.join("queue.json");
+        fs::write(&legacy, "{broken").unwrap();
+        let (saved, queue) = folder.open("me");
+        assert!(queue.lock().unwrap().is_empty());
+        saved.save(&queue).unwrap();
+        assert!(!folder.0.join("queues").exists());
+        queue.lock().unwrap().play(&songs("a"), 0).unwrap();
+        saved.save(&queue).unwrap();
+        assert_eq!(folder.read("me"), "[a]");
+        assert_eq!(fs::read_to_string(legacy).unwrap(), "{broken");
+    }
+
+    #[test]
+    fn a_damaged_personal_file_is_preserved_and_never_revives_an_older_queue() {
+        let folder = Folder::new();
+        fs::write(folder.0.join("queue.json"), playing("ab", 0).keep("me")).unwrap();
+        let dir = folder.0.join("queues");
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join(format!("{}.json", audio_probe::kept::key("me")));
+        fs::write(&file, [0xff, 0]).unwrap();
+        fs::write(file.with_extension("json.damaged-1"), "earlier").unwrap();
+        let (saved, queue) = folder.open("me");
+        assert!(queue.lock().unwrap().is_empty());
+        saved.save(&queue).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), [0xff, 0]);
+        queue.lock().unwrap().play(&songs("c"), 0).unwrap();
+        saved.save(&queue).unwrap();
+        assert_eq!(folder.read("me"), "[c]");
+        assert_eq!(fs::read_to_string(file.with_extension("json.damaged-1")).unwrap(), "earlier");
+        assert_eq!(fs::read(file.with_extension("json.damaged-2")).unwrap(), [0xff, 0]);
+    }
+
+    #[test]
+    fn a_reload_keeps_unsaved_changes_and_a_failed_write_is_retried() {
+        let folder = Folder::new();
+        let (saved, queue) = folder.open("me");
+        queue.lock().unwrap().play(&songs("abc"), 1).unwrap();
+        saved.sign_in(&folder.0, "me".into(), &queue);
+        assert_eq!(line(&queue.lock().unwrap()), "a[b]c");
+        let blocked = folder.0.join("queues");
+        fs::write(&blocked, "in the way").unwrap();
+        assert!(saved.save(&queue).is_err());
+        fs::remove_file(blocked).unwrap();
+        saved.save(&queue).unwrap();
+        assert_eq!(folder.read("me"), "a[b]c");
+    }
 }

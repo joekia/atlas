@@ -2,9 +2,18 @@
 
 Dec 18, 2026 · written for Joey, who asked for it: "How can I get a comprehensive plan to integrate this UI into the current planning?"
 
-**Status, Dec 19: on hold as a programme. Features come first.** Joey, after the playground came in: "Technical and essential features first. So the UI is nice and all, but retool to go back how we were prior to the redesign. The barebones need to be fleshed out, with implementation into the UI."
+## Dec 21 · Current desktop implementation
 
-So the work goes on as it did before Dec 18 (`TODO.md`, Phase 3): one feature at a time, rules in Rust, tested on the NAS, each with its controls in the app's pages. The screen-by-screen steps below wait. My reading, not his words: when a feature needs a new control, and the handoff has drawn that control, it is built the handoff's way, so it is not built twice.
+The player, Now playing and album controls passed Mac review. The navigation and Orbits changes are ready for the next Mac run. The earlier rollout below records proposals. Use [the Mac checklist](MAC-CHECKLIST.md) for open checks. Keep web and NAS services separate from this client work.
+
+- **Player.** Reserve 10.6% of window height, clamped to 80–116 px. Use a 39 px play disc, 32 px time scale, 2 px amber playhead and real 15-second and minute marks for normal songs. The output summary opens the full engine explanation. Toggle the existing queue without rebuilding its rows.
+- **Volume.** A fixed 52 px socket with a rotating needle. Horizontal travel is 240 px, or 1,200 px with Shift. Double-click restores full level. The native range preserves arrow keys. Display gain in dB using the engine’s cubic taper or the fallback player’s linear scale.
+- **Now playing.** The small sleeve toggles lyrics and the large one opens the album. The backdrop reuses the cached cover. Agency FB sets the title, Plex Sans sets lyrics and Plex Mono sets the readouts.
+- **Albums.** Use the release’s own art for background light. Keep Play, Play Next and Play Last in sequence, followed by the existing playlist action. Single-track actions appear on hover and keyboard focus. Narrow lists use icons.
+- **Navigation.** One header holds Back, the ATLAS wordmark, six labelled tabs, search and Settings. Orbits opens first. Explore keeps its own tab while History is still in the study. Both Command-K and Control-K focus the existing search.
+- **Orbits.** The desktop port in `app/ui/orbit-map.js` uses the playground camera, sound projection, perspective, play-count scaling and annual bands. The drawing rests between interactions. Only the recording buffers participate in picking. The filter changes the visible counts. A pick selects the recording and its title plays it. Next and Add to queue keep the playing song intact.
+- **Data.** `engine/src/orbits.rs` reads Navidrome in batches of 500, matching ATLAS coordinates by recording ID. It uses the higher play count from the two sources. Missing coordinates use the album or genre region. Without ATLAS metadata the recordings remain available under Other. The daily mix remains separate in Explore. Refresh with Command-R or Control-R.
+- **Next visual work.** History and artist artwork remain in the study. Use verified artist assets only.
 
 ## What this is
 

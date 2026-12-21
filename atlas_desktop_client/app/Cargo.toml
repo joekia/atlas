@@ -60,3 +60,25 @@ debug-assertions = false
 [profile.dev.package.symphonia-metadata]
 overflow-checks = false
 debug-assertions = false
+
+[profile.dev.package.symphonia-bundle-mp3]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-codec-aac]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-format-isomp4]
+overflow-checks = false
+debug-assertions = false
+
+[profile.dev.package.symphonia-format-ogg]
+overflow-checks = false
+debug-assertions = false
+
+# The CELT bit masks in opus-decoder 0.1.1 rely on wrapping shifts.
+# Keep the decoder fast enough for live audio in cargo run, too.
+[profile.dev.package.opus-decoder]
+overflow-checks = false
+opt-level = 3

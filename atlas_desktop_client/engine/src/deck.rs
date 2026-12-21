@@ -27,7 +27,8 @@
 //! - **The place in the song** is counted from the samples the device has taken, so it stands still in a
 //!   pause and is never ahead of the sound by more than the device's own buffer.
 //!
-//! - **A jump** (`Deck::jump`): the queue to the device is emptied at once (`Feed::flush`), so nothing
+//! - **A jump** (`Deck::jump`): while opening, the latest target replaces any saved position before
+//!   the first sample is queued. Once playing, the queue to the device is emptied at once (`Feed::flush`), so nothing
 //!   from the old place goes out, and the playing thread has the decoder go to the new place and fills
 //!   the queue from there. The song is read through `source::jumpable`. A song whose length Navidrome
 //!   does not say is read front to back as before, and can't be jumped in.
@@ -62,6 +63,7 @@ use crate::source::{self, Song};
 
 /// What each line for the page's record starts with.
 const MARK: &str = "engine";
+const NO_JUMP: &str = "no jump: this song is read front to back, because Navidrome does not say how long its file is.";
 /// How many lines are kept for a page that has not asked yet.
 const LINES_KEPT: usize = 200;
 /// How often the playing thread looks at the queue while the device plays out a song's end.
@@ -154,7 +156,10 @@ struct Told {
     /// had been handed when the song was there. The song's start, until a jump.
     base: f64,
     base_handed: u64,
-    /// A jump that was asked for and is not made yet: the place, in seconds.
+    /// Latest explicit jump for the newest request, before it has a device queue.
+    /// Separate from `jump` so a previous play still winding down cannot consume it.
+    opening_jump: Option<f64>,
+    /// A jump to make on the current device queue, in seconds.
     jump: Option<f64>,
     /// True when the song that plays can be jumped in.
     jumpable: bool,
@@ -200,6 +205,7 @@ impl State {
 
 /// One song to play.
 struct Asked {
+    from: f64,
     number: u64,
     name: String,
     reader: Box<dyn Song>,
@@ -288,6 +294,7 @@ impl Deck {
                 at_end: None,
                 base: 0.0,
                 base_handed: 0,
+                opening_jump: None,
                 jump: None,
                 jumpable: false,
             }),
@@ -333,6 +340,18 @@ impl Deck {
     /// and `said` a sentence. With "engine" comes `paused`: true when the song was paused while it was
     /// being opened, and so starts paused.
     pub fn play(&self, name: &str, reader: Box<dyn Song>, stop: Arc<AtomicBool>) -> Json {
+        self.play_from(name, reader, stop, 0.0)
+    }
+
+    /// Start at a saved position before any samples reach the output.
+    pub fn play_from(&self, name: &str, reader: Box<dyn Song>, stop: Arc<AtomicBool>, from: f64) -> Json {
+        self.request_play_from(name, reader, stop, from)()
+    }
+
+    /// Register the request immediately. Only waiting for the answer needs a blocking worker.
+    pub fn request_play_from(&self, name: &str, reader: Box<dyn Song>, stop: Arc<AtomicBool>, from: f64)
+        -> impl FnOnce() -> Json + Send + 'static + use<>
+    {
         let (reply, answer) = mpsc::channel();
         let number = {
             let mut told = self.shared.told();
@@ -346,13 +365,14 @@ impl Deck {
             }
             // The new song starts unpaused, at its start, and its length is not known yet.
             (told.held, told.length, told.at_end) = (false, None, None);
+            told.opening_jump = None;
             // Sent before the lock is let go, so that songs reach the playing thread in the order of their
             // numbers.
-            let sent = self.songs.send(Asked { number: told.asked, name: name.to_string(), reader, stop, reply: Some(reply), follows: None });
+            let sent = self.songs.send(Asked { from, number: told.asked, name: name.to_string(), reader, stop, reply: Some(reply), follows: None });
             (told.asked, sent)
         };
         let (number, sent) = number;
-        match sent.ok().and_then(|()| answer.recv().ok()) {
+        move || match sent.ok().and_then(|()| answer.recv().ok()) {
             Some(answer) => answer,
             None => json!({"then": "web", "play": number, "said": "The engine has stopped working. The web player plays the song."}),
         }
@@ -361,6 +381,7 @@ impl Deck {
     /// Stops what plays. The sound stops at once.
     pub fn stop(&self) {
         let mut told = self.shared.told();
+        told.opening_jump = None;
         if let Some(stop) = told.stop.take() {
             stop.store(true, Ordering::SeqCst);
         }
@@ -396,14 +417,19 @@ impl Deck {
     /// record says so.
     pub fn jump(&self, seconds: f64) {
         let mut told = self.shared.told();
-        let Some(feed) = told.feed.clone() else { return };
+        let place = seconds.max(0.0);
+        let Some(feed) = told.feed.clone() else {
+            // The playing thread may still be finishing the previous request.
+            if told.stop.is_some() && (told.asked != told.play || told.state == State::Opening) {
+                told.opening_jump = Some(place);
+            }
+            return;
+        };
         if !told.jumpable {
             drop(told);
-            self.shared.say("no jump: this song is read front to back, because Navidrome does not say how long its file is.");
+            self.shared.say(NO_JUMP);
             return;
         }
-        // A place before the start is the start, and so is one that is no number at all.
-        let place = seconds.max(0.0);
         feed.flush();
         (told.jump, told.base, told.base_handed) = (Some(place), place, feed.handed_over());
     }
@@ -439,6 +465,7 @@ impl Deck {
         let state = if told.state == State::Playing && told.held { "paused" } else { told.state.word() };
         let at = match &told.feed {
             Some(feed) => Some(told.place(feed)),
+            None if told.state == State::Opening && told.asked == told.play => told.opening_jump,
             None => told.at_end,
         };
         let percent = self.shared.percent.load(Ordering::SeqCst);
@@ -631,7 +658,7 @@ fn counts(feed: &Feed) -> (u64, u64, u64) {
 /// Plays one song: to its end, or until it is stopped. Gives back the song that follows it, when that one
 /// has to start on a device opened anew.
 fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
-    let Asked { number, name, reader, stop, reply, follows } = asked;
+    let Asked { from, number, name, reader, stop, reply, follows } = asked;
     let answer = |answer: Json| {
         if let Some(reply) = &reply {
             let _ = reply.send(answer);
@@ -691,10 +718,11 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
     // From here on a stop, or a newer song, cuts the queue to the device, and a pause holds it. A song
     // that was paused while it was being opened starts held.
     let per_second = u64::from(plan.rate) * u64::from(plan.device_channels);
-    let (superseded, paused) = {
+    let (superseded, paused, refused_jump) = {
         let mut told = shared.told();
         // A song that follows another by itself is the newest only until another is asked for.
         let superseded = told.asked != number || stop.load(Ordering::SeqCst);
+        let mut refused_jump = false;
         if !superseded {
             if told.held {
                 feed.hold();
@@ -703,9 +731,23 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             (told.base, told.base_handed, told.jump, told.jumpable) = (0.0, 0, None, song.jumpable);
             told.per_second = per_second;
             told.length = format.frames.map(|frames| frames as f64 / f64::from(format.sample_rate));
+            // A stale saved position past the end starts over. An explicit jump
+            // to the end must instead finish the track, just as during playback.
+            let target = told.opening_jump.take();
+            let start = target.unwrap_or(from);
+            let valid = target.is_some() || told.length.is_some_and(|length| start < length);
+            if song.jumpable && start > 0.0 && valid {
+                feed.flush();
+                told.base = start;
+                told.jump = Some(start);
+            }
+            refused_jump = !song.jumpable && target.is_some() && start > 0.0;
         }
-        (superseded, told.held)
+        (superseded, told.held, refused_jump)
     };
+    if refused_jump {
+        shared.say(NO_JUMP);
+    }
     if superseded {
         feed.cut();
         output.stop();
@@ -936,8 +978,8 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
                 told.asked += 1;
                 told.stop = Some(next.stop.clone());
                 // A pause that came in this moment holds: the next song starts paused.
-                (told.length, told.at_end) = (None, None);
-                Some(Asked { number: told.asked, name: next.name, reader: next.reader, stop: next.stop, reply: None, follows: Some(number) })
+                (told.length, told.at_end, told.opening_jump) = (None, None, None);
+                Some(Asked { from: 0.0, number: told.asked, name: next.name, reader: next.reader, stop: next.stop, reply: None, follows: Some(number) })
             });
             if next.is_none() {
                 shared.stands(number, State::Ended);

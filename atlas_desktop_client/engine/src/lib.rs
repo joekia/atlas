@@ -27,6 +27,8 @@ pub mod loved;
 /// Covers and sound requested by the app through media URLs. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod media;
+#[cfg(feature = "navidrome")]
+pub mod offline;
 /// A song's lyrics, as a page shows them. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod lyrics;
@@ -40,6 +42,9 @@ pub mod autoplay;
 /// What the app asks of Atlas. Needs the Navidrome client's way of making calls.
 #[cfg(feature = "navidrome")]
 pub mod atlas;
+/// Library-wide desktop Orbits.
+#[cfg(feature = "navidrome")]
+pub mod orbits;
 /// The Explore page: the daily mix and albums to pick from.
 #[cfg(feature = "navidrome")]
 pub mod daily;

@@ -772,7 +772,7 @@ fn a_wav_that_gives_no_sample_rate_is_refused() {
 #[test]
 fn what_cannot_be_decoded_is_said_in_plain_words() {
     // Nothing in it reads like the start of a kind of file this build knows.
-    let not_a_kind = "can't decode this: it is not FLAC or WAV, the only kinds this build reads. Or the file is empty";
+    let not_a_kind = "can't decode this: the file is empty or its audio format is unsupported";
     for (what, file) in [("text", b"Not music at all. ".repeat(2_000)), ("nothing", Vec::new()), ("a tag and no more", id3v2_tag(2_048))] {
         assert_eq!(decode_all(file, "flac").err().unwrap().to_string(), not_a_kind, "{what}");
     }

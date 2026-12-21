@@ -659,7 +659,7 @@ fn what_is_not_audio_is_refused_in_plain_words() {
     let path = scratch("empty.flac", b"");
     let (text, code) = run(probe().arg("verify").arg(path));
     assert_eq!(code, 1, "{text}");
-    assert!(text.contains("Problem: can't decode this: it is not FLAC or WAV, the only kinds this build reads. Or the file is empty."), "{text}");
+    assert!(text.contains("Problem: can't decode this: the file is empty or its audio format is unsupported."), "{text}");
 }
 
 /// The NAS has no sound device, and its build has no code for one. The two commands that need one say so in
