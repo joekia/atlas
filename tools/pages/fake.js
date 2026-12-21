@@ -98,7 +98,9 @@
     line: () => ({ up: location.hash !== "#offline", why: null, seconds: 10 }),
     available: ({ ids }) => ids.filter(id => id === "s-1" || id === "s-3" || id === "s-24"),
     queue: () => location.hash === "#offline" ? { ...queue, serial: 1, position: 25 } : queue,
-    engine_play: () => ({ then: "engine", play: 1 }),
+    engine_play: () => location.hash === "#opening"
+      ? new Promise(resolve => { window.FAKE_READY = resolve; })
+      : { then: "engine", play: 1 },
     // Lyrics: timed for most songs, plain for the song numbered 3, none for the one numbered 4.
     lyrics: ({ id }) => {
       const n = Number(id.slice(2));

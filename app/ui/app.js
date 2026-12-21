@@ -207,6 +207,7 @@ const seek = byId("seek");
 // The queue as the Rust side last told it: { songs, at, repeat }. `at` is where the current song is in
 // `songs`, or null.
 let queue = { songs: [], at: null, repeat: "off" };
+// The saved place, or the latest jump while a rapid song change is settling.
 let resumeAt = 0;
 
 // Ask once per group of rows, and again as downloads finish or make room on disk.
@@ -276,6 +277,8 @@ function saveProgress() {
 setInterval(saveProgress, 1000);
 // The id of the song the player holds, or "" when it holds none.
 let loaded = "";
+// A seek before the fallback player knows its media. Replaced on every load.
+let webStart = 0;
 // True while the slider for the place in the song is held, so the song's own progress does not move it.
 let held = false;
 let started = performance.now();
@@ -692,8 +695,8 @@ function systemPress(pressed) {
     if (wanted) {
       pressPlay();
     }
-  } else if (pressed.press === "jump" && loaded && Number.isFinite(pressed.seconds)) {
-    player.currentTime = pressed.seconds;
+  } else if (pressed.press === "jump" && (pending || loaded)) {
+    jumpTo(pressed.seconds);
   }
 }
 
@@ -708,6 +711,8 @@ if (tauri.event) {
 
 // How long the song is: what the player says once it knows, and until then what Navidrome said.
 function songLength() {
+  // During rapid skips the previous player still knows the old song's length.
+  if (pending) return current()?.seconds || 0;
   if (engineSong && engineLength > 0) {
     return engineLength;
   }
@@ -724,7 +729,7 @@ function drawTime() {
   // The engine says where its song is. The web view's player says where its own is.
   const at = held ? Number(seek.value) : playingAt();
   seek.max = String(Math.floor(length));
-  seek.disabled = !(loaded || engineLive()) || length === 0;
+  seek.disabled = !(pending || loaded || engineLive()) || length === 0;
   if (seek.disabled) {
     // A slider that can't be moved is not being held.
     held = false;
@@ -741,17 +746,30 @@ function drawTime() {
 
 // How far into the song the sound is, in seconds.
 function playingAt() {
-  return resumeAt || (engineSong ? engineAt : player.currentTime || 0);
+  if (pending || resumeAt) return resumeAt;
+  if (engineSong) return engineAt;
+  return loaded ? webStart || player.currentTime || 0 : 0;
 }
 
 // Jumps to a place in the song, in seconds from its start. Nothing happens while no song is in a player.
 function jumpTo(seconds) {
   const length = songLength();
-  if (engineLive() && length > 0) {
-    jumpEngine(seconds);
-  } else if (loaded && length > 0) {
-    player.currentTime = Math.min(Math.max(0, seconds), length);
+  if (!Number.isFinite(seconds)) return;
+  const to = Math.max(0, length > 0 ? Math.min(seconds, length) : seconds);
+  if (pending) {
+    // The next play hasn't reached Rust yet. Send the target with that play.
+    resumeAt = to;
+  } else if (engineLive()) {
+    jumpEngine(to);
+  } else if (loaded) {
+    if (player.readyState === 0) {
+      webStart = to;
+    } else {
+      webStart = 0;
+      player.currentTime = to;
+    }
   }
+  drawTime();
 }
 
 // Takes the song out of the player and its cover off the bar.
@@ -787,6 +805,7 @@ let lastAsked = -Infinity;
 // passed over would otherwise fill the line and hold up the one that is wanted.
 function playSong(song) {
   clearTimeout(waiting);
+  held = false;
   const now = performance.now();
   const quick = now - lastAsked < SETTLE;
   lastAsked = now;
@@ -802,6 +821,7 @@ function playSong(song) {
   if (engineLive()) {
     stopEngine();
   }
+  drawTime();
   waiting = setTimeout(() => {
     pending = false;
     loadSong(song);
@@ -893,23 +913,16 @@ function showCover(song) {
 // Puts a song's sound in the web view's own player and starts it.
 // `from` is where in the song to start, in seconds: its start when left out.
 function loadByWeb(song, from = 0) {
+  webStart = 0;
   if (loaded === song.id && !player.error && player.readyState > 0) {
     // The same song again: back to its start, without asking for it again.
     note(from > 0 ? `sound: the same song again, from ${clock(from)}` : "sound: the same song again, from its start");
     player.currentTime = from;
   } else {
     loaded = song.id;
+    webStart = from;
     player.src = `${mediaBase}/song/${encodeURIComponent(song.id)}`;
     player.load();
-    if (from > 0) {
-      // The place can be set once the player knows the song.
-      const mine = song.id;
-      player.addEventListener("loadedmetadata", () => {
-        if (loaded === mine) {
-          player.currentTime = from;
-        }
-      }, { once: true });
-    }
   }
   drawTime();
   startPlaying();
@@ -982,15 +995,12 @@ function pauseEngine() {
 }
 
 // Has the engine jump to a place in its song, in seconds. The time shows the new place at once.
-function jumpEngine(seconds) {
-  const length = songLength();
-  const to = Math.max(0, length > 0 ? Math.min(seconds, length) : seconds);
+function jumpEngine(to) {
   enginePresses += 1;
   engineAt = to;
   saveProgress();
   note(`sound: jumping to ${clock(to)}`);
   tauri.core.invoke("engine_jump", { seconds: to }).catch((why) => note(`engine: FAILED to jump, ${why}`));
-  drawTime();
 }
 
 // Has the engine go on after a pause.
@@ -1013,7 +1023,6 @@ async function loadByEngine(song, from) {
     player.removeAttribute("src");
     player.load();
   }
-  drawTime();
   engineAsked += 1;
   const mine = engineAsked;
   engineSong = song.id;
@@ -1046,16 +1055,17 @@ async function loadByEngine(song, from) {
     drawBar();
     engineLines();
   } else if (answer.then === "web") {
-    engineSong = "";
-    engineState = "idle";
     await engineLines();
     if (mine !== engineAsked) {
       // Another song was asked for, or the sound was stopped, while the lines were fetched.
       return;
     }
+    engineSong = "";
+    engineState = "idle";
     said("bar-said", answer.said, false);
     if (current() && current().id === song.id) {
-      loadByWeb(song, from);
+      // A jump while the engine was opening supersedes the saved position.
+      loadByWeb(song, engineAt);
       startListen(song);
     }
     drawBar();
@@ -1432,12 +1442,7 @@ function pressPrevious() {
 
 // Moves so many seconds on or back in the song.
 function seekBy(seconds) {
-  const length = songLength();
-  if (engineLive() && length > 0) {
-    jumpEngine(engineAt + seconds);
-  } else if (loaded && length > 0) {
-    player.currentTime = Math.min(Math.max(0, (player.currentTime || 0) + seconds), length);
-  }
+  jumpTo(playingAt() + seconds);
 }
 
 // Sets how loud, from 0 to 100.
@@ -1508,7 +1513,13 @@ player.addEventListener("error", () => {
     (unasked) => note(`sound: the app could not ask for the song's start itself: ${unasked}`),
   );
 });
-player.addEventListener("loadedmetadata", () => note(`sound: ready, the player says it is ${clock(player.duration)} long`));
+player.addEventListener("loadedmetadata", () => {
+  note(`sound: ready, the player says it is ${clock(player.duration)} long`);
+  if (loaded && webStart > 0) {
+    player.currentTime = webStart;
+    webStart = 0;
+  }
+});
 player.addEventListener("canplay", () => note("sound: enough has arrived to start"));
 player.addEventListener("pause", saveProgress);
 player.addEventListener("seeked", saveProgress);
@@ -1631,12 +1642,7 @@ function letGo() {
     return;
   }
   held = false;
-  if (engineLive()) {
-    jumpEngine(Number(seek.value));
-  } else if (loaded) {
-    player.currentTime = Number(seek.value);
-  }
-  drawTime();
+  jumpTo(Number(seek.value));
 }
 for (const happening of ["change", "pointerup", "keyup", "blur"]) {
   seek.addEventListener(happening, letGo);
@@ -1847,16 +1853,7 @@ if (system) {
     stop: () => setPlaying(false),
     nexttrack: pressNext,
     previoustrack: pressPrevious,
-    seekto: (to) => {
-      if (!Number.isFinite(to.seekTime)) {
-        return;
-      }
-      if (engineLive()) {
-        jumpEngine(to.seekTime);
-      } else if (loaded) {
-        player.currentTime = to.seekTime;
-      }
-    },
+    seekto: (to) => jumpTo(to.seekTime),
   };
   for (const [what, doIt] of Object.entries(asked)) {
     try {

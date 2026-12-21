@@ -53,6 +53,67 @@ module.exports = async ({ open, is, shot }) => {
   is("a refused sign-in on reconnection hides the player", !(await shown(page, "bar")) && !(await shown(page, "side")));
   await page.close();
 
+  // Hold the engine's reply so the slider is used before any audio is ready.
+  page = await open(WIDE, "#opening");
+  await page.click("#play");
+  await page.click("#seek");
+  is("a click halfway along the scale seeks while the engine is opening", await page.evaluate(() => {
+    const jumps = window.FAKE_ASKED.filter(([name]) => name === "engine_jump");
+    return jumps.length === 1 && Math.abs(jumps[0][1].seconds - 108.5) <= 2;
+  }));
+  await page.evaluate(() => {
+    jumpTo(72);
+    seekBy(5);
+    window.FAKE_READY({ then: "engine", play: 1 });
+  });
+  await page.waitForFunction(() => enginePlay === 1, null, { timeout: 5000 });
+  is("the newest jump survives the engine's reply", (await page.locator("#time-at").innerText()) === "1:17" &&
+    await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "engine_jump").pop()[1].seconds === 77));
+  is("rapid skips use the selected song's duration and keep its seek bar live", await page.evaluate(() => {
+    engineLength = 217;
+    lastAsked = performance.now();
+    took({ ...queue, at: 2, then: "play" });
+    seek.value = "95";
+    seek.dispatchEvent(new Event("input"));
+    seek.dispatchEvent(new Event("change"));
+    seekBy(5);
+    return !seek.disabled && seek.max === "254" && byId("time-at").textContent === "1:40";
+  }));
+  await page.waitForFunction(() => window.FAKE_ASKED.some(([name, data]) => name === "engine_play" && data.id === "s-2"), null, { timeout: 5000 });
+  is("a seek made before loading goes with the new play", await page.evaluate(() =>
+    window.FAKE_ASKED.filter(([name]) => name === "engine_play").pop()[1].from === 100));
+  await page.evaluate(() => {
+    lastAsked = performance.now();
+    took({ ...queue, at: 3, then: "play" });
+    jumpTo(70);
+    took({ ...queue, at: 4, then: "play" });
+  });
+  await page.waitForFunction(() => window.FAKE_ASKED.some(([name, data]) => name === "engine_play" && data.id === "s-4"), null, { timeout: 5000 });
+  is("skipping a song discards its pending seek", await page.evaluate(() => {
+    const plays = window.FAKE_ASKED.filter(([name]) => name === "engine_play");
+    return plays.length === 3 && plays[2][1].from === 0;
+  }));
+  await page.close();
+
+  page = await open(WIDE, "#opening");
+  await page.click("#play");
+  await page.evaluate(() => {
+    // Supply metadata by hand, without fetching audio from the fake library.
+    Object.defineProperties(player, { src: { writable: true }, currentTime: { value: 0, writable: true } });
+    player.load = () => {};
+    player.play = () => Promise.resolve();
+    jumpTo(70);
+    window.FAKE_READY({ then: "web", play: 1, said: "Use the fallback player" });
+  });
+  await page.waitForFunction(() => loaded === "s-1", null, { timeout: 5000 });
+  is("fallback playback inherits an early seek and honours a later one before metadata", await page.evaluate(() => {
+    const first = playingAt();
+    jumpTo(97);
+    player.dispatchEvent(new Event("loadedmetadata"));
+    return first === 70 && player.currentTime === 97;
+  }));
+  await page.close();
+
   page = await open({ width: 900, height: 600 });
   is("transport, scale and dial fit at minimum size", await page.evaluate(() => {
     const bar = document.getElementById("bar");

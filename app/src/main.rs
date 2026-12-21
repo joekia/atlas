@@ -849,13 +849,13 @@ fn device(_chosen: Option<&str>) -> Result<(Box<dyn Output>, Option<String>), St
 /// another song was asked for meanwhile. It is worded in the engine (`audio_probe::deck`).
 #[tauri::command]
 async fn engine_play(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, deck: tauri::State<'_, Arc<Deck>>, id: String, from: Option<f64>) -> Result<Json, String> {
-    let (server, desk, deck) = (session.server()?, desk.inner().clone(), deck.inner().clone());
-    // It waits for the song's first bytes and for the device to open, so it runs where that holds nothing up.
-    let asked = tauri::async_runtime::spawn_blocking(move || {
-        let stop = Arc::new(AtomicBool::new(false));
-        deck.play_from(&id, Box::new(desk.reader(&server, &id, stop.clone())), stop, from.unwrap_or_default())
-    });
-    asked.await.map_err(|_| "Asking the engine to play stopped part way.".to_string())
+    // Register the play before yielding. A seek can arrive while the worker
+    // waits for the file or the device, and belongs to this request.
+    let server = session.server()?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let reader = desk.reader(&server, &id, stop.clone());
+    let wait = deck.request_play_from(&id, Box::new(reader), stop, from.unwrap_or_default());
+    tauri::async_runtime::spawn_blocking(wait).await.map_err(|_| "Asking the engine to play stopped part way.".to_string())
 }
 
 /// Stops what the engine plays. The sound stops at once.

@@ -704,6 +704,100 @@ fn seconds(frame: usize) -> f64 {
 }
 
 #[test]
+fn the_last_jump_during_opening_wins_before_the_first_sample_even_after_resume() {
+    let rig = Rig::scarlett();
+    rig.slow_to_open.store(true, Ordering::SeqCst);
+    let deck = Arc::new(rig.deck());
+    let (file, samples) = long();
+    let asked = {
+        let deck = deck.clone();
+        thread::spawn(move || deck.play_from("song", Box::new(Cursor::new(file)), Arc::default(), 1.0))
+    };
+    until("the device to be opening", || rig.opening.load(Ordering::SeqCst));
+    deck.jump(2.0);
+    deck.jump(3.0);
+    rig.slow_to_open.store(false, Ordering::SeqCst);
+    assert_eq!(asked.join().unwrap()["then"], "engine");
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard == samples[264_600..], "the output should start at 3 seconds");
+    assert_eq!(place(&deck), samples.len());
+}
+
+#[test]
+fn a_jump_to_zero_during_opening_cancels_resume_and_preserves_pause() {
+    let rig = Rig::scarlett();
+    rig.slow_to_open.store(true, Ordering::SeqCst);
+    let deck = Arc::new(rig.deck());
+    let (file, samples) = tone();
+    let asked = {
+        let deck = deck.clone();
+        thread::spawn(move || deck.play_from("song", Box::new(Cursor::new(file)), Arc::default(), 0.05))
+    };
+    until("the device to be opening", || rig.opening.load(Ordering::SeqCst));
+    deck.pause();
+    deck.jump(0.0);
+    rig.slow_to_open.store(false, Ordering::SeqCst);
+    assert_eq!(asked.join().unwrap()["paused"], true);
+    assert_eq!(place(&deck), 0);
+    assert!(rig.opened()[0].heard.is_empty());
+    deck.go_on();
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard == samples);
+}
+
+#[test]
+fn a_jump_during_opening_does_not_follow_a_skipped_song() {
+    let rig = Rig::scarlett();
+    let deck = Arc::new(rig.deck());
+    let stop = Arc::new(AtomicBool::new(false));
+    let first = {
+        let deck = deck.clone();
+        thread::spawn(move || deck.play("first", Box::new(Waits(stop.clone())), stop))
+    };
+    until_state(&deck, 1, "opening");
+    deck.jump(0.05);
+    let (file, samples) = tone();
+    assert_eq!(play(&deck, file)["then"], "engine");
+    assert_eq!(first.join().unwrap()["then"], "nothing");
+    until_state(&deck, 2, "ended");
+    assert!(rig.opened()[0].heard == samples);
+}
+
+#[test]
+fn a_jump_for_a_queued_request_survives_the_previous_reader_stopping() {
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    // The old reader keeps the playback thread busy until explicitly released.
+    let gate = Arc::new(AtomicBool::new(false));
+    let first = deck.request_play_from("first", Box::new(Waits(gate.clone())), Arc::default(), 0.0);
+    until_state(&deck, 1, "opening");
+    let (file, samples) = tone();
+    let second = deck.request_play_from("second", Box::new(Cursor::new(file)), Arc::default(), 0.0);
+    deck.jump(0.05);
+    gate.store(true, Ordering::SeqCst);
+    assert_eq!(first()["then"], "nothing");
+    assert_eq!(second()["then"], "engine");
+    until_state(&deck, 2, "ended");
+    assert!(rig.opened()[0].heard == samples[4410..]);
+}
+
+#[test]
+fn an_early_jump_on_a_forward_only_stream_keeps_the_audio_and_reports_why() {
+    let rig = Rig::scarlett();
+    rig.slow_to_open.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    let (file, samples) = tone();
+    let answer = deck.request_play_from("song", Box::new(FrontToBack(Cursor::new(file))), Arc::default(), 0.0);
+    until("the device to be opening", || rig.opening.load(Ordering::SeqCst));
+    deck.jump(0.05);
+    rig.slow_to_open.store(false, Ordering::SeqCst);
+    assert_eq!(answer()["then"], "engine");
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard == samples);
+    assert!(lines(&deck).iter().any(|line| line.contains("no jump")));
+}
+
+#[test]
 fn a_jump_goes_on_from_exactly_the_sample_asked_for_and_nothing_of_the_old_place_is_heard() {
     let mut rig = Rig::scarlett();
     let (deck, samples) = part_way(&mut rig);
