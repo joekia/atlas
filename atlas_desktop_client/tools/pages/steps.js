@@ -139,7 +139,7 @@ module.exports = async ({ open, is, shot }) => {
   await sky.getByRole("button", { name: /^Next ·/ }).click();
   await sky.getByRole("button", { name: /^Add to queue ·/ }).click();
   is("the map's keys are signs with their names for the pointer and a screen reader", await sky.evaluate(m => {
-    const keys = [...m.querySelectorAll(".orbit-tools button, .orbit-actions button:not(.ma-pill)")];
+    const keys = [...m.querySelectorAll(".orbit-tools button, .orbit-actions button:not(.ma-pill, .is-page)")];
     return keys.length === 9 && keys.every(key => key.textContent === "" && key.querySelector("svg") && key.title && key.getAttribute("aria-label"));
   }));
   is("both map queue actions use the selected ID and do not play", await page.evaluate(id => {
@@ -186,6 +186,7 @@ module.exports = async ({ open, is, shot }) => {
     m.state.rotation < 0 && m.state.panX > 0 && m.state.zoom > 1 && !window.FAKE_ASKED.some(([n]) => n === "queue_previous")));
   await canvas.press("Home");
   await sky.locator("select").selectOption("1");
+  await now300(page);
   is("genre filter counts only matching tracks and keeps a visible selection", await sky.evaluate(m => {
     const group = m.frame.model.groups[1];
     return m.state.zoom === 1 && m.state.rotation === 0 && m.state.panX === 0 && group.indices.includes(m.state.tag) &&
@@ -292,23 +293,22 @@ module.exports = async ({ open, is, shot }) => {
     }
     for (let n = 0; n < 240 && (f.active || n < 2); n++) await next();
     return { first: seen[0], most: Math.max(...seen.map(one => one.size)), far: Math.max(...seen.map(one => one.x)), off: Math.max(...seen.map(one => one.off)),
-      last: { size: f.cam.RS / start.size, x: f.cam.x - start.x }, goal: m.state.zoom, rests: !f.active };
+      last: { size: f.cam.RS / start.size, x: f.cam.x - start.x }, goal: m.state.zoom, rests: !f.active, frames: seen.length };
   }, [does, pointed]);
   const over = (one) => (Math.log(one.most) / Math.log(one.last.size) - 1) * 100;
   const notch = await motion("notch");
-  is("a zoom starts softly, goes a little too far and comes back", notch.first.size < 1.1 && over(notch) > 2 && over(notch) < 12 &&
+  is("a zoom starts softly and eases to a stop, with hardly a swing", notch.first.size < 1.1 && over(notch) < 2 && notch.frames > 15 &&
     notch.rests && Math.abs(notch.last.size - notch.goal) < .001 && Math.abs(notch.goal - Math.exp(.24)) < .001);
   is("the dot under the pointer stays there all the while", notch.off < .5);
   await names(1);
   const flick = await motion("flick");
-  is("so does a trackpad's flick, that slows down by itself", flick.rests && flick.off < .5 &&
-    flick.most / flick.last.size > 1.008 && flick.most / flick.last.size < 1.05 && flick.last.size > 1.2);
+  is("so does a trackpad's flick, that slows down by itself", flick.rests && flick.off < .5 && flick.most / flick.last.size < 1.01 && flick.last.size > 1.2);
   await names(11);
   const end = await motion("end");
-  is("at the closest the map gives way and springs back", end.goal === 12 && end.rests && end.most * 11 > 12.5 && end.most * 11 < 13.8 && Math.abs(end.last.size * 11 - 12) < .01);
+  is("at the closest the map gives way and springs back", end.goal === 12 && end.rests && end.most * 11 > 12.15 && end.most * 11 < 13 && Math.abs(end.last.size * 11 - 12) < .01);
   await names(1);
   const step = await motion("key");
-  is("a pan does the same", step.first.x < 25 && step.far > 40.5 && step.far < 46 && Math.abs(step.last.x - 40) < .01);
+  is("a pan eases in and out too", step.first.x < 25 && step.far < 41 && step.frames > 15 && Math.abs(step.last.x - 40) < .01);
   // Dragged by hand, to the left and let go while it moves.
   const middle = () => sky.evaluate(m => m.frame.cam.x);
   const from = await middle();
@@ -323,9 +323,9 @@ module.exports = async ({ open, is, shot }) => {
   const thrown = await sky.evaluate(async m => {
     const seen = [];
     while (m.frame.active && seen.length < 240) { seen.push(m.frame.cam.x); await new Promise(requestAnimationFrame); }
-    return { least: Math.min(...seen), last: m.frame.cam.x };
+    return { least: Math.min(...seen), last: m.frame.cam.x, frames: seen.length };
   });
-  is("let go, it goes on a little, and comes back a little", from - 200 - thrown.last > 15 && thrown.last - thrown.least > 1 && thrown.last - thrown.least < 30);
+  is("let go, it goes on a little and eases to a stop", from - 200 - thrown.last > 15 && thrown.last - thrown.least < 2 && thrown.frames > 15);
   const turned = () => sky.evaluate(m => m.state.rotation);
   await page.mouse.move(700, 400);
   await page.mouse.down();
@@ -349,8 +349,43 @@ module.exports = async ({ open, is, shot }) => {
   await now300(page);
   is("asked again with nothing new, the map says nothing", (await page.locator("#library-said").innerText()) === "");
   await names(1);
+  // The queue's key: the queue slides, and the map gives way beside it, 12px apart in every picture.
+  const queueKey = () => sky.evaluate(async m => {
+    const seen = [], start = performance.now();
+    byId("toggle-queue").click();
+    while (performance.now() - start < 700) {
+      await new Promise(requestAnimationFrame);
+      seen.push([m.getBoundingClientRect().right, byId("side").getBoundingClientRect().left, m.frame.cam.w]);
+    }
+    const [first, last] = [seen[0], seen[seen.length - 1]];
+    const way = Math.sign(last[0] - first[0]);
+    return { window: innerWidth, from: first[0], to: last[0], stops: new Set(seen.map(([map]) => Math.round(map))).size, way,
+      steady: seen.every(([map], i) => !i || (map - seen[i - 1][0]) * way >= -.5), apart: Math.max(...seen.map(([map, side]) => Math.abs(side - map - 12))),
+      drawn: Math.abs(last[2] - last[0]) < 1 };
+  });
+  const comes = await queueKey();
+  is("the queue slides in and the map gives way with it", comes.way === -1 && comes.stops > 5 && comes.steady && comes.apart < 1.5 && comes.drawn && await shown(page, "side"));
+  const goes = await queueKey();
+  is("the queue slides out the same way", goes.way === 1 && goes.stops > 5 && goes.steady && goes.apart < 1.5 && goes.drawn && goes.to === goes.window && !(await shown(page, "side")));
+  is("what comes after moves at once", await page.evaluate(() => !byId("page").classList.contains("queue-moves")));
+  const apart = await sky.evaluate(m => {
+    const [row, buttons] = [".orbit-tools", ".orbit-actions"].map(one => m.querySelector(one).getBoundingClientRect());
+    return row.left - buttons.right;
+  });
+  is("the map's two rows of keys stand clear of each other", apart > 12);
+  is("Daily mix stands to the left of Play song", await sky.evaluate(m => {
+    const [mix, play] = m.querySelectorAll(".orbit-actions button");
+    return mix.textContent === "Daily mix" && play.classList.contains("ma-pill") && mix.getBoundingClientRect().right < play.getBoundingClientRect().left;
+  }));
+  await sky.getByRole("button", { name: "Daily mix", exact: true }).click();
+  await page.locator(".tracks").first().waitFor({ timeout: 5000 });
+  const opened = await page.evaluate(() => here.kind === "mix" && !byId("page").classList.contains("on-map"));
+  await page.click("#back");
+  await sky.locator("canvas").waitFor({ timeout: 5000 });
+  is("it opens today's mix, and Back is the map again", opened && await page.evaluate(() => here.kind === "orbits"));
   await page.setViewportSize({width: 900, height: 600});
   await page.click("#toggle-queue");
+  await page.waitForTimeout(600);
   is("the map, queue and global controls fit at minimum size", await sky.evaluate(m => {
     const row = m.querySelector(".orbit-tools").getBoundingClientRect();
     const buttons = m.querySelector(".orbit-actions").getBoundingClientRect();
@@ -411,6 +446,7 @@ module.exports = async ({ open, is, shot }) => {
   await dial.dblclick();
   is("double click returns to full volume", (await dial.inputValue()) === "100");
   await page.click("#toggle-queue");
+  await page.waitForTimeout(600);
   is("queue collapses without clearing it", !(await shown(page, "side")) && (await page.locator("#queue .queue-row").count()) === 5);
   await page.click("#toggle-queue");
   is("queue reopens at the current song", await shown(page, "side") && (await page.locator("#queue .is-current .queue-title").innerText()) === "Undertow");

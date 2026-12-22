@@ -131,8 +131,13 @@ function connectPlayer() {
   new ResizeObserver(() => drawTime()).observe(byId("wave"));
   const toggle = byId("toggle-queue");
   sign("toggle-queue", "queue", "Queue");
+  let moving = 0;
   toggle.addEventListener("click", () => {
     const root = byId("page");
+    // It slides for its own key. Another page, or these pages loaded again, find it where it is at once.
+    root.classList.add("queue-moves");
+    clearTimeout(moving);
+    moving = setTimeout(() => root.classList.remove("queue-moves"), 500);
     // Orbits opens full width. Keep the listening queue and other pages' preference intact.
     if (root.classList.contains("on-map")) {
       toggle.setAttribute("aria-expanded", String(root.classList.toggle("map-queue")));

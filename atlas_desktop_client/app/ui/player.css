@@ -1,8 +1,16 @@
 /* One strip across the window. The library reserves its height, including at 900 × 600. */
 :root { --deck: clamp(80px, 10.6vh, 116px); }
-.queue-closed .side { display: none; }
+@media (max-width: 900px) { .queue-closed:not(.on-map) .side { display: none; } }
 @media (min-width: 901px) {
-  .hello.is-in.queue-closed { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "library"; }
+  .side { width: 340px; }
+  .hello.is-in.queue-closed { grid-template-columns: minmax(0, 1fr) 0px; column-gap: 0px; }
+  .queue-closed:not(.on-map) .side { visibility: hidden; transform: translateX(var(--edge)); }
+}
+/* The queue slides, and what is beside it gives way, only while its key was just pressed (player.js). */
+@media (prefers-reduced-motion: no-preference) {
+  .queue-moves { --slide: .36s cubic-bezier(.3, 0, .1, 1); transition: grid-template-columns var(--slide), column-gap var(--slide); }
+  .queue-moves .side { transition: right var(--slide), transform var(--slide), visibility .36s; }
+  .queue-moves atlas-orbits { transition: right var(--slide); }
 }
 .bar {
   position: fixed; inset: auto 24px 0; z-index: 10;
