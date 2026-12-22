@@ -1074,7 +1074,7 @@ fn is_an_id(text: &str) -> bool {
 
 /// Turns each `%` and two hex digits in a part of an address back into the byte it stands for. None when a
 /// `%` is not followed by two hex digits, or when what comes out is not text.
-fn plain(part: &str) -> Option<String> {
+pub(crate) fn plain(part: &str) -> Option<String> {
     let bytes = part.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;

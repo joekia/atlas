@@ -34,7 +34,11 @@ function look(route, name) {
   return route.fulfill({ status: 206, contentType: "video/mp4", headers: { "Accept-Ranges": "bytes", "Content-Range": `bytes ${from}-${last}/${film.length}` }, body: film.subarray(Number(from), last + 1) });
 }
 
-async function open(browser, size, hash) {
+// The rules the app's window has for what a page may load. What comes by media:// in the app has the page's own
+// address here, and Playwright puts a style of its own on a page to take its picture.
+const RULES = JSON.parse(fs.readFileSync("/work/app/tauri.conf.json")).app.security.csp.replace("media-src ", "media-src 'self' ").replace("style-src ", "style-src 'unsafe-inline' ");
+
+async function open(browser, size, hash, strict) {
   const page = await browser.newPage({ viewport: size });
   page.on("pageerror", (why) => wrong.push(`an error on the page: ${why.message}`));
   page.on("console", (line) => line.type() === "error" && !/media:|Failed to load/.test(line.text()) && wrong.push(`the page says: ${line.text()}`));
@@ -42,6 +46,9 @@ async function open(browser, size, hash) {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith("/cover/")) {
       return route.fulfill({ contentType: "image/svg+xml", body: cover(decodeURIComponent(url.pathname.split("/")[2])) });
+    }
+    if (url.pathname.startsWith("/pick/")) {
+      return look(route, "white");
     }
     if (url.pathname.startsWith("/look/")) {
       return look(route, url.pathname.slice("/look/".length));
@@ -55,7 +62,7 @@ async function open(browser, size, hash) {
       // The web view answers media:// in the app. Here covers come from the same place as the pages.
       body = body.toString().replace('"media://localhost"', '"http://atlas.test"');
     }
-    return route.fulfill({ contentType: TYPES[path.extname(file)] || "application/octet-stream", body });
+    return route.fulfill({ contentType: TYPES[path.extname(file)] || "application/octet-stream", body, headers: strict ? { "Content-Security-Policy": RULES } : {} });
   });
   await page.addInitScript({ path: "/work/tools/pages/fake.js" });
   await page.goto(`http://atlas.test/${hash || ""}`);
@@ -72,7 +79,7 @@ async function open(browser, size, hash) {
     }
   };
   const steps = require("/work/tools/pages/steps.js");
-  await steps({ open: (size, hash) => open(browser, size, hash), is, shot: async (page, name) => page.screenshot({ path: `/out/${name}.png` }) });
+  await steps({ open: (size, hash, strict) => open(browser, size, hash, strict), is, shot: async (page, name) => page.screenshot({ path: `/out/${name}.png` }) });
   await browser.close();
   for (const what of wrong) {
     console.log(`WRONG: ${what}`);

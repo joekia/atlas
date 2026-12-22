@@ -124,8 +124,10 @@ function lightness(pictures) {
 const keyColour = ({ hue, strength }) => shade(0.84, Math.min(0.13, Math.max(0.07, strength)), hue);
 
 // The dots of a cover, a small picture of it. Asked of the Rust side: the page may show a cover, not read it.
+// "pick:" and a file is a picture that was added by hand.
 async function coverDots(id, turn) {
-  const bytes = await tauri.core.invoke("cover_bytes", { path: coverAddress(id, turn) });
+  const [, file] = /^pick:(.+)/.exec(id) || [];
+  const bytes = await (file ? tauri.core.invoke("pick_bytes", { file }) : tauri.core.invoke("cover_bytes", { path: coverAddress(id, turn) }));
   const picture = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
   const canvas = el("canvas");
   canvas.width = canvas.height = 48;

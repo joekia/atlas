@@ -90,7 +90,7 @@ function onceNear(thing, act) {
       eye.disconnect();
       act();
     }
-  }, { rootMargin: "300px" });
+  }, { root: scroller(), rootMargin: "300px" });
   eye.observe(thing);
 }
 
@@ -108,7 +108,12 @@ function favoriteArtist(artist) {
   onceNear(row, async () => {
     try {
       const { albums } = (await tauri.core.invoke("artist", { id: artist.id, have: null })).page;
-      const look = await tauri.core.invoke("artist_look", { name: artist.name || "", albums: albums.map((album) => album.id) }).catch(() => null);
+      const look = await artistLook({ ...artist, albums });
+      const font = await fontOf(look);
+      if (font) {
+        writeIn(name, font);
+        name.style.setProperty("--letters", Math.max(6, font.width(name.textContent)));
+      }
       if (look && look.still) {
         const still = el("img", "fav-still");
         still.alt = "";
@@ -117,7 +122,7 @@ function favoriteArtist(artist) {
         row.prepend(still);
         still.decode().then(() => still.classList.add("is-lit"), () => still.remove());
       } else {
-        boxLight(row, lightCovers(albums));
+        boxLight(row, lookCovers(look, albums));
       }
       if (look && look.logo) await artistLogo(name, artist.name, look.logo);
       // Not every logo can be read as a name.

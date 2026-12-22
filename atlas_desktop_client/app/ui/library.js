@@ -520,7 +520,9 @@ const places = {
     });
     const story = el("div", "story-place");
     await storyPlace(told, `the album ${album.name}`, story);
-    return { title: "Album", nodes: [sleeveLight(place.id, [album], head), head, story, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
+    const light = sleeveLight(place.id, head);
+    lightFrom(light, lightCovers([album]));
+    return { title: "Album", nodes: [light, head, story, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
   },
 
   async search(place, have) {
@@ -845,6 +847,7 @@ function closeSettings() {
 // Back can be pressed when there is somewhere to go back to. The key of the part of the library that is on
 // show has a line round it.
 function drawBack() {
+  keepPicks();
   // The settings and the Now playing view stand in the library's place: Back leaves them.
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;

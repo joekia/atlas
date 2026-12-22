@@ -29,30 +29,9 @@ function roadmapView(kind, covers) {
 
 const STEPS = [
   {
-    name: "Your own picks",
-    what: "Choose how each artist looks. A menu on the artist's page sets the font, the logo and the background, and your choice is kept.",
-    ideas: ["Add a font or a logo file of your own", "Background from their video, a photo, one cover, or only colours", "One press puts everything back"],
-    needs: "Your first few artists, and any font or logo files you have for them.",
-    // One name in three letterings, one after the other, and the menu that would change it.
-    draw({ covers, names }) {
-      const view = roadmapView("picks", covers.slice(1, 2));
-      const name = names[0] || "Your artist";
-      const looks = el("div", "road-looks");
-      for (const look of ["one", "two", "three"]) {
-        const words = el("span", `road-name is-${look}`, name);
-        words.style.setProperty("--letters", Math.max(6, letters(name)));
-        looks.append(words);
-      }
-      const menu = el("div", "road-menu");
-      menu.append(...["Font", "Logo", "Background"].map((word) => el("span", "", word)));
-      view.append(menu, looks);
-      return view;
-    },
-  },
-  {
     name: "Now playing, dressed",
     what: "The Now playing screen gets the look of the artist's page: their lettering, their logo, and the colours of the cover over the whole window.",
-    ideas: ["The song's title in the artist's own font", "Their video behind it, if you want it", "It follows what you chose in Your own picks"],
+    ideas: ["The song's title in the font you picked for them", "Their video behind it, if you want it", "One switch to have it plain again"],
     draw({ covers, names, song }) {
       const view = roadmapView("now", covers.slice(0, 1));
       const words = el("div", "road-now-words");
@@ -121,6 +100,25 @@ const STEPS = [
         one.append(el("span", "road-blank"), el("span", "ma-data", word));
         view.append(one);
       }
+      return view;
+    },
+  },
+  {
+    name: "History and stats",
+    what: "Everything you listened to, day by day, and what you play most, as on Atlas on the web.",
+    ideas: ["A calendar with a square for every day", "Search by date and time, like \"last summer at night\"", "Top artists, albums and songs for any stretch of time"],
+    // Half a year of days, each as bright as a made-up day of listening.
+    draw({ covers }) {
+      const view = roadmapView("days", covers.slice(7, 8));
+      const days = el("div", "road-days");
+      for (let at = 0; at < 26 * 7; at += 1) {
+        const day = el("span");
+        const much = (Math.sin(at * 1.7) + Math.sin(at * 0.37) + Math.sin(at * 5.3)) / 3;
+        day.style.setProperty("--much", Math.max(0.1, 0.45 + 0.6 * much).toFixed(2));
+        day.style.setProperty("--at", Math.floor(at / 7));
+        days.append(day);
+      }
+      view.append(days);
       return view;
     },
   },

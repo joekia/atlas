@@ -1087,7 +1087,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.locator(".fav-artist").nth(2).click();
   await page.locator(".artist-keys .love-key").click();
   await now();
-  is("an artist has one too", JSON.stringify(await lastAsked("love_mark")) === '{"kind":"artist","id":"ar-1","on":true}');
+  is("an artist has one too", JSON.stringify(await lastAsked("love_mark")) === '{"kind":"artist","id":"ar-2","on":true}');
   // Words on the light of any sleeve, and on a white photo.
   const onFavorites = [];
   for (const [sleeve, look] of [[["#ffffff", "#ffe600"]], [["#ffe600", "#00e5ff"]], [["#00ff66", "#ffffff"]], [["#ffffff", "#f2f2f2"]], [["#ffffff", "#ffd400"], { still: { f: "white.webp", w: 1600, h: 900, kind: "wide" } }]]) {
@@ -1124,7 +1124,7 @@ module.exports = async ({ open, is, shot }) => {
   }));
   is("nothing in a drawing hangs out of it", await page.evaluate(() => [...document.querySelectorAll(".road-view")].every((view) => {
     const box = view.getBoundingClientRect();
-    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-name, .road-sung span, .road-title")].every((one) => {
+    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-days span, .road-sung span, .road-title")].every((one) => {
       const its = one.getBoundingClientRect();
       return its.left >= box.left - 1 && its.right <= box.right + 1 && its.top >= box.top - 1 && its.bottom <= box.bottom + 1;
     });
@@ -1148,6 +1148,122 @@ module.exports = async ({ open, is, shot }) => {
   await page.waitForTimeout(900);
   await shot(page, "favorites-small");
   await page.close();
+
+  // Your own picks for an artist's page, under the rules the app's window has for what may load.
+  {
+    page = await open(WIDE, "", true);
+    const found = { video: { f: "film.mp4", w: 192, h: 108, s: 1 }, still: { f: "white.webp", w: 1600, h: 900, kind: "wide" }, logo: { f: "logo.webp", w: 600, h: 200 } };
+    await page.evaluate((look) => { window.FAKE_LOOK = look; return go({ kind: "artist", id: "ar-1" }); }, found);
+    const here2 = (what) => page.waitForFunction(what, null, { timeout: 5000 }).then(() => true, () => false);
+    await here2(() => document.querySelector(".artist-stage video.is-lit"));
+    const menuKey = page.getByRole("button", { name: "Change the look · Tall Houses" });
+    await menuKey.click();
+    await page.locator(".picks-fonts").waitFor();
+    const on = () => page.evaluate(() => [...document.querySelectorAll(".picks [aria-pressed=true]")].map((key) => key.getAttribute("aria-label") || key.textContent).join());
+    const kept = () => page.evaluate(() => JSON.stringify(window.FAKE_PICKS["ar-1"] || {}));
+    // By its own words: the brackets around a key come from the stylesheet, and count for its name.
+    const picksButton = (words) => page.locator(`.picks button[aria-label="${words}"], .picks .ma-btn:text-is("${words}")`);
+    const menuPress = async (words) => {
+      await picksButton(words).click();
+      await page.waitForTimeout(250);
+    };
+    is("the menu says how the page looks now, and what there is to pick", (await on()) === "Agency FB,Capitals,Theirs,Video" && (await page.locator(".picks-cover").count()) === 8 && (await page.locator(".picks-font").count()) >= 3 && await page.getByRole("button", { name: "Put everything back" }).isDisabled());
+    await page.waitForTimeout(400);
+    await shot(page, "picks");
+    await menuPress("IBM Plex Mono");
+    is("a font shows on the page at once, in place of the logo, and is kept", (await kept()) === '{"font":{"face":"IBM Plex Mono"},"logo":"letters"}' && await page.evaluate(() => {
+      const name = document.querySelector(".artist-name"), its = getComputedStyle(name);
+      return document.querySelectorAll(".artist-name").length === 1 && !name.querySelector("img") && /^"?IBM Plex Mono/.test(its.fontFamily) && its.textTransform === "none" && name.scrollWidth <= name.clientWidth + 1;
+    }));
+    is("the video plays on meanwhile", await page.evaluate(() => { const video = document.querySelector(".artist-stage video"); return video && !video.paused && document.querySelectorAll(".artist-stage").length === 1; }));
+    await menuPress("Capitals");
+    is("the name can be set in capitals", await page.evaluate(() => getComputedStyle(document.querySelector(".artist-name")).textTransform === "uppercase") && (await kept()).includes('"caps":true'));
+    await menuPress("Theirs");
+    is("the logo comes back", await page.evaluate(() => Boolean(document.querySelector(".artist-name img"))) && (await on()).includes("Theirs"));
+    await menuPress("Photo");
+    is("the photo can stand there without the video", await here2(() => document.querySelectorAll(".artist-stage").length === 1 && document.querySelector(".artist-stage.is-lit img") && !document.querySelector(".artist-stage video")));
+    await menuPress("Colours");
+    is("or only the colours", await here2(() => !document.querySelector(".artist-stage")) && await page.evaluate(() => document.querySelectorAll(".lights").length === 1));
+    await page.evaluate(() => (window.FAKE_SLEEVE = ["#ffffff", "#1f4fd8"]));
+    await page.locator(".picks-cover").nth(2).click();
+    is("one cover can lie behind the page, large, with its own colours", await here2(() => {
+      const picture = document.querySelector(".artist-stage.is-photo.is-lit img"), pick = window.FAKE_PICKS["ar-1"];
+      return picture && picture.src.endsWith(`/cover/${encodeURIComponent(pick.cover)}/1200`) && document.querySelector(".sleeve-light").dataset.from === pick.cover && document.querySelectorAll(".lights").length === 1 && document.querySelectorAll(".picks-cover.is-on").length === 1;
+    }));
+    await page.waitForTimeout(700);
+    await shot(page, "picks-cover");
+    // Files of his: chosen in the computer's own window.
+    const choose = async (words, file) => {
+      const [window] = await Promise.all([page.waitForEvent("filechooser"), picksButton(words).click()]);
+      await window.setFiles(file);
+      await page.waitForTimeout(500);
+    };
+    const said2 = () => page.locator(".picks-said").innerText();
+    await choose("Add a font", { name: "My font.woff2", mimeType: "font/woff2", buffer: require("fs").readFileSync("/work/app/ui/fonts/IBMPlexSans-SemiBold.woff2") });
+    is("a font of his own is read, shown and on the list for every artist", (await said2()) === "" && (await on()).startsWith("My font,") && await page.evaluate(() => {
+      const name = document.querySelector(".artist-name"), family = getComputedStyle(name).fontFamily.split(",")[0];
+      return family.startsWith("pick-") || family.startsWith('"pick-') ? [...document.fonts].some((face) => face.family.replaceAll('"', "") === family.replaceAll('"', "") && face.status === "loaded") : false;
+    }));
+    await choose("Add a font", { name: "notes.ttf", mimeType: "font/ttf", buffer: Buffer.from("not a font") });
+    is("something that is no font is refused in words", /not a font/.test(await said2()) && (await on()).startsWith("My font,"));
+    await choose("Add a logo", { name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><path d="M50 150h300v100h-300z" fill="#111"/></svg>') });
+    is("a logo of his own loses the empty room around it, and a dark one is shown in white", await page.evaluate(() => {
+      const { logo, own_logo: own } = window.FAKE_PICKS["ar-1"];
+      return logo === "own" && Math.abs(own.w / own.h - 3) < 0.02 && own.white === true && document.querySelector(".artist-name.has-logo.is-white img").src.endsWith(`/pick/${own.f}`);
+    }) && (await on()).includes("Yours,White"));
+    await menuPress("White");
+    is("it can have its own colours", await page.evaluate(() => !document.querySelector(".artist-name.is-white") && Boolean(document.querySelector(".artist-name.has-logo"))));
+    const photo = Buffer.from(await page.evaluate(() => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 3000, height: 1500 }), pen = canvas.getContext("2d");
+      pen.fillStyle = "#12a07c";
+      pen.fillRect(0, 0, 3000, 1500);
+      return canvas.toDataURL("image/png").split(",")[1];
+    }), "base64");
+    await choose("Add a picture", { name: "photo.png", mimeType: "image/png", buffer: photo });
+    is("a picture of his own lies behind the page, no larger than it is shown, and gives it its colours", await here2(() => {
+      const { back, own_back: own } = window.FAKE_PICKS["ar-1"];
+      const picture = document.querySelector(".artist-stage.is-lit:not(.is-photo) img");
+      return back === "own" && own.w === 2560 && own.h === 1280 && picture && picture.src.endsWith(`/pick/${own.f}`) && document.querySelector(".sleeve-light").dataset.from === `pick:${own.f}` && document.querySelectorAll(".artist-stage").length === 1;
+    }));
+    const before = await kept();
+    await page.evaluate(() => (window.FAKE_NO_PICKS = true));
+    await menuPress("Colours");
+    is("a pick that can't be kept is said, and the page stays as it was", /damaged/.test(await said2()) && (await kept()) === before && await page.evaluate(() => Boolean(document.querySelector(".artist-stage"))));
+    await page.evaluate(() => (window.FAKE_NO_PICKS = false));
+    // The menu and where it stands.
+    await page.setViewportSize({ width: 900, height: 600 });
+    await page.waitForTimeout(300);
+    is("the menu fits in the smallest window, above the player bar", await page.evaluate(() => {
+      const box = document.querySelector(".picks").getBoundingClientRect();
+      return box.top >= byId("top").getBoundingClientRect().bottom && box.bottom <= byId("bar").getBoundingClientRect().top && box.right <= innerWidth && [...document.querySelectorAll(".picks *")].every((one) => one.getBoundingClientRect().right <= box.right + 1);
+    }));
+    await shot(page, "picks-small");
+    await page.setViewportSize(WIDE);
+    await page.getByRole("button", { name: "Oldest first" }).click({ force: true });
+    await page.waitForTimeout(400);
+    await menuPress("Letters");
+    is("it goes on with the page when that is drawn in another order", await page.evaluate(() => document.querySelectorAll(".artist-name").length === 1 && !document.querySelector(".artist-name img") && document.querySelector(".artist-name").isConnected));
+    await page.keyboard.press("Escape");
+    is("Esc puts the menu away", await page.locator(".picks").isHidden());
+    await menuKey.click();
+    await page.click("#go-favorites");
+    await page.locator(".fav-artist-name.is-picked").first().waitFor({ timeout: 5000 });
+    await page.waitForTimeout(700);
+    is("another page puts it away too, and Favorites has the artist as picked", await page.locator(".picks").isHidden() && await page.evaluate(() => {
+      const row = document.querySelectorAll(".fav-artist")[1];
+      return row.querySelector(".fav-artist-name").style.fontFamily.includes("pick-") && row.querySelector(".fav-still").src.includes("/pick/") && !document.querySelectorAll(".fav-artist")[0].querySelector(".is-picked");
+    }));
+    await page.click("#back");
+    await page.waitForTimeout(300);
+    await menuKey.click();
+    await page.locator(".picks-fonts").waitFor();
+    await page.getByRole("button", { name: "Take My font off the list" }).click();
+    await page.waitForTimeout(400);
+    is("a font that is taken off the list is gone from the page", (await on()).startsWith("Agency FB,") && await page.evaluate(() => !document.querySelector(".artist-name.is-picked") && !document.querySelector(".picks-own")));
+    await menuPress("Put everything back");
+    is("one press puts everything back", (await kept()) === "{}" && await here2(() => document.querySelector(".artist-name img") && document.querySelector(".artist-stage video") && document.querySelectorAll(".artist-stage").length === 1) && (await on()) === "Agency FB,Capitals,Theirs,Video" && await page.getByRole("button", { name: "Put everything back" }).isDisabled());
+    await page.close();
+  }
 
   // Folders.
   page = await open(WIDE);

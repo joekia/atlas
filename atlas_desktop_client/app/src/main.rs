@@ -44,6 +44,7 @@ use audio_probe::keys::{Keys, Locker};
 use audio_probe::listens::{self, Listens};
 use audio_probe::looks;
 use audio_probe::loved;
+use audio_probe::picks;
 use audio_probe::pins;
 use audio_probe::lyrics as words;
 use audio_probe::media;
@@ -900,11 +901,61 @@ async fn cover_bytes(session: tauri::State<'_, Session>, desk: tauri::State<'_, 
     bytes.map_err(|_| "Reading the cover stopped part way.".to_string())?.map(tauri::ipc::Response::new)
 }
 
-/// What an artist's page is dressed in: `{video, still, logo}`, or null (`looks::Looks::of`).
+/// What an artist's page is dressed in: what Atlas found, and over it what is picked by hand (`picks::dress`).
 #[tauri::command]
-async fn artist_look(session: tauri::State<'_, Session>, looks: tauri::State<'_, Arc<looks::Looks>>, name: String, albums: Vec<String>) -> Result<Json, String> {
+async fn artist_look(session: tauri::State<'_, Session>, looks: tauri::State<'_, Arc<looks::Looks>>, picked: tauri::State<'_, picks::Picks>, id: String, name: String, albums: Vec<String>) -> Result<Json, String> {
     let looks = looks.inner().clone();
-    ask(&session, move |server| looks.of(server, &name, &albums)).await
+    let pick = picked.of(&id).unwrap_or_else(|why| {
+        eprintln!("{why}");
+        Json::Null
+    });
+    let is_picked = pick.as_object().is_some_and(|parts| !parts.is_empty());
+    ask(&session, move |server| match looks.of(server, &name, &albums) {
+        Ok(look) => Ok(picks::dress(&look, &pick)),
+        // The pick is here, whether Atlas can be asked or not.
+        Err(why) if is_picked => {
+            eprintln!("{why}");
+            Ok(picks::dress(&Json::Null, &pick))
+        }
+        Err(why) => Err(why),
+    })
+    .await
+}
+
+/// Keeps what is picked for an artist. An empty pick puts everything back.
+#[tauri::command]
+fn artist_pick(picked: tauri::State<'_, picks::Picks>, id: String, pick: Json) -> Result<(), String> {
+    picked.set(&id, &pick)
+}
+
+/// The fonts added by hand: `[{f, name}]`.
+#[tauri::command]
+fn pick_fonts(picked: tauri::State<'_, picks::Picks>) -> Result<Json, String> {
+    picked.fonts()
+}
+
+#[tauri::command]
+fn pick_font_drop(picked: tauri::State<'_, picks::Picks>, file: String) -> Result<(), String> {
+    picked.drop_font(&file)
+}
+
+/// Keeps a file that was chosen on a page. Its bytes are the whole message. The headers say whether it is a font or
+/// a picture (`part`), and what it was called (`name`, written as in an address: a header takes no other letters).
+#[tauri::command]
+fn pick_file(picked: tauri::State<'_, picks::Picks>, request: tauri::ipc::Request<'_>) -> Result<Json, String> {
+    let said = |name: &str| request.headers().get(name).and_then(|value| value.to_str().ok()).unwrap_or_default();
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => std::borrow::Cow::Borrowed(bytes),
+        // Tauri's second way to Rust, taken when the first fails, sends bytes as a list of numbers.
+        tauri::ipc::InvokeBody::Json(list) => std::borrow::Cow::Owned(serde::Deserialize::deserialize(list).map_err(|_| "The file did not arrive.".to_string())?),
+    };
+    picked.keep(said("part") == "font", said("name"), &bytes)
+}
+
+/// The bytes of a file added by hand (`picks::Picks::bytes`).
+#[tauri::command]
+fn pick_bytes(picked: tauri::State<'_, picks::Picks>, file: String) -> Result<tauri::ipc::Response, String> {
+    picked.bytes(&file).map(tauri::ipc::Response::new)
 }
 
 /// Fetches an artist's video, and answers once all of it is here to be played.
@@ -1302,6 +1353,7 @@ fn main() {
         .manage(Arc::new(Waveforms::default()))
         .manage(Arc::new(looks::Looks::default()))
         .manage(Arc::new(stories::Stories::default()))
+        .manage(picks::Picks::default())
         // The engine's player. It opens no device until a song is played through it.
         .manage(Arc::new(Deck::new(Box::new(move || device(for_deck.now().as_deref())))))
         .manage(chosen)
@@ -1322,6 +1374,10 @@ fn main() {
                     app.state::<Arc<stories::Stories>>().open(dir.join("stories-v1"));
                 }
                 Err(why) => eprintln!("Songs are not kept on disk: the app's cache folder could not be found ({why})."),
+            }
+            match app.path().app_config_dir() {
+                Ok(dir) => app.state::<picks::Picks>().open(dir.join("picks")),
+                Err(why) => eprintln!("Nothing can be picked for artists: the app's settings folder could not be found ({why})."),
             }
             // The device chosen the last time the app ran, when one was.
             if let Some(name) = chosen_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()).and_then(|text| sound::kept(&text)) {
@@ -1408,6 +1464,11 @@ fn main() {
             cover_bytes,
             artist_look,
             look_bring,
+            artist_pick,
+            pick_fonts,
+            pick_font_drop,
+            pick_file,
+            pick_bytes,
             album_story,
             artist_story,
             song_look,
@@ -1460,6 +1521,10 @@ fn main() {
             let desk = context.app_handle().state::<Arc<media::Desk>>().inner().clone();
             let looks = context.app_handle().state::<Arc<looks::Looks>>().inner().clone();
             let path = request.uri().path().to_string();
+            if picks::is_pick(&path) {
+                responder.respond(respond(context.app_handle().state::<picks::Picks>().answer(&path)));
+                return;
+            }
             let range = request.headers().get(http::header::RANGE).and_then(|value| value.to_str().ok()).map(str::to_string);
             std::thread::spawn(move || {
                 // The desk has covers take turns behind the sound, and keeps the ones it has fetched. It

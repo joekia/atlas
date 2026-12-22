@@ -543,6 +543,8 @@ const SIGNS = {
   play: '<path d="M4 2l8 5-8 5z" fill="currentColor"/>',
   love: `<path d="M7 12 2.2 7.3a2.8 2.8 0 0 1 4-4L7 4.1l.8-.8a2.8 2.8 0 0 1 4 4z" ${SIGN_LINE}/>`,
   loved: '<path d="M7 12 2.2 7.3a2.8 2.8 0 0 1 4-4L7 4.1l.8-.8a2.8 2.8 0 0 1 4 4z" fill="currentColor" stroke="currentColor" stroke-width="1.5"/>',
+  // A brush, for how an artist's page looks.
+  look: `<path d="M12.5 1.5 6.5 8M8 9.5 6 7.5C4 7.5 3 8.5 3 10c0 1-.7 1.8-1.7 2.2C4 13 8 12.4 8 9.5z" ${SIGN_LINE}/>`,
   // A pin, and one that is stuck in.
   pin: `<path d="M4 1.5h6M5 1.5v4L3 8.5h8l-2-3v-4M7 8.5v4" ${SIGN_LINE}/>`,
   pinned: `<path d="M5 1.5v4L3 8.5h8l-2-3v-4z" fill="currentColor"/><path d="M4 1.5h6M5 1.5v4L3 8.5h8l-2-3v-4M7 8.5v4" ${SIGN_LINE}/>`,

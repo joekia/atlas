@@ -30,6 +30,21 @@
   let folders = [];
   const held = {};
   let pinned = [];
+  // What is picked for artists, by their ids, and the files that were added. A pick goes over what Atlas found as
+  // `picks::dress` has it.
+  const picks = (window.FAKE_PICKS = {});
+  const added = {};
+  let fonts = [];
+  const dress = (look, pick) => {
+    const theirs = look || {}, own = (part) => part && { ...part, own: true };
+    let { video, still } = theirs, light = null;
+    if (pick.back && pick.back !== "photo") still = null;
+    if (pick.back) video = null;
+    if (pick.back === "cover") [still, light] = [{ cover: pick.cover, kind: "photo" }, { cover: pick.cover }];
+    if (pick.back === "own") [still, light] = [{ ...own(pick.own_back), kind: pick.own_back.w >= 1.25 * pick.own_back.h ? "wide" : "photo" }, { own: pick.own_back.f }];
+    const logo = pick.logo === "letters" ? null : pick.logo === "own" ? own(pick.own_logo) : theirs.logo;
+    return { video: video || null, still: still || null, logo: logo || null, font: pick.font || null, caps: pick.caps === undefined ? null : pick.caps, light, theirs: { video: !!theirs.video, still: !!theirs.still, logo: !!theirs.logo }, pick };
+  };
   // What is loved: `FAKE_LOVED`, or by the numbers.
   const hearts = {};
   let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
@@ -59,12 +74,27 @@
       return (await new Promise((done) => sleeve.toBlob(done))).arrayBuffer();
     },
     artists: () => marked(["A", "B", "C"].map((letter) => ({ letter, artists: many(9, (n) => ({ id: `ar-${n}`, name: `${letter} ${ARTISTS[n % 5]}`, albums: n + 1, cover: `ar-${n}` })) }))),
-    artist_look: () => window.FAKE_LOOK || null,
+    artist_look: ({ id }) => dress(window.FAKE_LOOK, picks[id] || {}),
+    artist_pick: ({ id, pick }) => {
+      if (window.FAKE_NO_PICKS) throw "Your picks could not be read: their file is damaged.";
+      picks[id] = JSON.parse(JSON.stringify(pick));
+      return null;
+    },
+    pick_fonts: () => fonts,
+    pick_font_drop: ({ file }) => ((fonts = fonts.filter((font) => font.f !== file)), null),
+    pick_file: (bytes, { headers }) => {
+      const font = headers.part === "font", f = `${String(Object.keys(added).length).padStart(20, "0")}.${font ? "ttf" : "png"}`;
+      added[f] = bytes.slice().buffer;
+      if (!font) return { f };
+      fonts = [...fonts, { f, name: decodeURIComponent(headers.name).replace(/\.\w+$/, "") }];
+      return fonts.at(-1);
+    },
+    pick_bytes: ({ file }) => added[file],
     look_bring: () => null,
     // What there is to read (`FAKE_STORY`): nothing, unless a step says otherwise.
     album_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
     artist_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
-    artist: () => marked({ id: "ar-1", name: "Tall Houses", albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),
+    artist: ({ id }) => marked({ id, name: "Tall Houses", albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),
     search: ({ words }) => marked({ words, artists: [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: many(4, album), songs: many(8, song), more: { artists: false, albums: false, songs: false } }),
     songs: ({ from }) => marked({ songs: many(100, (n) => song(n + from)), next: from < 200 ? from + 100 : null, total: 4287 }),
     orbit_library: ({ have }) => {
@@ -192,7 +222,7 @@
   window.FAKE_EMIT = (name, payload) => (listeners[name] || []).forEach((hear) => hear({ payload }));
   window.__TAURI__ = {
     core: {
-      invoke: async (name, args) => {
+      invoke: async (name, args, options) => {
         asked.push([name, args]);
         if (!answers[name]) {
           if (/^(queue_|engine_|love)/.test(name)) {
@@ -200,7 +230,7 @@
           }
           throw `The pretend Rust side has no "${name}".`;
         }
-        return answers[name](args || {});
+        return answers[name](args || {}, options);
       },
     },
     event: { listen: async (name, hear) => (listeners[name] = listeners[name] || []).push(hear) },
