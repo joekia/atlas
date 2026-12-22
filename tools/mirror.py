@@ -208,6 +208,7 @@ Description=ATLAS: GitHub follows the NAS (tools/mirror.py)
 
 [Service]
 Type=oneshot
+Environment=HOME={HOME}
 ExecStart=/usr/bin/python3 -B {ROOT}/tools/mirror.py
 TimeoutStartSec=300
 """
@@ -223,6 +224,36 @@ WantedBy=timers.target
 """
 
 
+def systemctl(*what, fails=False):
+    return subprocess.run(["systemctl", "--user", *what], check=not fails, capture_output=fails).returncode == 0
+
+
+def timer(on):
+    """Puts the timer in this user's own units and starts it, or stops it and takes it out."""
+    held = [os.path.join(UNITS, name) for name in ("atlas-mirror.service", "atlas-mirror.timer")]
+    # What `systemctl enable` makes. Made here, because the user's systemd may have been started when the home
+    # folder was somewhere else (the NAS's was, on Dec 3, 2026). It then reads this folder after its next start.
+    wanted = os.path.join(UNITS, "timers.target.wants", "atlas-mirror.timer")
+    if on:
+        os.makedirs(os.path.dirname(wanted), exist_ok=True)
+        for path, words in zip(held, (SERVICE, TIMER)):
+            with open(path, "w") as file:
+                file.write(words)
+        if not os.path.lexists(wanted):
+            os.symlink(held[1], wanted)
+        systemctl("daemon-reload")
+        if not systemctl("cat", "atlas-mirror.timer", fails=True):
+            systemctl("--runtime", "link", *held)       # until then it is told where they are
+        systemctl("restart", "atlas-mirror.timer")
+    else:
+        systemctl("stop", "atlas-mirror.timer", fails=True)
+        systemctl("--runtime", "disable", "atlas-mirror.timer", "atlas-mirror.service", fails=True)
+        for path in (wanted, *held):
+            if os.path.lexists(path):
+                os.remove(path)
+        systemctl("daemon-reload")
+
+
 def main():
     asked = argparse.ArgumentParser()
     for name in ("install", "remove", "state"):
@@ -230,13 +261,7 @@ def main():
     asked.add_argument("--looked-at", metavar="COMMIT")
     asked = asked.parse_args()
     if asked.install or asked.remove:
-        if asked.install:
-            os.makedirs(UNITS, exist_ok=True)
-            for name, words in (("atlas-mirror.service", SERVICE), ("atlas-mirror.timer", TIMER)):
-                with open(os.path.join(UNITS, name), "w") as file:
-                    file.write(words)
-            subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
-        subprocess.run(["systemctl", "--user", "enable" if asked.install else "disable", "--now", "atlas-mirror.timer"], check=True)
+        timer(asked.install)
         print("mirror: GitHub follows the NAS, every two minutes" if asked.install else "mirror: the timer is off")
         return
     copy = os.path.join(HOME, "atlas-github")
