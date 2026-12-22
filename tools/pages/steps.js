@@ -552,7 +552,7 @@ module.exports = async ({ open, is, shot }) => {
   await now300(page);
   is("the cover on the bar opens Now playing in the library's place", (await shown(page, "now")) && !(await shown(page, "library")) && (await page.locator("#now-title").innerText()).toUpperCase() === "UNDERTOW");
   is("the lyrics come as lines, the first one marked at the song's start", (await nowLines().count()) === 6 && (await page.locator("#words .is-now").innerText()) === "Paper boats on the tide");
-  await page.evaluate(() => followLyrics(25));
+  await page.evaluate(() => showSung(25000));
   is("the line being sung is marked as the song moves on, and the ones before it as sung", (await page.locator("#words .is-now").innerText()) === "The harbour lights are low" && (await page.locator("#words .is-sung").count()) === 2);
   await shot(page, "now-playing");
   is("the light of the sleeve fills the whole window, with no edge in it", await page.evaluate(() => {
@@ -567,6 +567,54 @@ module.exports = async ({ open, is, shot }) => {
   is("scrolling the words by hand shows Follow", await shown(page, "now-follow"));
   await page.click("#now-follow");
   is("and Follow hides again", !(await shown(page, "now-follow")));
+  // Words that are timed one by one.
+  await page.evaluate(() => { nowSong({ id: "s-61", title: "Paper Boats", artist: "The Quiet Hours" }); });
+  await now300(page);
+  const sungTo = (ms) => page.evaluate((ms) => { showSung(ms); return [...document.querySelectorAll("#words .is-now .word-piece")].map((one) => `${one.textContent}${Number(one.style.getPropertyValue("--sung")).toFixed(1)}`).join(" "); }, ms);
+  is("before anybody sings a line fills instead", (await sungTo(3500)) === "" && await page.evaluate(() => document.querySelector("#words > .word-break.is-now i").style.transform === "scaleX(0.5)"));
+  is("a word fills while it is sung, piece by piece", (await sungTo(7600)) === "Pa1.0 per0.5 boats0.0 on0.0 the0.0 tide0.0");
+  is("its pieces are one word, and the line reads as it is written", await page.evaluate(() => { const line = document.querySelector("#words .is-now"); return line.innerText === "Paper boats on the tide" && line.querySelectorAll(".word").length === 5 && line.getAttribute("aria-label") === "Paper boats on the tide"; }));
+  is("the voice behind the lead is lit in its own time", (await sungTo(11500)) === "Hold1.0 on,1.0 hold1.0 on0.1 hold1.0 on0.7 to0.0 me0.0" && (await page.locator("#words .is-now .word-back").innerText()) === "hold on to me" && (await page.locator("#words .is-now .is-held.is-sounding").count()) === 1);
+  is("the next line comes forward a moment before it is sung", (await sungTo(13700)).startsWith("Hold") && (await sungTo(13800)).startsWith("The0.0"));
+  await page.evaluate(() => document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish()));
+  await shot(page, "now-words");
+  is("the further a line is, the softer", await page.evaluate(() => {
+    document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish());
+    const rows = sungRows.slice(sungHead).map(({ node }) => getComputedStyle(node));
+    return rows[0].opacity === "1" && rows[0].filter === "none" && rows.slice(1, 6).every((one, at) => Number(one.opacity) < Number(rows[at].opacity) && one.filter !== "none");
+  }));
+  is("the line being sung stands a third of the way down", await page.evaluate(() => { document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish()); const box = byId("words").getBoundingClientRect(), row = sungRows[sungHead].node.getBoundingClientRect(); return Math.abs(row.top - box.top - box.height * 0.3) < 3; }));
+  await sungTo(20500);
+  is("the second singer stands at the other side", await page.evaluate(() => getComputedStyle(document.querySelector("#words .is-now")).textAlign === "right"));
+  is("a writing with no spaces can still be broken into lines", (await sungTo(49000)).startsWith("夜1.0 の1.0 海0.5") && (await page.locator("#words .is-now .word").count()) === 9);
+  is("jumping back takes the light off again", (await sungTo(48080)).startsWith("夜0.2 の0.0 海0.0"));
+  await page.locator("#words").dispatchEvent("wheel");
+  is("scrolled by hand, every line is clear to read, and the song does not pull the list away", await page.evaluate(() => {
+    const box = byId("words"), was = box.scrollTop;
+    showSung(60000);
+    document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish());
+    return box.scrollTop === was && sungRows.every(({ node }) => getComputedStyle(node).filter === "none" && (node.className.includes("word-break") || getComputedStyle(node).opacity === "1"));
+  }));
+  await page.click("#now-follow");
+  is("Follow goes to the line being sung", await page.evaluate(() => !byId("words").classList.contains("is-read") && Math.abs(sungRows[sungHead].node.offsetTop - byId("words").scrollTop - byId("words").clientHeight * 0.3) < 2));
+  // While the sound goes, a clock of the page's own runs between two answers of the engine.
+  const run = await page.evaluate(async () => {
+    const seen = [], began = performance.now(), was = [showSung, engineSong, engineState, enginePlay];
+    showSung = (ms) => seen.push([performance.now() - began, ms - LIGHT_EARLY]);
+    [engineSong, engineState, enginePlay, engineAt] = ["s-61", "playing", 0, 10];
+    const beat = setInterval(() => { engineAt = 10 + (performance.now() - began) / 1000; drawTime(); }, 250);
+    drawTime();
+    await new Promise((done) => setTimeout(done, 1500));
+    clearInterval(beat);
+    engineState = "paused";
+    await new Promise((done) => setTimeout(done, 100));
+    const count = seen.length;
+    await new Promise((done) => setTimeout(done, 200));
+    const still = seen.length === count;
+    [showSung, engineSong, engineState, enginePlay] = was;
+    return { count, still, back: seen.some((one, at) => at && one[1] < seen[at - 1][1]), off: Math.max(...seen.map(([at, ms]) => Math.abs(ms - 10000 - at))) };
+  });
+  is(`the light goes evenly with the sound, never back, and rests while it is paused (${run.count} frames, ${Math.round(run.off)} ms off${run.back ? ", went back" : ""}${run.still ? "" : ", did not rest"})`, run.count > 15 && run.still && !run.back && run.off < 120);
   await page.evaluate(() => nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }));
   await now300(page);
   is("lyrics with no times are plain lines and say so", (await page.locator("#words p.word-line").count()) === 6 && /no times/.test(await page.locator("#now-said").innerText()));
@@ -1158,9 +1206,9 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-roadmap");
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap has eight things in their order, each with a drawing and its ideas", await page.evaluate(() => {
+  is("the Roadmap has seven things in their order, each with a drawing and its ideas", await page.evaluate(() => {
     const steps = [...document.querySelectorAll(".road:not(.is-later) .road-step")];
-    return steps.length === 8 && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
+    return steps.length === 7 && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
   }));
   is("what comes long after stands apart, with no number", await page.evaluate(() => {
     const later = [...document.querySelectorAll(".road.is-later .road-step")];
@@ -1168,7 +1216,7 @@ module.exports = async ({ open, is, shot }) => {
   }));
   is("nothing in a drawing hangs out of it", await page.evaluate(() => [...document.querySelectorAll(".road-view")].every((view) => {
     const box = view.getBoundingClientRect();
-    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-days span, .road-sung span, .road-row, .road-next span, .road-artist, .road-old, .road-month-rows > *, .road-screen > *")].every((one) => {
+    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-days span, .road-row, .road-next span, .road-artist, .road-old, .road-month-rows > *, .road-screen > *")].every((one) => {
       const its = one.getBoundingClientRect();
       return its.left >= box.left - 1 && its.right <= box.right + 1 && its.top >= box.top - 1 && its.bottom <= box.bottom + 1;
     });
@@ -1329,7 +1377,7 @@ module.exports = async ({ open, is, shot }) => {
       await page.evaluate(([sleeve, at]) => { window.FAKE_SLEEVE = sleeve; nowSong({ ...queue.songs[1], id: `s-${40 + at}`, cover: `c-${40 + at}` }); }, [sleeve, at]);
       await until(() => flow.canvas.classList.contains("is-lit") && flow.mix === 1 && !flow.frame && document.querySelectorAll(".word-line").length === 6);
       dull.push(...await page.evaluate((sleeve) => {
-        followLyrics(25);
+        showSung(25000);
         document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish());
         const bright = (dots) => dots.map((part) => (part / 255 <= 0.03928 ? part / 3294.6 : ((part / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, part, at) => sum + part * [0.2126, 0.7152, 0.0722][at], 0);
         const spots = [["#go-albums", 4.5], ["#now-title", 3], ["#now-by", 4.5], [".word-line:not(.is-now, .is-sung)", 3], [".word-line.is-sung", 3], [".word-line.is-now", 4.5], [".side .small", 4.5], [".bar-by", 4.5]].map(([one, least]) => {

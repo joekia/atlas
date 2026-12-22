@@ -778,7 +778,7 @@ function drawTime() {
   byId("time-at").textContent = clock(at);
   byId("time-all").textContent = clock(length);
   // The lyrics follow the song, not a slider that is being held.
-  followLyrics(playingAt());
+  followLyrics();
 }
 
 // How far into the song the sound is, in seconds.

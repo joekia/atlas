@@ -175,12 +175,29 @@
     engine_play: () => location.hash === "#opening"
       ? new Promise(resolve => { window.FAKE_READY = resolve; })
       : { then: "engine", play: 1 },
-    // Lyrics: timed for most songs, plain for the song numbered 3, none for the one numbered 4.
+    // Lyrics: timed for most songs, plain for the song numbered 3, none for the one numbered 4. Those numbered 60
+    // and up are timed by the word: a word in two pieces, one that is held, a voice behind, a second singer, and
+    // twenty seconds in which nobody sings.
     lyrics: ({ id }) => {
       const n = Number(id.slice(2));
       const lines = ["Paper boats on the tide", "Hold on, hold on", "The harbour lights are low", "And nobody is home", "Carry me over", "Carry me home"];
       if (n === 4) {
         return { timing: "none", lang: "", lines: [] };
+      }
+      if (n >= 60) {
+        const put = (at, words, long = 400) => words.map((text, nth) => ({ at: at + nth * long, end: at + (nth + 1) * long, text }));
+        const line = (at, words, more = {}) => ({ at, end: at + words.length * 400 + (more.held || 0), text: words.join("").trim(), words: put(at, words).map((one, nth) => (more.held && nth === words.length - 1 ? { ...one, end: one.end + more.held } : one)), ...more });
+        return { timing: "lines", lang: "en", lines: [
+          line(7000, ["Pa", "per ", "boats ", "on ", "the ", "tide"]),
+          line(10000, ["Hold ", "on, ", "hold ", "on"], { held: 1800, back: put(11000, ["hold ", "on ", "to ", "me"], 300) }),
+          line(14000, ["The ", "har", "bour ", "lights ", "are ", "low, ", "and ", "nobody ", "I ", "know ", "is ", "home"]),
+          line(20000, ["Carry ", "me ", "over"], { voice: 2 }),
+          line(22000, ["Carry ", "me ", "home"]),
+          line(43000, ["Paper ", "boats ", "on ", "the ", "tide"]),
+          line(46000, ["수면 ", "위로"]),
+          line(48000, ["夜", "の", "海", "を", "渡", "る", "紙", "の", "舟"]),
+          ...many(12, (nth) => line(53000 + nth * 3000, ["And ", "another ", "line ", "after ", "that"])),
+        ] };
       }
       return n === 3
         ? { timing: "plain", lang: "en", lines: lines.map((text) => ({ at: null, end: null, text })) }

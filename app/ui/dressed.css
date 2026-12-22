@@ -30,10 +30,4 @@
 .now-logo img { display: block; aspect-ratio: var(--wide); height: auto; width: min(62cqw, 7vh * var(--wide), 7.4vh * var(--even)); }
 .now-logo:focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; }
 
-/* On colour the lines that are not sung need more light. */
-.is-dressed .word-line { color: #ffffffb0; }
-.is-dressed button.word-line:hover { color: #ffffffd9; }
-.is-dressed .word-line.is-sung { color: #ffffff9e; }
-.is-dressed p.word-line { color: #ffffffe0; }
-.is-dressed .word-line.is-now, .is-dressed button.word-line.is-now:hover { color: #fff; }
 

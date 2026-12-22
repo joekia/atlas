@@ -2,16 +2,15 @@
 // settings do, and the cover on the player bar opens and closes it.
 //
 // The words come from the Rust side (`lyrics`), which asks Navidrome. Where each line has its moment in the
-// song, the line being sung is marked and kept in view, and a press on a line jumps the song there.
+// song, they follow it (sung.js), and a press on a line jumps the song there.
 
 "use strict";
 
 // The song the view is for, and what was learnt of the lyrics of the songs heard lately, by song id.
 let nowFor = null;
 const wordsOf = new Map();
-// Which line is marked, or -1. Whether the list keeps the marked line in view: scrolling by hand stops
-// that, until Follow is pressed or a line is.
-let lineNow = -1;
+// Whether the list keeps the line being sung in view: scrolling by hand stops that, until Follow is pressed or
+// a line is.
 let following = true;
 // Where the library was scrolled to when the view took its place.
 let nowScrolledTo = 0;
@@ -65,9 +64,8 @@ function nowSong(song) {
 function drawNow() {
   const song = nowFor;
   dressNow(song);
-  lineNow = -1;
-  following = true;
-  byId("now-follow").hidden = true;
+  dropSung();
+  followOn(true);
   const box = byId("words");
   if (!song) {
     box.replaceChildren();
@@ -88,30 +86,23 @@ function drawNow() {
   }
   const timed = told.timing === "lines";
   said("now-said", told.timing === "none" ? "Navidrome has no lyrics for this song." : timed ? "" : "These lyrics have no times, so they do not follow the song.", false);
-  box.replaceChildren(
-    ...told.lines.map((line, at) => {
-      // A timed line is a key: a press jumps the song to it. A plain one is only words.
-      const row = document.createElement(timed ? "button" : "p");
-      row.className = "word-line";
-      row.textContent = line.text;
-      if (timed) {
-        row.type = "button";
-        row.title = `Jump to ${clock(line.at / 1000)}`;
-        row.addEventListener("click", () => {
-          following = true;
-          byId("now-follow").hidden = true;
-          jumpTo(line.at / 1000);
-          markLine(at);
-        });
-      }
-      return row;
-    }),
-  );
-  box.scrollTop = 0;
-  comeIn(box);
+  box.classList.toggle("is-timed", timed);
   if (timed) {
-    followLyrics(playingAt());
+    drawSung(told.lines);
+    showSung(playingAt() * 1000);
+    followLyrics();
+  } else {
+    box.replaceChildren(
+      ...told.lines.map((line) => {
+        const row = document.createElement("p");
+        row.className = "word-line";
+        row.textContent = line.text;
+        return row;
+      }),
+    );
+    box.scrollTop = 0;
   }
+  comeIn(box);
 }
 
 // Asks the Rust side for a song's lyrics, once, and draws them if that song is still the one on show.
@@ -137,39 +128,25 @@ async function askWords(song) {
   }
 }
 
-// Marks the line at `at` as the one being sung (-1: none yet), and the ones before it as sung.
-function markLine(at) {
-  const rows = byId("words").children;
-  if (at === lineNow || !rows.length) {
-    return;
+// The next song's lyrics are asked for while this one plays, so that they are there when it starts.
+setInterval(() => {
+  const next = nowIsOpen() && lineUp && isGoing() && queue.at !== null && queue.songs[queue.at + 1];
+  if (next && nowFor && wordsOf.has(nowFor.id) && !wordsOf.has(next.id)) {
+    askWords(next);
   }
-  lineNow = at;
-  for (let n = 0; n < rows.length; n += 1) {
-    rows[n].classList.toggle("is-now", n === at);
-    rows[n].classList.toggle("is-sung", n < at);
-  }
-  if (following && at >= 0) {
-    const box = byId("words");
-    const row = rows[at];
-    // A third of the way down, so that the lines to come are in sight.
-    const to = Math.max(0, row.offsetTop - box.offsetTop - box.clientHeight / 3);
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    box.scrollTo({ top: to, behavior: calm ? "auto" : "smooth" });
-  }
+}, 8000);
+
+// Whether the words follow the song. While they do not, they are all clear, to be read.
+function followOn(on) {
+  following = on;
+  byId("now-follow").hidden = on;
+  byId("words").classList.toggle("is-read", !on);
 }
 
-// Called by the player as the song moves on: `seconds` into it. Marks the line that is being sung.
-function followLyrics(seconds) {
-  const told = nowFor && wordsOf.get(nowFor.id);
-  if (!nowIsOpen() || !told || told.timing !== "lines") {
-    return;
-  }
-  const ms = seconds * 1000;
-  let at = -1;
-  for (let n = 0; n < told.lines.length && told.lines[n].at <= ms; n += 1) {
-    at = n;
-  }
-  markLine(at);
+function followAgain() {
+  if (following) return;
+  followOn(true);
+  if (sungRows.length) glideTo(sungHead);
 }
 
 // Scrolling the words by hand stops them following the song, and shows the way back.
@@ -178,8 +155,7 @@ function wordsMoved() {
   if (!told || told.timing !== "lines" || !following) {
     return;
   }
-  following = false;
-  byId("now-follow").hidden = false;
+  followOn(false);
 }
 
 // This file is read before the player's own (`app.js`), which calls into it from its first lines. So the
@@ -187,10 +163,4 @@ function wordsMoved() {
 document.getElementById("open-now").addEventListener("click", openNow);
 document.getElementById("words").addEventListener("wheel", wordsMoved, { passive: true });
 document.getElementById("words").addEventListener("touchmove", wordsMoved, { passive: true });
-document.getElementById("now-follow").addEventListener("click", () => {
-  following = true;
-  byId("now-follow").hidden = true;
-  const was = lineNow;
-  lineNow = -2;
-  markLine(was);
-});
+document.getElementById("now-follow").addEventListener("click", followAgain);

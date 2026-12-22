@@ -63,7 +63,7 @@ Every item on the sheet fits the Tauri plan; Cider's audio plugins are the only 
 | Feature | How it would work | Phase |
 | --- | --- | --- |
 | Enthusiast-level audio engine | Rust engine: bit-perfect mode (device rate follows the file, no hog mode on Mac; WASAPI exclusive on Windows), gapless, a format readout | 0 to 2 |
-| Synced and word-by-word lyrics | Read what nd-lyrics already finds (word-timed TTML) through Navidrome's OpenSubsonic lyrics call; our own lyrics view with a word highlight | 3 |
+| Synced and word-by-word lyrics | Read what nd-lyrics already finds (word-timed TTML) through Navidrome's OpenSubsonic lyrics call; our own lyrics view with a word highlight. Built Dec 22, 2026; not run on the Mac yet | 3 |
 | Proper EP, album, mixtape and single split | beets already writes MusicBrainz release types (Album, EP, Single, plus Mixtape/Street, Live, Compilation); Navidrome passes them on; artist pages group by them, with an Atlas override for wrong ones | 2 |
 | Smart playlists | Navidrome's smart playlist rules, with an editor in the app | 3 |
 | Folders for playlists | Navidrome has no folders, so the folder tree lives in Atlas and points at Navidrome playlists; Narjo still sees the playlists, just without folders | 3 |
