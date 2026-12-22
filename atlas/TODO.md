@@ -81,3 +81,9 @@ deepcrate's Weekly Exploration fallback; the optional jury fixes; Jellyfin music
     Since plimport1 (Dec 14) each playlist there also has Import: a Navidrome playlist Doctor keeps filled, plus
     the missing songs on the wishlist. That's the per-playlist way in; the dry run's "import all 73" isn't built.
     See `docs/history/apple1-NOTES.md`.
+
+12. **AudioMuse's playlists stay (Joey, Dec 22).** First "disable AudioMuse playlists (too much bloat)", then, asked
+    whether to delete them and stop the weekly job: "option to hide them". The desktop app has that option (Show >
+    AudioMuse playlists). It goes by the note Doctor writes with each one (`MOOD_NOTE`) and the words its name begins
+    with (`MOOD_FEEL`, `MOOD_TEMPO`): change those in Doctor and `by_audiomuse` in the app's `engine/src/playlists.rs`
+    has to follow. Nothing changed on the NAS.

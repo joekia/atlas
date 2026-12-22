@@ -467,7 +467,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.21.0"
+DOCTOR_VERSION = "2.21.1"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1381,7 +1381,7 @@ def caa_fetch(mbid, rg, size):
         urls.append(f"{CAA}/release-group/{quote(rg)}/front-{size}")
     for u in urls:
         try:
-            req = urllib.request.Request(u, headers={"User-Agent": mb_ua()})
+            req = urllib.request.Request(u, headers={"User-Agent": MB_UA})   # no contact: that is MusicBrainz's
             with urllib.request.urlopen(req, timeout=15) as resp:
                 data = resp.read()
                 ctype = resp.headers.get("Content-Type") or "image/jpeg"

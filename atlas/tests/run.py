@@ -19,7 +19,8 @@
    (tests/test_songkeys.py; tests/beets/songkeys.sh writes real files from tools/nas-check.sh), and the readable
    names Doctor gives AudioMuse's mood playlists (tests/test_moodlists.py), the folders of playlists Atlas keeps
    for the desktop app (tests/test_folders.py), the videos, photos and logos of its artists' pages against a fake Apple
-   Music (tests/test_looks.py), English names reaching Doctor
+   Music (tests/test_looks.py), what there is to read about albums and artists (tests/test_stories.py), that only
+   MusicBrainz gets the contact address (tests/test_contact.py), English names reaching Doctor
    (tests/test_english_api.py), releases refusing Impeccable's live mode (tests/test_release_guard.py), the
    home page and the two greys every page wears (tests/test_lab.py), live lyrics: where the song is and
    Navidrome's lyrics as TTML (tests/test_lyrics.py), and fixcover and fixanimcover asking which album and which
@@ -130,6 +131,8 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Readable names for AudioMuse's mood playlists", "test_moodlists.py"),
                     ("Folders of playlists, kept for the desktop app", "test_folders.py"),
                     ("Videos, photos and logos for artists' pages in the desktop app", "test_looks.py"),
+                    ("What there is to read about albums and artists (fake Apple Music and Wikipedia)", "test_stories.py"),
+                    ("Only MusicBrainz gets the contact address", "test_contact.py"),
                     ("English names reach Doctor from the app", "test_english_api.py"),
                     ("Releases refuse to ship Impeccable's live mode", "test_release_guard.py"),
                     ("The home page and the two greys every page wears", "test_lab.py"),

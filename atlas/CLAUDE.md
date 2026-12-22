@@ -314,6 +314,20 @@ the normal way from then on.
   without one a search counts only with an album in common. Artists whose Apple pictures are only a logo are in
   `PICKS`, chosen by eye. Apple's videos are in fragments with a clock that starts at 10 s; `whole()` rewrites the
   index, never the pictures. Raise `LOOKS_V` when what is made of a picture changes. `tests/test_looks.py` (fake Apple).
+- **What there is to read (0.6.39, stories1; Joey, Dec 22: "I want indepth descriptions about each album and then each
+  artist"):** `server/atlas_stories.py` reads Apple Music's album notes and biographies, and the English Wikipedia
+  article, for every album and album artist, after the looks. An album's note comes from the artist's own list at
+  Apple, matched by title and by live / remix / demo marks, never from a search; the article comes from Wikidata by the
+  MusicBrainz ids (its ordinary API; the query service lets this address ask next to nothing), and `about_it` drops one
+  that doesn't name what it is meant to be about. Nothing is made up: an album nobody has written about has no story, and don't have a model write one. Kept as blocks of plain text, never HTML, in
+  `atlas/stories/`; `GET api/stories` lists them by Navidrome album ids, `GET stories/<file>` gives one. Wikipedia
+  and Wikidata take about ten requests a minute from here: it starts at one in 1.1 s, goes slower once told to (HTTP
+  429), and asked to wait over 2 minutes it ends the run until the next day. The first pass over the library takes about
+  half an hour in the background. Wikipedia's text is CC BY-SA, so what shows it names and links the
+  article. Raise `STORIES_V` when the way a story is made changes. Wikipedia, Wikidata and Wikimedia are asked with `PLAIN_UA`. `tests/test_stories.py` (fake Apple and Wikipedia).
+- **Joey's contact address goes to MusicBrainz and nobody else (contact2; Joey, Dec 22: "Take it out"):** it is in `UA` in
+  `server/atlas.py` and in Doctor's `mb_ua()`. `http_get` picks the name by address (`ua_for`); any other request is made
+  with `PLAIN_UA` (Doctor: `MB_UA`). A new lookup gets a line in `tests/test_contact.py`.
 - The Inbox takes MusicBrainz and Spotify (spotlink1, Joey's "Add Spotify links", Dec 14): a release in the search box
   or as the match is a MusicBrainz release or a Spotify album (`release_id` in `atlas_beets.py`, `SPOTIFY_ALBUM` and
   `CHOICE` in `doctor_inbox.py`). Spotify's IDs are case-sensitive: never lowercase one. beets puts any source's ID

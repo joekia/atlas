@@ -47,6 +47,8 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   `atlas/looks/` (videos, photos and logos of the artists, from Apple Music and Wikimedia, about 400 MB, for the
   artists' pages of the desktop app; `looks.json` beside it says whose is what. Both can be deleted: they are fetched
   again).
+  `atlas/stories/` and `atlas/stories.json` (what there is to read about each album and artist, from Apple Music and
+  Wikipedia, a few MB, for the desktop app; stories1. Both can be deleted: they are read again).
   `atlas/playlists/` (imported playlists: `apple.json`, and `spotify.json` from Spotify links, spotplay1),
   `atlas/nd-playlists.json` (the playlists Doctor keeps in Navidrome; Doctor's record of them is
   `library-doctor/nd-playlists.json`).
@@ -107,6 +109,7 @@ from the tags before checking it.
   own `util.move` is fine.
 - beets 2.14: `genre` and `composer` became the list fields `genres` and `composers`. Setting the old names makes a
   flex attribute that never reaches the files. `set_fields` values are templates, so typed `$` and `%` need escaping.
-- MusicBrainz: about one request a second per IP; a User-Agent with the contact from `settings.json`.
+- MusicBrainz: about one request a second per IP; a User-Agent with the contact from `settings.json`. Nobody
+  else gets that address (`ua_for` in `server/atlas.py`).
 - Snapshots: periodic tasks 5 (`Main/media/Music/library`) and 6 (`Main/apps/beets/config/beets`), daily at
   00:00, kept 14 days. The media share itself is not snapshotted.
