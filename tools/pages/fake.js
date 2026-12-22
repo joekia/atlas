@@ -199,6 +199,8 @@
     autoplay: () => auto,
     autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),
     sound_out: () => ({ said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
+    // The engine went on to the next song by itself, and the queue goes with it.
+    queue_follow: () => (queue = { ...queue, at: queue.at + 1, then: "stay" }),
     // What a page that is loaded again finds: how the engine and the updates stand is kept over a reload.
     engine_state: () => ({ state: "idle", upto: 0, lines: [], ...kept("engine") }),
     update: () => ({ version: "0.3.0", state: "current", why: null, on_show: null, newest: { number: 16, title: "The waveform grows as the song arrives", made: "2026-12-21T20:15:00-05:00" }, looked: 3, ...kept("update") }),

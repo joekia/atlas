@@ -15,12 +15,12 @@
 .sleeve-light::after { content: ""; position: absolute; inset: 0;
   background: linear-gradient(#0505059e, #0505055e 14%, #05050540 26%, #05050540 45%, #05050580 75%, #050505b8); }
 /* On colour the greys of the other pages can't be read, and the thin lines are lost. */
-body:has(#library:not([hidden]) .sleeve-light) { --line: #ffffff2e; --line-strong: #ffffff7a; --ink-muted: #e8e9eb; --ink-faint: #e8e9eb; --surface-2: #0505055c; }
-body:has(#library:not([hidden]) .sleeve-light) .top { background: transparent; }
+body:has(#library:not([hidden]) .sleeve-light, #now.is-dressed:not([hidden])) { --line: #ffffff2e; --line-strong: #ffffff7a; --ink-muted: #e8e9eb; --ink-faint: #e8e9eb; --surface-2: #0505055c; }
+body:has(#library:not([hidden]) .sleeve-light, #now.is-dressed:not([hidden])) .top { background: transparent; }
 /* The red of the song that plays can't be read on every colour. Its name is bold, and so is its number here. */
-body:has(#library:not([hidden]) .sleeve-light) .track.is-playing .track-number { color: var(--ink); font-weight: 600; }
+body:has(#library:not([hidden]) .sleeve-light, #now.is-dressed:not([hidden])) .track.is-playing .track-number { color: var(--ink); font-weight: 600; }
 .release-actions .is-main { background: var(--tint, var(--ink)); }
-body:has(#library:not([hidden]) .sleeve-light) :is(.top nav button:not(.is-on), .bar-by, .bar-time, #mode, .top .field::placeholder) { color: #e8e9eb; }
+body:has(#library:not([hidden]) .sleeve-light, #now.is-dressed:not([hidden])) :is(.top nav button:not(.is-on), .bar-by, .bar-time, #mode, .top .field::placeholder) { color: #e8e9eb; }
 
 /* The video or the photo at the top. Its foot fades into the colours, and it is dark where words stand: the
    header above, the name and the facts on the left, the queue on the right. */
