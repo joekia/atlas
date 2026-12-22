@@ -22,6 +22,8 @@
   // What autoplay would tell the page after lining up two songs by itself.
   window.FAKE_MORE_SONGS = () => ({ ...queue, songs: [...queue.songs, ...many(2, (n) => ({ ...song(n + 40), auto: true }))], then: "stay" });
   const asked = [];
+  const kept = (what) => JSON.parse(sessionStorage.getItem(`fake-${what}`) || "{}");
+  window.FAKE_KEEP = (what, how) => sessionStorage.setItem(`fake-${what}`, JSON.stringify(how));
   // The playlists, kept while the page is open.
   let turn = 0;
   let mixes = 0;
@@ -123,10 +125,35 @@
         ? { timing: "plain", lang: "en", lines: lines.map((text) => ({ at: null, end: null, text })) }
         : { timing: "lines", lang: "en", lines: lines.map((text, at) => ({ at: at * 10000, end: at * 10000 + 9000, text })) };
     },
+    // A waveform: quiet for its first fifth, then loud, with a hole at three fifths. The song numbered 4
+    // stops arriving at window.FAKE_WAVE (0 to 1 of it), and the one numbered 3 can't be measured.
+    waveform: ({ id }) => {
+      const n = Number(id.slice(2));
+      if (n === 3) return { state: "none", why: "can't decode this" };
+      const loud = many(1200, (at) => (at < 240 ? 40 : at >= 720 && at < 760 ? 0 : 200 + Math.round(55 * Math.sin(at * 1.7 + n))));
+      const here = n === 4 ? window.FAKE_WAVE || 0 : 1;
+      if (here === 0) return { state: "waiting" };
+      return here < 1 ? { state: "arriving", loud: loud.slice(0, 1200 * here), seconds: 188 * here } : { state: "here", loud };
+    },
     autoplay: () => auto,
     autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),
     sound_out: () => ({ said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
-    engine_state: () => ({ state: "idle", upto: 0, lines: [] }),
+    // What a page that is loaded again finds: how the engine and the updates stand is kept over a reload.
+    engine_state: () => ({ state: "idle", upto: 0, lines: [], ...kept("engine") }),
+    update: () => ({ version: "0.3.0", state: "current", why: null, on_show: null, newest: { number: 16, title: "The waveform grows as the song arrives", made: "2026-12-21T20:15:00-05:00" }, looked: 3, ...kept("update") }),
+    update_show: () => {
+      const { sheets } = kept("update");
+      window.FAKE_KEEP("update", { ...kept("update"), state: "current", on_show: kept("update").newest });
+      return { reload: !sheets, sheets: sheets || [] };
+    },
+    update_alive: () => null,
+    update_check: () => null,
+    update_key: ({ key }) => {
+      if (key.includes(" ")) throw "That is not a GitHub key. It starts with github_pat_ and has no spaces.";
+      window.FAKE_KEEP("update", { state: "current" });
+      return answers.update();
+    },
+    update_restart: () => null,
     ...(window.FAKE_MORE ? window.FAKE_MORE({ many, marked, song, album }) : {}),
   };
   window.FAKE_ASKED = asked;

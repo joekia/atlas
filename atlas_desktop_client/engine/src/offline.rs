@@ -1,26 +1,50 @@
 //! Bounded, replace-on-success snapshots of library responses. Only the app's read
 //! commands use this store. Search terms, credentials and mutation results stay out.
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use crate::browse::Json;
 use crate::kept::{Disk, key};
 use crate::subsonic::Server;
 
 #[derive(Default)]
-pub struct Snapshots(OnceLock<Mutex<Disk>>);
+pub struct Snapshots {
+    disk: OnceLock<Mutex<Disk>>,
+    /// Until when the first ask for each page is answered from the disk, and which were.
+    hurry: Mutex<Option<(Instant, HashSet<String>)>>,
+}
 
 impl Snapshots {
     pub fn open(&self, dir: &Path, megabytes: u64) {
-        self.0.get_or_init(|| Mutex::new(Disk::open(dir, megabytes * 1024 * 1024)));
+        self.disk.get_or_init(|| Mutex::new(Disk::open(dir, megabytes * 1024 * 1024)));
     }
 
     pub(crate) fn enabled(&self) -> bool {
-        self.0.get().is_some()
+        self.disk.get().is_some()
+    }
+
+    /// The window is being loaded again while the app runs, to show new pages. For so long, the first ask for
+    /// each page gets what was saved, at once, though Navidrome can be reached: what was on show is back on
+    /// show without a wait. The next ask goes to Navidrome as always, and finds what has changed.
+    pub fn saved_first(&self, time: Duration) {
+        if let Ok(mut hurry) = self.hurry.lock() {
+            *hurry = Some((Instant::now() + time, HashSet::new()));
+        }
+    }
+
+    /// True while pages are being put back on show that way.
+    pub fn in_a_hurry(&self) -> bool {
+        self.hurry.lock().is_ok_and(|hurry| hurry.as_ref().is_some_and(|(until, _)| Instant::now() < *until))
+    }
+
+    fn first_ask_in_a_hurry(&self, name: &str) -> bool {
+        self.in_a_hurry() && self.hurry.lock().is_ok_and(|mut hurry| hurry.as_mut().is_some_and(|(_, asked)| asked.insert(name.to_string())))
     }
 
     pub(crate) fn get(&self, name: &str) -> Option<(String, Vec<u8>)> {
-        let file = self.0.get()?.lock().ok()?.get(&key(name))?;
+        let file = self.disk.get()?.lock().ok()?.get(&key(name))?;
         let bytes = file.read(0, file.total).ok()?;
         Some((file.content_type, bytes))
     }
@@ -28,7 +52,7 @@ impl Snapshots {
     pub(crate) fn put(&self, name: &str, kind: &str, bytes: &[u8]) {
         // A cache failure must never hide a live response. Write outside the
         // index lock so a slow disk cannot block another cover from being read.
-        let Some(index) = self.0.get() else { return };
+        let Some(index) = self.disk.get() else { return };
         let (dir, number) = {
             let Ok(mut disk) = index.lock() else { return };
             (disk.dir().to_owned(), disk.next_number())
@@ -44,6 +68,12 @@ impl Snapshots {
     /// refreshes the snapshot when the current page already has the same data.
     pub fn page(&self, server: &Server, page: &str, fetch: impl FnOnce() -> Result<Json, String>) -> Result<Json, String> {
         let name = serde_json::json!([server.address(), server.user(), page]).to_string();
+        let saved = || self.get(&name).and_then(|(_, bytes)| serde_json::from_slice(&bytes).ok());
+        if self.first_ask_in_a_hurry(&name)
+            && let Some(page) = saved()
+        {
+            return Ok(page);
+        }
         if server.line().up {
             match fetch() {
                 Ok(value) => {
@@ -54,8 +84,6 @@ impl Snapshots {
                 Err(_) => {}
             }
         }
-        self.get(&name)
-            .and_then(|(_, bytes)| serde_json::from_slice(&bytes).ok())
-            .ok_or_else(|| "No saved copy on this computer. Open this while connected to save it for later.".to_string())
+        saved().ok_or_else(|| "No saved copy on this computer. Open this while connected to save it for later.".to_string())
     }
 }

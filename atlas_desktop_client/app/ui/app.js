@@ -150,6 +150,9 @@ function showSession(info) {
   said("sign-in-said", info.why || "", Boolean(info.why));
   byId("retry").hidden = !info.can_retry;
   show("sign-in");
+  document.documentElement.classList.remove("is-changing");
+  // Nobody is signed in to have a song playing.
+  engineBefore.then(takeOver);
 }
 
 // Asks the Rust side who is signed in. Run when the app starts, and by "Try again".
@@ -168,6 +171,7 @@ async function start() {
     showSession(await tauri.core.invoke("session"));
   } catch (why) {
     said("starting-said", `The sign-in could not be checked: ${why}`, true);
+    document.documentElement.classList.remove("is-changing");
   }
 }
 
@@ -283,7 +287,7 @@ let webStart = 0;
 let held = false;
 let started = performance.now();
 // The lines of the record.
-const noted = [];
+const noted = [...(cameFrom?.noted || [])];
 
 // One line in the record: seconds since the song was started, then what happened.
 function note(text) {
@@ -397,7 +401,10 @@ async function openQueue() {
     said("queue-said", String(why), true);
     return;
   }
+  const before = await engineBefore;
   took(answer);
+  takeOver(before);
+  drawBar();
   if (!loaded && !engineSong) {
     resumeAt = answer.position || 0;
     drawTime();
@@ -510,6 +517,14 @@ const SIGNS = {
   playNext: `<path d="M1 1.5h12M1 5h5M1 9h3" ${SIGN_LINE}/><path d="M8 4v9l6-4.5z" fill="currentColor"/>`,
   playLast: `<path d="M1 1.5h12M1 5h12M1 8.5h5" ${SIGN_LINE}/><path d="M8 7v7l6-3.5z" fill="currentColor"/>`,
   listAdd: `<path d="M1 2h12M1 6h5M1 10h4M8 9h5M10.5 6.5v5" ${SIGN_LINE}/>`,
+  // The map's: orbits with a song on one, songs that sound alike, a page of a calendar, the middle, and out of sight.
+  rings: `<circle cx="7" cy="7" r="5.6" ${SIGN_LINE}/><circle cx="7" cy="7" r="2" ${SIGN_LINE}/><path d="M9.4 1.2h3.2v3.2H9.4z" fill="currentColor"/>`,
+  genres: `<path d="M3 3.5 7 7l4.5-3M7 7l-2.5 4.5M7 7l4 3.5" fill="none" stroke="currentColor"/><path d="M1.7 2.2h2.6v2.6H1.7zM5.4 5.4h3.2v3.2H5.4zM10.4 2.9h2.2v2.2h-2.2zM3.4 10.4h2.2v2.2H3.4zM9.8 9.3h2.4v2.4H9.8z" fill="currentColor"/>`,
+  years: `<path d="M1.5 3h11v9.5h-11zM1.5 6h11M4.5 1.2V3M9.5 1.2V3" ${SIGN_LINE}/>`,
+  less: `<path d="M3 7h8" ${SIGN_LINE}/>`,
+  more: `<path d="M3 7h8M7 3v8" ${SIGN_LINE}/>`,
+  centre: `<path d="M7 1.5v2.2M7 10.3v2.2M1.5 7h2.2M10.3 7h2.2" ${SIGN_LINE}/><path d="M5.7 5.7h2.6v2.6H5.7z" fill="currentColor"/>`,
+  hide: `<path d="M1 7c1.8-2.7 3.8-4 6-4s4.2 1.3 6 4c-1.8 2.7-3.8 4-6 4S2.8 9.7 1 7zM2.5 12.5l9-11" ${SIGN_LINE}/>`,
   queue: `<path d="M1 2h12M1 6h12M1 10h5" ${SIGN_LINE}/><path d="M9 8v5l4-2.5z" fill="currentColor"/>`,
   back: `<path d="M8.5 2 3.5 7l5 5" ${SIGN_LINE}/>`,
   // A sleeve with its record looking out, a note, and a head and shoulders.
@@ -586,6 +601,8 @@ function drawBar() {
   sign("repeat", queue.repeat === "one" ? "repeatOne" : "repeat", `Repeat is ${queue.repeat === "one" ? "on for this one song" : queue.repeat === "all" ? "on for the whole queue" : "off"}`);
   byId("repeat").classList.toggle("is-on", queue.repeat !== "off");
   markPlaying();
+  // Another song has another waveform. The one of the song before goes at once.
+  if (followWave(song)) drawTime();
   tellSystem(going);
 }
 
@@ -948,10 +965,10 @@ function loadByWeb(song, from = 0) {
 //
 // The engine plays unless the switch in the settings is pressed: Joey heard it on the Scarlett, Dec 13. The
 // web view stays for a song the engine can't play, and for one whose device was lost part way. Each time
-// the app is opened it starts on the engine again.
+// the app is opened it starts on the engine again. A change of pages (updates.js) leaves it as it was.
 
 // True when songs are to be played by the engine.
-let byEngine = true;
+let byEngine = cameFrom?.byEngine ?? true;
 // The id of the song the engine was last asked to play, or "" when the web view has the song.
 let engineSong = "";
 // The engine's number for that play, once it has answered, and how it last said the play stands.
@@ -1207,25 +1224,65 @@ setInterval(() => {
   }
 }, 250);
 
-// A page that is loaded again finds the engine as the page before it left it, perhaps playing, and knows
-// nothing of that song. So the engine is stopped when a page starts, and what it said before is not put in
-// the record a second time.
-tauri.core
-  .invoke("engine_stop")
-  .then(() => tauri.core.invoke("engine_state", { since: 0 }))
+// A page that is loaded again, as after an update (updates.js), finds the engine as the page before it left
+// it, perhaps playing. How it stood is asked first of all. What it said before is not put in the record a
+// second time.
+const engineBefore = tauri.core
+  .invoke("engine_state", { since: 0 })
   .then((told) => {
     engineSeen = Math.max(engineSeen, told.upto);
+    if (Number.isFinite(told.volume)) {
+      byId("volume").value = String(told.volume);
+      player.volume = told.volume / 100;
+      paintVolume(told.volume);
+    }
+    return told;
   })
-  .catch((why) => note(`engine: FAILED to stop at the start, ${why}`));
+  .catch((why) => note(`engine: FAILED to say how it stands at the start, ${why}`));
+
+// Takes over the song the engine has, when it is the queue's: the sound is not touched. Any other song is
+// stopped. Asked once, with what the engine said when the page started.
+let engineTaken = false;
+function takeOver(told) {
+  if (engineTaken) {
+    return;
+  }
+  engineTaken = true;
+  if (!told || !["opening", "playing", "paused"].includes(told.state)) {
+    return;
+  }
+  const song = current();
+  const same = Boolean(song) && told.song === song.id;
+  // The engine may have gone on to the next song while no page was there to move the queue. Then the page
+  // takes up the play before that one, and finds out the usual way that the engine went on.
+  if (!same && !(song && told.follows)) {
+    tauri.core.invoke("engine_stop").catch((why) => note(`engine: FAILED to stop at the start, ${why}`));
+    return;
+  }
+  engineSong = song.id;
+  enginePlay = same ? told.play : told.follows;
+  engineState = told.state;
+  engineAt = same ? told.at || 0 : 0;
+  engineLength = same ? told.length || 0 : 0;
+  engineShort = (same && told.short) || "";
+  engineExact = same && told.exact === true;
+  note(`sound: "${song.title}" plays on from the page before, at ${clock(engineAt)}`);
+  showCover(song);
+}
+
+function saySoundBy() {
+  byId("sound-by-said").textContent = byEngine
+    ? "The engine plays supported files. Check the signal path on the player for bit-perfect output. A song it can't play goes to the web view."
+    : "The web view plays the sound.";
+  byId("sound-by").textContent = byEngine ? "Play through the web view" : "Play through the engine";
+}
+saySoundBy();
 
 // The switch: who plays the sound from now on. A song that is going is started again, from its start, by
 // the other player.
 function pressSoundBy() {
   byEngine = !byEngine;
-  byId("sound-by-said").textContent = byEngine
-    ? "The engine plays supported files. Check the signal path on the player for bit-perfect output. A song it can't play goes to the web view."
-    : "The web view plays the sound.";
-  byId("sound-by").textContent = byEngine ? "Play through the web view" : "Play through the engine";
+  saySoundBy();
   note(`sound: played through ${byEngine ? "the engine" : "the web view"} from now on`);
   const song = current();
   if (pending) {
@@ -1771,6 +1828,7 @@ document.addEventListener("keydown", (event) => {
   }
   if (command && !event.altKey && !event.shiftKey && ["f", "k"].includes(key.toLowerCase())) {
     event.preventDefault();
+    mapOnly(false);
     byId("search").focus();
     byId("search").select();
     return;
@@ -1798,7 +1856,10 @@ document.addEventListener("keydown", (event) => {
     if (event.code === "Space") {
       does = pressPlay;
     } else if (key === "/") {
-      does = () => byId("search").focus();
+      does = () => {
+        mapOnly(false);
+        byId("search").focus();
+      };
     }
   } else if (command && !event.altKey && !event.shiftKey) {
     if (key === "ArrowRight") {

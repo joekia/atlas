@@ -126,7 +126,7 @@ async function addToQueue(songs, next) {
 // One song in a list: its number (or none), title, who, what kind of file, how long, and three small
 // keys that add it to the queue or to a playlist. Pressing the row anywhere else does `play`. The title is a button, so the row
 // can be reached and pressed from the keyboard.
-function songRow(song, number, who, play, albumRow = false) {
+function songRow(song, number, who, play) {
   const row = el("div", "track");
   // The id lets the player mark this row while the song plays.
   row.dataset.song = song.id;
@@ -145,25 +145,16 @@ function songRow(song, number, who, play, albumRow = false) {
     event.stopPropagation();
     addToQueue([song], true);
   });
-  next.textContent = "+ Next";
-  next.title = "Play after the current song";
   const last = press("mini", (event) => {
     event.stopPropagation();
     addToQueue([song], false);
   });
-  last.textContent = "+ Queue";
-  last.title = "Add to the end of the queue";
   const list = press("mini online-only", (event) => {
     event.stopPropagation();
     addToPlaylist([song]);
   });
-  list.textContent = "+ List";
-  list.title = "Add to a playlist";
-  if (albumRow) {
-    for (const [key, icon, label] of [[next, "playNext", "Next"], [last, "playLast", "Add to queue"], [list, "listAdd", "Add to playlist"]]) {
-      buttonIcon(key, icon, label + " · " + title.textContent);
-      if (key !== list) key.append(el("span", "", label));
-    }
+  for (const [key, icon, label] of [[next, "playNext", "Next"], [last, "playLast", "Add to queue"], [list, "listAdd", "Add to playlist"]]) {
+    buttonIcon(key, icon, label + " · " + title.textContent);
   }
   const name = el("div", "track-name");
   name.append(title, factsLine("song", song.facts, [["genres", "genres"], ["tempo", "tempo"], ["bitrate", "rate"], ["plays", "plays"], ["size", "size"], ["year", "year"]]));
@@ -540,7 +531,7 @@ const places = {
         rows.append(el("p", "ma-label", disc ? `Disc ${disc}` : "No disc number"));
       }
       // Pressing a song lines the whole album up and starts at that song.
-      rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, at), true));
+      rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, at)));
     });
     return { title: "Album", nodes: [head, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
   },
@@ -661,6 +652,13 @@ function back() {
   }
   const was = trail.pop();
   if (!was) {
+    return;
+  }
+  if (!was.nodes) {
+    // It was drawn by the page before this one (updates.js). It is asked for again.
+    go(was.place, false).then(() => {
+      if (here === was.place) scroller().scrollTop = was.scroll;
+    });
     return;
   }
   const from = performance.now();
@@ -794,6 +792,7 @@ async function openLibrary() {
   trail.length = 0;
   here = null;
   byId("page").classList.remove("map-queue");
+  if (await backToPlace()) return;
   const home = { kind: "orbits" };
   await go(home);
   if (here === home && !lineUp && !shown && !byId("top").hidden) {
@@ -838,6 +837,7 @@ function openSettings() {
   byId("log").scrollTop = byId("log").scrollHeight;
   drawBack();
   openSound();
+  askUpdates();
 }
 
 // Called before anything else is put on show, so it closes the Now playing view too.
@@ -863,6 +863,7 @@ function drawBack() {
   const map = part === "orbits";
   const root = byId("page");
   root.classList.toggle("on-map", map);
+  if (!map) root.classList.remove("map-only");
   byId("toggle-queue").setAttribute("aria-expanded", String(map ? root.classList.contains("map-queue") : !root.classList.contains("queue-closed")));
   for (const button of byId("top").querySelectorAll("nav button")) {
     const active = button.id === "go-" + part;
@@ -926,5 +927,6 @@ searchBox.addEventListener("input", () => {
   typing = setTimeout(() => search(false), 400);
 });
 
-// Both scripts have been read. Start the page: ask who is signed in.
+// Every script has been read. Start the page: ask who is signed in.
 start();
+startUpdates();

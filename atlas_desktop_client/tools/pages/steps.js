@@ -136,8 +136,12 @@ module.exports = async ({ open, is, shot }) => {
   await page.mouse.click(spot.x, spot.y);
   is("selecting a real dot leaves playback and queue alone", await sky.evaluate((m, id) =>
     m.frame.model.songs[m.state.tag].key === id && !window.FAKE_ASKED.some(([n]) => n === "queue_play" || n === "queue_add"), spot.id));
-  await sky.getByText("Next", { exact: true }).click();
-  await sky.getByText("Add to queue", { exact: true }).click();
+  await sky.getByRole("button", { name: /^Next ·/ }).click();
+  await sky.getByRole("button", { name: /^Add to queue ·/ }).click();
+  is("the map's keys are signs with their names for the pointer and a screen reader", await sky.evaluate(m => {
+    const keys = [...m.querySelectorAll(".orbit-tools button, .orbit-actions button:not(.ma-pill)")];
+    return keys.length === 9 && keys.every(key => key.textContent === "" && key.querySelector("svg") && key.title && key.getAttribute("aria-label"));
+  }));
   is("both map queue actions use the selected ID and do not play", await page.evaluate(id => {
     const adds = window.FAKE_ASKED.filter(([n]) => n === "queue_add");
     return adds.length === 2 && adds[0][1].next && !adds[1][1].next &&
@@ -149,6 +153,28 @@ module.exports = async ({ open, is, shot }) => {
     const asks = window.FAKE_ASKED.filter(([n]) => n === "queue_play");
     return asks.length === 1 && asks[0][1].songs[0].id === id;
   }, spot.id));
+  // The pretend engine never says a song is going, so what Space reaches is watched in place of the sound.
+  await page.evaluate(() => {
+    window.FAKE_PRESSES = 0;
+    const press = window.pressPlay;
+    window.pressPlay = () => { window.FAKE_PRESSES += 1; window.pressPlay = press; };
+  });
+  // A click beside every dot: it gives the map the keyboard and leaves the selection.
+  const empty = await sky.evaluate(m => {
+    for (let y = 300; y < 640; y += 5) for (let x = 20; x < 700; x += 5) {
+      if (!m.frame.px.some((px, i) => Math.hypot(px - x, m.frame.py[i] - y) < 14) && document.elementFromPoint(x, y) === m.canvas) return { x, y };
+    }
+  });
+  await page.mouse.click(empty.x, empty.y);
+  await page.keyboard.press("Space");
+  is("Space on the map is the player's Play and Pause, and starts nothing over", await page.evaluate(() =>
+    document.activeElement.tagName === "CANVAS" && window.FAKE_PRESSES === 1 &&
+    window.FAKE_ASKED.filter(([n]) => n === "queue_play").length === 1));
+  const outline = () => canvas.evaluate(c => getComputedStyle(c).outlineStyle);
+  is("a key pressed after a click draws no frame round the window", (await outline()) === "none");
+  await canvas.evaluate(c => c.blur());
+  await canvas.evaluate(c => { c.focus(); c.dispatchEvent(new KeyboardEvent("keyup", { key: "Tab" })); });
+  is("Tab to the map still shows where the keyboard is", (await outline()) === "solid");
   await sky.getByRole("button", { name: "Genres", exact: true }).click();
   await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 0, null, { timeout: 8000 });
   is("Genres keeps the selection when the shape changes", await sky.evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, spot.id));
@@ -166,8 +192,49 @@ module.exports = async ({ open, is, shot }) => {
       m.querySelector(".orbit-count strong").textContent === group.indices.length.toLocaleString("en-US") &&
       m.frame.pa.every((a, i) => !a || m.frame.model.songs[i].genre === 1);
   }));
-  await page.click("#go-songs");
+  // The map alone, and back.
+  const rest = ["#top", "#bar", ".orbit-guide", ".orbit-count", ".orbit-facts", ".orbit-actions", ".orbit-tools"];
+  const inSight = () => page.evaluate(all => all.filter(one => document.querySelector(one).getClientRects().length).length, rest);
+  const camera = () => sky.evaluate(m => JSON.stringify([m.state.zoom, m.state.rotation, m.state.tilt, m.state.panX, m.state.panY, m.state.tag, m.state.genre, m.state.mode]));
+  const stood = await camera();
+  await sky.getByRole("button", { name: "Hide all but the map" }).click();
+  is("the eye hides everything but the map, which keeps the keyboard", (await inSight()) === 0 && (await page.locator(".orbit-song").isVisible()) &&
+    await page.evaluate(() => document.activeElement.tagName === "CANVAS"));
+  is("hiding the rest leaves the camera, the filter and the selection", (await camera()) === stood);
+  await page.keyboard.press("Escape");
+  is("Esc brings everything back as it was", (await inSight()) === rest.length && (await camera()) === stood);
+  await page.keyboard.press("h");
+  await page.keyboard.press("y");
+  is("H hides it too, and Y goes to the years meanwhile", (await inSight()) === 0 && await sky.evaluate(m => m.state.ordered && m.state.mode === "rings"));
+  await page.keyboard.press("r");
+  await page.keyboard.press("g");
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 0, null, { timeout: 8000 });
+  await shot(page, "map-only");
+  await page.evaluate(() => {
+    const press = window.pressPlay;
+    window.pressPlay = () => { window.FAKE_PRESSES += 1; window.pressPlay = press; };
+  });
+  await page.keyboard.press("Space");
+  is("Space still pauses with everything hidden", await page.evaluate(() => window.FAKE_PRESSES === 2));
+  await page.keyboard.press("Control+k");
+  is("the search shortcut brings the search back and goes to it", (await inSight()) === rest.length && await page.evaluate(() => document.activeElement === byId("search")));
+  await page.keyboard.type("h");
+  is("an H typed into the search is a letter", (await inSight()) === rest.length && (await page.inputValue("#search")) === "h");
+  await page.fill("#search", "");
+  await page.keyboard.press("Escape");
+  const clear = await sky.evaluate(m => {
+    for (let y = 300; y < 640; y += 5) for (let x = 20; x < 1200; x += 5) {
+      if (!m.frame.px.some((px, i) => m.frame.pa[i] && Math.hypot(px - x, m.frame.py[i] - y) < 14) && document.elementFromPoint(x, y) === m.canvas) return { x, y };
+    }
+  });
+  await page.mouse.dblclick(clear.x, clear.y);
+  is("a double click beside the dots hides it as well", (await inSight()) === 0);
+  await page.mouse.dblclick(clear.x, clear.y);
+  is("and another brings it back", (await inSight()) === rest.length);
+  await page.keyboard.press("h");
+  await page.evaluate(() => go({ kind: "songs", order: "title" }));
   await page.locator("#view .track").first().waitFor({ timeout: 5000 });
+  is("leaving the map brings the header and the player back", await shown(page, "top") && await shown(page, "bar"));
   await page.click("#back");
   is("Back restores the same filtered map without another request", await sky.evaluate(m =>
     m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
@@ -176,6 +243,31 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-orbits");
   is("revisiting Orbits reuses the previous view and camera", await sky.evaluate(m =>
     m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
+  await sky.locator("select").selectOption("-1");
+  await page.keyboard.press("Escape");
+  await sky.getByRole("button", { name: "Rings", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 1, null, { timeout: 8000 });
+  const names = (zoom) => sky.evaluate((m, zoom) => { m.state.zoom = zoom; m.paint(); return m.frame.years; }, zoom);
+  const far = await names(.5);
+  await names(1.4);
+  is("zoomed out, each decade that is named has a line to itself", far.length >= 2 && far.length < 8 &&
+    far.every((y, at) => at === 0 || far[at - 1] - y >= 30));
+  await shot(page, "orbits-near");
+  // The middle colour of a square of the map, which no single dot or line can change, and its brightest point.
+  const ground = (x, y, wide, tall) => sky.evaluate((m, [x, y, wide, tall]) => {
+    const k = m.canvas.width / m.clientWidth, dots = m.canvas.getContext("2d").getImageData(x * k, y * k, wide * k, tall * k).data;
+    const lights = Array.from({ length: dots.length / 4 }, (unused, i) => dots[i * 4] + dots[i * 4 + 1] + dots[i * 4 + 2]).sort((p, q) => p - q);
+    return { middle: lights[lights.length >> 1], top: lights.at(-1) };
+  }, [x, y, wide, tall]);
+  const [across, down, bar] = await sky.evaluate((m) => [m.clientWidth, m.clientHeight, byId("bar").offsetHeight]);
+  const under = () => ground(0, down - bar + 2, across, bar - 4);
+  is("no dots or rings are drawn under the player bar", (await under()).top < 90 && (await ground(0, down - 2 * bar, across, bar)).top > 150);
+  await names(.6);
+  const [among, beside] = [await ground(across * .58 + 120, down * .5 + 60, 50, 50), await ground(4, 100, 50, 50)];
+  is("there is fog where the songs are, and none where there are none", among.middle > beside.middle + 12 && beside.middle < 36);
+  await names(.6);
+  await shot(page, "orbits-far");
+  await names(1);
   await page.setViewportSize({width: 900, height: 600});
   await page.click("#toggle-queue");
   is("the map, queue and global controls fit at minimum size", await sky.evaluate(m => {
@@ -247,11 +339,50 @@ module.exports = async ({ open, is, shot }) => {
     engineSong = current().id;
     engineShort = "MP3 44.1 kHz → Scarlett Solo 44.1 kHz. Not bit-perfect: MP3 is a lossy codec.";
     engineExact = false;
+    engineLength = 217;
+    engineAt = 90;
     drawBar();
-    drawScale(217, 90);
+    drawTime();
   });
-  is("the scale marks elapsed time, quarters and minutes", (await page.locator("#ticks .minute").count()) === 4 &&
-    (await page.locator("#ticks .quarter").count()) === 11 && (await page.locator("#ticks .elapsed").count()) === 19);
+  await page.waitForFunction(() => wave.seconds === null && performance.now() - wave.since > 400, null, { timeout: 5000 });
+  // How tall what is drawn is, and how bright, at a place between 0 and 1 of the song.
+  const drawn = (place) => page.evaluate((place) => {
+    const canvas = byId("wave"), pen = canvas.getContext("2d");
+    const x = Math.floor((place * canvas.clientWidth) / 3) * 3;
+    const dots = pen.getImageData(Math.floor((x * canvas.width) / canvas.clientWidth), 0, 1, canvas.height).data;
+    const rows = Array.from({ length: canvas.height }, (unused, y) => dots[y * 4 + 3]);
+    return { tall: rows.filter((seen) => seen > 100).length / canvas.height, bright: dots[Math.floor(canvas.height / 2) * 4] };
+  }, place);
+  const places = await Promise.all([0.1, 0.35, 0.615, 0.8].map(drawn));
+  is("the player draws the waveform the engine measured", places[0].tall < 0.25 && places[1].tall > 0.65 && places[2].tall < 0.1 && places[3].tall > 0.65);
+  is("what was heard is brighter than what is to come", places[1].bright > 220 && places[3].bright < 170);
+  await shot(page, "waveform");
+  await page.evaluate(() => { engineLength = 188; took({ ...queue, at: 4, then: "stay" }); });
+  await now300(page);
+  is("a song that has not arrived has a plain line and is asked about again", (await drawn(0.8)).tall < 0.1 &&
+    await page.waitForFunction(() => window.FAKE_ASKED.filter(([n, data]) => n === "waveform" && data.id === "s-4").length >= 2, null, { timeout: 5000 }).then(() => true));
+  const grown = (share) => page.evaluate((share) => { window.FAKE_WAVE = share; }, share)
+    .then(() => page.waitForFunction((share) => (share === 1 ? wave.seconds === null : wave.seconds === 188 * share) && performance.now() - wave.since > 400, share, { timeout: 8000 }));
+  await grown(0.4);
+  const partly = await Promise.all([0.1, 0.35, 0.45, 0.8].map(drawn));
+  is("what has arrived of a song is drawn, and the rest is still a line", partly[0].tall < 0.3 && partly[1].tall > 0.65 && partly[2].tall < 0.1 && partly[3].tall < 0.1);
+  await shot(page, "waveform-arriving");
+  await grown(0.7);
+  is("more of it is drawn as more arrives", (await drawn(0.45)).tall > 0.65 && (await drawn(0.8)).tall < 0.1);
+  await grown(1);
+  const whole = await Promise.all([0.1, 0.35, 0.45, 0.8].map(drawn));
+  is("all of it is drawn in the end, and what was there stays where it was", whole[3].tall > 0.65 && Math.abs(whole[0].tall - partly[0].tall) < 0.1 && Math.abs(whole[1].tall - partly[1].tall) < 0.1);
+  await page.evaluate(() => { took({ ...queue, at: 3, then: "stay" }); });
+  await page.waitForTimeout(900);
+  is("a song that can't be measured keeps the plain line and is asked about once", (await drawn(0.8)).tall < 0.1 &&
+    await page.evaluate(() => window.FAKE_ASKED.filter(([n, data]) => n === "waveform" && data.id === "s-3").length === 1));
+  await page.evaluate(() => {
+    took({ ...queue, at: 1, then: "stay" });
+    engineLength = 217;
+    engineSong = current().id;
+    engineShort = "MP3 44.1 kHz → Scarlett Solo 44.1 kHz. Not bit-perfect: MP3 is a lossy codec.";
+    drawBar();
+  });
   await page.click("#signal-path summary");
   is("a lossy signal names the codec and explains the verdict", (await page.locator("#mode").textContent()) === "Not bit-perfect" &&
     (await page.locator("#engine-readout").innerText()).includes("MP3 is a lossy codec"));
@@ -588,6 +719,104 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-playlists");
   await now();
   is("without Atlas every playlist shows, and why", (await page.getByText("The folders are not here").count()) === 1 && (await page.locator("#view").getByText("New folder").count()) === 0);
+  await page.close();
+
+  // Updates. What the pretend Rust side says of them is kept over a reload, and so is the engine's song.
+  const asks = (name) => page.evaluate((what) => window.FAKE_ASKED.filter(([one]) => one === what).length, name);
+  const tellUpdate = (how) => page.evaluate((what) => {
+    window.FAKE_KEEP("update", what);
+    window.FAKE_EMIT("update", { version: "0.3.0", why: null, on_show: null, ...what });
+  }, how);
+  const NEWEST = { number: 17, title: "Fog on the map", made: "2026-12-21T20:45:00-05:00" };
+  page = await open(WIDE);
+  await page.click("#go-settings");
+  await now300(page);
+  is("the settings say that the app is up to date, and with what", /Up to date/.test(await page.locator("#update-said").innerText()) && /Version 0\.3\.0 · update 16, Dec 2[12]/.test(await page.locator("#update-version").innerText()));
+  await tellUpdate({ state: "key", newest: null });
+  is("without a key they ask for one", await shown(page, "update-form") && !(await shown(page, "update-check")));
+  await shot(page, "updates-key");
+  await page.fill("#update-key", "two words");
+  await page.click("#update-save");
+  is("what is no key is refused in words", /not a GitHub key/.test(await page.locator("#update-said").innerText()) && await shown(page, "update-form"));
+  await page.fill("#update-key", "github_pat_11AB");
+  await page.click("#update-save");
+  await now300(page);
+  is("a key is taken, and is gone from the page", !(await shown(page, "update-form")) && (await page.locator("#update-key").inputValue()) === "" && await shown(page, "update-check"));
+  await tellUpdate({ state: "app", newest: NEWEST });
+  is("a new app says it waits, and can be had now", await shown(page, "update-restart") && /when you close ATLAS/.test(await page.locator("#update-said").innerText()));
+  await shot(page, "updates-app");
+  is("nothing restarts by itself", (await asks("update_restart")) === 0);
+  await tellUpdate({ state: "trouble", why: "GitHub refused the key.", newest: null });
+  is("a failure is said", /refused the key/.test(await page.locator("#update-said").innerText()));
+  await page.keyboard.press("Escape");
+
+  // New stylesheets go under what is on show.
+  await page.evaluate(() => (window.SAME_PAGE = true));
+  await page.waitForTimeout(1600);
+  await tellUpdate({ state: "pages", newest: NEWEST, sheets: ["orbits.css"] });
+  await page.waitForFunction(() => /^orbits\.css\?/.test([...document.querySelectorAll("link")].at(-1).getAttribute("href")), null, { timeout: 5000 });
+  await now300(page);
+  is("a new stylesheet takes the old one's place without a reload", await page.evaluate(() => window.SAME_PAGE === true && document.querySelectorAll('link[href^="orbits.css"]').length === 1));
+  is("and the bar says so", (await page.locator("#bar-said").innerText()) === "Updated: Fog on the map");
+  await page.close();
+
+  // Anything more loads the page again, with the song playing and everything where it was.
+  page = await open(WIDE);
+  const PLAYING = { state: "playing", play: 4, song: "s-1", follows: null, at: 61, length: 217, short: "FLAC 24/44.1", exact: true, volume: 80 };
+  await page.evaluate((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, play: 1 });
+  await page.click("#play");
+  await page.locator('atlas-orbits [data-does="Genres"]').click();
+  await page.locator("atlas-orbits canvas").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Equal");
+  await now300(page);
+  const seenFrom = () => page.evaluate(() => {
+    const { mode, rotation, zoom, tag } = document.querySelector("atlas-orbits").state;
+    return JSON.stringify({ mode, rotation: Math.round(rotation * 1000), zoom: Math.round(zoom * 1000), tag });
+  });
+  const looked = await seenFrom();
+  await page.click("#go-albums");
+  await now300(page);
+  await page.evaluate(() => (byId("library").scrollTop = 420));
+  await page.locator("#view .card").nth(14).click();
+  await now300(page);
+  const album = await page.locator("#view h2, #view .display-m").first().innerText();
+  await page.focus("#search");
+  await page.evaluate(() => (window.SAME_PAGE = true));
+  await tellUpdate({ state: "pages", newest: NEWEST });
+  await page.waitForTimeout(2300);
+  is("nothing changes while the search box has the keyboard", (await asks("update_show")) === 0);
+  await page.evaluate((how) => window.FAKE_KEEP("engine", how), PLAYING);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.waitForFunction(() => !window.SAME_PAGE && document.querySelector("#view .track") && window.FAKE_ASKED.some(([name]) => name === "queue"), null, { timeout: 8000 });
+  await now300(page);
+  is("after an update the same album is on show", (await page.locator("#view h2, #view .display-m").first().innerText()) === album);
+  is("the song was never stopped or started", (await asks("engine_stop")) === 0 && (await asks("engine_play")) === 0);
+  is("the bar has the song, its time, its volume and Pause",
+    (await page.locator("#play").getAttribute("aria-label")) === "Pause" && (await page.locator("#time-at").innerText()) === "1:01" &&
+    (await page.locator("#volume").inputValue()) === "80" && (await page.locator("#title").innerText()) === "Undertow");
+  is("the bar says what changed", (await page.locator("#bar-said").innerText()) === "Updated: Fog on the map");
+  await shot(page, "updated");
+  await page.click("#back");
+  await page.waitForFunction(() => document.querySelectorAll("#view .card").length === 60 && byId("library").scrollTop > 0, null, { timeout: 5000 });
+  is("Back goes to the albums, as far down as they were", (await page.evaluate(() => byId("library").scrollTop)) === 420);
+  await page.click("#back");
+  await page.locator("atlas-orbits canvas").waitFor({ timeout: 5000 });
+  is("and then to the map, seen from the same place", (await seenFrom()) === looked);
+  await page.waitForTimeout(1500);
+  is("the new page says that it works", (await asks("update_alive")) === 1);
+
+  // The engine went on to the next song in the moment no page was there. An error comes up on the new page.
+  await page.click("#go-settings");
+  await page.evaluate((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, play: 5, song: "s-2", follows: 4, at: 1 });
+  await page.evaluate(() => (window.SAME_PAGE = true));
+  await page.addInitScript(() => window.addEventListener("load", () => window.dispatchEvent(new ErrorEvent("error", { message: "TypeError: made up" }))));
+  await tellUpdate({ state: "pages", newest: NEWEST });
+  await page.waitForFunction(() => !window.SAME_PAGE && window.FAKE_ASKED.some(([name]) => name === "queue_follow"), null, { timeout: 8000 });
+  is("a song that followed meanwhile moves the queue on", (await asks("engine_stop")) === 0);
+  is("the settings are open again", await shown(page, "settings"));
+  await page.waitForTimeout(2300);
+  is("a page with an error on it does not say that it works", (await asks("update_alive")) === 0);
   await page.close();
 
   page = await open({ width: 800, height: 700 });

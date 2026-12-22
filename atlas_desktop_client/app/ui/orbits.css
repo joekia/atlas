@@ -43,13 +43,22 @@
 .on-map .side { display: none; }
 .on-map.map-queue .side { position: fixed; right: var(--edge); top: calc(var(--header) + 14px); bottom: var(--deck);
   display: flex; overflow: auto; width: 340px; background: var(--ground); z-index: 4; }
-.on-map.map-queue atlas-orbits { right: calc(var(--edge) + 352px); }
-.on-map ~ .bar { background: #0a0a0af5; }
+.on-map.map-queue:not(.map-only) atlas-orbits { right: calc(var(--edge) + 352px); }
+/* The map draws its own ground under the player bar: the fog, and none of the dots. */
+.on-map ~ .bar { background: transparent; }
+/* The map alone (mapOnly in orbits.js). */
+.on-map.map-only :is(.top, .side, .orbit-guide, .orbit-count, .orbit-facts, .orbit-actions, .orbit-tools), .on-map.map-only ~ .bar { display: none; }
+.orbit-return { display: none; }
+.on-map.map-only .orbit-return { display: block; position: absolute; left: 0; right: 0; bottom: 28px; margin: 0; text-align: center;
+  text-transform: uppercase; letter-spacing: .08em; color: #bcbec0; text-shadow: 0 0 4px #000, 0 0 8px #000; pointer-events: none;
+  animation: orbit-return 4s forwards; }
+@keyframes orbit-return { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
 atlas-orbits { display: block; position: fixed; inset: 0; color: #ededed; background: #0a0a0a; overflow: hidden;
   container-type: size; font: 400 11px/1.7 var(--font-mono); font-variant-numeric: tabular-nums; }
 atlas-orbits canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 atlas-orbits canvas:active { cursor: grabbing; }
-atlas-orbits canvas:focus-visible:not(.pointer-focus) { outline-offset: -3px; }
+atlas-orbits canvas:focus-visible { outline: 0; }
+atlas-orbits canvas.tabbed-to { outline: 2px solid #dae6f0; outline-offset: -3px; }
 .orbit-count, .orbit-facts, .orbit-tools, .orbit-actions, .orbit-song, .hover-song { position: absolute; }
 .orbit-guide { position: absolute; top: calc(var(--header) + 30px); left: 4.5cqw; display: grid; pointer-events: none;
   text-transform: uppercase; letter-spacing: .08em; color: #969696; font-size: 10px; }
@@ -80,6 +89,7 @@ atlas-orbits canvas:focus-visible:not(.pointer-focus) { outline-offset: -3px; }
 .orbit-tools { right: 4.5cqw; }
 .orbit-key { height: 34px; min-width: 34px; padding: 0 12px; font: inherit; color: #bcbec0; cursor: pointer;
   background: #0a0a0ad9; border: 1px solid #ffffff42; border-radius: 3px; }
+.orbit-key[data-sign] { display: grid; place-items: center; width: 34px; padding: 0; }
 .orbit-key:hover, .orbit-key[aria-pressed="true"] { background: #28292b; color: #fff; }
 .orbit-key:disabled { opacity: .45; cursor: default; }
 .orbit-key.ma-pill { display: flex; align-items: center; gap: 9px; border-radius: 22px; padding: 0 16px;

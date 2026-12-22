@@ -17,11 +17,15 @@
 //! - A song that can't be had fails with the store's sentence: no such song, a file that changed on the
 //!   server part way.
 //!
+//! `Follower` is the other way to read a song: beside whoever plays it, without asking for anything.
+//!
 //! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
 
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::Duration;
 
 use crate::media::{Desk, Taken};
 use crate::subsonic::Server;
@@ -120,6 +124,94 @@ impl Seek for SongReader {
                 Some(total) => total.checked_add_signed(by),
                 None => return Err(io::Error::other("Navidrome does not say how long the song's file is, so a place can't be counted from its end.")),
             },
+        };
+        self.at = place.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "That place is before the song's first byte, or too far on to count."))?;
+        Ok(self.at)
+    }
+}
+
+/// The most a follower takes at a time: 256 KB.
+const STRIDE: u64 = 256 * 1024;
+/// How often a follower that has caught up looks for more.
+const LOOK: Duration = Duration::from_millis(50);
+
+/// A song read beside whoever plays it. It reads what is here and waits for the rest to arrive. It never asks
+/// for a part, so what is fetched, and in which order, is the player's doing alone.
+pub struct Follower {
+    desk: Arc<Desk>,
+    /// The song, by its name in the store.
+    name: String,
+    /// How long its file is. A file that is another length by now is another file.
+    total: u64,
+    at: u64,
+    have: Vec<u8>,
+    have_from: u64,
+    /// Asked before each look into the store, with whether the follower is waiting for bytes to arrive.
+    stop: Box<dyn Fn(bool) -> bool + Send>,
+    lost: Arc<AtomicBool>,
+}
+
+impl Follower {
+    pub(crate) fn new(desk: Arc<Desk>, name: String, total: u64, stop: Box<dyn Fn(bool) -> bool + Send>) -> Follower {
+        Follower { desk, name, total, at: 0, have: Vec::new(), have_from: 0, stop, lost: Arc::default() }
+    }
+
+    /// Becomes true when the song could not be read on: it was put away or changed, or the follower was
+    /// stopped. A decoder's own error does not always say that it was the reading that failed.
+    pub fn lost(&self) -> Arc<AtomicBool> {
+        self.lost.clone()
+    }
+
+    fn in_hand(&self) -> &[u8] {
+        let Some(skip) = self.at.checked_sub(self.have_from).and_then(|skip| usize::try_from(skip).ok()) else { return &[] };
+        self.have.get(skip..).unwrap_or_default()
+    }
+
+    /// Takes the bytes at the place the follower is at, once they are here.
+    fn take(&mut self) -> io::Result<()> {
+        let mut waiting = false;
+        loop {
+            if (self.stop)(waiting) {
+                return Err(io::Error::other(STOPPED));
+            }
+            match self.desk.peek(&self.name, self.at, STRIDE) {
+                Some((total, bytes)) if total == self.total => {
+                    if !bytes.is_empty() {
+                        (self.have, self.have_from) = (bytes, self.at);
+                        return Ok(());
+                    }
+                }
+                Some(_) => return Err(io::Error::other("The song's file changed on the server.")),
+                None => return Err(io::Error::other("The song was put away.")),
+            }
+            waiting = true;
+            thread::sleep(LOOK);
+        }
+    }
+}
+
+impl Read for Follower {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if out.is_empty() || self.at >= self.total {
+            return Ok(0);
+        }
+        if self.in_hand().is_empty() {
+            self.take().inspect_err(|_| self.lost.store(true, Ordering::SeqCst))?;
+        }
+        let ready = self.in_hand();
+        let count = ready.len().min(out.len());
+        out[..count].copy_from_slice(&ready[..count]);
+        self.at += count as u64;
+        Ok(count)
+    }
+}
+
+impl Seek for Follower {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let place = match to {
+            SeekFrom::Start(place) => Some(place),
+            SeekFrom::Current(by) => self.at.checked_add_signed(by),
+            SeekFrom::End(by) => self.total.checked_add_signed(by),
         };
         self.at = place.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "That place is before the song's first byte, or too far on to count."))?;
         Ok(self.at)

@@ -10,7 +10,7 @@ default = ["navidrome"]
 # The Navidrome client. Always on, except for one thing: type-checking the Mac and Windows code on the NAS
 # (tools/nas-check-targets.sh). Its HTTPS library compiles C code for the machine it will run on, and the NAS
 # has no C compiler for the Mac or for Windows.
-navidrome = ["dep:ureq", "dep:serde", "dep:serde_json", "dep:getrandom"]
+navidrome = ["dep:ureq", "dep:serde", "dep:serde_json", "dep:getrandom", "dep:aws-lc-rs"]
 
 [dependencies]
 # Decoding. Symphonia reads the containers. Opus packets use a separate pure Rust decoder.
@@ -20,6 +20,9 @@ opus-decoder = "0.1.1"
 # HTTPS to Navidrome, with ureq's own default for TLS (rustls with aws-lc-rs). gzip is left out on purpose:
 # a song must arrive byte for byte.
 ureq = { version = "3.6", default-features = false, features = ["rustls"], optional = true }
+# Checks an update's signature and what is in it (updates.rs). The same library ureq's TLS is built on, so
+# nothing new is fetched.
+aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys"], optional = true }
 md-5 = "0.11"
 getrandom = { version = "0.4", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }

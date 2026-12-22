@@ -1,0 +1,322 @@
+//! Updates from GitHub, as far as they need the app, the keychain and the Mac. What an update is, whether it
+//! is taken and what comes back when it is broken is in the engine (`audio_probe::updates`), and tested there.
+//!
+//! - The pages are served from here: the newest ones that were fetched, or the ones the app was built with.
+//! - One thread looks for updates, and one minds that new pages say they work.
+//! - A new app is unpacked with the Mac's own tools while this one runs, and takes its place as this one
+//!   closes. Nothing here closes the app: that is a press on Restart, or the person.
+
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::Duration;
+
+use audio_probe::account::Vault;
+use audio_probe::browse::Json;
+use audio_probe::updates::{self, Feed, Trouble, Updates};
+use tauri::utils::assets::{AssetKey, AssetsIter, CspHash};
+use tauri::{Assets, Emitter, Manager, Wry};
+
+const GITHUB: &str = "https://api.github.com";
+const REPOSITORY: &str = "joekia/atlas";
+/// The name the key is kept under in the keychain, beside the Navidrome password.
+const KEY: &str = "GitHub updates";
+/// The Rust side this app was built from. tools/package-mac.sh sets it. A `cargo run` has none.
+const NATIVE: Option<&str> = option_env!("ATLAS_NATIVE");
+/// The public half of the key that signs updates. The other half is on the NAS and nowhere else.
+const SIGNED_BY: &str = include_str!("../update-key.pub");
+
+/// How long a page that is loaded again has to put back what was on show from what was saved.
+const AGAIN: Duration = Duration::from_secs(10);
+
+/// The app's pages: the ones that came with an update, or else the ones the app was built with.
+struct Pages {
+    built_in: Arc<dyn Assets<Wry>>,
+    updates: Arc<Updates>,
+}
+
+impl Assets<Wry> for Pages {
+    fn get(&self, key: &AssetKey) -> Option<Cow<'_, [u8]>> {
+        self.updates.page(key.as_ref()).map(Cow::Owned).or_else(|| self.built_in.get(key))
+    }
+
+    fn iter(&self) -> Box<AssetsIter<'_>> {
+        self.built_in.iter()
+    }
+
+    fn csp_hashes(&self, html_path: &AssetKey) -> Box<dyn Iterator<Item = CspHash<'_>> + '_> {
+        self.built_in.csp_hashes(html_path)
+    }
+}
+
+/// Stands in for a moment while the real pages change hands.
+struct Nothing;
+
+impl Assets<Wry> for Nothing {
+    fn get(&self, _: &AssetKey) -> Option<Cow<'_, [u8]>> {
+        None
+    }
+
+    fn iter(&self) -> Box<AssetsIter<'_>> {
+        Box::new(std::iter::empty())
+    }
+
+    fn csp_hashes(&self, _: &AssetKey) -> Box<dyn Iterator<Item = CspHash<'_>> + '_> {
+        Box::new(std::iter::empty())
+    }
+}
+
+/// What the app keeps of all this while it runs.
+pub struct Watch {
+    updates: Arc<Updates>,
+    dir: PathBuf,
+    key: Mutex<Option<String>>,
+    /// True when a look is wanted now, and what wakes the thread that looks.
+    wanted: Mutex<bool>,
+    wake: Condvar,
+    /// True when the app is to open again once it has closed.
+    again: AtomicBool,
+}
+
+impl Watch {
+    fn key(&self) -> Option<String> {
+        self.key.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    fn set_key(&self, key: Option<String>) {
+        *self.key.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = key;
+    }
+
+    /// Has the thread look now, and not when its rest is over.
+    pub fn look_now(&self) {
+        *self.wanted.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
+        self.wake.notify_all();
+    }
+
+    fn rest(&self, time: Duration) {
+        let wanted = self.wanted.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut wanted = self.wake.wait_timeout_while(wanted, time, |wanted| !*wanted).map_or_else(|poisoned| poisoned.into_inner().0, |woken| woken.0);
+        *wanted = false;
+    }
+
+    fn told(&self) -> Json {
+        let mut told = self.updates.told(self.key().is_some());
+        told["version"] = env!("CARGO_PKG_VERSION").into();
+        told
+    }
+}
+
+/// The folder updates are kept in. The window asks for its first page before Tauri can say where the app's
+/// folders are, so this works it out the way Tauri does.
+fn folder(identifier: &str) -> Option<PathBuf> {
+    let home = if cfg!(target_os = "windows") { PathBuf::from(std::env::var_os("APPDATA")?) } else { PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support") };
+    Some(home.join(identifier).join("updates"))
+}
+
+/// Has the app serve the newest pages it has. Called before the app is built.
+pub fn serve(context: &mut tauri::Context<Wry>) -> Watch {
+    let dir = folder(&context.config().identifier);
+    let native = NATIVE.filter(|_| dir.is_some());
+    let dir = dir.unwrap_or_default();
+    if native.is_some_and(|native| updates::first_runs(&dir, native)) {
+        go_back(&dir, native.unwrap_or_default());
+    }
+    let built_in: Arc<dyn Assets<Wry>> = Arc::from(context.set_assets(Box::new(Nothing)));
+    let own = built_in.clone();
+    let updates = Arc::new(Updates::open(
+        native,
+        &updates::public_key(SIGNED_BY).unwrap_or_default(),
+        &dir,
+        // Tauri adds marks of its own to the first page as it builds it in. The update names the page as it is
+        // in the repository, so that is the one to compare with.
+        Box::new(move |name| if name == "index.html" { Some(include_bytes!("../ui/index.html").to_vec()) } else { own.get(&AssetKey::from(name)).map(Cow::into_owned) }),
+    ));
+    context.set_assets(Box::new(Pages { built_in, updates: updates.clone() }));
+    Watch { updates, dir, key: Mutex::default(), wanted: Mutex::default(), wake: Condvar::new(), again: AtomicBool::new(false) }
+}
+
+fn tell(app: &tauri::AppHandle) {
+    let _ = app.emit("update", app.state::<Watch>().told());
+}
+
+/// Starts looking. A run from the source code does not: `git pull` brings its updates.
+pub fn follow(app: &tauri::AppHandle) {
+    if !app.state::<Watch>().updates.takes_updates() {
+        return;
+    }
+    let minds = app.clone();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            if minds.state::<Watch>().updates.overdue(updates::PATIENCE) {
+                eprintln!("update: the new pages did not say that they work. The ones before are back.");
+                minds.state::<super::Session>().pages.saved_first(AGAIN);
+                if let Some(window) = minds.get_webview_window("main") {
+                    let _ = window.reload();
+                }
+            }
+        }
+    });
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let watch = app.state::<Watch>();
+        // The Mac may ask the person whether the app may read this, and waits here for the answer.
+        match keychain(&app).password(KEY) {
+            Ok(key) => watch.set_key(key),
+            Err(why) => eprintln!("update: the key for GitHub could not be read from the keychain: {why}"),
+        }
+        tell(&app);
+        loop {
+            let feed = watch.key().and_then(|key| Feed::new(GITHUB, REPOSITORY, &key));
+            let looked = feed.map(|feed| watch.updates.look(&feed, &|| tell(&app)));
+            if let Some(arrived) = watch.updates.arrived() {
+                watch.updates.unpacked(unpack(&watch.dir, &arrived.zip));
+                tell(&app);
+            }
+            if matches!(looked, Some(Ok(true))) {
+                tell(&app);
+            }
+            let on_show = app.get_webview_window("main").is_some_and(|window| window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false));
+            let trouble = looked.and_then(Result::err);
+            let time = updates::rest(on_show, trouble.as_ref());
+            if matches!(trouble, Some(Trouble::Busy(_))) {
+                // GitHub asked to be left alone, so a press or a new window does not cut this short.
+                std::thread::sleep(time);
+            } else {
+                watch.rest(time);
+            }
+        }
+    });
+}
+
+fn keychain(app: &tauri::AppHandle) -> super::Keychain {
+    super::Keychain { service: app.config().identifier.clone() }
+}
+
+/// How updates stand, for the settings.
+#[tauri::command]
+pub fn update(watch: tauri::State<'_, Watch>) -> Json {
+    watch.told()
+}
+
+/// The page takes the new pages now: `{reload, sheets}`, or null when none wait.
+#[tauri::command]
+pub fn update_show(app: tauri::AppHandle) -> Json {
+    let shown = app.state::<Watch>().updates.show();
+    if shown["reload"] == true {
+        app.state::<super::Session>().pages.saved_first(AGAIN);
+    }
+    shown
+}
+
+/// The page on show works.
+#[tauri::command]
+pub async fn update_alive(watch: tauri::State<'_, Watch>) -> Result<(), ()> {
+    watch.updates.alive();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn update_check(watch: tauri::State<'_, Watch>) {
+    watch.look_now();
+}
+
+/// Keeps the key for GitHub in the keychain, or with nothing in it removes the one that is there. The page
+/// never gets it back.
+#[tauri::command]
+pub async fn update_key(app: tauri::AppHandle, key: String) -> Result<Json, String> {
+    let watch = app.state::<Watch>();
+    let key = key.trim().to_string();
+    let vault = keychain(&app);
+    if key.is_empty() {
+        vault.forget(KEY)?;
+        watch.set_key(None);
+    } else {
+        Feed::new(GITHUB, REPOSITORY, &key).ok_or("That is not a GitHub key. It starts with github_pat_ and has no spaces.")?;
+        vault.keep(KEY, &key).map_err(|why| format!("The key could not be put in the keychain: {why}"))?;
+        watch.set_key(Some(key));
+    }
+    watch.look_now();
+    Ok(watch.told())
+}
+
+/// Closes the app and opens it again, so that a new one that waits takes its place.
+#[tauri::command]
+pub fn update_restart(app: tauri::AppHandle) {
+    app.state::<Watch>().again.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
+/// The app's own bundle, such as /Applications/ATLAS.app. None when it does not run from one.
+fn bundle() -> Option<PathBuf> {
+    static BUNDLE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    // Asked once: after another app has taken its place, the path is no longer about this one.
+    BUNDLE
+        .get_or_init(|| {
+            let program = std::env::current_exe().ok()?;
+            let bundle = program.ancestors().nth(3)?;
+            (cfg!(target_os = "macos") && bundle.extension().is_some_and(|kind| kind == "app")).then(|| bundle.to_path_buf())
+        })
+        .clone()
+}
+
+/// Runs one of the Mac's own tools. The error is what it said.
+fn tool(program: &str, arguments: &[&std::ffi::OsStr]) -> Result<(), String> {
+    let done = Command::new(program).args(arguments).output().map_err(|why| format!("{program} could not be run: {why}"))?;
+    if done.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&done.stderr).trim().to_string()) }
+}
+
+/// Unpacks a new app beside this one's updates, and has the Mac check that it is whole.
+fn unpack(dir: &Path, zip: &Path) -> Result<PathBuf, String> {
+    let bundle = bundle().ok_or("A new version is here, but this app does not run from an ATLAS.app, so it can't be put in place.")?;
+    if bundle.to_string_lossy().contains("/AppTranslocation/") {
+        return Err("A new version is here. Close ATLAS, move it to the Applications folder in Finder and open it there. Then it can be updated.".to_string());
+    }
+    let folder = dir.join("app").join("new");
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).map_err(|why| format!("The new version could not be unpacked: {}.", why.kind()))?;
+    tool("/usr/bin/ditto", &["-x".as_ref(), "-k".as_ref(), zip.as_ref(), folder.as_ref()]).map_err(|why| format!("The new version could not be unpacked: {why}"))?;
+    let app = folder.join("ATLAS.app");
+    tool("/usr/bin/codesign", &["--verify".as_ref(), "--deep".as_ref(), "--strict".as_ref(), app.as_ref()]).map_err(|why| format!("The new version is not whole, and was left out: {why}"))?;
+    Ok(app)
+}
+
+/// The last thing the app does. A new app that is ready takes its place, and opens when that was asked for.
+pub fn close(app: &tauri::AppHandle) {
+    let watch = app.state::<Watch>();
+    let Some(bundle) = bundle() else { return };
+    if let Some((new, native)) = watch.updates.ready() {
+        match updates::exchange(&bundle, &new, &watch.dir.join("app/before/ATLAS.app")) {
+            Ok(()) => updates::watch_first_runs(&watch.dir, &native),
+            Err(why) => updates::note_failure(&watch.dir, &why),
+        }
+    }
+    if watch.again.load(Ordering::SeqCst) {
+        open_after_this(&bundle);
+    }
+}
+
+/// Opens the app at `bundle` once this one is gone.
+fn open_after_this(bundle: &Path) {
+    let waits = "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done; /usr/bin/open \"$2\"";
+    let started = Command::new("/bin/sh").args(["-c", waits, "sh", &std::process::id().to_string()]).arg(bundle).spawn();
+    if let Err(why) = started {
+        eprintln!("update: the app could not be opened again: {why}");
+    }
+}
+
+/// This app was put in place by an update and never got as far as a page that works. The one before it comes
+/// back, and this one is not fetched again.
+fn go_back(dir: &Path, native: &str) {
+    let Some(bundle) = bundle() else { return };
+    Updates::give_up_app(dir, native);
+    match updates::exchange(&bundle, &dir.join("app/before/ATLAS.app"), &dir.join("app/broken/ATLAS.app")) {
+        Ok(()) => {
+            open_after_this(&bundle);
+            std::process::exit(0);
+        }
+        Err(why) => eprintln!("update: {why}"),
+    }
+}

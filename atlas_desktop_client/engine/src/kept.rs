@@ -138,6 +138,11 @@ impl Disk {
         self.songs.get(key).map(|stored| stored.total)
     }
 
+    /// A kept song, to look at without asking for it: the order in which songs go stays as it is.
+    pub fn peek(&self, key: &str) -> Option<&Stored> {
+        self.songs.get(key)
+    }
+
     /// A kept song, to read from. Asking counts: this one is now the one asked for last.
     pub fn get(&mut self, key: &str) -> Option<Stored> {
         self.clock += 1;

@@ -12,7 +12,9 @@
 //!   system's sound output devices and says which one the engine would play to. And for the engine, when
 //!   the page is set to play through it: `engine_play`, `engine_stop`, `engine_pause`, `engine_go_on`,
 //!   `engine_jump` and `engine_state`.
-//!   `lyrics` for a song's words, with the moment of each line where Navidrome knows it.
+//!   `lyrics` for a song's words, with the moment of each line where Navidrome knows it. `waveform` for how
+//!   loud a song is from its start to its end, as far as it has arrived. The `update` commands are for
+//!   updates from GitHub (update.rs).
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
@@ -24,6 +26,8 @@
 
 // On Windows, a release build opens no console window behind the app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod update;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,6 +51,7 @@ use audio_probe::queue::{Queue, SavedQueue, Then};
 use audio_probe::system;
 use audio_probe::sound;
 use audio_probe::subsonic::Server;
+use audio_probe::waveform::Waveforms;
 use serde::Serialize;
 use tauri::{Manager, http};
 
@@ -61,6 +66,8 @@ const CLIENT: &str = "Atlas";
 #[derive(Default)]
 struct Session {
     signed: Mutex<Option<Signed>>,
+    /// What the page was told of the sign-in, for a page that is loaded again to show an update.
+    told: Mutex<Option<SessionInfo>>,
     pages: Arc<audio_probe::offline::Snapshots>,
 }
 
@@ -76,6 +83,16 @@ impl Session {
 
     fn set(&self, signed: Option<Signed>) {
         *self.signed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = signed;
+    }
+
+    fn told(&self) -> Option<SessionInfo> {
+        self.told.lock().ok()?.clone()
+    }
+
+    fn tell(&self, info: &SessionInfo) {
+        if let Ok(mut told) = self.told.lock() {
+            *told = Some(info.clone());
+        }
     }
 
     fn server(&self) -> Result<Arc<Server>, String> {
@@ -327,7 +344,7 @@ fn about() -> About {
 }
 
 /// Who is signed in, or what to put on the sign-in screen. Never a password.
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, Clone)]
 struct SessionInfo {
     signed_in: bool,
     offline: bool,
@@ -357,6 +374,13 @@ impl SessionInfo {
 /// starts, and again by "Try again".
 #[tauri::command]
 async fn session(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> Result<SessionInfo, String> {
+    // New pages came in while the app runs. Who is signed in has not changed, so Navidrome is not asked.
+    if session.pages.in_a_hurry()
+        && let Ok(server) = session.server()
+        && let Some(info) = session.told()
+    {
+        return Ok(SessionInfo { offline: !server.line().up, ..info });
+    }
     let (file, keychain) = places(&app)?;
     // This waits on the keychain and on Navidrome, so it runs where waiting holds nothing else up.
     let started = tauri::async_runtime::spawn_blocking(move || account::start(&|name| std::env::var(name).ok(), &file, &keychain, CLIENT)).await;
@@ -365,6 +389,7 @@ async fn session(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> R
             bring_back(&app, &server);
             let info = SessionInfo::signed_in(who, !server.line().up);
             session.set(Some(Signed { server: Arc::new(server) }));
+            session.tell(&info);
             Ok(info)
         }
         Ok(Start::Ask(ask)) => {
@@ -395,6 +420,7 @@ async fn sign_in(
             bring_back(&app, &server);
             let info = SessionInfo::signed_in(who, !server.line().up);
             session.set(Some(Signed { server: Arc::new(server) }));
+            session.tell(&info);
             Ok(info)
         }
         Ok(Err(why)) => Err(why),
@@ -451,6 +477,14 @@ async fn songs(session: tauri::State<'_, Session>, order: String, from: usize, h
 #[tauri::command]
 async fn orbit_library(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
     page(&session, "orbits/v1".into(), have, orbits::page).await
+}
+
+/// How loud a song is from its start to its end, for the player bar, as far as the song has arrived: see
+/// `Waveforms::of`.
+#[tauri::command]
+async fn waveform(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, waveforms: tauri::State<'_, Arc<Waveforms>>, id: String) -> Result<Json, String> {
+    let (desk, waveforms) = (desk.inner().clone(), waveforms.inner().clone());
+    ask(&session, move |server| Ok(waveforms.of(&desk, server, &id))).await
 }
 
 /// The key of each song, from Atlas, by the song's id and worded for the screen.
@@ -1081,8 +1115,8 @@ fn cover_file(app: &tauri::AppHandle, cover: &str) -> Option<String> {
 }
 
 /// Adds "Settings..." to the app's own menu in the Mac's menu bar, under About, with Command and comma as
-/// its key, as Mac apps have it. The rest of the menu bar is Tauri's usual one. A press brings the window
-/// to the front and tells the page to open its settings.
+/// its key, as Mac apps have it, and "Check for Updates..." under that. The rest of the menu bar is Tauri's
+/// usual one. A press on either brings the window to the front and tells the page to open its settings.
 #[cfg(target_os = "macos")]
 fn menu_bar(app: &tauri::App) -> tauri::Result<()> {
     use tauri::Emitter;
@@ -1090,12 +1124,16 @@ fn menu_bar(app: &tauri::App) -> tauri::Result<()> {
     let menu = Menu::default(app.handle())?;
     if let Some(first) = menu.items()?.first().and_then(|item| item.as_submenu()) {
         let settings = MenuItem::with_id(app, "settings", "Settings...", true, Some("CmdOrCtrl+,"))?;
+        let updates = MenuItem::with_id(app, "updates", "Check for Updates...", true, None::<&str>)?;
         // After About and the line under it.
-        first.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?;
+        first.insert_items(&[&settings, &updates, &PredefinedMenuItem::separator(app)?], 2)?;
     }
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
-        if event.id() == "settings" {
+        if event.id() == "updates" {
+            app.state::<update::Watch>().look_now();
+        }
+        if event.id() == "settings" || event.id() == "updates" {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.show();
@@ -1110,12 +1148,16 @@ fn menu_bar(app: &tauri::App) -> tauri::Result<()> {
 fn main() {
     let chosen = Chosen::default();
     let for_deck = chosen.clone();
+    let mut context = tauri::generate_context!();
+    let watch = update::serve(&mut context);
     let app = tauri::Builder::default()
+        .manage(watch)
         .manage(Session::default())
         .manage(Lined::default())
         .manage(Auto::default())
         .manage(Arc::new(Listens::new()))
         .manage(Arc::new(Tries::default()))
+        .manage(Arc::new(Waveforms::default()))
         // The engine's player. It opens no device until a song is played through it.
         .manage(Arc::new(Deck::new(Box::new(move || device(for_deck.now().as_deref())))))
         .manage(chosen)
@@ -1131,6 +1173,7 @@ fn main() {
                     desk.keep_on_disk(&dir.join("songs"), media::SONGS_ON_DISK);
                     desk.keep_covers(&dir.join("covers"));
                     app.state::<Session>().pages.open(&dir.join("pages-v1"), 64);
+                    app.state::<Arc<Waveforms>>().open(&dir.join("waveforms-v1"), 64);
                 }
                 Err(why) => eprintln!("Songs are not kept on disk: the app's cache folder could not be found ({why})."),
             }
@@ -1171,6 +1214,7 @@ fn main() {
                 let _ = heard.send(played);
             }));
             keep_queue(app.handle().clone());
+            update::follow(app.handle());
             system_controls(app);
             #[cfg(target_os = "macos")]
             if let Err(why) = menu_bar(app) {
@@ -1188,6 +1232,7 @@ fn main() {
             albums_again,
             songs,
             song_keys,
+            waveform,
             orbit_library,
             explore,
             playlists,
@@ -1239,8 +1284,20 @@ fn main() {
             engine_volume,
             engine_go_on,
             engine_jump,
-            engine_state
+            engine_state,
+            update::update,
+            update::update_show,
+            update::update_alive,
+            update::update_check,
+            update::update_key,
+            update::update_restart
         ])
+        // Coming back to the app is a good moment to look for something new.
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Focused(true)) {
+                window.state::<update::Watch>().look_now();
+            }
+        })
         // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`
         // (on Windows, `http://media.localhost/...`). Each is answered on a thread of its own, since the
         // answer waits on Navidrome.
@@ -1263,7 +1320,7 @@ fn main() {
                 responder.respond(respond(answer));
             });
         });
-    let app = app.build(tauri::generate_context!()).unwrap_or_else(|why| {
+    let app = app.build(context).unwrap_or_else(|why| {
         eprintln!("Atlas could not start: {why}");
         std::process::exit(1);
     });
@@ -1273,6 +1330,9 @@ fn main() {
             if let Err(why) = lined.saved.save(&lined.queue) {
                 eprintln!("The final queue could not be saved: {why}");
             }
+        }
+        if matches!(event, tauri::RunEvent::Exit) {
+            update::close(app);
         }
     });
 }

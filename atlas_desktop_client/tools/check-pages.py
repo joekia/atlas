@@ -112,7 +112,7 @@ sheets = sorted(name for name in os.listdir(UI) if name.endswith(".css"))
 rust = read(os.path.join(HERE, "src", "main.rs"))
 commands = set()
 for handlers in re.findall(r"generate_handler!\[([^\]]+)\]", rust):
-    commands |= {name.strip() for name in handlers.split(",") if name.strip()}
+    commands |= {name.strip().split("::")[-1] for name in handlers.split(",") if name.strip()}
 
 ids = set()
 for page in pages:

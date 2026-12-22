@@ -18,6 +18,10 @@ const easeIO = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 const easeOut = (t) => 1 - Math.pow(1 - t, 4);
 const lerp = (a, b, t) => a + (b - a) * t;
 const hexRgb = (h) => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+// How far back the camera stands: 0 at the opening view and closer, 1 with the whole disc in the window.
+// From there the songs read as one body, so their points are finer and nearer to one colour, and the names
+// that would lie across each other go. Coming closer brings size, colour and names back.
+const farAway = zoom => 1 - smooth(.5, 1, zoom);
 const INK = [237, 237, 237], GROUND = '#0A0A0A';
 const MONO = '"IBM Plex Mono", ui-monospace, "SF Mono", monospace';
 
@@ -113,7 +117,7 @@ function mapModel(songs) {
     if (t.familyName) group.name=t.familyName;
     if (t.colour) colours[t.genre]=t.colour;
   });
-  const model={songs,groups,colours,points:soundMap(songs),layouts:new Map()};
+  const model={songs,groups,colours,points:soundMap(songs)};
   fanDuplicates(model.points);
   return model;
 }
@@ -121,44 +125,30 @@ function mapColours(model,palette) {
   return palette==='genre'?model.colours:palettes[palette];
 }
 
-function orbitLayout(model,small) {
-  if (model.layouts.has(small)) return model.layouts.get(small);
-  const tracks=model.songs, N=tracks.length, DUST=genres.length;
-  // DG dust points draw the constellation's arms; the rest only light up once the system forms (its orbits)
-  const DG = small ? 1300 : 2400, D = small ? 2600 : 5600, M = N + D, NG = N + DG;
+// Every point drawn is a song. The web page's dust and fixed stars are left out: here a dot can be picked,
+// and one that can't would be in the way (Joey, Dec 21).
+function orbitLayout(model) {
+  if (model.layout) return model.layout;
+  const tracks=model.songs, N=tracks.length;
   let s0 = 977;
   const rnd = () => ((s0 = Math.imul(s0 ^ (s0 >>> 15), 2246822507) ^ Math.imul(s0 ^ (s0 >>> 13), 3266489909), (s0 ^= s0 >>> 16) >>> 0) / 4294967296);
-  const gauss = () => { let u = 0, v = 0; while (!u) u = rnd(); while (!v) v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(TAU * v); };
-  const F = (n = M) => new Float32Array(n);
+  const F = (n = N) => new Float32Array(n);
   const gx = F(), gy = F(), gz = F();               // the constellation (the sound map)
   const ar = F(), ar2 = F(), aa = F(), aw = F();    // the system: orbit radius (loose, then exact), angle, speed
   const delay = F(), size = F(), base = F();
-  const slot = new Uint8Array(M);
+  const slot = new Uint8Array(N);
   const pl=Float32Array.from(tracks,t=>t.plays||0);
   let maxPlays = 1; for (let i = 0; i < N; i++) if (pl[i] > maxPlays) maxPlays = pl[i];
   // Most songs have a few plays and a handful have hundreds, so sizes go by the logarithm.
   const heat = (i) => Math.log1p(pl[i]) / Math.log1p(maxPlays);
 
-  // the constellation: songs where the sound map puts them, then dust for the arms and the halo
+  // the constellation: songs where the sound map puts them
   for (let i = 0; i < N; i++) {
     const t = tracks[i], g = model.points[i], q = Math.pow(heat(i), 1.6);
     gx[i] = g[0]; gy[i] = g[1] * 0.8; gz[i] = g[2];
-    size[i] = 1.3 + 2.4 * q; base[i] = 0.66 + 0.34 * q; slot[i] = Math.min(DUST - 1, t.genre);
+    size[i] = 1.3 + 2.4 * q; base[i] = 0.66 + 0.34 * q; slot[i] = t.genre;
   }
-  for (let i = N; i < M; i++) {
-    if (rnd() < 0.22) {
-      const r = 0.9 + rnd() * 0.75, th = rnd() * TAU, p = Math.acos(2 * rnd() - 1);
-      gx[i] = r * Math.sin(p) * Math.cos(th); gy[i] = r * Math.cos(p) * 0.5; gz[i] = r * Math.sin(p) * Math.sin(th);
-    } else {
-      const arm = i % 2, r = Math.pow(rnd(), 0.7) * 1.25 + 0.04, th = arm * Math.PI + r * 2.7 + gauss() * 0.32;
-      gx[i] = Math.cos(th) * r + gauss() * 0.03; gz[i] = Math.sin(th) * r + gauss() * 0.03; gy[i] = gauss() * 0.045 * (1.3 - r);
-    }
-    size[i] = 0.6 + rnd() * 0.7; base[i] = 0.2 + rnd() * 0.3; slot[i] = DUST;
-  }
-  for (let i = 0; i < M; i++) {
-    delay[i] = clamp01(0.7 * Math.min(1, Math.hypot(gx[i], gz[i]) / 1.3) + 0.3 * rnd());
-    rnd(); // Preserve the seed sequence past the web wordmark's phase roll.
-  }
+  for (let i = 0; i < N; i++) delay[i] = clamp01(0.7 * Math.min(1, Math.hypot(gx[i], gz[i]) / 1.3) + 0.3 * rnd());
 
   // The system lays the map out flat. A real sound map is long and thin and bunched up, so it uses the map's two
   // widest directions, each spread out: half by rank (even), half by position (so clusters stay clusters).
@@ -196,16 +186,12 @@ function orbitLayout(model,small) {
       aa[i] = (j + 0.5 + (rnd() - 0.5) * 0.9) / n * TAU;
     });
   }
-  for (let i = N; i < M; i++) { ar[i] = 0.1 + Math.floor(rnd() * 84) / 84 * 1.22 + gauss() * 0.0012; ar2[i] = ar[i]; aa[i] = rnd() * TAU; }
-  for (let i = 0; i < M; i++) aw[i] = Math.min(9, Math.pow(Math.max(0.08, ar[i]), -1.5));
+  for (let i = 0; i < N; i++) aw[i] = Math.min(9, Math.pow(Math.max(0.08, ar[i]), -1.5));
 
   // The most played songs are marked sites on the system.
   const sites = Array.from({ length: N }, (_, i) => i).sort((p, q) => pl[q] - pl[p]).slice(0, 7).filter((i) => pl[i] > 0);
-  const BG = Array.from({ length: 130 }, () => [rnd(), rnd(), 0.5 + rnd() * 0.8, 0.1 + rnd() * 0.3, rnd() * TAU]);
 
-  const layout={N,M,NG,D,DG,gx,gy,gz,delay,ar,ar2,aa,aw,slot,size,base,sites,BG,K,rings,edge,yearR};
-  model.layouts.set(small,layout);
-  return layout;
+  return model.layout={N,gx,gy,gz,delay,ar,ar2,aa,aw,slot,size,base,sites,K,rings,edge,yearR};
 }
 
 // Pan is expressed in viewport units, so a saved camera can be resized.
@@ -226,32 +212,36 @@ function zoomAround(v,cam,zoom,x=cam.w/2,y=cam.h/2) {
   panCamera(v,cam,(x-cam.x)*k,(y-cam.y)*k);
 }
 
-// Project and bucket into reusable arrays. Only genuine tracks have
-// pick coordinates (px, py, pa). Dust and stars have no song identity.
-function createOrbitFrame(ctx,model,v,small) {
-  const {N,M,NG,gx,gy,gz,delay,ar,ar2,aa,aw,slot,size,base,sites,BG,K,rings,edge,yearR}=orbitLayout(model,small);
+// Project and bucket into reusable arrays. px, py and pa are where each song can be picked.
+function createOrbitFrame(ctx,model,v) {
+  const {N,gx,gy,gz,delay,ar,ar2,aa,aw,slot,size,base,sites,K,rings,edge,yearR}=orbitLayout(model);
   const tracks=model.songs;
-  const F=(n=M)=>new Float32Array(n);
-  const px=F(N), py=F(N), pa=F(N);
-  const ALEV=10, KMAX=(genres.length+1)*ALEV;
-  const keyOf=new Int32Array(M), xs=F(), ys=F(), ss=F();
-  const counts=new Int32Array(KMAX+1), orderBuf=new Int32Array(M);
+  const F=()=>new Float32Array(N);
+  const px=F(), py=F(), pa=F();
+  const ALEV=10, KMAX=genres.length*ALEV;
+  const keyOf=new Int32Array(N), xs=F(), ys=F(), ss=F();
+  const counts=new Int32Array(KMAX+1), orderBuf=new Int32Array(N);
   const ink=a=>`rgba(${INK.join(',')},${a.toFixed(3)})`;
-  let styles,palette;
+  let styles,fogColours,palette,far=0,paled=-1;
   function updateStyles() {
     palette=v.palette;
-    const rgb=mapColours(model,palette).map(hexRgb).concat([[205,205,205]]);
+    paled=pale();
+    fogColours=mapColours(model,palette).map(hexRgb);
+    const rgb=fogColours.map(c=>c.map((n,i)=>Math.round(lerp(n,INK[i],paled))));
     styles=rgb.flatMap(c=>Array.from({length:ALEV},(_,i)=>`rgba(${c.join(',')},${(i+1)/ALEV})`));
   }
+
+  // In steps, so that zooming does not make the colours anew for every picture.
+  const pale=()=>Math.round(lerp(.1,.35,far)*20)/20;
 
   let W,H,dpr,RG,cxG,cyG,ct,st,FG,RS,cxA,cyA,FA;
   let time=0,dtF=.016,still=true,star=v.tag,lift=0;
   let morph=Number(v.mode==='rings'),order=Number(v.ordered);
-  const frame={model,v,small,px,py,pa,update,advance,draw,hover:-1,velocity:0,dragging:false,
+  const frame={model,v,px,py,pa,update,advance,draw,hover:-1,velocity:0,dragging:false,
     get active(){
       return !still && (settling || v.motion || swapT<Math.max(RET,swapDur) || (!frame.dragging && Math.abs(frame.velocity)>.00005) ||
         morph!==Number(v.mode==='rings') || order!==Number(v.ordered));
-    },get time(){return time;},get morph(){return morph;},get order(){return order;},get still(){return still;}};
+    },get time(){return time;},get years(){return yearNames.map(y=>y.Y);},get morph(){return morph;},get order(){return order;},get still(){return still;}};
   // Following another song is a move, not a cut (swapT counts the seconds since; RET is how long the bracket takes).
   // Where the map stays as it is (the constellation), the bracket glides over to the new song. Where the map turns
   // to hold the song (the system), the bracket closes on the song where you clicked it, the old one fades, and the
@@ -271,7 +261,8 @@ function createOrbitFrame(ctx,model,v,small) {
     const tilt=v.mode==='genres'?cameraTilt(v,cam.portrait):homeTilt('genres',false,cam.portrait);
     ct=Math.cos(tilt);
     st=Math.sin(tilt);
-    if (v.palette!==palette) updateStyles();
+    far=farAway(v.zoom);
+    if (v.palette!==palette || pale()!==paled) updateStyles();
     if (v.tag!==star) setStar(v.tag);
     if (still) {
       frame.velocity=0;
@@ -331,10 +322,65 @@ function createOrbitFrame(ctx,model,v,small) {
     if (z2 > FA * 0.8) { oX = oY = -99; oS = oA = 0; return; }
     const s = FA / (FA - z2);
     oX = cxA + x * s; oY = cyA + z * sA * s; oS = size[i] * (0.5 + 0.62 * s);
-    // once the system is in order every song is a clear mark on its year, the unplayed ones too
-    const b0 = i < N ? (base[i] < 0.6 ? base[i] + (0.6 - base[i]) * 0.6 * oE : base[i]) : 0.42 * (1 - 0.4 * oE);
-    oA = b0 * (0.5 + 0.5 * smooth(-RSe, RSe * 0.4, z2));
+    oA = base[i] * (0.5 + 0.5 * smooth(-RSe, RSe * 0.4, z2));
   }
+  /* The fog. ATLAS web has a soft cloud of colour behind each genre. Here every song gives a little of its own
+     colour to the space round it, so the fog is where the music is, in both views and on the way between them.
+     It is worked out on a coarse grid, blurred there, and drawn at the window's size as the ground of the map. */
+  const CELL=14, FOG=.24, ground=hexRgb(GROUND);
+  const cloud=document.createElement('canvas'), cloudPen=cloud.getContext('2d',{alpha:false});
+  let sums=new Float32Array(0), spare=sums, image=null, layGround;
+  // Less than one step of a screen's colour, different for each cell. Without it the thin edge of the fog
+  // shows as steps.
+  const grain=Float32Array.from({length:997},(_,i)=>(Math.imul(i+1,2654435761)>>>0)/4294967296-.5);
+  // A running mean over 2r+1 cells, along one direction. Three in a row are close to a true soft blur.
+  function blur(from,to,lines,length,line,step,r) {
+    const share=1/(2*r+1);
+    for (let l=0;l<lines;l++) for (let k=0;k<4;k++) {
+      const start=l*line+k, at=i=>i<0||i>=length?0:from[start+i*step];
+      let sum=0;
+      for (let i=0;i<r;i++) sum+=at(i);
+      for (let i=0;i<length;i++) {
+        sum+=at(i+r)-at(i-r-1);
+        to[start+i*step]=sum*share;
+      }
+    }
+  }
+  // `size` is how wide the map is drawn, and `shown` how many songs are on it.
+  function fog(c,size,shown) {
+    const soft=Math.max(1,Math.min(9,Math.round(size*.055/CELL))), pad=soft*3;
+    const w=Math.ceil(W/CELL)+1+2*pad, h=Math.ceil(H/CELL)+1+2*pad;
+    if (sums.length!==w*h*4) { sums=new Float32Array(w*h*4); spare=new Float32Array(w*h*4); }
+    if (cloud.width!==w || cloud.height!==h || !image) { cloud.width=w; cloud.height=h; image=cloudPen.createImageData(w,h); }
+    sums.fill(0);
+    for (let i=0;i<N;i++) {
+      if (!pa[i]) continue;
+      const x=Math.round(px[i]/CELL)+pad, y=Math.round(py[i]/CELL)+pad;
+      if (x<0||y<0||x>=w||y>=h) continue;
+      const at=(y*w+x)*4, colour=fogColours[slot[i]], a=pa[i];
+      sums[at]+=colour[0]*a; sums[at+1]+=colour[1]*a; sums[at+2]+=colour[2]*a; sums[at+3]+=a;
+    }
+    for (let pass=0;pass<3;pass++) {
+      blur(sums,spare,h,w,w*4,4,soft);
+      blur(spare,sums,w,h,4,w*4,soft);
+    }
+    // How thick it is does not change with the zoom: songs move apart as much as the map grows. Coming closer
+    // the camera goes into it, and it thins out.
+    const thick=1.5*(size/CELL)**2/Math.max(1,shown), most=FOG*(1-.75*smooth(1,3.2,v.zoom));
+    for (let at=0;at<sums.length;at+=4) {
+      const a=sums[at+3], t=a>0?most*(1-Math.exp(-a*thick))/a:0;
+      for (let k=0;k<3;k++) image.data[at+k]=ground[k]+sums[at+k]*t+grain[(at+k)%997];
+      image.data[at+3]=255;
+    }
+    cloudPen.putImageData(image,0,0);
+    // The grid is soft already, so the quickest way to stretch it will do.
+    c.imageSmoothingEnabled=true; c.imageSmoothingQuality='low';
+    layGround=()=>c.drawImage(cloud,-(pad+.5)*CELL,-(pad+.5)*CELL,w*CELL,h*CELL);
+    layGround();
+  }
+
+  // Where the decades are named in this picture, and how much height each name needs.
+  const yearNames = [], YEAR_ROOM = 30;
   function inKeep(X,Y) {
     const k=frame.room?.keep;
     return k && X>k[0] && X<k[2] && Y>k[1] && Y<k[3];
@@ -367,11 +413,17 @@ function createOrbitFrame(ctx,model,v,small) {
     oX = X; oY = Y;
   }
 
+  // The player bar lies over the foot of the map. The fog goes on under it, and nothing sharper.
+  function underBar(c) {
+    const deck=frame.room?.deck||0;
+    if (!deck) return;
+    c.save(); c.beginPath(); c.rect(0,H-deck,W,deck); c.clip(); layGround(); c.restore();
+  }
+
   function draw() {
     const c = ctx;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.globalCompositeOperation = 'source-over';
-    c.fillStyle = GROUND; c.fillRect(0, 0, W, H);
     const mE = easeIO(clamp01(morph));
     oE = easeIO(clamp01(order));
     const pitch=Math.asin(lerp(.4,.68,oE))+(v.mode==='rings'?v.tilt-homeTilt('rings',v.ordered):0);
@@ -388,13 +440,34 @@ function createOrbitFrame(ctx,model,v,small) {
     // the followed song is held up and to the right; on a tall screen nearer straight up, so it never leaves the side
     sysRot = (H > W * 1.15 ? -1.34 : -0.97) - aa[sp] - time * 0.012 * aw[sp] + v.rotation * 0.5 + swingNow;
 
-    // a few fixed stars
-    c.fillStyle = ink(1);
-    for (const [u, v, s, a, p] of BG) {
-      c.globalAlpha = a * (still && !time ? 1 : 0.75 + 0.25 * Math.sin(time * 0.8 + p));
-      c.fillRect(u * W, v * H, s, s);
+    // where the points are
+    counts.fill(0);
+    let n=0, shown=0;
+    for (let i=0;i<N;i++) {
+      if (v.genre>=0 && slot[i]!==v.genre) { pa[i]=0; continue; }
+      let X = 0, Y = 0, sz = 0, a = 0;
+      const eM = morph <= 0 ? 0 : morph >= 1 ? 1 : easeIO(clamp01((morph - delay[i] * 0.42) / 0.58));
+      if (eM < 1) {
+        pGal(i); X = oX; Y = oY; sz = oS; a = oA;
+      }
+      if (eM > 0) {
+        pSys(i);
+        if (eM < 1) {
+          const dx = oX - X, dy = oY - Y, k = Math.sin(Math.PI * eM) * 0.2;
+          X += dx * eM - dy * k; Y += dy * eM + dx * k; sz = lerp(sz, oS, eM); a = lerp(a, oA, eM);
+        } else { X = oX; Y = oY; sz = oS; a = oA; }
+      }
+      // From far away plays count for less: no song stands out of the body the others make.
+      sz = lerp(sz, 1 + (sz - 1) * 0.35, far); a = lerp(a, 0.35 + a * 0.45, far);
+      // the followed song is a bigger, brighter dot; the one before it gives that up as the bracket leaves
+      if (i === sp) { sz = lerp(sz, Math.max(sz, 3.6), eR); a = lerp(a, Math.max(a, 0.95), eR); }
+      else if (i === star0 && eR < 1) { sz = lerp(sz, Math.max(sz, 3.6), 1 - eR); a = lerp(a, Math.max(a, 0.95), 1 - eR); }
+      px[i] = X; py[i] = Y; pa[i] = a; shown++;
+      if (a < 0.03 || X < -8 || Y < -8 || X > W + 8 || Y > H + 8) continue;
+      const k = slot[i] * ALEV + Math.max(0, Math.min(ALEV - 1, Math.round(a * ALEV) - 1));
+      keyOf[n] = k; xs[n] = X; ys[n] = Y; ss[n] = sz; counts[k + 1]++; n++;
     }
-    c.globalAlpha = 1;
+    fog(c, lerp(RG,RSe,mE), shown);
 
     // what the system is drawn on: the decade bands, and once it is ordered the year orbits, the axes and a scale
     c.lineWidth = 1;
@@ -419,46 +492,10 @@ function createOrbitFrame(ctx,model,v,small) {
         }
         c.stroke();
       }
-      c.font = `10.5px ${MONO}`; c.textBaseline = 'middle'; c.textAlign = 'right';
-      try { c.letterSpacing = '0.08em'; } catch (e) { /* older browsers draw it unspaced */ }
-      for (let k = 0; k < K; k++) {
-        if (!ringPoint(edge[k], TAU / 4)) continue;
-        if (oX < 70 || oX > W - 20 || oY < 100 || oY > H - 96 || inKeep(oX, oY)) continue;
-        c.fillStyle = ink(lerp(0.62, 0.8, oE) * al); c.fillText(rings[k].toUpperCase(), oX - 12, oY);
-        c.fillStyle = ink(0.5 * al); c.fillRect(oX - 7, oY, 7, 1);
-      }
       if (ringPoint(0, 0)) { c.fillStyle = ink(0.5 * al); c.fillRect(oX - 6, oY, 13, 1); c.fillRect(oX, oY - 6, 1, 13); }
     }
 
     // the points
-    counts.fill(0);
-    let n=0;
-    const limit=morph>0?M:NG;
-    for (let i=0;i<limit;i++) {
-      if (i<N && v.genre>=0 && slot[i]!==v.genre) { pa[i]=0; continue; }
-      let X = 0, Y = 0, sz = 0, a = 0;
-      const eM = morph <= 0 ? 0 : morph >= 1 ? 1 : easeIO(clamp01((morph - delay[i] * 0.42) / 0.58));
-      if (eM < 1) {
-        pGal(i); X = oX; Y = oY; sz = oS; a = i < NG ? oA : 0;
-      }
-      if (eM > 0) {
-        pSys(i);
-        if (eM < 1) {
-          const dx = oX - X, dy = oY - Y, k = Math.sin(Math.PI * eM) * 0.2;
-          X += dx * eM - dy * k; Y += dy * eM + dx * k; sz = lerp(sz, oS, eM); a = lerp(a, oA, eM);
-        } else { X = oX; Y = oY; sz = oS; a = oA; }
-      }
-      if (i < N) {
-        // the followed song is a bigger, brighter dot; the one before it gives that up as the bracket leaves
-        if (i === sp) { sz = lerp(sz, Math.max(sz, 3.6), eR); a = lerp(a, Math.max(a, 0.95), eR); }
-        else if (i === star0 && eR < 1) { sz = lerp(sz, Math.max(sz, 3.6), 1 - eR); a = lerp(a, Math.max(a, 0.95), 1 - eR); }
-        px[i] = X; py[i] = Y; pa[i] = a;
-      }
-      if (a < 0.03 || X < -8 || Y < -8 || X > W + 8 || Y > H + 8) continue;
-      const k = slot[i] * ALEV + Math.max(0, Math.min(ALEV - 1, Math.round(a * ALEV) - 1));
-      keyOf[n] = k; xs[n] = X; ys[n] = Y; ss[n] = sz; counts[k + 1]++; n++;
-    }
-    c.globalCompositeOperation = small ? 'source-over' : 'lighter';
     for (let k = 1; k <= KMAX; k++) counts[k] += counts[k - 1];
     for (let j = 0; j < n; j++) orderBuf[counts[keyOf[j]]++] = j;
     let cur = -1;
@@ -468,9 +505,29 @@ function createOrbitFrame(ctx,model,v,small) {
       const h = ss[j];
       c.fillRect(xs[j] - h / 2, ys[j] - h / 2, h, h);
     }
-    c.globalCompositeOperation = 'source-over';
 
-    if (!v.labels) return;
+    // The decades' names, over the points and with the ring and the dots cleared from behind each. The newest
+    // is named first, and an older one only where it has a line to itself.
+    yearNames.length = 0;
+    // With the header and the player bar out of the way, names may use the height those had.
+    const above = frame.room?.bare ? 24 : 100, below = H - (frame.room?.bare ? 24 : 96);
+    if (mE > 0.02) {
+      const al = mE * mE;
+      c.font = `10.5px ${MONO}`; c.textBaseline = 'middle'; c.textAlign = 'right';
+      try { c.letterSpacing = '0.08em'; } catch (e) { /* older browsers draw it unspaced */ }
+      for (let k = K - 1; k >= 0; k--) {
+        if (!ringPoint(edge[k], TAU / 4)) continue;
+        if (oX < 70 || oX > W - 20 || oY < above || oY > below || inKeep(oX, oY)) continue;
+        if (yearNames.length && yearNames[yearNames.length - 1].Y - oY < YEAR_ROOM) continue;
+        const name = rings[k].toUpperCase(), X0 = oX - 16 - c.measureText(name).width;
+        c.save(); c.beginPath(); c.rect(X0, oY - 8, oX - 8 - X0, 16); c.clip(); c.globalAlpha = 0.85 * al; layGround(); c.restore();
+        c.fillStyle = ink(lerp(0.62, 0.8, oE) * al); c.fillText(name, oX - 12, oY);
+        c.fillStyle = ink(0.5 * al); c.fillRect(oX - 7, oY, 7, 1);
+        yearNames.push({ X0, X1: oX, Y: oY });
+      }
+    }
+
+    if (!v.labels) { underBar(c); return; }
     // the followed song: a bracket around it and a leader out to its tag (the tag itself is on the page)
     const onStage = (X, Y) => X > -20 && X < W + 20 && Y > -20 && Y < H + 20;
     const moving = tR < 1, sx = moving && glide ? lerp(fromX, px[sp], eR) : px[sp], sy = moving && glide ? lerp(fromY, py[sp], eR) : py[sp];
@@ -523,17 +580,19 @@ function createOrbitFrame(ctx,model,v,small) {
     retX = sx; retY = sy; retSeen = retA * inA > 0.01; retFx = flipX; retFy = flipY;
 
     // the most played songs as marked sites, once the system has formed
-    const sa = smooth(0.85, 1, mE);
+    const sa = smooth(0.85, 1, mE) * (1 - smooth(0.25, 0.6, far));
     if (sa > 0.02) {
       c.font = `10.5px ${MONO}`; c.textBaseline = 'middle'; c.textAlign = 'left';
       const placed = [{ X: tx + dx * 160, Y: ty + dy * 40 + lift, w: 380, h: 110 }];
       for (const i of sites) {
         if (i === sp || pa[i] < 0.3) continue;
         const X = px[i], Y = py[i];
-        if (X < 40 || X > W - 260 || Y < 120 || Y > H - 110 || inKeep(X, Y) || inKeep(X + 200, Y)) continue;
+        if (X < 40 || X > W - 260 || Y < above + 20 || Y > below - 14 || inKeep(X, Y) || inKeep(X + 200, Y)) continue;
         if (placed.some((p) => Math.abs(p.X - X) < p.w && Math.abs(p.Y - Y) < p.h)) continue;
-        placed.push({ X, Y, w: 240, h: 22 });
         const title = tracks[i].name.length > 26 ? tracks[i].name.slice(0, 25) + '…' : tracks[i].name;
+        const end = X + 48 + c.measureText(title.toUpperCase()).width;
+        if (yearNames.some((y) => Math.abs(y.Y - Y) < 14 && X - 8 < y.X1 && end > y.X0)) continue;
+        placed.push({ X, Y, w: 240, h: 22 });
         const k = sa * (i === star0 && moving ? eR : 1);   // the song just left gets its site mark back as the bracket goes
         c.strokeStyle = ink(0.7 * k); c.beginPath(); c.arc(X, Y, 5.5, 0, TAU); c.stroke();
         c.fillStyle = ink(0.32 * k); c.fillRect(X + 8, Y, 34, 1);
@@ -542,6 +601,7 @@ function createOrbitFrame(ctx,model,v,small) {
     }
     const hover=frame.hover;
     if (hover >= 0 && hover !== sp && pa[hover] > 0.05) { c.strokeStyle = ink(0.8); c.beginPath(); c.arc(px[hover], py[hover], 8, 0, TAU); c.stroke(); }
+    underBar(c);
     frame.onTag?.(moving && tR<TEXT?star0:sp,tx+dx*(r+60),tagY,flipX,seen?tagK:0);
   }
 
@@ -579,15 +639,15 @@ function mapKey(event,frame,view,resetMap,play,redraw) {
   } else if (['+','=','-'].includes(key)) {
     zoomAround(view,cam,view.zoom*(key==='-' ? .8 : 1.25));
   } else if (key==='0'||key==='Home') resetMap();
-  else if (key==='Enter'||key===' ') {
-    play();
-  } else return;
+  else if (key==='Enter') play();
+  // Space is the player's, here as everywhere: it pauses and goes on.
+  else return;
   event.preventDefault();
   event.stopPropagation();
   redraw();
 }
 
-function bindMap(canvas, frame, selectSong, resetMap, play, redraw) {
+function bindMap(canvas, frame, selectSong, resetMap, play, redraw, hideRest) {
   const view=frame.v, skyModel=frame.model;
   const pointers=new Map();
   const cameraNow=()=>camera(view,canvas.clientWidth,canvas.clientHeight);
@@ -616,16 +676,18 @@ function bindMap(canvas, frame, selectSong, resetMap, play, redraw) {
   }
   canvas.addEventListener('pointerleave',clearHover);
   canvas.addEventListener('contextmenu',event=>event.preventDefault());
-  canvas.addEventListener('blur',()=>canvas.classList.remove('pointer-focus'));
+  // The outline is for someone who got here with Tab. The map fills the window, so after a click and a key
+  // press the browser's own rule would draw a frame round everything.
+  canvas.addEventListener('keyup',event=>{ if (event.key==='Tab') canvas.classList.add('tabbed-to'); });
+  canvas.addEventListener('blur',()=>canvas.classList.remove('tabbed-to'));
   canvas.addEventListener('keydown',event=>{
-    canvas.classList.remove('pointer-focus');
     clearHover();
     mapKey(event,frame,view,resetMap,play,redraw);
   });
   canvas.addEventListener('pointerdown',event=>{
     if (pointers.size>=2 || event.button>2) return;
     event.preventDefault();
-    canvas.classList.add('pointer-focus');
+    canvas.classList.remove('tabbed-to');
     canvas.focus({preventScroll:true});
     canvas.setPointerCapture(event.pointerId);
     clearHover();
@@ -687,6 +749,8 @@ function bindMap(canvas, frame, selectSong, resetMap, play, redraw) {
     redraw();
   }
   for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,end);
+  // Twice beside every dot. Twice on a dot is about that song.
+  canvas.addEventListener('dblclick',event=>{ if (hit(event)<0) hideRest(); });
   // Safari delivers native trackpad pinches as GestureEvents. Chromium
   // sends Ctrl+wheel, while touchscreens use the two pointers above.
   let startZoom;

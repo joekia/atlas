@@ -28,6 +28,7 @@ dependencies = [
 name = "audio-probe"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "cpal",
  "getrandom 0.4.4",
  "md-5",
