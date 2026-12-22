@@ -17,10 +17,20 @@
   });
   const many = (count, make) => Array.from({ length: count }, (unused, n) => make(n));
   const marked = (page) => ({ mark: "m", page });
-  let queue = { songs: many(5, song), at: 1, repeat: "off", shuffle: false, then: "stay" };
+  let queue = { songs: many(5, song), serials: many(5, (n) => n + 1), at: 1, repeat: "off", shuffle: false, then: "stay", from: { kind: "album", id: "al-1", name: "Paper Lanterns", cover: "c-1" }, sleep: null, cleared: 0 };
+  // The queue with its songs in another order, or some of them: the current one stays current.
+  let regret = [];
+  const lineUp = (order, more = {}) => {
+    const now = queue.at === null ? null : queue.serials[queue.at];
+    const at = order.findIndex(([, number]) => number === now);
+    return (queue = { ...queue, songs: order.map(([one]) => one), serials: order.map(([, number]) => number), at: at < 0 ? null : at, then: "stay", ...more });
+  };
+  const inOrder = () => queue.songs.map((one, at) => [one, queue.serials[at]]);
+  // Another queue for a step: some songs of the library, some with marks of their own.
+  window.FAKE_QUEUE = (count, at, how = () => ({}), more = {}) => (queue = { ...queue, songs: many(count, (n) => ({ ...song(n), ...how(n) })), serials: many(count, (n) => n + 1000), at, then: "stay", cleared: 0, ...more });
   let auto = { on: true, strength: 70 };
   // What autoplay would tell the page after lining up two songs by itself.
-  window.FAKE_MORE_SONGS = () => ({ ...queue, songs: [...queue.songs, ...many(2, (n) => ({ ...song(n + 40), auto: true }))], then: "stay" });
+  window.FAKE_MORE_SONGS = () => ({ ...queue, songs: [...queue.songs, ...many(2, (n) => ({ ...song(n + 40), auto: true }))], serials: [...queue.serials, 40, 41], then: "stay" });
   const asked = [];
   const kept = (what) => JSON.parse(sessionStorage.getItem(`fake-${what}`) || "{}");
   window.FAKE_KEEP = (what, how) => sessionStorage.setItem(`fake-${what}`, JSON.stringify(how));
@@ -216,6 +226,24 @@
     autoplay: () => auto,
     autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),
     sound_out: () => ({ said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
+    queue_jump: ({ at }) => (queue = { ...queue, at, then: "play" }),
+    queue_move: ({ at, to }) => {
+      const order = inOrder();
+      order.splice(to, 0, ...order.splice(at, 1));
+      return lineUp(order);
+    },
+    queue_remove: ({ at }) => lineUp(inOrder().filter((unused, nth) => nth !== at)),
+    queue_clear_rest: () => {
+      const order = inOrder(), first = (queue.at ?? -1) + 1;
+      regret = order.splice(first);
+      return lineUp(order, { cleared: regret.length });
+    },
+    queue_undo_clear: () => {
+      const order = inOrder();
+      order.splice((queue.at ?? -1) + 1, 0, ...regret);
+      return lineUp(order, { cleared: 0 });
+    },
+    queue_sleep: ({ minutes }) => (queue = { ...queue, then: "stay", sleep: minutes === null ? null : minutes === 0 ? "song" : Math.floor(Date.now() / 1000) + minutes * 60 }),
     // The engine went on to the next song by itself, and the queue goes with it.
     queue_follow: () => (queue = { ...queue, at: queue.at + 1, then: "stay" }),
     // What a page that is loaded again finds: how the engine and the updates stand is kept over a reload.

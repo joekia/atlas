@@ -31,6 +31,9 @@ async function anotherMix(event) {
   }
 }
 
+// Where the mix's songs come from, for the queue to say.
+const fromMix = (songs) => ({ kind: "mix", name: "Daily mix", cover: songs[0].cover });
+
 // Up to four covers of the songs, each once.
 function mixCovers(songs) {
   const covers = el("div", "mix-covers");
@@ -54,7 +57,7 @@ function mixHead(page, whole) {
       about.append(el("p", "small", `${artists.slice(0, 4).join(", ")}${artists.length > 4 ? " and more" : ""}`));
     }
     const keys = [
-      ["play", "Play · Daily mix", () => playSongs(songs, 0)], ["playLast", "Play Last", () => addToQueue(songs, false)],
+      ["play", "Play · Daily mix", () => playSongs(songs, 0, fromMix(songs))], ["playLast", "Play Last", () => addToQueue(songs, false)],
       ["listAdd", "Keep as playlist", () => addToPlaylist(songs), "online apart"], ["again", "Another mix", anotherMix, "online"],
     ];
     if (!whole) {
@@ -96,7 +99,7 @@ async function mixPlace(place, have) {
   const songs = got.page.mix;
   const rows = el("div", "tracks");
   songs.forEach((song, at) => {
-    rows.append(songRow(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at)));
+    rows.append(songRow(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at, fromMix(songs))));
   });
   return { title: "Daily mix", nodes: [mixHead(got.page, true), rows], empty: "", marks: [got.mark] };
 }

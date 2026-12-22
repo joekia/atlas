@@ -15,7 +15,7 @@ module.exports = async ({ open, is, shot }) => {
   is("online requests wait for a connection", await page.locator("#search").isDisabled() &&
     await page.evaluate(() => !window.FAKE_ASKED.some(([name]) => ["song_keys", "search", "love_check"].includes(name))));
   is("the saved position, cover and audio availability are shown offline",
-    (await page.locator("#time-at").innerText()) === "0:25" && (await page.locator("#queue .on-disk").count()) === 2 &&
+    (await page.locator("#time-at").innerText()) === "0:25" && (await page.locator("#queue-box .on-disk").count()) === 2 &&
     /c-1\/400$/.test(await page.locator("#cover").getAttribute("src")));
   await page.click("#open-now");
   await page.locator("#words .is-now").waitFor({ timeout: 5000 });
@@ -447,9 +447,9 @@ module.exports = async ({ open, is, shot }) => {
   is("double click returns to full volume", (await dial.inputValue()) === "100");
   await page.click("#toggle-queue");
   await page.waitForTimeout(600);
-  is("queue collapses without clearing it", !(await shown(page, "side")) && (await page.locator("#queue .queue-row").count()) === 5);
+  is("queue collapses without clearing it", !(await shown(page, "side")) && (await page.locator("#queue-box .queue-row").count()) === 4);
   await page.click("#toggle-queue");
-  is("queue reopens at the current song", await shown(page, "side") && (await page.locator("#queue .is-current .queue-title").innerText()) === "Undertow");
+  is("queue reopens at the current song", await shown(page, "side") && (await page.locator("#queue-now .queue-title").innerText()) === "Undertow");
   await page.close();
 
   page = await open(WIDE);
@@ -517,6 +517,130 @@ module.exports = async ({ open, is, shot }) => {
     (await page.locator("#title").innerText()) === "Undertow" && !(await shown(page, "side")));
   await page.close();
 
+  // The queue: the song that plays on a card, and what comes after it.
+  {
+    page = await open(WIDE);
+    await page.click("#go-albums");
+    await page.locator("#view .card").first().waitFor({ timeout: 5000 });
+    const names = () => page.evaluate(() => [...document.querySelectorAll("#queue .queue-row:not(.is-gone)")].map((row) => `${row.firstElementChild.textContent} ${row.querySelector(".queue-title").textContent.split(" ")[0]}`).join());
+    const asks = (name) => page.evaluate((wanted) => window.FAKE_ASKED.filter(([one]) => one === wanted).map(([, about]) => about), name);
+    const row = (nth) => page.locator("#queue .queue-row:not(.is-gone)").nth(nth);
+    const foot = () => page.locator("#queue-foot").innerText().then((text) => text.replace(/\s+/g, " "));
+    is("the queue has the song that plays on a card, and under it the ones to come, from where they were played",
+      (await page.locator("#queue-now .queue-title").innerText()) === "Undertow" && (await names()) === "3 Half,4 Carousel,5 A" && /^from\s+Paper Lanterns\s+2 of 5$/i.test(await page.locator("#queue .queue-part").innerText()) && (await page.locator("#queue-count").innerText()) === "5");
+    is("its foot says how long is left and until when", /^\d+ min left until \d+:\d\d [AP]M$/.test(await foot()));
+    is("the panel ends above the player bar, and its foot is on show", await page.evaluate(() => { const box = byId("queue-box").getBoundingClientRect(), last = byId("queue-foot").getBoundingClientRect(); return box.bottom <= byId("bar").getBoundingClientRect().top && last.bottom <= box.bottom + 1 && box.height > 500; }));
+    await shot(page, "queue");
+    await page.click("#queue-before");
+    is("the songs before it come with a key, and go with it", (await names()) === "1 Opening,3 Half,4 Carousel,5 A" && (await page.locator("#queue .is-before-now").count()) === 1);
+    await page.click("#queue-before");
+    is("and the list is as it was", (await names()) === "3 Half,4 Carousel,5 A");
+    await page.waitForTimeout(450);
+
+    // A song is pulled to another place. The rows are the same ones after it, so no cover is asked for again.
+    await page.evaluate(() => document.querySelectorAll("#queue .queue-row").forEach((one, at) => (one.mark = at)));
+    const from = await row(0).boundingBox();
+    await page.mouse.move(from.x + 120, from.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 120, from.y + 50, { steps: 4 });
+    await page.mouse.move(from.x + 120, from.y + 20 + from.height * 1.8, { steps: 6 });
+    await page.waitForTimeout(250);
+    is("pulled down, a song goes with the pointer and the others make room", (await page.locator("#queue .is-held").count()) === 1 && await page.evaluate(() => [...document.querySelectorAll("#queue .queue-row")].map((one) => Math.sign(new DOMMatrixReadOnly(one.style.transform).m42)).join()) === "1,-1,-1");
+    await shot(page, "queue-pulled");
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    is("let go, it stays there, and nothing is played by it", (await names()) === "3 Carousel,4 A,5 Half" && JSON.stringify(await asks("queue_move")) === '[{"at":2,"to":4}]' && !(await asks("queue_jump")).length && !(await page.locator("#queue .is-held").count()) &&
+      await page.evaluate(() => [...document.querySelectorAll("#queue .queue-row")].map((one) => `${one.mark}${one.style.transform}`).join()) === "1,2,0");
+    const last = await row(2).boundingBox();
+    await page.mouse.move(last.x + 120, last.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(last.x + 120, last.y - 60, { steps: 6 });
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    is("Esc puts it back", (await names()) === "3 Carousel,4 A,5 Half" && (await asks("queue_move")).length === 1);
+    await row(2).locator(".queue-grip").focus();
+    await page.keyboard.press("ArrowUp");
+    await page.waitForTimeout(400);
+    is("the arrows move it too, and the keyboard stays with it", (await names()) === "3 Carousel,4 Half,5 A" && await page.evaluate(() => document.activeElement.closest(".queue-row").dataset.at === "3" && document.activeElement.className.includes("queue-grip")));
+
+    await row(1).hover();
+    await row(1).getByRole("button", { name: /^More ·/ }).click();
+    const says = () => page.locator(".edit-menu").innerText().then((text) => text.split("\n").filter(Boolean).join());
+    is("a song's menu", (await says()) === "Play next,Go to the album,Go to the artist,Add to a playlist,Take out of the queue");
+    await shot(page, "queue-menu");
+    await page.getByRole("menuitem", { name: "Play next" }).click();
+    await page.waitForTimeout(400);
+    is("Play next puts it first", (await names()) === "3 Half,4 Carousel,5 A");
+    await row(1).click({ button: "right" });
+    is("the other button opens the same menu", (await says()).startsWith("Play next"));
+    await page.keyboard.press("Escape");
+    await row(2).hover();
+    await row(2).getByRole("button", { name: /out of the queue$/ }).click();
+    await page.waitForTimeout(400);
+    is("the cross takes a song out, and the foot counts anew", (await names()) === "3 Half,4 Carousel" && (await page.locator("#queue-count").innerText()) === "4" && (await page.locator("#queue .is-gone").count()) === 0);
+
+    // Clearing asks nothing, as there is a way back.
+    await page.click("#queue-clear");
+    await page.waitForTimeout(400);
+    is("the bin clears what comes after the song, which stays", (await names()) === "" && (await page.locator("#queue-now .queue-title").innerText()) === "Undertow" && (await page.locator("#queue-cleared").innerText()).startsWith("2 songs cleared.") && await page.locator("#queue-clear").isDisabled() && !(await asks("engine_stop")).length);
+    await shot(page, "queue-cleared");
+    await page.click("#queue-undo");
+    await page.waitForTimeout(400);
+    is("Undo brings them back", (await names()) === "3 Half,4 Carousel" && !(await shown(page, "queue-cleared")));
+
+    // The sleep timer.
+    await page.click("#queue-sleep");
+    is("the moon has the sleep timer", (await says()) === "After this song,In 15 minutes,In 30 minutes,In 45 minutes,In an hour");
+    await page.getByRole("menuitem", { name: "In 30 minutes" }).click();
+    await page.waitForTimeout(200);
+    is("the foot says when the music stops", /^Stops in 30 min about \d+:\d\d [AP]M$/.test(await foot()) && await page.locator("#queue-sleep.is-on").isVisible());
+    await page.click("#queue-sleep");
+    await page.getByRole("menuitem", { name: "Switch it off" }).click();
+    await page.click("#queue-sleep");
+    await page.getByRole("menuitem", { name: "After this song" }).click();
+    await page.waitForTimeout(200);
+    is("or after this song", /^Stops after this song/.test(await foot()) && JSON.stringify((await asks("queue_sleep")).map(({ minutes }) => minutes)) === "[30,null,0]");
+    await page.evaluate(() => took({ ...queue, at: 2, sleep: null, then: "stop" }));
+    await page.waitForTimeout(300);
+    is("when it is up the next song waits, on the bar and on the card", (await page.locator("#title").innerText()) === "Half Light" && /\/cover\/c-2\/400$/.test(await page.locator("#cover").getAttribute("src")) && (await page.locator("#queue-now .queue-title").innerText()) === "Half Light" && (await names()) === "4 Carousel" && (await page.locator("#play").getAttribute("aria-label")) === "Play");
+
+    // Songs from here and there, and very many of them.
+    const lineUp = (count, at, marks, more) => page.evaluate(async ([count, at, marks, more]) => {
+      window.FAKE_QUEUE(count, at, (n) => (marks[n] ? { [marks[n]]: true } : {}), more);
+      took(await tauri.core.invoke("queue"));
+    }, [count, at, marks, more || {}]);
+    await lineUp(8, 1, { 2: "added", 3: "added", 6: "auto", 7: "auto" });
+    const heads = () => page.evaluate(() => [...document.querySelectorAll("#queue .queue-part")].map((head) => head.innerText.replace(/\s+/g, " ").toLowerCase()).join("|"));
+    is("what was added by hand, where the rest is from, and autoplay each have a heading", (await heads()) === "added by you 2|from paper lanterns 2 of 4|autoplay songs that fit the last ones 2");
+    await page.waitForTimeout(500);
+    await shot(page, "queue-parts");
+    await lineUp(12, 0, { 2: "added", 4: "added", 6: "added", 8: "added" }, { shuffle: true });
+    is("songs that are all mixed up have one", (await heads()) === "next, all mixed 11");
+    await lineUp(3000, 0, {});
+    is("of a very long queue the first hundred are drawn", (await page.locator("#queue .queue-row").count()) === 100 && (await page.locator("#queue .queue-rest").innerText()) === "and 2899 more songs");
+    await page.evaluate(() => (byId("queue").scrollTop = byId("queue").scrollHeight));
+    await page.waitForFunction(() => document.querySelectorAll("#queue .queue-row").length === 200, null, { timeout: 5000 });
+    const stood = await page.evaluate(() => { byId("queue").scrollTop = 1500; const box = byId("queue").getBoundingClientRect().top; const one = [...document.querySelectorAll("#queue .queue-row")].find((row) => row.getBoundingClientRect().top >= box); return [one.dataset.song, one.getBoundingClientRect().top]; });
+    await page.evaluate(() => took({ ...queue, at: 1, then: "stay" }));
+    await page.waitForTimeout(400);
+    is("more come when the end is near, and the next song leaves what is being looked at where it is", await page.evaluate(([id, top]) => Math.abs(document.querySelector(`#queue [data-song="${id}"]`).getBoundingClientRect().top - top) < 2, stood));
+    await lineUp(3, 2, {});
+    is("at the end of it the panel says what comes", /^Autoplay lines up songs/.test(await page.locator("#queue").innerText()) && !(await page.locator("#queue .queue-row:not(.is-gone)").count()));
+    await page.click("#autoplay");
+    is("and follows autoplay's key", await page.waitForFunction(() => byId("queue").innerText === "Nothing comes after this song.", null, { timeout: 5000 }).then(() => true, () => false));
+    await page.click("#autoplay");
+    await lineUp(5, 1, {});
+    await page.locator("#queue .queue-part .link").click();
+    await page.locator("#view .album-head").waitFor({ timeout: 5000 });
+    is("the name of where they are from goes there", await page.evaluate(() => here.kind === "album" && here.id === "al-1"));
+    await page.locator("#view").getByRole("button", { name: "Play", exact: true }).click();
+    is("songs played from an album say so", await page.evaluate(() => { const { from } = window.FAKE_ASKED.filter(([one]) => one === "queue_play").pop()[1]; return from.kind === "album" && from.id === "al-1" && from.name && from.cover; }));
+    await row(0).locator(".queue-song").click();
+    is("a press on a song plays it", JSON.stringify(await asks("queue_jump")) === '[{"at":2}]' && (await page.locator("#title").innerText()) === "Half Light");
+    await page.close();
+  }
+
   page = await open(WIDE);
   await page.click("#go-explore");
   is("Explore opens with the daily mix first", (await page.locator("#view h2").first().innerText()).toUpperCase() === "DAILY MIX" && (await page.locator("#go-explore.is-on").isVisible()));
@@ -524,14 +648,16 @@ module.exports = async ({ open, is, shot }) => {
   is("albums stand in one row, as many as fit", (await box(4)).y === (await box(0)).y && (await page.locator("#view .one-row").first().boundingBox()).height < 260);
   await shot(page, "explore");
   // The queue of the last run is there when the app opens, its current song on the bar and waiting.
-  is("a queue brought back shows its current song and cover on the bar, and nothing plays", (await page.locator("#title").innerText()) === "Undertow" && /\/cover\/c-1\/400$/.test(await page.locator("#cover").getAttribute("src")) && !(await page.locator("#cover.is-missing").count()) && (await page.locator("#play").getAttribute("aria-label")) === "Play" && (await page.locator("#queue .queue-row.is-current .queue-title").innerText()) === "Undertow");
+  is("a queue brought back shows its current song and cover on the bar, and nothing plays", (await page.locator("#title").innerText()) === "Undertow" && /\/cover\/c-1\/400$/.test(await page.locator("#cover").getAttribute("src")) && !(await page.locator("#cover.is-missing").count()) && (await page.locator("#play").getAttribute("aria-label")) === "Play" && (await page.locator("#queue-now .queue-title").innerText()) === "Undertow");
   is("the record says where the queue came from", /5 songs brought back from the last run, at "Undertow"/.test(await page.locator("#log").textContent()));
-  // Autoplay, under the queue.
+  // Autoplay, its key in the queue's head, and the fit behind the key beside it.
+  await page.click("#queue-fit");
+  await page.waitForTimeout(350);
   const autoSet = () => page.evaluate(() => (window.FAKE_ASKED.filter(([name]) => name === "autoplay_set").pop() || [])[1]);
   const autoSaid = () => page.locator("#autoplay-said").innerText();
   is("autoplay starts on, with its slider at 70", (await page.locator("#autoplay.is-on").isVisible()) && (await page.locator("#autoplay-fit").inputValue()) === "70" && /fit the last ones \(close,/.test(await autoSaid()));
   await page.evaluate(() => window.FAKE_EMIT("queue-more", window.FAKE_MORE_SONGS()));
-  is("songs that autoplay lined up show in the queue, marked", (await page.locator("#queue .queue-row").count()) === 7 && (await page.locator("#queue .queue-row.is-auto").count()) === 2 && /· autoplay$/.test(await page.locator("#queue .queue-row.is-auto .small").first().innerText()) && (await page.locator("#queue-title").innerText()).includes("7"));
+  is("songs that autoplay lined up stand under a heading of their own", (await page.locator("#queue .queue-row").count()) === 5 && (await page.locator("#queue .queue-row.is-auto").count()) === 2 && /^autoplay\s+Songs that fit the last ones\s+2$/i.test(await page.locator("#queue .queue-part.is-auto").innerText()) && (await page.locator("#queue-count").innerText()) === "7");
   await shot(page, "autoplay");
   const slide = (value, events) => page.locator("#autoplay-fit").evaluate((fit, [to, names]) => ((fit.value = to), names.forEach((name) => fit.dispatchEvent(new Event(name, { bubbles: true })))), [value, events]);
   await slide("30", ["input"]);
@@ -850,7 +976,7 @@ module.exports = async ({ open, is, shot }) => {
     await page.locator(".sleeve-light.is-lit").waitFor({ timeout: 5000 });
     if (dressed) await page.locator(".artist-stage.is-lit").waitFor({ timeout: 5000 });
     await page.waitForTimeout(900);
-    seen.push(...await readable(sleeve, [["#go-albums", 4.5], ["#where", 4.5], [".artist-name", 3], [".artist-hero .ma-data", 4.5], [".artist-page .card .small", 4.5], [".side .small", 4.5], [".bar-by", 4.5]]));
+    seen.push(...await readable(sleeve, [["#go-albums", 4.5], ["#where", 4.5], [".artist-name", 3], [".artist-hero .ma-data", 4.5], [".artist-page .card .small", 4.5], [".queue-song .small", 4.5], [".bar-by", 4.5]]));
   }
   const dim = seen.filter(({ clear, least }) => clear < least);
   if (dim.length) console.log(`     too dim: ${dim.map(({ sleeve, one, clear }) => `${one} on ${sleeve} ${clear}`).join("; ")}`);
@@ -871,7 +997,7 @@ module.exports = async ({ open, is, shot }) => {
     }, [sleeve, at]);
     await page.locator(".sleeve-light.is-lit").waitFor({ timeout: 5000 });
     await page.waitForTimeout(900);
-    onAlbum.push(...await readable(sleeve, [["#go-albums", 4.5], ["#where", 4.5], [".release .display-m", 3], [".release .link", 4.5], [".release .ma-data", 4.5], [".story p", 4.5], [".track .track-title", 4.5], [".track .ma-data", 4.5], [".side .small", 4.5], [".bar-by", 4.5]]));
+    onAlbum.push(...await readable(sleeve, [["#go-albums", 4.5], ["#where", 4.5], [".release .display-m", 3], [".release .link", 4.5], [".release .ma-data", 4.5], [".story p", 4.5], [".track .track-title", 4.5], [".track .ma-data", 4.5], [".queue-song .small", 4.5], [".bar-by", 4.5]]));
     if (!at) await shot(page, "album-light");
   }
   const dimmer = onAlbum.filter(({ clear, least }) => clear < least);
@@ -1206,9 +1332,9 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-roadmap");
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap has seven things in their order, each with a drawing and its ideas", await page.evaluate(() => {
+  is("the Roadmap has six things in their order, each with a drawing and its ideas", await page.evaluate(() => {
     const steps = [...document.querySelectorAll(".road:not(.is-later) .road-step")];
-    return steps.length === 7 && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
+    return steps.length === 6 && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
   }));
   is("what comes long after stands apart, with no number", await page.evaluate(() => {
     const later = [...document.querySelectorAll(".road.is-later .road-step")];
@@ -1216,7 +1342,7 @@ module.exports = async ({ open, is, shot }) => {
   }));
   is("nothing in a drawing hangs out of it", await page.evaluate(() => [...document.querySelectorAll(".road-view")].every((view) => {
     const box = view.getBoundingClientRect();
-    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-days span, .road-row, .road-next span, .road-artist, .road-old, .road-month-rows > *, .road-screen > *")].every((one) => {
+    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-days span, .road-artist, .road-old, .road-month-rows > *, .road-screen > *")].every((one) => {
       const its = one.getBoundingClientRect();
       return its.left >= box.left - 1 && its.right <= box.right + 1 && its.top >= box.top - 1 && its.bottom <= box.bottom + 1;
     });
@@ -1380,7 +1506,7 @@ module.exports = async ({ open, is, shot }) => {
         showSung(25000);
         document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish());
         const bright = (dots) => dots.map((part) => (part / 255 <= 0.03928 ? part / 3294.6 : ((part / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, part, at) => sum + part * [0.2126, 0.7152, 0.0722][at], 0);
-        const spots = [["#go-albums", 4.5], ["#now-title", 3], ["#now-by", 4.5], [".word-line:not(.is-now, .is-sung)", 3], [".word-line.is-sung", 3], [".word-line.is-now", 4.5], [".side .small", 4.5], [".bar-by", 4.5]].map(([one, least]) => {
+        const spots = [["#go-albums", 4.5], ["#now-title", 3], ["#now-by", 4.5], [".word-line:not(.is-now, .is-sung)", 3], [".word-line.is-sung", 3], [".word-line.is-now", 4.5], [".queue-song .small", 4.5], [".bar-by", 4.5]].map(([one, least]) => {
           const thing = document.querySelector(one), box = thing.getBoundingClientRect(), [r, g, b, solid = 1] = getComputedStyle(thing).color.match(/[\d.]+/g).map(Number);
           const [left, right] = [box.left, box.right].map((x) => Math.min(FLOW_WIDE - 1, Math.max(0, Math.floor((x / innerWidth) * FLOW_WIDE))));
           const [top, foot] = [box.top, box.bottom].map((y) => Math.min(FLOW_HIGH - 1, Math.max(0, Math.floor((y / innerHeight) * FLOW_HIGH))));

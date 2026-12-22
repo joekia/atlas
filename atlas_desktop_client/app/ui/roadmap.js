@@ -68,25 +68,6 @@ const STEPS = [
     },
   },
   {
-    name: "A new look for the queue",
-    what: "The list on the right, drawn again: with covers, what comes next in large, and in the colours of the song that's playing.",
-    ideas: ["The song that plays on its own at the top, the rest under it with their covers", "Where they come from and how far in you are: \"from Late night, 4 of 37\"", "How long is left, and the time it will be when it ends", "Drag a song to another place", "A sleep timer"],
-    draw({ covers, songs }) {
-      const view = roadmapView("queue", covers.slice(1, 2));
-      const line = (song, cover, className) => {
-        const row = el("div", className);
-        const words = el("span", "road-row-words");
-        words.append(el("b", "", (song && song.title) || "A song of yours"), el("span", "", (song && song.artist) || "Its artist"));
-        row.append(coverImage((song && song.cover) || cover), words);
-        return row;
-      };
-      const rows = el("div", "road-rows");
-      rows.append(...[1, 2, 3, 4].map((at) => line(songs[at], covers[at], "road-row")));
-      view.append(line(songs[0], covers[0], "road-next"), rows);
-      return view;
-    },
-  },
-  {
     name: "Photos of your artists",
     what: "The Artists tab with a photo of everyone on it, where it has a list of names now.",
     ideas: ["The photos their own pages have already", "A picture you picked yourself comes first", "Photos or the plain list, as you like"],

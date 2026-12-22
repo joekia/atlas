@@ -47,6 +47,7 @@ function lovesChanged() {
 
 // How many covers the band's colours are taken from.
 const BAND_COVERS = 8;
+const FROM_LOVED = { kind: "favorites", name: "Favorites" };
 
 // Every song that is loved: its name, its keys, and the songs side by side. They are scrolled sideways.
 function favoriteSongs(songs, seconds) {
@@ -55,9 +56,9 @@ function favoriteSongs(songs, seconds) {
   words.append(el("h2", "fav-name", "Favorites"), el("p", "ma-data", [plural(songs.length, "song", "songs"), seconds && longClock(seconds), "every song you love"].filter(Boolean).join("  //  ")));
   const keys = el("div", "artist-keys");
   for (const [icon, label, act] of [
-    ["play", "Play", () => playSongs(songs, 0)],
+    ["play", "Play", () => playSongs(songs, 0, FROM_LOVED)],
     ["shuffle", "Shuffle", async () => {
-      await playSongs(songs, Math.floor(Math.random() * songs.length));
+      await playSongs(songs, Math.floor(Math.random() * songs.length), FROM_LOVED);
       setShuffle(true);
     }],
     ["playLast", "Play Last", () => addToQueue(songs, false)],
@@ -72,7 +73,7 @@ function favoriteSongs(songs, seconds) {
   strip.append(...songs.map((song, at) => {
     const one = press("fav-song", () => {
       if (!lineUp && !savedIds.has(song.id)) said("library-said", "This song needs a connection.", false);
-      else playSongs(songs, at);
+      else playSongs(songs, at, FROM_LOVED);
     });
     one.title = `Play "${song.title || "No title"}"`;
     one.append(coverImage(song.cover), el("span", "card-title", song.title || "No title"), el("span", "small", song.artist));

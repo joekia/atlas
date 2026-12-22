@@ -208,9 +208,11 @@ function showPassword() {
 const player = byId("player");
 const cover = byId("cover");
 const seek = byId("seek");
-// The queue as the Rust side last told it: { songs, at, repeat }. `at` is where the current song is in
-// `songs`, or null.
-let queue = { songs: [], at: null, repeat: "off" };
+// The queue as the Rust side last told it. `at` is where the current song is in `songs`, or null. `serials` has a
+// number for each song, which it keeps for as long as it is in the queue. `from` is where the songs were played
+// from, `sleep` the sleep timer (null, "song", or the time it is up), `cleared` how many songs can be brought back.
+// The queue is drawn in queue.js.
+let queue = { songs: [], serials: [], at: null, repeat: "off", from: null, sleep: null, cleared: 0 };
 // The saved place, or the latest jump while a rapid song change is settling.
 let resumeAt = 0;
 
@@ -334,7 +336,11 @@ async function change(asking) {
 // song from its start, "stop", or "stay" as it is.
 function took(answer) {
   if (answer.then !== "stay" || answer.serial !== queue.serial) resumeAt = 0;
-  queue = { serial: answer.serial, songs: answer.songs, at: answer.at, repeat: answer.repeat, shuffle: answer.shuffle === true };
+  const before = queue.serials[queue.at];
+  queue = {
+    serial: answer.serial, songs: answer.songs, serials: answer.serials || [], at: answer.at, repeat: answer.repeat, shuffle: answer.shuffle === true,
+    from: answer.from || null, sleep: answer.sleep || null, cleared: answer.cleared || 0,
+  };
   drawQueue();
   // The Now playing view is for the queue's current song.
   nowSong(current());
@@ -354,17 +360,13 @@ function took(answer) {
     if (!current()) {
       engineSong = "";
       emptyPlayer();
+    } else if (queue.serials[queue.at] !== before) {
+      // The sleep timer was up. The song after it waits, its cover on the bar.
+      showCover(current());
+      checkLoved(current());
     }
   }
   drawBar();
-  if (answer.then === "play") {
-    // The current song is brought into view inside the queue's own box. The page itself is left where it is.
-    const box = byId("queue");
-    const row = box.querySelector(".is-current");
-    if (row && (row.offsetTop < box.scrollTop || row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight)) {
-      box.scrollTop = row.offsetTop - (box.clientHeight - row.offsetHeight) / 2;
-    }
-  }
 }
 
 // True while the sound is going, or about to: what the Play key shows as "Pause". A song that failed is not
@@ -373,8 +375,9 @@ function isGoing() {
   return pending || engineGoing() || (Boolean(loaded) && !player.paused && !player.ended && !player.error);
 }
 
-// Called by the library. These songs take the queue's place, and the one at `at` plays.
-async function playSongs(songs, at) {
+// Called by the library. These songs take the queue's place, and the one at `at` plays. `from` is where they come
+// from, for the queue to say: { kind, id, name, cover }, with a kind that queue.js knows.
+async function playSongs(songs, at, from = null) {
   if (!lineUp) {
     const local = await savedSongs(songs);
     if (!local.length) return false;
@@ -382,7 +385,7 @@ async function playSongs(songs, at) {
     if (at < 0) return false;
     songs = local;
   }
-  return change(tauri.core.invoke("queue_play", { songs, at }));
+  return change(tauri.core.invoke("queue_play", { songs, at, from }));
 }
 
 // Called by the library. Adds songs right after the current one (`next`), or at the end.
@@ -430,6 +433,7 @@ function fitInWords(strength) {
 
 function drawAutoplay() {
   const key = byId("autoplay");
+  sign("autoplay", "endless", autoplay.on ? "Autoplay is on" : "Autoplay is off");
   key.classList.toggle("is-on", autoplay.on);
   key.setAttribute("aria-pressed", String(autoplay.on));
   const fit = byId("autoplay-fit");
@@ -457,56 +461,12 @@ async function setAutoplay(on, strength) {
   try {
     autoplay = await tauri.core.invoke("autoplay_set", { on, strength });
   } catch (why) {
-    said("autoplay-said", String(why), true);
+    said("queue-said", String(why), true);
     return;
   }
   drawAutoplay();
-}
-
-// The list of what is lined up. Pressing a song plays it. The x beside it takes it out.
-function drawQueue() {
-  const rows = [];
-  queue.songs.forEach((song, at) => {
-    const row = document.createElement("div");
-    row.dataset.song = song.id;
-    row.className = at === queue.at ? "queue-row is-current" : "queue-row";
-    const name = document.createElement("button");
-    name.type = "button";
-    name.className = "queue-song";
-    const title = document.createElement("span");
-    title.className = "queue-title";
-    title.textContent = song.title || "No title";
-    const who = document.createElement("span");
-    who.className = "small";
-    // A song that autoplay lined up says so.
-    who.textContent = [song.artist, song.auto ? "autoplay" : ""].filter(Boolean).join(" · ");
-    if (song.auto) {
-      row.classList.add("is-auto");
-    }
-    name.append(title, who);
-    name.addEventListener("click", () => {
-      if (!lineUp && !savedIds.has(song.id)) {
-        said("queue-said", "This song needs a connection.", false);
-        return;
-      }
-      change(tauri.core.invoke("queue_jump", { at }));
-    });
-    const out = document.createElement("button");
-    out.type = "button";
-    out.className = "queue-out";
-    out.textContent = "x";
-    out.title = "Take out of the queue";
-    out.setAttribute("aria-label", `Take "${song.title || "No title"}" out of the queue`);
-    out.addEventListener("click", () => change(tauri.core.invoke("queue_remove", { at })));
-    row.append(name, out);
-    rows.push(row);
-  });
-  byId("queue").replaceChildren(...rows);
-  markFiles();
-  byId("queue-title").textContent = queue.songs.length ? `Queue · ${queue.songs.length}` : "Queue";
-  byId("queue-clear").disabled = queue.songs.length === 0;
-  const empty = offlineStart ? "No saved queue for this account." : "Nothing is lined up. Press a song in an album or in a search.";
-  said("queue-said", queue.songs.length ? "" : empty, false);
+  // The queue says what autoplay does too.
+  drawQueue();
 }
 
 // The player bar: what the current song is, and which keys can be pressed.
@@ -527,6 +487,13 @@ const SIGNS = {
   hide: `<path d="M1 7c1.8-2.7 3.8-4 6-4s4.2 1.3 6 4c-1.8 2.7-3.8 4-6 4S2.8 9.7 1 7zM2.5 12.5l9-11" ${SIGN_LINE}/>`,
   queue: `<path d="M1 2h12M1 6h12M1 10h5" ${SIGN_LINE}/><path d="M9 8v5l4-2.5z" fill="currentColor"/>`,
   back: `<path d="M8.5 2 3.5 7l5 5" ${SIGN_LINE}/>`,
+  // The queue's: no end, two rings that overlap, three dots, a cross, a moon, and a clock that goes back.
+  endless: `<path d="M7 7C5.7 5.1 4.7 4.2 3.5 4.2a2.8 2.8 0 0 0 0 5.6C4.7 9.8 5.7 8.9 7 7s2.3-2.8 3.5-2.8a2.8 2.8 0 0 1 0 5.6C9.3 9.8 8.3 8.9 7 7z" ${SIGN_LINE}/>`,
+  fit: `<circle cx="5" cy="7" r="3.7" ${SIGN_LINE}/><circle cx="9" cy="7" r="3.7" ${SIGN_LINE}/>`,
+  dots: '<path d="M2 6.2h1.6v1.6H2zM6.2 6.2h1.6v1.6H6.2zM10.4 6.2H12v1.6h-1.6z" fill="currentColor"/>',
+  out: `<path d="M3.5 3.5l7 7M10.5 3.5l-7 7" ${SIGN_LINE}/>`,
+  moon: `<path d="M12 8.7A5.3 5.3 0 1 1 5.6 1.9 4.3 4.3 0 0 0 12 8.7z" ${SIGN_LINE}/>`,
+  before: `<path d="M2.4 4.3A5.3 5.3 0 1 1 1.7 7M2 1.5v3h3M7 4.2v3.1l2.2 1.3" ${SIGN_LINE}/>`,
   // A sleeve with its record looking out, a note, and a head and shoulders.
   albums: `<path d="M1.5 2.5h8v9h-8zM9.5 4a3.4 3.4 0 0 1 0 6" ${SIGN_LINE}/>`,
   songs: `<path d="M5 10.5V2.5h6v7M5 5h6" ${SIGN_LINE}/><path d="M2 9h3v3H2zM8 8h3v3H8z" fill="currentColor"/>`,
@@ -1698,7 +1665,6 @@ byId("bar-artist").addEventListener("click", () => {
     goTo({ kind: "artist", id: song.artist_id });
   }
 });
-byId("queue-clear").addEventListener("click", () => change(tauri.core.invoke("queue_clear")));
 byId("autoplay").addEventListener("click", () => setAutoplay(!autoplay.on, autoplay.strength));
 // While the slider is dragged only the number follows. The Rust side is told when it is let go.
 byId("autoplay-fit").addEventListener("input", (event) => (byId("autoplay-fit-said").textContent = event.target.value));
@@ -1777,7 +1743,7 @@ async function checkLine() {
     if (returned) {
       refreshLibrary();
       openKeys();
-      drawQueue();
+      drawQueueAnew();
       if (current()) {
         showCover(current());
         checkLoved(current());

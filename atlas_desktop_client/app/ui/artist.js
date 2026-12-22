@@ -338,6 +338,7 @@ async function artistPlace(place, have) {
   hero.append(head, el("p", "ma-data", facts.filter(Boolean).join("  //  ")));
   if (inOrder.length) {
     const keys = el("div", "artist-keys");
+    const from = { kind: "artist", id: artist.id || place.id, name: artist.name, cover: inOrder[0].cover };
     // The songs are asked for once a key is pressed: an artist can have a thousand.
     const withSongs = (act) => async () => {
       keys.querySelectorAll("button").forEach((key) => (key.disabled = true));
@@ -353,9 +354,9 @@ async function artistPlace(place, have) {
       }
     };
     for (const [icon, label, act] of [
-      ["play", "Play", (all) => playSongs(all, 0)],
+      ["play", "Play", (all) => playSongs(all, 0, from)],
       ["shuffle", "Shuffle", async (all) => {
-        await playSongs(all, Math.floor(Math.random() * all.length));
+        await playSongs(all, Math.floor(Math.random() * all.length), from);
         setShuffle(true);
       }],
       ["playLast", "Play Last", (all) => addToQueue(all, false)],
