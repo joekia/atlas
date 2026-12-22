@@ -1,28 +1,14 @@
-# Builds ATLAS.app on GitHub's Mac when the Rust side of the desktop app has changed on main, and puts it on the
-# branch mac-build. Nothing takes it from there by itself: the NAS checks it and signs it as an update
-# (atlas_desktop_client/tools/publish.py), and only then does the app fetch it.
+# Builds ATLAS.app on GitHub's Mac when the NAS asks for it, by moving the branch build-mac to the commit it wants
+# built (atlas_desktop_client/tools/publish.py), and puts it on the branch mac-build. Not on every push to main: main
+# follows the NAS commit by commit, and a Mac's minutes cost ten times the others. Nothing takes the app from there by
+# itself: the NAS checks it and signs it as an update, and only then does the app fetch it.
 #
 # This file's own place is atlas_desktop_client/tools/github/. The copy in .github/workflows/ is the one GitHub
-# reads. publish.py checks that the two are the same.
+# reads. tools/mirror.py keeps the two the same.
 name: Mac app
 on:
   push:
-    branches: [main]
-    # What tools/native-id.py names, and this file. A change of pages needs no new app.
-    paths:
-      - atlas_desktop_client/app/Cargo.*
-      - atlas_desktop_client/app/build.rs
-      - atlas_desktop_client/app/capabilities/**
-      - atlas_desktop_client/app/icons/**
-      - atlas_desktop_client/app/mac/**
-      - atlas_desktop_client/app/rust-toolchain.toml
-      - atlas_desktop_client/app/src/**
-      - atlas_desktop_client/app/tauri.conf.json
-      - atlas_desktop_client/app/update-key.pub
-      - atlas_desktop_client/engine/Cargo.toml
-      - atlas_desktop_client/engine/src/**
-      - atlas_desktop_client/tools/package-mac.sh
-      - .github/workflows/mac-app.yml
+    branches: [build-mac]
   workflow_dispatch:
 permissions:
   contents: write
