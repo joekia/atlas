@@ -18,6 +18,8 @@ pub mod deck;
 pub mod decode;
 /// Songs kept on disk, so that they are still here after the app is closed and opened again.
 pub mod kept;
+#[cfg(feature = "navidrome")]
+pub mod keys;
 /// Telling Navidrome what is playing and what was listened to. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod listens;

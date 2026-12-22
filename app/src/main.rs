@@ -31,15 +31,16 @@ mod update;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
-use audio_probe::account::{self, Ask, Start, Tries, Vault, Who};
+use audio_probe::account::{self, Ask, Start, Tries, Who};
 use audio_probe::atlas;
 use audio_probe::autoplay::{self, Asked, Setting};
 use audio_probe::browse::{self, Json};
 use audio_probe::daily;
 use audio_probe::deck::{Deck, Follower};
 use audio_probe::folders;
+use audio_probe::keys::{Keys, Locker};
 use audio_probe::listens::{self, Listens};
 use audio_probe::looks;
 use audio_probe::loved;
@@ -102,7 +103,8 @@ impl Session {
     }
 }
 
-/// The system's keychain. Every entry is filed under the app's identifier.
+/// The system's keychain. Every entry is filed under the app's identifier. What is asked of it, and when, is in
+/// the engine (`audio_probe::keys`), and tested there.
 struct Keychain {
     service: String,
 }
@@ -113,8 +115,25 @@ impl Keychain {
     }
 }
 
-impl Vault for Keychain {
-    fn password(&self, account: &str) -> Result<Option<String>, String> {
+/// Does something with the keychain that must not bring up a question. It fails where the Mac would ask.
+#[cfg(target_os = "macos")]
+fn unasked<T>(what: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    let _no_questions = security_framework::os::macos::keychain::SecKeychain::disable_user_interaction().map_err(|why| why.to_string())?;
+    what()
+}
+
+/// Windows never asks.
+#[cfg(not(target_os = "macos"))]
+fn unasked<T>(what: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    what()
+}
+
+impl Locker for Keychain {
+    fn peek(&self, account: &str) -> Result<Option<String>, String> {
+        unasked(|| self.read(account))
+    }
+
+    fn read(&self, account: &str) -> Result<Option<String>, String> {
         match self.entry(account)?.get_password() {
             Ok(password) => Ok(Some(password)),
             Err(keyring::Error::NoEntry) => Ok(None),
@@ -122,16 +141,42 @@ impl Vault for Keychain {
         }
     }
 
-    fn keep(&self, account: &str, password: &str) -> Result<(), String> {
-        self.entry(account)?.set_password(password).map_err(|why| why.to_string())
+    fn write(&self, account: &str, secret: &str) -> Result<(), String> {
+        self.entry(account)?.set_password(secret).map_err(|why| why.to_string())
     }
 
-    fn forget(&self, account: &str) -> Result<(), String> {
+    /// The keyring crate reads an entry before it deletes it, and the Mac asks about reading. This does not read.
+    #[cfg(target_os = "macos")]
+    fn remove(&self, account: &str) -> Result<(), String> {
+        const NOT_THERE: i32 = -25300; // errSecItemNotFound
+        unasked(|| match security_framework::passwords::delete_generic_password(&self.service, account) {
+            Err(why) if why.code() != NOT_THERE => Err(why.to_string()),
+            _ => Ok(()),
+        })
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn remove(&self, account: &str) -> Result<(), String> {
         match self.entry(account)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(why) => Err(why.to_string()),
         }
     }
+}
+
+/// The one way to the keychain: it remembers what it has read, to hand it to the version that comes after this one.
+fn keys(service: &str) -> &'static Keys<Keychain> {
+    static KEYS: OnceLock<Keys<Keychain>> = OnceLock::new();
+    KEYS.get_or_init(|| Keys::new(Keychain { service: service.to_string() }, update::packaged()))
+}
+
+/// What an app that is being replaced starts the new one with (`update::close`). The new one files what it reads
+/// from its input as its own, opens no window and ends. app/mac/Info.plist says that this app knows the word.
+const TAKE_KEYS: &str = "--take-keys";
+
+fn take_keys(service: &str) -> Result<(), String> {
+    let words = std::io::read_to_string(std::io::stdin()).map_err(|why| why.kind().to_string())?;
+    audio_probe::keys::take(&Keychain { service: service.to_string() }, &words)
 }
 
 /// Where the address and the user name are kept, and the keychain the password is kept in.
@@ -326,9 +371,9 @@ fn autoplay_set(app: tauri::AppHandle, auto: tauri::State<'_, Auto>, on: bool, s
     setting.told()
 }
 
-fn places(app: &tauri::AppHandle) -> Result<(PathBuf, Keychain), String> {
+fn places(app: &tauri::AppHandle) -> Result<(PathBuf, &'static Keys<Keychain>), String> {
     let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
-    Ok((folder.join("sign-in.json"), Keychain { service: app.config().identifier.clone() }))
+    Ok((folder.join("sign-in.json"), keys(&app.config().identifier)))
 }
 
 /// What the app is, for the pages to show.
@@ -385,7 +430,7 @@ async fn session(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> R
     }
     let (file, keychain) = places(&app)?;
     // This waits on the keychain and on Navidrome, so it runs where waiting holds nothing else up.
-    let started = tauri::async_runtime::spawn_blocking(move || account::start(&|name| std::env::var(name).ok(), &file, &keychain, CLIENT)).await;
+    let started = tauri::async_runtime::spawn_blocking(move || account::start(&|name| std::env::var(name).ok(), &file, keychain, CLIENT)).await;
     match started {
         Ok(Start::SignedIn(server, who)) => {
             bring_back(&app, &server);
@@ -416,7 +461,7 @@ async fn sign_in(
     let (file, keychain) = places(&app)?;
     // The count of refusals, so the screen can say when Navidrome may be turning every try away.
     let tries = tries.inner().clone();
-    let signed = tauri::async_runtime::spawn_blocking(move || account::sign_in(&address, &user, &password, &file, &keychain, CLIENT, &tries)).await;
+    let signed = tauri::async_runtime::spawn_blocking(move || account::sign_in(&address, &user, &password, &file, keychain, CLIENT, &tries)).await;
     match signed {
         Ok(Ok((server, who))) => {
             bring_back(&app, &server);
@@ -1192,6 +1237,9 @@ fn main() {
     let chosen = Chosen::default();
     let for_deck = chosen.clone();
     let mut context = tauri::generate_context!();
+    if std::env::args().nth(1).as_deref() == Some(TAKE_KEYS) {
+        std::process::exit(if take_keys(&context.config().identifier).is_ok() { 0 } else { 1 });
+    }
     let watch = update::serve(&mut context);
     let app = tauri::Builder::default()
         .manage(watch)

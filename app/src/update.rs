@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use audio_probe::account::Vault;
 use audio_probe::browse::Json;
+use audio_probe::keys;
 use audio_probe::updates::{self, Feed, Trouble, Updates};
 use tauri::utils::assets::{AssetKey, AssetsIter, CspHash};
 use tauri::{Assets, Emitter, Manager, Wry};
@@ -191,8 +192,13 @@ pub fn follow(app: &tauri::AppHandle) {
     });
 }
 
-fn keychain(app: &tauri::AppHandle) -> super::Keychain {
-    super::Keychain { service: app.config().identifier.clone() }
+fn keychain(app: &tauri::AppHandle) -> &'static super::Keys<super::Keychain> {
+    super::keys(&app.config().identifier)
+}
+
+/// True for an app that was built to be installed, and not run from the source code.
+pub fn packaged() -> bool {
+    NATIVE.is_some()
 }
 
 /// How updates stand, for the settings.
@@ -289,13 +295,32 @@ pub fn close(app: &tauri::AppHandle) {
     let Some(bundle) = bundle() else { return };
     if let Some((new, native)) = watch.updates.ready() {
         match updates::exchange(&bundle, &new, &watch.dir.join("app/before/ATLAS.app")) {
-            Ok(()) => updates::watch_first_runs(&watch.dir, &native),
+            Ok(()) => {
+                updates::watch_first_runs(&watch.dir, &native);
+                if let Err(why) = hand_keys_to(&app.config().identifier, &bundle) {
+                    eprintln!("update: the Mac will ask about the keychain, because {why}");
+                }
+            }
             Err(why) => updates::note_failure(&watch.dir, &why),
         }
     }
     if watch.again.load(Ordering::SeqCst) {
         open_after_this(&bundle);
     }
+}
+
+/// How long the new app gets to file the sign-in as its own. The Mac looks a new program over before its first run.
+const FILING: Duration = Duration::from_secs(10);
+
+/// Hands the sign-in and the key for GitHub to the new app, which is in its place but does not run yet. Without
+/// this the Mac would ask for the login password at its first start (`audio_probe::keys` says why).
+fn hand_keys_to(service: &str, bundle: &Path) -> Result<(), String> {
+    // An app that does not know the word would open its window.
+    let about = std::fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap_or_default();
+    if !about.contains("<key>AtlasTakesKeys</key><true/>") {
+        return Err("this version does not take it over".to_string());
+    }
+    super::keys(service).hand_on(|words| keys::give(Command::new(bundle.join("Contents/MacOS/ATLAS")).arg(super::TAKE_KEYS), words, FILING))
 }
 
 /// Opens the app at `bundle` once this one is gone.

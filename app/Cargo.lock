@@ -253,6 +253,7 @@ dependencies = [
  "keyring",
  "objc2-media-player",
  "playwire",
+ "security-framework",
  "serde",
  "tauri",
  "tauri-build",

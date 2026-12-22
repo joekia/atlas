@@ -16,7 +16,7 @@ serde = { version = "1", features = ["derive"] }
 # The Navidrome client, and later the audio engine. Everything in it that needs no window is tested there.
 audio-probe = { path = "../engine" }
 # The system's keychain: Keychain Services on the Mac, the Credential Manager on Windows. Only the Navidrome
-# password goes in it.
+# password and the key for GitHub go in it.
 keyring = "4.2"
 # Talks to the system's own media controls: the Mac's Now Playing panel and Windows' media flyout. Pinned
 # to one exact version, and used only in the "system's media controls" part of src/main.rs. The rule for
@@ -28,6 +28,9 @@ playwire = "=2.2.0"
 # playwire is built on, so nothing new is fetched. Used in mac_modes in src/main.rs and nowhere else.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-media-player = { version = "0.3", features = ["MPRemoteCommand", "MPRemoteCommandCenter", "MPRemoteControlTypes"] }
+# The Mac's keychain without a question to the person, and deleting without reading, which keyring has no way for.
+# keyring is built on it, so nothing new is fetched.
+security-framework = "3.7"
 
 # Symphonia is built the release way always, as in engine/Cargo.toml, which says why: its sums are meant to
 # wrap around, and a debug build turns each wrap into a crash. Cargo reads profiles only from the Cargo.toml
