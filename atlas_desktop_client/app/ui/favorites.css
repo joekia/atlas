@@ -30,13 +30,16 @@
 @container (max-width: 680px) {
   .fav-columns { grid-template-columns: minmax(0, 1fr); }
 }
+/* An album with no cover keeps its place in the row. */
+.fav-columns .cover.is-missing { visibility: visible; clip-path: inset(2px); background: var(--surface-1); }
 .fav-artists { display: flex; flex-direction: column; gap: 14px; }
 .fav-artist { container-type: inline-size; position: relative; isolation: isolate; display: block; width: 100%; height: clamp(132px, 12vw, 184px); overflow: hidden; font: inherit; color: inherit; text-align: left; background: var(--surface-1); border: 0; padding: 0; cursor: pointer; }
 .fav-still { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 26%; opacity: 0; }
 .fav-still.is-lit { opacity: 1; }
-.fav-artist:has(.fav-still)::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(#0505051f, #050505b3 58%, #050505bf), linear-gradient(90deg, #05050566, #0505051f 60%); }
+/* The words stand on a shade as wide as they are, which fades out beside them. The rest of the photo stays as it is. */
+.fav-artist:has(.fav-still) .fav-artist-words::before { content: ""; position: absolute; z-index: -1; inset: -200px -300px -14px -18px; background: linear-gradient(90deg, #050505d1, #050505a8 calc(100% - 300px), #05050500); }
 .fav-artist:hover::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px #ffffff7a; }
-.fav-artist-words { position: absolute; left: 18px; right: 18px; bottom: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.fav-artist-words { position: absolute; left: 18px; bottom: 14px; max-width: calc(100% - 36px); display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .fav-artist-name { font: 700 clamp(24px, min(150cqw / var(--letters), 52px), 52px)/.95 var(--font-display); text-transform: uppercase; color: #f6f6f4; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fav-artist-name.has-logo { line-height: 0; }
 .fav-artist-name img { display: block; aspect-ratio: var(--wide); height: auto; width: min(64cqw, 72px * var(--wide), 78px * var(--even)); }
