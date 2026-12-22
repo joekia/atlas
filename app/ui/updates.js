@@ -100,7 +100,7 @@ async function backToPlace() {
   else scroller().scrollTop = was.scroll;
   // What was on show came from this computer's disk. Navidrome may know better by now.
   setTimeout(() => {
-    if (here && samePlace(here, was.here)) refresh();
+    if (here && samePlace(here, was.here)) refresh(true);
   }, 1500);
   return true;
 }

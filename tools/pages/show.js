@@ -59,6 +59,10 @@ async function open(browser, size, hash) {
   }
   process.exit(wrong.length ? 1 : 0);
 })().catch((why) => {
+  // What a page itself complained of is often why a step waited for nothing.
+  for (const what of wrong) {
+    console.log(`WRONG: ${what}`);
+  }
   console.log(`WRONG: ${why.stack || why}`);
   process.exit(1);
 });

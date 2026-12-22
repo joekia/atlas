@@ -201,10 +201,15 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* Now playing: the song large at the left, its lyrics at the right. The words scroll in a box of their own. */
 .cover-key { display: block; padding: 0; margin: 0; border: 0; background: none; cursor: pointer; border-radius: 3px; }
 .cover-key:focus-visible, .cover-key.is-on { outline: 1px solid var(--ink); outline-offset: 2px; }
-/* The glow uses the same cached sleeve as the player. */
-.library.now { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: clamp(24px, 4vw, 72px); align-items: center; overflow: hidden; padding: 20px clamp(18px, 3vw, 48px); }
+.library.now { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: clamp(24px, 4vw, 72px); align-items: center; overflow: hidden; padding: 20px clamp(18px, 3vw, 48px); }
 .library.now::after { content: none; }
-#cover-light { position: absolute; left: -12%; top: -20%; height: 140%; width: 110%; object-fit: cover; z-index: -1; opacity: .29; filter: blur(78px); mask-image: linear-gradient(to right, black, transparent); pointer-events: none; }
+/* The glow is the same sleeve as the player's, behind the whole window: the header, the queue and the player
+   bar lie on it. It is larger than the window by more than its blur, so that no edge of it can be seen.
+   A white sleeve is dimmed enough for the small words on it to be read. */
+body { isolation: isolate; }
+#cover-light { position: fixed; z-index: -1; top: -200px; left: -200px; width: calc(100vw + 400px); height: calc(100vh + 400px); object-fit: cover; opacity: .27; filter: blur(78px) saturate(1.25) brightness(.8); mask-image: linear-gradient(to right, black 25%, #0006 80%); pointer-events: none; visibility: hidden; }
+body:has(#now:not([hidden])) #cover-light { visibility: visible; }
+body:has(#now:not([hidden])) .top { background: transparent; }
 .now-song { min-width: 0; max-height: 100%; overflow: auto; }
 #now-album { width: min(100%, 53vh, calc(100vh - 350px)); margin-bottom: 18px; }
 #now-album:disabled { cursor: default; }
