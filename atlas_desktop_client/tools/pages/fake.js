@@ -58,6 +58,9 @@
     artists: () => marked(["A", "B", "C"].map((letter) => ({ letter, artists: many(9, (n) => ({ id: `ar-${n}`, name: `${letter} ${ARTISTS[n % 5]}`, albums: n + 1, cover: `ar-${n}` })) }))),
     artist_look: () => window.FAKE_LOOK || null,
     look_bring: () => null,
+    // What there is to read (`FAKE_STORY`): nothing, unless a step says otherwise.
+    album_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
+    artist_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
     artist: () => marked({ id: "ar-1", name: "Tall Houses", albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),
     search: ({ words }) => marked({ words, artists: [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: many(4, album), songs: many(8, song), more: { artists: false, albums: false, songs: false } }),
     songs: ({ from }) => marked({ songs: many(100, (n) => song(n + from)), next: from < 200 ? from + 100 : null, total: 4287 }),
@@ -78,16 +81,18 @@
       const page = { day, mix: many(30, (n) => song(n * 3 + mixes)), albums: many(8, (n) => album(n + 40)), rows: [{ label: "Played last", albums: many(8, (n) => album(n + 3)) }, { label: "Added last", albums: many(8, album) }] };
       return have === `m${mixes}` ? { same: true } : { mark: `m${mixes}`, page };
     },
-    playlists: () => {
+    // `FAKE_AUDIOMUSE`: how many of the first playlists AudioMuse made.
+    playlists: ({ audiomuse }) => {
+      const seen = lists.filter((list, at) => audiomuse || at >= (window.FAKE_AUDIOMUSE || 0));
       const within = (id, folder) => Boolean(id) && (id === folder || within((folders.find((one) => one.id === id) || {}).parent, folder));
       const rows = [];
       const walk = (parent, depth) => folders.filter((one) => one.parent === parent).forEach((one) => {
-        const holds = lists.filter((list) => within(held[list.id], one.id)).map((list) => list.id);
+        const holds = seen.filter((list) => within(held[list.id], one.id)).map((list) => list.id);
         rows.push({ ...one, depth, holds: holds.slice(0, 4), counted: `${holds.length} playlists` });
         walk(one.id, depth + 1);
       });
       walk(null, 0);
-      const page = { lists: lists.map((list) => ({ ...told(list), folder: held[list.id] || null })), folders: window.FAKE_NO_ATLAS ? [] : rows, why: window.FAKE_NO_ATLAS ? "The folders are not here. Atlas can't be reached: it took too long to answer." : null };
+      const page = { lists: seen.map((list) => ({ ...told(list), folder: held[list.id] || null })), folders: window.FAKE_NO_ATLAS ? [] : rows, why: window.FAKE_NO_ATLAS ? "The folders are not here. Atlas can't be reached: it took too long to answer." : null };
       return { mark: JSON.stringify(page), page };
     },
     playlist_put: ({ id, folder }) => ((held[id] = folder), null),

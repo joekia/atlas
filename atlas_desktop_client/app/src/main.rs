@@ -49,6 +49,7 @@ use audio_probe::orbits;
 use audio_probe::play::{Listed, Output};
 use audio_probe::playlists;
 use audio_probe::queue::{Queue, SavedQueue, Then};
+use audio_probe::stories;
 use audio_probe::system;
 use audio_probe::sound;
 use audio_probe::subsonic::Server;
@@ -503,10 +504,15 @@ async fn explore(app: tauri::AppHandle, session: tauri::State<'_, Session>, day:
     page(&session, "explore".into(), have, move |server| daily::page(server, &folder.join("daily-mix.json"), &day, again, seed)).await
 }
 
-/// Every playlist, and the folders they are in.
+/// Every playlist, and the folders they are in. Without `audiomuse`, the ones AudioMuse made are left out.
 #[tauri::command]
-async fn playlists(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
-    page(&session, "playlists".into(), have, move |server| playlists::shelf(server)).await
+async fn playlists(session: tauri::State<'_, Session>, audiomuse: bool, have: Option<String>) -> Result<Json, String> {
+    let pages = session.pages.clone();
+    ask(&session, move |server| {
+        let shelf = pages.page(server, "playlists", || playlists::shelf(server));
+        browse::unless_had(shelf.map(|shelf| playlists::shown(shelf, audiomuse)), have.as_deref())
+    })
+    .await
 }
 
 /// One playlist and its songs.
@@ -810,6 +816,20 @@ async fn artist_look(session: tauri::State<'_, Session>, looks: tauri::State<'_,
 async fn look_bring(session: tauri::State<'_, Session>, looks: tauri::State<'_, Arc<looks::Looks>>, desk: tauri::State<'_, Arc<media::Desk>>, file: String) -> Result<(), String> {
     let (server, looks, desk) = (session.server()?, looks.inner().clone(), desk.inner().clone());
     tauri::async_runtime::spawn_blocking(move || looks.bring(&server, &desk, &file)).await.map_err(|_| "Fetching the video stopped part way.".to_string())?
+}
+
+/// What there is to read about an album, or null (`stories::Stories::album`).
+#[tauri::command]
+async fn album_story(session: tauri::State<'_, Session>, stories: tauri::State<'_, Arc<stories::Stories>>, id: String) -> Result<Json, String> {
+    let stories = stories.inner().clone();
+    ask(&session, move |server| stories.album(server, &id)).await
+}
+
+/// What there is to read about an artist, or null (`stories::Stories::artist`).
+#[tauri::command]
+async fn artist_story(session: tauri::State<'_, Session>, stories: tauri::State<'_, Arc<stories::Stories>>, name: String, albums: Vec<String>) -> Result<Json, String> {
+    let stories = stories.inner().clone();
+    ask(&session, move |server| stories.artist(server, &name, &albums)).await
 }
 
 /// What this side got when it asked for a song's start itself.
@@ -1182,6 +1202,7 @@ fn main() {
         .manage(Arc::new(Tries::default()))
         .manage(Arc::new(Waveforms::default()))
         .manage(Arc::new(looks::Looks::default()))
+        .manage(Arc::new(stories::Stories::default()))
         // The engine's player. It opens no device until a song is played through it.
         .manage(Arc::new(Deck::new(Box::new(move || device(for_deck.now().as_deref())))))
         .manage(chosen)
@@ -1199,6 +1220,7 @@ fn main() {
                     app.state::<Session>().pages.open(&dir.join("pages-v1"), 64);
                     app.state::<Arc<Waveforms>>().open(&dir.join("waveforms-v1"), 64);
                     app.state::<Arc<looks::Looks>>().open(dir.join("looks-v1"));
+                    app.state::<Arc<stories::Stories>>().open(dir.join("stories-v1"));
                 }
                 Err(why) => eprintln!("Songs are not kept on disk: the app's cache folder could not be found ({why})."),
             }
@@ -1284,6 +1306,8 @@ fn main() {
             cover_bytes,
             artist_look,
             look_bring,
+            album_story,
+            artist_story,
             song_look,
             queue,
             queue_progress,

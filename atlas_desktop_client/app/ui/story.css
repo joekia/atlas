@@ -1,0 +1,26 @@
+/* What there is to read about an album or an artist (story.js). Closed it is three lines. */
+.story-place:not(:empty) { margin: 4px 0 var(--space-6); }
+.story-place.is-sliding, .story.is-sliding { overflow: hidden; }
+.story { max-width: 74ch; font: 400 15px/1.62 var(--font-sans); color: #d2d1cd; }
+.story p, .story ul { margin: 0 0 .85em; }
+.story ul { padding-left: 1.15em; }
+.story li { margin-bottom: .35em; }
+.story i { color: var(--ink); }
+.story-words { user-select: text; -webkit-user-select: text; }
+.story:not(.is-open) .story-from:not(:first-child), .story:not(.is-open) .story-from > :not(:first-child) { display: none; }
+.story:not(.is-open) .story-from > :first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-bottom: 10px; }
+.story-by { margin-top: 1.1em !important; }
+.story-from + .story-from { margin-top: var(--space-6); padding-top: var(--space-6); border-top: 1px solid var(--line); }
+.story h4 { font: 600 14px/1.4 var(--font-sans); color: var(--ink); margin: 1.4em 0 .5em; }
+.story-part { border-top: 1px solid var(--line); }
+.story-part[open] { padding-bottom: 6px; }
+.story-part:last-of-type { border-bottom: 1px solid var(--line); }
+.story-part summary { display: flex; align-items: baseline; justify-content: space-between; cursor: pointer; padding: 11px 0; list-style: none;
+  font: 700 21px/1.1 var(--font-display); text-transform: uppercase; letter-spacing: .02em; color: var(--ink); }
+.story-part summary::-webkit-details-marker { display: none; }
+.story-part summary::after { content: "+"; font: 400 17px/1 var(--font-mono); color: var(--ink-muted); }
+.story-part[open] summary::after { content: "–"; }
+.story-part summary:hover::after { color: var(--ink); }
+.story-part summary:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.artist-page .story { color: #eeeeec; }
+.artist-page .story-place { margin: 0 0 var(--space-4); }

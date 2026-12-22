@@ -18,6 +18,25 @@ pub const LONGEST_NAME: usize = 200;
 /// The most a cover may weigh: 10 MB. The page sends one of about 300,000 bytes.
 pub const BIGGEST_COVER: usize = 10 * 1024 * 1024;
 
+/// What Doctor writes with each of AudioMuse's playlists when it gives it a readable name, and the words that name
+/// begins with (`MOOD_NOTE`, `MOOD_TEMPO` and `MOOD_FEEL` in `doctor/library_doctor.py`).
+const AUDIOMUSE_NOTE: &str = "AudioMuse mood mix";
+const AUDIOMUSE_WORDS: [&str; 8] = ["Slow", "Fast", "Danceable", "Aggressive", "Happy", "Party", "Relaxed", "Sad"];
+
+/// Whether AudioMuse made this playlist. It makes a set of them every week, and Doctor names them like "Relaxed &
+/// Happy · Rock, Indie". One that was given another name is somebody's own, as it is for Doctor. When in doubt it
+/// is not AudioMuse's, so nothing of anybody's is hidden.
+fn by_audiomuse(list: &Playlist) -> bool {
+    // The name AudioMuse gives, before Doctor has seen it: "Rock_Indie_Medium_Relaxed_Happy_automatic", or with " (2)".
+    let bare = list.name.strip_suffix(')').and_then(|name| name.rsplit_once(" (")).filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).map_or(list.name.as_str(), |(name, _)| name);
+    if bare.ends_with("_automatic") {
+        return true;
+    }
+    let feel = list.name.split_once(" · ").map_or("", |(feel, _)| feel);
+    let mut words = feel.split([' ', ',', '&']).filter(|word| !word.is_empty()).peekable();
+    list.note.starts_with(AUDIOMUSE_NOTE) && words.peek().is_some() && words.all(|word| AUDIOMUSE_WORDS.contains(&word))
+}
+
 fn a_playlist(list: &Playlist) -> Json {
     json!({
         "id": list.id,
@@ -29,18 +48,20 @@ fn a_playlist(list: &Playlist) -> Json {
         // Goes in the cover's address, so that a changed cover is another address.
         "turn": list.changed.chars().filter(char::is_ascii_alphanumeric).take(40).collect::<String>(),
         "fixed": list.readonly,
+        "audiomuse": by_audiomuse(list),
     })
 }
 
-/// Every playlist: `[{id, name, songs, counted, seconds, cover, turn, fixed}]`. `fixed` is true when its
-/// songs can't be changed: a smart playlist, or another user's.
+/// Every playlist: `[{id, name, songs, counted, seconds, cover, turn, fixed, audiomuse}]`. `fixed` is true when
+/// its songs can't be changed: a smart playlist, or another user's. `audiomuse` is true for one AudioMuse made.
 pub fn all(server: &Server) -> Result<Json, String> {
     Ok(server.playlists().map_err(in_words)?.iter().map(a_playlist).collect())
 }
 
-/// Every playlist and the folders they are in: `{lists, folders, why}`. `lists` is as `all` gives it, each
-/// with `folder`, the id of the folder it is in, or null. `folders` is as `Folders::told` gives it. When Atlas
-/// can't be asked for the folders, every playlist stands at the top and `why` says so.
+/// Every playlist and the folders they are in: `{lists, folders, without, why}`. `lists` is as `all` gives it,
+/// each with `folder`, the id of the folder it is in, or null. `folders` is as `Folders::told` gives it, and
+/// `without` is the same with AudioMuse's playlists left out. When Atlas can't be asked for the folders, every
+/// playlist stands at the top and `why` says so. `shown` makes of this what a page is told.
 pub fn shelf(server: &Server) -> Result<Json, String> {
     let lists = server.playlists().map_err(in_words)?;
     let (folders, why) = match folders::read(server) {
@@ -48,6 +69,7 @@ pub fn shelf(server: &Server) -> Result<Json, String> {
         Err(why) => (folders::Folders::default(), Some(format!("The folders are not here. {why}"))),
     };
     let ids: Vec<&str> = lists.iter().map(|list| list.id.as_str()).collect();
+    let own: Vec<&str> = lists.iter().filter(|list| !by_audiomuse(list)).map(|list| list.id.as_str()).collect();
     let told: Vec<Json> = lists
         .iter()
         .map(|list| {
@@ -56,7 +78,25 @@ pub fn shelf(server: &Server) -> Result<Json, String> {
             told
         })
         .collect();
-    Ok(json!({"lists": told, "folders": folders.told(&ids), "why": why}))
+    Ok(json!({"lists": told, "folders": folders.told(&ids), "without": folders.told(&own), "why": why}))
+}
+
+/// The playlists as a page is told them: `{lists, folders, why}`, with AudioMuse's or without. What is kept for when
+/// there is no connection is the whole of `shelf`, so they can be hidden and shown again then too.
+pub fn shown(mut shelf: Json, audiomuse: bool) -> Json {
+    if let Some(all) = shelf.as_object_mut() {
+        // One kept by an app from before this has neither the word on each playlist nor `without`.
+        let without = all.remove("without");
+        if !audiomuse {
+            if let Some(lists) = all.get_mut("lists").and_then(Json::as_array_mut) {
+                lists.retain(|list| list["audiomuse"] != true);
+            }
+            if let Some(without) = without {
+                all.insert("folders".into(), without);
+            }
+        }
+    }
+    shelf
 }
 
 /// One playlist: its fields, and `tracks`: each song as on an album's page, with `at`, its place from 1.

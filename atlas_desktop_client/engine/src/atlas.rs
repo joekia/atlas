@@ -1,6 +1,6 @@
 //! What the app asks of Atlas, Joey's web app on the same server as Navidrome: the key each song is in, which
-//! Navidrome's answers do not carry, the folders of playlists (`folders`), which Navidrome does not have, and
-//! what artists' pages are dressed in (`looks`).
+//! Navidrome's answers do not carry, the folders of playlists (`folders`), which Navidrome does not have, what
+//! artists' pages are dressed in (`looks`), and what there is to read about albums and artists (`stories`).
 //!
 //! Atlas stands at `/atlas/` on Navidrome's own address and has no sign-in, so none is sent.
 

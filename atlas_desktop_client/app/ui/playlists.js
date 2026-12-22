@@ -88,6 +88,9 @@ async function askSure(question, words) {
 
 // ---- Changes
 
+// The playlists, without the ones AudioMuse makes every week when they are switched off under Show.
+const askPlaylists = (have) => tauri.core.invoke("playlists", { audiomuse: audiomuseShown, have });
+
 // What was kept for Back shows playlists as they were before a change. It is asked for again once it is back.
 function playlistsChanged() {
   for (const was of trail) {
@@ -134,7 +137,7 @@ async function newPlaylist(folder) {
 async function addToPlaylist(songs) {
   let lists;
   try {
-    lists = (await tauri.core.invoke("playlists", { have: null })).page.lists.filter((list) => !list.fixed);
+    lists = (await askPlaylists(null)).page.lists.filter((list) => !list.fixed);
   } catch (why) {
     said("library-said", String(why), true);
     return;
@@ -476,7 +479,7 @@ function keyLine(all, onlineOnly = false) {
 
 // The playlists, or what is in one folder of them (`place.id`).
 async function playlistsPlace(place, have) {
-  const got = await tauri.core.invoke("playlists", { have: have ? have[0] : null });
+  const got = await askPlaylists(have ? have[0] : null);
   if (got.same) {
     return null;
   }
@@ -585,7 +588,7 @@ async function playlistPlace(place, have) {
     ["Move to folder", async () => {
       let folders;
       try {
-        const page = (await tauri.core.invoke("playlists", { have: null })).page;
+        const page = (await askPlaylists(null)).page;
         if (page.why) {
           throw page.why;
         }

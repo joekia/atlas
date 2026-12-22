@@ -200,6 +200,8 @@ pub struct Playlist {
     pub changed: String,
     /// True when its songs can't be changed: a smart playlist, or another user's.
     pub readonly: bool,
+    /// What is written with it, if anything.
+    pub note: String,
 }
 
 impl Server {
@@ -285,5 +287,6 @@ fn a_playlist(list: &Value) -> Option<Playlist> {
         cover_art: text(list, "coverArt").filter(|id| !id.is_empty()),
         changed: text(list, "changed").unwrap_or_default(),
         readonly: list.get("readonly").and_then(Value::as_bool).unwrap_or(false),
+        note: text(list, "comment").unwrap_or_default(),
     })
 }

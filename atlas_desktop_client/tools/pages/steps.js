@@ -692,6 +692,50 @@ module.exports = async ({ open, is, shot }) => {
   await shot(page, "artists");
   await page.close();
 
+  // What there is to read about an album: three lines, all of it on a press, and the parts of an article closed.
+  page = await open(WIDE);
+  await page.evaluate(() => {
+    const long = "It was written over a long winter in a house by the sea, and the band has said that the weather can be heard in it. ".repeat(4);
+    window.FAKE_STORY = () => ({ facts: { since: "2009", group: true, from: "Oxford, England" }, parts: [
+      { by: "Apple Music", text: [{ p: ["Their third, ", { i: "Night Bus" }, ", <b>is loud</b>. " + long] }, { p: ["Second paragraph."] }, { li: ["One point."] }, { li: ["Another."] }] },
+      { by: "Wikipedia", page: "Night Bus (album)", url: "https://en.wikipedia.org/wiki/Night_Bus", text: [{ p: [long] }, { h2: "Background" }, { p: ["In the background. " + long] }, { h3: "Lyrics" }, { p: [long] }, { h2: "Reception" }, { p: ["Well received."] }] }] });
+    return go({ kind: "album", id: "al-0" });
+  });
+  await now300(page);
+  const storyIs = () => page.evaluate(() => {
+    const box = document.querySelector(".story"), first = box.querySelector("p");
+    return { lines: Math.round(first.offsetHeight / parseFloat(getComputedStyle(first).lineHeight)), high: box.offsetHeight, key: box.querySelector(".story-more").textContent,
+      songs: document.querySelector(".album-songs").getBoundingClientRect().top, seen: [...box.querySelectorAll("p, li, summary")].filter((one) => one.checkVisibility()).length };
+  });
+  const closed = await storyIs();
+  is("an album's page starts with three lines about it, and the songs stay in sight", closed.lines === 3 && closed.seen === 1 && closed.key === "Read more" && closed.songs < 620);
+  is("a story is shown as words, never as HTML", await page.evaluate(() => !document.querySelector(".story b") && document.querySelector(".story p").textContent.includes("<b>is loud</b>") && document.querySelector(".story i").textContent === "Night Bus"));
+  await shot(page, "album-story");
+  await page.click(".story-more");
+  await page.waitForTimeout(400);
+  const opened1 = await storyIs();
+  is("Read more shows all of it, says where it is from, and keeps the article's parts closed", opened1.high > closed.high * 2 && opened1.key === "Read less" && await page.evaluate(() => {
+    const by = [...document.querySelectorAll(".story-by")].map((one) => one.textContent), parts = [...document.querySelectorAll(".story-part")];
+    return by[0] === "From Apple Music" && by[1].includes("Night Bus (album)") && by[1].includes("CC BY-SA") && parts.length === 2 && parts.every((one) => !one.open) && document.querySelectorAll(".story ul li").length === 2;
+  }));
+  await page.locator(".story-part summary").first().click();
+  is("a part of the article opens on a press", await page.evaluate(() => document.querySelector(".story-part").open && document.querySelector(".story-part h4").checkVisibility()));
+  await shot(page, "album-story-open");
+  await page.locator(".story-more").scrollIntoViewIfNeeded();
+  await page.click(".story-more");
+  await page.waitForTimeout(400);
+  is("Read less goes back to three lines, with their start in sight", (await storyIs()).lines === 3 && await page.evaluate(() => document.querySelector(".story").getBoundingClientRect().top >= 0));
+  await page.evaluate(() => go({ kind: "artist", id: "ar-2" }));
+  await page.locator(".artist-light.is-lit").waitFor({ timeout: 5000 });
+  is("an artist has a story too, and since when and from where", await page.evaluate(() => document.querySelector(".artist-page .story p").textContent.startsWith("Their third") && document.querySelector(".artist-facts").textContent === "Formed 2009  //  Oxford, England"));
+  await page.evaluate(() => { window.FAKE_STORY = () => new Promise((done) => setTimeout(() => done({ parts: [{ by: "Apple Music", text: [{ p: ["Late words."] }] }] }), 900)); return go({ kind: "album", id: "al-1" }); });
+  const early = await page.evaluate(() => shown && document.querySelectorAll(".album-songs .track").length > 5 && !document.querySelector(".story"));
+  await page.waitForTimeout(1100);
+  is("a page doesn't wait for a slow story, which comes when it is there", early && await page.evaluate(() => document.querySelector(".story p").textContent === "Late words." && !document.querySelector(".story-more")));
+  await page.evaluate(() => { window.FAKE_STORY = () => { throw "Atlas can't be reached."; }; return go({ kind: "album", id: "al-2" }); });
+  is("a story that can't be had leaves the page as it was, with a line in What happened", await page.evaluate(() => !document.querySelector(".story") && document.querySelectorAll(".album-songs .track").length > 5 && byId("log").textContent.includes("Atlas can't be reached.")));
+  await page.close();
+
   // An artist's page: the colours of the sleeves over the whole window, the name, and the releases.
   page = await open(WIDE);
   await page.click("#go-artists");
@@ -997,6 +1041,32 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-playlists");
   await now();
   is("without Atlas every playlist shows, and why", (await page.getByText("The folders are not here").count()) === 1 && (await page.locator("#view").getByText("New folder").count()) === 0);
+  await page.close();
+
+  // AudioMuse's playlists can be switched off under Show, and that is kept.
+  page = await open(WIDE);
+  await page.addInitScript(() => (window.FAKE_AUDIOMUSE = 3));
+  await page.evaluate(() => (window.FAKE_AUDIOMUSE = 3));
+  await page.click("#go-playlists");
+  await now();
+  const listed = async () => [await page.locator("#view .card").count(), (await page.locator("#where").innerText()).toLowerCase()].join();
+  const mixes = () => page.locator("#shows-menu").getByText("AudioMuse playlists", { exact: true });
+  is("AudioMuse's playlists are shown at first", (await listed()) === "7,playlists · 7");
+  await page.click("#shows");
+  await shot(page, "playlists-show");
+  await mixes().click();
+  await now();
+  is("switched off, they go at once and are not counted", (await listed()) === "4,playlists · 4");
+  await page.keyboard.press("Escape");
+  await shot(page, "playlists-without-audiomuse");
+  await page.reload();
+  await page.click("#go-playlists");
+  await now();
+  is("and they stay away the next time", (await listed()) === "4,playlists · 4");
+  await page.click("#shows");
+  await mixes().click();
+  await now();
+  is("switched on, they are back", (await listed()) === "7,playlists · 7");
   await page.close();
 
   // Updates. What the pretend Rust side says of them is kept over a reload, and so is the engine's song.

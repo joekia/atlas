@@ -12,112 +12,54 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
 use crate::atlas;
 use crate::browse::Json;
 use crate::media::{Answer, Desk, PART};
+use crate::shelf::{self, Shelf, held};
 use crate::subsonic::Server;
 
-/// How long Atlas's list is believed before it is asked for again.
-const LIST_GOOD: Duration = Duration::from_secs(600);
-/// How long Atlas may take over the list: the page is on show already, in the colours of the covers.
-const LIST_WAIT: Duration = Duration::from_secs(8);
 /// The most one file may weigh: 120 MB, which is also Atlas's limit.
 const MOST: u64 = 120 * 1024 * 1024;
 /// How much of a file is asked for at a time: 512 KB.
 const STEP: u64 = 512 * 1024;
-const LIST: &str = "looks.json";
 
-#[derive(Default)]
 pub struct Looks {
-    dir: OnceLock<PathBuf>,
-    /// Atlas's list, whose it is (the server's address), and when it came.
-    list: Mutex<Option<(String, Instant, Arc<Value>)>>,
+    shelf: Shelf,
     /// The files on their way: whoever else wants one waits for it.
     coming: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
-fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
-    lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+impl Default for Looks {
+    fn default() -> Looks {
+        Looks { shelf: Shelf::new("/api/looks", "looks.json", &["mp4", "webp"]), coming: Mutex::default() }
+    }
 }
 
 impl Looks {
     /// Keeps what is fetched in this folder. Without one, artists have no looks.
     pub fn open(&self, dir: PathBuf) {
-        let _ = fs::create_dir_all(&dir);
-        // What was on its way when the app closed.
-        for file in fs::read_dir(&dir).into_iter().flatten().flatten() {
-            if file.path().extension().is_some_and(|end| end == "part") {
-                let _ = fs::remove_file(file.path());
-            }
-        }
-        let _ = self.dir.set(dir);
+        self.shelf.open(dir);
     }
 
     /// The look of the artist with this name and these albums (Navidrome's ids): `{video, still, logo}`, each
     /// `{f, w, h, ..}` when there is one, or null. A failure is a sentence for the record: the page is fine
     /// without.
     pub fn of(&self, server: &Server, name: &str, albums: &[String]) -> Result<Json, String> {
-        let list = self.list(server)?;
-        let mine = |look: &&Value| look["albums"].as_array().map_or(0, |ids| ids.iter().filter(|id| id.as_str().is_some_and(|id| albums.iter().any(|one| one == id))).count());
-        let looks = list["artists"].as_array().into_iter().flatten();
-        // The name has to be the same too: a guest's page lists other artists' albums. Failing that, an
-        // artist whose albums are all here, and more than one, is the same one under another spelling.
-        let same = |look: &&Value| look["name"].as_str().is_some_and(|other| letters(other) == letters(name));
-        let found = looks.map(|look| (look, mine(&look))).filter(|(look, count)| *count > 0 && (same(look) || (*count > 1 && *count == albums.len()))).max_by_key(|(look, count)| (same(look), *count));
-        Ok(found.map_or(Value::Null, |(look, _)| {
-            let part = |which: &str| Some(&look[which]).filter(|part| part["f"].as_str().is_some_and(is_a_file)).cloned().unwrap_or(Value::Null);
+        let list = self.shelf.list(server, named)?;
+        Ok(shelf::whose(&list, name, albums).map_or(Value::Null, |look| {
+            let part = |which: &str| Some(&look[which]).filter(|part| part["f"].as_str().is_some_and(|name| self.shelf.is_a_file(name))).cloned().unwrap_or(Value::Null);
             json!({"video": part("video"), "still": part("still"), "logo": part("logo")})
         }))
     }
 
-    fn list(&self, server: &Server) -> Result<Arc<Value>, String> {
-        let dir = self.dir.get().ok_or("There is no folder to keep artists' pictures in.")?;
-        if let Some((address, came, list)) = &*held(&self.list)
-            && address == server.address()
-            && came.elapsed() < LIST_GOOD
-        {
-            return Ok(list.clone());
-        }
-        let kept = || -> Option<Value> {
-            let kept: Value = serde_json::from_slice(&fs::read(dir.join(LIST)).ok()?).ok()?;
-            (kept["from"] == server.address()).then(|| kept["list"].clone())
-        };
-        let asked = if server.line().up { atlas::get_with_timeout(server, "/api/looks", LIST_WAIT) } else { Err("Navidrome can't be reached.".to_string()) };
-        let list = match asked {
-            Ok(list) if list["artists"].is_array() => {
-                let _ = put(&dir.join(LIST), json!({"from": server.address(), "list": list}).to_string().as_bytes());
-                self.tidy(&list);
-                list
-            }
-            Ok(_) => return Err("Atlas answered, but with no looks.".to_string()),
-            Err(why) => kept().ok_or(why)?,
-        };
-        let list = Arc::new(list);
-        *held(&self.list) = Some((server.address().to_string(), Instant::now(), list.clone()));
-        Ok(list)
-    }
-
-    /// Deletes the files Atlas has replaced. An empty list says nothing: Atlas may only just have started.
-    fn tidy(&self, list: &Value) {
-        let looks = list["artists"].as_array().map(Vec::as_slice).unwrap_or_default();
-        let Some(dir) = self.dir.get().filter(|_| !looks.is_empty()) else { return };
-        let used = |name: &str| looks.iter().any(|look| ["video", "still", "logo"].iter().any(|which| look[which]["f"] == name));
-        for file in fs::read_dir(dir).into_iter().flatten().flatten() {
-            if file.file_name().to_str().is_some_and(|name| is_a_file(name) && !used(name)) {
-                let _ = fs::remove_file(file.path());
-            }
-        }
-    }
-
     /// Sees to it that all of a file is here, and comes back once it is.
     pub fn bring(&self, server: &Server, desk: &Desk, name: &str) -> Result<(), String> {
-        let dir = self.dir.get().ok_or("There is no folder to keep artists' pictures in.")?;
-        if !is_a_file(name) {
+        let dir = self.shelf.dir()?;
+        if !self.shelf.is_a_file(name) {
             return Err("That is not the name of an artist's picture.".to_string());
         }
         let path = dir.join(name);
@@ -136,7 +78,7 @@ impl Looks {
     /// file is answered, 1 MB of it at most.
     pub fn answer(&self, server: &Server, desk: &Desk, path: &str, range: Option<&str>) -> Answer {
         let name = path.strip_prefix("/look/").unwrap_or_default();
-        let Some(dir) = self.dir.get().filter(|_| is_a_file(name)) else { return refused(404, "There is nothing at that address.") };
+        let Some(dir) = self.shelf.dir().ok().filter(|_| self.shelf.is_a_file(name)) else { return refused(404, "There is nothing at that address.") };
         if name.ends_with(".webp")
             && let Err(why) = self.bring(server, desk, name)
         {
@@ -151,21 +93,9 @@ pub fn is_look(path: &str) -> bool {
     path.starts_with("/look/")
 }
 
-/// Atlas names a file by twenty hex digits. Nothing else is ever asked for, written or read.
-fn is_a_file(name: &str) -> bool {
-    name.split_once('.').is_some_and(|(stem, end)| stem.len() == 20 && stem.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) && matches!(end, "mp4" | "webp"))
-}
-
-/// A name with only its letters and digits, small: "alt‐J" and "alt-J" are one artist.
-fn letters(name: &str) -> String {
-    let some: String = name.chars().filter(|letter| letter.is_alphanumeric()).flat_map(char::to_lowercase).collect();
-    if some.is_empty() { name.to_string() } else { some }
-}
-
-fn put(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    let part = path.with_extension("part");
-    fs::write(&part, bytes)?;
-    fs::rename(&part, path)
+/// Whether a list has a video, a photo or a logo in the file of this name.
+fn named(list: &Value, name: &str) -> bool {
+    list["artists"].as_array().is_some_and(|looks| looks.iter().any(|look| ["video", "still", "logo"].iter().any(|which| look[which]["f"] == name)))
 }
 
 fn fetch(server: &Server, desk: &Desk, name: &str, path: &std::path::Path) -> Result<(), String> {
