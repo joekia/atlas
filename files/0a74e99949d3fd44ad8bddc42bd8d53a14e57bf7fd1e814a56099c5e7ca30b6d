@@ -1,0 +1,934 @@
+// The library: artists, albums, an album's songs, and what a search finds.
+//
+// Everything shown here is asked of the Rust side, which asks Navidrome. The page gets names and ids. It
+// makes a cover's address from an id (media://...), and the Rust side answers that too.
+//
+// One thing is on show at a time, in the box with id "view". Where the person has been is kept as it was
+// drawn, so Back puts it on show again without asking Navidrome, and at the place it was scrolled to.
+//
+// Asking again for what is on show (Ctrl+R, a press on Albums while the albums are on show, Search pressed
+// twice) does not draw it again unless something has changed. Each answer comes with a mark. The page sends
+// the marks of what it shows back, and the Rust side says whether Navidrome's answer is still the same.
+"use strict";
+
+const view = byId("view");
+// Where Back goes: what was on show before, each as it was drawn.
+const trail = [];
+// What is on show: { kind: "artists" }, { kind: "artist", id }, { kind: "albums", order }, { kind: "album", id }
+// or { kind: "search", words }. Once it is drawn it also has `marks`, the marks that came with what is on
+// show, and `empty`, the sentence that says nothing is there.
+let here = null;
+// What is being asked for again, so that pressing over and over asks once at a time.
+let again = null;
+// Counts what has been asked for, so an answer that comes late, for something left behind, is dropped.
+let asked = 0;
+// True when what `here` names is drawn and on show. False while it is being asked for, and after it failed.
+let shown = false;
+// True once a failed cover has been looked into for what is on show. One is enough to say why.
+let coverTold = false;
+// The search box, and the wait that starts a search a moment after the last key.
+const searchBox = byId("search");
+let typing = 0;
+
+// What scrolls when the library is scrolled: the library's own box. In a narrow window the queue is under
+// the library and the two scroll together, in the box around them. The window itself never scrolls.
+function scroller() {
+  const shown = nowIsOpen() ? byId("now") : byId("settings").hidden ? byId("library") : byId("settings");
+  return getComputedStyle(shown).overflowY === "visible" ? byId("rest") : shown;
+}
+
+// Makes an element with a class and, if given, text.
+function el(tag, className, text) {
+  const made = document.createElement(tag);
+  if (className) {
+    made.className = className;
+  }
+  if (text !== undefined && text !== null) {
+    made.textContent = String(text);
+  }
+  return made;
+}
+
+// A button that is not a bracket button: a name, an album, a song.
+function press(className, onPress) {
+  const made = el("button", className);
+  made.type = "button";
+  made.addEventListener("click", onPress);
+  return made;
+}
+
+// A cover by its id, or an empty square when there is none. It is asked for only once it comes near view.
+// `turn` is a mark of when it last changed, for a cover that keeps its id when it does (a playlist's).
+function coverImage(id, turn) {
+  const picture = el("img", "cover");
+  picture.alt = "";
+  picture.loading = "lazy";
+  picture.decoding = "async";
+  if (!id) {
+    picture.classList.add("is-missing");
+    return picture;
+  }
+  // An id goes into an address with every mark that means something there written out of the way.
+  const path = `/cover/${encodeURIComponent(id)}/400${turn ? `/v${turn}` : ""}`;
+  picture.addEventListener("error", () => coverFailed(picture, path));
+  picture.src = mediaBase + path;
+  return picture;
+}
+
+// A page is not told why a picture failed. The Rust side can say what it answers for that address.
+async function coverFailed(picture, path) {
+  picture.classList.add("is-missing");
+  if (!lineUp || coverTold || !picture.isConnected) {
+    return;
+  }
+  coverTold = true;
+  let why;
+  try {
+    why = await tauri.core.invoke("look", { path });
+  } catch (failed) {
+    why = String(failed);
+  }
+  if (picture.isConnected) {
+    said("library-said", `A cover did not load. Asked again by command, the Rust side answers: ${why}`, true);
+  }
+}
+
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+// One album in a grid: its cover, its name, and under it the artist (when asked for) and the year.
+function albumCard(album, withArtist) {
+  const card = press("card", () => go({ kind: "album", id: album.id }));
+  const under = [withArtist ? album.artist : "", album.year].filter(Boolean).join(" · ");
+  card.classList.toggle("is-loved", Boolean(album.loved));
+  card.append(
+    coverImage(album.cover),
+    el("span", "card-title", album.name || "No name"),
+    el("span", "small", under),
+    factsLine("album", album.facts, [["genres", "genres"], ["released", "released"], ["songs", "songs"], ["plays", "plays"]]),
+  );
+  return card;
+}
+
+// Adds songs to the queue, right after the current one (`next`) or at the end, and says so. A refusal is
+// said in the queue's own box.
+async function addToQueue(songs, next) {
+  if (!lineUp) {
+    songs = await savedSongs(songs);
+    if (!songs.length) return;
+  }
+  if (await addSongs(songs, next)) {
+    said("library-said", `${plural(songs.length, "song", "songs")} added to the queue${next ? ", to play next" : ""}.`, false);
+  }
+}
+
+// One song in a list: its number (or none), title, who, what kind of file, how long, and three small
+// keys that add it to the queue or to a playlist. Pressing the row anywhere else does `play`. The title is a button, so the row
+// can be reached and pressed from the keyboard.
+function songRow(song, number, who, play) {
+  const row = el("div", "track");
+  // The id lets the player mark this row while the song plays.
+  row.dataset.song = song.id;
+  row.classList.toggle("is-loved", Boolean(song.loved));
+  markFiles();
+  row.addEventListener("click", () => {
+    if (!lineUp && !savedIds.has(song.id)) {
+      said("library-said", "This song needs a connection.", false);
+      return;
+    }
+    play();
+  });
+  const title = el("button", "track-title", song.title || "No title");
+  title.type = "button";
+  const next = press("mini", (event) => {
+    event.stopPropagation();
+    addToQueue([song], true);
+  });
+  const last = press("mini", (event) => {
+    event.stopPropagation();
+    addToQueue([song], false);
+  });
+  const list = press("mini online-only", (event) => {
+    event.stopPropagation();
+    addToPlaylist([song]);
+  });
+  for (const [key, icon, label] of [[next, "playNext", "Next"], [last, "playLast", "Add to queue"], [list, "listAdd", "Add to playlist"]]) {
+    buttonIcon(key, icon, label + " · " + title.textContent);
+  }
+  const name = el("div", "track-name");
+  name.append(title, factsLine("song", song.facts, [["genres", "genres"], ["tempo", "tempo"], ["bitrate", "rate"], ["plays", "plays"], ["size", "size"], ["year", "year"]]));
+  row.append(
+    el("span", "ma-data track-number", number),
+    name,
+    el("span", "small track-artist", who),
+    el("span", "ma-data track-rate", song.readout),
+    el("span", "ma-data track-time", song.seconds ? clock(song.seconds) : ""),
+    next,
+    last,
+    list,
+  );
+  keyOf(row);
+  return row;
+}
+
+// What a list can show beside a name. Each is switched on and off in the menu under Show, and the choice is
+// kept for the next time the app is opened. Everything is in the page from the start, and the stylesheet
+// shows what is switched on, so a switch draws nothing again.
+const SHOWS = [
+  ["Songs", [["song-genres", "Genres"], ["song-tempo", "BPM and key"], ["song-rate", "Sample rate and bitrate"], ["song-plays", "Plays"], ["song-loved", "Loved"], ["song-size", "Download size"], ["song-year", "Year"]]],
+  ["Albums", [["album-genres", "Genres"], ["album-plays", "Plays"], ["album-songs", "How many songs"], ["album-released", "Release date"], ["album-loved", "Loved"]]],
+];
+const SHOWN_AT_FIRST = ["song-rate", "song-loved", "album-loved"];
+let shows = new Set(SHOWN_AT_FIRST);
+try {
+  const kept = JSON.parse(localStorage.getItem("shows"));
+  if (Array.isArray(kept)) {
+    shows = new Set(kept);
+  }
+} catch (unused) {
+  // Nothing was kept, or it can't be read: what is shown at first.
+}
+
+function drawShows() {
+  for (const [, all] of SHOWS) {
+    for (const [name] of all) {
+      byId("library").classList.toggle(`shows-${name}`, shows.has(name));
+    }
+  }
+}
+
+function fillShowsMenu() {
+  for (const [kind, all] of SHOWS) {
+    const column = el("div", "menu-part");
+    column.append(el("p", "ma-label", kind));
+    for (const [name, words] of all) {
+      const row = el("label", "menu-row");
+      const box = el("input");
+      box.type = "checkbox";
+      box.checked = shows.has(name);
+      box.addEventListener("change", () => {
+        if (box.checked) {
+          shows.add(name);
+        } else {
+          shows.delete(name);
+        }
+        drawShows();
+        try {
+          localStorage.setItem("shows", JSON.stringify([...shows]));
+        } catch (why) {
+          note(`page: what lists show could not be kept for next time. ${why}`);
+        }
+      });
+      row.append(box, el("span", null, words));
+      column.append(row);
+    }
+    byId("shows-menu").append(column);
+  }
+}
+
+function openShows(open) {
+  byId("shows-menu").hidden = !open;
+  byId("shows").setAttribute("aria-expanded", String(open));
+  byId("shows").classList.toggle("is-on", open);
+}
+
+fillShowsMenu();
+drawShows();
+byId("shows").addEventListener("click", () => openShows(byId("shows-menu").hidden));
+// A press anywhere else, or Esc, closes the menu.
+document.addEventListener("pointerdown", (event) => {
+  if (!byId("shows-menu").hidden && !event.target.closest(".where")) {
+    openShows(false);
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !byId("shows-menu").hidden) {
+    openShows(false);
+    byId("shows").focus();
+  }
+});
+
+// The small line under a name: each fact in its turn. The stylesheet shows the ones switched on.
+function factsLine(kind, facts, names) {
+  const line = el("span", "facts ma-data");
+  for (const [fact, under] of names) {
+    if (facts && facts[fact]) {
+      line.append(el("span", `fact is-${kind}-${under}`, facts[fact]));
+    }
+  }
+  return line;
+}
+
+// The key each song is in, by the song's id. Atlas knows them, and is asked once after the sign-in.
+let songKeys = {};
+
+function keyOf(row) {
+  const key = songKeys[row.dataset.song];
+  const line = row.querySelector(".facts");
+  if (key && line && !line.querySelector(".is-key")) {
+    const fact = el("span", "fact is-song-tempo is-key", key);
+    const after = line.querySelector(".is-song-tempo") || line.querySelector(".is-song-genres");
+    if (after) {
+      after.after(fact);
+    } else {
+      line.prepend(fact);
+    }
+  }
+}
+
+async function openKeys() {
+  try {
+    songKeys = await tauri.core.invoke("song_keys");
+    note(`keys of songs: ${Object.keys(songKeys).length} from Atlas`);
+    view.querySelectorAll(".track[data-song]").forEach(keyOf);
+  } catch (why) {
+    note(`keys of songs: none. ${why}`);
+  }
+}
+
+// The line above one kind of thing a search found: "Albums · 24, the first ones. More words find fewer."
+function foundLabel(kind, count, more) {
+  return el("p", "ma-label", more ? `${kind} · the first ${count}. More words find fewer.` : `${kind} · ${count}`);
+}
+
+// How each kind of thing is asked for and drawn. Each hands back a title for the top line, what to put on
+// show, a sentence to say when there is nothing to show, and the marks that came with the answer. With
+// `have`, the marks of what is on show already, each hands back null when nothing has changed.
+// The order an artist's releases are in: "newest" or "oldest" by year, or "name".
+let artistOrder = "newest";
+
+const places = {
+  // Both are in playlists.js.
+  playlists: (place, have) => playlistsPlace(place, have),
+  playlist: (place, have) => playlistPlace(place, have),
+  orbits: (place, have) => orbitPlace(place, have),
+  // And these in explore.js.
+  explore: (place, have) => explorePlace(place, have),
+  mix: (place, have) => mixPlace(place, have),
+
+  async artists(place, have) {
+    const got = await tauri.core.invoke("artists", { have: have ? have[0] : null });
+    if (got.same) {
+      return null;
+    }
+    const letters = got.page;
+    const nodes = [];
+    let count = 0;
+    for (const letter of letters) {
+      const names = el("div", "names");
+      for (const artist of letter.artists) {
+        const row = press("name", () => go({ kind: "artist", id: artist.id }));
+        row.append(el("span", "name-text", artist.name || "No name"), el("span", "ma-data", artist.albums));
+        names.append(row);
+        count += 1;
+      }
+      nodes.push(el("p", "ma-label", letter.letter), names);
+    }
+    return { title: `Artists · ${count}`, nodes, empty: count ? "" : "Navidrome lists no artists.", marks: [got.mark] };
+  },
+
+  async artist(place, have) {
+    const got = await tauri.core.invoke("artist", { id: place.id, have: have ? have[0] : null });
+    if (got.same) {
+      return null;
+    }
+    const artist = got.page;
+    const head = el("h2", "display-m", artist.name || "No name");
+    const count = el("p", "ma-data", plural(artist.albums.length, "album", "albums"));
+    const nodes = [head, count];
+    // The order of the releases under each label. It is kept from one artist to the next.
+    const order = place.order || artistOrder;
+    artistOrder = order;
+    if (artist.albums.length > 1) {
+      const orders = el("div", "line");
+      for (const [one, label] of [["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "A to Z"]]) {
+        // Another order takes this one's place. Back does not walk through orders.
+        const pick = press("ma-btn", () => go({ kind: "artist", id: place.id, order: one }, false));
+        pick.textContent = label;
+        pick.classList.toggle("is-on", one === order);
+        orders.append(pick);
+      }
+      nodes.push(orders);
+    }
+    // The Rust side sorts the albums by kind of release (album, EP, single and the rest), from what the
+    // files say, and each kind by year both ways. With no word on any album they are one group with
+    // no name.
+    for (const set of artist.groups || []) {
+      const grid = el("div", "grid");
+      for (const at of set[order] || set.at) {
+        if (artist.albums[at]) {
+          grid.append(albumCard(artist.albums[at], false));
+        }
+      }
+      if (set.label) {
+        nodes.push(el("p", "ma-label", `${set.label} · ${set.at.length}`));
+      }
+      nodes.push(grid);
+    }
+    return { title: "Artist", nodes, empty: artist.albums.length ? "" : "Navidrome lists no albums for this artist.", marks: [got.mark] };
+  },
+
+  async albums(place, have) {
+    const orders = el("div", "line");
+    for (const [order, label] of [["newest", "Added last"], ["name", "A to Z"], ["artist", "By artist"]]) {
+      // Another order takes this one's place. Back does not walk through orders.
+      const pick = press("ma-btn", () => go({ kind: "albums", order }, false));
+      pick.textContent = label;
+      pick.classList.toggle("is-on", order === place.order);
+      orders.append(pick);
+    }
+    const grid = el("div", "grid");
+    const more = press("ma-btn", () => page(false));
+    more.textContent = "More";
+    let next = 0;
+    // The marks of the pages of albums in this grid, one for each. More adds to it.
+    const marks = [];
+    // Asks for the next albums and adds them to the grid. The first time, a failure stops the whole view.
+    // After that it is said above the grid, and More can be pressed again. Hands back false when these are
+    // the albums on show already.
+    async function page(first) {
+      more.disabled = true;
+      const from = performance.now();
+      try {
+        let got;
+        if (first && have) {
+          got = await tauri.core.invoke("albums_again", { order: place.order, have });
+        } else {
+          got = await tauri.core.invoke("albums", { order: place.order, from: next });
+        }
+        if (got.same) {
+          return false;
+        }
+        marks.push(got.mark);
+        for (const album of got.page.albums) {
+          grid.append(albumCard(album, true));
+        }
+        if (!first) {
+          note(`page: More pressed, ${got.page.albums.length} albums added after ${next}, answered in ${Math.round(performance.now() - from)} ms`);
+        }
+        next = got.page.next;
+        more.hidden = next === null;
+        if (!first && grid.isConnected) {
+          said("library-said", "", false);
+        }
+      } catch (why) {
+        if (first) {
+          throw why;
+        }
+        note(`page: More pressed, and it failed: ${why}`);
+        if (grid.isConnected) {
+          said("library-said", String(why), true);
+        }
+      } finally {
+        more.disabled = false;
+      }
+      return true;
+    }
+    if (!(await page(true))) {
+      return null;
+    }
+    return { title: "Albums", nodes: [orders, grid, more], empty: grid.children.length ? "" : "Navidrome lists no albums.", marks };
+  },
+
+  // Every song, so many at a time. Pressing one lines up the songs on show and starts there.
+  async songs(place, have) {
+    const orders = el("div", "line");
+    for (const [order, label] of [["title", "A to Z"], ["artist", "By artist"], ["newest", "Added last"], ["plays", "Most played"]]) {
+      const pick = press("ma-btn", () => go({ kind: "songs", order }, false));
+      pick.textContent = label;
+      pick.classList.toggle("is-on", order === place.order);
+      orders.append(pick);
+    }
+    const rows = el("div", "tracks");
+    const songs = [];
+    let next = 0;
+    const add = (page) => {
+      for (const song of page.songs) {
+        const at = songs.length;
+        songs.push(song);
+        rows.append(songRow(song, "", [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at)));
+      }
+      next = page.next;
+      more.hidden = next === null;
+      markPlaying();
+    };
+    const more = press("ma-btn", async () => {
+      more.disabled = true;
+      try {
+        add((await tauri.core.invoke("songs", { order: place.order, from: next, have: null })).page);
+        if (rows.isConnected) {
+          said("library-said", "", false);
+        }
+      } catch (why) {
+        if (rows.isConnected) {
+          said("library-said", String(why), true);
+        }
+      }
+      more.disabled = false;
+    });
+    more.textContent = "More";
+    const got = await tauri.core.invoke("songs", { order: place.order, from: 0, have: have ? have[0] : null });
+    if (got.same) {
+      return null;
+    }
+    add(got.page);
+    const count = got.page.total;
+    return { title: count ? `Songs · ${count.toLocaleString("en-US")}` : "Songs", nodes: [orders, rows, more], empty: songs.length ? "" : "Navidrome lists no songs.", marks: [got.mark] };
+  },
+
+  async album(place, have) {
+    const got = await tauri.core.invoke("album", { id: place.id, have: have ? have[0] : null });
+    if (got.same) {
+      return null;
+    }
+    const album = got.page;
+    const about = el("div", "about");
+    about.append(el("h2", "display-m", album.name || "No name"));
+    if (album.artist) {
+      if (album.artist_id) {
+        const by = press("link", () => go({ kind: "artist", id: album.artist_id }));
+        by.textContent = album.artist;
+        about.append(by);
+      } else {
+        about.append(el("p", "body", album.artist));
+      }
+    }
+    const facts = [album.year, plural(album.tracks.length, "song", "songs"), album.seconds ? clock(album.seconds) : ""];
+    about.append(el("p", "ma-data", facts.filter(Boolean).join("  //  ")));
+    // A song with no cover or album of its own takes the album's.
+    const songs = album.tracks.map((track) => ({ ...track, cover: track.cover || album.cover, album: track.album || album.name }));
+    if (songs.length) {
+      const keys = el("div", "line release-actions");
+      for (const [icon, label, onPress] of [
+        ["play", "Play", () => playSongs(songs, 0)],
+        ["playNext", "Play Next", () => addToQueue(songs, true)],
+        ["playLast", "Play Last", () => addToQueue(songs, false)],
+        ["listAdd", "Add to playlist", () => addToPlaylist(songs)],
+      ]) {
+        const key = press("ma-icon", onPress);
+        buttonIcon(key, icon, label);
+        if (icon === "listAdd") key.classList.add("online-only");
+        if (icon === "play") key.classList.add("is-main");
+        keys.append(key);
+      }
+      about.append(keys);
+    }
+    const head = el("div", "album-head release");
+    const cover = coverImage(album.cover);
+    if (album.cover) {
+      const light = cover.cloneNode();
+      light.className = "release-light";
+      head.append(light);
+    }
+    head.append(cover, about);
+
+    const rows = el("div", "tracks album-songs");
+    let disc;
+    songs.forEach((song, at) => {
+      if (album.discs > 1 && song.disc !== disc) {
+        disc = song.disc;
+        rows.append(el("p", "ma-label", disc ? `Disc ${disc}` : "No disc number"));
+      }
+      // Pressing a song lines the whole album up and starts at that song.
+      rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, at)));
+    });
+    return { title: "Album", nodes: [head, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
+  },
+
+  async search(place, have) {
+    const got = await tauri.core.invoke("search", { words: place.words, have: have ? have[0] : null });
+    if (got.same) {
+      return null;
+    }
+    const found = got.page;
+    const nodes = [];
+    if (found.artists.length) {
+      const names = el("div", "names");
+      for (const artist of found.artists) {
+        const row = press("name", () => go({ kind: "artist", id: artist.id }));
+        row.append(el("span", "name-text", artist.name || "No name"), el("span", "ma-data", artist.albums));
+        names.append(row);
+      }
+      nodes.push(foundLabel("Artists", found.artists.length, found.more.artists), names);
+    }
+    if (found.albums.length) {
+      const grid = el("div", "grid");
+      for (const album of found.albums) {
+        grid.append(albumCard(album, true));
+      }
+      nodes.push(foundLabel("Albums", found.albums.length, found.more.albums), grid);
+    }
+    if (found.songs.length) {
+      const rows = el("div", "tracks");
+      for (const song of found.songs) {
+        // A song that was found plays alone, in the queue's place.
+        rows.append(songRow(song, "", [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs([song], 0)));
+      }
+      nodes.push(foundLabel("Songs", found.songs.length, found.more.songs), rows);
+    }
+    const empty = found.words ? `Navidrome found nothing for "${found.words}".` : "Type something to search for.";
+    return { title: found.words ? `Search · ${found.words}` : "Search", nodes, empty: nodes.length ? "" : empty, marks: [got.mark] };
+  },
+};
+
+// True when two places are the same place.
+function samePlace(one, other) {
+  return one.kind === other.kind && one.id === other.id && one.order === other.order && one.words === other.words;
+}
+
+// Goes somewhere. With `keep`, what is on show now is kept for Back. Going to what is on show already (a
+// press on Albums or on the order the albums are in) goes to its top and asks whether anything has changed.
+// It is not drawn again, and Back does not come back to it.
+async function go(place, keep = true) {
+  closeSettings();
+  if (here && shown && samePlace(here, place)) {
+    scroller().scrollTop = 0;
+    return refresh();
+  }
+  clearTimeout(typing);
+  // The same kind of thing taking the place of what is on show (one search after another, another order of
+  // albums, a refresh): what is on show stays until this one answers.
+  const another = !keep && Boolean(here) && here.kind === place.kind;
+  if (place.kind !== "search") {
+    searchBox.value = "";
+  }
+  // Only what was drawn is kept for Back. A place that was still being asked for, or that failed, is not.
+  if (keep && here && shown) {
+    trail.push({ place: here, nodes: [...view.childNodes], title: byId("where").textContent, scroll: scroller().scrollTop });
+  }
+  here = place;
+  shown = false;
+  asked += 1;
+  const mine = asked;
+  coverTold = false;
+  drawBack();
+  if (!another) {
+    byId("where").textContent = "";
+    view.replaceChildren();
+  }
+  said("library-said", !lineUp ? "Opening saved copy." : place.kind === "orbits" ? "Loading your library…" : "Asking Navidrome.", false);
+  const from = performance.now();
+  try {
+    const made = await places[place.kind](place);
+    if (mine !== asked) {
+      return;
+    }
+    const answered = performance.now();
+    byId("where").textContent = made.title;
+    view.replaceChildren(...made.nodes);
+    said("library-said", made.empty, false);
+    place.marks = made.marks;
+    place.empty = made.empty;
+    shown = true;
+    // What is new starts at its top.
+    scroller().scrollTop = 0;
+    markPlaying();
+    timed(`go to ${place.kind}: answered in ${Math.round(answered - from)} ms`, answered);
+  } catch (why) {
+    if (mine === asked) {
+      // What was left on show is not what was asked for now.
+      byId("where").textContent = "";
+      view.replaceChildren();
+      said("library-said", String(why), true);
+    }
+  }
+}
+
+// Called by the player bar. Goes to an artist or an album, unless that is what is on show already.
+function goTo(place) {
+  closeSettings();
+  if (here && shown && here.kind === place.kind && here.id === place.id) {
+    return;
+  }
+  go(place);
+}
+
+// Puts back what was on show before, as it was drawn and where it was scrolled to.
+function back() {
+  if (!byId("settings").hidden || nowIsOpen()) {
+    closeSettings();
+    return;
+  }
+  const was = trail.pop();
+  if (!was) {
+    return;
+  }
+  if (!was.nodes) {
+    // It was drawn by the page before this one (updates.js). It is asked for again.
+    go(was.place, false).then(() => {
+      if (here === was.place) scroller().scrollTop = was.scroll;
+    });
+    return;
+  }
+  const from = performance.now();
+  clearTimeout(typing);
+  here = was.place;
+  shown = true;
+  searchBox.value = here.kind === "search" ? here.words : "";
+  asked += 1;
+  coverTold = false;
+  drawBack();
+  byId("where").textContent = was.title;
+  view.replaceChildren(...was.nodes);
+  markFiles();
+  said("library-said", "", false);
+  markPlaying();
+  scroller().scrollTop = was.scroll;
+  timed(`back to ${here.kind}`, from);
+  // Something in it was changed since it was drawn.
+  if (here.stale) {
+    here.stale = false;
+    refresh();
+  }
+}
+
+// Leaves what is on show for good, because it is gone: to `place`, or with none back to where one came from.
+// Back does not lead to what is gone any more.
+function leave(place) {
+  const gone = here;
+  for (let at = trail.length - 1; at >= 0; at -= 1) {
+    if (samePlace(trail[at].place, gone)) {
+      trail.splice(at, 1);
+    }
+  }
+  const last = trail[trail.length - 1];
+  if (last && (!place || samePlace(last.place, place))) {
+    back();
+  } else {
+    go(place || { kind: "playlists" }, false);
+  }
+}
+
+// Puts in the record how long the page took over something: to put it in place, and until it was on screen
+// (two pictures of the window later). With how many things and how many covers are on show.
+function timed(what, from) {
+  const placed = performance.now();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const things = view.getElementsByTagName("*").length;
+    const covers = view.getElementsByTagName("img").length;
+    note(`page: ${what}, put in place in ${Math.round(placed - from)} ms, on screen ${Math.round(performance.now() - from)} ms after. ${things} things, ${covers} covers`);
+  }));
+}
+
+// Searches for what is in the search box. The first search can be gone back from. One typed after another
+// takes its place, so Back does not walk through every letter typed. Typing does not ask again for the words
+// that are on show. Pressing Search does (`again`), which is how to try once more after a failure.
+function search(again) {
+  clearTimeout(typing);
+  closeSettings();
+  if (!lineUp) return;
+  const words = searchBox.value.trim();
+  const searching = Boolean(here) && here.kind === "search";
+  if (!words || (searching && here.words === words && !again)) {
+    return;
+  }
+  if (searching && here.words === words) {
+    refresh();
+    return;
+  }
+  go({ kind: "search", words }, !searching);
+}
+
+// Asks Navidrome again for what is on show. When nothing has changed, the page says so and what is on show
+// is left as it is: nothing is drawn again and no cover is asked for again. When something has, it is drawn
+// again and put back where it was scrolled to, and a list of albums goes back to its first 60. A song that
+// is playing plays on. A failure is said, and what is on show stays. While one answer is awaited, asking
+// again does nothing.
+async function refresh(quiet = false) {
+  if (!here) {
+    return;
+  }
+  const place = here;
+  // Nothing of it is on show, because it failed or is still being asked for: ask for all of it.
+  if (!shown) {
+    await go(place, false);
+    return;
+  }
+  if (again === place) {
+    return;
+  }
+  again = place;
+  clearTimeout(typing);
+  asked += 1;
+  const mine = asked;
+  if (!quiet) {
+    said("library-said", !lineUp ? "Opening saved copy." : place.kind === "orbits" ? "Loading your library…" : "Asking Navidrome.", false);
+  }
+  const from = performance.now();
+  try {
+    const made = await places[place.kind](place, [...place.marks]);
+    if (mine !== asked) {
+      return;
+    }
+    const answered = performance.now();
+    if (!made) {
+      said("library-said", place.empty, false);
+      note(`page: asked again for ${place.kind}: nothing new, answered in ${Math.round(answered - from)} ms. Nothing drawn again`);
+      return;
+    }
+    const scroll = scroller().scrollTop;
+    coverTold = false;
+    byId("where").textContent = made.title;
+    view.replaceChildren(...made.nodes);
+    said("library-said", made.empty, false);
+    place.marks = made.marks;
+    place.empty = made.empty;
+    scroller().scrollTop = scroll;
+    markPlaying();
+    timed(`asked again for ${place.kind}: something new, answered in ${Math.round(answered - from)} ms`, answered);
+  } catch (why) {
+    if (mine === asked) {
+      said("library-said", String(why), true);
+    }
+    note(`page: asked again for ${place.kind}, and it failed: ${why}`);
+  } finally {
+    if (again === place) {
+      again = null;
+    }
+  }
+}
+
+// Keep offline startup immediately usable with an older Explore snapshot.
+async function openLibrary() {
+  trail.length = 0;
+  here = null;
+  byId("page").classList.remove("map-queue");
+  if (await backToPlace()) return;
+  const home = { kind: "orbits" };
+  await go(home);
+  if (here === home && !lineUp && !shown && !byId("top").hidden) {
+    go({ kind: "explore" }, false);
+  }
+}
+
+// Reload the visible page without disturbing playback or navigating away from lyrics.
+function refreshLibrary() {
+  wordsOf.clear();
+  if (nowIsOpen()) drawNow();
+  for (const old of trail) old.place.stale = true;
+  if (!here) return;
+  const active = here;
+  if (shown) {
+    // Ask for a fresh rendering even if the metadata is identical. Missing
+    // cover images also need to be fetched again.
+    active.marks = [];
+    refresh();
+  } else if (!nowIsOpen() && byId("settings").hidden) {
+    go(active, false);
+  }
+}
+
+// ---- Settings
+//
+// They take the library's place in the window. The library stays as it was under them, and Back, Esc or a
+// second press on the key goes back to it. Going anywhere in the library closes them.
+
+// How far the library was scrolled when the settings opened: a box that is not on show forgets it.
+let scrolledTo = 0;
+
+function openSettings() {
+  if (byId("top").hidden || !byId("settings").hidden) {
+    return;
+  }
+  closeNow();
+  scrolledTo = scroller().scrollTop;
+  byId("library").hidden = true;
+  byId("settings").hidden = false;
+  byId("go-settings").classList.add("is-on");
+  byId("log").scrollTop = byId("log").scrollHeight;
+  drawBack();
+  openSound();
+  askUpdates();
+}
+
+// Called before anything else is put on show, so it closes the Now playing view too.
+function closeSettings() {
+  closeNow();
+  if (byId("settings").hidden) {
+    return;
+  }
+  byId("settings").hidden = true;
+  byId("library").hidden = false;
+  byId("go-settings").classList.remove("is-on");
+  scroller().scrollTop = scrolledTo;
+  drawBack();
+}
+
+// Back can be pressed when there is somewhere to go back to. The key of the part of the library that is on
+// show has a line round it.
+function drawBack() {
+  // The settings and the Now playing view stand in the library's place: Back leaves them.
+  const settings = !byId("settings").hidden || nowIsOpen();
+  byId("back").disabled = trail.length === 0 && !settings;
+  const part = here && !settings ? { album: "albums", artist: "artists", playlist: "playlists", mix: "explore" }[here.kind] || here.kind : "";
+  const map = part === "orbits";
+  const root = byId("page");
+  root.classList.toggle("on-map", map);
+  if (!map) root.classList.remove("map-only");
+  byId("toggle-queue").setAttribute("aria-expanded", String(map ? root.classList.contains("map-queue") : !root.classList.contains("queue-closed")));
+  for (const button of byId("top").querySelectorAll("nav button")) {
+    const active = button.id === "go-" + part;
+    button.classList.toggle("is-on", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+}
+
+byId("go-settings").addEventListener("click", () => (byId("settings").hidden ? openSettings() : closeSettings()));
+byId("back").addEventListener("click", back);
+byId("go-orbits").addEventListener("click", () => go({ kind: "orbits" }));
+byId("go-explore").addEventListener("click", () => go({ kind: "explore" }));
+byId("go-playlists").addEventListener("click", () => go({ kind: "playlists" }));
+byId("go-artists").addEventListener("click", () => go({ kind: "artists" }));
+byId("go-songs").addEventListener("click", () => go({ kind: "songs", order: "title" }));
+byId("go-albums").addEventListener("click", () => go({ kind: "albums", order: "newest" }));
+byId("search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  search(true);
+});
+// Ctrl+R, or Command+R on a Mac, refreshes what is on show. The web view's own reload would start the whole
+// page again and stop the song, so the key is kept from it.
+document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "r") {
+    event.preventDefault();
+    if (byId("settings").hidden) {
+      refresh();
+    } else {
+      openSound();
+    }
+  }
+});
+// The window itself does not scroll, so the keys that scroll a page are passed on to the library: the up
+// and down arrows, Page Up, Page Down, Home and End. Not while a field or a slider has the keyboard, and not
+// with Shift, Command, Ctrl or Alt held, which mean other things.
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || byId("top").hidden || byId("ask").open) {
+    return;
+  }
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) {
+    return;
+  }
+  const box = scroller();
+  const page = box.clientHeight * 0.9;
+  const by = { ArrowDown: 40, ArrowUp: -40, PageDown: page, PageUp: -page }[event.key];
+  if (by) {
+    box.scrollTop += by;
+  } else if (event.key === "Home") {
+    box.scrollTop = 0;
+  } else if (event.key === "End") {
+    box.scrollTop = box.scrollHeight;
+  } else {
+    return;
+  }
+  event.preventDefault();
+});
+// Typing searches too, once no key has been pressed for a moment.
+searchBox.addEventListener("input", () => {
+  clearTimeout(typing);
+  typing = setTimeout(() => search(false), 400);
+});
+
+// Every script has been read. Start the page: ask who is signed in.
+start();
+startUpdates();
