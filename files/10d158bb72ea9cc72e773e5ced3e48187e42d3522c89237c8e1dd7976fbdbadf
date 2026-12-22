@@ -1,0 +1,74 @@
+/* An artist's page (artist.js). The colours of the artist's covers lie behind the whole window: the header, the
+   queue and the player bar stand on them, as they do on Now playing. */
+.artist-light { position: fixed; z-index: -1; inset: 0; overflow: hidden; pointer-events: none; opacity: 0; }
+.artist-light.is-lit { opacity: 1; }
+/* Where each light stands, and how large it is. They are wider than what is seen of them, and drift. */
+.artist-light canvas { position: absolute; width: 120vw; height: 150vh; }
+.artist-light canvas:nth-child(1) { left: -45vw; top: -55vh; }
+.artist-light canvas:nth-child(2) { left: 30vw; top: -75vh; }
+.artist-light canvas:nth-child(3) { left: -60vw; top: 25vh; }
+.artist-light canvas:nth-child(4) { left: 35vw; top: 20vh; }
+.artist-light canvas:nth-child(5) { left: -5vw; top: -30vh; width: 80vw; height: 100vh; }
+/* Dark where small words stand: the header, the lists and the player bar. */
+.artist-light::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(#0505059e, #0505055e 14%, #05050540 26%, #05050540 45%, #05050580 75%, #050505b8); }
+/* On colour the greys of the other pages can't be read, and the thin lines are lost. */
+body:has(#library:not([hidden]) .artist-light) { --line: #ffffff2e; --line-strong: #ffffff7a; --ink-muted: #e8e9eb; --ink-faint: #e8e9eb; --surface-2: #0505055c; }
+body:has(#library:not([hidden]) .artist-light) .top { background: transparent; }
+body:has(#library:not([hidden]) .artist-light) :is(.top nav button:not(.is-on), .bar-by, .bar-time, #mode, .top .field::placeholder) { color: #e8e9eb; }
+
+/* The video or the photo at the top. Its foot fades into the colours, and it is dark where words stand: the
+   header above, the name and the facts on the left, the queue on the right. */
+.artist-stage { position: absolute; z-index: 1; inset: 0 0 auto; height: min(82vh, 62vw); opacity: 0; overflow: hidden;
+  transform: translateY(var(--up, 0)); -webkit-mask-image: linear-gradient(#000 52%, #0000); mask-image: linear-gradient(#000 52%, #0000); }
+.artist-stage.is-lit { opacity: 1; }
+.artist-stage :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 28%; }
+.artist-stage video { opacity: 0; }
+.artist-stage video.is-lit { opacity: 1; }
+.artist-stage::after { content: ""; position: absolute; inset: 0; background:
+  linear-gradient(#050505a8, #0505059e 128px, #0505052e 240px, #0505052e 42%, #0505058c 72%, #050505b3),
+  radial-gradient(ellipse 66vw 74% at -4% 60%, #0505059e 60%, #05050500); }
+.artist-stage.is-photo img { inset: 0 0 0 auto; width: min(66vw, 92vh); object-position: 50% 20%;
+  -webkit-mask-image: linear-gradient(90deg, #0000, #000 45%); mask-image: linear-gradient(90deg, #0000, #000 45%); }
+body:has(#library:not([hidden]) .artist-stage) .side { background: #050505a8; }
+.artist-page:has(.has-logo) .artist-hero { gap: clamp(16px, 2.6vh, 28px); }
+
+.artist-page { container-type: inline-size; display: flex; flex-direction: column; gap: var(--space-4); }
+.artist-page .ma-data, .artist-page .small { color: var(--ink-muted); }
+.artist-hero { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: clamp(12px, 2vh, 22px);
+  min-height: clamp(200px, 36vh, 480px); box-sizing: border-box; padding-bottom: clamp(16px, 3vh, 34px); }
+/* A capital of the display face is about .47em wide. */
+.artist-name { font: 700 clamp(44px, min(195cqw / var(--letters), 24vh / (.2 + .8 * var(--lines))), 320px)/.86 var(--font-display);
+  text-transform: uppercase; letter-spacing: -.005em; color: #f6f6f4; margin: 0 0 0 -.03em; max-width: 100%; }
+.artist-name.is-foreign { font-size: clamp(40px, min(195cqw / var(--letters), 17vh / (.2 + .8 * var(--lines))), 220px); line-height: 1.04; margin-left: 0; letter-spacing: -.02em; }
+/* With somebody to look at, the letters leave them room. */
+body:has(#library:not([hidden]) .artist-stage) .artist-name:not(.has-logo) { font-size: clamp(44px, min(105cqw / var(--letters), 19vh / (.2 + .8 * var(--lines))), 240px); }
+body:has(#library:not([hidden]) .artist-stage) .artist-name.is-foreign:not(.has-logo) { font-size: clamp(40px, min(105cqw / var(--letters), 14vh / (.2 + .8 * var(--lines))), 180px); }
+/* As much room for a round logo as for a long one. */
+.artist-name.has-logo { margin: 0; line-height: 0; }
+.artist-name img { display: block; aspect-ratio: var(--wide); height: auto;
+  width: min(58cqw, 26vh * var(--wide), 21vh * var(--even)); }
+.artist-name span { display: block; overflow-wrap: anywhere; }
+.artist-keys { display: flex; align-items: center; gap: 12px; }
+.artist-keys .ma-icon { width: 44px; height: 44px; border: 1px solid #ffffff4d; border-radius: 50%; background: #0505054d; color: #f6f6f4; }
+.artist-keys .ma-icon:enabled:hover { border-color: #fff; }
+.artist-keys .is-main { width: 62px; height: 62px; background: var(--tint, #f6f6f4); color: #0a0a0a; border-color: transparent; }
+.artist-keys .is-main:enabled:hover { background: #fff; }
+.artist-keys .is-main svg { width: 20px; height: 20px; }
+.artist-kind { display: flex; align-items: baseline; gap: 12px; }
+.artist-kind:not(:nth-child(2)) { margin-top: var(--space-6); }
+.artist-kind h3 { font: 700 clamp(24px, 2vw, 36px)/1 var(--font-display); text-transform: uppercase; letter-spacing: .012em; margin: 0; }
+.artist-kind .line { margin-left: auto; }
+/* An album with no cover keeps its place in the row. */
+.artist-page .cover { background: #0505054d; }
+.artist-page .cover.is-missing { visibility: visible; box-shadow: inset 0 0 0 1px #ffffff2e; }
+.artist-page .grid { grid-template-columns: repeat(auto-fill, minmax(clamp(140px, 13.5cqw, 210px), 1fr)); row-gap: var(--space-6); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .artist-light, .artist-stage, .artist-stage video { transition: opacity .7s ease-out; }
+  .artist-light canvas { animation: light-drift 38s ease-in-out infinite alternate; }
+  .artist-light canvas:nth-child(2n) { animation-name: light-drift-back; animation-duration: 31s; }
+  .artist-light canvas:nth-child(5) { animation-duration: 23s; }
+}
+@keyframes light-drift { from { transform: translate(-9%, -7%); } to { transform: translate(12%, 10%) scale(1.12); } }
+@keyframes light-drift-back { from { transform: translate(10%, 8%) scale(1.1); } to { transform: translate(-12%, -9%); } }
