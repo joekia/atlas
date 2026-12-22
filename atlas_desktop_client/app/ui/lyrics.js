@@ -37,6 +37,7 @@ function openNow() {
   byId("open-now").classList.add("is-on");
   drawBack();
   drawNow();
+  comeIn(byId("now-song"));
 }
 
 function closeNow() {
@@ -60,26 +61,10 @@ function nowSong(song) {
   }
 }
 
-// The song's name and cover, and its lyrics as far as they are known. Asks for them when they are not.
+// The song's name and cover (dressed.js), and its lyrics as far as they are known. Asks for them when they are not.
 function drawNow() {
   const song = nowFor;
-  const picture = byId("now-cover");
-  const light = byId("cover-light");
-  light.hidden = !(song && song.cover);
-  byId("now-album").disabled = !(song && song.album_id);
-  byId("now-title").textContent = song ? song.title || "No title" : "Nothing is playing";
-  byId("now-by").textContent = song ? [song.artist, song.album].filter(Boolean).join(" · ") : "";
-  picture.classList.toggle("is-missing", !(song && song.cover));
-  if (song && song.cover) {
-    const address = `${mediaBase}/cover/${encodeURIComponent(song.cover)}/400`;
-    if (picture.src !== address) {
-      picture.src = address;
-      light.src = address;
-    }
-  } else {
-    picture.removeAttribute("src");
-    light.removeAttribute("src");
-  }
+  dressNow(song);
   lineNow = -1;
   following = true;
   byId("now-follow").hidden = true;
@@ -123,6 +108,7 @@ function drawNow() {
     }),
   );
   box.scrollTop = 0;
+  comeIn(box);
   if (timed) {
     followLyrics(playingAt());
   }

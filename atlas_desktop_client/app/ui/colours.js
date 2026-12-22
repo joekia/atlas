@@ -22,8 +22,10 @@ function oklab(red, green, blue) {
 
 // A colour by how light it is, how strong, and its hue in turns of the circle: red, green and blue from 0 to 1.
 // They are outside that when the screen has no dots for it.
-function dotsOf(level, strength, hue) {
-  const [a, b] = [strength * Math.cos(hue * 2 * Math.PI), strength * Math.sin(hue * 2 * Math.PI)];
+const dotsOf = (level, strength, hue) => labDots(level, strength * Math.cos(hue * 2 * Math.PI), strength * Math.sin(hue * 2 * Math.PI));
+
+// The same for a colour as OKLab has it.
+function labDots(level, a, b) {
   const [l, m, s] = [level + 0.3963377774 * a + 0.2158037573 * b, level - 0.1055613458 * a - 0.0638541728 * b, level - 0.0894841775 * a - 1.291485548 * b].map((part) => part ** 3);
   return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
 }
@@ -150,7 +152,8 @@ function coverColours(ids, turn) {
       // With none of them read it may go better the next time.
       if (dots.length < ids.length) coloursKept.delete(name);
       if (!dots.length && ids.length) note(`colours: none of ${ids.length} covers could be read. ${all[0].reason}`);
-      return { read: dots.length, found: standOut(dots), cast: castOf(dots), light: lightness(dots) };
+      // The picture itself goes along when it is asked about one cover.
+      return { read: dots.length, found: standOut(dots), cast: castOf(dots), light: lightness(dots), dots: ids.length === 1 ? dots[0] : null };
     });
     coloursKept.set(name, asked);
   }

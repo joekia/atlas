@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="artist.css">
   <link rel="stylesheet" href="story.css">
   <link rel="stylesheet" href="picks.css">
+  <link rel="stylesheet" href="dressed.css">
   <link rel="stylesheet" href="favorites.css">
   <link rel="stylesheet" href="roadmap.css">
   <script src="updates.js"></script>
@@ -121,17 +122,20 @@
     </section>
 
     <section class="library now" id="now" hidden>
-      <div class="now-song">
+      <div class="now-song" id="now-song">
         <button class="cover-key" id="now-album" type="button" aria-label="Open album" title="Open album" disabled>
           <img class="cover is-missing" id="now-cover" alt="">
         </button>
-        <h2 class="display-m" id="now-title"></h2>
-        <p class="body" id="now-by"></p>
+        <div class="now-text" id="now-text">
+          <h2 class="display-m" id="now-title"></h2>
+          <p class="body" id="now-by"></p>
+        </div>
       </div>
       <div class="now-words">
         <div class="line">
           <p class="ma-label">Lyrics</p>
           <button class="ma-btn" id="now-follow" type="button" hidden>Follow</button>
+          <button class="ma-icon" id="now-look" type="button" hidden></button>
         </div>
         <p class="small" id="now-said"></p>
         <div class="words" id="words"></div>
@@ -218,6 +222,7 @@
   <script src="orbit-map.js"></script>
   <script src="orbits.js"></script>
   <script src="picks.js"></script>
+  <script src="dressed.js"></script>
   <script src="favorites.js"></script>
   <script src="roadmap.js"></script>
   <script src="library.js"></script>

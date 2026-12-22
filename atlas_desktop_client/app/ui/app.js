@@ -609,6 +609,8 @@ function drawBar() {
   // Another song has another waveform. The one of the song before goes at once.
   if (followWave(song)) drawTime();
   tellSystem(going);
+  // The colours behind Now playing move while the music does.
+  if (nowIsOpen()) flowOn();
 }
 
 // Marks the current song wherever the library shows it in a list.

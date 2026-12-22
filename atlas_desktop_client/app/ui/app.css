@@ -211,7 +211,7 @@ body { isolation: isolate; }
 body:has(#now:not([hidden])) #cover-light { visibility: visible; }
 body:has(#now:not([hidden])) .top { background: transparent; }
 .now-song { min-width: 0; max-height: 100%; overflow: auto; }
-#now-album { width: min(100%, 53vh, calc(100vh - 350px)); margin-bottom: 18px; }
+#now-album { margin-bottom: 18px; }
 #now-album:disabled { cursor: default; }
 #now-title { font: 700 clamp(36px, 3.9vw, 72px)/1 var(--font-display); text-transform: uppercase; letter-spacing: .012em; overflow-wrap: anywhere; margin: 0; }
 #now-by { color: #a5a9b1; margin-top: 8px; font-size: 16px; }

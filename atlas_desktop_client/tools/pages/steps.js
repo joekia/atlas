@@ -1118,13 +1118,17 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-roadmap");
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap has five things in their order, each with a drawing and its ideas", await page.evaluate(() => {
-    const steps = [...document.querySelectorAll(".road-step")];
-    return steps.length === 5 && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
+  is("the Roadmap has eight things in their order, each with a drawing and its ideas", await page.evaluate(() => {
+    const steps = [...document.querySelectorAll(".road:not(.is-later) .road-step")];
+    return steps.length === 8 && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
+  }));
+  is("what comes long after stands apart, with no number", await page.evaluate(() => {
+    const later = [...document.querySelectorAll(".road.is-later .road-step")];
+    return document.querySelector(".road-later").textContent === "Down the road" && later.length === 2 && later.every((step) => step.querySelector(".road-number").textContent === "+" && step.querySelector(".road-screen"));
   }));
   is("nothing in a drawing hangs out of it", await page.evaluate(() => [...document.querySelectorAll(".road-view")].every((view) => {
     const box = view.getBoundingClientRect();
-    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-days span, .road-sung span, .road-title")].every((one) => {
+    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-days span, .road-sung span, .road-row, .road-next span, .road-artist, .road-old, .road-month-rows > *, .road-screen > *")].every((one) => {
       const its = one.getBoundingClientRect();
       return its.left >= box.left - 1 && its.right <= box.right + 1 && its.top >= box.top - 1 && its.bottom <= box.bottom + 1;
     });
@@ -1137,6 +1141,10 @@ module.exports = async ({ open, is, shot }) => {
   await page.setViewportSize({ width: 1440, height: 2050 });
   await page.waitForTimeout(700);
   await shot(page, "roadmap-whole");
+  await page.evaluate(() => (byId("library").scrollTop = 99999));
+  await page.waitForTimeout(400);
+  await shot(page, "roadmap-later");
+  await page.evaluate(() => (byId("library").scrollTop = 0));
   await page.setViewportSize({ width: 900, height: 600 });
   await page.waitForTimeout(400);
   is("the header holds all its keys in the smallest window", await page.evaluate(() => {
@@ -1148,6 +1156,113 @@ module.exports = async ({ open, is, shot }) => {
   await page.waitForTimeout(900);
   await shot(page, "favorites-small");
   await page.close();
+
+  // Now playing in the look of whoever plays.
+  {
+    page = await open(WIDE);
+    const until = (what) => page.waitForFunction(what, null, { timeout: 5000 }).then(() => true, () => false);
+    await page.evaluate(() => {
+      window.GOING = false;
+      window.isGoing = () => window.GOING;
+      window.FAKE_SLEEVE = ["#ffffff", "#d8231f"];
+      window.FAKE_LOOK = { video: null, still: { f: "white.webp", w: 1600, h: 900, kind: "wide" }, logo: { f: "logo.webp", w: 600, h: 200 } };
+      window.FAKE_PICKS["ar-1"] = { font: { face: "IBM Plex Mono" }, caps: false };
+    });
+    await page.click("#open-now");
+    is("Now playing has the title in the font that was picked for the artist, and their logo in the place of the name", await until(() => {
+      const title = byId("now-title"), logo = document.querySelector("#now-text .now-logo img");
+      return title.textContent === "Undertow" && /IBM Plex Mono/.test(title.style.fontFamily) && title.style.textTransform === "none" && logo && logo.alt === "Tall Houses" && logo.offsetWidth > 60 && byId("now-by").textContent === "Paper Lanterns";
+    }));
+    is("the colours of the cover lie over the whole window, and no picture of the artist", await until(() => {
+      const box = flow.canvas.getBoundingClientRect(), dots = flow.pen && flow.pen.getImageData(0, 0, FLOW_WIDE, FLOW_HIGH).data;
+      let [red, blue] = [0, 0];
+      for (let at = 0; dots && at < dots.length; at += 4) [red, blue] = [red + dots[at], blue + dots[at + 2]];
+      return getComputedStyle(flow.canvas).opacity === "1" && box.width === innerWidth && box.height === innerHeight && red > 2 * blue && !document.querySelector("#now .artist-stage");
+    }));
+    const still = () => page.evaluate(async () => {
+      const from = flow.at;
+      await new Promise((done) => setTimeout(done, 400));
+      return flow.at === from && !flow.frame;
+    });
+    is("they lie still while nothing plays", await still());
+    await page.evaluate(() => { window.GOING = true; drawBar(); });
+    await page.waitForTimeout(700);
+    is("they flow while the music does", !(await still()) && await page.evaluate(() => flow.speed > 0.2));
+    await page.evaluate(() => { window.GOING = false; drawBar(); });
+    is("and come to rest with it, not at once", await page.evaluate(() => flow.speed > 0) && await until(() => flow.speed === 0 && !flow.frame));
+    await shot(page, "now-dressed");
+    // The next song, by the same artist with a guest, from another album.
+    await page.evaluate(() => {
+      window.FAKE_SLEEVE = ["#ffffff", "#1f4fd8"];
+      nowSong({ ...song2(), title: "A Rather Long Title That Needs Two Lines", artist: "Tall Houses feat. Mira Vale" });
+      function song2() { return { ...queue.songs[1], id: "s-31", cover: "c-31", album: "Night Bus", album_id: "al-4" }; }
+    });
+    is("a song with a guest says who, beside the logo", await until(() => document.querySelector("#now-text .now-logo img") && byId("now-by").textContent === "Tall Houses feat. Mira Vale · Night Bus" && document.querySelectorAll("#now-title span").length === 2));
+    is("the colours of the song before turn into its own", await until(() => flow.mix > 0 && flow.mix < 1) && await until(() => flow.mix === 1 && !flow.frame && flow.next.filter((unused, at) => at % 3 === 2).reduce((sum, part) => sum + part, 0) / (flow.next.length / 3) < -0.03));
+    is("and only one cover and one set of words are left", await until(() => document.querySelectorAll("#now-album img").length === 1 && document.querySelectorAll(".now-song > .now-text").length === 1 && byId("now-cover").src.endsWith("/cover/c-31/400")));
+    is("nothing of it hangs out of its place", await page.evaluate(() => {
+      const box = byId("now-song").getBoundingClientRect();
+      return byId("now-song").scrollHeight <= byId("now-song").clientHeight && [...document.querySelectorAll("#now-text > *, #now-album")].every((one) => { const its = one.getBoundingClientRect(); return its.right <= box.right + 1 && its.bottom <= box.bottom + 1; });
+    }));
+    // Plain, and dressed again. It is kept for the next time.
+    const where = () => page.evaluate(() => JSON.stringify(byId("now-album").getBoundingClientRect()));
+    const before = await where();
+    await page.click("#now-look");
+    is("one key has it plain: no logo, no colours that flow, the app's own font", await until(() => !byId("now").classList.contains("is-dressed") && getComputedStyle(flow.canvas).opacity === "0" && !document.querySelector(".now-logo") && !byId("now-title").style.fontFamily &&
+      byId("now-by").textContent === "Tall Houses feat. Mira Vale · Night Bus" && localStorage.getItem("now-look") === "plain" && byId("now-look").getAttribute("aria-pressed") === "false"));
+    is("the cover stays where it was", (await where()) === before);
+    await shot(page, "now-plain");
+    await page.click("#now-look");
+    is("and the same key dresses it again", await until(() => getComputedStyle(flow.canvas).opacity === "1" && document.querySelector(".now-logo") && localStorage.getItem("now-look") === "dressed"));
+    // An artist nothing is known of, and a cover that can't be read.
+    await page.evaluate(() => { window.FAKE_LOOK = null; window.FAKE_PICKS["ar-3"] = {}; nowSong({ ...queue.songs[3], id: "s-33", cover: "c-33" }); });
+    is("an artist with no look keeps the title in the app's font, with the name under it", await until(() => !document.querySelector(".now-logo") && byId("now-by").textContent.startsWith("The Quiet Hours · ") && byId("now-title").textContent === "Carousel" && !byId("now-title").style.fontFamily));
+    await page.evaluate(() => { window.FAKE_NO_COVERS = true; nowSong({ ...queue.songs[3], id: "s-34", cover: "c-34" }); });
+    is("a cover whose colours can't be read leaves the plain glow", await until(() => getComputedStyle(flow.canvas).opacity === "0" && byId("now").classList.contains("is-dressed")));
+    await page.evaluate(() => { window.FAKE_NO_COVERS = false; });
+    // Words can be read on it whatever the cover, wherever the colours have flowed to.
+    const dull = [];
+    for (const [at, sleeve] of [["#ffffff", "#ffe600"], ["#ffe600", "#00e5ff"], ["#00ff66", "#ffffff"], ["#ffffff", "#f2f2f2"], ["#ff5ad0", "#ff9000"]].entries()) {
+      await page.evaluate(([sleeve, at]) => { window.FAKE_SLEEVE = sleeve; nowSong({ ...queue.songs[1], id: `s-${40 + at}`, cover: `c-${40 + at}` }); }, [sleeve, at]);
+      await until(() => flow.canvas.classList.contains("is-lit") && flow.mix === 1 && !flow.frame && document.querySelectorAll(".word-line").length === 6);
+      dull.push(...await page.evaluate((sleeve) => {
+        followLyrics(25);
+        document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish());
+        const bright = (dots) => dots.map((part) => (part / 255 <= 0.03928 ? part / 3294.6 : ((part / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, part, at) => sum + part * [0.2126, 0.7152, 0.0722][at], 0);
+        const spots = [["#go-albums", 4.5], ["#now-title", 3], ["#now-by", 4.5], [".word-line:not(.is-now, .is-sung)", 3], [".word-line.is-sung", 3], [".word-line.is-now", 4.5], [".side .small", 4.5], [".bar-by", 4.5]].map(([one, least]) => {
+          const thing = document.querySelector(one), box = thing.getBoundingClientRect(), [r, g, b, solid = 1] = getComputedStyle(thing).color.match(/[\d.]+/g).map(Number);
+          const [left, right] = [box.left, box.right].map((x) => Math.min(FLOW_WIDE - 1, Math.max(0, Math.floor((x / innerWidth) * FLOW_WIDE))));
+          const [top, foot] = [box.top, box.bottom].map((y) => Math.min(FLOW_HIGH - 1, Math.max(0, Math.floor((y / innerHeight) * FLOW_HIGH))));
+          return { one, least, ink: [r, g, b], solid, left, right, top, foot, clear: 99 };
+        });
+        const from = flow.at;
+        for (flow.at = 0; flow.at < 400; flow.at += 4) {
+          drawFlow();
+          for (const spot of spots) {
+            for (let y = spot.top; y <= spot.foot; y += 1) {
+              for (let x = spot.left; x <= spot.right; x += 1) {
+                const ground = [...flow.image.data.slice((y * FLOW_WIDE + x) * 4, (y * FLOW_WIDE + x) * 4 + 3)];
+                const ink = ground.map((part, at) => part + (spot.ink[at] - part) * spot.solid);
+                spot.clear = Math.min(spot.clear, (bright(ink) + 0.05) / (bright(ground) + 0.05));
+              }
+            }
+          }
+        }
+        flow.at = from;
+        drawFlow();
+        return spots.map(({ one, least, clear }) => ({ sleeve: sleeve.join(" "), one, least, clear: Math.round(clear * 10) / 10 }));
+      }, sleeve));
+    }
+    const faint = dull.filter(({ clear, least }) => clear < least);
+    if (faint.length) console.log(`     too dim: ${faint.map(({ sleeve, one, clear }) => `${one} on ${sleeve} ${clear}`).join("; ")}`);
+    is("words can be read on it whatever the cover, wherever the colours have flowed to", dull.length === 40 && !faint.length);
+    await page.setViewportSize({ width: 900, height: 600 });
+    await page.waitForTimeout(500);
+    await shot(page, "now-dressed-small");
+    await page.click("#open-now");
+    is("closed, the view leaves nothing that moves", await until(() => !flow.frame && !flow.canvas.checkVisibility()));
+    await page.close();
+  }
 
   // Your own picks for an artist's page, under the rules the app's window has for what may load.
   {
@@ -1447,12 +1562,13 @@ module.exports = async ({ open, is, shot }) => {
 
   // The engine went on to the next song in the moment no page was there. An error comes up on the new page.
   await page.click("#go-settings");
-  await page.evaluate((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, play: 5, song: "s-2", follows: 4, at: 1 });
+  await page.addInitScript((how) => sessionStorage.setItem("fake-engine", how), JSON.stringify({ ...PLAYING, play: 5, song: "s-2", follows: 4, at: 1 }));
   await page.evaluate(() => (window.SAME_PAGE = true));
   await page.addInitScript(() => window.addEventListener("load", () => window.dispatchEvent(new ErrorEvent("error", { message: "TypeError: made up" }))));
   await tellUpdate({ state: "pages", newest: NEWEST });
   await page.waitForFunction(() => !window.SAME_PAGE && window.FAKE_ASKED.some(([name]) => name === "queue_follow"), null, { timeout: 8000 });
-  is("a song that followed meanwhile moves the queue on", (await asks("engine_stop")) === 0);
+  await now300(page);
+  is("a song that followed meanwhile moves the queue on", (await asks("queue_follow")) === 1 && (await asks("engine_stop")) === 0 && (await asks("engine_play")) === 0 && (await page.locator("#title").innerText()) === "Half Light");
   is("the settings are open again", await shown(page, "settings"));
   await page.waitForTimeout(2300);
   is("a page with an error on it does not say that it works", (await asks("update_alive")) === 0);
