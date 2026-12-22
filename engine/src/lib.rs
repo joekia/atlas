@@ -55,6 +55,9 @@ pub mod daily;
 /// Folders for playlists, which Atlas keeps.
 #[cfg(feature = "navidrome")]
 pub mod folders;
+/// What is picked by hand for an artist's page.
+#[cfg(feature = "navidrome")]
+pub mod picks;
 /// Pinned playlists.
 #[cfg(feature = "navidrome")]
 pub mod pins;
