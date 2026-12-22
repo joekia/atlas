@@ -70,7 +70,7 @@
 .queue-now .queue-title { font-size: 15px; font-weight: 600; line-height: 21px; color: #fff; }
 .queue-now .small { color: #ffffffd1; }
 .queue-now .queue-more { color: #ffffffd1; }
-.queue-now > .queue-light { position: absolute; z-index: -1; inset: -30%; width: 160%; height: 160%; object-fit: cover; filter: blur(22px) saturate(1.7) brightness(.42); }
+.queue-now > .queue-light { position: absolute; z-index: -1; inset: -30%; width: 160%; height: 160%; object-fit: cover; filter: blur(22px) saturate(1.7) brightness(.36); }
 .queue-now > .queue-light.is-missing { display: none; }
 .queue-far { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #fff; transform: scaleX(0); transform-origin: left; }
 
