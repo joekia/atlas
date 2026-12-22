@@ -35,7 +35,7 @@ const STEPS = [
     needs: "Your first few artists, and any font or logo files you have for them.",
     // One name in three letterings, one after the other, and the menu that would change it.
     draw({ covers, names }) {
-      const view = roadmapView("picks", covers.slice(0, 1));
+      const view = roadmapView("picks", covers.slice(1, 2));
       const name = names[0] || "Your artist";
       const looks = el("div", "road-looks");
       for (const look of ["one", "two", "three"]) {
@@ -68,7 +68,7 @@ const STEPS = [
     what: "Each word lights up as it's sung, when the lyrics have a time for every word. The others stay line by line, as now.",
     ideas: ["Press a word to jump to it", "Backing vocals smaller, beside the lead", "Large letters for singing along"],
     draw({ covers }) {
-      const view = roadmapView("words", covers.slice(1, 2));
+      const view = roadmapView("words", covers.slice(3, 4));
       const lines = [["Every", "line", "waits"], ["until", "each", "word", "is", "sung"], ["then", "it", "lights", "up"]];
       lines.forEach((line, at) => {
         const row = el("p", "road-sung");
@@ -115,7 +115,7 @@ const STEPS = [
     ideas: ["New albums by your artists, with the day they come out", "Want an album from its artist's page", "See when something you wanted has arrived"],
     // Sleeves with nothing on them: which albums these will be is not known yet.
     draw({ covers }) {
-      const view = roadmapView("wish", covers.slice(3, 6));
+      const view = roadmapView("wish", covers.slice(4, 7));
       for (const [word, state] of [["Out Friday", "new"], ["Wanted", "want"], ["On its way", "way"]]) {
         const one = el("div", `road-sleeve is-${state}`);
         one.append(el("span", "road-blank"), el("span", "ma-data", word));

@@ -1101,7 +1101,7 @@ module.exports = async ({ open, is, shot }) => {
     await page.locator(look ? ".fav-still.is-lit" : ".fav-artist .box-light.is-lit").first().waitFor({ timeout: 5000 });
     await page.waitForTimeout(800);
     onFavorites.push(...await readable(sleeve, [[".fav-name", 3], [".fav-band .ma-data", 4.5], [".fav-song .card-title", 4.5], [".fav-song .small", 4.5], [".fav-artist-name", 3], [".fav-artist .ma-data", 4.5]],
-      ".fav-top, .fav-strip, .fav-artist-words { opacity: 0 !important; }"));
+      ".fav-top, .fav-strip, .fav-artist-words > * { opacity: 0 !important; }"));
   }
   const dimFavorites = onFavorites.filter(({ clear, least }) => clear < least);
   if (dimFavorites.length) console.log(`     too dim: ${dimFavorites.map(({ sleeve, one, clear }) => `${one} on ${sleeve} ${clear}`).join("; ")}`);
