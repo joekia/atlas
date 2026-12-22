@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "stories1",
+  "release": "stories2",
   "installed": "2026-12-22",
   "versions": {
-    "atlas_server": "0.6.39",
+    "atlas_server": "0.6.40",
     "atlas_app": "0.6.62",
     "doctor": "2.21.0",
     "inbox": "2.13.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "547253411214785f0aa3cdf6db5889e87557d24bf2d002d50370c7e8e6004590",
+    "scripts/atlas.py": "bcd2a2773d98793fdc62afb589b21f5bb2b88e227b44ae66d9d30798c7a5b3b0",
     "scripts/library_doctor.py": "cf7ae739f287a84dcebb26e9b883a7b892b00b820d48ff2a512bfcdb9a2378c1",
     "scripts/doctor_inbox.py": "2868e29793b940fc47fc9d2b8b2cb936e79a9816ab60f8c6f1753489e6749709",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -696,6 +696,14 @@
       "commit": "648fda70d0bee9f5d40e6bd7d2bef879b4309fec",
       "sha256": "74076c4dd27f2ca803c6b0ce6f86846f327207891f6162d4084c686eb3d4a673",
       "note": "Descriptions of the albums and artists for the desktop app (Atlas 0.6.39)"
+    },
+    {
+      "release": "stories2",
+      "action": "installed",
+      "date": "2026-12-22",
+      "commit": "54779ea84e9d600d88cbaac4dd212fc05fd16a36",
+      "sha256": "d425a4aa565bf4982c61144d8792d95733345210baa6e6aa928e864a0d661dff",
+      "note": "Descriptions and artist pictures: asked for without the contact address (Atlas 0.6.40)"
     }
   ]
 }
