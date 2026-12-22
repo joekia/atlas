@@ -306,11 +306,13 @@ pub struct Reply {
     pub announced_length: Option<usize>,
     /// Which part of a file this is, such as "bytes 100-299/5000", when it is a part.
     pub content_range: Option<String>,
+    /// More header lines, such as ("ETag", "\"1\"").
+    pub more: Vec<(&'static str, String)>,
 }
 
 impl Reply {
     pub fn page(status: u16, content_type: &'static str, body: &[u8]) -> Reply {
-        Reply { status, content_type, body: body.to_vec(), location: None, announced_length: None, content_range: None }
+        Reply { status, content_type, body: body.to_vec(), location: None, announced_length: None, content_range: None, more: Vec::new() }
     }
 
     pub fn json(body: &str) -> Reply {
@@ -331,12 +333,12 @@ impl Reply {
     }
 
     pub fn audio(content_type: &'static str, body: Vec<u8>) -> Reply {
-        Reply { status: 200, content_type, body, location: None, announced_length: None, content_range: None }
+        Reply { status: 200, content_type, body, location: None, announced_length: None, content_range: None, more: Vec::new() }
     }
 
     /// Audio that stops after `sent` bytes although the whole length was announced: a dropped connection.
     pub fn audio_cut_off(content_type: &'static str, body: &[u8], sent: usize) -> Reply {
-        Reply { status: 200, content_type, body: body[..sent].to_vec(), location: None, announced_length: Some(body.len()), content_range: None }
+        Reply { status: 200, content_type, body: body[..sent].to_vec(), location: None, announced_length: Some(body.len()), content_range: None, more: Vec::new() }
     }
 
     /// A file, the way a real server sends one: the part the call asks for when it asks for a part ("Range:
@@ -356,7 +358,7 @@ impl Reply {
     }
 
     pub fn redirect(status: u16, location: String) -> Reply {
-        Reply { status, content_type: "text/plain", body: Vec::new(), location: Some(location), announced_length: None, content_range: None }
+        Reply { status, content_type: "text/plain", body: Vec::new(), location: Some(location), announced_length: None, content_range: None, more: Vec::new() }
     }
 }
 
@@ -463,6 +465,7 @@ fn serve(stream: TcpStream, answer: &impl Fn(&Call) -> Reply, seen: &Mutex<Vec<C
         Some(range) => format!("{location}Content-Range: {range}\r\n"),
         None => location,
     };
+    let location = reply.more.iter().fold(location, |lines, (name, value)| format!("{lines}{name}: {value}\r\n"));
     write!(
         stream,
         "HTTP/1.1 {} X\r\nContent-Type: {}\r\nContent-Length: {}\r\n{location}Connection: close\r\n\r\n",

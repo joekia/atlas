@@ -78,6 +78,9 @@ pub mod system;
 /// A song's waveform, measured from its own samples. Needs the song store.
 #[cfg(feature = "navidrome")]
 pub mod waveform;
+/// Updates from GitHub: the app's pages, and the app itself.
+#[cfg(feature = "navidrome")]
+pub mod updates;
 mod bounds;
 
 /// A count with thousands separators: 1234567 is "1,234,567".

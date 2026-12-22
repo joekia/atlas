@@ -1,0 +1,515 @@
+//! Updates from GitHub: what is taken, what is left alone, and what comes back when something new is broken.
+//! GitHub is a pretend one on this machine, and the key that signs is made for each test.
+#![cfg(feature = "navidrome")]
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use audio_probe::updates::{self, Feed, Trouble, Updates, exchange, first_runs, public_key, sum, watch_first_runs};
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+use common::{FakeNavidrome, Reply};
+use serde_json::{Value, json};
+
+/// Signed by the openssl program, as tools/publish.py has it done. The key was thrown away.
+const OPENSSL_KEY: &str = "d2ccb8ed9417ae1b6c806bc19d8a014e25aafb9c982692f117c1a1b148d50076";
+const OPENSSL_SIGNATURE: &str = "bec17806558bf3bf6b029f525e14cd2360d3d92e1d08f7b27f748d9ac76ae535f75c1d158f5cab02381825fadb37c44e3a8f3a8020a1d49daa94c1135cab330f";
+const OPENSSL_UPDATE: &str = r#"{"app":"local.atlas.desktop","format":1,"number":7,"made":"2026-12-21T20:15:00-05:00","commit":"abc1234","title":"Made with openssl","native":"n1","pages":{"index.html":"fe26c59e91ac8de694b2531dc3bdc1b7faf471d3d7e4e00870af60f5f22897cb"},"mac":null}"#;
+
+/// A repository on GitHub: its branches' files, and what goes wrong with it.
+#[derive(Default)]
+struct Repo {
+    files: BTreeMap<(String, String), Vec<u8>>,
+    /// Answers every call with this status, and these header lines.
+    fails: Option<(u16, Vec<(&'static str, String)>)>,
+    /// Breaks the line off in the middle of this file.
+    drops: Option<String>,
+}
+
+struct World {
+    repo: Arc<Mutex<Repo>>,
+    github: FakeNavidrome,
+    pair: Ed25519KeyPair,
+    dir: PathBuf,
+}
+
+const NATIVE: &str = "native-1";
+
+/// The pages that came with the app.
+fn own(name: &str) -> Option<Vec<u8>> {
+    let text = match name {
+        "index.html" => "<!doctype html>",
+        "app.js" => "own app",
+        "app.css" => "own sheet",
+        _ => return None,
+    };
+    Some(text.into())
+}
+
+impl World {
+    fn new(name: &str) -> World {
+        let dir = std::env::temp_dir().join(format!("atlas-updates-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let repo = Arc::new(Mutex::new(Repo::default()));
+        let held = repo.clone();
+        let github = FakeNavidrome::start(move |call| {
+            let repo = held.lock().unwrap();
+            if let Some((status, more)) = &repo.fails {
+                return Reply { more: more.clone(), ..Reply::page(*status, "application/json", b"{}") };
+            }
+            assert_eq!(call.header("authorization"), Some("Bearer github_pat_11AB_x"));
+            assert_eq!(call.header("accept"), Some("application/vnd.github.raw+json"));
+            let path = call.path.strip_prefix("/repos/joekia/atlas/contents/").expect("another repository");
+            let Some(bytes) = repo.files.get(&(call.param("ref").unwrap().to_string(), path.to_string())) else { return Reply::page(404, "application/json", b"{}") };
+            if repo.drops.as_deref() == Some(path) {
+                return Reply::audio_cut_off("application/octet-stream", bytes, bytes.len() / 2);
+            }
+            let mark = format!("\"{}\"", sum(bytes));
+            if call.header("if-none-match") == Some(&mark) {
+                return Reply::page(304, "text/plain", b"");
+            }
+            Reply { more: vec![("ETag", mark)], ..Reply::page(200, "application/octet-stream", bytes) }
+        });
+        World { repo, github, pair: Ed25519KeyPair::generate().unwrap(), dir }
+    }
+
+    fn key(&self) -> Vec<u8> {
+        self.pair.public_key().as_ref().to_vec()
+    }
+
+    /// The app, opened.
+    fn open(&self) -> Updates {
+        Updates::open(Some(NATIVE), &self.key(), &self.dir, Box::new(own))
+    }
+
+    fn feed(&self) -> Feed {
+        Feed::new(&self.github.base, "joekia/atlas", "github_pat_11AB_x\n").unwrap()
+    }
+
+    fn put(&self, branch: &str, path: &str, bytes: &[u8]) {
+        self.repo.lock().unwrap().files.insert((branch.into(), path.into()), bytes.to_vec());
+    }
+
+    fn envelope(&self, update: &Value) -> Vec<u8> {
+        let update = update.to_string();
+        let signature: String = self.pair.sign(update.as_bytes()).as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
+        json!({"update": update, "signature": signature}).to_string().into_bytes()
+    }
+
+    fn update(&self, number: u64, native: &str, pages: &[(&str, &str)]) -> Value {
+        for (_, text) in pages {
+            self.put("updates", &format!("files/{}", sum(text.as_bytes())), text.as_bytes());
+        }
+        let pages: BTreeMap<&str, String> = pages.iter().map(|(name, text)| (*name, sum(text.as_bytes()))).collect();
+        json!({"app": updates::APP, "format": 1, "number": number, "made": "2026-12-21T20:15:00-05:00", "commit": "abc1234", "title": format!("Update {number}"), "native": native, "pages": pages})
+    }
+
+    fn publish(&self, number: u64, pages: &[(&str, &str)]) {
+        self.put("updates", "update.json", &self.envelope(&self.update(number, NATIVE, pages)));
+    }
+
+    /// Publishes a new app, built or not.
+    fn publish_app(&self, number: u64, native: &str, zip: Option<&[u8]>) {
+        let mut update = self.update(number, native, &[("index.html", "<!doctype html>")]);
+        if let Some(zip) = zip {
+            self.put("mac-build", "ATLAS.zip", zip);
+            update["mac"] = json!({"branch": "mac-build", "path": "ATLAS.zip", "sha256": sum(zip)});
+        }
+        self.put("updates", "update.json", &self.envelope(&update));
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.github.calls().iter().map(|call| call.path.rsplit("contents/").next().unwrap().to_string()).collect()
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn quiet() {}
+
+fn text(updates: &Updates, name: &str) -> Option<String> {
+    updates.page(name).map(|bytes| String::from_utf8(bytes).unwrap())
+}
+
+const NEW: [(&str, &str); 3] = [("index.html", "<!doctype html>"), ("app.js", "new app"), ("app.css", "own sheet")];
+
+#[test]
+fn a_signature_made_by_openssl_is_read() {
+    let key = public_key(&format!("{OPENSSL_KEY}\n")).unwrap();
+    let envelope = json!({"update": OPENSSL_UPDATE, "signature": OPENSSL_SIGNATURE}).to_string();
+    let update = updates::read(envelope.as_bytes(), &key).unwrap();
+    assert_eq!((update.number, update.title.as_str(), update.native.as_str()), (7, "Made with openssl", "n1"));
+    // One letter changed after it was signed.
+    let changed = json!({"update": OPENSSL_UPDATE.replace("Made", "Mode"), "signature": OPENSSL_SIGNATURE}).to_string();
+    assert!(updates::read(changed.as_bytes(), &key).unwrap_err().contains("not signed by the NAS"));
+}
+
+#[test]
+fn new_pages_are_fetched_shown_and_there_again_the_next_time() {
+    let world = World::new("shown");
+    world.publish(1, &NEW);
+    let app = world.open();
+    assert_eq!(app.told(true)["state"], "current");
+    let told = Mutex::new(0);
+    assert_eq!(app.look(&world.feed(), &|| *told.lock().unwrap() += 1), Ok(true));
+    assert_eq!(*told.lock().unwrap(), 1, "the page hears that something is being fetched");
+    // Only what the app does not have was asked for.
+    assert_eq!(world.asked(), ["update.json".to_string(), format!("files/{}", sum(b"new app"))]);
+    assert_eq!(app.told(true)["state"], "pages");
+    assert_eq!(app.told(true)["newest"]["title"], "Update 1");
+    // Nothing on show changes until the page asks.
+    assert_eq!(text(&app, "/app.js"), None);
+    assert_eq!(app.show(), json!({"reload": true, "sheets": []}));
+    assert_eq!(text(&app, "/app.js").as_deref(), Some("new app"));
+    assert_eq!(app.told(true)["on_show"]["number"], 1);
+    assert_eq!(app.show(), Value::Null, "once is enough");
+    app.alive();
+    assert!(!app.overdue(Duration::ZERO));
+
+    let next_time = world.open();
+    assert_eq!(text(&next_time, "/app.js").as_deref(), Some("new app"));
+    let before = world.asked().len();
+    assert_eq!(next_time.look(&world.feed(), &quiet), Ok(true));
+    assert_eq!(world.asked().len(), before + 1, "nothing is fetched twice");
+    assert_eq!(next_time.told(true)["state"], "current");
+}
+
+#[test]
+fn a_look_that_finds_nothing_new_costs_one_small_question() {
+    let world = World::new("nothing");
+    world.publish(1, &NEW);
+    let app = world.open();
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(app.look(&world.feed(), &quiet), Ok(false));
+    assert_eq!(app.told(true)["state"], "pages", "what waits still waits");
+    app.show();
+    app.alive();
+    assert_eq!(app.look(&world.feed(), &quiet), Ok(false));
+    assert_eq!(app.told(true)["state"], "current");
+    let last = world.github.calls().pop().unwrap();
+    assert!(last.header("if-none-match").is_some());
+}
+
+#[test]
+fn a_change_of_stylesheets_alone_needs_no_reload() {
+    let world = World::new("sheets");
+    world.publish(1, &[("index.html", "<!doctype html>"), ("app.js", "own app"), ("app.css", "new sheet")]);
+    let app = world.open();
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(app.show(), json!({"reload": false, "sheets": ["app.css"]}));
+    assert_eq!(text(&app, "/app.css").as_deref(), Some("new sheet"));
+    assert_eq!(text(&world.open(), "/app.css").as_deref(), Some("new sheet"), "kept for the next time");
+}
+
+#[test]
+fn an_update_that_is_what_the_app_came_with_changes_nothing() {
+    let world = World::new("same");
+    world.publish(1, &[("index.html", "<!doctype html>"), ("app.js", "own app"), ("app.css", "own sheet")]);
+    let app = world.open();
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(app.told(true)["state"], "current");
+    assert_eq!(app.show(), Value::Null);
+}
+
+#[test]
+fn pages_that_never_say_they_work_go_and_do_not_come_back() {
+    let world = World::new("broken");
+    world.publish(1, &NEW);
+    let app = world.open();
+    app.look(&world.feed(), &quiet).unwrap();
+    app.show();
+    app.alive();
+    world.publish(2, &[("index.html", "<!doctype html>"), ("app.js", "broken"), ("app.css", "own sheet")]);
+    app.look(&world.feed(), &quiet).unwrap();
+    app.show();
+    assert_eq!(text(&app, "/app.js").as_deref(), Some("broken"));
+    assert!(!app.overdue(Duration::from_secs(60)), "they are given their time");
+    assert!(app.overdue(Duration::ZERO));
+    assert_eq!(text(&app, "/app.js").as_deref(), Some("new app"), "the ones before are back");
+    assert!(!app.overdue(Duration::ZERO), "and stay");
+
+    let next_time = world.open();
+    assert_eq!(text(&next_time, "/app.js").as_deref(), Some("new app"));
+    next_time.alive();
+    next_time.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(next_time.show(), Value::Null, "the broken ones are not tried again");
+    world.publish(3, &[("index.html", "<!doctype html>"), ("app.js", "mended"), ("app.css", "own sheet")]);
+    next_time.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(next_time.show()["reload"], true, "the next update is");
+}
+
+#[test]
+fn kept_pages_that_stop_working_give_way_to_the_apps_own() {
+    let world = World::new("kept-broken");
+    world.publish(1, &NEW);
+    let app = world.open();
+    app.look(&world.feed(), &quiet).unwrap();
+    app.show();
+    app.alive();
+    let next_time = world.open();
+    assert!(next_time.overdue(Duration::ZERO));
+    assert_eq!(text(&next_time, "/app.js"), None);
+    assert_eq!(text(&world.open(), "/app.js"), None);
+}
+
+#[test]
+fn what_the_nas_did_not_sign_is_left_alone() {
+    let world = World::new("signature");
+    let stranger = World::new("stranger");
+    world.put("updates", "update.json", &stranger.envelope(&world.update(1, NATIVE, &NEW)));
+    let app = world.open();
+    let why = app.look(&world.feed(), &quiet).unwrap_err();
+    assert!(matches!(&why, Trouble::Wrong(said) if said.contains("not signed by the NAS")), "{why:?}");
+    assert_eq!(app.told(true)["state"], "trouble");
+    assert_eq!(app.show(), Value::Null);
+}
+
+#[test]
+fn a_file_that_is_not_the_one_named_is_not_shown() {
+    let world = World::new("tampered");
+    world.publish(1, &NEW);
+    world.put("updates", &format!("files/{}", sum(b"new app")), b"something else");
+    let app = world.open();
+    assert!(matches!(app.look(&world.feed(), &quiet), Err(Trouble::Wrong(_))));
+    assert_eq!(app.show(), Value::Null);
+}
+
+#[test]
+fn a_file_changed_on_this_computers_disk_is_not_shown() {
+    let world = World::new("disk");
+    world.publish(1, &NEW);
+    let app = world.open();
+    app.look(&world.feed(), &quiet).unwrap();
+    app.show();
+    app.alive();
+    fs::write(world.dir.join("files").join(sum(b"new app")), "something else").unwrap();
+    assert_eq!(text(&world.open(), "/app.js"), None);
+}
+
+#[test]
+fn an_older_update_put_back_on_github_is_left_alone() {
+    let world = World::new("older");
+    world.publish(5, &NEW);
+    let app = world.open();
+    app.look(&world.feed(), &quiet).unwrap();
+    app.show();
+    app.alive();
+    world.publish(4, &[("index.html", "<!doctype html>"), ("app.js", "old app"), ("app.css", "own sheet")]);
+    for app in [app, world.open()] {
+        assert!(matches!(app.look(&world.feed(), &quiet), Err(Trouble::Wrong(said)) if said.contains("older than update 5")));
+        assert_eq!(app.show(), Value::Null);
+    }
+}
+
+#[test]
+fn a_line_that_drops_changes_nothing_and_the_next_look_finishes() {
+    let world = World::new("drops");
+    world.publish(1, &NEW);
+    world.repo.lock().unwrap().drops = Some(format!("files/{}", sum(b"new app")));
+    let app = world.open();
+    assert_eq!(app.look(&world.feed(), &quiet), Err(Trouble::Offline));
+    assert_eq!((app.told(true)["state"].clone(), app.show()), (json!("trouble"), Value::Null));
+    world.repo.lock().unwrap().drops = None;
+    assert_eq!(app.look(&world.feed(), &quiet), Ok(true));
+    assert_eq!(app.show()["reload"], true);
+}
+
+#[test]
+fn file_names_that_lead_out_of_the_folder_are_refused() {
+    let world = World::new("names");
+    for name in ["../app.js", "/etc/passwd", "a//b.js", "fonts/../../x", ".hidden", "a\\b.js"] {
+        let update = world.update(1, NATIVE, &[("index.html", "<!doctype html>"), (name, "x")]);
+        assert!(updates::read(&world.envelope(&update), &world.key()).unwrap_err().contains("not whole"), "{name}");
+    }
+    let mut update = world.update(1, NATIVE, &NEW);
+    update["mac"] = json!({"branch": "mac-build", "path": "ATLAS.zip", "sha256": "../../x"});
+    assert!(updates::read(&world.envelope(&update), &world.key()).is_err());
+}
+
+#[test]
+fn an_update_for_another_app_or_written_another_way_is_refused() {
+    let world = World::new("format");
+    let mut update = world.update(1, NATIVE, &NEW);
+    update["app"] = json!("local.other");
+    assert!(updates::read(&world.envelope(&update), &world.key()).unwrap_err().contains("another app"));
+    let update = json!({"app": updates::APP, "format": 2});
+    assert!(updates::read(&world.envelope(&update), &world.key()).unwrap_err().contains("by hand"));
+}
+
+#[test]
+fn a_new_app_is_waited_for_and_then_fetched() {
+    let world = World::new("app");
+    let app = world.open();
+    world.publish_app(1, "native-2", None);
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(app.told(true)["state"], "building");
+    assert_eq!(app.show(), Value::Null, "pages for another Rust side are not shown");
+
+    world.publish_app(2, "native-2", Some(b"a new app"));
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(app.told(true)["state"], "fetching", "it still has to be unpacked");
+    let arrived = app.arrived().unwrap();
+    assert_eq!((fs::read(&arrived.zip).unwrap(), arrived.native.as_str()), (b"a new app".to_vec(), "native-2"));
+    app.unpacked(Ok(PathBuf::from("/somewhere/ATLAS.app")));
+    assert_eq!((app.told(true)["state"].clone(), app.arrived()), (json!("app"), None));
+    assert_eq!(app.ready().unwrap(), (PathBuf::from("/somewhere/ATLAS.app"), "native-2".to_string()));
+
+    // Newer still, and not built yet: the one that is ready is still good to have.
+    world.publish_app(3, "native-3", None);
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(app.told(true)["state"], "app");
+    world.publish_app(4, "native-3", Some(b"a newer app"));
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(app.ready(), None);
+    let newer = app.arrived().unwrap();
+    assert_eq!(fs::read(&newer.zip).unwrap(), b"a newer app");
+    assert!(!arrived.zip.exists(), "one app at a time is kept");
+
+    // Closed before it was put in place: it is on the disk, and not fetched again.
+    let before = world.asked().len();
+    let next_time = world.open();
+    next_time.look(&world.feed(), &quiet).unwrap();
+    assert_eq!((next_time.arrived(), world.asked().len()), (Some(newer), before + 1));
+}
+
+#[test]
+fn a_new_app_that_did_not_work_is_not_fetched_again() {
+    let world = World::new("app-bad");
+    world.publish_app(1, "native-2", Some(b"a new app"));
+    Updates::give_up_app(&world.dir, "native-2");
+    let app = world.open();
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!((app.arrived(), app.told(true)["state"].clone()), (None, json!("current")));
+    world.publish_app(2, "native-3", Some(b"a mended app"));
+    app.look(&world.feed(), &quiet).unwrap();
+    assert!(app.arrived().is_some());
+}
+
+#[test]
+fn what_github_says_is_put_in_words() {
+    let world = World::new("words");
+    let app = world.open();
+    for (status, more, trouble, said) in [
+        (401, vec![], Trouble::Refused, "refused the key"),
+        (404, vec![], Trouble::Missing, "may read the repository"),
+        (403, vec![("Retry-After", "60".to_string())], Trouble::Busy(60), "60 seconds"),
+        (403, vec![("X-RateLimit-Remaining", "0".to_string())], Trouble::Busy(900), "15 minutes"),
+        (403, vec![], Trouble::Refused, "refused the key"),
+        (502, vec![], Trouble::Offline, "can't be reached"),
+        (302, vec![], Trouble::Wrong("GitHub answered with HTTP 302.".to_string()), "302"),
+    ] {
+        world.repo.lock().unwrap().fails = Some((status, more));
+        assert_eq!(app.look(&world.feed(), &quiet), Err(trouble), "{status}");
+        assert!(app.told(true)["why"].as_str().unwrap().contains(said), "{status}");
+    }
+    let nobody = Feed::new("http://127.0.0.1:1", "joekia/atlas", "k").unwrap();
+    assert_eq!(app.look(&nobody, &quiet), Err(Trouble::Offline));
+}
+
+#[test]
+fn a_key_with_other_characters_in_it_is_no_key() {
+    for key in ["", "  ", "two words", "a\r\nX-Other: b"] {
+        assert!(Feed::new("https://api.github.com", "joekia/atlas", key).is_none(), "{key:?}");
+    }
+}
+
+#[test]
+fn looks_are_close_together_only_while_the_window_is_on_show() {
+    let seconds = |on_show, trouble: Option<Trouble>| updates::rest(on_show, trouble.as_ref()).as_secs();
+    assert_eq!((seconds(true, None), seconds(false, None)), (10, 60));
+    assert_eq!((seconds(true, Some(Trouble::Offline)), seconds(true, Some(Trouble::Refused))), (30, 300));
+    assert_eq!((seconds(true, Some(Trouble::Busy(5))), seconds(true, Some(Trouble::Busy(900)))), (30, 900));
+}
+
+#[test]
+fn a_run_from_the_source_code_takes_no_updates() {
+    let world = World::new("source");
+    world.publish(1, &NEW);
+    let app = Updates::open(None, &world.key(), &world.dir, Box::new(own));
+    assert_eq!(app.look(&world.feed(), &quiet), Ok(false));
+    assert!(world.asked().is_empty() && !app.takes_updates());
+    assert_eq!(app.told(true)["state"], "source");
+    assert_eq!(world.open().told(false)["state"], "key");
+}
+
+fn an_app(at: &Path, says: &str) {
+    fs::create_dir_all(at.join("Contents")).unwrap();
+    fs::write(at.join("Contents/says"), says).unwrap();
+}
+
+fn says(at: &Path) -> String {
+    fs::read_to_string(at.join("Contents/says")).unwrap_or_default()
+}
+
+#[test]
+fn one_app_takes_anothers_place() {
+    let world = World::new("exchange");
+    let (old, new, aside) = (world.dir.join("Applications/ATLAS.app"), world.dir.join("app/new/ATLAS.app"), world.dir.join("app/before/ATLAS.app"));
+    an_app(&old, "old");
+    an_app(&new, "new");
+    an_app(&aside, "older still");
+    exchange(&old, &new, &aside).unwrap();
+    assert_eq!((says(&old).as_str(), says(&aside).as_str(), new.exists()), ("new", "old", false));
+    // The new one is gone: nothing is touched.
+    assert!(exchange(&old, &new, &aside).is_err());
+    assert_eq!((says(&old).as_str(), says(&aside).as_str()), ("new", "old"));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_exchange_that_fails_leaves_the_old_app_where_it_was() {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::new("exchange-fails");
+    let (old, new, aside) = (world.dir.join("Applications/ATLAS.app"), world.dir.join("locked/ATLAS.app"), world.dir.join("app/before/ATLAS.app"));
+    an_app(&old, "old");
+    an_app(&new, "new");
+    // The new one can't be moved out of its folder.
+    fs::set_permissions(new.parent().unwrap(), fs::Permissions::from_mode(0o555)).unwrap();
+    let failed = exchange(&old, &new, &aside);
+    fs::set_permissions(new.parent().unwrap(), fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(failed.unwrap_err().contains("left where it was"));
+    assert_eq!(says(&old), "old");
+}
+
+#[test]
+fn a_new_app_gets_two_starts_to_show_a_page() {
+    let world = World::new("first-runs");
+    assert!(!first_runs(&world.dir, "native-2"), "nothing was put in place");
+    watch_first_runs(&world.dir, "native-2");
+    assert_eq!([(); 3].map(|()| first_runs(&world.dir, "native-2")), [false, false, true]);
+    // It shows a page the first time.
+    watch_first_runs(&world.dir, "native-2");
+    assert!(!first_runs(&world.dir, "native-2"));
+    Updates::open(Some("native-2"), &world.key(), &world.dir, Box::new(own)).alive();
+    assert_eq!([(); 3].map(|()| first_runs(&world.dir, "native-2")), [false; 3]);
+    // Another app was installed by hand in between.
+    watch_first_runs(&world.dir, "native-2");
+    assert_eq!([(); 4].map(|()| first_runs(&world.dir, "native-9")), [false; 4]);
+}
+
+/// What tools/publish.py really made, read by the app's own code: ATLAS_FEED is the folder it filled.
+#[test]
+#[ignore = "needs a folder made by tools/publish.py"]
+fn a_published_folder_is_taken_whole() {
+    let folder = PathBuf::from(std::env::var("ATLAS_FEED").expect("ATLAS_FEED"));
+    let world = World::new("published");
+    let key = public_key(&fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../app/update-key.pub")).unwrap()).unwrap();
+    let envelope = fs::read(folder.join("update.json")).unwrap();
+    let native = updates::read(&envelope, &key).unwrap().native;
+    world.put("updates", "update.json", &envelope);
+    for file in fs::read_dir(folder.join("files")).unwrap().flatten() {
+        world.put("updates", &format!("files/{}", file.file_name().to_string_lossy()), &fs::read(file.path()).unwrap());
+    }
+    let app = Updates::open(Some(&native), &key, &world.dir, Box::new(|_| None));
+    assert_eq!(app.look(&world.feed(), &quiet), Ok(true));
+    assert_eq!(app.show()["reload"], true);
+    assert!(text(&app, "/index.html").unwrap().contains("app.js"));
+}
