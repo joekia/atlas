@@ -29,39 +29,6 @@ function roadmapView(kind, covers) {
 
 const STEPS = [
   {
-    name: "Word-by-word lyrics",
-    what: "Each word lights up as it's sung, when the lyrics have a time for every word. The others stay line by line, as now.",
-    ideas: ["Lines further off grow faint and soft, as in your recording", "Press a word to jump to it", "Backing vocals smaller, beside the lead"],
-    draw({ covers }) {
-      const view = roadmapView("words", covers.slice(3, 4));
-      const lines = [["Every", "line", "waits"], ["until", "each", "word", "is", "sung"], ["then", "it", "lights", "up"]];
-      lines.forEach((line, at) => {
-        const row = el("p", "road-sung");
-        line.forEach((word, n) => {
-          const one = el("span", at === 1 ? "is-sung-now" : "", word);
-          one.style.setProperty("--at", n);
-          row.append(one, " ");
-        });
-        view.append(row);
-      });
-      return view;
-    },
-  },
-  {
-    name: "Covers that move",
-    what: "Some of your albums have an animated cover, and Atlas on the web shows it already. Here it moves on Now playing and on the album's page.",
-    ideas: ["One moves at a time, the others stay still", "It stands still while the music is paused", "The still cover is there first, so nothing waits for it"],
-    draw({ covers }) {
-      const view = roadmapView("moving", covers.slice(0, 1));
-      for (const at of [1, 0, 2]) {
-        const one = el("div", "road-frame");
-        one.append(coverImage(covers[at]));
-        view.append(one);
-      }
-      return view;
-    },
-  },
-  {
     name: "Your months",
     what: "A playlist for every month. This month's stands open with its songs, and the older ones lie side by side under it, small, so the other playlists keep their room.",
     ideas: ["No playlist for this month yet? One press makes it", "Under its songs: what you played most this month, each with a plus to add it", "Every older month with its cover at the left and its name at the right"],
@@ -83,25 +50,6 @@ const STEPS = [
         older.append(one);
       }
       view.append(now, older);
-      return view;
-    },
-  },
-  {
-    name: "A new look for the queue",
-    what: "The list on the right, drawn again: with covers, what comes next in large, and in the colours of the song that's playing.",
-    ideas: ["The song that plays on its own at the top, the rest under it with their covers", "Where they come from and how far in you are: \"from Late night, 4 of 37\"", "How long is left, and the time it will be when it ends", "Drag a song to another place", "A sleep timer"],
-    draw({ covers, songs }) {
-      const view = roadmapView("queue", covers.slice(1, 2));
-      const line = (song, cover, className) => {
-        const row = el("div", className);
-        const words = el("span", "road-row-words");
-        words.append(el("b", "", (song && song.title) || "A song of yours"), el("span", "", (song && song.artist) || "Its artist"));
-        row.append(coverImage((song && song.cover) || cover), words);
-        return row;
-      };
-      const rows = el("div", "road-rows");
-      rows.append(...[1, 2, 3, 4].map((at) => line(songs[at], covers[at], "road-row")));
-      view.append(line(songs[0], covers[0], "road-next"), rows);
       return view;
     },
   },

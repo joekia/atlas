@@ -53,11 +53,27 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .library > :empty { display: none; }
 /* What is on show, and the key that opens the menu of what lists show. */
 .where { position: relative; flex-wrap: nowrap; justify-content: space-between; min-height: 32px; }
-.menu { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 6; display: flex; gap: var(--space-6); padding: var(--space-4); background: var(--surface-1); border: 1px solid var(--line-strong); }
-.menu-part { display: flex; flex-direction: column; gap: var(--space-2); }
-.menu-row { display: flex; align-items: center; gap: var(--space-2); font-size: 14px; line-height: 20px; white-space: nowrap; cursor: pointer; }
-.menu-row input { accent-color: var(--ink); margin: 0; }
-.menu-row input:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.menu { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 6; display: flex; gap: 44px; padding: 14px 18px 10px; background: var(--surface-1); border: 1px solid var(--line-strong); }
+.menu-part { min-width: 232px; display: flex; flex-direction: column; }
+.menu-part > .ma-label { margin-bottom: 6px; }
+/* Something to switch on and off. On, the switch is filled, its square is at the right and the name is bright. Off, it is
+   an empty outline, its square is at the left and the name is grey. The system's own boxes are white when they are off. */
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 34px; font-size: 14px; line-height: 20px; cursor: pointer; }
+.switch-name { color: #a3a8b1; }
+.switch-name .small { display: block; }
+.switch-row:is(:hover, :has(:checked)) .switch-name { color: var(--ink); }
+.switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; box-sizing: border-box; width: 38px; height: 20px; margin: 0; border: 1px solid #ffffff80; border-radius: 0; background: none; cursor: pointer; }
+.switch::before { content: ""; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; background: #a3a8b1; }
+.switch-row:hover .switch { border-color: var(--ink); }
+.switch:checked { background: var(--ink); border-color: var(--ink); }
+.switch:checked::before { background: #0a0a0a; transform: translateX(18px); }
+.switch:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
+.frame > .switch-row { align-self: stretch; max-width: 420px; }
+@media (prefers-reduced-motion: no-preference) {
+  .switch { transition: background .16s ease-out, border-color .16s ease-out; }
+  .switch::before { transition: transform .16s cubic-bezier(.3, 0, .1, 1), background .16s ease-out; }
+  .menu:not([hidden]) { animation: edit-in .16s ease-out; }
+}
 /* Room under the last thing, so that it can be scrolled clear of the player bar. */
 .library::after { content: ""; flex: none; height: 16px; }
 /* The column is never taller than the room between the top line and the player bar. What does not fit is
@@ -185,16 +201,6 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .mini[data-sign] { display: grid; place-items: center; width: 32px; height: 28px; padding: 0; border-radius: 3px; }
 .mini:hover { color: var(--ink); border-color: var(--line-strong); }
 
-/* The queue: what is lined up, in the column at the right. The current song is marked. It is as tall as the
-   window leaves room for, above the player bar. */
-.queue { position: relative; display: flex; flex-direction: column; max-height: max(160px, calc(100vh - var(--deck) - 320px)); overflow-y: auto; border-top: 1px solid var(--line); }
-.queue:empty { border-top: 0; }
-.queue-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--line); }
-.queue-row:hover { background: var(--surface-2); }
-.queue-row.is-current { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--ink); }
-.queue-song { display: flex; flex-direction: column; padding: var(--space-1) var(--space-2); font-size: 14px; line-height: 20px; }
-.queue-title, .queue-song .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.queue-row.is-current .queue-title { font-weight: 500; }
 .queue-out { font-family: var(--font-mono); font-size: 12px; color: var(--ink-faint); padding: var(--space-2) var(--space-3); }
 .queue-out:hover { color: var(--ink); }
 .frame > .line > .ma-label { flex: 1; }
@@ -218,26 +224,9 @@ body:has(#now:not([hidden])) .top { background: transparent; }
 .now-words { display: flex; flex-direction: column; gap: 12px; max-height: 100%; min-width: 0; min-height: 0; }
 .now-words > .line { min-height: 32px; }
 .now-words > .line > .ma-label { flex: 1; }
-.words { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding-right: 12px; }
-.word-line { display: block; width: 100%; font: 500 clamp(20px, 2vw, 35px)/1.28 var(--font-sans); text-align: left; color: #9297a1; background: none; border: 0; padding: 9px 0; margin: 0; overflow-wrap: anywhere; }
-button.word-line { cursor: pointer; }
-button.word-line:hover { color: #c9cdd2; }
-button.word-line:focus-visible { outline: 1px solid var(--ink); outline-offset: -1px; }
-p.word-line { color: #c9cdd2; font-size: 20px; padding: 5px 0; }
-.word-line.is-sung { color: #878b92; }
-.word-line.is-now, button.word-line.is-now:hover { color: #f0f1f3; font-weight: 600; }
-@media (prefers-reduced-motion: no-preference) {
-  .word-line { transition: color 120ms ease-out; }
-}
 @media (max-width: 900px) {
   .library.now { height: calc(100vh - var(--deck) - 100px); box-sizing: border-box; }
 }
-/* Autoplay, under the queue: the switch, then how closely its songs fit. */
-.frame > .autoplay { flex-wrap: nowrap; margin-top: var(--space-2); }
-.frame > .autoplay > .ma-label { flex: 0 0 auto; margin-left: var(--space-2); }
-.autoplay .slide { flex: 1; min-width: 48px; }
-.autoplay .ma-data { flex: 0 0 auto; min-width: 3ch; text-align: right; }
-.queue-row.is-auto .queue-title { color: var(--ink-muted); }
 /* The output devices, one line each. */
 .sound-devices { display: flex; flex-direction: column; gap: var(--space-2); }
 
