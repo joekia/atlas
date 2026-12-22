@@ -1,6 +1,6 @@
 # Open work
 
-Dec 21 · [Mac test tally](docs/MAC-CHECKLIST.md) · [Desktop design progress](docs/REDESIGN.md) · [Swift idea, parked](docs/PLAN.md#future-option--swift-on-apple-devices)
+Dec 21 · [Mac test tally](docs/MAC-CHECKLIST.md) · [Desktop design progress](docs/REDESIGN.md) · [Down the road: Swift and Windows](docs/PLAN.md#down-the-road--native-apps)
 
 **Mac results, Dec 21.** Joey confirmed every check through M14, and M16 and M22 to M25: the map alone, Space, the waveform, the calmer map and the icons. See the [checklist](docs/MAC-CHECKLIST.md) for steps.
 
@@ -22,6 +22,12 @@ What each one means is in the features table of [docs/PLAN.md](docs/PLAN.md).
 - [ ] **Pinned playlists,** in a row above the others. Drafted together with Favorites.
 - [ ] **Talk a vibe, get a playlist.** Realistic, tried on the NAS. Not started.
 - [ ] **An option to hide AudioMuse's playlists.** Built and tested on the NAS: Show > AudioMuse playlists. Joey first asked to disable them, then chose "option to hide them". Not run on the Mac yet.
+- [ ] **Now playing in the artist's look,** with the colours of the cover flowing behind it. Built and tested on the NAS. Not run on the Mac yet.
+- [ ] **A playlist for every month,** with this month's open, the older ones small under it, and the most played songs of the month to add. Not started. On the Roadmap tab.
+- [ ] **Artist photos on the Artists tab.** Not started. On the Roadmap tab, after the queue.
+- [ ] **A new look for the queue.** Not started. On the Roadmap tab.
+- [ ] **Animated covers.** Asked about Dec 22 ("where is animated covers in the roadmap?"). On the Roadmap tab now, second. How: "Animated covers" in docs/PLAN.md.
+- [ ] **Down the road: a rework in Swift** for the Mac, then iPhone and iPad, **and the closest separate app for Windows.** Not started, after everything else. "Down the road" in docs/PLAN.md.
 
 ## Development history and remaining work
 
