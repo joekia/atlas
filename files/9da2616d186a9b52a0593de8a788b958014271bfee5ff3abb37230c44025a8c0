@@ -1,0 +1,32 @@
+/* The design system's tokens as CSS custom properties. Made from design/tokens.json: change that file, then
+   this one to match. Nothing here is fetched from the network. */
+:root {
+  --ground: #050505;
+  --surface-1: #0e0e0e;
+  --surface-2: #161616;
+  --line: #2a2a2a;
+  --line-strong: #6a6a6a;
+  --ink: #ecebe7;
+  --ink-muted: #9a9893;
+  --ink-faint: #85837d;
+  --ink-inverse: #050505;
+  --signal: #ff4a2e;
+  --bitperfect: #4fd6e8;
+  --lab: #a8b86e;
+  --scrim: rgba(5,5,5,0.62);
+  --font-display: "Agency FB", "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --radius-0: 0;
+  --radius-sm: 2px;
+  --radius-player: 20px;
+  --radius-pill: 999px;
+  --shadow-float: 0 24px 64px rgba(0,0,0,0.6);
+}
