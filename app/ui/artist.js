@@ -73,8 +73,8 @@ function boxLight(box, covers, turn) {
 // The light behind an artist's page or an album's: the colours that stand out on the covers, five lights that
 // drift past each other. It stands on the page with the rest, so it goes and comes back with it. `page` gets the
 // colour for its keys. When the page of the same one (`id`) is drawn again it keeps its light, and with it a video
-// that plays.
-function sleeveLight(id, albums, page) {
+// that plays. `lightFrom` lights it.
+function sleeveLight(id, page) {
   const old = byId("view").querySelector(".sleeve-light");
   if (old && old.dataset.of === id) {
     old.page = page;
@@ -84,30 +84,73 @@ function sleeveLight(id, albums, page) {
   const light = el("div", "sleeve-light");
   light.dataset.of = id;
   light.page = page;
-  const covers = lightCovers(albums);
-  if (covers.length) {
-    coverColours(covers).then((colours) => {
-      if (!colours.read) return;
-      const { ground, lights, tint } = shineOf(colours);
-      light.style.backgroundColor = ground;
-      light.append(...lights);
-      if (tint) light.page.style.setProperty("--tint", (light.dataset.tint = tint));
-      light.classList.add("is-lit");
-    });
-  }
   return light;
+}
+
+// How long a new light, or a new picture, takes to come over the old one, and a little more.
+const OVER = 900;
+
+// Lights a page in the colours of these covers. Where it was lit in others, these come over them.
+async function lightFrom(light, covers) {
+  const from = covers.join("\n");
+  if (!from || light.dataset.from === from) return;
+  light.dataset.from = from;
+  const colours = await coverColours(covers);
+  if (light.dataset.from !== from) return;
+  if (!colours.read) {
+    delete light.dataset.from;
+    return;
+  }
+  const { ground, lights, tint } = shineOf(colours);
+  const old = [...light.querySelectorAll(".lights")], over = el("div", "lights");
+  over.style.backgroundColor = ground;
+  over.append(...lights);
+  if (old.length) {
+    old.at(-1).after(over);
+    // Only what was once drawn without it fades in.
+    over.getBoundingClientRect();
+    setTimeout(() => old.forEach((one) => one.remove()), OVER);
+  } else {
+    light.prepend(over);
+  }
+  over.classList.add("is-lit");
+  light.dataset.tint = tint;
+  light.page.style.setProperty("--tint", tint);
+  light.classList.add("is-lit");
 }
 
 // ---- The video or the photo, and the logo
 //
 // Atlas finds them (they are what Apple Music's own artist page shows, or Wikimedia's) and the Rust side keeps
-// them. An artist who has none keeps the colours and the name in letters.
+// them. An artist who has none keeps the colours and the name in letters. What is picked by hand (picks.js) comes
+// from the Rust side in their place.
 
 // How long the page waits for them before it is shown without. They are put in when they come.
 const LOOK_WAIT = 400;
 
-const lookAddress = (part) => `${mediaBase}/look/${part.f}`;
+// Where a part of a look is: Atlas's, a file that was added by hand, or a cover, as large as it is shown.
+const lookAddress = (part) => mediaBase + (part.cover ? `/cover/${encodeURIComponent(part.cover)}/1200` : `/${part.own ? "pick" : "look"}/${part.f}`);
+
+// The covers a page takes its colours from. A picture that was added by hand is one too: "pick:" and its file.
+function lookCovers(look, albums) {
+  const from = look && look.light;
+  return from ? [from.own ? `pick:${from.own}` : from.cover] : lightCovers(albums);
+}
+
 const inTime = (wanted) => Promise.race([wanted, new Promise((done) => setTimeout(done, LOOK_WAIT))]);
+
+// Puts the picture of a look behind the page. One that is there already stays as it is, playing. Another one comes
+// over it.
+function dressStage(look, light) {
+  const what = JSON.stringify([look.video && look.video.f, look.still]);
+  if (light.dataset.stage === what) return Promise.resolve();
+  light.dataset.stage = what;
+  const old = [...light.querySelectorAll(".artist-stage")];
+  return artistStage(look, light).then(() => {
+    old.forEach((one) => one.classList.remove("is-lit"));
+    setTimeout(() => old.forEach((one) => one.remove()), OVER);
+  });
+}
 
 // The picture at the top of the page, fading into the colours below. It moves off with the page. A wide one
 // fills the window from side to side, a square one stands on the right.
@@ -115,6 +158,7 @@ function artistStage(look, light) {
   if (!look.still && !look.video) return Promise.resolve();
   const stage = el("div", "artist-stage");
   stage.classList.toggle("is-photo", !look.video && look.still.kind === "photo");
+  stage.style.setProperty("--up", `${-Math.max(0, scroller().scrollTop)}px`);
   light.append(stage);
   if (look.video && !matchMedia("(prefers-reduced-motion: reduce)").matches) artistFilm(stage, look.video);
   if (!look.still) return Promise.resolve();
@@ -176,6 +220,7 @@ async function artistLogo(head, name, logo) {
   }
   head.replaceChildren(mark);
   head.classList.add("has-logo");
+  head.classList.toggle("is-white", Boolean(logo.white));
   head.style.setProperty("--wide", (logo.w / logo.h).toFixed(3));
   head.style.setProperty("--even", Math.sqrt(logo.w / logo.h).toFixed(3));
 }
@@ -189,13 +234,15 @@ function letters(words) {
 }
 
 // The name of an artist. A long one is set on two lines, broken where they come out most alike. The
-// stylesheet makes it as large as the longest line leaves room for.
-function artistName(name) {
+// stylesheet makes it as large as the longest line leaves room for. `font` is the one that was picked, if any
+// (`fontOf` in picks.js).
+function artistName(name, font) {
+  const long = font ? font.width : letters;
   const words = name.split(" ");
   let lines = [name];
-  if (letters(name) > 13 && words.length > 1) {
+  if (long(name) > 13 && words.length > 1) {
     const breaks = words.slice(1).map((unused, at) => [words.slice(0, at + 1).join(" "), words.slice(at + 1).join(" ")]);
-    const widest = (pair) => Math.max(...pair.map(letters));
+    const widest = (pair) => Math.max(...pair.map(long));
     lines = breaks.reduce((best, pair) => (widest(pair) < widest(best) ? pair : best));
   }
   const head = el("h2", "artist-name");
@@ -203,8 +250,9 @@ function artistName(name) {
     if (at) head.append(" ");
     head.append(el("span", "", line));
   });
-  head.classList.toggle("is-foreign", [...name].some((letter) => letter > "\u024f" && !/[\u2000-\u206f]/.test(letter)));
-  head.style.setProperty("--letters", Math.max(4, ...lines.map(letters)));
+  if (font) writeIn(head, font);
+  head.classList.toggle("is-foreign", !font && [...name].some((letter) => letter > "\u024f" && !/[\u2000-\u206f]/.test(letter)));
+  head.style.setProperty("--letters", Math.max(4, ...lines.map(long)));
   head.style.setProperty("--lines", lines.length);
   return head;
 }
@@ -226,6 +274,33 @@ async function songsOfAll(albums) {
   return songs;
 }
 
+// ---- The look
+
+// What an artist's page is dressed in, with what was picked by hand. Null when nothing is known.
+function artistLook(artist) {
+  return tauri.core.invoke("artist_look", { id: artist.id, name: artist.name || "", albums: artist.albums.map((album) => album.id) }).catch((why) => {
+    note(`The look of an artist's page: ${why}`);
+    return null;
+  });
+}
+
+// Puts a look on an artist's page, over the one it has. The new name takes the old one's place once its font or
+// its logo is here.
+async function wear(worn, look) {
+  const mine = (worn.look = look || {});
+  picksWorn(worn);
+  const name = async () => {
+    const head = artistName(worn.artist.name || "No name", await fontOf(mine));
+    if (mine.logo) await artistLogo(head, worn.artist.name, mine.logo);
+    // Another one may have been picked while this one came.
+    if (worn.look !== mine) return;
+    worn.head.replaceWith(head);
+    worn.head = head;
+  };
+  lightFrom(worn.light, lookCovers(look, worn.artist.albums));
+  await Promise.all([dressStage(mine, worn.light), name()]);
+}
+
 // ---- The page
 
 async function artistPlace(place, have) {
@@ -234,10 +309,7 @@ async function artistPlace(place, have) {
     return null;
   }
   const artist = got.page;
-  const looked = tauri.core.invoke("artist_look", { name: artist.name || "", albums: artist.albums.map((album) => album.id) }).catch((why) => {
-    note(`The look of an artist's page: ${why}`);
-    return null;
-  });
+  const looked = artistLook(artist);
   const told = tauri.core.invoke("artist_story", { name: artist.name || "", albums: artist.albums.map((album) => album.id) });
   const order = place.order || artistOrder;
   artistOrder = order;
@@ -254,6 +326,9 @@ async function artistPlace(place, have) {
   const facts = [plural(artist.albums.length, "release", "releases"), songs && plural(songs, "song", "songs"), seconds && longClock(seconds),
     years.length && (first === last ? first : `${first}–${last}`)];
   const head = artistName(artist.name || "No name");
+  const page = el("div", "artist-page");
+  // What of the page changes with its look (picks.js).
+  const worn = { artist, head, light: sleeveLight(place.id, page) };
   hero.append(head, el("p", "ma-data", facts.filter(Boolean).join("  //  ")));
   if (inOrder.length) {
     const keys = el("div", "artist-keys");
@@ -284,11 +359,10 @@ async function artistPlace(place, have) {
       key.classList.toggle("is-main", icon === "play");
       keys.append(key);
     }
-    keys.append(loveKey("artist", artist));
+    keys.append(loveKey("artist", artist), picksKey(worn));
     hero.append(keys);
   }
 
-  const page = el("div", "artist-page");
   const story = el("div", "story-place"), known = el("p", "ma-data artist-facts");
   page.append(hero, story);
   const read = Promise.all([storyPlace(told, artist.name, story), told.then((all) => {
@@ -315,8 +389,8 @@ async function artistPlace(place, have) {
     grid.append(...set.albums.map((album) => albumCard(album, false)));
     page.append(...(head.childNodes.length ? [head] : []), grid);
   });
-  const light = sleeveLight(place.id, artist.albums, page);
-  const dressed = looked.then((look) => look && Promise.all([!light.querySelector(".artist-stage") && artistStage(look, light), look.logo && artistLogo(head, artist.name, look.logo)]));
-  await inTime(Promise.all([dressed, read]));
-  return { title: "Artist", nodes: [light, page], empty: artist.albums.length ? "" : "Navidrome lists no albums for this artist.", marks: [got.mark] };
+  // Lit in the colours of all the covers when the look is slow to come: they are what most artists have.
+  inTime(looked).then((look) => lightFrom(worn.light, lookCovers(look, artist.albums)));
+  await inTime(Promise.all([looked.then((look) => wear(worn, look)), read]));
+  return { title: "Artist", nodes: [worn.light, page], empty: artist.albums.length ? "" : "Navidrome lists no albums for this artist.", marks: [got.mark] };
 }

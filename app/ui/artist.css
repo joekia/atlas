@@ -2,6 +2,8 @@
    whole window: the header, the queue and the player bar stand on them, as they do on Now playing. */
 .sleeve-light { position: fixed; z-index: -1; inset: 0; overflow: hidden; pointer-events: none; opacity: 0; }
 .sleeve-light.is-lit { opacity: 1; }
+.lights { position: absolute; inset: 0; opacity: 0; }
+.lights.is-lit { opacity: 1; }
 /* Where each light stands, and how large it is. They are wider than what is seen of them, and drift. */
 .sleeve-light canvas { position: absolute; width: 120vw; height: 150vh; }
 .sleeve-light canvas:nth-child(1) { left: -45vw; top: -55vh; }
@@ -55,6 +57,9 @@ body:has(#library:not([hidden]) .artist-stage) .artist-name.is-foreign:not(.has-
 .artist-name img { display: block; aspect-ratio: var(--wide); height: auto;
   width: min(58cqw, 26vh * var(--wide), 21vh * var(--even)); }
 .artist-name span { display: block; overflow-wrap: anywhere; }
+/* In a font that was picked (picks.js): as it is made, with room for its long letters. */
+.artist-name.is-picked { line-height: 1.04; letter-spacing: 0; font-synthesis: none; margin-left: 0; }
+.has-logo.is-white img { filter: brightness(0) invert(1); }
 .artist-keys { display: flex; align-items: center; gap: 12px; }
 .artist-keys .ma-icon { width: 44px; height: 44px; border: 1px solid #ffffff4d; border-radius: 50%; background: #0505054d; color: #f6f6f4; }
 .artist-keys .ma-icon:enabled:hover { border-color: #fff; }
@@ -71,7 +76,7 @@ body:has(#library:not([hidden]) .artist-stage) .artist-name.is-foreign:not(.has-
 .artist-page .grid { grid-template-columns: repeat(auto-fill, minmax(clamp(140px, 13.5cqw, 210px), 1fr)); row-gap: var(--space-6); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .sleeve-light, .artist-stage, .artist-stage video { transition: opacity .7s ease-out; }
+  .sleeve-light, .lights, .artist-stage, .artist-stage video { transition: opacity .7s ease-out; }
   .sleeve-light canvas { animation: light-drift 38s ease-in-out infinite alternate; }
   .sleeve-light canvas:nth-child(2n) { animation-name: light-drift-back; animation-duration: 31s; }
   .sleeve-light canvas:nth-child(5) { animation-duration: 23s; }
