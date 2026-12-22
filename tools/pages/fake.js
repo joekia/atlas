@@ -124,13 +124,14 @@
         : { timing: "lines", lang: "en", lines: lines.map((text, at) => ({ at: at * 10000, end: at * 10000 + 9000, text })) };
     },
     // A waveform: quiet for its first fifth, then loud, with a hole at three fifths. The song numbered 4
-    // never arrives, and the one numbered 3 can't be measured.
+    // stops arriving at window.FAKE_WAVE (0 to 1 of it), and the one numbered 3 can't be measured.
     waveform: ({ id }) => {
       const n = Number(id.slice(2));
-      if (n === 4) return { state: "waiting" };
       if (n === 3) return { state: "none", why: "can't decode this" };
       const loud = many(1200, (at) => (at < 240 ? 40 : at >= 720 && at < 760 ? 0 : 200 + Math.round(55 * Math.sin(at * 1.7 + n))));
-      return { state: "here", loud };
+      const here = n === 4 ? window.FAKE_WAVE || 0 : 1;
+      if (here === 0) return { state: "waiting" };
+      return here < 1 ? { state: "arriving", loud: loud.slice(0, 1200 * here), seconds: 188 * here } : { state: "here", loud };
     },
     autoplay: () => auto,
     autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),

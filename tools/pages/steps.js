@@ -253,6 +253,18 @@ module.exports = async ({ open, is, shot }) => {
   is("zoomed out, each decade that is named has a line to itself", far.length >= 2 && far.length < 8 &&
     far.every((y, at) => at === 0 || far[at - 1] - y >= 30));
   await shot(page, "orbits-near");
+  // The middle colour of a square of the map, which no single dot or line can change, and its brightest point.
+  const ground = (x, y, wide, tall) => sky.evaluate((m, [x, y, wide, tall]) => {
+    const k = m.canvas.width / m.clientWidth, dots = m.canvas.getContext("2d").getImageData(x * k, y * k, wide * k, tall * k).data;
+    const lights = Array.from({ length: dots.length / 4 }, (unused, i) => dots[i * 4] + dots[i * 4 + 1] + dots[i * 4 + 2]).sort((p, q) => p - q);
+    return { middle: lights[lights.length >> 1], top: lights.at(-1) };
+  }, [x, y, wide, tall]);
+  const [across, down, bar] = await sky.evaluate((m) => [m.clientWidth, m.clientHeight, byId("bar").offsetHeight]);
+  const under = () => ground(0, down - bar + 2, across, bar - 4);
+  is("no dots or rings are drawn under the player bar", (await under()).top < 90 && (await ground(0, down - 2 * bar, across, bar)).top > 150);
+  await names(.6);
+  const [among, beside] = [await ground(across * .58 + 120, down * .5 + 60, 50, 50), await ground(4, 100, 50, 50)];
+  is("there is fog where the songs are, and none where there are none", among.middle > beside.middle + 12 && beside.middle < 36);
   await names(.6);
   await shot(page, "orbits-far");
   await names(1);
@@ -332,7 +344,7 @@ module.exports = async ({ open, is, shot }) => {
     drawBar();
     drawTime();
   });
-  await page.waitForFunction(() => wave.shape, null, { timeout: 5000 });
+  await page.waitForFunction(() => wave.seconds === null && performance.now() - wave.since > 400, null, { timeout: 5000 });
   // How tall what is drawn is, and how bright, at a place between 0 and 1 of the song.
   const drawn = (place) => page.evaluate((place) => {
     const canvas = byId("wave"), pen = canvas.getContext("2d");
@@ -345,16 +357,28 @@ module.exports = async ({ open, is, shot }) => {
   is("the player draws the waveform the engine measured", places[0].tall < 0.25 && places[1].tall > 0.65 && places[2].tall < 0.1 && places[3].tall > 0.65);
   is("what was heard is brighter than what is to come", places[1].bright > 220 && places[3].bright < 170);
   await shot(page, "waveform");
-  await page.evaluate(() => { took({ ...queue, at: 4, then: "stay" }); });
+  await page.evaluate(() => { engineLength = 188; took({ ...queue, at: 4, then: "stay" }); });
   await now300(page);
   is("a song that has not arrived has a plain line and is asked about again", (await drawn(0.8)).tall < 0.1 &&
     await page.waitForFunction(() => window.FAKE_ASKED.filter(([n, data]) => n === "waveform" && data.id === "s-4").length >= 2, null, { timeout: 5000 }).then(() => true));
+  const grown = (share) => page.evaluate((share) => { window.FAKE_WAVE = share; }, share)
+    .then(() => page.waitForFunction((share) => (share === 1 ? wave.seconds === null : wave.seconds === 188 * share) && performance.now() - wave.since > 400, share, { timeout: 8000 }));
+  await grown(0.4);
+  const partly = await Promise.all([0.1, 0.35, 0.45, 0.8].map(drawn));
+  is("what has arrived of a song is drawn, and the rest is still a line", partly[0].tall < 0.3 && partly[1].tall > 0.65 && partly[2].tall < 0.1 && partly[3].tall < 0.1);
+  await shot(page, "waveform-arriving");
+  await grown(0.7);
+  is("more of it is drawn as more arrives", (await drawn(0.45)).tall > 0.65 && (await drawn(0.8)).tall < 0.1);
+  await grown(1);
+  const whole = await Promise.all([0.1, 0.35, 0.45, 0.8].map(drawn));
+  is("all of it is drawn in the end, and what was there stays where it was", whole[3].tall > 0.65 && Math.abs(whole[0].tall - partly[0].tall) < 0.1 && Math.abs(whole[1].tall - partly[1].tall) < 0.1);
   await page.evaluate(() => { took({ ...queue, at: 3, then: "stay" }); });
   await page.waitForTimeout(900);
   is("a song that can't be measured keeps the plain line and is asked about once", (await drawn(0.8)).tall < 0.1 &&
     await page.evaluate(() => window.FAKE_ASKED.filter(([n, data]) => n === "waveform" && data.id === "s-3").length === 1));
   await page.evaluate(() => {
     took({ ...queue, at: 1, then: "stay" });
+    engineLength = 217;
     engineSong = current().id;
     engineShort = "MP3 44.1 kHz → Scarlett Solo 44.1 kHz. Not bit-perfect: MP3 is a lossy codec.";
     drawBar();

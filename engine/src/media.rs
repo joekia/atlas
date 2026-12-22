@@ -46,7 +46,7 @@
 //! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
 
 use std::collections::{HashMap, HashSet};
-use std::io::{Cursor, Read};
+use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -54,8 +54,7 @@ use std::time::{Duration, Instant};
 
 use crate::ahead::Held;
 use crate::kept::{self, Disk};
-use crate::reader::SongReader;
-use crate::source::Song;
+use crate::reader::{Follower, SongReader};
 use crate::subsonic::{Server, SubsonicError};
 
 /// The most of a song that one answer holds: 1 MB.
@@ -518,16 +517,24 @@ impl Desk {
         shelf.disk.as_ref().and_then(|disk| disk.total(&kept::key(&name))).map(|total| (total, total))
     }
 
-    /// All of a song, to read beside whoever plays it, and how long its file is. None until all of it is
-    /// here. This is no player's asking: which song is fetched next, and from where, stays as it is.
-    pub fn whole_song(&self, server: &Server, id: &str) -> Option<(u64, Box<dyn Song>)> {
-        let name = song_name(server, id);
+    /// A song to read beside whoever plays it, as far as it has arrived and on as it arrives: see
+    /// `reader::Follower`. `total` is how long its file is (`song_here`).
+    pub fn follow(self: &Arc<Desk>, server: &Server, id: &str, total: u64, stop: impl Fn(bool) -> bool + Send + 'static) -> Follower {
+        Follower::new(self.clone(), song_name(server, id), total, Box::new(stop))
+    }
+
+    /// How long a song's file is, and the bytes of it that are here in a row from `from`, `most` of them at
+    /// the most. No bytes when the one at `from` has not come. None for a song that is not kept. This is no
+    /// player's asking: which song is fetched next, and from where, stays as it is.
+    pub(crate) fn peek(&self, name: &str, from: u64, most: u64) -> Option<(u64, Vec<u8>)> {
         let shelf = self.shelf();
-        if let Some(held) = shelf.songs.get(&name).and_then(|song| song.held.as_ref()).filter(|held| held.whole()) {
-            return Some((held.total(), Box::new(Cursor::new(held.read(0, held.total()).to_vec()))));
+        if let Some(held) = shelf.songs.get(name).and_then(|song| song.held.as_ref()) {
+            return Some((held.total(), held.read(from, most).to_vec()));
         }
-        let stored = shelf.disk.as_ref()?.peek(&kept::key(&name))?;
-        Some((stored.total, Box::new(stored.open().ok()?)))
+        let stored = shelf.disk.as_ref()?.peek(&kept::key(name))?.clone();
+        // A file that is read takes a moment, and whoever plays needs the shelf.
+        drop(shelf);
+        Some((stored.total, stored.read(from, most).ok()?))
     }
 
     /// True when a song is kept on disk.

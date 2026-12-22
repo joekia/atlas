@@ -13,7 +13,7 @@
 //!   the page is set to play through it: `engine_play`, `engine_stop`, `engine_pause`, `engine_go_on`,
 //!   `engine_jump` and `engine_state`.
 //!   `lyrics` for a song's words, with the moment of each line where Navidrome knows it. `waveform` for how
-//!   loud a song is from its start to its end, once all of it is here.
+//!   loud a song is from its start to its end, as far as it has arrived.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
@@ -455,8 +455,8 @@ async fn orbit_library(session: tauri::State<'_, Session>, have: Option<String>)
     page(&session, "orbits/v1".into(), have, orbits::page).await
 }
 
-/// How loud a song is from its start to its end, for the player bar: see `Waveforms::of`. Measured from the
-/// copy of the song that is kept here, so it says `waiting` until all of the song has come.
+/// How loud a song is from its start to its end, for the player bar, as far as the song has arrived: see
+/// `Waveforms::of`.
 #[tauri::command]
 async fn waveform(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, waveforms: tauri::State<'_, Arc<Waveforms>>, id: String) -> Result<Json, String> {
     let (desk, waveforms) = (desk.inner().clone(), waveforms.inner().clone());

@@ -1,12 +1,12 @@
 # ATLAS desktop · Mac test tally
 
-Dec 21 · **16 passed · 5 new** · M16, M22–M25
+Dec 21 · **21 passed · 2 new** · M26, M27
 
-Joey, Dec 21: "M12,13,14 works." The same run showed that Space started the selected song over instead of pausing, and drew a white frame round the window. Both are fixed (M22).
+Joey, Dec 21: "All Tests work." That is M16 and M22 to M25.
 
-M15 and M17–M21 belong to Astra's 0.2.0, a packaged app that is not in this repo yet. M16 is the same feature in both, with the same keys.
+M15 and M17–M21 belong to Astra's 0.2.0, which is not in this repo yet. The `ATLAS-0.1.0-mac-arm64.zip` of Dec 21 is not it: it is this app as of `a151626`, packaged. Space, H, the icons and the waveform came after that.
 
-**NAS verification** · 604 engine tests and 149 WebKit checks passed. Mac and Windows engine code and the Mac app passed type-checking. The waveform was also measured from six FLAC files of the library, read only. None of this ran on a Mac.
+**NAS verification** · 605 engine tests and 154 WebKit checks passed. Mac and Windows engine code and the Mac app passed type-checking. None of this ran on a Mac.
 
 Update once while online. Keep headphone volume low on the device before trying full output.
 
@@ -16,11 +16,8 @@ cd ~/Code/atlas_desktop_client && git pull --ff-only && cd app && cargo run
 
 ## New desktop checks
 
-- [ ] **M16 · The map alone.** Press H on Orbits. The header, labels, keys, queue and player go, and the map stays where it was. Drag, Shift-drag and scroll. Try G, R and Y. H or Esc brings everything back, with the same song, camera and filter. A double-click beside the dots does the same as H. Play goes on throughout.
-- [ ] **M22 · Space.** Click a dot, then press Space twice while a song plays. It should pause, then go on from the same place. No white frame should show round the window.
-- [ ] **M23 · Waveform.** Play a song you know with a quiet opening or a break. Once it has arrived (↓) the plain line should become its waveform. Check that the quiet part sits where you hear it. Click in it to seek. Skip through a few songs: each has its own, and nothing should stutter while one is drawn. Say how long it takes to appear.
-- [ ] **M24 · Zoomed out.** Zoom all the way out in Rings and Genres. The dots should be fine and even, with no glow. No two decade names should touch. Zoom in: the names and colours come back.
-- [ ] **M25 · Icons.** Find Rings, Genres, Years, Next and Add to queue without words, on the map and in an album, Songs and a playlist. Rest the pointer on one to read its name. Say which one is not clear.
+- [ ] **M26 · Fog.** Open Orbits, then Genres. There should be soft colour where the songs are, thinner as you zoom in and gone from the empty parts. It goes on under the player bar, and no dots do. Turn and zoom the map: it should stay smooth. Say if the fog is too strong or too weak.
+- [ ] **M27 · Waveform while a song arrives.** Play a song without a ↓. The waveform should start at the left within a moment and grow to the right as the song comes in, with a plain line for the rest. Skip to another song halfway: the new one starts empty. A song with a ↓ should have its waveform almost at once.
 
 ## Confirmed on the Mac
 
@@ -45,5 +42,10 @@ cd ~/Code/atlas_desktop_client/app && cargo run --offline
 - [x] **M12 · Navigation and count.** Open ATLAS online. Compare the total on Orbits with Songs. Try ⌘K for search and switch between Albums, Artists, Playlists and Explore. Use Back. The current song, queue and position should stay intact.
 - [x] **M13 · Map and playback.** Pick a dot while music plays. The selection alone should leave playback alone. Switch between Rings, Genres and Years. Drag to rotate, Shift-drag to pan, scroll or pinch to zoom and reset. Filter by genre. Try Next, Add to queue and Play song on a selected recording. Check the title matches each time.
 - [x] **M14 · Small window and offline map.** At the smallest window size, toggle the queue over the map. Check all controls are reachable. After the map loads online, quit normally, disconnect and reopen with the offline command under M09. Try a downloaded song, then reconnect. The queue should stay put.
+- [x] **M16 · The map alone.** Press H on Orbits. The header, labels, keys, queue and player go, and the map stays where it was. Drag, Shift-drag and scroll. Try G, R and Y. H or Esc brings everything back, with the same song, camera and filter. A double-click beside the dots does the same as H. Play goes on throughout.
+- [x] **M22 · Space.** Click a dot, then press Space twice while a song plays. It should pause, then go on from the same place. No white frame should show round the window.
+- [x] **M23 · Waveform.** Play a song you know with a quiet opening or a break. Once it has arrived (↓) the plain line should become its waveform. Check that the quiet part sits where you hear it. Click in it to seek. Skip through a few songs: each has its own, and nothing should stutter while one is drawn. Say how long it takes to appear.
+- [x] **M24 · Zoomed out.** Zoom all the way out in Rings and Genres. The dots should be fine and even, with no glow. No two decade names should touch. Zoom in: the names and colours come back.
+- [x] **M25 · Icons.** Find Rings, Genres, Years, Next and Add to queue without words, on the map and in an album, Songs and a playlist. Rest the pointer on one to read its name. Say which one is not clear.
 
 The longer procedures are in [MAC-APP.md](MAC-APP.md).
