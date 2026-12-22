@@ -101,6 +101,7 @@ class LibraryOrbits extends HTMLElement {
       parent.append(key);
       return key;
     };
+    control(actions, "Daily mix", () => go({ kind: "mix" })).classList.add("is-page");
     const playKey = control(actions, "Play song", play);
     playKey.classList.add("ma-pill");
     const next = control(actions, "Next", () => addToQueue([chosen()], true), "playNext");
@@ -132,15 +133,14 @@ class LibraryOrbits extends HTMLElement {
     const redraw = () => {
       out.disabled = state.zoom <= .45;
       inward.disabled = state.zoom >= 12;
-      this.paint();
+      this.paint(true);
     };
     const reset = () => {
-      frame.velocity = 0;
-      Object.assign(state, OrbitMap.homeCamera(state.mode, state.ordered));
+      frame.go(OrbitMap.homeCamera(state.mode, state.ordered));
       redraw();
     };
     const zoom = amount => {
-      OrbitMap.zoomAround(state, frame.cam, state.zoom * amount);
+      frame.zoomBy(Math.log(amount));
       redraw();
     };
     const mode = shape => {
@@ -231,7 +231,7 @@ class LibraryOrbits extends HTMLElement {
     cancelAnimationFrame(this.next);
     this.next = 0;
     this.visible = false;
-    this.frame.velocity = 0;
+    this.frame.arrive();
     this.frame.hover = -1;
     this.querySelector(".hover-song").hidden = true;
     this.canvas.width = 1;
@@ -247,8 +247,10 @@ class LibraryOrbits extends HTMLElement {
       return;
     }
     const ratio = this.ratio = Math.min(2, devicePixelRatio || 1);
-    this.canvas.width = Math.round(width * ratio);
-    this.canvas.height = Math.round(height * ratio);
+    // The canvas is as wide as the window, whatever the queue covers of it. A new one for each width would
+    // cost more than the picture on it while the queue slides.
+    const [wide, high] = [innerWidth, height].map((length) => Math.round(length * ratio));
+    if (this.canvas.width !== wide || this.canvas.height !== high) Object.assign(this.canvas, { width: wide, height: high });
     const box = this.heading;
     const bare = byId("page").classList.contains("map-only");
     this.frame.room = {
@@ -260,11 +262,12 @@ class LibraryOrbits extends HTMLElement {
     this.paint();
   };
 
-  paint() {
+  // `soon`: the next picture may show it, when one is on its way. A scroll can say more often than that.
+  paint(soon) {
     if (!this.visible || !this.isConnected) return;
     const f = this.frame;
     f.update(this.clientWidth, this.clientHeight, this.ratio, this.reduced.matches);
-    f.draw();
+    if (!soon || !this.next) f.draw();
     if (f.active && !this.next) {
       this.last = performance.now();
       this.next = requestAnimationFrame(this.tick);
