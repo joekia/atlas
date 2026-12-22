@@ -222,11 +222,12 @@ function createOrbitFrame(ctx,model,v) {
   const keyOf=new Int32Array(N), xs=F(), ys=F(), ss=F();
   const counts=new Int32Array(KMAX+1), orderBuf=new Int32Array(N);
   const ink=a=>`rgba(${INK.join(',')},${a.toFixed(3)})`;
-  let styles,palette,far=0,paled=-1;
+  let styles,fogColours,palette,far=0,paled=-1;
   function updateStyles() {
     palette=v.palette;
     paled=pale();
-    const rgb=mapColours(model,palette).map(hexRgb).map(c=>c.map((n,i)=>Math.round(lerp(n,INK[i],paled))));
+    fogColours=mapColours(model,palette).map(hexRgb);
+    const rgb=fogColours.map(c=>c.map((n,i)=>Math.round(lerp(n,INK[i],paled))));
     styles=rgb.flatMap(c=>Array.from({length:ALEV},(_,i)=>`rgba(${c.join(',')},${(i+1)/ALEV})`));
   }
 
@@ -323,6 +324,61 @@ function createOrbitFrame(ctx,model,v) {
     oX = cxA + x * s; oY = cyA + z * sA * s; oS = size[i] * (0.5 + 0.62 * s);
     oA = base[i] * (0.5 + 0.5 * smooth(-RSe, RSe * 0.4, z2));
   }
+  /* The fog. ATLAS web has a soft cloud of colour behind each genre. Here every song gives a little of its own
+     colour to the space round it, so the fog is where the music is, in both views and on the way between them.
+     It is worked out on a coarse grid, blurred there, and drawn at the window's size as the ground of the map. */
+  const CELL=14, FOG=.24, ground=hexRgb(GROUND);
+  const cloud=document.createElement('canvas'), cloudPen=cloud.getContext('2d',{alpha:false});
+  let sums=new Float32Array(0), spare=sums, image=null, layGround;
+  // Less than one step of a screen's colour, different for each cell. Without it the thin edge of the fog
+  // shows as steps.
+  const grain=Float32Array.from({length:997},(_,i)=>(Math.imul(i+1,2654435761)>>>0)/4294967296-.5);
+  // A running mean over 2r+1 cells, along one direction. Three in a row are close to a true soft blur.
+  function blur(from,to,lines,length,line,step,r) {
+    const share=1/(2*r+1);
+    for (let l=0;l<lines;l++) for (let k=0;k<4;k++) {
+      const start=l*line+k, at=i=>i<0||i>=length?0:from[start+i*step];
+      let sum=0;
+      for (let i=0;i<r;i++) sum+=at(i);
+      for (let i=0;i<length;i++) {
+        sum+=at(i+r)-at(i-r-1);
+        to[start+i*step]=sum*share;
+      }
+    }
+  }
+  // `size` is how wide the map is drawn, and `shown` how many songs are on it.
+  function fog(c,size,shown) {
+    const soft=Math.max(1,Math.min(9,Math.round(size*.055/CELL))), pad=soft*3;
+    const w=Math.ceil(W/CELL)+1+2*pad, h=Math.ceil(H/CELL)+1+2*pad;
+    if (sums.length!==w*h*4) { sums=new Float32Array(w*h*4); spare=new Float32Array(w*h*4); }
+    if (cloud.width!==w || cloud.height!==h || !image) { cloud.width=w; cloud.height=h; image=cloudPen.createImageData(w,h); }
+    sums.fill(0);
+    for (let i=0;i<N;i++) {
+      if (!pa[i]) continue;
+      const x=Math.round(px[i]/CELL)+pad, y=Math.round(py[i]/CELL)+pad;
+      if (x<0||y<0||x>=w||y>=h) continue;
+      const at=(y*w+x)*4, colour=fogColours[slot[i]], a=pa[i];
+      sums[at]+=colour[0]*a; sums[at+1]+=colour[1]*a; sums[at+2]+=colour[2]*a; sums[at+3]+=a;
+    }
+    for (let pass=0;pass<3;pass++) {
+      blur(sums,spare,h,w,w*4,4,soft);
+      blur(spare,sums,w,h,4,w*4,soft);
+    }
+    // How thick it is does not change with the zoom: songs move apart as much as the map grows. Coming closer
+    // the camera goes into it, and it thins out.
+    const thick=1.5*(size/CELL)**2/Math.max(1,shown), most=FOG*(1-.75*smooth(1,3.2,v.zoom));
+    for (let at=0;at<sums.length;at+=4) {
+      const a=sums[at+3], t=a>0?most*(1-Math.exp(-a*thick))/a:0;
+      for (let k=0;k<3;k++) image.data[at+k]=ground[k]+sums[at+k]*t+grain[(at+k)%997];
+      image.data[at+3]=255;
+    }
+    cloudPen.putImageData(image,0,0);
+    // The grid is soft already, so the quickest way to stretch it will do.
+    c.imageSmoothingEnabled=true; c.imageSmoothingQuality='low';
+    layGround=()=>c.drawImage(cloud,-(pad+.5)*CELL,-(pad+.5)*CELL,w*CELL,h*CELL);
+    layGround();
+  }
+
   // Where the decades are named in this picture, and how much height each name needs.
   const yearNames = [], YEAR_ROOM = 30;
   function inKeep(X,Y) {
@@ -357,11 +413,17 @@ function createOrbitFrame(ctx,model,v) {
     oX = X; oY = Y;
   }
 
+  // The player bar lies over the foot of the map. The fog goes on under it, and nothing sharper.
+  function underBar(c) {
+    const deck=frame.room?.deck||0;
+    if (!deck) return;
+    c.save(); c.beginPath(); c.rect(0,H-deck,W,deck); c.clip(); layGround(); c.restore();
+  }
+
   function draw() {
     const c = ctx;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.globalCompositeOperation = 'source-over';
-    c.fillStyle = GROUND; c.fillRect(0, 0, W, H);
     const mE = easeIO(clamp01(morph));
     oE = easeIO(clamp01(order));
     const pitch=Math.asin(lerp(.4,.68,oE))+(v.mode==='rings'?v.tilt-homeTilt('rings',v.ordered):0);
@@ -377,6 +439,35 @@ function createOrbitFrame(ctx,model,v) {
     swingNow = swapping && swapT < swapDur ? swing0 * (1 - easeIO(swapT / swapDur)) : 0;
     // the followed song is held up and to the right; on a tall screen nearer straight up, so it never leaves the side
     sysRot = (H > W * 1.15 ? -1.34 : -0.97) - aa[sp] - time * 0.012 * aw[sp] + v.rotation * 0.5 + swingNow;
+
+    // where the points are
+    counts.fill(0);
+    let n=0, shown=0;
+    for (let i=0;i<N;i++) {
+      if (v.genre>=0 && slot[i]!==v.genre) { pa[i]=0; continue; }
+      let X = 0, Y = 0, sz = 0, a = 0;
+      const eM = morph <= 0 ? 0 : morph >= 1 ? 1 : easeIO(clamp01((morph - delay[i] * 0.42) / 0.58));
+      if (eM < 1) {
+        pGal(i); X = oX; Y = oY; sz = oS; a = oA;
+      }
+      if (eM > 0) {
+        pSys(i);
+        if (eM < 1) {
+          const dx = oX - X, dy = oY - Y, k = Math.sin(Math.PI * eM) * 0.2;
+          X += dx * eM - dy * k; Y += dy * eM + dx * k; sz = lerp(sz, oS, eM); a = lerp(a, oA, eM);
+        } else { X = oX; Y = oY; sz = oS; a = oA; }
+      }
+      // From far away plays count for less: no song stands out of the body the others make.
+      sz = lerp(sz, 1 + (sz - 1) * 0.35, far); a = lerp(a, 0.35 + a * 0.45, far);
+      // the followed song is a bigger, brighter dot; the one before it gives that up as the bracket leaves
+      if (i === sp) { sz = lerp(sz, Math.max(sz, 3.6), eR); a = lerp(a, Math.max(a, 0.95), eR); }
+      else if (i === star0 && eR < 1) { sz = lerp(sz, Math.max(sz, 3.6), 1 - eR); a = lerp(a, Math.max(a, 0.95), 1 - eR); }
+      px[i] = X; py[i] = Y; pa[i] = a; shown++;
+      if (a < 0.03 || X < -8 || Y < -8 || X > W + 8 || Y > H + 8) continue;
+      const k = slot[i] * ALEV + Math.max(0, Math.min(ALEV - 1, Math.round(a * ALEV) - 1));
+      keyOf[n] = k; xs[n] = X; ys[n] = Y; ss[n] = sz; counts[k + 1]++; n++;
+    }
+    fog(c, lerp(RG,RSe,mE), shown);
 
     // what the system is drawn on: the decade bands, and once it is ordered the year orbits, the axes and a scale
     c.lineWidth = 1;
@@ -405,32 +496,6 @@ function createOrbitFrame(ctx,model,v) {
     }
 
     // the points
-    counts.fill(0);
-    let n=0;
-    for (let i=0;i<N;i++) {
-      if (v.genre>=0 && slot[i]!==v.genre) { pa[i]=0; continue; }
-      let X = 0, Y = 0, sz = 0, a = 0;
-      const eM = morph <= 0 ? 0 : morph >= 1 ? 1 : easeIO(clamp01((morph - delay[i] * 0.42) / 0.58));
-      if (eM < 1) {
-        pGal(i); X = oX; Y = oY; sz = oS; a = oA;
-      }
-      if (eM > 0) {
-        pSys(i);
-        if (eM < 1) {
-          const dx = oX - X, dy = oY - Y, k = Math.sin(Math.PI * eM) * 0.2;
-          X += dx * eM - dy * k; Y += dy * eM + dx * k; sz = lerp(sz, oS, eM); a = lerp(a, oA, eM);
-        } else { X = oX; Y = oY; sz = oS; a = oA; }
-      }
-      // From far away plays count for less: no song stands out of the body the others make.
-      sz = lerp(sz, 1 + (sz - 1) * 0.35, far); a = lerp(a, 0.35 + a * 0.45, far);
-      // the followed song is a bigger, brighter dot; the one before it gives that up as the bracket leaves
-      if (i === sp) { sz = lerp(sz, Math.max(sz, 3.6), eR); a = lerp(a, Math.max(a, 0.95), eR); }
-      else if (i === star0 && eR < 1) { sz = lerp(sz, Math.max(sz, 3.6), 1 - eR); a = lerp(a, Math.max(a, 0.95), 1 - eR); }
-      px[i] = X; py[i] = Y; pa[i] = a;
-      if (a < 0.03 || X < -8 || Y < -8 || X > W + 8 || Y > H + 8) continue;
-      const k = slot[i] * ALEV + Math.max(0, Math.min(ALEV - 1, Math.round(a * ALEV) - 1));
-      keyOf[n] = k; xs[n] = X; ys[n] = Y; ss[n] = sz; counts[k + 1]++; n++;
-    }
     for (let k = 1; k <= KMAX; k++) counts[k] += counts[k - 1];
     for (let j = 0; j < n; j++) orderBuf[counts[keyOf[j]]++] = j;
     let cur = -1;
@@ -455,14 +520,14 @@ function createOrbitFrame(ctx,model,v) {
         if (oX < 70 || oX > W - 20 || oY < above || oY > below || inKeep(oX, oY)) continue;
         if (yearNames.length && yearNames[yearNames.length - 1].Y - oY < YEAR_ROOM) continue;
         const name = rings[k].toUpperCase(), X0 = oX - 16 - c.measureText(name).width;
-        c.globalAlpha = 0.85 * al; c.fillStyle = GROUND; c.fillRect(X0, oY - 8, oX - 8 - X0, 16); c.globalAlpha = 1;
+        c.save(); c.beginPath(); c.rect(X0, oY - 8, oX - 8 - X0, 16); c.clip(); c.globalAlpha = 0.85 * al; layGround(); c.restore();
         c.fillStyle = ink(lerp(0.62, 0.8, oE) * al); c.fillText(name, oX - 12, oY);
         c.fillStyle = ink(0.5 * al); c.fillRect(oX - 7, oY, 7, 1);
         yearNames.push({ X0, X1: oX, Y: oY });
       }
     }
 
-    if (!v.labels) return;
+    if (!v.labels) { underBar(c); return; }
     // the followed song: a bracket around it and a leader out to its tag (the tag itself is on the page)
     const onStage = (X, Y) => X > -20 && X < W + 20 && Y > -20 && Y < H + 20;
     const moving = tR < 1, sx = moving && glide ? lerp(fromX, px[sp], eR) : px[sp], sy = moving && glide ? lerp(fromY, py[sp], eR) : py[sp];
@@ -536,6 +601,7 @@ function createOrbitFrame(ctx,model,v) {
     }
     const hover=frame.hover;
     if (hover >= 0 && hover !== sp && pa[hover] > 0.05) { c.strokeStyle = ink(0.8); c.beginPath(); c.arc(px[hover], py[hover], 8, 0, TAU); c.stroke(); }
+    underBar(c);
     frame.onTag?.(moving && tR<TEXT?star0:sp,tx+dx*(r+60),tagY,flipX,seen?tagK:0);
   }
 

@@ -252,7 +252,7 @@ class LibraryOrbits extends HTMLElement {
     const box = this.heading;
     const bare = byId("page").classList.contains("map-only");
     this.frame.room = {
-      bare,
+      bare, deck: byId("bar").offsetHeight,
       keep: [box.offsetLeft, box.offsetTop, box.offsetLeft + box.offsetWidth, box.offsetTop + box.offsetHeight],
       ceiling: bare ? 24 : byId("top").offsetHeight + 12, floor: bare ? height - 24 : this.tools.offsetTop - 12,
       w: this.callout.offsetWidth, h: this.callout.offsetHeight,

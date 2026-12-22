@@ -44,7 +44,8 @@
 .on-map.map-queue .side { position: fixed; right: var(--edge); top: calc(var(--header) + 14px); bottom: var(--deck);
   display: flex; overflow: auto; width: 340px; background: var(--ground); z-index: 4; }
 .on-map.map-queue:not(.map-only) atlas-orbits { right: calc(var(--edge) + 352px); }
-.on-map ~ .bar { background: #0a0a0af5; }
+/* The map draws its own ground under the player bar: the fog, and none of the dots. */
+.on-map ~ .bar { background: transparent; }
 /* The map alone (mapOnly in orbits.js). */
 .on-map.map-only :is(.top, .side, .orbit-guide, .orbit-count, .orbit-facts, .orbit-actions, .orbit-tools), .on-map.map-only ~ .bar { display: none; }
 .orbit-return { display: none; }
