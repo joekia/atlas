@@ -519,7 +519,9 @@ const places = {
       about.append(keys);
     }
     const head = el("div", "album-head release");
-    head.append(coverImage(album.cover), about);
+    const sleeve = el("div", "release-cover");
+    sleeve.append(coverImage(album.cover));
+    head.append(sleeve, about);
 
     const rows = el("div", "tracks album-songs");
     let disc;
@@ -626,6 +628,7 @@ async function go(place, keep = true) {
     // What is new starts at its top.
     scroller().scrollTop = 0;
     markPlaying();
+    followMoving();
     timed(`go to ${place.kind}: answered in ${Math.round(answered - from)} ms`, answered);
   } catch (why) {
     if (mine === asked) {
@@ -778,6 +781,7 @@ async function refresh(quiet = false) {
     place.empty = made.empty;
     scroller().scrollTop = scroll;
     markPlaying();
+    followMoving();
     timed(`asked again for ${place.kind}: something new, answered in ${Math.round(answered - from)} ms`, answered);
   } catch (why) {
     if (mine === asked) {
@@ -871,6 +875,7 @@ function drawBack() {
   root.classList.toggle("on-map", map);
   byId("shows").hidden = !(here && LISTS_ON[here.kind]);
   openShows(false);
+  followMoving();
   if (!map) root.classList.remove("map-only");
   byId("toggle-queue").setAttribute("aria-expanded", String(map ? root.classList.contains("map-queue") : !root.classList.contains("queue-closed")));
   for (const button of byId("top").querySelectorAll("nav button")) {

@@ -48,6 +48,7 @@ use audio_probe::picks;
 use audio_probe::pins;
 use audio_probe::lyrics as words;
 use audio_probe::media;
+use audio_probe::moving;
 use audio_probe::orbits;
 use audio_probe::play::{Listed, Output};
 use audio_probe::playlists;
@@ -1005,6 +1006,13 @@ async fn look_bring(session: tauri::State<'_, Session>, looks: tauri::State<'_, 
     tauri::async_runtime::spawn_blocking(move || looks.bring(&server, &desk, &file)).await.map_err(|_| "Fetching the video stopped part way.".to_string())?
 }
 
+/// The file with the moving cover of an album, all of it here, or null (`moving::Moving::of`).
+#[tauri::command]
+async fn moving_cover(session: tauri::State<'_, Session>, moving: tauri::State<'_, Arc<moving::Moving>>, desk: tauri::State<'_, Arc<media::Desk>>, id: String) -> Result<Option<String>, String> {
+    let (server, moving, desk) = (session.server()?, moving.inner().clone(), desk.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || moving.of(&server, &desk, &id)).await.map_err(|_| "Fetching the moving cover stopped part way.".to_string())?
+}
+
 /// What there is to read about an album, or null (`stories::Stories::album`).
 #[tauri::command]
 async fn album_story(session: tauri::State<'_, Session>, stories: tauri::State<'_, Arc<stories::Stories>>, id: String) -> Result<Json, String> {
@@ -1393,6 +1401,7 @@ fn main() {
         .manage(Arc::new(Waveforms::default()))
         .manage(Arc::new(looks::Looks::default()))
         .manage(Arc::new(stories::Stories::default()))
+        .manage(Arc::new(moving::Moving::default()))
         .manage(picks::Picks::default())
         // The engine's player. It opens no device until a song is played through it.
         .manage(Arc::new(Deck::new(Box::new(move || device(for_deck.now().as_deref())))))
@@ -1412,6 +1421,7 @@ fn main() {
                     app.state::<Arc<Waveforms>>().open(&dir.join("waveforms-v1"), 64);
                     app.state::<Arc<looks::Looks>>().open(dir.join("looks-v1"));
                     app.state::<Arc<stories::Stories>>().open(dir.join("stories-v1"));
+                    app.state::<Arc<moving::Moving>>().open(dir.join("moving-v1"));
                 }
                 Err(why) => eprintln!("Songs are not kept on disk: the app's cache folder could not be found ({why})."),
             }
@@ -1504,6 +1514,7 @@ fn main() {
             cover_bytes,
             artist_look,
             look_bring,
+            moving_cover,
             artist_pick,
             pick_fonts,
             pick_font_drop,
@@ -1564,6 +1575,7 @@ fn main() {
             let server = context.app_handle().state::<Session>().server();
             let desk = context.app_handle().state::<Arc<media::Desk>>().inner().clone();
             let looks = context.app_handle().state::<Arc<looks::Looks>>().inner().clone();
+            let moving = context.app_handle().state::<Arc<moving::Moving>>().inner().clone();
             let path = request.uri().path().to_string();
             if picks::is_pick(&path) {
                 responder.respond(respond(context.app_handle().state::<picks::Picks>().answer(&path)));
@@ -1574,6 +1586,7 @@ fn main() {
                 // The desk has covers take turns behind the sound, and keeps the ones it has fetched. It
                 // fetches a song ahead of the player and keeps that too, so a line that drops does not stop it.
                 let answer = match server {
+                    Ok(_) if moving::is_moving(&path) => moving.answer(&path),
                     Ok(server) if looks::is_look(&path) => looks.answer(&server, &desk, &path, range.as_deref()),
                     Ok(server) => desk.answer_ahead(&server, &path, range.as_deref()),
                     Err(why) => media::Answer {

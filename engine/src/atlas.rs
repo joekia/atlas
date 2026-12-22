@@ -71,6 +71,33 @@ pub(crate) fn part(server: &Server, path: &str, from: u64, to: u64) -> Result<(V
     Ok((bytes, total))
 }
 
+/// What became of asking for a whole file, by the mark (its ETag) of the one that is here.
+pub(crate) enum Got {
+    New(Vec<u8>, String),
+    /// The one that is here is still the one.
+    Same,
+    Nothing,
+}
+
+/// A whole file of Atlas's, and the mark it carries, when that is another than `have`.
+pub(crate) fn file(server: &Server, path: &str, have: Option<&str>, most: u64) -> Result<Got, String> {
+    let agent = subsonic::agent(server.address(), Duration::from_secs(30));
+    let mut asked = agent.get(format!("{}/atlas{path}", server.address()));
+    if let Some(mark) = have {
+        asked = asked.header("If-None-Match", format!("\"{mark}\""));
+    }
+    let mut response = asked.call().map_err(|why| format!("Atlas can't be reached: {}.", subsonic::plainly(why)))?;
+    match response.status().as_u16() {
+        200 => {}
+        304 => return Ok(Got::Same),
+        404 => return Ok(Got::Nothing),
+        status => return Err(refused(status, &Value::Null)),
+    }
+    let mark = response.headers().get("ETag").and_then(|value| value.to_str().ok()).unwrap_or_default().trim_matches('"').to_string();
+    let bytes = response.body_mut().with_config().limit(most).read_to_vec().map_err(|_| "Atlas's answer could not be read.".to_string())?;
+    Ok(Got::New(bytes, mark))
+}
+
 /// The status and the JSON of an answer. A page that is no JSON, with a status that is no success, is no
 /// JSON at all: the status says enough.
 fn read(answered: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<(u16, Value), String> {

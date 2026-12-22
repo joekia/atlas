@@ -29,7 +29,7 @@ What each one means is in the features table of [docs/PLAN.md](docs/PLAN.md).
 - [ ] **Switches in place of the checks,** and a Show menu with only what the page it is on can show. Joey: "extremely hard to see and aren't intuitive at all. Streamline the show list". Built and tested on the NAS. Not run on the Mac yet.
 - [ ] **Artist photos on the Artists tab.** Not started. On the Roadmap tab.
 - [ ] **A new look for the queue:** the song that plays on a card, songs under the name of where they come from, dragging, clearing with an Undo, how long is left, and a sleep timer. Built and tested on the NAS. Not run on the Mac yet.
-- [ ] **Animated covers.** Asked about Dec 22 ("where is animated covers in the roadmap?"). First on the Roadmap tab now. How: "Animated covers" in docs/PLAN.md.
+- [ ] **Animated covers,** on Now playing while the music plays and on the album's page, one at a time, from Atlas's small copies. Built and tested on the NAS. Not run on the Mac yet. Still soft: 16 of the 78 copies are under 400 px, and all of them are shown at 750 px on a sharp screen. Better: Atlas makes a video of each, which can also stop where it is when the music is paused. That needs an Atlas release.
 - [ ] **Down the road: a rework in Swift** for the Mac, then iPhone and iPad, **and the closest separate app for Windows.** Not started, after everything else. "Down the road" in docs/PLAN.md.
 
 ## Development history and remaining work

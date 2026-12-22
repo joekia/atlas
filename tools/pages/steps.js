@@ -1339,13 +1339,60 @@ module.exports = async ({ open, is, shot }) => {
   is("with nothing loved the page says where the hearts are", /The heart on the player bar/.test(await page.locator("#library-said").innerText()));
   await page.evaluate(() => (window.FAKE_LOVED = null));
 
+  // Covers that move.
+  {
+    const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
+    const moves = (box) => until((box) => document.querySelectorAll(".moving").length === 1 && document.querySelector(`${box} > .moving`) && getComputedStyle(document.querySelector(".moving")).opacity === "1", box);
+    const still = () => until(() => !document.querySelector(".moving") && !moving.box && !moving.timer);
+    await page.evaluate(() => { window.FAKE_MOVING = ["al-1", "al-3"]; window.ASKED_MOVING = []; window.WAS_GOING = isGoing; window.GOING = false; isGoing = () => window.GOING; });
+    await page.evaluate(() => go({ kind: "album", id: "al-1" }));
+    is("an album's cover moves on its page, over the still one", await moves(".release-cover") && await page.evaluate(() => {
+      const [one, other] = [...document.querySelectorAll(".release-cover img")].map((img) => JSON.stringify(img.getBoundingClientRect()));
+      return one === other && document.querySelector(".release-cover .cover").complete;
+    }));
+    const box = await page.locator(".release-cover").boundingBox(), seen = async () => (await page.screenshot({ clip: box })).toString("base64");
+    const first = await seen();
+    await page.waitForTimeout(430);
+    is("and it does move", first !== (await seen()));
+    await shot(page, "moving-album");
+    await page.evaluate(() => go({ kind: "album", id: "al-2" }));
+    is("an album whose cover stands still has only that one", await until(() => moving.of === "al-2") && await until(() => !document.querySelector(".moving")) && await page.locator(".release-cover .cover").count() === 1);
+    await page.evaluate(() => back());
+    is("Back has it move again", await moves(".release-cover"));
+    await page.evaluate(() => openSettings());
+    is("behind the settings nothing moves", await still());
+    await page.evaluate(() => closeSettings());
+    // Now playing, over the album's page.
+    await page.evaluate(() => { openNow(); nowSong({ ...queue.songs[1], id: "s-41", cover: "c-41", album_id: "al-3" }); });
+    is("Now playing stands still while the music is paused, and so does the page under it", await still());
+    await page.evaluate(() => { window.GOING = true; drawBar(); });
+    is("it moves while the music plays, and only there", await moves("#now-album"));
+    await shot(page, "moving-now");
+    const asked = await page.evaluate(() => window.ASKED_MOVING.length);
+    await page.evaluate(() => { window.MARKED = document.querySelector(".moving"); nowSong({ ...queue.songs[1], id: "s-42", cover: "c-42", album_id: "al-3" }); drawBar(); });
+    await page.waitForTimeout(1300);
+    is("the next song of the album lets it move on", await page.evaluate((asked) => window.MARKED.isConnected && document.querySelector(".moving") === window.MARKED && window.ASKED_MOVING.length === asked && byId("now-cover").src.endsWith("/cover/c-42/400"), asked));
+    await page.evaluate(() => { window.GOING = false; drawBar(); });
+    is("paused, it fades and does not vanish", await until(() => { const it = document.querySelector(".moving"), clear = it && Number(getComputedStyle(it).opacity); return it && clear > 0.05 && clear < 0.95; }) && await still());
+    await page.evaluate(() => { window.GOING = true; for (let at = 0; at < 6; at += 1) nowSong({ ...queue.songs[1], id: `s-5${at}`, album_id: `al-${at + 4}` }); drawBar(); });
+    await page.waitForTimeout(800);
+    is("songs that are skipped through ask for nothing", await page.evaluate((asked) => window.ASKED_MOVING.slice(asked).join() === "al-9", asked));
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => nowSong({ ...queue.songs[1], id: "s-61", album_id: "al-3" }));
+    await page.waitForTimeout(600);
+    is("with less motion asked for, nothing moves", await page.evaluate(() => { drawBar(); return !document.querySelector(".moving") && window.ASKED_MOVING.at(-1) === "al-9"; }));
+    await page.emulateMedia({ reducedMotion: null });
+    await page.evaluate(() => { isGoing = window.WAS_GOING; window.FAKE_MOVING = null; nowSong(current()); closeNow(); drawBar(); });
+    is("and all of it is put away", await until(() => !document.querySelector(".moving")));
+  }
+
   // The Roadmap.
   await page.click("#go-roadmap");
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap has six things in their order, each with a drawing and its ideas", await page.evaluate(() => {
+  is("the Roadmap has five things in their order, each with a drawing and its ideas", await page.evaluate(() => {
     const steps = [...document.querySelectorAll(".road:not(.is-later) .road-step")];
-    return steps.length === 6 && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
+    return steps.length === 5 && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
   }));
   is("what comes long after stands apart, with no number", await page.evaluate(() => {
     const later = [...document.querySelectorAll(".road.is-later .road-step")];

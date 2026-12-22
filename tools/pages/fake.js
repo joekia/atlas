@@ -101,6 +101,11 @@
     },
     pick_bytes: ({ file }) => added[file],
     look_bring: () => null,
+    // The albums whose cover moves (`FAKE_MOVING`): none, unless a step says so. What was asked is counted.
+    moving_cover: ({ id }) => {
+      (window.ASKED_MOVING ||= []).push(id);
+      return (window.FAKE_MOVING || []).includes(id) ? `${id}.1-1.webp` : null;
+    },
     // What there is to read (`FAKE_STORY`): nothing, unless a step says otherwise.
     album_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
     artist_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
