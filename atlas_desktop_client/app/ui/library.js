@@ -295,9 +295,6 @@ function foundLabel(kind, count, more) {
 // How each kind of thing is asked for and drawn. Each hands back a title for the top line, what to put on
 // show, a sentence to say when there is nothing to show, and the marks that came with the answer. With
 // `have`, the marks of what is on show already, each hands back null when nothing has changed.
-// The order an artist's releases are in: "newest" or "oldest" by year, or "name".
-let artistOrder = "newest";
-
 const places = {
   // Both are in playlists.js.
   playlists: (place, have) => playlistsPlace(place, have),
@@ -328,46 +325,8 @@ const places = {
     return { title: `Artists · ${count}`, nodes, empty: count ? "" : "Navidrome lists no artists.", marks: [got.mark] };
   },
 
-  async artist(place, have) {
-    const got = await tauri.core.invoke("artist", { id: place.id, have: have ? have[0] : null });
-    if (got.same) {
-      return null;
-    }
-    const artist = got.page;
-    const head = el("h2", "display-m", artist.name || "No name");
-    const count = el("p", "ma-data", plural(artist.albums.length, "album", "albums"));
-    const nodes = [head, count];
-    // The order of the releases under each label. It is kept from one artist to the next.
-    const order = place.order || artistOrder;
-    artistOrder = order;
-    if (artist.albums.length > 1) {
-      const orders = el("div", "line");
-      for (const [one, label] of [["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "A to Z"]]) {
-        // Another order takes this one's place. Back does not walk through orders.
-        const pick = press("ma-btn", () => go({ kind: "artist", id: place.id, order: one }, false));
-        pick.textContent = label;
-        pick.classList.toggle("is-on", one === order);
-        orders.append(pick);
-      }
-      nodes.push(orders);
-    }
-    // The Rust side sorts the albums by kind of release (album, EP, single and the rest), from what the
-    // files say, and each kind by year both ways. With no word on any album they are one group with
-    // no name.
-    for (const set of artist.groups || []) {
-      const grid = el("div", "grid");
-      for (const at of set[order] || set.at) {
-        if (artist.albums[at]) {
-          grid.append(albumCard(artist.albums[at], false));
-        }
-      }
-      if (set.label) {
-        nodes.push(el("p", "ma-label", `${set.label} · ${set.at.length}`));
-      }
-      nodes.push(grid);
-    }
-    return { title: "Artist", nodes, empty: artist.albums.length ? "" : "Navidrome lists no albums for this artist.", marks: [got.mark] };
-  },
+  // This one is in artist.js.
+  artist: (place, have) => artistPlace(place, have),
 
   async albums(place, have) {
     const orders = el("div", "line");
@@ -496,8 +455,7 @@ const places = {
     }
     const facts = [album.year, plural(album.tracks.length, "song", "songs"), album.seconds ? clock(album.seconds) : ""];
     about.append(el("p", "ma-data", facts.filter(Boolean).join("  //  ")));
-    // A song with no cover or album of its own takes the album's.
-    const songs = album.tracks.map((track) => ({ ...track, cover: track.cover || album.cover, album: track.album || album.name }));
+    const songs = songsOf(album);
     if (songs.length) {
       const keys = el("div", "line release-actions");
       for (const [icon, label, onPress] of [

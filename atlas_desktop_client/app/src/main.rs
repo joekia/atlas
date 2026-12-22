@@ -789,6 +789,14 @@ async fn look(session: tauri::State<'_, Session>, path: String) -> Result<String
     said.map_err(|_| "The look stopped part way.".to_string())
 }
 
+/// The bytes of a cover, for the page to work out its colours from (`media::Desk::cover_bytes`).
+#[tauri::command]
+async fn cover_bytes(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, path: String) -> Result<tauri::ipc::Response, String> {
+    let (server, desk) = (session.server()?, desk.inner().clone());
+    let bytes = tauri::async_runtime::spawn_blocking(move || desk.cover_bytes(&server, &path)).await;
+    bytes.map_err(|_| "Reading the cover stopped part way.".to_string())?.map(tauri::ipc::Response::new)
+}
+
 /// What this side got when it asked for a song's start itself.
 #[derive(serde::Serialize)]
 struct Looked {
@@ -1256,6 +1264,7 @@ fn main() {
             available,
             line,
             look,
+            cover_bytes,
             song_look,
             queue,
             queue_progress,
