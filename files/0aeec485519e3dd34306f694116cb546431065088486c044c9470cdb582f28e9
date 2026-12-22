@@ -1,0 +1,33 @@
+/* Now playing in the look of whoever plays (dressed.js). */
+
+/* The colours of the cover, which flow over the whole window. They are drawn small and shown large, and lie over the
+   glow of the plain view, which stays under them. It is darker where small words stand: the header and the player bar. */
+#now-flow { display: block; position: fixed; z-index: -1; inset: 0; width: 100vw; height: 100vh; pointer-events: none; opacity: 0; }
+#now-flow.is-lit { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  #now-flow { transition: opacity .7s ease-out; }
+}
+.now-song { position: relative; }
+#now-album { position: relative; }
+#now-album .cover + .cover { position: absolute; inset: 0; }
+#now-by .bar-link { display: inline; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.now-words > .line > .ma-icon { width: 32px; height: 32px; }
+.now-words > .line > .ma-icon.is-on { border-color: #ffffff4d; background: #ffffff14; }
+
+/* The song's place keeps its height from song to song, plain or not, so that the cover stays where it is: room for a
+   title of two lines, the logo, and the line under it. */
+.now { --text: clamp(132px, 26.5vh, 300px); }
+.now-song { container-type: inline-size; }
+#now-album { width: min(100cqw, 53vh, calc(100vh - var(--deck) - var(--text) - 170px)); }
+.now-text { min-height: var(--text); }
+.is-dressed .now-text { display: flex; flex-direction: column; align-items: flex-start; gap: clamp(8px, 1.5vh, 16px); }
+.is-dressed #now-title { font-size: clamp(30px, min(192cqw / var(--letters), 14vh / (.2 + .8 * var(--lines))), 132px); line-height: .9; margin: 0 0 0 -.02em; color: #f6f6f4; letter-spacing: -.005em; }
+.is-dressed #now-title.is-foreign { font-size: clamp(26px, min(192cqw / var(--letters), 11vh / (.2 + .8 * var(--lines))), 96px); line-height: 1.1; margin-left: 0; }
+.is-dressed #now-title.is-picked { line-height: 1.06; letter-spacing: 0; margin-left: 0; }
+.is-dressed #now-by { color: #e8e9eb; margin: 0; }
+/* As much room for a round logo as for a long one. */
+.now-logo { display: block; flex: none; padding: 0; margin: 2px 0; border: 0; background: none; cursor: pointer; line-height: 0; }
+.now-logo img { display: block; aspect-ratio: var(--wide); height: auto; width: min(62cqw, 7vh * var(--wide), 7.4vh * var(--even)); }
+.now-logo:focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; }
+
+

@@ -1,0 +1,109 @@
+/* The Roadmap (roadmap.js): the next things in their order, each with a drawing beside its words. */
+.road-top { font: 700 clamp(56px, 8vw, 128px)/.86 var(--font-display); text-transform: uppercase; color: #f6f6f4; margin: 0 0 12px -.02em; }
+.road-head { padding: var(--space-3) 0 var(--space-4); }
+.view:has(> .road) { container-type: inline-size; }
+.road { list-style: none; margin: 0; padding: 0; }
+.road-step { display: grid; grid-template-columns: clamp(40px, 7cqw, 96px) minmax(0, 1fr) clamp(280px, 42cqw, 560px); gap: 0 clamp(16px, 3cqw, 44px); align-items: start; padding: clamp(20px, 3cqw, 36px) 0; border-top: 1px solid var(--line); }
+.road-number { font: 700 clamp(56px, 9cqw, 120px)/.8 var(--font-display); color: var(--ink-faint); }
+.road-step:first-child .road-number { color: var(--ink); }
+.road-words { display: flex; flex-direction: column; gap: 8px; max-width: 56ch; }
+.road-words h3 { font: 700 clamp(26px, 3cqw, 40px)/1 var(--font-display); text-transform: uppercase; margin: 0; }
+.road-words .body { line-height: 1.55; }
+.road-label { margin-top: 10px; }
+.road-ideas { margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.5; color: var(--ink-muted); }
+.road-ideas li { padding: 5px 0; border-top: 1px solid var(--line); }
+.road-ideas li:last-child { border-bottom: 1px solid var(--line); }
+@container (max-width: 760px) {
+  .road-step { grid-template-columns: 44px minmax(0, 1fr); row-gap: var(--space-4); }
+  .road-view { grid-column: 2; }
+}
+
+/* What comes long after. */
+.road-later { font-size: clamp(40px, 5vw, 80px); margin: clamp(56px, 7vw, 110px) 0 var(--space-6) -.02em; }
+.road.is-later .road-number { color: var(--ink-faint); font-family: var(--font-mono); font-weight: 400; font-size: clamp(36px, 5cqw, 64px); }
+
+/* The drawings. Each is a small window. */
+.road-view { container-type: inline-size; box-sizing: border-box; aspect-ratio: 16 / 9.5; border: 1px solid var(--line); background: var(--surface-1); user-select: none; }
+.road-view > * { position: absolute; }
+.road-view .cover { background: #0505054d; }
+.road-view .cover.is-missing { visibility: visible; }
+
+/* Three sleeves. Only the one in the middle moves. */
+.road-view.is-moving { display: flex; align-items: center; justify-content: center; gap: 4%; }
+.road-frame { position: static; flex: none; width: 21cqw; aspect-ratio: 1; overflow: hidden; opacity: .55; }
+.road-frame:nth-child(3) { width: 38cqw; opacity: 1; }
+
+/* This month with its songs, and the older ones side by side under it. */
+.road-view.is-months { display: flex; flex-direction: column; justify-content: center; gap: 7%; padding: 0 6%; }
+.road-month, .road-older { position: static; min-width: 0; }
+.road-month { display: grid; grid-template-columns: 27cqw minmax(0, 1fr); gap: 4cqw; align-items: center; }
+.road-month-rows { min-width: 0; display: flex; flex-direction: column; gap: 1.3cqw; font: 12px/1.3 var(--font-sans); color: #f6f6f4; }
+.road-month-rows > *, .road-old span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.road-month-rows b { font: 700 max(20px, 7cqw)/1 var(--font-display); text-transform: uppercase; }
+.road-month-rows .road-more { display: flex; justify-content: space-between; gap: 8px; padding: 1.2cqw 1.8cqw; border: 1px dashed #ffffff8c; }
+.road-more i { font: 500 14px/1 var(--font-mono); }
+.road-older { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.4cqw; }
+.road-old { min-width: 0; display: grid; grid-template-columns: 8cqw minmax(0, 1fr); gap: 1.8cqw; align-items: center; font: 12px/1.2 var(--font-sans); color: #f6f6f4; background: #05050547; }
+
+/* Six artists, each with a place for a photo. */
+.road-view.is-artists { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4% 4%; align-content: center; padding: 0 9%; }
+.road-artist { position: static; min-width: 0; display: flex; flex-direction: column; gap: 5px; font: 12px/1.3 var(--font-sans); color: #f6f6f4; }
+.road-artist > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.road-photo { position: relative; display: block; aspect-ratio: 1.5; background: #ffffff24; color: #ffffffb3; overflow: hidden; }
+.road-view .road-photo svg { position: absolute; inset: 14% 0 auto; width: 100%; height: 86%; }
+.road-view .road-photo path { stroke: currentColor; stroke-dasharray: none; animation: none; }
+
+/* The screens the app could be on, standing on one line. */
+.road-screen { box-sizing: border-box; border: 1px solid #ffffffa6; background: #0505058c; display: flex; gap: 6%; padding: 1.6cqw; }
+.road-screen .cover { flex: none; width: 42%; height: auto; aspect-ratio: 1; align-self: center; }
+.road-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1.4cqw; }
+.road-lines i { height: 2px; background: #ffffff8c; }
+.road-lines i:first-child { height: 1.8cqw; width: 80%; background: #f6f6f4; }
+.road-lines i:last-child { width: 60%; }
+.road-screen.is-mac { left: 7%; bottom: 17%; width: 47%; aspect-ratio: 16 / 10; }
+.road-screen.is-tablet { left: 58%; bottom: 17%; width: 20%; aspect-ratio: 3 / 4; flex-direction: column; }
+.road-screen.is-phone { left: 82%; bottom: 17%; width: 11%; aspect-ratio: 9 / 19; flex-direction: column; padding: 1cqw; }
+.is-tablet .cover, .is-phone .cover { width: 100%; }
+.is-tablet .road-lines, .is-phone .road-lines { flex: none; }
+.road-screen.is-pc { left: 18%; top: 14%; width: 64%; height: 72%; padding: 6cqw 3cqw 3cqw; }
+.road-screen.is-pc::before { content: "\2013\2002\25A1\2002\00D7"; position: absolute; right: 2cqw; top: 1.2cqw; font: 12px/1 var(--font-mono); color: #f6f6f4; }
+
+/* What comes next, large, and the ones after it. */
+.road-view.is-queue { display: grid; grid-template-columns: 36% minmax(0, 1fr); gap: 5%; align-items: center; padding: 0 5%; }
+.road-next, .road-rows { position: static; min-width: 0; display: flex; flex-direction: column; gap: 2cqw; }
+.road-row { display: grid; grid-template-columns: 9cqw minmax(0, 1fr); gap: 2.4cqw; align-items: center; padding-bottom: 2cqw; border-bottom: 1px solid #ffffff2e; }
+.road-row:last-child { border: 0; padding: 0; }
+.road-row-words { min-width: 0; display: flex; flex-direction: column; gap: 3px; font: 12px/1.2 var(--font-sans); color: #e8e9eb; }
+.road-row-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.road-row-words b { font-weight: 500; font-size: 13px; color: #f6f6f4; }
+.road-next b { font: 700 max(17px, 5cqw)/1 var(--font-display); text-transform: uppercase; }
+
+
+.road-view svg { inset: 0; width: 100%; height: 100%; }
+.road-view path { fill: none; stroke: #ffffffa6; stroke-width: 1; stroke-dasharray: 1; }
+.road-view.is-people .cover { left: 50%; top: 50%; width: 21cqw; transform: translate(-50%, -50%); }
+.road-person { transform: translate(-50%, -50%); padding: 5px 9px; background: #050505cc; border: 1px solid #ffffff52; font: 12px/1 var(--font-sans); color: #f6f6f4; white-space: nowrap; }
+
+.road-view.is-wish { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4%; align-items: center; padding: 0 6%; }
+.road-sleeve { position: static; display: flex; flex-direction: column; gap: 9px; }
+.road-blank { position: relative; aspect-ratio: 1; border: 1px solid #ffffff7a; background: #0505054d; }
+.road-sleeve .ma-data { color: #f6f6f4; font-size: 11px; }
+.is-new .road-blank { background: #f6f6f4; }
+.is-want .road-blank { border-style: dashed; }
+.is-way .road-blank::after { content: ""; position: absolute; inset: auto 0 0; height: 62%; background: #f6f6f4cc; transform-origin: bottom; }
+
+/* A column for a week, a square for a day. */
+.road-view.is-days { display: grid; align-items: center; padding: 0 6%; }
+.road-days { position: static; display: grid; grid-template-rows: repeat(7, 1fr); grid-auto-flow: column; grid-auto-columns: 1fr; gap: .7cqw; }
+.road-days span { aspect-ratio: 1; background: #f6f6f4; opacity: var(--much); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .road-days span { animation: road-day 7s calc(var(--at) * .07s) infinite both; }
+  .road-view path { animation: road-draw 7s calc(var(--at) * .35s) infinite both; }
+  .road-frame:nth-child(3) .cover { animation: road-move 9s ease-in-out infinite alternate; }
+  .is-way .road-blank::after { animation: road-fill 6s ease-in-out infinite both; }
+}
+@keyframes road-day { 0% { opacity: .1; } 8%, 88% { opacity: var(--much); } 100% { opacity: .1; } }
+@keyframes road-draw { 0% { stroke-dashoffset: 1; } 16%, 88% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: .25; } }
+@keyframes road-move { from { transform: scale(1.05); } 50% { transform: scale(1.22) translate(3%, -4%); } to { transform: scale(1.12) translate(-4%, 3%); } }
+@keyframes road-fill { 0% { transform: scaleY(0); } 80%, 100% { transform: none; } }
