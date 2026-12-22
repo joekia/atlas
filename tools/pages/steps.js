@@ -43,7 +43,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.close();
 
   page = await open(WIDE, "#offline");
-  await page.locator("#view .album-head button").filter({ hasText: /^Play$/i }).first().click();
+  await page.getByRole("button", { name: "Play · Daily mix" }).click();
   is("offline mix playback includes complete files beyond the visible queue", await page.evaluate(() => {
     const request = window.FAKE_ASKED.find(([name]) => name === "queue_play");
     return request && request[1].songs.map(song => song.id).join(",") === "s-3,s-24";
@@ -584,7 +584,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#open-now");
   is("the cover closes it again", (await shown(page, "library")) && !(await shown(page, "now")));
   const queued = () => page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").pop());
-  await page.getByText("Play", { exact: true }).click();
+  await page.getByRole("button", { name: "Play · Daily mix" }).click();
   is("Play plays the whole mix", (await queued())[1].songs.length === 30);
   await page.getByText("See the songs").click();
   await page.waitForTimeout(300);
@@ -592,7 +592,7 @@ module.exports = async ({ open, is, shot }) => {
   await shot(page, "mix");
   const firstSong = () => page.locator("#view .track .track-title").first().innerText();
   const was = await firstSong();
-  await page.getByText("Another mix").click();
+  await page.getByRole("button", { name: "Another mix" }).click();
   await page.waitForTimeout(300);
   is("another mix is another mix", (await firstSong()) !== was);
   await page.click("#back");
@@ -772,7 +772,7 @@ module.exports = async ({ open, is, shot }) => {
       const thing = document.querySelector(one), box = thing.getBoundingClientRect();
       return { one, least, colour: getComputedStyle(thing).color, x: Math.round(box.x), y: Math.round(box.y), w: Math.max(1, Math.round(box.width)), h: Math.max(1, Math.round(box.height)) };
     }), words);
-    await page.addStyleTag({ content: "#page > :not(.rest), .bar, .side > *, .where, .artist-page, .release, .story-place, .tracks { opacity: 0 !important; }" + bare }).then((tag) => tag.evaluate((one) => (one.id = "bare")));
+    await page.addStyleTag({ content: "#page > :not(.rest), .bar, .side > *, .where, .artist-page, .release, .story-place, .tracks { opacity: 0 !important; transition: none !important; }" + bare }).then((tag) => tag.evaluate((one) => (one.id = "bare")));
     const picture = (await page.screenshot()).toString("base64");
     await page.evaluate(() => byId("bare").remove());
     return page.evaluate(async ({ picture, spots, sleeve }) => {
@@ -967,20 +967,50 @@ module.exports = async ({ open, is, shot }) => {
   await page.locator("#view .track").nth(2).getByText("x", { exact: true }).click();
   await now();
   is("x takes a song out", (await titles()).length === 7 && !(await titles()).includes(before[1]));
-  await page.getByText("Rename", { exact: true }).click();
+  // The keys are signs: play, what comes next, the pin, the pencil and the bin.
+  const signs = (of = page) => of.locator("#view .release-actions button").evaluateAll((all) => all.map((key) => key.getAttribute("aria-label")).join());
+  is("a playlist's keys are signs with their names", (await signs()) === "Play · Late night,Play Next,Play Last,Pin · Late night,Edit · Late night,Delete · Late night" && (await page.locator("#view .release-actions").innerText()).trim() === "");
+  is("the bin is red", (await page.getByRole("button", { name: "Delete · Late night" }).evaluate((key) => getComputedStyle(key).color)) === "rgb(255, 74, 46)");
+  const pencil = page.locator("#view .release-actions").getByRole("button", { name: /^Edit · / });
+  const offered = () => page.locator(".edit-menu .edit-row").allInnerTexts().then((all) => all.map((one) => one.trim()).join());
+  await pencil.click();
+  is("the pencil has the four things that can be changed", (await offered()) === "Rename,New cover,Remove cover,Move to folder");
+  await page.waitForTimeout(250);
+  await shot(page, "playlist-edit");
+  await page.keyboard.press("ArrowUp");
+  is("the arrows go round in it", (await page.evaluate(() => document.activeElement.innerText.trim())) === "Move to folder");
+  await page.keyboard.press("Space");
+  is("Space presses a row, and leaves the music alone", await page.locator("#ask").getByText("Move Late night to").isVisible() && (await page.evaluate(() => window.FAKE_ASKED.filter(([one]) => /^(engine_pause|engine_resume|queue_play|engine_play)$/.test(one)).length)) === 0);
+  await page.keyboard.press("Escape");
+  await now();
+  await pencil.click();
+  await page.keyboard.press("Escape");
+  is("Esc closes it and goes back to the pencil", (await page.locator(".edit-menu").isHidden()) && (await page.evaluate(() => document.activeElement.getAttribute("aria-label"))) === "Edit · Late night" && (await page.locator("#view .grip").count()) === 7);
+  await pencil.click();
+  await page.mouse.click(700, 600);
+  is("so does a press anywhere else, and that press does nothing more than it would", await page.locator(".edit-menu").isHidden());
+  const onCover = page.locator("#view .edit-over");
+  is("the cover shows nothing until it is pointed at", (await onCover.evaluate((key) => getComputedStyle(key).opacity)) === "0");
+  await page.locator("#view .edit-cover").hover();
+  await page.waitForTimeout(300);
+  is("then it says Edit", (await onCover.evaluate((key) => getComputedStyle(key).opacity)) === "1" && (await onCover.innerText()).trim().toLowerCase() === "edit");
+  await shot(page, "playlist-cover-edit");
+  await onCover.click();
+  is("and has the same menu, inside the window", (await offered()) === "Rename,New cover,Remove cover,Move to folder" && await page.locator(".edit-menu").evaluate((menu) => { const box = menu.getBoundingClientRect(); return box.left >= 0 && box.top >= 0 && box.bottom <= innerHeight; }));
+  await page.locator(".edit-menu").getByText("Rename", { exact: true }).click();
   await page.keyboard.type("Later night");
   await page.keyboard.press("Enter");
   await now();
   is("a playlist is renamed", (await page.locator("#view h2").innerText()).toLowerCase() === "later night");
   // The picture is made by the page itself, from a file.
-  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByText("New cover").click()]);
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), pencil.click().then(() => page.locator(".edit-menu").getByText("New cover").click())]);
   await chooser.setFiles({ name: "c.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
   await page.locator('#view .album-head img[src$="/v1"]').waitFor({ timeout: 10000 });
   const sent = await lastAsked("playlist_cover");
   is("a cover goes out as a JPEG", sent.picture.slice(0, 3).join() === "255,216,255");
   is("and the new cover has another address", (await page.locator("#view .album-head img").getAttribute("src")).endsWith("/v1"));
-  await page.getByText("Delete", { exact: true }).click();
-  is("deleting asks first", await page.getByText("The songs stay").isVisible());
+  await page.getByRole("button", { name: "Delete · Later night" }).click();
+  is("deleting warns first, in red, and says what goes and what stays", await page.getByText("The songs stay").isVisible() && await page.getByText("with its 7 songs").isVisible() && (await page.locator(".ask-warning").evaluate((one) => getComputedStyle(one).color)) === "rgb(255, 74, 46)" && (await page.evaluate(() => document.activeElement.textContent)) === "Cancel");
   await shot(page, "playlist-delete");
   await page.keyboard.press("Escape");
   is("Esc leaves it alone", !(await shown(page, "ask")) && (await page.locator("#view h2").count()) === 1);
@@ -989,7 +1019,7 @@ module.exports = async ({ open, is, shot }) => {
   is("Back shows the playlists with the new name", await page.locator("#view").getByText("Later night").isVisible());
   await page.locator("#view").getByText("Running").click();
   await now();
-  await page.getByText("Delete", { exact: true }).click();
+  await page.getByRole("button", { name: "Delete · Running" }).click();
   await page.getByText("Delete it").click();
   await now();
   is("a deleted playlist is gone from the list", (await page.locator("#view .card").count()) === 6);
@@ -1023,7 +1053,7 @@ module.exports = async ({ open, is, shot }) => {
   const heads = () => page.locator("#view .artist-kind").allInnerTexts().then((all) => all.map((one) => one.replace(/\s+/g, " ").toLowerCase()).join());
   is("with nothing pinned the playlists are one list", (await heads()) === "" && (await page.locator("#view .pin").count()) === 0);
   const pinnable = (words) => page.locator("#view .list-spot").filter({ hasText: words });
-  is("the pin on a card stays out of sight until it is pointed at", (await pinnable("Sunday").locator(".mini").evaluate((key) => getComputedStyle(key).opacity)) === "0");
+  is("the pin on a card stays out of sight until it is pointed at", (await pinnable("Sunday").locator(".mini[data-sign=pin]").evaluate((key) => getComputedStyle(key).opacity)) === "0");
   for (const name of ["Sunday", "Late night"]) {
     await pinnable(name).hover();
     await pinnable(name).getByRole("button", { name: `Pin · ${name}` }).click();
@@ -1031,16 +1061,26 @@ module.exports = async ({ open, is, shot }) => {
   }
   is("pinned playlists stand above the others, in the order they were pinned in", (await page.locator("#view .pin-name").allInnerTexts()).join().toLowerCase() === "sunday,late night" && (await heads()) === "pinned 2,all playlists 5" && (await page.locator("#view .card").count()) === 5);
   await page.waitForTimeout(700);
+  // A card has the pencil too.
+  await pinnable("Focus").hover();
+  await pinnable("Focus").getByRole("button", { name: "Edit · Focus" }).click();
+  is("a card in the list has the same pencil", (await page.locator(".edit-menu .edit-row").count()) === 4);
+  await page.waitForTimeout(250);
   await shot(page, "playlists-pinned");
+  await page.locator(".edit-menu").getByText("Rename", { exact: true }).click();
+  await page.keyboard.type("Deep focus");
+  await page.keyboard.press("Enter");
+  await now();
+  is("and is changed where it stands", (await pinnable("Deep focus").count()) === 1 && (await page.locator("#view .pin").count()) === 2);
   await page.locator("#view .pin").first().getByRole("button", { name: "Play · Sunday" }).click();
   await now();
   is("a pinned one plays from its card", (await lastAsked("queue_play")).songs.length === 10);
   await page.locator("#view .pin-open").nth(1).click();
   await now();
   is("and opens", (await page.locator("#view h2").innerText()).toLowerCase() === "late night");
-  await page.locator("#view").getByText("Unpin", { exact: true }).click();
+  await page.getByRole("button", { name: "Unpin · Late night" }).click();
   await now();
-  is("it can be unpinned on its own page", await page.locator("#view").getByText("Pin", { exact: true }).isVisible());
+  is("it can be unpinned on its own page", await page.getByRole("button", { name: "Pin · Late night", exact: true }).isVisible());
   await page.click("#back");
   await now();
   is("and is back among the others", (await heads()) === "pinned 1,all playlists 6");
@@ -1156,6 +1196,69 @@ module.exports = async ({ open, is, shot }) => {
   await page.waitForTimeout(900);
   await shot(page, "favorites-small");
   await page.close();
+
+  // The tabs at the top: their signs, their names, or both; and out of sight on Now playing.
+  {
+    page = await open(WIDE);
+    const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
+    is("the tabs have their signs and names, Explore beside Orbits", await page.evaluate(() => [...document.querySelectorAll("#top nav button")].map((tab) => tab.textContent).join() === "Orbits,Explore,Albums,Songs,Artists,Playlists,Favorites,Roadmap" &&
+      [...document.querySelectorAll("#top nav button")].every((tab) => tab.querySelector("svg path, svg circle") && tab.querySelector("svg").getBoundingClientRect().width > 12 && tab.querySelector(".tab-name").offsetWidth > 20)));
+    const fits = () => page.evaluate(() => {
+      const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-settings")].map((one) => one.getBoundingClientRect());
+      return boxes.every((box, at) => box.right <= innerWidth && box.top >= 0 && box.bottom <= byId("top").getBoundingClientRect().bottom + 1 && (!at || box.left >= boxes[at - 1].right + 6));
+    });
+    const tight = [];
+    await page.click("#go-settings");
+    for (const [look, words] of [["icons", "Icons"], ["names", "Names"], ["both", "Icons and names"]]) {
+      await page.locator("#tabs-look").getByText(words, { exact: true }).click();
+      for (const [width, height] of [[1920, 1080], [1641, 900], [1640, 900], [1440, 900], [1280, 800], [1081, 700], [900, 600]]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(80);
+        if (!(await fits())) tight.push(`${look} at ${width}`);
+        if (width === 1440 || width === 900) await shot(page, `tabs-${look}-${width}`);
+      }
+      if (look === "icons") is("with only signs a tab still says its name", await page.evaluate(() => byId("go-albums").title === "Albums" && byId("go-albums").innerText.trim() === "Albums" && document.querySelector("#go-albums .tab-name").offsetWidth <= 1));
+      if (look === "names") is("with only names there is no sign", await page.evaluate(() => document.querySelector("#go-albums svg").getBoundingClientRect().width === 0 && !byId("go-albums").title));
+      is(`"${words}" is kept for the next time`, await page.evaluate((look) => localStorage.getItem("tabs") === look && document.querySelector("#tabs-look .is-on").dataset.look === look, look));
+    }
+    if (tight.length) console.log(`     too tight: ${tight.join("; ")}`);
+    is("they fit in every window, whatever they show", !tight.length);
+    await page.setViewportSize(WIDE);
+    // Now playing.
+    const away = () => page.evaluate(() => byId("page").classList.contains("is-top-away"));
+    await page.click("#go-albums");
+    await page.mouse.move(600, 500);
+    await page.waitForTimeout(1700);
+    is("on a page of the library they stay", !(await away()));
+    await page.click("#open-now");
+    is("on Now playing they are there at first", !(await away()));
+    is("and slide out of sight", await until(() => byId("page").classList.contains("is-top-away") && getComputedStyle(byId("top")).opacity === "0" && byId("top").getBoundingClientRect().bottom < 2));
+    await shot(page, "now-no-tabs");
+    await page.mouse.move(600, 400);
+    await page.waitForTimeout(200);
+    is("a pointer over the song leaves them there", await away());
+    await page.mouse.move(600, 12);
+    is("at the top of the window they come back", await until(() => getComputedStyle(byId("top")).opacity === "1" && Math.abs(byId("top").getBoundingClientRect().top) < 1));
+    await page.waitForTimeout(1700);
+    is("and stay for as long as they are pointed at", !(await away()));
+    await page.mouse.move(600, 500);
+    is("then they go again", await until(() => byId("page").classList.contains("is-top-away")));
+    await page.evaluate(() => byId("search").focus());
+    is("the keyboard brings them back as well", !(await away()));
+    await page.waitForTimeout(1700);
+    is("and keeps them while it is in there", !(await away()));
+    await page.evaluate(() => document.activeElement.blur());
+    await until(() => byId("page").classList.contains("is-top-away"));
+    await page.click("#open-now");
+    is("back in the library they are there", !(await away()));
+    await page.click("#go-settings");
+    await page.locator("#settings").getByText("Hide them on Now playing").click();
+    await page.click("#open-now");
+    await page.mouse.move(600, 500);
+    await page.waitForTimeout(1800);
+    is("switched off in Settings, they stay on Now playing", !(await away()) && await page.evaluate(() => localStorage.getItem("tabs-now") === "stay"));
+    await page.close();
+  }
 
   // Now playing in the look of whoever plays.
   {
@@ -1397,7 +1500,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-playlists");
   await now();
   const makeFolder = async (name) => {
-    await page.locator("#view").getByText("New folder").click();
+    await page.getByRole("button", { name: "New folder" }).click();
     await page.keyboard.type(name);
     await page.keyboard.press("Enter");
     await now();
@@ -1425,16 +1528,19 @@ module.exports = async ({ open, is, shot }) => {
   await now();
   await drag(card("Late night"), page.locator("#view .way").getByText("Playlists"));
   is("dropped on the way up, it goes there", (await card("Late night").count()) === 0);
-  await page.locator("#view").getByText("Move", { exact: true }).click();
+  const folderPencil = () => page.locator("#view .release-actions").getByRole("button", { name: /^Edit · / });
+  await folderPencil().click();
+  await page.locator(".edit-menu").getByText("Move to folder").click();
   is("a folder is not offered itself or what is in it", (await page.locator("#ask .name").allInnerTexts()).join() === "Not in a folder");
   await page.keyboard.press("Escape");
-  await page.locator("#view").getByText("Delete folder").click();
+  await page.getByRole("button", { name: "Delete · Moods" }).click();
   await page.getByText("Delete it").click();
   await now();
   is("deleting a folder keeps what was in it", (await card("Sunday").count()) === 1 && (await card("Years").count()) === 1);
   await card("Sunday").click();
   await now();
-  await page.locator("#view").getByText("Move to folder").click();
+  await folderPencil().click();
+  await page.locator(".edit-menu").getByText("Move to folder").click();
   await now();
   await page.locator("#ask").getByText("Years").click();
   await now();
@@ -1445,7 +1551,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.evaluate(() => (window.FAKE_NO_ATLAS = true));
   await page.click("#go-playlists");
   await now();
-  is("without Atlas every playlist shows, and why", (await page.getByText("The folders are not here").count()) === 1 && (await page.locator("#view").getByText("New folder").count()) === 0);
+  is("without Atlas every playlist shows, and why", (await page.getByText("The folders are not here").count()) === 1 && (await page.getByRole("button", { name: "New folder" }).count()) === 0 && (await page.getByRole("button", { name: "New playlist" }).count()) === 1);
   await page.close();
 
   // AudioMuse's playlists can be switched off under Show, and that is kept.

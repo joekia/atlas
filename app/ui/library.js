@@ -848,6 +848,7 @@ function closeSettings() {
 // show has a line round it.
 function drawBack() {
   keepPicks();
+  closeEdit();
   // The settings and the Now playing view stand in the library's place: Back leaves them.
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
