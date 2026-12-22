@@ -1,17 +1,17 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "stories2",
+  "release": "contact2",
   "installed": "2026-12-22",
   "versions": {
-    "atlas_server": "0.6.40",
+    "atlas_server": "0.6.41",
     "atlas_app": "0.6.62",
-    "doctor": "2.21.0",
+    "doctor": "2.21.1",
     "inbox": "2.13.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "bcd2a2773d98793fdc62afb589b21f5bb2b88e227b44ae66d9d30798c7a5b3b0",
-    "scripts/library_doctor.py": "cf7ae739f287a84dcebb26e9b883a7b892b00b820d48ff2a512bfcdb9a2378c1",
+    "scripts/atlas.py": "d0afd2a5145edd679a2c435f093064f8286ffb72015b9b2ad58afb53be88fa13",
+    "scripts/library_doctor.py": "821c9782f2ff71bc286f69bb7e0c2a4d5cd65ed4ab9cfebae63de240ec030ad2",
     "scripts/doctor_inbox.py": "2868e29793b940fc47fc9d2b8b2cb936e79a9816ab60f8c6f1753489e6749709",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "e1fb483869cb3226ccbde0e981c3864017a2475898f8d3fe432aa45561b6934b",
@@ -704,6 +704,14 @@
       "commit": "54779ea84e9d600d88cbaac4dd212fc05fd16a36",
       "sha256": "d425a4aa565bf4982c61144d8792d95733345210baa6e6aa928e864a0d661dff",
       "note": "Descriptions and artist pictures: asked for without the contact address (Atlas 0.6.40)"
+    },
+    {
+      "release": "contact2",
+      "action": "installed",
+      "date": "2026-12-22",
+      "commit": "97cc6540b7d2950c7b8793457da2e2654dfaaa9a",
+      "sha256": "9e3504b5faabbda8e00b6868c89b9ad2cf6849fd29d79225299e2f2f0fd92dd1",
+      "note": "The contact address goes to MusicBrainz only (Atlas 0.6.41, Doctor 2.21.1)"
     }
   ]
 }
