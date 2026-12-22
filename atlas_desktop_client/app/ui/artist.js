@@ -1,5 +1,5 @@
-// An artist's page: the colours of the artist's covers over the whole window, the name as large as it fits,
-// and the releases under it.
+// An artist's page: the colours of the artist's covers over the whole window, a video or a photo of the artist
+// at the top of it, the artist's logo or else the name as large as it fits, and the releases under it.
 //
 // Read after library.js, whose functions it uses once something is pressed.
 "use strict";
@@ -60,6 +60,88 @@ function artistLight(albums, page) {
   return light;
 }
 
+// ---- The video or the photo, and the logo
+//
+// Atlas finds them (they are what Apple Music's own artist page shows, or Wikimedia's) and the Rust side keeps
+// them. An artist who has none keeps the colours and the name in letters.
+
+// How long the page waits for them before it is shown without. They are put in when they come.
+const LOOK_WAIT = 400;
+
+const lookAddress = (part) => `${mediaBase}/look/${part.f}`;
+const inTime = (wanted) => Promise.race([wanted, new Promise((done) => setTimeout(done, LOOK_WAIT))]);
+
+// The picture at the top of the page, fading into the colours below. It moves off with the page. A wide one
+// fills the window from side to side, a square one stands on the right.
+function artistStage(look, light) {
+  if (!look.still && !look.video) return Promise.resolve();
+  const stage = el("div", "artist-stage");
+  stage.classList.toggle("is-photo", !look.video && look.still.kind === "photo");
+  light.append(stage);
+  if (look.video && !matchMedia("(prefers-reduced-motion: reduce)").matches) artistFilm(stage, look.video);
+  if (!look.still) return Promise.resolve();
+  const picture = el("img");
+  picture.alt = "";
+  picture.src = lookAddress(look.still);
+  stage.prepend(picture);
+  return picture.decode().then(() => stage.classList.add("is-lit"), () => {
+    picture.remove();
+    if (!look.video) stage.remove();
+  });
+}
+
+// The video plays over the photo, with no sound, round and round, once all of it is here. It stands still
+// while nobody can see it: another page is on show, this one is scrolled down, or the window is hidden.
+async function artistFilm(stage, film) {
+  try {
+    await tauri.core.invoke("look_bring", { file: film.f });
+  } catch (why) {
+    note(`An artist's video could not be fetched: ${why}`);
+    return;
+  }
+  const video = el("video");
+  Object.assign(video, { muted: true, defaultMuted: true, loop: true, playsInline: true, disablePictureInPicture: true, disableRemotePlayback: true, preload: "auto" });
+  video.addEventListener("playing", () => {
+    video.classList.add("is-lit");
+    stage.classList.add("is-lit");
+  }, { once: true });
+  video.addEventListener("error", () => {
+    note(`An artist's video can't be played: ${video.error ? `${video.error.code} ${video.error.message}` : "no reason given"}`);
+    video.remove();
+  });
+  video.src = lookAddress(film);
+  stage.append(video);
+  let seen = false;
+  const turn = () => (seen && !document.hidden ? video.play().catch(() => {}) : video.pause());
+  new IntersectionObserver((all) => {
+    seen = all.at(-1).isIntersecting;
+    turn();
+  }).observe(stage);
+  document.addEventListener("visibilitychange", () => stage.isConnected && turn());
+}
+
+document.addEventListener("scroll", (event) => {
+  const stage = event.target === scroller() && document.querySelector(".artist-stage");
+  if (stage) stage.style.setProperty("--up", `${-Math.max(0, event.target.scrollTop)}px`);
+}, { capture: true, passive: true });
+
+// The logo in place of the name. Logos come in every shape: each gets about as much room as the others,
+// however wide or high it is.
+async function artistLogo(head, name, logo) {
+  const mark = el("img");
+  mark.alt = name;
+  mark.src = lookAddress(logo);
+  try {
+    await mark.decode();
+  } catch {
+    return;
+  }
+  head.replaceChildren(mark);
+  head.classList.add("has-logo");
+  head.style.setProperty("--wide", (logo.w / logo.h).toFixed(3));
+  head.style.setProperty("--even", Math.sqrt(logo.w / logo.h).toFixed(3));
+}
+
 // ---- The name
 
 // How wide a name is, in letters of the display face. It has none but Latin ones. The others come from a wider
@@ -114,6 +196,10 @@ async function artistPlace(place, have) {
     return null;
   }
   const artist = got.page;
+  const looked = tauri.core.invoke("artist_look", { name: artist.name || "", albums: artist.albums.map((album) => album.id) }).catch((why) => {
+    note(`The look of an artist's page: ${why}`);
+    return null;
+  });
   const order = place.order || artistOrder;
   artistOrder = order;
   // The Rust side sorts the albums by kind of release (album, EP, single and the rest), from what the files
@@ -128,7 +214,8 @@ async function artistPlace(place, have) {
   const [first, last] = [Math.min(...years), Math.max(...years)];
   const facts = [plural(artist.albums.length, "release", "releases"), songs && plural(songs, "song", "songs"), seconds && longClock(seconds),
     years.length && (first === last ? first : `${first}–${last}`)];
-  hero.append(artistName(artist.name || "No name"), el("p", "ma-data", facts.filter(Boolean).join("  //  ")));
+  const head = artistName(artist.name || "No name");
+  hero.append(head, el("p", "ma-data", facts.filter(Boolean).join("  //  ")));
   if (inOrder.length) {
     const keys = el("div", "artist-keys");
     // The songs are asked for once a key is pressed: an artist can have a thousand.
@@ -183,5 +270,12 @@ async function artistPlace(place, have) {
     grid.append(...set.albums.map((album) => albumCard(album, false)));
     page.append(...(head.childNodes.length ? [head] : []), grid);
   });
-  return { title: "Artist", nodes: [artistLight(artist.albums, page), page], empty: artist.albums.length ? "" : "Navidrome lists no albums for this artist.", marks: [got.mark] };
+  // The same artist in another order keeps the light, and with it a video that plays.
+  const old = byId("view").querySelector(".artist-light"), same = old && old.dataset.artist === place.id;
+  const light = same ? old : artistLight(artist.albums, page);
+  light.dataset.artist = place.id;
+  if (same) page.style.setProperty("--tint", byId("view").querySelector(".artist-page").style.getPropertyValue("--tint"));
+  const dressed = looked.then((look) => look && Promise.all([!light.querySelector(".artist-stage") && artistStage(look, light), look.logo && artistLogo(head, artist.name, look.logo)]));
+  await inTime(dressed);
+  return { title: "Artist", nodes: [light, page], empty: artist.albums.length ? "" : "Navidrome lists no albums for this artist.", marks: [got.mark] };
 }

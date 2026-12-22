@@ -41,6 +41,7 @@ use audio_probe::daily;
 use audio_probe::deck::{Deck, Follower};
 use audio_probe::folders;
 use audio_probe::listens::{self, Listens};
+use audio_probe::looks;
 use audio_probe::loved;
 use audio_probe::lyrics as words;
 use audio_probe::media;
@@ -797,6 +798,20 @@ async fn cover_bytes(session: tauri::State<'_, Session>, desk: tauri::State<'_, 
     bytes.map_err(|_| "Reading the cover stopped part way.".to_string())?.map(tauri::ipc::Response::new)
 }
 
+/// What an artist's page is dressed in: `{video, still, logo}`, or null (`looks::Looks::of`).
+#[tauri::command]
+async fn artist_look(session: tauri::State<'_, Session>, looks: tauri::State<'_, Arc<looks::Looks>>, name: String, albums: Vec<String>) -> Result<Json, String> {
+    let looks = looks.inner().clone();
+    ask(&session, move |server| looks.of(server, &name, &albums)).await
+}
+
+/// Fetches an artist's video, and answers once all of it is here to be played.
+#[tauri::command]
+async fn look_bring(session: tauri::State<'_, Session>, looks: tauri::State<'_, Arc<looks::Looks>>, desk: tauri::State<'_, Arc<media::Desk>>, file: String) -> Result<(), String> {
+    let (server, looks, desk) = (session.server()?, looks.inner().clone(), desk.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || looks.bring(&server, &desk, &file)).await.map_err(|_| "Fetching the video stopped part way.".to_string())?
+}
+
 /// What this side got when it asked for a song's start itself.
 #[derive(serde::Serialize)]
 struct Looked {
@@ -1166,6 +1181,7 @@ fn main() {
         .manage(Arc::new(Listens::new()))
         .manage(Arc::new(Tries::default()))
         .manage(Arc::new(Waveforms::default()))
+        .manage(Arc::new(looks::Looks::default()))
         // The engine's player. It opens no device until a song is played through it.
         .manage(Arc::new(Deck::new(Box::new(move || device(for_deck.now().as_deref())))))
         .manage(chosen)
@@ -1182,6 +1198,7 @@ fn main() {
                     desk.keep_covers(&dir.join("covers"));
                     app.state::<Session>().pages.open(&dir.join("pages-v1"), 64);
                     app.state::<Arc<Waveforms>>().open(&dir.join("waveforms-v1"), 64);
+                    app.state::<Arc<looks::Looks>>().open(dir.join("looks-v1"));
                 }
                 Err(why) => eprintln!("Songs are not kept on disk: the app's cache folder could not be found ({why})."),
             }
@@ -1265,6 +1282,8 @@ fn main() {
             line,
             look,
             cover_bytes,
+            artist_look,
+            look_bring,
             song_look,
             queue,
             queue_progress,
@@ -1313,12 +1332,14 @@ fn main() {
         .register_asynchronous_uri_scheme_protocol("media", |context, request, responder| {
             let server = context.app_handle().state::<Session>().server();
             let desk = context.app_handle().state::<Arc<media::Desk>>().inner().clone();
+            let looks = context.app_handle().state::<Arc<looks::Looks>>().inner().clone();
             let path = request.uri().path().to_string();
             let range = request.headers().get(http::header::RANGE).and_then(|value| value.to_str().ok()).map(str::to_string);
             std::thread::spawn(move || {
                 // The desk has covers take turns behind the sound, and keeps the ones it has fetched. It
                 // fetches a song ahead of the player and keeps that too, so a line that drops does not stop it.
                 let answer = match server {
+                    Ok(server) if looks::is_look(&path) => looks.answer(&server, &desk, &path, range.as_deref()),
                     Ok(server) => desk.answer_ahead(&server, &path, range.as_deref()),
                     Err(why) => media::Answer {
                         status: 401,

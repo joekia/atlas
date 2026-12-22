@@ -23,6 +23,8 @@ pub mod kept;
 pub mod listens;
 /// The favourite: Navidrome's star on a song.
 #[cfg(feature = "navidrome")]
+pub mod looks;
+#[cfg(feature = "navidrome")]
 pub mod loved;
 /// Covers and sound requested by the app through media URLs. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]

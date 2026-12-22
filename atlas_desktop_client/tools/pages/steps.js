@@ -724,20 +724,23 @@ module.exports = async ({ open, is, shot }) => {
   // Words can be read on the light of any sleeve: the brightest dot behind each kind of small words, with the
   // words themselves taken away, against the colour the words are in.
   const seen = [];
-  for (const sleeve of [["#ffffff", "#ffe600"], ["#ffe600", "#00e5ff"], ["#00ff66", "#ffffff"], ["#ffffff", "#f2f2f2"], ["#ff5ad0", "#ff9000"]]) {
-    await page.evaluate(async (sleeve) => {
+  const white = (kind) => ({ still: { f: "white.webp", w: 1600, h: 900, kind }, logo: { f: "logo.webp", w: 600, h: 200 } });
+  for (const [sleeve, dressed] of [[["#ffffff", "#ffe600"]], [["#ffe600", "#00e5ff"]], [["#00ff66", "#ffffff"]], [["#ffffff", "#f2f2f2"]], [["#ff5ad0", "#ff9000"]], [["#ffe600", "#ffffff"], white("wide")], [["#ffffff", "#ffd400"], white("photo")]]) {
+    await page.evaluate(async ([sleeve, dressed]) => {
       window.FAKE_SLEEVE = sleeve;
+      window.FAKE_LOOK = dressed;
       coloursKept.clear();
       await go({ kind: "albums", order: "name" }, false);
       await go({ kind: "artist", id: `ar-${sleeve.join()}` }, false);
-    }, sleeve);
+    }, [sleeve, dressed]);
     await page.locator(".artist-light.is-lit").waitFor({ timeout: 5000 });
+    if (dressed) await page.locator(".artist-stage.is-lit").waitFor({ timeout: 5000 });
     await page.waitForTimeout(900);
     const spots = await page.evaluate(() => [["#go-albums", 4.5], ["#where", 4.5], [".artist-name", 3], [".artist-hero .ma-data", 4.5], [".artist-page .card .small", 4.5], [".side .small", 4.5], [".bar-by", 4.5]].map(([one, least]) => {
       const thing = document.querySelector(one), box = thing.getBoundingClientRect();
       return { one, least, colour: getComputedStyle(thing).color, x: Math.round(box.x), y: Math.round(box.y), w: Math.max(1, Math.round(box.width)), h: Math.max(1, Math.round(box.height)) };
     }));
-    await page.addStyleTag({ content: "#page > :not(.rest), .bar, .side, .where, .artist-page { opacity: 0 !important; }" }).then((tag) => tag.evaluate((one) => (one.id = "bare")));
+    await page.addStyleTag({ content: "#page > :not(.rest), .bar, .side > *, .where, .artist-page { opacity: 0 !important; }" }).then((tag) => tag.evaluate((one) => (one.id = "bare")));
     const picture = (await page.screenshot()).toString("base64");
     await page.evaluate(() => byId("bare").remove());
     seen.push(...await page.evaluate(async ({ picture, spots, sleeve }) => {
@@ -756,8 +759,47 @@ module.exports = async ({ open, is, shot }) => {
   }
   const dim = seen.filter(({ clear, least }) => clear < least);
   if (dim.length) console.log(`     too dim: ${dim.map(({ sleeve, one, clear }) => `${one} on ${sleeve} ${clear}`).join("; ")}`);
-  is("small words can be read on the light of any sleeve", seen.length === 35 && !dim.length);
-  await page.evaluate(() => { window.FAKE_SLEEVE = null; window.FAKE_ASKED.length = 0; });
+  is("small words can be read on the light of any sleeve", seen.length === 49 && !dim.length);
+  await page.evaluate(() => { window.FAKE_SLEEVE = null; window.FAKE_LOOK = null; });
+  await page.evaluate(() => go({ kind: "artist", id: "ar-1" }, false));
+  is("an artist with no video, photo or logo keeps the name in letters", await page.evaluate(() => !document.querySelector(".artist-stage") && document.querySelector(".artist-name").innerText.trim() !== ""));
+  // The video, with the photo under it until it plays, and the logo in place of the name.
+  const film = () => page.evaluate(() => {
+    const video = document.querySelector(".artist-stage video");
+    return video && { plays: !video.paused, lit: video.classList.contains("is-lit"), quiet: video.muted, round: video.loop, at: video.currentTime };
+  });
+  const until = (what) => page.waitForFunction(what, null, { timeout: 5000 }).then(() => true, () => false);
+  await page.evaluate(() => {
+    window.FAKE_LOOK = { video: { f: "film.mp4", w: 192, h: 108, s: 1 }, still: { f: "white.webp", w: 1600, h: 900, kind: "wide" }, logo: { f: "logo.webp", w: 600, h: 200 } };
+    return go({ kind: "artist", id: "ar-2" });
+  });
+  is("an artist's video plays over the photo, with no sound", await until(() => document.querySelector(".artist-stage video.is-lit")) && await film().then((it) => it.plays && it.quiet && it.round) && await page.locator(".artist-stage img").count() === 1);
+  is("the logo stands for the name, which is still said", await page.evaluate(() => {
+    const mark = document.querySelector(".artist-name img"), box = mark.getBoundingClientRect();
+    return mark.alt === "Tall Houses" && document.querySelector(".artist-name").innerText.trim() === "" && Math.abs(box.width / box.height - 3) < 0.05 && box.width > 200;
+  }));
+  await shot(page, "artist-video");
+  await page.evaluate(() => { scroller().scrollTop = scroller().scrollHeight; });
+  const gone = await page.evaluate(() => document.querySelector(".artist-page").scrollHeight > 1500);
+  is("scrolled out of sight, the video stands still", !gone || await until(() => document.querySelector(".artist-stage video").paused));
+  await page.evaluate(() => { scroller().scrollTop = 0; });
+  is("and goes on when it is seen again", await until(() => !document.querySelector(".artist-stage video").paused));
+  await page.locator(".artist-kind .ma-btn", { hasText: "Oldest first" }).click();
+  await now300(page);
+  is("another order leaves the video playing", await film().then((it) => it && it.plays && it.lit) && await page.locator(".artist-stage").count() === 1 && await page.locator(".artist-name img").count() === 1);
+  await page.locator(".artist-page .card").first().click();
+  await page.locator(".artist-page").waitFor({ state: "detached" });
+  await page.click("#back");
+  is("Back brings it back, playing", await until(() => document.querySelector(".artist-stage video") && !document.querySelector(".artist-stage video").paused));
+  await page.click("#go-playlists");
+  is("no video is left behind on another page", await until(() => !document.querySelector(".artist-stage video")));
+  await page.evaluate(() => {
+    window.FAKE_LOOK = { video: { f: "broken.mp4", w: 192, h: 108, s: 1 }, still: { f: "white.webp", w: 1600, h: 900, kind: "wide" }, logo: { f: "gone.webp", w: 600, h: 200 } };
+    return go({ kind: "artist", id: "ar-3" });
+  });
+  is("a video that can't be played leaves the photo, and a logo that isn't there the name", await until(() => document.querySelector(".artist-stage.is-lit img") && !document.querySelector(".artist-stage video") && byId("log").textContent.includes("video can't be played")) && await page.evaluate(() => document.querySelector(".artist-name").innerText.trim() !== ""));
+  await page.evaluate(() => { window.FAKE_LOOK = null; return go({ kind: "artist", id: "ar-1", order: "newest" }, false); });
+  await page.evaluate(() => { window.FAKE_ASKED.length = 0; });
   await page.getByRole("button", { name: "Play · Tall Houses", exact: true }).click();
   await now300(page);
   is("Play plays all the artist's songs, in the order on show", await page.evaluate(() => {
