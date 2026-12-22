@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "looks1",
-  "installed": "2026-12-21",
+  "release": "stories1",
+  "installed": "2026-12-22",
   "versions": {
-    "atlas_server": "0.6.38",
+    "atlas_server": "0.6.39",
     "atlas_app": "0.6.62",
     "doctor": "2.21.0",
     "inbox": "2.13.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "04546048f93f6280e9ba49c06be9021f7c5e4b5afda90f7b10da2c83e32f1e35",
+    "scripts/atlas.py": "547253411214785f0aa3cdf6db5889e87557d24bf2d002d50370c7e8e6004590",
     "scripts/library_doctor.py": "cf7ae739f287a84dcebb26e9b883a7b892b00b820d48ff2a512bfcdb9a2378c1",
     "scripts/doctor_inbox.py": "2868e29793b940fc47fc9d2b8b2cb936e79a9816ab60f8c6f1753489e6749709",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -22,7 +22,8 @@
     "scripts/cover_upgrade.py": "2a9ace014b8c74dc88b3c86037ea8288304568516163c2faab71b28568a87039",
     "scripts/fixcover.py": "6a204c5c07c65b6c9261cf205467a75849d2198243a19bda05732e825b2c29f4",
     "scripts/doctor_playlists.py": "4201aa5ecba9170618e9dcaa5e55a72644ff7754db415413bce4226b9aafbcb2",
-    "scripts/atlas_looks.py": "feae45224f2afb64a473d782b5f752ca85f08e7a3200730974dd25cf889557a8"
+    "scripts/atlas_looks.py": "feae45224f2afb64a473d782b5f752ca85f08e7a3200730974dd25cf889557a8",
+    "scripts/atlas_stories.py": "54cc5a37cf57c435cd6ac12b94c8e695ca408e300fde686b1ed341b3cccf855e"
   },
   "app": "1522798536b954dd18fddf6e60e0393e179f1b56d98d7fa6b911a8b371d0451d",
   "history": [
@@ -687,6 +688,14 @@
       "commit": "6a565739fd3ea12c8bf61841425c7c8bd4a64f41",
       "sha256": "206cccb4486dccde64d53179067d084e3025e5cc6be326e644294238dbb28880",
       "note": "Videos, photos and logos of the artists for the desktop app's artist pages (Atlas 0.6.38)"
+    },
+    {
+      "release": "stories1",
+      "action": "installed",
+      "date": "2026-12-22",
+      "commit": "648fda70d0bee9f5d40e6bd7d2bef879b4309fec",
+      "sha256": "74076c4dd27f2ca803c6b0ce6f86846f327207891f6162d4084c686eb3d4a673",
+      "note": "Descriptions of the albums and artists for the desktop app (Atlas 0.6.39)"
     }
   ]
 }
