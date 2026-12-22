@@ -13,6 +13,16 @@ Dec 21 · [Mac test tally](docs/MAC-CHECKLIST.md) · [Desktop design progress](d
 - [ ] **Package ATLAS.app for macOS.** Launch from Applications or the Dock, online or offline, without Terminal, Git or Cargo. Preserve the existing account, queue, saved position and downloads.
 - [ ] **Quick GitHub updates inside ATLAS.** Add Check for Updates and fetch only changed release assets where possible. Apply compatible UI changes without restarting or interrupting playback. Stage native updates for the next normal launch. See the [update plan](docs/PLAN.md#desktop-packaging-and-updates).
 
+## Asked for Dec 22
+
+What each one means is in the features table of [docs/PLAN.md](docs/PLAN.md).
+
+- [ ] **Descriptions of albums and artists.** Built and tested on the NAS. Needs an Atlas release, a try on the Mac, and an update.
+- [ ] **A Favorites tab.** Drafted. Joey: "Draft this up before shipping".
+- [ ] **Pinned playlists,** in a row above the others. Drafted together with Favorites.
+- [ ] **Talk a vibe, get a playlist.** Realistic, tried on the NAS. Not started.
+- [ ] **AudioMuse's playlists off.** Atlas's side: number 12 in `../atlas/TODO.md`.
+
 ## Development history and remaining work
 
 1. **Done Dec 10: set up.** The repo is made and the starter files are committed. The NAS has no Rust and no C compiler of its own, so cargo runs in a container: `tools/nas-cargo.sh test` (`docs/PROJECT.md`, section 9). `docs/PROJECT.md` is the knowledge base from the Dec 10 review: both repos, what the app talks to, Phase 0 in detail, the problems found (none fixed yet), and the open questions.
