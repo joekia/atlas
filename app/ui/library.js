@@ -436,7 +436,7 @@ const places = {
       for (const song of page.songs) {
         const at = songs.length;
         songs.push(song);
-        rows.append(songRow(song, "", [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at)));
+        rows.append(songRow(song, "", [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at, { kind: "songs", name: "Songs" })));
       }
       next = page.next;
       more.hidden = next === null;
@@ -488,10 +488,11 @@ const places = {
     const facts = [album.year, plural(album.tracks.length, "song", "songs"), album.seconds ? clock(album.seconds) : ""];
     about.append(el("p", "ma-data", facts.filter(Boolean).join("  //  ")));
     const songs = songsOf(album);
+    const from = { kind: "album", id: album.id, name: album.name, cover: album.cover };
     if (songs.length) {
       const keys = el("div", "line release-actions");
       for (const [icon, label, onPress] of [
-        ["play", "Play", () => playSongs(songs, 0)],
+        ["play", "Play", () => playSongs(songs, 0, from)],
         ["playNext", "Play Next", () => addToQueue(songs, true)],
         ["playLast", "Play Last", () => addToQueue(songs, false)],
         ["listAdd", "Add to playlist", () => addToPlaylist(songs)],
@@ -516,7 +517,7 @@ const places = {
         rows.append(el("p", "ma-label", disc ? `Disc ${disc}` : "No disc number"));
       }
       // Pressing a song lines the whole album up and starts at that song.
-      rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, at)));
+      rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, at, from)));
     });
     const story = el("div", "story-place");
     await storyPlace(told, `the album ${album.name}`, story);

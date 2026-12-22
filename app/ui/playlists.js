@@ -427,6 +427,9 @@ function folderEdits(folder, folders) {
   ];
 }
 
+// Where the songs of a playlist come from, for the queue to say.
+const fromList = ({ id, name, cover }) => ({ kind: "playlist", id, name, cover });
+
 // A pinned playlist: wide, in the light of its own cover, with a key that plays it.
 function pinCard(list) {
   const card = el("div", "pin");
@@ -438,7 +441,7 @@ function pinCard(list) {
     play.disabled = true;
     try {
       const songs = (await tauri.core.invoke("playlist", { id: list.id, have: null })).page.tracks;
-      if (songs.length) await playSongs(songs, 0);
+      if (songs.length) await playSongs(songs, 0, fromList(list));
     } catch (why) {
       said("library-said", String(why), true);
     }
@@ -658,7 +661,7 @@ async function playlistPlace(place, have) {
   const about = el("div", "about");
   about.append(el("h2", "display-m", list.name || "No name"), el("p", "ma-data", listFacts(list)));
   const name = list.name || "No name", edits = () => listEdits(list);
-  const keys = songs.length ? [["play", `Play · ${name}`, () => playSongs(songs, 0)], ["playNext", "Play Next", () => addToQueue(songs, true)], ["playLast", "Play Last", () => addToQueue(songs, false)]] : [];
+  const keys = songs.length ? [["play", `Play · ${name}`, () => playSongs(songs, 0, fromList(list))], ["playNext", "Play Next", () => addToQueue(songs, true)], ["playLast", "Play Last", () => addToQueue(songs, false)]] : [];
   keys.push(
     [list.pinned ? "pinned" : "pin", `${list.pinned ? "Unpin" : "Pin"} · ${name}`, () => changeAndShow("playlist_pin", { id: list.id, on: !list.pinned }), `online${songs.length ? " apart" : ""}${list.pinned ? " on" : ""}`],
     editKey("ma-icon", name, edits),
@@ -676,7 +679,7 @@ async function playlistPlace(place, have) {
   head.append(editCover(coverImage(list.cover, list.turn), name, edits), about);
   const rows = el("div", "tracks");
   songs.forEach((song, at) => {
-    const row = songRow(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at));
+    const row = songRow(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at, fromList(list)));
     if (!list.fixed) {
       makeGrip(row, list, songs, at);
       const out = press("mini", async (event) => {

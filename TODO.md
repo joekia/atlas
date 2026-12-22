@@ -26,9 +26,9 @@ What each one means is in the features table of [docs/PLAN.md](docs/PLAN.md).
 - [ ] **A playlist for every month,** with this month's open, the older ones small under it, and the most played songs of the month to add. Not started. On the Roadmap tab.
 - [ ] **Playlist keys as signs, an edit menu, the tabs with signs, and the tabs out of sight on Now playing.** Built and tested on the NAS. Not run on the Mac yet.
 - [ ] **Lyrics word by word,** with the lines further off soft, backing voices small beside the lead, and a line that fills in a long break. Built and tested on the NAS. Not run on the Mac yet.
-- [ ] **Artist photos on the Artists tab.** Not started. On the Roadmap tab, after the queue.
-- [ ] **A new look for the queue.** Not started. On the Roadmap tab.
-- [ ] **Animated covers.** Asked about Dec 22 ("where is animated covers in the roadmap?"). On the Roadmap tab now, second. How: "Animated covers" in docs/PLAN.md.
+- [ ] **Artist photos on the Artists tab.** Not started. On the Roadmap tab.
+- [ ] **A new look for the queue:** the song that plays on a card, songs under the name of where they come from, dragging, clearing with an Undo, how long is left, and a sleep timer. Built and tested on the NAS. Not run on the Mac yet.
+- [ ] **Animated covers.** Asked about Dec 22 ("where is animated covers in the roadmap?"). First on the Roadmap tab now. How: "Animated covers" in docs/PLAN.md.
 - [ ] **Down the road: a rework in Swift** for the Mac, then iPhone and iPad, **and the closest separate app for Windows.** Not started, after everything else. "Down the road" in docs/PLAN.md.
 
 ## Development history and remaining work

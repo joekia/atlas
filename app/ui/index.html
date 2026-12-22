@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="story.css">
   <link rel="stylesheet" href="picks.css">
   <link rel="stylesheet" href="edit.css">
+  <link rel="stylesheet" href="queue.css">
   <link rel="stylesheet" href="dressed.css">
   <link rel="stylesheet" href="sung.css">
   <link rel="stylesheet" href="favorites.css">
@@ -149,20 +150,41 @@
     </section>
 
     <aside class="side" id="side" hidden>
-      <section class="frame">
-        <div class="line">
-          <p class="ma-label" id="queue-title">Queue</p>
-          <button class="ma-btn" id="queue-clear" type="button" disabled>Clear</button>
+      <section class="frame queue-box" id="queue-box" aria-labelledby="queue-name">
+        <div class="queue-top">
+          <h2 class="queue-name" id="queue-name">Queue</h2>
+          <span class="ma-data" id="queue-count"></span>
+          <button class="ma-icon" id="autoplay" type="button" aria-pressed="false"></button>
+          <button class="ma-icon" id="queue-fit" type="button" aria-expanded="false" aria-controls="queue-fit-part"></button>
+          <button class="ma-icon online-only" id="queue-keep" type="button" disabled></button>
+          <button class="ma-icon is-danger" id="queue-clear" type="button" disabled></button>
+        </div>
+        <div id="queue-fit-part" hidden>
+          <div class="line autoplay">
+            <label class="ma-label" for="autoplay-fit">Fit</label>
+            <input class="slide" id="autoplay-fit" type="range" min="0" max="100" step="5" value="70" title="How closely songs follow each other, in autoplay and in shuffle">
+            <span class="ma-data" id="autoplay-fit-said"></span>
+          </div>
+          <p class="small" id="autoplay-said"></p>
         </div>
         <p class="body" id="queue-said"></p>
-        <div class="queue" id="queue"></div>
-        <div class="line autoplay">
-          <button class="ma-btn" id="autoplay" type="button" aria-pressed="false">Autoplay</button>
-          <label class="ma-label" for="autoplay-fit">Fit</label>
-          <input class="slide" id="autoplay-fit" type="range" min="0" max="100" step="5" value="70" title="How closely songs follow each other, in autoplay and in shuffle">
-          <span class="ma-data" id="autoplay-fit-said"></span>
+        <div class="queue-now-part" id="queue-now-part" hidden>
+          <div class="queue-part">
+            <p class="ma-label">Now playing</p>
+            <button class="queue-before" id="queue-before" type="button" aria-expanded="false" hidden><span class="queue-before-sign" id="queue-before-sign"></span><span id="queue-before-count"></span></button>
+          </div>
+          <div id="queue-now"></div>
         </div>
-        <p class="small" id="autoplay-said"></p>
+        <div class="queue-cleared" id="queue-cleared" role="status" hidden>
+          <p class="small" id="queue-cleared-said"></p>
+          <button class="ma-btn" id="queue-undo" type="button">Undo</button>
+        </div>
+        <div class="queue" id="queue"></div>
+        <div class="queue-foot" id="queue-foot" hidden>
+          <span class="ma-data" id="queue-left"></span>
+          <span class="ma-data" id="queue-until"></span>
+          <button class="ma-icon" id="queue-sleep" type="button" aria-haspopup="menu" aria-expanded="false"></button>
+        </div>
       </section>
 
       <p class="small is-wrong" id="no-line-why"></p>
@@ -233,6 +255,7 @@
   <script src="dressed.js"></script>
   <script src="favorites.js"></script>
   <script src="roadmap.js"></script>
+  <script src="queue.js"></script>
   <script src="library.js"></script>
   <script src="tabs.js"></script>
   <script src="colours.js"></script>

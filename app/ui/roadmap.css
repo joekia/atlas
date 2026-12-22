@@ -69,14 +69,6 @@
 .road-screen.is-pc::before { content: "\2013\2002\25A1\2002\00D7"; position: absolute; right: 2cqw; top: 1.2cqw; font: 12px/1 var(--font-mono); color: #f6f6f4; }
 
 /* What comes next, large, and the ones after it. */
-.road-view.is-queue { display: grid; grid-template-columns: 36% minmax(0, 1fr); gap: 5%; align-items: center; padding: 0 5%; }
-.road-next, .road-rows { position: static; min-width: 0; display: flex; flex-direction: column; gap: 2cqw; }
-.road-row { display: grid; grid-template-columns: 9cqw minmax(0, 1fr); gap: 2.4cqw; align-items: center; padding-bottom: 2cqw; border-bottom: 1px solid #ffffff2e; }
-.road-row:last-child { border: 0; padding: 0; }
-.road-row-words { min-width: 0; display: flex; flex-direction: column; gap: 3px; font: 12px/1.2 var(--font-sans); color: #e8e9eb; }
-.road-row-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.road-row-words b { font-weight: 500; font-size: 13px; color: #f6f6f4; }
-.road-next b { font: 700 max(17px, 5cqw)/1 var(--font-display); text-transform: uppercase; }
 
 
 .road-view svg { inset: 0; width: 100%; height: 100%; }
