@@ -60,9 +60,22 @@ ARTICLE = ('<p class="mw-empty-elt">\n</p><p><i><b>Night Bus</b></i> ( ; Nacht) 
 text = stories.article_blocks(ARTICLE)
 check("the opening, put right", text[0] == {"p": [{"i": "Night Bus"}, " (Nacht) is the third album by Tall Houses."]})
 check("the sections to read stay, and lists, tables and references go", [b.get("h2") or b.get("h3") for b in text if "p" not in b] == ["Background", "Lyrics", "Reception", "Reviews"] and "4/5" not in str(text) and "[1]" not in str(text))
+first = lambda html: stories.article_blocks("<p>" + html + "</p>")[0]["p"][0]
+check("the signs for how a name is said go, and what else the brackets say stays", first("a-ha (stylised as a-ha; Norwegian pronunciation: [ɑˈhɑː]) are a band") == "a-ha (stylised as a-ha) are a band" and first("M83 (French: [ɛm katʁ(ə)vɛ̃]) is a project") == "M83 is a project"
+      and first("Dawid ([pɔtɕadwɔ]; born 1993) sings [live]") == "Dawid (born 1993) sings [live]" and first("Doma, lit. 'Silent', pronounced [mɐlˈt͡ɕat]) is") == "Doma, lit. 'Silent') is" and first("The ( TAYM) band") == "The (TAYM) band")
 most, stories.MOST = stories.MOST, 200
 check("a very long one stops at the end of a part", [b.get("h2") for b in stories.article_blocks(ARTICLE) if "h2" in b] == [])
 stories.MOST = most
+
+about = lambda name, page, says="An album.": stories.about_it(name, {"page": page, "text": [{"p": [says]}]})
+check("another edition's name is about the same album", about("OK Computer OKNOTOK 1997 2017", "OK Computer") and about("Doolittle 25", "Doolittle (album)")
+      and about("Your Touch - The EP", "Your Touch") and about("Acoustic Instruments, Part 2", "Acoustic Instruments pt2") and about("Don\u2019t Fear It: The Best of Bl\u00fce \u00d6yster", "Don't Fear It: The Best of Blu\u0308e O\u0308yster"))
+check("and a name that only shares a word or two is not", not about("Live at the Barn", "Live in Tokyo") and not about("Night Bus", "Day Bus") and not about("The Wall", "The Works")
+      and about("Night Bus", "Tall Houses", "It has Night Bus on it."))
+
+of = lambda name, page, artist, says="They made One Trick.": stories.about_it(name, {"page": page, "text": [{"p": [says]}]}, artist)
+check("an album never gets the article about its artist, even one that names it", not of("One Trick", "Lovejoy (band)", "Lovejoy") and not of("One Trick", "Lovejoy", "Lovejoy") and not of("Lovejoy", "Lovejoy (band)", "Lovejoy")
+      and of("Lovejoy", "Lovejoy (album)", "Lovejoy") and of("Lovejoy", "Lovejoy", "Lovejoy") and of("One Trick", "One Trick (EP)", "Lovejoy") and of("Lovejoy", "Lovejoy (band)", None))
 
 # ---------------------------------------------------------------- pretend servers
 

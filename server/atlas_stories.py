@@ -96,13 +96,18 @@ class Reader(HTMLParser):
         self.runs = []
 
 
+# "; French pronunciation: [ɛm katʁ]": the signs say little to a reader, and few fonts can draw them.
+SAID = re.compile(r"[,;]?\s*(?:(?:[A-Z][a-z]+ )?pronunciation:|pronounced|IPA:|[A-Z][a-z]+:)?\s*\[[^\[\]]*[ˈˌɐəɪʊɛɔɑæʃʒðŋɾʁɕʂʑɯʐː͡][^\[\]]*\]")
+
+
 def tidy(kind, runs):
     """One block of what was read, its spaces and leftovers put right, or None when nothing is left."""
     out, before = [], " "
     for slanted, words in runs:
         words = re.sub(r"\s+", " ", words.replace("\u200b", "").replace("\ufeff", ""))
         if not slanted:       # what is left of a pronunciation that was taken out: "( ; born 1992)", "()"
-            words = re.sub(r"\(\s*(?:[;,]\s*)+", "(", words)
+            words = SAID.sub("", words)
+            words = re.sub(r"\(\s*(?:[;,]\s*)*", "(", words)
             words = re.sub(r"\s*\(\s*\)", "", words)
         if before.endswith(" "):
             words = words.lstrip(" ")
@@ -288,14 +293,21 @@ class Wiki:
         return {"by": "Wikipedia", "page": page.get("title") or title, "url": page.get("canonicalurl") or page.get("fullurl") or "", "text": text}
 
 
-def about_it(name, part):
-    """Whether an article is about the album or artist of this name: its title or its opening says the name."""
+def about_it(name, part, artist=None):
+    """Whether an article is about the album or artist of this name: its title or its opening says the name, or the two
+    names begin the same ("OK Computer OKNOTOK 1997 2017" is in OK Computer's article, "Part 2" is "pt2" there).
+    With `artist` it is an album's, and the article about the artist, where Wikipedia sends some titles, is not."""
     def flat(s):
         s = unicodedata.normalize("NFKD", s or "").lower()
         return re.sub(r"[\W_]+", "", "".join(c for c in s if not unicodedata.combining(c)))
-    bare = flat(re.sub(r"\s*[\(\[].*?[\)\]]", "", name)) or flat(name)
+    def bare(s):
+        return flat(re.sub(r"\s*[\(\[].*?[\)\]]", "", s)) or flat(s)
+    name, page = bare(name), bare(part["page"])
+    if artist and page == bare(artist) and (name != page or re.search(r"\((band|group|duo|musician|singer|rapper|producer|artist|DJ)\)$", part["page"])):
+        return False
     first = "".join(words_of(b) for b in part["text"][:3])[:1200]
-    return not bare or bare in flat(part["page"]) or bare in flat(first)
+    alike = len(os.path.commonprefix([name, page]))
+    return not name or name in flat(part["page"]) or name in flat(first) or (alike >= 4 and alike >= .75 * min(len(name), len(page)))
 
 
 # ---------------------------------------------------------------- the stories
@@ -380,7 +392,7 @@ def refresh(home, library, log=print, get=fetch, ua=None, pause=1.1, now=time.ti
             except (Gone, KeyError, IndexError, AttributeError, TypeError, ValueError) as e:
                 said.append("Wikidata: %s" % e)
 
-            def read(kind, row, key, name, words, trouble):
+            def read(kind, row, key, name, words, trouble, artist=None):
                 """One story put together: `words` is what Apple said, or a part kept from before."""
                 old, _ = keeper.read(keeper.list[kind].get(row["id"]))
                 page, part = (titles.get(kind) or {}).get(row.get(key)), None
@@ -389,14 +401,15 @@ def refresh(home, library, log=print, get=fetch, ua=None, pause=1.1, now=time.ti
                 elif page:
                     try:
                         part = wiki.article(page)
-                        if part and not about_it(name, part):
-                            log("stories: %s has the article %s, which doesn't name it: left out" % (name, page))
+                        if part and not about_it(name, part, artist):
+                            log("stories: %s has the article %s, which doesn't name it: left out" % (name, part["page"]))
                             part = None
                     except (Gone, KeyError, IndexError, AttributeError, TypeError, ValueError) as e:
                         trouble, part = trouble or str(e), old.get("Wikipedia")
                 return [words, part], trouble
 
             shops, lists = {row["id"]: (row.get("front"), row.get("apple")) for row in artists}, {}
+            who = {row["id"]: row["name"] for row in artists}
             for row in new_albums:
                 front, aid = shops.get(row["artist"]) or (None, None)
                 trouble, words = None, None
@@ -411,7 +424,7 @@ def refresh(home, library, log=print, get=fetch, ua=None, pause=1.1, now=time.ti
                         words = keeper.read(keeper.list["albums"].get(row["id"]))[0].get("Apple Music")
                     else:
                         words = part_of(note_of(row["title"], lists[aid]))
-                parts, trouble = read("albums", row, "group", row["title"], words, trouble)
+                parts, trouble = read("albums", row, "group", row["title"], words, trouble, who.get(row["artist"]))
                 keeper.keep("albums", row["id"], parts, {}, trouble, now())
                 said += [trouble] if trouble else []
             for row in new_artists:
