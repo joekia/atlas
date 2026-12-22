@@ -81,3 +81,10 @@ deepcrate's Weekly Exploration fallback; the optional jury fixes; Jellyfin music
     Since plimport1 (Dec 14) each playlist there also has Import: a Navidrome playlist Doctor keeps filled, plus
     the missing songs on the wishlist. That's the per-playlist way in; the dry run's "import all 73" isn't built.
     See `docs/history/apple1-NOTES.md`.
+
+12. **No more AudioMuse playlists (Joey, Dec 22: "disable AudioMuse playlists (too much bloat)"): written, waits for his
+    yes, because it deletes 10 playlists and changes AudioMuse.** The one-off `docs/examples/amoff1-install.sh` switches
+    off AudioMuse's weekly "Clustering" task (its next run is Sunday, Dec 27, 05:00) and deletes the 10 mixes it made,
+    after saving them with their songs; the rollback makes them again. AudioMuse's weekly "Analysis" stays: the sound
+    map, the songs' keys and autoplay live on it. Tested on a fake NAS. Afterwards Doctor's renaming of the mixes has
+    nothing to do and can go.
