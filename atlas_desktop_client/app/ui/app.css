@@ -279,7 +279,7 @@ p.word-line { color: #c9cdd2; font-size: 20px; padding: 5px 0; }
 .release-actions { margin-top: 8px; }
 .release-actions .ma-icon { width: 39px; height: 39px; border-color: #ffffff36; }
 .release-actions .ma-icon:hover { border-color: var(--ink); }
-.release-actions .online-only { margin-left: 8px; }
+.release-actions :not(.online-only) + .online-only { margin-left: 8px; }
 .album-songs { container-type: inline-size; }
 .album-songs .track { grid-template-columns: 28px minmax(0, 1fr) minmax(0, auto) auto auto auto auto 48px; gap: 4px; min-height: 46px; padding: 4px 8px; box-sizing: border-box; }
 .album-songs .track-name { padding-left: 10px; }

@@ -81,9 +81,10 @@ pub fn shelf(server: &Server) -> Result<Json, String> {
     Ok(json!({"lists": told, "folders": folders.told(&ids), "without": folders.told(&own), "why": why}))
 }
 
-/// The playlists as a page is told them: `{lists, folders, why}`, with AudioMuse's or without. What is kept for when
-/// there is no connection is the whole of `shelf`, so they can be hidden and shown again then too.
-pub fn shown(mut shelf: Json, audiomuse: bool) -> Json {
+/// The playlists as a page is told them: `{lists, folders, pinned, why}`, with AudioMuse's or without. `pinned` are the
+/// ids of the pinned ones that can be seen, in the order of `pins`. What is kept for when there is no connection is
+/// the whole of `shelf`, so they can be hidden and shown again then too.
+pub fn shown(mut shelf: Json, audiomuse: bool, pins: &[String]) -> Json {
     if let Some(all) = shelf.as_object_mut() {
         // One kept by an app from before this has neither the word on each playlist nor `without`.
         let without = all.remove("without");
@@ -95,6 +96,10 @@ pub fn shown(mut shelf: Json, audiomuse: bool) -> Json {
                 all.insert("folders".into(), without);
             }
         }
+        let seen = |id: &&String| all.get("lists").and_then(Json::as_array).is_some_and(|lists| lists.iter().any(|list| list["id"] == **id));
+        let pinned: Vec<&String> = pins.iter().filter(seen).collect();
+        let pinned = json!(pinned);
+        all.insert("pinned".into(), pinned);
     }
     shelf
 }

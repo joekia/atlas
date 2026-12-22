@@ -57,7 +57,7 @@ fn keeping(songs: &[&str]) -> (FakeNavidrome, Server, Arc<Mutex<Vec<String>>>) {
     (navidrome, server, held)
 }
 
-fn ids(songs: &[&str]) -> Vec<String> {
+fn ids_of(songs: &[&str]) -> Vec<String> {
     songs.iter().map(|song| song.to_string()).collect()
 }
 
@@ -108,22 +108,26 @@ fn the_playlists_audiomuse_makes_can_be_left_out() {
     let ids = |page: &Value| page["lists"].as_array().unwrap().iter().map(|list| list["id"].as_str().unwrap().to_string()).collect::<Vec<_>>().join(" ");
     let shelf = playlists::shelf(&server).unwrap();
     assert_eq!(shelf["why"], Value::Null);
-    let (all, own) = (playlists::shown(shelf.clone(), true), playlists::shown(shelf, false));
+    let pins = ids_of(&["o4", "m2", "gone", "o1"]);
+    let (all, own) = (playlists::shown(shelf.clone(), true, &pins), playlists::shown(shelf, false, &pins));
     assert_eq!(ids(&all), "m1 m2 m3 m4 m5 o1 o2 o3 o4 o5 o6");
     assert_eq!(ids(&own), "o1 o2 o3 o4 o5 o6");
     // A folder counts and shows what can be seen in it.
     assert_eq!((&all["folders"][0]["counted"], &all["folders"][0]["holds"]), (&json!("3 playlists"), &json!(["m1", "m2", "o4"])));
     assert_eq!((&own["folders"][0]["counted"], &own["folders"][0]["holds"]), (&json!("1 playlist"), &json!(["o4"])));
     assert!(all.get("without").is_none() && own.get("without").is_none());
+    // Pinned ones stand in the order they were pinned in, those that can be seen.
+    assert_eq!((&all["pinned"], &own["pinned"]), (&json!(["o4", "m2", "o1"]), &json!(["o4", "o1"])));
     // A copy kept by an app from before this: nothing is known to be AudioMuse's, so all of it is shown.
     let old = json!({"lists": [{"id": "m1"}], "folders": [], "why": null});
-    assert_eq!(playlists::shown(old.clone(), false), old);
+    let told = playlists::shown(old.clone(), false, &[]);
+    assert_eq!((&told["lists"], &told["pinned"]), (&old["lists"], &json!([])));
 }
 
 #[test]
 fn a_playlist_is_made_renamed_and_deleted() {
     let (navidrome, server, held) = keeping(&[]);
-    assert_eq!(playlists::make(&server, "  Late \n night ", &ids(&["a", "b"])).unwrap(), json!({"id": "pl-1", "name": "Late night"}));
+    assert_eq!(playlists::make(&server, "  Late \n night ", &ids_of(&["a", "b"])).unwrap(), json!({"id": "pl-1", "name": "Late night"}));
     assert_eq!(*held.lock().unwrap(), ["a", "b"]);
     playlists::rename(&server, "pl-1", "Öl & Rauch").unwrap();
     playlists::delete(&server, "pl-1").unwrap();
@@ -141,10 +145,10 @@ fn a_playlist_is_made_renamed_and_deleted() {
 #[test]
 fn a_song_is_not_put_in_twice() {
     let (navidrome, server, held) = keeping(&["a", "b"]);
-    assert_eq!(playlists::add(&server, "pl-1", &ids(&["b", "c", "c", "d"])).unwrap(), json!({"added": 2, "had": 2}));
+    assert_eq!(playlists::add(&server, "pl-1", &ids_of(&["b", "c", "c", "d"])).unwrap(), json!({"added": 2, "had": 2}));
     assert_eq!(*held.lock().unwrap(), ["a", "b", "c", "d"]);
     let before = navidrome.calls().len();
-    assert_eq!(playlists::add(&server, "pl-1", &ids(&["a"])).unwrap(), json!({"added": 0, "had": 1}));
+    assert_eq!(playlists::add(&server, "pl-1", &ids_of(&["a"])).unwrap(), json!({"added": 0, "had": 1}));
     assert_eq!(navidrome.calls().len(), before + 1, "nothing to add, nothing sent");
 }
 

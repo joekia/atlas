@@ -26,7 +26,7 @@ const ARTISTS: &str = r##""artists":{"ignoredArticles":"The El La","index":[
   {"name":"E","artist":[]},
   {"name":"М","artist":[{"id":"ar-md","name":"Молчат Дома","albumCount":3}]}]}"##;
 
-const ARTIST: &str = r#""artist":{"id":"ar-balu","name":"Balu Brigada","albumCount":2,"coverArt":"ar-ar-balu_0","album":[
+const ARTIST: &str = r#""artist":{"id":"ar-balu","name":"Balu Brigada","albumCount":2,"coverArt":"ar-ar-balu_0","starred":"2026-12-13T10:00:00Z","album":[
   {"id":"al-portal","name":"Portal","artist":"Balu Brigada","artistId":"ar-balu","coverArt":"al-al-portal_66f1","songCount":12,"duration":2467,"year":2025,"created":"2025-09-01T10:00:00Z"},
   {"id":"al-ep","title":"An EP With An Old Name","artist":"Balu Brigada","artistId":"ar-balu","songCount":4,"duration":0,"year":0},
   {"name":"An album with no id"}]}"#;
@@ -126,7 +126,7 @@ fn an_artist_comes_with_the_albums_in_navidromes_order() {
 
     assert_eq!(
         browse::artist(&server, "ar-balu").unwrap(),
-        json!({"id": "ar-balu", "name": "Balu Brigada", "albums": [
+        json!({"id": "ar-balu", "name": "Balu Brigada", "loved": true, "albums": [
             {"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs", "released": "2025"}},
             {"id": "al-ep", "name": "An EP With An Old Name", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": null, "songs": 4, "seconds": 0, "cover": null, "loved": false, "facts": {"plays": "0 plays", "songs": "4 songs"}},
         ], "groups": [{"kind": null, "label": "", "at": [0, 1], "newest": [0, 1], "oldest": [0, 1], "name": [1, 0]}]})

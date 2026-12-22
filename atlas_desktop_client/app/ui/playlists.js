@@ -355,6 +355,52 @@ function listCard(list) {
   return card;
 }
 
+// Pins a playlist, or takes its pin out. Pins are this computer's: Navidrome has none.
+function pinKey(list, pinned) {
+  const key = press("mini online-only", () => changeAndShow("playlist_pin", { id: list.id, on: !pinned }));
+  buttonIcon(key, pinned ? "pinned" : "pin", `${pinned ? "Unpin" : "Pin"} · ${list.name || "No name"}`);
+  return key;
+}
+
+// A playlist in the grid, with the key that pins it on its cover.
+function listSpot(card, list) {
+  const spot = el("div", "list-spot");
+  spot.append(card, pinKey(list, false));
+  return spot;
+}
+
+// A pinned playlist: wide, in the light of its own cover, with a key that plays it.
+function pinCard(list) {
+  const card = el("div", "pin");
+  const open = press("pin-open", () => go({ kind: "playlist", id: list.id }));
+  const words = el("span", "pin-words");
+  words.append(el("span", "pin-name", list.name || "No name"), el("span", "ma-data", list.counted));
+  open.append(coverImage(list.cover, list.turn), words);
+  const play = press("ma-icon is-main", async () => {
+    play.disabled = true;
+    try {
+      const songs = (await tauri.core.invoke("playlist", { id: list.id, have: null })).page.tracks;
+      if (songs.length) await playSongs(songs, 0);
+    } catch (why) {
+      said("library-said", String(why), true);
+    }
+    play.disabled = !list.songs;
+  });
+  play.disabled = !list.songs;
+  buttonIcon(play, "play", `Play · ${list.name || "No name"}`);
+  card.append(open, pinKey(list, true), play);
+  boxLight(card, list.cover ? [list.cover] : [], list.turn);
+  makeDraggable(open, (to) => changeAndShow("playlist_put", { id: list.id, folder: to }));
+  return card;
+}
+
+// The line above one kind of thing: its name, and how many there are.
+function kindHead(words, count) {
+  const head = el("div", "artist-kind");
+  head.append(el("h3", "", words), el("span", "ma-data", count));
+  return head;
+}
+
 // A folder: up to four covers of what is in it, its name, and how many playlists it holds.
 function folderCard(folder, lists) {
   const card = press("card folder", () => go({ kind: "playlists", id: folder.id }));
@@ -483,7 +529,7 @@ async function playlistsPlace(place, have) {
   if (got.same) {
     return null;
   }
-  const { lists, folders, why } = got.page;
+  const { lists, folders, pinned, why } = got.page;
   const inside = place.id || null;
   const folder = folders.find((one) => one.id === inside);
   if (inside && !folder) {
@@ -543,19 +589,27 @@ async function playlistsPlace(place, have) {
   if (why) {
     nodes.push(el("p", "small is-wrong", why));
   }
+  // The pinned ones stand above the others, wherever they are kept. In their folder they are as they were.
+  const pins = folder ? [] : pinned.map((id) => lists.find((list) => list.id === id)).filter(Boolean);
+  if (pins.length) {
+    const row = el("div", "pins");
+    row.append(...pins.map(pinCard));
+    nodes.push(kindHead("Pinned", pins.length), row);
+    if (lists.length > pins.length || folders.length) nodes.push(kindHead("All playlists", lists.length - pins.length));
+  }
   const grid = el("div", "grid");
   for (const one of folders.filter((other) => (other.parent || null) === inside)) {
     const card = folderCard(one, lists);
     makeDraggable(card, (to) => changeAndShow("folder_move", { id: one.id, parent: to }));
     grid.append(card);
   }
-  for (const list of lists.filter((one) => one.folder === inside)) {
+  for (const list of lists.filter((one) => one.folder === inside && !pins.includes(one))) {
     const card = listCard(list);
     makeDraggable(card, (to) => changeAndShow("playlist_put", { id: list.id, folder: to }));
-    grid.append(card);
+    grid.append(folder && pinned.includes(list.id) ? card : listSpot(card, list));
   }
   nodes.push(grid);
-  const empty = grid.children.length ? "" : folder ? "Nothing in this folder yet. Drag a playlist onto it, or make one here." : "There is no playlist yet.";
+  const empty = grid.children.length || pins.length ? "" : folder ? "Nothing in this folder yet. Drag a playlist onto it, or make one here." : "There is no playlist yet.";
   return { title: folder ? "Folder" : `Playlists · ${lists.length}`, nodes, empty, marks: [got.mark] };
 }
 
@@ -573,6 +627,7 @@ async function playlistPlace(place, have) {
     keysOf([["Play", () => playSongs(songs, 0)], ["Play next", () => addToQueue(songs, true), false, "playNext"], ["Add to queue", () => addToQueue(songs, false), false, "playLast"]]);
   }
   keysOf([
+    [list.pinned ? "Unpin" : "Pin", () => changeAndShow("playlist_pin", { id: list.id, on: !list.pinned })],
     ["Rename", async () => {
       const name = await askName("Rename the playlist", list.name, "Rename");
       if (name !== null && (await changeList("playlist_rename", { id: list.id, name })) !== undefined) {

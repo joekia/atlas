@@ -26,7 +26,7 @@
 .top:has(.no-line:not([hidden])) nav { justify-self: center; transform: none; }
 .top:has(.no-line:not([hidden])) #go-settings { grid-column: 5; }
 @media (max-width: 1080px) {
-  .top nav { gap: 18px; transform: none; }
+  .top nav { gap: 14px; transform: none; }
   .identity { gap: 8px; }
   .top .search { width: 114px; }
   .top .search .field { padding-inline: 7px; }

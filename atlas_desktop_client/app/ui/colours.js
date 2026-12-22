@@ -124,8 +124,8 @@ function lightness(pictures) {
 const keyColour = ({ hue, strength }) => shade(0.84, Math.min(0.13, Math.max(0.07, strength)), hue);
 
 // The dots of a cover, a small picture of it. Asked of the Rust side: the page may show a cover, not read it.
-async function coverDots(id) {
-  const bytes = await tauri.core.invoke("cover_bytes", { path: `/cover/${encodeURIComponent(id)}/400` });
+async function coverDots(id, turn) {
+  const bytes = await tauri.core.invoke("cover_bytes", { path: coverAddress(id, turn) });
   const picture = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
   const canvas = el("canvas");
   canvas.width = canvas.height = 48;
@@ -137,13 +137,13 @@ async function coverDots(id) {
 }
 
 // The colours of some covers, by their ids. A cover that can't be had is left out. The answer is kept for as
-// long as the page is open.
+// long as the page is open. `turn` is as in `coverAddress`, for the cover of a playlist.
 const coloursKept = new Map();
 
-function coverColours(ids) {
-  const name = ids.join("\n");
+function coverColours(ids, turn) {
+  const name = [...ids, turn || ""].join("\n");
   if (!coloursKept.has(name)) {
-    const asked = Promise.allSettled(ids.map(coverDots)).then((all) => {
+    const asked = Promise.allSettled(ids.map((id) => coverDots(id, turn))).then((all) => {
       const dots = all.filter((one) => one.status === "fulfilled").map((one) => one.value);
       // With none of them read it may go better the next time.
       if (dots.length < ids.length) coloursKept.delete(name);

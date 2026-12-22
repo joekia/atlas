@@ -124,6 +124,15 @@ pub struct Artist {
     pub name: String,
     pub album_count: Option<u64>,
     pub cover_art: Option<String>,
+    pub starred: bool,
+}
+
+/// What can have Navidrome's star.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Starry {
+    Song,
+    Album,
+    Artist,
 }
 
 /// The artists filed under one letter, the way Navidrome files them: "A", "B", "#".
@@ -487,14 +496,32 @@ impl Server {
         Ok((album, list(found, "song").iter().filter_map(|song| a_song(song, None)).collect()))
     }
 
-    /// Marks a song as a favourite: Navidrome's star. Starring a song that has one changes nothing.
-    pub fn star(&self, id: &str) -> Result<(), SubsonicError> {
-        self.call_json("star", &[("id", id)]).map(|_| ())
+    /// Marks something as a favourite with Navidrome's star, or takes the star off. Nothing changes when it has
+    /// one already, or none.
+    pub fn star(&self, what: Starry, id: &str, on: bool) -> Result<(), SubsonicError> {
+        let named = match what {
+            Starry::Song => "id",
+            Starry::Album => "albumId",
+            Starry::Artist => "artistId",
+        };
+        self.call_json(if on { "star" } else { "unstar" }, &[(named, id)]).map(|_| ())
     }
 
-    /// Takes a song's star off. Taking it off a song that has none changes nothing.
-    pub fn unstar(&self, id: &str) -> Result<(), SubsonicError> {
-        self.call_json("unstar", &[("id", id)]).map(|_| ())
+    /// Everything that has a star, of each kind the one starred last first.
+    pub fn starred(&self) -> Result<Found, SubsonicError> {
+        let answer = self.call_json("getStarred2", &[])?;
+        let found = answer.get("starred2").ok_or_else(|| SubsonicError::BadAnswer("no favourites in it".into()))?;
+        // When each got its star is written the same way for all, so that the words sort as the days do.
+        let newest = |kind: &str| {
+            let mut all: Vec<&Value> = list(found, kind).iter().collect();
+            all.sort_by_key(|one| std::cmp::Reverse(text(one, "starred")));
+            all
+        };
+        Ok(Found {
+            artists: newest("artist").into_iter().filter_map(an_artist).collect(),
+            albums: newest("album").into_iter().filter_map(an_album).collect(),
+            songs: newest("song").into_iter().filter_map(|song| a_song(song, None)).collect(),
+        })
     }
 
     /// Tells Navidrome that a song is playing now. Nothing is counted: Navidrome shows it as playing, and
@@ -820,6 +847,7 @@ fn an_artist(artist: &Value) -> Option<Artist> {
         name: text(artist, "name").unwrap_or_default(),
         album_count: artist.get("albumCount").and_then(Value::as_u64),
         cover_art: text(artist, "coverArt"),
+        starred: text(artist, "starred").is_some_and(|when| !when.is_empty()),
     })
 }
 
