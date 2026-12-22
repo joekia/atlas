@@ -247,7 +247,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-desktop"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "audio-probe",
  "keyring",
@@ -268,6 +268,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 name = "audio-probe"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "cpal",
  "getrandom 0.4.4",
  "md-5",

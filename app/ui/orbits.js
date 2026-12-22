@@ -7,8 +7,8 @@ async function orbitPlace(place, have) {
   // library on each visit. Refresh and reconnect still ask for changes.
   if (!have) {
     const prior = trail.findLast(entry => entry.place.kind === "orbits" && !entry.place.stale);
-    if (prior?.nodes[0]?.isConnected === false) {
-      place.camera = prior.place.camera;
+    if (prior) place.camera = prior.place.camera;
+    if (prior?.nodes?.[0].isConnected === false) {
       return { title: "Orbits", nodes: prior.nodes, marks: prior.place.marks, empty: "" };
     }
   }

@@ -721,6 +721,104 @@ module.exports = async ({ open, is, shot }) => {
   is("without Atlas every playlist shows, and why", (await page.getByText("The folders are not here").count()) === 1 && (await page.locator("#view").getByText("New folder").count()) === 0);
   await page.close();
 
+  // Updates. What the pretend Rust side says of them is kept over a reload, and so is the engine's song.
+  const asks = (name) => page.evaluate((what) => window.FAKE_ASKED.filter(([one]) => one === what).length, name);
+  const tellUpdate = (how) => page.evaluate((what) => {
+    window.FAKE_KEEP("update", what);
+    window.FAKE_EMIT("update", { version: "0.3.0", why: null, on_show: null, ...what });
+  }, how);
+  const NEWEST = { number: 17, title: "Fog on the map", made: "2026-12-21T20:45:00-05:00" };
+  page = await open(WIDE);
+  await page.click("#go-settings");
+  await now300(page);
+  is("the settings say that the app is up to date, and with what", /Up to date/.test(await page.locator("#update-said").innerText()) && /Version 0\.3\.0 · update 16, Dec 2[12]/.test(await page.locator("#update-version").innerText()));
+  await tellUpdate({ state: "key", newest: null });
+  is("without a key they ask for one", await shown(page, "update-form") && !(await shown(page, "update-check")));
+  await shot(page, "updates-key");
+  await page.fill("#update-key", "two words");
+  await page.click("#update-save");
+  is("what is no key is refused in words", /not a GitHub key/.test(await page.locator("#update-said").innerText()) && await shown(page, "update-form"));
+  await page.fill("#update-key", "github_pat_11AB");
+  await page.click("#update-save");
+  await now300(page);
+  is("a key is taken, and is gone from the page", !(await shown(page, "update-form")) && (await page.locator("#update-key").inputValue()) === "" && await shown(page, "update-check"));
+  await tellUpdate({ state: "app", newest: NEWEST });
+  is("a new app says it waits, and can be had now", await shown(page, "update-restart") && /when you close ATLAS/.test(await page.locator("#update-said").innerText()));
+  await shot(page, "updates-app");
+  is("nothing restarts by itself", (await asks("update_restart")) === 0);
+  await tellUpdate({ state: "trouble", why: "GitHub refused the key.", newest: null });
+  is("a failure is said", /refused the key/.test(await page.locator("#update-said").innerText()));
+  await page.keyboard.press("Escape");
+
+  // New stylesheets go under what is on show.
+  await page.evaluate(() => (window.SAME_PAGE = true));
+  await page.waitForTimeout(1600);
+  await tellUpdate({ state: "pages", newest: NEWEST, sheets: ["orbits.css"] });
+  await page.waitForFunction(() => /^orbits\.css\?/.test([...document.querySelectorAll("link")].at(-1).getAttribute("href")), null, { timeout: 5000 });
+  await now300(page);
+  is("a new stylesheet takes the old one's place without a reload", await page.evaluate(() => window.SAME_PAGE === true && document.querySelectorAll('link[href^="orbits.css"]').length === 1));
+  is("and the bar says so", (await page.locator("#bar-said").innerText()) === "Updated: Fog on the map");
+  await page.close();
+
+  // Anything more loads the page again, with the song playing and everything where it was.
+  page = await open(WIDE);
+  const PLAYING = { state: "playing", play: 4, song: "s-1", follows: null, at: 61, length: 217, short: "FLAC 24/44.1", exact: true, volume: 80 };
+  await page.evaluate((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, play: 1 });
+  await page.click("#play");
+  await page.locator('atlas-orbits [data-does="Genres"]').click();
+  await page.locator("atlas-orbits canvas").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Equal");
+  await now300(page);
+  const seenFrom = () => page.evaluate(() => {
+    const { mode, rotation, zoom, tag } = document.querySelector("atlas-orbits").state;
+    return JSON.stringify({ mode, rotation: Math.round(rotation * 1000), zoom: Math.round(zoom * 1000), tag });
+  });
+  const looked = await seenFrom();
+  await page.click("#go-albums");
+  await now300(page);
+  await page.evaluate(() => (byId("library").scrollTop = 420));
+  await page.locator("#view .card").nth(14).click();
+  await now300(page);
+  const album = await page.locator("#view h2, #view .display-m").first().innerText();
+  await page.focus("#search");
+  await page.evaluate(() => (window.SAME_PAGE = true));
+  await tellUpdate({ state: "pages", newest: NEWEST });
+  await page.waitForTimeout(2300);
+  is("nothing changes while the search box has the keyboard", (await asks("update_show")) === 0);
+  await page.evaluate((how) => window.FAKE_KEEP("engine", how), PLAYING);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.waitForFunction(() => !window.SAME_PAGE && document.querySelector("#view .track") && window.FAKE_ASKED.some(([name]) => name === "queue"), null, { timeout: 8000 });
+  await now300(page);
+  is("after an update the same album is on show", (await page.locator("#view h2, #view .display-m").first().innerText()) === album);
+  is("the song was never stopped or started", (await asks("engine_stop")) === 0 && (await asks("engine_play")) === 0);
+  is("the bar has the song, its time, its volume and Pause",
+    (await page.locator("#play").getAttribute("aria-label")) === "Pause" && (await page.locator("#time-at").innerText()) === "1:01" &&
+    (await page.locator("#volume").inputValue()) === "80" && (await page.locator("#title").innerText()) === "Undertow");
+  is("the bar says what changed", (await page.locator("#bar-said").innerText()) === "Updated: Fog on the map");
+  await shot(page, "updated");
+  await page.click("#back");
+  await page.waitForFunction(() => document.querySelectorAll("#view .card").length === 60 && byId("library").scrollTop > 0, null, { timeout: 5000 });
+  is("Back goes to the albums, as far down as they were", (await page.evaluate(() => byId("library").scrollTop)) === 420);
+  await page.click("#back");
+  await page.locator("atlas-orbits canvas").waitFor({ timeout: 5000 });
+  is("and then to the map, seen from the same place", (await seenFrom()) === looked);
+  await page.waitForTimeout(1500);
+  is("the new page says that it works", (await asks("update_alive")) === 1);
+
+  // The engine went on to the next song in the moment no page was there. An error comes up on the new page.
+  await page.click("#go-settings");
+  await page.evaluate((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, play: 5, song: "s-2", follows: 4, at: 1 });
+  await page.evaluate(() => (window.SAME_PAGE = true));
+  await page.addInitScript(() => window.addEventListener("load", () => window.dispatchEvent(new ErrorEvent("error", { message: "TypeError: made up" }))));
+  await tellUpdate({ state: "pages", newest: NEWEST });
+  await page.waitForFunction(() => !window.SAME_PAGE && window.FAKE_ASKED.some(([name]) => name === "queue_follow"), null, { timeout: 8000 });
+  is("a song that followed meanwhile moves the queue on", (await asks("engine_stop")) === 0);
+  is("the settings are open again", await shown(page, "settings"));
+  await page.waitForTimeout(2300);
+  is("a page with an error on it does not say that it works", (await asks("update_alive")) === 0);
+  await page.close();
+
   page = await open({ width: 800, height: 700 });
   await page.click("#go-settings");
   is("a narrow window shows the settings too", await shown(page, "settings"));

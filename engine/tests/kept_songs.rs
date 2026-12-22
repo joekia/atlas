@@ -1083,3 +1083,25 @@ fn offline_cover_is_scoped_to_the_account_and_revision() {
     assert_eq!(second.answer(&other, path, None).status, 404);
     assert_eq!(second.answer(&server, "/cover/abc/400/v2", None).status, 404);
 }
+
+/// New pages came in while the app runs. What was on show is back at once, from the disk, and the ask after
+/// that goes to Navidrome again.
+#[test]
+fn a_page_loaded_again_gets_the_saved_library_first_and_then_the_real_one() {
+    use audio_probe::offline::Snapshots;
+    use serde_json::json;
+    use std::time::Duration;
+    let nav = FakeNavidrome::start(|_| Reply::ok(""));
+    let server = sign_in(&nav);
+    let folder = Folder::new();
+    let pages = Snapshots::default();
+    pages.open(&folder.0, 1);
+    let ask = |page: &str, now: i32| pages.page(&server, page, || Ok(json!(now))).unwrap();
+    assert_eq!(ask("albums", 1), json!(1));
+    pages.saved_first(Duration::from_secs(60));
+    assert!(pages.in_a_hurry());
+    assert_eq!([ask("albums", 2), ask("albums", 2)], [json!(1), json!(2)]);
+    assert_eq!(ask("artists", 3), json!(3), "nothing was saved of this one");
+    pages.saved_first(Duration::ZERO);
+    assert_eq!((pages.in_a_hurry(), ask("albums", 4)), (false, json!(4)));
+}

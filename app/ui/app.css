@@ -16,6 +16,8 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .hello { box-sizing: border-box; min-height: 100%; padding: var(--space-12) var(--space-8) var(--space-8); display: flex; flex-direction: column; gap: var(--space-6); }
 .frame { border: 1px solid var(--line); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); max-width: 760px; }
 .frame > .ma-btn { align-self: flex-start; }
+/* The page is being changed for a newer one (updates.js): nothing is shown until it is back where it was. */
+.is-changing .ma-root > * { visibility: hidden; }
 .is-wrong { color: var(--signal); }
 .line { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin: 0; }
 /* A form with one thing under the other: a label, its field, the next label. */

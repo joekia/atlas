@@ -654,6 +654,13 @@ function back() {
   if (!was) {
     return;
   }
+  if (!was.nodes) {
+    // It was drawn by the page before this one (updates.js). It is asked for again.
+    go(was.place, false).then(() => {
+      if (here === was.place) scroller().scrollTop = was.scroll;
+    });
+    return;
+  }
   const from = performance.now();
   clearTimeout(typing);
   here = was.place;
@@ -785,6 +792,7 @@ async function openLibrary() {
   trail.length = 0;
   here = null;
   byId("page").classList.remove("map-queue");
+  if (await backToPlace()) return;
   const home = { kind: "orbits" };
   await go(home);
   if (here === home && !lineUp && !shown && !byId("top").hidden) {
@@ -829,6 +837,7 @@ function openSettings() {
   byId("log").scrollTop = byId("log").scrollHeight;
   drawBack();
   openSound();
+  askUpdates();
 }
 
 // Called before anything else is put on show, so it closes the Now playing view too.
@@ -918,5 +927,6 @@ searchBox.addEventListener("input", () => {
   typing = setTimeout(() => search(false), 400);
 });
 
-// Both scripts have been read. Start the page: ask who is signed in.
+// Every script has been read. Start the page: ask who is signed in.
 start();
+startUpdates();
