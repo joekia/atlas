@@ -499,13 +499,7 @@ const places = {
       about.append(keys);
     }
     const head = el("div", "album-head release");
-    const cover = coverImage(album.cover);
-    if (album.cover) {
-      const light = cover.cloneNode();
-      light.className = "release-light";
-      head.append(light);
-    }
-    head.append(cover, about);
+    head.append(coverImage(album.cover), about);
 
     const rows = el("div", "tracks album-songs");
     let disc;
@@ -519,7 +513,7 @@ const places = {
     });
     const story = el("div", "story-place");
     await storyPlace(told, `the album ${album.name}`, story);
-    return { title: "Album", nodes: [head, story, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
+    return { title: "Album", nodes: [sleeveLight(place.id, [album], head), head, story, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
   },
 
   async search(place, have) {

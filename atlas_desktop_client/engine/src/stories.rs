@@ -50,7 +50,7 @@ impl Stories {
         let Some(name) = file.filter(|name| self.shelf.is_a_file(name)) else { return Ok(Value::Null) };
         let path = self.shelf.dir()?.join(name);
         if let Some(kept) = fs::read(&path).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()) {
-            return Ok(kept);
+            return Ok(without_label(kept));
         }
         let story = atlas::get_with_timeout(server, &format!("/stories/{name}"), shelf::WAIT)?;
         if !story["parts"].is_array() {
@@ -58,8 +58,24 @@ impl Stories {
         }
         // One that can't be kept is still read.
         let _ = shelf::put(&path, story.to_string().as_bytes());
-        Ok(story)
+        Ok(without_label(story))
     }
+}
+
+/// What Apple Music puts before the note of an album on its list of the hundred best. On its own page that is a
+/// line above the text; in the text it runs into the first sentence.
+const LABEL: &str = "100 Best Albums ";
+
+/// The story with that label taken off the front of Apple's note.
+fn without_label(mut story: Value) -> Value {
+    for part in story["parts"].as_array_mut().into_iter().flatten().filter(|part| part["by"] == "Apple Music") {
+        if let Some(Value::String(words)) = part.pointer_mut("/text/0/p/0") {
+            if let Some(rest) = words.strip_prefix(LABEL) {
+                *words = rest.to_string();
+            }
+        }
+    }
+    story
 }
 
 /// Whether a list has a story in the file of this name.

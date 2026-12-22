@@ -84,6 +84,23 @@ function standOut(pictures, most = 4) {
   return found.map(({ hue, strength, much }) => ({ hue, strength, share: much / found[0].much }));
 }
 
+// The one soft colour that lies over whole pictures in which none stands out, as `{hue, strength}`: a photo in
+// purple greys, a brown print. Null when they are grey, or when their soft colours don't agree.
+function castOf(pictures) {
+  let [a, b, all, count] = [0, 0, 0, 0];
+  for (const dots of pictures) {
+    for (let at = 0; at < dots.length; at += 4) {
+      const [, one, other] = oklab(dots[at], dots[at + 1], dots[at + 2]);
+      a += one;
+      b += other;
+      all += Math.hypot(one, other);
+      count += 1;
+    }
+  }
+  const strength = Math.hypot(a, b) / (count || 1);
+  return strength < 0.01 || Math.hypot(a, b) < 0.8 * all ? null : { hue: (Math.atan2(b, a) / (2 * Math.PI) + 1) % 1, strength };
+}
+
 // A found colour made fit to shine: as light as white words allow, and stronger than it was printed. Yellow
 // made dark is brown, so it stays lighter than the others, and goes a little towards gold.
 function shining({ hue, strength }, lighter = 0) {
@@ -131,7 +148,7 @@ function coverColours(ids) {
       // With none of them read it may go better the next time.
       if (dots.length < ids.length) coloursKept.delete(name);
       if (!dots.length && ids.length) note(`colours: none of ${ids.length} covers could be read. ${all[0].reason}`);
-      return { read: dots.length, found: standOut(dots), light: lightness(dots) };
+      return { read: dots.length, found: standOut(dots), cast: castOf(dots), light: lightness(dots) };
     });
     coloursKept.set(name, asked);
   }
