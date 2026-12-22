@@ -1,5 +1,5 @@
-// An artist's page: the colours of the artist's covers over the whole window, a video or a photo of the artist
-// at the top of it, the artist's logo or else the name as large as it fits, and the releases under it.
+// The light of covers behind a page, for an artist and for an album. And an artist's page: the colours of the
+// artist's covers over the whole window, a video or a photo of the artist at the top of it, the artist's logo or else the name as large as it fits, and the releases under it.
 //
 // Read after library.js, whose functions it uses once something is pressed.
 "use strict";
@@ -35,25 +35,34 @@ function glow(colour) {
   return canvas;
 }
 
-// The light behind an artist's page: the colours that stand out on the covers, five lights that drift past
-// each other. It stands on the page with the rest, so it goes and comes back with it. `page` gets the colour
-// for its keys.
-function artistLight(albums, page) {
-  const light = el("div", "artist-light");
+// The light behind an artist's page or an album's: the colours that stand out on the covers, five lights that
+// drift past each other. It stands on the page with the rest, so it goes and comes back with it. `page` gets the
+// colour for its keys. When the page of the same one (`id`) is drawn again it keeps its light, and with it a video
+// that plays.
+function sleeveLight(id, albums, page) {
+  const old = byId("view").querySelector(".sleeve-light");
+  if (old && old.dataset.of === id) {
+    old.page = page;
+    page.style.setProperty("--tint", old.dataset.tint || "");
+    return old;
+  }
+  const light = el("div", "sleeve-light");
+  light.dataset.of = id;
+  light.page = page;
   const covers = lightCovers(albums);
   if (covers.length) {
-    coverColours(covers).then(({ read, found, light: bright }) => {
+    coverColours(covers).then(({ read, found, cast, light: bright }) => {
       if (!read) return;
-      // Sleeves in black and white shine a cool white.
-      const colours = found.length ? found : [{ hue: 0.72, strength: 0 }];
-      const plain = !found.length;
+      // Where no colour stands out, the soft one that lies over it all. Sleeves in black and white shine a cool white.
+      const colours = found.length ? found : [cast || { hue: 0.72, strength: 0 }];
+      const plain = !found.length, soft = cast ? Math.min(0.075, Math.max(0.035, cast.strength * 3.2)) : 0.012;
       // Dark sleeves make a darker page than light ones.
       const mood = Math.min(0.03, Math.max(-0.1, (bright - 0.5) * 0.4));
-      const shine = (one, lighter) => (plain ? shade(0.42 + mood + lighter, 0.012, one.hue) : shining(one, mood + lighter));
-      light.style.backgroundColor = plain ? shade(0.2, 0.01, 0.72) : shade(0.33 + mood, 0.085, colours[0].hue);
+      const shine = (one, lighter) => (plain ? shade(0.42 + mood + lighter, soft, one.hue) : shining(one, mood + lighter));
+      light.style.backgroundColor = plain ? shade(0.2, soft * 0.8, colours[0].hue) : shade(0.33 + mood, 0.085, colours[0].hue);
       // With fewer colours than lights they come round again, a shade lighter or darker.
       light.append(...[0, 1, 2, 3, 0].map((which, at) => glow(shine(colours[which % colours.length], [0, 0, -0.03, 0, 0.05][at]))));
-      if (!plain) page.style.setProperty("--tint", keyColour(colours[0]));
+      if (!plain || cast) light.page.style.setProperty("--tint", (light.dataset.tint = keyColour(colours[0])));
       light.classList.add("is-lit");
     });
   }
@@ -276,11 +285,7 @@ async function artistPlace(place, have) {
     grid.append(...set.albums.map((album) => albumCard(album, false)));
     page.append(...(head.childNodes.length ? [head] : []), grid);
   });
-  // The same artist in another order keeps the light, and with it a video that plays.
-  const old = byId("view").querySelector(".artist-light"), same = old && old.dataset.artist === place.id;
-  const light = same ? old : artistLight(artist.albums, page);
-  light.dataset.artist = place.id;
-  if (same) page.style.setProperty("--tint", byId("view").querySelector(".artist-page").style.getPropertyValue("--tint"));
+  const light = sleeveLight(place.id, artist.albums, page);
   const dressed = looked.then((look) => look && Promise.all([!light.querySelector(".artist-stage") && artistStage(look, light), look.logo && artistLogo(head, artist.name, look.logo)]));
   await inTime(Promise.all([dressed, read]));
   return { title: "Artist", nodes: [light, page], empty: artist.albums.length ? "" : "Navidrome lists no albums for this artist.", marks: [got.mark] };

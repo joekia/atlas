@@ -726,7 +726,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.waitForTimeout(400);
   is("Read less goes back to three lines, with their start in sight", (await storyIs()).lines === 3 && await page.evaluate(() => document.querySelector(".story").getBoundingClientRect().top >= 0));
   await page.evaluate(() => go({ kind: "artist", id: "ar-2" }));
-  await page.locator(".artist-light.is-lit").waitFor({ timeout: 5000 });
+  await page.locator(".sleeve-light.is-lit").waitFor({ timeout: 5000 });
   is("an artist has a story too, and since when and from where", await page.evaluate(() => document.querySelector(".artist-page .story p").textContent.startsWith("Their third") && document.querySelector(".artist-facts").textContent === "Formed 2009  //  Oxford, England"));
   await page.evaluate(() => { window.FAKE_STORY = () => new Promise((done) => setTimeout(() => done({ parts: [{ by: "Apple Music", text: [{ p: ["Late words."] }] }] }), 900)); return go({ kind: "album", id: "al-1" }); });
   const early = await page.evaluate(() => shown && document.querySelectorAll(".album-songs .track").length > 5 && !document.querySelector(".story"));
@@ -741,7 +741,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-artists");
   await now300(page);
   await page.locator("#view .name").first().click();
-  await page.locator(".artist-light.is-lit").waitFor({ timeout: 5000 });
+  await page.locator(".sleeve-light.is-lit").waitFor({ timeout: 5000 });
   await page.waitForTimeout(900);
   is("an artist's page has the name large, and the releases by kind with their years", await page.evaluate(() => {
     const name = document.querySelector(".artist-name"), kinds = [...document.querySelectorAll(".artist-kind h3")].map((one) => one.textContent);
@@ -749,7 +749,7 @@ module.exports = async ({ open, is, shot }) => {
       document.querySelector(".artist-page .card .small").textContent === "2006" && /8 releases .* 80 songs/.test(document.querySelector(".artist-hero .ma-data").textContent);
   }));
   is("its light covers the window behind everything, in colours from the sleeves", await page.evaluate(() => {
-    const light = document.querySelector(".artist-light"), box = light.getBoundingClientRect();
+    const light = document.querySelector(".sleeve-light"), box = light.getBoundingClientRect();
     return box.width === innerWidth && box.height === innerHeight && light.querySelectorAll("canvas").length === 5 &&
       getComputedStyle(byId("top")).backgroundColor === "rgba(0, 0, 0, 0)" && document.elementFromPoint(innerWidth - 3, innerHeight / 2) !== light &&
       document.querySelector(".artist-page").style.getPropertyValue("--tint").startsWith("rgb(");
@@ -767,27 +767,15 @@ module.exports = async ({ open, is, shot }) => {
   is("a sleeve in black and white has no colour, and its page is lit all the same", (await picked(["#101010", "#e8e8e8"])).length === 0);
   // Words can be read on the light of any sleeve: the brightest dot behind each kind of small words, with the
   // words themselves taken away, against the colour the words are in.
-  const seen = [];
-  const white = (kind) => ({ still: { f: "white.webp", w: 1600, h: 900, kind }, logo: { f: "logo.webp", w: 600, h: 200 } });
-  for (const [sleeve, dressed] of [[["#ffffff", "#ffe600"]], [["#ffe600", "#00e5ff"]], [["#00ff66", "#ffffff"]], [["#ffffff", "#f2f2f2"]], [["#ff5ad0", "#ff9000"]], [["#ffe600", "#ffffff"], white("wide")], [["#ffffff", "#ffd400"], white("photo")]]) {
-    await page.evaluate(async ([sleeve, dressed]) => {
-      window.FAKE_SLEEVE = sleeve;
-      window.FAKE_LOOK = dressed;
-      coloursKept.clear();
-      await go({ kind: "albums", order: "name" }, false);
-      await go({ kind: "artist", id: `ar-${sleeve.join()}` }, false);
-    }, [sleeve, dressed]);
-    await page.locator(".artist-light.is-lit").waitFor({ timeout: 5000 });
-    if (dressed) await page.locator(".artist-stage.is-lit").waitFor({ timeout: 5000 });
-    await page.waitForTimeout(900);
-    const spots = await page.evaluate(() => [["#go-albums", 4.5], ["#where", 4.5], [".artist-name", 3], [".artist-hero .ma-data", 4.5], [".artist-page .card .small", 4.5], [".side .small", 4.5], [".bar-by", 4.5]].map(([one, least]) => {
+  const readable = async (sleeve, words) => {
+    const spots = await page.evaluate((words) => words.map(([one, least]) => {
       const thing = document.querySelector(one), box = thing.getBoundingClientRect();
       return { one, least, colour: getComputedStyle(thing).color, x: Math.round(box.x), y: Math.round(box.y), w: Math.max(1, Math.round(box.width)), h: Math.max(1, Math.round(box.height)) };
-    }));
-    await page.addStyleTag({ content: "#page > :not(.rest), .bar, .side > *, .where, .artist-page { opacity: 0 !important; }" }).then((tag) => tag.evaluate((one) => (one.id = "bare")));
+    }), words);
+    await page.addStyleTag({ content: "#page > :not(.rest), .bar, .side > *, .where, .artist-page, .release, .story-place, .tracks { opacity: 0 !important; }" }).then((tag) => tag.evaluate((one) => (one.id = "bare")));
     const picture = (await page.screenshot()).toString("base64");
     await page.evaluate(() => byId("bare").remove());
-    seen.push(...await page.evaluate(async ({ picture, spots, sleeve }) => {
+    return page.evaluate(async ({ picture, spots, sleeve }) => {
       const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (one) => one.charCodeAt(0))]));
       const canvas = Object.assign(document.createElement("canvas"), { width: bitmap.width, height: bitmap.height }), pen = canvas.getContext("2d");
       pen.drawImage(bitmap, 0, 0);
@@ -799,11 +787,64 @@ module.exports = async ({ open, is, shot }) => {
         for (let at = 0; at < dots.length; at += 16) most = Math.max(most, bright(dots[at], dots[at + 1], dots[at + 2]));
         return { sleeve: sleeve.join(" "), one, least, clear: Math.round(((bright(...colour.match(/\d+/g).slice(0, 3).map(Number)) + 0.05) / (most + 0.05)) * 10) / 10 };
       });
-    }, { picture, spots, sleeve }));
+    }, { picture, spots, sleeve });
+  };
+  const seen = [];
+  const white = (kind) => ({ still: { f: "white.webp", w: 1600, h: 900, kind }, logo: { f: "logo.webp", w: 600, h: 200 } });
+  for (const [sleeve, dressed] of [[["#ffffff", "#ffe600"]], [["#ffe600", "#00e5ff"]], [["#00ff66", "#ffffff"]], [["#ffffff", "#f2f2f2"]], [["#ff5ad0", "#ff9000"]], [["#ffe600", "#ffffff"], white("wide")], [["#ffffff", "#ffd400"], white("photo")]]) {
+    await page.evaluate(async ([sleeve, dressed]) => {
+      window.FAKE_SLEEVE = sleeve;
+      window.FAKE_LOOK = dressed;
+      coloursKept.clear();
+      await go({ kind: "albums", order: "name" }, false);
+      await go({ kind: "artist", id: `ar-${sleeve.join()}` }, false);
+    }, [sleeve, dressed]);
+    await page.locator(".sleeve-light.is-lit").waitFor({ timeout: 5000 });
+    if (dressed) await page.locator(".artist-stage.is-lit").waitFor({ timeout: 5000 });
+    await page.waitForTimeout(900);
+    seen.push(...await readable(sleeve, [["#go-albums", 4.5], ["#where", 4.5], [".artist-name", 3], [".artist-hero .ma-data", 4.5], [".artist-page .card .small", 4.5], [".side .small", 4.5], [".bar-by", 4.5]]));
   }
   const dim = seen.filter(({ clear, least }) => clear < least);
   if (dim.length) console.log(`     too dim: ${dim.map(({ sleeve, one, clear }) => `${one} on ${sleeve} ${clear}`).join("; ")}`);
   is("small words can be read on the light of any sleeve", seen.length === 49 && !dim.length);
+  // An album's page stands in the light of its own cover, and is read as well.
+  const onAlbum = [];
+  await page.evaluate(() => {
+    window.FAKE_LOOK = null;
+    window.FAKE_STORY = () => ({ parts: [{ by: "Apple Music", text: [{ p: ["A loud album. ".repeat(30)] }] }] });
+  });
+  const sleeves = [["#ffffff", "#ffe600"], ["#ffe600", "#00e5ff"], ["#00ff66", "#ffffff"], ["#ffffff", "#f2f2f2"], ["#ff5ad0", "#ff9000"], ["#e9dfe6", "#e4d8e2"]];
+  for (const [at, sleeve] of sleeves.entries()) {
+    await page.evaluate(async ([sleeve, at]) => {
+      window.FAKE_SLEEVE = sleeve;
+      coloursKept.clear();
+      await go({ kind: "albums", order: "name" }, false);
+      await go({ kind: "album", id: `al-${at + 1}` }, false);
+    }, [sleeve, at]);
+    await page.locator(".sleeve-light.is-lit").waitFor({ timeout: 5000 });
+    await page.waitForTimeout(900);
+    onAlbum.push(...await readable(sleeve, [["#go-albums", 4.5], ["#where", 4.5], [".release .display-m", 3], [".release .link", 4.5], [".release .ma-data", 4.5], [".story p", 4.5], [".track .track-title", 4.5], [".track .ma-data", 4.5], [".side .small", 4.5], [".bar-by", 4.5]]));
+    if (!at) await shot(page, "album-light");
+  }
+  const dimmer = onAlbum.filter(({ clear, least }) => clear < least);
+  if (dimmer.length) console.log(`     too dim: ${dimmer.map(({ sleeve, one, clear }) => `${one} on ${sleeve} ${clear}`).join("; ")}`);
+  is("and so can those on an album's page", onAlbum.length === 60 && !dimmer.length);
+  const cast = (sleeve) => page.evaluate(async (sleeve) => {
+    window.FAKE_SLEEVE = sleeve;
+    const { found, cast } = await coverColours([`cast-${sleeve.join()}`]);
+    return { found: found.length, hue: cast && Math.round(cast.hue * 360) };
+  }, sleeve);
+  const [purple, grey] = [await cast(["#5c4f5a", "#8d7f8b"]), await cast(["#101010", "#e8e8e8"])];
+  is("a cover in purple greys is a purple one, and one in plain greys has no colour", purple.found === 0 && purple.hue > 300 && purple.hue < 345 && grey.found === 0 && grey.hue === null);
+  is("an album read again keeps its light, and the light goes with the album", await page.evaluate(async () => {
+    window.FAKE_SLEEVE = null;
+    const light = document.querySelector(".sleeve-light");
+    const again = await places.album(here, null);
+    const kept = again.nodes[0] === light && again.nodes[1].style.getPropertyValue("--tint") === light.dataset.tint;
+    await go({ kind: "albums", order: "name" }, false);
+    return kept && !document.querySelector(".sleeve-light") && getComputedStyle(byId("top")).backgroundColor !== "rgba(0, 0, 0, 0)";
+  }));
+  await page.evaluate(() => { window.FAKE_STORY = null; });
   await page.evaluate(() => { window.FAKE_SLEEVE = null; window.FAKE_LOOK = null; });
   await page.evaluate(() => go({ kind: "artist", id: "ar-1" }, false));
   is("an artist with no video, photo or logo keeps the name in letters", await page.evaluate(() => !document.querySelector(".artist-stage") && document.querySelector(".artist-name").innerText.trim() !== ""));
@@ -861,12 +902,12 @@ module.exports = async ({ open, is, shot }) => {
   is("Play Last adds them to the queue", await page.evaluate(() => window.FAKE_ASKED.some(([name, data]) => name === "queue_add" && data.next === false && data.songs.length === 80)));
   await page.getByRole("button", { name: "Oldest first" }).click();
   await now300(page);
-  is("another order takes this one's place", (await page.locator(".artist-page .card .small").first().innerText()) === "1994" && (await page.locator(".artist-light").count()) === 1);
+  is("another order takes this one's place", (await page.locator(".artist-page .card .small").first().innerText()) === "1994" && (await page.locator(".sleeve-light").count()) === 1);
   await page.locator(".artist-page .card").first().click();
   await now300(page);
-  is("an album has the plain ground again", await page.evaluate(() => !document.querySelector(".artist-light") && getComputedStyle(byId("top")).backgroundColor !== "rgba(0, 0, 0, 0)"));
+  is("an album has a light of its own, not the artist's", await page.evaluate(() => here.kind === "album" && document.querySelectorAll(".sleeve-light").length === 1 && document.querySelector(".sleeve-light").dataset.of === here.id));
   await page.click("#back");
-  is("Back brings the artist's page back lit", (await page.locator(".artist-light.is-lit canvas").count()) === 5);
+  is("Back brings the artist's page back lit", (await page.locator(".sleeve-light.is-lit canvas").count()) === 5);
   is("a long name fits, in the smallest window too", await (async () => {
     await page.setViewportSize({ width: 900, height: 600 });
     return page.evaluate(() => ["MASS OF THE FERMENTING DREGS", "Supercalifragilistic", "草東沒有派對", "Молчат Дома", "U2"].every((name) => {
@@ -883,7 +924,7 @@ module.exports = async ({ open, is, shot }) => {
     await go({ kind: "artist", id: "ar-9" }, false);
   });
   await now300(page);
-  is("with no cover to be had the page is there, on the plain ground", await page.evaluate(() => !document.querySelector(".artist-light.is-lit") && document.querySelectorAll(".artist-page .card").length === 8));
+  is("with no cover to be had the page is there, on the plain ground", await page.evaluate(() => !document.querySelector(".sleeve-light.is-lit") && document.querySelectorAll(".artist-page .card").length === 8));
   await page.close();
 
   // Playlists.

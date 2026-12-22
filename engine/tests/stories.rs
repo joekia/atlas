@@ -95,6 +95,28 @@ fn a_story_belongs_to_its_album_or_artist_and_is_fetched_once() {
 }
 
 #[test]
+fn the_label_of_apples_best_albums_does_not_run_into_the_text() {
+    let atlas = atlas(Arc::new(Mutex::new(a_list())), Arc::new(AtomicBool::new(true)));
+    let (server, folder, stories) = (sign_in(&atlas), Folder::new(), Stories::default());
+    stories.open(folder.0.clone());
+    stories.album(&server, "al-1").unwrap();
+    // Kept with the label, as Atlas sends it.
+    let labelled = |by: &str, words: &str| json!({"facts": {}, "parts": [{"by": by, "text": [{"p": [words, {"i": "Kid A"}]}]}]});
+    for (by, kept, read) in [
+        ("Apple Music", "100 Best Albums In three albums, ", "In three albums, "),
+        ("Apple Music", "Among the 100 Best Albums is ", "Among the 100 Best Albums is "),
+        ("Wikipedia", "100 Best Albums is a list. ", "100 Best Albums is a list. "),
+    ] {
+        std::fs::write(folder.0.join(ALBUM), labelled(by, kept).to_string()).unwrap();
+        assert_eq!(stories.album(&server, "al-1").unwrap(), labelled(by, read));
+    }
+    // A text that starts in italics has no words of its own first.
+    let italics = json!({"parts": [{"by": "Apple Music", "text": [{"p": [{"i": "100 Best Albums "}]}]}, {"by": "Apple Music", "text": []}]});
+    std::fs::write(folder.0.join(ALBUM), italics.to_string()).unwrap();
+    assert_eq!(stories.album(&server, "al-1").unwrap(), italics);
+}
+
+#[test]
 fn what_is_no_story_is_refused_and_not_kept() {
     let atlas = atlas(Arc::new(Mutex::new(a_list())), Arc::new(AtomicBool::new(true)));
     let (server, folder, stories) = (sign_in(&atlas), Folder::new(), Stories::default());
