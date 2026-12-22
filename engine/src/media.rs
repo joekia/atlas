@@ -448,6 +448,17 @@ impl Desk {
         fetched
     }
 
+    /// The bytes of a cover, for a page to work out its colours from: a page may show what a `media:` address
+    /// answers with, but not read it. `path` is the cover's address as the page shows it, "/cover/al-1/400",
+    /// so one that is on show already is not fetched again. A failure is the sentence that says why.
+    pub fn cover_bytes(&self, server: &Server, path: &str) -> Result<Vec<u8>, String> {
+        if !path.starts_with("/cover/") {
+            return Err("That is not the address of a cover.".to_string());
+        }
+        let answer = self.answer(server, path, None);
+        if answer.status == 200 { Ok(answer.body) } else { Err(String::from_utf8_lossy(&answer.body).into_owned()) }
+    }
+
     /// Answers what a page asked for, as `answer` does, with one difference: a part of a song comes from the
     /// song as it is fetched ahead and kept (see the top of this file). The first one to ask for a song
     /// starts the fetching.

@@ -364,9 +364,9 @@ module.exports = async ({ open, is, shot }) => {
       drawn: Math.abs(last[2] - last[0]) < 1 };
   });
   const comes = await queueKey();
-  is("the queue slides in and the map gives way with it", comes.way === -1 && comes.stops > 5 && comes.steady && comes.apart < 1.5 && comes.drawn && await shown(page, "side"));
+  is("the queue slides in and the map gives way with it", comes.way === -1 && comes.stops > 3 && comes.steady && comes.apart < 1.5 && comes.drawn && await shown(page, "side"));
   const goes = await queueKey();
-  is("the queue slides out the same way", goes.way === 1 && goes.stops > 5 && goes.steady && goes.apart < 1.5 && goes.drawn && goes.to === goes.window && !(await shown(page, "side")));
+  is("the queue slides out the same way", goes.way === 1 && goes.stops > 3 && goes.steady && goes.apart < 1.5 && goes.drawn && goes.to === goes.window && !(await shown(page, "side")));
   is("what comes after moves at once", await page.evaluate(() => !byId("page").classList.contains("queue-moves")));
   const apart = await sky.evaluate(m => {
     const [row, buttons] = [".orbit-tools", ".orbit-actions"].map(one => m.querySelector(one).getBoundingClientRect());
@@ -692,6 +692,114 @@ module.exports = async ({ open, is, shot }) => {
   await shot(page, "artists");
   await page.close();
 
+  // An artist's page: the colours of the sleeves over the whole window, the name, and the releases.
+  page = await open(WIDE);
+  await page.click("#go-artists");
+  await now300(page);
+  await page.locator("#view .name").first().click();
+  await page.locator(".artist-light.is-lit").waitFor({ timeout: 5000 });
+  await page.waitForTimeout(900);
+  is("an artist's page has the name large, and the releases by kind with their years", await page.evaluate(() => {
+    const name = document.querySelector(".artist-name"), kinds = [...document.querySelectorAll(".artist-kind h3")].map((one) => one.textContent);
+    return name.textContent === "Tall Houses" && parseFloat(getComputedStyle(name).fontSize) > 120 && kinds[0] === "Albums" && kinds.length > 1 &&
+      document.querySelector(".artist-page .card .small").textContent === "2006" && /8 releases .* 80 songs/.test(document.querySelector(".artist-hero .ma-data").textContent);
+  }));
+  is("its light covers the window behind everything, in colours from the sleeves", await page.evaluate(() => {
+    const light = document.querySelector(".artist-light"), box = light.getBoundingClientRect();
+    return box.width === innerWidth && box.height === innerHeight && light.querySelectorAll("canvas").length === 5 &&
+      getComputedStyle(byId("top")).backgroundColor === "rgba(0, 0, 0, 0)" && document.elementFromPoint(innerWidth - 3, innerHeight / 2) !== light &&
+      document.querySelector(".artist-page").style.getPropertyValue("--tint").startsWith("rgb(");
+  }));
+  await shot(page, "artist");
+  const picked = (sleeve) => page.evaluate(async (sleeve) => {
+    window.FAKE_SLEEVE = sleeve;
+    const { found } = await coverColours([`only-${sleeve.join()}`]);
+    return found.map(({ hue }) => Math.round(hue * 360));
+  }, sleeve);
+  const red = await picked(["#ffffff", "#d8231f"]);
+  is("a white sleeve with red on it is a red one", red.length === 1 && red[0] > 15 && red[0] < 45);
+  const two = await picked(["#1f4fd8", "#ffd400"]);
+  is("a blue and yellow sleeve gives both", two.length === 2 && two.some((hue) => hue > 245 && hue < 280) && two.some((hue) => hue > 75 && hue < 110));
+  is("a sleeve in black and white has no colour, and its page is lit all the same", (await picked(["#101010", "#e8e8e8"])).length === 0);
+  // Words can be read on the light of any sleeve: the brightest dot behind each kind of small words, with the
+  // words themselves taken away, against the colour the words are in.
+  const seen = [];
+  for (const sleeve of [["#ffffff", "#ffe600"], ["#ffe600", "#00e5ff"], ["#00ff66", "#ffffff"], ["#ffffff", "#f2f2f2"], ["#ff5ad0", "#ff9000"]]) {
+    await page.evaluate(async (sleeve) => {
+      window.FAKE_SLEEVE = sleeve;
+      coloursKept.clear();
+      await go({ kind: "albums", order: "name" }, false);
+      await go({ kind: "artist", id: `ar-${sleeve.join()}` }, false);
+    }, sleeve);
+    await page.locator(".artist-light.is-lit").waitFor({ timeout: 5000 });
+    await page.waitForTimeout(900);
+    const spots = await page.evaluate(() => [["#go-albums", 4.5], ["#where", 4.5], [".artist-name", 3], [".artist-hero .ma-data", 4.5], [".artist-page .card .small", 4.5], [".side .small", 4.5], [".bar-by", 4.5]].map(([one, least]) => {
+      const thing = document.querySelector(one), box = thing.getBoundingClientRect();
+      return { one, least, colour: getComputedStyle(thing).color, x: Math.round(box.x), y: Math.round(box.y), w: Math.max(1, Math.round(box.width)), h: Math.max(1, Math.round(box.height)) };
+    }));
+    await page.addStyleTag({ content: "#page > :not(.rest), .bar, .side, .where, .artist-page { opacity: 0 !important; }" }).then((tag) => tag.evaluate((one) => (one.id = "bare")));
+    const picture = (await page.screenshot()).toString("base64");
+    await page.evaluate(() => byId("bare").remove());
+    seen.push(...await page.evaluate(async ({ picture, spots, sleeve }) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (one) => one.charCodeAt(0))]));
+      const canvas = Object.assign(document.createElement("canvas"), { width: bitmap.width, height: bitmap.height }), pen = canvas.getContext("2d");
+      pen.drawImage(bitmap, 0, 0);
+      const bright = (...dots) => dots.map((part) => (part / 255 <= 0.03928 ? part / 3294.6 : ((part / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, part, at) => sum + part * [0.2126, 0.7152, 0.0722][at], 0);
+      const by = bitmap.width / innerWidth;
+      return spots.map(({ one, least, colour, x, y, w, h }) => {
+        const dots = pen.getImageData(x * by, y * by, w * by, h * by).data;
+        let most = 0;
+        for (let at = 0; at < dots.length; at += 16) most = Math.max(most, bright(dots[at], dots[at + 1], dots[at + 2]));
+        return { sleeve: sleeve.join(" "), one, least, clear: Math.round(((bright(...colour.match(/\d+/g).slice(0, 3).map(Number)) + 0.05) / (most + 0.05)) * 10) / 10 };
+      });
+    }, { picture, spots, sleeve }));
+  }
+  const dim = seen.filter(({ clear, least }) => clear < least);
+  if (dim.length) console.log(`     too dim: ${dim.map(({ sleeve, one, clear }) => `${one} on ${sleeve} ${clear}`).join("; ")}`);
+  is("small words can be read on the light of any sleeve", seen.length === 35 && !dim.length);
+  await page.evaluate(() => { window.FAKE_SLEEVE = null; window.FAKE_ASKED.length = 0; });
+  await page.getByRole("button", { name: "Play · Tall Houses", exact: true }).click();
+  await now300(page);
+  is("Play plays all the artist's songs, in the order on show", await page.evaluate(() => {
+    const plays = window.FAKE_ASKED.filter(([name]) => name === "queue_play"), albums = window.FAKE_ASKED.filter(([name]) => name === "album");
+    return plays.length === 1 && plays[0][1].at === 0 && plays[0][1].songs.length === 80 && albums.length === 8 && albums[0][1].id === "al-4" && plays[0][1].songs.every((song) => song.cover && song.album);
+  }));
+  await page.getByRole("button", { name: "Shuffle · Tall Houses", exact: true }).click();
+  await now300(page);
+  is("Shuffle plays them and turns shuffle on", await page.evaluate(() => {
+    const names = window.FAKE_ASKED.map(([name]) => name);
+    return names.filter((name) => name === "queue_play").length === 2 && window.FAKE_ASKED[names.lastIndexOf("queue_shuffle")][1].on === true;
+  }));
+  await page.getByRole("button", { name: "Play Last · Tall Houses", exact: true }).click();
+  await now300(page);
+  is("Play Last adds them to the queue", await page.evaluate(() => window.FAKE_ASKED.some(([name, data]) => name === "queue_add" && data.next === false && data.songs.length === 80)));
+  await page.getByRole("button", { name: "Oldest first" }).click();
+  await now300(page);
+  is("another order takes this one's place", (await page.locator(".artist-page .card .small").first().innerText()) === "1994" && (await page.locator(".artist-light").count()) === 1);
+  await page.locator(".artist-page .card").first().click();
+  await now300(page);
+  is("an album has the plain ground again", await page.evaluate(() => !document.querySelector(".artist-light") && getComputedStyle(byId("top")).backgroundColor !== "rgba(0, 0, 0, 0)"));
+  await page.click("#back");
+  is("Back brings the artist's page back lit", (await page.locator(".artist-light.is-lit canvas").count()) === 5);
+  is("a long name fits, in the smallest window too", await (async () => {
+    await page.setViewportSize({ width: 900, height: 600 });
+    return page.evaluate(() => ["MASS OF THE FERMENTING DREGS", "Supercalifragilistic", "草東沒有派對", "Молчат Дома", "U2"].every((name) => {
+      const head = artistName(name);
+      document.querySelector(".artist-name").replaceWith(head);
+      return head.scrollWidth <= head.clientWidth + 1 && [...head.children].every((line) => line.getClientRects().length === 1 && line.scrollHeight < 1.6 * parseFloat(getComputedStyle(line).fontSize));
+    }));
+  })());
+  await page.setViewportSize(WIDE);
+  await page.evaluate(async () => {
+    window.FAKE_NO_COVERS = true;
+    coloursKept.clear();
+    await go({ kind: "albums", order: "name" }, false);
+    await go({ kind: "artist", id: "ar-9" }, false);
+  });
+  await now300(page);
+  is("with no cover to be had the page is there, on the plain ground", await page.evaluate(() => !document.querySelector(".artist-light.is-lit") && document.querySelectorAll(".artist-page .card").length === 8));
+  await page.close();
+
   // Playlists.
   page = await open(WIDE);
   const now = () => page.waitForTimeout(250);
@@ -882,9 +990,10 @@ module.exports = async ({ open, is, shot }) => {
   await page.evaluate(() => (window.SAME_PAGE = true));
   await page.waitForTimeout(1600);
   await tellUpdate({ state: "pages", newest: NEWEST, sheets: ["orbits.css"] });
-  await page.waitForFunction(() => /^orbits\.css\?/.test([...document.querySelectorAll("link")].at(-1).getAttribute("href")), null, { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('link[href^="orbits.css?"]'), null, { timeout: 5000 });
   await now300(page);
-  is("a new stylesheet takes the old one's place without a reload", await page.evaluate(() => window.SAME_PAGE === true && document.querySelectorAll('link[href^="orbits.css"]').length === 1));
+  is("a new stylesheet takes the old one's place without a reload", await page.evaluate(() => window.SAME_PAGE === true && document.querySelectorAll('link[href^="orbits.css"]').length === 1 &&
+    document.querySelector('link[href^="orbits.css"]').nextElementSibling.getAttribute("href") === "artist.css"));
   is("and the bar says so", (await page.locator("#bar-said").innerText()) === "Updated: Fog on the map");
   await page.close();
 

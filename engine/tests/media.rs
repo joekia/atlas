@@ -450,6 +450,22 @@ fn a_cover_is_fetched_once_and_then_handed_out_from_what_is_kept() {
 }
 
 #[test]
+fn a_page_is_handed_the_bytes_of_the_cover_it_shows() {
+    in_good_time("the bytes of covers", || {
+        let navidrome = with_covers();
+        let server = sign_in(&navidrome);
+        let desk = Desk::new(3);
+        let shown = desk.answer(&server, "/cover/al-1/400", None);
+        assert_eq!(desk.cover_bytes(&server, "/cover/al-1/400").unwrap(), shown.body);
+        assert_eq!(navidrome.calls().len(), 1, "the cover on show is not fetched again");
+        // What can't be had is a sentence for the record, and a song's sound is not handed out this way.
+        assert!(desk.cover_bytes(&server, "/cover/gone/400").unwrap_err().ends_with('.'));
+        assert_eq!(desk.cover_bytes(&server, "/song/song-1").unwrap_err(), "That is not the address of a cover.");
+        assert_eq!(navidrome.calls().len(), 2);
+    });
+}
+
+#[test]
 fn a_song_is_never_kept_and_is_answered_as_ever() {
     in_good_time("a song asked of a desk", || {
         let navidrome = with_covers();

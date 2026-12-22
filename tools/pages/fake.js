@@ -41,6 +41,20 @@
     albums: ({ from }) => marked({ albums: many(60, (n) => album(n + from)), next: from + 60 }),
     albums_again: () => ({ same: true }),
     album: ({ id }) => marked({ ...album(Number(id.slice(3))), discs: 1, tracks: many(10, song) }),
+    // A sleeve: a square of one colour on another, by its id, or as a step wants all of them (`FAKE_SLEEVE`).
+    cover_bytes: async ({ path }) => {
+      const id = decodeURIComponent(path.split("/")[2]);
+      if (window.FAKE_NO_COVERS) throw "Navidrome can't be reached.";
+      const [ground, mark] = window.FAKE_SLEEVE || ["#f4f2ec", ["#d8231f", "#1f5fd0", "#12a07c"][Number(id.replace(/\D/g, "")) % 3]];
+      const sleeve = document.createElement("canvas");
+      sleeve.width = sleeve.height = 100;
+      const pen = sleeve.getContext("2d");
+      pen.fillStyle = ground;
+      pen.fillRect(0, 0, 100, 100);
+      pen.fillStyle = mark;
+      pen.fillRect(20, 20, 45, 45);
+      return (await new Promise((done) => sleeve.toBlob(done))).arrayBuffer();
+    },
     artists: () => marked(["A", "B", "C"].map((letter) => ({ letter, artists: many(9, (n) => ({ id: `ar-${n}`, name: `${letter} ${ARTISTS[n % 5]}`, albums: n + 1, cover: `ar-${n}` })) }))),
     artist: () => marked({ id: "ar-1", name: "Tall Houses", albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),
     search: ({ words }) => marked({ words, artists: [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: many(4, album), songs: many(8, song), more: { artists: false, albums: false, songs: false } }),
