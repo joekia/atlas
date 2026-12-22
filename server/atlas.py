@@ -36,8 +36,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dressed in, looks1)
+import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
 
-VERSION = "0.6.38"
+VERSION = "0.6.39"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -1708,12 +1709,31 @@ def looks_artists():
 
 
 def looks_run():
-    """Brings the artists' videos, wide photos and logos up to date, in the background: when Atlas starts and after
-    each build (looks1). An artist is asked about every two weeks, so most runs do nothing."""
+    """Brings the artists' videos, wide photos and logos up to date, and then what there is to read about them and their
+    albums, in the background: when Atlas starts and after each build (looks1, stories1). An artist's look is asked for
+    every two weeks and a story every two months, so most runs do nothing."""
     try:
         atlas_looks.refresh(HOME, looks_artists, lambda items: wikidata_images(items, "P154"), log=log, ua=UA)
     except Exception:
         log("looks stopped\n" + traceback.format_exc())
+    try:                                # after the looks: they know which Apple artist is whose
+        atlas_stories.refresh(HOME, stories_library, log=log, ua=UA)
+    except Exception:
+        log("stories stopped\n" + traceback.format_exc())
+
+
+def stories_library():
+    """The albums with MusicBrainz's release groups, and the artists with albums of their own with the Apple artist the
+    looks found, as atlas_stories.refresh wants them. Nothing is asked of anyone."""
+    lib, looks = load_json(LIB_FILE, {}), atlas_looks.load(HOME)
+    groups = {key: rg for rg, key in (load_json(MATCH_FILE, {}).get("rg") or {}).items()}
+    rows = lib.get("albums") or []
+    core = lambda r: (r[3], fold(title_core(r[1])))        # two editions of an album: match.json names only one of them
+    same = {core(r): groups[r[0]] for r in rows if groups.get(r[0])}
+    albums = [{"id": r[0], "title": r[1], "artist": r[3], "group": groups.get(r[0]) or same.get(core(r)) or ""} for r in rows]
+    artists = [{"id": a["id"], "name": a["name"], "mb": a["id"], "apple": (looks.get(a["id"]) or {}).get("apple"),
+                "front": (looks.get(a["id"]) or {}).get("front")} for a in looks_artists()]
+    return albums, artists
 
 
 # ---------------------------------------------------------------- discographies
@@ -4979,6 +4999,14 @@ class Handler(BaseHTTPRequestHandler):
                 lib = load_json(LIB_FILE, {})
                 seen = atlas_looks.view(HOME, lib.get("albums") or [], {r[0]: r[1] for r in lib.get("artists") or []})
                 return self.send(200, json.dumps(seen, ensure_ascii=False), cache="no-cache")
+            if path == "/api/stories":
+                lib = load_json(LIB_FILE, {})
+                seen = atlas_stories.view(HOME, lib.get("albums") or [], {r[0]: r[1] for r in lib.get("artists") or []})
+                return self.send(200, json.dumps(seen, ensure_ascii=False), cache="no-cache")
+            if path.startswith("/stories/"):       # a story never changes under its name
+                if not atlas_stories.NAME.fullmatch(path[9:]):
+                    return self.send(404, '{"error":"not found"}')
+                return self.file(os.path.join(HOME, "stories"), path[9:], "public, max-age=31536000, immutable")
             if path.startswith("/live/"):
                 return self.live(path[6:], bool(q.get("s")))
             if path.startswith("/fonts/"):

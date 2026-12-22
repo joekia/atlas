@@ -47,6 +47,8 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   `atlas/looks/` (videos, photos and logos of the artists, from Apple Music and Wikimedia, about 400 MB, for the
   artists' pages of the desktop app; `looks.json` beside it says whose is what. Both can be deleted: they are fetched
   again).
+  `atlas/stories/` and `atlas/stories.json` (what there is to read about each album and artist, from Apple Music and
+  Wikipedia, a few MB, for the desktop app; stories1. Both can be deleted: they are read again).
   `atlas/playlists/` (imported playlists: `apple.json`, and `spotify.json` from Spotify links, spotplay1),
   `atlas/nd-playlists.json` (the playlists Doctor keeps in Navidrome; Doctor's record of them is
   `library-doctor/nd-playlists.json`).

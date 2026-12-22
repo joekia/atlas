@@ -314,6 +314,16 @@ the normal way from then on.
   without one a search counts only with an album in common. Artists whose Apple pictures are only a logo are in
   `PICKS`, chosen by eye. Apple's videos are in fragments with a clock that starts at 10 s; `whole()` rewrites the
   index, never the pictures. Raise `LOOKS_V` when what is made of a picture changes. `tests/test_looks.py` (fake Apple).
+- **What there is to read (0.6.39, stories1; Joey, Dec 22: "I want indepth descriptions about each album and then each
+  artist"):** `server/atlas_stories.py` reads Apple Music's album notes and biographies, and the English Wikipedia
+  article, for every album and album artist, after the looks. An album's note comes from the artist's own list at
+  Apple, matched by title and by live / remix / demo marks, never from a search; the article comes from Wikidata by the
+  MusicBrainz ids, and `about_it` drops one that doesn't name what it is meant to be about. Nothing is made up: an album
+  nobody has written about has no story, and don't have a model write one. Kept as blocks of plain text, never HTML, in
+  `atlas/stories/`; `GET api/stories` lists them by Navidrome album ids, `GET stories/<file>` gives one. Wikipedia allows
+  about one request a second: keep `pause` at 1.1 s; faster got HTTP 429 with a wait of 17 minutes on Dec 22, and a wait
+  over 2 minutes ends the run until the next day. Wikipedia's text is CC BY-SA, so what shows it names and links the
+  article. Raise `STORIES_V` when the way a story is made changes. `tests/test_stories.py` (fake Apple and Wikipedia).
 - The Inbox takes MusicBrainz and Spotify (spotlink1, Joey's "Add Spotify links", Dec 14): a release in the search box
   or as the match is a MusicBrainz release or a Spotify album (`release_id` in `atlas_beets.py`, `SPOTIFY_ALBUM` and
   `CHOICE` in `doctor_inbox.py`). Spotify's IDs are case-sensitive: never lowercase one. beets puts any source's ID
