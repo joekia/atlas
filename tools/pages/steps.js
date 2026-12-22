@@ -832,6 +832,12 @@ module.exports = async ({ open, is, shot }) => {
   const fact = (name) => page.locator(`#view .track >> nth=1 >> .is-song-${name} >> nth=0`).isVisible();
   is("at first the bitrate shows and the genres do not", (await fact("rate")) && !(await fact("genres")));
   await page.click("#shows");
+  is("the menu has what this page can show and nothing else", (await page.locator("#shows-menu .menu-part").count()) === 1 && /^songs show/i.test(await page.locator("#shows-menu").innerText()) && (await page.locator("#shows-menu").getByRole("switch").count()) === 7);
+  is("a switch that is on is filled, and one that is off is an outline with its name in grey", await page.evaluate(() => {
+    const look = (at) => { const row = document.querySelectorAll("#shows-menu .switch-row")[at], box = row.querySelector(".switch"); return [box.checked, getComputedStyle(box).backgroundColor, getComputedStyle(row.firstChild).color, box.offsetWidth]; };
+    const [off, on] = [look(0), look(2)];
+    return !off[0] && on[0] && off[1] === "rgba(0, 0, 0, 0)" && on[1] !== off[1] && on[2] !== off[2] && on[3] === 38;
+  }));
   for (const words of ["Genres", "BPM and key", "Plays", "Download size", "Year"]) {
     await page.locator("#shows-menu .menu-part").first().getByText(words, { exact: true }).click();
   }
@@ -851,11 +857,16 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-albums");
   await page.waitForTimeout(300);
   await page.click("#shows");
+  is("on Albums it has what albums show", /^albums show/i.test(await page.locator("#shows-menu").innerText()) && (await page.locator("#shows-menu").getByRole("switch").count()) === 5);
+  await shot(page, "albums-menu");
   for (const words of ["Genres", "Plays", "How many songs", "Release date"]) {
-    await page.locator("#shows-menu .menu-part").nth(1).getByText(words, { exact: true }).click();
+    await page.locator("#shows-menu .menu-part").getByText(words, { exact: true }).click();
   }
   await page.keyboard.press("Escape");
   await shot(page, "albums-facts");
+  await page.click("#go-artists");
+  await page.waitForTimeout(300);
+  is("a page with nothing to choose has no Show", !(await shown(page, "shows")));
   await page.reload();
   await page.waitForTimeout(500);
   await page.click("#go-albums");
@@ -1426,7 +1437,8 @@ module.exports = async ({ open, is, shot }) => {
     await page.click("#open-now");
     is("back in the library they are there", !(await away()));
     await page.click("#go-settings");
-    await page.locator("#settings").getByText("Hide them on Now playing").click();
+    await shot(page, "settings-switch");
+    await page.locator("#settings").getByText("Hide on Now playing").click();
     await page.click("#open-now");
     await page.mouse.move(600, 500);
     await page.waitForTimeout(1800);

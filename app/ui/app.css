@@ -53,11 +53,27 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .library > :empty { display: none; }
 /* What is on show, and the key that opens the menu of what lists show. */
 .where { position: relative; flex-wrap: nowrap; justify-content: space-between; min-height: 32px; }
-.menu { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 6; display: flex; gap: var(--space-6); padding: var(--space-4); background: var(--surface-1); border: 1px solid var(--line-strong); }
-.menu-part { display: flex; flex-direction: column; gap: var(--space-2); }
-.menu-row { display: flex; align-items: center; gap: var(--space-2); font-size: 14px; line-height: 20px; white-space: nowrap; cursor: pointer; }
-.menu-row input { accent-color: var(--ink); margin: 0; }
-.menu-row input:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.menu { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 6; display: flex; gap: 44px; padding: 14px 18px 10px; background: var(--surface-1); border: 1px solid var(--line-strong); }
+.menu-part { min-width: 232px; display: flex; flex-direction: column; }
+.menu-part > .ma-label { margin-bottom: 6px; }
+/* Something to switch on and off. On, the switch is filled, its square is at the right and the name is bright. Off, it is
+   an empty outline, its square is at the left and the name is grey. The system's own boxes are white when they are off. */
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 34px; font-size: 14px; line-height: 20px; cursor: pointer; }
+.switch-name { color: #a3a8b1; }
+.switch-name .small { display: block; }
+.switch-row:is(:hover, :has(:checked)) .switch-name { color: var(--ink); }
+.switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; box-sizing: border-box; width: 38px; height: 20px; margin: 0; border: 1px solid #ffffff80; border-radius: 0; background: none; cursor: pointer; }
+.switch::before { content: ""; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; background: #a3a8b1; }
+.switch-row:hover .switch { border-color: var(--ink); }
+.switch:checked { background: var(--ink); border-color: var(--ink); }
+.switch:checked::before { background: #0a0a0a; transform: translateX(18px); }
+.switch:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
+.frame > .switch-row { align-self: stretch; max-width: 420px; }
+@media (prefers-reduced-motion: no-preference) {
+  .switch { transition: background .16s ease-out, border-color .16s ease-out; }
+  .switch::before { transition: transform .16s cubic-bezier(.3, 0, .1, 1), background .16s ease-out; }
+  .menu:not([hidden]) { animation: edit-in .16s ease-out; }
+}
 /* Room under the last thing, so that it can be scrolled clear of the player bar. */
 .library::after { content: ""; flex: none; height: 16px; }
 /* The column is never taller than the room between the top line and the player bar. What does not fit is

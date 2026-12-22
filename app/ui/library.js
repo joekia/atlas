@@ -175,13 +175,18 @@ function songRow(song, number, who, play) {
   return row;
 }
 
-// What a list can show beside a name. Each is switched on and off in the menu under Show, and the choice is
-// kept for the next time the app is opened. Everything is in the page from the start, and the stylesheet
+// What a list can show beside a name. Each is switched on and off in the menu under Show, which has the lists of
+// the page it is opened on and no others. The choice is kept for the next time the app is opened. Everything is in the page from the start, and the stylesheet
 // shows what is switched on, so a switch draws nothing again.
 const SHOWS = [
   ["Songs", [["song-genres", "Genres"], ["song-tempo", "BPM and key"], ["song-rate", "Sample rate and bitrate"], ["song-plays", "Plays"], ["song-loved", "Loved"], ["song-size", "Download size"], ["song-year", "Year"]]],
   ["Albums", [["album-genres", "Genres"], ["album-plays", "Plays"], ["album-songs", "How many songs"], ["album-released", "Release date"], ["album-loved", "Loved"]]],
 ];
+// The lists each kind of page has. A page that is not here has nothing to choose, and no key for it.
+const LISTS_ON = {
+  songs: ["Songs"], album: ["Songs"], playlist: ["Songs"], mix: ["Songs"], albums: ["Albums"], artist: ["Albums"],
+  explore: ["Albums"], favorites: ["Albums"], search: ["Songs", "Albums"], playlists: ["Playlists"],
+};
 const SHOWN_AT_FIRST = ["song-rate", "song-loved", "album-loved"];
 let shows = new Set(SHOWN_AT_FIRST);
 try {
@@ -217,24 +222,31 @@ function drawShows() {
   }
 }
 
-function showsRow(words, on, change) {
-  const row = el("label", "menu-row");
-  const box = el("input");
+// Something to switch on and off: its name, a line under it when it needs one, and the switch at the right.
+function switchRow(words, on, change, more) {
+  const row = el("label", "switch-row");
+  const box = el("input", "switch");
   box.type = "checkbox";
+  box.setAttribute("role", "switch");
   box.checked = on;
   box.addEventListener("change", () => change(box.checked));
-  row.append(box, el("span", null, words));
+  // Space plays and pauses, wherever the keyboard is. Enter works the switch.
+  box.addEventListener("keydown", (event) => event.key === "Enter" && box.click());
+  const name = el("span", "switch-name", words);
+  if (more) name.append(el("span", "small", more));
+  row.append(name, box);
   return row;
 }
 
-function fillShowsMenu() {
+function fillShowsMenu(kinds) {
+  byId("shows-menu").replaceChildren();
   const column = (kind, rows) => {
     const part = el("div", "menu-part");
-    part.append(el("p", "ma-label", kind), ...rows);
+    part.append(el("p", "ma-label", `${kind} show`), ...rows);
     byId("shows-menu").append(part);
   };
-  for (const [kind, all] of SHOWS) {
-    column(kind, all.map(([name, words]) => showsRow(words, shows.has(name), (on) => {
+  for (const [kind, all] of SHOWS.filter(([name]) => kinds.includes(name))) {
+    column(kind, all.map(([name, words]) => switchRow(words, shows.has(name), (on) => {
       if (on) {
         shows.add(name);
       } else {
@@ -244,7 +256,7 @@ function fillShowsMenu() {
       keepChoice("shows", JSON.stringify([...shows]));
     })));
   }
-  column("Playlists", [showsRow("AudioMuse playlists", audiomuseShown, (on) => {
+  if (kinds.includes("Playlists")) column("Playlists", [switchRow("AudioMuse playlists", audiomuseShown, (on) => {
     audiomuseShown = on;
     keepChoice("audiomuse-playlists", on ? "shown" : "hidden");
     playlistsChanged();
@@ -255,12 +267,12 @@ function fillShowsMenu() {
 }
 
 function openShows(open) {
+  if (open) fillShowsMenu(LISTS_ON[here.kind] || []);
   byId("shows-menu").hidden = !open;
   byId("shows").setAttribute("aria-expanded", String(open));
   byId("shows").classList.toggle("is-on", open);
 }
 
-fillShowsMenu();
 drawShows();
 byId("shows").addEventListener("click", () => openShows(byId("shows-menu").hidden));
 // A press anywhere else, or Esc, closes the menu.
@@ -857,6 +869,8 @@ function drawBack() {
   const map = part === "orbits";
   const root = byId("page");
   root.classList.toggle("on-map", map);
+  byId("shows").hidden = !(here && LISTS_ON[here.kind]);
+  openShows(false);
   if (!map) root.classList.remove("map-only");
   byId("toggle-queue").setAttribute("aria-expanded", String(map ? root.classList.contains("map-queue") : !root.classList.contains("queue-closed")));
   for (const button of byId("top").querySelectorAll("nav button")) {

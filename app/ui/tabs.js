@@ -47,11 +47,11 @@ byId("tabs-look").append(...TAB_LOOKS.map(([look, words]) => {
   key.textContent = words;
   return key;
 }));
-byId("tabs-look").after(showsRow("Hide them on Now playing, until the top of the window is pointed at", tabsLeave, (on) => {
+byId("tabs-look").after(switchRow("Hide on Now playing", tabsLeave, (on) => {
   tabsLeave = on;
   keepChoice("tabs-now", on ? "leave" : "stay");
   topRests();
-}));
+}, "Point at the top of the window to bring them back."));
 drawTabs();
 
 // ---- Out of sight on Now playing
