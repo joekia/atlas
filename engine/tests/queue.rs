@@ -18,6 +18,11 @@ fn line(queue: &Queue) -> String {
     told["songs"].as_array().unwrap().iter().enumerate().map(|(n, song)| if at == Some(n as u64) { format!("[{}]", song["title"].as_str().unwrap()) } else { song["title"].as_str().unwrap().to_string() }).collect()
 }
 
+/// What a page is told of a queue with nothing in it.
+fn empty(repeat: &str, then: &str) -> Value {
+    json!({"songs": [], "serials": [], "at": null, "repeat": repeat, "shuffle": false, "then": then, "from": null, "sleep": null, "cleared": 0})
+}
+
 /// A queue of these songs, with the one at `at` playing.
 fn playing(names: &str, at: usize) -> Queue {
     let mut queue = Queue::new();
@@ -28,7 +33,7 @@ fn playing(names: &str, at: usize) -> Queue {
 #[test]
 fn a_new_queue_is_empty_and_nothing_is_current() {
     let queue = Queue::new();
-    assert_eq!(queue.told(Then::Stay), json!({"songs": [], "at": null, "repeat": "off", "shuffle": false, "then": "stay"}));
+    assert_eq!(queue.told(Then::Stay), empty("off", "stay"));
     assert_eq!((queue.len(), queue.is_empty(), queue.at(), queue.current()), (0, true, None, None));
 }
 
@@ -128,6 +133,132 @@ fn songs_are_added_after_the_current_one_or_at_the_end_and_the_sound_carries_on(
     assert_eq!(queue.add(&songs("x"), true), Ok(Then::Stay));
     assert_eq!((line(&queue), queue.at()), ("xab".to_string(), None));
     assert_eq!(queue.add(&json!([]), false), Err("There are no songs in that.".to_string()));
+}
+
+#[test]
+fn songs_added_by_hand_say_so_and_the_queue_knows_where_the_others_come_from() {
+    let mut queue = playing("ab", 0);
+    assert_eq!(queue.told(Then::Stay)["from"], json!(null));
+    queue.come_from(&json!({"kind": "playlist", "id": "pl-1", "name": "Late night", "cover": "pl-1_66f1", "password": "no"}));
+    let from = json!({"kind": "playlist", "id": "pl-1", "name": "Late night", "cover": "pl-1_66f1"});
+    assert_eq!(queue.told(Then::Stay)["from"], from);
+    queue.add(&songs("x"), true).unwrap();
+    queue.add(&json!([{"id": "s-y", "title": "y", "auto": true}]), false).unwrap();
+    let marks: Vec<(bool, bool)> = queue.songs().iter().map(|song| (song["added"] == true, song["auto"] == true)).collect();
+    assert_eq!(marks, [(false, false), (true, false), (false, false), (false, true)]);
+    // It is written down with the queue, and gone with the next list.
+    let back = audio_probe::queue::kept(&queue.keep("me"), "me").unwrap();
+    assert_eq!(back.told(Then::Stay), queue.told(Then::Stay));
+    queue.play(&songs("c"), 0).unwrap();
+    assert_eq!(queue.told(Then::Stay)["from"], json!(null));
+    // A place that is no place is not kept.
+    for not_one in [json!("album"), json!({"kind": "bank"}), json!({"name": "Late night"}), json!(null)] {
+        queue.come_from(&not_one);
+        assert_eq!(queue.told(Then::Stay)["from"], json!(null), "{not_one}");
+    }
+    queue.come_from(&json!({"kind": "album", "id": 7, "name": "", "cover": "x".repeat(1001)}));
+    assert_eq!(queue.told(Then::Stay)["from"], json!({"kind": "album", "id": null, "name": null, "cover": null}));
+}
+
+#[test]
+fn a_song_can_be_moved_and_the_one_that_plays_plays_on() {
+    // (from, to, how it stands then), each on "ab[c]de".
+    for (at, to, stands) in [(4, 3, "ab[c]ed"), (3, 4, "ab[c]ed"), (0, 4, "b[c]dea"), (4, 0, "eab[c]d"), (2, 0, "[c]abde"), (2, 4, "abde[c]"), (3, 3, "ab[c]de")] {
+        let mut queue = playing("abcde", 2);
+        let numbers = queue.stamp();
+        assert_eq!(queue.shift(at, to), Ok(Then::Stay));
+        assert_eq!(line(&queue), stands, "{at} to {to}");
+        // Each song keeps its number.
+        assert_eq!(queue.stamp()[to], numbers[at]);
+    }
+    let mut queue = playing("abc", 0);
+    assert!(queue.shift(3, 0).is_err() && queue.shift(0, 3).is_err());
+    assert_eq!(line(&queue), "[a]bc");
+    // Shuffled songs that were moved go back to where they were lined up.
+    queue.shuffle(true, 9);
+    queue.shift(2, 1).unwrap();
+    queue.shuffle(false, 0);
+    assert_eq!(line(&queue), "[a]bc");
+}
+
+#[test]
+fn what_is_to_come_can_be_cleared_and_brought_back() {
+    let mut queue = playing("abcde", 1);
+    assert_eq!(queue.clear_rest(), Ok(Then::Stay));
+    assert_eq!((line(&queue).as_str(), queue.told(Then::Stay)["cleared"].as_u64()), ("a[b]", Some(3)));
+    assert!(queue.clear_rest().is_err(), "nothing is left to clear");
+    // Autoplay has lined up songs meanwhile: what comes back goes before them.
+    queue.add(&songs("z"), false).unwrap();
+    assert_eq!(queue.undo_clear(), Ok(Then::Stay));
+    assert_eq!((line(&queue).as_str(), queue.told(Then::Stay)["cleared"].as_u64()), ("a[b]cdez", Some(0)));
+    assert!(queue.undo_clear().is_err());
+    // Another list leaves nothing to bring back.
+    queue.clear_rest().unwrap();
+    queue.play(&songs("x"), 0).unwrap();
+    assert!(queue.undo_clear().is_err());
+    // With nothing current all of it goes.
+    let mut queue = playing("ab", 1);
+    queue.remove(1).unwrap();
+    queue.clear_rest().unwrap();
+    assert!(queue.is_empty());
+    queue.undo_clear().unwrap();
+    assert_eq!(line(&queue), "a");
+}
+
+#[test]
+fn shuffled_songs_that_were_cleared_come_back_and_still_know_their_order() {
+    let mut queue = playing("abcdef", 2);
+    queue.shuffle(true, 11);
+    let stood = line(&queue);
+    queue.clear_rest().unwrap();
+    // What is written down holds together without them, and is still shuffled.
+    let back = audio_probe::queue::kept(&queue.keep("me"), "me").unwrap();
+    assert_eq!((line(&back).as_str(), back.is_shuffled()), ("[c]", true));
+    queue.undo_clear().unwrap();
+    assert_eq!(line(&queue), stood);
+    queue.shuffle(false, 0);
+    assert_eq!(line(&queue), "ab[c]def");
+    // Shuffled since they were cleared: none is lost.
+    queue.clear_rest().unwrap();
+    queue.shuffle(true, 3);
+    queue.undo_clear().unwrap();
+    queue.shuffle(false, 0);
+    assert_eq!(sorted(&order(&queue)), "abcdef");
+}
+
+#[test]
+fn the_sleep_timer_lets_a_song_end_and_then_stops_with_the_next_one_ready() {
+    let sleep = |queue: &Queue| queue.told(Then::Stay)["sleep"].clone();
+    let follows = |queue: &Queue| queue.follows().map(|song| song["title"].clone());
+    let mut queue = playing("abc", 0);
+    assert_eq!(sleep(&queue), json!(null));
+    queue.sleep(Some(30), 1000).unwrap();
+    assert_eq!(sleep(&queue), json!(2800));
+    // Before its time songs follow each other as ever.
+    assert!(!queue.look_at_clock(2799));
+    assert_eq!((follows(&queue), queue.ended()), (Some(json!("b")), Then::Play));
+    // It is up: said once, and the song that plays is the last.
+    assert!(queue.look_at_clock(2800) && !queue.look_at_clock(2801));
+    assert_eq!((sleep(&queue), follows(&queue)), (json!("song"), None));
+    assert_eq!(queue.ended(), Then::Stop);
+    assert_eq!((line(&queue).as_str(), sleep(&queue)), ("ab[c]", json!(null)));
+    // After this song, whatever repeats. A song chosen meanwhile is played to its end too.
+    for repeat in ["off", "all", "one"] {
+        let mut queue = playing("ab", 0);
+        queue.repeat(repeat).unwrap();
+        queue.sleep(Some(0), 5).unwrap();
+        assert_eq!(queue.next(), Then::Play);
+        assert_eq!((follows(&queue), queue.followed()), (None, Then::Stop), "{repeat}");
+        assert_eq!(sleep(&queue), json!(null));
+    }
+    // Off again, not longer than a day, and not with nothing playing.
+    queue.sleep(Some(0), 0).unwrap();
+    queue.sleep(None, 0).unwrap();
+    assert_eq!(sleep(&queue), json!(null));
+    assert!(queue.sleep(Some(24 * 60 + 1), 0).is_err() && Queue::new().sleep(Some(5), 0).is_err());
+    // It is not kept for the next run.
+    queue.sleep(Some(5), 0).unwrap();
+    assert_eq!(sleep(&audio_probe::queue::kept(&queue.keep("me"), "me").unwrap()), json!(null));
 }
 
 #[test]
@@ -449,7 +580,7 @@ fn taking_the_current_song_out_plays_the_one_after_it() {
     // The only one: a stop, whatever repeats.
     let mut queue = playing("a", 0);
     queue.repeat("all").unwrap();
-    assert_eq!((queue.remove(0), queue.told(Then::Stop)), (Ok(Then::Stop), json!({"songs": [], "at": null, "repeat": "all", "shuffle": false, "then": "stop"})));
+    assert_eq!((queue.remove(0), queue.told(Then::Stop)), (Ok(Then::Stop), empty("all", "stop")));
     // The first one: the second takes its place and plays.
     let mut queue = playing("abc", 0);
     assert_eq!((queue.remove(0), line(&queue)), (Ok(Then::Play), "[b]c".to_string()));
@@ -460,7 +591,7 @@ fn clearing_empties_the_queue_and_stops_the_sound() {
     let mut queue = playing("abc", 1);
     queue.repeat("one").unwrap();
     assert_eq!(queue.clear(), Then::Stop);
-    assert_eq!(queue.told(Then::Stop), json!({"songs": [], "at": null, "repeat": "one", "shuffle": false, "then": "stop"}), "how it repeats is kept");
+    assert_eq!(queue.told(Then::Stop), empty("one", "stop"), "how it repeats is kept");
     assert_eq!(Queue::new().clear(), Then::Stop);
 }
 
