@@ -38,7 +38,7 @@ if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
 import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dressed in, looks1)
 import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
 
-VERSION = "0.6.41"
+VERSION = "0.6.42"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -2362,6 +2362,10 @@ def wants_deepcrate(body):
 # worked out on every look, so a playlist fills in as its songs arrive: in the library, on the wishlist, or missing.
 
 PLAYLISTS_DIR = os.path.join(HOME, "playlists")
+# A playlist's own cover (plcovers1): atlas/playlists/covers/<id>.jpg, made by tools/apple_covers.py from the cover
+# Apple Music shows for it. A playlist without one keeps the grid of its albums' covers.
+PL_COVER_DIR = os.path.join(PLAYLISTS_DIR, "covers")
+PL_COVER_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}\.jpg")
 _pl_cache = {"sig": None, "lists": []}
 _pl_loose = {"mtime": None, "idx": {}}
 
@@ -2408,6 +2412,18 @@ def playlists_load():
     return _pl_cache["lists"]
 
 
+def playlist_art(pid):
+    """The address of a playlist's own cover, changed whenever the file is, or None when it has none."""
+    name = text(pid) + ".jpg"
+    if not PL_COVER_NAME.fullmatch(name):
+        return None
+    try:
+        st = os.stat(os.path.join(PL_COVER_DIR, name))
+    except OSError:
+        return None
+    return "plcovers/%s?v=%x" % (name, int(st.st_mtime)) if st.st_size else None
+
+
 def playlist_rows(p, idx, wanted):
     rows = []
     for it in p["items"]:
@@ -2441,7 +2457,7 @@ def playlists_view(pid=None):
         v.update(n=len(rows), have=sum(1 for r in rows if r["state"] == "have"),
                  wanted=sum(1 for r in rows if r["state"] == "wanted"), missing=sum(1 for r in rows if r["state"] == "missing"),
                  covers=list(dict.fromkeys(r["albumKey"] for r in rows if r["albumKey"]))[:4],
-                 nd=ndpl_view(p["id"], on, done))
+                 nd=ndpl_view(p["id"], on, done), art=playlist_art(p["id"]))
         if p.get("spotify"):
             v.update({k: p.get(k) for k in ("spotify", "url", "owner", "description", "total", "unread", "maybeMore")})
             v["skipped"] = (p.get("skipped") or []) if pid else len(p.get("skipped") or [])
@@ -5005,6 +5021,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(COVER_DIR, path[8:], "public, max-age=604800")
             if path.startswith("/looks/"):
                 return self.look(path[7:])
+            if path.startswith("/plcovers/"):
+                if not PL_COVER_NAME.fullmatch(path[10:]):
+                    return self.send(404, '{"error":"not found"}')
+                return self.file(PL_COVER_DIR, path[10:], "public, max-age=604800")
             if path == "/api/looks":
                 lib = load_json(LIB_FILE, {})
                 seen = atlas_looks.view(HOME, lib.get("albums") or [], {r[0]: r[1] for r in lib.get("artists") or []})

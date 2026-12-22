@@ -110,7 +110,10 @@
   };
 
   /* ---------------------------------------------------------------- bits */
+  /* A playlist's own cover (Apple Music's, plcovers1) when Atlas has one; else a grid of its albums' covers. */
+  const ownArt = (p, cls) => `<img class="cov ${cls || ''}" src="${esc(p.art)}" alt="" loading="lazy" decoding="async">`;
   const art = (p) => {
+    if (p.art) return `<span class="plcard__art plcard__art--one">${ownArt(p)}</span>`;
     const cs = (p.covers || []).map((k) => db.album[k]).filter(Boolean);
     if (cs.length >= 4) return `<span class="plcard__art">${cs.slice(0, 4).map((a) => A.coverImg(a)).join('')}</span>`;
     if (cs.length) return `<span class="plcard__art plcard__art--one">${A.coverImg(cs[0])}</span>`;
@@ -288,7 +291,7 @@
       const paint = () => {
         document.title = `${p.name} · Atlas`;
         const added = dateText(p.added);
-        box.innerHTML = `<header class="phead pl__head"><div><h1>${esc(p.name)}</h1>
+        box.innerHTML = `<header class="phead pl__head">${p.art ? `<div class="pl__art">${ownArt(p)}</div>` : ''}<div><h1>${esc(p.name)}</h1>
             <p class="phead__sub">${esc(p.source || 'Imported')} playlist${p.owner ? ' by ' + esc(p.owner) : ''}${added ? ' · added ' + esc(added) : ''} · ${plural(p.n, 'song')}</p>
             ${info()}
             <div class="nums"><div><b>${A.fmtN(p.have)}</b><span>in the library</span></div><div><b>${A.fmtN(p.wanted)}</b><span>on the wishlist</span></div><div><b>${A.fmtN(p.missing)}</b><span>missing</span></div></div>
