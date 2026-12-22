@@ -1,5 +1,6 @@
 //! What the app asks of Atlas, Joey's web app on the same server as Navidrome: the key each song is in, which
-//! Navidrome's answers do not carry, and the folders of playlists (`folders`), which Navidrome does not have.
+//! Navidrome's answers do not carry, the folders of playlists (`folders`), which Navidrome does not have, and
+//! what artists' pages are dressed in (`looks`).
 //!
 //! Atlas stands at `/atlas/` on Navidrome's own address and has no sign-in, so none is sent.
 
@@ -52,6 +53,22 @@ pub(crate) fn post(server: &Server, path: &str, what: &Value) -> Result<Saved, S
         (409, _) => Ok(Saved::Older),
         (status, answer) => Err(refused(status, &answer)),
     }
+}
+
+/// The bytes of a file of Atlas's from one place to another, both included, and how long the whole file is.
+pub(crate) fn part(server: &Server, path: &str, from: u64, to: u64) -> Result<(Vec<u8>, u64), String> {
+    let agent = subsonic::agent(server.address(), Duration::from_secs(30));
+    let asked = agent.get(format!("{}/atlas{path}", server.address())).header("Range", format!("bytes={from}-{to}")).call();
+    let mut response = asked.map_err(|why| format!("Atlas can't be reached: {}.", subsonic::plainly(why)))?;
+    let status = response.status().as_u16();
+    if status != 206 {
+        return Err(refused(status, &Value::Null));
+    }
+    let said = response.headers().get("Content-Range").and_then(|value| value.to_str().ok()).unwrap_or_default().to_string();
+    let total = said.strip_prefix(&format!("bytes {from}-")).and_then(|rest| rest.split_once('/')).and_then(|(_, total)| total.parse().ok());
+    let total = total.ok_or("Atlas sent another part than the one asked for.")?;
+    let bytes = response.body_mut().with_config().limit(to - from + 1).read_to_vec().map_err(|_| "Atlas's answer could not be read.".to_string())?;
+    Ok((bytes, total))
 }
 
 /// The status and the JSON of an answer. A page that is no JSON, with a status that is no success, is no

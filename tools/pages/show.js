@@ -17,6 +17,23 @@ function cover(id) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="hsl(${sum},35%,30%)"/><rect x="90" y="90" width="220" height="220" fill="hsl(${(sum + 40) % 360},45%,55%)"/></svg>`;
 }
 
+// What an artist's page is dressed in: a white photo, the worst ground words can stand on, a white logo, and a
+// second of video, answered in parts as the Rust side does. Anything else is not there.
+function look(route, name) {
+  if (name.startsWith("white")) {
+    return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="#fff"/></svg>' });
+  }
+  if (name.startsWith("logo")) {
+    return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200"><path d="M0 0h90v200H0zM150 0h300v80H150zM510 0h90v200h-90z" fill="#fff"/></svg>' });
+  }
+  if (!name.startsWith("film")) {
+    return route.fulfill({ status: 404, body: "" });
+  }
+  const film = fs.readFileSync("/work/tools/pages/film.mp4"), [, from, to] = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range || "bytes=0-");
+  const last = Math.min(to ? Number(to) : film.length - 1, film.length - 1);
+  return route.fulfill({ status: 206, contentType: "video/mp4", headers: { "Accept-Ranges": "bytes", "Content-Range": `bytes ${from}-${last}/${film.length}` }, body: film.subarray(Number(from), last + 1) });
+}
+
 async function open(browser, size, hash) {
   const page = await browser.newPage({ viewport: size });
   page.on("pageerror", (why) => wrong.push(`an error on the page: ${why.message}`));
@@ -25,6 +42,9 @@ async function open(browser, size, hash) {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith("/cover/")) {
       return route.fulfill({ contentType: "image/svg+xml", body: cover(decodeURIComponent(url.pathname.split("/")[2])) });
+    }
+    if (url.pathname.startsWith("/look/")) {
+      return look(route, url.pathname.slice("/look/".length));
     }
     const file = path.join(UI, url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname));
     if (!fs.existsSync(file)) {
