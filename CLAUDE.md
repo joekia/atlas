@@ -304,6 +304,16 @@ the normal way from then on.
   `atlas/playlist-folders.json`, served and saved whole by `GET`/`POST api/playlist-folders` (`folders_load`,
   `folders_save` in `server/atlas.py`). A save names the version it started from; an older one gets 409 and the newer
   set. A file that can't be read is an error, never "no folders". Atlas's own pages don't use them. `tests/test_folders.py`.
+- **What artists' pages are dressed in (0.6.38, looks1; Joey, Dec 21: "What bout the videos Apple Music uses?", "Build
+  it"):** `server/atlas_looks.py` saves, for the album artists, the video, wide photo and logo of Apple Music's own
+  artist page (the catalogue behind music.apple.com, asked like `animated_cover.py` does; not an official service) and
+  Wikimedia's logo or photo where Apple has none. It runs in the background at a start and after each build, an artist
+  again after 14 days, a failed one the next day. Files and `looks.json` are in `atlas/looks/`, about 400 MB; what is
+  saved stays when Apple stops answering. `GET api/looks` lists them by Navidrome album ids, `GET looks/<file>`
+  answers ranges. Only the desktop app shows them. Which Apple artist is his comes from the MusicBrainz page's link;
+  without one a search counts only with an album in common. Artists whose Apple pictures are only a logo are in
+  `PICKS`, chosen by eye. Apple's videos are in fragments with a clock that starts at 10 s; `whole()` rewrites the
+  index, never the pictures. Raise `LOOKS_V` when what is made of a picture changes. `tests/test_looks.py` (fake Apple).
 - The Inbox takes MusicBrainz and Spotify (spotlink1, Joey's "Add Spotify links", Dec 14): a release in the search box
   or as the match is a MusicBrainz release or a Spotify album (`release_id` in `atlas_beets.py`, `SPOTIFY_ALBUM` and
   `CHOICE` in `doctor_inbox.py`). Spotify's IDs are case-sensitive: never lowercase one. beets puts any source's ID

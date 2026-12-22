@@ -33,7 +33,11 @@ from datetime import datetime, timezone
 from html import unescape as html_unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.37"
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dressed in, looks1)
+
+VERSION = "0.6.38"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -1522,8 +1526,8 @@ def photo_refs(data):
     return commons, qid
 
 
-def wikidata_images(qids):
-    """Wikidata item -> its main image (property P18), 50 items per request."""
+def wikidata_images(qids, prop="P18"):
+    """Wikidata item -> its main image (property P18), or its logo (P154), 50 items per request."""
     out = {}
     qids = sorted(set(qids))
     for i in range(0, len(qids), 50):
@@ -1535,7 +1539,7 @@ def wikidata_images(qids):
             log("wikidata error", e)
             continue
         for q, ent in (data.get("entities") or {}).items():
-            for c in (ent.get("claims") or {}).get("P18") or []:
+            for c in (ent.get("claims") or {}).get(prop) or []:
                 v = ((c.get("mainsnak") or {}).get("datavalue") or {}).get("value")
                 if isinstance(v, str) and v:
                     out[q] = v
@@ -1681,6 +1685,35 @@ def fetch_photos(people, artists, tracks, cache, budget):
         log("could not save photos.json", e)
     log("photos: %d new, %d people and %d artists pictured" % (
         got, sum(1 for p in people.values() if p["photo"]), sum(1 for a in artists.values() if a["photo"])))
+
+
+def looks_artists():
+    """The artists with albums of their own, the ones with the most songs first, as atlas_looks.refresh wants them:
+    what the last build and MusicBrainz's kept answers say, with nothing asked of anyone."""
+    lib, photos = load_json(LIB_FILE, {}), load_json(PHOTO_FILE, {})
+    titles = defaultdict(list)
+    for row in lib.get("albums") or []:
+        titles[row[3]].append(row[1])
+    out = []
+    for row in lib.get("artists") or []:
+        aid, name = row[0], row[1]
+        if not titles.get(aid) or fold(name) in {fold(x) for x in SKIP_ARTISTS} or aid == VA_MBID:
+            continue
+        mb = load_json(os.path.join(MB_DIR, "artist-%s.json" % aid), {}) if is_uuid(aid) else {}
+        seen = photos.get(aid) or {}
+        page = text(seen.get("url"))
+        out.append({"id": aid, "name": name, "albums": titles[aid], "links": atlas_looks.apple_ids(mb), "item": photo_refs(mb)[1],
+                    "photo": urllib.parse.unquote(page[len(COMMONS_FILE):]).replace("_", " ") if page.startswith(COMMONS_FILE) else ""})
+    return out
+
+
+def looks_run():
+    """Brings the artists' videos, wide photos and logos up to date, in the background: when Atlas starts and after
+    each build (looks1). An artist is asked about every two weeks, so most runs do nothing."""
+    try:
+        atlas_looks.refresh(HOME, looks_artists, lambda items: wikidata_images(items, "P154"), log=log, ua=UA)
+    except Exception:
+        log("looks stopped\n" + traceback.format_exc())
 
 
 # ---------------------------------------------------------------- discographies
@@ -4732,6 +4765,7 @@ def _build():
         os.remove(os.path.join(HOME, "layout.json"))
     write_json_atomic(HOME, os.path.basename(LIVE_FILE), live)
     threading.Thread(target=make_live_small, daemon=True).start()
+    threading.Thread(target=looks_run, daemon=True).start()
     for f in list(STALE):
         if f.endswith(".webp") and "/" not in f:
             try:
@@ -4868,6 +4902,46 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass                       # the page moved on before the file was all there
 
+    def look(self, name):
+        """A video, photo or logo of an artist (atlas/looks/), whole or the part a player asks for (Range). A file never
+        changes under its name, so it may be kept for good."""
+        path = os.path.join(HOME, "looks", name)
+        if not atlas_looks.NAME.fullmatch(name) or not os.path.isfile(path):
+            return self.send(404, '{"error":"not found"}')
+        size = os.path.getsize(path)
+        a, z, code = 0, size - 1, 200
+        m = re.fullmatch(r"bytes=(\d*)-(\d*)", (self.headers.get("Range") or "").strip())
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                a, z = int(m.group(1)), min(int(m.group(2)) if m.group(2) else size - 1, size - 1)
+            else:
+                a = max(0, size - int(m.group(2)))
+            if a > z:
+                return self.send(416, '{"error":"no such part"}', extra={"Content-Range": "bytes */%d" % size})
+            code = 206
+        self.send_response(code)
+        for k, v in (("Content-Type", "video/mp4" if name.endswith(".mp4") else "image/webp"), ("Content-Length", str(z - a + 1)),
+                     ("Accept-Ranges", "bytes"), ("Cache-Control", "public, max-age=31536000, immutable"),
+                     ("Content-Security-Policy", CSP), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer")):
+            self.send_header(k, v)
+        if code == 206:
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (a, z, size))
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        try:
+            with open(path, "rb") as f:
+                f.seek(a)
+                left = z - a + 1
+                while left > 0:
+                    part = f.read(min(left, 256 * 1024))
+                    if not part:
+                        break
+                    self.wfile.write(part)
+                    left -= len(part)
+        except (BrokenPipeError, ConnectionResetError):
+            pass                           # the page moved on before the file was all there
+
     def do_HEAD(self):
         self.do_GET()
 
@@ -4899,6 +4973,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(code, body, cache="no-cache", extra=extra)
             if path.startswith("/covers/"):
                 return self.file(COVER_DIR, path[8:], "public, max-age=604800")
+            if path.startswith("/looks/"):
+                return self.look(path[7:])
+            if path == "/api/looks":
+                lib = load_json(LIB_FILE, {})
+                seen = atlas_looks.view(HOME, lib.get("albums") or [], {r[0]: r[1] for r in lib.get("artists") or []})
+                return self.send(200, json.dumps(seen, ensure_ascii=False), cache="no-cache")
             if path.startswith("/live/"):
                 return self.live(path[6:], bool(q.get("s")))
             if path.startswith("/fonts/"):
@@ -5248,6 +5328,7 @@ def serve():
     threading.Thread(target=lib_warmer, daemon=True).start()
     threading.Thread(target=dc_loop, daemon=True).start()
     threading.Thread(target=make_live_small, daemon=True).start()
+    threading.Thread(target=looks_run, daemon=True).start()
     threading.Thread(target=releases_loop, daemon=True).start()
     threading.Thread(target=typed_loop, daemon=True).start()
     httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)

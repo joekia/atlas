@@ -24,6 +24,11 @@
       }
     },
     {
+      "src": "server/atlas_looks.py",
+      "dest": "scripts/atlas_looks.py",
+      "container": "atlas"
+    },
+    {
       "src": "doctor/library_doctor.py",
       "dest": "scripts/library_doctor.py",
       "container": "doctor",
