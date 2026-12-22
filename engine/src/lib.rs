@@ -83,6 +83,10 @@ pub mod waveform;
 /// Updates from GitHub: the app's pages, and the app itself.
 #[cfg(feature = "navidrome")]
 pub mod updates;
+#[cfg(feature = "navidrome")]
+pub mod stories;
+#[cfg(feature = "navidrome")]
+mod shelf;
 mod bounds;
 
 /// A count with thousands separators: 1234567 is "1,234,567".

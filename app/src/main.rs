@@ -49,6 +49,7 @@ use audio_probe::orbits;
 use audio_probe::play::{Listed, Output};
 use audio_probe::playlists;
 use audio_probe::queue::{Queue, SavedQueue, Then};
+use audio_probe::stories;
 use audio_probe::system;
 use audio_probe::sound;
 use audio_probe::subsonic::Server;
@@ -812,6 +813,20 @@ async fn look_bring(session: tauri::State<'_, Session>, looks: tauri::State<'_, 
     tauri::async_runtime::spawn_blocking(move || looks.bring(&server, &desk, &file)).await.map_err(|_| "Fetching the video stopped part way.".to_string())?
 }
 
+/// What there is to read about an album, or null (`stories::Stories::album`).
+#[tauri::command]
+async fn album_story(session: tauri::State<'_, Session>, stories: tauri::State<'_, Arc<stories::Stories>>, id: String) -> Result<Json, String> {
+    let stories = stories.inner().clone();
+    ask(&session, move |server| stories.album(server, &id)).await
+}
+
+/// What there is to read about an artist, or null (`stories::Stories::artist`).
+#[tauri::command]
+async fn artist_story(session: tauri::State<'_, Session>, stories: tauri::State<'_, Arc<stories::Stories>>, name: String, albums: Vec<String>) -> Result<Json, String> {
+    let stories = stories.inner().clone();
+    ask(&session, move |server| stories.artist(server, &name, &albums)).await
+}
+
 /// What this side got when it asked for a song's start itself.
 #[derive(serde::Serialize)]
 struct Looked {
@@ -1182,6 +1197,7 @@ fn main() {
         .manage(Arc::new(Tries::default()))
         .manage(Arc::new(Waveforms::default()))
         .manage(Arc::new(looks::Looks::default()))
+        .manage(Arc::new(stories::Stories::default()))
         // The engine's player. It opens no device until a song is played through it.
         .manage(Arc::new(Deck::new(Box::new(move || device(for_deck.now().as_deref())))))
         .manage(chosen)
@@ -1199,6 +1215,7 @@ fn main() {
                     app.state::<Session>().pages.open(&dir.join("pages-v1"), 64);
                     app.state::<Arc<Waveforms>>().open(&dir.join("waveforms-v1"), 64);
                     app.state::<Arc<looks::Looks>>().open(dir.join("looks-v1"));
+                    app.state::<Arc<stories::Stories>>().open(dir.join("stories-v1"));
                 }
                 Err(why) => eprintln!("Songs are not kept on disk: the app's cache folder could not be found ({why})."),
             }
@@ -1284,6 +1301,8 @@ fn main() {
             cover_bytes,
             artist_look,
             look_bring,
+            album_story,
+            artist_story,
             song_look,
             queue,
             queue_progress,

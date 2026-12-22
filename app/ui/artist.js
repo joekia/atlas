@@ -200,6 +200,7 @@ async function artistPlace(place, have) {
     note(`The look of an artist's page: ${why}`);
     return null;
   });
+  const told = tauri.core.invoke("artist_story", { name: artist.name || "", albums: artist.albums.map((album) => album.id) });
   const order = place.order || artistOrder;
   artistOrder = order;
   // The Rust side sorts the albums by kind of release (album, EP, single and the rest), from what the files
@@ -249,7 +250,12 @@ async function artistPlace(place, have) {
   }
 
   const page = el("div", "artist-page");
-  page.append(hero);
+  const story = el("div", "story-place"), known = el("p", "ma-data artist-facts");
+  page.append(hero, story);
+  const read = Promise.all([storyPlace(told, artist.name, story), told.then((all) => {
+    known.textContent = storyFacts(all);
+    if (known.textContent) hero.querySelector(".ma-data").after(known);
+  }, () => {})]);
   groups.forEach((set, at) => {
     const head = el("div", "artist-kind");
     if (set.label) {
@@ -276,6 +282,6 @@ async function artistPlace(place, have) {
   light.dataset.artist = place.id;
   if (same) page.style.setProperty("--tint", byId("view").querySelector(".artist-page").style.getPropertyValue("--tint"));
   const dressed = looked.then((look) => look && Promise.all([!light.querySelector(".artist-stage") && artistStage(look, light), look.logo && artistLogo(head, artist.name, look.logo)]));
-  await inTime(dressed);
+  await inTime(Promise.all([dressed, read]));
   return { title: "Artist", nodes: [light, page], empty: artist.albums.length ? "" : "Navidrome lists no albums for this artist.", marks: [got.mark] };
 }

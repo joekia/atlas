@@ -437,6 +437,8 @@ const places = {
   },
 
   async album(place, have) {
+    const told = tauri.core.invoke("album_story", { id: place.id });
+    told.catch(() => {});
     const got = await tauri.core.invoke("album", { id: place.id, have: have ? have[0] : null });
     if (got.same) {
       return null;
@@ -491,7 +493,9 @@ const places = {
       // Pressing a song lines the whole album up and starts at that song.
       rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, at)));
     });
-    return { title: "Album", nodes: [head, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
+    const story = el("div", "story-place");
+    await storyPlace(told, `the album ${album.name}`, story);
+    return { title: "Album", nodes: [head, story, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
   },
 
   async search(place, have) {

@@ -56,7 +56,7 @@ body:has(#library:not([hidden]) .artist-stage) .artist-name.is-foreign:not(.has-
 .artist-keys .is-main:enabled:hover { background: #fff; }
 .artist-keys .is-main svg { width: 20px; height: 20px; }
 .artist-kind { display: flex; align-items: baseline; gap: 12px; }
-.artist-kind:not(:nth-child(2)) { margin-top: var(--space-6); }
+.artist-kind:not(:nth-child(3)) { margin-top: var(--space-6); }
 .artist-kind h3 { font: 700 clamp(24px, 2vw, 36px)/1 var(--font-display); text-transform: uppercase; letter-spacing: .012em; margin: 0; }
 .artist-kind .line { margin-left: auto; }
 /* An album with no cover keeps its place in the row. */
