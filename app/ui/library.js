@@ -57,8 +57,11 @@ function press(className, onPress) {
   return made;
 }
 
+// Where a cover is asked for. An id goes into an address with every mark that means something there written out
+// of the way. `turn` is a mark of when it last changed, for a cover that keeps its id when it does (a playlist's).
+const coverAddress = (id, turn) => `/cover/${encodeURIComponent(id)}/400${turn ? `/v${turn}` : ""}`;
+
 // A cover by its id, or an empty square when there is none. It is asked for only once it comes near view.
-// `turn` is a mark of when it last changed, for a cover that keeps its id when it does (a playlist's).
 function coverImage(id, turn) {
   const picture = el("img", "cover");
   picture.alt = "";
@@ -68,8 +71,7 @@ function coverImage(id, turn) {
     picture.classList.add("is-missing");
     return picture;
   }
-  // An id goes into an address with every mark that means something there written out of the way.
-  const path = `/cover/${encodeURIComponent(id)}/400${turn ? `/v${turn}` : ""}`;
+  const path = coverAddress(id, turn);
   picture.addEventListener("error", () => coverFailed(picture, path));
   picture.src = mediaBase + path;
   return picture;
@@ -100,6 +102,7 @@ function plural(count, one, many) {
 // One album in a grid: its cover, its name, and under it the artist (when asked for) and the year.
 function albumCard(album, withArtist) {
   const card = press("card", () => go({ kind: "album", id: album.id }));
+  card.dataset.album = album.id;
   const under = [withArtist ? album.artist : "", album.year].filter(Boolean).join(" · ");
   card.classList.toggle("is-loved", Boolean(album.loved));
   card.append(
@@ -326,6 +329,9 @@ const places = {
   orbits: (place, have) => orbitPlace(place, have),
   // And these in explore.js.
   explore: (place, have) => explorePlace(place, have),
+  // favorites.js and roadmap.js.
+  favorites: (place, have) => favoritesPlace(place, have),
+  roadmap: (place, have) => roadmapPlace(place, have),
   mix: (place, have) => mixPlace(place, have),
 
   async artists(place, have) {
@@ -494,6 +500,7 @@ const places = {
         buttonIcon(key, icon, label);
         if (icon === "listAdd") key.classList.add("online-only");
         if (icon === "play") key.classList.add("is-main");
+        if (icon === "listAdd") keys.append(loveKey("album", album));
         keys.append(key);
       }
       about.append(keys);
@@ -859,6 +866,8 @@ byId("go-settings").addEventListener("click", () => (byId("settings").hidden ? o
 byId("back").addEventListener("click", back);
 byId("go-orbits").addEventListener("click", () => go({ kind: "orbits" }));
 byId("go-explore").addEventListener("click", () => go({ kind: "explore" }));
+byId("go-favorites").addEventListener("click", () => go({ kind: "favorites" }));
+byId("go-roadmap").addEventListener("click", () => go({ kind: "roadmap" }));
 byId("go-playlists").addEventListener("click", () => go({ kind: "playlists" }));
 byId("go-artists").addEventListener("click", () => go({ kind: "artists" }));
 byId("go-songs").addEventListener("click", () => go({ kind: "songs", order: "title" }));

@@ -29,6 +29,9 @@
   let mixes = 0;
   let folders = [];
   const held = {};
+  let pinned = [];
+  // What is loved: `FAKE_LOVED`, or by the numbers.
+  const hearts = {};
   let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
   const told = (list) => ({ id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${turn}`, fixed: list.fixed });
   const inList = (id) => lists.find((list) => list.id === id);
@@ -92,9 +95,16 @@
         walk(one.id, depth + 1);
       });
       walk(null, 0);
-      const page = { lists: seen.map((list) => ({ ...told(list), folder: held[list.id] || null })), folders: window.FAKE_NO_ATLAS ? [] : rows, why: window.FAKE_NO_ATLAS ? "The folders are not here. Atlas can't be reached: it took too long to answer." : null };
+      const page = { lists: seen.map((list) => ({ ...told(list), folder: held[list.id] || null })), pinned: pinned.filter((id) => seen.some((list) => list.id === id)), folders: window.FAKE_NO_ATLAS ? [] : rows, why: window.FAKE_NO_ATLAS ? "The folders are not here. Atlas can't be reached: it took too long to answer." : null };
       return { mark: JSON.stringify(page), page };
     },
+    playlist_pin: ({ id, on }) => ((pinned = [...pinned.filter((one) => one !== id), ...(on ? [id] : [])]), null),
+    favorites: ({ have }) => {
+      const page = window.FAKE_LOVED || { songs: many(24, (n) => ({ ...song(n * 4), loved: true })), seconds: 17738, albums: many(7, (n) => ({ ...album(n * 5), id: `al-${n}`, loved: true })), artists: many(3, (n) => ({ id: `ar-${n}`, name: ARTISTS[n], albums: n * 4 + 1 })) };
+      const mark = JSON.stringify([page, hearts]);
+      return have === mark ? { same: true } : { mark, page };
+    },
+    love_mark: ({ kind, id, on }) => ((hearts[`${kind} ${id}`] = on), { loved: on }),
     playlist_put: ({ id, folder }) => ((held[id] = folder), null),
     folder_make: ({ name, parent }) => (folders.push({ id: `f-${folders.length}`, name, parent }), { id: `f-${folders.length - 1}` }),
     folder_rename: ({ id, name }) => ((folders.find((one) => one.id === id).name = name), null),
@@ -106,7 +116,7 @@
       Object.keys(held).filter((list) => held[list] === id).forEach((list) => (held[list] = gone.parent));
       return null;
     },
-    playlist: ({ id }) => ({ mark: JSON.stringify(inList(id)) + turn, page: { ...told(inList(id)), tracks: inList(id).tracks.map((one) => ({ ...one })) } }),
+    playlist: ({ id }) => ({ mark: JSON.stringify(inList(id)) + turn + pinned, page: { ...told(inList(id)), pinned: pinned.includes(id), tracks: inList(id).tracks.map((one) => ({ ...one })) } }),
     playlist_make: ({ name, songs }) => {
       lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
       return { id: lists[lists.length - 1].id, name };

@@ -543,6 +543,9 @@ const SIGNS = {
   play: '<path d="M4 2l8 5-8 5z" fill="currentColor"/>',
   love: `<path d="M7 12 2.2 7.3a2.8 2.8 0 0 1 4-4L7 4.1l.8-.8a2.8 2.8 0 0 1 4 4z" ${SIGN_LINE}/>`,
   loved: '<path d="M7 12 2.2 7.3a2.8 2.8 0 0 1 4-4L7 4.1l.8-.8a2.8 2.8 0 0 1 4 4z" fill="currentColor" stroke="currentColor" stroke-width="1.5"/>',
+  // A pin, and one that is stuck in.
+  pin: `<path d="M4 1.5h6M5 1.5v4L3 8.5h8l-2-3v-4M7 8.5v4" ${SIGN_LINE}/>`,
+  pinned: `<path d="M5 1.5v4L3 8.5h8l-2-3v-4z" fill="currentColor"/><path d="M4 1.5h6M5 1.5v4L3 8.5h8l-2-3v-4M7 8.5v4" ${SIGN_LINE}/>`,
   shuffle: `<path d="M1 4h2.5l5 6H12M1 10h2.5l1.6-1.9M7.4 5.9 8.5 4H12M10.5 2.5 12 4l-1.5 1.5M10.5 8.5 12 10l-1.5 1.5" ${SIGN_LINE}/>`,
   repeat: `<path d="M2 7V4h9M9.5 2.5 11 4 9.5 5.5M12 7v3H3M4.5 8.5 3 10 4.5 11.5" ${SIGN_LINE}/>`,
   // The same, with a 1 in the middle.
@@ -678,6 +681,7 @@ async function pressLove() {
   drawBar();
   try {
     took(await tauri.core.invoke("love"));
+    lovesChanged();
     const now = queue.songs.find((other) => other.id === song.id);
     note(`love: "${song.title}" is ${now && now.loved ? "loved now" : "not loved any more"}. Navidrome was told`);
   } catch (why) {

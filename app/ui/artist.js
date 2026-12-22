@@ -35,6 +35,41 @@ function glow(colour) {
   return canvas;
 }
 
+// What shines for the colours of some covers: `{ground, lights, tint}`. `tint` is for keys, and empty when the covers
+// have no colour.
+function shineOf({ found, cast, light: bright }) {
+  // Where no colour stands out, the soft one that lies over it all. Sleeves in black and white shine a cool white.
+  const colours = found.length ? found : [cast || { hue: 0.72, strength: 0 }];
+  const plain = !found.length, soft = cast ? Math.min(0.075, Math.max(0.035, cast.strength * 3.2)) : 0.012;
+  // Dark sleeves make a darker page than light ones.
+  const mood = Math.min(0.03, Math.max(-0.1, (bright - 0.5) * 0.4));
+  const shine = (one, lighter) => (plain ? shade(0.42 + mood + lighter, soft, one.hue) : shining(one, mood + lighter));
+  return {
+    ground: plain ? shade(0.2, soft * 0.8, colours[0].hue) : shade(0.33 + mood, 0.085, colours[0].hue),
+    // With fewer colours than lights they come round again, a shade lighter or darker.
+    lights: [0, 1, 2, 3, 0].map((which, at) => glow(shine(colours[which % colours.length], [0, 0, -0.03, 0, 0.05][at]))),
+    tint: !plain || cast ? keyColour(colours[0]) : "",
+  };
+}
+
+// The same light inside a box of a page, behind what stands in it: a pinned playlist, the songs that are loved.
+function boxLight(box, covers, turn) {
+  const light = el("div", "box-light");
+  box.classList.add("is-boxed");
+  box.prepend(light);
+  if (covers.length) {
+    coverColours(covers, turn).then((colours) => {
+      if (!colours.read) return;
+      const { ground, lights, tint } = shineOf(colours);
+      light.style.backgroundColor = ground;
+      light.append(...lights.slice(0, 4));
+      if (tint) box.style.setProperty("--tint", tint);
+      light.classList.add("is-lit");
+    });
+  }
+  return light;
+}
+
 // The light behind an artist's page or an album's: the colours that stand out on the covers, five lights that
 // drift past each other. It stands on the page with the rest, so it goes and comes back with it. `page` gets the
 // colour for its keys. When the page of the same one (`id`) is drawn again it keeps its light, and with it a video
@@ -51,18 +86,12 @@ function sleeveLight(id, albums, page) {
   light.page = page;
   const covers = lightCovers(albums);
   if (covers.length) {
-    coverColours(covers).then(({ read, found, cast, light: bright }) => {
-      if (!read) return;
-      // Where no colour stands out, the soft one that lies over it all. Sleeves in black and white shine a cool white.
-      const colours = found.length ? found : [cast || { hue: 0.72, strength: 0 }];
-      const plain = !found.length, soft = cast ? Math.min(0.075, Math.max(0.035, cast.strength * 3.2)) : 0.012;
-      // Dark sleeves make a darker page than light ones.
-      const mood = Math.min(0.03, Math.max(-0.1, (bright - 0.5) * 0.4));
-      const shine = (one, lighter) => (plain ? shade(0.42 + mood + lighter, soft, one.hue) : shining(one, mood + lighter));
-      light.style.backgroundColor = plain ? shade(0.2, soft * 0.8, colours[0].hue) : shade(0.33 + mood, 0.085, colours[0].hue);
-      // With fewer colours than lights they come round again, a shade lighter or darker.
-      light.append(...[0, 1, 2, 3, 0].map((which, at) => glow(shine(colours[which % colours.length], [0, 0, -0.03, 0, 0.05][at]))));
-      if (!plain || cast) light.page.style.setProperty("--tint", (light.dataset.tint = keyColour(colours[0])));
+    coverColours(covers).then((colours) => {
+      if (!colours.read) return;
+      const { ground, lights, tint } = shineOf(colours);
+      light.style.backgroundColor = ground;
+      light.append(...lights);
+      if (tint) light.page.style.setProperty("--tint", (light.dataset.tint = tint));
       light.classList.add("is-lit");
     });
   }
@@ -255,6 +284,7 @@ async function artistPlace(place, have) {
       key.classList.toggle("is-main", icon === "play");
       keys.append(key);
     }
+    keys.append(loveKey("artist", artist));
     hero.append(keys);
   }
 

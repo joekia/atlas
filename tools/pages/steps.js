@@ -626,7 +626,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.locator("#view .card").first().click();
   await page.waitForTimeout(300);
   is("album transport offers Play, Play Next and Play Last in order", await page.locator(".release-actions button").evaluateAll(keys =>
-    keys.map(key => key.getAttribute("aria-label")).join("/") === "Play/Play Next/Play Last/Add to playlist"));
+    keys.map(key => key.getAttribute("aria-label")).join("/") === "Play/Play Next/Play Last/Loved. Press to take it back/Add to playlist"));
   await shot(page, "album");
   // One song's own keys: they show when the row is pointed at or reached with the keyboard.
   const third = page.locator("#view .track").nth(2);
@@ -767,12 +767,12 @@ module.exports = async ({ open, is, shot }) => {
   is("a sleeve in black and white has no colour, and its page is lit all the same", (await picked(["#101010", "#e8e8e8"])).length === 0);
   // Words can be read on the light of any sleeve: the brightest dot behind each kind of small words, with the
   // words themselves taken away, against the colour the words are in.
-  const readable = async (sleeve, words) => {
+  const readable = async (sleeve, words, bare = "") => {
     const spots = await page.evaluate((words) => words.map(([one, least]) => {
       const thing = document.querySelector(one), box = thing.getBoundingClientRect();
       return { one, least, colour: getComputedStyle(thing).color, x: Math.round(box.x), y: Math.round(box.y), w: Math.max(1, Math.round(box.width)), h: Math.max(1, Math.round(box.height)) };
     }), words);
-    await page.addStyleTag({ content: "#page > :not(.rest), .bar, .side > *, .where, .artist-page, .release, .story-place, .tracks { opacity: 0 !important; }" }).then((tag) => tag.evaluate((one) => (one.id = "bare")));
+    await page.addStyleTag({ content: "#page > :not(.rest), .bar, .side > *, .where, .artist-page, .release, .story-place, .tracks { opacity: 0 !important; }" + bare }).then((tag) => tag.evaluate((one) => (one.id = "bare")));
     const picture = (await page.screenshot()).toString("base64");
     await page.evaluate(() => byId("bare").remove());
     return page.evaluate(async ({ picture, spots, sleeve }) => {
@@ -1014,6 +1014,139 @@ module.exports = async ({ open, is, shot }) => {
   await page.locator(".ask-make").click();
   await now();
   is("or into a new one", (await lastAsked("playlist_make")).songs.length === 10);
+  await page.close();
+
+  // Pinned playlists.
+  page = await open(WIDE);
+  await page.click("#go-playlists");
+  await now();
+  const heads = () => page.locator("#view .artist-kind").allInnerTexts().then((all) => all.map((one) => one.replace(/\s+/g, " ").toLowerCase()).join());
+  is("with nothing pinned the playlists are one list", (await heads()) === "" && (await page.locator("#view .pin").count()) === 0);
+  const pinnable = (words) => page.locator("#view .list-spot").filter({ hasText: words });
+  is("the pin on a card stays out of sight until it is pointed at", (await pinnable("Sunday").locator(".mini").evaluate((key) => getComputedStyle(key).opacity)) === "0");
+  for (const name of ["Sunday", "Late night"]) {
+    await pinnable(name).hover();
+    await pinnable(name).getByRole("button", { name: `Pin · ${name}` }).click();
+    await now();
+  }
+  is("pinned playlists stand above the others, in the order they were pinned in", (await page.locator("#view .pin-name").allInnerTexts()).join().toLowerCase() === "sunday,late night" && (await heads()) === "pinned 2,all playlists 5" && (await page.locator("#view .card").count()) === 5);
+  await page.waitForTimeout(700);
+  await shot(page, "playlists-pinned");
+  await page.locator("#view .pin").first().getByRole("button", { name: "Play · Sunday" }).click();
+  await now();
+  is("a pinned one plays from its card", (await lastAsked("queue_play")).songs.length === 10);
+  await page.locator("#view .pin-open").nth(1).click();
+  await now();
+  is("and opens", (await page.locator("#view h2").innerText()).toLowerCase() === "late night");
+  await page.locator("#view").getByText("Unpin", { exact: true }).click();
+  await now();
+  is("it can be unpinned on its own page", await page.locator("#view").getByText("Pin", { exact: true }).isVisible());
+  await page.click("#back");
+  await now();
+  is("and is back among the others", (await heads()) === "pinned 1,all playlists 6");
+  await page.close();
+
+  // Favorites.
+  page = await open(WIDE);
+  await page.click("#go-favorites");
+  await page.locator(".fav-band .box-light.is-lit").waitFor({ timeout: 5000 });
+  await page.waitForTimeout(700);
+  is("Favorites has the songs in a band, and albums and artists side by side under it", await page.evaluate(() => {
+    const [band, albums, artists] = [".fav-band", ".fav-columns > :nth-child(1)", ".fav-columns > :nth-child(2)"].map((one) => document.querySelector(one).getBoundingClientRect());
+    return /24 songs .* 4 h 56 min/.test(document.querySelector(".fav-band .ma-data").textContent) && document.querySelectorAll(".fav-song").length === 24 && document.querySelectorAll(".fav-columns .card").length === 7 &&
+      document.querySelectorAll(".fav-artist").length === 3 && band.bottom <= albums.top && Math.abs(albums.top - artists.top) < 1 && albums.right <= artists.left && band.width > albums.width + artists.width;
+  }));
+  await shot(page, "favorites");
+  is("the songs are scrolled sideways, and the page is not", await page.evaluate(() => {
+    const strip = document.querySelector(".fav-strip"), library = byId("library");
+    strip.scrollLeft = 5000;
+    return strip.scrollLeft > 500 && library.scrollWidth <= library.clientWidth;
+  }));
+  await page.locator(".fav-song").nth(3).click();
+  await now();
+  is("a press on one plays from there on", (await lastAsked("queue_play")).at === 3 && (await lastAsked("queue_play")).songs.length === 24);
+  await page.getByRole("button", { name: "Play Last · Favorites" }).click();
+  await now();
+  is("all of them go to the end of the queue", (await lastAsked("queue_add")).songs.length === 24 && !(await lastAsked("queue_add")).next);
+  const askedFor = (name) => page.evaluate((wanted) => window.FAKE_ASKED.filter(([one]) => one === wanted).length, name);
+  const askedBefore = await askedFor("favorites");
+  await page.click("#love");
+  await now();
+  is("the heart on the player bar has the page asked for again", (await askedFor("favorites")) === askedBefore + 1);
+  // The hearts of an album and of an artist.
+  await page.locator(".fav-columns .card").nth(1).click();
+  await now();
+  is("an album has a heart on its page", (await page.locator(".release-actions .love-key").getAttribute("aria-label")) === "Love this album");
+  await page.locator(".release-actions .love-key").click();
+  await now();
+  is("a press on it tells Navidrome", JSON.stringify(await lastAsked("love_mark")) === '{"kind":"album","id":"al-1","on":true}' && /^Loved/.test(await page.locator(".release-actions .love-key").getAttribute("aria-label")));
+  const askedThen = await askedFor("favorites");
+  await page.click("#back");
+  await now();
+  is("and Favorites is asked for again when it is back", (await askedFor("favorites")) === askedThen + 1);
+  await page.locator(".fav-artist").nth(2).click();
+  await page.locator(".artist-keys .love-key").click();
+  await now();
+  is("an artist has one too", JSON.stringify(await lastAsked("love_mark")) === '{"kind":"artist","id":"ar-1","on":true}');
+  // Words on the light of any sleeve, and on a white photo.
+  const onFavorites = [];
+  for (const [sleeve, look] of [[["#ffffff", "#ffe600"]], [["#ffe600", "#00e5ff"]], [["#00ff66", "#ffffff"]], [["#ffffff", "#f2f2f2"]], [["#ffffff", "#ffd400"], { still: { f: "white.webp", w: 1600, h: 900, kind: "wide" } }]]) {
+    await page.evaluate(async ([sleeve, look]) => {
+      Object.assign(window, { FAKE_SLEEVE: sleeve, FAKE_LOOK: look || null });
+      coloursKept.clear();
+      await go({ kind: "albums", order: "name" }, false);
+      await go({ kind: "favorites" }, false);
+    }, [sleeve, look]);
+    await page.locator(".fav-band .box-light.is-lit").waitFor({ timeout: 5000 });
+    await page.locator(look ? ".fav-still.is-lit" : ".fav-artist .box-light.is-lit").first().waitFor({ timeout: 5000 });
+    await page.waitForTimeout(800);
+    onFavorites.push(...await readable(sleeve, [[".fav-name", 3], [".fav-band .ma-data", 4.5], [".fav-song .card-title", 4.5], [".fav-song .small", 4.5], [".fav-artist-name", 3], [".fav-artist .ma-data", 4.5]],
+      ".fav-top, .fav-strip, .fav-artist-words { opacity: 0 !important; }"));
+  }
+  const dimFavorites = onFavorites.filter(({ clear, least }) => clear < least);
+  if (dimFavorites.length) console.log(`     too dim: ${dimFavorites.map(({ sleeve, one, clear }) => `${one} on ${sleeve} ${clear}`).join("; ")}`);
+  is("small words can be read in the boxes of Favorites", onFavorites.length === 30 && !dimFavorites.length);
+  await shot(page, "favorites-photo");
+  await page.evaluate(() => {
+    Object.assign(window, { FAKE_SLEEVE: null, FAKE_LOOK: null, FAKE_LOVED: { songs: [], seconds: 0, albums: [], artists: [] } });
+    return go({ kind: "albums", order: "name" }, false).then(() => go({ kind: "favorites" }, false));
+  });
+  is("with nothing loved the page says where the hearts are", /The heart on the player bar/.test(await page.locator("#library-said").innerText()));
+  await page.evaluate(() => (window.FAKE_LOVED = null));
+
+  // The Roadmap.
+  await page.click("#go-roadmap");
+  await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
+  await page.waitForTimeout(2600);
+  is("the Roadmap has five things in their order, each with a drawing and its ideas", await page.evaluate(() => {
+    const steps = [...document.querySelectorAll(".road-step")];
+    return steps.length === 5 && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
+  }));
+  is("nothing in a drawing hangs out of it", await page.evaluate(() => [...document.querySelectorAll(".road-view")].every((view) => {
+    const box = view.getBoundingClientRect();
+    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-name, .road-sung span, .road-title")].every((one) => {
+      const its = one.getBoundingClientRect();
+      return its.left >= box.left - 1 && its.right <= box.right + 1 && its.top >= box.top - 1 && its.bottom <= box.bottom + 1;
+    });
+  })));
+  await shot(page, "roadmap");
+  await page.evaluate(() => (byId("library").scrollTop = 900));
+  await page.waitForTimeout(400);
+  await shot(page, "roadmap-lower");
+  await page.evaluate(() => (byId("library").scrollTop = 0));
+  await page.setViewportSize({ width: 1440, height: 2050 });
+  await page.waitForTimeout(700);
+  await shot(page, "roadmap-whole");
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.waitForTimeout(400);
+  is("the header holds all its keys in the smallest window", await page.evaluate(() => {
+    const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-settings")].map((one) => one.getBoundingClientRect());
+    return boxes.length === 11 && boxes.every((box, at) => box.right <= innerWidth && (!at || box.left >= boxes[at - 1].right));
+  }));
+  await shot(page, "roadmap-small");
+  await page.click("#go-favorites");
+  await page.waitForTimeout(900);
+  await shot(page, "favorites-small");
   await page.close();
 
   // Folders.
