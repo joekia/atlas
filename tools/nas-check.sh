@@ -56,7 +56,7 @@ if [ -n "$PY" ]; then
   done
   # These need Pillow, which Atlas's container keeps in Atlas's own folder.
   LIBS=/mnt/Main/apps/beets/config/beets/atlas/py
-  for t in test_looks.py test_stories.py; do
+  for t in test_looks.py test_stories.py test_contact.py; do
     out=$(sudo -n docker run --rm --network none -e PYTHONUSERBASE=/libs -v "$LIBS:/libs:ro" -v "$R:/src:ro" "$PY" python3 /src/tests/$t 2>&1) \
       && echo "  python 3.12: tests/$t ($(echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/$t"; bad=1; }
   done

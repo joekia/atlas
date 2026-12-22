@@ -109,6 +109,7 @@ from the tags before checking it.
   own `util.move` is fine.
 - beets 2.14: `genre` and `composer` became the list fields `genres` and `composers`. Setting the old names makes a
   flex attribute that never reaches the files. `set_fields` values are templates, so typed `$` and `%` need escaping.
-- MusicBrainz: about one request a second per IP; a User-Agent with the contact from `settings.json`.
+- MusicBrainz: about one request a second per IP; a User-Agent with the contact from `settings.json`. Nobody
+  else gets that address (`ua_for` in `server/atlas.py`).
 - Snapshots: periodic tasks 5 (`Main/media/Music/library`) and 6 (`Main/apps/beets/config/beets`), daily at
   00:00, kept 14 days. The media share itself is not snapshotted.

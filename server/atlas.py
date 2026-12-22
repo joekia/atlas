@@ -38,7 +38,7 @@ if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
 import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dressed in, looks1)
 import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
 
-VERSION = "0.6.40"
+VERSION = "0.6.41"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -93,6 +93,13 @@ def refresh_ua():
     c = str(load_json(SETTINGS_FILE, {}).get("contact") or "").strip()
     UA = "%s ( %s )" % (UA_BASE, c) if CONTACT_RE.match(c) else PLAIN_UA
     return UA
+
+
+def ua_for(url):
+    """The contact address is MusicBrainz's alone (Joey, Dec 22: "Take it out"): everyone else gets the plain name."""
+    return UA if url.startswith((MB_WS + "/", "https://musicbrainz.org/ws/2/")) else PLAIN_UA
+
+
 VA_MBID = "89ad4ac3-39f7-470e-963a-56509c546377"
 SKIP_ARTISTS = {"various artists", "various", "va", "[unknown]", "unknown artist", "unknown", ""}
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -325,8 +332,8 @@ def snapshot_db(src, name):
     return dst
 
 
-def http_get(url, timeout=30, ua=None):
-    req = urllib.request.Request(url, headers={"User-Agent": ua or UA, "Accept": "application/json"})
+def http_get(url, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": ua_for(url), "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 
@@ -1480,7 +1487,7 @@ def caa_front(mbid):
     os.makedirs(CAA_DIR, exist_ok=True)
     with _caa_slots:
         req = urllib.request.Request(CAA_URL + "/release-group/%s/front-250" % mbid,
-                                     headers={"User-Agent": UA, "Accept": "image/jpeg, image/png"})
+                                     headers={"User-Agent": PLAIN_UA, "Accept": "image/jpeg, image/png"})
         try:
             with urllib.request.urlopen(req, timeout=15) as r:
                 body = r.read(3 * 1024 * 1024 + 1)
@@ -1528,7 +1535,7 @@ def photo_refs(data):
     return commons, qid
 
 
-def wikidata_images(qids, prop="P18", ua=None):
+def wikidata_images(qids, prop="P18"):
     """Wikidata item -> its main image (property P18), or its logo (P154), 50 items per request."""
     out = {}
     qids = sorted(set(qids))
@@ -1536,7 +1543,7 @@ def wikidata_images(qids, prop="P18", ua=None):
         url = ("https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims&format=json&ids="
                + urllib.parse.quote("|".join(qids[i:i + 50])))
         try:
-            data = json.loads(http_get(url, timeout=30, ua=ua))
+            data = json.loads(http_get(url, timeout=30))
         except Exception as e:
             log("wikidata error", e)
             continue
@@ -1562,7 +1569,7 @@ def photo_thumb(url, cache, size=600):
     try:
         from PIL import Image
         import io
-        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "image/*"})
+        req = urllib.request.Request(url, headers={"User-Agent": PLAIN_UA, "Accept": "image/*"})
         with urllib.request.urlopen(req, timeout=20) as r:
             data = r.read()
         os.makedirs(COVER_DIR, exist_ok=True)
@@ -1715,7 +1722,7 @@ def looks_run():
     every two weeks and a story every two months, so most runs do nothing. Wikipedia and Wikimedia get the plain
     User-Agent: the contact address is MusicBrainz's."""
     try:
-        atlas_looks.refresh(HOME, looks_artists, lambda items: wikidata_images(items, "P154", PLAIN_UA), log=log,
+        atlas_looks.refresh(HOME, looks_artists, lambda items: wikidata_images(items, "P154"), log=log,
                             ua=PLAIN_UA)
     except Exception:
         log("looks stopped\n" + traceback.format_exc())
@@ -3149,7 +3156,7 @@ def dc_call(conf, method, path, body=None, timeout=20):
     import base64
     data = json.dumps(body).encode("utf-8") if body is not None else None
     auth = base64.b64encode(("%s:%s" % (conf["user"], conf["password"])).encode("utf-8")).decode()
-    headers = {"Authorization": "Basic " + auth, "Accept": "application/json", "User-Agent": UA}
+    headers = {"Authorization": "Basic " + auth, "Accept": "application/json", "User-Agent": PLAIN_UA}
     if data is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(conf["url"].rstrip("/") + path, data=data, method=method, headers=headers)
@@ -3772,7 +3779,7 @@ def slskd_call(method, path, body=None, timeout=20):
     if not conf:
         raise SlskdError("Atlas has no key for slskd yet.", 503, nokey=True)
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    headers = {"X-API-Key": text(conf["key"]).strip(), "Accept": "application/json", "User-Agent": UA}
+    headers = {"X-API-Key": text(conf["key"]).strip(), "Accept": "application/json", "User-Agent": PLAIN_UA}
     if data is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(slskd_url(conf) + "/api/v0" + path, data=data, method=method, headers=headers)
