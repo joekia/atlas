@@ -132,15 +132,14 @@ class LibraryOrbits extends HTMLElement {
     const redraw = () => {
       out.disabled = state.zoom <= .45;
       inward.disabled = state.zoom >= 12;
-      this.paint();
+      this.paint(true);
     };
     const reset = () => {
-      frame.velocity = 0;
-      Object.assign(state, OrbitMap.homeCamera(state.mode, state.ordered));
+      frame.go(OrbitMap.homeCamera(state.mode, state.ordered));
       redraw();
     };
     const zoom = amount => {
-      OrbitMap.zoomAround(state, frame.cam, state.zoom * amount);
+      frame.zoomBy(Math.log(amount));
       redraw();
     };
     const mode = shape => {
@@ -231,7 +230,7 @@ class LibraryOrbits extends HTMLElement {
     cancelAnimationFrame(this.next);
     this.next = 0;
     this.visible = false;
-    this.frame.velocity = 0;
+    this.frame.arrive();
     this.frame.hover = -1;
     this.querySelector(".hover-song").hidden = true;
     this.canvas.width = 1;
@@ -260,11 +259,12 @@ class LibraryOrbits extends HTMLElement {
     this.paint();
   };
 
-  paint() {
+  // `soon`: the next picture may show it, when one is on its way. A scroll can say more often than that.
+  paint(soon) {
     if (!this.visible || !this.isConnected) return;
     const f = this.frame;
     f.update(this.clientWidth, this.clientHeight, this.ratio, this.reduced.matches);
-    f.draw();
+    if (!soon || !this.next) f.draw();
     if (f.active && !this.next) {
       this.last = performance.now();
       this.next = requestAnimationFrame(this.tick);

@@ -247,7 +247,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.keyboard.press("Escape");
   await sky.getByRole("button", { name: "Rings", exact: true }).click();
   await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 1, null, { timeout: 8000 });
-  const names = (zoom) => sky.evaluate((m, zoom) => { m.state.zoom = zoom; m.paint(); return m.frame.years; }, zoom);
+  const names = (zoom) => sky.evaluate((m, zoom) => { Object.assign(m.state, { zoom, panX: 0, panY: 0 }); m.frame.arrive(); m.paint(); return m.frame.years; }, zoom);
   const far = await names(.5);
   await names(1.4);
   is("zoomed out, each decade that is named has a line to itself", far.length >= 2 && far.length < 8 &&
@@ -267,6 +267,87 @@ module.exports = async ({ open, is, shot }) => {
   is("there is fog where the songs are, and none where there are none", among.middle > beside.middle + 12 && beside.middle < 36);
   await names(.6);
   await shot(page, "orbits-far");
+  // The camera's spring. Every picture that is drawn is measured: how large the map is, and where one dot is.
+  await names(1);
+  const pointed = await sky.evaluate(m => {
+    const f = m.frame, i = f.px.findIndex((x, i) => f.pa[i] > .3 && x > 300 && x < 1000 && f.py[i] > 250 && f.py[i] < 550 &&
+      document.elementFromPoint(x, f.py[i]) === m.canvas);
+    return { i, x: f.px[i], y: f.py[i] };
+  });
+  const motion = (does) => sky.evaluate(async (m, [does, dot]) => {
+    const f = m.frame, start = { size: f.cam.RS, x: f.cam.x };
+    const wheel = (deltaY) => m.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY, clientX: dot.x, clientY: dot.y, cancelable: true }));
+    const seen = [];
+    const next = () => {
+      seen.push({ size: f.cam.RS / start.size, x: f.cam.x - start.x, off: Math.hypot(f.px[dot.i] - dot.x, f.py[dot.i] - dot.y) });
+      return new Promise(requestAnimationFrame);
+    };
+    if (does === "notch") wheel(-150);
+    if (does === "key") m.canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true }));
+    if (does === "end") for (let n = 0; n < 40; n++) { wheel(-40); await next(); }
+    // As a Mac's trackpad sends it: the fingers for a moment, then slower and slower by itself.
+    if (does === "flick") {
+      for (const by of [4, 8, 12, 14, 14]) { wheel(-by); await next(); }
+      for (let by = 14; by >= 1; by *= .95) { wheel(-Math.round(by)); await next(); }
+    }
+    for (let n = 0; n < 240 && (f.active || n < 2); n++) await next();
+    return { first: seen[0], most: Math.max(...seen.map(one => one.size)), far: Math.max(...seen.map(one => one.x)), off: Math.max(...seen.map(one => one.off)),
+      last: { size: f.cam.RS / start.size, x: f.cam.x - start.x }, goal: m.state.zoom, rests: !f.active };
+  }, [does, pointed]);
+  const over = (one) => (Math.log(one.most) / Math.log(one.last.size) - 1) * 100;
+  const notch = await motion("notch");
+  is("a zoom starts softly, goes a little too far and comes back", notch.first.size < 1.1 && over(notch) > 2 && over(notch) < 12 &&
+    notch.rests && Math.abs(notch.last.size - notch.goal) < .001 && Math.abs(notch.goal - Math.exp(.24)) < .001);
+  is("the dot under the pointer stays there all the while", notch.off < .5);
+  await names(1);
+  const flick = await motion("flick");
+  is("so does a trackpad's flick, that slows down by itself", flick.rests && flick.off < .5 &&
+    flick.most / flick.last.size > 1.008 && flick.most / flick.last.size < 1.05 && flick.last.size > 1.2);
+  await names(11);
+  const end = await motion("end");
+  is("at the closest the map gives way and springs back", end.goal === 12 && end.rests && end.most * 11 > 12.5 && end.most * 11 < 13.8 && Math.abs(end.last.size * 11 - 12) < .01);
+  await names(1);
+  const step = await motion("key");
+  is("a pan does the same", step.first.x < 25 && step.far > 40.5 && step.far < 46 && Math.abs(step.last.x - 40) < .01);
+  // Dragged by hand, to the left and let go while it moves.
+  const middle = () => sky.evaluate(m => m.frame.cam.x);
+  const from = await middle();
+  await page.keyboard.down("Shift");
+  await page.mouse.move(700, 400);
+  await page.mouse.down();
+  await page.mouse.move(690, 400);
+  for (let x = 680; x >= 500; x -= 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
+  is("while it is held, the map stays under the pointer", Math.abs((await middle()) - from + 200) < .01);
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  const thrown = await sky.evaluate(async m => {
+    const seen = [];
+    while (m.frame.active && seen.length < 240) { seen.push(m.frame.cam.x); await new Promise(requestAnimationFrame); }
+    return { least: Math.min(...seen), last: m.frame.cam.x };
+  });
+  is("let go, it goes on a little, and comes back a little", from - 200 - thrown.last > 15 && thrown.last - thrown.least > 1 && thrown.last - thrown.least < 30);
+  const turned = () => sky.evaluate(m => m.state.rotation);
+  await page.mouse.move(700, 400);
+  await page.mouse.down();
+  for (let x = 700; x <= 800; x += 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
+  await page.mouse.up();
+  is("a turn goes on as well", (await turned()) > .62);
+  await page.waitForTimeout(60);
+  await page.mouse.down();
+  is("and a hand on the map stops it", await sky.evaluate(m => !m.frame.gliding));
+  await page.waitForTimeout(120);
+  await page.mouse.up();
+  is("held still and let go, it stays", await sky.evaluate(m => !m.frame.gliding));
+  await canvas.press("Home");
+  is("home is a glide without the bounce", await sky.evaluate(async m => {
+    const seen = [];
+    while (m.frame.active && seen.length < 300) { seen.push(m.frame.cam.x); await new Promise(requestAnimationFrame); }
+    const home = m.frame.cam.x;
+    return seen.length > 10 && m.state.rotation === 0 && m.state.panX === 0 && seen.every(x => x <= home + .5);
+  }));
+  await page.evaluate(() => refresh());
+  await now300(page);
+  is("asked again with nothing new, the map says nothing", (await page.locator("#library-said").innerText()) === "");
   await names(1);
   await page.setViewportSize({width: 900, height: 600});
   await page.click("#toggle-queue");
@@ -289,6 +370,11 @@ module.exports = async ({ open, is, shot }) => {
   await page.getByRole("button", {name: "Order rings by year"}).click();
   is("12,000 songs fit and reduced motion switches instantly", await page.locator("atlas-orbits").evaluate(m =>
     m.frame.px.length === 12000 && m.frame.order === 1 && m.frame.still && !m.frame.active));
+  is("reduced motion zooms at once, with no bounce", await page.locator("atlas-orbits").evaluate(m => {
+    const before = m.frame.cam.RS;
+    m.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -150, clientX: 600, clientY: 400, cancelable: true }));
+    return Math.abs(m.frame.cam.RS / before - Math.exp(.24)) < .001 && !m.frame.active;
+  }));
   await page.close();
 
   page = await open(WIDE, "#no-songs");
@@ -433,6 +519,11 @@ module.exports = async ({ open, is, shot }) => {
   await page.evaluate(() => followLyrics(25));
   is("the line being sung is marked as the song moves on, and the ones before it as sung", (await page.locator("#words .is-now").innerText()) === "The harbour lights are low" && (await page.locator("#words .is-sung").count()) === 2);
   await shot(page, "now-playing");
+  is("the light of the sleeve fills the whole window, with no edge in it", await page.evaluate(() => {
+    const light = byId("cover-light"), box = light.getBoundingClientRect(), clear = (id) => getComputedStyle(byId(id)).backgroundColor === "rgba(0, 0, 0, 0)";
+    return getComputedStyle(light).visibility === "visible" && box.left <= -150 && box.top <= -150 && box.right >= innerWidth + 150 && box.bottom >= innerHeight + 150 &&
+      clear("top") && clear("bar") && clear("now");
+  }));
   await page.evaluate(() => (window.jumpTo = (seconds) => (window.JUMPED = seconds)));
   await nowLines().nth(4).click();
   is("a press on a line jumps the song to it", (await page.evaluate(() => window.JUMPED)) === 40 && (await page.locator("#words .is-now").innerText()) === "Carry me over");
@@ -448,6 +539,7 @@ module.exports = async ({ open, is, shot }) => {
   is("a song with no lyrics says so", (await nowLines().count()) === 0 && /no lyrics for this song/.test(await page.locator("#now-said").innerText()));
   await page.keyboard.press("Escape");
   is("Esc goes back to the library", (await shown(page, "library")) && !(await shown(page, "now")));
+  is("and the light goes with it", await page.evaluate(() => getComputedStyle(byId("cover-light")).visibility === "hidden" && getComputedStyle(byId("top")).backgroundColor !== "rgba(0, 0, 0, 0)"));
   await page.click("#open-now");
   await page.click("#go-settings");
   is("the settings take its place", (await shown(page, "settings")) && !(await shown(page, "now")));

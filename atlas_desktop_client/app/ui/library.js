@@ -735,7 +735,7 @@ function search(again) {
 // again and put back where it was scrolled to, and a list of albums goes back to its first 60. A song that
 // is playing plays on. A failure is said, and what is on show stays. While one answer is awaited, asking
 // again does nothing.
-async function refresh() {
+async function refresh(quiet = false) {
   if (!here) {
     return;
   }
@@ -752,7 +752,9 @@ async function refresh() {
   clearTimeout(typing);
   asked += 1;
   const mine = asked;
-  said("library-said", !lineUp ? "Opening saved copy." : place.kind === "orbits" ? "Loading your library…" : "Asking Navidrome.", false);
+  if (!quiet) {
+    said("library-said", !lineUp ? "Opening saved copy." : place.kind === "orbits" ? "Loading your library…" : "Asking Navidrome.", false);
+  }
   const from = performance.now();
   try {
     const made = await places[place.kind](place, [...place.marks]);
@@ -761,7 +763,7 @@ async function refresh() {
     }
     const answered = performance.now();
     if (!made) {
-      said("library-said", place.empty || "Nothing new.", false);
+      said("library-said", place.empty, false);
       note(`page: asked again for ${place.kind}: nothing new, answered in ${Math.round(answered - from)} ms. Nothing drawn again`);
       return;
     }
