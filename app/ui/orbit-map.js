@@ -27,10 +27,10 @@ const MONO = '"IBM Plex Mono", ui-monospace, "SF Mono", monospace';
 
 const minZoom=.45, maxZoom=12;
 /* The camera has weight: it is drawn by a spring to where it was sent. SPRING is how strong that spring is,
-   SOFT how much of its swing is damped: at 1 it stops dead, and at .66 it goes about a sixteenth too far and
-   comes back. KICK is how much of a move is felt at once, LEAN how much a push against the end of the zoom
+   SOFT how much of its swing is damped. At 1 there is none, and at .66 it goes a twelfth too far and comes
+   back: Joey found that a bit much. What it is now eases to a stop, and the swing can hardly be seen. KICK is how much of a move is felt at once, LEAN how much a push against the end of the zoom
    still moves it, and GIVE how far past that end it can be pushed at most. REACH is how long, in seconds, the map would keep the speed it is let go with. */
-const SPRING=9, SOFT=.66, KICK=.4, LEAN=.4, GIVE=.12, REACH=2*SOFT/SPRING;
+const SPRING=9, SOFT=.86, KICK=.4, LEAN=.3, GIVE=.05, REACH=2*SOFT/SPRING;
 function homeTilt(mode,ordered=false,portrait=false) {
   return mode==='genres' ? (portrait ? .95 : .5) : Math.asin(ordered ? .68 : .4);
 }
@@ -339,7 +339,7 @@ function createOrbitFrame(ctx,model,v) {
     kick('x',KICK*dx/W);
     kick('y',KICK*dy/H);
   }
-  // To a camera of its own, such as home. It gets there without the bounce, which is for a hand on the map.
+  // To a camera of its own, such as home. It gets there without any swing, which is for a hand on the map.
   function go(to) {
     Object.assign(v,to);
     soft=1;
@@ -370,7 +370,7 @@ function createOrbitFrame(ctx,model,v) {
     panCamera(v,cam,b.x-a.x,b.y-a.y);
     arrive();
   }
-  // Let go while it moved, the map goes on for a moment, a little too far, and comes back.
+  // Let go while it moved, the map goes on for a moment and eases to a stop.
   function letGo(at) {
     const last=lately.filter(one=>at-one.at<80), pan=last.at(-1)?.pan;
     const time=clamp(at-(lately[0]?.at??at),16,80)/1000, most=2.5*W;

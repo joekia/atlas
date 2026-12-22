@@ -101,6 +101,7 @@ class LibraryOrbits extends HTMLElement {
       parent.append(key);
       return key;
     };
+    control(actions, "Daily mix", () => go({ kind: "mix" })).classList.add("is-page");
     const playKey = control(actions, "Play song", play);
     playKey.classList.add("ma-pill");
     const next = control(actions, "Next", () => addToQueue([chosen()], true), "playNext");
@@ -246,8 +247,10 @@ class LibraryOrbits extends HTMLElement {
       return;
     }
     const ratio = this.ratio = Math.min(2, devicePixelRatio || 1);
-    this.canvas.width = Math.round(width * ratio);
-    this.canvas.height = Math.round(height * ratio);
+    // The canvas is as wide as the window, whatever the queue covers of it. A new one for each width would
+    // cost more than the picture on it while the queue slides.
+    const [wide, high] = [innerWidth, height].map((length) => Math.round(length * ratio));
+    if (this.canvas.width !== wide || this.canvas.height !== high) Object.assign(this.canvas, { width: wide, height: high });
     const box = this.heading;
     const bare = byId("page").classList.contains("map-only");
     this.frame.room = {
