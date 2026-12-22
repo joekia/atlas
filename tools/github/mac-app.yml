@@ -1,0 +1,62 @@
+# Builds ATLAS.app on GitHub's Mac when the Rust side of the desktop app has changed on main, and puts it on the
+# branch mac-build. Nothing takes it from there by itself: the NAS checks it and signs it as an update
+# (atlas_desktop_client/tools/publish.py), and only then does the app fetch it.
+#
+# This file's own place is atlas_desktop_client/tools/github/. The copy in .github/workflows/ is the one GitHub
+# reads. publish.py checks that the two are the same.
+name: Mac app
+on:
+  push:
+    branches: [main]
+    # What tools/native-id.py names, and this file. A change of pages needs no new app.
+    paths:
+      - atlas_desktop_client/app/Cargo.*
+      - atlas_desktop_client/app/build.rs
+      - atlas_desktop_client/app/capabilities/**
+      - atlas_desktop_client/app/icons/**
+      - atlas_desktop_client/app/mac/**
+      - atlas_desktop_client/app/rust-toolchain.toml
+      - atlas_desktop_client/app/src/**
+      - atlas_desktop_client/app/tauri.conf.json
+      - atlas_desktop_client/app/update-key.pub
+      - atlas_desktop_client/engine/Cargo.toml
+      - atlas_desktop_client/engine/src/**
+      - atlas_desktop_client/tools/package-mac.sh
+      - .github/workflows/mac-app.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: mac-app
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            atlas_desktop_client/app/target
+          key: mac-app-${{ hashFiles('atlas_desktop_client/app/Cargo.lock', 'atlas_desktop_client/app/rust-toolchain.toml') }}
+      - name: Build
+        working-directory: atlas_desktop_client
+        run: |
+          (cd app && rustup toolchain install --profile minimal --no-self-update)
+          native="$(python3 tools/native-id.py)"
+          tools/package-mac.sh --zip "$RUNNER_TEMP/out/ATLAS-$native.zip"
+          printf '{"native": "%s", "commit": "%s", "path": "ATLAS-%s.zip"}\n' "$native" "$GITHUB_SHA" "$native" > "$RUNNER_TEMP/out/build.json"
+      - name: Put it on the branch mac-build
+        env:
+          TOKEN: ${{ github.token }}
+        # One commit with the newest app in it, in place of the last one: 6 MB each would add up.
+        run: |
+          cd "$RUNNER_TEMP/out"
+          git init -q -b mac-build
+          git add .
+          git -c user.name="ATLAS updates" -c user.email="updates@atlas.invalid" commit -q -m "Built from ${GITHUB_SHA:0:7}"
+          git push -q --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" mac-build

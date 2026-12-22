@@ -99,3 +99,7 @@ opt-level = 3
 [profile.dev.package.opus-decoder]
 overflow-checks = false
 opt-level = 3
+
+# The packaged app (tools/package-mac.sh). The names of its functions stay out: it is fetched as an update.
+[profile.release]
+strip = true
