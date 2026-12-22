@@ -318,11 +318,12 @@ the normal way from then on.
   artist"):** `server/atlas_stories.py` reads Apple Music's album notes and biographies, and the English Wikipedia
   article, for every album and album artist, after the looks. An album's note comes from the artist's own list at
   Apple, matched by title and by live / remix / demo marks, never from a search; the article comes from Wikidata by the
-  MusicBrainz ids, and `about_it` drops one that doesn't name what it is meant to be about. Nothing is made up: an album
-  nobody has written about has no story, and don't have a model write one. Kept as blocks of plain text, never HTML, in
-  `atlas/stories/`; `GET api/stories` lists them by Navidrome album ids, `GET stories/<file>` gives one. Wikipedia allows
-  about one request a second: keep `pause` at 1.1 s; faster got HTTP 429 with a wait of 17 minutes on Dec 22, and a wait
-  over 2 minutes ends the run until the next day. Wikipedia's text is CC BY-SA, so what shows it names and links the
+  MusicBrainz ids (its ordinary API; the query service lets this address ask next to nothing), and `about_it` drops one
+  that doesn't name what it is meant to be about. Nothing is made up: an album nobody has written about has no story, and don't have a model write one. Kept as blocks of plain text, never HTML, in
+  `atlas/stories/`; `GET api/stories` lists them by Navidrome album ids, `GET stories/<file>` gives one. Wikipedia
+  and Wikidata take about ten requests a minute from here: it starts at one in 1.1 s, goes slower once told to (HTTP
+  429), and asked to wait over 2 minutes it ends the run until the next day. The first pass over the library takes about
+  half an hour in the background. Wikipedia's text is CC BY-SA, so what shows it names and links the
   article. Raise `STORIES_V` when the way a story is made changes. `tests/test_stories.py` (fake Apple and Wikipedia).
 - The Inbox takes MusicBrainz and Spotify (spotlink1, Joey's "Add Spotify links", Dec 14): a release in the search box
   or as the match is a MusicBrainz release or a Spotify album (`release_id` in `atlas_beets.py`, `SPOTIFY_ALBUM` and

@@ -69,7 +69,9 @@ stories.MOST = most
 part = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
 TOKEN = part({"alg": "ES256", "typ": "JWT", "kid": "x"}) + "." + part({"exp": 4102444800, "iss": "pretend"}) + "." + "s" * 40
 ids = {n: "%08d-0000-4000-8000-000000000000" % n for n in range(1, 30)}
-PAGES = {ids[11]: "Night Bus (album)", ids[12]: "Something Else", ids[1]: "Tall Houses (band)", ids[14]: "Broken page"}
+# What Wikidata has: whose MusicBrainz id, the English article if there is one, and whether that id was taken back.
+ITEMS = {"Q1": ("P436", ids[11], "Night Bus (album)", "normal"), "Q2": ("P436", ids[12], "Something Else", "normal"), "Q3": ("P434", ids[1], "Tall Houses (band)", "preferred"),
+         "Q4": ("P436", ids[14], "Broken page", "normal"), "Q5": ("P434", ids[3], None, "normal"), "Q6": ("P434", ids[2], "Another Mira", "deprecated")}
 ARTICLES = {"Night Bus (album)": ARTICLE, "Something Else": "<p>" + LONG * 3 + "</p>", "Tall Houses (band)": "<p>Tall Houses are a band. " + LONG + "</p>", "Broken page": "<p>Short.</p>"}
 APPLE = {"11": {"name": "Tall Houses", "artistBio": "Loud since 2009.", "bornOrFormed": "January 1, 2009", "origin": "Oxford, England", "isGroup": True},
          "22": {"name": "Mira Vale", "bornOrFormed": "June 23, 1992", "isGroup": False}}
@@ -94,11 +96,19 @@ def pretend(url, headers=None, timeout=60, most=None):
     if trouble["wiki"]:
         code, wait = trouble["wiki"].pop(0) if isinstance(trouble["wiki"], list) else trouble["wiki"]
         raise gone(code, Retry_After=wait)
-    if p.hostname == "query.wikidata.org":
-        rows = [{"id": {"value": i}, "title": {"value": t}} for i, t in PAGES.items() if i in q["query"]]
-        return json.dumps({"results": {"bindings": rows}}).encode()
+    if p.hostname == "www.wikidata.org" and q["action"] == "query":
+        prop = "P434" if "P434=" in q["srsearch"] else "P436"
+        return json.dumps({"query": {"search": [{"title": item} for item, (of, i, _, _) in ITEMS.items() if of == prop and "%s=%s" % (prop, i) in q["srsearch"][15:].split("|")]}}).encode()
+    if p.hostname == "www.wikidata.org":
+        assert q["action"] == "wbgetentities", q
+        return json.dumps({"entities": {item: {"claims": {of: [{"rank": rank, "mainsnak": {"datavalue": {"value": i}}}, {"rank": "normal", "mainsnak": {"snaktype": "novalue"}}]},
+                                               "sitelinks": {"enwiki": {"title": title}} if title else {}} for item, (of, i, title, rank) in ITEMS.items() if item in q["ids"].split("|")}}).encode()
     assert p.hostname == "en.wikipedia.org", p.hostname
     title = q["titles"]
+    if trouble.get("says"):
+        if isinstance(trouble["says"], list):
+            return json.dumps({"error": {"code": trouble["says"].pop(0)}}).encode()
+        return json.dumps({"error": {"code": trouble["says"]}}).encode()
     return json.dumps({"query": {"pages": [{"title": title, "canonicalurl": "https://en.wikipedia.org/wiki/" + title.replace(" ", "_"), "extract": ARTICLES[title]}]}}).encode()
 
 
@@ -139,6 +149,12 @@ run()
 check("three weeks on only what had nothing is looked for again", {c[2]["titles"] for c in calls if c[0] == "en.wikipedia.org"} == {"Something Else", "Broken page"})
 
 print("When someone doesn't answer")
+wiki = stories.Wiki(pretend, None, 1.1, naps.append)
+del naps[:]
+trouble["wiki"] = [(429, "40"), (503, "")]
+found = wiki.pages("P436", [ids[11], ids[14], "no id"])
+check("told it asks too fast, it goes slower from then on", found == {ids[11]: "Night Bus (album)", ids[14]: "Broken page"} and naps[:4] == [1.1, 40, min(1.1 * 3, 7), 20] and naps[4:] == [7, 7])
+trouble["wiki"] = None
 clock[0] += 61 * 86400
 trouble.update(apple=503, wiki=(500, "0"))
 before = stories.load(HOME)
@@ -156,8 +172,17 @@ del calls[:]
 run()
 check("asked to wait long, it stops asking until the next day", sum("wiki" in c[0] for c in calls) == 1 and stories.load(HOME)["albums"]["a1"]["next"] == clock[0] + 86400
       and stories.load(HOME)["albums"]["a1"]["f"] == before["albums"]["a1"]["f"])
-trouble["wiki"] = None
+trouble.update(wiki=None, says="ratelimited")
 clock[0] += 2 * 86400
+run()
+check("a refusal that comes as an answer is no answer: the text stays", any("ratelimited" in s for s in said) and stories.load(HOME)["albums"]["a1"]["f"] == before["albums"]["a1"]["f"])
+trouble["says"] = ["cirrussearch-too-busy-error", "maxlag"]
+clock[0] += 2 * 86400
+del naps[:]
+run()
+check("too busy, it is asked again a little later", [n for n in naps if n] == [5, 20] and stories.load(HOME)["albums"]["a1"]["next"] == clock[0] + 60 * 86400)
+trouble["says"] = None
+clock[0] += 61 * 86400
 was = stories.load(HOME)["artists"][ids[1]]["f"]
 APPLE["11"]["artistBio"] = "Louder since 2010."
 lib["albums"] = [r for r in lib["albums"] if r[3] != ids[2]]

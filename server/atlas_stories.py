@@ -33,7 +33,7 @@ STORIES_V = 1                     # raise it when the way a story is made change
 AGAIN = 60 * 86400                # a story is read again after this long
 LATER = 21 * 86400                # one with nothing written about it yet, after this long
 SOON = 86400                      # and one that could not be read, the next day
-WIKIDATA = "https://query.wikidata.org/sparql"
+WIKIDATA = "https://www.wikidata.org/w/api.php"        # not its query service, which lets a home ask next to nothing
 WIKIPEDIA = "https://en.wikipedia.org/w/api.php"
 MOST = 60000                      # letters of one article. The longest are bands of fifty years.
 NAME = re.compile(r"[0-9a-f]{20}\.json")
@@ -234,43 +234,54 @@ class Wiki:
         self.get, self.pause, self.sleep, self.shut = get, pause, sleep, None
         self.ua = {"User-Agent": ua} if ua else {}
 
-    def ask(self, url, accept="application/json"):
-        for attempt in range(3):
+    def ask(self, api, **q):
+        url = api + "?" + urllib.parse.urlencode({**q, "format": "json", "formatversion": 2})
+        for attempt, wait in enumerate((5, 20, 60, 120, 0)):
             if self.shut:
                 raise Gone(self.shut)
             self.sleep(self.pause)
             try:
-                return json.loads(self.get(url, {**self.ua, "Accept": accept}, 60))
+                got = json.loads(self.get(url, {**self.ua, "Accept": "application/json"}, 60))
+                if "error" not in got:
+                    return got
+                why = str((got["error"] or {}).get("code"))[:60]      # it says so with a 200
+                if attempt == 4 or not re.search("busy|limit|lag|timeout|internal", why):
+                    raise Gone("Wikipedia answered: %s" % why)
             except urllib.error.HTTPError as e:
                 if e.code not in (429, 503):
                     raise Gone("Wikipedia answered HTTP %d" % e.code) from None
-                wait = (e.headers or {}).get("Retry-After") or ""
-                wait = int(wait) if wait.isdigit() else 20 * (attempt + 1)
-                if wait > 120 or attempt == 2:
+                told = (e.headers or {}).get("Retry-After") or ""
+                wait = int(told) if told.isdigit() else wait
+                if wait > 120 or attempt == 4:
                     self.shut = "Wikipedia asked for a pause (HTTP %d)" % e.code
                     raise Gone(self.shut) from None
-                self.sleep(wait)
-            except (urllib.error.URLError, OSError, ValueError) as e:
+                self.pause = min(self.pause * 3, 7)      # too fast for it: slower from here on. It is about ten a minute.
+            except (urllib.error.URLError, OSError, ValueError, TypeError) as e:
                 raise Gone("Wikipedia can't be reached (%s)" % type(e).__name__) from None
+            self.sleep(wait)
 
     def pages(self, prop, ids):
         """The English article of each MusicBrainz id Wikidata has under this property: {id: title}."""
         out, ids = {}, sorted({i for i in ids if MBID.fullmatch(i or "")})
-        for at in range(0, len(ids), 60):
-            query = ('SELECT ?id ?title WHERE { VALUES ?id { %s } ?item wdt:%s ?id . ?page schema:about ?item ; '
-                     'schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?title . }' % (" ".join('"%s"' % i for i in ids[at:at + 60]), prop))
-            got = self.ask(WIKIDATA + "?" + urllib.parse.urlencode({"query": query}), "application/sparql-results+json")
-            for row in got["results"]["bindings"]:
-                title = row["title"]["value"]
-                was = out.get(row["id"]["value"])
-                out[row["id"]["value"]] = min(was, title) if was else title
+        for at in range(0, len(ids), 20):
+            some = ids[at:at + 20]
+            found = self.ask(WIKIDATA, action="query", list="search", srnamespace=0, srlimit=50, srprop="",
+                             srsearch="haswbstatement:" + "|".join("%s=%s" % (prop, i) for i in some))["query"]["search"]
+            if not found:
+                continue
+            items = self.ask(WIKIDATA, action="wbgetentities", ids="|".join(row["title"] for row in found), props="claims|sitelinks", sitefilter="enwiki")["entities"]
+            for item in items.values():
+                title = ((item.get("sitelinks") or {}).get("enwiki") or {}).get("title")
+                for claim in (item.get("claims") or {}).get(prop) or [] if title else []:
+                    i = ((claim.get("mainsnak") or {}).get("datavalue") or {}).get("value")
+                    if i in some and claim.get("rank") != "deprecated":
+                        out[i] = min(out.get(i, title), title)
         return out
 
     def article(self, title):
         """An article's reading: {"by", "page", "url", "text"}, or None when it says nothing."""
-        got = self.ask(WIKIPEDIA + "?" + urllib.parse.urlencode({
-            "action": "query", "prop": "extracts|info", "inprop": "url", "redirects": 1, "titles": title, "format": "json", "formatversion": 2}))
-        page = (((got or {}).get("query") or {}).get("pages") or [{}])[0]
+        got = self.ask(WIKIPEDIA, action="query", prop="extracts|info", inprop="url", redirects=1, titles=title)
+        page = got["query"]["pages"][0]
         text = article_blocks(page.get("extract"))
         if sum(len(words_of(b)) for b in text) < 120:
             return None
@@ -366,7 +377,7 @@ def refresh(home, library, log=print, get=fetch, ua=None, pause=1.1, now=time.ti
             try:
                 titles = {"albums": wiki.pages("P436", [row.get("group") for row in new_albums]),
                           "artists": wiki.pages("P434", [row.get("mb") for row in new_artists])}
-            except (Gone, KeyError, TypeError, ValueError) as e:
+            except (Gone, KeyError, IndexError, AttributeError, TypeError, ValueError) as e:
                 said.append("Wikidata: %s" % e)
 
             def read(kind, row, key, name, words, trouble):
@@ -381,7 +392,7 @@ def refresh(home, library, log=print, get=fetch, ua=None, pause=1.1, now=time.ti
                         if part and not about_it(name, part):
                             log("stories: %s has the article %s, which doesn't name it: left out" % (name, page))
                             part = None
-                    except (Gone, KeyError, TypeError, ValueError) as e:
+                    except (Gone, KeyError, IndexError, AttributeError, TypeError, ValueError) as e:
                         trouble, part = trouble or str(e), old.get("Wikipedia")
                 return [words, part], trouble
 
