@@ -53,12 +53,16 @@ function mixHead(page, whole) {
       const artists = [...new Set(songs.map((song) => song.artist).filter(Boolean))];
       about.append(el("p", "small", `${artists.slice(0, 4).join(", ")}${artists.length > 4 ? " and more" : ""}`));
     }
-    const keys = [["Play", () => playSongs(songs, 0)]];
+    const keys = [
+      ["play", "Play · Daily mix", () => playSongs(songs, 0)], ["playLast", "Play Last", () => addToQueue(songs, false)],
+      ["listAdd", "Keep as playlist", () => addToPlaylist(songs), "online apart"], ["again", "Another mix", anotherMix, "online"],
+    ];
     if (!whole) {
-      keys.push(["See the songs", () => go({ kind: "mix" })]);
+      const all = press("ma-btn", () => go({ kind: "mix" }));
+      all.textContent = "See the songs";
+      keys.splice(2, 0, all);
     }
-    keys.push(["Add to queue", () => addToQueue(songs, false), false, "playLast"], ["Keep as playlist", () => addToPlaylist(songs), true], ["Another mix", anotherMix, true]);
-    about.append(keyLine(keys));
+    about.append(signKeys(keys));
   } else {
     about.append(el("p", "body", "There are no songs to make a mix from yet."));
   }

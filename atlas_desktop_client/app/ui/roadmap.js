@@ -89,7 +89,7 @@ const STEPS = [
   {
     name: "A new look for the queue",
     what: "The list on the right, drawn again: with covers, what comes next in large, and in the colours of the song that's playing.",
-    ideas: ["Drag a song to another place", "What you lined up and what autoplay added, apart", "How long is left until it ends"],
+    ideas: ["The song that plays on its own at the top, the rest under it with their covers", "Where they come from and how far in you are: \"from Late night, 4 of 37\"", "How long is left, and the time it will be when it ends", "Drag a song to another place", "A sleep timer"],
     draw({ covers, songs }) {
       const view = roadmapView("queue", covers.slice(1, 2));
       const line = (song, cover, className) => {

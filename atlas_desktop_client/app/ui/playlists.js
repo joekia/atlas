@@ -74,12 +74,22 @@ function askName(title, value, words) {
   return answer;
 }
 
-// Asks before something that can't be taken back. True only for the key that does it.
-async function askSure(question, words) {
+// Asks before something that can't be taken back. True only for the key that does it. `warning` is what it is called
+// when something is lost by it: then the box is red.
+async function askSure(question, words, warning) {
   const part = el("div", "ask-part");
   const keys = el("div", "line");
   const no = boxKey("Cancel", () => answerWith(false));
-  keys.append(boxKey(words, () => answerWith(true)), no);
+  const yes = boxKey(words, () => answerWith(true));
+  keys.append(yes, no);
+  if (warning) {
+    const head = el("p", "ask-warning ma-label");
+    head.innerHTML = `<svg width="18" height="18" viewBox="0 0 14 14" aria-hidden="true">${SIGNS.warning}</svg>`;
+    head.append(el("span", "", warning));
+    part.classList.add("is-danger");
+    yes.classList.add("is-danger");
+    part.append(head);
+  }
   part.append(el("p", "body", question), keys);
   const answer = askWith([part]);
   no.focus();
@@ -362,11 +372,59 @@ function pinKey(list, pinned) {
   return key;
 }
 
-// A playlist in the grid, with the key that pins it on its cover.
-function listSpot(card, list) {
+// A playlist in the grid, with the keys that pin it and change it on its cover.
+function listSpot(card, list, pinned) {
   const spot = el("div", "list-spot");
-  spot.append(card, pinKey(list, false));
+  spot.append(card, editKey("mini", list.name || "No name", () => listEdits(list)), pinKey(list, pinned));
   return spot;
+}
+
+// What the pencil offers for a playlist.
+function listEdits(list) {
+  return [
+    ["rename", "Rename", async () => {
+      const name = await askName("Rename the playlist", list.name, "Rename");
+      if (name !== null) changeAndShow("playlist_rename", { id: list.id, name });
+    }],
+    ["picture", "New cover", () => chooseCover(list.id)],
+    ["noPicture", "Remove cover", async () => {
+      if (await askSure(`Take the cover of ${list.name} off? Navidrome then makes one from its albums.`, "Take it off")) changeAndShow("playlist_cover", { id: list.id, picture: null });
+    }],
+    ["folder", "Move to folder", async () => {
+      let folders;
+      try {
+        const page = (await askPlaylists(null)).page;
+        if (page.why) {
+          throw page.why;
+        }
+        folders = page.folders;
+      } catch (why) {
+        said("library-said", String(why), true);
+        return;
+      }
+      const to = await askFolder(`Move ${list.name} to`, folders, null);
+      if (to && (await changeList("playlist_put", { id: list.id, folder: to.id })) !== undefined) {
+        const folder = folders.find((one) => one.id === to.id);
+        // On the page of all of them it has another place now.
+        if (here && here.kind === "playlists") await refresh();
+        said("library-said", folder ? `${list.name} is in ${folder.name} now.` : `${list.name} is in no folder now.`, false);
+      }
+    }],
+  ];
+}
+
+// And for a folder. `folders` are all of them, each with its own right after it.
+function folderEdits(folder, folders) {
+  return [
+    ["rename", "Rename", async () => {
+      const name = await askName("Rename the folder", folder.name, "Rename");
+      if (name !== null) changeAndShow("folder_rename", { id: folder.id, name });
+    }],
+    ["folder", "Move to folder", async () => {
+      const to = await askFolder(`Move ${folder.name} to`, folders, folder.id);
+      if (to) changeAndShow("folder_move", { id: folder.id, parent: to.id });
+    }],
+  ];
 }
 
 // A pinned playlist: wide, in the light of its own cover, with a key that plays it.
@@ -388,7 +446,7 @@ function pinCard(list) {
   });
   play.disabled = !list.songs;
   buttonIcon(play, "play", `Play · ${list.name || "No name"}`);
-  card.append(open, pinKey(list, true), play);
+  card.append(open, editKey("mini", list.name || "No name", () => listEdits(list)), pinKey(list, true), play);
   boxLight(card, list.cover ? [list.cover] : [], list.turn);
   makeDraggable(open, (to) => changeAndShow("playlist_put", { id: list.id, folder: to }));
   return card;
@@ -510,19 +568,6 @@ async function changeAndShow(command, about) {
   return done;
 }
 
-function keyLine(all, onlineOnly = false) {
-  const line = el("div", "line");
-  if (onlineOnly) line.classList.add("online-only");
-  for (const [label, onPress, needsLine, icon] of all) {
-    const key = press(icon ? "mini" : "ma-btn", onPress);
-    if (needsLine) key.classList.add("online-only");
-    if (icon) buttonIcon(key, icon, label);
-    else key.textContent = label;
-    line.append(key);
-  }
-  return line;
-}
-
 // The playlists, or what is in one folder of them (`place.id`).
 async function playlistsPlace(place, have) {
   const got = await askPlaylists(have ? have[0] : null);
@@ -555,37 +600,25 @@ async function playlistsPlace(place, have) {
     }
     nodes.push(line, el("h2", "display-m", folder.name));
   }
-  const keys = [["New playlist", () => newPlaylist(inside)]];
+  const keys = [["listAdd", "New playlist", () => newPlaylist(inside), "online"]];
   if (!why) {
-    keys.push(["New folder", async () => {
+    keys.push(["folderAdd", "New folder", async () => {
       const name = await askName("New folder", "", "Make it");
       if (name !== null) {
         changeAndShow("folder_make", { name, parent: inside });
       }
-    }]);
+    }, "online"]);
   }
   if (folder) {
-    keys.push(
-      ["Rename", async () => {
-        const name = await askName("Rename the folder", folder.name, "Rename");
-        if (name !== null) {
-          changeAndShow("folder_rename", { id: folder.id, name });
-        }
-      }],
-      ["Move", async () => {
-        const to = await askFolder(`Move ${folder.name} to`, folders, folder.id);
-        if (to) {
-          changeAndShow("folder_move", { id: folder.id, parent: to.id });
-        }
-      }],
-      ["Delete folder", async () => {
-        if ((await askSure(`Delete the folder ${folder.name}? The playlists in it stay. They move up one.`, "Delete it")) && (await changeList("folder_delete", { id: folder.id })) !== undefined) {
-          leave({ kind: "playlists", id: folder.parent || undefined });
-        }
-      }],
-    );
+    const edit = editKey("ma-icon", folder.name, () => folderEdits(folder, folders));
+    edit.classList.add("is-apart");
+    keys.push(edit, ["bin", `Delete · ${folder.name}`, async () => {
+      if ((await askSure(`Delete the folder ${folder.name}? The playlists in it stay. They move up one.`, "Delete it", "Delete this folder")) && (await changeList("folder_delete", { id: folder.id })) !== undefined) {
+        leave({ kind: "playlists", id: folder.parent || undefined });
+      }
+    }, "danger"]);
   }
-  nodes.push(keyLine(keys, true));
+  nodes.push(signKeys(keys));
   if (why) {
     nodes.push(el("p", "small is-wrong", why));
   }
@@ -601,12 +634,14 @@ async function playlistsPlace(place, have) {
   for (const one of folders.filter((other) => (other.parent || null) === inside)) {
     const card = folderCard(one, lists);
     makeDraggable(card, (to) => changeAndShow("folder_move", { id: one.id, parent: to }));
-    grid.append(card);
+    const spot = el("div", "list-spot has-edit-only");
+    spot.append(card, editKey("mini", one.name, () => folderEdits(one, folders)));
+    grid.append(spot);
   }
   for (const list of lists.filter((one) => one.folder === inside && !pins.includes(one))) {
     const card = listCard(list);
     makeDraggable(card, (to) => changeAndShow("playlist_put", { id: list.id, folder: to }));
-    grid.append(folder && pinned.includes(list.id) ? card : listSpot(card, list));
+    grid.append(listSpot(card, list, pinned.includes(list.id)));
   }
   nodes.push(grid);
   const empty = grid.children.length || pins.length ? "" : folder ? "Nothing in this folder yet. Drag a playlist onto it, or make one here." : "There is no playlist yet.";
@@ -622,53 +657,23 @@ async function playlistPlace(place, have) {
   const songs = list.tracks;
   const about = el("div", "about");
   about.append(el("h2", "display-m", list.name || "No name"), el("p", "ma-data", listFacts(list)));
-  const keysOf = (all, onlineOnly) => about.append(keyLine(all, onlineOnly));
-  if (songs.length) {
-    keysOf([["Play", () => playSongs(songs, 0)], ["Play next", () => addToQueue(songs, true), false, "playNext"], ["Add to queue", () => addToQueue(songs, false), false, "playLast"]]);
-  }
-  keysOf([
-    [list.pinned ? "Unpin" : "Pin", () => changeAndShow("playlist_pin", { id: list.id, on: !list.pinned })],
-    ["Rename", async () => {
-      const name = await askName("Rename the playlist", list.name, "Rename");
-      if (name !== null && (await changeList("playlist_rename", { id: list.id, name })) !== undefined) {
-        refresh();
-      }
-    }],
-    ["New cover", () => chooseCover(list.id)],
-    ["Cover off", async () => {
-      if ((await askSure(`Take the cover of ${list.name} off? Navidrome then makes one from its albums.`, "Take it off")) && (await changeList("playlist_cover", { id: list.id, picture: null })) !== undefined) {
-        refresh();
-      }
-    }],
-    ["Move to folder", async () => {
-      let folders;
-      try {
-        const page = (await askPlaylists(null)).page;
-        if (page.why) {
-          throw page.why;
-        }
-        folders = page.folders;
-      } catch (why) {
-        said("library-said", String(why), true);
-        return;
-      }
-      const to = await askFolder(`Move ${list.name} to`, folders, null);
-      if (to && (await changeList("playlist_put", { id: list.id, folder: to.id })) !== undefined) {
-        const folder = folders.find((one) => one.id === to.id);
-        said("library-said", folder ? `${list.name} is in ${folder.name} now.` : `${list.name} is in no folder now.`, false);
-      }
-    }],
-    ["Delete", async () => {
-      if ((await askSure(`Delete the playlist ${list.name}? It goes from Navidrome and every player. The songs stay.`, "Delete it")) && (await changeList("playlist_delete", { id: list.id })) !== undefined) {
+  const name = list.name || "No name", edits = () => listEdits(list);
+  const keys = songs.length ? [["play", `Play · ${name}`, () => playSongs(songs, 0)], ["playNext", "Play Next", () => addToQueue(songs, true)], ["playLast", "Play Last", () => addToQueue(songs, false)]] : [];
+  keys.push(
+    [list.pinned ? "pinned" : "pin", `${list.pinned ? "Unpin" : "Pin"} · ${name}`, () => changeAndShow("playlist_pin", { id: list.id, on: !list.pinned }), `online${songs.length ? " apart" : ""}${list.pinned ? " on" : ""}`],
+    editKey("ma-icon", name, edits),
+    ["bin", `Delete · ${name}`, async () => {
+      if ((await askSure(`Delete the playlist ${name}${songs.length ? ` with its ${plural(songs.length, "song", "songs")}` : ""}? It goes from Navidrome and every player, and can't be brought back. The songs stay in your library.`, "Delete it", "Delete this playlist")) && (await changeList("playlist_delete", { id: list.id })) !== undefined) {
         leave();
       }
-    }],
-  ], true);
+    }, "danger"],
+  );
+  about.append(signKeys(keys));
   if (list.fixed) {
     about.append(el("p", "small", "Navidrome fills this one by itself. Its songs can't be changed here."));
   }
   const head = el("div", "album-head");
-  head.append(coverImage(list.cover, list.turn), about);
+  head.append(editCover(coverImage(list.cover, list.turn), name, edits), about);
   const rows = el("div", "tracks");
   songs.forEach((song, at) => {
     const row = songRow(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at));

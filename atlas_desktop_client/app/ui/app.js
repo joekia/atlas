@@ -545,6 +545,18 @@ const SIGNS = {
   loved: '<path d="M7 12 2.2 7.3a2.8 2.8 0 0 1 4-4L7 4.1l.8-.8a2.8 2.8 0 0 1 4 4z" fill="currentColor" stroke="currentColor" stroke-width="1.5"/>',
   // A brush, for how an artist's page looks.
   look: `<path d="M12.5 1.5 6.5 8M8 9.5 6 7.5C4 7.5 3 8.5 3 10c0 1-.7 1.8-1.7 2.2C4 13 8 12.4 8 9.5z" ${SIGN_LINE}/>`,
+  // A pencil, and what its menu has: letters with a cursor, a picture, no picture, a folder.
+  edit: `<path d="M1.8 12.2l.7-3.1L9.6 2 12 4.4l-7.1 7.1zM8 3.6 10.4 6" ${SIGN_LINE}/>`,
+  rename: `<path d="M1.5 3h6M4.5 3v8M10.5 2v10M9 1.5h3M9 12.5h3" ${SIGN_LINE}/>`,
+  picture: `<path d="M1.5 2.5h11v9h-11zM1.5 9.5l3-3 3 3 2-2 3 3" ${SIGN_LINE}/><path d="M8.8 4.2h1.6v1.6H8.8z" fill="currentColor"/>`,
+  noPicture: `<path d="M4.5 2.5h8v7M1.5 4.5v7h8M1.5 1.5l11 11" ${SIGN_LINE}/>`,
+  folder: `<path d="M1.5 11.5v-9h4l1.5 2h5.5v7z" ${SIGN_LINE}/>`,
+  folderAdd: `<path d="M1.5 11.5v-9h4l1.5 2h5.5v7zM7 6.2v3.6M5.2 8h3.6" ${SIGN_LINE}/>`,
+  bin: `<path d="M1.5 3.5h11M5 3.5v-2h4v2M3 3.5l.6 9h6.8l.6-9M5.8 6.2v3.6M8.2 6.2v3.6" ${SIGN_LINE}/>`,
+  warning: `<path d="M7 1.8 13 12.2H1zM7 5.6v3.2" ${SIGN_LINE}/><path d="M6.2 9.9h1.6v1.4H6.2z" fill="currentColor"/>`,
+  // Once more, and a flag at the end of the way.
+  again: `<path d="M11.7 8.2A5 5 0 1 1 10.6 3.5L12 5M12 1.8V5H8.8" ${SIGN_LINE}/>`,
+  flag: `<path d="M3 12.5v-11h8.5L9 4.5l2.5 3H3" ${SIGN_LINE}/>`,
   // A pin, and one that is stuck in.
   pin: `<path d="M4 1.5h6M5 1.5v4L3 8.5h8l-2-3v-4M7 8.5v4" ${SIGN_LINE}/>`,
   pinned: `<path d="M5 1.5v4L3 8.5h8l-2-3v-4z" fill="currentColor"/><path d="M4 1.5h6M5 1.5v4L3 8.5h8l-2-3v-4M7 8.5v4" ${SIGN_LINE}/>`,
