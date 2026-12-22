@@ -50,6 +50,9 @@ async function open(browser, size, hash, strict) {
     if (url.pathname.startsWith("/pick/")) {
       return look(route, "white");
     }
+    if (url.pathname.startsWith("/moving/")) {
+      return route.fulfill({ contentType: "image/webp", body: fs.readFileSync("/work/tools/pages/moving.webp") });
+    }
     if (url.pathname.startsWith("/look/")) {
       return look(route, url.pathname.slice("/look/".length));
     }

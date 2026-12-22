@@ -91,6 +91,9 @@ pub mod waveform;
 /// Updates from GitHub: the app's pages, and the app itself.
 #[cfg(feature = "navidrome")]
 pub mod updates;
+/// Covers that move, from Atlas's small copies.
+#[cfg(feature = "navidrome")]
+pub mod moving;
 #[cfg(feature = "navidrome")]
 pub mod stories;
 #[cfg(feature = "navidrome")]

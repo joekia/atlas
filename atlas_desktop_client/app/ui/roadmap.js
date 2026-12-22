@@ -29,20 +29,6 @@ function roadmapView(kind, covers) {
 
 const STEPS = [
   {
-    name: "Covers that move",
-    what: "Some of your albums have an animated cover, and Atlas on the web shows it already. Here it moves on Now playing and on the album's page.",
-    ideas: ["One moves at a time, the others stay still", "It stands still while the music is paused", "The still cover is there first, so nothing waits for it"],
-    draw({ covers }) {
-      const view = roadmapView("moving", covers.slice(0, 1));
-      for (const at of [1, 0, 2]) {
-        const one = el("div", "road-frame");
-        one.append(coverImage(covers[at]));
-        view.append(one);
-      }
-      return view;
-    },
-  },
-  {
     name: "Your months",
     what: "A playlist for every month. This month's stands open with its songs, and the older ones lie side by side under it, small, so the other playlists keep their room.",
     ideas: ["No playlist for this month yet? One press makes it", "Under its songs: what you played most this month, each with a plus to add it", "Every older month with its cover at the left and its name at the right"],

@@ -29,9 +29,6 @@
 .road-view .cover.is-missing { visibility: visible; }
 
 /* Three sleeves. Only the one in the middle moves. */
-.road-view.is-moving { display: flex; align-items: center; justify-content: center; gap: 4%; }
-.road-frame { position: static; flex: none; width: 21cqw; aspect-ratio: 1; overflow: hidden; opacity: .55; }
-.road-frame:nth-child(3) { width: 38cqw; opacity: 1; }
 
 /* This month with its songs, and the older ones side by side under it. */
 .road-view.is-months { display: flex; flex-direction: column; justify-content: center; gap: 7%; padding: 0 6%; }
@@ -92,10 +89,8 @@
 @media (prefers-reduced-motion: no-preference) {
   .road-days span { animation: road-day 7s calc(var(--at) * .07s) infinite both; }
   .road-view path { animation: road-draw 7s calc(var(--at) * .35s) infinite both; }
-  .road-frame:nth-child(3) .cover { animation: road-move 9s ease-in-out infinite alternate; }
   .is-way .road-blank::after { animation: road-fill 6s ease-in-out infinite both; }
 }
 @keyframes road-day { 0% { opacity: .1; } 8%, 88% { opacity: var(--much); } 100% { opacity: .1; } }
 @keyframes road-draw { 0% { stroke-dashoffset: 1; } 16%, 88% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: .25; } }
-@keyframes road-move { from { transform: scale(1.05); } 50% { transform: scale(1.22) translate(3%, -4%); } to { transform: scale(1.12) translate(-4%, 3%); } }
 @keyframes road-fill { 0% { transform: scaleY(0); } 80%, 100% { transform: none; } }
