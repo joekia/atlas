@@ -234,6 +234,32 @@ code, head, body = ask("/stories/" + got["albums"]["nd1"])
 check("a story, which may be kept for good", code == 200 and json.loads(body) == story("albums", "a1") and "immutable" in head["Cache-Control"] and "json" in head["Content-Type"])
 check("nothing else in Atlas's folder is served", all(ask("/stories/" + p)[0] == 404 for p in ("../lib.json", "..%2Flib.json", "%2e%2e/lib.json", "0" * 20 + ".json", "stories.json", "")))
 srv.shutdown()
+
+print("Who is told what")
+told = {}
+
+
+class Asked(Exception):
+    pass
+
+
+def opened(req, timeout=None):
+    told["wikidata"] = req.get_header("User-agent")
+    raise Asked()
+
+
+def looks_refresh(home, artists, marks, log=None, ua=None):
+    told["looks"] = ua
+    marks(["Q1"])
+
+
+was = atlas.UA, atlas.atlas_looks.refresh, atlas.atlas_stories.refresh, atlas.urllib.request.urlopen, atlas.log
+atlas.UA = atlas.UA_BASE + " ( me@example.org )"
+atlas.atlas_looks.refresh, atlas.atlas_stories.refresh = looks_refresh, lambda home, library, log=None, ua=None: told.update(stories=ua)
+atlas.urllib.request.urlopen, atlas.log = opened, lambda *a: None
+atlas.looks_run()
+atlas.UA, atlas.atlas_looks.refresh, atlas.atlas_stories.refresh, atlas.urllib.request.urlopen, atlas.log = was
+check("Wikipedia, Wikidata and Wikimedia get a name for Atlas and never the contact address", sorted(told) == ["looks", "stories", "wikidata"] and all(v and v.startswith("AtlasMusicCompanion/") and "@" not in v for v in told.values()))
 shutil.rmtree(TMP, ignore_errors=True)
 if bad:
     print("%d wrong" % len(bad))

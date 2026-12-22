@@ -38,7 +38,7 @@ if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
 import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dressed in, looks1)
 import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
 
-VERSION = "0.6.39"
+VERSION = "0.6.40"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -82,7 +82,8 @@ PG_PASS_FILE = os.path.join(HOME, "pg.txt")
 FONT_DIRS = [os.path.join(HOME, "fonts"), "/config/beets/library-doctor/fonts"]
 
 UA_BASE = "AtlasMusicCompanion/%s" % VERSION
-UA = UA_BASE + " (self-hosted, personal library)"
+PLAIN_UA = UA_BASE + " (self-hosted, personal library)"      # no contact address in it
+UA = PLAIN_UA
 CONTACT_RE = re.compile(r"^[^@\s()<>]{1,64}@[^@\s()<>]{1,190}\.[A-Za-z]{2,}$")
 
 
@@ -90,7 +91,7 @@ def refresh_ua():
     """MusicBrainz asks every client to say who to contact: "Application/version ( email )"."""
     global UA
     c = str(load_json(SETTINGS_FILE, {}).get("contact") or "").strip()
-    UA = "%s ( %s )" % (UA_BASE, c) if CONTACT_RE.match(c) else UA_BASE + " (self-hosted, personal library)"
+    UA = "%s ( %s )" % (UA_BASE, c) if CONTACT_RE.match(c) else PLAIN_UA
     return UA
 VA_MBID = "89ad4ac3-39f7-470e-963a-56509c546377"
 SKIP_ARTISTS = {"various artists", "various", "va", "[unknown]", "unknown artist", "unknown", ""}
@@ -324,8 +325,8 @@ def snapshot_db(src, name):
     return dst
 
 
-def http_get(url, timeout=30):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+def http_get(url, timeout=30, ua=None):
+    req = urllib.request.Request(url, headers={"User-Agent": ua or UA, "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 
@@ -1527,7 +1528,7 @@ def photo_refs(data):
     return commons, qid
 
 
-def wikidata_images(qids, prop="P18"):
+def wikidata_images(qids, prop="P18", ua=None):
     """Wikidata item -> its main image (property P18), or its logo (P154), 50 items per request."""
     out = {}
     qids = sorted(set(qids))
@@ -1535,7 +1536,7 @@ def wikidata_images(qids, prop="P18"):
         url = ("https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims&format=json&ids="
                + urllib.parse.quote("|".join(qids[i:i + 50])))
         try:
-            data = json.loads(http_get(url, timeout=30))
+            data = json.loads(http_get(url, timeout=30, ua=ua))
         except Exception as e:
             log("wikidata error", e)
             continue
@@ -1711,13 +1712,15 @@ def looks_artists():
 def looks_run():
     """Brings the artists' videos, wide photos and logos up to date, and then what there is to read about them and their
     albums, in the background: when Atlas starts and after each build (looks1, stories1). An artist's look is asked for
-    every two weeks and a story every two months, so most runs do nothing."""
+    every two weeks and a story every two months, so most runs do nothing. Wikipedia and Wikimedia get the plain
+    User-Agent: the contact address is MusicBrainz's."""
     try:
-        atlas_looks.refresh(HOME, looks_artists, lambda items: wikidata_images(items, "P154"), log=log, ua=UA)
+        atlas_looks.refresh(HOME, looks_artists, lambda items: wikidata_images(items, "P154", PLAIN_UA), log=log,
+                            ua=PLAIN_UA)
     except Exception:
         log("looks stopped\n" + traceback.format_exc())
     try:                                # after the looks: they know which Apple artist is whose
-        atlas_stories.refresh(HOME, stories_library, log=log, ua=UA)
+        atlas_stories.refresh(HOME, stories_library, log=log, ua=PLAIN_UA)
     except Exception:
         log("stories stopped\n" + traceback.format_exc())
 
@@ -2469,7 +2472,7 @@ def playlist_wish(pid):
 # Navidrome playlist of the songs that are in the library: atlas/nd-playlists.json (below) is the hand-over.
 
 SPOTIFY_WEB = os.environ.get("ATLAS_SPOTIFY_URL", "https://open.spotify.com").rstrip("/")
-SP_UA = UA_BASE + " (self-hosted, personal library)"
+SP_UA = PLAIN_UA
 SP_FILE = os.path.join(PLAYLISTS_DIR, "spotify.json")
 SP_ID = re.compile(r"^[A-Za-z0-9]{22}$")
 SP_MAX = 100                      # the most songs Spotify's embed page lists
