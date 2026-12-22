@@ -5,12 +5,12 @@
     tools/publish.py                  makes it and sends it to GitHub: the app has it seconds later
     tools/publish.py --title "..."    says what changed, where the commit's own first line would not do
 
-GitHub's main must hold the same commit first: what the app shows is what is on GitHub. The update goes on a
-branch of its own, `updates`: update.json, signed, and each page file under the name of what is in it. The app
+GitHub's main must hold the same commit first: what the app shows is what is on GitHub. tools/mirror.py sees to
+that, and this has it do a pass before anything else. The update goes on a branch of its own, `updates`: update.json, signed, and each page file under the name of what is in it. The app
 checks all of it (engine/src/updates.rs).
 
 When the Rust side has changed, GitHub's Mac has to build a new app first (tools/github/mac-app.yml). This then
-says so, waits for it, checks it and publishes it too. The pages that go with it wait for it as well.
+asks for it, says so, waits for it, checks it and publishes it too. The pages that go with it wait for it as well.
 
 The key is ~/.config/atlas-desktop-client/update-key.pem. It is nowhere else. Without it no installed app takes
 another update, and a new one has to be installed by hand (tools/package-mac.sh).
@@ -145,9 +145,10 @@ def main():
         print(f"publish: {len(pages)} page files for the Rust side {update['native']}, signed, in {asked.only_try}. Nothing was sent.")
         return
 
+    run(sys.executable, "-B", os.path.join(ROOT, "tools/mirror.py"))
     copy("fetch", "-q", "origin")
     if copy("rev-parse", "origin/main:atlas_desktop_client", fails=True) != here("rev-parse", "HEAD^{tree}"):
-        stop("GitHub's main does not hold this commit. Push it first.")
+        stop("GitHub's main does not hold this commit. See tools/mirror.py --state.")
     if copy("show", "origin/main:.github/workflows/mac-app.yml", fails=True) != here("show", "HEAD:tools/github/mac-app.yml"):
         stop("GitHub's .github/workflows/mac-app.yml is not the one in tools/github. Put it there first.")
     if not os.path.isdir(os.path.join(FEED, ".git")):
@@ -181,6 +182,12 @@ def main():
         if mac:
             return
         if not waited:
+            wanted = copy("rev-parse", "origin/main").decode().strip()
+            asked_for = (copy("ls-remote", "origin", "refs/heads/build-mac") or b"").decode().split()
+            if asked_for[:1] == [wanted]:
+                print("publish: GitHub was asked for this app before. If none is being built, press Run workflow in its Actions tab", flush=True)
+            else:
+                copy("push", "-q", "origin", f"{wanted}:refs/heads/build-mac")
             print("publish: the Rust side has changed. Waiting for GitHub to build the new app", flush=True)
         if waited >= 40 * 60:
             stop("40 minutes, and no new app. See the Actions tab on GitHub. Run this again once it is built")
