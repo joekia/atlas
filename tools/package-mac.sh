@@ -52,7 +52,8 @@ codesign --verify --deep --strict "$APP"
 
 if [ "$WHAT" = --zip ]; then
   mkdir -p "$(dirname "$ZIP")"
-  ditto -c -k --keepParent "$APP" "$ZIP"
+  # Without the notes macOS hangs on files: in a pack they turn into files of their own.
+  ditto -c -k --norsrc --noextattr --noacl --keepParent "$APP" "$ZIP"
   say "packed: $ZIP"
   exit 0
 fi

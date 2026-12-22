@@ -132,8 +132,13 @@ async function takeUpdate() {
   try {
     const shown = await tauri.core.invoke("update_show");
     if (shown?.reload) {
-      saveProgress();
-      keepPlace();
+      // The Rust side serves the new pages from here on, so this page has to go whatever happens.
+      try {
+        saveProgress();
+        keepPlace();
+      } catch (why) {
+        note(`update: where you were could not be kept. ${why}`);
+      }
       location.reload();
       return;
     }
@@ -180,6 +185,7 @@ function drawUpdates(told) {
   said("update-said", words[told.state] || "", told.state === "trouble");
   const last = told.on_show || (told.state === "current" ? told.newest : null);
   byId("update-version").textContent = `Version ${told.version}${last ? ` · update ${last.number}, ${when(last.made)}: ${last.title}` : ""}`;
+  byId("update-last").textContent = told.last_time || "";
   byId("update-form").hidden = told.state !== "key" && !byId("update-form").dataset.open;
   byId("update-restart").hidden = told.state !== "app";
   byId("update-check").hidden = byId("update-change").hidden = ["source", "key"].includes(told.state);

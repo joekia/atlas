@@ -243,6 +243,14 @@ struct Kept {
     bad: BTreeSet<String>,
 }
 
+struct Trial {
+    since: Instant,
+    /// What comes back when they don't. None: the ones that came with the app.
+    before: Option<Pages>,
+    /// True for pages that have worked before.
+    known: bool,
+}
+
 /// A new app that has arrived.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Arrived {
@@ -257,8 +265,8 @@ struct Inner {
     on_show: Option<Pages>,
     /// New pages that wait to be shown.
     next: Option<Pages>,
-    /// While pages on show have yet to say that they work: since when, and what was on show before them.
-    trying: Option<(Instant, Option<Pages>)>,
+    /// While pages on show have yet to say that they work.
+    trying: Option<Trial>,
     /// The mark of the last `update.json` that was dealt with to the end.
     mark: Option<String>,
     /// The new app: fetched, and then unpacked and ready to take this one's place.
@@ -266,6 +274,8 @@ struct Inner {
     ready: Option<PathBuf>,
     /// The newest update's number, title and time, whatever became of it.
     newest: Option<(u64, String, String)>,
+    /// Why the new app could not take the old one's place when this app was closed the last time.
+    last_time: Option<String>,
     /// True while the newest update needs an app that has not been built yet.
     building: bool,
     fetching: bool,
@@ -286,19 +296,29 @@ pub struct Updates {
 }
 
 impl Updates {
-    /// `dir` is a folder of its own. The pages shown last time are read from it, and checked like new ones.
+    /// `dir` is a folder of its own. The newest pages in it are read, and checked as they were when they came:
+    /// the ones that arrived last time and were not shown yet, or else the ones that were.
     pub fn open(native: Option<&str>, key: &[u8], dir: &Path, own: Own) -> Updates {
         let updates = Updates { native: native.map(str::to_string), key: key.to_vec(), dir: dir.to_path_buf(), own, inner: Mutex::default() };
         if updates.native.is_none() {
             return updates;
         }
         let kept: Kept = fs::read(dir.join("state.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-        let pages = fs::read(dir.join("pages.json")).ok().and_then(|envelope| updates.from_disk(envelope));
+        let read = |name: &str| fs::read(dir.join(name)).ok().and_then(|envelope| updates.from_disk(envelope));
+        let shown = read("pages.json");
+        let waiting = read("waiting.json")
+            .filter(|waiting| shown.as_ref().is_none_or(|shown| waiting.number > shown.number) && !kept.bad.contains(&format!("pages {}", waiting.number)));
         let mut inner = updates.inner();
-        // They worked before. If this time they don't, the app's own pages take their place.
-        inner.trying = pages.is_some().then(|| (Instant::now(), None));
-        inner.on_show = pages;
+        inner.trying = match (&waiting, &shown) {
+            (Some(_), _) => Some(Trial { since: Instant::now(), before: shown.clone(), known: false }),
+            (None, Some(_)) => Some(Trial { since: Instant::now(), before: None, known: true }),
+            (None, None) => None,
+        };
+        inner.on_show = waiting.or(shown);
         inner.kept = kept;
+        let said = dir.join("app").join("failed.txt");
+        inner.last_time = fs::read_to_string(&said).ok();
+        let _ = fs::remove_file(said);
         drop(inner);
         updates
     }
@@ -329,8 +349,19 @@ impl Updates {
     }
 
     /// A file of the pages on show. None when the app's own is to be given.
+    ///
+    /// The first page names the scripts and stylesheets with the update's number after them ("app.js?17"). To
+    /// the web view they are other files than the ones before, so it can't show one it still had.
     pub fn page(&self, name: &str) -> Option<Vec<u8>> {
-        self.inner().on_show.as_ref()?.files.get(name.trim_start_matches('/')).map(|bytes| bytes.to_vec())
+        let inner = self.inner();
+        let pages = inner.on_show.as_ref()?;
+        let bytes = pages.files.get(name.trim_start_matches('/'))?;
+        match std::str::from_utf8(bytes) {
+            Ok(text) if name.ends_with("index.html") => {
+                Some(text.replace(".js\"", &format!(".js?{}\"", pages.number)).replace(".css\"", &format!(".css?{}\"", pages.number)).into_bytes())
+            }
+            _ => Some(bytes.to_vec()),
+        }
     }
 
     /// Looks for an update, and fetches what this app can use of it. True when there is something new to tell
@@ -375,6 +406,10 @@ impl Updates {
         }
         let mut inner = self.inner();
         inner.mark = mark;
+        // Kept too, for when the app is closed before the page takes them.
+        if let Some(next) = &next {
+            self.write(Path::new("waiting.json"), &next.envelope);
+        }
         inner.next = next;
         // A new app that has arrived is still good to have while a newer one is being built.
         if !building && inner.arrived != arrived {
@@ -463,10 +498,10 @@ impl Updates {
         if reload {
             // Pages that never got to say they work are not what to go back to.
             let before = match inner.trying.take() {
-                Some((_, older)) => older,
-                None => before,
+                Some(trial) if !trial.known => trial.before,
+                _ => before,
             };
-            inner.trying = Some((Instant::now(), before));
+            inner.trying = Some(Trial { since: Instant::now(), before, known: false });
         } else if inner.trying.is_none() {
             self.proven(&inner);
         }
@@ -485,6 +520,9 @@ impl Updates {
     fn proven(&self, inner: &Inner) {
         let Some(pages) = &inner.on_show else { return };
         self.write(Path::new("pages.json"), &pages.envelope);
+        if inner.next.is_none() {
+            let _ = fs::remove_file(self.dir.join("waiting.json"));
+        }
         // Files of older pages are not needed any more, except the ones that are about to be shown.
         let sums: BTreeSet<String> = [Some(pages), inner.next.as_ref()].into_iter().flatten().flat_map(|pages| pages.files.values()).map(|bytes| sum(bytes)).collect();
         for old in fs::read_dir(self.dir.join("files")).into_iter().flatten().flatten() {
@@ -498,14 +536,16 @@ impl Updates {
     /// work. What was there before is on show again, and the page has to be loaded again to see it.
     pub fn overdue(&self, patience: Duration) -> bool {
         let mut inner = self.inner();
-        if !inner.trying.as_ref().is_some_and(|(since, _)| since.elapsed() >= patience) {
-            return false;
-        }
-        let before = inner.trying.take().and_then(|(_, before)| before);
-        if let Some(gone) = std::mem::replace(&mut inner.on_show, before) {
+        let Some(trial) = inner.trying.take_if(|trial| trial.since.elapsed() >= patience) else { return false };
+        let gone = std::mem::replace(&mut inner.on_show, trial.before);
+        // Pages that have worked before may only have been slow this once. They get one more go: the next look
+        // finds them as if they were new.
+        if let Some(gone) = gone.filter(|_| !trial.known) {
             inner.kept.bad.insert(format!("pages {}", gone.number));
             self.keep(&inner.kept);
+            let _ = fs::remove_file(self.dir.join("waiting.json"));
         }
+        inner.mark = None;
         if inner.on_show.is_none() {
             let _ = fs::remove_file(self.dir.join("pages.json"));
         }
@@ -565,6 +605,7 @@ impl Updates {
         json!({
             "state": state,
             "why": inner.trouble.as_ref().map(Trouble::said),
+            "last_time": inner.last_time,
             // What is on show: the last update taken in, or null for the pages the app came with.
             "on_show": inner.on_show.as_ref().map(|pages| json!({"number": pages.number, "title": pages.title, "made": pages.made})),
             "newest": inner.newest.as_ref().map(|(number, title, made)| json!({"number": number, "title": title, "made": made})),
@@ -603,6 +644,11 @@ pub fn exchange(old: &Path, new: &Path, aside: &Path) -> Result<(), String> {
         let back = fs::rename(aside, old);
         failed(if back.is_ok() { "the old one was left where it was" } else { "the old one is in the app's updates folder" }, why)
     })
+}
+
+/// Keeps why the new app could not take this one's place, to be said when the app is open again.
+pub fn note_failure(dir: &Path, why: &str) {
+    write_whole(&dir.join("app").join("failed.txt"), why.as_bytes());
 }
 
 /// Notes that a new app stands in place and has yet to show that it works.

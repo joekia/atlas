@@ -258,6 +258,54 @@ fn kept_pages_that_stop_working_give_way_to_the_apps_own() {
     assert!(next_time.overdue(Duration::ZERO));
     assert_eq!(text(&next_time, "/app.js"), None);
     assert_eq!(text(&world.open(), "/app.js"), None);
+    // They worked before, so they get one more go. The second time is enough.
+    next_time.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(next_time.show()["reload"], true);
+    assert_eq!(text(&next_time, "/app.js").as_deref(), Some("new app"));
+    assert!(next_time.overdue(Duration::ZERO));
+    next_time.look(&world.feed(), &quiet).unwrap();
+    assert_eq!((next_time.show(), text(&world.open(), "/app.js")), (Value::Null, None));
+}
+
+#[test]
+fn pages_that_arrived_before_the_app_was_closed_are_there_when_it_opens() {
+    let world = World::new("waiting");
+    world.publish(1, &NEW);
+    let app = world.open();
+    app.look(&world.feed(), &quiet).unwrap();
+    app.show();
+    app.alive();
+    world.publish(2, &[("index.html", "<!doctype html>"), ("app.js", "newer app"), ("app.css", "own sheet")]);
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(text(&app, "/app.js").as_deref(), Some("new app"), "never taken by the page");
+
+    let next_time = world.open();
+    assert_eq!(text(&next_time, "/app.js").as_deref(), Some("newer app"));
+    assert!(next_time.overdue(Duration::ZERO));
+    assert_eq!(text(&next_time, "/app.js").as_deref(), Some("new app"), "and if they do not work, the ones before");
+    assert_eq!(text(&world.open(), "/app.js").as_deref(), Some("new app"));
+}
+
+#[test]
+fn the_first_page_names_its_files_anew_with_each_update() {
+    let world = World::new("names-anew");
+    let html = r#"<link rel="stylesheet" href="app.css"><script src="app.js"></script>"#;
+    world.publish(3, &[("index.html", html), ("app.js", "new app"), ("app.css", "own sheet")]);
+    let app = world.open();
+    app.look(&world.feed(), &quiet).unwrap();
+    app.show();
+    assert_eq!(text(&app, "index.html").unwrap(), r#"<link rel="stylesheet" href="app.css?3"><script src="app.js?3"></script>"#);
+    app.alive();
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(app.told(true)["state"], "current", "they are still the same files");
+}
+
+#[test]
+fn an_app_that_could_not_be_put_in_place_is_said_once() {
+    let world = World::new("said-once");
+    updates::note_failure(&world.dir, "The new app could not be put in place.");
+    assert_eq!(world.open().told(true)["last_time"], "The new app could not be put in place.");
+    assert_eq!(world.open().told(true)["last_time"], Value::Null);
 }
 
 #[test]
@@ -495,13 +543,15 @@ fn a_new_app_gets_two_starts_to_show_a_page() {
     assert_eq!([(); 4].map(|()| first_runs(&world.dir, "native-9")), [false; 4]);
 }
 
-/// What tools/publish.py really made, read by the app's own code: ATLAS_FEED is the folder it filled.
+/// What tools/publish.py really made, read by the app's own code:
+///   tools/publish.py --try engine/target/feed
+///   tools/nas-cargo.sh --config 'env.ATLAS_FEED="/work/target/feed"' test --test updates published -- --ignored
 #[test]
 #[ignore = "needs a folder made by tools/publish.py"]
 fn a_published_folder_is_taken_whole() {
     let folder = PathBuf::from(std::env::var("ATLAS_FEED").expect("ATLAS_FEED"));
     let world = World::new("published");
-    let key = public_key(&fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../app/update-key.pub")).unwrap()).unwrap();
+    let key = public_key(&fs::read_to_string(folder.join("key.pub")).unwrap()).unwrap();
     let envelope = fs::read(folder.join("update.json")).unwrap();
     let native = updates::read(&envelope, &key).unwrap().native;
     world.put("updates", "update.json", &envelope);

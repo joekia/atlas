@@ -290,7 +290,7 @@ pub fn close(app: &tauri::AppHandle) {
     if let Some((new, native)) = watch.updates.ready() {
         match updates::exchange(&bundle, &new, &watch.dir.join("app/before/ATLAS.app")) {
             Ok(()) => updates::watch_first_runs(&watch.dir, &native),
-            Err(why) => eprintln!("update: {why}"),
+            Err(why) => updates::note_failure(&watch.dir, &why),
         }
     }
     if watch.again.load(Ordering::SeqCst) {

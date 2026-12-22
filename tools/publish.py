@@ -140,6 +140,8 @@ def main():
     if asked.only_try:
         update, envelope, pages = make(commit, title, None, None)
         put(asked.only_try, envelope, pages, set())
+        with open(os.path.join(asked.only_try, "key.pub"), "wb") as file:
+            file.write(here("show", f"{commit}:app/update-key.pub"))
         print(f"publish: {len(pages)} page files for the Rust side {update['native']}, signed, in {asked.only_try}. Nothing was sent.")
         return
 
