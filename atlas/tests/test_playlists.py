@@ -127,7 +127,93 @@ code, j = call("POST", "/api/playlists", {"action": "wish", "id": "am1"})
 check("POST wish adds them", code == 200 and j["added"] == 4, (code, j))
 code, j2 = call("POST", "/api/playlists", {"action": "unwish", "ids": j.get("ids", [])})
 check("POST unwish takes them back", code == 200 and j2["removed"] == 4 and atlas.load_wants() == [], (code, j2))
+
+print("A playlist's own cover (plcovers1)")
+check("no cover file: no art, so the page draws its albums' covers", atlas.playlists_view()["playlists"][0]["art"] is None)
+os.makedirs(atlas.PL_COVER_DIR)
+JPG = b"\xff\xd8\xff\xe0" + b"x" * 100
+with open(os.path.join(atlas.PL_COVER_DIR, "am1.jpg"), "wb") as f:
+    f.write(JPG)
+open(os.path.join(atlas.PL_COVER_DIR, "am2.jpg"), "wb").close()
+v = {p["id"]: p for p in atlas.playlists_view()["playlists"]}
+check("with one: its address, changed with the file", (v["am1"]["art"] or "").startswith("plcovers/am1.jpg?v="), v["am1"]["art"])
+check("an empty file isn't a cover", v["am2"]["art"] is None, v["am2"]["art"])
+check("the one playlist's page has it too", atlas.playlists_view("am1")["art"] == v["am1"]["art"])
+check("an ID that can't be a file name: none", atlas.playlist_art("../x") is None and atlas.playlist_art("a/b") is None)
+
+
+def raw(path):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    c.request("GET", path, headers={"Host": "127.0.0.1:%d" % port})
+    r = c.getresponse()
+    return r.status, r.getheader("Content-Type"), r.read()
+
+
+code, ctype, body = raw("/" + v["am1"]["art"])
+check("GET plcovers/am1.jpg: the picture", code == 200 and ctype == "image/jpeg" and body == JPG, (code, ctype))
+code, ctype, body = raw("/atlas/" + v["am1"]["art"])
+check("  under /atlas/ too", code == 200 and body == JPG, code)
+for bad in ("/plcovers/nope.jpg", "/plcovers/..%2Fapple.json", "/plcovers/../apple.json", "/plcovers/apple.json", "/plcovers/"):
+    code, ctype, body = raw(bad)
+    check("  %s: 404, nothing else handed out" % bad, code == 404 and b"Rock" not in body, code)
 srv.shutdown()
+
+print("tools/apple_covers.py, with a made-up Apple")
+spec2 = importlib.util.spec_from_file_location("apple_covers", os.path.join(ROOT, "tools", "apple_covers.py"))
+ac = importlib.util.module_from_spec(spec2)
+spec2.loader.exec_module(ac)
+EXP = os.path.join(TMP, "export", "Apple Music Library Playlists.json")
+os.makedirs(EXP)
+json.dump([{"Container Identifier": 2, "Title": "Mine", "Public Playlist Identifier": "pl.u-a"},
+           {"Container Identifier": 3, "Title": "Grid", "Public Playlist Identifier": "pl.u-b"},
+           {"Container Identifier": 4, "Title": "Private"},
+           {"Container Identifier": 5, "Title": "Elsewhere", "Public Playlist Identifier": "pl.u-c"},
+           {"Container Identifier": 6, "Title": "Gone", "Public Playlist Identifier": "pl.u-d"},
+           {"Container Identifier": 7, "Title": "Not a JPEG", "Public Playlist Identifier": "pl.u-e"}],
+          open(os.path.join(EXP, "Apple Music Library Playlists.json"), "w"))
+ART = {"pl.u-a": {"url": "https://is1-ssl.mzstatic.com/image/thumb/x/{w}x{h}bb.jpg", "width": 2400, "height": 2400},
+       "pl.u-c": {"url": "https://evil.example/{w}x{h}bb.jpg", "width": 2400, "height": 2400},
+       "pl.u-e": {"url": "https://is1-ssl.mzstatic.com/image/thumb/e/{w}x{h}bb.jpg", "width": 500, "height": 400}}
+
+
+class FakeApple:
+    asked = []
+
+    def ask(self, path):
+        self.asked.append(path)
+        pid = path.rsplit("/", 1)[1]
+        if pid == "pl.u-d":
+            return None
+        return {"data": [{"attributes": {"name": pid, "artwork": ART.get(pid)}}]}
+
+
+fetched = []
+
+
+def fake_get(url, headers=None, timeout=60):
+    fetched.append(url)
+    if "/x/" in url and fetched.count(url) == 1:
+        raise OSError("refused for a moment")
+    return JPG if "/x/" in url else b"<html>"
+
+
+OUT = os.path.join(TMP, "covers-out")
+rep = {r["id"]: r for r in ac.main([os.path.dirname(EXP), "--out", OUT], apple=FakeApple(), get=fake_get, pause=0)}
+check("a shared playlist with a cover: saved as am<ID>.jpg", rep["am2"]["got"] == "cover"
+      and open(os.path.join(OUT, "am2.jpg"), "rb").read() == JPG, rep["am2"])
+check("  asked at 800 pixels, as a JPEG, and again when Apple refused once", fetched[:2] == [fetched[0]] * 2
+      and fetched[0].endswith("/800x800bb.jpg"), fetched)
+check("  a small cover isn't asked bigger than it is", any(u.endswith("/500x500bb.jpg") for u in fetched), fetched)
+check("shared, no cover of its own", rep["am3"]["got"] == "no cover of its own")
+check("never shared: Apple isn't asked", rep["am4"]["got"] == "never shared" and not any("None" in a for a in FakeApple.asked))
+check("an image anywhere but Apple's servers is never fetched", rep["am5"]["got"] == "no cover of its own"
+      and not any("evil" in u for u in fetched), rep["am5"])
+check("Apple doesn't know it", rep["am6"]["got"].startswith("Apple doesn't know"))
+check("an answer that isn't a JPEG isn't kept", rep["am7"]["got"] == "Apple's answer wasn't a JPEG"
+      and not os.path.exists(os.path.join(OUT, "am7.jpg")), rep["am7"])
+check("only the public IDs go to Apple", sorted(FakeApple.asked) == ["/v1/catalog/us/playlists/pl.u-%s" % x for x in "abcde"],
+      FakeApple.asked)
+check("the report is written", len(json.load(open(os.path.join(OUT, "covers-report.json")))) == 6)
 
 shutil.rmtree(TMP, ignore_errors=True)
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))

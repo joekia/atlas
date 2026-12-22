@@ -237,6 +237,13 @@ the normal way from then on.
   read, `settings.prev.json` kept); a file that is there but unreadable makes saves refuse with a 503, not write {}.
   At start, `settings_heal()` puts a missing `listenbrainz` key back from listens.json's `user` (a username cleared
   on purpose is saved as "", and stays cleared).
+- A playlist shows its own Apple Music cover (plcovers1, Joey, Dec 22: "pull the png's of my playlists"). Only a
+  playlist Joey has shared has one to get: Apple's export gives it a public ID (`pl.u-…`), and Apple's catalogue gives
+  its cover without a sign-in (`tools/apple_covers.py`, through `atlas_looks.Apple`; only the IDs go to Apple).
+  Covers go in `atlas/playlists/covers/<id>.jpg` (800 px); the server adds `art` to a playlist when the file is
+  there and serves it at `plcovers/`; the card and the playlist page use it, else the grid of album covers. A
+  never-shared playlist would need Joey's Apple Music sign-in (a MusicKit user token): not done. The full-size
+  originals are in `streaming_imports/Apple Music Import/Playlist Covers/`. `tests/test_playlists.py`.
 - Soulseek lives in the Inbox (slskmerge1, Joey, Dec 19: "merge Soulseek and Inbox", with a list of asks). The Inbox's
   tabs are Inbox · Downloads · Search · History; Trash is the button next to the filters; "Soulseek stats" is a
   panel under the tabs on every Inbox view (slskd's History: `GET api/slskd/stats?range=` from slskd's

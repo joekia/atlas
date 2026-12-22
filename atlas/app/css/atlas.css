@@ -929,7 +929,9 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .plbar__w { background: var(--accent); }
 .pl__back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 28px; color: var(--muted); font-size: .9375rem; }
 .pl__back svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.pl__head > div:first-child { flex: 1 1 420px; min-width: 0; }
+.pl__head > div:not(.pl__art):not(.pl__acts) { flex: 1 1 420px; min-width: 0; }
+.pl__art { flex: 0 0 auto; width: clamp(160px, 22vw, 260px); border-radius: var(--r-l); overflow: hidden; box-shadow: 0 2px 4px rgb(0 0 0 / .08), 0 40px 80px -36px rgb(0 0 0 / .55); }
+.pl__art .cov { border-radius: 0; }
 .pl__head h1 { overflow-wrap: anywhere; }
 .pl__head .plbar { max-width: 460px; margin-top: 22px; }
 .pl__acts { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -1307,7 +1309,7 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 :root .cov, :root .acard__art, :root .acard__art .cov, :root .ahero__art .cov, :root .tile__covers .cov { box-shadow: none; }
 :root :is(.conn, .tree, .sp) .face:not(.face--photo) { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line2); }
 :root :is(.conn, .tree, .sp) .face--photo { box-shadow: 0 0 0 1px var(--line2); }
-:root :is(.mb, .drow, .shero div, .acard__art, .ahero__art, .plcard__art, .spn__cov, .wish__covers .cov, .flyer, .ibx__cov, .ibx__selbar, .tn--root, .status, .stile, .ctile) { box-shadow: none; }
+:root :is(.mb, .drow, .shero div, .acard__art, .ahero__art, .plcard__art, .pl__art, .spn__cov, .wish__covers .cov, .flyer, .ibx__cov, .ibx__selbar, .tn--root, .status, .stile, .ctile) { box-shadow: none; }
 :root .acard:hover .acard__art { box-shadow: none; }
 /* every page starts as the new home does: the wordmark, where you are, and a hairline with one register mark */
 .mhead, .mrule { display: none; }
