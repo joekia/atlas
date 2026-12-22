@@ -4,8 +4,8 @@
 //! song: from the nd-lyrics plugin or from the file's own tags. One answer can hold several sets, plain and
 //! timed, the lead and translations. This picks the lead with the finest timing and turns it into lines.
 //!
-//! Timing is by the line for now. Where Navidrome times each word (`cueLine`), the line's own start and end
-//! are used, and the words' times are left for a later step.
+//! Where Navidrome times each word (`cueLine`), a line also has its words, each with its own moment. A word
+//! can come in pieces, one for each syllable. A backing voice's words go with the lead's line beside them.
 
 use serde_json::{Value, json};
 
@@ -17,6 +17,8 @@ const MOST_LINES: usize = 2000;
 const LONGEST_LINE: usize = 500;
 /// A timed line with no end and no line after it is taken to last this long, in milliseconds.
 const LAST_LINE: i64 = 5000;
+/// The most pieces kept of one line.
+const MOST_PIECES: usize = 300;
 
 fn whole(value: &Value) -> Option<i64> {
     value.as_i64().or_else(|| value.as_f64().filter(|number| number.is_finite()).map(|number| number as i64))
@@ -43,24 +45,172 @@ fn rank(set: &Value) -> u8 {
     }
 }
 
-/// The lead's timed lines as (start, end when given, words), in milliseconds, in the order they are sung.
-fn timed(set: &Value, by_word: bool) -> Vec<(i64, Option<i64>, String)> {
-    let mut lines: Vec<(i64, Option<i64>, String)> = if by_word {
-        // A backing voice has a line of its own beside the lead's. The lead's is the line to show. A place
-        // in the song where only the backing voice sings keeps that line.
-        let backing: Vec<&str> = rows(set, "agents").iter().filter(|agent| agent["role"] == "bg").filter_map(|agent| agent["id"].as_str()).collect();
-        let is_backing = |line: &Value| line["agentId"].as_str().is_some_and(|id| backing.contains(&id));
-        let led: Vec<i64> = rows(set, "cueLine").iter().filter(|line| !is_backing(line)).filter_map(|line| whole(&line["index"])).collect();
-        rows(set, "cueLine")
-            .iter()
-            .filter(|line| !is_backing(line) || !whole(&line["index"]).is_some_and(|index| led.contains(&index)))
-            .filter_map(|line| Some((whole(&line["start"])?, whole(&line["end"]), text_of(&line["value"]))))
-            .collect()
-    } else {
-        rows(set, "line").iter().filter_map(|line| Some((whole(&line["start"])?, whole(&line["end"]), text_of(&line["value"])))).collect()
+/// A piece of a line with its own moment: a word, or a syllable of one. `space` is true when a word ends with it.
+#[derive(Debug, Clone, PartialEq)]
+struct Piece {
+    at: i64,
+    end: i64,
+    text: String,
+    space: bool,
+}
+
+/// One line on its way to a page. Times are as the source gives them, before any shift.
+#[derive(Debug, Default)]
+struct Line {
+    at: i64,
+    end: Option<i64>,
+    text: String,
+    words: Vec<Piece>,
+    /// What a backing voice sings beside this line.
+    back: Vec<Piece>,
+    /// Who sings: 1 is the lead, 2 and up the other singers. 0 when the source does not say.
+    voice: usize,
+}
+
+/// A line's words with their times. The source gives each as a span of bytes in the line, both ends included.
+/// Text between two of them that has no time of its own is kept: it goes with the word it touches, or is timed
+/// across the gap when it stands alone. Spans that do not fit the line are passed over, and the words' own
+/// text is used. Empty when nothing in the line is timed.
+fn pieces(line: &Value, begin: i64, end: i64) -> Vec<Piece> {
+    let whole_line = line["value"].as_str().unwrap_or_default();
+    let mut cues: Vec<(&Value, i64)> = rows(line, "cue").iter().filter_map(|cue| Some((cue, whole(&cue["start"])?))).take(MOST_PIECES).collect();
+    if cues.is_empty() {
+        return Vec::new();
+    }
+    cues.sort_by_key(|(cue, start)| (whole(&cue["byteStart"]).unwrap_or(0), *start));
+    let place = |cue: &Value, name: &str| whole(&cue[name]).and_then(|at| usize::try_from(at).ok());
+    // (text, start, end), with no start for text that has no time of its own.
+    let spans = || -> Option<Vec<(String, Option<i64>, Option<i64>)>> {
+        let (mut parts, mut at) = (Vec::new(), 0);
+        for (cue, start) in &cues {
+            let (from, to) = (place(cue, "byteStart")?, place(cue, "byteEnd")?.checked_add(1)?);
+            if from < at || to <= from {
+                return None;
+            }
+            if from > at {
+                parts.push((whole_line.get(at..from)?.to_string(), None, None));
+            }
+            parts.push((whole_line.get(from..to)?.to_string(), Some(*start), whole(&cue["end"])));
+            at = to;
+        }
+        if at < whole_line.len() {
+            parts.push((whole_line.get(at..)?.to_string(), None, None));
+        }
+        Some(parts)
     };
-    lines.sort_by_key(|line| line.0);
+    let parts = spans().unwrap_or_else(|| {
+        let own = |cue: &Value| cue["value"].as_str().unwrap_or_default().to_string();
+        // Words that do not make up the line when they are put together had spaces between them.
+        let apart = if cues.iter().map(|(cue, _)| own(cue)).collect::<String>() == whole_line { "" } else { " " };
+        cues.iter().map(|(cue, start)| (own(cue) + apart, Some(*start), whole(&cue["end"]))).collect()
+    });
+    // Ends are filled in last: a piece with none lasts until the next one starts.
+    let mut out: Vec<(Piece, bool)> = Vec::new();
+    let mut before = String::new();
+    for (nth, (text, start, stop)) in parts.iter().enumerate() {
+        let next = parts[nth + 1..].iter().find_map(|part| part.1);
+        let body = text.trim();
+        if let Some(start) = *start {
+            if text.starts_with(char::is_whitespace) && let Some(last) = out.last_mut() {
+                last.0.space = true;
+            }
+            if !body.is_empty() {
+                let piece = Piece { at: start, end: stop.unwrap_or(start), text: std::mem::take(&mut before) + body, space: text.ends_with(char::is_whitespace) };
+                out.push((piece, stop.is_some()));
+            } else if let Some(last) = out.last_mut() {
+                last.0.space = true;
+            }
+            continue;
+        }
+        // "Hello" and then ",": it belongs to the word before. " (" and then "ooh": to the word after.
+        let mut rest = text.as_str();
+        if let Some(last) = out.last_mut() {
+            let touching = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            last.0.text.push_str(&rest[..touching]);
+            rest = &rest[touching..];
+            if !rest.is_empty() {
+                last.0.space = true;
+            }
+        }
+        if next.is_some() {
+            let touching = rest.char_indices().rev().find(|(_, letter)| letter.is_whitespace()).map_or(0, |(at, letter)| at + letter.len_utf8());
+            before = rest[touching..].to_string();
+            rest = &rest[..touching];
+        }
+        if !rest.trim().is_empty() {
+            let from = out.last().map_or(begin, |(last, _)| last.end);
+            out.push((Piece { at: from, end: next.unwrap_or(end).max(from), text: rest.trim().to_string(), space: true }, true));
+        }
+    }
+    for nth in 0..out.len() {
+        let next = out.get(nth + 1).map_or(end, |(next, _)| next.at);
+        let (piece, ends) = &mut out[nth];
+        piece.end = if *ends { piece.end } else { next }.max(piece.at);
+    }
+    out.into_iter().map(|(piece, _)| piece).collect()
+}
+
+/// One timed line of a set by the word. None when nothing says when it starts.
+fn cue_line(line: &Value, voice: usize) -> Option<Line> {
+    let cues = || rows(line, "cue").iter();
+    let at = whole(&line["start"]).or_else(|| cues().filter_map(|cue| whole(&cue["start"])).min())?;
+    let end = whole(&line["end"]).or_else(|| cues().filter_map(|cue| whole(&cue["end"])).max()).filter(|end| *end >= at);
+    let text = text_of(&line["value"]);
+    // A line that was cut is shown whole or not at all: its words would run past the cut.
+    let cut = line["value"].as_str().is_some_and(|whole_line| whole_line.trim().chars().count() > LONGEST_LINE);
+    let words = if cut { Vec::new() } else { pieces(line, at, end.unwrap_or(at + LAST_LINE)) };
+    Some(Line { at, end, text, words, back: Vec::new(), voice })
+}
+
+/// The lead's timed lines, in the order they are sung.
+fn timed(set: &Value, by_word: bool) -> Vec<Line> {
+    let mut lines: Vec<Line> = if by_word {
+        let agents = rows(set, "agents");
+        let id_of = |role: &[&str]| -> Vec<&str> { agents.iter().filter(|agent| role.contains(&agent["role"].as_str().unwrap_or("main"))).filter_map(|agent| agent["id"].as_str()).collect() };
+        let backing = id_of(&["bg"]);
+        let singers = [id_of(&["main"]), id_of(&["voice", "group"])].concat();
+        let is_backing = |line: &&Value| line["agentId"].as_str().is_some_and(|id| backing.contains(&id));
+        let voice = |line: &Value| line["agentId"].as_str().and_then(|id| singers.iter().position(|one| *one == id)).map_or(0, |at| at + 1);
+        // Each with the number the source gives it: a backing voice's line has the number of the lead's.
+        let mut led: Vec<(Option<i64>, Line)> = rows(set, "cueLine").iter().filter(|line| !is_backing(line)).filter_map(|line| Some((whole(&line["index"]), cue_line(line, voice(line))?))).collect();
+        for line in rows(set, "cueLine").iter().filter(is_backing) {
+            let Some(sung) = cue_line(line, 0) else { continue };
+            let index = whole(&line["index"]);
+            match led.iter_mut().find(|(one, lead)| index.is_some() && *one == index && !lead.text.is_empty()) {
+                Some((_, lead)) => {
+                    if let Some(last) = lead.back.last_mut() {
+                        last.space = true;
+                    }
+                    let room = MOST_PIECES.saturating_sub(lead.back.len());
+                    if sung.words.is_empty() && !sung.text.is_empty() {
+                        lead.back.push(Piece { at: sung.at, end: sung.end.unwrap_or(sung.at + LAST_LINE), text: sung.text, space: false });
+                    } else {
+                        lead.back.extend(sung.words.into_iter().take(room));
+                    }
+                }
+                // Where only the backing voice sings, its line stands by itself.
+                None => led.push((None, sung)),
+            }
+        }
+        led.into_iter().map(|(_, line)| line).collect()
+    } else {
+        rows(set, "line").iter().filter_map(|line| Some(Line { at: whole(&line["start"])?, end: whole(&line["end"]), text: text_of(&line["value"]), ..Line::default() })).collect()
+    };
+    lines.sort_by_key(|line| line.at);
     lines
+}
+
+/// Pieces as a page is told them: `[{at, end, text}]`. The text of a piece that ends a word ends with a space.
+fn told_pieces(pieces: &[Piece], shift: i64) -> Json {
+    let last = pieces.len().saturating_sub(1);
+    pieces
+        .iter()
+        .enumerate()
+        .map(|(nth, piece)| {
+            let space = if piece.space && nth < last { " " } else { "" };
+            json!({"at": (piece.at - shift).max(0), "end": (piece.end - shift).max(0), "text": format!("{}{space}", piece.text)})
+        })
+        .collect()
 }
 
 /// What a page is told of a song's lyrics, from the `structuredLyrics` of Navidrome's answer:
@@ -68,6 +218,10 @@ fn timed(set: &Value, by_word: bool) -> Vec<(i64, Option<i64>, String)> {
 /// when the words come with no times, "none" when there are no words. `at` and `end` are milliseconds into
 /// the song, and null in plain lyrics. Lines with no words in them are left out: a gap in the singing shows
 /// as the time between two lines. `lang` is the language as the source names it, or "".
+///
+/// A line whose words are timed one by one also has `words`, and one with a backing voice beside it has `back`:
+/// both are `[{at, end, text}]`, the pieces in the order they are read. A line sung by another singer than the
+/// lead has `voice`, 2 or more.
 pub fn read(sets: &Value) -> Json {
     let lead = |set: &&Value| set["kind"].as_str().unwrap_or("main") == "main";
     let all = sets.as_array().map_or(&[][..], Vec::as_slice);
@@ -90,13 +244,23 @@ pub fn read(sets: &Value) -> Json {
     let shift = whole(&set["offset"]).unwrap_or(0);
     let lines = timed(set, rank == 3);
     let mut told = Vec::new();
-    for (place, (start, end, text)) in lines.iter().enumerate() {
-        if text.is_empty() || told.len() >= MOST_LINES {
+    for (place, line) in lines.iter().enumerate() {
+        if line.text.is_empty() || told.len() >= MOST_LINES {
             continue;
         }
         // A line with no end of its own lasts until the next one starts.
-        let end = end.filter(|end| end >= start).or_else(|| lines.get(place + 1).map(|next| next.0)).unwrap_or(start + LAST_LINE);
-        told.push(json!({"at": (start - shift).max(0), "end": (end - shift).max(0), "text": text}));
+        let end = line.end.filter(|end| *end >= line.at).or_else(|| lines.get(place + 1).map(|next| next.at)).unwrap_or(line.at + LAST_LINE);
+        let mut row = json!({"at": (line.at - shift).max(0), "end": (end - shift).max(0), "text": line.text});
+        if !line.words.is_empty() {
+            row["words"] = told_pieces(&line.words, shift);
+        }
+        if !line.back.is_empty() {
+            row["back"] = told_pieces(&line.back, shift);
+        }
+        if line.voice > 1 {
+            row["voice"] = line.voice.into();
+        }
+        told.push(row);
     }
     if told.is_empty() {
         let lines = plain(set);

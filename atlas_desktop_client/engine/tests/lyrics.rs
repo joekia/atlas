@@ -37,7 +37,7 @@ fn lines_with_their_moments_come_in_the_order_they_are_sung() {
 }
 
 #[test]
-fn words_timed_one_by_one_are_shown_by_the_line_and_the_lead_is_the_line() {
+fn a_line_timed_by_the_word_keeps_its_own_times_and_the_lead_is_the_line() {
     let cue = |start: i64| json!({"start": start, "end": start + 200, "value": "x"});
     let sets = json!([{"kind": "main", "lang": "en", "synced": true,
         "agents": [{"id": "lead", "role": "main"}, {"id": "guest", "role": "voice"}, {"id": "backing", "role": "bg"}],
@@ -50,9 +50,68 @@ fn words_timed_one_by_one_are_shown_by_the_line_and_the_lead_is_the_line() {
         ]}]);
     let told = lyrics::read(&sets);
     assert_eq!(told["timing"], "lines");
-    // The backing voice's line beside the lead's is left out. Where it sings alone, it stays.
+    // The backing voice's words go with the lead's line. Where it sings alone, it has a line of its own.
+    let sung: Vec<(i64, bool, bool)> = told["lines"].as_array().unwrap().iter().map(|line| (line["voice"].as_i64().unwrap_or(1), line["back"].is_array(), line["words"].is_array())).collect();
+    assert_eq!(sung, [(1, false, true), (2, true, true), (1, false, true)]);
     assert_eq!(texts(&told), ["Paper boats", "Hold on (to me)", "la la"]);
     assert_eq!(times(&told), [(1000, 4000), (5000, 8000), (9000, 9900)]);
+}
+
+/// A line with its words timed, from (start, end, the bytes it takes in the line).
+fn sung(value: &str, cues: &[(i64, i64, usize, usize)]) -> Value {
+    let cues: Vec<Value> = cues.iter().map(|(start, end, from, to)| json!({"start": start, "end": end, "byteStart": from, "byteEnd": to, "value": "?"})).collect();
+    json!({"index": 0, "start": 1000, "end": 4000, "value": value, "cue": cues})
+}
+
+fn words(line: Value) -> Vec<(i64, i64, String)> {
+    let told = lyrics::read(&json!([{"synced": true, "cueLine": [line]}]));
+    told["lines"][0]["words"].as_array().map_or(Vec::new(), |words| words.iter().map(|word| (word["at"].as_i64().unwrap(), word["end"].as_i64().unwrap(), word["text"].as_str().unwrap().to_string())).collect())
+}
+
+fn word(at: i64, end: i64, text: &str) -> (i64, i64, String) {
+    (at, end, text.to_string())
+}
+
+#[test]
+fn each_word_has_its_moment_and_a_space_ends_it() {
+    // "Pa" and "per" are one word in two pieces.
+    assert_eq!(words(sung("Paper boats", &[(1000, 1200, 0, 1), (1200, 1500, 2, 4), (1600, 2400, 6, 10)])), [word(1000, 1200, "Pa"), word(1200, 1500, "per "), word(1600, 2400, "boats")]);
+    // The spans count bytes, not letters.
+    assert_eq!(words(sung("수면 위로", &[(1000, 1500, 0, 5), (1500, 2000, 7, 12)])), [word(1000, 1500, "수면 "), word(1500, 2000, "위로")]);
+    // Spans that take the space in with the word say the same.
+    assert_eq!(words(sung("Hold on", &[(1000, 1500, 0, 4), (1500, 2000, 5, 6)])), [word(1000, 1500, "Hold "), word(1500, 2000, "on")]);
+}
+
+#[test]
+fn words_with_no_time_of_their_own_are_not_lost() {
+    // What touches a word goes with it. What stands alone is sung in the time between the two beside it.
+    assert_eq!(words(sung("Oh, (hold) it now", &[(1000, 1200, 0, 1), (1500, 1800, 5, 8), (3000, 3500, 14, 16)])), [word(1000, 1200, "Oh, "), word(1500, 1800, "(hold) "), word(1800, 3000, "it "), word(3000, 3500, "now")]);
+    assert_eq!(words(sung("(ooh) la la", &[(1000, 1200, 1, 3)])), [word(1000, 1200, "(ooh) "), word(1200, 4000, "la la")]);
+}
+
+#[test]
+fn spans_that_do_not_fit_the_line_are_passed_over() {
+    let own = |cues: Value| words(json!({"index": 0, "start": 1000, "end": 4000, "value": "Paper boats", "cue": cues}));
+    // Past the line's end, through the middle of a letter, over each other, or not there: the words' own text.
+    let whole = own(json!([{"start": 1000, "end": 1500, "value": "Paper", "byteStart": 0, "byteEnd": 4}, {"start": 1500, "value": "boats", "byteStart": 6, "byteEnd": 60}]));
+    assert_eq!(whole, [word(1000, 1500, "Paper "), word(1500, 4000, "boats")]);
+    assert_eq!(own(json!([{"start": 1000, "value": "Paper "}, {"start": 1500, "value": "boats"}])), [word(1000, 1500, "Paper "), word(1500, 4000, "boats")]);
+    assert_eq!(words(sung("é la", &[(1000, 1500, 0, 0), (1500, 2000, 3, 4)])).len(), 2);
+    assert_eq!(own(json!([{"start": "soon", "value": "Paper"}])), []);
+    // An end before the start is the start.
+    assert_eq!(own(json!([{"start": 2000, "end": 1000, "value": "Paper boats"}])), [word(2000, 2000, "Paper boats")]);
+}
+
+#[test]
+fn a_backing_voice_is_beside_the_lead_and_a_shift_moves_every_word() {
+    let sets = json!([{"synced": true, "offset": 200, "agents": [{"id": "a", "role": "main"}, {"id": "b", "role": "bg"}], "cueLine": [
+        {"index": 0, "start": 1000, "end": 3000, "value": "Hold on", "agentId": "a", "cue": [{"start": 1000, "end": 1500, "byteStart": 0, "byteEnd": 3}, {"start": 1500, "end": 3000, "byteStart": 5, "byteEnd": 6}]},
+        {"index": 0, "start": 2000, "end": 2600, "value": "ooh ooh", "agentId": "b", "cue": [{"start": 2000, "end": 2300, "byteStart": 0, "byteEnd": 2}, {"start": 2300, "end": 2600, "byteStart": 4, "byteEnd": 6}]},
+        {"index": 0, "start": 2700, "end": 2900, "value": "yeah", "agentId": "b"},
+    ]}]);
+    assert_eq!(lyrics::read(&sets)["lines"], json!([{"at": 800, "end": 2800, "text": "Hold on",
+        "words": [{"at": 800, "end": 1300, "text": "Hold "}, {"at": 1300, "end": 2800, "text": "on"}],
+        "back": [{"at": 1800, "end": 2100, "text": "ooh "}, {"at": 2100, "end": 2400, "text": "ooh "}, {"at": 2500, "end": 2700, "text": "yeah"}]}]));
 }
 
 #[test]

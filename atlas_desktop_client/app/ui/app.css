@@ -218,17 +218,6 @@ body:has(#now:not([hidden])) .top { background: transparent; }
 .now-words { display: flex; flex-direction: column; gap: 12px; max-height: 100%; min-width: 0; min-height: 0; }
 .now-words > .line { min-height: 32px; }
 .now-words > .line > .ma-label { flex: 1; }
-.words { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding-right: 12px; }
-.word-line { display: block; width: 100%; font: 500 clamp(20px, 2vw, 35px)/1.28 var(--font-sans); text-align: left; color: #9297a1; background: none; border: 0; padding: 9px 0; margin: 0; overflow-wrap: anywhere; }
-button.word-line { cursor: pointer; }
-button.word-line:hover { color: #c9cdd2; }
-button.word-line:focus-visible { outline: 1px solid var(--ink); outline-offset: -1px; }
-p.word-line { color: #c9cdd2; font-size: 20px; padding: 5px 0; }
-.word-line.is-sung { color: #878b92; }
-.word-line.is-now, button.word-line.is-now:hover { color: #f0f1f3; font-weight: 600; }
-@media (prefers-reduced-motion: no-preference) {
-  .word-line { transition: color 120ms ease-out; }
-}
 @media (max-width: 900px) {
   .library.now { height: calc(100vh - var(--deck) - 100px); box-sizing: border-box; }
 }

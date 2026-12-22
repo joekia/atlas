@@ -261,8 +261,15 @@ fn bring_back(app: &tauri::AppHandle, server: &Server) {
     }
 }
 
-/// Check once a second on a thread of its own. Retry a failed write without filling the log.
+/// The computer's clock, in whole seconds.
+fn seconds_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_secs())
+}
+
+/// Check once a second on a thread of its own. Retry a failed write without filling the log. The same look
+/// tells the sleep timer the time.
 fn keep_queue(app: tauri::AppHandle) {
+    use tauri::Emitter;
     std::thread::spawn(move || {
         let lined = app.state::<Lined>();
         let mut reported = false;
@@ -270,6 +277,10 @@ fn keep_queue(app: tauri::AppHandle) {
             std::thread::sleep(std::time::Duration::from_secs(1));
             if app.state::<Session>().now().is_none() {
                 continue;
+            }
+            let up = lined.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).look_at_clock(seconds_now());
+            if up {
+                let _ = app.emit("queue-more", lined.told());
             }
             if let Err(why) = lined.saved.tick(&lined.queue) {
                 if !reported {
@@ -721,7 +732,7 @@ async fn song(session: tauri::State<'_, Session>, id: String) -> Result<Json, St
     ask(&session, move |server| browse::song(server, &id)).await
 }
 
-/// A song's lyrics: `{timing, lang, lines: [{at, end, text}]}`, as `audio_probe::lyrics::read` tells them.
+/// A song's lyrics: `{timing, lang, lines: [{at, end, text, words, back, voice}]}`, as `audio_probe::lyrics::read` tells them.
 /// `timing` is "lines" when each line has its moment in the song, "plain" when not, "none" when Navidrome
 /// has no words for the song.
 #[tauri::command]
@@ -749,10 +760,39 @@ fn queue_progress(lined: tauri::State<'_, Lined>, id: String, serial: u64, secon
     lined.queue.lock().unwrap_or_else(|e| e.into_inner()).progress(&id, serial, seconds);
 }
 
-/// These songs take the queue's place, and the one at `at` plays.
+/// These songs take the queue's place, and the one at `at` plays. `from` says where they come from:
+/// `{kind, id, name, cover}`.
 #[tauri::command]
-fn queue_play(app: tauri::AppHandle, songs: Json, at: usize) -> Result<Json, String> {
-    lined_up(&app, |queue| queue.play(&songs, at))
+fn queue_play(app: tauri::AppHandle, songs: Json, at: usize, from: Option<Json>) -> Result<Json, String> {
+    lined_up(&app, |queue| {
+        let then = queue.play(&songs, at)?;
+        queue.come_from(&from.unwrap_or_default());
+        Ok(then)
+    })
+}
+
+/// Moves the song at `at` so that it stands at `to`, counted with it taken out.
+#[tauri::command]
+fn queue_move(app: tauri::AppHandle, at: usize, to: usize) -> Result<Json, String> {
+    lined_up(&app, |queue| queue.shift(at, to))
+}
+
+/// Takes out every song after the current one. `queue_undo_clear` brings them back.
+#[tauri::command]
+fn queue_clear_rest(app: tauri::AppHandle) -> Result<Json, String> {
+    lined_up(&app, Queue::clear_rest)
+}
+
+#[tauri::command]
+fn queue_undo_clear(app: tauri::AppHandle) -> Result<Json, String> {
+    lined_up(&app, Queue::undo_clear)
+}
+
+/// The sleep timer: the sound stops at the end of the song that plays `minutes` from now, or at the end of
+/// this one with 0. None switches it off.
+#[tauri::command]
+fn queue_sleep(app: tauri::AppHandle, minutes: Option<u64>) -> Result<Json, String> {
+    lined_up(&app, |queue| queue.sleep(minutes, seconds_now()))
 }
 
 /// Adds songs: right after the current one (`next`), or at the end.
@@ -1486,6 +1526,10 @@ fn main() {
             love_check,
             queue_remove,
             queue_clear,
+            queue_clear_rest,
+            queue_undo_clear,
+            queue_move,
+            queue_sleep,
             queue_repeat,
             autoplay,
             autoplay_set,

@@ -29,25 +29,6 @@ function roadmapView(kind, covers) {
 
 const STEPS = [
   {
-    name: "Word-by-word lyrics",
-    what: "Each word lights up as it's sung, when the lyrics have a time for every word. The others stay line by line, as now.",
-    ideas: ["Lines further off grow faint and soft, as in your recording", "Press a word to jump to it", "Backing vocals smaller, beside the lead"],
-    draw({ covers }) {
-      const view = roadmapView("words", covers.slice(3, 4));
-      const lines = [["Every", "line", "waits"], ["until", "each", "word", "is", "sung"], ["then", "it", "lights", "up"]];
-      lines.forEach((line, at) => {
-        const row = el("p", "road-sung");
-        line.forEach((word, n) => {
-          const one = el("span", at === 1 ? "is-sung-now" : "", word);
-          one.style.setProperty("--at", n);
-          row.append(one, " ");
-        });
-        view.append(row);
-      });
-      return view;
-    },
-  },
-  {
     name: "Covers that move",
     what: "Some of your albums have an animated cover, and Atlas on the web shows it already. Here it moves on Now playing and on the album's page.",
     ideas: ["One moves at a time, the others stay still", "It stands still while the music is paused", "The still cover is there first, so nothing waits for it"],

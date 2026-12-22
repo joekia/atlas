@@ -7,6 +7,7 @@ It catches slips, not bugs. It checks that:
   - in each script, brackets and quotes pair up;
   - each page has unique ids and each id used by a script exists on a page;
   - every command a script calls is one the Rust side has (app/src/main.rs);
+  - no two scripts give the same name to something of their own: the later one would take the other's place;
   - every file a page or a stylesheet names is there.
 Whether a page looks right and works is seen on the Mac only.
 
@@ -135,9 +136,16 @@ for sheet in sheets:
             wrong.append(f"{sheet}: names {named}, which is not there")
     if "@import" in css:
         wrong.append(f"{sheet}: has an @import. Link the stylesheet from the page instead")
+given = {}
 for script in scripts:
     js = read(os.path.join(UI, script))
     pairs_up(script, js)
+    # Every script puts its names in one place, which they all share. A function that comes later wins.
+    for name in sorted(set(re.findall(r"^(?:async )?function (\w+)|^(?:const|let|class) (\w+)", js, re.M))):
+        name = name[0] or name[1]
+        if name in given:
+            wrong.append(f"{script}: {name} is the name of something in {given[name]} too")
+        given[name] = script
     for used in sorted(set(re.findall(r'(?:byId|said|getElementById)\("([^"]+)"', js)) - ids):
         wrong.append(f"{script}: asks for the id {used}, which no page has")
     for called in sorted(set(re.findall(r'invoke\("([^"]+)"', js)) - commands):

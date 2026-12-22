@@ -34,6 +34,10 @@ const LONGEST_GENRE: usize = 100;
 /// Smart shuffle picks each next song from this many, drawn by chance from those not yet placed. So the
 /// order is still a shuffle, and a long queue is mixed in no time.
 const HANDFUL: usize = 24;
+/// The kinds of places songs come from, as a page names them (`Queue::come_from`).
+const PLACES: [&str; 9] = ["album", "artist", "playlist", "mix", "favorites", "songs", "search", "map", "song"];
+/// The longest a sleep timer runs, in minutes: a day.
+const LONGEST_SLEEP: u64 = 24 * 60;
 /// Goes up when what `Queue::keep` writes changes shape.
 const KEPT_SHAPE: u64 = 1;
 
@@ -109,6 +113,39 @@ pub struct Queue {
     fit: u32,
     /// The songs' keys by id, as Atlas names them ("F#m 11A"), for the fit. Empty until they are given.
     keys: BTreeMap<String, String>,
+    /// Where the songs were played from: `{kind, id, name, cover}`, or nothing when that is not known.
+    from: Json,
+    /// The sleep timer, when it is set.
+    sleep: Option<Sleep>,
+    /// What `clear_rest` took out last, for `undo_clear`.
+    cleared: Option<Cleared>,
+}
+
+/// When the sound is to stop: at the end of a song, always. A time that is up lets the song that plays then
+/// play to its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sleep {
+    /// At the end of the song that plays when this time comes, in seconds of the clock.
+    At(u64),
+    /// At the end of the song that plays now.
+    AfterSong,
+}
+
+/// Songs that were cleared, each with its number, and the straight order as it was with them in it.
+#[derive(Debug, Clone, PartialEq)]
+struct Cleared {
+    songs: Vec<(u64, Json)>,
+    straight: Option<Vec<u64>>,
+}
+
+/// Where songs come from, as the queue keeps it: a kind it knows, and texts that are not too long. Nothing
+/// when it is anything else.
+fn a_place(given: &Json) -> Json {
+    let text = |field: &str| given[field].as_str().filter(|text| !text.is_empty() && text.chars().count() <= LONGEST_TEXT);
+    match text("kind").filter(|kind| PLACES.contains(kind)) {
+        Some(kind) => json!({"kind": kind, "id": text("id"), "name": text("name"), "cover": text("cover")}),
+        None => Json::Null,
+    }
 }
 
 /// A song as the queue keeps it: the known fields only, each a text, a whole number or nothing, and
@@ -143,8 +180,11 @@ fn a_song(given: &Json) -> Result<Json, String> {
         }
     }
     // A song autoplay lined up says so, and a page can show that. Any other song has no such field.
-    if given.get("auto") == Some(&Json::Bool(true)) {
-        song.insert("auto".to_string(), json!(true));
+    // So does one that was added by hand to what was playing.
+    for mark in ["auto", "added"] {
+        if given.get(mark) == Some(&Json::Bool(true)) {
+            song.insert(mark.to_string(), json!(true));
+        }
     }
     Ok(Json::Object(song))
 }
@@ -224,6 +264,7 @@ fn restore(text: &str, who: &str) -> Option<Queue> {
         serials,
         straight,
         luck: held["luck"].as_u64().unwrap_or(1) | 1,
+        from: a_place(&held["from"]),
         ..Queue::default()
     })
 }
@@ -237,7 +278,10 @@ impl Queue {
     /// songs, which one is current, how it repeats, and the order to go back to when it is shuffled.
     /// `kept` reads it back.
     pub fn keep(&self, who: &str) -> String {
-        json!({"shape": KEPT_SHAPE, "who": who, "position": self.position, "songs": self.songs, "at": self.at, "repeat": self.repeat.word(), "serials": self.serials, "straight": self.straight, "luck": self.luck}).to_string()
+        // The straight order can still name songs that were taken out. They are not worth keeping.
+        let here: std::collections::HashSet<u64> = self.serials.iter().copied().collect();
+        let straight: Option<Vec<u64>> = self.straight.as_ref().map(|straight| straight.iter().copied().filter(|number| here.contains(number)).collect());
+        json!({"shape": KEPT_SHAPE, "who": who, "position": self.position, "songs": self.songs, "at": self.at, "repeat": self.repeat.word(), "serials": self.serials, "straight": straight, "luck": self.luck, "from": self.from}).to_string()
     }
 
     /// Ignore late player updates, including the same song elsewhere in the queue.
@@ -334,8 +378,19 @@ impl Queue {
     /// are shuffled: `songs` is then in the order they will play. `at` is where the current song is in
     /// `songs`, or null. `repeat` is "off", "all" or "one". `then` is what the player should do now: "play"
     /// the current song from its start, "stop", or "stay" as it is.
+    ///
+    /// `serials` has a number for each song, the same one for as long as it is in the queue. `from` is where
+    /// the songs were played from, or null (`come_from`). `sleep` is null, "song" when the sound stops after
+    /// the current song, or the moment the timer is up, in seconds of the clock. `cleared` is how many songs
+    /// `undo_clear` would bring back.
     pub fn told(&self, then: Then) -> Json {
-        let mut answer = json!({"songs": self.songs, "at": self.at, "repeat": self.repeat.word(), "shuffle": self.straight.is_some(), "then": then.word()});
+        let sleep = match self.sleep {
+            None => Json::Null,
+            Some(Sleep::AfterSong) => json!("song"),
+            Some(Sleep::At(due)) => json!(due),
+        };
+        let mut answer = json!({"songs": self.songs, "at": self.at, "repeat": self.repeat.word(), "shuffle": self.straight.is_some(), "then": then.word(),
+            "serials": self.serials, "from": self.from, "sleep": sleep, "cleared": self.cleared.as_ref().map_or(0, |cleared| cleared.songs.len())});
         if let Some(at) = self.at {
             answer["serial"] = self.serials[at].into();
             answer["position"] = self.position.into();
@@ -354,6 +409,8 @@ impl Queue {
         self.serials = self.numbers(songs.len());
         self.songs = songs;
         self.at = Some(at);
+        self.from = Json::Null;
+        self.cleared = None;
         // With shuffle on, the song pressed plays and the rest of the list follows in a new order.
         if self.straight.is_some() {
             self.mix();
@@ -361,11 +418,21 @@ impl Queue {
         Ok(Then::Play)
     }
 
+    /// Says where the songs that were just played come from: `{kind, id, name, cover}`, with a kind from
+    /// `PLACES`. Anything else is taken as not known.
+    pub fn come_from(&mut self, place: &Json) {
+        self.from = a_place(place);
+    }
+
     /// Adds songs: right after the current one (`next`), or at the end. With no current song, `next` puts
     /// them first. What is playing does not change. While the songs are shuffled they are not mixed in: they
-    /// go where they were asked to, and in the straight order they go to the same place.
+    /// go where they were asked to, and in the straight order they go to the same place. Each is marked as
+    /// added by hand, unless autoplay lines it up.
     pub fn add(&mut self, songs: &Json, next: bool) -> Result<Then, String> {
-        let songs = self.marked(the_songs(songs)?);
+        let mut songs = self.marked(the_songs(songs)?);
+        for song in songs.iter_mut().filter(|song| song["auto"] != true) {
+            song["added"] = json!(true);
+        }
         if self.songs.len() + songs.len() > MOST {
             return Err(full());
         }
@@ -427,6 +494,9 @@ impl Queue {
     /// repeat.
     pub fn follows(&self) -> Option<&Json> {
         let at = self.at?;
+        if self.sleep == Some(Sleep::AfterSong) {
+            return None;
+        }
         match self.repeat {
             Repeat::One => self.songs.get(at),
             _ if at + 1 < self.songs.len() => self.songs.get(at + 1),
@@ -445,9 +515,15 @@ impl Queue {
     }
 
     /// A song played to its end. The same again when one repeats. Otherwise the next, or the first after the
-    /// last when all repeat, or a stop.
+    /// last when all repeat, or a stop. With the sleep timer up the sound stops, with the song that would
+    /// have played as the current one, and the timer is off.
     pub fn ended(&mut self) -> Then {
         self.position = 0;
+        if self.sleep == Some(Sleep::AfterSong) {
+            self.sleep = None;
+            self.ended();
+            return Then::Stop;
+        }
         match self.at {
             None => Then::Stop,
             Some(_) if self.repeat == Repeat::One => Then::Play,
@@ -498,9 +574,84 @@ impl Queue {
         Ok(Then::Stop)
     }
 
+    /// Moves the song at `at` so that it stands at `to`, counted with it taken out. The current song stays
+    /// current and plays on. While the songs are shuffled, the order to go back to stays as it was.
+    pub fn shift(&mut self, at: usize, to: usize) -> Result<Then, String> {
+        if at >= self.songs.len() || to >= self.songs.len() {
+            return Err(not_there());
+        }
+        let current = self.at.map(|at| self.serials[at]);
+        let (song, number) = (self.songs.remove(at), self.serials.remove(at));
+        self.songs.insert(to, song);
+        self.serials.insert(to, number);
+        self.at = current.and_then(|current| self.serials.iter().position(|number| *number == current));
+        Ok(Then::Stay)
+    }
+
+    /// Takes out every song after the current one, which plays on. `undo_clear` brings them back. With no
+    /// song current, all of them go. An error when there is nothing to take out.
+    pub fn clear_rest(&mut self) -> Result<Then, String> {
+        let from = self.at.map_or(0, |at| at + 1);
+        if from >= self.songs.len() {
+            return Err("Nothing is lined up after this song.".to_string());
+        }
+        let songs = self.serials.drain(from..).zip(self.songs.drain(from..)).collect();
+        // The numbers of songs that are gone may stay in the straight order: they are passed over there.
+        self.cleared = Some(Cleared { songs, straight: self.straight.clone() });
+        Ok(Then::Stay)
+    }
+
+    /// Puts back what `clear_rest` took out, right after the current song, before anything lined up since.
+    pub fn undo_clear(&mut self) -> Result<Then, String> {
+        let cleared = self.cleared.take().ok_or_else(|| "There is nothing to bring back.".to_string())?;
+        if self.songs.len() + cleared.songs.len() > MOST {
+            return Err(full());
+        }
+        // Back in the straight order too: as it was, and then whatever came in since. When shuffle was
+        // switched on or off meanwhile there is no such order to go back to, and they go at its end.
+        if let Some(straight) = self.straight.as_mut() {
+            let mut whole = cleared.straight.unwrap_or_default();
+            let known: std::collections::HashSet<u64> = whole.iter().copied().collect();
+            whole.extend(straight.iter().filter(|number| !known.contains(number)));
+            let known: std::collections::HashSet<u64> = whole.iter().copied().collect();
+            whole.extend(cleared.songs.iter().map(|(number, _)| *number).filter(|number| !known.contains(number)));
+            *straight = whole;
+        }
+        let place = self.at.map_or(0, |at| at + 1);
+        let (numbers, songs): (Vec<u64>, Vec<Json>) = cleared.songs.into_iter().unzip();
+        self.serials.splice(place..place, numbers);
+        self.songs.splice(place..place, songs);
+        Ok(Then::Stay)
+    }
+
+    /// Sets the sleep timer: `after` minutes from `now` (seconds of the clock), 0 for the end of the current
+    /// song, None to switch it off. The song that plays when the time is up plays to its end.
+    pub fn sleep(&mut self, after: Option<u64>, now: u64) -> Result<Then, String> {
+        self.sleep = match after {
+            None => None,
+            Some(_) if self.at.is_none() => return Err("Nothing is playing.".to_string()),
+            Some(0) => Some(Sleep::AfterSong),
+            Some(minutes) if minutes <= LONGEST_SLEEP => Some(Sleep::At(now + minutes * 60)),
+            Some(_) => return Err("That is longer than a day.".to_string()),
+        };
+        Ok(Then::Stay)
+    }
+
+    /// Looks at the clock. True when the sleep timer is up just now: the current song is then the last one.
+    pub fn look_at_clock(&mut self, now: u64) -> bool {
+        let up = matches!(self.sleep, Some(Sleep::At(due)) if due <= now);
+        if up {
+            self.sleep = Some(Sleep::AfterSong);
+        }
+        up
+    }
+
     /// Empties the queue.
     pub fn clear(&mut self) -> Then {
         self.position = 0;
+        self.from = Json::Null;
+        self.sleep = None;
+        self.cleared = None;
         self.songs.clear();
         self.serials.clear();
         if let Some(straight) = self.straight.as_mut() {
