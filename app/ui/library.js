@@ -190,6 +190,22 @@ try {
   // Nothing was kept, or it can't be read: what is shown at first.
 }
 
+// AudioMuse's playlists are left out by the Rust side, so that the folders count right: this switch asks again.
+let audiomuseShown = true;
+try {
+  audiomuseShown = localStorage.getItem("audiomuse-playlists") !== "hidden";
+} catch (unused) {
+  // Nothing can be kept here: they are shown.
+}
+
+function keepChoice(name, value) {
+  try {
+    localStorage.setItem(name, value);
+  } catch (why) {
+    note(`page: what lists show could not be kept for next time. ${why}`);
+  }
+}
+
 function drawShows() {
   for (const [, all] of SHOWS) {
     for (const [name] of all) {
@@ -198,33 +214,41 @@ function drawShows() {
   }
 }
 
+function showsRow(words, on, change) {
+  const row = el("label", "menu-row");
+  const box = el("input");
+  box.type = "checkbox";
+  box.checked = on;
+  box.addEventListener("change", () => change(box.checked));
+  row.append(box, el("span", null, words));
+  return row;
+}
+
 function fillShowsMenu() {
+  const column = (kind, rows) => {
+    const part = el("div", "menu-part");
+    part.append(el("p", "ma-label", kind), ...rows);
+    byId("shows-menu").append(part);
+  };
   for (const [kind, all] of SHOWS) {
-    const column = el("div", "menu-part");
-    column.append(el("p", "ma-label", kind));
-    for (const [name, words] of all) {
-      const row = el("label", "menu-row");
-      const box = el("input");
-      box.type = "checkbox";
-      box.checked = shows.has(name);
-      box.addEventListener("change", () => {
-        if (box.checked) {
-          shows.add(name);
-        } else {
-          shows.delete(name);
-        }
-        drawShows();
-        try {
-          localStorage.setItem("shows", JSON.stringify([...shows]));
-        } catch (why) {
-          note(`page: what lists show could not be kept for next time. ${why}`);
-        }
-      });
-      row.append(box, el("span", null, words));
-      column.append(row);
-    }
-    byId("shows-menu").append(column);
+    column(kind, all.map(([name, words]) => showsRow(words, shows.has(name), (on) => {
+      if (on) {
+        shows.add(name);
+      } else {
+        shows.delete(name);
+      }
+      drawShows();
+      keepChoice("shows", JSON.stringify([...shows]));
+    })));
   }
+  column("Playlists", [showsRow("AudioMuse playlists", audiomuseShown, (on) => {
+    audiomuseShown = on;
+    keepChoice("audiomuse-playlists", on ? "shown" : "hidden");
+    playlistsChanged();
+    if (here && here.kind === "playlists") {
+      refresh();
+    }
+  })]);
 }
 
 function openShows(open) {

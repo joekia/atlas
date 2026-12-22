@@ -1043,6 +1043,32 @@ module.exports = async ({ open, is, shot }) => {
   is("without Atlas every playlist shows, and why", (await page.getByText("The folders are not here").count()) === 1 && (await page.locator("#view").getByText("New folder").count()) === 0);
   await page.close();
 
+  // AudioMuse's playlists can be switched off under Show, and that is kept.
+  page = await open(WIDE);
+  await page.addInitScript(() => (window.FAKE_AUDIOMUSE = 3));
+  await page.evaluate(() => (window.FAKE_AUDIOMUSE = 3));
+  await page.click("#go-playlists");
+  await now();
+  const listed = async () => [await page.locator("#view .card").count(), (await page.locator("#where").innerText()).toLowerCase()].join();
+  const mixes = () => page.locator("#shows-menu").getByText("AudioMuse playlists", { exact: true });
+  is("AudioMuse's playlists are shown at first", (await listed()) === "7,playlists · 7");
+  await page.click("#shows");
+  await shot(page, "playlists-show");
+  await mixes().click();
+  await now();
+  is("switched off, they go at once and are not counted", (await listed()) === "4,playlists · 4");
+  await page.keyboard.press("Escape");
+  await shot(page, "playlists-without-audiomuse");
+  await page.reload();
+  await page.click("#go-playlists");
+  await now();
+  is("and they stay away the next time", (await listed()) === "4,playlists · 4");
+  await page.click("#shows");
+  await mixes().click();
+  await now();
+  is("switched on, they are back", (await listed()) === "7,playlists · 7");
+  await page.close();
+
   // Updates. What the pretend Rust side says of them is kept over a reload, and so is the engine's song.
   const asks = (name) => page.evaluate((what) => window.FAKE_ASKED.filter(([one]) => one === what).length, name);
   const tellUpdate = (how) => page.evaluate((what) => {

@@ -21,7 +21,7 @@ What each one means is in the features table of [docs/PLAN.md](docs/PLAN.md).
 - [ ] **A Favorites tab.** Drafted. Joey: "Draft this up before shipping".
 - [ ] **Pinned playlists,** in a row above the others. Drafted together with Favorites.
 - [ ] **Talk a vibe, get a playlist.** Realistic, tried on the NAS. Not started.
-- [ ] **AudioMuse's playlists off.** Atlas's side: number 12 in `../atlas/TODO.md`.
+- [ ] **An option to hide AudioMuse's playlists.** Built and tested on the NAS: Show > AudioMuse playlists. Joey first asked to disable them, then chose "option to hide them". Not run on the Mac yet.
 
 ## Development history and remaining work
 

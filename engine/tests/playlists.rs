@@ -67,8 +67,8 @@ fn the_playlists_are_listed_and_one_comes_with_its_songs_and_their_places() {
     assert_eq!(
         playlists::all(&server).unwrap(),
         json!([
-            {"id": "pl-1", "name": "Mine", "songs": 3, "counted": "3 songs", "seconds": 600, "cover": "pl-pl-1", "turn": "20261217T020608179Z", "fixed": false},
-            {"id": "pl-2", "name": "Smart", "songs": 1, "counted": "1 song", "seconds": 1, "cover": null, "turn": "", "fixed": true},
+            {"id": "pl-1", "name": "Mine", "songs": 3, "counted": "3 songs", "seconds": 600, "cover": "pl-pl-1", "turn": "20261217T020608179Z", "fixed": false, "audiomuse": false},
+            {"id": "pl-2", "name": "Smart", "songs": 1, "counted": "1 song", "seconds": 1, "cover": null, "turn": "", "fixed": true, "audiomuse": false},
         ])
     );
     let page = playlists::one(&server, "pl-1").unwrap();
@@ -77,6 +77,47 @@ fn the_playlists_are_listed_and_one_comes_with_its_songs_and_their_places() {
     let tracks: Vec<_> = page["tracks"].as_array().unwrap().iter().map(|song| (song["id"].as_str().unwrap(), song["title"].as_str().unwrap(), song["at"].as_u64().unwrap())).collect();
     assert_eq!(tracks, [("a", "A", 1), ("b", "B", 3)]);
     assert_eq!(playlists::one(&server, "pl-9").unwrap_err(), "That playlist isn't there any more.");
+}
+
+/// AudioMuse's playlists can be left out of the page, and only those: named by Doctor or not yet, but not one that
+/// was given a name of its own, and not one that only looks like it.
+#[test]
+fn the_playlists_audiomuse_makes_can_be_left_out() {
+    const NOTE: &str = "AudioMuse mood mix. A fresh one replaces it each time AudioMuse re-clusters.";
+    let lists = [
+        ("m1", "Relaxed & Happy · Rock, Indie", NOTE),
+        ("m2", "Danceable & Relaxed · Electronic, Indie 2", NOTE),
+        ("m3", "Slow, Sad & Party · Mixed (2)", NOTE),
+        ("m4", "Rock_Indie_Medium_Relaxed_Happy_automatic", ""),
+        ("m5", "Rock_Fast_Sad_automatic (12)", ""),
+        ("o1", "Songs for the car", NOTE),
+        ("o2", "Joey · Rock, Indie", NOTE),
+        ("o3", "Relaxed & Happy · Rock, Indie", "mine"),
+        ("o4", "Workout", ""),
+        ("o5", "automatic (2)", ""),
+        ("o6", " · ", NOTE),
+    ];
+    let rows: Vec<Value> = lists.iter().map(|(id, name, note)| json!({"id": id, "name": name, "comment": note})).collect();
+    let answer = format!(r#""playlists":{{"playlist":{}}}"#, json!(rows));
+    let navidrome = FakeNavidrome::start(move |call| match call.path.as_str() {
+        "/rest/getPlaylists" => Reply::ok(&answer),
+        "/atlas/api/playlist-folders" => Reply::json(&json!({"v": 1, "folders": [{"id": "f", "name": "F", "parent": null}], "in": {"m1": "f", "m2": "f", "o4": "f"}}).to_string()),
+        _ => Reply::page(404, "text/plain", b""),
+    });
+    let server = Server::new(&navidrome.base, "joey", "open-sesame-42").unwrap();
+    let ids = |page: &Value| page["lists"].as_array().unwrap().iter().map(|list| list["id"].as_str().unwrap().to_string()).collect::<Vec<_>>().join(" ");
+    let shelf = playlists::shelf(&server).unwrap();
+    assert_eq!(shelf["why"], Value::Null);
+    let (all, own) = (playlists::shown(shelf.clone(), true), playlists::shown(shelf, false));
+    assert_eq!(ids(&all), "m1 m2 m3 m4 m5 o1 o2 o3 o4 o5 o6");
+    assert_eq!(ids(&own), "o1 o2 o3 o4 o5 o6");
+    // A folder counts and shows what can be seen in it.
+    assert_eq!((&all["folders"][0]["counted"], &all["folders"][0]["holds"]), (&json!("3 playlists"), &json!(["m1", "m2", "o4"])));
+    assert_eq!((&own["folders"][0]["counted"], &own["folders"][0]["holds"]), (&json!("1 playlist"), &json!(["o4"])));
+    assert!(all.get("without").is_none() && own.get("without").is_none());
+    // A copy kept by an app from before this: nothing is known to be AudioMuse's, so all of it is shown.
+    let old = json!({"lists": [{"id": "m1"}], "folders": [], "why": null});
+    assert_eq!(playlists::shown(old.clone(), false), old);
 }
 
 #[test]

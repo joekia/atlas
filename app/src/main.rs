@@ -504,10 +504,15 @@ async fn explore(app: tauri::AppHandle, session: tauri::State<'_, Session>, day:
     page(&session, "explore".into(), have, move |server| daily::page(server, &folder.join("daily-mix.json"), &day, again, seed)).await
 }
 
-/// Every playlist, and the folders they are in.
+/// Every playlist, and the folders they are in. Without `audiomuse`, the ones AudioMuse made are left out.
 #[tauri::command]
-async fn playlists(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
-    page(&session, "playlists".into(), have, move |server| playlists::shelf(server)).await
+async fn playlists(session: tauri::State<'_, Session>, audiomuse: bool, have: Option<String>) -> Result<Json, String> {
+    let pages = session.pages.clone();
+    ask(&session, move |server| {
+        let shelf = pages.page(server, "playlists", || playlists::shelf(server));
+        browse::unless_had(shelf.map(|shelf| playlists::shown(shelf, audiomuse)), have.as_deref())
+    })
+    .await
 }
 
 /// One playlist and its songs.

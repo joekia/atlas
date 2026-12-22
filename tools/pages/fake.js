@@ -81,16 +81,18 @@
       const page = { day, mix: many(30, (n) => song(n * 3 + mixes)), albums: many(8, (n) => album(n + 40)), rows: [{ label: "Played last", albums: many(8, (n) => album(n + 3)) }, { label: "Added last", albums: many(8, album) }] };
       return have === `m${mixes}` ? { same: true } : { mark: `m${mixes}`, page };
     },
-    playlists: () => {
+    // `FAKE_AUDIOMUSE`: how many of the first playlists AudioMuse made.
+    playlists: ({ audiomuse }) => {
+      const seen = lists.filter((list, at) => audiomuse || at >= (window.FAKE_AUDIOMUSE || 0));
       const within = (id, folder) => Boolean(id) && (id === folder || within((folders.find((one) => one.id === id) || {}).parent, folder));
       const rows = [];
       const walk = (parent, depth) => folders.filter((one) => one.parent === parent).forEach((one) => {
-        const holds = lists.filter((list) => within(held[list.id], one.id)).map((list) => list.id);
+        const holds = seen.filter((list) => within(held[list.id], one.id)).map((list) => list.id);
         rows.push({ ...one, depth, holds: holds.slice(0, 4), counted: `${holds.length} playlists` });
         walk(one.id, depth + 1);
       });
       walk(null, 0);
-      const page = { lists: lists.map((list) => ({ ...told(list), folder: held[list.id] || null })), folders: window.FAKE_NO_ATLAS ? [] : rows, why: window.FAKE_NO_ATLAS ? "The folders are not here. Atlas can't be reached: it took too long to answer." : null };
+      const page = { lists: seen.map((list) => ({ ...told(list), folder: held[list.id] || null })), folders: window.FAKE_NO_ATLAS ? [] : rows, why: window.FAKE_NO_ATLAS ? "The folders are not here. Atlas can't be reached: it took too long to answer." : null };
       return { mark: JSON.stringify(page), page };
     },
     playlist_put: ({ id, folder }) => ((held[id] = folder), null),
