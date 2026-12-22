@@ -92,7 +92,7 @@ pub(crate) fn in_words(why: SubsonicError) -> String {
     }
 }
 
-fn an_artist(artist: &Artist) -> Json {
+pub(crate) fn an_artist(artist: &Artist) -> Json {
     json!({"id": artist.id, "name": artist.name, "albums": artist.album_count})
 }
 
@@ -188,10 +188,10 @@ pub fn artists(server: &Server) -> Result<Json, String> {
         .collect())
 }
 
-/// One artist and the artist's albums: `{id, name, albums: [album]}`.
+/// One artist and the artist's albums: `{id, name, loved, albums: [album], groups}`.
 pub fn artist(server: &Server, id: &str) -> Result<Json, String> {
     let (artist, albums) = server.artist(id).map_err(in_words)?;
-    Ok(json!({"id": artist.id, "name": artist.name, "albums": albums.iter().map(an_album).collect::<Vec<_>>(), "groups": groups(&albums)}))
+    Ok(json!({"id": artist.id, "name": artist.name, "loved": artist.starred, "albums": albums.iter().map(an_album).collect::<Vec<_>>(), "groups": groups(&albums)}))
 }
 
 /// The kinds of release an artist's page is set out in, in the order they are shown, each with its

@@ -44,6 +44,7 @@ use audio_probe::keys::{Keys, Locker};
 use audio_probe::listens::{self, Listens};
 use audio_probe::looks;
 use audio_probe::loved;
+use audio_probe::pins;
 use audio_probe::lyrics as words;
 use audio_probe::media;
 use audio_probe::orbits;
@@ -549,21 +550,65 @@ async fn explore(app: tauri::AppHandle, session: tauri::State<'_, Session>, day:
     page(&session, "explore".into(), have, move |server| daily::page(server, &folder.join("daily-mix.json"), &day, again, seed)).await
 }
 
-/// Every playlist, and the folders they are in. Without `audiomuse`, the ones AudioMuse made are left out.
+/// Where the pinned playlists are kept.
+fn pins_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    Ok(folder.join("pins.json"))
+}
+
+/// The pinned playlists, for a page that is there without them too.
+fn pinned(app: &tauri::AppHandle) -> Vec<String> {
+    pins_file(app).and_then(|file| pins::read(&file)).unwrap_or_else(|why| {
+        eprintln!("{why}");
+        Vec::new()
+    })
+}
+
+/// Every playlist, the folders they are in and which are pinned. Without `audiomuse`, the ones AudioMuse made are
+/// left out.
 #[tauri::command]
-async fn playlists(session: tauri::State<'_, Session>, audiomuse: bool, have: Option<String>) -> Result<Json, String> {
+async fn playlists(app: tauri::AppHandle, session: tauri::State<'_, Session>, audiomuse: bool, have: Option<String>) -> Result<Json, String> {
     let pages = session.pages.clone();
+    let pins = pinned(&app);
     ask(&session, move |server| {
         let shelf = pages.page(server, "playlists", || playlists::shelf(server));
-        browse::unless_had(shelf.map(|shelf| playlists::shown(shelf, audiomuse)), have.as_deref())
+        browse::unless_had(shelf.map(|shelf| playlists::shown(shelf, audiomuse, &pins)), have.as_deref())
     })
     .await
 }
 
-/// One playlist and its songs.
+/// One playlist and its songs, and whether it is pinned.
 #[tauri::command]
-async fn playlist(session: tauri::State<'_, Session>, id: String, have: Option<String>) -> Result<Json, String> {
-    page(&session, format!("playlist/{id}"), have, move |server| playlists::one(server, &id)).await
+async fn playlist(app: tauri::AppHandle, session: tauri::State<'_, Session>, id: String, have: Option<String>) -> Result<Json, String> {
+    let pages = session.pages.clone();
+    let pinned = pinned(&app).contains(&id);
+    ask(&session, move |server| {
+        let list = pages.page(server, &format!("playlist/{id}"), || playlists::one(server, &id));
+        let told = list.map(|mut list| {
+            list["pinned"] = pinned.into();
+            list
+        });
+        browse::unless_had(told, have.as_deref())
+    })
+    .await
+}
+
+/// Pins a playlist, or takes its pin out.
+#[tauri::command]
+fn playlist_pin(app: tauri::AppHandle, id: String, on: bool) -> Result<(), String> {
+    pins::set(&pins_file(&app)?, &id, on)
+}
+
+/// Everything that is loved: songs, albums and artists.
+#[tauri::command]
+async fn favorites(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
+    page(&session, "favorites".into(), have, loved::page).await
+}
+
+/// Gives an album or an artist Navidrome's star, or takes it off.
+#[tauri::command]
+async fn love_mark(session: tauri::State<'_, Session>, kind: String, id: String, on: bool) -> Result<Json, String> {
+    ask(&session, move |server| loved::mark(server, &kind, &id, on)).await
 }
 
 /// Makes a playlist, with these songs in it.
@@ -578,8 +623,14 @@ async fn playlist_rename(session: tauri::State<'_, Session>, id: String, name: S
 }
 
 #[tauri::command]
-async fn playlist_delete(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
-    ask(&session, move |server| playlists::delete(server, &id)).await
+async fn playlist_delete(app: tauri::AppHandle, session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
+    ask(&session, move |server| {
+        let done = playlists::delete(server, &id)?;
+        // Its pin goes with it. One that stays shows nowhere.
+        let _ = pins_file(&app).and_then(|file| pins::set(&file, &id, false));
+        Ok(done)
+    })
+    .await
 }
 
 /// Adds songs at the end of a playlist, each only once.
@@ -1335,6 +1386,9 @@ fn main() {
             playlist_make,
             playlist_rename,
             playlist_delete,
+            playlist_pin,
+            favorites,
+            love_mark,
             playlist_add,
             playlist_remove,
             playlist_move,
