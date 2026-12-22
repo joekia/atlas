@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "contact2",
+  "release": "plcovers1",
   "installed": "2026-12-22",
   "versions": {
-    "atlas_server": "0.6.41",
-    "atlas_app": "0.6.62",
+    "atlas_server": "0.6.42",
+    "atlas_app": "0.6.63",
     "doctor": "2.21.1",
     "inbox": "2.13.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "d0afd2a5145edd679a2c435f093064f8286ffb72015b9b2ad58afb53be88fa13",
+    "scripts/atlas.py": "2a98b729d3b8e76657e99d0dd6ef4e02f4485a269fa0181f78dc2ef49b3f8fb2",
     "scripts/library_doctor.py": "821c9782f2ff71bc286f69bb7e0c2a4d5cd65ed4ab9cfebae63de240ec030ad2",
     "scripts/doctor_inbox.py": "2868e29793b940fc47fc9d2b8b2cb936e79a9816ab60f8c6f1753489e6749709",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -25,7 +25,7 @@
     "scripts/atlas_looks.py": "feae45224f2afb64a473d782b5f752ca85f08e7a3200730974dd25cf889557a8",
     "scripts/atlas_stories.py": "54cc5a37cf57c435cd6ac12b94c8e695ca408e300fde686b1ed341b3cccf855e"
   },
-  "app": "1522798536b954dd18fddf6e60e0393e179f1b56d98d7fa6b911a8b371d0451d",
+  "app": "aa2cef08f6ff81801e3db320f1bf44b6fab2a624ec092ec588eec5e2147fb944",
   "history": [
     {
       "release": "doctor-2.0",
@@ -712,6 +712,14 @@
       "commit": "97cc6540b7d2950c7b8793457da2e2654dfaaa9a",
       "sha256": "9e3504b5faabbda8e00b6868c89b9ad2cf6849fd29d79225299e2f2f0fd92dd1",
       "note": "The contact address goes to MusicBrainz only (Atlas 0.6.41, Doctor 2.21.1)"
+    },
+    {
+      "release": "plcovers1",
+      "action": "installed",
+      "date": "2026-12-22",
+      "commit": "3ba78fb90bfca0a75a903cc7d1362fb95b0217e7",
+      "sha256": "bb2259306a14d727c9c0d3bd9923d10af76064427ef421b9d0d998db26be6e8d",
+      "note": "Playlists show their own Apple Music cover"
     }
   ]
 }
