@@ -54,6 +54,10 @@ if [ -n "$PY" ]; then
     out=$(sudo -n docker run --rm --network none -v "$R:/src:ro" "$PY" python3 /src/tests/$t 2>&1) \
       && echo "  python 3.12: tests/$t ($(echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/$t"; bad=1; }
   done
+  # This one needs Pillow, which Atlas's container keeps in Atlas's own folder.
+  LIBS=/mnt/Main/apps/beets/config/beets/atlas/py
+  out=$(sudo -n docker run --rm --network none -e PYTHONUSERBASE=/libs -v "$LIBS:/libs:ro" -v "$R:/src:ro" "$PY" python3 /src/tests/test_looks.py 2>&1) \
+    && echo "  python 3.12: tests/test_looks.py ($(echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/test_looks.py"; bad=1; }
 fi
 DOC=$(img ix-navidrome-doctor-1)
 if [ -z "$DOC" ]; then
