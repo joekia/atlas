@@ -299,8 +299,14 @@ check("two that fit: none is picked", got["songs"][4]["id"] is None and got["son
 check("two of one recording: the one on its album", got["songs"][5]["id"] == "n15")
 check("gone: no id, with its title and artist", (got["songs"][6]["id"], got["songs"][6]["title"], got["songs"][6]["artist"], got["songs"][6]["missing"]) == (None, "Song 16", "Artist 1", False))
 check("still there: its own id", got["songs"][7]["id"] == "s17" and got["lost"] == 2)
-nd.execute("insert into media_file values ('n10', 'elsewhere 7', 'Song 10', 'Album', 'Artist 0', 'rec-10', 0)")
-check("away, but there is another copy: that one", (lambda s: (s["id"], s["missing"]))(songs("f", at)[0]) == ("n10", False))
+first = lambda: (lambda s: (s["id"], s["missing"]))(songs("f", at)[0])
+nd.execute("insert into media_file values ('n10', 'elsewhere 7', 'Song 10', 'Best of', 'Artist 0', 'rec-10', 0)")
+check("away, and there is another copy: still its own id, because the copy may be in the same playlist", first() == ("s10", True), first())
+nd.execute("update media_file set path = (select path from media_file where id = 's10') where id = 'n10'")
+check("away, and its file is there under another id: that one", first() == ("n10", False), first())
+nd.execute("update media_file set path = 'elsewhere 7' where id = 'n10'")
+nd.execute("delete from media_file where id = 's10'")
+check("gone for good: then the copy is the best there is", first() == ("n10", False), first())
 
 print("\n  -- a Navidrome that can't be right")
 drop("f")
@@ -374,6 +380,21 @@ put("p1", "Late night", [], "other words", public=1)
 look(3600)
 check("one playlist really emptied: a version of its own, and the one before it stays whole", (versions("p1")[0]["songs"], versions("p1")[1]["songs"]) == (0, 4) and versions("p1")[1]["next"]["removed"] == 4)
 
+print("\n  -- the first look")
+kept_file, FILE = FILE, os.path.join(TMP, "first.db")
+MEM.file, MEM.checked = FILE, False
+tables = M.TABLES
+for what, broken in (("before the tables", "nonsense;"), ("after some of them", tables.split("create index")[0] + "nonsense;")):
+    M.TABLES = broken
+    check("it breaks off %s: said" % what, look(60)[0] == 503 and "couldn't keep" in ask()[1]["error"], ask())
+    check("  and no half file is left, that could never be read", not [f for f in os.listdir(TMP) if f.startswith("first.db")], os.listdir(TMP))
+M.TABLES = tables
+with open("%s.%d.new" % (FILE, os.getpid()), "wb") as f:
+    f.write(whole[:4096])           # one that was killed there
+check("then it goes on by itself", look(60)[0] == 200 and versions("p1") and [f for f in os.listdir(TMP) if f.startswith("first.db")] == ["first.db"], os.listdir(TMP))
+FILE = MEM.file = kept_file
+MEM.checked = False
+
 print("\n  -- the kept file")
 con = sqlite3.connect(ND, isolation_level=None)
 con.execute("begin immediate")
@@ -433,6 +454,25 @@ check("not a look: refused", [ask(body=b)[0] for b in ({}, {"action": "x"}, [], 
 check("from a page on another site: refused", ask(body={"action": "look"}, headers={"Sec-Fetch-Site": "cross-site"})[0] == 403)
 check("the kept file isn't served", all(atlas.APP6_DIR in atlas.safe_join(atlas.APP6_DIR, x) if atlas.safe_join(atlas.APP6_DIR, x) else True for x in ("playlist-memory.db", "../playlist-memory.db")))
 
+print("\n  -- what stood for a night")
+kept_file, FILE = FILE, os.path.join(TMP, "night.db")
+MEM.file, MEM.checked, was_now = FILE, False, now[0]
+for hour, name, some in ((0, "Begun", [1]), (2, "Finished in the evening", [1, 2, 3]), (14, "Spoiled in the morning", [1]), (15, "And again", [2]), (23, "Later", [2, 3])):
+    now[0] = T0 + hour * 3600          # 9 PM, 9 AM, 10 AM and 6 PM in New York: all of them are one day in UTC
+    put("night", name, some)
+    look()
+nights = {}
+for n in range(1, 95):
+    now[0] = T0 + n * DAY + 23 * 3600
+    look()
+    nights[n] = [x["name"] for x in versions("night")][::-1]
+want = ["Finished in the evening", "And again", "Later"]
+check("it stays for 90 days, also when it was spoiled on the same day in UTC", len(nights[12]) == 5 and nights[16] == nights[60] == nights[88] == want, (nights[12], nights[16], nights[88]))
+check("after that, the last one of a week", nights[94] == ["Later"], nights[94])
+drop("night")
+MEM.file, MEM.checked, now[0] = kept_file, False, was_now
+FILE = kept_file
+
 print("\n  -- the only playlist there is")
 srv_file, FILE = FILE, os.path.join(TMP, "single.db")
 MEM.file, MEM.checked = FILE, False
@@ -471,7 +511,7 @@ for n in range(14, 17):
     now[0] = T0 + n * DAY
     look()
 v = versions("p1")
-check("after that, the state before a day's changes and the one after them", [x["name"] for x in v] == ["Day 1.2", "Day 0.2"], [x["name"] for x in v])
+check("after that, the state before a day's changes and the one after them", [x["name"] for x in v] == ["Day 1.2", "Day 0.2", "Two Atlases"], [x["name"] for x in v])
 check("what changed is counted against the one that is next now", v[1]["next"] == {"added": 1, "removed": 3, "moved": 0, "renamed": True, "comment": False}, v[1])
 check("and it still says until when it was so", v[1]["until"] == T0 + DAY + 8 * 3600)
 drop("p1")

@@ -55,12 +55,15 @@ EVERY = 3               # seconds between two looks, however often one is asked 
 
 # Which versions stay. A look an hour can make 24 a day, so once a day they are thinned by their age (thin):
 #   younger than 14 days     every one
-#   younger than 90 days     the last one of each day
+#   younger than 90 days     the last one of each day, and every one that stood for a night or longer (NIGHT)
 #   younger than a year      the last one of each week
 #   older                    the last one of each 30 days
-# So the state before a day's changes stays (it was the last one of an earlier day) and the one after them too. The
-# newest version of a playlist always stays, a deleted one's as well. Measured: 300 playlists, 30 of them of 5,000 songs
-# and the rest of 200, all changed twice a day, weigh 131 MB after five years, 193 versions of each.
+# So the state before a day's changes stays, and the one after them too. The days are UTC's, because Atlas's container
+# knows no other: one ends in the evening in New York, and what was finished after that and spoiled the next morning are
+# two versions of one day. It stood for a night, so it stays. The newest version of a playlist always stays, a deleted
+# one's as well. Measured: 300 playlists, 30 of them of 5,000 songs and the rest of 200, all changed twice a day, weigh
+# 178 MB after five years, 269 versions of each.
+NIGHT = 6 * HOUR
 KEEP = ((14 * DAY, 0), (90 * DAY, DAY), (365 * DAY, 7 * DAY), (float("inf"), 30 * DAY))
 # The most the file may weigh. Above it (shrink), down to nine tenths of it: first the earlier versions, the ones
 # replaced longest ago before the others, whichever playlist they are of. Then what is left of the deleted playlists,
@@ -206,7 +209,8 @@ class Finder:
     def find(self, nd, path, title, artist, album, mbid):
         """(id or None, whether its file is away for now). The kept id, else by path, recording id, and artist, title
         and album, each only when a single song fits. A song whose file is away keeps its id: Navidrome takes it in a
-        playlist and shows it again once the file is back."""
+        playlist and shows it again once the file is back. Another copy of it is another song, which may be in the same
+        playlist. Only one at the very same path is it: that file is there, and Navidrome calls it something else now."""
         row = self.media.get(nd)
         if row and not row[5]:
             return nd, False
@@ -220,10 +224,12 @@ class Finder:
                 if rec:
                     self.by["rec", rec].append(i)
                     self.by["rec", rec, fold(al)].append(i)
-        got = (path and self.only("path", path)
-               or mbid and (self.only("rec", mbid) or self.only("rec", mbid, fold(album)))
+        got = path and self.only("path", path)
+        if row:
+            return got or nd, not got
+        got = (got or mbid and (self.only("rec", mbid) or self.only("rec", mbid, fold(album)))
                or title and self.only("name", fold(artist), fold(title), fold(album)))
-        return (got, False) if got else (nd if row else None, bool(row))
+        return got or None, False
 
 
 # ---------------------------------------------------------------- what is kept
@@ -237,16 +243,13 @@ class Memory:
     def kept(self, make=False):
         """The kept file, open, or None when there is none yet. Raises Unsure when it is there and can't be read: it is
         never made anew over an old one."""
-        new = not os.path.exists(self.file) or not os.path.getsize(self.file)
-        if new and not make:
-            return None
+        if not os.path.exists(self.file) or not os.path.getsize(self.file):
+            if not make:
+                return None
+            self.make()
         try:
-            con = sqlite3.connect("file:%s?mode=%s" % (urllib.parse.quote(self.file), "rwc" if new else "rw"), uri=True,
-                                  timeout=30, isolation_level=None)
+            con = sqlite3.connect("file:%s?mode=rw" % urllib.parse.quote(self.file), uri=True, timeout=30, isolation_level=None)
             try:
-                if new:
-                    con.execute("pragma auto_vacuum = full")       # so that the file gets smaller when versions go
-                    con.executescript(TABLES)
                 if con.execute("pragma user_version").fetchone()[0] != 1:
                     raise sqlite3.DatabaseError("not a memory this Atlas knows")
                 if not self.checked and con.execute("pragma quick_check(1)").fetchone()[0] != "ok":
@@ -258,6 +261,23 @@ class Memory:
                 raise
         except (sqlite3.Error, OSError) as e:
             raise Unsure("Atlas can't read the playlists it keeps. It left the file as it is.") from e
+
+    def make(self):
+        """The kept file, with nothing in it yet. It is made beside its place and gets its name when it is whole. Half a
+        file, after a full disk or a stop in the middle, would be one Atlas can't read, for good."""
+        half = "%s.%d.new" % (self.file, os.getpid())
+        try:
+            if os.path.exists(half):
+                os.remove(half)
+            with closing(sqlite3.connect(half, isolation_level=None)) as con:
+                con.execute("pragma auto_vacuum = full")       # so that the file gets smaller when versions go
+                con.executescript(TABLES)
+            os.replace(half, self.file)
+        except (sqlite3.Error, OSError) as e:
+            for x in (half, half + "-journal"):
+                if os.path.exists(x):
+                    os.remove(x)
+            raise Unsure("Atlas couldn't keep the playlists.") from e
 
     # ---- looking
 
@@ -364,9 +384,11 @@ class Memory:
         if last is None or not 0 <= now - last < 3 * DAY:
             return 0
         stay, every = {}, []
-        for no, pid, first in con.execute("select no, playlist, first from version order by no"):
+        for no, pid, first, until in con.execute("select no, playlist, first, until from version order by no"):
             step = next(step for age, step in KEEP if now - first < age)
             stay[pid, step, first // step if step else no] = no
+            if step == DAY and until - first >= NIGHT:
+                stay[no] = no
             stay[pid] = no                          # the newest
             every.append(no)
         out = [(no,) for no in set(every).difference(stay.values())]
