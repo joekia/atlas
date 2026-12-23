@@ -1,5 +1,6 @@
-// Explore: the first page. The daily mix up front, then a few albums: picked for the day, played last, added
-// last, played most. What is in the mix is decided by the Rust side (engine/src/daily.rs), once a day.
+// Explore: the first page. The daily mix up front, then what was played on this day in other years (thisday.js), then a
+// few albums: picked for the day, played last, added last, played most. What is in the mix is decided by the Rust side
+// (engine/src/daily.rs), once a day.
 //
 // Read after app.js and before library.js, whose functions it uses once things are pressed.
 "use strict";
@@ -80,6 +81,9 @@ function mixHead(page, whole) {
 }
 
 async function explorePlace(place, have) {
+  place.askedOn = today();
+  // Asked for beside it, and not waited for.
+  const thisDay = thisDayCard(place);
   const got = await askExplore(have ? have[0] : null);
   if (got.same) {
     return null;
@@ -93,6 +97,10 @@ async function explorePlace(place, have) {
       nodes.push(el("p", "ma-label", row.label), grid);
     }
   }
+  // It is there first, unless the listens still have to come from Atlas. Then it goes to the end, where it pushes nothing
+  // away when it comes, and stays there for as long as this page does.
+  if (place.day !== got.page.day) Object.assign(place, { day: got.page.day, thisDayLast: thisDay.hidden });
+  nodes.splice(place.thisDayLast ? nodes.length : 1, 0, thisDay);
   return { title: "Explore", nodes, empty: "", marks: [got.mark] };
 }
 

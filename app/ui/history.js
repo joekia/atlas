@@ -572,6 +572,7 @@ async function lookForListens() {
     const page = byId("view").querySelector(".past");
     if (more && page) page.again();
     if (more) askYours();
+    if (more) thisDayAgain();
     // Atlas is still at it: once more in a moment, a few times at most.
     looks = running ? looks + 1 : 0;
     if (running && looks < 5) {

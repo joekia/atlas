@@ -839,6 +839,7 @@ async function openLibrary() {
   trail.length = 0;
   here = null;
   byId("page").classList.remove("map-queue");
+  openThisDay();
   if (await backToPlace()) return;
   const home = { kind: "orbits" };
   await go(home);

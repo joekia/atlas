@@ -1,0 +1,38 @@
+/* On this day (thisday.js), on Explore: a row for each year. */
+.this-day { container-type: inline-size; display: flex; flex-direction: column; margin-top: var(--space-4); }
+.this-day[hidden] { display: none; }
+.this-day h3 { margin-bottom: var(--space-3); }
+.this-day-row { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto auto; align-items: center; gap: 0 var(--space-4); min-height: 64px; box-sizing: border-box; padding: 8px; border-top: 1px solid var(--line); }
+.this-day-row:last-child, .this-day-row:has(+ .past-more) { border-bottom: 1px solid var(--line); }
+.this-day-row.is-here { cursor: pointer; }
+.this-day-row.is-here:hover { background: var(--surface-2); }
+.this-day-year { justify-self: start; font: 700 34px/1 var(--font-display); color: #f6f6f4; background: none; border: 0; padding: 4px 0; margin: 0; cursor: pointer; }
+.this-day-year:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.this-day-year:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
+/* What came of a press stands where the numbers are, so that the row keeps its height. */
+.this-day-words { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.this-day-words .ma-data { grid-area: 2 / 1; }
+.this-day-much.is-away { visibility: hidden; }
+.this-day-words p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.this-day-who { font-size: 14px; line-height: 20px; font-weight: 500; }
+.this-day-words .ma-data { color: var(--ink-muted); }
+.this-day-much span + span::before { content: "//"; margin: 0 1ch 0 0; }
+.this-day-words .this-day-did { color: var(--ink); }
+.this-day-words .this-day-did.is-wrong { color: var(--signal); }
+.this-day-covers { display: flex; gap: 4px; }
+.this-day-covers .cover { width: 48px; height: 48px; }
+.this-day-keys { display: flex; align-items: center; justify-content: flex-end; gap: 6px; width: 116px; }
+.this-day-keys .ma-icon { border-color: var(--line-strong); margin-right: 4px; }
+.this-day-keys .ma-icon:hover { border-color: var(--ink); }
+.this-day-keys .mini { color: var(--ink); border-color: var(--line-strong); }
+.this-day-keys .mini:hover { border-color: var(--ink); }
+.this-day-keys .mini:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.this-day .past-more { align-self: flex-start; margin-top: var(--space-3); }
+/* With less room there are fewer covers, and what is said of the day stands in two lines. */
+@container (max-width: 640px) {
+  .this-day-covers .cover:nth-child(n + 3) { display: none; }
+  .this-day-much span { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .this-day-much span + span::before { content: none; }
+  .this-day-row { min-height: 72px; }
+  .this-day-words .this-day-did { white-space: normal; }
+}
