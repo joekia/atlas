@@ -8,7 +8,8 @@ GET api/playlist-memory: the playlists that have changed or were deleted, newest
   {"looked": when, "error": "", "none": "", "playlists": [{"id", "name", "owner", "songs", "versions": how many are kept,
    "changed": when, "seen": when last seen, "gone": when it was found deleted, or 0}]}
 GET api/playlist-memory?id=ID: its versions, newest first.
-  {"looked", "error", "none", "id", "name", "owner", "seen", "gone", "versions": [{"at": the version's number, "from",
+  {"looked", "error", "none", "id", "name", "owner", "seen", "gone", "folder": the app's folder it is or was in, or "",
+   "cover": whether it has or had a picture of its own, "versions": [{"at": the version's number, "from",
    "until": when it was seen to be different, or 0 for how it is now, "name", "comment", "songs": how many,
    "next": what the next newer one in this list did to it: {"added", "removed", "moved", "renamed", "comment"},
    or null for the newest}]}
@@ -17,6 +18,9 @@ GET api/playlist-memory?id=ID&at=VERSION: its songs in order.
    "songs": [{"id": Navidrome's id for it now, or null, "missing": its file is away for now, "title", "artist", "album"}]}
 POST api/playlist-memory {"action": "look"}: look now, and answer {"ok": true, "looked": when} once what there is now
   is kept.
+POST api/playlist-memory {"action": "back", "id": OLD, "as": NEW}: the app has made the deleted playlist OLD again, and
+  it is called NEW now. Its versions go on under that id, and it is no longer among the deleted ones: {"ok": true,
+  "looked"}. Asked again, the same answer. 409 with {"error"} when the two can't be one playlist.
 Times are in seconds. "none" says in words that nothing is kept yet, "error" why the last look failed. An answer that
 can't be given is {"error": words} with 404 (no such version) or 503 (a file can't be read).
 
@@ -66,7 +70,7 @@ TABLES = """
 begin immediate;
 create table if not exists song (no integer primary key autoincrement, nd text not null unique, path text, title text, artist text,
   album text, mbid text);
-create table if not exists playlist (id text primary key, owner text, seen integer, gone integer);
+create table if not exists playlist (id text primary key, owner text, seen integer, gone integer, folder text default '', cover integer default 0);
 create table if not exists version (no integer primary key autoincrement, playlist text not null, first integer, until integer,
   name text, comment text, public integer, count integer, mark text, songs blob);
 create index if not exists version_playlist on version (playlist, no);
@@ -105,8 +109,8 @@ def by_audiomuse(pid, name, comment, mixes):
 
 
 def navidrome(db):
-    """({playlist id: {"name", "comment", "public", "owner", "smart", "songs": [ids in order]}}, {song id: (path, title,
-    artist, album, recording id, missing)}), all from one moment. Raises Unsure when it can't be read or can't be right.
+    """({playlist id: {"name", "comment", "public", "owner", "smart", "cover", "songs": [ids in order]}}, {song id: (path,
+    title, artist, album, recording id, missing)}), all from one moment. Raises Unsure when it can't be read or can't be right.
 
     Read where it is, on a connection that can't write. Navidrome keeps its database in WAL mode, in which a reader
     holds up nobody and sees one moment, so this is safer than a copy, which can catch the file between two writes. In
@@ -116,10 +120,11 @@ def navidrome(db):
             if con.execute("pragma journal_mode").fetchone()[0] != "wal":
                 raise Unsure("Navidrome's database isn't as Atlas knows it, so Atlas left it alone.")
             con.execute("begin")
+            picture = "p.uploaded_image" if any(r[1] == "uploaded_image" for r in con.execute("pragma table_info(playlist)")) else "''"
             lists = {r[0]: {"name": r[1] or "", "comment": r[2] or "", "public": int(bool(r[3])), "owner": r[4] or "",
-                            "smart": bool(r[5]) and r[5] not in ("null", b"null"), "count": r[6] or 0, "songs": []}
-                     for r in con.execute("select p.id, p.name, p.comment, p.public, u.user_name, p.rules, p.song_count "
-                                          "from playlist p left join user u on u.id = p.owner_id")}
+                            "smart": bool(r[5]) and r[5] not in ("null", b"null"), "count": r[6] or 0, "cover": int(bool(r[7])), "songs": []}
+                     for r in con.execute("select p.id, p.name, p.comment, p.public, u.user_name, p.rules, p.song_count, " + picture +
+                                          " from playlist p left join user u on u.id = p.owner_id")}
             rows = con.execute("select playlist_id, media_file_id from playlist_tracks order by playlist_id, id").fetchall()
             media = {r[0]: tuple(x or "" for x in r[1:6]) + (bool(r[6]),) for r in con.execute(
                 "select id, path, title, artist, album, lower(mbz_recording_id), missing from media_file")}
@@ -223,8 +228,9 @@ class Finder:
 # ---------------------------------------------------------------- what is kept
 
 class Memory:
-    def __init__(self, file, nd_db, mixes, log, clock=time.time):
-        self.file, self.nd_db, self.mixes, self.log, self.clock = file, nd_db, mixes, log, clock
+    def __init__(self, file, nd_db, mixes, log, clock=time.time, folders=dict):
+        """`folders` gives {playlist id: folder id}, or raises ValueError when that can't be read."""
+        self.file, self.nd_db, self.mixes, self.log, self.clock, self.folders = file, nd_db, mixes, log, clock, folders
         self.lock, self.began, self.looked, self.error, self.checked = threading.Lock(), -EVERY, 0, "", False
 
     def kept(self, make=False):
@@ -298,11 +304,18 @@ class Memory:
         mixes = mixes if isinstance(mixes, dict) else {}
         own = {pid: p for pid, p in lists.items() if not p["smart"] and not by_audiomuse(pid, p["name"], p["comment"], mixes)}
         number = self.take_songs(con, own, media)
+        try:
+            folders = self.folders()
+        except ValueError:
+            folders = None                          # then what is kept of them stays as it is
         last = {r[0]: r[1:] for r in con.execute("select playlist, max(no), mark, public from version group by playlist")}
         new = 0
         for pid, p in own.items():
             no, was, public = last.get(pid, (0, "", 0))
-            con.execute("insert into playlist values (?, ?, ?, 0) on conflict (id) do update set owner = excluded.owner", (pid, p["owner"], now))
+            con.execute("insert into playlist (id, owner, seen, gone, cover) values (?, ?, ?, 0, ?) on conflict (id) do update set owner = excluded.owner, "
+                        "cover = excluded.cover", (pid, p["owner"], now, p["cover"]))
+            if folders is not None:
+                con.execute("update playlist set folder = ? where id = ?", (str(folders.get(pid) or ""), pid))
             if mark(p) == was:
                 if public != p["public"]:
                     con.execute("update version set public = ? where no = ?", (p["public"], no))
@@ -423,7 +436,7 @@ class Memory:
         rows = con.execute("select no, first, until, name, comment, count, songs from version where playlist = ? order by no desc", (pid,)).fetchall()
         if not rows:
             return {"none": "Nothing is kept of this playlist yet.", "id": pid, "versions": []}
-        owner, seen, gone = con.execute("select owner, seen, gone from playlist where id = ?", (pid,)).fetchone()
+        owner, seen, gone, folder, cover = con.execute("select owner, seen, gone, folder, cover from playlist where id = ?", (pid,)).fetchone()
         out, newer = [], None
         for no, first, until, name, comment, count, blob in rows:
             songs, change = unpack(blob), None
@@ -432,7 +445,8 @@ class Memory:
             out.append({"at": no, "from": first, "until": until, "name": name, "comment": comment, "songs": count, "next": change})
             newer = songs, name, comment
         return {"none": "" if len(out) > 1 or gone else "This playlist hasn't changed since Atlas began to keep it.", "id": pid,
-                "name": out[0]["name"], "owner": owner, "seen": seen if gone else looked, "gone": gone, "versions": out}
+                "name": out[0]["name"], "owner": owner, "seen": seen if gone else looked, "gone": gone, "folder": folder, "cover": bool(cover),
+                "versions": out}
 
     def one(self, con, pid, at):
         row = con.execute("select v.no, first, until, name, comment, public, owner, songs from version v join playlist p on p.id = playlist "
@@ -448,12 +462,51 @@ class Memory:
         return 200, {"id": pid, "at": row[0], "from": row[1], "until": row[2], "name": row[3], "comment": row[4], "public": bool(row[5]),
                      "owner": row[6], "lost": sum(not s["id"] for s in songs), "songs": songs}
 
+    # ---- a deleted one that was made again
+
+    def back(self, old, new):
+        """The versions of the deleted playlist `old` go on under `new`, the id it was made again with. Returns why not,
+        or "". When it came back just as it was, its last version simply goes on."""
+        with self.lock, closing(self.kept(make=True)) as con:
+            con.execute("begin immediate")
+            rows = {r[0]: r[1:] for r in con.execute("select id, owner, gone from playlist where id in (?, ?)", (old, new))}
+            newest = "select no, mark from version where playlist = ? order by no desc limit 1"
+            is_now, was = (con.execute(newest, (pid,)).fetchone() for pid in (new, old))
+            if new not in rows or rows[new][1] or not is_now:
+                return "Atlas doesn't see the playlist that was made again."
+            if old not in rows:
+                return ""                           # done already
+            first = con.execute("select min(no) from version where playlist = ?", (new,)).fetchone()[0]
+            if old == new or not rows[old][1] or rows[old][0] != rows[new][0] or (was and was[0] > first):
+                return "Those are two playlists."
+            if was and was[1] == is_now[1] and first == is_now[0]:
+                con.execute("update version set until = 0, public = (select public from version where no = ?) where no = ?", (is_now[0], was[0]))
+                con.execute("delete from version where no = ?", (is_now[0],))
+            con.execute("update version set playlist = ? where playlist = ?", (new, old))
+            con.execute("delete from playlist where id = ?", (old,))
+            con.execute("commit")
+        self.log("playlist memory: a deleted one was brought back")
+        return ""
+
     def post(self, body):
-        """POST api/playlist-memory {"action": "look"}. (status, answer)."""
-        if not isinstance(body, dict) or body.get("action") != "look":
+        """POST api/playlist-memory: {"action": "look"}, or "back" with "id" and "as". (status, answer)."""
+        action = body.get("action") if isinstance(body, dict) else None
+        old, new = (body.get("id"), body.get("as")) if action == "back" else ("-", "-")
+        if action not in ("look", "back") or not all(isinstance(x, str) and x for x in (old, new)):
             return 400, {"error": "bad request"}
         why = self.look()
-        return (503, {"error": why}) if why else (200, {"ok": True, "looked": self.looked})
+        if why:
+            return 503, {"error": why}
+        if action == "back":
+            try:
+                why = self.back(old, new)
+            except (Unsure, sqlite3.Error, OSError) as e:
+                self.checked = False
+                self.log("playlist memory: couldn't be written (%s)" % e)
+                return 503, {"error": "Atlas couldn't keep the playlists."}
+            if why:
+                return 409, {"error": why}
+        return 200, {"ok": True, "looked": self.looked}
 
     def loop(self):
         """A look soon after a start and then every hour, ten minutes after one that failed. A playlist can be made and

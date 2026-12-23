@@ -54,7 +54,7 @@ def make(path):
         missing boolean default false not null);
       create table playlist (id varchar(255) not null primary key, name varchar(255) collate nocase default '' not null,
         comment varchar(255) default '' not null, song_count integer default 0 not null, public bool default false not null,
-        rules varchar, owner_id varchar(255) not null references user on update cascade on delete cascade);
+        rules varchar, owner_id varchar(255) not null references user on update cascade on delete cascade, uploaded_image varchar default '' not null);
       create table playlist_tracks (id integer default 0 not null, playlist_id varchar(255) not null references playlist
         on update cascade on delete cascade, media_file_id varchar(255) not null);
       create unique index playlist_tracks_pos on playlist_tracks (playlist_id, id);
@@ -70,7 +70,7 @@ def song(i):
 def put(pid, name, songs, comment="", public=0, rules=None, con=None):
     con = con or nd
     con.execute("begin")
-    con.execute("insert into playlist values (?, ?, ?, ?, ?, ?, 'u1') on conflict (id) do update set name = excluded.name, comment = excluded.comment, "
+    con.execute("insert into playlist values (?, ?, ?, ?, ?, ?, 'u1', '') on conflict (id) do update set name = excluded.name, comment = excluded.comment, "
                 "song_count = excluded.song_count, public = excluded.public, rules = excluded.rules", (pid, name, comment, len(songs), public, rules))
     con.execute("delete from playlist_tracks where playlist_id = ?", (pid,))
     con.executemany("insert into playlist_tracks values (?, ?, ?)", [(n + 1, pid, "s%s" % s) for n, s in enumerate(songs)])
@@ -186,6 +186,65 @@ check("made again under a new id: another playlist, and the deleted one stays de
 put("p2", "Day", [1, 1, 2], public=1)
 look(3600)
 check("back under its old id (a restored backup): not deleted any more", ask("?id=p2")[1]["gone"] == 0 and versions("p2")[0]["until"] == 0 and len(versions("p2")) == 1)
+
+print("\n  -- a deleted one that was made again")
+FOLDERS = os.path.join(HOME, "playlist-folders.json")
+
+
+def folders(**held):
+    with open(FOLDERS, "w") as f:
+        json.dump({"v": 1, "folders": [{"id": "f1", "name": "Trips"}], "in": held}, f)
+
+
+def back(old, new, after=60):
+    now[0] += after
+    return ask(body={"action": "back", "id": old, "as": new})
+
+
+state = lambda pid: (lambda got: (got.get("folder"), got.get("cover"), got.get("gone")))(ask("?id=" + pid)[1])
+put("b1", "Road", [1, 2, 2, 3], "by car")
+folders(b1="f1")
+look(3600)
+check("the folder it is in, and no cover of its own", state("b1") == ("f1", False, 0), state("b1"))
+nd.execute("update playlist set uploaded_image = 'b1.jpg' where id = 'b1'")
+with open(FOLDERS, "w") as f:
+    f.write("{half")
+look(3600)
+check("a cover of its own is known, and folders that can't be read take nothing away", state("b1") == ("f1", True, 0) and len(versions("b1")) == 1, state("b1"))
+folders(b1="f1")
+put("b1", "Road", [1, 2, 2, 3, 4], "by car")
+look(3600)
+drop("b1")
+folders()
+look(3600)
+check("deleted: where it was and that it had a cover are still known", state("b1") == ("f1", True, now[0]), state("b1"))
+was = all_kept()
+check("not made again yet: refused, and nothing changes", [back("b1", "b2", 0)[0], back("b1", "b1", 0)[0], back("b1", "p1", 0)[0], back("p1", "p2", 0)[0]] == [409] * 4 and all_kept()[:3] == was[:3])
+check("a request that isn't whole: refused", [ask(body=b)[0] for b in ({"action": "back"}, {"action": "back", "id": "b1"}, {"action": "back", "id": "b1", "as": 7}, {"action": "back", "id": "", "as": "b2"})] == [400] * 4)
+put("b2", "Road", [1, 2, 2, 3, 4], "by car", public=1)
+old = versions("b1")
+code, got = back("b1", "b2")
+v = versions("b2")
+check("made again: its versions go on under the new id", code == 200 and got["ok"] and [(x["at"], x["from"]) for x in v] == [(x["at"], x["from"]) for x in old] and v[0]["until"] == 0 and [s["id"] for s in songs("b2", v[1]["at"])] == ["s1", "s2", "s2", "s3"], v)
+check("who may see it is as it is now", ask("?id=b2&at=%d" % v[0]["at"])[1]["public"] is True)
+check("and it is no longer among the deleted ones", not any(p["id"] == "b1" for p in ask()[1]["playlists"]) and ask("?id=b1")[1]["versions"] == [] and state("b2") == ("", False, 0))
+was = all_kept()
+check("asked again: the same answer, and nothing changes", back("b1", "b2")[0] == 200 and all_kept()[:3] == was[:3])
+look(3600)
+check("the next look has nothing to add", all_kept()[:3] == was[:3])
+drop("b2")
+look(3600)
+check("deleted once more: there with all its versions", [x["at"] for x in versions("b2")] == [x["at"] for x in v] and state("b2")[2] == now[0])
+put("b3", "Road", [1, 2, 2, 3], "by car")
+check("made again as an older version: that one is a new version, after the last one", back("b2", "b3")[0] == 200 and [x["songs"] for x in versions("b3")] == [4, 5, 4] and versions("b3")[1]["next"]["removed"] == 1 and versions("b3")[1]["until"] < now[0], versions("b3"))
+put("b4", "Other", [9])
+drop("b3")
+look(3600)
+nd.execute("insert or ignore into user values ('u2', 'ann')")
+nd.execute("update playlist set owner_id = 'u2' where id = 'b4'")
+check("somebody else's playlist: they stay two", back("b3", "b4")[0] == 409 and len(versions("b3")) == 3)
+drop("b4")
+look(3600)
 
 print("\n  -- not kept")
 NOTE = "AudioMuse mood mix. A fresh one replaces it each time AudioMuse re-clusters."

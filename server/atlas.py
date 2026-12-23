@@ -4038,7 +4038,8 @@ def plays_switch(body):
 
 # ---- playlists with a memory (plmemory1): atlas_memory.py looks at Navidrome's playlists and keeps the ones that change
 
-MEMORY = atlas_memory.Memory(os.path.join(HOME, "playlist-memory.db"), ND_DB, os.path.join(DOCTOR_DIR, "moodlists.json"), log)
+MEMORY = atlas_memory.Memory(os.path.join(HOME, "playlist-memory.db"), ND_DB, os.path.join(DOCTOR_DIR, "moodlists.json"), log,
+                             folders=lambda: folders_load()["in"])
 
 
 def rel_credit(rel):

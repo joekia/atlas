@@ -5,6 +5,9 @@ Narjo, can come back. Idea 19 of the desktop app's `docs/IDEAS.md`. The app show
 only looks and keeps.
 
 - New: `server/atlas_memory.py`, `GET` and `POST /api/playlist-memory`, and the file `atlas/playlist-memory.db`.
+- Kept with a playlist, for when it is deleted: the app's folder it was in and whether it had a cover of its own
+  (Navidrome deletes the picture with the playlist). `"action": "back"` tells Atlas that the app made a deleted one again
+  under a new id: its versions go on under that one, and it is no longer among the deleted ones.
 - A look half a minute after a start and then every hour, ten minutes after one that failed. A look reads Navidrome's
   database (never its API) and writes nothing there.
 - Kept: everything of the last 14 days, one version a day to 90 days, one a week to a year, one every 30 days after that.

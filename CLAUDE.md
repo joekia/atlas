@@ -369,7 +369,8 @@ the normal way from then on.
   holds up nobody, and `snapshot_db`'s copy can catch the file between two writes. A look that shows no songs, no
   playlists or only empty ones counts for nothing (`Unsure`), and a kept file that can't be read is never written over.
   Which versions stay is in `KEEP`, the most it may weigh in `MOST`. Atlas never brings anything back itself: the app does
-  that through Navidrome, after a `look`, so that what it replaces is kept too. Navidrome's Subsonic answers leave out
+  that through Navidrome, after a `look`, so that what it replaces is kept too. A deleted one comes back under a new id,
+  and `"action": "back"` lets its versions go on under that. Navidrome's Subsonic answers leave out
   songs whose file is away, its database has them. `tests/test_playlist_memory.py`, `tests/navidrome/memory.sh` (a real
   one). docs/history/plmemory1-NOTES.md.
 - **What artists' pages are dressed in (0.6.38, looks1; Joey, Dec 21: "What bout the videos Apple Music uses?", "Build
