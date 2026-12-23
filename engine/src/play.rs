@@ -449,6 +449,9 @@ struct FeedState {
     overloads: u64,
     /// Why playing can't go on, once the device has said so.
     failed: Option<String>,
+    /// True when that was for nothing: the device was stopped over news that changed nothing (`rate_told`).
+    /// It is given silence until it has been started again (`start_again`), and what is queued waits.
+    for_nothing: bool,
     /// True while the music is paused: the device is given silence, and what is queued waits.
     held: bool,
     /// True from a jump until the queue is filled from the new place: the device is given silence.
@@ -495,6 +498,7 @@ impl Feed {
                 slowest_answer: Duration::ZERO,
                 overloads: 0,
                 failed: None,
+                for_nothing: false,
                 held: false,
                 flushed: false,
                 started: false,
@@ -517,6 +521,12 @@ impl Feed {
 
     /// Queues samples for the device, waiting while the queue is full. An error is why playing can't go on.
     pub fn push(&self, mut samples: &[i32]) -> Result<(), String> {
+        self.push_from(&mut samples)
+    }
+
+    /// As `push`, for a caller that may go on after an error: what was queued is taken off the front of
+    /// `samples`, so that the rest can be given once the device runs again.
+    pub fn push_from(&self, samples: &mut &[i32]) -> Result<(), String> {
         let mut state = self.state();
         while !samples.is_empty() {
             if let Some(why) = &state.failed {
@@ -538,7 +548,7 @@ impl Feed {
             let (now, later) = samples.split_at(space.min(samples.len()));
             state.queue.extend(now);
             state.pushed += now.len() as u64;
-            samples = later;
+            *samples = later;
         }
         Ok(())
     }
@@ -631,6 +641,10 @@ impl Feed {
     pub fn cut(&self) {
         let mut state = self.state();
         state.queue.clear();
+        if std::mem::take(&mut state.for_nothing) {
+            // A device that was to be started again is not, any more.
+            state.failed = None;
+        }
         state.failed.get_or_insert_with(|| CUT.to_string());
         (state.flowing, state.ending, state.played_out) = (false, true, true);
         drop(state);
@@ -680,9 +694,9 @@ impl Feed {
                 state.longest_pause = state.longest_pause.max(pause);
             }
         }
-        if state.held || state.flushed {
-            // Paused, or in a jump: silence, and nothing is counted. In a pause the queue and the count of
-            // gaps are left as they are, so the music goes on from the very next sample.
+        if state.held || state.flushed || state.for_nothing {
+            // Paused, in a jump, or being started again: silence, and nothing is counted. In a pause the queue
+            // and the count of gaps are left as they are, so the music goes on from the very next sample.
             for slot in out.iter_mut() {
                 *slot = convert(0);
             }
@@ -760,6 +774,36 @@ impl Feed {
         self.changed.notify_all();
     }
 
+    /// The device's side: the device said its rate was changed, and the sound library has stopped it. `wanted`
+    /// is the rate it was opened at and `now` the one it runs at. When they are the same, nothing was wrong:
+    /// whoever plays can start the device again and go on (`stopped_for_nothing`). Otherwise it is a failure.
+    pub fn rate_told(&self, wanted: u32, now: Option<u32>) {
+        let mut state = self.state();
+        if state.failed.is_none() {
+            state.for_nothing = now == Some(wanted);
+            state.failed = Some(rate_news(wanted, now));
+        }
+        drop(state);
+        self.changed.notify_all();
+    }
+
+    /// True while the device stands still over news that changed nothing.
+    pub fn stopped_for_nothing(&self) -> bool {
+        self.state().for_nothing
+    }
+
+    /// Goes on after `stopped_for_nothing`, with the sample that was next, once the device has been started
+    /// again. A queue that was cut meanwhile stays cut.
+    pub fn start_again(&self) {
+        let mut state = self.state();
+        if std::mem::take(&mut state.for_nothing) {
+            // How long the device did not ask is no news: it was stopped.
+            (state.failed, state.asked) = (None, None);
+        }
+        drop(state);
+        self.changed.notify_all();
+    }
+
     /// How many times the device was given silence between music and more music.
     pub fn gaps(&self) -> u64 {
         self.state().gaps
@@ -825,6 +869,10 @@ pub trait Output {
     /// Opens the device as the plan says and starts it pulling from `feed`. Whatever was open before is closed
     /// first. Returns the rate the device says it is running at afterwards: read back, never assumed.
     fn start(&mut self, plan: &Plan, feed: Arc<Feed>) -> Result<Option<u32>, String>;
+    /// Starts a device again that has stopped by itself, as `start` does.
+    fn start_again(&mut self, plan: &Plan, feed: Arc<Feed>) -> Result<Option<u32>, String> {
+        self.start(plan, feed)
+    }
     /// Closes the device, if it is open.
     fn stop(&mut self);
     /// The rate the device runs at now, when it can be read. Asked before a device is opened, so that the
