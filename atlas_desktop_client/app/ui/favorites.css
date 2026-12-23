@@ -26,7 +26,7 @@
 .view:has(> .fav-columns) { container-type: inline-size; }
 .fav-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-6) 36px; margin-top: var(--space-4); }
 .fav-columns .artist-kind { margin: 0 0 var(--space-3); }
-.fav-columns .grid { grid-template-columns: repeat(auto-fill, minmax(clamp(120px, 14cqw, 190px), 1fr)); row-gap: 20px; }
+.fav-columns .grid { grid-template-columns: repeat(auto-fill, var(--card-half, 150px)); row-gap: 20px; }
 @container (max-width: 680px) {
   .fav-columns { grid-template-columns: minmax(0, 1fr); }
 }
@@ -46,7 +46,7 @@
 .fav-artist .ma-data { color: #e8e9eb; }
 
 /* Pinned playlists, side by side above the others. */
-.pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: var(--space-4); }
+.pins { display: grid; grid-template-columns: repeat(auto-fill, var(--card-pin, 100%)); gap: var(--space-4); }
 .pin { display: flex; align-items: center; gap: var(--space-3); border: 1px solid var(--line); padding-right: 18px; }
 .pin-open { flex: 1; min-width: 0; display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: center; gap: 18px; font: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; }
 .pin-words { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

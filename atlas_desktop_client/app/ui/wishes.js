@@ -26,7 +26,7 @@ function sleeveImage(one, size) {
   const box = el("span", "wish-sleeve"), picture = el("img", "cover");
   const bare = () => {
     if (one.album) {
-      const theirs = coverImage(one.album);
+      const theirs = coverImage(one.album, 0, one.album);
       theirs.addEventListener("error", () => theirs.replaceWith(el("span", "wish-bare", one.title)));
       box.replaceChildren(theirs);
     } else {
@@ -274,7 +274,7 @@ async function wantsAgain() {
 function cameCard(one) {
   const card = press("card wish-came", () => go({ kind: "album", id: one.album })), title = el("span", "card-title", one.title);
   card.dataset.album = one.album;
-  card.append(coverImage(one.album), title, el("span", "small", one.artist), el("span", "ma-data", wishNews.has(one.id) ? `New · ${one.day}` : one.day));
+  card.append(coverImage(one.album, 0, one.album), title, el("span", "small", one.artist), el("span", "ma-data", wishNews.has(one.id) ? `New · ${one.day}` : one.day));
   card.classList.toggle("is-news", wishNews.has(one.id));
   return card;
 }

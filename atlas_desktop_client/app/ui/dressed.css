@@ -10,7 +10,7 @@
 .now-song { position: relative; }
 #now-album { position: relative; }
 #now-album .cover + .cover { position: absolute; inset: 0; }
-#now-by .bar-link { display: inline; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+#now-by .bar-link { display: inline; padding: 0; margin: 0; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .now-words > .line > .ma-icon { width: 32px; height: 32px; }
 .now-words > .line > .ma-icon.is-on { border-color: #ffffff4d; background: #ffffff14; }
 

@@ -61,8 +61,9 @@ function press(className, onPress) {
 // of the way. `turn` is a mark of when it last changed, for a cover that keeps its id when it does (a playlist's).
 const coverAddress = (id, turn) => `/cover/${encodeURIComponent(id)}/400${turn ? `/v${turn}` : ""}`;
 
-// A cover by its id, or an empty square when there is none. It is asked for only once it comes near view.
-function coverImage(id, turn) {
+// A cover by its id, or an empty square when there is none. It is asked for only once it comes near view. With the
+// `album` it is of, it moves when that album's cover does (moving.js).
+function coverImage(id, turn, album) {
   const picture = el("img", "cover");
   picture.alt = "";
   picture.loading = "lazy";
@@ -74,8 +75,11 @@ function coverImage(id, turn) {
   const path = coverAddress(id, turn);
   picture.addEventListener("error", () => coverFailed(picture, path));
   picture.src = mediaBase + path;
+  if (album) coverMoves(picture, album);
   return picture;
 }
+
+const songCover = (song) => coverImage(song.cover, 0, song.album_id);
 
 // A cover that is drawn large. The small one is there first: the grid it was pressed in has mostly fetched it. The
 // picture as it is in the library takes its place once it is ready to be shown.
@@ -125,7 +129,7 @@ function albumCard(album, withArtist) {
   const under = [withArtist ? album.artist : "", album.year].filter(Boolean).join(" · ");
   card.classList.toggle("is-loved", Boolean(album.loved));
   card.append(
-    coverImage(album.cover),
+    coverImage(album.cover, 0, album.id),
     el("span", "card-title", album.name || "No name"),
     el("span", "small", under),
     factsLine("album", album.facts, [["genres", "genres"], ["released", "released"], ["songs", "songs"], ["plays", "plays"]]),

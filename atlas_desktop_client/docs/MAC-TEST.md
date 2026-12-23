@@ -265,7 +265,7 @@ The device was never left waiting for samples: no gaps.
 Note: the device was answered within 0.08 ms each time it asked for music.
 ```
 
-If the Scarlett is not found, the tool says so and plays to the Mac's default output. To choose a device yourself, name it with part of its name: `--device "Scarlett"`, right after `play`.
+The tool plays to the output that is ticked in the Mac's Sound menu, whatever it is. To choose another device, name it with part of its name: `--device "Scarlett"`, right after `play`.
 
 **If the second song stops at once** with a line about the device's rate being changed, paste that line. It says what rate the device is at, and that tells whether something else changed the rate or the sound library tripped over the tool's own change. Then run the same command twice more and say whether it happens each time.
 

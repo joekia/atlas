@@ -105,6 +105,8 @@ pub const HEARD_EVERY: f64 = 5.0;
 /// A device that stops over news that changed nothing is started again, at most this often within this long. One
 /// that goes on doing it is taken for lost, and the web view's player plays the song on.
 const AGAIN_AT_MOST: u32 = 3;
+/// How often a song that plays looks whether the system plays to another device now.
+const FOLLOW: Duration = Duration::from_millis(500);
 const AGAIN_WITHIN: Duration = Duration::from_secs(60);
 
 /// The engine's player. See the top of this file.
@@ -709,11 +711,11 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             return None;
         }
     };
-    let offers = offers.unwrap_or_default();
+    let mut offers = offers.unwrap_or_default();
     let before = output.rate_now();
     let stalled = Duration::from_millis(shared.stalled.load(Ordering::SeqCst));
     let feed = Feed::with_volume(plan.rate, plan.device_channels, stalled, shared.volume.clone());
-    let device_rate = match output.start(&plan, feed.clone()) {
+    let mut device_rate = match output.start(&plan, feed.clone()) {
         Ok(rate) => rate,
         Err(why) => {
             decline(&format!("{}: the device, {}, could not be opened: {why}", format.readout(), output.name()));
@@ -760,8 +762,8 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
         return None;
     }
 
-    let never = output.never_exact();
-    let device = output.name();
+    let mut never = output.never_exact();
+    let mut device = output.name();
     let verdict = play::verdict(&format, &plan, device_rate, never);
     let readout = play::shown(&format, &device, device_rate, &verdict);
     if let Some(note) = note {
@@ -808,7 +810,32 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
     let (mut taken, mut moved) = (0, Instant::now());
     // How often the device was started again lately, and since when that is counted.
     let mut again = (0, Instant::now());
+    let mut followed = Instant::now();
     let mut outcome = loop {
+        // Another device was made the system's own, as in the Mac's Sound menu, and this one was played to for
+        // being that. The music goes there.
+        if followed.elapsed() >= FOLLOW {
+            followed = Instant::now();
+            if feed.failure().is_none() && output.moved() {
+                let formats = [Some(&now), ahead.as_ref()].into_iter().flatten().map(|playing| &playing.song.format);
+                match move_over(&mut output, devices, &plan, formats, &feed) {
+                    Ok(there) => (offers, device_rate) = there,
+                    Err(why) => break Outcome::Lost(why),
+                }
+                (device, never) = (output.name(), output.never_exact());
+                for playing in [Some(&mut now), ahead.as_mut()].into_iter().flatten() {
+                    let format = &playing.song.format;
+                    playing.readout = play::shown(format, &device, device_rate, &play::verdict(format, &plan, device_rate, never));
+                }
+                shared.say(&format!("The system's sound output is {device} now. The song goes on there."));
+                shared.say(&now.readout.line);
+                (taken, moved) = (feed.handed_over(), Instant::now());
+                let mut told = shared.told();
+                if told.play == now.number {
+                    told.readout = Some(now.readout.clone());
+                }
+            }
+        }
         // The device stands still over news that changed nothing. It is started again, and goes on with the
         // sample that was next.
         if feed.stopped_for_nothing() {
@@ -1044,6 +1071,24 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
         }
     }
     None
+}
+
+/// Moves the music to the device that is to be played to now. It goes on there with the sample that was next.
+/// Gives back what that device offers, and the rate it says it runs at. An error is why the songs with these
+/// formats can't go on there: a sentence without its full stop.
+fn move_over<'a>(output: &mut Box<dyn Output>, devices: &Devices, plan: &play::Plan, mut formats: impl Iterator<Item = &'a Format>, feed: &Arc<Feed>) -> Result<(Vec<play::Offer>, Option<u32>), String> {
+    let (mut other, _) = devices()?;
+    let name = other.name();
+    let offers = other.offers().map_err(|why| format!("the system's sound output is {name} now, and what it offers could not be read: {why}"))?;
+    if !formats.all(|format| play::plan(format, &offers).is_ok_and(|theirs| theirs == *plan)) {
+        return Err(format!("the system's sound output is {name} now, which does not take this song as it is"));
+    }
+    feed.stand_by();
+    output.stop();
+    let rate = other.start(plan, feed.clone()).map_err(|why| format!("the system's sound output is {name} now, and it could not be opened: {why}"))?;
+    feed.start_again();
+    *output = other;
+    Ok((offers, rate))
 }
 
 /// The lines for the record when a song has played to its end.

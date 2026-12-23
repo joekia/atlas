@@ -254,8 +254,8 @@ pub fn shown(format: &Format, device: &str, device_rate: Option<u32>, verdict: &
 }
 
 /// Which device to play to when the app has one chosen. The chosen one, when it is connected. When it is
-/// not, the one `pick` gives with nothing asked for (the Scarlett, or else the default), and a line that
-/// says so. With nothing chosen, the same as `pick`.
+/// not, the one `pick` gives with nothing asked for (the system's default output), and a line that says so.
+/// With nothing chosen, the same as `pick`.
 pub fn pick_chosen(names: &[String], default: Option<usize>, chosen: Option<&str>) -> Result<(usize, Option<String>), String> {
     let Some(chosen) = chosen else { return pick(names, default, None) };
     if let Some(at) = names.iter().position(|name| name == chosen) {
@@ -292,9 +292,9 @@ pub fn spread(block: &[i32], plan: &Plan, out: &mut Vec<i32>) {
 /// Which device to play to, out of the output devices with these names. `default` is the place in the list of
 /// the one the system plays to by default.
 ///
-/// With `wanted`: the one device whose name holds those letters, in upper or lower case. Without: the first
-/// with "Scarlett" in its name, or else the default. The second part of the answer is a line to tell the user,
-/// when the choice is one they may not expect. An error is a sentence without its full stop.
+/// With `wanted`: the one device whose name holds those letters, in upper or lower case. Without: the default,
+/// which on a Mac is the one ticked in its Sound menu. The second part of the answer is a line to tell the
+/// user, when the choice is one they may not expect. An error is a sentence without its full stop.
 pub fn pick(names: &[String], default: Option<usize>, wanted: Option<&str>) -> Result<(usize, Option<String>), String> {
     let holds = |name: &String, letters: &str| name.to_lowercase().contains(&letters.to_lowercase());
     if names.is_empty() {
@@ -302,15 +302,9 @@ pub fn pick(names: &[String], default: Option<usize>, wanted: Option<&str>) -> R
     }
     let default = default.filter(|at| *at < names.len());
     let Some(wanted) = wanted else {
-        if let Some(at) = names.iter().position(|name| holds(name, "scarlett")) {
-            return Ok((at, None));
-        }
         return match default {
-            Some(at) => Ok((at, Some(format!("No device with \"Scarlett\" in its name is connected. Playing to the default output, {}.", names[at])))),
-            None => Err(format!(
-                "no device has \"Scarlett\" in its name, and the system names no default output. Choose one with --device. The devices are: {}",
-                names.join(", ")
-            )),
+            Some(at) => Ok((at, None)),
+            None => Err(format!("the system names no default output. Choose a device. The devices are: {}", names.join(", "))),
         };
     };
     let found: Vec<usize> = (0..names.len()).filter(|at| holds(&names[*at], wanted)).collect();
@@ -792,8 +786,16 @@ impl Feed {
         self.state().for_nothing
     }
 
-    /// Goes on after `stopped_for_nothing`, with the sample that was next, once the device has been started
-    /// again. A queue that was cut meanwhile stays cut.
+    /// Has the device given silence, and what is queued wait, while the music moves to another device: until
+    /// that one runs and `start_again` is called. No sample is lost, and the silence is no gap. A queue that
+    /// has failed or was cut stays as it is.
+    pub fn stand_by(&self) {
+        let mut state = self.state();
+        state.for_nothing |= state.failed.is_none();
+    }
+
+    /// Goes on after `stopped_for_nothing` or `stand_by`, with the sample that was next, once the device has
+    /// been started again. A queue that was cut meanwhile stays cut.
     pub fn start_again(&self) {
         let mut state = self.state();
         if std::mem::take(&mut state.for_nothing) {
@@ -879,6 +881,11 @@ pub trait Output {
     /// record can say what its rate was before it was asked for another.
     fn rate_now(&self) -> Option<u32> {
         None
+    }
+    /// True once the system plays to another device than this one, when this one was picked for being the one
+    /// it plays to. The music then moves to the other (`deck.rs`).
+    fn moved(&self) -> bool {
+        false
     }
     /// A reason why nothing played through this output is ever untouched, when there is one.
     fn never_exact(&self) -> Option<&'static str> {
@@ -1476,10 +1483,10 @@ mod tests {
         assert_eq!(pick_chosen(&three, None, Some("Scarlett 2i2 USB")), Ok((2, None)), "not the first Scarlett");
         // Not connected: the usual one, and a line that says so.
         let gone = "The device chosen in the app, AirPods Pro, is not connected. Playing to Scarlett Solo USB.";
-        assert_eq!(pick_chosen(&three, Some(0), Some("AirPods Pro")), Ok((1, Some(gone.to_string()))));
+        assert_eq!(pick_chosen(&three, Some(1), Some("AirPods Pro")), Ok((1, Some(gone.to_string()))));
         // A chosen name is a whole name: part of one, or other capitals, is another device.
-        assert_eq!(pick_chosen(&three, Some(0), Some("Speakers")).unwrap().0, 1);
-        assert_eq!(pick_chosen(&three, Some(0), Some("macbook pro speakers")).unwrap().0, 1);
+        assert_eq!(pick_chosen(&three, Some(1), Some("Speakers")).unwrap().0, 1);
+        assert_eq!(pick_chosen(&three, Some(1), Some("macbook pro speakers")).unwrap().0, 1);
         let plain: Vec<String> = ["Speakers", "HDMI"].map(String::from).to_vec();
         assert_eq!(pick_chosen(&plain, Some(1), Some("AirPods Pro")), Ok((1, Some("The device chosen in the app, AirPods Pro, is not connected. Playing to HDMI.".to_string()))));
         // Nothing to fall back to.
@@ -1526,10 +1533,11 @@ mod tests {
     }
 
     #[test]
-    fn the_scarlett_is_played_to_unless_another_device_is_named() {
+    fn the_systems_default_is_played_to_unless_another_device_is_named() {
         let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
         let three = names(&["MacBook Pro Speakers", "Scarlett Solo USB", "Scarlett 2i2 USB"]);
-        assert_eq!(pick(&three, Some(0), None), Ok((1, None)), "the first Scarlett, whatever the default is");
+        assert_eq!(pick(&three, Some(0), None), Ok((0, None)), "the default, though a Scarlett is connected");
+        assert_eq!(pick(&three, Some(2), None), Ok((2, None)));
         assert_eq!(pick(&three, Some(0), Some("speakers")), Ok((0, None)));
         assert_eq!(pick(&three, None, Some("2I2")), Ok((2, None)));
         assert_eq!(
@@ -1543,14 +1551,9 @@ mod tests {
         // A whole name wins over names that only hold it.
         let two = names(&["Scarlett", "Scarlett Solo USB"]);
         assert_eq!(pick(&two, None, Some("scarlett")), Ok((0, None)));
-        // No Scarlett: the default, and the user is told.
+        // No default: there are devices, so the user is asked to choose.
         let plain = names(&["Display Audio", "MacBook Pro Speakers"]);
-        assert_eq!(
-            pick(&plain, Some(1), None),
-            Ok((1, Some("No device with \"Scarlett\" in its name is connected. Playing to the default output, MacBook Pro Speakers.".into())))
-        );
-        // No Scarlett and no default: there are devices, so the user is asked to choose.
-        let choose = "no device has \"Scarlett\" in its name, and the system names no default output. Choose one with --device. The devices are: Display Audio, MacBook Pro Speakers";
+        let choose = "the system names no default output. Choose a device. The devices are: Display Audio, MacBook Pro Speakers";
         assert_eq!(pick(&plain, None, None), Err(choose.into()));
         assert_eq!(pick(&plain, Some(7), None), Err(choose.into()), "a default that is not in the list is no default");
         assert_eq!(pick(&[], None, None), Err("there is no sound output device to play to".into()));
@@ -1569,10 +1572,7 @@ mod tests {
         assert_eq!(pick(&twins, Some(1), Some("airpods")), Err(stuck.into()));
         assert_eq!(pick(&twins, None, Some("AirPods Max")), Err(stuck.into()));
         // With no name asked for, the default is played to, whichever twin it is.
-        assert_eq!(
-            pick(&twins, Some(2), None),
-            Ok((2, Some("No device with \"Scarlett\" in its name is connected. Playing to the default output, AirPods Max.".into())))
-        );
+        assert_eq!(pick(&twins, Some(2), None), Ok((2, None)));
         // Names that differ are for the user to choose between, default or not.
         let near = names(&["AirPods Max", "AirPods Pro"]);
         assert_eq!(

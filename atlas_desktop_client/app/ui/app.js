@@ -52,7 +52,7 @@ function showSound(told) {
     return row;
   });
   if (told.chosen) {
-    rows.push(key("Back to the Scarlett, or the default", null));
+    rows.push(key("Follow the system's sound output", null));
   }
   byId("sound-devices").replaceChildren(...rows);
   for (const line of told.lines) {
@@ -67,7 +67,7 @@ async function pickSound(name) {
     return;
   }
   soundAsking = true;
-  note(name ? `sound out: chosen, ${name}` : "sound out: back to the Scarlett, or the default");
+  note(name ? `sound out: chosen, ${name}` : "sound out: follows the system's own again");
   try {
     showSound(await tauri.core.invoke("sound_pick", { name }));
     if (engineLive()) {
@@ -911,6 +911,7 @@ function showSong(song) {
 function showCover(song) {
   // An id goes into an address with every mark that means something there written out of the way.
   coverPath = song.cover ? `/cover/${encodeURIComponent(song.cover)}/400` : "";
+  coverMoves(cover, coverPath && song.album_id);
   cover.classList.toggle("is-missing", !coverPath);
   if (!coverPath) {
     cover.removeAttribute("src");

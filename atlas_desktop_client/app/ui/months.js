@@ -78,7 +78,7 @@ function monthSong(song, under, play) {
   const words = el("span", "month-words");
   words.append(el("span", "card-title", song.title || "No title"), el("span", "small", under));
   open.title = `Play "${song.title || "No title"}"`;
-  open.append(coverImage(song.cover), words);
+  open.append(songCover(song), words);
   chip.append(open);
   return chip;
 }

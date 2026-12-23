@@ -1056,6 +1056,20 @@ async fn look_bring(session: tauri::State<'_, Session>, looks: tauri::State<'_, 
     tauri::async_runtime::spawn_blocking(move || looks.bring(&server, &desk, &file)).await.map_err(|_| "Fetching the video stopped part way.".to_string())?
 }
 
+/// The albums whose covers move (`moving::Moving::albums`).
+#[tauri::command]
+async fn moving_albums(session: tauri::State<'_, Session>, moving: tauri::State<'_, Arc<moving::Moving>>) -> Result<Json, String> {
+    let moving = moving.inner().clone();
+    ask(&session, move |server| moving.albums(server)).await
+}
+
+/// The file with an album's moving cover, small, or null (`moving::Moving::small`).
+#[tauri::command]
+async fn moving_small(session: tauri::State<'_, Session>, moving: tauri::State<'_, Arc<moving::Moving>>, desk: tauri::State<'_, Arc<media::Desk>>, id: String) -> Result<Option<String>, String> {
+    let (server, moving, desk) = (session.server()?, moving.inner().clone(), desk.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || moving.small(&server, &desk, &id)).await.map_err(|_| "Fetching the moving cover stopped part way.".to_string())?
+}
+
 /// The file with the moving cover of an album, all of it here, or null (`moving::Moving::of`).
 #[tauri::command]
 async fn moving_cover(session: tauri::State<'_, Session>, moving: tauri::State<'_, Arc<moving::Moving>>, desk: tauri::State<'_, Arc<media::Desk>>, id: String) -> Result<Option<String>, String> {
@@ -1224,8 +1238,7 @@ fn chosen_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 /// The device the engine plays to, made anew for each song: the one chosen in the app when it is
-/// connected, or else the first with "Scarlett" in its name, or else the system's default output
-/// (`audio_probe::play::pick_chosen`).
+/// connected, or else the system's default output (`audio_probe::play::pick_chosen`).
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn device(chosen: Option<&str>) -> Result<(Box<dyn Output>, Option<String>), String> {
     audio_probe::output::open_chosen(chosen).map(|(device, note)| (Box::new(device) as Box<dyn Output>, note))
@@ -1639,6 +1652,8 @@ fn main() {
             artist_photos,
             look_bring,
             moving_cover,
+            moving_albums,
+            moving_small,
             artist_pick,
             pick_fonts,
             pick_font_drop,

@@ -134,6 +134,12 @@
       (window.ASKED_MOVING ||= []).push(id);
       return (window.FAKE_MOVING || []).includes(id) ? `${id}.1-1.mp4` : null;
     },
+    // The small ones, for everywhere else (`FAKE_SMALLS`).
+    moving_albums: () => window.FAKE_SMALLS || [],
+    moving_small: ({ id }) => {
+      (window.ASKED_SMALLS ||= []).push(id);
+      return (window.FAKE_SMALLS || []).includes(id) ? `small/${id}.1-1.mp4` : null;
+    },
     // What there is to read (`FAKE_STORY`): nothing, unless a step says otherwise.
     // Who made a song: five people, or what `FAKE_PEOPLE` says. Everything of one of them, and two artists who are
     // connected with everyone's.

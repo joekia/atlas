@@ -50,11 +50,17 @@ function partHead(part, songs, again) {
   if (part === "from") {
     const from = queue.from || {};
     const name = from.name || FROM_NAMES[from.kind];
+    const place = fromPlace(from);
     if (again) {
-      head.append(el("p", "ma-label", name ? `From ${name}` : "Next"));
+      const line = el("p", "ma-label", name && place ? "From " : name ? `From ${name}` : "Next");
+      if (name && place) {
+        const back = press("queue-back", () => goTo(place));
+        back.textContent = name;
+        line.append(back);
+      }
+      head.append(line);
       return head;
     }
-    const place = fromPlace(from);
     // How far the queue is in the album or the playlist, whatever was lined up in between.
     const theirs = queue.songs.map((song, at) => [song, at]).filter(([song]) => partOf(song) === "from");
     const done = theirs.filter(([, at]) => at <= queue.at).length;
@@ -67,7 +73,13 @@ function partHead(part, songs, again) {
       words.append(line);
     }
     head.append(words);
-    if (from.cover) head.append(coverImage(from.cover));
+    if (from.cover) {
+      const cover = place ? press("queue-part-cover", () => goTo(place)) : el("span", "queue-part-cover");
+      if (place) cover.title = `Open ${name || "it"}`;
+      if (place) cover.setAttribute("aria-label", cover.title);
+      cover.append(coverImage(from.cover, 0, from.kind === "album" ? from.id : ""));
+      head.append(cover);
+    }
     return head;
   }
   words.append(el("p", "ma-label", part === "auto" ? "Autoplay" : "Added by you"));
@@ -131,7 +143,7 @@ function queueRow(song) {
   buttonIcon(out, "out", `Take "${song.title || "No title"}" out of the queue`);
   const end = el("div", "queue-end");
   end.append(el("span", "ma-data", song.seconds ? clock(song.seconds) : ""), more, out);
-  const cover = coverImage(song.cover);
+  const cover = songCover(song);
   cover.draggable = false;
   row.append(grip, cover, name, end);
   row.addEventListener("contextmenu", (event) => {
@@ -148,7 +160,7 @@ function nowCard(song) {
   card.dataset.song = song.id;
   const light = coverImage(song.cover);
   light.className = "queue-light";
-  const cover = coverImage(song.cover);
+  const cover = songCover(song);
   const name = press("queue-song", () => openNow());
   name.title = "Now playing and lyrics";
   name.append(el("span", "queue-title", song.title || "No title"), el("span", "small", [song.artist, song.album].filter(Boolean).join(" · ")));

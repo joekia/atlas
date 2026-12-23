@@ -131,7 +131,7 @@ async function personPlace(place, have) {
     const name = press("link", () => go({ kind: "album", id: album.id }));
     name.textContent = album.name || "No name";
     title.append(name, el("p", "small", [album.artist, album.year].filter(Boolean).join(" · ")));
-    head.append(coverImage(album.cover), title, el("span", "ma-data", plural(album.tracks.length, "song", "songs")));
+    head.append(coverImage(album.cover, 0, album.id), title, el("span", "ma-data", plural(album.tracks.length, "song", "songs")));
     const rows = el("div", "tracks album-songs person-songs");
     // Pressing a song lines up all of theirs and starts at that one.
     rows.append(...songsOf(album).map((song, nth) => songRow(song, song.track, song.did, () => playSongs(songs, first + nth, from))));

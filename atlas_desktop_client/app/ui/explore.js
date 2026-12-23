@@ -34,43 +34,48 @@ async function anotherMix(event) {
 // Where the mix's songs come from, for the queue to say.
 const fromMix = (songs) => ({ kind: "mix", name: "Daily mix", cover: songs[0].cover });
 
-// Up to four covers of the songs, each once.
-function mixCovers(songs) {
-  const covers = el("div", "mix-covers");
-  for (const id of [...new Set(songs.map((song) => song.cover).filter(Boolean))].slice(0, 4)) {
-    covers.append(coverImage(id));
-  }
+// Up to four covers of the songs, each once. With something to `open`, they are pressed.
+function mixCovers(songs, open) {
+  const covers = open ? press("mix-covers", open) : el("div", "mix-covers");
+  const once = new Map(songs.filter((song) => song.cover).map((song) => [song.album_id || song.cover, song]));
+  for (const song of [...once.values()].slice(0, 4)) covers.append(songCover(song));
   return covers;
 }
 
-// The mix's covers, its name and its keys. `whole` is true on the mix's own page.
+// The mix's covers, its name and its keys, as a playlist has them. `whole` is true on the mix's own page: elsewhere its
+// name and its covers open that.
 function mixHead(page, whole) {
   const songs = page.mix;
   const about = el("div", "about");
   const day = new Date(`${page.day}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
   const seconds = songs.reduce((sum, song) => sum + (song.seconds || 0), 0);
-  about.append(el("p", "ma-label", day), el("h2", "display-m", "Daily mix"));
+  const open = () => go({ kind: "mix" }), title = el("h2", "display-m", whole || !songs.length ? "Daily mix" : "");
+  if (!title.textContent) {
+    const name = press("open-name", open);
+    name.textContent = "Daily mix";
+    title.append(name);
+  }
+  about.append(el("p", "ma-label", day), title);
   if (songs.length) {
     about.append(el("p", "ma-data", `${plural(songs.length, "song", "songs")}  //  ${longClock(seconds)}`));
     if (!whole) {
       const artists = [...new Set(songs.map((song) => song.artist).filter(Boolean))];
       about.append(el("p", "small", `${artists.slice(0, 4).join(", ")}${artists.length > 4 ? " and more" : ""}`));
     }
-    const keys = [
-      ["play", "Play · Daily mix", () => playSongs(songs, 0, fromMix(songs))], ["playLast", "Play Last", () => addToQueue(songs, false)],
-      ["listAdd", "Keep as playlist", () => addToPlaylist(songs), "online apart"], ["again", "Another mix", anotherMix, "online"],
-    ];
-    if (!whole) {
-      const all = press("ma-btn", () => go({ kind: "mix" }));
-      all.textContent = "See the songs";
-      keys.splice(2, 0, all);
-    }
-    about.append(signKeys(keys));
+    about.append(signKeys([
+      ["play", "Play · Daily mix", () => playSongs(songs, 0, fromMix(songs))], ["playNext", "Play Next", () => addToQueue(songs, true)], ["playLast", "Play Last", () => addToQueue(songs, false)],
+      ["again", "Get a new one", anotherMix, "online apart"], ["listAdd", "Keep as playlist", () => addToPlaylist(songs), "online"],
+    ]));
   } else {
     about.append(el("p", "body", "There are no songs to make a mix from yet."));
   }
   const head = el("div", "album-head");
-  head.append(mixCovers(songs), about);
+  const covers = mixCovers(songs, whole || !songs.length ? null : open);
+  if (!whole && songs.length) {
+    covers.title = "Open the daily mix";
+    covers.setAttribute("aria-label", covers.title);
+  }
+  head.append(covers, about);
   return head;
 }
 
