@@ -139,6 +139,9 @@ the normal way from then on.
   still beets' call. `tests/beets/inbox_odd.sh` (real beets makes the same mapping).
 - Apple Music's web token is found by scraping music.apple.com. Its form changes: in late Nov 2026 the JWT header
   started `eyJ0` instead of `eyJh`. If animated covers stop, run the script by hand and read its first line.
+- Who made each song (credits1, 0.6.47; "Who made this song" in the desktop app): a build keeps the credits song by
+  song in `atlas/credits.json`, with the instruments, under Navidrome's ids (`credits_rows`, `GET api/credits`).
+  Atlas's own pages use them added up (`lib_rows`). `tests/test_credits.py`.
 - Every song gets its musical key (songkey1, Joey's "What would be best for longevity and redundancy, do", Dec 16).
   "key" in these names is the key a song is in, never an API key; `atlas/songkeys.json` is not a secret. AudioMuse
   works a key out for every song (`score.key`, `score.scale`). Atlas keeps its own copy for good (`songkeys_merge` in

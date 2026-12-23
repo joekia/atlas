@@ -17,7 +17,8 @@
    (tests/test_spotify_playlists.py, tests/test_doctor_playlists.py; tests/navidrome/playlists.sh runs Doctor's part
    against a real Navidrome from tools/nas-check.sh), new releases by your artists from a fake MusicBrainz
    (tests/test_releases.py), the quick add page and its MusicBrainz matches (tests/test_quickadd.py), how Atlas serves the app (tests/test_serve.py), each song's musical key
-   (tests/test_songkeys.py; tests/beets/songkeys.sh writes real files from tools/nas-check.sh), and the readable
+   (tests/test_songkeys.py; tests/beets/songkeys.sh writes real files from tools/nas-check.sh), who
+   made each song (tests/test_credits.py), and the readable
    names Doctor gives AudioMuse's mood playlists (tests/test_moodlists.py), the folders of playlists Atlas keeps
    for the desktop app (tests/test_folders.py), the videos, photos and logos of its artists' pages against a fake Apple
    Music (tests/test_looks.py), what there is to read about albums and artists (tests/test_stories.py), that only
@@ -130,6 +131,7 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Quick add: the /add page, and a MusicBrainz match for what was added as is (fake MusicBrainz)", "test_quickadd.py"),
                     ("How Atlas serves the app: listens apart, 304s, gzip, the 404 page", "test_serve.py"),
                     ("Each song's musical key: Atlas's copy, the fill-in's rules, \"It's fine\" carried over", "test_songkeys.py"),
+                    ("Who made each song, kept for the desktop app", "test_credits.py"),
                     ("Readable names for AudioMuse's mood playlists", "test_moodlists.py"),
                     ("Folders of playlists, kept for the desktop app", "test_folders.py"),
                     ("Videos, photos and logos for artists' pages in the desktop app", "test_looks.py"),
