@@ -16,7 +16,7 @@ const NEWS = [
     "release": 1,
     "date": null,
     "name": "You and this song",
-    "line": "The day you first played it, how often since, the week you played it most, and what you often play right after it.",
+    "line": "The day you first played it, how many times in all, the week you played it most, and what you often play right after it.",
     "where": "A key at the end of the player bar, beside Lyrics and Credits.",
     "go": "song",
     "drawing": "yours",

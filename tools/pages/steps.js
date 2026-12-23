@@ -2363,7 +2363,7 @@ module.exports = async ({ part, open, is, shot }) => {
   }
 
   // The Inbox: what waits, what is on its way, what came in; a search on Soulseek; and a folder that needs a look.
-  {
+  if (part("inbox")) {
     const page = await open(WIDE);
     const until = (what, of, timeout = 5000) => page.waitForFunction(what, of, { timeout }).then(() => true, () => false);
     const asked = (what) => page.evaluate((name) => window.FAKE_ASKED.filter(([one]) => one === name).map(([, given]) => given), what);
