@@ -111,6 +111,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 
 /* What the library shows. */
 .view { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.view:focus { outline: none; }
 .ma-btn.is-on { background: var(--ink); color: var(--ink-inverse); }
 .ma-btn.is-on::before, .ma-btn.is-on::after { color: var(--ink-inverse); }
 

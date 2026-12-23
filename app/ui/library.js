@@ -57,6 +57,13 @@ function press(className, onPress) {
   return made;
 }
 
+// Puts the keyboard on something it does not stop at by itself, so that the next Tab goes on from there.
+function focusOn(node) {
+  node.tabIndex = -1;
+  node.addEventListener("blur", () => node.removeAttribute("tabindex"), { once: true });
+  node.focus({ preventScroll: true });
+}
+
 // Where a cover is asked for. An id goes into an address with every mark that means something there written out
 // of the way. `turn` is a mark of when it last changed, for a cover that keeps its id when it does (a playlist's).
 const coverAddress = (id, turn) => `/cover/${encodeURIComponent(id)}/400${turn ? `/v${turn}` : ""}`;
@@ -814,7 +821,11 @@ async function refresh(quiet = false) {
     const scroll = scroller().scrollTop;
     coverTold = false;
     byId("where").textContent = made.title;
+    const on = document.activeElement, held = view.contains(on);
     view.replaceChildren(...made.nodes);
+    // The keyboard stays where it was when that is still there, and otherwise in the page: not at the top of the window.
+    if (held && on !== document.activeElement && view.contains(on)) on.focus({ preventScroll: true });
+    if (held && !view.contains(document.activeElement)) focusOn(view);
     said("library-said", made.empty, false);
     place.marks = made.marks;
     place.empty = made.empty;

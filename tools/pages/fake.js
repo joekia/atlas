@@ -350,6 +350,7 @@
     // Navidrome is asked three times for it, so it takes a little longer than what is on this computer.
     explore: async ({ day, again, have }) => {
       if (!window.FAKE_FAST_EXPLORE) await new Promise((done) => setTimeout(done, 15));
+      if (window.FAKE_NO_EXPLORE) throw window.FAKE_NO_EXPLORE;
       mixes += again ? 1 : 0;
       const page = { day, mix: many(30, (n) => song(n * 3 + mixes)), albums: many(8, (n) => album(n + 40)), rows: [{ label: "Played last", albums: many(8, (n) => album(n + 3)) }, { label: "Added last", albums: many(8, album) }] };
       return have === `${day} m${mixes}` ? { same: true } : { mark: `${day} m${mixes}`, page };
@@ -391,7 +392,13 @@
       return past(what);
     },
     history_more: ({ typed, from }) => ({ count: 20, some: many(8, (n) => sitting(from + n, /^[a-y]/.test(typed) && !/^(this|last|at) /.test(typed))) }),
-    history_look: () => ({ new: Boolean(window.FAKE_NEW_LISTENS), running: false, why: null }),
+    // `FAKE_SLOW_LOOK`: how long Atlas takes over it, `FAKE_LOOKS_ON`: that it is not done then. What it brings is what the
+    // other answers say from there on: `FAKE_BROUGHT` is set as it ends.
+    history_look: async () => {
+      if (window.FAKE_SLOW_LOOK) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_LOOK));
+      Object.assign(window, window.FAKE_BROUGHT);
+      return { new: Boolean(window.FAKE_NEW_LISTENS), running: Boolean(window.FAKE_LOOKS_ON), why: null };
+    },
     song_past: async ({ id }) => {
       const told = songPast(id);
       if (window.FAKE_SLOW_PAST) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_PAST));

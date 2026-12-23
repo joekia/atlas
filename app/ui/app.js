@@ -376,9 +376,14 @@ function isGoing() {
   return pending || engineGoing() || (Boolean(loaded) && !player.paused && !player.ended && !player.error);
 }
 
+// How often somebody asked for something to play. What has to get its songs first looks here whether something else was
+// started meanwhile (thisday.js).
+let playsAsked = 0;
+
 // Called by the library. These songs take the queue's place, and the one at `at` plays. `from` is where they come
 // from, for the queue to say: { kind, id, name, cover }, with a kind that queue.js knows.
 async function playSongs(songs, at, from = null) {
+  playsAsked += 1;
   if (!lineUp) {
     const local = await savedSongs(songs);
     if (!local.length) return false;

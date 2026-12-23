@@ -181,7 +181,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await shot(page, "thisday-ten");
   await page.locator(".this-day .past-more").focus();
   await page.keyboard.press("Enter");
-  is("it brings them, and the keyboard goes on with them", await years() === 10 && !(await page.locator(".this-day .past-more").count()) && await see(() => document.activeElement === document.querySelectorAll(".this-day-year")[3]));
+  is("it brings them, and the keyboard goes on with them", await years() === 10 && !(await page.locator(".this-day .past-more").count()) && await see(() => document.activeElement === document.querySelectorAll(".this-day-row")[3]));
   await wait(500);
   await shot(page, "thisday-ten-all");
   await see(() => { document.querySelector(".this-day").kept = true; document.querySelector(".this-day-row").kept = true; });
@@ -235,12 +235,150 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.click("#go-explore");
   is("and the next time it is asked for again", await until(() => document.querySelectorAll(".this-day-row").length === 4) && await stands() === UNDER);
 
-  // The list that is kept may be too old for last year's day.
-  await see(() => { window.FAKE_BEHIND = true; window.FAKE_NEW_LISTENS = true; window.FAKE_YEARS = [[2025, 5, 5, ["Mira Vale"], 1]]; });
-  const was = (await asked("this_day")).length;
-  await page.click("#go-albums");
+  await page.close();
+  }
+
+  // Presses that come where or when they were not meant.
+  if (part("thisday-presses")) {
+  const ten = Array.from({ length: 10 }, (unused, n) => [YEAR - 1 - n, 20 + n, 20 + n, ["Mira Vale"], 3]);
+  for (const [width, height] of [[1440, 900], [1280, 720], [800, 700]]) {
+    await explore({ FAKE_YEARS: ten }, { width, height });
+    const more = page.locator(".this-day .past-more");
+    await more.scrollIntoViewIfNeeded();
+    const at = await more.boundingBox();
+    await page.mouse.click(at.x + 20, at.y + at.height / 2);
+    await wait(160);
+    await page.mouse.click(at.x + 20, at.y + at.height / 2);
+    await wait(300);
+    is(`More pressed twice shows the years and leads nowhere, at ${width} by ${height}`, await page.locator(".this-day-row").count() === 10 && await see(() => here.kind === "explore") && (await asked("queue_play")).length === 0);
+    await wait(400);
+    await row(4).locator(".this-day-year").click();
+    is("a moment later its years are pressed as always", await until(() => here.kind === "history"));
+    await page.close();
+  }
+  await explore({ FAKE_YEARS: ten });
+  await page.locator(".this-day .past-more").focus();
+  await page.keyboard.press("Enter");
+  await wait(150);
+  await page.keyboard.press("Enter");
+  await wait(700);
+  await page.keyboard.press("Enter");
+  await wait(200);
+  is("nor does Enter, twice or later", await page.locator(".this-day-row").count() === 10 && await see(() => here.kind === "explore") && (await asked("queue_play")).length === 0);
+  await page.keyboard.press("Tab");
+  is("and Tab goes on to the first year that came", await see(() => document.activeElement === document.querySelectorAll(".this-day-year")[3]));
+  await page.close();
+
+  // Beside a key.
+  await explore();
+  const next = await key(0, "Play Next").boundingBox(), last = await key(0, "Play Last").boundingBox(), its = await row(0).boundingBox();
+  await page.mouse.click((next.x + next.width + last.x) / 2, next.y + next.height / 2);
+  await page.mouse.click(next.x + next.width / 2, its.y + 12);
+  await wait(200);
+  is("a press between the keys, or just over one, does nothing", last.x > next.x + next.width && (await asked("this_day_songs")).length === 0);
+
+  // Another key is another wish.
+  await see(() => { window.FAKE_SLOW_SONGS = () => 900; });
+  await key(0, "Play Last").click();
+  await wait(400);
+  await key(0, "Play").click();
+  await until(() => window.FAKE_ASKED.some(([name]) => name === "queue_play"));
+  await wait(400);
+  is("Play after Play Last plays the day, and does not add it as well", (await asked("queue_play")).length === 1 && (await asked("queue_add")).length === 0 && await see(() => document.querySelector(".this-day-did").textContent === ""));
+  await see(() => { delete window.FAKE_SLOW_SONGS; });
+  await wait(600);
+  await key(0, "Play Next").click();
+  await wait(250);
+  await key(0, "Play").click();
+  is("so it does when the first was done at once", await until(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length === 2) && (await asked("queue_add")).length === 1);
+
+  // Something else is played while the songs of a day are fetched.
+  await wait(600);
+  await see(() => { window.FAKE_SLOW_SONGS = () => 900; });
+  const from = async (does) => {
+    const before = (await asked("queue_play")).length;
+    await key(0, "Play").click();
+    await wait(300);
+    await does();
+    await wait(1200);
+    return (await asked("queue_play")).slice(before).map((one) => one.from?.name).join();
+  };
+  const mix = await from(() => page.getByRole("button", { name: "Play · Daily mix" }).click());
+  is(`the mix pressed after a day plays on (${mix})`, mix === "Daily mix" && await see(() => document.querySelector(".this-day-did").textContent === ""));
+  const song = await from(() => see(() => playFromQueue({ dataset: { at: "1" } }, { id: "s-1" })));
+  is(`and so does a song of the queue (${song})`, song === "" && (await asked("queue_jump")).length === 1);
+  const adds = (await asked("queue_add")).length;
+  const other = await from(async () => {
+    await key(1, "Play Next").click();
+    await see(async () => showSession(await window.__TAURI__.core.invoke("session")));
+  });
+  is(`for somebody who signed in meanwhile nothing is played and nothing added (${other})`, other === "" && (await asked("queue_add")).length === adds);
+  await page.close();
+  }
+
+  // New listens, and a list that ends too early.
+  if (part("thisday-listens")) {
+  const OLD = [[2024, 5, 0, ["Outsider"], 0], [2022, 9, 9, ["Ines Duarte"], 1]], FULL = [[2024, 6, 6, ["Outsider"], 1], [2022, 9, 9, ["Ines Duarte"], 1]];
+  await explore({ FAKE_YEARS: OLD, FAKE_SLOW_LOOK: 300, FAKE_NEW_LISTENS: true, FAKE_BROUGHT: { FAKE_YEARS: FULL } });
+  await until(() => document.querySelectorAll(".this-day-row").length === 2);
+  await see(() => {
+    document.querySelectorAll(".this-day-row")[1].kept = true;
+    window.FAINT = 0;
+    const look = () => { const card = document.querySelector(".this-day"); if (card && Number(getComputedStyle(card).opacity) < 1) window.FAINT += 1; requestAnimationFrame(look); };
+    setTimeout(look, 0);
+  });
+  is("Atlas is asked for new listens from Explore too, once", await until(() => document.querySelector(".this-day-much").textContent === "6 listens") && (await asked("history_look")).length === 1);
+  await wait(400);
+  is("only the row that changed is drawn, and the card does not blink", await see(() => document.querySelectorAll(".this-day-row")[1].kept === true && window.FAINT === 0 && document.querySelectorAll(".this-day-row")[0].querySelectorAll("button").length === 4));
+
+  // They come while another page is on show.
+  await page.click("#go-history");
+  await until(() => shown && here.kind === "history");
+  await see(async () => { window.FAKE_BROUGHT = { FAKE_YEARS: [[2024, 7, 7, ["Outsider"], 1]] }; lookedAt = -Infinity; await lookForListens(); });
+  await page.click("#back");
+  is("what History brought is there when Back leads to Explore", await until(() => document.querySelector(".this-day-much")?.textContent === "7 listens" && document.querySelectorAll(".this-day-row").length === 1));
+  await page.close();
+
+  // Atlas is still at it: it is looked again, on Explore as on History.
+  await explore({ FAKE_YEARS: [], FAKE_LOOKS_ON: true, FAKE_BEHIND: true });
+  await until(() => window.FAKE_ASKED.some(([name]) => name === "history_look"));
+  await see(() => { Object.assign(window, { FAKE_LOOKS_ON: false, FAKE_NEW_LISTENS: true, FAKE_BROUGHT: { FAKE_YEARS: [[2024, 7, 7, ["Outsider"], 1]], FAKE_BEHIND: false } }); });
+  is("when Atlas is still getting them, the card comes once it is done", await until(() => document.querySelectorAll(".this-day-row").length === 1, null, 11000) && (await asked("history_look")).length === 2);
+  await page.close();
+
+  // Show me, while the list is too short to say that there was nothing.
+  const shows = async (given) => {
+    page = await open(WIDE, "", true);
+    await see((given) => { Object.assign(window, given); thisDayAsked = thisDayKnown = null; }, given);
+    await see(() => { window.SAID = new Set(); new MutationObserver(() => window.SAID.add(byId("library-said").textContent)).observe(byId("library-said"), { childList: true }); showThisDay(); });
+  };
+  const line = () => see(() => byId("library-said").textContent);
+  await shows({ FAKE_YEARS: [], FAKE_BEHIND: true, FAKE_SLOW_LOOK: 1500, FAKE_NEW_LISTENS: true, FAKE_BROUGHT: { FAKE_YEARS: FULL, FAKE_BEHIND: false } });
+  is("Show me waits for listens that are being asked for", await until(() => byId("library-said").textContent === "Getting what you listened to."));
+  is("and never says that there was nothing", await until(() => document.querySelectorAll(".this-day-row").length === 2) && (await wait(300), await line()) === "" && await see(() => ![...window.SAID].some((one) => one.startsWith("You played nothing"))));
+  is("the card is under the mix then, where the release says it is", await stands() === UNDER);
+  await page.close();
+  await shows({ FAKE_YEARS: [], FAKE_BEHIND: true, FAKE_LOOKS_ON: true });
+  is("when Atlas is not done, it says so", await until(() => /^Not all you listened to is here yet\. Once it is, what you played on \w+ \d+ in other years stands here\.$/.test(byId("library-said").textContent)));
+  await see((years) => { Object.assign(window, { FAKE_LOOKS_ON: false, FAKE_NEW_LISTENS: true, FAKE_BROUGHT: { FAKE_YEARS: years, FAKE_BEHIND: false } }); }, FULL);
+  is("and that goes when the card comes", await until(() => document.querySelectorAll(".this-day-row").length === 2, null, 11000) && await line() === "");
+  await page.close();
+  await shows({ FAKE_YEARS: [], FAKE_BEHIND: true });
+  is("when Atlas has nothing more, there was nothing", await until(() => byId("library-said").textContent.startsWith("You played nothing")));
+  await page.close();
+  await shows({ FAKE_SLOW_DAY: 900 });
+  is("a card that comes late comes under the mix for whoever asked to be shown it", await until(() => document.querySelectorAll(".this-day-row").length === 4) && await stands() === UNDER);
+  await page.close();
+
+  // Covers that did not come.
+  page = await open(WIDE, "", true);
+  let gone = true;
+  await page.route("**/cover/**", (route) => (gone ? route.fulfill({ status: 404, body: "" }) : route.fallback()));
   await page.click("#go-explore");
-  is("when the list ends before last year's day, Atlas is asked for the rest once", await until((was) => window.FAKE_ASKED.filter(([name]) => name === "this_day").length === was + 2, was) && (await wait(400), (await asked("history_look")).length === 1 && (await asked("this_day")).length === was + 2));
+  await until(() => document.querySelectorAll(".this-day-covers .is-missing").length > 5);
+  gone = false;
+  await see(() => refreshLibrary());
+  is("covers that did not come are asked for again with the page's others", await until(() => document.querySelectorAll(".this-day-covers .cover").length === 9 && [...document.querySelectorAll(".this-day-covers .cover")].every((one) => one.complete && one.naturalWidth && !one.matches(".is-missing"))));
   await page.close();
   }
 
@@ -317,7 +455,7 @@ module.exports = async ({ part, open, is, shot }) => {
     byId("back").click();
     while (performance.now() - began < 1200) {
       const card = document.querySelector("#view .this-day-row");
-      if (card && card.checkVisibility()) seen.add(card.getAttribute("aria-label"));
+      if (card && card.checkVisibility({ visibilityProperty: true })) seen.add(card.getAttribute("aria-label"));
       await new Promise(requestAnimationFrame);
     }
     return [...seen].join();
@@ -334,11 +472,11 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.click("#go-explore");
   await until(() => shown && here.kind === "explore");
   await wait(5400);
-  is("every Explore on the way back is asked for anew", await see(() => trail.filter(({ place }) => place.kind === "explore").every(({ place }) => place.stale && place.thisDay.card.hidden)) && (await dates()) === NEW);
+  is("every Explore on the way back is asked for anew", await see(() => trail.filter(({ place }) => place.kind === "explore").every(({ place }) => place.stale && place.thisDay.card.matches(".is-old"))) && (await dates()) === NEW);
   await see(() => { window.FAKE_SLOW_DAY = 4000; });
   await later(24 * 60);
-  is("yesterday's goes though today's takes long", await until(() => !document.querySelector(".this-day").checkVisibility(), null, 7500));
-  is("and today's comes", await until(() => document.querySelector(".this-day").checkVisibility() && document.querySelector(".this-day-row").getAttribute("aria-label") === "Jan 2, 2026", null, 6000));
+  is("yesterday's goes though today's takes long", await until(() => !document.querySelector(".this-day").checkVisibility({ visibilityProperty: true }), null, 7500));
+  is("and today's comes", await until(() => document.querySelector(".this-day").checkVisibility({ visibilityProperty: true }) && document.querySelector(".this-day-row").getAttribute("aria-label") === "Jan 2, 2026", null, 6000));
   await page.close();
 
   // It was asked for before midnight and comes after it.
@@ -359,11 +497,36 @@ module.exports = async ({ part, open, is, shot }) => {
   is(`an answer from before midnight is not shown after it (${seen})`, seen === "Jan 1, 2026");
   await page.close();
 
+  // The one question of the new day fails.
+  await explore({}, WIDE, "", { before: clock("2026-12-31T23:58:00") });
+  await see(() => { window.FAKE_NO_EXPLORE = "Navidrome does not answer."; });
+  await later(3);
+  is("a new day that can't be had says why", await until(() => byId("library-said").textContent === "Navidrome does not answer.", null, 8000));
+  await see(() => { delete window.FAKE_NO_EXPLORE; });
+  is("and is asked for again by itself", await until((wanted) => [document.querySelector("#view .about > .ma-label").textContent, ...[...document.querySelectorAll("#view .this-day-row")].map((one) => one.getAttribute("aria-label"))].join(" | ") === wanted, NEW, 8000) && await see(() => byId("library-said").textContent === ""));
+  await page.close();
+
+  // The keyboard is in a row as the day turns, and the new day has fewer years.
+  await explore({}, WIDE, "", { before: clock("2026-12-31T23:58:00") });
+  await key(1, "Play Next").focus();
+  await see(() => { window.FAKE_YEARS = [[2024, 5, 5, ["Mira Vale"], 1], [2023, 5, 5, ["Mira Vale"], 1]]; });
+  await see(() => { window.SEEN = []; const look = () => { const card = document.querySelector("#view > .this-day"); if (card) window.SEEN.push([Math.round(card.getBoundingClientRect().height), card.checkVisibility({ visibilityProperty: true })]); requestAnimationFrame(look); }; look(); });
+  await later(3);
+  await until(() => document.querySelector(".this-day-row").getAttribute("aria-label") === "Jan 1, 2024", null, 8000);
+  is("the keyboard stays in the card as the day turns", await see(() => document.activeElement === document.querySelectorAll("#view > .this-day > .this-day-row")[1]));
+  await wait(700);
+  const highs = (await see(() => window.SEEN.map(([high]) => high))).filter((high, at, all) => high !== all[at - 1]);
+  is(`and the card gets its new height step by step (${highs.length} heights, ${highs[0]} to ${highs.at(-1)})`, highs.length > 6 && highs.every((high, at) => !at || high <= highs[at - 1]) && await see(() => window.SEEN.every(([, seen]) => seen)) && await see(() => !document.querySelector(".this-day-gone, .this-day.is-easing")));
+  await page.getByRole("button", { name: "Get a new one" }).focus();
+  await later(24 * 60);
+  is("and stays in the page when what had it is another one's now", await until(() => document.querySelector("#view .about > .ma-label").textContent === "Saturday, January 2", null, 8000) && await see(() => document.activeElement === view));
+  await page.close();
+
   // A new day with nothing.
   await explore({}, WIDE, "", { before: clock("2026-12-31T23:58:00") });
   await see(() => { window.FAKE_YEARS = []; });
   await later(3);
-  is("a new day with nothing takes the card away", await until(() => !document.querySelector(".this-day").checkVisibility() && document.querySelector("#view .about > .ma-label").textContent === "Friday, January 1", null, 8000));
+  is("a new day with nothing takes the card away", await until(() => document.querySelector(".this-day").hidden && document.querySelector("#view .about > .ma-label").textContent === "Friday, January 1", null, 8000));
   await page.close();
   }
 
@@ -462,6 +625,26 @@ module.exports = async ({ part, open, is, shot }) => {
       is(`${name}: and with the queue ${width > 900 ? "shut" : "away"}${wrong && `: ${wrong}`}`, !wrong);
       await page.close();
     }
+  }
+  // A very wide window.
+  await explore({}, { width: 2560, height: 1440 });
+  await page.click("#toggle-queue");
+  await wait(700);
+  is("in a very wide window a row stays together", await see(() => [...document.querySelectorAll(".this-day-row.is-here")].every((one) => one.getBoundingClientRect().width <= 1100)));
+  await shot(page, "thisday-2560");
+  await page.close();
+  // Where the names have no room it still says how many more there were.
+  await explore({}, { width: 960, height: 640 });
+  is("names that have no room are cut before how many more there were", await see(() => { const [names, more] = document.querySelectorAll(".this-day-who")[0].children; return names.scrollWidth > names.clientWidth && more.scrollWidth <= more.clientWidth && more.textContent === " and 6 more" && more.getBoundingClientRect().right <= more.parentNode.getBoundingClientRect().right + 1; }));
+  await page.close();
+  // The drawing on the update screen has nothing smaller than the smallest letters there are.
+  for (const [width, height] of [...SIZES, [900, 600]]) {
+    page = await open({ width, height }, "", true, { releases: "real", before: () => localStorage.setItem("news-seen", "99") });
+    await see(() => openNews(NEWS.filter((one) => one.release === 2)));
+    await wait(1500);
+    is(`the month on the leaf can be read at ${width} by ${height}`, await see(() => [...document.querySelectorAll(".drawn-leaf")].every((leaf) => { const month = leaf.querySelector("i"), day = leaf.querySelector("b"), box = leaf.getBoundingClientRect(); return parseFloat(getComputedStyle(month).fontSize) >= 11 && month.scrollWidth <= month.clientWidth && day.getBoundingClientRect().top >= month.getBoundingClientRect().bottom - 1 && day.getBoundingClientRect().bottom <= box.bottom; })));
+    await shot(page, `thisday-release-${width}`);
+    await page.close();
   }
   // Without covers: Navidrome has none of them.
   page = await open(WIDE, "", true);

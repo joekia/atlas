@@ -81,10 +81,11 @@ function mixHead(page, whole) {
 }
 
 async function explorePlace(place, have) {
-  place.askedOn = today();
   // Asked for beside it, and not waited for.
-  const thisDay = thisDayCard(place);
+  const thisDay = thisDayCard(place), on = today();
   const got = await askExplore(have ? have[0] : null);
+  // Only now: a new day whose answer failed is asked for again (thisday.js).
+  place.askedOn = on;
   if (got.same) {
     return null;
   }
