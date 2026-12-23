@@ -9,8 +9,10 @@ GitHub's main must hold the same commit first: what the app shows is what is on 
 that, and this has it do a pass before anything else. The update goes on a branch of its own, `updates`: update.json, signed, and each page file under the name of what is in it. The app
 checks all of it (engine/src/updates.rs).
 
-When the Rust side has changed, GitHub's Mac has to build a new app first (tools/github/mac-app.yml). This then
-asks for it, says so, waits for it, checks it and publishes it too. The pages that go with it wait for it as well.
+When the Rust side has changed, a new app has to be built first, and the pages that go with it wait for it. Joey builds
+it on the Mac (Dec 22, 2026: "go back to building local until we start spacing out development"), with the line this
+prints. With --github, GitHub's Mac is asked for it instead (tools/github/mac-app.yml): this then waits for it, checks
+it and publishes it too.
 
 The key is ~/.config/atlas-desktop-client/update-key.pem. It is nowhere else. Without it no installed app takes
 another update, and a new one has to be installed by hand (tools/package-mac.sh).
@@ -134,6 +136,7 @@ def main():
     asked = argparse.ArgumentParser()
     asked.add_argument("--try", dest="only_try", metavar="FOLDER", nargs="?", const=os.path.join(HOME, ".cache/atlas-desktop-client/feed-try"))
     asked.add_argument("--title")
+    asked.add_argument("--github", action="store_true", help="have GitHub's Mac build the app, and wait for it")
     asked = asked.parse_args()
     commit = here("rev-parse", "HEAD").decode().strip()
     title = asked.title or here("log", "-1", "--format=%s", "--", "app", "engine/src").decode().strip()
@@ -180,6 +183,10 @@ def main():
         elif not waited:
             print("publish: nothing has changed since the last update", flush=True)
         if mac:
+            return
+        if not asked.github:
+            print("publish: the Rust side has changed. Joey's app takes these pages once it is built on the Mac:", flush=True)
+            print("  cd ~/Code/atlas_desktop_client && git pull --ff-only && tools/package-mac.sh --install", flush=True)
             return
         if not waited:
             wanted = copy("rev-parse", "origin/main").decode().strip()
