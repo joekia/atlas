@@ -368,6 +368,8 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .ahero__by { display: inline-block; margin-top: 16px; font-size: 1.25rem; font-weight: 500; color: var(--ink); }
 .ahero h1 { font: 700 var(--t-xl)/.9 var(--display); margin-top: 8px; text-wrap: balance; }
 .meta { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 18px; color: var(--muted); font-size: 1rem; }
+.meta__id { color: inherit; }
+.meta__id code { font: .8125rem/1.6 var(--mono, ui-monospace, monospace); overflow-wrap: anywhere; }
 .acts { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
 .alert { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 28px; padding: 16px 18px 16px 22px; border-radius: var(--r-m); background: color-mix(in srgb, var(--bad) 9%, var(--card)); border: 1px solid color-mix(in srgb, var(--bad) 28%, transparent); }
 .alert p { flex: 1 1 260px; }

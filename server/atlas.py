@@ -39,7 +39,7 @@ if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
 import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dressed in, looks1)
 import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
 
-VERSION = "0.6.43"
+VERSION = "0.6.44"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -264,6 +264,13 @@ def artist_english_names(rows, artists, name_mbid):
 
 def is_uuid(s):
     return bool(s) and bool(UUID.match(text(s).strip().lower()))
+
+
+def album_id(s):
+    """beets' mb_albumid as the app gets it: a MusicBrainz ID in small letters, anything else (a Spotify album's
+    22-letter ID, from beets' Spotify plugin) exactly as it is, since Spotify's IDs are case-sensitive (mbidlink1)."""
+    s = text(s).strip()
+    return s.lower() if is_uuid(s) else s
 
 
 def num(v, cast=float, default=0):
@@ -4692,7 +4699,7 @@ def _build():
             "key": key, "title": text(a.get("album")) or "Unknown album",
             "artist": text(a.get("albumartist")) or "Unknown artist", "artists": [] if comp else aa,
             "year": year, "added": epoch_day(a.get("added")), "addedTs": num(a.get("added")),
-            "genres": genres, "mb": text(a.get("mb_albumid")).lower(),
+            "genres": genres, "mb": album_id(a.get("mb_albumid")),
             "type": text(a.get("albumtype")), "dis": text(a.get("albumdisambig")) or "", "tracks": [], "nd": "",
             "en": text(a.get("albumversion")) or "",       # 0.6.15: the English name (plugins/engtitles.py)
             "cover": None, "accent": None, "_raw": a,

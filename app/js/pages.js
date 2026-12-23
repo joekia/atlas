@@ -155,6 +155,17 @@
   };
 
   /* ---------------------------------------------------------------- Album (paper) */
+  /* The ID beets matched the album to, linked to its page (mbidlink1, Joey, Dec 22): a MusicBrainz release, or a Spotify
+     album for one matched through beets' Spotify plugin (its 22-letter ID sits in the same field). */
+  const MB_RELEASE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const SP_ALBUM = /^[A-Za-z0-9]{22}$/;
+  const idLink = (id) => (MB_RELEASE.test(id || '')
+    ? `<a class="meta__id link" href="https://musicbrainz.org/release/${id.toLowerCase()}" target="_blank" rel="noopener noreferrer" aria-label="Open this release on MusicBrainz (opens a new tab)">MusicBrainz <code>${id.toLowerCase()}</code> ↗</a>`
+    : SP_ALBUM.test(id || '')
+      ? `<a class="meta__id link" href="https://open.spotify.com/album/${id}" target="_blank" rel="noopener noreferrer" aria-label="Open this album on Spotify (opens a new tab)">Spotify <code>${id}</code> ↗</a>`
+      : '');
+  A.albumIdLink = idLink;
+
   A.pages.album = {
     theme: 'paper',
     title: (r) => db.album[r.params[0]]?.title || 'Album',
@@ -179,7 +190,7 @@
         main.innerHTML = `<div class="page wrap">
           <div class="ahero"><div class="ahero__art">${A.art(a, 'cov')}</div>
             <div><a class="ahero__by link" href="#person-${a.artistId}">${esc(a.artist)}</a><h1>${esc(a.title)}</h1>${a.en ? `<p class="ahero__en" lang="en">${esc(a.en)}</p>` : ''}${a.dis ? `<p class="ahero__dis">${esc(a.dis)}</p>` : ''}
-              <div class="meta">${a.year ? `<span>${a.year}</span>` : ''}<span>${plural(tracks.length, 'song')}</span><span>${hm(a.len)}</span><span>${esc(a.format)}</span><span>${plural(a.plays, 'play')}</span>${lastPlay ? `<span>Last played ${A.when(lastPlay)}</span>` : ''}</div>
+              <div class="meta">${a.year ? `<span>${a.year}</span>` : ''}<span>${plural(tracks.length, 'song')}</span><span>${hm(a.len)}</span><span>${esc(a.format)}</span><span>${plural(a.plays, 'play')}</span>${lastPlay ? `<span>Last played ${A.when(lastPlay)}</span>` : ''}${idLink(a.mb)}</div>
               <div class="acts"><a class="btn" href="#explore-${a.key}">${SVG.map} Find on the map</a><button class="btn btn--soft" type="button" data-rename>${SVG.pen} Rename</button><button class="btn btn--soft" type="button" data-report>${SVG.flag} Report a problem</button><button class="btn btn--bad" type="button" data-delete>${SVG.trash} Delete album</button></div>
               ${issues.length ? `<div class="alert"><p><b>Doctor found ${issues.length === 1 ? 'a problem' : issues.length + ' problems'}.</b> ${esc(A.doc.summary(a.key))}</p><a class="btn btn--sm" href="#doctor-album-${a.key}">Fix it</a></div>` : ''}
             </div></div>

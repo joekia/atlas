@@ -92,5 +92,10 @@ except KeyboardInterrupt:
 check("never starts one while a build is running", BUILDS == [], BUILDS)
 
 shutil.rmtree(TMP, ignore_errors=True)
+print("The album's ID as the app gets it (mbidlink1)")
+check("a MusicBrainz release in small letters", atlas.album_id(" 632DB411-6199-4033-AEA7-7E75FDD9C65F ") == "632db411-6199-4033-aea7-7e75fdd9c65f")
+check("a Spotify album's ID kept exactly as it is", atlas.album_id("5vp7bbNiVPPhm4lz767EUg") == "5vp7bbNiVPPhm4lz767EUg")
+check("none: empty", atlas.album_id(None) == "" and atlas.album_id("") == "")
+
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))
 sys.exit(1 if FAILED else 0)
