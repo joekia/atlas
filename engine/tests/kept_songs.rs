@@ -962,12 +962,14 @@ fn a_song_that_is_being_written_when_the_person_signs_out_is_not_kept() {
     let server = sign_in(&navidrome);
     let folder = Folder::new();
     // The record's line "all of it is here" comes just before the song is written to disk. The person signs
-    // out at that very moment.
+    // out at that very moment, but not before the player has its first part: a song that is put away while a player waits
+    // for it is another matter.
     let slot: Arc<Mutex<Option<Arc<Desk>>>> = Arc::new(Mutex::new(None));
-    let (held, done) = (slot.clone(), Arc::new(AtomicBool::new(false)));
-    let did = done.clone();
+    let (held, done, answered) = (slot.clone(), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    let (did, has_it) = (done.clone(), answered.clone());
     let desk = Arc::new(desk(5000).keeping_on_disk(&folder.0, 50_000_000).recording(move |line| {
         if line.contains("all of it is here") {
+            until("the player to have its first part", || has_it.load(Ordering::SeqCst));
             held.lock().unwrap().as_ref().unwrap().forget_songs();
             did.store(true, Ordering::SeqCst);
         }
@@ -975,6 +977,7 @@ fn a_song_that_is_being_written_when_the_person_signs_out_is_not_kept() {
     *slot.lock().unwrap() = Some(desk.clone());
 
     assert_eq!(desk.answer_ahead(&server, "/song/abc", Some("bytes=0-1")).status, 206);
+    answered.store(true, Ordering::SeqCst);
     until("the sign-out to have happened", || done.load(Ordering::SeqCst));
     // Whoever fetches a song holds the desk until the song is written, or thrown away again. Once the desk is the test's
     // alone, nothing more comes to the folder, however long the disk took.
