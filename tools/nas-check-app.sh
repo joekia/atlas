@@ -28,7 +28,7 @@ symphonia_crates() { grep -o '^\[profile\.dev\.package\.symphonia[^]]*\]' "$1" |
 [ -n "$(symphonia_crates "$HERE/engine/Cargo.toml")" ] || { echo "nas-check-app: engine/Cargo.toml lists no Symphonia crates under [profile.dev.package...]"; exit 1; }
 [ "$(symphonia_crates "$HERE/engine/Cargo.toml")" = "$(symphonia_crates "$HERE/app/Cargo.toml")" ] || {
   echo "nas-check-app: app/Cargo.toml and engine/Cargo.toml do not list the same Symphonia crates under [profile.dev.package...]"; exit 1; }
-exec sudo -n docker run --rm --init \
+exec sudo -n docker run --rm --init --label "atlas=$HERE" \
   -u "$(id -u):$(id -g)" \
   -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target -e RUSTUP_HOME=/rustup -e TARGET="$TARGET" \
   -e CC_aarch64_apple_darwin=/work/tools/stub/cc -e AR_aarch64_apple_darwin=/work/tools/stub/ar \

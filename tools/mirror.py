@@ -228,26 +228,26 @@ def systemctl(*what, fails=False):
     return subprocess.run(["systemctl", "--user", *what], check=not fails, capture_output=fails).returncode == 0
 
 
-def timer(on):
-    """Puts the timer in this user's own units and starts it, or stops it and takes it out."""
-    held = [os.path.join(UNITS, name) for name in ("atlas-mirror.service", "atlas-mirror.timer")]
+def timer(on, unit="atlas-mirror", service=SERVICE, when=TIMER):
+    """Puts the timer in this user's own units and starts it, or stops it and takes it out. tools/release.py has one too."""
+    held = [os.path.join(UNITS, f"{unit}.{kind}") for kind in ("service", "timer")]
     # What `systemctl enable` makes. Made here, because the user's systemd may have been started when the home
     # folder was somewhere else (the NAS's was, on Dec 3, 2026). It then reads this folder after its next start.
-    wanted = os.path.join(UNITS, "timers.target.wants", "atlas-mirror.timer")
+    wanted = os.path.join(UNITS, "timers.target.wants", f"{unit}.timer")
     if on:
         os.makedirs(os.path.dirname(wanted), exist_ok=True)
-        for path, words in zip(held, (SERVICE, TIMER)):
+        for path, words in zip(held, (service, when)):
             with open(path, "w") as file:
                 file.write(words)
         if not os.path.lexists(wanted):
             os.symlink(held[1], wanted)
         systemctl("daemon-reload")
-        if not systemctl("cat", "atlas-mirror.timer", fails=True):
+        if not systemctl("cat", f"{unit}.timer", fails=True):
             systemctl("--runtime", "link", *held)       # until then it is told where they are
-        systemctl("restart", "atlas-mirror.timer")
+        systemctl("restart", f"{unit}.timer")
     else:
-        systemctl("stop", "atlas-mirror.timer", fails=True)
-        systemctl("--runtime", "disable", "atlas-mirror.timer", "atlas-mirror.service", fails=True)
+        systemctl("stop", f"{unit}.timer", fails=True)
+        systemctl("--runtime", "disable", f"{unit}.timer", f"{unit}.service", fails=True)
         for path in (wanted, *held):
             if os.path.lexists(path):
                 os.remove(path)
