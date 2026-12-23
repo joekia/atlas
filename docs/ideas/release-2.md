@@ -14,7 +14,7 @@ A card on Explore: what was played on today's date in other years. A row for eac
 - [x] The release on the update screen: its words, its drawing, Show me
 - [x] Checks for all of it on the pages (`tools/pages/thisday-steps.js`), and the pictures looked at in four sizes
 - [x] By the way: the engine's test of a song that is written while somebody signs out waits for the writing itself, not for 150 ms
-- [ ] Every check of the repo passes
+- [x] Every check of the repo passes
 
 ## What was decided, and why
 
