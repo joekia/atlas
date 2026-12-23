@@ -38,8 +38,10 @@ use audio_probe::atlas;
 use audio_probe::autoplay::{self, Asked, Setting};
 use audio_probe::browse::{self, Json};
 use audio_probe::daily;
+use audio_probe::days;
 use audio_probe::deck::{Deck, Follower};
 use audio_probe::folders;
+use audio_probe::history;
 use audio_probe::keys::{Keys, Locker};
 use audio_probe::listens::{self, Listens};
 use audio_probe::looks;
@@ -1142,6 +1144,48 @@ async fn releases_look(session: tauri::State<'_, Session>) -> Result<Json, Strin
     ask(&session, wishes::look_again).await
 }
 
+/// What was listened to, and what a page asks of it (`history::Question`). `zone` says from when on the page's clock is how
+/// many minutes ahead of UTC.
+fn a_question(typed: String, now: i64, zone: Vec<(i64, i64)>, year: Option<i64>) -> history::Question {
+    history::Question { typed, now, zone: days::Zone::new(zone), year }
+}
+
+/// What was listened to, for what is typed (`history::History::page`).
+#[tauri::command]
+async fn history(session: tauri::State<'_, Session>, heard: tauri::State<'_, Arc<history::History>>, typed: String, now: i64, zone: Vec<(i64, i64)>, year: Option<i64>) -> Result<Json, String> {
+    let heard = heard.inner().clone();
+    ask(&session, move |server| heard.page(server, &a_question(typed, now, zone, year))).await
+}
+
+/// More of its sittings (`history::History::more`).
+#[tauri::command]
+async fn history_more(session: tauri::State<'_, Session>, heard: tauri::State<'_, Arc<history::History>>, typed: String, now: i64, zone: Vec<(i64, i64)>, from: usize) -> Result<Json, String> {
+    let heard = heard.inner().clone();
+    ask(&session, move |server| heard.more(server, &a_question(typed, now, zone, None), from)).await
+}
+
+/// Has Atlas look for new listens, and gets them (`history::History::look`).
+#[tauri::command]
+async fn history_look(session: tauri::State<'_, Session>, heard: tauri::State<'_, Arc<history::History>>) -> Result<Json, String> {
+    let heard = heard.inner().clone();
+    ask(&session, move |server| heard.look(server)).await
+}
+
+/// The songs of a sitting, or the ones with these ids, as a queue takes them (`history::History::sitting`, `songs`).
+#[tauri::command]
+async fn history_songs(session: tauri::State<'_, Session>, heard: tauri::State<'_, Arc<history::History>>, at: Option<i64>, ids: Option<Vec<String>>) -> Result<Json, String> {
+    let (heard, pages) = (heard.inner().clone(), session.pages.clone());
+    ask(&session, move |server| {
+        // An album that was opened before is there offline.
+        let album = |id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id));
+        match at {
+            Some(at) => heard.sitting(server, at, &album),
+            None => heard.songs(server, &ids.unwrap_or_default(), &album),
+        }
+    })
+    .await
+}
+
 /// What there is to read about an album, or null (`stories::Stories::album`).
 #[tauri::command]
 async fn album_story(session: tauri::State<'_, Session>, stories: tauri::State<'_, Arc<stories::Stories>>, id: String) -> Result<Json, String> {
@@ -1532,6 +1576,7 @@ fn main() {
         .manage(Arc::new(credits::Credits::default()))
         .manage(Arc::new(wishes::Sleeves::default()))
         .manage(Arc::new(moving::Moving::default()))
+        .manage(Arc::new(history::History::default()))
         .manage(picks::Picks::default())
         // The engine's player. It opens no device until a song is played through it.
         .manage(Arc::new(Deck::new(Box::new(move || device(for_deck.now().as_deref())))))
@@ -1554,6 +1599,7 @@ fn main() {
                     app.state::<Arc<credits::Credits>>().open(dir.join("credits-v1"));
                     app.state::<Arc<wishes::Sleeves>>().open(dir.join("sleeves-v1"));
                     app.state::<Arc<moving::Moving>>().open(dir.join("moving-v2"));
+                    app.state::<Arc<history::History>>().open(dir.join("history-v1"));
                     // The small copies of before.
                     let _ = std::fs::remove_dir_all(dir.join("moving-v1"));
                 }
@@ -1654,6 +1700,10 @@ fn main() {
             moving_cover,
             moving_albums,
             moving_small,
+            history,
+            history_more,
+            history_look,
+            history_songs,
             artist_pick,
             pick_fonts,
             pick_font_drop,

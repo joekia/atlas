@@ -108,9 +108,14 @@ pub mod updates;
 pub mod moving;
 #[cfg(feature = "navidrome")]
 pub mod stories;
+/// Everything that was listened to, from Atlas.
+#[cfg(feature = "navidrome")]
+pub mod history;
 #[cfg(feature = "navidrome")]
 mod shelf;
 mod bounds;
+pub mod days;
+pub mod when;
 
 /// A count with thousands separators: 1234567 is "1,234,567".
 pub fn grouped(n: u64) -> String {

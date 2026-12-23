@@ -271,6 +271,7 @@ version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "cpal",
+ "flate2",
  "getrandom 0.4.4",
  "image",
  "md-5",
