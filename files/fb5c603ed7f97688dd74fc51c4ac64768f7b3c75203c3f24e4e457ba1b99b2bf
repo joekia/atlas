@@ -1,0 +1,360 @@
+// Now playing in the look of whoever plays: the title in the font that was picked for them, their logo, and the
+// colours of the cover, which flow over the whole window while the music plays. One key has it plain. That is kept for
+// the next time.
+//
+// The font and the logo are the ones of the artist's page (artist.js, picks.js), so a pick made there is worn here
+// too. Read after app.js and before library.js, whose functions it uses once something is on show.
+"use strict";
+
+let nowPlain = false;
+try {
+  nowPlain = localStorage.getItem("now-look") === "plain";
+} catch (unused) {
+  // Nothing is kept here. It is dressed, then.
+}
+
+// The last artists that played, by id: an artist's look is found by all of their albums.
+const nowArtists = new Map();
+// What the words on show are drawn from, and which call of `dressNow` is the latest.
+let nowWorn = "";
+let nowTurn = 0;
+
+const isCalm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const comeIn = (node, time = 320) => isCalm() || node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: time, easing: "ease-out" });
+
+// ---- The colours that flow
+//
+// They are the cover itself. It lies over itself four times, each layer turning at its own pace, two of them on rounds
+// across the window; then all of it is wound up like a whirl and made soft. So every colour of the cover is there, in
+// the share it has on it, and no shape of it is left. It is worked out on a grid of this many dots, thirty times a
+// second, and shown as large as the window: there is nothing sharp in it.
+//
+// That Apple Music makes its own this way, from the picture and not from a few colours picked out of it, is described
+// in https://www.aadishv.dev/music (Joey, Dec 22). The way is from there, the code is not.
+const FLOW_WIDE = 96, FLOW_HIGH = 60;
+// How long the colours of one song take to become those of the next, and how long it takes to come to rest, in ms.
+const FLOW_CHANGE = 1400, FLOW_REST = 1600;
+// How fast it all goes: 1 is lively.
+const FLOW_PACE = 0.8;
+// The cover is this many dots wide and high here.
+const COVER_DOTS = 24;
+// Each layer: half its width (the window is 1 wide), how fast it turns, how wide its round is and how fast it goes
+// round, both in turns of a circle in a second, and where it starts. The first lies under all of it.
+const LAYERS = [[0.66, 0.013, 0, 0, 0.05], [0.44, -0.027, 0.13, 0.017, 0.3], [0.32, -0.021, 0.29, -0.026, 0.62], [0.22, 0.031, 0.34, 0.033, 0.1]];
+// How far the middle is wound up, in turns, and how far from it that reaches.
+const WHIRL = 0.46, WHIRL_REACH = 0.72;
+// How many dots to each side are made one, twice over.
+const FLOW_SOFT = 4;
+
+// `at` is how far it has flowed, in seconds, and `speed` how fast it does now, 0 to 1. `was`, `next` and `mix`: from
+// which cover to which, and how far along. A cover is its dots in OKLab, one after another.
+const flow = { canvas: document.createElement("canvas"), pen: null, image: null, grain: null, parts: null, at: 40, speed: 0, was: null, next: null, mix: 1, of: "", last: 0, frame: 0 };
+flow.canvas.id = "now-flow";
+flow.canvas.width = FLOW_WIDE;
+flow.canvas.height = FLOW_HIGH;
+flow.canvas.setAttribute("aria-hidden", "true");
+byId("now").prepend(flow.canvas);
+
+// How bright a dot is on the screen, by how much light it gives: worked out once.
+const SCREEN = Float32Array.from({ length: 1025 }, (unused, at) => 255 * (at / 1024 <= 0.0031308 ? (at / 1024) * 12.92 : 1.055 * (at / 1024) ** (1 / 2.4) - 0.055));
+
+// From 0 to 1 with no corner at either end.
+const soft = (part) => ((at) => at * at * (3 - 2 * at))(Math.min(1, Math.max(0, part)));
+
+const flowCover = () => (flow.mix === 1 ? flow.next : flow.next.map((part, at) => flow.was[at] + (part - flow.was[at]) * flow.mix));
+
+// A cover made fit to lie behind words: dark, and stronger in colour than it was printed. How light and how colourful
+// its parts are is measured against the cover itself, so a dark or a pale one has as much life in it as a loud one. What
+// is white, grey or black on it takes on some of its main colour, or a white sleeve would be a fog. `dots` as
+// `coverDots` has them.
+function wearable(dots, main) {
+  const side = Math.sqrt(dots.length / 4), by = side / COVER_DOTS, all = COVER_DOTS * COVER_DOTS, made = new Float32Array(all * 3);
+  const [, warm, gold] = oklab(...main.match(/\d+/g).map(Number));
+  for (let at = 0; at < all; at += 1) {
+    for (let y = 0; y < by; y += 1) {
+      for (let x = 0; x < by; x += 1) {
+        const dot = 4 * ((Math.floor(at / COVER_DOTS) * by + y) * side + (at % COVER_DOTS) * by + x);
+        oklab(dots[dot], dots[dot + 1], dots[dot + 2]).forEach((part, n) => (made[at * 3 + n] += part / (by * by)));
+      }
+    }
+  }
+  const each = (what) => Float32Array.from({ length: all }, (unused, at) => what(at * 3)).sort();
+  const lights = each((at) => made[at]), strengths = each((at) => Math.hypot(made[at + 1], made[at + 2]));
+  const darkest = lights[Math.floor(all * 0.08)], range = Math.max(0.25, lights[Math.floor(all * 0.94)] - darkest), mood = 0.05 * lights[all >> 1];
+  const gain = Math.min(2.6, Math.max(1.35, 0.15 / (strengths[Math.floor(all * 0.9)] || 1)));
+  for (let at = 0; at < all * 3; at += 3) {
+    const [light, a, b] = made.subarray(at, at + 3), strength = Math.hypot(a, b), hue = (Math.atan2(b, a) / (2 * Math.PI) + 1) % 1;
+    const much = soft(strength / 0.07), more = strength ? Math.min(0.19, strength * gain) / strength : 0;
+    // Yellow made dark is brown, so it stays lighter.
+    const yellow = 0.06 * much * Math.max(0, 1 - Math.abs(hue - 0.28) / 0.08);
+    made[at] = 0.17 + mood + Math.min(1, Math.max(0, (light - darkest) / range)) * (0.21 + 0.1 * much) + yellow;
+    made[at + 1] = a * more * much + warm * 0.6 * (1 - much);
+    made[at + 2] = b * more * much + gold * 0.6 * (1 - much);
+  }
+  return made;
+}
+
+// Makes a grid of numbers soft, along its rows or down its columns: each dot becomes what those around it are like.
+function soften(from, to, count, length, step, next) {
+  const wide = 2 * FLOW_SOFT + 1;
+  for (let row = 0; row < count; row += 1) {
+    const first = row * next, last = first + (length - 1) * step;
+    let sum = 0;
+    for (let at = -FLOW_SOFT; at <= FLOW_SOFT; at += 1) sum += from[first + Math.max(0, at) * step];
+    for (let at = 0; at < length; at += 1) {
+      to[first + at * step] = sum / wide;
+      sum += from[Math.min(last, first + (at + FLOW_SOFT + 1) * step)] - from[Math.max(first, first + (at - FLOW_SOFT) * step)];
+    }
+  }
+}
+
+function drawFlow() {
+  flow.pen ||= flow.canvas.getContext("2d");
+  flow.image ||= flow.pen.createImageData(FLOW_WIDE, FLOW_HIGH);
+  // A little unevenness, less than one step of brightness, so that no steps are seen in the dark.
+  flow.grain ||= Float32Array.from({ length: FLOW_WIDE * FLOW_HIGH }, () => Math.random());
+  flow.parts ||= [0, 1, 2, 3].map(() => new Float32Array(FLOW_WIDE * FLOW_HIGH));
+  const t = flow.at, dots = flow.image.data, cover = flowCover(), turn = 2 * Math.PI, high = innerHeight / innerWidth || 0.625, [spare, ...parts] = flow.parts;
+  const layers = LAYERS.map(([half, spin, away, round, start]) => {
+    const angle = turn * (spin * t + start), path = turn * (round * t + start);
+    return { x: away * Math.cos(path), y: away * high * 1.3 * Math.sin(path), cos: Math.cos(angle) / half, sin: Math.sin(angle) / half, under: !away };
+  });
+  // It is wound up and let go again, slowly, so that it never comes round to the same picture.
+  const wound = turn * WHIRL * (1 + 0.3 * Math.sin(0.11 * t));
+  const middle = [0.1 * Math.sin(0.07 * t + 1), 0.1 * high * Math.sin(0.09 * t)];
+  for (let row = 0, dot = 0; row < FLOW_HIGH; row += 1) {
+    const down = ((row + 0.5) / FLOW_HIGH - 0.5) * high - middle[1];
+    for (let column = 0; column < FLOW_WIDE; column += 1, dot += 1) {
+      const across = (column + 0.5) / FLOW_WIDE - 0.5 - middle[0];
+      const near = Math.max(0, 1 - Math.hypot(across, down) / WHIRL_REACH), angle = wound * near * near, cos = Math.cos(angle), sin = Math.sin(angle);
+      const x = across * cos - down * sin + middle[0], y = across * sin + down * cos + middle[1];
+      let [light, a, b] = [0, 0, 0];
+      for (const one of layers) {
+        const left = x - one.x, top = y - one.y, u = left * one.cos + top * one.sin, v = top * one.cos - left * one.sin;
+        const much = one.under ? 1 : 1 - soft((Math.hypot(u, v) - 0.5) / 0.6);
+        if (!much) continue;
+        // The dot of the cover that lies here, between the four around it.
+        const h = Math.min(COVER_DOTS - 1.001, Math.max(0, (u * 0.5 + 0.5) * COVER_DOTS - 0.5)), k = Math.min(COVER_DOTS - 1.001, Math.max(0, (v * 0.5 + 0.5) * COVER_DOTS - 0.5));
+        const at = 3 * ((k | 0) * COVER_DOTS + (h | 0)), right = h % 1, low = k % 1, below = at + 3 * COVER_DOTS;
+        const [p, q, r, s] = [(1 - right) * (1 - low), right * (1 - low), (1 - right) * low, right * low];
+        light += (cover[at] * p + cover[at + 3] * q + cover[below] * r + cover[below + 3] * s - light) * much;
+        a += (cover[at + 1] * p + cover[at + 4] * q + cover[below + 1] * r + cover[below + 4] * s - a) * much;
+        b += (cover[at + 2] * p + cover[at + 5] * q + cover[below + 2] * r + cover[below + 5] * s - b) * much;
+      }
+      parts[0][dot] = light;
+      parts[1][dot] = a;
+      parts[2][dot] = b;
+    }
+  }
+  for (const part of parts) {
+    for (let again = 0; again < 2; again += 1) {
+      soften(part, spare, FLOW_HIGH, FLOW_WIDE, 1, FLOW_WIDE);
+      soften(spare, part, FLOW_WIDE, FLOW_HIGH, FLOW_WIDE, 1);
+    }
+  }
+  for (let row = 0, dot = 0; row < FLOW_HIGH; row += 1) {
+    // Darker at the top and at the foot, where small words are.
+    const from = (row + 0.5) / FLOW_HIGH, dim = 1 - 0.32 * soft(1 - from / 0.24) - 0.4 * soft((from - 0.66) / 0.34);
+    for (let column = 0; column < FLOW_WIDE; column += 1, dot += 1) {
+      const lit = labDots(parts[0][dot] * dim, parts[1][dot] * dim, parts[2][dot] * dim);
+      for (let part = 0; part < 3; part += 1) dots[dot * 4 + part] = SCREEN[Math.round(1024 * Math.min(1, Math.max(0, lit[part])))] + flow.grain[(dot * 7 + part * 1931) % flow.grain.length];
+      dots[dot * 4 + 3] = 255;
+    }
+  }
+  flow.pen.putImageData(flow.image, 0, 0);
+}
+
+// Goes on for as long as it is on show and something in it moves. With no music it comes to rest.
+function flowOn() {
+  if (flow.frame || !flow.next || !nowIsOpen() || nowPlain) return;
+  flow.last = 0;
+  const step = (now) => {
+    flow.frame = 0;
+    if (!nowIsOpen() || nowPlain) return;
+    const passed = flow.last ? Math.min(100, now - flow.last) : 33;
+    if (passed >= 30) {
+      const calm = isCalm(), goal = isGoing() && !calm ? 1 : 0;
+      flow.last = now;
+      flow.speed += Math.max(-passed / FLOW_REST, Math.min(passed / FLOW_REST, goal - flow.speed));
+      flow.mix = calm ? 1 : Math.min(1, flow.mix + passed / FLOW_CHANGE);
+      flow.at += (passed / 1000) * FLOW_PACE * flow.speed;
+      drawFlow();
+      if (!flow.speed && !goal && flow.mix === 1) return;
+    }
+    flow.frame = requestAnimationFrame(step);
+  };
+  flow.frame = requestAnimationFrame(step);
+}
+
+// Gives it the cover of a song. The one of the song before turns into it.
+async function flowIn(song, mine) {
+  const colours = song.cover && (await coverColours([song.cover]));
+  if (mine !== nowTurn) return;
+  if (!colours || !colours.dots) {
+    // Nothing is known of its colours. The plain glow is under this.
+    flow.canvas.classList.remove("is-lit");
+    flow.of = "";
+    return;
+  }
+  const { shines, tint } = shadesOf(colours);
+  byId("now").style.setProperty("--tint", tint);
+  if (flow.of !== song.cover) {
+    const next = wearable(colours.dots, shines[0]);
+    // The one that is on show now, also when it was still on its way.
+    const shown = flow.next && flow.of ? flowCover() : null;
+    Object.assign(flow, { of: song.cover, was: shown || next, next, mix: shown ? 0 : 1 });
+  }
+  flow.canvas.classList.add("is-lit");
+  flowOn();
+}
+
+// ---- The cover
+
+// A new cover comes over the old one once it is here. The covers of one album's songs look alike, so there nothing
+// is seen to change.
+async function nowCover(song) {
+  const old = byId("now-cover"), light = byId("cover-light");
+  const address = song && song.cover ? `${mediaBase}/cover/${encodeURIComponent(song.cover)}/400` : "";
+  byId("now-album").disabled = !(song && song.album_id);
+  light.hidden = !address;
+  if (old.dataset.from === address) return;
+  old.dataset.from = address;
+  if (!address) {
+    old.classList.add("is-missing");
+    old.removeAttribute("src");
+    light.removeAttribute("src");
+    return;
+  }
+  light.src = address;
+  const cover = el("img", "cover");
+  cover.alt = "";
+  cover.src = address;
+  const came = await cover.decode().then(() => true, () => false);
+  if (old.dataset.from !== address || !old.isConnected) return;
+  cover.dataset.from = address;
+  cover.classList.toggle("is-missing", !came);
+  old.removeAttribute("id");
+  cover.id = "now-cover";
+  old.after(cover);
+  const coming = came && !old.classList.contains("is-missing") && comeIn(cover, 500);
+  const large = came ? wholeCover(song.cover) : null;
+  if (coming && coming.finished) await coming.finished.catch(() => {});
+  old.remove();
+  // The picture as it is in the library, in the place of the small one.
+  const whole = await large;
+  if (!whole || !cover.isConnected || cover.id !== "now-cover") return;
+  whole.dataset.from = address;
+  whole.id = "now-cover";
+  cover.replaceWith(whole);
+}
+
+// ---- The words
+
+// The title, the logo, and who it is by. `look` is null for the plain view, and for an artist nothing is known of.
+async function nowWords(song, artist, look, dressed) {
+  const words = el("div", "now-text");
+  const title = song ? song.title || "No title" : "Nothing is playing";
+  const head = dressed ? artistName(title, await fontOf(look)) : el("h2", "display-m", title);
+  head.id = "now-title";
+  words.append(head);
+  if (!song) return words;
+  const link = (name, place) => {
+    const key = press("bar-link", () => goTo(place));
+    key.textContent = name;
+    key.disabled = !place.id;
+    return key;
+  };
+  const by = el("p", "body");
+  by.id = "now-by";
+  let who = song.artist ? link(song.artist, { kind: "artist", id: song.artist_id }) : null;
+  if (dressed && artist && look && look.logo) {
+    const mark = press("now-logo", () => goTo({ kind: "artist", id: artist.id }));
+    mark.title = artist.name;
+    await artistLogo(mark, artist.name, look.logo);
+    if (mark.firstChild) {
+      words.append(mark);
+      // The logo says it. A song with a guest on it still says who.
+      if (song.artist === artist.name) who = null;
+    }
+  }
+  const parts = [who, song.album && link(song.album, { kind: "album", id: song.album_id })].filter(Boolean);
+  parts.forEach((part, at) => by.append(...(at ? [" · "] : []), part));
+  words.append(by);
+  return words;
+}
+
+// Puts new words in the place of the old ones, which fade as these come.
+function putWords(words) {
+  const old = byId("now-text"), { offsetTop: top, offsetWidth: wide } = old;
+  old.replaceWith(words);
+  words.id = "now-text";
+  if (isCalm() || !wide) return;
+  for (const one of [old, ...old.querySelectorAll("[id]")]) one.removeAttribute("id");
+  old.setAttribute("aria-hidden", "true");
+  Object.assign(old.style, { position: "absolute", top: `${top}px`, width: `${wide}px`, pointerEvents: "none" });
+  words.after(old);
+  comeIn(words);
+  old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" }).finished.catch(() => {}).then(() => old.remove());
+}
+
+// ---- The look
+
+// The artist of a song and what their page is dressed in. A song names one album: what is known of all of them finds
+// more, and Navidrome says what the artist is called without the guests.
+async function nowLook(song) {
+  if (!song.artist_id) return {};
+  let artist = nowArtists.get(song.artist_id);
+  if (!artist) {
+    artist = await tauri.core.invoke("artist", { id: song.artist_id, have: null }).then((got) => ({ id: song.artist_id, name: got.page.name || "", albums: got.page.albums }), () => null);
+    if (artist) {
+      nowArtists.set(song.artist_id, artist);
+      if (nowArtists.size > 30) nowArtists.delete(nowArtists.keys().next().value);
+    } else {
+      artist = { id: song.artist_id, name: song.artist || "", albums: song.album_id ? [{ id: song.album_id }] : [] };
+    }
+  }
+  return { artist, look: await artistLook(artist) };
+}
+
+// The key for plain or not.
+function drawNowKey(song) {
+  const key = byId("now-look");
+  key.hidden = !song;
+  buttonIcon(key, "look", nowPlain ? "Dress it in the artist's look" : "The artist's look is on. Press to have it plain");
+  key.classList.toggle("is-on", !nowPlain);
+  key.setAttribute("aria-pressed", String(!nowPlain));
+}
+
+// Draws the song, and dresses the view for it. Called for the same song again it changes only what is not as it was:
+// a pick may have been made in between.
+async function dressNow(song) {
+  const mine = ++nowTurn, dressed = Boolean(song) && !nowPlain;
+  const words = async (artist, look) => {
+    const worn = JSON.stringify([song && song.id, dressed, look && [look.font, look.caps, look.logo]]);
+    if (worn === nowWorn) return;
+    const made = await nowWords(song, artist, look, dressed);
+    if (mine !== nowTurn) return;
+    nowWorn = worn;
+    putWords(made);
+  };
+  byId("now").classList.toggle("is-dressed", dressed);
+  nowCover(song);
+  drawNowKey(song);
+  if (!dressed) {
+    flow.canvas.classList.remove("is-lit");
+    words(null, null);
+    return;
+  }
+  flowIn(song, mine);
+  const looked = nowLook(song);
+  // One that is slow to come does not hold up the rest.
+  if (!(await inTime(looked)) && mine === nowTurn) words(null, null);
+  const { artist, look } = await looked;
+  if (mine === nowTurn) words(artist, look);
+}
+
+byId("now-look").addEventListener("click", () => {
+  nowPlain = !nowPlain;
+  keepChoice("now-look", nowPlain ? "plain" : "dressed");
+  dressNow(nowFor);
+});
