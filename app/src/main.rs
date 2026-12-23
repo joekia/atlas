@@ -56,6 +56,7 @@ use audio_probe::play::{Listed, Output};
 use audio_probe::playlists;
 use audio_probe::queue::{Queue, SavedQueue, Then};
 use audio_probe::credits;
+use audio_probe::wishes;
 use audio_probe::stories;
 use audio_probe::system;
 use audio_probe::sound;
@@ -952,9 +953,9 @@ async fn look(session: tauri::State<'_, Session>, path: String) -> Result<String
 
 /// The bytes of a cover, for the page to work out its colours from (`media::Desk::cover_bytes`).
 #[tauri::command]
-async fn cover_bytes(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, path: String) -> Result<tauri::ipc::Response, String> {
-    let (server, desk) = (session.server()?, desk.inner().clone());
-    let bytes = tauri::async_runtime::spawn_blocking(move || desk.cover_bytes(&server, &path)).await;
+async fn cover_bytes(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, sleeves: tauri::State<'_, Arc<wishes::Sleeves>>, path: String) -> Result<tauri::ipc::Response, String> {
+    let (server, desk, sleeves) = (session.server()?, desk.inner().clone(), sleeves.inner().clone());
+    let bytes = tauri::async_runtime::spawn_blocking(move || if wishes::is_sleeve(&path) { sleeves.bytes(&server, &path) } else { desk.cover_bytes(&server, &path) }).await;
     bytes.map_err(|_| "Reading the cover stopped part way.".to_string())?.map(tauri::ipc::Response::new)
 }
 
@@ -1081,6 +1082,50 @@ async fn person(session: tauri::State<'_, Session>, credits: tauri::State<'_, Ar
 async fn connected(session: tauri::State<'_, Session>, credits: tauri::State<'_, Arc<credits::Credits>>, id: String, name: String, albums: Vec<String>) -> Result<Json, String> {
     let (credits, pages) = (credits.inner().clone(), session.pages.clone());
     ask(&session, move |server| pages.page(server, &format!("connected/{id}"), || credits.connected(server, &name, &albums))).await
+}
+
+/// What the library's artists put out, what is wanted, and what came (`wishes::told`). `now` is the time in seconds, and
+/// `ahead` how many minutes the page's clock is ahead of UTC.
+#[tauri::command]
+async fn wishes(session: tauri::State<'_, Session>, credits: tauri::State<'_, Arc<credits::Credits>>, now: i64, ahead: i64, have: Option<String>) -> Result<Json, String> {
+    let (credits, pages) = (credits.inner().clone(), session.pages.clone());
+    ask(&session, move |server| {
+        // What is kept for when there is no connection is what Atlas said, not the words for the day it was.
+        let all = pages.page(server, "wishes", || wishes::ask(server, &credits));
+        browse::unless_had(all.map(|all| wishes::told(&all, wishes::Now { time: now, ahead })), have.as_deref())
+    })
+    .await
+}
+
+/// What an artist put out that is not in the library (`wishes::missing`).
+#[tauri::command]
+async fn artist_missing(session: tauri::State<'_, Session>, credits: tauri::State<'_, Arc<credits::Credits>>, id: String, name: String, albums: Vec<String>) -> Result<Json, String> {
+    let (credits, pages) = (credits.inner().clone(), session.pages.clone());
+    ask(&session, move |server| pages.page(server, &format!("missing/{id}"), || wishes::missing(server, &credits, &name, &albums))).await
+}
+
+/// Puts something on the wishlist, and says its place there.
+#[tauri::command]
+async fn want_add(session: tauri::State<'_, Session>, what: Json) -> Result<Json, String> {
+    ask(&session, move |server| wishes::want(server, &what)).await
+}
+
+/// Takes something off the wishlist.
+#[tauri::command]
+async fn want_remove(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
+    ask(&session, move |server| wishes::unwant(server, &id)).await
+}
+
+/// Leaves a release out of what is new, or no longer.
+#[tauri::command]
+async fn release_ignore(session: tauri::State<'_, Session>, what: Json, on: bool) -> Result<Json, String> {
+    ask(&session, move |server| wishes::ignore(server, &what, on)).await
+}
+
+/// Has Atlas look for new releases now.
+#[tauri::command]
+async fn releases_look(session: tauri::State<'_, Session>) -> Result<Json, String> {
+    ask(&session, wishes::look_again).await
 }
 
 /// What there is to read about an album, or null (`stories::Stories::album`).
@@ -1472,6 +1517,7 @@ fn main() {
         .manage(Arc::new(looks::Looks::default()))
         .manage(Arc::new(stories::Stories::default()))
         .manage(Arc::new(credits::Credits::default()))
+        .manage(Arc::new(wishes::Sleeves::default()))
         .manage(Arc::new(moving::Moving::default()))
         .manage(picks::Picks::default())
         // The engine's player. It opens no device until a song is played through it.
@@ -1493,6 +1539,7 @@ fn main() {
                     app.state::<Arc<looks::Looks>>().open(dir.join("looks-v1"));
                     app.state::<Arc<stories::Stories>>().open(dir.join("stories-v1"));
                     app.state::<Arc<credits::Credits>>().open(dir.join("credits-v1"));
+                    app.state::<Arc<wishes::Sleeves>>().open(dir.join("sleeves-v1"));
                     app.state::<Arc<moving::Moving>>().open(dir.join("moving-v2"));
                     // The small copies of before.
                     let _ = std::fs::remove_dir_all(dir.join("moving-v1"));
@@ -1601,6 +1648,12 @@ fn main() {
             who_made,
             person,
             connected,
+            wishes,
+            artist_missing,
+            want_add,
+            want_remove,
+            release_ignore,
+            releases_look,
             artist_story,
             song_look,
             queue,
@@ -1657,6 +1710,7 @@ fn main() {
             let looks = context.app_handle().state::<Arc<looks::Looks>>().inner().clone();
             let moving = context.app_handle().state::<Arc<moving::Moving>>().inner().clone();
             let credits = context.app_handle().state::<Arc<credits::Credits>>().inner().clone();
+            let sleeves = context.app_handle().state::<Arc<wishes::Sleeves>>().inner().clone();
             let path = request.uri().path().to_string();
             if picks::is_pick(&path) {
                 responder.respond(respond(context.app_handle().state::<picks::Picks>().answer(&path)));
@@ -1670,6 +1724,7 @@ fn main() {
                     Ok(_) if moving::is_moving(&path) => moving.answer(&path, range.as_deref()),
                     Ok(server) if looks::is_look(&path) => looks.answer(&server, &desk, &path, range.as_deref()),
                     Ok(server) if credits::is_face(&path) => credits.answer(&server, &desk, &path),
+                    Ok(server) if wishes::is_sleeve(&path) => sleeves.answer(&server, &path),
                     Ok(server) => desk.answer_ahead(&server, &path, range.as_deref()),
                     Err(why) => media::Answer {
                         status: 401,

@@ -57,6 +57,10 @@ async function open(browser, size, hash, strict) {
     if (url.pathname.startsWith("/look/") && url.pathname.endsWith(".jpg")) {
       return route.fulfill({ contentType: "image/svg+xml", body: cover(url.pathname) });
     }
+    // Nobody has the sleeve of every fifth album.
+    if (url.pathname.startsWith("/sleeve/")) {
+      return /4$/.test(url.pathname.split("/")[2]) ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "image/svg+xml", body: cover(url.pathname) });
+    }
     if (url.pathname.startsWith("/face/")) {
       return route.fulfill({ contentType: "image/svg+xml", body: cover(url.pathname) });
     }

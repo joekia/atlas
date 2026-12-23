@@ -57,6 +57,26 @@
     const logo = pick.logo === "letters" ? null : pick.logo === "own" ? own(pick.own_logo) : theirs.logo;
     return { video: video || null, still: still || null, logo: logo || null, font: pick.font || null, caps: pick.caps === undefined ? null : pick.caps, light, theirs: { video: !!theirs.video, still: !!theirs.still, logo: !!theirs.logo }, pick };
   };
+  // The wishlist, and what came out: `FAKE_WISHES` changes it for a step. What is put on it or left out stays that way.
+  const release = (n, more = {}) => ({ id: `rg-${n}`, title: NAMES[n % 10], artist: ARTISTS[n % 5], artist_id: n % 5 === 4 ? null : `ar-${n % 5}`, kind: "Album", type: "album", year: "2026", day: `December ${20 - (n % 19)}`, far: "", album: null, wanted: null, ...more });
+  const want = (n, line, more = {}) => ({ id: `w-${n}`, kind: "album", title: NAMES[n], artist: ARTISTS[n % 5], year: "1999", line, sleeve: `rg-${n + 60}`, album: null, again: { kind: "album", artist: ARTISTS[n % 5], title: NAMES[n], mbid: `rg-${n + 60}` }, ...more });
+  const theirs = { on: { "rg-2": "w-90", "rg-3": "w-91" }, off: new Set(), out: new Set(), looking: false };
+  const wishlist = () => {
+    const page = {
+      coming: [release(1, { day: "Friday", far: "in 3 days", kind: "EP", type: "ep" }), release(2, { day: "January 15", far: "in 24 days" }), release(3, { day: "April 9", far: "in 108 days", album: "al-3" }), release(4, { day: "2027", year: "2027" })],
+      fresh: many(30, (n) => release(n + 10, n === 1 ? { album: "al-1" } : n === 2 ? { kind: "Live album" } : {})), guests: many(5, (n) => release(n + 40)), singles: many(3, (n) => release(n + 50, { kind: "Single", type: "single" })), ignored: [],
+      wants: [want(5, "Added yesterday"), want(6, "Comes out January 15"), want(7, "A clean copy. Missing 9 of 10 songs", { sleeve: null, album: "al-7", again: { kind: "album", artist: ARTISTS[2], title: NAMES[7], why: "replace", ref: "a7" } })],
+      arrived: many(16, (n) => ({ id: `w-${n + 20}`, kind: "album", title: NAMES[n % 10], artist: ARTISTS[n % 5], album: `al-${n % 10}`, day: n ? `December ${19 - n}` : "Today", came: 1000 - n })),
+      hunting: false, looked: "Atlas looked 3 hours ago", looking: theirs.looking, ...(window.FAKE_WISHES || {}),
+    };
+    for (const list of ["coming", "fresh", "guests", "singles"]) {
+      page.ignored = [...page.ignored, ...page[list].filter((one) => theirs.out.has(one.id))];
+      page[list] = page[list].filter((one) => !theirs.out.has(one.id)).map((one) => ({ ...one, wanted: theirs.on[one.id] || null }));
+    }
+    const added = Object.entries(theirs.on).filter(([, id]) => id.startsWith("w-new")).map(([rg, id]) => want(Number(rg.slice(3)) % 10, "Added today", { id, sleeve: rg }));
+    page.wants = [...added, ...page.wants].filter((one) => !theirs.off.has(one.id));
+    return page;
+  };
   // What is loved: `FAKE_LOVED`, or by the numbers.
   const hearts = {};
   let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
@@ -138,6 +158,30 @@
         { id: "ar-0", name: "Mira Vale", more: 2, through: [{ ...maker(0), here: 14, there: 25 }, { ...maker(1), here: 1, there: 3 }] },
         { id: "ar-3", name: "The Quiet Hours", more: 0, through: [{ ...maker(2), here: 0, there: 1 }, { ...maker(3), here: 1, there: 0 }] },
       ];
+    },
+    wishes: ({ have }) => {
+      const page = wishlist(), mark = JSON.stringify(page);
+      return have === mark ? { same: true } : { mark, page };
+    },
+    want_add: ({ what }) => {
+      if (window.FAKE_NO_WANT) throw window.FAKE_NO_WANT;
+      const id = `w-new-${what.id || what.title}`;
+      if (what.id) theirs.on[what.id] = id;
+      return { id };
+    },
+    want_remove: ({ id }) => {
+      for (const [rg, wanted] of Object.entries(theirs.on)) {
+        if (wanted === id) delete theirs.on[rg];
+      }
+      theirs.off.add(id);
+      return null;
+    },
+    release_ignore: ({ what, on }) => (theirs.out[on ? "add" : "delete"](what.id), null),
+    releases_look: () => ((theirs.looking = true), setTimeout(() => (theirs.looking = false), 1500), null),
+    artist_missing: async () => {
+      if (window.FAKE_MISSING) return window.FAKE_MISSING();
+      const at = (n, more) => release(n + 70, { artist: "Tall Houses", artist_id: null, day: String(2024 - n), ...more });
+      return { albums: many(14, (n) => at(n, {})), singles: many(3, (n) => at(n + 20, { kind: "Single", type: "single" })), others: [] };
     },
     album_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
     artist_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),

@@ -47,13 +47,11 @@
 .road-view path { fill: none; stroke: #ffffffa6; stroke-width: 1; stroke-dasharray: 1; }
 .road-view.is-mixing path { stroke: #f6f6f4; stroke-width: 2; }
 
-.road-view.is-wish { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4%; align-items: center; padding: 0 6%; }
-.road-sleeve { position: static; display: flex; flex-direction: column; gap: 9px; }
-.road-blank { position: relative; aspect-ratio: 1; border: 1px solid #ffffff7a; background: #0505054d; }
-.road-sleeve .ma-data { color: #f6f6f4; font-size: 11px; }
-.is-new .road-blank { background: #f6f6f4; }
-.is-want .road-blank { border-style: dashed; }
-.is-way .road-blank::after { content: ""; position: absolute; inset: auto 0 0; height: 62%; background: #f6f6f4cc; transform-origin: bottom; }
+/* Two sleeves with a line between them, and the people it goes through. */
+.road-view.is-chain { display: grid; align-items: center; padding: 0 7%; }
+.road-chain { position: static; display: flex; align-items: center; justify-content: space-between; background: linear-gradient(#ffffffa6, #ffffffa6) center / 100% 1px no-repeat; }
+.road-chain .cover { flex: none; width: 24cqw; }
+.road-chain i { flex: none; width: 6cqw; aspect-ratio: 1; background: #f6f6f4; }
 
 /* A column for a week, a square for a day. */
 .road-view.is-days { display: grid; align-items: center; padding: 0 6%; }
@@ -76,9 +74,9 @@
   .road-days span { animation: road-day 7s calc(var(--at) * .07s) infinite both; }
   .road-view path { animation: road-draw 7s calc(var(--at) * .35s) infinite both; }
   .road-find i { animation: road-find 6s ease-in-out infinite both; }
-  .is-way .road-blank::after { animation: road-fill 6s ease-in-out infinite both; }
+  .road-chain i { animation: road-link 6s calc(var(--at) * .6s) infinite both; }
 }
 @keyframes road-day { 0% { opacity: .1; } 8%, 88% { opacity: var(--much); } 100% { opacity: .1; } }
 @keyframes road-draw { 0% { stroke-dashoffset: 1; } 16%, 88% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: .25; } }
 @keyframes road-find { 0% { background-size: 0 100%; } 70%, 100% { background-size: calc(var(--much) * 100%) 100%; } }
-@keyframes road-fill { 0% { transform: scaleY(0); } 80%, 100% { transform: none; } }
+@keyframes road-link { 0% { transform: scale(.2); opacity: .3; } 10%, 85% { transform: none; opacity: 1; } 100% { transform: scale(.2); opacity: .3; } }
