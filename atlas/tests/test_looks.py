@@ -294,9 +294,11 @@ if Image:
     del calls[:]
     run()
     kept = looks.load(HOME)
-    look = lambda n: {k: v for k, v in kept[ids[n]].items() if k in ("video", "still", "logo")}
+    look = lambda n: {k: v for k, v in kept[ids[n]].items() if k in looks.PARTS}
     film = kept[ids[1]]["video"]
     check("a video, its first picture and the logo", (film["w"], film["h"]) == (1920, 1080) and kept[ids[1]]["still"]["kind"] == "wide" and kept[ids[1]]["logo"]["by"] == "Apple Music")
+    check("a photo of the artist beside the video, whose first picture may show nobody", kept[ids[1]]["photo"]["by"] == "Apple Music" and kept[ids[1]]["photo"]["f"] != kept[ids[1]]["still"]["f"]
+          and any("face.png" in c[1] for c in calls) and [n for n in (2, 3, 4) if "photo" in kept[ids[n]]] == [])
     check("the video is H.264, 1080 lines, at the lowest rate", any(c[1] == "/tall/right.m3u8" for c in calls) and open(os.path.join(HOME, "looks", film["f"]), "rb").read() == done)
     check("a wide picture without the name drawn on it", any("hero.png" in c[1] for c in calls) and not any("withname" in c[1] for c in calls) and kept[ids[2]]["still"]["kind"] == "wide")
     check("an album's cover is no photo: Wikimedia's is taken, and its logo", kept[ids[3]]["still"]["by"] == "Wikimedia Commons" and kept[ids[3]]["still"]["kind"] == "photo" and kept[ids[3]]["logo"]["by"] == "Wikimedia Commons")
@@ -309,6 +311,20 @@ if Image:
     del calls[:]
     run()
     check("a second time asks nobody anything", not calls)
+    # As it was kept before there were photos beside a video.
+    older = json.load(open(os.path.join(HOME, "looks.json")))
+    for one in older["artists"].values():
+        one.pop("pv")
+        one.pop("photo", None)
+    os.remove(os.path.join(HOME, "looks", kept[ids[1]]["photo"]["f"]))
+    json.dump(older, open(os.path.join(HOME, "looks.json"), "w"))
+    run()
+    fetched = [c[1] for c in calls if c[0].endswith("mzstatic.com") or c[1].endswith(".mp4")]
+    check("an artist with a video from before gets their photo, and nothing else is fetched", all({**one, "pv": 1} == kept[i] for i, one in looks.load(HOME).items()) and len(fetched) == 1 and "face.png" in fetched[0]
+          and len([c for c in calls if "/artists/" in c[1]]) == 1)
+    del calls[:]
+    run()
+    check("and that once", not calls)
     clock[0] += 15 * 86400
     run()
     check("two weeks on the pages are read again and no file is fetched twice", any(c[0] == "amp-api.music.apple.com" for c in calls) and not any(c[0].endswith("mzstatic.com") or c[1].endswith(".mp4") for c in calls))
@@ -358,7 +374,7 @@ if Image:
     got = json.loads(body)["artists"]
     tall = next(a for a in got if a["name"] == "Tall Houses")
     check("GET /api/looks: whose it is by Navidrome's album ids, and the files", code == 200 and tall["albums"] == ["nd1", "nd2"] and tall["video"]["f"] == film["f"] and tall["video"]["s"] == seconds
-          and set(tall) == {"id", "name", "albums", "video", "still", "logo"})
+          and set(tall) == {"id", "name", "albums", "video", "still", "logo", "photo"})
     check("artists with nothing are left out, and Apple's numbers stay here", [a["name"] for a in got] == ["Hue", "Oskar Lind", "Tall Houses"] and '"apple"' not in body.decode())
 path = "/looks/" + film["f"]
 code, head, body = ask(path)

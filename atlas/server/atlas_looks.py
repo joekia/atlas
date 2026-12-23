@@ -28,6 +28,8 @@ import urllib.request
 from difflib import SequenceMatcher
 
 LOOKS_V = 1                       # raise it when what is made of a picture changes: everything is then made again
+PARTS = ("video", "still", "logo", "photo")      # what a look can have a file for
+PHOTO_V = 1                       # an artist with a video whose look was made before there were photos beside it is looked up once more
 AGAIN = 14 * 86400                # an artist is looked up again after this long
 SOON = 86400                      # and after this long when something could not be fetched
 FRONTS = ("us", "tw", "jp", "kr")
@@ -509,7 +511,8 @@ def logo(data, w=1400, h=560):
 # ---------------------------------------------------------------- one artist
 
 def choose(found, aid):
-    """What Apple has for an artist: the video's playlist and first picture, the still, and the logo, as addresses."""
+    """What Apple has for an artist: the video's playlist and first picture, the still, and the logo, as addresses. The
+    first picture of a video need not show anybody, so an artist with one has their "photo" beside it."""
     video = ((found.get("editorialVideo") or {}).get("motionArtistWide16x9")
              or (found.get("editorialVideo") or {}).get("motionArtistFullscreen16x9") or {})
     art, out, pick = found.get("editorialArtwork") or {}, {}, PICKS.get(aid)
@@ -517,12 +520,16 @@ def choose(found, aid):
         out["video"] = video["video"]
         if video.get("previewFrame"):
             out["still"] = (sized(video["previewFrame"], *fitted(video["previewFrame"], 1920, 1080)), "wide")
-    if not out.get("still") and pick != "commons":
+    photo = found.get("artwork") or {}
+    photo = photo if photo.get("url") and "/thumb/Music" not in str(photo["url"]) else None      # that one is an album's cover
+    if out.get("still"):
+        if photo and pick != "commons":
+            out["photo"] = sized(photo, *fitted(photo, 1440, 1440))
+    elif pick != "commons":
         wide = next((art[k] for k in WIDE if isinstance(art.get(k), dict)), None) if pick != "photo" else None
-        photo = found.get("artwork") or {}
         if wide:
             out["still"] = (sized(wide, *fitted(wide, 3240, 1440)), "wide")
-        elif "/thumb/Music" not in str(photo.get("url")) and photo.get("url"):     # that one is an album's cover
+        elif photo:
             out["still"] = (sized(photo, *fitted(photo, 1440, 1440)), "photo")
     mark = art.get("musicContentColorLogoTrimmed")
     if isinstance(mark, dict):
@@ -592,7 +599,7 @@ def commons(name, width):
 
 
 def look_of(keeper, apple, artist, old):
-    """One artist's look: {"apple", "front", "video", "still", "logo"} and whether anything is still to be tried."""
+    """One artist's look: {"apple", "front", "video", "still", "logo", "photo"} and whether anything is still to be tried."""
     now, trouble = {}, None
     try:
         at = [(old["front"], old["apple"])] if old.get("apple") else [("us", one) for one in artist["links"]]
@@ -618,9 +625,11 @@ def look_of(keeper, apple, artist, old):
             now["still"] = keeper.picture(chosen["still"][0], still, kind=chosen["still"][1], by="Apple Music")
         if chosen.get("logo"):
             now["logo"] = keeper.picture(chosen["logo"], logo, by="Apple Music")
+        if chosen.get("photo"):
+            now["photo"] = keeper.picture(chosen["photo"], still, by="Apple Music")
     except (Gone, urllib.error.URLError, OSError, KeyError, TypeError, ValueError) as e:
         trouble = "%s: %s" % (type(e).__name__, e) if not isinstance(e, Gone) else str(e)
-        now = {k: v for k, v in {**old, **now}.items() if k in ("apple", "front", "video", "still", "logo")}
+        now = {k: v for k, v in {**old, **now}.items() if k in ("apple", "front") + PARTS}
     try:
         if not now.get("still") and artist.get("photo") and "logo" not in artist["photo"].lower():
             now["still"] = keeper.picture(commons(artist["photo"], 1920), still, kind="photo", by="Wikimedia Commons")
@@ -653,14 +662,15 @@ def refresh(home, artists, marks=None, log=print, get=fetch, ua=None, pause=0.25
             os.makedirs(folder, exist_ok=True)
             kept, rows = load(home), artists()
             keeper, apple, done, sad = Keeper(folder, get, log, ua), Apple(get, pause), 0, 0
-            due = [row for row in rows if now() >= (kept.get(row["id"]) or {}).get("next", 0) or kept[row["id"]].get("v") != LOOKS_V]
+            due = [row for row in rows if now() >= (kept.get(row["id"]) or {}).get("next", 0) or kept[row["id"]].get("v") != LOOKS_V
+                   or ("video" in kept[row["id"]] and kept[row["id"]].get("pv") != PHOTO_V)]
             files = marks([row["item"] for row in due if row.get("item")]) if due and marks else {}
             for row in due:
                 look, trouble = look_of(keeper, apple, {**row, "mark": files.get(row.get("item"))}, kept.get(row["id"]) or {})
                 done, sad = done + 1, sad + bool(trouble)
                 if trouble:
                     log("looks:", row["name"], "-", trouble)
-                kept[row["id"]] = {**look, "v": LOOKS_V, "next": int(now() + (SOON if trouble else AGAIN))}
+                kept[row["id"]] = {**look, "v": LOOKS_V, "pv": PHOTO_V, "next": int(now() + (SOON if trouble else AGAIN))}
                 write(listing, json.dumps({"artists": kept}, ensure_ascii=False).encode())
             ids = {row["id"] for row in rows}
             if rows:
@@ -676,8 +686,8 @@ def refresh(home, artists, marks=None, log=print, get=fetch, ua=None, pause=0.25
                     if name not in used and not (f.endswith(".json") and not os.path.exists(os.path.join(folder, name))):
                         os.remove(os.path.join(folder, f))
             if done:
-                log("looks: %d artists looked up, %.0f MB fetched, %d to try again tomorrow; now %d videos, %d stills, %d logos" % (
-                    done, keeper.bytes / 1e6, sad, *(sum(k in look for look in kept.values()) for k in ("video", "still", "logo"))))
+                log("looks: %d artists looked up, %.0f MB fetched, %d to try again tomorrow; now %d videos, %d stills, %d logos, %d photos beside a video" % (
+                    done, keeper.bytes / 1e6, sad, *(sum(k in look for look in kept.values()) for k in PARTS)))
     finally:
         _busy["lock"].release()
 
@@ -700,7 +710,7 @@ def view(home, albums, names):
             mine.setdefault(row[3], []).append(row[13])
     out = []
     for aid, look in load(home).items():
-        one = {k: {x: look[k][x] for x in ("f", "w", "h", "s", "kind", "by") if x in look[k]} for k in ("video", "still", "logo") if look.get(k)}
+        one = {k: {x: look[k][x] for x in ("f", "w", "h", "s", "kind", "by") if x in look[k]} for k in PARTS if look.get(k)}
         if one and mine.get(aid):
             out.append({"id": aid, "name": names.get(aid) or "", "albums": sorted(mine[aid]), **one})
     return {"artists": sorted(out, key=lambda one: one["name"].lower())}
