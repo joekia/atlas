@@ -2,6 +2,7 @@
 //! folder with the files the list names, so that all of it is there offline. `looks` keeps pictures and videos
 //! this way, `stories` what there is to read.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -12,7 +13,7 @@ use serde_json::{Value, json};
 use crate::atlas;
 use crate::subsonic::Server;
 
-/// How long a list is believed before it is asked for again.
+/// How long a list is believed before it is asked for again, when nothing else is said.
 const LIST_GOOD: Duration = Duration::from_secs(600);
 /// How long Atlas may take over an answer: the page is on show already.
 pub(crate) const WAIT: Duration = Duration::from_secs(8);
@@ -24,9 +25,14 @@ pub(crate) struct Shelf {
     kept: &'static str,
     /// How the names of its files end: "webp".
     endings: &'static [&'static str],
+    /// How its files are named, when it is not Atlas's usual way.
+    names: Option<fn(&str) -> bool>,
+    good: Duration,
     dir: OnceLock<PathBuf>,
     /// The list, whose it is (the server's address), and when it came.
     list: Mutex<Option<(String, Instant, Arc<Value>)>>,
+    /// The files on their way: whoever else wants one waits for it.
+    coming: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 pub(crate) fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -35,7 +41,19 @@ pub(crate) fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Shelf {
     pub(crate) fn new(asked: &'static str, kept: &'static str, endings: &'static [&'static str]) -> Shelf {
-        Shelf { asked, kept, endings, dir: OnceLock::new(), list: Mutex::new(None) }
+        Shelf { asked, kept, endings, names: None, good: LIST_GOOD, dir: OnceLock::new(), list: Mutex::new(None), coming: Mutex::default() }
+    }
+
+    /// Believes its list for this long. One with nothing on it is asked for again as soon as ever.
+    pub(crate) fn good_for(mut self, good: Duration) -> Shelf {
+        self.good = good;
+        self
+    }
+
+    /// Takes files with these names, and no others.
+    pub(crate) fn with_names(mut self, names: fn(&str) -> bool) -> Shelf {
+        self.names = Some(names);
+        self
     }
 
     /// Keeps the list and its files in this folder.
@@ -57,7 +75,25 @@ impl Shelf {
     /// Atlas names a file by twenty hex digits and one of a few endings. Nothing else is ever asked for, written,
     /// read or deleted.
     pub(crate) fn is_a_file(&self, name: &str) -> bool {
+        if let Some(names) = self.names {
+            return names(name);
+        }
         name.split_once('.').is_some_and(|(stem, end)| stem.len() == 20 && stem.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) && self.endings.contains(&end))
+    }
+
+    /// Sees to it that a file is here, and comes back once it is. `bring` puts it at the place it is given. Of all who
+    /// want the same one at once, one brings it.
+    pub(crate) fn once(&self, name: &str, bring: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+        let path = self.dir()?.join(name);
+        if path.is_file() {
+            return Ok(());
+        }
+        let turn = held(&self.coming).entry(name.to_string()).or_default().clone();
+        let _mine = held(&turn);
+        // Someone else may have brought it while this one waited.
+        let came = if path.is_file() { Ok(()) } else { bring(&path) };
+        held(&self.coming).remove(name);
+        came
     }
 
     /// Atlas's list, or the one kept from before when Atlas can't be asked. When a new one has come, the files
@@ -66,7 +102,7 @@ impl Shelf {
         let dir = self.dir()?;
         if let Some((address, came, list)) = &*held(&self.list)
             && address == server.address()
-            && came.elapsed() < LIST_GOOD
+            && came.elapsed() < if list["artists"].as_array().is_some_and(|all| !all.is_empty()) { self.good } else { LIST_GOOD }
         {
             return Ok(list.clone());
         }
@@ -110,7 +146,7 @@ pub(crate) fn whose<'a>(list: &'a Value, name: &str, albums: &[String]) -> Optio
 }
 
 /// A name with only its letters and digits, small: "alt‐J" and "alt-J" are one artist.
-fn letters(name: &str) -> String {
+pub(crate) fn letters(name: &str) -> String {
     let some: String = name.chars().filter(|letter| letter.is_alphanumeric()).flat_map(char::to_lowercase).collect();
     if some.is_empty() { name.to_string() } else { some }
 }

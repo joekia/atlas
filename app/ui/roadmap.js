@@ -29,33 +29,6 @@ function roadmapView(kind, covers) {
 
 const STEPS = [
   {
-    name: "Who made this song",
-    what: "The people behind the song that's playing: who wrote it, produced it and played on it, from Atlas on the web.",
-    ideas: ["Press a name to see everything of theirs you have", "How two artists are connected", "Credits beside the lyrics"],
-    draw({ covers }) {
-      const view = roadmapView("people", covers.slice(2, 3));
-      const web = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      web.setAttribute("viewBox", "0 0 320 190");
-      const people = [["Writer", 58, 44], ["Producer", 256, 38], ["Drums", 276, 142], ["Guest vocals", 60, 150], ["Strings", 160, 20]];
-      people.forEach(([, x, y], at) => {
-        const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        line.setAttribute("d", `M160 95 ${x} ${y}`);
-        line.setAttribute("pathLength", "1");
-        line.style.setProperty("--at", at);
-        web.append(line);
-      });
-      view.append(web);
-      for (const [word, x, y] of people) {
-        const one = el("span", "road-person", word);
-        one.style.left = `${(x / 320) * 100}%`;
-        one.style.top = `${(y / 190) * 100}%`;
-        view.append(one);
-      }
-      view.append(coverImage(covers[2] || covers[0]));
-      return view;
-    },
-  },
-  {
     name: "Wishlist and new releases",
     what: "What your artists have coming out, and the albums you want, as on Atlas on the web.",
     ideas: ["New albums by your artists, with the day they come out", "Want an album from its artist's page", "See when something you wanted has arrived"],
@@ -120,6 +93,30 @@ const STEPS = [
       field.append(el("span", "", "Sad, slow, like Lovejoy and Panchiko"));
       row.append(...[9, 10, 11, 12].map((at) => coverImage(covers[at] || covers[at % 4] || covers[0])));
       view.append(field, row);
+      return view;
+    },
+  },
+  {
+    name: "Songs that mix into each other",
+    what: "The end of one song goes over into the start of the next, in time and in key, as a DJ would do it.",
+    ideas: ["The tempo of one eases into the tempo of the next", "Only between songs whose keys go together", "Bit-perfect stays the way it plays until you turn this on"],
+    // The end of one song and the start of the next, over each other.
+    draw({ covers }) {
+      const view = roadmapView("mixing", [covers[10] || covers[0], covers[11] || covers[1]].filter(Boolean));
+      const web = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      web.setAttribute("viewBox", "0 0 320 190");
+      for (let at = 0; at < 80; at += 1) {
+        const x = 2 + at * 4, beat = 0.55 + 0.45 * Math.abs(Math.sin(at * 0.785)) * (0.7 + 0.3 * Math.sin(at * 2.1));
+        for (const [y, much] of [[70, Math.min(1, Math.max(0, (52 - at) / 24))], [120, Math.min(1, Math.max(0, (at - 27) / 24))]]) {
+          if (!much) continue;
+          const high = 24 * beat * much, line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          line.setAttribute("d", `M${x} ${(y - high).toFixed(1)}V${(y + high).toFixed(1)}`);
+          line.setAttribute("pathLength", "1");
+          line.style.setProperty("--at", at / 14);
+          web.append(line);
+        }
+      }
+      view.append(web);
       return view;
     },
   },

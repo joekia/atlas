@@ -57,6 +57,9 @@ async function open(browser, size, hash, strict) {
     if (url.pathname.startsWith("/look/") && url.pathname.endsWith(".jpg")) {
       return route.fulfill({ contentType: "image/svg+xml", body: cover(url.pathname) });
     }
+    if (url.pathname.startsWith("/face/")) {
+      return route.fulfill({ contentType: "image/svg+xml", body: cover(url.pathname) });
+    }
     if (url.pathname.startsWith("/look/")) {
       return look(route, url.pathname.slice("/look/".length));
     }

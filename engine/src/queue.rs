@@ -35,7 +35,7 @@ const LONGEST_GENRE: usize = 100;
 /// order is still a shuffle, and a long queue is mixed in no time.
 const HANDFUL: usize = 24;
 /// The kinds of places songs come from, as a page names them (`Queue::come_from`).
-const PLACES: [&str; 10] = ["album", "artist", "playlist", "month", "mix", "favorites", "songs", "search", "map", "song"];
+const PLACES: [&str; 11] = ["album", "artist", "person", "playlist", "month", "mix", "favorites", "songs", "search", "map", "song"];
 /// The longest a sleep timer runs, in minutes: a day.
 const LONGEST_SLEEP: u64 = 24 * 60;
 /// Goes up when what `Queue::keep` writes changes shape.

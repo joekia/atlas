@@ -396,6 +396,7 @@ async function artistPlace(place, have) {
     grid.append(...set.albums.map((album) => albumCard(album, false)));
     page.append(...(head.childNodes.length ? [head] : []), grid);
   });
+  connectedPart(artist, page);
   // Lit in the colours of all the covers when the look is slow to come: they are what most artists have.
   inTime(looked).then((look) => lightFrom(worn.light, lookCovers(look, artist.albums)));
   await inTime(Promise.all([looked.then((look) => wear(worn, look)), read]));

@@ -36,7 +36,7 @@
 .bar .ma-icon.is-main { width: 39px; height: 39px; }
 .bar .ma-icon.is-main:enabled:hover { background: white; }
 .bar .ma-icon:not(.is-main):not(:disabled,.is-on,[aria-expanded=true],[aria-pressed=true]) { color: #a5a9b1; }
-.bar .ma-icon.is-on, .bar #toggle-queue[aria-expanded=true], .bar #toggle-words[aria-pressed=true] { border-color: #ffffff36; background: #ffffff0b; }
+.bar .ma-icon.is-on, .bar #toggle-queue[aria-expanded=true], .bar-side [aria-pressed=true] { border-color: #ffffff36; background: #ffffff0b; }
 .bar-time { gap: 10px; color: #a5a9b1; }
 .time-scale { flex: 1; position: relative; height: 32px; }
 #wave, #seek { position: absolute; inset: 0; height: 100%; width: 100%; }

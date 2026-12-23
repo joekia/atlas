@@ -148,9 +148,7 @@ No screen holds this up. It is a feature Joey has asked for since Dec 13, and **
 ### 10. Credits and connections
 
 - **Shows:** a short list of people and roles for an artist, and band members to follow.
-- **Real today:** nothing in the app. Atlas has the people and the connections.
-- **To build:** first the easy way: the Atlas page opened inside the app, focused on what is playing (`?artist=`, `?album=`, `?person=`). Then, if wanted, the same data drawn by the app.
-- **To check first:** whether Atlas's ids match Navidrome's (`docs/PLAN.md`, "To check first").
+- **Real today:** built Dec 22, drawn by the app (`app/ui/people.js`, `engine/src/credits.rs`): who made the song that plays, at the right of the window; a page for each person; and "Connected with" on an artist's page.
 
 ### 11. The Atlas tools: Wishlist, Soulseek, Inbox, Doctor
 
@@ -174,7 +172,7 @@ Each line is a small change in `../atlas`, released by Atlas's own loop, one at 
 | 6b | An artist's photo and name font | New |
 | 8 | Where a song sits on the sound map | Atlas reads AudioMuse already; an API for the app is new |
 | 9 | Listening history and stats as data | To check |
-| 10 | Credits and connections as data, and ids that match Navidrome's | To check |
+| 10 | Credits and connections as data, and ids that match Navidrome's | Done: `GET /atlas/api/credits` (Atlas 0.6.47) |
 | 11 | A count of what waits in the Inbox and in Doctor | To check |
 
 ## Asked of the design

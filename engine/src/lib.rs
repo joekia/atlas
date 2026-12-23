@@ -26,6 +26,9 @@ pub mod listens;
 /// The favourite: Navidrome's star on a song.
 #[cfg(feature = "navidrome")]
 pub mod looks;
+/// Who made a song, everything of theirs, and how artists are connected.
+#[cfg(feature = "navidrome")]
+pub mod credits;
 /// A photo for everyone on the Artists tab.
 #[cfg(feature = "navidrome")]
 pub mod photos;
