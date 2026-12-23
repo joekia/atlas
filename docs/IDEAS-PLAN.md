@@ -295,7 +295,7 @@ It says nothing to Joey but the message on release day.
 
 Joey, Dec 23: "I want this hands off from me". So:
 
-- **No builds for Joey.** A release goes out with `publish.py --github`: GitHub's Mac builds the app, the NAS checks and signs it, and ATLAS takes it the next time it is closed. GitHub built it once, on Dec 22, in about 12 minutes. That an installed ATLAS takes such an app by itself is to be tried once, with the first release.
+- **No builds for Joey.** A release goes out with `publish.py --github`: GitHub's Mac builds the app, the NAS checks and signs it, and ATLAS takes it the next time it is closed. Six versions went out that way on Dec 21 and 22 (updates 2 to 17), each between 1 and 50 minutes after it was asked for. On the evening of Dec 22 Joey went back to building on the Mac, "until we start spacing out development". These releases are spaced out.
 - **No drafts to approve and no checks to run.** What is a matter of taste is decided by the design rules and what Joey has said before, and written down in the release's file.
 - **What Joey says after using it** is put right first in the next run. They need not say anything.
 - **Going back is there.** A new app that does not get as far as its first page gives way to the one before it.
