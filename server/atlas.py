@@ -40,7 +40,7 @@ import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dre
 import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
 import atlas_credits  # noqa: E402  (beside this file: who made the songs MusicBrainz names nobody for, credits2)
 
-VERSION = "0.6.52"
+VERSION = "0.6.53"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -1613,6 +1613,72 @@ def api_lib(accept_gzip, part="lib", inm=None):
                         tag=hashlib.sha1(repr((LIB_V, key)).encode()).hexdigest()[:16])
         raw, gz = (_lib["lraw"], _lib["lgz"]) if part == "listens" else (_lib["raw"], _lib["gz"])
         etag = '"%s-%s%s"' % (part, _lib["tag"], "-gz" if accept_gzip else "")
+    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
+    if inm and etag in [t.strip() for t in inm.split(",")]:
+        return 304, b"", extra
+    if accept_gzip:
+        extra["Content-Encoding"] = "gzip"
+        return 200, gz, extra
+    return 200, raw, extra
+
+
+_past = {"key": None, "raw": None, "gz": None, "tag": ""}
+_past_lock = threading.Lock()
+
+
+def listens_by_nd(lib, nd):
+    """The listens for the desktop app (GET /api/listens?by=nd): all it needs in one answer, with Navidrome's ids, so a
+    song or an evening can be played again (listens1). dt: the gaps between the listens, as in listens_packed. s: for each
+    listen the row of `songs`, or -1 - the row of `outside` for a song that isn't in the library. Only songs, albums and
+    artists that were listened to are in it.
+      songs    [Navidrome's id, title, credit ("" when it is the album's artist), album row, artist row or -1, seconds, English title]
+      albums   [Navidrome's id, title, artist, year, genre family, English title]
+      artists  [MusicBrainz's id, name, English name]
+      outside  [title, artist, album]
+      own      how many of the library's songs are in each of the families"""
+    lis, tracks, by_key = lib["listens"], lib["tracks"], {a[0]: a for a in lib["albums"]}
+    names, own = {r[0]: r for r in lib["artists"]}, [0] * len(lib["families"])
+    for t in tracks:
+        if t[2] in by_key:
+            own[by_key[t[2]][5]] += 1
+    songs, albums, artists, s_at, al_at, ar_at, s = [], [], [], {}, {}, {}, []
+    for ti, to in zip(lis["ti"], lis["to"]):
+        if ti < 0:
+            s.append(-1 - to)
+            continue
+        if ti not in s_at:
+            t = tracks[ti]
+            a = by_key[t[2]]
+            if a[0] not in al_at:
+                al_at[a[0]] = len(albums)
+                albums.append([a[13] or "", a[1], a[2], a[4], a[5], a[16] or ""])
+            who = names.get(t[3] or a[3])
+            if who and who[0] not in ar_at:
+                ar_at[who[0]] = len(artists)
+                artists.append([who[0], who[1], who[7] or ""])
+            s_at[ti] = len(songs)
+            songs.append([nd.get(t[0]) or "", t[1], t[4] or "", al_at[a[0]], ar_at[who[0]] if who else -1, t[6], t[11] or ""])
+        s.append(s_at[ti])
+    return {"v": 1, "dt": listens_packed(lis)["dt"], "s": s, "songs": songs, "albums": albums, "artists": artists,
+            "outside": lis["outside"], "families": lib["families"], "own": own}
+
+
+def api_past(accept_gzip, inm=None):
+    """(status, body bytes, extra headers) for GET /api/listens?by=nd. The ETag is of what is in it, so a look at
+    ListenBrainz that found nothing new changes nothing. Put together only when it is asked for."""
+    key = lib_key()
+    with _past_lock:
+        if _past["key"] != key or _past["raw"] is None:
+            try:
+                lib = build_lib()
+                raw = json.dumps(listens_by_nd(lib, match_now().get("nd") or {}), ensure_ascii=False, separators=(",", ":")).encode("utf-8") if lib else None
+            except Exception:
+                log("the listens for the desktop app failed\n" + traceback.format_exc())
+                raw = None
+            if raw is None:
+                return 503, b'{"error":"Atlas has no library yet. It appears after the first build."}', {}
+            _past.update(key=key, raw=raw, gz=gzip.compress(raw, 6), tag=hashlib.sha1(raw).hexdigest()[:16])
+        raw, gz, etag = _past["raw"], _past["gz"], '"past-%s%s"' % (_past["tag"], "-gz" if accept_gzip else "")
     extra = {"ETag": etag, "Vary": "Accept-Encoding"}
     if inm and etag in [t.strip() for t in inm.split(",")]:
         return 304, b"", extra
@@ -3789,16 +3855,23 @@ def sync_listens(user):
         STATUS["listens"] = {"state": "syncing", "user": user, "read": 0, "total": count}
         rows = st["rows"]
         first = not rows
-        rows = lb_pages(user, rows[0][0] if rows else 0, count) + rows
+        fresh = lb_pages(user, rows[0][0] if rows else 0, count)
+        rows = fresh + rows
         if first:
             st["full"] = time.time()
         if abs(count - len(rows)) > max(25, count // 500) and time.time() - st.get("full", 0) > 86400:
             log("listenbrainz: %d listens there, %d here, reading the whole history" % (count, len(rows)))
             rows = lb_pages(user, 0, count)
-            st["full"] = time.time()
+            st["full"], fresh = time.time(), rows
         st.update(rows=rows, count=count, synced=time.time(), error=None)
+        try:
+            was = None if fresh else os.path.getmtime(LISTENS_FILE)
+        except OSError:
+            was = None
         with open(LISTENS_FILE + ".tmp", "w", encoding="utf-8") as f:
             json.dump(st, f, ensure_ascii=False, separators=(",", ":"))
+        if was:                   # nothing new: it keeps its time, so nobody puts the library together again for it
+            os.utime(LISTENS_FILE + ".tmp", (was, was))
         os.replace(LISTENS_FILE + ".tmp", LISTENS_FILE)
         STATUS["listens"] = {"state": "idle", "user": user, "count": len(rows), "synced": st["synced"]}
         return st
@@ -3848,6 +3921,25 @@ def refresh_listens():
             with open(LISTENS_FILE + ".tmp", "w", encoding="utf-8") as f:
                 json.dump(st, f, ensure_ascii=False, separators=(",", ":"))
             os.replace(LISTENS_FILE + ".tmp", LISTENS_FILE)
+
+
+def listens_check():
+    """POST /api/listens {"action": "check"}: look for new listens now, not at the next half hour (listens1; the desktop
+    app does when its History opens). (status, answer). Asked again within a minute, it only says how things stand."""
+    user = settings().get("listenbrainz")
+    if not user:
+        return 409, {"error": "Atlas has no ListenBrainz username, so it knows no listens."}
+    now = STATUS.get("listens") or {}
+    if LISTENS_LOCK.locked() or not os.path.exists(LISTENS_FILE):
+        if not LISTENS_LOCK.locked():
+            threading.Thread(target=refresh_listens, daemon=True).start()
+        return 202, {"running": True, "synced": int(now.get("synced") or 0)}
+    if now.get("state") != "idle" or time.time() - (now.get("synced") or 0) > 60:
+        refresh_listens()
+        now = STATUS.get("listens") or {}
+    if now.get("state") == "error":
+        return 502, {"error": "ListenBrainz didn't answer. Try again in a minute."}
+    return 200, {"running": False, "synced": int(now.get("synced") or 0)}
 
 
 def listens_loop():
@@ -5300,8 +5392,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             if path in ("/api/lib", "/api/listens"):
-                code, body, extra = api_lib("gzip" in (self.headers.get("Accept-Encoding") or ""),
-                                            "listens" if path == "/api/listens" else "lib", self.headers.get("If-None-Match"))
+                gz, inm = "gzip" in (self.headers.get("Accept-Encoding") or ""), self.headers.get("If-None-Match")
+                if path == "/api/listens" and (q.get("by") or [""])[0] == "nd":
+                    code, body, extra = api_past(gz, inm)
+                else:
+                    code, body, extra = api_lib(gz, "listens" if path == "/api/listens" else "lib", inm)
                 if code == 304:
                     return self.not_modified(extra)
                 return self.send(code, body, cache="no-cache", extra=extra)
@@ -5447,6 +5542,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.save_folders()
         if path == "/api/slskd":
             return self.slskd_post()
+        if path == "/api/listens":
+            code, res = listens_check()
+            return self.send(code, json.dumps(res))
         if path == "/api/releases":
             # {"action": "check"}: look again now (the Check now button); the daily pass does the same.
             # {"action": "ignore"|"unignore", ...}: Ignore on the home page (releases_ignore)

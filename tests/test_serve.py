@@ -166,6 +166,57 @@ check("GET /api/lib: column 16 is the album's English name", rows["a2"][16] == "
 check("GET /api/lib: a song's English name is its column 11", [len(r) for r in built["tracks"]] == [12, 12, 12]
       and trows["t1"][11] == "Grisly Me" and trows["t2"][11] == "", built["tracks"])
 
+print("The listens for the desktop app (listens1, 0.6.53)")
+heard = dict(built, listens={"ts": [1700000000, 1700000300, 1700000300, 1700009000, 1700009300], "ti": [1, -1, 2, 1, 0], "to": [-1, 0, -1, -1, -1],
+                             "outside": [["Peach Scone", "Hobo Johnson", "Peach Scone"]]})
+past = atlas.listens_by_nd(heard, {"t1": "nd-1", "t2": "nd-2"})
+check("each listen names a song of the library or one outside it", past["s"] == [0, -1, 1, 0, 2] and past["outside"] == [["Peach Scone", "Hobo Johnson", "Peach Scone"]], past)
+check("  the gaps are those of GET /api/listens", past["dt"] == [1700000000, 300, 0, 8700, 300], past["dt"])
+check("  a song by Navidrome's id, with its album, its artist, its length and its English title", past["songs"][0] == ["nd-2", "Intro", "", 0, 0, 200, ""]
+      and past["songs"][2] == ["nd-1", "醜", "", 0, 0, 200, "Grisly Me"], past["songs"])
+check("  its own credit only when it isn't the album's, and no id when Navidrome's isn't known", past["songs"][1] == ["", "Guest Spot", "Weezer feat. Guest", 1, 1, 200, ""], past["songs"])
+check("  albums and artists once each", past["albums"] == [["", "Pinkerton", "Weezer", 1996, 0, "The Servile"], ["", "Weezer", "Weezer", 1994, 0, ""]]
+      and past["artists"] == [["ar1", "Weezer", ""], ["ar2", "Guest", ""]], (past["albums"], past["artists"]))
+check("  how many songs of the library are in each family", sum(past["own"]) == 3 and past["own"][0] == 3 and len(past["own"]) == len(past["families"]), past["own"])
+
+NEW = [[1700000300, "Weezer", "Intro", "Pinkerton", ""], [1700000000, "Weezer", "Intro", "Pinkerton", ""]]
+asked, there = [], list(NEW)
+
+
+def fake_lb(path, params=None):
+    asked.append(path)
+    if path.endswith("listen-count"):
+        return {"payload": {"count": len(there)}}
+    top = (params or {}).get("max_ts") or 9e9
+    return {"payload": {"listens": [{"listened_at": r[0], "track_metadata": {"artist_name": r[1], "track_name": r[2], "release_name": r[3]}} for r in there if r[0] < top]}}
+
+
+real_lb, atlas.lb_get, atlas.time.sleep = atlas.lb_get, fake_lb, (lambda s, _real=atlas.time.sleep: _real(min(s, 0.01)))
+check("no ListenBrainz username: that is said", atlas.listens_check()[0] == 409)
+real_settings, atlas.settings = atlas.settings, lambda: {"listenbrainz": "somebody"}
+json.dump({"user": "somebody", "rows": NEW[1:], "full": 9e9, "count": 1}, open(atlas.LISTENS_FILE, "w"))
+os.utime(atlas.LISTENS_FILE, (1700000000, 1700000000))
+code, res = atlas.listens_check()
+check("looking now brings what is new", code == 200 and not res["running"] and res["synced"] > 1700000000 and [r[0] for r in json.load(open(atlas.LISTENS_FILE))["rows"]] == [1700000300, 1700000000], (code, res))
+check("  and the file is a new one", os.path.getmtime(atlas.LISTENS_FILE) > 1700000001)
+n = len(asked)
+check("asked again within a minute, ListenBrainz is left alone", atlas.listens_check()[0] == 200 and len(asked) == n)
+os.utime(atlas.LISTENS_FILE, (1700000000, 1700000000))
+atlas.STATUS["listens"]["synced"] -= 100
+code, res = atlas.listens_check()
+check("nothing new: the file keeps its time, so the library isn't put together again", code == 200 and len(asked) > n and os.path.getmtime(atlas.LISTENS_FILE) == 1700000000
+      and json.load(open(atlas.LISTENS_FILE))["synced"] > 1700000000, (code, res))
+atlas.STATUS["listens"]["synced"] -= 100
+atlas.lb_get = lambda *a: (_ for _ in ()).throw(OSError("no answer"))
+code, res = atlas.listens_check()
+check("ListenBrainz doesn't answer: that is said, and the listens stay", code == 502 and "ListenBrainz" in res["error"] and len(json.load(open(atlas.LISTENS_FILE))["rows"]) == 2, (code, res))
+with atlas.LISTENS_LOCK:
+    code, res = atlas.listens_check()
+check("while it is reading already: 202", code == 202 and res["running"], (code, res))
+atlas.lb_get, atlas.settings = real_lb, real_settings
+os.remove(atlas.LISTENS_FILE)
+atlas.STATUS.pop("listens", None)
+
 print("Animated covers (0.6.21)")
 check("GET /api/lib: column 17 is 0 for an album without an animated cover", rows["a1"][17] == 0 and rows["a2"][17] == 0, built["albums"])
 MUSIC = os.path.join(TMP, "music")
@@ -392,6 +443,19 @@ key[0] = (1.0, 2.0, 4.0)
 code, body, extra2 = atlas.api_lib(True, "lib", gextra["ETag"])
 check("after new listens: a new ETag and the whole thing", code == 200 and extra2["ETag"] != gextra["ETag"] and len(calls) == 2)
 
+key[0] = (2.0, 2.0, 4.0)
+atlas.build_lib = lambda: calls.append(1) or dict(built, listens=json.loads(json.dumps(LIS)))
+code, body, pextra = atlas.api_past(True)
+check("GET /api/listens?by=nd: gzipped, with an ETag of its own", code == 200 and pextra["Content-Encoding"] == "gzip" and json.loads(gzip.decompress(body))["s"] == [0, -1, 1, 0]
+      and "past-" in pextra["ETag"], (code, pextra))
+key[0] = (2.0, 2.0, 5.0)
+check("  the library was put together again and nothing in it changed: still the same", atlas.api_past(True, pextra["ETag"])[0] == 304)
+LIS["ts"].append(1700009300), LIS["ti"].append(0), LIS["to"].append(-1)
+key[0] = (2.0, 2.0, 6.0)
+code, body, _ = atlas.api_past(True, pextra["ETag"])
+check("  a new listen: the whole of it", code == 200 and len(json.loads(gzip.decompress(body))["s"]) == 5, code)
+key[0] = (1.0, 2.0, 5.0)
+
 print("Through the server")
 app = atlas.APP6_DIR
 open(os.path.join(app, "index.html"), "w").write("<!DOCTYPE html><title>Atlas</title>")
@@ -465,6 +529,8 @@ check("Atlas's own files are not served: the old data folder's address, the libr
       [get(u)[0] for u in ("/atlas/data/index.json", "/atlas/data/live.json", "/atlas/lib.json", "/atlas/live.json")] == [404] * 4)
 code, h, body = get("/atlas/api/listens", {"Accept-Encoding": "gzip"})
 check("GET /api/listens through the server", code == 200 and "dt" in json.loads(gzip.decompress(body)))
+code, h, body = get("/atlas/api/listens?by=nd")
+check("  and with Navidrome's ids", code == 200 and {"dt", "s", "songs", "albums", "artists", "outside", "own", "families"} <= set(json.loads(body)), body[:200])
 code, h, body = get("/atlas/api/audiomuse/clustering")
 am = json.loads(body)
 check("GET /api/audiomuse/clustering without AudioMuse: 200, running null and why", code == 200 and am.get("running") is None and am.get("why"), am)
