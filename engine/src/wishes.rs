@@ -49,6 +49,18 @@ impl Now {
     fn day_of(self, time: i64) -> i64 {
         (time + self.ahead * 60).div_euclid(86_400)
     }
+
+    /// How long ago something was, in words: "12 minutes ago", "Yesterday", "December 3".
+    pub(crate) fn since(self, time: i64) -> String {
+        match (self.time - time).max(0) / 60 {
+            0 => "Just now".to_string(),
+            1 => "A minute ago".to_string(),
+            minutes @ 2..60 => format!("{minutes} minutes ago"),
+            60..120 => "An hour ago".to_string(),
+            minutes if self.day_of(time) == self.day_of(self.time) => format!("{} hours ago", minutes / 60),
+            _ => Date::of(self.day_of(time)).told(self.day_of(self.time)).0,
+        }
+    }
 }
 
 /// The covers of albums that are not in the library.
@@ -116,7 +128,7 @@ fn is_a_cover(name: &str) -> bool {
 }
 
 /// MusicBrainz's ids: 8-4-4-4-12 small hex digits.
-fn is_an_id(text: &str) -> bool {
+pub(crate) fn is_an_id(text: &str) -> bool {
     text.len() == 36 && text.bytes().enumerate().all(|(at, byte)| if matches!(at, 8 | 13 | 18 | 23) { byte == b'-' } else { matches!(byte, b'0'..=b'9' | b'a'..=b'f') })
 }
 
@@ -323,7 +335,7 @@ fn capital(words: &str) -> String {
 }
 
 /// A day the way it stands in a sentence: "today", but "Friday" and "April 9".
-fn in_a_sentence(day: &str) -> String {
+pub(crate) fn in_a_sentence(day: &str) -> String {
     if matches!(day, "Today" | "Tomorrow" | "Yesterday") { day.to_lowercase() } else { day.to_string() }
 }
 

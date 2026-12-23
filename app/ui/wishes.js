@@ -155,7 +155,7 @@ function releaseCard(one, { withArtist = true, ignore = true, source = "releases
   if (!one.album) {
     const keys = el("div", "wish-keys");
     if (ignore) keys.append(ignoreKey(one, card));
-    keys.append(wantKey(one, source));
+    keys.append(findKey(one), wantKey(one, source));
     top.append(keys);
   }
   card.append(top, el("h4", "card-title", one.title));
@@ -238,7 +238,9 @@ function wantRow(one) {
     key.classList.toggle("is-on", Boolean(id));
   };
   draw();
-  row.append(sleeve, words, key);
+  const keys = el("div", "wish-keys");
+  keys.append(findKey(one), key);
+  row.append(sleeve, words, keys);
   return row;
 }
 

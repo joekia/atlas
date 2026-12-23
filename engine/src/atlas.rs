@@ -1,10 +1,11 @@
 //! What the app asks of Atlas, Joey's web app on the same server as Navidrome: the key each song is in, which
 //! Navidrome's answers do not carry, the folders of playlists (`folders`), which Navidrome does not have, what
 //! artists' pages are dressed in (`looks`), the covers that move (`moving`), what there is to read about albums and artists
-//! (`stories`), who made each song (`credits`), the wishlist with the new releases (`wishes`), and everything that was
-//! listened to (`history`).
+//! (`stories`), who made each song (`credits`), the wishlist with the new releases (`wishes`), everything that was
+//! listened to (`history`), and what is found on Soulseek and waits in the Inbox (`inbox`).
 //!
-//! Atlas stands at `/atlas/` on Navidrome's own address and has no sign-in, so none is sent.
+//! Atlas stands at `/atlas/` on Navidrome's own address and has no sign-in, so none is sent. Library Doctor, which has
+//! the Inbox, stands beside it at `/doctor/`.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -47,8 +48,7 @@ pub(crate) fn get(server: &Server, path: &str) -> Result<Value, String> {
 }
 
 pub(crate) fn get_with_timeout(server: &Server, path: &str, timeout: Duration) -> Result<Value, String> {
-    let agent = subsonic::agent(server.address(), timeout);
-    read(agent.get(format!("{}/atlas{path}", server.address())).call()).and_then(|(status, answer)| if status == 200 { Ok(answer) } else { Err(refused(status, &answer)) })
+    Who::Atlas.asked(server, path, timeout).and_then(|(status, answer)| if status == 200 { Ok(answer) } else { Err(refused(status, &answer)) })
 }
 
 pub(crate) fn post(server: &Server, path: &str, what: &Value) -> Result<Saved, String> {
@@ -56,6 +56,40 @@ pub(crate) fn post(server: &Server, path: &str, what: &Value) -> Result<Saved, S
         (200, _) => Ok(Saved::Kept),
         (409, _) => Ok(Saved::Older),
         (status, answer) => Err(refused(status, &answer)),
+    }
+}
+
+/// Who is asked: each has its own place on Navidrome's address, and its own way to say why not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Who {
+    Atlas,
+    Doctor,
+}
+
+impl Who {
+    fn place(self) -> &'static str {
+        if self == Who::Atlas { "atlas" } else { "doctor" }
+    }
+
+    fn name(self) -> &'static str {
+        if self == Who::Atlas { "Atlas" } else { "Library Doctor" }
+    }
+
+    /// Its own sentence for why not, when it gives one.
+    pub(crate) fn refused(self, status: u16, answer: &Value) -> String {
+        let why = answer.get(if self == Who::Atlas { "error" } else { "msg" }).and_then(Value::as_str);
+        why.map_or_else(|| format!("{} answered with HTTP {status}.", self.name()), |why| format!("{} says: {why}", self.name()))
+    }
+
+    /// The status and the answer, whatever it is.
+    pub(crate) fn asked(self, server: &Server, path: &str, patience: Duration) -> Result<(u16, Value), String> {
+        let agent = subsonic::agent(server.address(), patience);
+        read(self, agent.get(format!("{}/{}{path}", server.address(), self.place())).call())
+    }
+
+    pub(crate) fn sent(self, server: &Server, path: &str, what: &Value, patience: Duration) -> Result<(u16, Value), String> {
+        let agent = subsonic::agent(server.address(), patience);
+        read(self, agent.post(format!("{}/{}{path}", server.address(), self.place())).header("Content-Type", "application/json").send(what.to_string().as_bytes()))
     }
 }
 
@@ -96,8 +130,7 @@ pub(crate) fn packed(server: &Server, path: &str, have: Option<&str>, timeout: D
 }
 
 fn send(server: &Server, path: &str, what: &Value) -> Result<(u16, Value), String> {
-    let agent = subsonic::agent(server.address(), Duration::from_secs(30));
-    read(agent.post(format!("{}/atlas{path}", server.address())).header("Content-Type", "application/json").send(what.to_string().as_bytes()))
+    Who::Atlas.sent(server, path, what, Duration::from_secs(30))
 }
 
 /// A picture that Atlas may have to ask for elsewhere first, or nothing when there is none.
@@ -201,18 +234,19 @@ fn part(server: &Server, path: &str, have: Option<&str>, from: u64, to: u64) -> 
 
 /// The status and the JSON of an answer. A page that is no JSON, with a status that is no success, is no
 /// JSON at all: the status says enough.
-fn read(answered: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<(u16, Value), String> {
-    let mut response = answered.map_err(|why| format!("Atlas can't be reached: {}.", subsonic::plainly(why)))?;
+fn read(who: Who, answered: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<(u16, Value), String> {
+    let name = who.name();
+    let mut response = answered.map_err(|why| format!("{name} can't be reached: {}.", subsonic::plainly(why)))?;
     let status = response.status().as_u16();
-    let body = response.body_mut().with_config().limit(MOST).read_to_string().map_err(|_| "Atlas's answer could not be read.".to_string())?;
+    let body = response.body_mut().with_config().limit(MOST).read_to_string().map_err(|_| format!("{name}'s answer could not be read."))?;
     match serde_json::from_str(&body) {
         Ok(answer) => Ok((status, answer)),
         Err(_) if status != 200 => Ok((status, Value::Null)),
-        Err(_) => Err("Atlas's answer wasn't what was expected.".to_string()),
+        Err(_) => Err(format!("{name}'s answer wasn't what was expected.")),
     }
 }
 
 /// Atlas's own sentence for why not, when it gives one.
 fn refused(status: u16, answer: &Value) -> String {
-    answer.get("error").and_then(Value::as_str).map_or_else(|| format!("Atlas answered with HTTP {status}."), |why| format!("Atlas says: {why}"))
+    Who::Atlas.refused(status, answer)
 }
