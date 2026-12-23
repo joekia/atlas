@@ -15,11 +15,20 @@ does main move on in the live checkout, and tools/publish.py sends it out.
 
 - A check that fails, or a merge that does not fit: nothing goes out, and it is tried again the next Friday.
 - Somebody's loose files in the way, main that moved on, no connection: it looks again every hour.
-- main has moved on but the update is not out yet: it goes on with that, on any day, and never merges again. When
-  GitHub had no Mac free, it asks again the next day at 10:00. The next idea waits for it.
+- main has moved on but the update is not out yet: it goes on with that, on any day, and never merges again. What
+  came on top of the release since goes with it, once it has passed the checks too. When no new app came from GitHub,
+  it asks again the next day at 10:00, and after three times only on Fridays. The next idea waits for it.
+
+--off holds at any moment: a release that is waiting for GitHub's Mac then goes no further. --on goes on with it, at
+the next full hour, whatever it was waiting for.
+
+To take a release out of main that is not out yet: git revert -m 1 COMMIT (--state names it). Not git reset: GitHub's
+main only ever gets additions. Put it right on its branch or on another one and call that ready again: the whole idea
+then comes back, on the next Friday.
 
 It never skips a release, never repairs anything and never touches a loose file. What it knows is in
-~/atlas-ideas/releases.json, outside git, and what the checks said in ~/atlas-ideas/checks.txt.
+~/atlas-ideas/releases.json, outside git, and what the checks said in ~/atlas-ideas/checks.txt. The commit of a release
+that is ready is kept as refs/releases/N, so that git does not clear it away before its Friday.
 
 After a restart of the NAS the timers of this user (this one and tools/mirror.py's) only run once the user has signed
 in, because lingering is off (Linger=no, seen on Dec 23, 2026). An administrator can change that for good in TrueNAS,
@@ -29,7 +38,7 @@ The first half alone, typed once, lasts until the next TrueNAS update, which bri
 there because the user's systemd may start before the disks with this home folder are there, and then finds no timers.
 Neither has been tried yet.
 """
-import argparse, contextlib, datetime, fcntl, importlib.util, json, os, re, shutil, subprocess, sys, time
+import argparse, contextlib, datetime, fcntl, importlib.util, json, os, re, shutil, signal, subprocess, sys, time
 
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 HOME = os.path.expanduser("~")
@@ -39,6 +48,10 @@ FRIDAY, FROM, UNTIL = 4, 10, 20
 CHECKS = [[sys.executable, "-B", "tools/check-pages.py"], [sys.executable, "-B", "tools/check-mirror.py"], [sys.executable, "-B", "tools/check-release.py"],
           ["bash", "tools/nas-cargo.sh", "test"], ["bash", "tools/nas-check-targets.sh"], ["bash", "tools/nas-check-app.sh"], ["bash", "tools/nas-show-pages.sh"]]
 CHECKS_TAKE = 2 * 3600      # seconds, all of them together, at most
+DOCKER = ["sudo", "-n", "docker"]
+PATIENCE = 3                # so many days without a new app, and it is not a Mac that was busy
+# What signs and sends. It runs as it lies in the live checkout, so it has to be what is committed there.
+SENDERS = [f"tools/{name}.py" for name in ("publish", "mirror", "native-id", "release")]
 NOTHING_YET = {"on": False, "ready": {}, "released": {"release": 0, "day": None}, "under_way": None, "tried": None, "said": None}
 
 
@@ -67,7 +80,12 @@ class NextFriday(Exception):
 
 def git(where, *what, fails=False):
     """What git said, or None if it did not work and may."""
-    done = subprocess.run(["git", "-c", f"safe.directory={where}", *WHO, "-C", where, *what], stdin=subprocess.DEVNULL, capture_output=True, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+    try:
+        done = subprocess.run(["git", "-c", f"safe.directory={where}", *WHO, "-C", where, *what], stdin=subprocess.DEVNULL, capture_output=True, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"}, timeout=publisher.LIMIT)
+    except subprocess.TimeoutExpired:
+        if fails:
+            return None
+        raise NextHour(f"git {what[0]} was not done after {publisher.LIMIT} seconds.")
     if done.returncode:
         if fails:
             return None
@@ -87,10 +105,23 @@ def dated(words, day):
 
 
 def publish(what):
-    """Runs tools/publish.py as it is in the live checkout now. (how it ended, the last thing it said)."""
+    """Runs tools/publish.py as it is in the live checkout now. (how it ended, the last thing it said, whether it has
+    asked GitHub for a new app)."""
     done = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "tools/publish.py"), *what], stdin=subprocess.DEVNULL, capture_output=True, text=True)
-    said = (done.stderr.strip() or done.stdout.strip()).split("\n")[-1]
-    return done.returncode, said.removeprefix("publish: ")
+    return done.returncode, last_words(done.stderr.strip() or done.stdout.strip()), publisher.WAITING in done.stdout
+
+
+def last_words(said):
+    """The last thing publish.py said, all of it: git's own words can be several lines, and the first one says what
+    is wrong. A slip in Python has that in its last line."""
+    lines = said.split("\n")
+    start = max((n for n, line in enumerate(lines) if line.startswith("publish: ")), default=-1)
+    return " ".join(" ".join(lines[start:]).removeprefix("publish: ").split())[:600]
+
+
+def stopped(*_):
+    """systemd ends a pass that takes too long, or the NAS goes down. The state then says so."""
+    raise NextHour("It was stopped before it was done.")
 
 
 class Releases:
@@ -128,6 +159,9 @@ class Releases:
     def switch(self, on):
         with self.change() as state:
             state["on"] = on
+            if on and state["under_way"]:
+                state["under_way"]["not_before"] = None     # whoever put something right does not wait for the day
+            return state["under_way"]
 
     def ready(self, number, branch):
         """Writes down that a release is built. What is added to its branch later does not go out with it."""
@@ -145,8 +179,14 @@ class Releases:
         except ValueError as why:
             raise Refused(f"app/ui/news.js on {branch}: {why}")
         with self.change() as state:
-            under_way = state["under_way"]
-            if under_way and self.in_main(under_way["commit"]):
+            under_way, taken_out = state["under_way"], None
+            if under_way and under_way["release"] == number and not under_way["moved"] and self.busy():
+                raise Refused(f"release {number} is moving into main at this very moment")
+            if under_way and self.in_main(under_way["commit"]) and not self.holds(under_way):
+                # A revert leaves the idea's commits in main's history. A second merge would bring only what is new
+                # since, so this merge has to start where the first one did.
+                taken_out = under_way["start"]
+            if under_way and self.holds(under_way):
                 last = under_way["release"]
             else:
                 last = state["released"]["release"]
@@ -154,23 +194,62 @@ class Releases:
                 raise Refused(f"release {last} went out already")
             if number != last + 1 and str(number - 1) not in state["ready"]:
                 raise Refused(f"release {number - 1} is not ready yet, and none is skipped")
-            state["ready"][str(number)] = {"name": newest["name"], "branch": branch, "commit": commit}
-            if under_way and under_way["release"] == number:
+            git(ROOT, "update-ref", f"refs/releases/{number}", commit)
+            state["ready"][str(number)] = {"name": newest["name"], "branch": branch, "commit": commit, "start": taken_out}
+            if under_way and under_way["release"] == number and (under_way["moved"] or taken_out):
                 state["under_way"] = None       # it was taken out of main again, and this is its next try
         return newest["name"], commit
 
     # What it looks at in the live checkout
 
     def in_main(self, commit):
-        return git(ROOT, "merge-base", "--is-ancestor", commit, "refs/heads/main", fails=True) is not None
+        # Not by how git ended: that is the same for "no" and for "I could not look".
+        return commit in git(ROOT, "rev-list", "refs/heads/main").split("\n")
+
+    def holds(self, under_way):
+        """Whether the release is in main. After a `git revert` its commit still is, but its entry is not."""
+        if not self.in_main(under_way["commit"]):
+            return False
+        try:
+            newest = next(iter(publisher.read_news(git(ROOT, "show", "refs/heads/main:app/ui/news.js"))), None)
+        except ValueError:
+            return True         # somebody's slip in that file. publish.py says so
+        return bool(newest and newest["release"] >= under_way["release"])
 
     def on_main(self):
         branch = git(ROOT, "symbolic-ref", "-q", "--short", "HEAD", fails=True)
         if branch != "main":
             raise NextHour(f"The live checkout is on {branch or 'no branch'}, not on main.")
 
+    def senders_as_committed(self):
+        """Somebody may be in the middle of changing the tools that sign and send."""
+        changed = git(ROOT, "diff", "--name-only", "HEAD", "--", *SENDERS)
+        if changed:
+            raise NextHour(f"Somebody is changing {', '.join(changed.split())}, and that is what would send the release.")
+
+    def cut_off(self, under_way):
+        """The NAS went down while git moved main on: some files are the release's already, and main is not. Without
+        this they would pass for somebody's work, for ever."""
+        commit = under_way["commit"]
+        rows = git(ROOT, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all").split("\0")
+        loose = {row[3:] for row in rows if row} & set(git(ROOT, "diff", "--name-only", "--no-renames", "-z", f"{commit}^1", commit).split("\0"))
+        its, others = [], []
+        for name in sorted(loose):
+            there = git(ROOT, "hash-object", "--", os.path.join(ROOT, name), fails=True)
+            (its if there == git(ROOT, "rev-parse", "-q", "--verify", f"{commit}:{name}", fails=True) else others).append(name)
+        if its:
+            raise NextHour(f"A pass was cut off while it moved main on. In the live checkout {', '.join(its)} came from release {under_way['release']} and "
+                           f"are nobody's work: put them back as they are in main."
+                           + (f" {', '.join(others)} may be half written, or somebody's: look first." if others else "")
+                           + (" Then take .git/index.lock away." if os.path.lexists(self.index_lock()) else ""))
+
+    def index_lock(self):
+        return os.path.join(ROOT, ".git/index.lock")
+
     def nothing_in_the_way(self, base, merged):
         """Loose files that the release would change. git has the last word on it; this saves an hour of checks."""
+        if os.path.lexists(self.index_lock()):
+            raise NextHour("git is at work in the live checkout, or was cut off there: .git/index.lock is in the way.")
         rows = git(ROOT, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignored").split("\0")
         loose = {row[3:] for row in rows if row}
         there = sorted(loose & set(git(ROOT, "diff", "--name-only", "--no-renames", "-z", base, merged).split("\0")))
@@ -181,17 +260,32 @@ class Releases:
 
     def clean(self):
         """Takes the worktree out, also one that a crash left half made."""
+        self.end_containers()
         git(ROOT, "worktree", "remove", "--force", "--force", self.work, fails=True)
         shutil.rmtree(self.work, ignore_errors=True)
+
+    def end_containers(self):
+        """A check that is ended leaves its container at work. The tools/nas-*.sh give each one the label of its folder."""
+        def docker(*what):
+            return subprocess.run([*DOCKER, *what], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60).stdout.split()
+        with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+            left = docker("ps", "-q", "--filter", f"label=atlas={self.work}")
+            if left:
+                docker("kill", *left)
 
     def merge(self, base, number, idea, day):
         """The release as one merge commit on top of main, in a worktree of its own. The live checkout sees nothing."""
         self.clean()
         git(ROOT, "worktree", "add", "-q", "--detach", self.work, base)
-        if git(self.work, "merge", "--no-ff", "--no-commit", idea["commit"], fails=True) is None:
+        brought = idea["commit"]
+        if idea["start"]:       # it was in main and taken out: all of it again, as one commit from where it started
+            brought = git(ROOT, "commit-tree", f"{brought}^{{tree}}", "-p", idea["start"], "-m", idea["name"])
+        try:
+            git(self.work, "merge", "--no-ff", "--no-commit", brought)
+        except NextHour as why:
             both = git(self.work, "diff", "--name-only", "--diff-filter=U").split("\n")
             git(self.work, "merge", "--abort", fails=True)
-            raise NextFriday(f"It does not fit on the newest main. Both changed {', '.join(both)}." if both[0] else "git could not merge it with main.")
+            raise NextFriday(f"It does not fit on the newest main. Both changed {', '.join(both)}." if both[0] else str(why))
         news = os.path.join(self.work, "app/ui/news.js")
         try:
             with open(news, encoding="utf-8") as file:
@@ -205,8 +299,11 @@ class Releases:
         with open(news, "w", encoding="utf-8") as file:
             file.write(words)
         git(self.work, "add", "app/ui/news.js")
-        git(self.work, "commit", "-q", "-m", f"Release {number}: {newest['name']}\n\n{idea['branch']}, at {idea['commit'][:7]}, put out by tools/release.py.")
-        return git(self.work, "rev-parse", "HEAD")
+        words = f"Release {number}: {newest['name']}\n\n{idea['branch']}, at {idea['commit'][:7]}, put out by tools/release.py."
+        # The idea's own commit is the parent in any case: the next idea is built on it.
+        merged = git(self.work, "commit-tree", git(self.work, "write-tree"), "-p", base, "-p", idea["commit"], "-m", words)
+        git(self.work, "reset", "-q", "--hard", merged)
+        return merged
 
     def check(self):
         """Every check, in the worktree. What they say goes to a file and not through a pipe: a container that
@@ -244,8 +341,14 @@ class Releases:
         with self.change() as state:
             if not state["on"]:
                 raise NextHour("It was switched off while the checks ran.")
+            if state["ready"].get(str(number)) != idea:
+                raise NextHour(f"Release {number} was called ready anew while the checks ran.")
             # Before main moves: a crash right after it must not make this look like a release that never began.
-            state["under_way"] = {"release": number, "name": idea["name"], "commit": merged, "day": day, "moved": False, "again": False, "not_before": None}
+            # `start`: where the idea left main. `checked`: the commit that passed the checks. `no_app`: how many days
+            # GitHub was asked for the app and none came.
+            state["under_way"] = {"release": number, "name": idea["name"], "commit": merged, "start": idea["start"] or git(ROOT, "merge-base", base, idea["commit"]),
+                                  "checked": merged, "moved": False, "again": False, "no_app": 0, "not_before": None}
+        git(ROOT, "update-ref", f"refs/releases/{number}", merged)
         try:
             # git refuses when a loose file is in the way, and leaves every other one alone. Files that git is told
             # to ignore count too: without the last word it would write over them.
@@ -254,6 +357,10 @@ class Releases:
             with self.change() as state:
                 state["under_way"] = None
             raise
+        if not self.in_main(merged):    # git moves whatever branch is checked out at that moment
+            with self.change() as state:
+                state["under_way"] = None
+            raise NextHour(f"Somebody switched to another branch at the moment main moved on, and that branch got release {number} instead: {merged[:7]}. It has to come off there again. Nothing went out.")
         with self.change() as state:
             state["under_way"]["moved"] = True
 
@@ -265,24 +372,57 @@ class Releases:
         number, name = under_way["release"], under_way["name"]
         if under_way["not_before"] and now.isoformat() < under_way["not_before"]:
             return None
-        if not self.in_main(under_way["commit"]):
+        if not self.holds(under_way):
             raise NextHour(f"Release {number} was taken out of main again. Once it is right, tell this with --ready {number}.")
         self.on_main()
+        self.senders_as_committed()
         # publish.py sends the newest commit, so a small fix that came on top since goes with it. When a session has
         # sent the release out already, with its app, it says so and sends nothing.
-        ended, said = self.publish(["--release", str(number), "--github", *(["--again"] if under_way["again"] else [])])
+        newest = git(ROOT, "rev-parse", "refs/heads/main")
+        if newest != under_way["checked"]:
+            self.check_on_top(under_way, newest)
+        ended, said, asked = self.publish(["--release", str(number), "--github", *(["--again"] if under_way["again"] else []), "--commit", newest, "--switch", self.path("releases.json")])
         if ended == 0:
             with self.change() as state:
-                state["released"] = {"release": number, "day": under_way["day"]}
+                # The day it got out, which can be a later one than the day in its entry: from then on it counts.
+                state["released"] = {"release": number, "day": self.clock().date().isoformat()}
                 state["ready"].pop(str(number), None)
                 state["under_way"] = None
+            git(ROOT, "update-ref", "-d", f"refs/releases/{number}", fails=True)
             return f"Release {number}, {name}, is out."
         if ended == publisher.NO_MAC:
-            tomorrow = (self.clock() + datetime.timedelta(days=1)).replace(hour=FROM, minute=0, second=0, microsecond=0)
+            times = under_way["no_app"] + 1
+            day = self.later(only_fridays=times >= PATIENCE)
             with self.change() as state:
-                state["under_way"].update(again=True, not_before=tomorrow.isoformat())
-            raise NextHour(f"Release {number}, {name}, is in main. GitHub had no Mac free to build its app, and is asked again on {tomorrow:%b %d}.")
+                state["under_way"].update(again=True, no_app=times, not_before=day.isoformat())
+            raise NextHour(f"Release {number}, {name}, is in main. GitHub built no app for it in 90 minutes: it had no Mac free, or the build went wrong. It is asked again on {day:%b %d}."
+                           + (f" That was {times} times now, so somebody has to look at the Actions tab on GitHub." if times >= PATIENCE else ""))
+        if asked:
+            # It is being built now. To ask once more would end that build and begin another.
+            with self.change() as state:
+                state["under_way"]["again"] = False
+        if ended == publisher.SWITCHED_OFF:
+            raise NextHour(f"Release {number}, {name}, is in main and was switched off before it was out. --on goes on with it.")
         raise NextHour(f"Release {number}, {name}, is in main but not out yet: {said}")
+
+    def later(self, only_fridays=False):
+        """Ten o'clock tomorrow, or on the next Friday."""
+        day = self.clock().replace(hour=FROM, minute=0, second=0, microsecond=0) + datetime.timedelta(days=1)
+        return day + datetime.timedelta(days=(FRIDAY - day.weekday()) % 7 if only_fridays else 0)
+
+    def check_on_top(self, under_way, newest):
+        """What somebody put on main after the release goes out with it, so it has to pass the same checks."""
+        self.clean()
+        git(ROOT, "worktree", "add", "-q", "--detach", self.work, newest)
+        try:
+            self.check()
+        except NextFriday as why:
+            day = self.later()
+            with self.change() as state:
+                state["under_way"]["not_before"] = day.isoformat()
+            raise NextHour(f"Release {under_way['release']} is in main, but with what came on top of it ({newest[:7]}) {why} It is looked at again on {day:%b %d}, or an hour after --on.")
+        with self.change() as state:
+            state["under_way"]["checked"] = newest
 
     def one_pass(self, dry=False):
         """Does what is due. Says what it did, or None when there was nothing to do."""
@@ -294,7 +434,8 @@ class Releases:
             under_way = state["under_way"]
             if under_way and (under_way["moved"] or self.in_main(under_way["commit"])):
                 return self.finish(now)
-            if under_way:       # a crash just before main moved: nothing happened
+            if under_way:       # a crash just before main moved, or while it did
+                self.cut_off(under_way)
                 with self.change() as state:
                     state["under_way"] = None
             if now.weekday() != FRIDAY or not FROM <= now.hour < UNTIL or day in (state["tried"], state["released"]["day"]):
@@ -306,6 +447,7 @@ class Releases:
         base = git(ROOT, "rev-parse", "refs/heads/main")
         if not dry:
             self.on_main()
+            self.senders_as_committed()
             if git(os.path.join(HOME, "atlas-github"), "ls-remote", "origin", "refs/heads/main", fails=True) is None:
                 raise NextHour("GitHub cannot be reached.")
         merged = self.merge(base, number, idea, day)
@@ -316,6 +458,15 @@ class Releases:
             return f"Release {number}, {idea['name']}, fits on main and passes every check. Nothing was moved or sent."
         self.move(base, merged, number, idea, day)
         return self.finish(now)
+
+    def busy(self):
+        """Whether a pass is at work now."""
+        with open(self.path("pass.lock"), "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+        return False
 
     def run(self, dry=False):
         """A pass, one at a time. (went well, what to say or None)."""
@@ -348,7 +499,7 @@ class Releases:
         yield f"The switch is {'ON' if state['on'] else 'OFF'}."
         yield f"Last release: {last['release']}, on {last['day']}." if last["release"] else "Nothing has gone out yet."
         if under_way:
-            yield f"Under way: {under_way['release']}, {under_way['name']}."
+            yield f"Under way: {under_way['release']}, {under_way['name']}, {'in main' if under_way['moved'] else 'on its way into main'} as {under_way['commit'][:7]} and not out yet."
         for number, idea in sorted(state["ready"].items(), key=lambda one: int(one[0])):
             yield f"Ready: {number}, {idea['name']} ({idea['branch']}, at {idea['commit'][:7]})."
         if said:
@@ -395,16 +546,19 @@ def main():
         print("\n".join(releases.told()))
         return
     if asked.on or asked.off:
-        releases.switch(asked.on)
+        under_way = releases.switch(asked.on)
         print(f"release: the switch is {'ON' if asked.on else 'OFF'}")
+        if under_way:
+            print(f"release: {under_way['release']}, {under_way['name']}, is under way and not out yet. It {'goes on within the hour' if asked.on else 'goes no further'}")
         return
     if asked.ready:
         try:
             name, commit = releases.ready(int(asked.ready[0]), asked.ready[1])
-        except (Refused, ValueError) as why:
-            sys.exit(f"release: {why}. Nothing was written down")
+        except (Refused, NextHour, ValueError) as why:
+            sys.exit(f"release: {str(why).rstrip('.')}. Nothing was written down")
         print(f"release: {asked.ready[0]}, {name}, is ready, at {commit[:7]}")
         return
+    signal.signal(signal.SIGTERM, stopped)
     good, said = releases.run(asked.dry)
     if not good:
         sys.exit(f"release: {said}")

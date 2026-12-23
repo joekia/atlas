@@ -17,8 +17,10 @@ it and publishes it too. GitHub drops a build that waits too long for a Mac, and
 once more for the same commit.
 
 One publisher at a time: each turn of making and sending holds a lock, the waiting for GitHub's Mac does not. A session
-can so publish a small fix meanwhile, and the one that waited then stops: its pages are older. It ends with 3 when no Mac
-was free, which tools/release.py goes by.
+can so publish a small fix meanwhile, and the one that waited then stops: its pages are older.
+
+For tools/release.py: --commit sends nothing unless that is the newest commit still, and --switch FILE stops at the next
+turn once the switch in that file is off. It ends with 3 when no new app came, and with 4 when it was switched off.
 
 The key is ~/.config/atlas-desktop-client/update-key.pem. It is nowhere else. Without it no installed app takes
 another update, and a new one has to be installed by hand (tools/package-mac.sh).
@@ -33,7 +35,10 @@ FEED = os.path.join(HOME, ".cache/atlas-desktop-client/feed")
 WHO = ["-c", "user.name=ATLAS updates", "-c", "user.email=updates@atlas.invalid"]
 LOCK = os.path.join(HOME, ".cache/atlas-desktop-client/publish.lock")
 EVERY, LONGEST = 30, 90 * 60        # seconds: how often it looks for the new app, and for how long
-NO_MAC = 3
+LIMIT = 300                         # seconds for one command. A dead connection would hang for hours, with the lock held
+LEFT_BEHIND = 600                   # seconds: a git that is at work is done long before its lock file is this old
+NO_MAC, SWITCHED_OFF = 3, 4
+WAITING = "publish: the Rust side has changed. Waiting for GitHub to build the new app"
 
 spec = importlib.util.spec_from_file_location("native_id", os.path.join(ROOT, "tools/native-id.py"))
 native = importlib.util.module_from_spec(spec)
@@ -60,11 +65,28 @@ def alone():
                 time.sleep(1)
         else:
             stop("somebody else has been publishing for 10 minutes. Nothing was sent")
+        clear_feed()
         yield
 
 
+def clear_feed():
+    """Takes away the lock files a killed git left in the feed's copy. Nobody else works in there, and with one of
+    them there every later publish fails."""
+    for folder, _, names in os.walk(os.path.join(FEED, ".git")):
+        for name in names:
+            path = os.path.join(folder, name)
+            with contextlib.suppress(FileNotFoundError):
+                if name.endswith(".lock") and time.time() - os.stat(path).st_mtime > LEFT_BEHIND:
+                    os.remove(path)
+
+
 def run(*what, given=None, fails=False):
-    done = subprocess.run(what, input=given, capture_output=True)
+    try:
+        done = subprocess.run(what, input=given, capture_output=True, timeout=LIMIT)
+    except subprocess.TimeoutExpired:
+        if fails:
+            return None
+        stop(f"{' '.join(what[:6])} ... was not done after {LIMIT} seconds")
     if done.returncode and not fails:
         stop(f"{' '.join(what[:6])} ... failed: {done.stderr.decode().strip()}")
     return done.stdout if not done.returncode else None
@@ -151,9 +173,13 @@ def last_update():
     return json.loads(json.loads(held)["update"]) if held else None
 
 
-def built(name, commit):
-    """The app GitHub built with this Rust side, once it is there. It is looked through before it is signed."""
-    feed("fetch", "-q", "--depth=1", "origin", "+refs/heads/mac-build:refs/remotes/origin/mac-build", fails=True)
+def built(name, commit, there):
+    """The app GitHub built with this Rust side, once it is there. It is looked through before it is signed.
+    `there`: the commit mac-build is at on GitHub, or None. It is fetched only when it is another one than before."""
+    if not there:
+        return None
+    if (feed("rev-parse", "-q", "--verify", "refs/remotes/origin/mac-build", fails=True) or b"").decode().strip() != there:
+        feed("fetch", "-q", "--depth=1", "origin", "+refs/heads/mac-build:refs/remotes/origin/mac-build")
     about = feed("show", "origin/mac-build:build.json", fails=True)
     if not about:
         return None
@@ -217,10 +243,19 @@ def get_ready(commit):
     feed("config", "core.sshCommand", copy("config", "core.sshCommand").decode().strip())
 
 
-def turn(commit, title, release, last):
+def still_on(switch):
+    """tools/release.py's switch, read at each turn: whoever turns it off means the release under way too."""
+    if switch:
+        with open(switch) as file:
+            if not json.load(file)["on"]:
+                stop("the switch of tools/release.py is off", SWITCHED_OFF)
+
+
+def turn(commit, title, release, last, switch=None):
     """Sends the update if GitHub does not have it yet. `last`: the newest one at this run's turn before, None at the
     first. Returns the newest one now, and whether the app that goes with it is there too."""
-    exists = feed("ls-remote", "origin", "refs/heads/updates")
+    there = dict(reversed(line.split("\t")) for line in feed("ls-remote", "origin", "refs/heads/updates", "refs/heads/mac-build").decode().splitlines())
+    exists = "refs/heads/updates" in there
     if exists:
         feed("fetch", "-q", "origin", "+refs/heads/updates:refs/remotes/origin/updates")
         feed("reset", "-q", "--hard", "origin/updates")
@@ -232,7 +267,8 @@ def turn(commit, title, release, last):
     if last and before != last and (not before or before["commit"] != commit[:7]):
         what = f"update {before['number']}, {before['title']}" if before else "the branch updates is gone"
         stop(f"somebody else was there meanwhile: {what}. Nothing older goes over it")
-    mac = built(native.native_id(commit), commit)
+    mac = built(native.native_id(commit), commit, there.get("refs/heads/mac-build"))
+    still_on(switch)
     update, envelope, pages = make(commit, title, before, mac)
     same = before and all(before[part] == update[part] for part in ("native", "pages", "mac"))
     if not same:
@@ -262,7 +298,7 @@ def ask_for_app(again):
         copy("push", "-q", "origin", f"{wanted}:refs/heads/build-mac")
     else:
         print("publish: GitHub was asked for this app before. If none is being built, press Run workflow in its Actions tab", flush=True)
-    print("publish: the Rust side has changed. Waiting for GitHub to build the new app", flush=True)
+    print(WAITING, flush=True)
 
 
 def main():
@@ -273,12 +309,16 @@ def main():
     words.add_argument("--release", type=int, metavar="N", help="a release: its title comes from app/ui/news.js")
     asked.add_argument("--github", action="store_true", help="have GitHub's Mac build the app, and wait for it")
     asked.add_argument("--again", action="store_true", help="with --github: ask once more for a commit it was asked for before")
+    asked.add_argument("--commit", help="send nothing unless this is still the newest commit")
+    asked.add_argument("--switch", metavar="FILE", help="stop once the switch in this file of tools/release.py is off")
     parser, asked = asked, asked.parse_args()
     if asked.again and not asked.github:
         parser.error("--again goes with --github")
 
     def newest_commit():
         commit = here("rev-parse", "HEAD").decode().strip()
+        if asked.commit and commit != asked.commit:
+            stop(f"the newest commit is {commit[:7]} by now, and not {asked.commit[:7]}. Nothing was sent")
         if asked.release is not None:
             return commit, release_title(commit, asked.release)
         return commit, asked.title or here("log", "-1", "--format=%s", "--", "app", "engine/src").decode().strip()
@@ -296,7 +336,7 @@ def main():
         # Read under the lock: what was the newest commit before a wait for it may not be any more.
         commit, title = newest_commit()
         get_ready(commit)
-        last, whole = turn(commit, title, asked.release, None)
+        last, whole = turn(commit, title, asked.release, None, asked.switch)
         if not whole and asked.github:
             ask_for_app(asked.again)
     if whole:
@@ -309,7 +349,7 @@ def main():
     for _ in range(LONGEST // EVERY):
         time.sleep(EVERY)
         with alone():
-            last, whole = turn(commit, title, asked.release, last)
+            last, whole = turn(commit, title, asked.release, last, asked.switch)
         if whole:
             return
     stop("90 minutes, and no new app. See the Actions tab on GitHub. Run this again once it is built", NO_MAC)

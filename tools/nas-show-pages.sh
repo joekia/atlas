@@ -11,7 +11,7 @@ IMAGE="mcr.microsoft.com/playwright:v$VERSION-noble"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 CACHE="${ATLAS_CARGO_CACHE:-$HOME/.cache/atlas-desktop-client}"
 mkdir -p "$CACHE/npm" "$CACHE/pages"
-run() { sudo -n docker run --rm --init -u "$(id -u):$(id -g)" -e HOME=/tmp "$@"; }
+run() { sudo -n docker run --rm --init --label "atlas=$HERE" -u "$(id -u):$(id -g)" -e HOME=/tmp "$@"; }
 [ -d "$CACHE/npm/node_modules/playwright-core" ] || run -v "$CACHE/npm":/npm -w /npm "$IMAGE" npm install --silent --no-audit --no-fund "playwright-core@$VERSION"
 run --network none -e NODE_PATH=/npm/node_modules -v "$CACHE/npm":/npm:ro -v "$CACHE/pages":/out -v "$HERE":/work:ro "$IMAGE" node /work/tools/pages/show.js
 echo "pictures: $CACHE/pages"
