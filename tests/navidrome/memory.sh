@@ -3,7 +3,8 @@
 # network with no way out, whose playlists are made, changed, reordered, renamed, emptied and deleted through its API while
 # server/atlas_memory.py looks, as Atlas does: its database mounted read-only, as a user who couldn't write it anyway.
 # Checks what the made-up database in tests/test_playlist_memory.py assumes, that a look changes no byte of Navidrome's
-# files, and that Navidrome can write while Atlas reads. Removes everything it made at the end.
+# files, and that Navidrome can write while Atlas reads. At the end the same for moments (server/atlas_moments.py), which
+# find a song again the same way. Removes everything it made at the end.
 #
 #   sudo bash tests/navidrome/memory.sh
 set -u
@@ -35,9 +36,10 @@ HOLDER=$!
 
 docker run -i --rm --user 568:568 --network "$NET" --entrypoint /venv/bin/python -v "$REPO/server:/server:ro" -v "$T/music:/music" \
   -v "$T/atlas:/atlas" -v "$T/data:/data:ro" "$DOC_IMAGE" -B - "$C" <<'PY'
-import hashlib, json, os, sqlite3, sys, threading, time, urllib.parse, urllib.request
+import hashlib, json, os, sqlite3, subprocess, sys, threading, time, urllib.parse, urllib.request
 sys.path.insert(0, "/server")
 import atlas_memory as M
+import atlas_moments as N
 URL, DB = "http://%s:4533" % sys.argv[1], "/data/navidrome.db"
 PASSED, FAILED = [], []
 def check(name, cond, detail=""):
@@ -228,6 +230,54 @@ for x in [x["id"] for x in call("getPlaylists")["playlists"]["playlist"]]:
 was = mem.get({})[1]["playlists"]
 code, got = mem.post({"action": "look"})
 check("every playlist gone at once: not believed, and said", code == 503 and "no playlists" in got["error"] and mem.get({})[1]["playlists"] == was, got)
+
+print("  -- moments (moments1): a second in a song, whose file is replaced, moved, taken out and put back")
+mom = N.Moments("/atlas/moments.json", DB, said.append)
+keep = lambda mid, song, at=0.5: mom.post({"add": [{"id": mid, "song": song, "at": at, "kept": time.time()}]})
+def song_of(mid):
+    code, got = mom.get()
+    return next(((m["song"], m["missing"]) for m in got["moments"] if m["id"] == mid), None) if code == 200 else got
+def tagged(path, title, track):
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=22050:cl=mono", "-t", "2", "-metadata", "title=" + title, "-metadata", "artist=Test Artist",
+                    "-metadata", "album=Test Album", "-metadata", "track=%d" % track, path], check=True)
+now = scanned(7)
+check("kept, with the song it is in", keep("m1", now["Bravo"])[0] == 200 and keep("m2", now["Foxtrot"])[0] == 200 and song_of("m1") == (now["Bravo"], False), song_of("m1"))
+check("Navidrome knows how long a song is: a second past its end is refused", keep("m3", now["Alpha"], 2.5)[0] == 400)
+hold(True)
+before, names = files(), rest()
+for n in range(20):
+    keep("h%d" % n, now["Echo"])
+    mom.get()
+mom.look()
+check("keeping twenty and asking twenty times changed no byte of the database or its log, and left no file", files() == before and rest() == names, (before, files(), names, rest()))
+hold(False)
+tagged("/music/Test Artist/Test Album/02 Bravo.mp3", "Bravo again", 2)
+call("startScan", fullScan="true")
+for _ in range(30):
+    if "Bravo again" in scanned(7):
+        break
+    time.sleep(1)
+new = scanned(7)["Bravo again"]
+check("replaced by another file at its place (%s id): found" % ("the same" if new == now["Bravo"] else "a new"), song_of("m1") == (new, False), (song_of("m1"), new))
+mom.look()
+os.makedirs("/music/Test Artist/Moved", exist_ok=True)
+os.rename("/music/Test Artist/Test Album/02 Bravo.mp3", "/music/Test Artist/Moved/2.mp3")
+call("startScan", fullScan="true")
+time.sleep(3)
+new = scanned(7)["Bravo again"]
+check("then moved (%s id): found" % ("the same" if song_of("m1")[0] == now["Bravo"] else "a new"), song_of("m1") == (new, False), (song_of("m1"), new))
+os.rename("/music/Test Artist/Test Album/06 Foxtrot.flac", "/music/foxtrot.away")
+call("startScan", fullScan="true")
+scanned(6)
+check("its file is away: still its song, and said", song_of("m2") == (now["Foxtrot"], True), song_of("m2"))
+own("/api/missing?id=" + now["Foxtrot"], method="DELETE")
+time.sleep(3)
+mom.look()
+check("taken out for good: the other copy of the recording stands in", song_of("m2") == (now["Foxtrot best"], False), song_of("m2"))
+os.rename("/music/foxtrot.away", "/music/Test Artist/Test Album/06 Foxtrot.flac")
+call("startScan", fullScan="true")
+back = scanned(7)["Foxtrot"]
+check("the file there again (%s id): its own song again" % ("the same" if back == now["Foxtrot"] else "a new"), song_of("m2") == (back, False), (song_of("m2"), back))
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))
 sys.exit(1 if FAILED else 0)
 PY
