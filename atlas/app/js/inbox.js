@@ -177,13 +177,20 @@
 
   // A folder with fewer songs than the copy you have is a part of that album: merge it by default, don't replace.
   const dupDefault = (a, dups) => (a.files.length < Math.max(...dups.map((d) => d.tracks || 0)) ? 'merge' : 'replace');
+  // Replace with more than one album to go: each is named with its year and number of songs, and nothing is sent without
+  // a yes (Dec 22: the whole 1994 "Weezer" went to the trash with one song of the 2001 one). Doctor refuses it too.
+  const allDups = (lists) => [...new Map(lists.flat().map((d) => [d.id, d])).values()];
+  const replaceAsk = (dups, days) => (dups.length < 2 ? '' : `This puts ${dups.length} albums you have in the trash (kept ${days} days):\n\n${
+    dups.map((d) => `• ${d.albumartist} — ${d.album} (${d.year || 'no year'}, ${d.tracks} song${d.tracks === 1 ? '' : 's'})`).join('\n')}\n\nReplace them all?`);
+  // (end of replaceAsk: tests/inbox_replace.js reads the code above)
   function dupBlock(key, a, dups) {
     if (!dups?.length) return '';
     const cur = st.dup[key] || dupDefault(a, dups);
     const d0 = dups[0];
+    const txt = dups.length > 1 ? Object.assign({}, DUP_TXT, { replace: [`Replace all ${dups.length} copies you have`, DUP_TXT.replace[1]] }) : DUP_TXT;
     return `<div class="ibx__dup"><h3>You already have this album</h3>
       <ul class="ibx__have">${dups.map((d) => `<li>${db.album['a' + d.id] ? `<a class="link" href="#album-a${d.id}"><b>${esc(d.albumartist)} — ${esc(d.album)}</b></a>` : `<b>${esc(d.albumartist)} — ${esc(d.album)}</b>`}${d.year ? ' · ' + d.year : ''} · ${d.tracks} tracks${d.format ? ' · ' + esc(qual(d)) : ''}${d.path ? `<small class="ibx__where">Library / ${esc(libPath(d))}</small>` : ''}</li>`).join('')}</ul>
-      <div class="ibx__dupopts" role="radiogroup" aria-label="What to do with the copy you have">${Object.entries(DUP_TXT).map(([id, [t, s]]) =>
+      <div class="ibx__dupopts" role="radiogroup" aria-label="What to do with the copy you have">${Object.entries(txt).map(([id, [t, s]]) =>
         `<label class="ibx__opt" data-on="${cur === id}"><input type="radio" name="dup-${key}" value="${id}" data-dup="${key}" ${cur === id ? 'checked' : ''}><span><b>${t}</b><small>${s}</small></span></label>`).join('')}</div>
       ${d0 ? '' : ''}</div>`;
   }
@@ -388,7 +395,11 @@
           const withDup = albums.find((x) => dupsOf(x).length);
           const edits = st.open[key + ':edit'] || {};
           const set = Object.entries(edits).filter(([k, v]) => k !== '_open' && String(v).trim() !== '').map(([k, v]) => `${k}=${String(v).trim()}`);
-          after(act('inbox_import', { key, choice, dup: withDup ? st.dup[key] || dupDefault(withDup, dupsOf(withDup)) : 'skip', set }), 'Importing…');
+          const dup = withDup ? st.dup[key] || dupDefault(withDup, dupsOf(withDup)) : 'skip';
+          const old = dup === 'replace' ? allDups(albums.map(dupsOf)) : [];
+          const ask = replaceAsk(old, st.list?.trashDays || 14);
+          if (ask && !confirm(ask)) return;
+          after(act('inbox_import', Object.assign({ key, choice, dup, set }, old.length ? { replace: old.map((d) => d.id) } : {})), 'Importing…');
           return;
         }
         if (a === 'restore') { after(act('bin_restore', { id: b.dataset.id }), 'Restoring…'); return; }
