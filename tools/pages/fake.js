@@ -134,7 +134,7 @@
     const n = Number(id.slice(2)) || 0, change = window.FAKE_PAST;
     const bars = quarters(4, 32, (at) => (at === 10 ? 34 : Math.max(0, Math.round(16 * Math.exp(-((at - 10) ** 2) / 9) + 9 * Math.exp(-((at - 24) ** 2) / 14) + ((at * 7 + n) % 5) - 1))));
     return {
-      mark: "h0", times: bars.reduce((sum, one) => sum + one.times, 0), first: "Mar 9, 2019", week: { times: 19, told: "Jul 4 – 10, 2021" }, bars,
+      mark: "h0", times: bars.reduce((sum, one) => sum + one.times, 0), first: "Mar 9, 2019", week: { times: 19, told: "Jul 4 – 10, 2021" }, bars: bars.map((one, at) => ({ ...one, best: at === 10 })),
       next: [n + 1, n + 2, n + 3].map((at, nth) => ({ ...heard(at * 3), times: 40 - nth * 13 })), lately: null, until: "Yesterday", ...(typeof change === "function" ? change(id) : change || {}),
     };
   };
@@ -156,6 +156,8 @@
     cover_bytes: async ({ path }) => {
       const id = decodeURIComponent(path.split("/")[2]);
       if (window.FAKE_NO_COVERS) throw "Navidrome can't be reached.";
+      // One that is called slow takes its time.
+      if (id.startsWith("slow")) await new Promise((done) => setTimeout(done, 1500));
       const [ground, mark] = window.FAKE_SLEEVE || ["#f4f2ec", ["#d8231f", "#1f5fd0", "#12a07c"][Number(id.replace(/\D/g, "")) % 3]];
       const sleeve = document.createElement("canvas");
       sleeve.width = sleeve.height = 100;
@@ -311,8 +313,9 @@
     history_more: ({ typed, from }) => ({ count: 20, some: many(8, (n) => sitting(from + n, /^[a-y]/.test(typed) && !/^(this|last|at) /.test(typed))) }),
     history_look: () => ({ new: Boolean(window.FAKE_NEW_LISTENS), running: false, why: null }),
     song_past: async ({ id }) => {
+      const told = songPast(id);
       if (window.FAKE_SLOW_PAST) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_PAST));
-      return songPast(id);
+      return told;
     },
     history_songs: ({ at, ids }) => (window.FAKE_NO_HEARD ? [] : ids ? ids.map((id) => song(Number(id.slice(2)))) : many(9, (n) => ({ ...song(n), nth: n + Math.floor(n / 2) }))),
     playlist_put: ({ id, folder }) => ((held[id] = folder), null),

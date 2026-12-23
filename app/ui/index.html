@@ -219,13 +219,16 @@
         <p class="body" id="people-said" role="status"></p>
         <div class="people" id="people"></div>
       </section>
-      <section class="frame yours-box" id="yours-box" aria-labelledby="yours-name">
+      <section class="frame yours-box" id="yours-box" tabindex="-1" aria-labelledby="yours-name">
         <h2 class="queue-name" id="yours-name">You and this song</h2>
         <p class="small people-song" id="yours-song"></p>
-        <p class="body" id="yours-said" role="status"></p>
         <div class="yours" id="yours">
-          <div class="yours-past" id="yours-past"><div id="yours-numbers"></div></div>
-          <div class="yours-next" id="yours-next"></div>
+          <div class="yours-past" id="yours-past">
+            <p class="body" id="yours-said" role="status"></p>
+            <div id="yours-numbers"></div>
+            <p class="small" id="yours-until"></p>
+          </div>
+          <div class="yours-next" id="yours-next"><div id="yours-rows"></div></div>
         </div>
       </section>
 
