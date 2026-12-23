@@ -58,6 +58,39 @@
     const logo = pick.logo === "letters" ? null : pick.logo === "own" ? own(pick.own_logo) : theirs.logo;
     return { video: video || null, still: still || null, logo: logo || null, font: pick.font || null, caps: pick.caps === undefined ? null : pick.caps, light, theirs: { video: !!theirs.video, still: !!theirs.still, logo: !!theirs.logo }, pick };
   };
+  // New music: the Inbox, what is on its way, and what a search found. `FAKE_TRAY`, `FAKE_FOUND` and `FAKE_REVIEW` change
+  // them for a step. What is pressed changes them too, as it would.
+  const waits = (n, state, words, more = {}) => ({ key: `k${n}`, title: NAMES[n], artist: ARTISTS[n % 5], folder: `${ARTISTS[n % 5]} - ${NAMES[n]} [FLAC]`, sleeve: `rg-${n}`, state, words, facts: "2019 · 10 songs · FLAC 24/96 · 812 MB · 12 minutes ago", percent: 98, doing: "", failed: "", ...more });
+  const load = (n, state, words, percent, more = {}) => ({ user: `somebody${n}`, dir: `music\\${NAMES[n]}`, title: `${ARTISTS[n % 5]} - ${NAMES[n]}`, state, words, percent, facts: `FLAC · 11 files · 412 MB · from somebody${n}`,
+    files: many(4, (at) => ({ name: `0${at + 1} Song ${at + 1}.flac`, size: "34 MB", state: at < 2 ? "done" : state, words: at < 2 ? "Here" : state === "failed" ? "Timed out" : at === 2 ? "46%" : "Number 3 in line", percent: 40 })), ...more });
+  const tray = {
+    waiting: [waits(1, "ready", "Ready"), waits(2, "ready", "Ready", { percent: 96 }), waits(3, "dupe", "You have this already", { percent: 99 }), waits(4, "look", "2 songs missing", { percent: 84 }), waits(8, "nomatch", "Nobody knows this release", { title: "VA_unsorted_rips-2009", folder: "VA_unsorted_rips-2009", artist: null, sleeve: null, percent: null })],
+    moving: [load(5, "active", "7 of 11 here · 2 min left · 2.4 MB/s", 64), load(6, "queued", "Number 12 in line at somebody6", 0), load(7, "partial", "9 of 11 here, 2 not: timed out", 82), load(0, "done", "All here 4 minutes ago", 100)],
+    finished: 6, days: 14, searches: [{ id: "sr-1", words: "tall houses paper lanterns", line: "Searching · 12 people so far", running: true }, { id: "sr-2", words: "mira vale", line: "48 people · yesterday", running: false }],
+    came: many(7, (n) => ({ id: `h-${n}`, title: NAMES[n], artist: ARTISTS[n % 5], album: n === 1 ? null : `al-${n}`, words: n === 2 ? "In place of the copy you had" : "", day: n ? "Yesterday" : "4 minutes ago", undo: n !== 3, doing: "", failed: "" })),
+    out: [{ id: "i:1", title: "Oskar Lind - Slow Signal (MP3)", words: "Thrown out yesterday · 10 songs · 98 MB · 13 days left", doing: "", failed: "" }],
+    soulseek: { on: true, words: "Signed in to Soulseek", gone: false }, inbox_why: null, busy: true,
+  };
+  const trayPage = () => {
+    const page = { ...tray, ...(window.FAKE_TRAY || {}) };
+    const ready = page.waiting.filter((one) => one.state === "ready" && !one.doing);
+    if (page.inbox_why) return { ...page, waiting: [], came: [], out: [], ready: [], count: null, days: null };
+    return { ...page, ready: ready.map((one) => one.key), count: { waiting: page.waiting.filter((one) => !one.doing && !["waiting", "empty"].includes(one.state)).length, ready: ready.length } };
+  };
+  const copy = (n, quality, more = {}) => ({ user: `peer${n}`, dir: `share\\Tall Houses\\${n}`, title: `Paper Lanterns${n % 3 ? "" : " (Deluxe Edition) [24-96]"}`, parent: "Tall Houses", quality, fine: quality.includes("24/"), facts: "11 songs · 42:10 · 412 MB", line: n % 4 ? "Free now · 2.1 MB/s" : "12 people in line · 640 KB/s",
+    free: n % 4 > 0, state: null, songs: 11, files: 12, order: { quality: 40 - n, size: n, speed: (n * 7) % 40 }, list: many(11, (at) => ({ name: `${String(at + 1).padStart(2, "0")} Song ${at + 1}.flac`, size: "38 MB", time: "3:41" })), ...more });
+  const foundPage = (id) => ({ id, words: "tall houses paper lanterns", line: "38 people answered", running: false, lossless: many(23, (n) => copy(n, n % 3 ? "FLAC 16/44.1" : "FLAC 24/96", n === 2 ? { state: "active" } : {})), lossy: many(6, (n) => copy(n + 30, n ? "MP3 320" : "M4A ~256")), ...(window.FAKE_FOUND || {}) });
+  const reviewPage = (key) => {
+    const track = (at, more = {}) => ({ at: String(at), title: `Song ${at}`, time: "3:41", file: `0${at} Song ${at}.flac`, id: `CD/0${at}.flac`, off: "", astray: "", gone: false, ...more });
+    const option = (n, more = {}) => ({ id: `rel-${n}`, title: "Glass Harbour", artist: "The Quiet Hours", sleeve: `rg-${n + 2}`, percent: 91 - n * 9, facts: `20${n + 10} · Harbour Records · US · CD`, notes: [], spotify: false, tracks: many(6, (at) => track(at + 1)), others: [], have: [], dup: "skip", ...more });
+    const had = { id: 460, title: "Glass Harbour", artist: "The Quiet Hours", facts: "2011 · 10 songs · MP3 320", more: false };
+    return { key, folder: "The Quiet Hours - Glass Harbour [FLAC]", facts: "7 songs · FLAC 16/44.1 · 288 MB", doing: "", failed: "", why: null, searched: null, waits: false,
+      albums: [{ n: 0, name: "Glass Harbour", songs: 7, first: "rel-1", options: [
+        option(1, { notes: ["1 song missing", "1 file not on it"], tracks: [track(1), track(2, { off: "11 s off" }), track(3, { astray: "A second copy of 1", file: "01 Song 1 (1).flac" }), track(4, { file: null, id: null }), track(5), track(6)], others: [{ file: "99 Bonus.flac", id: "CD/99.flac", time: "2:02", gone: false }], have: [had], dup: "replace" }),
+        option(2, { have: [had, { ...had, id: 461, title: "Glass Harbour (Live)", more: true }], dup: "keep" }), option(3, { spotify: true, sleeve: null }), { ...option(4), id: "asis", percent: null, sleeve: null, facts: "Keep what the files say of themselves", title: "Glass Harbour", tracks: many(7, (at) => track(at + 1)) },
+      ] }], files: many(9, (n) => ({ name: n < 7 ? `CD/0${n + 1} Song ${n + 1}.flac` : `scan${n}.jpg`, size: n < 7 ? "38 MB" : "2 MB", song: n < 7 })), ...(window.FAKE_REVIEW || {}) };
+  };
+  const unlessHad = (page, have) => (have === JSON.stringify(page) ? { same: true } : { mark: JSON.stringify(page), page: JSON.parse(JSON.stringify(page)) });
   // The wishlist, and what came out: `FAKE_WISHES` changes it for a step. What is put on it or left out stays that way.
   const release = (n, more = {}) => ({ id: `rg-${n}`, title: NAMES[n % 10], artist: ARTISTS[n % 5], artist_id: n % 5 === 4 ? null : `ar-${n % 5}`, kind: "Album", type: "album", year: "2026", day: `December ${20 - (n % 19)}`, far: "", album: null, wanted: null, ...more });
   const want = (n, line, more = {}) => ({ id: `w-${n}`, kind: "album", title: NAMES[n], artist: ARTISTS[n % 5], year: "1999", line, sleeve: `rg-${n + 60}`, album: null, again: { kind: "album", artist: ARTISTS[n % 5], title: NAMES[n], mbid: `rg-${n + 60}` }, ...more });
@@ -228,6 +261,40 @@
         { id: "ar-3", name: "The Quiet Hours", more: 0, through: [{ ...maker(2), here: 0, there: 1 }, { ...maker(3), here: 1, there: 0 }] },
       ];
     },
+    inbox: ({ have }) => {
+      if (window.FAKE_NO_TRAY) throw window.FAKE_NO_TRAY;
+      return unlessHad(trayPage(), have);
+    },
+    inbox_count: () => trayPage().count,
+    inbox_review: ({ key, have }) => unlessHad(window.FAKE_REVIEW === null ? { gone: true } : reviewPage(key), have),
+    inbox_tell: ({ what }) => {
+      if (window.FAKE_NO_TELL) throw window.FAKE_NO_TELL;
+      if (what.act === "ready") for (const one of tray.waiting) if (what.keys.includes(one.key)) one.doing = "Importing";
+      if (what.act === "out") tray.waiting = tray.waiting.filter((one) => !what.keys.includes(one.key));
+      if (what.act === "undo") Object.assign(tray.came.find((one) => one.id === what.id), { undo: false, doing: "Putting it back in the Inbox" });
+      if (what.act === "restore") tray.out = tray.out.filter((one) => one.id !== what.id);
+      return { said: { ready: "Importing 1…", look: "Looking it up with that search…" }[what.act] || "" };
+    },
+    soulseek_search: ({ what }) => {
+      if (window.FAKE_NO_SEEK) throw window.FAKE_NO_SEEK;
+      return { id: "sr-9", words: what.words || `${what.artist} ${what.title}` };
+    },
+    soulseek_found: ({ id, have }) => unlessHad(foundPage(id), have),
+    soulseek_folder: () => ({ songs: 11, files: 14, facts: "11 songs · 431 MB", list: many(11, (n) => ({ name: `Song ${n}.flac`, size: "38 MB", time: "3:41" })), others: many(3, (n) => ({ name: `scan${n}.jpg`, size: "4 MB", time: "" })) }),
+    soulseek_take: ({ user }) => {
+      if (user === "peer1") throw "peer1 didn't send the folder.";
+      return { said: "Asked for Paper Lanterns: 12 files." };
+    },
+    soulseek_change: ({ act, user }) => {
+      tray.moving = act === "off" ? tray.moving.filter((one) => one.user !== user) : tray.moving.map((one) => (one.user !== user ? one : { ...one, state: act === "stop" ? "failed" : "queued", words: act === "stop" ? "Nothing came: cancelled" : "Waiting for somebody" }));
+      return { said: act === "stop" ? "Stopped it." : "" };
+    },
+    soulseek_clear: ({ what }) => {
+      if (what === "done") Object.assign(tray, { finished: 0, moving: tray.moving.filter((one) => one.state !== "done") });
+      else tray.searches = tray.searches.filter((one) => what !== "searches" && one.id !== what);
+      return { said: "" };
+    },
+    badge: () => null,
     wishes: ({ have }) => {
       const page = wishlist(), mark = JSON.stringify(page);
       return have === mark ? { same: true } : { mark, page };

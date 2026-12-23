@@ -2362,14 +2362,223 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.close();
   }
 
+  // The Inbox: what waits, what is on its way, what came in; a search on Soulseek; and a folder that needs a look.
+  {
+    const page = await open(WIDE);
+    const until = (what, of, timeout = 5000) => page.waitForFunction(what, of, { timeout }).then(() => true, () => false);
+    const asked = (what) => page.evaluate((name) => window.FAKE_ASKED.filter(([one]) => one === name).map(([, given]) => given), what);
+    const key = (of, words) => page.locator(`${of} button`, { hasText: words });
+    is("the Inbox tab has the number of albums that wait, and so does the app's icon", await until(() => document.querySelector("#go-inbox .tab-count")) && await page.evaluate(() => {
+      const tab = byId("go-inbox");
+      return tab.querySelector(".tab-count").textContent === "5" && tab.getAttribute("aria-label") === "Inbox. 5 albums wait";
+    }) && (await asked("badge")).at(-1).count === 5);
+    await page.click("#go-inbox");
+    is("the Inbox has what waits, what is on its way, the searches, and what came in", await until(() => document.querySelectorAll(".tray-card").length === 5) && await page.evaluate(() => {
+      const parts = [...document.querySelectorAll(".tray-part")].filter((part) => !part.hidden).map((part) => part.querySelector("h3").textContent).join();
+      return parts === "Waiting,On its way,Searches,Just came in,In the trash" && document.querySelector(".tray-about .ma-data").textContent === "5 waiting  //  2 on their way  //  Signed in to Soulseek" && byId("go-inbox").classList.contains("is-on");
+    }));
+    is("each album says how it stands, in the light of its cover", await until(() => document.querySelectorAll(".tray-card .box-light.is-lit").length >= 3) && await page.evaluate(() => {
+      const cards = [...document.querySelectorAll(".tray-card")], keys = (card) => [...card.querySelectorAll(".tray-keys button")].filter((one) => !one.hidden).map((one) => one.textContent || one.title).join();
+      return cards.map((card) => card.querySelector(".tray-state").textContent).join("|") === "Ready · 98%|Ready · 96%|You have this already · 99%|2 songs missing · 84%|Nobody knows this release" &&
+        keys(cards[0]) === "Import,Look at it,Throw it out" && keys(cards[2]) === "Look at it,Throw it out" && cards[4].querySelector(".wish-bare").textContent === "VA_unsorted_rips-2009" && cards[4].querySelector(".tray-artist").hidden;
+    }));
+    is("each download says how far it is, with the keys that make sense", await page.evaluate(() => {
+      const rows = [...document.querySelectorAll(".tray-load")], keys = (row) => [...row.querySelectorAll(".tray-keys button")].filter((one) => !one.hidden).map((one) => one.title.split(" ")[0]).join();
+      return rows.map(keys).join("|") === "Stop|Stop|Ask,Take|Take" && rows[0].querySelector(".tray-load-line").textContent === "7 of 11 here · 2 min left · 2.4 MB/s" && getComputedStyle(rows[0]).getPropertyValue("--far") === "0.64";
+    }));
+    is("the field for Soulseek is on the right, at the top", await page.evaluate(() => {
+      const box = document.querySelector(".tray-head .past-ask").getBoundingClientRect(), all = document.querySelector(".tray").getBoundingClientRect();
+      return Math.abs(box.right - all.right) < 2 && box.width <= 280 && box.top < 260;
+    }));
+    is("nothing hangs out of its card", await page.evaluate(() => [...document.querySelectorAll(".tray-card, .tray-load, .tray-came")].every((card) => {
+      const box = card.getBoundingClientRect();
+      return card.scrollWidth <= card.clientWidth + 1 && [...card.querySelectorAll("button, p")].filter((one) => one.offsetParent).every((one) => one.getBoundingClientRect().right <= box.right + 1);
+    })));
+    await until(() => [...document.querySelectorAll(".tray-card img")].every((one) => one.complete && one.classList.contains("is-in") !== false));
+    await page.waitForTimeout(900);
+    await shot(page, "inbox");
+
+    await page.evaluate(() => (byId("library").scrollTop = document.querySelector(".tray-moving").offsetTop - 120));
+    await page.waitForTimeout(300);
+    await shot(page, "inbox-moving");
+
+    // It changes in place.
+    await page.evaluate(() => {
+      window.firstLoad = document.querySelector(".tray-load");
+      window.firstLoad.querySelector(".tray-load-title").click();
+      window.FAKE_TRAY = { moving: [{ user: "somebody5", dir: "music\\Low Orbit", title: "Low Orbit", state: "active", words: "9 of 11 here · 1 min left · 2.4 MB/s", percent: 82, facts: "FLAC", files: [{ name: "01.flac", size: "34 MB", state: "done", words: "Here", percent: 100 }] }] };
+    });
+    is("a download goes on in the same row, which stays open", await until(() => document.querySelectorAll(".tray-load").length === 1 && document.querySelector(".tray-load-line").textContent.startsWith("9 of 11")) &&
+      await page.evaluate(() => document.querySelector(".tray-load") === window.firstLoad && window.firstLoad.classList.contains("is-open") && window.firstLoad.querySelectorAll(".tray-file").length === 1));
+    await page.evaluate(() => { delete window.FAKE_TRAY; });
+    await until(() => document.querySelectorAll(".tray-load").length === 4);
+    await page.locator(".tray-load").nth(1).getByTitle("Stop it").click();
+    is("stopping one says so, and asks for that one only", await until(() => document.querySelectorAll(".tray-load")[1].dataset.state === "failed") && JSON.stringify(await asked("soulseek_change")) === JSON.stringify([{ act: "stop", user: "somebody6", dir: "music\\Soft Static" }]));
+    await key(".tray-moving", "Clear the 6 finished").click();
+    is("the finished ones can be taken off the list", await until(() => document.querySelectorAll(".tray-load").length === 3 && [...document.querySelectorAll(".tray-moving .line button")].every((one) => one.hidden)));
+
+    // Importing.
+    await page.locator(".tray-card").first().locator("button", { hasText: /^Import$/ }).click();
+    is("a ready one is imported with a press, and says that it is", await until(() => document.querySelector(".tray-card").classList.contains("is-doing") && document.querySelector(".tray-state").textContent === "Importing") &&
+      JSON.stringify(await asked("inbox_tell")) === JSON.stringify([{ what: { act: "ready", keys: ["k1"] } }]) && await page.evaluate(() => document.querySelector("#go-inbox .tab-count").textContent === "4"));
+    await page.evaluate(() => (window.FAKE_NO_TELL = "Nothing was ready to import on its own."));
+    await page.locator(".tray-card").nth(1).locator("button", { hasText: /^Import$/ }).click();
+    is("what Doctor would not do is said on that album", await until(() => document.querySelectorAll(".tray-card")[1].querySelector(".small.is-wrong")?.textContent === "Nothing was ready to import on its own."));
+    await page.evaluate(() => { delete window.FAKE_NO_TELL; });
+    await page.locator(".tray-card").nth(4).getByTitle("Throw it out").click();
+    is("throwing out asks first", await until(() => byId("ask").open && byId("ask").textContent.includes("stays there for 14 days")) && (await asked("inbox_tell")).length === 2);
+    await key("#ask", "Throw it out").click();
+    is("and then it is gone from the Inbox", await until(() => document.querySelectorAll(".tray-card").length === 4) && (await asked("inbox_tell")).at(-1).what.act === "out");
+    await page.locator(".tray-came").nth(1).hover();
+    is("what came in opens its album, once Navidrome has it", await page.evaluate(() => {
+      const [first, second] = document.querySelectorAll(".tray-came");
+      return Boolean(first.querySelector(".wish-open")) && !second.querySelector(".wish-open") && second.querySelector(".wish-bare").textContent === "Paper Lanterns";
+    }));
+    await page.locator(".tray-came").nth(1).getByTitle("Undo this import").click();
+    await key("#ask", "Undo it").click();
+    is("and an import can be undone", await until(() => document.querySelectorAll(".tray-came")[1].querySelector(".ma-data").textContent === "Putting it back in the Inbox"));
+    await page.evaluate(() => (window.FAKE_TRAY = { came: [{ id: "h-9", title: "Kilo", artist: "Ines Duarte", album: null, words: "", day: "Yesterday", undo: true, doing: "", failed: "Couldn't undo it: that album is not in the library any more." }] }));
+    is("an import that could not be undone says why", await until(() => [...document.querySelectorAll(".tray-came .is-wrong")].some((one) => !one.hidden && one.textContent.startsWith("Couldn't undo it"))));
+    await page.evaluate(() => { delete window.FAKE_TRAY; });
+    await until(() => document.querySelectorAll(".tray-came").length === 7);
+    await key(".tray-outs", "Show").click();
+    await page.locator(".tray-outs").scrollIntoViewIfNeeded();
+    await shot(page, "inbox-lower");
+    await key(".tray-outs", "Put it back").click();
+    is("what is in the trash can be put back", await until(() => document.querySelector(".tray-outs").hidden));
+    await page.evaluate(() => (window.FAKE_TRAY = { inbox_why: "Library Doctor says: It is starting." }));
+    is("when Doctor is away, what waits is not said to be gone", await until(() => document.querySelector(".tray .is-wrong").textContent.startsWith("Library Doctor says"), null, 8000) && await page.evaluate(() => document.querySelectorAll(".tray-card").length === 4 && document.querySelector("#go-inbox .tab-count").textContent === "3" && !document.querySelector(".tray-about").textContent.includes("Nothing waits")));
+    await page.evaluate(() => { delete window.FAKE_TRAY; });
+    await page.evaluate(() => (window.FAKE_NO_TRAY = "Library Doctor can't be reached: the connection was closed."));
+    is("when nobody answers it is said, and what was there stays", await until(() => byId("library-said").textContent.startsWith("Library Doctor can't be reached"), null, 8000) && await page.evaluate(() => document.querySelectorAll(".tray-card").length === 4));
+    await page.evaluate(() => { delete window.FAKE_NO_TRAY; });
+    is("and it is quiet again once they do", await until(() => byId("library-said").textContent === "", null, 8000));
+
+    // A search.
+    await page.fill(".tray-head .field", "tall houses  paper lanterns");
+    await page.keyboard.press("Enter");
+    is("a search says which copies are lossless, the best ones first, and folds the others", await until(() => document.querySelectorAll(".seek-row").length === 20) && await page.evaluate(() => {
+      const rows = [...document.querySelectorAll(".seek-row")];
+      return rows[0].querySelector(".seek-kind").innerText.replace(/\s+/g, " ") === "24/96 FLAC" && rows.every((row) => !row.classList.contains("is-lossy")) && document.querySelector(".seek-lossless .ma-data").textContent === "23" && document.querySelector(".seek-lossy .artist-kind .ma-data").textContent === "6" &&
+        document.querySelector(".seek-lossy-box").hidden && byId("go-inbox").classList.contains("is-on") && document.querySelector(".tray-name").textContent === "tall houses  paper lanterns";
+    }) && (await asked("soulseek_search")).length === 1);
+    await page.waitForTimeout(500);
+    await shot(page, "soulseek");
+    is("one that is on its way already can't be asked for twice", await page.evaluate(() => {
+      const row = document.querySelectorAll(".seek-row")[2];
+      return row.querySelector(".seek-get").hidden && row.querySelector(".tray-state").textContent === "On its way";
+    }));
+    await key(".seek-lossless", "More · 3").click();
+    await key(".seek-lossy", "Show").click();
+    is("there is more, and the ones with a loss", await page.evaluate(() => document.querySelectorAll(".seek-lossless .seek-row").length === 23 && document.querySelectorAll(".seek-lossy .seek-row.is-lossy").length === 6 && document.querySelector(".seek-lossless > .ma-btn").hidden));
+    await key(".seek-sorts", "Size").click();
+    is("they can be sorted", await page.evaluate(() => document.querySelector(".seek-row .seek-who .ma-data").textContent === "peer0") && await key(".seek-sorts", "Quality").click().then(() => page.evaluate(() => document.querySelector(".seek-row .seek-who .ma-data").textContent === "peer22")));
+    await key(".seek-sorts", "Best first").click();
+    await page.locator(".seek-row").first().locator(".tray-load-title").click();
+    is("a copy opens to its songs, with a key for all of the folder", await page.evaluate(() => document.querySelectorAll(".seek-row")[0].querySelectorAll(".tray-file").length === 11));
+    await key(".seek-row", "See all of the folder").click();
+    is("which is asked for only then", await until(() => document.querySelectorAll(".seek-row")[0].querySelectorAll(".tray-file").length === 14) && (await asked("soulseek_folder")).length === 1 && await page.evaluate(() => document.querySelector(".seek-row .seek-get").title === "Get all 14 files of the folder"));
+    await page.locator(".seek-get").first().click();
+    is("getting it says that it was asked for", await until(() => document.querySelector(".seek-row .tray-state").textContent === "Asked for" && document.querySelector(".seek-get").hidden) && JSON.stringify((await asked("soulseek_take")).at(-1)) === JSON.stringify({ user: "peer0", dir: "share\\Tall Houses\\0", search: "sr-9", whole: true }));
+    await page.locator(".seek-row").nth(1).locator(".seek-get").click();
+    is("and what went wrong is said on that copy", await until(() => document.querySelectorAll(".seek-row")[1].querySelector(".small.is-wrong")?.textContent === "peer1 didn't send the folder.") && await page.evaluate(() => !document.querySelectorAll(".seek-row")[1].querySelector(".seek-get").hidden) && (await asked("soulseek_take")).at(-1).whole === false);
+    await shot(page, "soulseek-open");
+
+    // While it is still looking.
+    await page.mouse.move(640, 20);
+    await page.evaluate(() => {
+      window.FAKE_FOUND = { running: true, line: "2 people answered so far", lossless: [], lossy: [] };
+      return go({ kind: "soulseek", id: "sr-7", words: "mira vale" });
+    });
+    is("before the first answer it says that it is asking around", await until(() => document.querySelector(".tray-nothing").textContent.startsWith("Asking around") && document.querySelector(".tray-about .ma-data").textContent === "2 people answered so far  //  still searching"));
+    const row = (n, title) => ({ user: `u${n}`, dir: `d${n}`, title, parent: "", quality: "FLAC 16/44.1", facts: "10 songs", line: "Free now", free: true, state: null, songs: 10, files: 10, order: { quality: n, size: n, speed: n }, list: [] });
+    await page.evaluate((one) => (window.FAKE_FOUND = { running: true, line: "3 people answered so far", lossless: [one], lossy: [] }), row(1, "First"));
+    await until(() => document.querySelectorAll(".seek-row").length === 1);
+    await page.hover(".seek-row");
+    await page.evaluate((all) => (window.FAKE_FOUND = { running: false, line: "9 people answered", lossless: all, lossy: [] }), [row(2, "Second"), row(1, "First")]);
+    is("a row stays under the pointer while others come in", await until(() => document.querySelector(".tray-about .ma-data").textContent === "9 people answered", null, 8000) && await page.evaluate(() => document.querySelectorAll(".seek-row").length === 1 && [...document.querySelectorAll(".seek-sorts button")].some((one) => !one.hidden && one.textContent === "Show 1 more")));
+    await page.mouse.move(640, 20);
+    is("and they take their places once it has left", await until(() => [...document.querySelectorAll(".seek-row .tray-load-title")].map((one) => one.textContent).join() === "Second,First"));
+    await page.evaluate(() => (window.FAKE_FOUND = { running: false, line: "0 people answered", lossless: [], lossy: [] }));
+    await page.evaluate(() => (window.FAKE_NO_SEEK = "slskd isn't signed in to Soulseek right now, so it can't do that. Try again in a minute."));
+    await page.fill(".tray-head .field", "something");
+    await page.keyboard.press("Enter");
+    is("a search that can't be made is said", await until(() => byId("library-said").textContent.startsWith("slskd isn't signed in")));
+    await page.evaluate(() => { delete window.FAKE_NO_SEEK; delete window.FAKE_FOUND; });
+
+    // A folder that needs a look.
+    await page.click("#go-inbox");
+    await until(() => document.querySelectorAll(".tray-card").length);
+    await page.locator(".tray-card").nth(3).locator("button", { hasText: "Look at it" }).click();
+    is("a folder shows which release it may be, track by track", await until(() => document.querySelectorAll(".tray-option").length === 4) && await page.evaluate(() => {
+      const rows = [...document.querySelectorAll(".tray-track")], options = [...document.querySelectorAll(".tray-option")];
+      return options[0].classList.contains("is-on") && options[0].innerText.includes("82%") && options[3].innerText.includes("As it is") && rows.length === 7 && rows[3].classList.contains("is-missing") && rows[3].innerText.includes("Missing") && rows[1].innerText.includes("11 s off") && rows[2].innerText.includes("A second copy of 1") && rows[6].innerText.includes("Not on this release");
+    }));
+    is("and what is here already, with what is best done about it", await page.evaluate(() => {
+      const part = document.querySelector(".tray-copies");
+      return part.innerText.includes("2011 · 10 songs · MP3 320") && part.querySelector(".is-on").textContent === "Replace it" && document.querySelector(".tray-review-head .ma-btn").textContent === "Import and replace";
+    }));
+    await until(() => document.querySelector(".tray-review-head .box-light.is-lit"));
+    await page.waitForTimeout(600);
+    await shot(page, "inbox-review");
+    await page.evaluate(() => (byId("library").scrollTop = document.querySelector(".tray-copies").offsetTop - 120));
+    await page.waitForTimeout(300);
+    await shot(page, "inbox-review-tracks");
+    await page.locator(".tray-option").nth(1).click();
+    is("another release brings its own copies and tracks, and songs can't be added to one of two", await page.evaluate(() => document.querySelectorAll(".tray-have").length === 2 && document.querySelector(".tray-copies .is-on").textContent === "Keep both" && !document.querySelector(".tray-ways").textContent.includes("Add what is missing") && document.querySelectorAll(".tray-track").length === 6));
+    await key(".tray-ways", "Replace all 2").click();
+    is("replacing one that has more songs is said in red", await page.evaluate(() => document.querySelector(".tray-copies .is-wrong").textContent.startsWith("What you have has more songs")));
+    const before = (await asked("inbox_tell")).length;
+    await key(".tray-review-head", "Import and replace").click();
+    is("more than one album is never replaced without their names and a yes", await until(() => byId("ask").open && byId("ask").textContent.includes("Glass Harbour (Live)")) && (await asked("inbox_tell")).length === before);
+    await key("#ask", "Replace them all").click();
+    await until(() => !byId("ask").open);
+    is("then it is imported as it was picked", JSON.stringify((await asked("inbox_tell")).at(-1)) === JSON.stringify({ what: { key: "k4", act: "import", picks: { 0: "rel-2" }, dup: "replace", replace: ["460", "461"] } }));
+    await page.locator(".tray-option").nth(2).click();
+    await key(".tray-review-head", "Import").click();
+    is("one that is not here yet is just imported", await until(() => window.FAKE_ASKED.filter(([name]) => name === "inbox_tell").at(-1)[1].what.dup === "skip") && JSON.stringify((await asked("inbox_tell")).at(-1).what.replace) === "[]");
+    await page.fill(".tray-which .field", "The Quiet Hours - Glass");
+    await page.evaluate(() => (window.FAKE_REVIEW = { waits: true, doing: "Being looked up" }));
+    is("what is being typed stays while the page changes under it", await until(() => document.querySelector(".tray-review-head .tray-state").textContent === "Being looked up", null, 20000) && await page.evaluate(() => document.activeElement === document.querySelector(".tray-which .field") && document.activeElement.value === "The Quiet Hours - Glass" && document.querySelector(".tray-review-head .ma-btn").disabled));
+    await page.keyboard.press("Enter");
+    is("a folder can be looked up by other names", await until(() => window.FAKE_ASKED.some(([name, given]) => name === "inbox_tell" && given.what.act === "look" && given.what.words === "The Quiet Hours - Glass")));
+    await page.evaluate(() => (window.FAKE_REVIEW = null));
+    is("once it is imported the page goes back to the Inbox", await until(() => here.kind === "inbox" && document.querySelectorAll(".tray-card").length > 0, null, 8000));
+    await page.evaluate(() => { delete window.FAKE_REVIEW; return go({ kind: "review", id: "k-gone" }); });
+
+    // From elsewhere in the app.
+    await page.click("#go-wishlist");
+    await until(() => document.querySelectorAll(".want-row").length);
+    await page.locator(".want-row .find-key").first().click();
+    is("something on the wishlist can be looked for on Soulseek", await until(() => here.kind === "soulseek" && document.querySelectorAll(".seek-row").length > 0) && JSON.stringify((await asked("soulseek_search")).at(-1)) === JSON.stringify({ what: { artist: "Mira Vale", title: "Low Orbit" } }));
+    await page.fill("#search", "paper");
+    await until(() => here.kind === "search" && shown);
+    await key("#view", "Search Soulseek for it").click();
+    is("and so can what was searched for in the library", await until(() => here.kind === "soulseek") && (await asked("soulseek_search")).at(-1).what.words === "paper");
+    await page.evaluate(() => (window.FAKE_TRAY = { waiting: [], moving: [], searches: [], came: [], out: [], finished: 0, busy: false }));
+    await page.click("#go-inbox");
+    is("an empty Inbox says how it is filled, and the number is gone", await until(() => document.querySelector(".tray-nothing").textContent.startsWith("Search Soulseek for an album")) && await page.evaluate(() => !document.querySelector("#go-inbox .tab-count") && !byId("go-inbox").hasAttribute("aria-label") && [...document.querySelectorAll(".tray-part")].every((part) => part.hidden)) && (await asked("badge")).at(-1).count === 0);
+    await shot(page, "inbox-empty");
+    await page.evaluate(() => { delete window.FAKE_TRAY; });
+    await page.setViewportSize({ width: 900, height: 600 });
+    await until(() => document.querySelectorAll(".tray-card").length, null, 20000);
+    is("in a small window nothing of it is wider than the page", await page.evaluate(() => document.querySelector(".tray").scrollWidth <= document.querySelector(".tray").clientWidth + 1));
+    await shot(page, "inbox-small");
+    await page.evaluate(() => go({ kind: "soulseek", id: "sr-9", words: "tall houses paper lanterns" }));
+    await until(() => document.querySelectorAll(".seek-row").length > 0);
+    is("nor of a search", await page.evaluate(() => [...document.querySelectorAll(".seek-head")].every((row) => row.scrollWidth <= row.clientWidth + 1)));
+    await shot(page, "soulseek-small");
+    await page.close();
+  }
+
   // The Roadmap.
   if (part("favorites")) {
   await page.click("#go-roadmap");
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap has five things in their order, each with a drawing and its ideas", await page.evaluate(() => {
+  is("the Roadmap has four things in their order, each with a drawing and its ideas", await page.evaluate(() => {
     const steps = [...document.querySelectorAll(".road:not(.is-later) .road-step")];
-    return steps.length === 5 && steps[0].querySelector("h3").textContent === "New music from inside the app" && steps[1].querySelector("h3").textContent === "Music videos" && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
+    return steps.length === 4 && steps[0].querySelector("h3").textContent === "Music videos" && steps[1].querySelector("h3").textContent === "Talk a vibe" && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
   }));
   is("what comes long after stands apart, with no number", await page.evaluate(() => {
     const later = [...document.querySelectorAll(".road.is-later .road-step")];
@@ -2377,7 +2586,7 @@ module.exports = async ({ part, open, is, shot }) => {
   }));
   is("nothing in a drawing hangs out of it", await page.evaluate(() => [...document.querySelectorAll(".road-view")].every((view) => {
     const box = view.getBoundingClientRect();
-    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-covers > *, .road-more > *, .road-chain > *, .road-find > *, .road-screen > *")].every((one) => {
+    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-covers > *, .road-more > *, .road-chain > *, .road-screen > *")].every((one) => {
       const its = one.getBoundingClientRect();
       return its.left >= box.left - 1 && its.right <= box.right + 1 && its.top >= box.top - 1 && its.bottom <= box.bottom + 1;
     });
@@ -2398,7 +2607,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.waitForTimeout(400);
   is("the header holds all its keys in the smallest window", await page.evaluate(() => {
     const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-settings")].map((one) => one.getBoundingClientRect());
-    return boxes.length === 13 && boxes.every((box, at) => box.right <= innerWidth && (!at || box.left >= boxes[at - 1].right));
+    return boxes.length === 14 && boxes.every((box, at) => box.right <= innerWidth && (!at || box.left >= boxes[at - 1].right));
   }));
   await shot(page, "roadmap-small");
   await page.click("#go-favorites");
@@ -2411,7 +2620,7 @@ module.exports = async ({ part, open, is, shot }) => {
   if (part("tabs")) {
     page = await open(WIDE);
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
-    is("the tabs have their signs and names, Explore beside Orbits", await page.evaluate(() => [...document.querySelectorAll("#top nav button")].map((tab) => tab.textContent).join() === "Orbits,Explore,Albums,Songs,Artists,Playlists,Favorites,History,Wishlist,Roadmap" &&
+    is("the tabs have their signs and names, Explore beside Orbits", await page.evaluate(() => [...document.querySelectorAll("#top nav .tab-name")].map((name) => name.textContent).join() === "Orbits,Explore,Albums,Songs,Artists,Playlists,Favorites,History,Wishlist,Inbox,Roadmap" &&
       [...document.querySelectorAll("#top nav button")].every((tab) => tab.querySelector("svg path, svg circle") && tab.querySelector("svg").getBoundingClientRect().width > 12 && tab.querySelector(".tab-name").offsetWidth > 20)));
     const fits = () => page.evaluate(() => {
       const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-settings")].map((one) => one.getBoundingClientRect());

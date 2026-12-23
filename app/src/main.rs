@@ -61,6 +61,7 @@ use audio_probe::playlists;
 use audio_probe::queue::{Queue, SavedQueue, Then};
 use audio_probe::room;
 use audio_probe::credits;
+use audio_probe::inbox;
 use audio_probe::wishes;
 use audio_probe::stories;
 use audio_probe::system;
@@ -1221,6 +1222,74 @@ async fn releases_look(session: tauri::State<'_, Session>) -> Result<Json, Strin
     ask(&session, wishes::look_again).await
 }
 
+/// What waits in the Inbox, what is on its way, and what came in (`inbox::told`).
+#[tauri::command]
+async fn inbox(session: tauri::State<'_, Session>, inbox: tauri::State<'_, Arc<inbox::Inbox>>, now: i64, ahead: i64, have: Option<String>) -> Result<Json, String> {
+    let inbox = inbox.inner().clone();
+    ask(&session, move |server| browse::unless_had(inbox.ask(server).map(|all| inbox::told(&all, wishes::Now { time: now, ahead })), have.as_deref())).await
+}
+
+/// How many albums wait in the Inbox (`inbox::count`).
+#[tauri::command]
+async fn inbox_count(session: tauri::State<'_, Session>) -> Result<Json, String> {
+    ask(&session, inbox::count).await
+}
+
+/// One folder of the Inbox, track by track (`inbox::review`).
+#[tauri::command]
+async fn inbox_review(session: tauri::State<'_, Session>, key: String, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(inbox::review(server, &key), have.as_deref())).await
+}
+
+/// Has Doctor import a folder, look it up again, throw it out, or put something back (`inbox::Inbox::tell`).
+#[tauri::command]
+async fn inbox_tell(session: tauri::State<'_, Session>, inbox: tauri::State<'_, Arc<inbox::Inbox>>, what: Json) -> Result<Json, String> {
+    let inbox = inbox.inner().clone();
+    ask(&session, move |server| inbox.tell(server, &what)).await
+}
+
+/// Starts a search on Soulseek (`inbox::search`).
+#[tauri::command]
+async fn soulseek_search(session: tauri::State<'_, Session>, what: Json) -> Result<Json, String> {
+    ask(&session, move |server| inbox::search(server, &what)).await
+}
+
+/// What a search on Soulseek found so far (`inbox::found`).
+#[tauri::command]
+async fn soulseek_found(session: tauri::State<'_, Session>, id: String, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(inbox::found(server, &id), have.as_deref())).await
+}
+
+/// Everything in a folder of somebody's on Soulseek (`inbox::folder`).
+#[tauri::command]
+async fn soulseek_folder(session: tauri::State<'_, Session>, user: String, dir: String) -> Result<Json, String> {
+    ask(&session, move |server| inbox::folder(server, &user, &dir)).await
+}
+
+/// Downloads what a search found in a folder of somebody's, or all of the folder (`inbox::take`).
+#[tauri::command]
+async fn soulseek_take(session: tauri::State<'_, Session>, user: String, dir: String, search: String, whole: bool) -> Result<Json, String> {
+    ask(&session, move |server| inbox::take(server, &user, &dir, &search, whole)).await
+}
+
+/// Stops a download, asks for it again, or takes it off the list (`inbox::change`).
+#[tauri::command]
+async fn soulseek_change(session: tauri::State<'_, Session>, act: String, user: String, dir: String) -> Result<Json, String> {
+    ask(&session, move |server| inbox::change(server, &act, &user, &dir)).await
+}
+
+/// Takes finished downloads or searches off the list (`inbox::clear`).
+#[tauri::command]
+async fn soulseek_clear(session: tauri::State<'_, Session>, what: String) -> Result<Json, String> {
+    ask(&session, move |server| inbox::clear(server, &what)).await
+}
+
+/// The number on the app's icon in the Dock. None at 0. Windows has no such thing, and nothing is lost there.
+#[tauri::command]
+fn badge(window: tauri::WebviewWindow, count: i64) {
+    let _ = window.set_badge_count((count > 0).then_some(count));
+}
+
 /// What was listened to, and what a page asks of it (`history::Question`). `zone` says from when on the page's clock is how
 /// many minutes ahead of UTC.
 fn a_question(typed: String, now: i64, zone: Vec<(i64, i64)>, year: Option<i64>) -> history::Question {
@@ -1661,6 +1730,7 @@ fn main() {
         .manage(Arc::new(stories::Stories::default()))
         .manage(Arc::new(credits::Credits::default()))
         .manage(Arc::new(wishes::Sleeves::default()))
+        .manage(Arc::new(inbox::Inbox::default()))
         .manage(Arc::new(moving::Moving::default()))
         .manage(Arc::new(history::History::default()))
         .manage(picks::Picks::default())
@@ -1804,6 +1874,17 @@ fn main() {
             person,
             connected,
             wishes,
+            inbox,
+            inbox_count,
+            inbox_review,
+            inbox_tell,
+            soulseek_search,
+            soulseek_found,
+            soulseek_folder,
+            soulseek_take,
+            soulseek_change,
+            soulseek_clear,
+            badge,
             artist_missing,
             want_add,
             want_remove,

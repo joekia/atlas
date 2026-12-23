@@ -382,11 +382,14 @@ const places = {
   orbits: (place, have) => orbitPlace(place, have),
   // And these in explore.js.
   explore: (place, have) => explorePlace(place, have),
-  // favorites.js, history.js, wishes.js and roadmap.js.
+  // favorites.js, history.js, wishes.js, roadmap.js, and the three of inbox.js.
   favorites: (place, have) => favoritesPlace(place, have),
   history: (place, have) => historyPlace(place, have),
   wishlist: (place, have) => wishlistPlace(place, have),
   roadmap: (place, have) => roadmapPlace(place, have),
+  inbox: (place, have) => trayPlace(place, have),
+  soulseek: (place, have) => trayPlace(place, have),
+  review: (place, have) => trayPlace(place, have),
   mix: (place, have) => mixPlace(place, have),
 
   // This one is in artists.js.
@@ -599,8 +602,13 @@ const places = {
       }
       nodes.push(foundLabel("Songs", found.songs.length, found.more.songs), rows);
     }
-    const empty = found.words ? `Navidrome found nothing for "${found.words}".` : "Type something to search for.";
-    return { title: found.words ? `Search · ${found.words}` : "Search", nodes, empty: nodes.length ? "" : empty, marks: [got.mark] };
+    const empty = nodes.length ? "" : found.words ? `Navidrome found nothing for "${found.words}".` : "Type something to search for.";
+    if (found.words) {
+      const further = press("ma-btn online-only", () => soulseekFor({ words: found.words }));
+      further.textContent = "Search Soulseek for it";
+      nodes.push(further);
+    }
+    return { title: found.words ? `Search · ${found.words}` : "Search", nodes, empty, marks: [got.mark] };
   },
 };
 
@@ -610,7 +618,7 @@ function samePlace(one, other) {
 }
 
 // What is said while it is asked for.
-const waitingFor = (place) => (!lineUp ? "Opening saved copy." : { orbits: "Loading your library…", history: "Getting what you listened to…" }[place.kind] || "Asking Navidrome.");
+const waitingFor = (place) => (!lineUp ? "Opening saved copy." : { orbits: "Loading your library…", history: "Getting what you listened to…", inbox: "Asking Atlas.", soulseek: "Asking Soulseek.", review: "Opening the folder." }[place.kind] || "Asking Navidrome.");
 
 // Goes somewhere. With `keep`, what is on show now is kept for Back. Going to what is on show already (a
 // press on Albums or on the order the albums are in) goes to its top and asks whether anything has changed.
@@ -900,7 +908,7 @@ function drawBack() {
   // The settings and the Now playing view stand in the library's place: Back leaves them.
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
-  const part = here && !settings ? { album: "albums", artist: "artists", person: "artists", playlist: "playlists", mix: "explore" }[here.kind] || here.kind : "";
+  const part = here && !settings ? { album: "albums", artist: "artists", person: "artists", playlist: "playlists", mix: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
   const map = part === "orbits";
   const root = byId("page");
   root.classList.toggle("on-map", map);
@@ -924,6 +932,7 @@ byId("go-explore").addEventListener("click", () => go({ kind: "explore" }));
 byId("go-favorites").addEventListener("click", () => go({ kind: "favorites" }));
 byId("go-history").addEventListener("click", () => go({ kind: "history", words: "" }));
 byId("go-wishlist").addEventListener("click", () => go({ kind: "wishlist" }));
+byId("go-inbox").addEventListener("click", () => go({ kind: "inbox" }));
 byId("go-roadmap").addEventListener("click", () => go({ kind: "roadmap" }));
 byId("go-playlists").addEventListener("click", () => go({ kind: "playlists" }));
 byId("go-artists").addEventListener("click", () => go({ kind: "artists" }));
