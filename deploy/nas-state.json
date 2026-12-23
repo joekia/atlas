@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "plcovers1",
+  "release": "livevid1",
   "installed": "2026-12-22",
   "versions": {
-    "atlas_server": "0.6.42",
+    "atlas_server": "0.6.43",
     "atlas_app": "0.6.63",
     "doctor": "2.21.1",
     "inbox": "2.13.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "2a98b729d3b8e76657e99d0dd6ef4e02f4485a269fa0181f78dc2ef49b3f8fb2",
+    "scripts/atlas.py": "249a1d6b3adb8cd16fa3a3f6b3dcc0738094c0d9e0077ab741e4578f0b9e8d58",
     "scripts/library_doctor.py": "821c9782f2ff71bc286f69bb7e0c2a4d5cd65ed4ab9cfebae63de240ec030ad2",
     "scripts/doctor_inbox.py": "2868e29793b940fc47fc9d2b8b2cb936e79a9816ab60f8c6f1753489e6749709",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -22,7 +22,7 @@
     "scripts/cover_upgrade.py": "2a9ace014b8c74dc88b3c86037ea8288304568516163c2faab71b28568a87039",
     "scripts/fixcover.py": "6a204c5c07c65b6c9261cf205467a75849d2198243a19bda05732e825b2c29f4",
     "scripts/doctor_playlists.py": "4201aa5ecba9170618e9dcaa5e55a72644ff7754db415413bce4226b9aafbcb2",
-    "scripts/atlas_looks.py": "feae45224f2afb64a473d782b5f752ca85f08e7a3200730974dd25cf889557a8",
+    "scripts/atlas_looks.py": "73d36e65e23c2989703000dd506796552ea1873323dd689cd5bf3769d2280746",
     "scripts/atlas_stories.py": "54cc5a37cf57c435cd6ac12b94c8e695ca408e300fde686b1ed341b3cccf855e"
   },
   "app": "aa2cef08f6ff81801e3db320f1bf44b6fab2a624ec092ec588eec5e2147fb944",
@@ -720,6 +720,14 @@
       "commit": "3ba78fb90bfca0a75a903cc7d1362fb95b0217e7",
       "sha256": "bb2259306a14d727c9c0d3bd9923d10af76064427ef421b9d0d998db26be6e8d",
       "note": "Playlists show their own Apple Music cover"
+    },
+    {
+      "release": "livevid1",
+      "action": "installed",
+      "date": "2026-12-22",
+      "commit": "142f6d76caf78481b0648b37aa4962b7824b9869",
+      "sha256": "9d5c1f2591cce67898a1bf4a1b58e4764fa45ae3e877bd7ddcb0abb952c27438",
+      "note": "Atlas 0.6.43: the best video of each animated cover, for the player app"
     }
   ]
 }
