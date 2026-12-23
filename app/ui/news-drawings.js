@@ -29,4 +29,20 @@ const NEWS_DRAWINGS = {
     drawing.append(cover(0), weeks, ends, after);
     return drawing;
   },
+  // The same leaf of a calendar over and over, today's, each with some covers and a sign to play them. No years: nobody
+  // says that these covers were played in one of them.
+  thisday({ cover }) {
+    const now = new Date(), drawing = el("div", "drawn-days"), of = (how) => now.toLocaleDateString("en-US", how);
+    let next = 0;
+    drawing.append(el("p", "ma-label", `Every ${of({ month: "long", day: "numeric" })}`), ...[4, 2, 3, 1].map((many, at) => {
+      const row = el("div", "drawn-day"), leaf = el("span", "drawn-leaf"), some = el("span", "drawn-some");
+      row.style.setProperty("--at", at);
+      leaf.append(el("i", "", of({ month: "short" })), el("b", "", now.getDate()));
+      some.append(...Array.from({ length: many }, () => cover(next++)));
+      row.append(leaf, some);
+      row.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 14 14" aria-hidden="true">${SIGNS.play}</svg>`);
+      return row;
+    }));
+    return drawing;
+  },
 };

@@ -13,6 +13,16 @@
 // tools/check-pages.py refuses an entry that is not whole (tools/check-news.py checks that it does).
 const NEWS = [
   {
+    "release": 2,
+    "date": null,
+    "name": "On this day",
+    "line": "What you played on today's date in other years, a row for each. Press one to hear that day again, in the order you played it.",
+    "where": "On Explore, under the daily mix. On a date with nothing it is not there.",
+    "go": "thisday",
+    "drawing": "thisday",
+    "fixed": []
+  },
+  {
     "release": 1,
     "date": null,
     "name": "You and this song",
