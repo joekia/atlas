@@ -613,9 +613,7 @@ function markPlaying() {
     const same = Boolean(song) && row.dataset.song === song.id;
     row.classList.toggle("is-playing", same);
     // The current song's heart is the freshest word there is on it.
-    if (same) {
-      row.classList.toggle("is-loved", Boolean(song.loved));
-    }
+    if (same && row.heart) row.heart(Boolean(song.loved));
   }
 }
 
@@ -680,6 +678,7 @@ async function pressLove() {
     took(await tauri.core.invoke("love"));
     lovesChanged();
     const now = queue.songs.find((other) => other.id === song.id);
+    markSongs(song.id, Boolean(now && now.loved));
     note(`love: "${song.title}" is ${now && now.loved ? "loved now" : "not loved any more"}. Navidrome was told`);
   } catch (why) {
     note(`love: Navidrome could not be told. ${why}`);

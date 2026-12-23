@@ -407,9 +407,12 @@ function dayByDay(answer, place) {
 
 // ---- The page
 
-let pastView = "most";
+// What was pressed last, Most played or Day by day. It stays for every stretch of time, and for the next time the app is
+// opened. Until one was pressed, a single day is shown session by session and anything longer by what was played most.
+let pastView = "";
 try {
-  if (localStorage.getItem("past-view") === "days") pastView = "days";
+  const kept = localStorage.getItem("past-view");
+  if (PAST_VIEWS.some(([kind]) => kind === kept)) pastView = kept;
 } catch (unused) {
   // Nothing can be kept here.
 }
@@ -451,19 +454,19 @@ function pastPage(place, first) {
   const write = (stretch, kind = "date") => {
     const was = answer.read.some((one) => one.kind === kind && place.words.slice(one.from, one.to).toLowerCase() === stretch);
     place.words = wordsWith(place.words, answer.read, kind, was && kind !== "date" ? "" : stretch);
-    Object.assign(place, { year: null, view: null, byHand: false });
+    Object.assign(place, { year: null, byHand: false });
     field.value = place.words;
     ask();
   };
   const empty = () => {
-    Object.assign(place, { words: "", year: null, view: null, byHand: false });
+    Object.assign(place, { words: "", year: null, byHand: false });
     field.value = "";
     ask();
   };
   field.addEventListener("input", () => {
     clearTimeout(waits);
     waits = setTimeout(() => {
-      Object.assign(place, { words: field.value.trim(), year: null, view: null, byHand: true });
+      Object.assign(place, { words: field.value.trim(), year: null, byHand: true });
       ask();
     }, PAST_TYPING);
   });
@@ -517,7 +520,7 @@ function pastPage(place, first) {
   };
 
   const drawBody = () => {
-    const one = answer.calendar.to - answer.calendar.from === 1, view = place.view || (one ? "days" : pastView), { name } = pastName(place.words, answer);
+    const one = answer.calendar.to - answer.calendar.from === 1, view = pastView || (one ? "days" : "most"), { name } = pastName(place.words, answer);
     const what = JSON.stringify([answer.mark, place.words, view, new Date().toDateString()]);
     // Another year of the calendar changes nothing here.
     if (what === drawn) return;
@@ -525,7 +528,7 @@ function pastPage(place, first) {
     views.hidden = !answer.listens;
     views.replaceChildren(...PAST_VIEWS.map(([kind, words]) => {
       const key = press("past-view", () => {
-        place.view = pastView = kind;
+        pastView = kind;
         keepChoice("past-view", kind);
         drawBody();
       });

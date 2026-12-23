@@ -941,6 +941,16 @@ async fn love(app: tauri::AppHandle) -> Result<Json, String> {
     }
 }
 
+/// Gives any song Navidrome's star, or takes it off. Answers with the queue, as `love` does.
+#[tauri::command]
+async fn love_song(app: tauri::AppHandle, id: String, on: bool) -> Result<Json, String> {
+    let server = app.state::<Session>().server()?;
+    match tauri::async_runtime::spawn_blocking(move || loved::song(&server, &app.state::<Lined>().queue, &id, on)).await {
+        Ok(told) => told,
+        Err(_) => Err("Telling Navidrome stopped part way.".to_string()),
+    }
+}
+
 /// Turns shuffle on or off. The current song plays on, and the others are put in a new order or back in
 /// the order they were lined up in. The new order is a smart one, by the fit set with `autoplay_set`: at
 /// 0 it is by chance alone. The first time, the songs' keys are asked of Atlas for it. Without Atlas the
@@ -1894,6 +1904,7 @@ fn main() {
             queue_follow,
             queue_shuffle,
             love,
+            love_song,
             love_check,
             queue_remove,
             queue_clear,

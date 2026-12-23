@@ -127,7 +127,7 @@ fn an_artist_comes_with_the_albums_in_navidromes_order() {
     assert_eq!(
         browse::artist(&server, "ar-balu").unwrap(),
         json!({"id": "ar-balu", "name": "Balu Brigada", "loved": true, "albums": [
-            {"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs", "released": "2025"}},
+            {"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs"}},
             {"id": "al-ep", "name": "An EP With An Old Name", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": null, "songs": 4, "seconds": 0, "cover": null, "loved": false, "facts": {"plays": "0 plays", "songs": "4 songs"}},
         ], "groups": [{"kind": null, "label": "", "at": [0, 1], "newest": [0, 1], "oldest": [0, 1], "name": [1, 0]}]})
     );
@@ -228,7 +228,7 @@ fn an_album_comes_with_its_songs_and_how_many_discs_they_are_on() {
     );
     let mut rest = page.clone();
     rest.as_object_mut().unwrap().retain(|key, _| key != "tracks" && key != "discs");
-    assert_eq!(rest, json!({"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 3, "seconds": 560, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "3 songs", "released": "2025"}}));
+    assert_eq!(rest, json!({"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 3, "seconds": 560, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "3 songs"}}));
 }
 
 #[test]
@@ -251,7 +251,7 @@ fn albums_come_a_page_at_a_time_until_the_list_runs_out() {
     let server = sign_in(&navidrome);
     let first = browse::albums(&server, "newest", 0).unwrap();
     assert_eq!((first["albums"].as_array().unwrap().len(), &first["next"]), (PAGE, &json!(PAGE)));
-    assert_eq!(first["albums"][0], json!({"id": "al-0", "name": "Album 0", "artist": "Artist 0", "artist_id": "ar-0", "year": 1990, "songs": 10, "seconds": 2400, "cover": "al-al-0_0", "loved": false, "facts": {"plays": "0 plays", "songs": "10 songs", "released": "1990"}}));
+    assert_eq!(first["albums"][0], json!({"id": "al-0", "name": "Album 0", "artist": "Artist 0", "artist_id": "ar-0", "year": 1990, "songs": 10, "seconds": 2400, "cover": "al-al-0_0", "loved": false, "facts": {"plays": "0 plays", "songs": "10 songs"}}));
     let second = browse::albums(&server, "newest", PAGE).unwrap();
     assert_eq!((second["albums"][0]["id"].as_str(), &second["next"]), (Some("al-60"), &json!(2 * PAGE)));
     let last = browse::albums(&server, "newest", 2 * PAGE).unwrap();
@@ -371,7 +371,7 @@ fn a_search_finds_artists_albums_and_songs() {
         json!({
             "words": "balu",
             "artists": [{"id": "ar-balu", "name": "Balu Brigada", "albums": 2}],
-            "albums": [{"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs", "released": "2025"}}],
+            "albums": [{"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs"}}],
             "songs": [{"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1, "loved": false, "bpm": 120, "genres": ["Indie", "House"], "facts": {"bitrate": "981 kbps", "genres": "Indie, House", "plays": "3 plays", "size": "25.0 MB", "tempo": "120 BPM", "year": "2025"}}],
             "more": {"artists": false, "albums": false, "songs": false},
         })
@@ -652,26 +652,12 @@ fn only_so_many_pages_of_albums_are_checked() {
 // ---- What a list can show beside a name
 
 #[test]
-fn an_album_says_when_it_came_out_as_far_as_is_known() {
-    let released = |album: &'static str| {
-        let navidrome = FakeNavidrome::start(move |_| Reply::ok(&format!(r#""album":{{"id":"a","name":"A",{album}}}"#)));
-        browse::album(&sign_in(&navidrome), "a").unwrap()
-    };
-    let told = released(r#""year":2024,"playCount":1,"songCount":1,"starred":"2026-01-01T00:00:00Z","genres":[{"name":"House"},{"name":""},{"name":"Pop"}],"releaseDate":{"year":2025,"month":3,"day":14}"#);
-    assert_eq!((&told["loved"], &told["facts"]), (&json!(true), &json!({"genres": "House, Pop", "plays": "1 play", "songs": "1 song", "released": "Mar 14, 2025"})));
-    for (album, said) in [
-        (r#""releaseDate":{"year":2025,"month":12}"#, "Dec 2025"),
-        (r#""releaseDate":{"year":2025}"#, "2025"),
-        // A day with no month, or a month there is none of, says nothing.
-        (r#""releaseDate":{"year":2025,"day":3}"#, "2025"),
-        (r#""releaseDate":{"year":2025,"month":13,"day":3}"#, "2025"),
-        // With none for this release, the first release's.
-        (r#""releaseDate":{},"originalReleaseDate":{"year":1997,"month":5,"day":21},"year":2017"#, "May 21, 1997"),
-        (r#""releaseDate":{},"originalReleaseDate":{},"year":2017"#, "2017"),
-    ] {
-        assert_eq!(released(album)["facts"]["released"], said, "{album}");
-    }
-    assert!(released(r#""year":0"#)["facts"].get("released").is_none());
+fn an_album_says_what_a_list_can_show_of_it() {
+    let navidrome = FakeNavidrome::start(|_| {
+        Reply::ok(r#""album":{"id":"a","name":"A","year":2024,"playCount":1,"songCount":1,"starred":"2026-01-01T00:00:00Z","genres":[{"name":"House"},{"name":""},{"name":"Pop"}]}"#)
+    });
+    let told = browse::album(&sign_in(&navidrome), "a").unwrap();
+    assert_eq!((&told["loved"], &told["facts"]), (&json!(true), &json!({"genres": "House, Pop", "plays": "1 play", "songs": "1 song"})));
 }
 
 // ---- Every song, from Navidrome's own API

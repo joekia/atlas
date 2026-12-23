@@ -21,7 +21,8 @@ What each one means is in the features table of [docs/PLAN.md](docs/PLAN.md).
 - [ ] **A Favorites tab.** Drafted. Joey: "Draft this up before shipping".
 - [ ] **Pinned playlists,** in a row above the others. Drafted together with Favorites.
 - [ ] **New music from inside the app:** the Inbox tab, with a search on Soulseek, how far each download is, and importing. Built and tested on the NAS. Not run on the Mac yet: the number on the app's icon is only seen there. Changing tags before an import stays on Atlas's own page.
-- [ ] **Music videos.** Joey, Dec 23. Next up on the Roadmap tab. Not started: not that night, he said. First to find out: where the videos may come from.
+- [ ] **Music videos.** Joey, Dec 23. On the Roadmap tab. Atlas's half goes to an Atlas session, with `../atlas/docs/music-videos.md` as the handoff (what was tried, where files go, what this app needs). The Video key on Now playing is made here once Atlas answers. Joey still has to say whether YouTube's player may open when there is no file.
+- [ ] **A heart on every song, covers in Songs, History keeps its view, no second year on albums** (Joey, Dec 23, four fixes). Built and tested on the NAS. Not run on the Mac yet.
 - [ ] **Talk a vibe, get a playlist.** Realistic, tried on the NAS. Not started. On the Roadmap tab.
 - [ ] **An option to hide AudioMuse's playlists.** Built and tested on the NAS: Show > AudioMuse playlists. Joey first asked to disable them, then chose "option to hide them". Not run on the Mac yet.
 - [ ] **Now playing in the artist's look,** with the colours of the cover flowing behind it. Built and tested on the NAS. Not run on the Mac yet.
