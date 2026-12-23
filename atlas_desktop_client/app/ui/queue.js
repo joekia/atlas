@@ -32,7 +32,7 @@ const FROM_NAMES = { mix: "Daily mix", favorites: "Favorites", songs: "Songs" };
 
 // The place in the library that `from` names, or null.
 function fromPlace({ kind, id }) {
-  if (["album", "artist", "playlist"].includes(kind)) return id ? { kind, id } : null;
+  if (["album", "artist", "person", "playlist"].includes(kind)) return id ? { kind, id } : null;
   return { month: { kind: "playlists" }, mix: { kind: "mix" }, favorites: { kind: "favorites" }, songs: { kind: "songs", order: "title" } }[kind] || null;
 }
 

@@ -1026,8 +1026,120 @@ module.exports = async ({ open, is, shot }) => {
     await page.setViewportSize({ width: 900, height: 600 });
     await page.click("#go-explore");
     await page.waitForTimeout(400);
-    is("the bar has room for both keys in a small window", await page.evaluate(() => byId("bar").scrollWidth <= byId("bar").clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > 100));
+    is("the bar has room for its keys in a small window", await page.evaluate(() => byId("bar").scrollWidth <= byId("bar").clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > 100));
     await shot(page, "words-small");
+  }
+  await page.close();
+
+  // Who made the song that plays, everything of one of them, and how artists are connected.
+  page = await open(WIDE);
+  {
+    const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
+    const lit = () => page.evaluate(() => [...["toggle-words", "toggle-people"].map((id) => byId(id).getAttribute("aria-pressed")), byId("toggle-queue").getAttribute("aria-expanded")].join());
+    const asked = (what) => page.evaluate((name) => window.FAKE_ASKED.filter(([one]) => one === name).length, what);
+    await page.click("#go-explore");
+    await now300(page);
+    is("nobody is asked for before somebody looks", (await lit()) === "false,false,true" && (await asked("who_made")) === 0 && !(await shown(page, "people-box")));
+    await page.click("#toggle-people");
+    is("the Credits key puts who made the song in the queue's place, by what they did", await until(() => document.querySelectorAll("#people .person-row").length === 5) && (await lit()) === "false,true,false" && !(await shown(page, "queue-box")) && await page.evaluate(() => {
+      const rows = [...document.querySelectorAll("#people .person-row")], box = byId("people-box").getBoundingClientRect();
+      return byId("people-song").textContent === "Undertow · Tall Houses" && byId("people-count").textContent === "5" && [...document.querySelectorAll("#people h3")].map((one) => one.textContent).join() === "Performed by,Produced by,Recorded and mixed by" &&
+        rows[0].innerText.split("\n").filter(Boolean).join("|") === "Kit Moran|126 songs|Lead vocals, guitar, writer" && rows.every((row) => row.getBoundingClientRect().right <= box.right) && box.height > 400;
+    }));
+    is("with their photo, or a sign, and no number for who is on this one alone", await until(() => document.querySelector("#people .person-row .face.is-seen img")) && await page.evaluate(() => {
+      const rows = [...document.querySelectorAll("#people .person-row")];
+      return !rows[1].querySelector("img") && rows[1].querySelector(".face svg").checkVisibility() && rows[2].querySelector(".person-top .ma-data").textContent === "";
+    }));
+    await page.waitForTimeout(500);
+    await shot(page, "credits-side");
+    await page.click("#go-albums");
+    await now300(page);
+    is("another tab leaves them, and asks no more", (await shown(page, "people-box")) && (await asked("who_made")) === 1);
+    await page.evaluate(() => { queue = { ...queue, at: 2 }; nowSong(current()); });
+    is("the next song's people come by themselves", await until(() => byId("people-song").textContent.startsWith("Half Light") && document.querySelectorAll("#people .person-row")[2].textContent.includes("Guest 2")));
+    await page.evaluate(() => { window.FAKE_PEOPLE = () => ({ people: 0, parts: [] }); queue = { ...queue, at: 3 }; nowSong(current()); });
+    is("a song nobody is named for says so", await until(() => byId("people-said").textContent.startsWith("Nobody is named for this song yet")) && await page.evaluate(() => !document.querySelector("#people .person-row") && byId("people-count").textContent === ""));
+    await page.evaluate(() => { window.FAKE_PEOPLE = () => { throw "Atlas can't be reached."; }; queue = { ...queue, at: 4 }; nowSong(current()); });
+    is("and so does one that can't be asked for", await until(() => byId("people-said").textContent.includes("Atlas can't be reached.") && byId("log").textContent.includes("credits: could not be asked for")));
+    await page.evaluate(() => { window.FAKE_PEOPLE = null; queue = { ...queue, at: 1 }; nowSong(current()); });
+    // From the lyrics to the credits and back to the queue.
+    await page.click("#toggle-words");
+    is("the lyrics take their place", (await shown(page, "words-box")) && !(await shown(page, "people-box")) && (await lit()) === "true,false,false");
+    await page.click("#toggle-people");
+    is("and they the lyrics'", (await shown(page, "people-box")) && !(await shown(page, "words-box")) && (await lit()) === "false,true,false");
+    await page.click("#toggle-people");
+    is("the same key puts the queue back", (await shown(page, "queue-box")) && (await lit()) === "false,false,true");
+    await page.click("#toggle-people");
+    await page.click("#open-now");
+    await page.waitForTimeout(700);
+    is("in Now playing they stand beside the lyrics", (await shown(page, "people-box")) && (await shown(page, "words")) && (await lit()) === "false,true,false" && await page.evaluate(() => byId("now-words").getBoundingClientRect().right <= byId("side").getBoundingClientRect().left && document.querySelectorAll("#people .person-row").length === 5));
+    await shot(page, "credits-now");
+    await page.click("#toggle-words");
+    await page.waitForTimeout(500);
+    is("there the Lyrics key leaves the lyrics alone", (await lit()) === "true,false,false" && !(await page.evaluate(() => byId("side").checkVisibility({ visibilityProperty: true }))));
+    await page.click("#toggle-people");
+    await page.waitForTimeout(500);
+
+    // Everything of one person.
+    await page.locator("#people .person-row").first().click();
+    is("a press on a name opens a page with everything of theirs", await until(() => !nowIsOpen() && document.querySelectorAll(".person-album").length === 2 && document.querySelector(".sleeve-light.is-lit")) && await page.evaluate(() => {
+      const rows = [...document.querySelectorAll(".person-songs .track")];
+      return document.querySelector(".person-hero .artist-name").textContent === "Kit Moran" && document.querySelector(".person-did").textContent === "Lead vocals, guitar, writer" && document.querySelector(".person-hero .ma-data").textContent === "8 songs  //  2 releases" &&
+        rows.length === 8 && rows[1].querySelector(".track-artist").textContent === "Drums" && document.querySelector(".person-album .link").textContent === "Glass Harbour" && byId("go-artists").classList.contains("is-on");
+    }));
+    await page.waitForTimeout(900);
+    is("what they did fits beside each song", await page.evaluate(() => [...document.querySelectorAll(".person-songs .track")].every((row) => {
+      const [title, did, time] = [".track-name", ".track-artist", ".track-time"].map((one) => row.querySelector(one).getBoundingClientRect());
+      return did.width > 120 && title.right <= did.left + 1 && did.right <= time.left && time.right <= row.getBoundingClientRect().right && did.bottom <= row.getBoundingClientRect().bottom + 1;
+    })));
+    await shot(page, "person");
+    await page.locator(".person-songs").nth(1).locator(".track").nth(1).click();
+    await now300(page);
+    is("a press on a song plays all of theirs from there", await page.evaluate(() => {
+      const [, { songs, at, from }] = window.FAKE_ASKED.filter(([name]) => name === "queue_play").at(-1);
+      return songs.length === 8 && at === 6 && from.kind === "person" && from.name === "Kit Moran" && fromPlace(from).kind === "person";
+    }));
+    await page.evaluate(() => (scroller().scrollTop = 99999));
+    await now300(page);
+    is("who they made songs with is at the end", await page.evaluate(() => [...document.querySelectorAll(".person-grid .person-row")].map((one) => one.querySelector(".small").textContent).join() === "9 songs together,5 songs together,1 song together"));
+    await shot(page, "person-end");
+    await page.locator(".person-grid .person-row").first().click();
+    await until(() => document.querySelector(".person-hero .artist-name").textContent === "Jo Brandt");
+    is("somebody without a photo has their name alone, and no way to an artist's page is offered", await page.evaluate(() => !document.querySelector(".person-hero .face") && !document.querySelector(".person-hero .ma-btn")));
+    await page.click("#back");
+    is("Back leads to the one before", await until(() => document.querySelector(".person-hero .artist-name").textContent === "Kit Moran"));
+    await page.setViewportSize({ width: 900, height: 600 });
+    await page.waitForTimeout(400);
+    is("in the smallest window nothing hangs out, and the bar has room for its three keys", await page.evaluate(() => {
+      const edge = view.getBoundingClientRect().right + 1, bar = byId("bar");
+      return view.scrollWidth <= view.clientWidth && [...document.querySelectorAll(".person-page :is(.track, .artist-name, .person-album-head)")].every((one) => one.getBoundingClientRect().right <= edge) &&
+        bar.scrollWidth <= bar.clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > 100;
+    }));
+    await page.evaluate(() => (scroller().scrollTop = 0));
+    await shot(page, "person-small");
+    await page.setViewportSize(WIDE);
+    await page.evaluate(() => (scroller().scrollTop = 0));
+    await page.locator(".person-hero .ma-btn").click();
+
+    // An artist's page: who they are connected with, and through whom.
+    is("an artist's page ends with who they are connected with", await until(() => document.querySelectorAll(".connected-one").length === 2) && await page.evaluate(() => {
+      const [one, two] = document.querySelectorAll(".connected-one"), said = (card) => [...card.querySelectorAll(".connected-by")].map((by) => [...by.children].map((part) => part.textContent).join(": ")).join("|");
+      return document.querySelector(".artist-page").lastElementChild.classList.contains("connected") && one.querySelector(".artist-card-name").textContent === "Mira Vale" && one.textContent.endsWith("and 2 more") &&
+        said(one) === "Kit Moran: 14 songs here, 25 there|Jo Brandt: 1 song here, 3 there" && said(two) === "Sam Oduya: On 1 of their songs|Ana Lenz-Hartmann: On 1 song here";
+    }));
+    await page.evaluate(() => (scroller().scrollTop = 99999));
+    is("with the photos of the Artists tab", await until(() => document.querySelector(".connected .photo-of.is-lit img")));
+    await page.waitForTimeout(700);
+    await shot(page, "connected");
+    await page.locator(".connected-by").first().click();
+    is("a press on who connects them opens theirs", await until(() => here.kind === "person" && document.querySelector(".person-hero")));
+    await page.evaluate(() => { window.FAKE_CONNECTED = () => { throw "Atlas can't be reached."; }; return go({ kind: "artist", id: "ar-2" }); });
+    await now300(page);
+    is("without Atlas the artist's page is as it was", await page.evaluate(() => !document.querySelector(".connected") && document.querySelectorAll(".artist-page .card").length === 8 && byId("log").textContent.includes("Who an artist is connected with")));
+    await page.evaluate(() => { window.FAKE_NO_PERSON = true; return go({ kind: "person", id: "p-9" }); });
+    is("somebody who is gone says so", await page.evaluate(() => byId("library-said").textContent.includes("any more")));
+    // Another version of the pages finds the credits where they were.
+    is("the credits are kept when the pages change", await page.evaluate(() => { keepPlace(); return JSON.parse(sessionStorage.getItem(PLACE)).looks.includes("side-people"); }));
   }
   await page.close();
 

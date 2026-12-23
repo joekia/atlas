@@ -15,6 +15,8 @@
     id: `al-${n}`, name: NAMES[n % 10], artist: ARTISTS[n % 5], artist_id: `ar-${n % 5}`, year: 1994 + (n * 3) % 30, songs: 10, seconds: 2400 + n, cover: `c-${n}`,
     loved: n % 5 === 0, facts: { genres: KINDS[n % 5], plays: `${n * 4} plays`, songs: "10 songs", released: `Mar 1${n % 10}, ${1994 + (n * 3) % 30}` },
   });
+  // Somebody who made songs. Every other one has a photo.
+  const maker = (n) => ({ id: `p-${n}`, name: ["Kit Moran", "Jo Brandt", "Sam Oduya", "Ana Lenz-Hartmann", "Wren"][n % 5], photo: n % 2 ? null : `ph00000000000000${n}0.webp`, songs: 126 - n * 25 });
   const many = (count, make) => Array.from({ length: count }, (unused, n) => make(n));
   const marked = (page) => ({ mark: "m", page });
   let queue = { songs: many(5, song), serials: many(5, (n) => n + 1), at: 1, repeat: "off", shuffle: false, then: "stay", from: { kind: "album", id: "al-1", name: "Paper Lanterns", cover: "c-1" }, sleep: null, cleared: 0 };
@@ -113,6 +115,30 @@
       return (window.FAKE_MOVING || []).includes(id) ? `${id}.1-1.mp4` : null;
     },
     // What there is to read (`FAKE_STORY`): nothing, unless a step says otherwise.
+    // Who made a song: five people, or what `FAKE_PEOPLE` says. Everything of one of them, and two artists who are
+    // connected with everyone's.
+    who_made: ({ id }) => {
+      if (window.FAKE_PEOPLE) return window.FAKE_PEOPLE(id);
+      const n = Number(id.slice(2));
+      return { people: 5, parts: [
+        { name: "Performed by", people: [{ ...maker(0), did: "Lead vocals, guitar, writer" }, { ...maker(1), did: "Drums, background vocals" }, { ...maker(4), name: `Guest ${n}`, did: "Guest", songs: 1 }] },
+        { name: "Produced by", people: [{ ...maker(2), did: "Producer, string arranger" }] },
+        { name: "Recorded and mixed by", people: [{ ...maker(3), did: "Engineer, mixing" }] },
+      ] };
+    },
+    person: ({ id }) => {
+      if (window.FAKE_NO_PERSON) throw "Nobody by that name is in Atlas's credits any more.";
+      const n = Number(id.slice(2));
+      const albums = [3, 1].map((at) => ({ ...album(at), tracks: many(at + 2, (nth) => ({ ...song(at * 10 + nth), album_id: `al-${at}`, did: nth % 2 ? "Drums" : "Lead vocals, electric guitar, percussion, writer, producer" })) }));
+      return marked({ ...maker(n), did: "Lead vocals, guitar, writer", songs: 8, artist: n ? null : "ar-1", by: ["Tall Houses", "Mira Vale"], albums, with: [maker(1), maker(2), maker(3)].map((one, at) => ({ ...one, songs: 9 - at * 4 })) });
+    },
+    connected: () => {
+      if (window.FAKE_CONNECTED) return window.FAKE_CONNECTED();
+      return [
+        { id: "ar-0", name: "Mira Vale", more: 2, through: [{ ...maker(0), here: 14, there: 25 }, { ...maker(1), here: 1, there: 3 }] },
+        { id: "ar-3", name: "The Quiet Hours", more: 0, through: [{ ...maker(2), here: 0, there: 1 }, { ...maker(3), here: 1, there: 0 }] },
+      ];
+    },
     album_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
     artist_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
     artist: ({ id }) => marked({ id, name: "Tall Houses", albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),

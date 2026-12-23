@@ -11,7 +11,6 @@
 //! A photo has a small copy for the Artists tab, made here the first time it is asked for (`photos::small`):
 //! `<name>.jpg` is the small one of `<name>.webp`.
 
-use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
@@ -31,15 +30,13 @@ const MOST: u64 = 120 * 1024 * 1024;
 
 pub struct Looks {
     shelf: Shelf,
-    /// The files on their way: whoever else wants one waits for it.
-    coming: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Small copies are made one at a time: each takes some memory, and a page of photos asks for many at once.
     making: Mutex<()>,
 }
 
 impl Default for Looks {
     fn default() -> Looks {
-        Looks { shelf: Shelf::new("/api/looks", "looks.json", &["mp4", "webp", "jpg"]), coming: Mutex::default(), making: Mutex::default() }
+        Looks { shelf: Shelf::new("/api/looks", "looks.json", &["mp4", "webp", "jpg"]), making: Mutex::default() }
     }
 }
 
@@ -73,26 +70,13 @@ impl Looks {
 
     /// Sees to it that all of a file is here, and comes back once it is.
     pub fn bring(&self, server: &Server, desk: &Desk, name: &str) -> Result<(), String> {
-        let dir = self.shelf.dir()?;
         if !self.shelf.is_a_file(name) {
             return Err("That is not the name of an artist's picture.".to_string());
         }
-        let path = dir.join(name);
-        if path.is_file() {
-            return Ok(());
-        }
-        let turn = held(&self.coming).entry(name.to_string()).or_default().clone();
-        let _mine = held(&turn);
-        // Someone else may have brought it while this one waited.
-        let came = if path.is_file() {
-            Ok(())
-        } else if let Some(stem) = name.strip_suffix(".jpg") {
-            self.shrink(server, desk, &format!("{stem}.webp"), &path)
-        } else {
-            fetch(server, desk, name, &path)
-        };
-        held(&self.coming).remove(name);
-        came
+        self.shelf.once(name, |path| match name.strip_suffix(".jpg") {
+            Some(stem) => self.shrink(server, desk, &format!("{stem}.webp"), path),
+            None => fetch(server, desk, name, path),
+        })
     }
 
     /// Makes the small copy of a photo, which is fetched first when it is not here.

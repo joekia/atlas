@@ -55,6 +55,7 @@ use audio_probe::photos;
 use audio_probe::play::{Listed, Output};
 use audio_probe::playlists;
 use audio_probe::queue::{Queue, SavedQueue, Then};
+use audio_probe::credits;
 use audio_probe::stories;
 use audio_probe::system;
 use audio_probe::sound;
@@ -1061,6 +1062,27 @@ async fn moving_cover(session: tauri::State<'_, Session>, moving: tauri::State<'
     tauri::async_runtime::spawn_blocking(move || moving.of(&server, &desk, &id)).await.map_err(|_| "Fetching the moving cover stopped part way.".to_string())?
 }
 
+/// Who made a song (`credits::Credits::song`).
+#[tauri::command]
+async fn who_made(session: tauri::State<'_, Session>, credits: tauri::State<'_, Arc<credits::Credits>>, id: String) -> Result<Json, String> {
+    let credits = credits.inner().clone();
+    ask(&session, move |server| credits.song(server, &id)).await
+}
+
+/// Everything of one person (`credits::Credits::person`).
+#[tauri::command]
+async fn person(session: tauri::State<'_, Session>, credits: tauri::State<'_, Arc<credits::Credits>>, id: String, have: Option<String>) -> Result<Json, String> {
+    let credits = credits.inner().clone();
+    page(&session, format!("person/{id}"), have, move |server| credits.person(server, &id)).await
+}
+
+/// The artists who are connected with one (`credits::Credits::connected`).
+#[tauri::command]
+async fn connected(session: tauri::State<'_, Session>, credits: tauri::State<'_, Arc<credits::Credits>>, id: String, name: String, albums: Vec<String>) -> Result<Json, String> {
+    let (credits, pages) = (credits.inner().clone(), session.pages.clone());
+    ask(&session, move |server| pages.page(server, &format!("connected/{id}"), || credits.connected(server, &name, &albums))).await
+}
+
 /// What there is to read about an album, or null (`stories::Stories::album`).
 #[tauri::command]
 async fn album_story(session: tauri::State<'_, Session>, stories: tauri::State<'_, Arc<stories::Stories>>, id: String) -> Result<Json, String> {
@@ -1449,6 +1471,7 @@ fn main() {
         .manage(Arc::new(Waveforms::default()))
         .manage(Arc::new(looks::Looks::default()))
         .manage(Arc::new(stories::Stories::default()))
+        .manage(Arc::new(credits::Credits::default()))
         .manage(Arc::new(moving::Moving::default()))
         .manage(picks::Picks::default())
         // The engine's player. It opens no device until a song is played through it.
@@ -1469,6 +1492,7 @@ fn main() {
                     app.state::<Arc<Waveforms>>().open(&dir.join("waveforms-v1"), 64);
                     app.state::<Arc<looks::Looks>>().open(dir.join("looks-v1"));
                     app.state::<Arc<stories::Stories>>().open(dir.join("stories-v1"));
+                    app.state::<Arc<credits::Credits>>().open(dir.join("credits-v1"));
                     app.state::<Arc<moving::Moving>>().open(dir.join("moving-v2"));
                     // The small copies of before.
                     let _ = std::fs::remove_dir_all(dir.join("moving-v1"));
@@ -1574,6 +1598,9 @@ fn main() {
             pick_file,
             pick_bytes,
             album_story,
+            who_made,
+            person,
+            connected,
             artist_story,
             song_look,
             queue,
@@ -1629,6 +1656,7 @@ fn main() {
             let desk = context.app_handle().state::<Arc<media::Desk>>().inner().clone();
             let looks = context.app_handle().state::<Arc<looks::Looks>>().inner().clone();
             let moving = context.app_handle().state::<Arc<moving::Moving>>().inner().clone();
+            let credits = context.app_handle().state::<Arc<credits::Credits>>().inner().clone();
             let path = request.uri().path().to_string();
             if picks::is_pick(&path) {
                 responder.respond(respond(context.app_handle().state::<picks::Picks>().answer(&path)));
@@ -1641,6 +1669,7 @@ fn main() {
                 let answer = match server {
                     Ok(_) if moving::is_moving(&path) => moving.answer(&path, range.as_deref()),
                     Ok(server) if looks::is_look(&path) => looks.answer(&server, &desk, &path, range.as_deref()),
+                    Ok(server) if credits::is_face(&path) => credits.answer(&server, &desk, &path),
                     Ok(server) => desk.answer_ahead(&server, &path, range.as_deref()),
                     Err(why) => media::Answer {
                         status: 401,
