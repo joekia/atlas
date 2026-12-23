@@ -47,6 +47,8 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   `atlas/playlist-memory.db` (the earlier versions of Navidrome's playlists, for the desktop app, looked for every hour;
   plmemory1. SQLite, at most 200 MB. Not made again when deleted: the versions in it are gone then. The daily snapshot of
   this folder has it).
+  `atlas/moments.json` (Joey's moments, the seconds in songs kept in the desktop app; moments1. Not made again when
+  deleted. The daily snapshot of this folder has it).
   `atlas/live/` (of each animated cover a small copy and a video for the player app, Apple's own at its best where the
   picture is the same, about 3 GB; remade when missing),
   `atlas/looks/` (videos, photos and logos of the artists, from Apple Music and Wikimedia, about 400 MB, for the
