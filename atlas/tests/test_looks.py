@@ -320,11 +320,25 @@ if Image:
     json.dump(older, open(os.path.join(HOME, "looks.json"), "w"))
     run()
     fetched = [c[1] for c in calls if c[0].endswith("mzstatic.com") or c[1].endswith(".mp4")]
-    check("an artist with a video from before gets their photo, and nothing else is fetched", all({**one, "pv": 1} == kept[i] for i, one in looks.load(HOME).items()) and len(fetched) == 1 and "face.png" in fetched[0]
+    check("an artist with a video from before gets their photo, and nothing else is fetched", all({**one, "pv": looks.PHOTO_V} == kept[i] for i, one in looks.load(HOME).items()) and len(fetched) == 1 and "face.png" in fetched[0]
           and len([c for c in calls if "/artists/" in c[1]]) == 1)
     del calls[:]
     run()
     check("and that once", not calls)
+    # Artists whose photo at Apple is only a sign.
+    beside, keeper, apple = looks.BESIDE, looks.Keeper(os.path.join(HOME, "looks"), pretend, lambda *a: None, "Pretend/1"), looks.Apple(pretend, 0)
+    tall = {"id": ids[1], "name": "Tall Houses", "albums": ["First"], "links": ["11"], "photo": "Tall Houses live.jpg"}
+    seen = {}
+    for how in ("commons", "none"):
+        looks.BESIDE = {"11": how}
+        seen[how] = looks.look_of(keeper, apple, tall, {})
+    looks.BESIDE = {"11": "commons"}
+    seen["nobody's"] = looks.look_of(keeper, apple, {**tall, "photo": ""}, {})
+    looks.BESIDE = beside
+    check("one whose photo at Apple is a sign has Wikimedia's, or none", seen["commons"][0]["photo"]["by"] == "Wikimedia Commons" and "photo" not in seen["none"][0] and "photo" not in seen["nobody's"][0]
+          and all(look["video"] == film and look["still"]["by"] == "Apple Music" and not sad for look, sad in seen.values()))
+    os.remove(os.path.join(HOME, "looks", seen["commons"][0]["photo"]["f"]))
+    del calls[:]
     clock[0] += 15 * 86400
     run()
     check("two weeks on the pages are read again and no file is fetched twice", any(c[0] == "amp-api.music.apple.com" for c in calls) and not any(c[0].endswith("mzstatic.com") or c[1].endswith(".mp4") for c in calls))

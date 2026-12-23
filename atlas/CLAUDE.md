@@ -337,7 +337,8 @@ the normal way from then on.
   `PICKS`, chosen by eye. Apple's videos are in fragments with a clock that starts at 10 s; `whole()` rewrites the
   index, never the pictures. Raise `LOOKS_V` when what is made of a picture changes. `tests/test_looks.py` (fake Apple).
   An artist with a video has Apple's photo of them beside it as `photo` (artphoto1, 0.6.45): the video's first
-  picture need not show anybody, and the desktop app's Artists tab wants a face.
+  picture need not show anybody, and the desktop app's Artists tab wants a face. Where Apple's is only a sign,
+  `BESIDE` says what to take, chosen by eye (artphoto2).
 - **What there is to read (0.6.39, stories1; Joey, Dec 22: "I want indepth descriptions about each album and then each
   artist"):** `server/atlas_stories.py` reads Apple Music's album notes and biographies, and the English Wikipedia
   article, for every album and album artist, after the looks. An album's note comes from the artist's own list at

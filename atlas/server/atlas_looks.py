@@ -29,7 +29,7 @@ from difflib import SequenceMatcher
 
 LOOKS_V = 1                       # raise it when what is made of a picture changes: everything is then made again
 PARTS = ("video", "still", "logo", "photo")      # what a look can have a file for
-PHOTO_V = 1                       # an artist with a video whose look was made before there were photos beside it is looked up once more
+PHOTO_V = 2                       # raise it when BESIDE changes: the artists with a video are then looked up once more
 AGAIN = 14 * 86400                # an artist is looked up again after this long
 SOON = 86400                      # and after this long when something could not be fetched
 FRONTS = ("us", "tw", "jp", "kr")
@@ -49,6 +49,10 @@ WIDE = ("centeredFullscreenBackground", "subscriptionHero", "bannerUber")
 # Wikimedia instead, or Apple's square one.
 PICKS = {"1053549": "commons", "657515": "commons", "6562624": "commons", "465707": "commons", "889780": "commons",
          "442122051": "photo"}
+# The same for artists with a video, whose photo stands beside it (Dec 22, 2026). Apple's is only a sign or a drawing:
+# Wikimedia's photo for twenty one pilots, alt-J and Pink Floyd, and none for The Rolling Stones and Still Woozy, whose
+# video starts with their face. Joji's sign stays: Wikimedia's photo is 219 pixels wide.
+BESIDE = {"349736311": "commons", "494311026": "commons", "487143": "commons", "1249595": "none", "1241048285": "none"}
 
 
 class Gone(Exception):
@@ -523,7 +527,7 @@ def choose(found, aid):
     photo = found.get("artwork") or {}
     photo = photo if photo.get("url") and "/thumb/Music" not in str(photo["url"]) else None      # that one is an album's cover
     if out.get("still"):
-        if photo and pick != "commons":
+        if photo and pick != "commons" and aid not in BESIDE:
             out["photo"] = sized(photo, *fitted(photo, 1440, 1440))
     elif pick != "commons":
         wide = next((art[k] for k in WIDE if isinstance(art.get(k), dict)), None) if pick != "photo" else None
@@ -633,6 +637,8 @@ def look_of(keeper, apple, artist, old):
     try:
         if not now.get("still") and artist.get("photo") and "logo" not in artist["photo"].lower():
             now["still"] = keeper.picture(commons(artist["photo"], 1920), still, kind="photo", by="Wikimedia Commons")
+        if now.get("video") and BESIDE.get(now.get("apple")) == "commons" and artist.get("photo"):
+            now["photo"] = keeper.picture(commons(artist["photo"], 1440), still, by="Wikimedia Commons")
         if not now.get("logo") and artist.get("mark"):
             mark = keeper.picture(commons(artist["mark"], 1200), logo, by="Wikimedia Commons")
             # A tall one is a sign without the name (Blue Öyster Cult's hook). The page needs the name.
