@@ -39,7 +39,7 @@ if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
 import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dressed in, looks1)
 import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
 
-VERSION = "0.6.46"
+VERSION = "0.6.47"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -78,6 +78,7 @@ LISTENS_FILE = os.path.join(HOME, "listens.json")
 MATCH_FILE = os.path.join(HOME, "match.json")
 SONGKEYS_FILE = os.path.join(HOME, "songkeys.json")   # each song's musical key (0.6.29; songkeys_merge). "key" here
                                                       # is the key a song is in, never an API key
+CREDITS_FILE = os.path.join(HOME, "credits.json")     # who made each song (0.6.47; credits_rows)
 WANTS_FILE = os.path.join(HOME, "wants.json")
 PLFOLDERS_FILE = os.path.join(HOME, "playlist-folders.json")   # the folders of Joey's playlists (0.6.30; folders_save)
 LB_API = "https://api.listenbrainz.org/1/"
@@ -649,6 +650,91 @@ def songkeys_build(tracks, now=None):
 
 
 _songkeys = {"mt": None, "out": {}}
+
+
+# ---- who made each song (0.6.47, credits1; Joey, Dec 22: "Who made this song", on the desktop app's Roadmap)
+#
+# A build reads the credits of every song from its release's MusicBrainz page, and from the song's own tags where that
+# page names nobody. Atlas's own pages only need them added up, per album and per person (lib_rows). The desktop app
+# shows them for the song that plays, so they are kept song by song, under Navidrome's ids:
+#   people   [[id, name, photo in covers/ or ""]]      an artist of the library has the same id under "artists"
+#   what     [[role, detail]]                          ["Performer", "bass guitar"], ["Writer", ""], ["Guest", ""]
+#   albums   [[Navidrome's id, [ids of its artists]]]
+#   artists  [{"id", "name", "albums": [Navidrome's ids]}]     the ones with albums of their own
+#   songs    {Navidrome's id: [place in albums, [[place in people, place in what]]]}      only songs with a credit
+
+def credits_rows(albums, tracks, artists, people):
+    """The rows of credits.json from a build's own tables."""
+    out = {"people": [], "what": [], "albums": [], "artists": [], "songs": {}}
+    who, what, where = {}, {}, {}
+
+    def place(seen, rows, key, row):
+        if key not in seen:
+            seen[key] = len(rows)
+            rows.append(row)
+        return seen[key]
+
+    for t in tracks.values():
+        a = albums.get(t["album"])
+        if not t.get("nd") or not a or not a["nd"]:
+            continue
+        own = [i for i, _ in a["artists"]]
+        rows = [(pid, name, role, detail) for pid, name, role, detail in t["credits"]]
+        named = {r[0] for r in rows}
+        # Someone the song names as an artist beside the album's own, and nothing says what they did on it.
+        rows += [(i, name, "Guest", "") for i, name in t["artists"] if own and i not in own and i not in named]
+        mine = []
+        for pid, name, role, detail in rows:
+            photo = (people.get(pid) or {}).get("photo") or (artists.get(pid) or {}).get("photo") or ""
+            pair = [place(who, out["people"], pid, [pid, (artists.get(pid) or {}).get("name") or name, photo]),
+                    place(what, out["what"], (role, detail), [role, detail])]
+            if pair not in mine:
+                mine.append(pair)
+        if mine:
+            out["songs"][t["nd"]] = [place(where, out["albums"], a["key"], [a["nd"], own]), mine]
+    for ar in artists.values():
+        mine = [albums[k]["nd"] for k in ar["albums"] if albums[k]["nd"]]
+        if mine:
+            out["artists"].append({"id": ar["id"], "name": ar["name"], "albums": mine})
+    return out
+
+
+def credits_build(albums, tracks, artists, people, now=None):
+    """A build's part for the credits. Without Navidrome's ids there is nobody to tell, and the kept ones stay."""
+    rows = credits_rows(albums, tracks, artists, people)
+    if not rows["songs"]:
+        log("credits: no song with Navidrome's id has any, leaving credits.json alone")
+        return None
+    log("credits:", len(rows["people"]), "people on", len(rows["songs"]), "of", len(tracks), "songs")
+    last = load_json(CREDITS_FILE, None)
+    if not isinstance(last, dict) or {k: last.get(k) for k in rows} != rows:     # the file's date says when they last changed
+        write_json_atomic(HOME, os.path.basename(CREDITS_FILE), {"v": 1, "at": int(now or time.time()), **rows})
+    return rows
+
+
+_credits = {"mt": None, "out": None}
+
+
+def api_credits(accept_gzip=False, inm=None):
+    """GET /api/credits: credits.json as it is. Before the first build: the same with nothing in it, and "none".
+    Returns (code, body, headers)."""
+    try:
+        mt = os.path.getmtime(CREDITS_FILE)
+    except OSError:
+        mt = 0
+    if _credits["mt"] != mt or not _credits["out"]:
+        d = load_json(CREDITS_FILE, None) if mt else None
+        if not isinstance(d, dict) or not isinstance(d.get("songs"), dict):
+            d = {"v": 1, "at": 0, "none": True, "people": [], "what": [], "albums": [], "artists": [], "songs": {}}
+        raw = json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        _credits.update(mt=mt, out=(raw, gzip.compress(raw, 6)))
+    etag = '"credits-%d%s"' % (int(mt * 1000), "-gz" if accept_gzip else "")
+    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
+    if inm == etag:
+        return 304, b"", extra
+    if accept_gzip:
+        extra["Content-Encoding"] = "gzip"
+    return 200, _credits["out"][1 if accept_gzip else 0], extra
 
 
 # ---- folders of playlists (0.6.30, folders1; Joey, Dec 16: "I want to be able to actually create folders with a UI")
@@ -4899,6 +4985,10 @@ def _build():
             log("song keys: Navidrome wasn't read, leaving songkeys.json alone")
     except Exception:
         log("song keys step failed\n" + traceback.format_exc())
+    try:
+        credits_build(albums, tracks, artists, people)         # who made each song, for the desktop app
+    except Exception:
+        log("credits step failed\n" + traceback.format_exc())
     rows = lib_rows(albums, tracks, artists, people, wish, points, len(vec_ids))
     rows["prints"] = prints
     write_json_atomic(HOME, os.path.basename(LIB_FILE), rows)
@@ -5156,6 +5246,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/songkeys":
                 code, body, extra = api_songkeys((q.get("by") or [""])[0] == "nd", "gzip" in (self.headers.get("Accept-Encoding") or ""),
                                                  self.headers.get("If-None-Match"))
+                if code == 304:
+                    return self.not_modified(extra)
+                return self.send(code, body, cache="no-cache", extra=extra)
+            if path == "/api/credits":
+                code, body, extra = api_credits("gzip" in (self.headers.get("Accept-Encoding") or ""), self.headers.get("If-None-Match"))
                 if code == 304:
                     return self.not_modified(extra)
                 return self.send(code, body, cache="no-cache", extra=extra)

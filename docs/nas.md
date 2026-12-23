@@ -57,6 +57,7 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   `atlas/releases.json` (new releases by the library's artists from the daily MusicBrainz pass, releases1).
   `atlas/songkeys.json` (each song's musical key: AudioMuse's, kept by Atlas for good, and what the song's own tag
   says; songkey1. Not a secret: "key" there is the key a song is in).
+  `atlas/credits.json` (who made each song, by Navidrome's ids, for the desktop app; credits1. Each build writes it).
   Secrets, never print them: `atlas/deepcrate.json`, `atlas/pg.txt`, `atlas/slskd.json` (Atlas's slskd key, slskdkey1).
 - `library-doctor/`: Doctor's state (health, backlog, intake, ignore, lookups, history), `pylib-3.12/` (librosa,
   resampy, beautifulsoup4 for autobpm and lyrics), `backfill.json`, `backfill-keys.jsonl` (every song file the
