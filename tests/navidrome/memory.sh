@@ -13,17 +13,25 @@ DOC_IMAGE=${DOC_IMAGE:-metasauce/beets-flask:latest}
 NET=ndmemory-$$
 C=ndmemory-$$
 T="$(mktemp -d "${TMPDIR:-/tmp}/ndmemory.XXXXXX")"
-cleanup() { docker rm -f "$C" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1; rm -rf "$T"; }
+cleanup() { [ -z "${HOLDER:-}" ] || kill "$HOLDER" 2>/dev/null; docker rm -f "$C" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1; rm -rf "$T"; }
 trap cleanup EXIT
-mkdir -p "$T/music/Test Artist/Test Album" "$T/data" "$T/atlas"
+mkdir -p "$T/music/Test Artist/Test Album" "$T/music/Test Artist/Best Of" "$T/data" "$T/atlas"
 chmod -R 777 "$T"
 docker run --rm --network none --entrypoint sh -v "$T/music:/out" "$DOC_IMAGE" -c '
   i=0; for t in Alpha Bravo Charlie Delta Echo; do i=$((i + 1)); ffmpeg -loglevel error -f lavfi -i anullsrc=r=22050:cl=mono -t 1 -metadata title=$t \
-    -metadata artist="Test Artist" -metadata album="Test Album" -metadata track=$i "/out/Test Artist/Test Album/0$i $t.mp3" || exit 1; done; chmod -R 777 /out' \
+    -metadata artist="Test Artist" -metadata album="Test Album" -metadata track=$i "/out/Test Artist/Test Album/0$i $t.mp3" || exit 1; done
+  for a in "Test Album" "Best Of"; do ffmpeg -loglevel error -f lavfi -i anullsrc=r=22050:cl=mono -t 1 -metadata title=Foxtrot -metadata artist="Test Artist" -metadata album="$a" \
+    -metadata track=6 -metadata MUSICBRAINZ_TRACKID=11111111-1111-4111-8111-111111111111 "/out/Test Artist/$a/06 Foxtrot.flac" || exit 1; done; chmod -R 777 /out' \
   || { echo "FAIL: couldn't make the test songs"; exit 1; }
 docker network create --internal "$NET" >/dev/null || { echo "FAIL: no network"; exit 1; }
 docker run -d --name "$C" --network "$NET" -e ND_DEVAUTOCREATEADMINPASSWORD=testpass -e ND_LOGLEVEL=error \
   -v "$T/music:/music:ro" -v "$T/data:/data" "$ND_IMAGE" >/dev/null || { echo "FAIL: Navidrome didn't start"; exit 1; }
+# Navidrome holds still for as long as there is a file /atlas/hold. What it does by itself is not Atlas's doing.
+( while sleep 0.2; do
+    if [ -e "$T/atlas/hold" ] && [ ! -e "$T/atlas/held" ]; then docker pause "$C" >/dev/null && touch "$T/atlas/held"
+    elif [ ! -e "$T/atlas/hold" ] && [ -e "$T/atlas/held" ]; then docker unpause "$C" >/dev/null && rm -f "$T/atlas/held"; fi
+  done ) &
+HOLDER=$!
 
 docker run -i --rm --user 568:568 --network "$NET" --entrypoint /venv/bin/python -v "$REPO/server:/server:ro" -v "$T/music:/music" \
   -v "$T/atlas:/atlas" -v "$T/data:/data:ro" "$DOC_IMAGE" -B - "$C" <<'PY'
@@ -54,19 +62,31 @@ def scanned(n):
         try:
             songs = call("search3", query="", songCount=10)["searchResult3"].get("song") or []
             if len(songs) == n and not call("getScanStatus")["scanStatus"]["scanning"]:
-                return {s["title"]: s["id"] for s in songs}
+                return {s["title"] + (" best" if s["album"] == "Best Of" else ""): s["id"] for s in songs}
         except Exception:
             pass
         time.sleep(1)
     print("FAIL: Navidrome never had the %d songs" % n); sys.exit(1)
 
-ids = scanned(5)
+def hold(on):
+    """Has Navidrome stop where it is, or go on."""
+    if on:
+        open("/atlas/hold", "w").close()
+    else:
+        os.remove("/atlas/hold")
+    for _ in range(300):
+        if os.path.exists("/atlas/held") == on:
+            return
+        time.sleep(0.1)
+    print("FAIL: Navidrome didn't %s" % ("hold still" if on else "go on")); sys.exit(1)
+
+ids = scanned(7)
 A, B, Cc, D, E = (ids[t] for t in ("Alpha", "Bravo", "Charlie", "Delta", "Echo"))
 token = ""
 token = own("/auth/login", {"username": "admin", "password": "testpass"}, "POST")["token"]
 M.EVERY, said = 0, []
 mem = M.Memory("/atlas/playlist-memory.db", DB, "/atlas/none.json", said.append)
-print("Navidrome", call("ping").get("serverVersion", "?"), "with 5 test songs")
+print("Navidrome", call("ping").get("serverVersion", "?"), "with 7 test songs")
 
 def look():
     code, got = mem.post({"action": "look"})
@@ -104,17 +124,18 @@ look()
 check("made public: no version of its own, but known", len(versions(p)) == n and one(p, versions(p)[0]["at"])["public"] is True)
 
 print("  -- how Navidrome's files fare")
-time.sleep(3)
 def files():
     return {f: hashlib.sha256(open("/data/" + f, "rb").read()).hexdigest() for f in sorted(os.listdir("/data")) if f in ("navidrome.db", "navidrome.db-wal")}
 def rest():
     return sorted(f for f in os.listdir("/data") if f.startswith("navidrome"))
+hold(True)
 before, names = files(), rest()
 check("Navidrome keeps it in WAL mode", open(DB, "rb").read(20)[18:] == b"\2\2")
 for _ in range(20):
     look()
     one(p, versions(p)[-1]["at"])
 check("twenty looks changed no byte of the database or its log, and left no file", files() == before and rest() == names and len(before) == 2, (before, files(), names, rest()))
+hold(False)
 con = M.opened(DB)
 con.execute("begin")
 rows = con.execute("select count(*) from playlist").fetchone()[0]
@@ -132,17 +153,18 @@ def always():
         looks.append(mem.look())
 threads = [threading.Thread(target=always) for _ in range(2)]
 [x.start() for x in threads]
-slow = 0
-for i in range(60):
+slow = put = 0
+while put < 60 or len(looks) < 20 and put < 2000:       # how many looks that takes is up to the disk
     t = time.monotonic()
-    call("updatePlaylist", playlistId=q, songIdToAdd=[D, E][i % 2])
+    call("updatePlaylist", playlistId=q, songIdToAdd=[D, E][put % 2])
+    put += 1
     slow = max(slow, time.monotonic() - t)
 stop.append(1)
 [x.join() for x in threads]
 look()
-check("60 changes went in while Atlas looked %d times without a pause (slowest %.2f s), and no look failed" % (len(looks), slow), slow < 2 and not any(looks) and len(looks) > 20 and len(kept(q)) == 63)
+check("%d changes went in while Atlas looked %d times without a pause (slowest %.2f s), and no look failed" % (put, len(looks), slow), slow < 2 and not any(looks) and len(looks) >= 20 and len(kept(q)) == 3 + put)
 sizes = [v["songs"] for v in versions(q)][::-1]
-check("no version is half of something", sizes == sorted(sizes) and sizes[-1] == 63 and all(kept(q)[:s["songs"]] == [x["id"] for x in one(q, s["at"])["songs"]] for s in versions(q)), sizes)
+check("no version is half of something", sizes == sorted(sizes) and sizes[-1] == 3 + put and all(kept(q)[:s["songs"]] == [x["id"] for x in one(q, s["at"])["songs"]] for s in versions(q)), sizes)
 
 print("  -- spoiled, deleted, brought back")
 good = kept(p)
@@ -165,7 +187,7 @@ check("told so, Atlas lets its versions go on under the new id", code == 200 and
 check("Navidrome says whether a playlist has a cover of its own", any(r[1] == "uploaded_image" for r in sqlite3.connect("file:%s?mode=ro" % DB, uri=True).execute("pragma table_info(playlist)")) and mem.get({"id": [again]})[1]["cover"] is False)
 os.rename("/music/Test Artist/Test Album/02 Bravo.mp3", "/music/bravo.away")
 call("startScan", fullScan="true")
-scanned(4)
+scanned(6)
 n = len(versions(again))
 look()
 v = one(again, versions(again)[0]["at"])
@@ -181,9 +203,26 @@ check("taken out of Navidrome for good: the playlists lose it, the version befor
       and all((s["id"], s["title"], s["artist"]) == (None, "Bravo", "Test Artist") for s, was in zip(v["songs"], good) if was == B), v)
 os.rename("/music/bravo.away", "/music/Test Artist/Test Album/02 Bravo.mp3")
 call("startScan", fullScan="true")
-new = scanned(5)["Bravo"]
+new = scanned(7)["Bravo"]
 v = one(again, versions(again)[1]["at"])
 check("and once it is there again (%s id), it is found" % ("the same" if new == B else "with a new"), [s["id"] for s in v["songs"]] == [new if s == B else s for s in good] and v["lost"] == 0, v)
+print("  -- two copies of a song in one playlist, and one of the files is away")
+hit, best = ids["Foxtrot"], ids["Foxtrot best"]
+both = make("Both", [hit, A, best])
+look()
+call("createPlaylist", playlistId=both, songId=[A])
+look()
+os.rename("/music/Test Artist/Test Album/06 Foxtrot.flac", "/music/foxtrot.away")
+call("startScan", fullScan="true")
+scanned(6)
+v = one(both, versions(both)[1]["at"])
+check("each is still itself, and one is said to be away", [(s["id"], s["missing"]) for s in v["songs"]] == [(hit, True), (A, False), (best, False)] and v["lost"] == 0, v)
+call("createPlaylist", playlistId=both, songId=[s["id"] for s in v["songs"]])
+os.rename("/music/foxtrot.away", "/music/Test Artist/Test Album/06 Foxtrot.flac")
+call("startScan", fullScan="true")
+scanned(7)
+got = [s["id"] for s in call("getPlaylist", id=both)["playlist"]["entry"]]
+check("brought back meanwhile and the file there again: the playlist is what it was", got == [hit, A, best], got)
 for x in [x["id"] for x in call("getPlaylists")["playlists"]["playlist"]]:
     call("deletePlaylist", id=x)
 was = mem.get({})[1]["playlists"]
