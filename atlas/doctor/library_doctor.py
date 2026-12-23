@@ -40,6 +40,7 @@ import doctor_intake as intake  # noqa: E402
 import doctor_inbox as inbox  # noqa: E402
 import doctor_lyrics as live  # noqa: E402
 import doctor_playlists as ndlists  # noqa: E402
+import doctor_plays as ndplays  # noqa: E402
 
 AUDIO = {".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".aif", ".aiff",
          ".alac", ".wv", ".ape", ".dsf", ".dff", ".wma"}
@@ -494,7 +495,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.21.2"
+DOCTOR_VERSION = "2.22.0"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -633,6 +634,8 @@ ND_PASS = os.environ.get("ND_PASS", "")
 ND_PENDING = os.path.join(DATA_DIR, "nd-pending.json")
 # Playlists Atlas asks Doctor to keep in Navidrome (spotplay1): Atlas writes this file, doctor_playlists.py reads it.
 ND_PLAYLISTS_WANT = os.environ.get("DOCTOR_ND_PLAYLISTS") or os.path.join(os.environ["BEETSDIR"], "atlas", "nd-playlists.json")
+# Old plays Atlas hands over for Navidrome (ndhistory1): Atlas writes this file, doctor_plays.py sends what is in it.
+ND_PLAYS_WANT = os.environ.get("DOCTOR_ND_PLAYS") or os.path.join(os.environ["BEETSDIR"], "atlas", "nd-plays", "now.json")
 _nd = {"lock": threading.Lock(), "token": None, "missing": None, "status": "Not checked yet", "last": None,
        "kick": threading.Event(), "busy": False}
 
@@ -3676,6 +3679,7 @@ if __name__ == "__main__":
     intake.start()
     inbox.start()
     ndlists.start(subsonic_form, nd_on, ND_PLAYLISTS_WANT, os.path.join(DATA_DIR, "nd-playlists.json"))
+    ndplays.start(ND_URL, ND_USER, ND_PASS, nd_on, ND_PLAYS_WANT, os.path.join(DATA_DIR, "nd-plays.json"))
     _nd["kick"].set()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     server.daemon_threads = True

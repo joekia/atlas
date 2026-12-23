@@ -39,8 +39,9 @@ if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
 import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dressed in, looks1)
 import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
 import atlas_credits  # noqa: E402  (beside this file: who made the songs MusicBrainz names nobody for, credits2)
+import atlas_plays  # noqa: E402  (beside this file: old listens into Navidrome, ndhistory1)
 
-VERSION = "0.6.53"
+VERSION = "0.6.54"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -3950,6 +3951,57 @@ def listens_loop():
         time.sleep(1800)
 
 
+# ---- old listens into Navidrome (ndhistory1): atlas_plays.py plans and checks, Doctor sends (doctor_plays.py)
+
+PLAYS_DIR = os.path.join(HOME, "nd-plays")
+_plays_lock = threading.Lock()
+
+
+def plays_on():
+    return bool(settings().get("listenbrainz")) and not settings().get("plays_off")
+
+
+def plays_listens():
+    """The listens of songs in the library by Navidrome's ids, when the listens kept are Joey's and there is a match."""
+    st, m = load_json(LISTENS_FILE, {}), load_json(MATCH_FILE, {})
+    if not st.get("rows") or st.get("user") != settings().get("listenbrainz") or not m.get("nd"):
+        return None
+    return atlas_plays.listens_by_song(st["rows"], m, fold, norm_title)
+
+
+def plays_step():
+    if STATUS.get("state") == "building" or not os.path.exists(ND_DB):
+        return
+    with _plays_lock:
+        atlas_plays.step(PLAYS_DIR, os.path.join(DOCTOR_DIR, "nd-plays.json"), ND_DB, plays_listens, plays_on(), STATUS.get("finished") or 0, log)
+
+
+def plays_loop():
+    """After each build the listens Navidrome is missing go to Doctor, and once they are in Atlas reads them back."""
+    while True:
+        time.sleep(30)
+        try:
+            plays_step()
+        except Exception:
+            log("old plays failed\n" + traceback.format_exc())
+            time.sleep(600)
+
+
+def plays_switch(body):
+    """POST /api/plays {"on": bool}: the switch on the History page. (status, answer)."""
+    if not isinstance(body, dict) or not isinstance(body.get("on"), bool):
+        return 400, {"error": "bad request"}
+    on = body["on"]
+    try:
+        change_settings(lambda s: s.pop("plays_off", None) if on else s.__setitem__("plays_off", True))
+        with _plays_lock:
+            atlas_plays.switched(PLAYS_DIR, on)
+    except (SettingsUnreadable, OSError) as e:
+        return 503, {"error": str(e)}
+    log("old plays: switched %s on the History page" % ("on" if on else "off"))
+    return 200, atlas_plays.view(PLAYS_DIR, plays_on())
+
+
 def rel_credit(rel):
     """One MusicBrainz relation to (mbid, name, role, detail) or None."""
     if rel.get("target-type") != "artist" or not rel.get("artist"):
@@ -5466,6 +5518,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(STATUS))
             if path == "/api/settings":
                 return self.send(200, json.dumps({"listenbrainz": settings().get("listenbrainz") or ""}))
+            if path == "/api/plays":
+                return self.send(200, json.dumps(atlas_plays.view(PLAYS_DIR, plays_on())))
             if path == "/api/wants":
                 return self.send(200, json.dumps(wants_view(), ensure_ascii=False))
             if path == "/api/playlists":
@@ -5576,6 +5630,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.save_folders()
         if path == "/api/slskd":
             return self.slskd_post()
+        if path == "/api/plays":
+            try:
+                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1024)) or b"{}")
+            except (ValueError, OSError):
+                body = None
+            code, res = plays_switch(body)
+            return self.send(code, json.dumps(res))
         if path == "/api/listens":
             code, res = listens_check()
             return self.send(code, json.dumps(res))
@@ -5809,6 +5870,7 @@ def serve():
     threading.Thread(target=scheduler, daemon=True).start()
     threading.Thread(target=rebuild_watcher, daemon=True).start()
     threading.Thread(target=listens_loop, daemon=True).start()
+    threading.Thread(target=plays_loop, daemon=True).start()
     threading.Thread(target=lib_warmer, daemon=True).start()
     threading.Thread(target=dc_loop, daemon=True).start()
     threading.Thread(target=make_live_small, daemon=True).start()

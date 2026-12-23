@@ -340,6 +340,16 @@ the normal way from then on.
   Spotify), `tests/test_doctor_playlists.py` (fake Navidrome), `tests/navidrome/playlists.sh` (a throwaway real
   Navidrome, from nas-check). Since plimport1 (Joey's "Yes, add it") every playlist has Import, Apple Music's too;
   there's no Import all. docs/history/spotplay1-NOTES.md.
+- **Old listens into Navidrome (0.6.54, ndhistory1; Joey: "I 1) don't want overlap in listening history 2) don't wish to
+  keep asking when I add an album"):** after each build `atlas_plays.py` works out which ListenBrainz listens Navidrome
+  is missing, copies Navidrome's database (the last three, `atlas/nd-plays/`; they hold sign-ins) and writes
+  `atlas/nd-plays/now.json`; Doctor (`doctor/doctor_plays.py`) gives them to Navidrome through its scrobble call with
+  their old dates; Atlas reads them back (`settle`) and stops for good when something doesn't add up. Navidrome would
+  pass such plays on to ListenBrainz, so Doctor uses a client of its own, `atlas-history`, with "scrobble to external
+  services" off, and checks that before every 50. Keep its name and User-Agent: with another one Navidrome makes a new
+  client, switched on. Never two batches at once (`LEASE`, `TOO_OLD`), never one twice. The switch is on the History
+  page (`plays_off` in settings.json, `GET`/`POST api/plays`). The undo is `tools/nd_history.py`: Navidrome stopped, ask
+  Joey. Tests: `tests/test_nd_history.py`, `tests/navidrome/plays.sh` (a real one). docs/history/ndhistory1-NOTES.md.
 - **Folders of playlists (0.6.30, folders1):** Navidrome has none, so the desktop app makes them and Atlas keeps them in
   `atlas/playlist-folders.json`, served and saved whole by `GET`/`POST api/playlist-folders` (`folders_load`,
   `folders_save` in `server/atlas.py`). A save names the version it started from; an older one gets 409 and the newer

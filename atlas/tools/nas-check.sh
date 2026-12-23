@@ -121,5 +121,8 @@ else
   echo "  Navidrome (a throwaway copy, no network out): Doctor makes and fills imported playlists"
   out=$(sudo -n env ND_IMAGE="$ND" DOC_IMAGE="$DOC" bash "$R/tests/navidrome/playlists.sh" 2>&1) \
     && echo "    $(echo "$out" | tail -1)" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/navidrome/playlists.sh"; bad=1; }
+  echo "  Navidrome (a throwaway copy, a pretend ListenBrainz, no network out): old listens go in once, and stay there"
+  out=$(sudo -n env ND_IMAGE="$ND" DOC_IMAGE="$DOC" bash "$R/tests/navidrome/plays.sh" 2>&1) \
+    && echo "    $(echo "$out" | tail -1)" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/navidrome/plays.sh"; bad=1; }
 fi
 exit $bad

@@ -54,6 +54,10 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   `atlas/playlists/` (imported playlists: `apple.json`, and `spotify.json` from Spotify links, spotplay1),
   `atlas/nd-playlists.json` (the playlists Doctor keeps in Navidrome; Doctor's record of them is
   `library-doctor/nd-playlists.json`).
+  `atlas/nd-plays/` (old listens for Navidrome, ndhistory1: the batch for Doctor, a record of each for the undo, and the
+  last three copies of Navidrome's database, which hold sign-ins: the folder opens to the `apps` user and group only,
+  whatever mode a file asks for, and Atlas serves none of it; Doctor's side is
+  `library-doctor/nd-plays.json`, and the record of the one done by hand on Dec 23 is in `library-doctor/nd-history/`).
   `atlas/releases.json` (new releases by the library's artists from the daily MusicBrainz pass, releases1).
   `atlas/songkeys.json` (each song's musical key: AudioMuse's, kept by Atlas for good, and what the song's own tag
   says; songkey1. Not a secret: "key" there is the key a song is in).
