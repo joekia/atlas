@@ -146,9 +146,16 @@ module.exports = async ({ part, open, is, shot }) => {
   is("a press on the year opens History at that day", await until((year) => document.querySelector(".past-ask .field") && new RegExp(`^\\w{3} \\d+ ${year}$`).test(document.querySelector(".past-ask .field").value) && document.querySelector(".past-view.is-on").textContent.startsWith("Day by day"), YEAR - 2));
   await page.click("#back");
   is("and Back is where it was", await stands() === UNDER && (await rows()) === said);
-  await see(() => { byId("toggle-queue").getAttribute("aria-expanded") === "true" || byId("toggle-queue").click(); });
-  await key(0, "Play").click();
-  await see(() => document.querySelector(".queue-part.is-from .link"));
+  // What the Rust side answers to a day that was played: its songs, and where they are from.
+  await see((year) => {
+    const { songs, from } = window.FAKE_ASKED.filter(([name]) => name === "queue_play").at(-1)[1];
+    took({ ...queue, serial: queue.serial + 1, songs, serials: songs.map((unused, at) => at + 1), at: 0, from: { ...from, id: from.id.replace(/\d+$/, year), name: from.name.replace(/\d+$/, year) } });
+  }, YEAR - 1);
+  is("the queue says from which day it is", await until((year) => new RegExp(`^\\w{3} \\d+, ${year}$`).test(document.querySelector(".queue-part.is-from .link")?.textContent), YEAR - 1));
+  await page.click(".queue-part.is-from .link");
+  is("and leads to that day in History", await until((year) => document.querySelector(".past-ask .field") && new RegExp(`^\\w{3} \\d+ ${year}$`).test(document.querySelector(".past-ask .field").value), YEAR - 1));
+  await page.click("#back");
+  await until(() => shown && here.kind === "explore");
 
   // The keyboard.
   await row(0).locator(".this-day-year").focus();
@@ -381,6 +388,8 @@ module.exports = async ({ part, open, is, shot }) => {
 
   // Show me, on the screen after the update.
   if (part("thisday-news")) {
+  // By somebody who saw them all, or the newest one opens by itself.
+  const seen = () => localStorage.setItem("news-seen", "99");
   const showMe = async () => {
     await see(() => openNews(NEWS.filter((one) => one.release === 2)));
     await until(() => newsIsOpen() && document.querySelector(".is-on > .news-words .ma-btn"));
@@ -392,7 +401,7 @@ module.exports = async ({ part, open, is, shot }) => {
     return !newsIsOpen() && here.kind === "explore" && at && at.height > 0 && at.top >= box.top - 1 && at.top + Math.min(at.height, 200) <= box.bottom + 1;
   });
   for (const [width, height] of [...SIZES, [900, 600]]) {
-    page = await open({ width, height }, "", true, { releases: "real" });
+    page = await open({ width, height }, "", true, { releases: "real", before: seen });
     await wait(500);
     await showMe();
     is(`Show me leads to the card at ${width} by ${height}`, await inSight());
@@ -400,7 +409,7 @@ module.exports = async ({ part, open, is, shot }) => {
     await shot(page, `thisday-shown-${width}`);
     await page.close();
   }
-  page = await open(WIDE, "", true, { releases: "real" });
+  page = await open(WIDE, "", true, { releases: "real", before: seen });
   await wait(500);
   await see(() => { window.FAKE_SLOW_DAY = 2500; });
   await showMe();

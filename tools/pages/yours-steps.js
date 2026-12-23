@@ -239,7 +239,8 @@ module.exports = async ({ part, open, is, shot }) => {
   // Show me, on the screen after the update.
   if (part("yours-news")) {
   const shown = () => until(() => !newsIsOpen() && byId("yours-box").checkVisibility() && byId("toggle-yours").getAttribute("aria-pressed") === "true");
-  page = await open(WIDE, "", true, { releases: "real" });
+  // By somebody who saw them all, or the newest one opens by itself.
+  page = await open(WIDE, "", true, { releases: "real", before: () => localStorage.setItem("news-seen", "99") });
   await wait(600);
   const showMe = async () => {
     await see(() => openNews(NEWS.filter((one) => one.release === 1)));
