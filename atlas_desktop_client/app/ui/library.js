@@ -203,7 +203,7 @@ const SHOWS = [
 ];
 // The lists each kind of page has. A page that is not here has nothing to choose, and no key for it.
 const LISTS_ON = {
-  songs: ["Songs"], album: ["Songs"], playlist: ["Songs"], mix: ["Songs"], albums: ["Albums"], artist: ["Albums"],
+  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], playlist: ["Songs"], mix: ["Songs"], albums: ["Albums"], artist: ["Albums"],
   explore: ["Albums"], favorites: ["Albums"], search: ["Songs", "Albums"], playlists: ["Playlists"],
 };
 const SHOWN_AT_FIRST = ["song-rate", "song-loved", "album-loved"];
@@ -275,6 +275,15 @@ function fillShowsMenu(kinds) {
       keepChoice("shows", JSON.stringify([...shows]));
     })));
   }
+  if (kinds.includes("Artists")) column("Artists", [switchRow("Photos", photosShown, (on) => {
+    photosShown = on;
+    keepChoice("artist-photos", on ? "shown" : "hidden");
+    // The artists are the same ones: what is on show is drawn again all the same.
+    if (here && here.kind === "artists") {
+      here.marks = [];
+      refresh();
+    }
+  })]);
   if (kinds.includes("Playlists")) column("Playlists", [switchRow("AudioMuse playlists", audiomuseShown, (on) => {
     audiomuseShown = on;
     keepChoice("audiomuse-playlists", on ? "shown" : "hidden");
@@ -374,26 +383,8 @@ const places = {
   roadmap: (place, have) => roadmapPlace(place, have),
   mix: (place, have) => mixPlace(place, have),
 
-  async artists(place, have) {
-    const got = await tauri.core.invoke("artists", { have: have ? have[0] : null });
-    if (got.same) {
-      return null;
-    }
-    const letters = got.page;
-    const nodes = [];
-    let count = 0;
-    for (const letter of letters) {
-      const names = el("div", "names");
-      for (const artist of letter.artists) {
-        const row = press("name", () => go({ kind: "artist", id: artist.id }));
-        row.append(el("span", "name-text", artist.name || "No name"), el("span", "ma-data", artist.albums));
-        names.append(row);
-        count += 1;
-      }
-      nodes.push(el("p", "ma-label", letter.letter), names);
-    }
-    return { title: `Artists · ${count}`, nodes, empty: count ? "" : "Navidrome lists no artists.", marks: [got.mark] };
-  },
+  // This one is in artists.js.
+  artists: (place, have) => artistsPlace(place, have),
 
   // This one is in artist.js.
   artist: (place, have) => artistPlace(place, have),
@@ -839,7 +830,7 @@ async function openLibrary() {
 // Reload the visible page without disturbing playback or navigating away from lyrics.
 function refreshLibrary() {
   wordsOf.clear();
-  if (nowIsOpen()) drawNow();
+  if (wordsOnShow()) drawNow();
   for (const old of trail) old.place.stale = true;
   if (!here) return;
   const active = here;
@@ -905,7 +896,7 @@ function drawBack() {
   openShows(false);
   followMoving();
   if (!map) root.classList.remove("map-only");
-  byId("toggle-queue").setAttribute("aria-expanded", String(map ? root.classList.contains("map-queue") : !root.classList.contains("queue-closed")));
+  drawSide();
   for (const button of byId("top").querySelectorAll("nav button")) {
     const active = button.id === "go-" + part;
     button.classList.toggle("is-on", active);

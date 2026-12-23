@@ -69,6 +69,11 @@ impl Picks {
         Ok(read(self.dir()?)?.artists.remove(id).unwrap_or_else(|| json!({})))
     }
 
+    /// Every pick there is, by the artist's id.
+    pub fn all(&self) -> Result<BTreeMap<String, Json>, String> {
+        Ok(read(self.dir()?)?.artists)
+    }
+
     /// The fonts he added: `[{f, name}]`, the newest last.
     pub fn fonts(&self) -> Result<Json, String> {
         Ok(Json::Array(read(self.dir()?)?.fonts))

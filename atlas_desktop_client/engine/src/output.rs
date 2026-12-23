@@ -140,9 +140,10 @@ impl Output for Device {
                 cpal::ErrorKind::DeviceNotAvailable => feed.fail("the device went away".to_string()),
                 // The device said its rate was changed, and cpal has stopped the stream. The rate is read
                 // here, so that what is said tells a change by something else from news that changed nothing.
+                // After news that changed nothing, whoever plays starts the device again.
                 cpal::ErrorKind::StreamInvalidated => {
                     let now = device.default_output_config().ok().map(|config| config.sample_rate());
-                    feed.fail(play::rate_news(wanted, now))
+                    feed.rate_told(wanted, now)
                 }
                 _ => feed.fail(format!("the device reported a fault ({})", words(&err))),
             }
@@ -184,6 +185,12 @@ impl Output for Device {
         self.stream = Some(stream);
         // The truth about the rate is asked of the device, after the fact.
         Ok(self.device.default_output_config().ok().map(|config| config.sample_rate()))
+    }
+
+    fn start_again(&mut self, plan: &Plan, feed: Arc<Feed>) -> Result<Option<u32>, String> {
+        // cpal has stopped this stream, so there is nothing in the device to play out.
+        self.stream = None;
+        self.start(plan, feed)
     }
 
     fn stop(&mut self) {

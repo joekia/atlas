@@ -102,6 +102,11 @@ pub type Tells = Box<dyn Fn(Played) + Send>;
 /// While a song plays, what was heard of it is said again each time this many more seconds have gone out.
 pub const HEARD_EVERY: f64 = 5.0;
 
+/// A device that stops over news that changed nothing is started again, at most this often within this long. One
+/// that goes on doing it is taken for lost, and the web view's player plays the song on.
+const AGAIN_AT_MOST: u32 = 3;
+const AGAIN_WITHIN: Duration = Duration::from_secs(60);
+
 /// The engine's player. See the top of this file.
 pub struct Deck {
     songs: Sender<Asked>,
@@ -791,7 +796,9 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
     let mut boundary = 0;
     // What the queue had counted when `now` started in it.
     let mut since = (0, 0, 0);
+    // A block as the device takes it, and how much of it has been queued.
     let mut laid_out = Vec::new();
+    let mut rest = 0;
     // True once the last block of the song that is being decoded has been queued.
     let mut decoded = false;
     // True once something that could follow `now` has been looked for.
@@ -799,7 +806,30 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
     // True once the end was called: nothing follows in this queue.
     let mut ended = false;
     let (mut taken, mut moved) = (0, Instant::now());
+    // How often the device was started again lately, and since when that is counted.
+    let mut again = (0, Instant::now());
     let mut outcome = loop {
+        // The device stands still over news that changed nothing. It is started again, and goes on with the
+        // sample that was next.
+        if feed.stopped_for_nothing() {
+            if again.1.elapsed() >= AGAIN_WITHIN {
+                again = (0, Instant::now());
+            }
+            again.0 += 1;
+            let news = feed.failure().unwrap_or_default();
+            if again.0 > AGAIN_AT_MOST {
+                break Outcome::Lost(news);
+            }
+            match output.start_again(&plan, feed.clone()) {
+                Ok(rate) if rate == device_rate => {
+                    feed.start_again();
+                    shared.say(&format!("{} The device was started again, and the song goes on.", sentence(&news)));
+                    (taken, moved) = (feed.handed_over(), Instant::now());
+                }
+                Ok(rate) => break Outcome::Lost(play::rate_news(plan.rate, rate)),
+                Err(why) => break Outcome::Lost(format!("{news}. It could not be started again: {why}")),
+            }
+        }
         // The device has taken the last sample of the song before: from here on it is the next one.
         if ahead.is_some() && feed.handed_over() >= boundary {
             let next = ahead.take().expect("looked at a line ago");
@@ -867,6 +897,8 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             // The place is counted on from where the first block from here really starts.
             let start = if more { now.song.decoder.block_start() } else { frames.unwrap_or(frame) };
             (told.jump, told.base, told.base_handed) = (None, start as f64 / rate, feed.refill());
+            // What was left of a block from the old place is not wanted any more.
+            rest = laid_out.len();
             drop(told);
             (decoded, looked, ended) = (!more, false, false);
         }
@@ -898,6 +930,9 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
                 ended = true;
                 (taken, moved) = (feed.handed_over(), Instant::now());
             }
+            if feed.stopped_for_nothing() {
+                continue;
+            }
             if let Some(why) = feed.failure() {
                 break Outcome::Lost(why);
             }
@@ -919,9 +954,17 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             }
             continue;
         }
-        play::spread(&block, &plan, &mut laid_out);
-        match feed.push(&laid_out) {
+        // What the queue did not take of the last block, because the device had stopped, goes first.
+        if rest == laid_out.len() {
+            play::spread(&block, &plan, &mut laid_out);
+            rest = 0;
+        }
+        let mut samples = &laid_out[rest..];
+        let pushed = feed.push_from(&mut samples);
+        rest = laid_out.len() - samples.len();
+        match pushed {
             Ok(()) => {}
+            Err(_) if feed.stopped_for_nothing() => continue,
             // A jump was asked for while this block waited. It is made at the top.
             Err(why) if why == JUMPED => continue,
             Err(why) => break Outcome::Lost(why),

@@ -149,6 +149,8 @@ pub struct Album {
     pub name: String,
     pub artist: Option<String>,
     pub artist_id: Option<String>,
+    /// Everyone it is by: an album by two artists is on both their pages.
+    pub artist_ids: Vec<String>,
     pub year: Option<u32>,
     pub song_count: Option<u64>,
     /// How long the whole album plays, in whole seconds.
@@ -858,6 +860,10 @@ fn an_album(album: &Value) -> Option<Album> {
         name: text(album, "name").or_else(|| text(album, "title")).or_else(|| text(album, "album")).unwrap_or_default(),
         artist: text(album, "artist"),
         artist_id: text(album, "artistId"),
+        artist_ids: {
+            let all: Vec<String> = list(album, "artists").iter().filter_map(|one| text(one, "id")).collect();
+            if all.is_empty() { text(album, "artistId").into_iter().collect() } else { all }
+        },
         year: above_zero(album, "year"),
         song_count: album.get("songCount").and_then(Value::as_u64),
         duration: album.get("duration").and_then(Value::as_u64),

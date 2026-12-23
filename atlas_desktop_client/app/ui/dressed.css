@@ -1,6 +1,6 @@
 /* Now playing in the look of whoever plays (dressed.js). */
 
-/* The colours of the cover, which flow over the whole window. They are drawn small and shown large, and lie over the
+/* The colours of the cover, which flow over the whole window. They lie over the
    glow of the plain view, which stays under them. It is darker where small words stand: the header and the player bar. */
 #now-flow { display: block; position: fixed; z-index: -1; inset: 0; width: 100vw; height: 100vh; pointer-events: none; opacity: 0; }
 #now-flow.is-lit { opacity: 1; }

@@ -84,6 +84,12 @@
       return (await new Promise((done) => sleeve.toBlob(done))).arrayBuffer();
     },
     artists: () => marked(["A", "B", "C"].map((letter) => ({ letter, artists: many(9, (n) => ({ id: `ar-${n}`, name: `${letter} ${ARTISTS[n % 5]}`, albums: n + 1, cover: `ar-${n}` })) }))),
+    // Who has a photo (`FAKE_PHOTOS`): two photos, a cover, and nothing for the others. What was asked is counted.
+    artist_photos: () => {
+      window.ASKED_PHOTOS = (window.ASKED_PHOTOS || 0) + 1;
+      if (window.FAKE_PHOTOS === "none") throw "Atlas can't be reached.";
+      return { "ar-0": { f: "aabbccddeeff00112233.jpg" }, "ar-1": { f: "aabbccddeeff44556677.jpg" }, "ar-2": { cover: "al-2" }, ...(window.FAKE_PHOTOS || {}) };
+    },
     artist_look: ({ id }) => dress(window.FAKE_LOOK, picks[id] || {}),
     artist_pick: ({ id, pick }) => {
       if (window.FAKE_NO_PICKS) throw "Your picks could not be read: their file is damaged.";

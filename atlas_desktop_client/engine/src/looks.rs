@@ -7,6 +7,9 @@
 //! A page is given `media://localhost/look/<file>`. A video is answered only once all of it is here
 //! (`Looks::bring`): a player that waits for a part gives up, and the page shows the photo until then. Files
 //! are fetched a part at a time, each part taking its turn at the desk's gate, so a song goes first.
+//!
+//! A photo has a small copy for the Artists tab, made here the first time it is asked for (`photos::small`):
+//! `<name>.jpg` is the small one of `<name>.webp`.
 
 use std::collections::HashMap;
 use std::fs;
@@ -19,6 +22,7 @@ use serde_json::{Value, json};
 use crate::atlas::{self, Got};
 use crate::browse::Json;
 use crate::media::{Answer, Desk, PART};
+use crate::photos;
 use crate::shelf::{self, Shelf, held};
 use crate::subsonic::Server;
 
@@ -29,11 +33,13 @@ pub struct Looks {
     shelf: Shelf,
     /// The files on their way: whoever else wants one waits for it.
     coming: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Small copies are made one at a time: each takes some memory, and a page of photos asks for many at once.
+    making: Mutex<()>,
 }
 
 impl Default for Looks {
     fn default() -> Looks {
-        Looks { shelf: Shelf::new("/api/looks", "looks.json", &["mp4", "webp"]), coming: Mutex::default() }
+        Looks { shelf: Shelf::new("/api/looks", "looks.json", &["mp4", "webp", "jpg"]), coming: Mutex::default(), making: Mutex::default() }
     }
 }
 
@@ -47,11 +53,22 @@ impl Looks {
     /// `{f, w, h, ..}` when there is one, or null. A failure is a sentence for the record: the page is fine
     /// without.
     pub fn of(&self, server: &Server, name: &str, albums: &[String]) -> Result<Json, String> {
-        let list = self.shelf.list(server, named)?;
+        let list = self.list(server)?;
         Ok(shelf::whose(&list, name, albums).map_or(Value::Null, |look| {
             let part = |which: &str| Some(&look[which]).filter(|part| part["f"].as_str().is_some_and(|name| self.shelf.is_a_file(name))).cloned().unwrap_or(Value::Null);
             json!({"video": part("video"), "still": part("still"), "logo": part("logo")})
         }))
+    }
+
+    /// All of Atlas's list, for the photos of everyone.
+    pub(crate) fn list(&self, server: &Server) -> Result<Arc<Value>, String> {
+        self.shelf.list(server, named)
+    }
+
+    /// The name of the small copy of a photo, when a list names one.
+    pub(crate) fn small_of(&self, photo: &Value) -> Option<String> {
+        let name = photo["f"].as_str().filter(|name| self.shelf.is_a_file(name))?;
+        Some(format!("{}.jpg", name.strip_suffix(".webp")?))
     }
 
     /// Sees to it that all of a file is here, and comes back once it is.
@@ -67,9 +84,23 @@ impl Looks {
         let turn = held(&self.coming).entry(name.to_string()).or_default().clone();
         let _mine = held(&turn);
         // Someone else may have brought it while this one waited.
-        let came = if path.is_file() { Ok(()) } else { fetch(server, desk, name, &path) };
+        let came = if path.is_file() {
+            Ok(())
+        } else if let Some(stem) = name.strip_suffix(".jpg") {
+            self.shrink(server, desk, &format!("{stem}.webp"), &path)
+        } else {
+            fetch(server, desk, name, &path)
+        };
         held(&self.coming).remove(name);
         came
+    }
+
+    /// Makes the small copy of a photo, which is fetched first when it is not here.
+    fn shrink(&self, server: &Server, desk: &Desk, large: &str, path: &std::path::Path) -> Result<(), String> {
+        self.bring(server, desk, large)?;
+        let bytes = fs::read(self.shelf.dir()?.join(large)).map_err(|why| format!("The photo could not be read: {why}."))?;
+        let _mine = held(&self.making);
+        shelf::put(path, &photos::small(&bytes)?).map_err(|why| format!("The small photo could not be kept: {why}."))
     }
 
     /// Answers a page or its player: `/look/<file>`. A picture that is not here is fetched first. Any part of a
@@ -77,7 +108,7 @@ impl Looks {
     pub fn answer(&self, server: &Server, desk: &Desk, path: &str, range: Option<&str>) -> Answer {
         let name = path.strip_prefix("/look/").unwrap_or_default();
         let Some(dir) = self.shelf.dir().ok().filter(|_| self.shelf.is_a_file(name)) else { return refused(404, "There is nothing at that address.") };
-        if name.ends_with(".webp")
+        if !name.ends_with(".mp4")
             && let Err(why) = self.bring(server, desk, name)
         {
             return refused(502, &why);
@@ -91,9 +122,11 @@ pub fn is_look(path: &str) -> bool {
     path.starts_with("/look/")
 }
 
-/// Whether a list has a video, a photo or a logo in the file of this name.
+/// Whether a list has a video, a photo or a logo in the file of this name, or in the one it is the small copy of.
 fn named(list: &Value, name: &str) -> bool {
-    list["artists"].as_array().is_some_and(|looks| looks.iter().any(|look| ["video", "still", "logo"].iter().any(|which| look[which]["f"] == name)))
+    let large = name.strip_suffix(".jpg").map(|stem| format!("{stem}.webp"));
+    let name = large.as_deref().unwrap_or(name);
+    list["artists"].as_array().is_some_and(|looks| looks.iter().any(|look| ["video", "still", "photo", "logo"].iter().any(|which| look[which]["f"] == name)))
 }
 
 fn fetch(server: &Server, desk: &Desk, name: &str, path: &std::path::Path) -> Result<(), String> {
@@ -108,7 +141,11 @@ fn fetch(server: &Server, desk: &Desk, name: &str, path: &std::path::Path) -> Re
 pub(crate) fn piece(path: &std::path::Path, range: Option<&str>) -> std::io::Result<Answer> {
     let mut file = fs::File::open(path)?;
     let total = file.metadata()?.len();
-    let kind = if path.extension().is_some_and(|end| end == "mp4") { "video/mp4" } else { "image/webp" };
+    let kind = match path.extension().and_then(|end| end.to_str()) {
+        Some("mp4") => "video/mp4",
+        Some("jpg") => "image/jpeg",
+        _ => "image/webp",
+    };
     let asked = range.and_then(|range| range.trim().strip_prefix("bytes=")?.split_once('-'));
     let (from, to) = match asked.map(|(from, to)| (from.parse::<u64>().ok(), to.parse::<u64>().ok())) {
         Some((Some(from), to)) => (from, to.unwrap_or(u64::MAX).min(total.saturating_sub(1)).min(from.saturating_add(PART - 1))),

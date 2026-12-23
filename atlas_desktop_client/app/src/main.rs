@@ -51,6 +51,7 @@ use audio_probe::media;
 use audio_probe::months;
 use audio_probe::moving;
 use audio_probe::orbits;
+use audio_probe::photos;
 use audio_probe::play::{Listed, Output};
 use audio_probe::playlists;
 use audio_probe::queue::{Queue, SavedQueue, Then};
@@ -977,6 +978,39 @@ async fn artist_look(session: tauri::State<'_, Session>, looks: tauri::State<'_,
     .await
 }
 
+/// What stands for each artist on the Artists tab (`photos::of_all`). The small photos are then brought in quietly, one
+/// after the other, so that all of them are here the next time and offline.
+#[tauri::command]
+async fn artist_photos(session: tauri::State<'_, Session>, looks: tauri::State<'_, Arc<looks::Looks>>, picked: tauri::State<'_, picks::Picks>, desk: tauri::State<'_, Arc<media::Desk>>) -> Result<Json, String> {
+    let (server, pages) = (session.server()?, session.pages.clone());
+    let (looks, desk) = (looks.inner().clone(), desk.inner().clone());
+    let picks = picked.all().unwrap_or_else(|why| {
+        eprintln!("{why}");
+        Default::default()
+    });
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut all = pages.page(&server, "artist-photos", || photos::of_all(&server, &looks))?;
+        static BRINGING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let files = photos::files(&all);
+        photos::picked(&mut all, &picks);
+        std::thread::spawn(move || {
+            // One round at a time, and none without the line.
+            let Ok(_mine) = BRINGING.try_lock() else { return };
+            for file in files {
+                if let Err(why) = looks.bring(&server, &desk, &file) {
+                    eprintln!("Photos of the artists: {why}");
+                    if !server.line().up {
+                        return;
+                    }
+                }
+            }
+        });
+        Ok(all)
+    })
+    .await
+    .map_err(|_| "Asking for the photos stopped part way.".to_string())?
+}
+
 /// Keeps what is picked for an artist. An empty pick puts everything back.
 #[tauri::command]
 fn artist_pick(picked: tauri::State<'_, picks::Picks>, id: String, pick: Json) -> Result<(), String> {
@@ -1531,6 +1565,7 @@ fn main() {
             look,
             cover_bytes,
             artist_look,
+            artist_photos,
             look_bring,
             moving_cover,
             artist_pick,

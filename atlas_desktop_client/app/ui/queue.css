@@ -89,3 +89,17 @@
   .queue-end > * { transition: opacity .12s ease-out; }
   .queue-far { transition: transform 1s linear; }
 }
+
+/* The lyrics in the queue's place (side.js). */
+.side-words .queue-box, #page:not(.side-words) .words-box { display: none; }
+.words-box { gap: 0; min-height: 0; padding: 14px 16px 0; }
+.side > .words-box { flex: 1 1 0; margin-bottom: 14px; }
+.words-box .now-words { flex: 1 1 0; }
+.words-box .now-words > .line > .ma-label { font: 700 28px/1 var(--font-display); letter-spacing: .012em; color: var(--ink); }
+.words-box #now-look { display: none; }
+.words-box .word-line { font-size: 22px; }
+.words-box .word-break { font-size: 22px; }
+.words-box p.word-line { font-size: 17px; }
+@media (max-width: 900px) {
+  .side > .words-box { flex: none; height: 60vh; box-sizing: border-box; margin-bottom: 0; }
+}

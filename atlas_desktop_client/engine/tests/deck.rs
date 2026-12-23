@@ -40,6 +40,9 @@ struct Rig {
     refuses: Option<&'static str>,
     /// Goes away after this many samples.
     fails_after: Option<usize>,
+    /// Says that its rate was changed after this many samples, though it was not, and stops: each time it has
+    /// been started, for so many times.
+    false_news: Option<(usize, u64)>,
     /// While true the device asks for nothing: a device that is slower than the decoder.
     held: Arc<AtomicBool>,
     /// The device stops asking (`held`) once it has been handed this many samples.
@@ -82,6 +85,7 @@ impl Rig {
             reports: None,
             refuses: None,
             fails_after: None,
+            false_news: None,
             held: Arc::default(),
             holds_at: None,
             greedy: false,
@@ -145,7 +149,7 @@ impl Output for Pretend {
         }
         let (rig, stop) = (self.rig.clone(), Arc::new(AtomicBool::new(false)));
         let (stopped, theirs) = (stop.clone(), feed.clone());
-        let chunk = usize::from(plan.device_channels) * 256;
+        let (chunk, rate) = (usize::from(plan.device_channels) * 256, plan.rate);
         let device = thread::spawn(move || {
             let mut heard = 0;
             while !stopped.load(Ordering::SeqCst) {
@@ -168,6 +172,10 @@ impl Output for Pretend {
                 heard += real;
                 if rig.fails_after.is_some_and(|limit| heard >= limit) {
                     feed.fail("the device went away".to_string());
+                    return;
+                }
+                if rig.false_news.is_some_and(|(limit, times)| heard >= limit && (at as u64) < times) {
+                    feed.rate_told(rate, Some(rate));
                     return;
                 }
                 if rig.holds_at.is_some_and(|limit| before < limit && heard >= limit) {
@@ -1468,6 +1476,62 @@ fn a_device_that_goes_away_breaks_the_song_off_and_says_why() {
     let told = deck.told(0);
     assert_eq!((&told["device_lost"], &told["readout"], &told["short"], &told["exact"]), (&json!(true), &Value::Null, &Value::Null, &Value::Null));
     assert!(told["at"].as_f64().unwrap() > 0.0, "where it got to is kept");
+}
+
+/// The Mac says a device's rate was changed when nothing did, or when it was this player's own change, a while
+/// ago. The sound library stops the device on that. (Joey, Dec 22: "the device was lost at 0:00".)
+#[test]
+fn a_device_that_stops_over_news_that_changed_nothing_is_started_again() {
+    let news = "engine: The device said its rate was changed while it was playing, though it still runs at 44100 Hz. That can be news of this tool's own change of rate, arriving late. The device was started again, and the song goes on.";
+    // At the song's very start, part way, and while its end plays out.
+    for (after, (file, samples)) in [(512, long()), (200_000, long()), (6_000, tone())] {
+        let mut rig = Rig::scarlett();
+        rig.false_news = Some((after, 2));
+        let deck = rig.deck();
+        assert_eq!(play(&deck, file)["then"], "engine");
+        until_state(&deck, 1, "ended");
+        let opened = rig.opened();
+        let heard: Vec<i32> = opened.iter().flat_map(|one| one.heard.clone()).collect();
+        assert!(heard == samples, "every sample once, in order, for news after {after}: {} of {}", heard.len(), samples.len());
+        assert_eq!(opened.len() - 1, lines(&deck).iter().filter(|line| *line == news).count());
+        assert!(opened.len() > 1 && opened.iter().all(|one| one.plan == opened[0].plan));
+        assert_eq!(deck.told(0)["device_lost"], false);
+        assert_eq!(rig.open_now.load(Ordering::SeqCst), 0);
+    }
+}
+
+#[test]
+fn a_device_that_keeps_stopping_over_nothing_is_taken_for_lost() {
+    let mut rig = Rig::scarlett();
+    rig.false_news = Some((512, u64::MAX));
+    let deck = rig.deck();
+    assert_eq!(play(&deck, long().0)["then"], "engine");
+    until_state(&deck, 1, "failed");
+    assert_eq!(rig.opened().len(), 4, "opened once, and started again three times");
+    let told = deck.told(0);
+    assert_eq!(told["device_lost"], true);
+    assert!(told["at"].as_f64().unwrap() > 0.0, "where it got to is kept");
+}
+
+#[test]
+fn a_song_can_be_jumped_in_paused_and_stopped_after_its_device_was_started_again() {
+    let mut rig = Rig::scarlett();
+    rig.false_news = Some((2_000, 1));
+    rig.holds_at = Some(4_000);
+    let deck = rig.deck();
+    let (file, samples) = long();
+    assert_eq!(play(&deck, file)["then"], "engine");
+    until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
+    assert_eq!(rig.opened().len(), 2);
+    deck.jump(5.0);
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 1, "ended");
+    let opened = rig.opened();
+    // From the second start on: what followed on the first, and then nothing but the song from the new place.
+    let from = 5 * 44_100 * 2;
+    assert!(opened[1].heard.ends_with(&samples[from..]), "the song from the new place, whole");
+    let before = opened[1].heard.len() - (samples.len() - from);
+    assert!(opened[1].heard[..before] == samples[opened[0].heard.len()..opened[0].heard.len() + before]);
 }
 
 /// A song whose bytes stop coming part way: the read fails from `at` on.
