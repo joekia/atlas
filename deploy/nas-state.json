@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "ndhistory1",
+  "release": "plhold1",
   "installed": "2026-12-23",
   "versions": {
-    "atlas_server": "0.6.54",
-    "atlas_app": "0.6.66",
+    "atlas_server": "0.6.55",
+    "atlas_app": "0.6.67",
     "doctor": "2.22.0",
     "inbox": "2.14.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "b31dd4af7c544264ffd92e6451fc80f205a45eb3a5b34140277b04a8deccdbbb",
+    "scripts/atlas.py": "dcaa37e5c4b5111545863e2c363c401b2ba37ea9f2b5b002fd96bd2d85495129",
     "scripts/library_doctor.py": "0ac281e49b3ae161c17e94e3af45672ee1906e0001b75ef57f962c2e9ad492a5",
     "scripts/doctor_inbox.py": "b164299444051c1e481aacc72010522afe70548a510ab2eede88361b89034301",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -28,7 +28,7 @@
     "scripts/atlas_plays.py": "4179d60d01af8c906d940d7f2c976bb347dca02991df1f91072eb51f51474a88",
     "scripts/doctor_plays.py": "8a6cf7518c35e060a96f08958e839f75bd9be46746024f87460b76b1d742af79"
   },
-  "app": "ec1b2585c8734e4f2c8c144454ec9ccc75f335a744350975152dc8f4342b424c",
+  "app": "cdcf475e2d01dd2fc54c458da8429da557591c893d9ec39ca5649edc23c7ed79",
   "history": [
     {
       "release": "doctor-2.0",
@@ -843,6 +843,14 @@
       "commit": "95523007fba87ab1ac13f2b448b936a7596ed3f2",
       "sha256": "c763881cacb3b4a3134fc6044bde11af622d10dc685cf8189f1632aaac3e8204",
       "note": "Old listens go into Navidrome by themselves after each build, with a switch on the History page"
+    },
+    {
+      "release": "plhold1",
+      "action": "installed",
+      "date": "2026-12-23",
+      "commit": "38462ea582598faba079bb3ccef52416e19bde16",
+      "sha256": "70e0e89f94749baf9f5ddaa3f701afbca1927f6ba961aa3c42a4c9faf5e1a726",
+      "note": "Hold a playlist that isn't imported down to delete it; a Deleted list puts it back"
     }
   ]
 }
