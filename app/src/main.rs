@@ -1248,6 +1248,14 @@ async fn history_look(session: tauri::State<'_, Session>, heard: tauri::State<'_
     ask(&session, move |server| heard.look(server)).await
 }
 
+/// You and this song: what there is to say about one song, for the place beside the player (`history::History::song`).
+#[tauri::command]
+async fn song_past(session: tauri::State<'_, Session>, heard: tauri::State<'_, Arc<history::History>>, listens: tauri::State<'_, Arc<Listens>>, id: String, names: [String; 3], now: i64, zone: Vec<(i64, i64)>) -> Result<Json, String> {
+    let (heard, before) = (heard.inner().clone(), listens.before(&id));
+    let [title, artist, album] = names;
+    ask(&session, move |server| heard.song(server, &history::Song { id, title, artist, album }, now, &days::Zone::new(zone), before)).await
+}
+
 /// The songs of a sitting, or the ones with these ids, as a queue takes them (`history::History::sitting`, `songs`).
 #[tauri::command]
 async fn history_songs(session: tauri::State<'_, Session>, heard: tauri::State<'_, Arc<history::History>>, at: Option<i64>, ids: Option<Vec<String>>) -> Result<Json, String> {
@@ -1785,6 +1793,7 @@ fn main() {
             history_more,
             history_look,
             history_songs,
+            song_past,
             artist_pick,
             pick_fonts,
             pick_font_drop,

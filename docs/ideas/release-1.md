@@ -1,0 +1,34 @@
+# Release 1: You and this song
+
+Idea 1 of [IDEAS.md](../IDEAS.md), on the branch `ideas/01-you-and-this-song`. Started Dec 23, 2026.
+
+A fourth key on the player bar. At the right of the window, for the song that plays: the day it was first played, how often since, the week it was played most, a bar for each stretch of time, and what often comes right after it.
+
+## Steps
+
+- [x] The facts of one song, out of the listens (`engine/src/history/song.rs`), with tests against History's own page
+- [x] Fast enough with 180,000 listens, measured: 0.1 ms for a song once they are read, 1.5 ms for one that is not there, 33 ms to read them all the first time (a release build on the NAS, a made-up list)
+- [x] The command (`song_past` in `app/src/main.rs`)
+- [ ] The place at the right learns a fourth thing, and the key gets a sign (`side.js`)
+- [ ] The page and its looks (`yours.js`, `yours.css`)
+- [ ] The release on the update screen: its words, its drawing, Show me
+- [ ] Checks for all of it on the pages, and the pictures looked at in four sizes
+- [ ] Every check of the repo passes
+
+## What was decided, and why
+
+**The count is History's.** It goes by the same song in the same list, so the two can never say different numbers. A song that Atlas has no Navidrome id for is found by its title and its artist.
+
+**The bars.** The shortest stretch that needs no more than 52 bars: days, weeks, months, quarters, years. More than that and a bar is thinner than its gap. Days are not in the idea. They are here because a song found last week would have one bar for all of it.
+
+**The week** is a calendar week, Sunday first, as History draws them. It is left out when the song was only ever heard in one week, or never twice in one: then it says nothing new. Of two weeks with as many, the later one.
+
+**What often comes next.** The next listen of the same session, as History cuts them. It has to have come at least 3 times, and at least 1 in 10 of the times that something came after. So an evening on shuffle says nothing, and an album that is played in its order does. Up to three songs. The song itself played again does not count, nor another copy of it. Songs outside the library only stand there when none in it comes often enough.
+
+**The play that goes on now is not counted.** It is not in the listens yet, so nothing is said about it. A song with no listens says "You have not played this before." If ATLAS itself played it earlier and the listens have not come round yet, it says when that was.
+
+**New listens** come the way History gets them. Atlas is asked when the key is pressed, at most once a minute as on History, and after that every 15 minutes while songs go by. Not for each song.
+
+**With no connection** it works from what is kept, and one small line says up to which day that goes.
+
+**The looks.** The numbers stand in the light of the cover, as the numbers in History do, and the bars have the cover's colour. No other colour. The rows under it are History's own.

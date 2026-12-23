@@ -23,6 +23,10 @@ use crate::shelf::{self, held, letters};
 use crate::subsonic::Server;
 use crate::when::{self, Asked, DAYS, MONTHS, What, clock, plain, short};
 
+/// One song in all of it.
+mod song;
+pub use song::Song;
+
 const KEPT: &str = "listens.json";
 const PAGES: &str = "artists.json";
 /// How long all of it may take to come. The first time Atlas has to put it together.
