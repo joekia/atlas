@@ -19,7 +19,7 @@ function cover(id) {
 
 // What an artist's page is dressed in: a white photo, the worst ground words can stand on, a white logo, and a
 // second of video, answered in parts as the Rust side does. Anything else is not there.
-function look(route, name) {
+function look(route, name, file = "film.mp4") {
   if (name.startsWith("white")) {
     return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="#fff"/></svg>' });
   }
@@ -29,7 +29,7 @@ function look(route, name) {
   if (!name.startsWith("film")) {
     return route.fulfill({ status: 404, body: "" });
   }
-  const film = fs.readFileSync("/work/tools/pages/film.mp4"), [, from, to] = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range || "bytes=0-");
+  const film = fs.readFileSync(`/work/tools/pages/${file}`), [, from, to] = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range || "bytes=0-");
   const last = Math.min(to ? Number(to) : film.length - 1, film.length - 1);
   return route.fulfill({ status: 206, contentType: "video/mp4", headers: { "Accept-Ranges": "bytes", "Content-Range": `bytes ${from}-${last}/${film.length}` }, body: film.subarray(Number(from), last + 1) });
 }
@@ -51,7 +51,7 @@ async function open(browser, size, hash, strict) {
       return look(route, "white");
     }
     if (url.pathname.startsWith("/moving/")) {
-      return route.fulfill({ contentType: "image/webp", body: fs.readFileSync("/work/tools/pages/moving.webp") });
+      return look(route, "film.mp4", "moving.mp4");
     }
     if (url.pathname.startsWith("/look/")) {
       return look(route, url.pathname.slice("/look/".length));

@@ -198,6 +198,8 @@ pub struct Playlist {
     pub cover_art: Option<String>,
     /// When it was last changed, the way Navidrome writes it. A new cover counts as a change.
     pub changed: String,
+    /// When it was made, written the same way.
+    pub made: String,
     /// True when its songs can't be changed: a smart playlist, or another user's.
     pub readonly: bool,
     /// What is written with it, if anything.
@@ -286,6 +288,7 @@ fn a_playlist(list: &Value) -> Option<Playlist> {
         duration: number("duration"),
         cover_art: text(list, "coverArt").filter(|id| !id.is_empty()),
         changed: text(list, "changed").unwrap_or_default(),
+        made: text(list, "created").unwrap_or_default(),
         readonly: list.get("readonly").and_then(Value::as_bool).unwrap_or(false),
         note: text(list, "comment").unwrap_or_default(),
     })

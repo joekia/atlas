@@ -77,6 +77,25 @@ function coverImage(id, turn) {
   return picture;
 }
 
+// A cover that is drawn large. The small one is there first: the grid it was pressed in has mostly fetched it. The
+// picture as it is in the library takes its place once it is ready to be shown.
+const wholeAddress = (id, turn) => `/cover/${encodeURIComponent(id)}/whole${turn ? `/v${turn}` : ""}`;
+
+function largeCover(id, turn) {
+  const small = coverImage(id, turn);
+  small.loading = "eager";
+  if (id) wholeCover(id, turn).then((whole) => whole && small.replaceWith(whole));
+  return small;
+}
+
+// The picture as it is, ready to be shown, or null when it can't be had: the small one stays then.
+async function wholeCover(id, turn) {
+  const whole = el("img", "cover");
+  whole.alt = "";
+  whole.src = mediaBase + wholeAddress(id, turn);
+  return whole.decode().then(() => whole, () => null);
+}
+
 // A page is not told why a picture failed. The Rust side can say what it answers for that address.
 async function coverFailed(picture, path) {
   picture.classList.add("is-missing");
@@ -261,6 +280,15 @@ function fillShowsMenu(kinds) {
     keepChoice("audiomuse-playlists", on ? "shown" : "hidden");
     playlistsChanged();
     if (here && here.kind === "playlists") {
+      refresh();
+    }
+  }), switchRow("Your months", monthsShown, (on) => {
+    monthsShown = on;
+    keepChoice("months", on ? "shown" : "hidden");
+    playlistsChanged();
+    // The playlists are the same ones: what is on show is drawn again all the same.
+    if (here && here.kind === "playlists") {
+      here.marks = [];
       refresh();
     }
   })]);
@@ -520,7 +548,7 @@ const places = {
     }
     const head = el("div", "album-head release");
     const sleeve = el("div", "release-cover");
-    sleeve.append(coverImage(album.cover));
+    sleeve.append(largeCover(album.cover));
     head.append(sleeve, about);
 
     const rows = el("div", "tracks album-songs");

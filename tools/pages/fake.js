@@ -58,7 +58,7 @@
   // What is loved: `FAKE_LOVED`, or by the numbers.
   const hearts = {};
   let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
-  const told = (list) => ({ id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${turn}`, fixed: list.fixed });
+  const told = (list) => ({ id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${turn}`, fixed: list.fixed, month: (window.FAKE_MONTHS || {})[list.id] || null });
   const inList = (id) => lists.find((list) => list.id === id);
   const count = (list) => list.tracks.forEach((one, at) => (one.at = at + 1));
   const answers = {
@@ -104,7 +104,7 @@
     // The albums whose cover moves (`FAKE_MOVING`): none, unless a step says so. What was asked is counted.
     moving_cover: ({ id }) => {
       (window.ASKED_MOVING ||= []).push(id);
-      return (window.FAKE_MOVING || []).includes(id) ? `${id}.1-1.webp` : null;
+      return (window.FAKE_MOVING || []).includes(id) ? `${id}.1-1.mp4` : null;
     },
     // What there is to read (`FAKE_STORY`): nothing, unless a step says otherwise.
     album_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
@@ -142,6 +142,17 @@
       walk(null, 0);
       const page = { lists: seen.map((list) => ({ ...told(list), folder: held[list.id] || null })), pinned: pinned.filter((id) => seen.some((list) => list.id === id)), folders: window.FAKE_NO_ATLAS ? [] : rows, why: window.FAKE_NO_ATLAS ? "The folders are not here. Atlas can't be reached: it took too long to answer." : null };
       return { mark: JSON.stringify(page), page };
+    },
+    // `FAKE_MONTHS`: which playlist is for which month. What was played most is there unless `FAKE_NO_PLAYED`.
+    month_played: ({ month, since }) => {
+      (window.ASKED_PLAYED ||= []).push([month, since]);
+      if (window.FAKE_NO_PLAYED) throw "Atlas can't be reached.";
+      return marked(many(24, (n) => ({ ...song(n * 3 + 2), heard: n ? `${Math.ceil(30 / (n + 1))} plays` : "31 plays" })));
+    },
+    month_make: ({ month, songs }) => {
+      const made = answers.playlist_make({ name: "DECEMBER", songs });
+      (window.FAKE_MONTHS ||= {})[made.id] = month;
+      return made;
     },
     playlist_pin: ({ id, on }) => ((pinned = [...pinned.filter((one) => one !== id), ...(on ? [id] : [])]), null),
     favorites: ({ have }) => {

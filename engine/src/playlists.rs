@@ -11,6 +11,7 @@ use serde_json::json;
 
 use crate::browse::{Json, a_song, counted, in_words};
 use crate::folders;
+use crate::months;
 use crate::subsonic::{Playlist, Server};
 
 /// The most letters a name may have.
@@ -49,17 +50,19 @@ fn a_playlist(list: &Playlist) -> Json {
         "turn": list.changed.chars().filter(char::is_ascii_alphanumeric).take(40).collect::<String>(),
         "fixed": list.readonly,
         "audiomuse": by_audiomuse(list),
+        "month": months::of(&list.name, &list.made),
     })
 }
 
-/// Every playlist: `[{id, name, songs, counted, seconds, cover, turn, fixed, audiomuse}]`. `fixed` is true when
-/// its songs can't be changed: a smart playlist, or another user's. `audiomuse` is true for one AudioMuse made.
+/// Every playlist: `[{id, name, songs, counted, seconds, cover, turn, fixed, audiomuse, month}]`. `fixed` is true when
+/// its songs can't be changed: a smart playlist, or another user's. `audiomuse` is true for one AudioMuse made. `month`
+/// is the month it is for, "2026-12", or null (`months`).
 pub fn all(server: &Server) -> Result<Json, String> {
     Ok(server.playlists().map_err(in_words)?.iter().map(a_playlist).collect())
 }
 
 /// Every playlist and the folders they are in: `{lists, folders, without, why}`. `lists` is as `all` gives it,
-/// each with `folder`, the id of the folder it is in, or null. `folders` is as `Folders::told` gives it, and
+/// each with `folder`, the id of the folder it is in, or null. Of two for the same month only the older has `month`. `folders` is as `Folders::told` gives it, and
 /// `without` is the same with AudioMuse's playlists left out. When Atlas can't be asked for the folders, every
 /// playlist stands at the top and `why` says so. `shown` makes of this what a page is told.
 pub fn shelf(server: &Server) -> Result<Json, String> {
@@ -70,14 +73,16 @@ pub fn shelf(server: &Server) -> Result<Json, String> {
     };
     let ids: Vec<&str> = lists.iter().map(|list| list.id.as_str()).collect();
     let own: Vec<&str> = lists.iter().filter(|list| !by_audiomuse(list)).map(|list| list.id.as_str()).collect();
-    let told: Vec<Json> = lists
+    let mut told: Vec<Json> = lists
         .iter()
         .map(|list| {
             let mut told = a_playlist(list);
+            told["month"] = Json::Null;
             told["folder"] = json!(folders.held.get(&list.id).filter(|folder| folders.folders.iter().any(|one| one.id == **folder)));
             told
         })
         .collect();
+    months::mark(&lists, &mut told);
     Ok(json!({"lists": told, "folders": folders.told(&ids), "without": folders.told(&own), "why": why}))
 }
 

@@ -237,8 +237,15 @@ async function nowCover(song) {
   cover.id = "now-cover";
   old.after(cover);
   const coming = came && !old.classList.contains("is-missing") && comeIn(cover, 500);
+  const large = came ? wholeCover(song.cover) : null;
   if (coming && coming.finished) await coming.finished.catch(() => {});
   old.remove();
+  // The picture as it is in the library, in the place of the small one.
+  const whole = await large;
+  if (!whole || !cover.isConnected || cover.id !== "now-cover") return;
+  whole.dataset.from = address;
+  whole.id = "now-cover";
+  cover.replaceWith(whole);
 }
 
 // ---- The words

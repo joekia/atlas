@@ -48,6 +48,7 @@ use audio_probe::picks;
 use audio_probe::pins;
 use audio_probe::lyrics as words;
 use audio_probe::media;
+use audio_probe::months;
 use audio_probe::moving;
 use audio_probe::orbits;
 use audio_probe::play::{Listed, Output};
@@ -604,6 +605,19 @@ async fn playlist(app: tauri::AppHandle, session: tauri::State<'_, Session>, id:
         browse::unless_had(told, have.as_deref())
     })
     .await
+}
+
+/// The songs played most since `since` (seconds since 1970), which is when the month `month` ("2026-12") began where
+/// the person is.
+#[tauri::command]
+async fn month_played(session: tauri::State<'_, Session>, month: String, since: u64) -> Result<Json, String> {
+    page(&session, format!("month/{month}"), None, move |server| months::played(server, since)).await
+}
+
+/// Makes the playlist of a month, with these songs in it.
+#[tauri::command]
+async fn month_make(session: tauri::State<'_, Session>, month: String, songs: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| months::make(server, &month, &songs)).await
 }
 
 /// Pins a playlist, or takes its pin out.
@@ -1421,7 +1435,9 @@ fn main() {
                     app.state::<Arc<Waveforms>>().open(&dir.join("waveforms-v1"), 64);
                     app.state::<Arc<looks::Looks>>().open(dir.join("looks-v1"));
                     app.state::<Arc<stories::Stories>>().open(dir.join("stories-v1"));
-                    app.state::<Arc<moving::Moving>>().open(dir.join("moving-v1"));
+                    app.state::<Arc<moving::Moving>>().open(dir.join("moving-v2"));
+                    // The small copies of before.
+                    let _ = std::fs::remove_dir_all(dir.join("moving-v1"));
                 }
                 Err(why) => eprintln!("Songs are not kept on disk: the app's cache folder could not be found ({why})."),
             }
@@ -1493,6 +1509,8 @@ fn main() {
             playlist_rename,
             playlist_delete,
             playlist_pin,
+            month_played,
+            month_make,
             favorites,
             love_mark,
             playlist_add,
@@ -1586,7 +1604,7 @@ fn main() {
                 // The desk has covers take turns behind the sound, and keeps the ones it has fetched. It
                 // fetches a song ahead of the player and keeps that too, so a line that drops does not stop it.
                 let answer = match server {
-                    Ok(_) if moving::is_moving(&path) => moving.answer(&path),
+                    Ok(_) if moving::is_moving(&path) => moving.answer(&path, range.as_deref()),
                     Ok(server) if looks::is_look(&path) => looks.answer(&server, &desk, &path, range.as_deref()),
                     Ok(server) => desk.answer_ahead(&server, &path, range.as_deref()),
                     Err(why) => media::Answer {

@@ -625,14 +625,18 @@ async function playlistsPlace(place, have) {
   if (why) {
     nodes.push(el("p", "small is-wrong", why));
   }
-  // The pinned ones stand above the others, wherever they are kept. In their folder they are as they were.
+  // The months stand on top of it all, wherever they are kept. In their folder they are as they were.
+  const months = folder ? { nodes: [], theirs: [] } : await monthsPlace(lists);
+  nodes.push(...months.nodes);
+  // Then the pinned ones, in the same way.
   const pins = folder ? [] : pinned.map((id) => lists.find((list) => list.id === id)).filter(Boolean);
+  const apart = [...new Set([...pins, ...months.theirs])];
   if (pins.length) {
     const row = el("div", "pins");
     row.append(...pins.map(pinCard));
     nodes.push(kindHead("Pinned", pins.length), row);
-    if (lists.length > pins.length || folders.length) nodes.push(kindHead("All playlists", lists.length - pins.length));
   }
+  if (apart.length && (lists.length > apart.length || folders.length)) nodes.push(kindHead("All playlists", lists.length - apart.length));
   const grid = el("div", "grid");
   for (const one of folders.filter((other) => (other.parent || null) === inside)) {
     const card = folderCard(one, lists);
@@ -641,13 +645,13 @@ async function playlistsPlace(place, have) {
     spot.append(card, editKey("mini", one.name, () => folderEdits(one, folders)));
     grid.append(spot);
   }
-  for (const list of lists.filter((one) => one.folder === inside && !pins.includes(one))) {
+  for (const list of lists.filter((one) => one.folder === inside && !apart.includes(one))) {
     const card = listCard(list);
     makeDraggable(card, (to) => changeAndShow("playlist_put", { id: list.id, folder: to }));
     grid.append(listSpot(card, list, pinned.includes(list.id)));
   }
   nodes.push(grid);
-  const empty = grid.children.length || pins.length ? "" : folder ? "Nothing in this folder yet. Drag a playlist onto it, or make one here." : "There is no playlist yet.";
+  const empty = grid.children.length || apart.length ? "" : folder ? "Nothing in this folder yet. Drag a playlist onto it, or make one here." : "There is no playlist yet.";
   return { title: folder ? "Folder" : `Playlists · ${lists.length}`, nodes, empty, marks: [got.mark] };
 }
 
@@ -676,7 +680,7 @@ async function playlistPlace(place, have) {
     about.append(el("p", "small", "Navidrome fills this one by itself. Its songs can't be changed here."));
   }
   const head = el("div", "album-head");
-  head.append(editCover(coverImage(list.cover, list.turn), name, edits), about);
+  head.append(editCover(largeCover(list.cover, list.turn), name, edits), about);
   const rows = el("div", "tracks");
   songs.forEach((song, at) => {
     const row = songRow(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at, fromList(list)));
@@ -697,5 +701,7 @@ async function playlistPlace(place, have) {
     }
     rows.append(row);
   });
-  return { title: "Playlist", nodes: [head, rows], empty: songs.length ? "" : "Nothing in it yet. Songs and albums have a key that adds them here.", marks: [got.mark] };
+  const nodes = [head, rows];
+  if (list.month === monthNow() && !list.fixed) nodes.push(monthEnd(list, songs));
+  return { title: "Playlist", nodes, empty: songs.length ? "" : "Nothing in it yet. Songs and albums have a key that adds them here.", marks: [got.mark] };
 }

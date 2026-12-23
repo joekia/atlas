@@ -10,13 +10,13 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
-use crate::atlas;
+use crate::atlas::{self, Got};
 use crate::browse::Json;
 use crate::media::{Answer, Desk, PART};
 use crate::shelf::{self, Shelf, held};
@@ -24,8 +24,6 @@ use crate::subsonic::Server;
 
 /// The most one file may weigh: 120 MB, which is also Atlas's limit.
 const MOST: u64 = 120 * 1024 * 1024;
-/// How much of a file is asked for at a time: 512 KB.
-const STEP: u64 = 512 * 1024;
 
 pub struct Looks {
     shelf: Shelf,
@@ -100,36 +98,14 @@ fn named(list: &Value, name: &str) -> bool {
 
 fn fetch(server: &Server, desk: &Desk, name: &str, path: &std::path::Path) -> Result<(), String> {
     let part = path.with_extension("part");
-    let written = (|| {
-        let on_disk = |why: std::io::Error| format!("The picture could not be kept: {why}.");
-        let mut file = fs::File::create(&part).map_err(on_disk)?;
-        let (mut here, mut total) = (0, None);
-        while total.is_none_or(|total| here < total) {
-            let (bytes, of) = {
-                let _turn = desk.gate().enter();
-                atlas::part(server, &format!("/looks/{name}"), here, here + STEP - 1)?
-            };
-            if of > MOST || bytes.is_empty() || total.is_some_and(|total| total != of) {
-                return Err("Atlas sent something else than the picture.".to_string());
-            }
-            file.write_all(&bytes).map_err(on_disk)?;
-            here += bytes.len() as u64;
-            total = Some(of);
-        }
-        if total != Some(here) {
-            return Err("The picture came with too much in it.".to_string());
-        }
-        file.sync_all().map_err(on_disk)?;
-        fs::rename(&part, path).map_err(on_disk)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&part);
+    match atlas::bring(server, desk, &format!("/looks/{name}"), None, &part, MOST, &|| true)? {
+        Got::New(_) => fs::rename(&part, path).map_err(|why| format!("The file could not be kept: {why}.")),
+        _ => Err("Atlas does not have that file.".to_string()),
     }
-    written
 }
 
 /// The part of a file a Range header asks for, or all of it when it asks for none.
-fn piece(path: &std::path::Path, range: Option<&str>) -> std::io::Result<Answer> {
+pub(crate) fn piece(path: &std::path::Path, range: Option<&str>) -> std::io::Result<Answer> {
     let mut file = fs::File::open(path)?;
     let total = file.metadata()?.len();
     let kind = if path.extension().is_some_and(|end| end == "mp4") { "video/mp4" } else { "image/webp" };
@@ -160,6 +136,6 @@ fn piece(path: &std::path::Path, range: Option<&str>) -> std::io::Result<Answer>
     Ok(Answer { status: if asked.is_some() { 206 } else { 200 }, headers, body })
 }
 
-fn refused(status: u16, why: &str) -> Answer {
+pub(crate) fn refused(status: u16, why: &str) -> Answer {
     Answer { status, headers: vec![("Content-Type", "text/plain; charset=utf-8".to_string())], body: why.as_bytes().to_vec() }
 }
