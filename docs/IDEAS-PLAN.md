@@ -6,7 +6,8 @@ Joey, Dec 23: "Let's do all of the ideas.md after we get the main roadmap down, 
 
 ## Where it stands
 
-- **Switch: OFF.** Nothing here is built, scheduled or published until the main roadmap is done.
+- **Releasing: OFF.** Nothing here goes out, and no timer runs, until the main roadmap is done.
+- **Building: started Dec 23.** Joey: "You can start the ideas here while we continue the roadmap. The roadmap should be finished before friday, with the way things are going." It is all in worktrees under `~/atlas-ideas/`, on branches named `ideas/...`. This folder and its `main` get nothing but this plan.
 - The main roadmap is the numbered steps on the Roadmap tab (`STEPS` in `app/ui/roadmap.js`), and Across the room, wherever it is put among them.
 - Release under way: none. First release day: none yet.
 - **One idea in each release.** Joey, Dec 23, asked whether a release has a few ideas in it or one: "One at a time".
@@ -250,14 +251,14 @@ Two parts that do not wait for each other: the building, which needs agents, and
 
 ### The building
 
-It starts when the main roadmap is done and goes through the list in its order, as long as it takes: about 40 hours of work, so several days. The Claude app has to be open for it. When it stops, it goes on from the files below.
+It goes through the list in its order, as long as it takes: about 40 hours of work, so several days. The Claude app has to be open for it. When it stops, it goes on from the files below.
 
 For each idea:
 
 1. **A plan:** `docs/ideas/release-N.md`, with its steps as boxes to tick, and what is decided on taste and why.
 2. **The building,** in small steps, each one tested, committed and ticked. Its entry in `news.js` and its drawing belong to it.
 3. **The second pass, by another agent** that did not build it: the code, every screen at three window sizes, with nothing in it, with too much in it and with no connection, and each line of "Done when". What it finds is put right and looked at again. This is never what is cut.
-4. **Ready:** a line in `docs/ideas/ready.json` with the idea, its branch and its commit. Only what is in there can go out.
+4. **Ready:** `tools/release.py --ready N` writes down the idea, its branch and its commit, in `~/atlas-ideas/releases.json`. That file is outside git, so the branches cannot disagree about it, and it holds the switch as well. Only what is in there can go out.
 
 **The ideas are built one after another,** because they change the same files. Each has a branch of its own, such as `ideas/03-playlists-with-a-memory`, that starts from the one before it, in a worktree outside this folder. `main` gets a branch only on its Friday. So half-built things never go to GitHub and never get into a small fix that somebody publishes in between.
 
@@ -295,7 +296,7 @@ The session that builds the roadmap tells the one that keeps this plan. Then:
 
 1. Ask whether all its steps are out and well, and Across the room with them. Look at the Roadmap tab.
 2. Go through this plan again: what those steps have changed, and what they already brought.
-3. Build the screen after an update, the lock in `publish.py`, `--release`, and `tools/release.py` with its timer. Try the timer on a pretend GitHub first, with a check that fails, with loose files in the way, and with no Mac free. Settle the restart.
-4. Start building the ideas.
-5. When the first is ready: write the first Friday under "Where it stands". Switch: ON.
+3. Bring the newest `main` into the branches, run everything again, and tell the other session before `publish.py` and the screen go into `main`.
+4. Settle that the timer comes back after a restart of the NAS, and start it (`tools/release.py --install`, then `--on`).
+5. Write the first Friday under "Where it stands".
 6. Give the Roadmap tab the releases in place of the finished steps.
