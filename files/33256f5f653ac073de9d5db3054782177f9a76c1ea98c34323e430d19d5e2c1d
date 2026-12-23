@@ -29,22 +29,17 @@ function roadmapView(kind, covers) {
 
 const STEPS = [
   {
-    name: "New music from inside the app",
-    what: "Search Soulseek and download from the app, and see what waits in the Inbox until it is in your library.",
-    ideas: ["Which copy is lossless, before you take it", "How far each download is", "A small number on the app when the Inbox has albums waiting"],
-    // A search, and downloads that are each a little further.
+    name: "Music videos",
+    what: "The video of a song, inside the app, the way Apple Music has them. They come through ATLAS web.",
+    ideas: ["A key on the player when the song has a video", "An artist's videos in a row on their page", "Large in the window, or on the whole screen"],
+    // A wide picture that plays, and two more beside it.
     draw({ covers }) {
-      const view = roadmapView("finds", covers.slice(8, 9).length ? covers.slice(8, 9) : covers.slice(0, 1));
-      const field = el("div", "road-field");
-      field.innerHTML = `<svg viewBox="0 0 14 14">${SIGNS.search}</svg>`;
-      field.append(el("span", "", "An album you want"));
-      view.append(field);
-      for (const [word, much] of [["FLAC 24/96", 1], ["FLAC 16/44.1", 0.62], ["FLAC 16/44.1", 0.24]]) {
-        const row = el("div", "road-find"), bar = el("i");
-        bar.style.setProperty("--much", much);
-        row.append(el("span", "ma-data", word), bar);
-        view.append(row);
-      }
+      const view = roadmapView("clips", covers.slice(5, 6).length ? covers.slice(5, 6) : covers.slice(0, 1));
+      const clip = el("div", "road-clip"), more = el("div", "road-more"), bar = el("i");
+      bar.style.setProperty("--much", 0.7);
+      clip.append(coverImage(covers[5] || covers[0]), el("b"), bar);
+      more.append(coverImage(covers[6] || covers[1] || covers[0]), coverImage(covers[7] || covers[2] || covers[0]));
+      view.append(clip, more);
       return view;
     },
   },
