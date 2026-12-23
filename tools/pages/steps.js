@@ -1138,7 +1138,7 @@ module.exports = async ({ part, open, is, shot }) => {
     is("Back leads to the one before", await until(() => document.querySelector(".person-hero .artist-name").textContent === "Kit Moran"));
     await page.setViewportSize({ width: 900, height: 600 });
     await page.waitForTimeout(400);
-    is("in the smallest window nothing hangs out, and the bar has room for its three keys", await page.evaluate(() => {
+    is("in the smallest window nothing hangs out, and the bar has room for its four keys", await page.evaluate(() => {
       const edge = view.getBoundingClientRect().right + 1, bar = byId("bar");
       return view.scrollWidth <= view.clientWidth && [...document.querySelectorAll(".person-page :is(.track, .artist-name, .person-album-head)")].every((one) => one.getBoundingClientRect().right <= edge) &&
         bar.scrollWidth <= bar.clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > 100;
@@ -2927,5 +2927,6 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.close();
   }
 
+  await require("./yours-steps.js")({ part, open, is, shot });
   await require("./news-steps.js")({ part, open, is, shot });
 };

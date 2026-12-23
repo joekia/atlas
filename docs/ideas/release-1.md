@@ -9,10 +9,10 @@ A fourth key on the player bar. At the right of the window, for the song that pl
 - [x] The facts of one song, out of the listens (`engine/src/history/song.rs`), with tests against History's own page
 - [x] Fast enough with 180,000 listens, measured: 0.1 ms for a song once they are read, 1.5 ms for one that is not there, 33 ms to read them all the first time (a release build on the NAS, a made-up list)
 - [x] The command (`song_past` in `app/src/main.rs`)
-- [ ] The place at the right learns a fourth thing, and the key gets a sign (`side.js`)
-- [ ] The page and its looks (`yours.js`, `yours.css`)
-- [ ] The release on the update screen: its words, its drawing, Show me
-- [ ] Checks for all of it on the pages, and the pictures looked at in four sizes
+- [x] The place at the right learns a fourth thing, and the key gets a sign (`side.js`)
+- [x] The page and its looks (`yours.js`, `yours.css`)
+- [x] The release on the update screen: its words, its drawing, Show me
+- [x] Checks for all of it on the pages, and the pictures looked at in four sizes
 - [ ] Every check of the repo passes
 
 ## What was decided, and why
@@ -31,4 +31,10 @@ A fourth key on the player bar. At the right of the window, for the song that pl
 
 **With no connection** it works from what is kept, and one small line says up to which day that goes.
 
-**The looks.** The numbers stand in the light of the cover, as the numbers in History do, and the bars have the cover's colour. No other colour. The rows under it are History's own.
+**The looks.** The numbers stand in the light of the cover, as the numbers in History do, and the bars have the cover's colour. No other colour. The rows under it are History's too, but their two keys are always in sight.
+
+**In a narrow window** it stands under the library, as the queue and the credits do. There the three numbers go beside each other, and pressing the key brings it into sight. The player bar closes up a little in windows up to 960 wide, or a fourth key would take the room of the wave.
+
+**The drawing** on the update screen has no numbers and no title. Its covers are songs Joey loves, and a made-up number under one of them would say something false of it.
+
+**Show me** opens it whatever plays. With nothing playing it says to play a song.
