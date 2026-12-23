@@ -189,7 +189,7 @@ def main():
             else:
                 copy("push", "-q", "origin", f"{wanted}:refs/heads/build-mac")
             print("publish: the Rust side has changed. Waiting for GitHub to build the new app", flush=True)
-        # GitHub's Macs are not always free: a build that takes 5 minutes has come after 24.
+        # GitHub's Macs are not always free, and one that is dropped while it waits says nothing here.
         if waited >= 90 * 60:
             stop("90 minutes, and no new app. See the Actions tab on GitHub. Run this again once it is built")
         time.sleep(30)
