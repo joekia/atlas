@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="months.css">
   <link rel="stylesheet" href="artists.css">
   <link rel="stylesheet" href="roadmap.css">
+  <link rel="stylesheet" href="wishes.css">
   <link rel="stylesheet" href="people.css">
   <script src="updates.js"></script>
 </head>
@@ -73,6 +74,7 @@
         <button type="button" id="go-artists">Artists</button>
         <button type="button" id="go-playlists">Playlists</button>
         <button type="button" id="go-favorites">Favorites</button>
+        <button type="button" id="go-wishlist">Wishlist</button>
         <button type="button" id="go-roadmap">Roadmap</button>
       </nav>
       <form class="line search" id="search-form" role="search">
@@ -263,6 +265,7 @@
   <script src="moving.js"></script>
   <script src="player.js"></script>
   <script src="app.js"></script>
+  <script src="grids.js"></script>
   <script src="side.js"></script>
   <script src="playlists.js"></script>
   <script src="explore.js"></script>
@@ -274,6 +277,7 @@
   <script src="favorites.js"></script>
   <script src="months.js"></script>
   <script src="artists.js"></script>
+  <script src="wishes.js"></script>
   <script src="roadmap.js"></script>
   <script src="people.js"></script>
   <script src="queue.js"></script>
