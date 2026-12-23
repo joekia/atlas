@@ -114,6 +114,14 @@ the normal way from then on.
   the folder is imported as the release of the album you have (`--same-titles` makes the helper refuse a file whose
   title isn't that track's), then `merge_songs` moves the songs the album lacks into it and trashes the rest. A
   merge has no Undo in the history. Tested with real beets in `tests/beets/inbox_merge.sh`.
+- Same artist and same name isn't always the same album (samename1, Dec 22: importing Weezer's 2001 album with Replace
+  put the whole 1994 "Weezer" in the trash). `other_album` in `doctor/doctor_inbox.py` says which are clearly other
+  albums: another MusicBrainz release group, or without one on both sides another original year and less than half the
+  titles in common. Those are never offered or counted as copies; editions of one album are, and so is anything
+  unsure. beets only knows the name (its `duplicate_keys`), so for Skip Doctor hands it `N=skip` for the copies and
+  `--dup keep` for the rest. Replace with more than one album to go names each (year, songs) and needs a yes: the page
+  asks and sends the ids it named (`replace`), and Doctor refuses without them (`unasked`).
+  `tests/test_inbox_copies.py`, `tests/inbox_replace.js`, `tests/beets/inbox_twins.sh`.
 - One file out of an Inbox folder (filetrash1, Joey, Dec 18: "an option to delete a specific file from the import"):
   the bin on a file's row in Track by track sends `inbox_trash_file {key, rel}`. Doctor moves just that file to a trash
   batch of its own (origin `file`, kept under the folder's name, so Restore and the toast's Undo put it back in place),

@@ -7,7 +7,8 @@
    These checks are skipped with a note if Node isn't installed.
 3. The NAS app builds, and how it compares with what's on the NAS (deploy/nas-state.json).
 4. README's fingerprint command is current.
-5. Doctor's pick between duplicate albums (tests/test_dupes.py), Doctor's "It's fine" (tests/test_fine.py), the
+5. Doctor's pick between duplicate albums (tests/test_dupes.py), which albums the Inbox calls copies of the one coming
+   in (tests/test_inbox_copies.py; tests/beets/inbox_twins.sh does it with real beets), Doctor's "It's fine" (tests/test_fine.py), the
    wishlist's deepcrate hand-off against a fake deepcrate (tests/test_wishlist.py), downloads stuck in slskd's
    complete folder (tests/test_stuck.py), the Soulseek page's server side against a fake slskd
    (tests/test_soulseek.py), Atlas building again after the library changes (tests/test_rebuild.py),
@@ -89,7 +90,7 @@ else:
         if r.returncode:
             print("  FAIL", os.path.relpath(f, ROOT), r.stderr.strip().splitlines()[-1:])
             bad += 1
-    for test in ("album_id.js", "history_search.js", "live_cover.js", "lyrics_clock.js"):
+    for test in ("album_id.js", "history_search.js", "inbox_replace.js", "live_cover.js", "lyrics_clock.js"):
         step(test)
         r = subprocess.run([node, os.path.join(ROOT, "tests", test)], cwd=ROOT)
         if r.returncode:
@@ -115,6 +116,7 @@ else:
     bad += 1
 
 for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
+                    ("Which albums the Inbox calls copies, and what Replace may put in the trash", "test_inbox_copies.py"),
                     ("Doctor's \"It's fine\" and its Undo", "test_fine.py"),
                     ("The wishlist follows each download (fake deepcrate)", "test_wishlist.py"),
                     ("Downloads stuck in slskd's complete folder", "test_stuck.py"),

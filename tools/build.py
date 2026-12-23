@@ -16,7 +16,7 @@ OWN_JS = ['sample', 'core', 'api', 'doctor', 'sky', 'wish', 'lab', 'pages', 'sta
 # as TTML, and this way it cannot look anything up on the internet whatever it is handed.
 AM_LYRICS = ('js/vendor/am-lyrics.js', 'sha384-2+4lPT21cupkqFmrXAqhJr1oy+kiqqTNTYLSP+7gjHv8Ry7+EQHifjjxXyYC+wR6')
 AM_GUARD = "const fetch = () => Promise.reject(new Error('Atlas: the lyrics component has no network'));\n"
-VERSION = '0.6.64'
+VERSION = '0.6.65'
 SITE = 'https://music.tail37e969.ts.net/atlas/'
 
 def build(kind):

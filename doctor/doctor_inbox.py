@@ -37,7 +37,7 @@ import time
 import traceback
 import unicodedata
 
-INBOX_VERSION = "2.13.0"
+INBOX_VERSION = "2.14.0"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -51,7 +51,7 @@ META = ".batch.json"
 READY_PCT = 90
 
 _st = {"lock": threading.Lock(), "kick": threading.Event(), "jkick": threading.Event(), "jobs": [], "done": [], "running": None,
-       "lookup": None, "prio": [], "search": {}, "fails": {}, "list": (0, None)}
+       "lookup": None, "prio": [], "search": {}, "fails": {}, "list": (0, None), "tags": {}}
 
 
 def D():
@@ -148,18 +148,72 @@ def lookup_file(key):
     return os.path.join(data_dir(), "lookups", key + ".json")
 
 
-def have_already(artist, album, mbid=None):
-    """Albums already in the library that beets would call duplicates of this one: the same release, or the same album
-    artist and album name (beets' duplicate keys)."""
+def other_album(a, b):
+    """Two albums by one artist under one name (Weezer, 1994 and 2001): are they clearly different albums, not two
+    copies or editions of one? MusicBrainz says so when it knows both: another release group. Without that it takes
+    another original year and other songs (less than half of the shorter one's titles on both): a reissue has another
+    year but keeps the songs. Anything less sure counts as a copy, and Joey is asked. a, b: {id, rg, year, titles}."""
+    if a.get("id") and a["id"] == b.get("id"):
+        return False
+    if a.get("rg") and b.get("rg"):
+        return a["rg"].lower() != b["rg"].lower()
+    if not a.get("year") or not b.get("year") or int(a["year"]) == int(b["year"]):
+        return False
+    x, y = ({t for t in map(_tnorm, d.get("titles") or []) if t} for d in (a, b))
+    return bool(x and y) and 2 * len(x & y) < min(len(x), len(y))
+
+
+def match_facts(c):
+    """What other_album goes by, for a candidate of a lookup."""
+    i = c["info"]
+    return {"id": i.get("id"), "rg": i.get("releasegroup_id"), "year": i.get("original_year") or i.get("year"),
+            "titles": [(r.get("track") or {}).get("title") for r in c.get("rows") or []],
+            "artist": i.get("artist"), "album": i.get("album")}
+
+
+def asis_facts(a, sig):
+    """The same for an album's files as they are. The year and the release group come from the files' own tags, and
+    only when every file says the same. A lookup doesn't keep those, so they're read here, once per state of the
+    folder (sig), and only when it matters: an album of this name is in the library, or an import is starting."""
+    files = [f for f in a.get("files") or [] if f.get("path")]
+    key = files[0]["path"] if files else None
+    kept = _st["tags"].get(key)
+    if not kept or kept[0] != sig:
+        from mediafile import MediaFile
+        seen = {"id": set(), "rg": set(), "year": set()}
+        for f in files:
+            try:
+                m = MediaFile(f["path"])
+            except Exception:       # gone, or not readable: it has no say
+                continue
+            seen["id"].add(m.mb_albumid or None)
+            seen["rg"].add(m.mb_releasegroupid or None)
+            seen["year"].add(m.original_year or m.year or None)
+        kept = (sig, {k: v.pop() if len(v) == 1 else None for k, v in seen.items()})
+        _st["tags"][key] = kept
+    t = a.get("tags") or {}
+    return dict(kept[1], titles=[file_title(f) for f in a.get("files") or []], artist=t.get("artist"), album=t.get("album"))
+
+
+def have_already(artist, album, mbid=None, facts=None):
+    """The copies of this album already in the library: the same release, or the same album artist and album name (beets'
+    duplicate keys) unless it's clearly another album of that name (other_album; Dec 22, 2026: replacing one song of
+    Weezer's 2001 album took the whole 1994 one to the trash). facts: a function that says what is known of the album
+    asked about, called only when something of that name is there."""
     from beets.dbcore import query as Q
     qs = [Q.MatchQuery("mb_albumid", mbid)] if mbid else []
     if artist and album:
         qs.append(Q.AndQuery([Q.MatchQuery("albumartist", artist), Q.MatchQuery("album", album)]))
-    out = {}
+    out, this = {}, None
     for q in qs:
         for a in D().LIB.albums(q):
             its = list(a.items()) if a.id not in out else []
             if its:
+                if facts and not (mbid and a.mb_albumid == mbid):
+                    this = this or facts()
+                    if other_album(this, {"id": a.mb_albumid, "rg": a.mb_releasegroupid, "year": a.original_year or a.year,
+                                          "titles": [i.title for i in its]}):
+                        continue
                 f = its[0]
                 out[a.id] = {"id": a.id, "albumartist": a.albumartist, "album": a.album, "year": a.year,
                              "mbid": a.mb_albumid, "tracks": len(its), "path": os.path.dirname(D().p(f.path)),
@@ -177,10 +231,39 @@ def lookup_of(e):
     # since, and then the page never offered replace, keep both or merge and beets skipped the import.
     for a in (rec.get("result") or {}).get("albums") or []:
         t = a.get("tags") or {}
-        a["asisDups"] = have_already(t.get("artist"), t.get("album"))
+        a["asisDups"] = have_already(t.get("artist"), t.get("album"), facts=lambda: asis_facts(a, e["sig"]))
         for c in a.get("candidates") or []:
-            c["dups"] = have_already(c["info"].get("artist"), c["info"].get("album"), c["info"].get("id"))
+            c["dups"] = have_already(c["info"].get("artist"), c["info"].get("album"), c["info"].get("id"), lambda: match_facts(c))
     return rec
+
+
+def picked(e, rec, choices):
+    """What an import's choices ("0=release", "0=asis") come down to, by album number in the folder: the copies of the
+    chosen match you already have, and what is known of it (match_facts). A choice the lookup doesn't have isn't in
+    either."""
+    had, facts = {}, {}
+    for n, _, v in (c.partition("=") for c in choices):
+        for a in ((rec or {}).get("result") or {}).get("albums") or []:
+            if str(a["n"]) != n:
+                continue
+            if v == "asis":
+                had[n], facts[n] = a.get("asisDups") or [], asis_facts(a, e.get("sig"))
+            for c in a.get("candidates") or []:
+                if (c["info"].get("id") or "").lower() == v.lower():
+                    had[n], facts[n] = c.get("dups") or [], match_facts(c)
+    return had, facts
+
+
+def unasked(had, agreed):
+    """Why a Replace may not go ahead, or None. More than one album goes to the trash only when Joey was shown each of
+    them and said yes: agreed holds the ids he was shown (None from a page that doesn't send them)."""
+    old = {d["id"]: d for ds in had.values() for d in ds}
+    if set(map(str, old)) <= set(agreed or []) or len(old) < 2 and agreed is None:
+        return None
+    names = [f"{d['albumartist']} – {d['album']} ({d['year'] or 'no year'}, {d['tracks']} song{'s' if d['tracks'] != 1 else ''})"
+             for _, d in sorted(old.items())]
+    return f"Error: nothing was replaced. This would put {'these ' + str(len(names)) + ' albums' if len(names) > 1 else 'this album'} " \
+        f"in the trash: {'; '.join(names)}. Reload the page and press Import again to go ahead."
 
 
 def best_of(rec):
@@ -944,29 +1027,24 @@ def run_trash(job):
     return f"Moved {e['name']} to the trash (kept {TRASH_DAYS:g} days)."
 
 
+HAVE_IT = "you already have this album, so it was skipped"      # the helper's words for it (atlas_beets.cmd_import)
+
+
 def run_import(job):
     e = entry(job["key"])
     if not e:
         return "That folder isn't in the Inbox any more."
     rec = lookup_of(e) or {}
-    res = rec.get("result") or {}
     choices = list(job.get("choices") or [])
     dup = job.get("dup") or "skip"
     replaced = None
-    had = {}        # album number in the folder -> the copies of it you already have, for the match that was picked
-    for c in choices:
-        n, _, v = c.partition("=")
-        for a in res.get("albums") or []:
-            if str(a["n"]) != n:
-                continue
-            if v == "asis":
-                had[n] = a.get("asisDups") or []
-            for cand in a.get("candidates") or []:
-                if (cand["info"].get("id") or "").lower() == v.lower():
-                    had[n] = cand.get("dups") or []
+    had, facts = picked(e, rec, choices)     # the copies you already have of each album in the folder, for its match
     old = {d["id"] for ds in had.values() for d in ds}
     # "Replace the copy you have": the old album goes to the trash first (restorable), then the new one comes in.
     if dup == "replace":
+        no = unasked(had, job.get("replace"))
+        if no:
+            return no
         if old:
             D_ = D()
             first = D_.LIB.get_album(sorted(old)[0])
@@ -990,6 +1068,25 @@ def run_import(job):
         choices = [f"{n}={into[n]['mbid']}" if n in into and CHOICE.match(f"{n}={into[n]['mbid']}") else f"{n}={v}"
                    for n, _, v in (c.partition("=") for c in choices)]
         dup = "keep" if into else "skip"
+    # "Skip": which albums are copies is said here too, not by beets, which goes by the name alone and would skip the
+    # 2001 "Weezer" because the 1994 one is there. A second copy inside the folder itself counts as well. beets still
+    # decides when the lookup is out of date or doesn't have the chosen match.
+    mine = []
+    if dup == "skip" and choices and not job.get("auto") and not rec.get("stale") \
+            and all(c.partition("=")[2] == "skip" or c.partition("=")[0] in had for c in choices):
+        coming = []
+        for i, (n, _, v) in enumerate(c.partition("=") for c in list(choices)):
+            if v == "skip":
+                continue
+            f = facts[n]
+            if had[n] or any((f["artist"], f["album"]) == (x["artist"], x["album"]) and not other_album(f, x) for x in coming):
+                choices[i] = f"{n}=skip"
+                mine.append(n)
+            else:
+                coming.append(f)
+        if mine and not coming:
+            return f"Couldn't import {e['name']}: Nothing was imported: {HAVE_IT}"
+        dup = "keep"
     args = ["import", e["path"], "--dup", dup]
     for c in choices:
         args += ["--choice", c]
@@ -1006,6 +1103,9 @@ def run_import(job):
         return "Couldn't import " + e["name"] + ": " + (out.get("error") or "beets said no") + \
             (" The copy you had is back where it was." if replaced else "")
     imp = out.get("imported") or []
+    for p in out.get("skipped") or []:
+        if str(p.get("n")) in mine:
+            p["why"] = HAVE_IT
     rec_id = secrets.token_hex(5)
     leftovers = None
     _st["list"] = (0, None)
@@ -1238,7 +1338,13 @@ def action(f):
         sets = [s for s in multi.get("set", []) if s]
         if not all(SET_OK.match(s) for s in sets):
             return "Error: one of the tag edits isn't allowed."
-        j = queue({"op": "import", "key": e["key"], "name": e["name"], "choices": choices, "dup": dup, "set": sets})
+        job = {"op": "import", "key": e["key"], "name": e["name"], "choices": choices, "dup": dup, "set": sets}
+        if dup == "replace":
+            job["replace"] = multi.get("replace")
+            no = unasked(picked(e, lookup_of(e), choices)[0], job["replace"])
+            if no:
+                return no
+        j = queue(job)
         return f"Importing {e['name']}…" if j else "That folder is already being worked on."
     if op == "inbox_import_best":
         keys = [k for k in multi.get("keys", []) if k] or [f.get("key", "")]
