@@ -57,11 +57,15 @@ function drawSide() {
 let sideMoves = 0;
 function changeSide(does) {
   const opened = sideIsOpen() && !page.contains("side-shut");
-  page.add("queue-moves");
   clearTimeout(sideMoves);
-  sideMoves = setTimeout(() => page.remove("queue-moves"), 500);
-  does();
-  drawSide();
+  sideMoves = setTimeout(() => {
+    page.remove("queue-moves");
+    letGridsGo();
+  }, 500);
+  glideCards(() => {
+    does();
+    drawSide();
+  });
   if (page.contains("side-shut")) return;
   if (opened) comeIn(byId(page.contains("side-words") ? "words-box" : page.contains("side-people") ? "people-box" : "queue-box"));
   else if (matchMedia("(max-width: 900px)").matches) byId("side").scrollIntoView({ block: "start" });

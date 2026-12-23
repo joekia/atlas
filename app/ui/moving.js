@@ -1,4 +1,5 @@
-// Covers that move. One at a time: the one of the song that plays, on Now playing, or the album's own, on its page.
+// Covers that move, wherever one is on show. The large ones first: one at a time, of the song that plays, on Now
+// playing, or the album's own, on its page. All the others are at the end of this file.
 //
 // The still cover is there first and stays. Once all of the video is here (`moving_cover`, engine/src/moving.rs) it
 // comes over the still one, whose picture is the video's first. On Now playing it stops where it is when the music
@@ -45,7 +46,21 @@ async function turnMoving() {
     note(`moving cover: ${why}`);
   }
   if (!file || !mine()) return;
-  const picture = el("video", "moving");
+  const picture = await aMovingCover(file, "moving");
+  if (!picture) return;
+  if (!mine()) {
+    videoAway(picture);
+    return;
+  }
+  moving.picture = picture;
+  box.append(picture);
+  moveOrHold();
+  comeIn(picture, MOVING_IN);
+}
+
+// The video in this file, once its first picture is there, or null when it can't be played.
+async function aMovingCover(file, looks) {
+  const picture = el("video", looks);
   Object.assign(picture, { muted: true, defaultMuted: true, loop: true, playsInline: true, disablePictureInPicture: true, disableRemotePlayback: true, preload: "auto" });
   picture.setAttribute("aria-hidden", "true");
   const came = await new Promise((done) => {
@@ -54,15 +69,10 @@ async function turnMoving() {
     picture.src = `${mediaBase}/moving/${file}`;
     picture.load();
   });
-  if (!came) note(`moving cover: it can't be played: ${picture.error ? `${picture.error.code} ${picture.error.message}` : "no reason given"}`);
-  if (!came || !mine()) {
-    videoAway(picture);
-    return;
-  }
-  moving.picture = picture;
-  box.append(picture);
-  moveOrHold();
-  comeIn(picture, MOVING_IN);
+  if (came) return picture;
+  note(`moving cover: it can't be played: ${picture.error ? `${picture.error.code} ${picture.error.message}` : "no reason given"}`);
+  videoAway(picture);
+  return null;
 }
 
 // The one on Now playing goes with the music. None goes while the window can't be seen.
@@ -73,7 +83,10 @@ function moveOrHold() {
   else picture.pause();
 }
 
-document.addEventListener("visibilitychange", moveOrHold);
+document.addEventListener("visibilitychange", () => {
+  moveOrHold();
+  tendSmalls();
+});
 
 // A video that is only taken off the page keeps its place on the graphics chip for a while.
 function videoAway(picture) {
@@ -89,4 +102,110 @@ function stillAgain(picture) {
   }
   const going = picture.animate([{ opacity: getComputedStyle(picture).opacity }, { opacity: 0 }], { duration: MOVING_OUT, easing: "ease-in-out", fill: "forwards" });
   going.finished.catch(() => {}).then(() => videoAway(picture));
+}
+
+// ---- All the others
+//
+// Every other cover moves too while it can be seen: in the grids, the queue, the player bar. Those get the small video of
+// it (`moving_small`), which takes the still one's place on the page once it is here, and gives it back when the cover is
+// out of sight. So no more of them play than are on show.
+const SMALLS_MOST = 32, SMALLS_WAIT = 160;
+// Which albums have one, or null until that is known. The covers in sight. Those that move, each with its video, or with
+// none while it is on its way or when there is none.
+const smalls = { albums: null, asking: false, seen: new Set(), on: new Map(), timer: 0 };
+
+const smallsEye = new IntersectionObserver((all) => {
+  for (const { target, isIntersecting } of all) smalls.seen[isIntersecting ? "add" : "delete"](target.still || target);
+  tendSoon();
+}, { threshold: 0.15 });
+
+// Says which album a cover on the page is of. Said again for a cover that shows another one now.
+function coverMoves(picture, album) {
+  if (picture.dataset.of === album) return;
+  picture.dataset.of = album || "";
+  if (smalls.on.has(picture)) stillSmall(picture);
+  if (album) smallsEye.observe(picture);
+  else smallsEye.unobserve(picture);
+  tendSoon();
+}
+
+function tendSoon() {
+  smalls.timer ||= setTimeout(tendSmalls, SMALLS_WAIT);
+}
+
+async function whoMoves() {
+  if (smalls.asking) return;
+  smalls.asking = true;
+  try {
+    smalls.albums = new Set(await tauri.core.invoke("moving_albums"));
+    // An album that came in since is found within the hour.
+    setTimeout(whoMoves, 3600e3);
+  } catch (why) {
+    note(`moving covers: ${why}`);
+    setTimeout(() => {
+      smalls.asking = false;
+      whoMoves();
+    }, 60e3);
+    return;
+  }
+  smalls.asking = false;
+  tendSoon();
+}
+
+function tendSmalls() {
+  clearTimeout(smalls.timer);
+  smalls.timer = 0;
+  if (!smalls.albums) {
+    if (smalls.seen.size) whoMoves();
+    return;
+  }
+  for (const [picture, one] of [...smalls.on]) {
+    if (!smalls.seen.has(picture) || isCalm()) stillSmall(picture);
+    // A row that was moved on the page may have stopped its video.
+    else if (one.video && document.hidden) one.video.pause();
+    else if (one.video && one.video.paused) one.video.play().catch(() => {});
+  }
+  if (isCalm() || document.hidden) return;
+  for (const picture of smalls.seen) {
+    if (smalls.on.size >= SMALLS_MOST) break;
+    if (!smalls.on.has(picture) && smalls.albums.has(picture.dataset.of)) moveSmall(picture);
+  }
+}
+
+async function moveSmall(picture) {
+  const one = { video: null };
+  smalls.on.set(picture, one);
+  const mine = () => smalls.on.get(picture) === one && picture.isConnected;
+  let file;
+  try {
+    file = await tauri.core.invoke("moving_small", { id: picture.dataset.of });
+  } catch (why) {
+    note(`moving cover: ${why}`);
+  }
+  const video = file && mine() && (await aMovingCover(file, picture.className));
+  if (!video) return;
+  if (!mine()) {
+    videoAway(video);
+    return;
+  }
+  one.video = video;
+  video.still = picture;
+  video.classList.remove("is-missing");
+  // Until the first picture of it is drawn, the still one shows through.
+  video.style.background = `center / cover url("${picture.src}")`;
+  smallsEye.unobserve(picture);
+  picture.after(video);
+  picture.classList.add("is-moving");
+  smallsEye.observe(video);
+  if (!document.hidden) video.play().catch(() => {});
+}
+
+function stillSmall(picture) {
+  const { video } = smalls.on.get(picture);
+  smalls.on.delete(picture);
+  if (!video) return;
+  picture.classList.remove("is-moving");
+  smallsEye.unobserve(video);
+  videoAway(video);
+  if (picture.dataset.of) smallsEye.observe(picture);
 }

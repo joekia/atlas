@@ -115,7 +115,7 @@ fn an_album_s_moving_cover_is_fetched_once_and_answered_from_the_disk() {
     assert_eq!((answer.status, answer.header("Content-Type"), answer.body == video(1_300_000)), (200, Some("video/mp4"), true));
     let answer = moving.answer(&format!("/moving/{name}"), Some("bytes=0-1"));
     assert_eq!((answer.status, answer.header("Content-Range"), &answer.body[..]), (206, Some("bytes 0-1/1300000"), &[0, 0][..]));
-    assert_eq!(folder.holds(), ["a437.67a1-1f.mp4", "albums.json"]);
+    assert_eq!(folder.holds(), ["a437.67a1-1f.mp4", "albums.json", "small"]);
 }
 
 #[test]
@@ -132,7 +132,36 @@ fn a_kept_one_is_compared_once_and_a_new_one_takes_its_place() {
     assert_eq!(atlas.calls()[5].header("if-none-match"), Some("\"67a1-1f\""));
     has.lock().unwrap().copy = Some((video(9000), "70b2-2c"));
     assert_eq!(folder.opened().of(&server, &desk, "al-1").unwrap().unwrap(), "a437.70b2-2c.mp4");
-    assert_eq!(folder.holds(), ["a437.70b2-2c.mp4", "albums.json"]);
+    assert_eq!(folder.holds(), ["a437.70b2-2c.mp4", "albums.json", "small"]);
+}
+
+#[test]
+fn the_same_cover_comes_small_for_where_it_is_not_drawn_large() {
+    let atlas = FakeNavidrome::start(|call: &Call| match call.path.as_str() {
+        "/atlas/api/lib" => Reply::json(&json!({"albums": [row("a437", "al-1", 1), row("a2", "al-2", 0), row("a5", "al-5", 1)]}).to_string()),
+        "/atlas/live/a437.mp4" => {
+            let small = call.param("s") == Some("1");
+            let mut reply = Reply::file(call, "video/mp4", &video(if small { 700 } else { 9000 }));
+            reply.more.push(("ETag", (if small { "\"1-s\"" } else { "\"1-l\"" }).to_string()));
+            reply
+        }
+        _ => Reply::page(404, "application/json", br#"{"error":"no small copy yet"}"#),
+    });
+    let (server, desk, folder) = (sign_in(&atlas), Desk::new(3), Folder::new());
+    let moving = folder.opened();
+    assert_eq!(moving.albums(&server).unwrap(), json!(["al-1", "al-5"]));
+    assert_eq!(moving.small(&server, &desk, "al-1").unwrap().unwrap(), "small/a437.1-s.mp4");
+    assert_eq!(moving.of(&server, &desk, "al-1").unwrap().unwrap(), "a437.1-l.mp4", "the large one is another file");
+    assert_eq!((moving.small(&server, &desk, "al-2").unwrap(), moving.small(&server, &desk, "al-5").unwrap()), (None, None), "it stands still, or isn't made yet");
+    let asked = atlas.calls().len();
+    moving.small(&server, &desk, "al-1").unwrap();
+    assert_eq!(atlas.calls().len(), asked, "it is kept");
+    let answer = moving.answer("/moving/small/a437.1-s.mp4", Some("bytes=0-1"));
+    assert_eq!((answer.status, answer.header("Content-Range")), (206, Some("bytes 0-1/700")));
+    assert_eq!(moving.answer("/moving/a437.1-l.mp4", None).body.len(), 9000);
+    for path in ["/moving/a437.1-s.mp4", "/moving/small/a437.1-l.mp4", "/moving/small/", "/moving/small/../albums.json", "/moving/small"] {
+        assert_eq!(moving.answer(path, None).status, 404, "{path}");
+    }
 }
 
 #[test]
@@ -153,7 +182,7 @@ fn without_atlas_what_was_kept_still_moves() {
     std::fs::write(folder.0.join("notes.txt"), b"mine").unwrap();
     *has.lock().unwrap() = Has { albums: vec![row("a5", "al-5", 1)], copy: None, down: None };
     assert_eq!(folder.opened().of(&server, &desk, "al-1").unwrap(), None);
-    assert_eq!(folder.holds(), ["albums.json", "notes.txt"]);
+    assert_eq!(folder.holds(), ["albums.json", "notes.txt", "small"]);
 }
 
 #[test]
@@ -168,7 +197,7 @@ fn a_video_that_is_not_made_yet_is_asked_for_again_and_what_is_no_video_is_not_k
         has.lock().unwrap().copy = Some((bytes, mark));
         assert_eq!(moving.of(&server, &desk, "al-1").unwrap_err(), "Atlas sent something else than a moving cover.", "{mark}");
     }
-    assert_eq!(folder.holds(), ["albums.json"]);
+    assert_eq!(folder.holds(), ["albums.json", "small"]);
     has.lock().unwrap().copy = Some((video(90), "2-2"));
     assert_eq!(moving.of(&server, &desk, "al-1").unwrap().unwrap(), "a437.2-2.mp4");
 }
@@ -206,7 +235,7 @@ fn one_nobody_waits_for_any_more_is_let_go_and_the_next_one_comes() {
         assert_eq!(second.join().unwrap().unwrap().unwrap(), "a5.1-1.mp4");
     });
     assert_eq!(started.load(Ordering::SeqCst), 1, "no more of it was asked for");
-    assert_eq!(folder.holds(), ["a5.1-1.mp4", "albums.json"]);
+    assert_eq!(folder.holds(), ["a5.1-1.mp4", "albums.json", "small"]);
     // It is there for the asking later.
     assert_eq!(moving.of(&server, &desk, "al-1").unwrap().unwrap(), "a437.1-1.mp4");
 }
@@ -229,11 +258,11 @@ fn when_the_room_is_full_the_one_shown_the_longest_ago_goes() {
         moving.of(&server, &desk, album).unwrap().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(30));
     }
-    assert_eq!(folder.holds(), ["a1.1-1.mp4", "a3.1-1.mp4", "albums.json"]);
+    assert_eq!(folder.holds(), ["a1.1-1.mp4", "a3.1-1.mp4", "albums.json", "small"]);
     let tight = Moving::default();
     tight.with_room(folder.0.clone(), 10);
     tight.of(&server, &desk, "al-4").unwrap().unwrap();
-    assert_eq!(folder.holds(), ["a4.1-1.mp4", "albums.json"], "the one that is on show stays, whatever it weighs");
+    assert_eq!(folder.holds(), ["a4.1-1.mp4", "albums.json", "small"], "the one that is on show stays, whatever it weighs");
 }
 
 #[test]

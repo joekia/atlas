@@ -76,7 +76,7 @@ function favoriteSongs(songs, seconds) {
       else playSongs(songs, at, FROM_LOVED);
     });
     one.title = `Play "${song.title || "No title"}"`;
-    one.append(coverImage(song.cover), el("span", "card-title", song.title || "No title"), el("span", "small", song.artist));
+    one.append(songCover(song), el("span", "card-title", song.title || "No title"), el("span", "small", song.artist));
     return one;
   }));
   band.append(top, strip);

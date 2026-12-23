@@ -103,6 +103,10 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* One album: its cover in a square, what it is beside it. */
 .album-head { display: grid; grid-template-columns: 200px 1fr; gap: var(--space-4); align-items: end; margin-bottom: var(--space-4); }
 .about { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; align-items: flex-start; }
+/* A name in that size that opens what it names. */
+.display-m > .open-name { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
+.open-name:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+:is(.open-name, button.mix-covers):focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
 .display-m { font-family: var(--font-display); font-size: 40px; line-height: 1; font-weight: 700; text-transform: uppercase; margin: 0; overflow-wrap: anywhere; }
 
 /* What the library shows. */
@@ -126,8 +130,8 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* What a search found: the line above each kind stands a little apart from the kind before it. */
 .view > .ma-label:not(:first-child) { margin-top: var(--space-4); }
 
-/* Albums: covers in a grid. */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-4); }
+/* Albums: covers in a grid. How wide a card is comes from grids.js, for every grid. */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, var(--card, 150px)); gap: var(--space-4); }
 .card { display: flex; flex-direction: column; gap: var(--space-1); }
 .card-title { font-size: 14px; line-height: 20px; font-weight: 500; margin-top: var(--space-1); }
 .card:hover .card-title { text-decoration: underline; }
@@ -150,8 +154,11 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .library:not(.shows-song-rate) .track-rate { visibility: hidden; }
 .shows-song-genres .is-song-genres, .shows-song-tempo .is-song-tempo, .shows-song-rate .is-song-rate, .shows-song-plays .is-song-plays, .shows-song-size .is-song-size, .shows-song-year .is-song-year,
 .shows-album-genres .is-album-genres, .shows-album-plays .is-album-plays, .shows-album-songs .is-album-songs, .shows-album-released .is-album-released { display: inline; }
-/* Loved: a heart before the name, where a long name does not push it out of sight. */
-.shows-song-loved .track.is-loved .track-title::before, .shows-album-loved .card.is-loved .card-title::before { content: "\2665\00a0"; color: var(--ink-muted); }
+/* Loved: a heart before an album's name, where a long name does not push it out of sight, and before what a song's
+   file is, in a place of its own, so that the hearts stand under each other. It is there with those facts hidden too. */
+.shows-album-loved .card.is-loved .card-title::before { content: "\2665\00a0"; color: var(--ink-muted); }
+.shows-song-loved .track-rate { position: relative; padding-left: 22px; }
+.shows-song-loved .track.is-loved .track-rate::before { content: "\2665"; visibility: visible; position: absolute; left: 0; color: var(--ink); font-size: 13px; }
 .track-time { text-align: right; }
 /* The song that is playing is marked in a list, as the design system marks it: its number in the signal colour. */
 .track.is-playing .track-title { font-weight: 600; }
@@ -161,8 +168,9 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .track:hover .mini, .track:focus-within .mini { opacity: 1; }
 
 /* Explore: the mix's covers, and albums in one row, as many as fit. */
-.mix-covers { display: grid; grid-template-columns: 1fr 1fr; width: 100%; aspect-ratio: 1; background: var(--surface-2); overflow: hidden; }
-.mix-covers > .cover:only-child { grid-column: 1 / -1; }
+button.mix-covers { cursor: pointer; }
+.mix-covers { font: inherit; border: 0; padding: 0; margin: 0; color: inherit; display: grid; grid-template-columns: 1fr 1fr; width: 100%; aspect-ratio: 1; background: var(--surface-2); overflow: hidden; }
+.mix-covers > .cover:only-child, .mix-covers > .is-moving:first-child + .cover:last-child { grid-column: 1 / -1; }
 .grid.one-row { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
 
 /* A folder of playlists: a frame with up to four covers of what is in it. */

@@ -1,3 +1,6 @@
 /* A cover that moves lies over the still one (moving.js). */
 .release-cover { position: relative; }
 .moving { position: absolute; z-index: 1; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+/* A small one stands in the still one's place. Presses go to what it is on, as they do on a picture. */
+.cover.is-moving { display: none; }
+video.cover { pointer-events: none; }

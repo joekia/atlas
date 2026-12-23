@@ -57,7 +57,7 @@
 .person-grid .person-row { padding: 8px; margin-left: -8px; }
 
 /* The artists who are connected with one. */
-.connected-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(206px, 1fr)); gap: 28px 16px; margin-top: 16px; }
+.connected-cards { display: grid; grid-template-columns: repeat(auto-fill, var(--card-photo, 206px)); gap: 28px 16px; margin-top: 16px; }
 .connected-one { min-width: 0; }
 .connected-one .artist-card { width: 100%; margin-bottom: 9px; }
 .connected-one .photo { background: #0505055c; }

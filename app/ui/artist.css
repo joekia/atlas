@@ -73,7 +73,7 @@ body:has(#library:not([hidden]) .artist-stage) .artist-name.is-foreign:not(.has-
 /* An album with no cover keeps its place in the row. */
 .artist-page .cover { background: #0505054d; }
 .artist-page .cover.is-missing { visibility: visible; box-shadow: inset 0 0 0 1px #ffffff2e; }
-.artist-page .grid { grid-template-columns: repeat(auto-fill, minmax(clamp(140px, 13.5cqw, 210px), 1fr)); row-gap: var(--space-6); }
+.artist-page .grid { grid-template-columns: repeat(auto-fill, var(--card-artist, 180px)); row-gap: var(--space-6); }
 
 @media (prefers-reduced-motion: no-preference) {
   .sleeve-light, .lights, .artist-stage, .artist-stage video { transition: opacity .7s ease-out; }

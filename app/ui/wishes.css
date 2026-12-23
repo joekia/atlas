@@ -5,7 +5,7 @@
 /* A sleeve. Where nobody has a cover, the name stands on it. */
 .wish-sleeve { position: relative; display: block; aspect-ratio: 1; background: var(--surface-1); overflow: hidden; }
 .wish-sleeve .cover { opacity: 0; }
-.wish-sleeve .cover.is-lit, .wish-sleeve .cover[src*="/cover/"] { opacity: 1; }
+.wish-sleeve video.cover, .wish-sleeve .cover.is-lit, .wish-sleeve .cover[src*="/cover/"] { opacity: 1; }
 .wish-bare { position: absolute; inset: 0; display: flex; align-items: flex-end; padding: 8%; border: 1px solid var(--line-strong); font: 700 clamp(18px, 15cqw, 44px)/.95 var(--font-display); text-transform: uppercase; color: #f6f6f4; overflow: hidden; overflow-wrap: anywhere; }
 .wish-open { display: block; width: 100%; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .wish-open:focus-visible, .wish-artist:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
@@ -17,7 +17,7 @@
 .want-key.is-on { background: #f6f6f4; border-color: #f6f6f4; color: #050505; }
 
 /* What is not out yet: a card for each, lit by its own cover, with its day in large letters. */
-.wish-outs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 226px), 1fr)); gap: var(--space-4); }
+.wish-outs { display: grid; grid-template-columns: repeat(auto-fill, var(--card-wide, 100%)); gap: var(--space-4); }
 .wish-out { container-type: inline-size; position: relative; display: flex; flex-direction: column; gap: 14px; padding: 14px; border: 1px solid var(--line); min-width: 0; }
 .wish-day { display: flex; flex-direction: column; gap: 6px; }
 .wish-date { margin: 0; font: 700 clamp(34px, 18cqw, 64px)/.9 var(--font-display); text-transform: uppercase; color: #f6f6f4; white-space: nowrap; }
@@ -28,7 +28,7 @@
 .wish-title { margin: 0; font-size: 16px; line-height: 20px; font-weight: 600; color: #f6f6f4; }
 
 /* What is new, and what is not here. */
-.wish-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(140px, 13.5cqw, 210px), 1fr)); gap: var(--space-6) var(--space-4); }
+.wish-grid { display: grid; grid-template-columns: repeat(auto-fill, var(--card-artist, 180px)); gap: var(--space-6) var(--space-4); }
 .wish-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-4); }
 .wish-part > .wish-grid { width: 100%; }
 .wish-card { position: relative; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }

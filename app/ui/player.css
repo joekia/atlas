@@ -12,6 +12,8 @@
   .queue-moves { --slide: .36s cubic-bezier(.3, 0, .1, 1); transition: grid-template-columns var(--slide), column-gap var(--slide); }
   .queue-moves .side { transition: right var(--slide), transform var(--slide), visibility .36s; }
   .queue-moves atlas-orbits { transition: right var(--slide); }
+  /* The cards are in the rows they will be in from the start (grids.js), so some may stand out at the right. */
+  .queue-moves .library { overflow-x: hidden; }
 }
 .bar {
   position: fixed; inset: auto 24px 0; z-index: 10;
@@ -23,7 +25,7 @@
 .bar-song { display: grid; grid-template-columns: clamp(44px, 6.2vh, 70px) minmax(0, 1fr) auto; align-items: center; gap: 12px; }
 .bar .cover { border-radius: 3px; }
 .bar .about { gap: 3px; }
-.bar-link { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-link { font: inherit; color: inherit; background: none; border: 0; padding: 0 0 4px; margin-bottom: -4px; text-align: left; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-link:enabled { cursor: pointer; }
 .bar-link:enabled:hover { text-decoration: underline; text-underline-offset: 3px; }
 .bar-link:focus-visible, .bar summary:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }

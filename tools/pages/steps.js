@@ -634,6 +634,10 @@ module.exports = async ({ open, is, shot }) => {
     await page.locator("#queue .queue-part .link").click();
     await page.locator("#view .album-head").waitFor({ timeout: 5000 });
     is("the name of where they are from goes there", await page.evaluate(() => here.kind === "album" && here.id === "al-1"));
+    await page.evaluate(() => go({ kind: "albums", order: "name" }));
+    await page.locator("#queue button.queue-part-cover").click();
+    await page.locator("#view .album-head").waitFor({ timeout: 5000 });
+    is("and so does its cover", await page.evaluate(() => here.kind === "album" && here.id === "al-1"));
     await page.locator("#view").getByRole("button", { name: "Play", exact: true }).click();
     is("songs played from an album say so", await page.evaluate(() => { const { from } = window.FAKE_ASKED.filter(([one]) => one === "queue_play").pop()[1]; return from.kind === "album" && from.id === "al-1" && from.name && from.cover; }));
     await row(0).locator(".queue-song").click();
@@ -645,7 +649,10 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-explore");
   is("Explore opens with the daily mix first", (await page.locator("#view h2").first().innerText()).toUpperCase() === "DAILY MIX" && (await page.locator("#go-explore.is-on").isVisible()));
   const box = async (at) => (await page.locator("#view .one-row").first().locator(".card").nth(at).boundingBox());
-  is("albums stand in one row, as many as fit", (await box(4)).y === (await box(0)).y && (await page.locator("#view .one-row").first().boundingBox()).height < 260);
+  is("albums stand in one row, as many as fit", (await box(3)).y === (await box(0)).y && await page.locator("#view .one-row").first().evaluate((row) => {
+    const edge = row.getBoundingClientRect(), seen = [...row.children].map((one) => one.getBoundingClientRect()).filter((one) => one.top < edge.bottom - 1);
+    return edge.height < 290 && seen.every((one) => one.top === edge.top) && edge.right - seen.at(-1).right < seen[0].width + 16;
+  }));
   await shot(page, "explore");
   // The queue of the last run is there when the app opens, its current song on the bar and waiting.
   is("a queue brought back shows its current song and cover on the bar, and nothing plays", (await page.locator("#title").innerText()) === "Undertow" && /\/cover\/c-1\/400$/.test(await page.locator("#cover").getAttribute("src")) && !(await page.locator("#cover.is-missing").count()) && (await page.locator("#play").getAttribute("aria-label")) === "Play" && (await page.locator("#queue-now .queue-title").innerText()) === "Undertow");
@@ -809,18 +816,24 @@ module.exports = async ({ open, is, shot }) => {
   const queued = () => page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").pop());
   await page.getByRole("button", { name: "Play · Daily mix" }).click();
   is("Play plays the whole mix", (await queued())[1].songs.length === 30);
-  await page.getByText("See the songs").click();
+  is("there is no key for its songs: its name and its covers open it", !(await page.getByText("See the songs").count()) && (await page.locator("#view button.mix-covers").count()) === 1);
+  await page.locator("#view .open-name").click();
   await page.waitForTimeout(300);
   is("the mix has a page of its own", (await page.locator("#view .track").count()) === 30);
   await shot(page, "mix");
   const firstSong = () => page.locator("#view .track .track-title").first().innerText();
   const was = await firstSong();
-  await page.getByRole("button", { name: "Another mix" }).click();
+  await page.getByRole("button", { name: "Get a new one" }).click();
   await page.waitForTimeout(300);
   is("another mix is another mix", (await firstSong()) !== was);
   await page.click("#back");
   await page.waitForTimeout(300);
   is("and Explore has the new one too", (await page.evaluate(() => here.marks[0])) === "m1");
+  await page.locator("#view button.mix-covers").click();
+  await page.waitForTimeout(300);
+  is("a press on its covers opens it as well", await page.evaluate(() => here.kind === "mix"));
+  await page.click("#back");
+  await page.waitForTimeout(300);
   await page.click("#go-albums");
   await page.waitForTimeout(300);
   is("the albums are on show", (await page.locator("#view .card").count()) === 60);
@@ -1749,6 +1762,74 @@ module.exports = async ({ open, is, shot }) => {
     is("and all of it is put away", await until(() => !document.querySelector(".moving")));
   }
 
+  // The small ones: every other cover of such an album, while it can be seen.
+  {
+    const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
+    const playing = () => page.evaluate(() => [...document.querySelectorAll("video.cover")].filter((one) => !one.paused).map((one) => one.still.dataset.of).sort().join());
+    await page.evaluate(() => { window.FAKE_SMALLS = ["al-2", "al-3", "al-50"]; window.ASKED_SMALLS = []; smalls.albums = null; return go({ kind: "albums", order: "newest" }).then(tendSoon); });
+    is("in the grid the covers in sight that move do, small, in the still one's place", await until(() => document.querySelectorAll("#view video.cover").length === 2) && await page.evaluate(() => [...document.querySelectorAll("#view video.cover")].every((one) => {
+      const [mine, other] = [one, [...document.querySelectorAll("#view .card:not(:has(video)) img.cover")][0]].map((it) => it.getBoundingClientRect());
+      return !one.paused && one.src.includes("/moving/small/") && Math.abs(mine.width - other.width) < 0.6 && Math.abs(mine.height - other.height) < 0.6 && getComputedStyle(one.still).display === "none";
+    })));
+    is("the one further down is not asked for yet", !(await page.evaluate(() => window.ASKED_SMALLS.includes("al-50"))));
+    await shot(page, "moving-small");
+    await page.locator("#view .card").nth(50).scrollIntoViewIfNeeded();
+    is("scrolled to, it moves, and those out of sight are still pictures again", await until(() => [...document.querySelectorAll("#view video.cover")].map((one) => one.still.dataset.of).join() === "al-50" && !document.querySelector("#view .card img.is-moving:not(:has(+ video))")));
+    await page.evaluate(() => go({ kind: "albums", order: "name" }));
+    await until(() => document.querySelectorAll("#view video.cover").length === 2);
+    await page.locator("#view video.cover").first().locator("xpath=..").click({ position: { x: 60, y: 60 } });
+    is("a press on a moving cover opens the album", await until(() => here.kind === "album"));
+    await page.evaluate(() => { showCover({ ...queue.songs[1], id: "s-71", cover: "c-71", album_id: "al-3" }); });
+    is("the cover on the player bar moves too", await until(() => { const it = document.querySelector("#open-now > video.cover"); return it && !it.paused; }));
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => tendSoon());
+    is("with less motion asked for, none of them do", await until(() => !document.querySelector("video.cover") && !document.querySelector(".cover.is-moving")) && (await playing()) === "");
+    await page.emulateMedia({ reducedMotion: null });
+    await page.evaluate(() => { window.FAKE_SMALLS = null; smalls.albums = new Set(); showCover(current()); tendSoon(); });
+  }
+
+  // A cover is as large with the queue open as with it shut, and glides to its new place.
+  {
+    const sizes = () => page.evaluate(() => [...new Set([...document.querySelectorAll("#view .grid > *")].slice(0, 12).map((one) => Math.round(one.getBoundingClientRect().width * 8) / 8))]);
+    const rows = () => page.evaluate(() => getComputedStyle(document.querySelector("#view .grid")).gridTemplateColumns.split(" ").length);
+    for (const place of [{ kind: "albums", order: "name" }, { kind: "artist", id: "ar-1" }]) {
+      await page.evaluate((place) => go(place), place);
+      await page.waitForTimeout(500);
+      const before = await sizes(), many = await rows(), during = [];
+      await page.click("#toggle-queue");
+      for (let at = 0; at < 5; at += 1) {
+        during.push(...(await sizes()));
+        await page.waitForTimeout(60);
+      }
+      await page.waitForTimeout(500);
+      const after = await sizes();
+      is(`covers keep their size when the queue goes, ${place.kind}`, before.length === 1 && [...during, ...after].every((one) => one === before[0]) && (await rows()) > many);
+      const edge = await page.evaluate(() => { const box = byId("library").getBoundingClientRect(), all = [...document.querySelectorAll("#view .grid > *")].map((one) => one.getBoundingClientRect().right); return box.right - Math.max(...all); });
+      // The pretend artist has fewer than a row of them.
+      if (place.kind === "albums") is("with it shut they fill the row", edge >= -1 && edge < 20);
+      await page.click("#toggle-queue");
+      await page.waitForTimeout(700);
+      is(`and when it comes back, ${place.kind}`, (await sizes()).join() === before.join() && (await rows()) === many && await page.evaluate(() => !gridsHeld.length && !document.querySelector("#view .grid").getAttribute("style")));
+    }
+  }
+
+  // A loved song's heart stands by what its file is, and the names on the bar are underlined alike.
+  {
+    await page.evaluate(() => go({ kind: "songs", order: "title" }));
+    await page.waitForTimeout(400);
+    is("the heart is left of the sample rate, not before the name", await page.evaluate(() => {
+      const row = document.querySelector("#view .track.is-loved"), at = (one, part) => getComputedStyle(one, part).content;
+      return /\u2665/.test(at(row.querySelector(".track-rate"), "::before")) && at(row.querySelector(".track-title"), "::before") === "none" && /none|normal/.test(at(document.querySelector("#view .track:not(.is-loved) .track-rate"), "::before"));
+    }));
+    await shot(page, "hearts");
+    const lines = [];
+    for (const id of await page.evaluate(() => [...document.querySelectorAll(".bar .bar-link")].filter((one) => !one.disabled && one.offsetParent).map((one) => one.id))) {
+      await page.hover(`#${id}`);
+      lines.push(await page.evaluate((id) => { const one = byId(id), about = getComputedStyle(one); return about.textDecorationLine === "underline" && one.clientHeight - parseFloat(about.lineHeight) >= 3; }, id));
+    }
+    is("song, artist and album on the bar are all underlined under the pointer, with room for the line", lines.length === 3 && lines.every(Boolean));
+  }
+
   // The Wishlist: what comes out, what is new, what is wanted and what came.
   {
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
@@ -2371,7 +2452,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-albums");
   await now300(page);
   await page.evaluate(() => (byId("library").scrollTop = 420));
-  await page.locator("#view .card").nth(14).click();
+  await page.locator("#view .card").nth(14).evaluate((card) => card.click());
   await now300(page);
   const album = await page.locator("#view h2, #view .display-m").first().innerText();
   await page.focus("#search");
