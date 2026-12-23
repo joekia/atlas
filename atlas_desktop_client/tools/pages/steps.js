@@ -2340,9 +2340,9 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-roadmap");
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap has four things in their order, each with a drawing and its ideas", await page.evaluate(() => {
+  is("the Roadmap has five things in their order, each with a drawing and its ideas", await page.evaluate(() => {
     const steps = [...document.querySelectorAll(".road:not(.is-later) .road-step")];
-    return steps.length === 4 && steps[0].querySelector("h3").textContent === "New music from inside the app" && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
+    return steps.length === 5 && steps[0].querySelector("h3").textContent === "New music from inside the app" && steps[1].querySelector("h3").textContent === "Music videos" && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
   }));
   is("what comes long after stands apart, with no number", await page.evaluate(() => {
     const later = [...document.querySelectorAll(".road.is-later .road-step")];
@@ -2350,7 +2350,7 @@ module.exports = async ({ open, is, shot }) => {
   }));
   is("nothing in a drawing hangs out of it", await page.evaluate(() => [...document.querySelectorAll(".road-view")].every((view) => {
     const box = view.getBoundingClientRect();
-    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-covers > *, .road-chain > *, .road-find > *, .road-screen > *")].every((one) => {
+    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-covers > *, .road-more > *, .road-chain > *, .road-find > *, .road-screen > *")].every((one) => {
       const its = one.getBoundingClientRect();
       return its.left >= box.left - 1 && its.right <= box.right + 1 && its.top >= box.top - 1 && its.bottom <= box.bottom + 1;
     });

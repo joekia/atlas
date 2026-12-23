@@ -49,6 +49,21 @@ const STEPS = [
     },
   },
   {
+    name: "Music videos",
+    what: "The video of a song, inside the app, the way Apple Music has them. They come through ATLAS web.",
+    ideas: ["A key on the player when the song has a video", "An artist's videos in a row on their page", "Large in the window, or on the whole screen"],
+    // A wide picture that plays, and two more beside it.
+    draw({ covers }) {
+      const view = roadmapView("clips", covers.slice(5, 6).length ? covers.slice(5, 6) : covers.slice(0, 1));
+      const clip = el("div", "road-clip"), more = el("div", "road-more"), bar = el("i");
+      bar.style.setProperty("--much", 0.7);
+      clip.append(coverImage(covers[5] || covers[0]), el("b"), bar);
+      more.append(coverImage(covers[6] || covers[1] || covers[0]), coverImage(covers[7] || covers[2] || covers[0]));
+      view.append(clip, more);
+      return view;
+    },
+  },
+  {
     name: "Talk a vibe",
     what: "Say what you are in the mood for in your own words, and get a playlist of your own songs that sound like it.",
     ideas: ["Bands you name count for how they sound", "Worked out on your NAS, nothing leaves home", "Keep it as a playlist, or ask for more like it"],
