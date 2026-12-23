@@ -87,3 +87,5 @@ deepcrate's Weekly Exploration fallback; the optional jury fixes; Jellyfin music
     AudioMuse playlists). It goes by the note Doctor writes with each one (`MOOD_NOTE`) and the words its name begins
     with (`MOOD_FEEL`, `MOOD_TEMPO`): change those in Doctor and `by_audiomuse` in the app's `engine/src/playlists.rs`
     has to follow. Nothing changed on the NAS.
+    Dec 23: "im also sick of the genre playlists made by audiomuse. can we disable them please": the weekly clustering
+    is switched off in AudioMuse (its `cron` table). No new sets come.

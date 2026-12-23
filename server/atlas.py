@@ -41,7 +41,7 @@ import atlas_stories  # noqa: E402  (beside this file: what there is to read abo
 import atlas_credits  # noqa: E402  (beside this file: who made the songs MusicBrainz names nobody for, credits2)
 import atlas_plays  # noqa: E402  (beside this file: old listens into Navidrome, ndhistory1)
 
-VERSION = "0.6.54"
+VERSION = "0.6.55"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -2678,6 +2678,38 @@ def playlists_load():
     return _pl_cache["lists"]
 
 
+# Playlists Joey deleted from the page before importing them (plhold1): {"v": 1, "removed": {id: when}}. The playlist
+# stays in its source's file, so a new run of tools/apple_import.py doesn't bring it back and "Put back" can.
+PL_REMOVED_FILE = os.path.join(HOME, "playlists-removed.json")
+_pl_removed_lock = threading.Lock()
+
+
+def playlists_removed():
+    d = load_json(PL_REMOVED_FILE, {})
+    r = d.get("removed") if isinstance(d, dict) else None
+    return r if isinstance(r, dict) else {}
+
+
+def playlist_remove(pid):
+    """Take a playlist that isn't imported off the page. Nothing else is touched: not Navidrome, not the wishlist."""
+    if not any(p["id"] == pid for p in playlists_load()):
+        raise ValueError("That playlist isn't there any more.")
+    with _pl_removed_lock:
+        if pid in ndpl_on():
+            raise ValueError("That playlist is imported into Navidrome, so it can't be deleted here.")
+        gone = playlists_removed()
+        gone.setdefault(pid, iso_now())
+        write_json_atomic(HOME, os.path.basename(PL_REMOVED_FILE), {"v": 1, "removed": gone})
+
+
+def playlist_restore(pid):
+    """Put a deleted playlist back on the page. No fuss if it's already there."""
+    with _pl_removed_lock:
+        gone = playlists_removed()
+        if gone.pop(pid, None) is not None:
+            write_json_atomic(HOME, os.path.basename(PL_REMOVED_FILE), {"v": 1, "removed": gone})
+
+
 def playlist_art(pid):
     """The address of a playlist's own cover, changed whenever the file is, or None when it has none."""
     name = text(pid) + ".jpg"
@@ -2710,13 +2742,14 @@ def playlist_rows(p, idx, wanted):
 
 
 def playlists_view(pid=None):
-    """All playlists with counts, or one (pid) with its songs. None if pid isn't there."""
+    """All playlists with counts, or one (pid) with its songs. None if pid isn't there. The ones he deleted (plhold1)
+    are under "removed", apart from the rest, and can't be opened."""
     idx = have_index()
     wanted = {want_key(w["kind"], w["artist"], w["title"]) for w in load_wants()}
-    on, done = ndpl_on(), ndpl_done()
-    out = []
+    on, done, removed = ndpl_on(), ndpl_done(), playlists_removed()
+    out, gone = [], []
     for p in playlists_load():
-        if pid and p["id"] != pid:
+        if pid and (p["id"] != pid or pid in removed):
             continue
         rows = playlist_rows(p, idx, wanted)
         v = {k: p.get(k) for k in ("id", "name", "source", "kind", "added", "modified")}
@@ -2730,8 +2763,8 @@ def playlists_view(pid=None):
         if pid:
             v["items"] = rows
             return v
-        out.append(v)
-    return None if pid else {"playlists": out, "built": bool(idx)}
+        (gone if p["id"] in removed else out).append(v)
+    return None if pid else {"playlists": out, "removed": gone, "built": bool(idx)}
 
 
 def playlist_wish(pid):
@@ -5729,7 +5762,8 @@ class Handler(BaseHTTPRequestHandler):
     def playlist_action(self):
         """wish: a playlist's missing songs onto the wishlist. unwish: take those back off (the toast's Undo).
         spotify: read a public Spotify playlist from its link (spotplay1). import: wish, and keep a Navidrome playlist
-        of the songs in the library (through Doctor). ndoff: stop keeping it. forget: take a Spotify one off the page."""
+        of the songs in the library (through Doctor). ndoff: stop keeping it. forget: take a Spotify one off the page.
+        remove: delete one that isn't imported from the page. restore: put it back (plhold1)."""
         try:
             n = min(int(self.headers.get("Content-Length") or 0), 262144)
             body = json.loads(self.rfile.read(n) or b"{}")
@@ -5754,6 +5788,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(409, json.dumps({"error": "Atlas is already reading a playlist. Try again in a moment."}))
                 try:
                     key = spotify_save(spotify_read(sid))
+                    playlist_restore(key)        # one he deleted and now asks for again is wanted again
                 finally:
                     _sp_lock.release()
                 if key in ndpl_on():
@@ -5771,6 +5806,12 @@ class Handler(BaseHTTPRequestHandler):
             if action == "ndoff":
                 ndpl_write(off=pid)
                 return self.send(200, json.dumps({"ok": True, "playlist": playlists_view(pid)}, ensure_ascii=False))
+            if action == "remove":
+                playlist_remove(pid)
+                return self.send(200, json.dumps({"ok": True}))
+            if action == "restore":
+                playlist_restore(pid)
+                return self.send(200, json.dumps({"ok": True}))
             if action == "forget":
                 if not pid.startswith("spotify-"):
                     raise ValueError("Only a playlist read from a Spotify link can be taken off here.")
@@ -5783,7 +5824,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as e:
             log("playlists: couldn't save", e)
             return self.send(500, json.dumps({"error": "Couldn't save the playlist or wishlist file."}))
-        return self.send(400, '{"error":"action must be wish, unwish, spotify, import, ndoff or forget"}')
+        return self.send(400, '{"error":"action must be wish, unwish, spotify, import, ndoff, forget, remove or restore"}')
 
     def save_settings(self):
         """Set (or clear) the ListenBrainz username the Stats page reads."""
