@@ -1,0 +1,331 @@
+// The screen after an update (app/ui/news-screen.js), with made-up releases (made-up-news.json), and at the end with
+// the ones that are really in the app. Called at the end of steps.js.
+"use strict";
+module.exports = async ({ open, is, shot }) => {
+  const WIDE = { width: 1280, height: 720 };
+  const PLAYING = { state: "playing", play: 4, song: "s-1", follows: null, at: 61, length: 217, short: "FLAC 24/44.1", exact: true, volume: 80 };
+  let page;
+  const wait = (long) => page.waitForTimeout(long);
+  const see = (what, given) => page.evaluate(what, given);
+  const isOpen = () => see(() => newsIsOpen());
+  const opened = () => page.waitForFunction(() => newsIsOpen(), null, { timeout: 6000 }).then(() => wait(1000));
+  const asks = (name) => see((what) => window.FAKE_ASKED.filter(([one]) => one === what).length, name);
+  const onShow = () => see(() => `${document.querySelector(".news-thing.is-on h2").textContent}, ${byId("news-which").textContent.split("  //  ").slice(1).join(", ")}`);
+  const names = () => page.locator(".news-name").allInnerTexts().then((all) => all.map((one) => one.replace(/\s+/g, " ")).join(", "));
+  const kept = () => see(() => localStorage.getItem("news-seen"));
+  // Whose the middle of the page is for a press, and whether Tab can get to what is under the screen.
+  const under = () => see(() => {
+    const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+    return byId("page").contains(at) && !byId("page").inert;
+  });
+  // Everything that stands outside its place, on the release that is on show.
+  const outside = () => see(() => {
+    const box = byId("news-things").getBoundingClientRect(), foot = byId("news-foot").getBoundingClientRect(), found = [];
+    for (const one of document.querySelectorAll(".news-thing.is-on *")) {
+      const at = one.getBoundingClientRect();
+      if (at.width && (at.top < box.top - 1 || at.bottom > box.bottom + 1 || at.right > box.right + 1 || at.left < box.left - 4)) found.push(`${one.tagName}.${one.className}`);
+    }
+    const words = document.querySelector(".is-on > .news-words").getBoundingClientRect(), drawing = document.querySelector(".is-on > .news-drawing").getBoundingClientRect();
+    for (const one of document.querySelectorAll(".is-on > .news-words > *")) if (one.scrollWidth > one.clientWidth + 1 && one.tagName !== "BUTTON") found.push(`${one.tagName} is cut`);
+    for (const id of ["news-shut", "news-things", "news-foot"]) if (byId(id).getBoundingClientRect().right > innerWidth - 20) found.push(`${id} is wider than the window`);
+    if (words.right > drawing.left) found.push("the words are on the drawing");
+    if (foot.bottom > byId("bar").getBoundingClientRect().top + 1) found.push("the foot is on the bar");
+    return found.slice(0, 5).join(", ");
+  });
+
+  // ATLAS is opened with its first release in it, and nothing was ever kept.
+  page = await open(WIDE, "", false, { releases: 1 });
+  is("the library is on show first, not the new release", !(await isOpen()) && await under());
+  await opened();
+  is("then the release opens by itself", (await onShow()) === "You and this song, Release 1, Dec 25, 2026");
+  is("it is counted as seen when it opens", (await kept()) === "1");
+  is("with one there are no names, no Back, and the key says Done", (await names()) === "" && (await page.locator(".news-keys").innerText()) === "DONE");
+  is("the small things are along the bottom", /ALSO IN IT\s+The queue keeps its place/i.test(await page.locator(".news-also").innerText()));
+  is("nothing under it can be pressed or reached", !(await under()) && await see(() => {
+    byId("go-albums").focus();
+    return document.activeElement === byId("news");
+  }));
+  is("its colours come from covers", await see(() => document.querySelectorAll(".news-light.is-on.is-lit canvas").length === 3));
+  const reached = [];
+  for (let at = 0; at < 4; at += 1) {
+    await page.keyboard.press("Tab");
+    reached.push(await see(() => document.activeElement.id || document.activeElement.textContent));
+  }
+  is("Tab goes through it and on to the player bar", reached.join(", ") === "news-shut, Show me, Done, open-now");
+  await page.keyboard.press("ArrowRight");
+  is("an arrow does not close it", await isOpen());
+  await page.keyboard.press("Space");
+  await wait(300);
+  is("Space plays, and it stays open", (await isOpen()) && (await page.locator("#play").getAttribute("aria-label")) === "Pause" && (await asks("engine_play")) === 1);
+  await page.locator(".news-keys button").focus();
+  await page.keyboard.press("Space");
+  await wait(300);
+  is("Space pauses also with Done under the keyboard, and does not press it", (await isOpen()) && (await page.locator("#play").getAttribute("aria-label")) === "Play");
+  await page.click("#play");
+  await wait(300);
+  is("the bar's own Play works", (await isOpen()) && (await page.locator("#play").getAttribute("aria-label")) === "Pause");
+  const sounds = () => see(() => window.FAKE_ASKED.filter(([name]) => /^(engine_(?!state)|queue_)/.test(name)).length);
+  const heard = await sounds();
+  await page.click(".news-keys button");
+  is("Done closes it, and what is under it can be pressed at once", !(await isOpen()) && await under());
+  is("it fades", await see(() => !byId("news").hidden && Number(getComputedStyle(byId("news")).opacity) > 0));
+  await wait(700);
+  is("then it is gone", await see(() => byId("news").hidden && !byId("news-things").children.length) && await under());
+  await page.click("#go-albums");
+  await page.locator("#view .card").first().waitFor({ timeout: 5000 });
+  is("closing it did nothing to the song", (await sounds()) === heard);
+  await page.click("#go-settings");
+  is("Settings has the list of releases", (await page.locator("#news-list").innerText()).replace(/\s+/g, " ") === "Release 1 You and this song Dec 25, 2026");
+  await page.locator("#news-kept").scrollIntoViewIfNeeded();
+  await shot(page, "news-settings");
+  await page.focus("#news-again");
+  await page.keyboard.press("Enter");
+  await opened();
+  is("What's new opens it again, over a song too", (await onShow()).startsWith("You and this song"));
+  await page.keyboard.press("Escape");
+  is("Escape closes only it, and the keyboard is where it was", !(await isOpen()) && await page.locator("#settings").isVisible() && await see(() => document.activeElement === byId("news-again")));
+  await wait(700);
+  await page.click(".news-row");
+  await opened();
+  await page.click("#news-shut");
+  is("a press in the list opens it, and the cross closes it", !(await isOpen()));
+  await wait(700);
+  await page.click(".news-row");
+  await opened();
+  await page.click(".news-words button");
+  await wait(700);
+  is("Show me closes it and goes there", !(await isOpen()) && (await page.locator("#go-albums").getAttribute("aria-current")) === "page" && !(await page.locator("#settings").isVisible()));
+  // What the bar brings up is under it, and so is the search.
+  for (const [how, press, does] of [["the album on the bar", () => page.click("#bar-album"), () => here.kind === "album"], ["the cover on the bar", () => page.click("#open-now"), () => nowIsOpen()], ["Command and K", () => page.keyboard.press("Meta+k"), () => document.activeElement === searchBox]]) {
+    await page.click("#go-settings");
+    await page.click(".news-row");
+    await opened();
+    await press();
+    await wait(200);
+    is(`${how} closes it, and is on show`, !(await isOpen()) && await see(does));
+    await see(() => (document.activeElement.blur(), closeNow()));
+    await wait(600);
+  }
+  await page.reload();
+  await wait(3000);
+  is("the next time ATLAS is opened it stays away", !(await isOpen()) && await see(() => !byId("go-settings").classList.contains("has-news")));
+  await page.close();
+
+  // After missing two: all of them, the newest first.
+  page = await open(WIDE, "", false, { releases: 3, before: () => localStorage.getItem("news-seen") || localStorage.setItem("news-seen", "1") });
+  await opened();
+  is("after two that were missed both are there, the newest first", (await onShow()) === "Playlists with a memory, Release 3, Jan 8, 2027" && (await names()) === "3 Playlists with a memory, 2 On this day");
+  is("both are counted as seen", (await kept()) === "3");
+  is("Back rests on the first", await page.locator(".news-keys button").first().isDisabled());
+  await page.keyboard.press("Enter");
+  is("Enter turns to the next", (await onShow()).startsWith("On this day, Release 2") && (await page.locator(".news-keys .is-on").innerText()) === "DONE");
+  await page.keyboard.press("ArrowRight");
+  is("an arrow at the last one stays there", (await isOpen()) && (await onShow()).startsWith("On this day"));
+  await page.keyboard.press("ArrowLeft");
+  is("an arrow goes back", (await onShow()).startsWith("Playlists with a memory"));
+  await page.click(".news-name >> nth=1");
+  is("so does a press on a name go on", (await onShow()).startsWith("On this day") && await see(() => document.querySelector(".news-name.is-on").innerText.includes("On this day")));
+  await page.locator(".news-keys button").first().focus();
+  await page.keyboard.press("Enter");
+  is("Back lets go of the keyboard when it is used up", (await onShow()).startsWith("Playlists") && await see(() => document.activeElement === document.querySelector(".news-keys .is-on")));
+  await wait(3000);
+  is("it never turns by itself", (await onShow()).startsWith("Playlists"));
+  await page.focus("#volume");
+  await page.keyboard.press("ArrowLeft");
+  is("the volume keeps its arrows", (await onShow()).startsWith("Playlists") && (await page.locator("#volume").inputValue()) === "99");
+  await page.close();
+
+  page = await open(WIDE, "", false, { releases: 3 });
+  await opened();
+  is("where nothing was ever kept only the newest is shown", (await onShow()).startsWith("Playlists with a memory") && (await names()) === "");
+  await page.close();
+
+  // Not before anyone is signed in, and not while something is typed or asked.
+  page = await open(WIDE, "#signed-out", false, { releases: 1 });
+  await wait(2500);
+  is("nobody is signed in: nothing opens, and nothing is counted", !(await isOpen()) && (await kept()) !== "1");
+  await page.close();
+  page = await open(WIDE, "", false, { releases: 1 });
+  await page.focus("#search");
+  await wait(3500);
+  is("it does not open over the search box in use", !(await isOpen()) && (await kept()) !== "1");
+  await see(() => {
+    document.activeElement.blur();
+    byId("ask").showModal();
+  });
+  await wait(3000);
+  is("nor over a question", !(await isOpen()));
+  await see(() => byId("ask").close());
+  await opened();
+  is("it opens once that is done", await isOpen());
+  await page.close();
+
+  // A release goes in while a song plays, then something small, then ATLAS is opened again.
+  const update = async () => {
+    await see(() => {
+      window.SAME_PAGE = true;
+      const told = { version: "0.3.0", state: "pages", why: null, on_show: null, newest: { number: 17, title: "Release 1: You and this song", made: "2026-12-25T10:00:00-05:00" } };
+      window.FAKE_KEEP("update", told);
+      window.FAKE_EMIT("update", told);
+    });
+    await page.waitForFunction(() => !window.SAME_PAGE && !byId("top").hidden && shown, null, { timeout: 9000 });
+  };
+  page = await open(WIDE);
+  await wait(1500);
+  is("without a release Settings has no What's new", await see(() => byId("news-kept").hidden && !byId("bar-news").matches(".is-on")));
+  await page.click("#go-explore");
+  await see((how) => window.FAKE_KEEP("engine", how), PLAYING);
+  page.releases = 1;
+  await update();
+  await wait(1500);
+  is("while a song plays only the bar says so", !(await isOpen()) && (await page.locator("#bar-news-said").innerText()) === "Release 1 is in: You and this song" && await page.locator("#bar-news").isVisible() && (await page.locator("#bar-said").innerText()) === "");
+  is("and a square is on the Settings key", await see(() => byId("go-settings").classList.contains("has-news") && /something new/.test(byId("go-settings").getAttribute("aria-label"))));
+  await shot(page, "news-while-a-song-plays");
+  is("it is not counted as seen", (await kept()) === "0");
+  is("the song was not touched", (await asks("engine_stop")) === 0 && (await asks("engine_play")) === 0 && (await asks("engine_pause")) === 0);
+  await wait(8500);
+  is("the line goes, the square stays", !(await page.locator("#bar-news").isVisible()) && await see(() => byId("go-settings").classList.contains("has-news")));
+  await see((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, state: "paused" });
+  await wait(2500);
+  is("a pause does not bring it up", !(await isOpen()));
+  await update();
+  await wait(3000);
+  is("nor does something small that goes in while nothing plays", !(await isOpen()) && await see(() => byId("go-settings").classList.contains("has-news")));
+  await page.reload();
+  await opened();
+  is("the next time ATLAS is opened it opens, also with a song that is paused", (await onShow()).startsWith("You and this song") && await see(() => !byId("go-settings").classList.contains("has-news")));
+  await see(() => {
+    window.SAME_PAGE = true;
+    const told = { version: "0.3.0", state: "pages", why: null, on_show: null, newest: { number: 18, title: "Small", made: "2026-12-25T11:00:00-05:00" } };
+    window.FAKE_KEEP("update", told);
+    window.FAKE_EMIT("update", told);
+  });
+  await wait(2500);
+  is("no update takes the page away while it is read", (await isOpen()) && (await asks("update_show")) === 0);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !window.SAME_PAGE && !byId("top").hidden, null, { timeout: 9000 });
+  await wait(3000);
+  is("the update goes in after it, and it does not come again", !(await isOpen()));
+  await page.close();
+
+  // The key on the bar's line. And a release that goes in while nothing plays.
+  page = await open(WIDE);
+  await page.click("#go-explore");
+  await see((how) => window.FAKE_KEEP("engine", how), PLAYING);
+  page.releases = 1;
+  await update();
+  await page.locator("#bar-news").waitFor({ state: "visible", timeout: 5000 });
+  await page.click("#bar-news-open");
+  await opened();
+  is("the key on the bar opens it, and the line and the square go", (await onShow()).startsWith("You and this song") && await see(() => !byId("bar-news").classList.contains("is-on") && !byId("go-settings").classList.contains("has-news")) && (await page.locator("#play").getAttribute("aria-label")) === "Pause");
+  await page.keyboard.press("Escape");
+  await see((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, state: "paused" });
+  await see(() => (engineState = "paused"));
+  // An older one from the list, while the newest is still to be seen.
+  await see((how) => window.FAKE_KEEP("engine", how), PLAYING);
+  await see(() => (engineState = "paused"));
+  page.releases = 2;
+  await update();
+  await page.locator("#bar-news").waitFor({ state: "visible", timeout: 5000 });
+  await see(() => openNews(NEWS.slice(1)));
+  await opened();
+  is("an older one opened from the list leaves the square for the newest", (await onShow()).startsWith("You and this song") && (await kept()) === "1" && await see(() => byId("go-settings").classList.contains("has-news")));
+  await page.keyboard.press("Escape");
+  await see((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, state: "paused" });
+  await see(() => (engineState = "paused"));
+  page.releases = 3;
+  await update();
+  await opened();
+  is("a release that goes in while nothing plays opens", (await onShow()).startsWith("Playlists") && (await names()).endsWith("2 On this day") && (await page.locator("#bar-said").innerText()) === "");
+  await page.keyboard.press("Escape");
+  await wait(700);
+  await see(() => openNews(NEWS.slice(1, 2)));
+  await opened();
+  is("with nothing small in it there is no strip", (await page.locator(".news-also").count()) === 0);
+  await page.close();
+
+  // Nothing can be kept on this computer: it still opens once in a run.
+  page = await open(WIDE, "", false, { releases: 1, before: () => {
+    const broken = () => { throw new Error("no room"); };
+    Object.defineProperty(window, "localStorage", { value: { getItem: broken, setItem: broken } });
+  } });
+  await opened();
+  await page.keyboard.press("Escape");
+  await wait(2500);
+  is("where nothing can be kept it opens once", !(await isOpen()));
+  await update();
+  await wait(3000);
+  is("and not again after an update", !(await isOpen()) && await see(() => !byId("go-settings").classList.contains("has-news")));
+  await page.close();
+
+  // What is loved can't be had, or is slow to come. And less motion is asked for.
+  page = await open(WIDE, "", false, { releases: 1, before: () => {
+    window.FAKE_MORE = () => ({ favorites: () => new Promise(() => {}) });
+  } });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await wait(2000);
+  await page.click("#go-settings");
+  await page.click(".news-row");
+  await opened();
+  is("without covers it opens all the same, and soon after a press", (await isOpen()) && await see(() => document.querySelectorAll(".news-drawing .cover.is-missing").length === 1) && !(await outside()));
+  is("with less motion it fades, and nothing moves", await see(() => getComputedStyle(byId("news")).transitionDuration === "0.6s" && getComputedStyle(document.querySelector(".news-words")).transform === "none" && getComputedStyle(document.querySelector(".news-words")).transitionDuration === "0s"));
+  await shot(page, "news-without-covers");
+  await page.close();
+
+  // How it looks, at three sizes and at the smallest the window gets, with the app's own rules for a page.
+  for (const [width, height] of [[1440, 900], [1280, 720], [960, 640], [900, 600]]) {
+    page = await open({ width, height }, "", true, { releases: 4, before: () => localStorage.setItem("news-seen", "0") });
+    await opened();
+    for (const [at, name] of ["long", "lists", "days", "weeks"].entries()) {
+      await see((to) => turnNews(to), at);
+      await wait(1000);
+      const wrong = await outside();
+      is(`at ${width} by ${height} "${name}" stands where it should${wrong && `: ${wrong}`}`, !wrong);
+      await shot(page, `news-${name}-${width}`);
+    }
+    await page.keyboard.press("Escape");
+    await wait(700);
+    for (const [release, name] of [[1, "one"], [4, "one-long"]]) {
+      await see((which) => openNews(NEWS.filter((one) => one.release === which)), release);
+      await opened();
+      const wrong = await outside();
+      is(`at ${width} by ${height} "${name}" by itself stands where it should${wrong && `: ${wrong}`}`, !wrong);
+      await shot(page, `news-${name}-${width}`);
+      await page.keyboard.press("Escape");
+      await wait(700);
+    }
+    await page.close();
+  }
+
+  // After a long time away: more names than fit, and the one on show is always among those in sight.
+  page = await open({ width: 960, height: 640 }, "", true, { releases: 12, before: () => localStorage.setItem("news-seen", "0") });
+  await opened();
+  await shot(page, "news-many");
+  const seen = [];
+  for (let at = 0; at < 12; at += 1) {
+    await wait(600);
+    seen.push(await see(() => {
+      const row = document.querySelector(".news-names").getBoundingClientRect(), one = document.querySelector(".news-name.is-on").getBoundingClientRect();
+      return one.left >= row.left - 1 && one.right <= row.right - 40;
+    }));
+    if (at === 5) await shot(page, "news-many-later");
+    if (at < 11) await page.keyboard.press("ArrowRight");
+  }
+  is("with twelve of them the name on show is always in sight", seen.every(Boolean) && (await onShow()).includes("Release 1,") && !(await outside()));
+  await page.close();
+
+  // The releases that are in the app: every drawing is drawn and has room.
+  for (const [width, height] of [[1440, 900], [1280, 720], [960, 640]]) {
+    page = await open({ width, height }, "", true, { releases: "real" });
+    for (const release of await see(() => NEWS.map((one) => one.release))) {
+      await wait(600);
+      await see((which) => openNews(NEWS.filter((one) => one.release === which)), release);
+      await opened();
+      const wrong = await outside();
+      is(`release ${release} at ${width} by ${height} has its drawing, and all of it has room${wrong && `: ${wrong}`}`, !wrong && await see(() => document.querySelector(".is-on > .news-drawing").childElementCount === 1));
+      await shot(page, `release-${release}-${width}`);
+      await page.keyboard.press("Escape");
+    }
+    await page.close();
+  }
+};

@@ -38,8 +38,21 @@ function look(route, name, file = "film.mp4") {
 // address here, and Playwright puts a style of its own on a page to take its picture.
 const RULES = JSON.parse(fs.readFileSync("/work/app/tauri.conf.json")).app.security.csp.replace("media-src ", "media-src 'self' ").replace("style-src ", "style-src 'unsafe-inline' ");
 
-async function open(browser, size, hash, strict) {
+// What the page has for its news (app/ui/news.js): the first so many of the made-up releases, with drawings of their own,
+// or with "real" what is in the app. With none, so that no other step has a screen come up over it.
+function news(name, releases) {
+  if (releases === "real") return null;
+  if (name === "news-drawings.js") return releases ? fs.readFileSync("/work/tools/pages/made-up-drawings.js") : null;
+  const made = JSON.parse(fs.readFileSync("/work/tools/pages/made-up-news.json"));
+  // After the last one they come round again, under higher numbers.
+  while (made[0].release < releases) made.unshift({ ...made[3], release: made[0].release + 1, date: null });
+  return `const NEWS = ${JSON.stringify(made.filter((one) => one.release <= releases))};\n`;
+}
+
+// `releases` can be changed on the page that comes back, as `page.releases`: an update goes in at the next reload.
+async function open(browser, size, hash, strict, { releases = 0, before } = {}) {
   const page = await browser.newPage({ viewport: size });
+  page.releases = releases;
   page.on("pageerror", (why) => wrong.push(`an error on the page: ${why.message}`));
   page.on("console", (line) => line.type() === "error" && !/media:|Failed to load/.test(line.text()) && wrong.push(`the page says: ${line.text()}`));
   await page.route("**/*", (route) => {
@@ -72,12 +85,16 @@ async function open(browser, size, hash, strict) {
       return route.fulfill({ status: 404, body: "" });
     }
     let body = fs.readFileSync(file);
+    if (/^news(-drawings)?\.js$/.test(path.basename(file))) {
+      body = news(path.basename(file), page.releases) || body;
+    }
     if (file.endsWith("app.js")) {
       // The web view answers media:// in the app. Here covers come from the same place as the pages.
       body = body.toString().replace('"media://localhost"', '"http://atlas.test"');
     }
     return route.fulfill({ contentType: TYPES[path.extname(file)] || "application/octet-stream", body, headers: strict ? { "Content-Security-Policy": RULES } : {} });
   });
+  if (before) await page.addInitScript(before);
   await page.addInitScript({ path: "/work/tools/pages/fake.js" });
   await page.goto(`http://atlas.test/${hash || ""}`);
   await page.waitForTimeout(500);
@@ -93,7 +110,7 @@ async function open(browser, size, hash, strict) {
     }
   };
   const steps = require("/work/tools/pages/steps.js");
-  await steps({ open: (size, hash, strict) => open(browser, size, hash, strict), is, shot: async (page, name) => page.screenshot({ path: `/out/${name}.png` }) });
+  await steps({ open: (size, hash, strict, more) => open(browser, size, hash, strict, more), is, shot: async (page, name) => page.screenshot({ path: `/out/${name}.png` }) });
   await browser.close();
   for (const what of wrong) {
     console.log(`WRONG: ${what}`);

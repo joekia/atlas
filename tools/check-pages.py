@@ -8,13 +8,14 @@ It catches slips, not bugs. It checks that:
   - each page has unique ids and each id used by a script exists on a page;
   - every command a script calls is one the Rust side has (app/src/main.rs);
   - no two scripts give the same name to something of their own: the later one would take the other's place;
-  - every file a page or a stylesheet names is there.
+  - every file a page or a stylesheet names is there;
+  - each release in news.js is whole, and its place and its drawing exist.
 Whether a page looks right and works is seen on the Mac only.
 
 It does not know what a regular expression written between slashes is, and takes `//` inside one for a
 comment. Write such a thing another way, or with `new RegExp("...")`.
 """
-import os, re, sys
+import datetime, json, os, re, sys
 from html.parser import HTMLParser
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app")
@@ -107,6 +108,64 @@ def read(path):
         return file.read()
 
 
+def names_in(script, table):
+    """The names in a table of a script: each at the start of its line, two spaces in."""
+    held = re.search(r"^const " + table + r" = \{\n(.*?)^\};", read(os.path.join(UI, script)), re.M | re.S)
+    return {one or other for one, other in re.findall(r'^  (?:"([^"]+)"|(\w+))\s*[:(]', held[1], re.M)} if held else set()
+
+
+def is_day(date):
+    try:
+        return datetime.date.fromisoformat(date).isoformat() == date
+    except (TypeError, ValueError):
+        return False
+
+
+def news_is_whole():
+    """What each release brought (news.js): comments, then a list that is plain JSON, the newest release first."""
+    held = re.fullmatch(r"(?://[^\n]*\n|\n)*const NEWS = (.*);\s*", read(os.path.join(UI, "news.js")), re.S)
+    try:
+        news = json.loads(held[1]) if held else None
+    except ValueError as why:
+        wrong.append(f"news.js: the list is not plain JSON: {why}")
+        return
+    if not isinstance(news, list):
+        wrong.append('news.js: is not comments, then "const NEWS = ", a list and ";"')
+        return
+    words = lambda said: isinstance(said, str) and said.strip() != ""
+    known = {"go": names_in("news-screen.js", "NEWS_PLACES"), "drawing": names_in("news-drawings.js", "NEWS_DRAWINGS")}
+    fits = {
+        "release": lambda one: type(one) is int and one > 0,
+        "date": lambda one: one is None or is_day(one),
+        "name": words, "line": words, "where": words,
+        "go": lambda one: words(one) and one in known["go"],
+        "drawing": lambda one: words(one) and one in known["drawing"],
+        "fixed": lambda one: isinstance(one, list) and all(words(small) for small in one),
+    }
+    wanted = {
+        "release": "a number from 1", "date": 'null or a day like "2026-12-25"', "name": "words", "line": "words", "where": "words",
+        "go": "a name in NEWS_PLACES (news-screen.js)", "drawing": "a name in NEWS_DRAWINGS (news-drawings.js)", "fixed": "a list of words",
+    }
+    before = None
+    for at, one in enumerate(news):
+        if not isinstance(one, dict):
+            wrong.append(f"news.js: entry {at + 1} is not a release")
+            continue
+        which = f"news.js: release {one.get('release', f'at place {at + 1}')}"
+        for part, fit in fits.items():
+            if part not in one:
+                wrong.append(f"{which}: has no {part}")
+            elif not fit(one[part]):
+                wrong.append(f"{which}: its {part} is {json.dumps(one[part], ensure_ascii=False)}, not {wanted[part]}")
+        for part in sorted(set(one) - set(fits)):
+            wrong.append(f"{which}: has a {part}, which nothing reads")
+        number = one.get("release")
+        if fits["release"](number):
+            if before is not None and number >= before:
+                wrong.append(f"{which}: stands after release {before}. " + ("Two have the same number" if number == before else "The newest goes first"))
+            before = number
+
+
 pages = sorted(name for name in os.listdir(UI) if name.endswith(".html"))
 scripts = sorted(name for name in os.listdir(UI) if name.endswith(".js"))
 sheets = sorted(name for name in os.listdir(UI) if name.endswith(".css"))
@@ -150,6 +209,7 @@ for script in scripts:
         wrong.append(f"{script}: asks for the id {used}, which no page has")
     for called in sorted(set(re.findall(r'invoke\("([^"]+)"', js)) - commands):
         wrong.append(f"{script}: calls the command {called}, which the Rust side does not have")
+news_is_whole()
 
 for line in wrong:
     print(line)

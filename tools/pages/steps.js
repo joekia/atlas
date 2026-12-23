@@ -2499,4 +2499,6 @@ module.exports = async ({ open, is, shot }) => {
   is("a narrow window shows the settings too", await shown(page, "settings"));
   await shot(page, "settings-narrow");
   await page.close();
+
+  await require("./news-steps.js")({ open, is, shot });
 };
