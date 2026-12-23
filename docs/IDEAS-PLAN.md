@@ -51,7 +51,7 @@ An idea can move. A swap costs nothing until its release has started.
 
 ## What each idea needs
 
-**Engine** is the Rust side. Every release has some, so every release needs one build on Joey's Mac, on release day. **Page** is `app/ui`. **Atlas** is a release of the web app on the NAS, by its own loop. All of them come after the main roadmap; "leans on" names the part of it, or the idea, that it stands on.
+**Engine** is the Rust side. Every release has some, so every release needs a new app built. GitHub's Mac does that, not Joey (see "Hands off"). **Page** is `app/ui`. **Atlas** is a release of the web app on the NAS, by its own loop. All of them come after the main roadmap; "leans on" names the part of it, or the idea, that it stands on.
 
 ### Release 1: You and this song
 
@@ -107,7 +107,7 @@ Idea 4, medium, mostly design.
 
 - Needs: page. Engine only to ask for a whole album's words and credits in one go.
 - Leans on: the story, the lyrics, the credits and the photos, which are all there.
-- Done when: an album opens as pages with its cover across them, what there is to read, and each song with its words and who made it. It turns to the song that plays, and stops turning while Joey reads on by hand. An album with no story and no words still looks finished. A draft goes to Joey before it is built.
+- Done when: an album opens as pages with its cover across them, what there is to read, and each song with its words and who made it. It turns to the song that plays, and stops turning while Joey reads on by hand. An album with no story and no words still looks finished.
 
 ### Release 8: Moments
 
@@ -163,7 +163,7 @@ Idea 14, medium.
 
 - Needs: engine (a year in numbers), page (full window, with the music).
 - Leans on: History and stats, and the poster.
-- Done when: every year from 2018 works, a year with few listens too. It can be stopped, gone back in and left at any time. A song that plays goes on until Joey starts the year's own music. A draft goes to Joey first.
+- Done when: every year from 2018 works, a year with few listens too. It can be stopped, gone back in and left at any time. A song that plays goes on until Joey starts the year's own music.
 
 ### Release 15: The shape of a night
 
@@ -255,14 +255,14 @@ Release day is always a **Friday**. The days after are the weekend, when there i
 | Tuesday | Building. If Atlas needs a release, it goes out today, so that it has run for three nights |
 | Wednesday | The rest. **The evening is the end of new things.** What does not work by then is left out, or the idea waits |
 | Thursday | Polish: every screen drawn at three window sizes, with nothing in it, with too much in it and with no connection. A second reader goes over the code. Everything is run once as on release day, with `publish.py --try` |
-| **Friday** | **The release goes out.** Joey gets one message: what is in it, what to try, and the line that builds it on the Mac |
+| **Friday** | **The release goes out.** Joey gets one message: what is in it and where it is. Nothing is asked of them |
 
 **A medium idea, two weeks**
 
 | Day | What happens |
 | --- | --- |
 | Monday, week 1 | As above: first what Joey said, then the plan of this one |
-| Tuesday to Friday, week 1 | Building. If Atlas needs a release, it goes out this week, so that it has run for a week before the app counts on it. Where Joey is to see a draft first, they get it this week |
+| Tuesday to Friday, week 1 | Building. If Atlas needs a release, it goes out this week, so that it has run for a week before the app counts on it. |
 | Monday and Tuesday, week 2 | The rest. **Tuesday evening is the end of new things** |
 | Wednesday, week 2 | Polish, as above |
 | Thursday, week 2 | The second reader, and everything run once as on release day |
@@ -281,7 +281,7 @@ One scheduled task in the Claude app, **Monday to Friday at 10:00**, on the NAS,
 3. does what the table says for that day, in small steps, each one tested, committed and ticked;
 4. writes two lines on what it did and what comes next, and ends.
 
-It says nothing to Joey, but for a question that is really theirs, and the message on release day.
+It says nothing to Joey but the message on release day.
 
 **The work stays apart.** Each idea has a branch of its own, such as `ideas/3-playlists-with-a-memory`, in a worktree outside this folder, for `atlas` too when that has a part in it. `main` gets it on release day, that one branch and no other. So half-built things never go to GitHub, never get into a small fix somebody publishes in between, and never meet another session's loose files.
 
@@ -290,6 +290,18 @@ It says nothing to Joey, but for a question that is really theirs, and the messa
 **What a run may not do:** publish on another day than release day, build on the Mac, restart the app, press anything on Soulseek, change a music file, bring in a pull request, or write in the files of another session.
 
 **What it costs and needs.** Five runs a week, on Joey's Claude plan. The Claude app has to be open and the Mac awake at that hour. What the app does about a run it missed is not tried yet. The plan does not count on it: the next run does first what the missed one left.
+
+### Hands off
+
+Joey, Dec 23: "I want this hands off from me". So:
+
+- **No builds for Joey.** A release goes out with `publish.py --github`: GitHub's Mac builds the app, the NAS checks and signs it, and ATLAS takes it the next time it is closed. GitHub built it once, on Dec 22, in about 12 minutes. That an installed ATLAS takes such an app by itself is to be tried once, with the first release.
+- **No drafts to approve and no checks to run.** What is a matter of taste is decided by the design rules and what Joey has said before, and written down in the release's file.
+- **What Joey says after using it** is put right first in the next run. They need not say anything.
+- **Going back is there.** A new app that does not get as far as its first page gives way to the one before it.
+- If GitHub has no Mac free, the release waits and is tried again the next day. The line for Joey's own Mac is not the way out.
+
+What is left for Joey: making the scheduled task once.
 
 ### To set it up
 
@@ -300,7 +312,7 @@ Checked Dec 23: a session on the NAS cannot make a scheduled task. The app refus
 3. Weekdays, 10:00.
 4. Paste this:
 
-> Work on the ATLAS ideas releases. Read `atlas_desktop_client/docs/IDEAS-PLAN.md` first, then both repos' `CLAUDE.md`. If "Where it stands" says the switch is off, end there. Otherwise find out which idea is under way, whether it has one week or two, and which day of it this is. Open its file in `docs/ideas/` and do what the table under "The weeks" says for that day, in small steps: in the worktree of that idea, each one tested, committed and ticked. Then end. Keep to "What a run may not do". Only on release day: merge, run every check, publish with the release's screen, and tell Joey in short plain sentences what is out, what to try and the line that builds it on the Mac.
+> Work on the ATLAS ideas releases. Read `atlas_desktop_client/docs/IDEAS-PLAN.md` first, then both repos' `CLAUDE.md`. If "Where it stands" says the switch is off, end there. Otherwise find out which idea is under way, whether it has one week or two, and which day of it this is. Open its file in `docs/ideas/` and do what the table under "The weeks" says for that day, in small steps: in the worktree of that idea, each one tested, committed and ticked. Then end. Keep to "What a run may not do". Only on release day: merge, run every check, publish with the release's screen, and with `--github` so that GitHub's Mac builds the app. Then tell Joey in short plain sentences what is out and where it is. Ask nothing of them.
 
 If the app does not offer the NAS there, the other way is a repeating job inside one session on the NAS. It is weaker: it stops when the NAS restarts, and its sign-in can run out while the Claude app is closed.
 
