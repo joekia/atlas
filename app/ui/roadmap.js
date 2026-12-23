@@ -6,7 +6,7 @@
 // loved, when there are any. Read after app.js and before library.js.
 "use strict";
 
-const ROADMAP_FROM = "December 22, 2026";
+const ROADMAP_FROM = "December 23, 2026";
 
 // What the drawings are made with: covers of what is loved, and loved songs.
 async function roadmapThings() {
@@ -29,21 +29,19 @@ function roadmapView(kind, covers) {
 
 const STEPS = [
   {
-    name: "History and stats",
-    what: "Everything you listened to, day by day, and what you play most, as on Atlas on the web.",
-    ideas: ["A calendar with a square for every day", "Search by date and time, like \"last summer at night\"", "Top artists, albums and songs for any stretch of time"],
-    // Half a year of days, each as bright as a made-up day of listening.
+    name: "Across the room",
+    what: "Leave ATLAS alone for a few minutes and it becomes a picture for the whole screen: the cover that moves, or the artist's video, with the words large enough to read from the couch.",
+    ideas: ["Move the mouse and you are back where you were", "Only while music plays, and nothing stands still long enough to burn into a TV", "Good on a TV, and you can switch it off"],
+    // A television with a cover and what is sung on it, a line at a time.
     draw({ covers }) {
-      const view = roadmapView("days", covers.slice(7, 8));
-      const days = el("div", "road-days");
-      for (let at = 0; at < 26 * 7; at += 1) {
-        const day = el("span");
-        const much = (Math.sin(at * 1.7) + Math.sin(at * 0.37) + Math.sin(at * 5.3)) / 3;
-        day.style.setProperty("--much", Math.max(0.1, 0.45 + 0.6 * much).toFixed(2));
-        day.style.setProperty("--at", Math.floor(at / 7));
-        days.append(day);
-      }
-      view.append(days);
+      const view = roadmapView("room", covers.slice(7, 8).length ? covers.slice(7, 8) : covers.slice(0, 1)), screen = el("div", "road-room"), words = el("div", "road-sung");
+      words.append(...["Words as large", "as the room", "you are in"].map((line, at) => {
+        const one = el("span", "", line);
+        one.style.setProperty("--at", at);
+        return one;
+      }));
+      screen.append(coverImage(covers[7] || covers[0]), words);
+      view.append(screen);
       return view;
     },
   },

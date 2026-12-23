@@ -488,6 +488,7 @@ const SIGNS = {
   hide: `<path d="M1 7c1.8-2.7 3.8-4 6-4s4.2 1.3 6 4c-1.8 2.7-3.8 4-6 4S2.8 9.7 1 7zM2.5 12.5l9-11" ${SIGN_LINE}/>`,
   queue: `<path d="M1 2h12M1 6h12M1 10h5" ${SIGN_LINE}/><path d="M9 8v5l4-2.5z" fill="currentColor"/>`,
   back: `<path d="M8.5 2 3.5 7l5 5" ${SIGN_LINE}/>`,
+  forth: `<path d="M5.5 2l5 5-5 5" ${SIGN_LINE}/>`,
   // The queue's: no end, two rings that overlap, three dots, a cross, a moon, and a clock that goes back.
   endless: `<path d="M7 7C5.7 5.1 4.7 4.2 3.5 4.2a2.8 2.8 0 0 0 0 5.6C4.7 9.8 5.7 8.9 7 7s2.3-2.8 3.5-2.8a2.8 2.8 0 0 1 0 5.6C9.3 9.8 8.3 8.9 7 7z" ${SIGN_LINE}/>`,
   fit: `<circle cx="5" cy="7" r="3.7" ${SIGN_LINE}/><circle cx="9" cy="7" r="3.7" ${SIGN_LINE}/>`,

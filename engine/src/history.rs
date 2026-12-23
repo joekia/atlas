@@ -21,7 +21,7 @@ use crate::browse::{Json, in_words};
 use crate::days::{Zone, date, day, weekday};
 use crate::shelf::{self, held, letters};
 use crate::subsonic::Server;
-use crate::when::{self, Asked, DAYS, MONTHS, clock, plain, short};
+use crate::when::{self, Asked, DAYS, MONTHS, What, clock, plain, short};
 
 const KEPT: &str = "listens.json";
 const PAGES: &str = "artists.json";
@@ -208,7 +208,7 @@ impl History {
 
     /// What was heard, as a page shows it:
     ///
-    /// - `read`: what was understood of what is typed, `[{label, from, to}]`.
+    /// - `read`: what was understood of what is typed, `[{label, lead, from, to, kind}]` (`when::Read`).
     /// - `listens`, `seconds`, `artists`, `songs`, `days`: how many, and how long. `before`: how many there were in as
     ///   long a stretch before this one, or null.
     /// - `top`: `{artists, albums, songs}`, most played first.
@@ -463,7 +463,11 @@ impl Past {
         json!({
             "mark": self.mark,
             "all": self.at.len(),
-            "read": asked.read.iter().map(|one| json!({"label": one.label, "from": one.from, "to": one.to})).collect::<Vec<_>>(),
+            "read": asked.read.iter().map(|one| json!({"label": one.label, "lead": one.lead, "from": one.from, "to": one.to, "kind": match one.kind {
+                What::Date => "date",
+                What::Weekday => "weekday",
+                What::Time => "time",
+            }})).collect::<Vec<_>>(),
             "is_all": asked.read.is_empty() && asked.words.is_empty(),
             "since": self.at.first().map(|time| { let (year, month, _) = date(zone.of(*time).0); format!("{} {year}", MONTHS[month as usize]) }),
             "listens": hits.len(), "seconds": seconds, "days": on, "artists": heard(&artists), "songs": heard(&songs), "before": before,
@@ -508,8 +512,9 @@ impl Past {
         })
     }
 
-    /// `{count, some: [{at, day, time, listens, found, seconds, songs}]}`, from the `from`th on. `songs` are all of a
-    /// sitting's, in the order they were heard, with `hit` on those that were asked for.
+    /// `{count, some: [{at, day, date, name, time, listens, found, seconds, songs}]}`, from the `from`th on. `date` is its
+    /// day as it is typed, and `name` what a queue calls it. `songs` are all of a sitting's, in the order they were heard,
+    /// with `hit` on those that were asked for.
     fn sittings(&self, hits: &[usize], question: &Question, from: usize) -> Json {
         let zone = &question.zone;
         let today = zone.of(question.now).0;
@@ -538,6 +543,7 @@ impl Past {
             }).collect();
             json!({
                 "at": began, "day": day_told(zone.of(began).0, today), "date": date_typed(zone.of(began).0),
+                "name": format!("{}, {}, {}", short(zone.of(began).0), date(zone.of(began).0).0, clock(zone.of(began).1)),
                 "time": format!("{} – {}", clock(zone.of(began).1), clock(zone.of(ended).1)),
                 "listens": all.len(), "found": found.len(), "seconds": all.map(|one| self.items[self.of[one]].seconds).sum::<i64>(), "songs": songs,
             })
