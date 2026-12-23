@@ -27,7 +27,8 @@ const comeIn = (node, time = 320) => isCalm() || node.animate([{ opacity: 0 }, {
 // They are the cover itself. It lies over itself four times, each layer turning at its own pace, two of them on rounds
 // across the window; then all of it is wound up like a whirl and made soft. So every colour of the cover is there, in
 // the share it has on it, and no shape of it is left. It is worked out on a grid of this many dots, thirty times a
-// second, and shown as large as the window: there is nothing sharp in it.
+// second. There is nothing sharp in it, so the graphics chip draws every dot of the screen out of those (`flowGlass`).
+// Stretching the picture itself shows its dots (Joey, Dec 22: "The background is very low quality").
 //
 // That Apple Music makes its own this way, from the picture and not from a few colours picked out of it, is described
 // in https://www.aadishv.dev/music (Joey, Dec 22). The way is from there, the code is not.
@@ -47,11 +48,10 @@ const WHIRL = 0.46, WHIRL_REACH = 0.72;
 const FLOW_SOFT = 4;
 
 // `at` is how far it has flowed, in seconds, and `speed` how fast it does now, 0 to 1. `was`, `next` and `mix`: from
-// which cover to which, and how far along. A cover is its dots in OKLab, one after another.
-const flow = { canvas: document.createElement("canvas"), pen: null, image: null, grain: null, parts: null, at: 40, speed: 0, was: null, next: null, mix: 1, of: "", last: 0, frame: 0 };
+// which cover to which, and how far along. A cover is its dots in OKLab, one after another, and so are `parts`: what
+// was worked out last, `[light, a, b]` with a grid for each. `glass` draws them.
+const flow = { canvas: document.createElement("canvas"), glass: null, parts: null, spare: null, at: 40, speed: 0, was: null, next: null, mix: 1, of: "", last: 0, frame: 0 };
 flow.canvas.id = "now-flow";
-flow.canvas.width = FLOW_WIDE;
-flow.canvas.height = FLOW_HIGH;
 flow.canvas.setAttribute("aria-hidden", "true");
 byId("now").prepend(flow.canvas);
 
@@ -108,13 +108,101 @@ function soften(from, to, count, length, step, next) {
   }
 }
 
+// Darker at the top and at the foot, where small words are. `from` is how far down the window it is, 0 to 1.
+const flowDim = (from) => 1 - 0.32 * soft(1 - from / 0.24) - 0.4 * soft((from - 0.66) / 0.34);
+
+// The colour of one dot of the grid on the screen: red, green and blue, up to 255.
+function flowColour(dot) {
+  const dim = flowDim((Math.floor(dot / FLOW_WIDE) + 0.5) / FLOW_HIGH);
+  return labDots(...flow.parts.map((part) => part[dot] * dim)).map((lit) => SCREEN[Math.round(1024 * Math.min(1, Math.max(0, lit)))]);
+}
+
+// What draws the grid, at every dot of the screen. Between the dots of the grid it goes by the sixteen around each
+// place, so that there is no corner in it anywhere. A screen has 256 steps of brightness and the dark has few of them,
+// which would show as rings: so each dot is lighter or darker by less than one step, by chance.
+const GLASS = `#version 300 es
+precision highp float;
+uniform sampler2D grid;
+uniform vec2 size;
+out vec4 dot_;
+float chance(vec2 at) {
+  vec3 p = fract(at.xyx * vec3(.1031, .1030, .0973));
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+vec3 between(vec2 at) {
+  vec2 many = vec2(textureSize(grid, 0)), place = at * many - .5, whole = floor(place), f = place - whole, g = 1. - f;
+  vec2 w0 = g * g * g / 6., w1 = (4. + f * f * (3. * f - 6.)) / 6., w3 = f * f * f / 6., w2 = 1. - w0 - w1 - w3;
+  vec2 near = w0 + w1, far = w2 + w3;
+  vec2 a = (whole - .5 + w1 / near) / many, b = (whole + 1.5 + w3 / far) / many;
+  return near.y * (near.x * texture(grid, a).rgb + far.x * texture(grid, vec2(b.x, a.y)).rgb)
+    + far.y * (near.x * texture(grid, vec2(a.x, b.y)).rgb + far.x * texture(grid, b).rgb);
+}
+void main() {
+  float down = 1. - gl_FragCoord.y / size.y;
+  vec3 lab = between(vec2(gl_FragCoord.x / size.x, down)) * (1. - .32 * smoothstep(0., 1., 1. - down / .24) - .4 * smoothstep(0., 1., (down - .66) / .34));
+  vec3 lms = vec3(lab.x + .3963377774 * lab.y + .2158037573 * lab.z, lab.x - .1055613458 * lab.y - .0638541728 * lab.z, lab.x - .0894841775 * lab.y - 1.291485548 * lab.z);
+  lms *= lms * lms;
+  vec3 lit = clamp(vec3(dot(lms, vec3(4.0767416621, -3.3077115913, .2309699292)), dot(lms, vec3(-1.2684380046, 2.6097574011, -.3413193965)), dot(lms, vec3(-.0041960863, -.7034186147, 1.707614701))), 0., 1.);
+  lit = mix(1.055 * pow(lit, vec3(1. / 2.4)) - .055, lit * 12.92, lessThanEqual(lit, vec3(.0031308)));
+  vec2 at = gl_FragCoord.xy;
+  dot_ = vec4(lit + (vec3(chance(at), chance(at + 61.7), chance(at + 113.1)) + vec3(chance(at + 171.3), chance(at + 229.9), chance(at + 283.3)) - 1.) / 255., 1.);
+}`;
+
+// Gives what draws the grid: the graphics chip or, where the web view has none to give, a small picture that is shown
+// large.
+function flowGlass() {
+  const { canvas } = flow, chip = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false });
+  if (!chip) {
+    canvas.width = FLOW_WIDE;
+    canvas.height = FLOW_HIGH;
+    const pen = canvas.getContext("2d"), image = pen.createImageData(FLOW_WIDE, FLOW_HIGH);
+    return () => {
+      for (let dot = 0; dot < FLOW_WIDE * FLOW_HIGH; dot += 1) image.data.set([...flowColour(dot), 255], dot * 4);
+      pen.putImageData(image, 0, 0);
+    };
+  }
+  const program = chip.createProgram();
+  for (const [kind, words] of [[chip.VERTEX_SHADER, "#version 300 es\nvoid main() { gl_Position = vec4(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1., 0., 1.); }"], [chip.FRAGMENT_SHADER, GLASS]]) {
+    const part = chip.createShader(kind);
+    chip.shaderSource(part, words);
+    chip.compileShader(part);
+    chip.attachShader(program, part);
+  }
+  chip.linkProgram(program);
+  if (!chip.getProgramParameter(program, chip.LINK_STATUS) && !chip.isContextLost()) note(`colours: the graphics chip can't draw them. ${chip.getProgramInfoLog(program)}`);
+  chip.useProgram(program);
+  chip.bindTexture(chip.TEXTURE_2D, chip.createTexture());
+  for (const [what, how] of [[chip.TEXTURE_MIN_FILTER, chip.LINEAR], [chip.TEXTURE_MAG_FILTER, chip.LINEAR], [chip.TEXTURE_WRAP_S, chip.CLAMP_TO_EDGE], [chip.TEXTURE_WRAP_T, chip.CLAMP_TO_EDGE]]) chip.texParameteri(chip.TEXTURE_2D, what, how);
+  chip.texStorage2D(chip.TEXTURE_2D, 1, chip.RGBA16F, FLOW_WIDE, FLOW_HIGH);
+  const size = chip.getUniformLocation(program, "size"), dots = new Float32Array(FLOW_WIDE * FLOW_HIGH * 4);
+  return () => {
+    const [wide, high] = [innerWidth, innerHeight].map((side) => Math.round(side * Math.min(2, devicePixelRatio || 1)));
+    if (canvas.width !== wide || canvas.height !== high) Object.assign(canvas, { width: wide, height: high });
+    flow.parts.forEach((part, at) => part.forEach((much, dot) => (dots[dot * 4 + at] = much)));
+    chip.viewport(0, 0, wide, high);
+    chip.uniform2f(size, wide, high);
+    chip.texSubImage2D(chip.TEXTURE_2D, 0, 0, 0, FLOW_WIDE, FLOW_HIGH, chip.RGBA, chip.FLOAT, dots);
+    chip.drawArrays(chip.TRIANGLES, 0, 3);
+  };
+}
+
+// The chip can be taken away, when the Mac sleeps for one. The plain glow is there until it is back.
+flow.canvas.addEventListener("webglcontextlost", (event) => {
+  event.preventDefault();
+  flow.canvas.classList.remove("is-lit");
+});
+flow.canvas.addEventListener("webglcontextrestored", () => {
+  flow.glass = null;
+  if (!flow.next || !flow.of || nowPlain) return;
+  drawFlow();
+  flow.canvas.classList.add("is-lit");
+});
+
 function drawFlow() {
-  flow.pen ||= flow.canvas.getContext("2d");
-  flow.image ||= flow.pen.createImageData(FLOW_WIDE, FLOW_HIGH);
-  // A little unevenness, less than one step of brightness, so that no steps are seen in the dark.
-  flow.grain ||= Float32Array.from({ length: FLOW_WIDE * FLOW_HIGH }, () => Math.random());
-  flow.parts ||= [0, 1, 2, 3].map(() => new Float32Array(FLOW_WIDE * FLOW_HIGH));
-  const t = flow.at, dots = flow.image.data, cover = flowCover(), turn = 2 * Math.PI, high = innerHeight / innerWidth || 0.625, [spare, ...parts] = flow.parts;
+  flow.parts ||= [0, 1, 2].map(() => new Float32Array(FLOW_WIDE * FLOW_HIGH));
+  flow.spare ||= new Float32Array(FLOW_WIDE * FLOW_HIGH);
+  const t = flow.at, cover = flowCover(), turn = 2 * Math.PI, high = innerHeight / innerWidth || 0.625, { parts, spare } = flow;
   const layers = LAYERS.map(([half, spin, away, round, start]) => {
     const angle = turn * (spin * t + start), path = turn * (round * t + start);
     return { x: away * Math.cos(path), y: away * high * 1.3 * Math.sin(path), cos: Math.cos(angle) / half, sin: Math.sin(angle) / half, under: !away };
@@ -152,16 +240,8 @@ function drawFlow() {
       soften(spare, part, FLOW_WIDE, FLOW_HIGH, FLOW_WIDE, 1);
     }
   }
-  for (let row = 0, dot = 0; row < FLOW_HIGH; row += 1) {
-    // Darker at the top and at the foot, where small words are.
-    const from = (row + 0.5) / FLOW_HIGH, dim = 1 - 0.32 * soft(1 - from / 0.24) - 0.4 * soft((from - 0.66) / 0.34);
-    for (let column = 0; column < FLOW_WIDE; column += 1, dot += 1) {
-      const lit = labDots(parts[0][dot] * dim, parts[1][dot] * dim, parts[2][dot] * dim);
-      for (let part = 0; part < 3; part += 1) dots[dot * 4 + part] = SCREEN[Math.round(1024 * Math.min(1, Math.max(0, lit[part])))] + flow.grain[(dot * 7 + part * 1931) % flow.grain.length];
-      dots[dot * 4 + 3] = 255;
-    }
-  }
-  flow.pen.putImageData(flow.image, 0, 0);
+  flow.glass ||= flowGlass();
+  flow.glass();
 }
 
 // Goes on for as long as it is on show and something in it moves. With no music it comes to rest.
@@ -237,8 +317,15 @@ async function nowCover(song) {
   cover.id = "now-cover";
   old.after(cover);
   const coming = came && !old.classList.contains("is-missing") && comeIn(cover, 500);
+  const large = came ? wholeCover(song.cover) : null;
   if (coming && coming.finished) await coming.finished.catch(() => {});
   old.remove();
+  // The picture as it is in the library, in the place of the small one.
+  const whole = await large;
+  if (!whole || !cover.isConnected || cover.id !== "now-cover") return;
+  whole.dataset.from = address;
+  whole.id = "now-cover";
+  cover.replaceWith(whole);
 }
 
 // ---- The words

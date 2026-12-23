@@ -1,0 +1,105 @@
+/* The queue (queue.js): what plays, what comes after it, and how long that is. */
+.queue-box { gap: 10px; min-height: 0; padding: 14px 16px 0; }
+/* As tall as the column: its foot stays where it is, however many songs there are. */
+.side { align-self: stretch; }
+.side > .queue-box { flex: 1 1 0; margin-bottom: 14px; }
+.queue-box > [hidden] { display: none; }
+.queue-top { display: flex; align-items: center; gap: 6px; }
+.queue-name { font: 700 28px/1 var(--font-display); text-transform: uppercase; letter-spacing: .012em; margin: 0; }
+.queue-top > .ma-data { flex: 1; align-self: flex-end; color: var(--ink-muted); padding: 0 0 2px 4px; }
+.queue-box .ma-icon { width: 32px; height: 32px; }
+.queue-box .ma-icon.is-on { border-color: #ffffff80; background: #ffffff1c; }
+.queue-box .ma-icon.is-danger { color: var(--signal); border-color: color-mix(in srgb, var(--signal) 45%, transparent); }
+.queue-box .ma-icon.is-danger:enabled:hover { background: var(--signal); border-color: var(--signal); color: #0a0a0a; }
+.queue-box .ma-icon.is-danger:disabled { color: inherit; border-color: var(--line); }
+.is-unfolding { box-sizing: border-box; overflow: hidden; }
+#queue-fit-part { box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 10px 0 4px; border-top: 1px solid var(--line); }
+#queue-fit-part[hidden] { display: none; }
+.autoplay { flex-wrap: nowrap; }
+.autoplay .slide { flex: 1; min-width: 48px; }
+.autoplay .ma-data { flex: none; min-width: 3ch; text-align: right; }
+.queue-cleared { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.queue-cleared p { margin: 0; }
+
+/* The heads of its parts. */
+.queue-part { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 8px; }
+.queue-part p { margin: 0; }
+.queue-part > .ma-data { color: var(--ink-muted); }
+.queue-part > .cover { width: 40px; flex: none; }
+.queue-part-words { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.queue-part-name { display: flex; align-items: baseline; gap: 10px; font: 600 16px/1.3 var(--font-sans); }
+.queue-part-name > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; color: var(--ink); }
+.queue-part-name .ma-data { flex: none; color: var(--ink-muted); }
+.queue-now-part { display: flex; flex-direction: column; gap: 6px; }
+.queue-now-part .queue-part { padding: 0; min-height: 26px; }
+.queue-before { display: flex; align-items: center; gap: 6px; padding: 5px 7px; margin-right: -7px; font: 12px/1 var(--font-mono); color: var(--ink-muted); background: none; border: 1px solid transparent; cursor: pointer; }
+.queue-before[hidden] { display: none; }
+.queue-before-sign { display: flex; }
+.queue-before:is(:hover, [aria-expanded=true]) { color: var(--ink); border-color: #ffffff36; }
+.queue-before:focus-visible { outline: 1px solid var(--ink); }
+
+/* One song. The keys come over how long it is when the row is pointed at. */
+.queue { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; margin: 0 -16px; position: relative; border-top: 1px solid var(--line); }
+.queue-row { position: relative; flex: none; display: grid; grid-template-columns: 26px 40px minmax(0, 1fr) 54px; align-items: center; gap: 10px; padding: 6px 12px 6px 10px; }
+.queue-row > .cover { width: 40px; }
+.queue-row.is-gone { position: absolute; left: 0; right: 0; pointer-events: none; }
+.queue-row:not(.queue-now):hover { background: #ffffff0f; }
+.queue-song { align-self: stretch; display: flex; flex-direction: column; justify-content: center; font-size: 14px; line-height: 20px; cursor: pointer; }
+.queue-title, .queue-song .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-row.is-before-now { opacity: .62; }
+.queue-grip { height: 40px; padding: 0; border: 0; background: none; color: var(--ink-muted); text-align: right; cursor: grab; touch-action: none; }
+.queue-grip:disabled { cursor: default; }
+.queue-grip:enabled:hover { color: var(--ink); }
+.queue-grip:focus-visible { outline: 1px solid var(--ink); }
+.queue-end { position: relative; display: flex; justify-content: flex-end; }
+.queue-end .ma-data { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); color: var(--ink-muted); pointer-events: none; }
+:is(.queue-more, .queue-row .queue-out) { display: grid; place-items: center; width: 27px; height: 32px; padding: 0; border: 0; background: none; color: var(--ink-muted); cursor: pointer; }
+.queue-end > button { opacity: 0; }
+.queue-row:is(:hover, :focus-within) .queue-end > button, .queue-end > [aria-expanded=true] { opacity: 1; }
+.queue-row:is(:hover, :focus-within) .queue-end .ma-data { opacity: 0; }
+:is(.queue-more, .queue-row .queue-out):is(:hover, :focus-visible) { color: var(--ink); }
+:is(.queue-more, .queue-row .queue-out):focus-visible { outline: 1px solid var(--ink); outline-offset: -3px; }
+.queue-rest { padding: 10px 16px 14px; margin: 0; color: var(--ink-muted); }
+.queue-row.is-held { z-index: 2; background: #1b1d21; box-shadow: 0 6px 22px #000a; cursor: grabbing; }
+.queue.is-pulled { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.queue.is-pulled .queue-row:not(.is-held) { transition: transform .18s ease-out; }
+
+/* The one that plays, in the light of its cover. */
+.queue-now { grid-template-columns: 60px minmax(0, 1fr) 27px; gap: 12px; padding: 10px 8px 12px 10px; border: 1px solid #ffffff2e; overflow: hidden; isolation: isolate; }
+.queue-now > .cover { width: 60px; }
+.queue-now .queue-title { font-size: 15px; font-weight: 600; line-height: 21px; color: #fff; }
+.queue-now .small { color: #ffffffd1; }
+.queue-now .queue-more { color: #ffffffd1; }
+.queue-now > .queue-light { position: absolute; z-index: -1; inset: -30%; width: 160%; height: 160%; object-fit: cover; filter: blur(22px) saturate(1.7) brightness(.36); }
+.queue-now > .queue-light.is-missing { display: none; }
+.queue-far { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #fff; transform: scaleX(0); transform-origin: left; }
+
+/* How long is left. */
+.queue-foot { display: flex; align-items: center; gap: 10px; min-height: 32px; margin: -10px -16px 0; padding: 8px 12px 8px 16px; border-top: 1px solid var(--line); }
+.queue-foot #queue-left { flex: none; }
+.queue-foot #queue-until { flex: 1; color: var(--ink-muted); }
+.queue-foot[hidden] { display: none; }
+.queue-foot #queue-until[hidden] { display: block; visibility: hidden; }
+
+@media (max-width: 900px) {
+  .side > .queue-box { flex: none; margin-bottom: 0; }
+  .queue { flex: none; max-height: 50vh; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .queue-end > * { transition: opacity .12s ease-out; }
+  .queue-far { transition: transform 1s linear; }
+}
+
+/* The lyrics in the queue's place (side.js). */
+.side-words .queue-box, #page:not(.side-words) .words-box { display: none; }
+.words-box { gap: 0; min-height: 0; padding: 14px 16px 0; }
+.side > .words-box { flex: 1 1 0; margin-bottom: 14px; }
+.words-box .now-words { flex: 1 1 0; }
+.words-box .now-words > .line > .ma-label { font: 700 28px/1 var(--font-display); letter-spacing: .012em; color: var(--ink); }
+.words-box #now-look { display: none; }
+.words-box .word-line { font-size: 22px; }
+.words-box .word-break { font-size: 22px; }
+.words-box p.word-line { font-size: 17px; }
+@media (max-width: 900px) {
+  .side > .words-box { flex: none; height: 60vh; box-sizing: border-box; margin-bottom: 0; }
+}

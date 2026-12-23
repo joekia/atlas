@@ -29,47 +29,6 @@ function roadmapView(kind, covers) {
 
 const STEPS = [
   {
-    name: "Your months",
-    what: "A playlist for every month. This month's stands open with its songs, and the older ones lie side by side under it, small, so the other playlists keep their room.",
-    ideas: ["No playlist for this month yet? One press makes it", "Under its songs: what you played most this month, each with a plus to add it", "Every older month with its cover at the left and its name at the right"],
-    draw({ covers, songs }) {
-      const view = roadmapView("months", covers.slice(5, 6));
-      const day = new Date();
-      const month = (back) => new Date(day.getFullYear(), day.getMonth() - back, 1).toLocaleString("en", { month: "long" });
-      const now = el("div", "road-month"), rows = el("div", "road-month-rows");
-      now.append(coverImage(covers[4] || covers[0]), rows);
-      rows.append(el("b", "", month(0)));
-      for (const at of [0, 1]) rows.append(el("span", "", (songs[at] && songs[at].title) || "A song of yours"));
-      const more = el("span", "road-more", (songs[2] && songs[2].title) || "Played a lot this month");
-      more.append(el("i", "", "+"));
-      rows.append(more);
-      const older = el("div", "road-older");
-      for (const back of [1, 2, 3]) {
-        const one = el("div", "road-old");
-        one.append(coverImage(covers[back]), el("span", "", month(back)));
-        older.append(one);
-      }
-      view.append(now, older);
-      return view;
-    },
-  },
-  {
-    name: "Photos of your artists",
-    what: "The Artists tab with a photo of everyone on it, where it has a list of names now.",
-    ideas: ["The photos their own pages have already", "A picture you picked yourself comes first", "Photos or the plain list, as you like"],
-    draw({ covers, songs }) {
-      const view = roadmapView("artists", covers.slice(6, 7).length ? covers.slice(6, 7) : covers.slice(0, 1));
-      const names = [...new Set(songs.map((song) => song.artist).filter(Boolean))];
-      for (const at of [0, 1, 2, 3, 4, 5]) {
-        const one = el("div", "road-artist"), photo = el("span", "road-photo");
-        photo.innerHTML = `<svg viewBox="0 0 14 14">${SIGNS.artists}</svg>`;
-        one.append(photo, el("span", "", names[at] || "An artist of yours"));
-        view.append(one);
-      }
-      return view;
-    },
-  },
-  {
     name: "Who made this song",
     what: "The people behind the song that's playing: who wrote it, produced it and played on it, from Atlas on the web.",
     ideas: ["Press a name to see everything of theirs you have", "How two artists are connected", "Credits beside the lyrics"],
@@ -127,6 +86,40 @@ const STEPS = [
         days.append(day);
       }
       view.append(days);
+      return view;
+    },
+  },
+  {
+    name: "New music from inside the app",
+    what: "Search Soulseek and download from the app, and see what waits in the Inbox until it is in your library.",
+    ideas: ["Which copy is lossless, before you take it", "How far each download is", "A small number on the app when the Inbox has albums waiting"],
+    // A search, and downloads that are each a little further.
+    draw({ covers }) {
+      const view = roadmapView("finds", covers.slice(8, 9).length ? covers.slice(8, 9) : covers.slice(0, 1));
+      const field = el("div", "road-field");
+      field.innerHTML = `<svg viewBox="0 0 14 14">${SIGNS.search}</svg>`;
+      field.append(el("span", "", "An album you want"));
+      view.append(field);
+      for (const [word, much] of [["FLAC 24/96", 1], ["FLAC 16/44.1", 0.62], ["FLAC 16/44.1", 0.24]]) {
+        const row = el("div", "road-find"), bar = el("i");
+        bar.style.setProperty("--much", much);
+        row.append(el("span", "ma-data", word), bar);
+        view.append(row);
+      }
+      return view;
+    },
+  },
+  {
+    name: "Talk a vibe",
+    what: "Say what you are in the mood for in your own words, and get a playlist of your own songs that sound like it.",
+    ideas: ["Bands you name count for how they sound", "Worked out on your NAS, nothing leaves home", "Keep it as a playlist, or ask for more like it"],
+    // Some words of his own, and covers that could come of them.
+    draw({ covers }) {
+      const view = roadmapView("vibe", covers.slice(9, 10).length ? covers.slice(9, 10) : covers.slice(0, 1));
+      const field = el("div", "road-field"), row = el("div", "road-covers");
+      field.append(el("span", "", "Sad, slow, like Lovejoy and Panchiko"));
+      row.append(...[9, 10, 11, 12].map((at) => coverImage(covers[at] || covers[at % 4] || covers[0])));
+      view.append(field, row);
       return view;
     },
   },
