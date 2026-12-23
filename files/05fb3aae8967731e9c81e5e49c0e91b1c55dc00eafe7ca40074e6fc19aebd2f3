@@ -21,6 +21,8 @@
   <link rel="stylesheet" href="months.css">
   <link rel="stylesheet" href="artists.css">
   <link rel="stylesheet" href="roadmap.css">
+  <link rel="stylesheet" href="wishes.css">
+  <link rel="stylesheet" href="people.css">
   <script src="updates.js"></script>
 </head>
 <body class="ma-root">
@@ -72,6 +74,7 @@
         <button type="button" id="go-artists">Artists</button>
         <button type="button" id="go-playlists">Playlists</button>
         <button type="button" id="go-favorites">Favorites</button>
+        <button type="button" id="go-wishlist">Wishlist</button>
         <button type="button" id="go-roadmap">Roadmap</button>
       </nav>
       <form class="line search" id="search-form" role="search">
@@ -191,6 +194,12 @@
       </section>
 
       <section class="frame words-box" id="words-box" aria-label="Lyrics"></section>
+      <section class="frame people-box" id="people-box" aria-labelledby="people-name">
+        <div class="queue-top"><h2 class="queue-name" id="people-name">Credits</h2><span class="ma-data" id="people-count"></span></div>
+        <p class="small people-song" id="people-song"></p>
+        <p class="body" id="people-said" role="status"></p>
+        <div class="people" id="people"></div>
+      </section>
 
       <p class="small is-wrong" id="no-line-why"></p>
       <p class="small" id="sign-in-note"></p>
@@ -245,6 +254,7 @@
     </div>
     <div class="bar-side">
       <button class="ma-icon" id="toggle-words" type="button" aria-pressed="false" aria-label="Lyrics"></button>
+      <button class="ma-icon" id="toggle-people" type="button" aria-pressed="false" aria-label="Who made this song"></button>
       <button class="ma-icon" id="toggle-queue" type="button" aria-controls="side" aria-expanded="true" aria-label="Queue"></button>
     </div>
     <p class="small bar-said" id="bar-said" role="status"></p>
@@ -266,7 +276,9 @@
   <script src="favorites.js"></script>
   <script src="months.js"></script>
   <script src="artists.js"></script>
+  <script src="wishes.js"></script>
   <script src="roadmap.js"></script>
+  <script src="people.js"></script>
   <script src="queue.js"></script>
   <script src="library.js"></script>
   <script src="tabs.js"></script>
