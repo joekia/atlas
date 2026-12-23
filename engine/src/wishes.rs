@@ -1,0 +1,445 @@
+//! What the library's artists have coming out and have just put out, the albums that are wanted, and the ones that came.
+//!
+//! Atlas knows all of it. Once a day it asks MusicBrainz what the artists put out (`releases_view` in its
+//! `server/atlas.py`), and the wishlist is the one on its own pages (`wants_view`). Here it is sorted, and put in words for
+//! the day it is. Nothing is looked for or fetched from here. A cover is fetched when it is first shown:
+//! `media://localhost/sleeve/<MusicBrainz's id>/500`, or `/1200`.
+
+use std::cmp::Reverse;
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::atlas;
+use crate::browse::Json;
+use crate::credits::Credits;
+use crate::looks::{piece, refused};
+use crate::media::{Answer, Gate};
+use crate::shelf::{self, Shelf};
+use crate::subsonic::Server;
+
+/// For how long after its day something is new, in days.
+const NEW: i64 = 90;
+/// From how far off a day is told with its year, in days.
+const FAR: i64 = 300;
+/// How much sooner than it was wanted something may have come in, in seconds: a clean copy keeps its album's day.
+const SOONER: i64 = 86_400;
+/// How many covers Atlas is asked for at a time. It may have to ask further for each.
+const AT_ONCE: usize = 3;
+/// No cover weighs more. The large ones are half a megabyte or so.
+const MOST: u64 = 4 * 1024 * 1024;
+/// A cover is kept for this long, and then asked for again when it is shown.
+const KEPT: Duration = Duration::from_secs(60 * 86_400);
+
+const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/// When a page asks: the time, in seconds since 1970, and how many minutes its clock is ahead of UTC.
+#[derive(Debug, Clone, Copy)]
+pub struct Now {
+    pub time: i64,
+    pub ahead: i64,
+}
+
+impl Now {
+    /// The day a time is on where the page is, as days since January 1, 1970.
+    fn day_of(self, time: i64) -> i64 {
+        (time + self.ahead * 60).div_euclid(86_400)
+    }
+}
+
+/// The covers of albums that are not in the library.
+pub struct Sleeves {
+    shelf: Shelf,
+    gate: Gate,
+}
+
+impl Default for Sleeves {
+    fn default() -> Sleeves {
+        Sleeves { shelf: Shelf::new("", "", &["jpg"]).with_names(is_a_cover), gate: Gate::new(AT_ONCE) }
+    }
+}
+
+impl Sleeves {
+    /// Keeps the covers in this folder, and lets go of the old ones that are in it.
+    pub fn open(&self, dir: PathBuf) {
+        for file in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let old = file.metadata().and_then(|about| about.modified()).is_ok_and(|then| then.elapsed().is_ok_and(|age| age > KEPT));
+            if old && file.file_name().to_str().is_some_and(is_a_cover) {
+                let _ = fs::remove_file(file.path());
+            }
+        }
+        self.shelf.open(dir);
+    }
+
+    /// Answers a page with a cover. One that is not here is fetched first.
+    pub fn answer(&self, server: &Server, path: &str) -> Answer {
+        let nothing = || refused(404, "There is no cover at that address.");
+        let Some((id, size)) = path.strip_prefix("/sleeve/").and_then(|rest| rest.split_once('/')) else { return nothing() };
+        let name = format!("{id}-{size}.jpg");
+        let Some(dir) = self.shelf.dir().ok().filter(|_| is_a_cover(&name)) else { return nothing() };
+        let mut none = false;
+        let came = self.shelf.once(&name, |path| {
+            let _turn = self.gate.enter();
+            match atlas::picture(server, &format!("/api/caa/{id}?s={size}"), MOST)? {
+                Some(bytes) => shelf::put(path, &bytes).map_err(|why| format!("The cover could not be kept: {why}.")),
+                None => {
+                    none = true;
+                    Err("Nobody has a cover of it.".to_string())
+                }
+            }
+        });
+        match came {
+            Ok(()) => piece(&dir.join(&name), None).unwrap_or_else(|_| nothing()),
+            Err(why) => refused(if none { 404 } else { 502 }, &why),
+        }
+    }
+
+    /// The cover itself, for a page to work out its colours from.
+    pub fn bytes(&self, server: &Server, path: &str) -> Result<Vec<u8>, String> {
+        let answer = self.answer(server, path);
+        if answer.status == 200 { Ok(answer.body) } else { Err(String::from_utf8_lossy(&answer.body).into_owned()) }
+    }
+}
+
+/// True for a path that is answered here.
+pub fn is_sleeve(path: &str) -> bool {
+    path.starts_with("/sleeve/")
+}
+
+/// A cover is kept under MusicBrainz's id of the album and the cover's width. Nothing else is ever asked for or written.
+fn is_a_cover(name: &str) -> bool {
+    name.strip_suffix("-500.jpg").or_else(|| name.strip_suffix("-1200.jpg")).is_some_and(is_an_id)
+}
+
+/// MusicBrainz's ids: 8-4-4-4-12 small hex digits.
+fn is_an_id(text: &str) -> bool {
+    text.len() == 36 && text.bytes().enumerate().all(|(at, byte)| if matches!(at, 8 | 13 | 18 | 23) { byte == b'-' } else { matches!(byte, b'0'..=b'9' | b'a'..=b'f') })
+}
+
+/// All Atlas has for the Wishlist page, for `told` to put in words: `{releases, wants, mine}`. `mine` has the artists with
+/// albums in the library: `{MusicBrainz's id: Navidrome's id for the artist, or null}`.
+pub fn ask(server: &Server, credits: &Credits) -> Result<Json, String> {
+    let (releases, wants) = (atlas::get(server, "/api/releases")?, atlas::get(server, "/api/wants")?);
+    if !releases["groups"].is_array() || !wants["items"].is_array() {
+        return Err("Atlas answered, but not with a wishlist.".to_string());
+    }
+    Ok(json!({"releases": releases, "wants": wants, "mine": credits.artists(server).unwrap_or_default()}))
+}
+
+/// The Wishlist page, out of what `ask` came back with:
+/// `{coming, fresh, guests, singles, ignored, wants, arrived, hunting, looked, looking}`.
+///
+/// `coming` is what has its day still ahead, the next one first. The others are new, the newest first: `fresh` the albums
+/// and EPs of the library's own artists, `guests` those of whoever else is on its songs, `singles` those of its own artists
+/// whose song is not here yet. Each is `{id, title, artist, artist_id, kind, type, year, day, far, album, wanted}`: `day` is
+/// when, `far` how far off that is, `album` Navidrome's id when it is in the library, and `wanted` its place on the
+/// wishlist. An album with its day ahead may have an `album` already: some of its songs are out.
+///
+/// `wants` is what has not come yet, the last one added first: `{id, kind, title, artist, line, sleeve, album, again}`,
+/// where `again` is what puts it back once it is taken off. `arrived` is what came, the last one first:
+/// `{id, kind, title, artist, album, day, came}`.
+pub fn told(all: &Json, now: Now) -> Json {
+    let today = now.day_of(now.time);
+    let mine = all["mine"].as_object().filter(|mine| !mine.is_empty());
+    let (mut coming, mut fresh, mut guests, mut singles, mut ignored) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    // The day each wanted album comes out, by its place on the wishlist.
+    let mut ahead: HashMap<&str, String> = HashMap::new();
+    for one in all["releases"]["groups"].as_array().into_iter().flatten() {
+        let Some(date) = one["date"].as_str().and_then(Date::read) else { continue };
+        let first = date.first();
+        let (still_ahead, is_new) = (first > today, first <= today && first >= today - NEW && date.month.is_some());
+        let is_here = one["song"] == true;
+        if !(still_ahead || is_new) || is_here {
+            continue;
+        }
+        let whose = one["arids"].as_array().into_iter().flatten().filter_map(Value::as_str).find_map(|id| mine?.get(id));
+        let mut card = a_release(one);
+        let (day, far) = date.told(today);
+        card["day"] = day.into();
+        card["far"] = far.into();
+        card["artist_id"] = whose.cloned().unwrap_or_default();
+        let is_mine = whose.is_some() || mine.is_none();
+        let is_single = one["type"] == "single";
+        if one["ignored"] == true {
+            if is_mine || !is_single {
+                ignored.push((first, card));
+            }
+        } else if still_ahead {
+            if let Some(id) = one["wanted"].as_str() {
+                ahead.insert(id, date.told(today).0);
+            }
+            coming.push((first, card));
+        } else if !is_single {
+            if is_mine { &mut fresh } else { &mut guests }.push((first, card));
+        } else if is_mine && one["owned"].is_null() {
+            singles.push((first, card));
+        }
+    }
+    coming.sort_by_key(|(first, _)| *first);
+    let cards = |mut some: Vec<(i64, Json)>, newest_first: bool| -> Vec<Json> {
+        if newest_first {
+            some.sort_by_key(|(first, _)| Reverse(*first));
+        }
+        some.into_iter().map(|(_, card)| card).collect()
+    };
+
+    let hunting = all["wants"]["deepcrate"]["on"] == true && all["wants"]["deepcrate"]["paused"] != true;
+    let (mut wants, mut arrived) = (Vec::new(), Vec::new());
+    for one in all["wants"]["items"].as_array().into_iter().flatten() {
+        let added = one["added"].as_str().and_then(a_time).unwrap_or(0);
+        let day = ahead.get(one["id"].as_str().unwrap_or_default());
+        let mut card = json!({"id": one["id"], "kind": one["kind"], "title": one["title"], "artist": one["artist"]});
+        if one["have"].is_null() {
+            let words = if one["why"] == "replace" {
+                let what = one["note"].as_str().and_then(|note| note.strip_prefix("Clean copy: ")).unwrap_or_default();
+                if what.is_empty() { "A clean copy".to_string() } else { format!("A clean copy. {what}") }
+            } else if let Some(day) = day {
+                format!("Comes out {}", in_a_sentence(day))
+            } else if let Some(said) = one["dl"]["label"].as_str().filter(|_| hunting) {
+                said.to_string()
+            } else if one["hold"] == true && hunting {
+                "Yours to find".to_string()
+            } else {
+                format!("Added {}", in_a_sentence(&Date::of(now.day_of(added)).told(today).0))
+            };
+            card["line"] = words.into();
+            card["year"] = one["year"].clone();
+            card["sleeve"] = one["mbid"].as_str().filter(|id| is_an_id(id) && one["kind"] == "album").into();
+            card["album"] = one["was"].clone();
+            card["again"] = again(one);
+            wants.push((added, card));
+        } else if let Some(came) = one["came"].as_i64().filter(|came| day.is_none() && one["nd"].is_string() && came + SOONER >= added) {
+            card["album"] = one["nd"].clone();
+            card["day"] = Date::of(now.day_of(came)).told(today).0.into();
+            card["came"] = came.into();
+            arrived.push((came, card));
+        }
+    }
+    let looking = all["releases"]["running"] == true;
+    json!({
+        "coming": cards(coming, false), "fresh": cards(fresh, true), "guests": cards(guests, true), "singles": cards(singles, true), "ignored": cards(ignored, true),
+        "wants": cards(wants, true), "arrived": cards(arrived, true), "hunting": hunting,
+        "looked": looked(all["releases"]["ts"].as_i64().unwrap_or(0), now.time), "looking": looking,
+    })
+}
+
+/// What an artist (the name, and Navidrome's ids of the albums) put out that is not in the library, from MusicBrainz by way
+/// of Atlas, the newest first: `{albums, others, singles}`, each as in `told`, with the year for its day. `others` is what
+/// was played live, demos, remixes and collections. Null when Atlas does not know who the artist is.
+pub fn missing(server: &Server, credits: &Credits, name: &str, albums: &[String]) -> Result<Json, String> {
+    let Some(id) = credits.id_of(server, name, albums)?.filter(|id| is_an_id(id)) else { return Ok(Json::Null) };
+    let all = atlas::get(server, &format!("/api/mb/artist/{id}/albums"))?;
+    let (mut full, mut others, mut singles) = (Vec::new(), Vec::new(), Vec::new());
+    for one in all["groups"].as_array().ok_or("Atlas answered, but with no albums.")? {
+        if !one["owned"].is_null() || one["song"] == true {
+            continue;
+        }
+        let mut card = a_release(one);
+        card["day"] = one["year"].clone();
+        let kinds: Vec<&str> = one["secondary"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let list = match one["type"].as_str() {
+            Some("single") => &mut singles,
+            _ if kinds.iter().all(|kind| matches!(*kind, "soundtrack" | "mixtape/street")) => &mut full,
+            _ => &mut others,
+        };
+        list.push(card);
+    }
+    for list in [&mut full, &mut others, &mut singles] {
+        list.sort_by_key(|card| Reverse(card["year"].as_str().unwrap_or_default().to_string()));
+    }
+    Ok(json!({"albums": full, "others": others, "singles": singles}))
+}
+
+/// Puts something on the wishlist: a release as in `told`, or the `again` of something that was on it. Comes back with its
+/// place there. Something that is on it already keeps the place it has.
+pub fn want(server: &Server, what: &Json) -> Result<Json, String> {
+    let mut body = again(what);
+    if !matches!(what["kind"].as_str(), Some("album" | "song")) {
+        body["kind"] = "album".into();
+    }
+    if body["source"].is_null() {
+        body["source"] = "releases".into();
+    }
+    body["action"] = "add".into();
+    body["mbid"] = what["mbid"].as_str().or(what["id"].as_str()).filter(|id| is_an_id(id)).into();
+    let answer = atlas::tell(server, "/api/wants", &body)?;
+    answer["item"]["id"].as_str().map(|id| json!({"id": id})).ok_or_else(|| "Atlas did not say what became of it.".to_string())
+}
+
+/// Takes something off the wishlist, by its place there.
+pub fn unwant(server: &Server, id: &str) -> Result<Json, String> {
+    atlas::tell(server, "/api/wants", &json!({"action": "remove", "id": id})).map(|_| Json::Null)
+}
+
+/// Leaves a release out of what is new from now on, here and on Atlas's own pages, or no longer.
+pub fn ignore(server: &Server, what: &Json, on: bool) -> Result<Json, String> {
+    let action = if on { "ignore" } else { "unignore" };
+    atlas::tell(server, "/api/releases", &json!({"action": action, "mbid": what["id"], "artist": what["artist"], "title": what["title"]})).map(|_| Json::Null)
+}
+
+/// Has Atlas look for new releases now. It takes a couple of minutes.
+pub fn look_again(server: &Server) -> Result<Json, String> {
+    atlas::tell(server, "/api/releases", &json!({"action": "check"})).map(|_| Json::Null)
+}
+
+fn a_release(one: &Value) -> Json {
+    let year = one["year"].as_str().or(one["date"].as_str()).map(|date| date.chars().take(4).collect::<String>());
+    json!({
+        "id": one["mbid"].as_str().filter(|id| is_an_id(id)), "title": one["title"], "artist": one["artist"], "kind": kind_of(one), "type": one["type"], "year": year,
+        "album": one["nd"], "wanted": one["wanted"],
+    })
+}
+
+/// "Album", "EP", "Live album", "Remix single", "Soundtrack".
+fn kind_of(one: &Value) -> String {
+    let main = match one["type"].as_str() {
+        Some("album") => "album",
+        Some("ep") => "EP",
+        Some("single") => "single",
+        _ => "release",
+    };
+    let first = one["secondary"].as_array().and_then(|kinds| kinds.first()).and_then(Value::as_str);
+    match first {
+        None => capital(main),
+        Some("mixtape/street") => "Mixtape".to_string(),
+        Some("dj-mix") => "DJ mix".to_string(),
+        Some(one @ ("soundtrack" | "compilation")) => capital(one),
+        Some(one) => format!("{} {main}", capital(one)),
+    }
+}
+
+/// What Atlas needs to put something on the wishlist.
+fn again(one: &Value) -> Json {
+    ["kind", "artist", "title", "year", "mbid", "type", "source", "note", "why", "ref", "link", "hold"].iter().filter(|name| !one[**name].is_null()).map(|name| (name.to_string(), one[*name].clone())).collect::<serde_json::Map<_, _>>().into()
+}
+
+fn capital(words: &str) -> String {
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// A day the way it stands in a sentence: "today", but "Friday" and "April 9".
+fn in_a_sentence(day: &str) -> String {
+    if matches!(day, "Today" | "Tomorrow" | "Yesterday") { day.to_lowercase() } else { day.to_string() }
+}
+
+/// When Atlas last looked for new releases, in words.
+fn looked(then: i64, now: i64) -> String {
+    let hours = (now - then).max(0) / 3600;
+    match hours {
+        _ if then == 0 => "Atlas has not looked for new releases yet".to_string(),
+        0 => "Atlas looked less than an hour ago".to_string(),
+        1 => "Atlas looked an hour ago".to_string(),
+        2..48 => format!("Atlas looked {hours} hours ago"),
+        _ => format!("Atlas looked {} days ago", hours / 24),
+    }
+}
+
+/// A date as MusicBrainz has it: a year, a month of it, or a day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Date {
+    year: i64,
+    month: Option<i64>,
+    day: Option<i64>,
+}
+
+impl Date {
+    /// "2027", "2027-04" or "2027-04-09", when there is such a day.
+    fn read(text: &str) -> Option<Date> {
+        let mut parts = text.split('-').map(|part| if part.bytes().all(|byte| byte.is_ascii_digit()) { part.parse::<i64>().ok() } else { None });
+        let date = Date { year: parts.next()??, month: parts.next().map_or(Some(None), |month| month.map(Some))?, day: parts.next().map_or(Some(None), |day| day.map(Some))? };
+        let whole = Date { month: date.month.or(Some(1)), day: date.day.or(Some(1)), ..date };
+        ((1..10_000).contains(&date.year) && parts.next().is_none() && Date::of(date.first()) == whole).then_some(date)
+    }
+
+    /// The date of a day, given as days since January 1, 1970.
+    fn of(day: i64) -> Date {
+        let day = day + 719_468;
+        let of_era = day.rem_euclid(146_097);
+        let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+        let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+        let from_march = (5 * of_year + 2) / 153;
+        let month = if from_march < 10 { from_march + 3 } else { from_march - 9 };
+        let year = year_of_era + day.div_euclid(146_097) * 400 + i64::from(month <= 2);
+        Date { year, month: Some(month), day: Some(of_year - (153 * from_march + 2) / 5 + 1) }
+    }
+
+    /// Its first day, as days since January 1, 1970.
+    fn first(self) -> i64 {
+        let (month, day) = (self.month.unwrap_or(1), self.day.unwrap_or(1));
+        let year = if month <= 2 { self.year - 1 } else { self.year };
+        let of_era = year.rem_euclid(400);
+        let of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+        year.div_euclid(400) * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
+    }
+
+    /// The date in words, and how far ahead it is, where that says more: "Friday" and "in 3 days", "April 9" and
+    /// "in 108 days", "Yesterday", "5 days ago", "April 2027".
+    fn told(self, today: i64) -> (String, String) {
+        let Some(month) = self.month.and_then(|month| MONTHS.get(month as usize - 1)) else { return (self.year.to_string(), String::new()) };
+        let Some(day) = self.day else { return (format!("{month} {}", self.year), String::new()) };
+        let first = self.first();
+        let off = first - today;
+        let date = if off.abs() > FAR { format!("{month} {day}, {}", self.year) } else { format!("{month} {day}") };
+        match off {
+            0 => ("Today".to_string(), String::new()),
+            1 => ("Tomorrow".to_string(), String::new()),
+            -1 => ("Yesterday".to_string(), String::new()),
+            2..=6 => (DAYS[(first + 3).rem_euclid(7) as usize].to_string(), format!("in {off} days")),
+            -6..=-2 => (format!("{} days ago", -off), String::new()),
+            7.. => (date, format!("in {off} days")),
+            _ => (date, String::new()),
+        }
+    }
+}
+
+/// "2026-12-19T00:49:30Z" as seconds since 1970.
+fn a_time(text: &str) -> Option<i64> {
+    let (date, clock) = text.split_once('T')?;
+    let mut parts = clock.trim_end_matches('Z').split(':').map(|part| part.get(..2).and_then(|part| part.parse::<i64>().ok()));
+    let (hours, minutes, seconds) = (parts.next()??, parts.next()??, parts.next().flatten().unwrap_or(0));
+    Some(Date::read(date)?.first() * 86_400 + hours * 3600 + minutes * 60 + seconds)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn days_are_counted_as_a_calendar_does() {
+        assert_eq!([Date::read("1970-01-01").unwrap().first(), Date::read("2026-12-22").unwrap().first(), Date::read("1969-12-31").unwrap().first()], [0, 20_809, -1]);
+        for day in (-200_000..200_000).step_by(37) {
+            assert_eq!(Date::of(day).first(), day);
+        }
+        assert_eq!(["2026-02-29", "2028-02-29", "2026-13-01", "2026-00-01", "2026-4-x", "", "2026-01-01-01", "+2026", "20-1-1-", "2026-", "2026-09", "2026"].map(|text| Date::read(text).is_some()), [false, true, false, false, false, false, false, false, false, false, true, true]);
+        assert_eq!(a_time("2026-12-19T00:49:30Z"), Some(1_797_641_370));
+        assert_eq!(["", "2026-12-19", "2026-12-19T", "2026-12-19Tab:cd"].map(a_time), [None; 4]);
+    }
+
+    #[test]
+    fn a_day_is_told_from_where_we_are() {
+        // A Tuesday.
+        let today = Date::read("2026-12-22").unwrap().first();
+        let told = |date: &str| Date::read(date).unwrap().told(today);
+        for (date, day, far) in [
+            ("2026-12-22", "Today", ""), ("2026-12-23", "Tomorrow", ""), ("2026-12-21", "Yesterday", ""), ("2026-12-25", "Friday", "in 3 days"), ("2026-12-28", "Monday", "in 6 days"),
+            ("2026-12-29", "December 29", "in 7 days"), ("2027-04-09", "April 9", "in 108 days"), ("2028-01-15", "January 15, 2028", "in 389 days"), ("2026-12-16", "6 days ago", ""),
+            ("2026-12-15", "December 15", ""), ("2025-01-02", "January 2, 2025", ""), ("2027-04", "April 2027", ""), ("2027", "2027", ""),
+        ] {
+            assert_eq!(told(date), (day.to_string(), far.to_string()), "{date}");
+        }
+    }
+
+    #[test]
+    fn a_cover_is_only_asked_for_by_an_id_and_a_size() {
+        let id = "0f1ec7e0-5b79-4825-8865-f759630c4129";
+        assert!(is_a_cover(&format!("{id}-500.jpg")) && is_a_cover(&format!("{id}-1200.jpg")));
+        for name in [format!("{id}-250.jpg"), format!("{id}.jpg"), format!("{}-500.jpg", id.to_uppercase()), "../../../etc/passwd-500.jpg".into(), format!("{}/-500.jpg", &id[..35]), format!("0{id}-500.jpg"), "-500.jpg".into()] {
+            assert!(!is_a_cover(&name), "{name}");
+        }
+    }
+}
