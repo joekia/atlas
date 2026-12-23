@@ -81,7 +81,9 @@ One card on Explore: what you played today in other years. On December 22, 2022 
 ## For getting things done
 
 ### 16. One field for everything
-Command-K, then type: an artist, a song, or what you want done. "Sleep 30", "queue Deftones", "December". **Medium.**
+The search field at the top right of the window learns to do more than search. Click it or press Command-K, which goes there already, and type: an artist, a song, or what you want done. "Sleep 30", "queue Deftones", "December". What it finds opens right under the field, along the window's right edge, and the page you were on stays where it is. **Medium.**
+
+Never a box in the middle of the window. Joey, Dec 23, 2026: "let's keep it in the top right, I hate the MacOS "spotlight" thing and centered design query fields."
 
 ### 17. Keep tonight
 When a good run of songs is over, one press makes it a playlist, in the order you heard it. **Small.**
