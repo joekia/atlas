@@ -10,7 +10,7 @@ default = ["navidrome"]
 # The Navidrome client. Always on, except for one thing: type-checking the Mac and Windows code on the NAS
 # (tools/nas-check-targets.sh). Its HTTPS library compiles C code for the machine it will run on, and the NAS
 # has no C compiler for the Mac or for Windows.
-navidrome = ["dep:ureq", "dep:serde", "dep:serde_json", "dep:getrandom", "dep:aws-lc-rs", "dep:image"]
+navidrome = ["dep:ureq", "dep:serde", "dep:serde_json", "dep:getrandom", "dep:aws-lc-rs", "dep:image", "dep:flate2"]
 
 [dependencies]
 # Decoding. Symphonia reads the containers. Opus packets use a separate pure Rust decoder.
@@ -30,6 +30,9 @@ serde_json = { version = "1", optional = true }
 # Makes the small photos of the Artists tab from Atlas's large ones (photos.rs). All of it is Rust, and only the two
 # kinds of picture that are read and written are built in.
 image = { version = "0.25", default-features = false, features = ["webp", "jpeg"], optional = true }
+# Unpacks the one answer of Atlas's that is large: everything that was listened to (history.rs). Asked for packed by
+# hand, and only there: ureq's own gzip stays out, for the songs' sake.
+flate2 = { version = "1.1", optional = true }
 
 # Sound output. Only on the Mac and on Windows: the NAS has no sound library to build it against, and nobody
 # listening. Everything about playing that needs no device is in src/play.rs and is tested everywhere.

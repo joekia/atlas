@@ -66,6 +66,8 @@ Two versions of one song, switched at the same second and at the same loudness: 
 ### 11. Across the room
 Leave ATLAS alone for a few minutes and it becomes a picture for the whole screen: the cover that moves, or the artist's video, with the words large enough to read from the couch. Move the mouse and you are back. **Small.** Good on a TV.
 
+Joey, Dec 23, 2026: moved to the main roadmap, so it comes before the others here.
+
 ### 12. How it sounds, under how it is written
 For songs in another script, a small line under each lyric with how to say it. You have 178 of those songs and have played them 2,636 times. This is not translation, which is planned already. **Medium.** Cyrillic is simple. Chinese and Japanese need a dictionary on the NAS, and readings would be wrong now and then.
 

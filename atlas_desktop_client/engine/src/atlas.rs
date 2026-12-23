@@ -1,13 +1,14 @@
 //! What the app asks of Atlas, Joey's web app on the same server as Navidrome: the key each song is in, which
 //! Navidrome's answers do not carry, the folders of playlists (`folders`), which Navidrome does not have, what
 //! artists' pages are dressed in (`looks`), the covers that move (`moving`), what there is to read about albums and artists
-//! (`stories`), who made each song (`credits`), and the wishlist with the new releases (`wishes`).
+//! (`stories`), who made each song (`credits`), the wishlist with the new releases (`wishes`), and everything that was
+//! listened to (`history`).
 //!
 //! Atlas stands at `/atlas/` on Navidrome's own address and has no sign-in, so none is sent.
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::time::Duration;
 
@@ -62,6 +63,36 @@ pub(crate) fn post(server: &Server, path: &str, what: &Value) -> Result<Saved, S
 pub(crate) fn tell(server: &Server, path: &str, what: &Value) -> Result<Value, String> {
     let (status, answer) = send(server, path, what)?;
     if matches!(status, 200 | 202) { Ok(answer) } else { Err(refused(status, &answer)) }
+}
+
+/// A large answer, packed on its way, unless it is still the one with this mark. The mark it carries comes with it. It is
+/// handed on as it came, for whoever keeps it.
+pub(crate) fn packed(server: &Server, path: &str, have: Option<&str>, timeout: Duration) -> Result<Option<(Vec<u8>, String)>, String> {
+    let agent = subsonic::agent(server.address(), timeout);
+    let mut asked = agent.get(format!("{}/atlas{path}", server.address())).header("Accept-Encoding", "gzip");
+    if let Some(mark) = have.filter(|mark| !mark.is_empty()) {
+        asked = asked.header("If-None-Match", mark);
+    }
+    let mut response = asked.call().map_err(|why| format!("Atlas can't be reached: {}.", subsonic::plainly(why)))?;
+    match response.status().as_u16() {
+        200 => {}
+        304 => return Ok(None),
+        status => {
+            let body = response.body_mut().with_config().limit(MOST).read_to_vec().unwrap_or_default();
+            return Err(refused(status, &serde_json::from_slice(&body).unwrap_or_default()));
+        }
+    }
+    let said = |name: &str| response.headers().get(name).and_then(|value| value.to_str().ok()).unwrap_or_default().to_string();
+    let (mark, is_packed) = (said("ETag"), said("Content-Encoding") == "gzip");
+    let cut = |_| "Atlas's answer could not be read.".to_string();
+    let came = response.body_mut().with_config().limit(MOST).read_to_vec().map_err(|_| cut(()))?;
+    if !is_packed {
+        return Ok(Some((came, mark)));
+    }
+    let mut body = Vec::new();
+    // A little may unpack to very much.
+    flate2::read::GzDecoder::new(&came[..]).take(MOST).read_to_end(&mut body).map_err(|_| cut(()))?;
+    Ok(Some((body, mark)))
 }
 
 fn send(server: &Server, path: &str, what: &Value) -> Result<(u16, Value), String> {

@@ -7,13 +7,13 @@ Joey, Dec 23: "Let's do all of the ideas.md after we get the main roadmap down, 
 ## Where it stands
 
 - **Switch: OFF.** Nothing here is built, scheduled or published until the main roadmap is done.
-- The main roadmap is the five numbered steps on the Roadmap tab (`STEPS` in `app/ui/roadmap.js`).
+- The main roadmap is the numbered steps on the Roadmap tab (`STEPS` in `app/ui/roadmap.js`), and Across the room, wherever it is put among them.
 - Release under way: none. First release day: none yet.
 - **One idea in each release.** Joey, Dec 23, asked whether a release has a few ideas in it or one: "One at a time".
 
 ## The order
 
-Idea 2, "How are these two connected?", has become step 5 of the main roadmap. That leaves 19.
+Two of the 20 went to the main roadmap: idea 2, "How are these two connected?", its step 5, and idea 11, "Across the room" (Joey, Dec 23: "I'm pushing Release 15 to main branch to be something done within the timeline"). That leaves 18.
 
 | Release | What it brings | Idea | Size | Weeks |
 | --- | --- | --- | --- | --- |
@@ -31,13 +31,12 @@ Idea 2, "How are these two connected?", has become step 5 of the main roadmap. T
 | 12 | Can you hear it? | 10 | medium | 23 and 24 |
 | 13 | A poster of your month | 13 | small | 25 and 26 |
 | 14 | Your year, whenever you want it | 14 | medium | 27 and 28 |
-| 15 | Across the room | 11 | small | 29 and 30 |
-| 16 | The shape of a night | 8 | medium | 31 and 32 |
-| 17 | Links into ATLAS | 18 | small | 33 and 34 |
-| 18 | The family tree | 20 | medium | 35 and 36 |
-| 19 | How it sounds, under how it is written | 12 | medium | 37 and 38 |
+| 15 | The shape of a night | 8 | medium | 29 and 30 |
+| 16 | Links into ATLAS | 18 | small | 31 and 32 |
+| 17 | The family tree | 20 | medium | 33 and 34 |
+| 18 | How it sounds, under how it is written | 12 | medium | 35 and 36 |
 
-**19 releases, 38 weeks.**
+**18 releases, 36 weeks.**
 
 Why this order:
 
@@ -45,7 +44,7 @@ Why this order:
 - **Playlists with a memory is third** because it can only bring back what it has kept: the sooner it starts, the further back it goes.
 - **One field comes early** because later ideas give it more to do. Links into ATLAS comes after it because a link and the field say the same things ("play this", "open that") and use one list of them.
 - **The poster comes before the year,** which is drawn with the same hand.
-- **Medium ideas mostly have small ones between them.** A small one is done sooner than two weeks. The days left over go to the next one, so that a medium one has more than its own two weeks.
+- **Small ones make room for medium ones.** A small one is done sooner than two weeks. The days left over go to the next.
 - **How it sounds is last:** it is the hardest, and it needs dictionaries that have to be found first.
 
 An idea can move. A swap costs nothing until its release has started.
@@ -166,15 +165,7 @@ Idea 14, medium.
 - Leans on: History and stats, and the poster.
 - Done when: every year from 2018 works, a year with few listens too. It can be stopped, gone back in and left at any time. A song that plays goes on until Joey starts the year's own music. A draft goes to Joey first.
 
-### Release 15: Across the room
-
-Idea 11, small.
-
-- Needs: page (the picture), app (the whole screen, and the Mac kept awake while music plays).
-- Leans on: covers that move, artists' videos, the lyrics.
-- Done when: it comes softly after a few minutes with nobody at it and only while music plays, the words can be read from the couch, and moving the mouse brings the page back where it was. Can be switched off. Nothing stands still long enough to burn into a TV.
-
-### Release 16: The shape of a night
+### Release 15: The shape of a night
 
 Idea 8, medium.
 
@@ -182,7 +173,7 @@ Idea 8, medium.
 - Leans on: Songs that mix into each other. The order must please both.
 - Done when: the queue is drawn as a line, pulling it sorts the songs to fit, the one that plays is never moved, and Undo brings the old order back. Songs with nothing known stand where they do no harm.
 
-### Release 17: Links into ATLAS
+### Release 16: Links into ATLAS
 
 Idea 18, small.
 
@@ -190,7 +181,7 @@ Idea 18, small.
 - Leans on: One field, for the list of what can be asked.
 - Done when: a link opens the album or starts the playlist, also when the app was closed, and Apple's Shortcuts can use it. A link can open and play. It can never change or delete anything.
 
-### Release 18: The family tree
+### Release 17: The family tree
 
 Idea 20, medium.
 
@@ -198,7 +189,7 @@ Idea 20, medium.
 - Leans on: How are these two connected?
 - Done when: an artist's page shows who was in the band and when, what else they play in, and lights up the ones in the library. A solo artist shows the bands they were in. Nobody known: no empty box.
 
-### Release 19: How it sounds, under how it is written
+### Release 18: How it sounds, under how it is written
 
 Idea 12, medium.
 
@@ -206,6 +197,18 @@ Idea 12, medium.
 - Leans on: the lyrics.
 - To find out first: a free dictionary for Japanese and one for Chinese that may be used this way and fit on the NAS.
 - Done when: Cyrillic, Korean, Japanese and Chinese songs have the line, it moves with the words, and it can be switched off. It says that readings can be wrong. Words that came with a reading keep their own.
+
+## Built with the main roadmap
+
+Not a release of its own any more. What it needs and what done looks like stay here for the session that builds it.
+
+### Across the room
+
+Idea 11, small.
+
+- Needs: page (the picture), app (the whole screen, and the Mac kept awake while music plays).
+- Leans on: covers that move, artists' videos, the lyrics.
+- Done when: it comes softly after a few minutes with nobody at it and only while music plays, the words can be read from the couch, and moving the mouse brings the page back where it was. Can be switched off. Nothing stands still long enough to burn into a TV.
 
 ## The screen after an update
 
@@ -291,9 +294,9 @@ If the app does not offer the NAS there, the other way is a repeating job inside
 
 ### On the day the main roadmap is done
 
-1. Look at the Roadmap tab and ask the session that built it whether all five steps are out and well.
-2. Go through this plan again: what the five steps have changed, and what they already brought.
+1. Look at the Roadmap tab and ask the session that built it whether all its steps are out and well, and Across the room with them.
+2. Go through this plan again: what those steps have changed, and what they already brought.
 3. Set the first release day, the second Friday from then, and write it under "Where it stands". Switch: ON.
 4. Make the first branch and its worktree. Put the lock in `publish.py`.
-5. Give the Roadmap tab the releases in place of the five steps.
+5. Give the Roadmap tab the releases in place of the finished steps.
 6. Joey makes the scheduled task.
