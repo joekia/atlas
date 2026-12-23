@@ -127,6 +127,17 @@
       sittings: { count: none ? 0 : 20, some: none ? [] : many(12, (n) => sitting(n, found)) }, ...(window.FAKE_HEARD || {}),
     };
   };
+  // One song in it: heard over eight years, a quarter at a time, with a summer in which it was heard the most. A part of
+  // it is changed with `FAKE_PAST`, for all songs or, as a function, by a song's id.
+  const quarters = (from, count, much) => many(count, (n) => ({ told: `${["Jan – Mar", "Apr – Jun", "Jul – Sep", "Oct – Dec"][(from + n) % 4]} ${2018 + Math.floor((from + n) / 4)}`, times: much(n) }));
+  const songPast = (id) => {
+    const n = Number(id.slice(2)) || 0, change = window.FAKE_PAST;
+    const bars = quarters(4, 32, (at) => (at === 10 ? 34 : Math.max(0, Math.round(16 * Math.exp(-((at - 10) ** 2) / 9) + 9 * Math.exp(-((at - 24) ** 2) / 14) + ((at * 7 + n) % 5) - 1))));
+    return {
+      mark: "h0", times: bars.reduce((sum, one) => sum + one.times, 0), first: "Mar 9, 2019", week: { times: 19, told: "Jul 4 – 10, 2021" }, bars,
+      next: [n + 1, n + 2, n + 3].map((at, nth) => ({ ...heard(at * 3), times: 40 - nth * 13 })), lately: null, until: "Yesterday", ...(typeof change === "function" ? change(id) : change || {}),
+    };
+  };
   // What is loved: `FAKE_LOVED`, or by the numbers.
   const hearts = {};
   let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
@@ -299,6 +310,10 @@
     },
     history_more: ({ typed, from }) => ({ count: 20, some: many(8, (n) => sitting(from + n, /^[a-y]/.test(typed) && !/^(this|last|at) /.test(typed))) }),
     history_look: () => ({ new: Boolean(window.FAKE_NEW_LISTENS), running: false, why: null }),
+    song_past: async ({ id }) => {
+      if (window.FAKE_SLOW_PAST) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_PAST));
+      return songPast(id);
+    },
     history_songs: ({ at, ids }) => (window.FAKE_NO_HEARD ? [] : ids ? ids.map((id) => song(Number(id.slice(2)))) : many(9, (n) => ({ ...song(n), nth: n + Math.floor(n / 2) }))),
     playlist_put: ({ id, folder }) => ((held[id] = folder), null),
     folder_make: ({ name, parent }) => (folders.push({ id: `f-${folders.length}`, name, parent }), { id: `f-${folders.length - 1}` }),

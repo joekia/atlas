@@ -571,12 +571,13 @@ async function lookForListens() {
     if (why) note(`history: Atlas could not look for new listens. ${why}`);
     const page = byId("view").querySelector(".past");
     if (more && page) page.again();
+    if (more) askYours();
     // Atlas is still at it: once more in a moment, a few times at most.
     looks = running ? looks + 1 : 0;
     if (running && looks < 5) {
       setTimeout(() => {
         lookedAt = -Infinity;
-        if (here && here.kind === "history") lookForListens();
+        if ((here && here.kind === "history") || yoursOnShow()) lookForListens();
       }, LOOK_AGAIN);
     }
   } catch (why) {

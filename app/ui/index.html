@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="roadmap.css">
   <link rel="stylesheet" href="wishes.css">
   <link rel="stylesheet" href="people.css">
+  <link rel="stylesheet" href="yours.css">
   <link rel="stylesheet" href="news.css">
   <link rel="stylesheet" href="history.css">
   <link rel="stylesheet" href="room.css">
@@ -218,6 +219,15 @@
         <p class="body" id="people-said" role="status"></p>
         <div class="people" id="people"></div>
       </section>
+      <section class="frame yours-box" id="yours-box" aria-labelledby="yours-name">
+        <h2 class="queue-name" id="yours-name">You and this song</h2>
+        <p class="small people-song" id="yours-song"></p>
+        <p class="body" id="yours-said" role="status"></p>
+        <div class="yours" id="yours">
+          <div class="yours-past" id="yours-past"><div id="yours-numbers"></div></div>
+          <div class="yours-next" id="yours-next"></div>
+        </div>
+      </section>
 
       <p class="small is-wrong" id="no-line-why"></p>
       <p class="small" id="sign-in-note"></p>
@@ -295,6 +305,7 @@
     <div class="bar-side">
       <button class="ma-icon" id="toggle-words" type="button" aria-pressed="false" aria-label="Lyrics"></button>
       <button class="ma-icon" id="toggle-people" type="button" aria-pressed="false" aria-label="Who made this song"></button>
+      <button class="ma-icon" id="toggle-yours" type="button" aria-pressed="false" aria-label="You and this song"></button>
       <button class="ma-icon" id="toggle-queue" type="button" aria-controls="side" aria-expanded="true" aria-label="Queue"></button>
     </div>
     <p class="small bar-said" id="bar-said" role="status"></p>
@@ -324,6 +335,7 @@
   <script src="artists.js"></script>
   <script src="wishes.js"></script>
   <script src="history.js"></script>
+  <script src="yours.js"></script>
   <script src="roadmap.js"></script>
   <script src="news.js"></script>
   <script src="news-drawings.js"></script>

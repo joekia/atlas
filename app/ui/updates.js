@@ -75,7 +75,7 @@ function keepPlace() {
     scroll: settings ? scrolledTo : nowIsOpen() ? nowScrolledTo : scroller().scrollTop,
     trail: trail.map((was) => ({ place: bare(was.place), title: was.title, scroll: was.scroll })),
     settings, now: nowIsOpen(), search: searchBox.value,
-    looks: ["map-only", "map-queue", "queue-closed", "side-words", "side-people"].filter((look) => root.contains(look)),
+    looks: ["map-only", "map-queue", "queue-closed", "side-words", "side-people", "side-yours"].filter((look) => root.contains(look)),
     byEngine, noted: noted.slice(-200), news: newsKept(),
   }));
 }

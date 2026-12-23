@@ -20,7 +20,7 @@ function nowIsOpen() {
   return !byId("now").hidden;
 }
 
-// What is on show is in the classes of the page: at the right of the window is the queue, the lyrics or the credits (side.js).
+// What is on show is in the classes of the page: at the right of the window is the queue, the lyrics, the credits or your past with the song (side.js).
 const page = document.getElementById("page").classList;
 const sideIsOpen = () => (page.contains("on-map") ? page.contains("map-queue") : !page.contains("queue-closed"));
 const wordsInSide = () => sideIsOpen() && page.contains("side-words") && !nowIsOpen();
@@ -68,6 +68,7 @@ function nowSong(song) {
     drawNow();
   }
   if (!same) drawPeople();
+  drawYours();
 }
 
 // The song's name and cover (dressed.js), and its lyrics as far as they are known. Asks for them when they are not.
