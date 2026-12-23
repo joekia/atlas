@@ -29,6 +29,9 @@ pub mod looks;
 /// Who made a song, everything of theirs, and how artists are connected.
 #[cfg(feature = "navidrome")]
 pub mod credits;
+/// The wishlist, and what the library's artists put out.
+#[cfg(feature = "navidrome")]
+pub mod wishes;
 /// A photo for everyone on the Artists tab.
 #[cfg(feature = "navidrome")]
 pub mod photos;

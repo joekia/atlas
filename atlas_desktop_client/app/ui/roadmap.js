@@ -29,21 +29,6 @@ function roadmapView(kind, covers) {
 
 const STEPS = [
   {
-    name: "Wishlist and new releases",
-    what: "What your artists have coming out, and the albums you want, as on Atlas on the web.",
-    ideas: ["New albums by your artists, with the day they come out", "Want an album from its artist's page", "See when something you wanted has arrived"],
-    // Sleeves with nothing on them: which albums these will be is not known yet.
-    draw({ covers }) {
-      const view = roadmapView("wish", covers.slice(4, 7));
-      for (const [word, state] of [["Out Friday", "new"], ["Wanted", "want"], ["On its way", "way"]]) {
-        const one = el("div", `road-sleeve is-${state}`);
-        one.append(el("span", "road-blank"), el("span", "ma-data", word));
-        view.append(one);
-      }
-      return view;
-    },
-  },
-  {
     name: "History and stats",
     what: "Everything you listened to, day by day, and what you play most, as on Atlas on the web.",
     ideas: ["A calendar with a square for every day", "Search by date and time, like \"last summer at night\"", "Top artists, albums and songs for any stretch of time"],
@@ -117,6 +102,24 @@ const STEPS = [
         }
       }
       view.append(web);
+      return view;
+    },
+  },
+  {
+    name: "How are these two connected?",
+    what: "Pick two artists and see the shortest chain of people between them, out of who made every song you have.",
+    ideas: ["Radiohead to Tyler, The Creator goes through Thom Yorke, MF DOOM and Prince Paul", "Each step names the song it goes through", "The whole chain plays as a short playlist"],
+    // Two sleeves, and the people between them.
+    draw({ covers }) {
+      const view = roadmapView("chain", [covers[12] || covers[0], covers[13] || covers[1]].filter(Boolean)), row = el("div", "road-chain");
+      row.append(coverImage(covers[12] || covers[0]));
+      for (let at = 0; at < 3; at += 1) {
+        const link = el("i");
+        link.style.setProperty("--at", at);
+        row.append(link);
+      }
+      row.append(coverImage(covers[13] || covers[1] || covers[0]));
+      view.append(row);
       return view;
     },
   },

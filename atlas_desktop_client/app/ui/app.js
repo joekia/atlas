@@ -136,6 +136,7 @@ function showSession(info) {
     openSound();
     if (!offlineStart) {
       openKeys();
+      lookForNews();
     }
     return;
   }
@@ -510,6 +511,9 @@ const SIGNS = {
   play: '<path d="M4 2l8 5-8 5z" fill="currentColor"/>',
   love: `<path d="M7 12 2.2 7.3a2.8 2.8 0 0 1 4-4L7 4.1l.8-.8a2.8 2.8 0 0 1 4 4z" ${SIGN_LINE}/>`,
   loved: '<path d="M7 12 2.2 7.3a2.8 2.8 0 0 1 4-4L7 4.1l.8-.8a2.8 2.8 0 0 1 4 4z" fill="currentColor" stroke="currentColor" stroke-width="1.5"/>',
+  // A bookmark: something that is wanted.
+  want: `<path d="M3.2 1.5h7.6v11L7 9.4l-3.8 3.1z" ${SIGN_LINE}/>`,
+  wanted: '<path d="M3.2 1.5h7.6v11L7 9.4l-3.8 3.1z" fill="currentColor" stroke="currentColor" stroke-width="1.5"/>',
   // A brush, for how an artist's page looks.
   // What somebody says, in two lines.
   lyrics: `<path d="M1.5 2h11v7.6H7.2L4.2 12.3V9.6H1.5zM4.2 4.7h5.6M4.2 7h3.6" ${SIGN_LINE}/>`,
@@ -1749,6 +1753,7 @@ async function checkLine() {
     if (returned) {
       refreshLibrary();
       openKeys();
+      lookForNews();
       drawQueueAnew();
       if (current()) {
         showCover(current());

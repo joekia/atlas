@@ -378,8 +378,9 @@ const places = {
   orbits: (place, have) => orbitPlace(place, have),
   // And these in explore.js.
   explore: (place, have) => explorePlace(place, have),
-  // favorites.js and roadmap.js.
+  // favorites.js, wishes.js and roadmap.js.
   favorites: (place, have) => favoritesPlace(place, have),
+  wishlist: (place, have) => wishlistPlace(place, have),
   roadmap: (place, have) => roadmapPlace(place, have),
   mix: (place, have) => mixPlace(place, have),
 
@@ -913,6 +914,7 @@ byId("back").addEventListener("click", back);
 byId("go-orbits").addEventListener("click", () => go({ kind: "orbits" }));
 byId("go-explore").addEventListener("click", () => go({ kind: "explore" }));
 byId("go-favorites").addEventListener("click", () => go({ kind: "favorites" }));
+byId("go-wishlist").addEventListener("click", () => go({ kind: "wishlist" }));
 byId("go-roadmap").addEventListener("click", () => go({ kind: "roadmap" }));
 byId("go-playlists").addEventListener("click", () => go({ kind: "playlists" }));
 byId("go-artists").addEventListener("click", () => go({ kind: "artists" }));

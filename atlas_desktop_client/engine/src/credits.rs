@@ -1,7 +1,7 @@
 //! Who made a song: who sang and played on it, wrote it, produced it and recorded it, everything of theirs in the
 //! library, and which artists are connected through them.
 //!
-//! Atlas reads the credits from MusicBrainz and from the songs' own tags and lists them by Navidrome's ids
+//! Atlas reads the credits from MusicBrainz, Apple Music and the songs' own tags and lists them by Navidrome's ids
 //! (`credits_rows` in its `server/atlas.py`). The list is kept, so all of it but the pages of people nobody opened yet
 //! is there offline. A person's photo is fetched when it is first shown: `media://localhost/face/<file>`.
 
@@ -135,6 +135,21 @@ impl Credits {
             })
             .collect();
         Ok(json!({"people": told.len(), "parts": parts}))
+    }
+
+    /// The artists with albums of their own, by MusicBrainz's ids: Navidrome's id of each, or null when it has none by
+    /// that name.
+    pub(crate) fn artists(&self, server: &Server) -> Result<serde_json::Map<String, Value>, String> {
+        let (_, book) = self.book(server)?;
+        let pages = pages(server)?;
+        Ok(book.artists.iter().map(|(id, name)| (id.clone(), json!(pages.get(&letters(name))))).collect())
+    }
+
+    /// The id Atlas has for an artist with this name and these albums (Navidrome's ids). It is MusicBrainz's, where that
+    /// knows the artist.
+    pub(crate) fn id_of(&self, server: &Server, name: &str, albums: &[String]) -> Result<Option<String>, String> {
+        let (list, _) = self.book(server)?;
+        Ok(shelf::whose(&list, name, albums).and_then(|one| one["id"].as_str()).map(str::to_string))
     }
 
     /// Everything of one person in the library: `{id, name, photo, did, songs, artist, by, albums, with}`. `artist` is

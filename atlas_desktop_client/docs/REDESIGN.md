@@ -153,7 +153,7 @@ No screen holds this up. It is a feature Joey has asked for since Dec 13, and **
 ### 11. The Atlas tools: Wishlist, Soulseek, Inbox, Doctor
 
 - **Shows:** four sample panels under the menu.
-- **Real today:** nothing in the app. All four work in Atlas on the web.
+- **Real today:** the Wishlist, built Dec 23, drawn by the app (`app/ui/wishes.js`, `engine/src/wishes.rs`). The other three work in Atlas on the web.
 - **To build:** first, each one as its Atlas page inside the app, with a badge when the Inbox or Doctor has something waiting. Then "Play" buttons in Atlas that open the app (`atlas-player://play?album=...`). Native panels only where the web page inside the app falls short. The slskd key stays on the NAS; Atlas makes the calls.
 
 ### 12. Audio Lab, behind the EQ button
@@ -173,6 +173,7 @@ Each line is a small change in `../atlas`, released by Atlas's own loop, one at 
 | 8 | Where a song sits on the sound map | Atlas reads AudioMuse already; an API for the app is new |
 | 9 | Listening history and stats as data | To check |
 | 10 | Credits and connections as data, and ids that match Navidrome's | Done: `GET /atlas/api/credits` (Atlas 0.6.47) |
+| 11 | Where a wanted album is in Navidrome, and covers sharper than 250 px for what is not in the library | Done: `nd`, `came` and `was` in `GET /atlas/api/wants` and `api/releases`, `api/caa/<id>?s=500` (Atlas 0.6.49 to 0.6.52) |
 | 11 | A count of what waits in the Inbox and in Doctor | To check |
 
 ## Asked of the design

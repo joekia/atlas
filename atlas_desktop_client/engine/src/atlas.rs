@@ -1,6 +1,7 @@
 //! What the app asks of Atlas, Joey's web app on the same server as Navidrome: the key each song is in, which
 //! Navidrome's answers do not carry, the folders of playlists (`folders`), which Navidrome does not have, what
-//! artists' pages are dressed in (`looks`), the covers that move (`moving`), and what there is to read about albums and artists (`stories`).
+//! artists' pages are dressed in (`looks`), the covers that move (`moving`), what there is to read about albums and artists
+//! (`stories`), who made each song (`credits`), and the wishlist with the new releases (`wishes`).
 //!
 //! Atlas stands at `/atlas/` on Navidrome's own address and has no sign-in, so none is sent.
 
@@ -50,13 +51,37 @@ pub(crate) fn get_with_timeout(server: &Server, path: &str, timeout: Duration) -
 }
 
 pub(crate) fn post(server: &Server, path: &str, what: &Value) -> Result<Saved, String> {
-    let agent = subsonic::agent(server.address(), Duration::from_secs(30));
-    let sent = agent.post(format!("{}/atlas{path}", server.address())).header("Content-Type", "application/json").send(what.to_string().as_bytes());
-    match read(sent)? {
+    match send(server, path, what)? {
         (200, _) => Ok(Saved::Kept),
         (409, _) => Ok(Saved::Older),
         (status, answer) => Err(refused(status, &answer)),
     }
+}
+
+/// Has Atlas do something, and comes back with what it says of it.
+pub(crate) fn tell(server: &Server, path: &str, what: &Value) -> Result<Value, String> {
+    let (status, answer) = send(server, path, what)?;
+    if matches!(status, 200 | 202) { Ok(answer) } else { Err(refused(status, &answer)) }
+}
+
+fn send(server: &Server, path: &str, what: &Value) -> Result<(u16, Value), String> {
+    let agent = subsonic::agent(server.address(), Duration::from_secs(30));
+    read(agent.post(format!("{}/atlas{path}", server.address())).header("Content-Type", "application/json").send(what.to_string().as_bytes()))
+}
+
+/// A picture that Atlas may have to ask for elsewhere first, or nothing when there is none.
+pub(crate) fn picture(server: &Server, path: &str, most: u64) -> Result<Option<Vec<u8>>, String> {
+    let agent = subsonic::agent(server.address(), Duration::from_secs(40));
+    let mut response = agent.get(format!("{}/atlas{path}", server.address())).call().map_err(|why| format!("Atlas can't be reached: {}.", subsonic::plainly(why)))?;
+    match response.status().as_u16() {
+        200 => {}
+        404 => return Ok(None),
+        status => return Err(refused(status, &Value::Null)),
+    }
+    if !response.headers().get("Content-Type").and_then(|kind| kind.to_str().ok()).is_some_and(|kind| kind.starts_with("image/")) {
+        return Err("Atlas sent something else than a picture.".to_string());
+    }
+    response.body_mut().with_config().limit(most).read_to_vec().map(Some).map_err(|_| "Atlas's answer could not be read.".to_string())
 }
 
 /// What became of asking for a file, by the mark (its ETag) of the one that is here.

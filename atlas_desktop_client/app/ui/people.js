@@ -61,7 +61,7 @@ function drawPeople() {
   box.scrollTop = 0;
   if (told.failed || !told.people) {
     box.replaceChildren();
-    said("people-said", told.failed ? `Who made this song could not be asked for. ${told.failed}` : "Nobody is named for this song yet, in MusicBrainz or in its file.", Boolean(told.failed));
+    said("people-said", told.failed ? `Who made this song could not be asked for. ${told.failed}` : "Nobody is named for this song yet: not in MusicBrainz, at Apple Music or in its file.", Boolean(told.failed));
     return;
   }
   peopleFor = id;
