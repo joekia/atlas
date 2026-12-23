@@ -40,7 +40,7 @@ import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dre
 import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
 import atlas_credits  # noqa: E402  (beside this file: who made the songs MusicBrainz names nobody for, credits2)
 
-VERSION = "0.6.49"
+VERSION = "0.6.50"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -1208,6 +1208,8 @@ def mark_albums(rows):
         w = by_mbid.get(r["mbid"]) or by_key.get(want_key("album", r["artist"], r["title"]))
         r["wanted"] = w.get("id") if w else None
         r.update(at_navidrome(r["owned"]))
+        if idx and r.get("type") == "single" and not r["owned"] and not r.get("secondary") and fold(r["artist"]) + "|" + norm_title(r["title"]) in idx["at"]:
+            r["song"] = True          # its song is here, on an album or by itself (wishapp2)
         out.append(r)
     return out
 
