@@ -29,23 +29,6 @@ function roadmapView(kind, covers) {
 
 const STEPS = [
   {
-    name: "Across the room",
-    what: "Leave ATLAS alone for a few minutes and it becomes a picture for the whole screen: the cover that moves, or the artist's video, with the words large enough to read from the couch.",
-    ideas: ["Move the mouse and you are back where you were", "Only while music plays, and nothing stands still long enough to burn into a TV", "Good on a TV, and you can switch it off"],
-    // A television with a cover and what is sung on it, a line at a time.
-    draw({ covers }) {
-      const view = roadmapView("room", covers.slice(7, 8).length ? covers.slice(7, 8) : covers.slice(0, 1)), screen = el("div", "road-room"), words = el("div", "road-sung");
-      words.append(...["Words as large", "as the room", "you are in"].map((line, at) => {
-        const one = el("span", "", line);
-        one.style.setProperty("--at", at);
-        return one;
-      }));
-      screen.append(coverImage(covers[7] || covers[0]), words);
-      view.append(screen);
-      return view;
-    },
-  },
-  {
     name: "New music from inside the app",
     what: "Search Soulseek and download from the app, and see what waits in the Inbox until it is in your library.",
     ideas: ["Which copy is lossless, before you take it", "How far each download is", "A small number on the app when the Inbox has albums waiting"],

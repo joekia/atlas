@@ -14,7 +14,8 @@
 //!   `engine_jump` and `engine_state`.
 //!   `lyrics` for a song's words, with the moment of each line where Navidrome knows it. `waveform` for how
 //!   loud a song is from its start to its end, as far as it has arrived. The `update` commands are for
-//!   updates from GitHub (update.rs).
+//!   updates from GitHub (update.rs). The `room` commands are for the picture that has the whole screen when ATLAS
+//!   is left alone.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
@@ -36,6 +37,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use audio_probe::account::{self, Ask, Start, Tries, Who};
 use audio_probe::atlas;
 use audio_probe::autoplay::{self, Asked, Setting};
+use audio_probe::awake::{self, Awake};
 use audio_probe::browse::{self, Json};
 use audio_probe::daily;
 use audio_probe::days;
@@ -57,6 +59,7 @@ use audio_probe::photos;
 use audio_probe::play::{Listed, Output};
 use audio_probe::playlists;
 use audio_probe::queue::{Queue, SavedQueue, Then};
+use audio_probe::room;
 use audio_probe::credits;
 use audio_probe::wishes;
 use audio_probe::stories;
@@ -389,6 +392,80 @@ fn autoplay_set(app: tauri::AppHandle, auto: tauri::State<'_, Auto>, on: bool, s
     }
     top_up(&app);
     setting.told()
+}
+
+/// Across the room: the rule for the picture that comes when ATLAS is left alone (`audio_probe::room`), what keeps
+/// the screen on (`audio_probe::awake`), and whether it was the picture that gave the window the whole screen.
+#[derive(Default)]
+struct Across {
+    room: Mutex<room::Room>,
+    awake: Awake,
+    whole: AtomicBool,
+}
+
+impl Across {
+    fn room(&self) -> std::sync::MutexGuard<'_, room::Room> {
+        self.room.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+fn room_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    Ok(folder.join("room.json"))
+}
+
+/// The setting of the picture for the whole screen: `{on, minutes, shows, choices}`.
+#[tauri::command]
+fn room(across: tauri::State<'_, Across>) -> Json {
+    across.room().setting.told()
+}
+
+/// Sets whether it comes by itself, after how many minutes, and what it shows. Kept for the next time the app runs.
+/// Answers as `room` does.
+#[tauri::command]
+fn room_set(app: tauri::AppHandle, across: tauri::State<'_, Across>, on: bool, minutes: u32, shows: String) -> Json {
+    let setting = room::Setting::new(on, minutes, &shows);
+    across.room().setting = setting;
+    let kept = room_file(&app).and_then(|file| {
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder).map_err(|why| why.to_string())?;
+        }
+        std::fs::write(&file, setting.keep()).map_err(|why| why.to_string())
+    });
+    if let Err(why) = kept {
+        eprintln!("The setting of the picture for the whole screen could not be kept for next time: {why}");
+    }
+    setting.told()
+}
+
+/// Asked by the page every few seconds, with how it stands. Answers whether the picture is to "come", to "go" or to
+/// "stay" as it is, and keeps the screen on for as long as it should be.
+#[tauri::command]
+fn room_ask(window: tauri::WebviewWindow, across: tauri::State<'_, Across>, told: room::Page) -> &'static str {
+    let front = window.is_focused().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
+    let machine = room::Machine { still: awake::still(), front, plugged: awake::plugged() };
+    let (does, keeps) = across.room().ask(std::time::Instant::now(), &told, &machine);
+    across.awake.keep(keeps);
+    does.word()
+}
+
+/// Gives the window the whole screen, or puts it back as it was. One that has the whole screen already keeps it.
+///
+/// On the Mac this is the way from before full screen had a desktop of its own: the window covers the menu bar and the
+/// Dock where it is, at once, with nothing sliding by. The page is dark for that moment.
+#[tauri::command]
+fn room_whole(window: tauri::WebviewWindow, across: tauri::State<'_, Across>, on: bool) {
+    if on == across.whole.load(Ordering::SeqCst) || (on && window.is_fullscreen().unwrap_or(false)) {
+        return;
+    }
+    if let Err(why) = window.set_simple_fullscreen(on) {
+        eprintln!("The window could not be given the whole screen, or put back: {why}");
+        return;
+    }
+    across.whole.store(on, Ordering::SeqCst);
+    // A window whose frame changes hands the keyboard to itself. The page is to have it.
+    let page: &tauri::Webview = window.as_ref();
+    let _ = page.set_focus();
 }
 
 fn places(app: &tauri::AppHandle) -> Result<(PathBuf, &'static Keys<Keychain>), String> {
@@ -1568,6 +1645,7 @@ fn main() {
         .manage(Session::default())
         .manage(Lined::default())
         .manage(Auto::default())
+        .manage(Across::default())
         .manage(Arc::new(Listens::new()))
         .manage(Arc::new(Tries::default()))
         .manage(Arc::new(Waveforms::default()))
@@ -1616,6 +1694,9 @@ fn main() {
             // Autoplay as it was set the last time the app ran. A new app starts with it on.
             if let Some(text) = autoplay_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
                 app.state::<Auto>().set(Setting::read(&text));
+            }
+            if let Some(text) = room_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
+                app.state::<Across>().room().setting = room::Setting::read(&text);
             }
             // Shuffle goes by the same fit.
             app.state::<Lined>().set_fit(app.state::<Auto>().now().strength);
@@ -1758,7 +1839,11 @@ fn main() {
             update::update_alive,
             update::update_check,
             update::update_key,
-            update::update_restart
+            update::update_restart,
+            room,
+            room_set,
+            room_ask,
+            room_whole,
         ])
         // Coming back to the app is a good moment to look for something new.
         .on_window_event(|window, event| {
