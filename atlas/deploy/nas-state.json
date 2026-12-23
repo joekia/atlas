@@ -1,17 +1,17 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "samename1",
+  "release": "samename2",
   "installed": "2026-12-22",
   "versions": {
     "atlas_server": "0.6.44",
     "atlas_app": "0.6.65",
-    "doctor": "2.21.1",
+    "doctor": "2.21.2",
     "inbox": "2.14.0",
     "intake": "2.5"
   },
   "files": {
     "scripts/atlas.py": "c612eaa84b0289f8cac86da6be1d96b12f5280e8e7a975a02560d56a847eefae",
-    "scripts/library_doctor.py": "821c9782f2ff71bc286f69bb7e0c2a4d5cd65ed4ab9cfebae63de240ec030ad2",
+    "scripts/library_doctor.py": "ec5882e8312bd698fd1095b332dfbd584dd728ac3c35e90a7c66e221445f38a1",
     "scripts/doctor_inbox.py": "b164299444051c1e481aacc72010522afe70548a510ab2eede88361b89034301",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "e1fb483869cb3226ccbde0e981c3864017a2475898f8d3fe432aa45561b6934b",
@@ -752,6 +752,14 @@
       "commit": "813141d2d48da4087bf25c10f7a414349cac0308",
       "sha256": "91228c028d3ed1750f9c4422c3a620b99df5a3ebf9f542f6061dd6ea3e523a7d",
       "note": "The Inbox no longer takes another album of the same name for a copy (Replace, Merge, Skip); Replace asks before more than one album goes to the trash"
+    },
+    {
+      "release": "samename2",
+      "action": "installed",
+      "date": "2026-12-22",
+      "commit": "fef5c5b2a43dbc9f294d8fce0bec0fe17c7544d0",
+      "sha256": "0c30720ee2a4833fc27ab3f915134d59c4f04c0bc7aa7e4529454fcf2588f7aa",
+      "note": "The Duplicates page no longer lists two different albums that only share an artist and a name"
     }
   ]
 }
