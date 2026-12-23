@@ -128,6 +128,29 @@ check("POST wish adds them", code == 200 and j["added"] == 4, (code, j))
 code, j2 = call("POST", "/api/playlists", {"action": "unwish", "ids": j.get("ids", [])})
 check("POST unwish takes them back", code == 200 and j2["removed"] == 4 and atlas.load_wants() == [], (code, j2))
 
+print("Deleting one that isn't imported (plhold1)")
+before = open(os.path.join(HOME, "playlists", "apple.json")).read()
+code, j = call("POST", "/api/playlists", {"action": "remove", "id": "am2"})
+v = call("GET", "/api/playlists")[1]
+check("POST remove takes it off the list", code == 200 and [p["id"] for p in v["playlists"]] == ["am1"], (code, j, v))
+check("  and keeps it under removed, with its counts", [(p["id"], p["n"], p["have"]) for p in v["removed"]] == [("am2", 2, 2)], v["removed"])
+check("  it can't be opened, wished for or imported", call("GET", "/api/playlists/am2")[0] == 404
+      and call("POST", "/api/playlists", {"action": "wish", "id": "am2"})[0] == 400
+      and call("POST", "/api/playlists", {"action": "import", "id": "am2"})[0] == 400 and "am2" not in atlas.ndpl_on())
+check("  the file it came from is as it was", open(os.path.join(HOME, "playlists", "apple.json")).read() == before)
+os.utime(os.path.join(HOME, "playlists", "apple.json"), (1, 1))
+check("  a new import of the same file doesn't bring it back", [p["id"] for p in atlas.playlists_view()["playlists"]] == ["am1"])
+check("  twice is fine", call("POST", "/api/playlists", {"action": "remove", "id": "am2"})[0] == 200)
+code, j = call("POST", "/api/playlists", {"action": "restore", "id": "am2"})
+v = call("GET", "/api/playlists")[1]
+check("POST restore puts it back", code == 200 and [p["id"] for p in v["playlists"]] == ["am1", "am2"] and v["removed"] == [], v)
+check("one that isn't there: 400", call("POST", "/api/playlists", {"action": "remove", "id": "nope"})[0] == 400)
+atlas.ndpl_write(on="am2")
+code, j = call("POST", "/api/playlists", {"action": "remove", "id": "am2"})
+check("one that is imported: refused, and still there", code == 400 and "imported" in j["error"]
+      and len(atlas.playlists_view()["playlists"]) == 2, (code, j))
+atlas.ndpl_write(off="am2")
+
 print("A playlist's own cover (plcovers1)")
 check("no cover file: no art, so the page draws its albums' covers", atlas.playlists_view()["playlists"][0]["art"] is None)
 os.makedirs(atlas.PL_COVER_DIR)

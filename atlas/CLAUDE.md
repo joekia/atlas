@@ -172,6 +172,9 @@ the normal way from then on.
   keys out again and removes the switch; keys corrected by hand stay. Undo first, then roll back: the old helper has
   no undo. Run the helper as Doctor's own user, never `docker exec -u 0` (a root-owned list stops the writing). Never
   retry a failed `item.store()` in the same process: beets has forgotten what had changed, or hangs on its own lock. `tests/test_songkeys.py`, `tests/beets/songkeys.sh`. docs/history/songkey1-NOTES.md.
+- AudioMuse's weekly clustering is off since Dec 23 (Joey: "im also sick of the genre playlists made by audiomuse. can
+  we disable them please"): `enabled` is false on its row in AudioMuse's `cron` table, the same as its Scheduled Tasks
+  page would set. Its analysis (keys, the sound map) still runs. What follows is for when it's on again.
 - AudioMuse's clustering deletes every Navidrome playlist ending in `_automatic` and makes a new set. Doctor 2.14
   renames each set to readable names (`moodlists.json` in Doctor's data folder keeps the AudioMuse names). Doctor 2.15
   gives them their AudioMuse names back while a run is going (Atlas's `GET /api/audiomuse/clustering` reads
@@ -259,6 +262,11 @@ the normal way from then on.
   read, `settings.prev.json` kept); a file that is there but unreadable makes saves refuse with a 503, not write {}.
   At start, `settings_heal()` puts a missing `listenbrainz` key back from listens.json's `user` (a username cleared
   on purpose is saved as "", and stays cleared).
+- A playlist that isn't imported yet is deleted by holding its card down (plhold1, Joey, Dec 23: "a hold down to
+  delete a playlist waiting to be imported. i have a ton of duplicates"): `holdDown` in `app/js/playlists.js`, the
+  Delete key, or Delete on its page. No question first: the toast has Undo, and the Deleted filter puts any back.
+  Atlas only hides it (`atlas/playlists-removed.json`, POST api/playlists `remove` / `restore`), so a new Apple import
+  doesn't bring it back; reading a Spotify link again does. An imported one is refused. Deleting is Joey's to press.
 - A playlist shows its own Apple Music cover (plcovers1, Joey, Dec 22: "pull the png's of my playlists"). Only a
   playlist Joey has shared has one to get: Apple's export gives it a public ID (`pl.u-…`), and Apple's catalogue gives
   its cover without a sign-in (`tools/apple_covers.py`, through `atlas_looks.Apple`; only the IDs go to Apple).

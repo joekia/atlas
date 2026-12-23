@@ -6,7 +6,7 @@
    every look: in the library, on the wishlist or missing. One button puts all of a playlist's missing songs on the
    wishlist, with an Undo. Every playlist also has Import (Spotify's since spotplay1, Apple Music's since plimport1):
    its missing songs go on the wishlist and Doctor keeps a Navidrome playlist of the songs in the library, adding each
-   one as it arrives. In the claude.ai prototype a few made-up playlists stand in, built from the sample library. */
+   one as it arrives. One that isn't imported is deleted by holding its card down (plhold1). In the claude.ai prototype a few made-up playlists stand in, built from the sample library. */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc;
   const SVG = {
@@ -14,6 +14,7 @@
     chev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
     plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+    bin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
     link: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
   };
   // A link that is plainly to a Spotify playlist (the Inbox sends these here). The server reads the ID out of any form,
@@ -24,6 +25,7 @@
   const ui = { q: '', sort: 'missing', show: 'todo', songs: 'all' };
   const imported = (p) => !!(p.nd && p.nd.on);
   const HOME = '#library-playlists';
+  const HOLD = 850;   // how long a card is held down to delete it, in ms (plhold1)
 
   /* ---------------------------------------------------------------- data */
   let sampleLists = null;
@@ -51,9 +53,18 @@
   function load(id) {
     if (A.live) return A.api.playlists(id);
     const lists = sample().map((p) => Object.assign({}, p, { items: p.items.map((r) => Object.assign({}, r, { state: sampleState(r) })) }));
-    if (!id) return Promise.resolve({ playlists: lists.map((p) => { const c = count(p); delete c.items; return c; }), built: true });
+    const brief = (p) => { const c = count(p); delete c.items; return c; };
+    if (!id) return Promise.resolve({ playlists: lists.filter((p) => !sampleGone.has(p.id)).map(brief), removed: lists.filter((p) => sampleGone.has(p.id)).map(brief), built: true });
     const p = lists.find((x) => x.id === id);
     return p ? Promise.resolve(count(p)) : Promise.reject(new Error('That playlist isn’t here.'));
+  }
+  /* Delete a playlist that isn't imported from the page, and put it back (plhold1). Atlas only hides its own copy:
+     Apple Music, Spotify, Navidrome and the wishlist keep what they have. */
+  const sampleGone = new Set();
+  function setGone(p, gone) {
+    if (A.live) return A.api.playlistAction({ action: gone ? 'remove' : 'restore', id: p.id });
+    sampleGone[gone ? 'add' : 'delete'](p.id);
+    return Promise.resolve({ ok: true });
   }
   const noteOf = (p) => `From your ${p.source || 'imported'} playlist “${p.name}”`;
   const songWant = (p, r) => ({ kind: 'song', artist: r.artist, title: r.title, album: r.album, year: r.year, source: 'playlists', note: noteOf(p) });
@@ -122,7 +133,36 @@
   const bar = (p) => p.n ? `<span class="plbar" role="img" aria-label="${A.fmtN(p.have)} of ${A.fmtN(p.n)} in the library, ${A.fmtN(p.wanted)} on the wishlist">`
     + `<i class="plbar__h" style="width:${(p.have / p.n) * 100}%"></i><i class="plbar__w" style="width:${(p.wanted / p.n) * 100}%"></i></span>` : '';
   const sumLine = (p) => p.missing ? `${A.fmtN(p.have)} of ${plural(p.n, 'song')} here · ${A.fmtN(p.missing)} missing` : p.n ? (p.wanted ? `All here or on the wishlist · ${plural(p.n, 'song')}` : `All ${plural(p.n, 'song')} here`) : 'No songs';
-  const card = (p) => `<a class="plcard" href="#playlist-${esc(p.id)}">${art(p)}<b>${esc(p.name)}</b><span>${esc(sumLine(p))}${p.nd && p.nd.on ? ' · in Navidrome' : ''}</span>${bar(p)}</a>`;
+  const card = (p) => `<a class="plcard" href="#playlist-${esc(p.id)}"${imported(p) ? '' : ` data-hold="${esc(p.id)}" draggable="false" aria-keyshortcuts="Delete"`}>${art(p)}<b>${esc(p.name)}</b><span>${esc(sumLine(p))}${p.nd && p.nd.on ? ' · in Navidrome' : ''}</span>${bar(p)}</a>`;
+  const goneCard = (p) => `<div class="plcard plcard--gone">${art(p)}<b>${esc(p.name)}</b><span>${esc(plural(p.n, 'song'))}${p.source ? ' · ' + esc(p.source) : ''}</span><button class="btn btn--soft btn--sm" type="button" data-back="${esc(p.id)}" aria-label="Put back ${esc(p.name)}">Put back</button></div>`;
+
+  /* Press and hold (plhold1): the cover fills while a card is held down, and run(card) goes off when it's full. Letting
+     go early, moving or scrolling stops it. A short press still opens the playlist; one that was let go late does not. */
+  function holdDown(root, sel, run) {
+    let el = null, x = 0, y = 0, at = 0, timer = 0, soon = 0, eat = false;
+    const stop = () => {
+      clearTimeout(timer); clearTimeout(soon);
+      el?.querySelector('.plhold')?.remove();
+      el = null;
+    };
+    root.addEventListener('pointerdown', (e) => {
+      stop(); eat = false;
+      const c = e.target.closest(sel);
+      if (!c || !e.isPrimary || e.button !== 0) return;
+      el = c; x = e.clientX; y = e.clientY; at = e.timeStamp;
+      // the fill waits a moment, so a tap or the start of a scroll doesn't flash it
+      soon = setTimeout(() => el?.querySelector('.plcard__art')?.insertAdjacentHTML('beforeend', `<span class="plhold" style="--hold:${HOLD - 180}ms"><i></i>${SVG.bin}</span>`), 180);
+      timer = setTimeout(() => { const c2 = el; stop(); eat = true; navigator.vibrate?.(12); run(c2); }, HOLD);
+    });
+    root.addEventListener('pointermove', (e) => { if (el && Math.hypot(e.clientX - x, e.clientY - y) > 10) { eat = true; stop(); } });
+    root.addEventListener('pointerup', (e) => { if (el) { eat = e.timeStamp - at > 450; stop(); } });
+    ['pointercancel', 'pointerleave'].forEach((n) => root.addEventListener(n, stop));
+    // a phone's own long press menu, and dragging the link away with a mouse, would both take the press over
+    root.addEventListener('contextmenu', (e) => { if (el || eat) e.preventDefault(); });
+    root.addEventListener('dragstart', (e) => { if (e.target.closest(sel)) e.preventDefault(); });
+    root.addEventListener('click', (e) => { if (eat) { eat = false; e.preventDefault(); e.stopPropagation(); } }, true);
+    return stop;
+  }
   const dateText = (d) => { const t = Date.parse(d); return Number.isFinite(t) ? new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : ''; };
   const dcOn = () => !!(S.dc && S.dc.on);
 
@@ -171,17 +211,23 @@
           <div class="chips" role="group" aria-label="Show" id="plShow"></div></div>
         <p class="lib__count" id="plCount" aria-live="polite"></p><div class="plgrid" id="plGrid"></div></div>`;
       const grid = main.querySelector('#plGrid'), sub = main.querySelector('#plSub'), chips = main.querySelector('#plShow'), cnt = main.querySelector('#plCount');
-      let lists = null, alive = true;
+      let lists = null, gone = [], alive = true, last = { built: true };
+      const inView = () => { const f = A.fold(ui.q.trim()); return (ui.show === 'gone' ? gone : lists.filter((p) => shows(p, ui.show))).filter((p) => !f || A.fold(p.name).includes(f)); };
+      // The filters with their numbers, and the line above the cards.
+      const counts = (n) => {
+        chips.innerHTML = [...SHOW, ...(gone.length ? [['gone', 'Deleted']] : [])].map(([k, l]) => `<button class="chip" type="button" data-show="${k}" aria-pressed="${ui.show === k}">${l} <b>${A.fmtN(k === 'gone' ? gone.length : lists.filter((p) => shows(p, k)).length)}</b></button>`).join('');
+        const can = ui.show !== 'gone' && inView().some((p) => !imported(p));
+        cnt.textContent = [n && (n !== lists.length || ui.show === 'gone') ? plural(n, 'playlist') : '', can ? 'Hold one down to delete it' : ''].filter(Boolean).join(' · ');
+      };
       const paint = () => {
         if (!lists) return;
+        if (ui.show === 'gone' && !gone.length) ui.show = 'todo';
         const f = A.fold(ui.q.trim());
-        const nIn = Object.fromEntries(SHOW.map(([k]) => [k, lists.filter((p) => shows(p, k)).length]));
-        chips.innerHTML = SHOW.map(([k, l]) => `<button class="chip" type="button" data-show="${k}" aria-pressed="${ui.show === k}">${l} <b>${A.fmtN(nIn[k])}</b></button>`).join('');
-        let list = lists.filter((p) => shows(p, ui.show) && (!f || A.fold(p.name).includes(f)));
+        let list = inView();
         const by = { missing: (a, b) => b.missing - a.missing, name: (a, b) => a.name.localeCompare(b.name), have: (a, b) => b.have - a.have, size: (a, b) => b.n - a.n, added: (a, b) => String(b.added || '').localeCompare(String(a.added || '')) }[ui.sort];
         list = list.sort((a, b) => by(a, b) || a.name.localeCompare(b.name));
-        cnt.textContent = list.length === lists.length ? '' : list.length ? plural(list.length, 'playlist') : '';
-        A.paged(grid, list, card, ui.show === 'todo' && !f && lists.length
+        counts(list.length);
+        A.paged(grid, list, ui.show === 'gone' ? goneCard : card, ui.show === 'todo' && !f && lists.length
           ? '<div class="empty" style="grid-column:1/-1"><b>Every playlist is imported</b><span>Each one is a Navidrome playlist that Doctor keeps filled.</span><button class="btn btn--soft" type="button" data-show="all">Show them all</button></div>'
           : `<div class="empty" style="grid-column:1/-1"><b>No playlists match</b><span>Try another word.</span></div>`, 120);
       };
@@ -196,10 +242,43 @@
       };
       const fetchAll = () => load().then((j) => {
         if (!alive) return;
-        lists = j.playlists || [];
+        lists = j.playlists || []; gone = j.removed || []; last = j;
         head(j); paint();
       }, (e) => { if (alive) { sub.textContent = ''; grid.innerHTML = `<div class="empty" style="grid-column:1/-1"><b>Couldn’t read the playlists</b><span>${esc(A.api.errText(e))}</span></div>`; } });
       fetchAll();
+
+      /* ---- delete one that isn't imported: hold its card down, or press Delete on it. Undo is in the toast, and the
+         Deleted filter keeps every one. Only the card goes, so the page stays where it is for the next one. */
+      const putBack = (p) => setGone(p, false).then(() => {
+        gone = gone.filter((x) => x.id !== p.id);
+        if (lists && !lists.some((x) => x.id === p.id)) lists.push(p);
+        if (alive) { head(last); paint(); }
+      }).catch((err) => A.fail(err, 'Couldn’t put it back'));
+      const drop = (el) => {
+        const p = lists && lists.find((x) => x.id === el.dataset.hold);
+        if (!p || imported(p)) return;
+        lists = lists.filter((x) => x !== p); gone = [...gone, p];
+        head(last);
+        const left = inView().length, next = el.nextElementSibling || el.previousElementSibling;
+        if (document.activeElement === el && next?.matches('.plcard')) next.focus({ preventScroll: true });
+        el.removeAttribute('data-hold'); el.classList.add('plcard--going');
+        setTimeout(() => { el.remove(); if (alive && !left) paint(); }, A.reduced ? 0 : 220);
+        counts(left);
+        const sent = setGone(p, true);
+        A.toast(`Deleted “${p.name}”.`, { label: 'Undo', run: () => sent.then(() => putBack(p), () => {}) });
+        sent.catch((err) => {
+          gone = gone.filter((x) => x !== p); lists.push(p);
+          if (alive) { head(last); paint(); }
+          A.fail(err, 'Couldn’t delete it');
+        });
+      };
+      const offHold = holdDown(grid, '.plcard[data-hold]', drop);
+      grid.addEventListener('keydown', (e) => { const c = e.key === 'Delete' && e.target.closest('.plcard[data-hold]'); if (c) { e.preventDefault(); drop(c); } });
+      grid.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-back]'), p = b && gone.find((x) => x.id === b.dataset.back);
+        if (p) { b.disabled = true; putBack(p).then(() => A.toast(`“${p.name}” is back.`)); }
+      });
+
       main.querySelector('#plQ').addEventListener('input', (e) => { ui.q = e.target.value; paint(); });
       main.querySelector('#plSort').addEventListener('change', (e) => { ui.sort = e.target.value; paint(); });
       chips.addEventListener('click', (e) => { const b = e.target.closest('[data-show]'); if (b) { ui.show = b.dataset.show; paint(); } });
@@ -234,7 +313,7 @@
       if (sp.pending) spRun(sp.pending);
 
       const off = A.on('wants', () => { if (!A.live) fetchAll(); });
-      return () => { alive = false; off(); offRead(); };
+      return () => { alive = false; offHold(); off(); offRead(); };
     }
   };
 
@@ -284,7 +363,8 @@
           if (p.url) out.push(`<a class="btn btn--soft" href="${esc(p.url)}" target="_blank" rel="noopener">Spotify ↗</a>`);
         }
         if (nd.on && !nd.gone) out.push(`<button class="btn btn--soft" type="button" id="plNdOff">Stop updating Navidrome</button>`);
-        if (p.spotify) out.push(`<button class="btn btn--soft" type="button" id="plForget">Remove from Atlas</button>`);
+        if (!nd.on) out.push(`<button class="btn btn--soft" type="button" id="plDelete">Delete</button>`);
+        else if (p.spotify) out.push(`<button class="btn btn--soft" type="button" id="plForget">Remove from Atlas</button>`);
         if (!out.length) return `<p class="muted">${p.n ? 'Nothing missing: every song is in the library or on the wishlist.' : ''}</p>`;
         return out.join('');
       };
@@ -361,6 +441,15 @@
         }
         const nOff = e.target.closest('#plNdOff');
         if (nOff) { spButton(nOff, () => spAct('ndoff', p), (res) => { p = res.playlist; paint(); A.toast('Atlas stopped updating the Navidrome playlist. It stays in Navidrome as it is.'); }); return; }
+        const del = e.target.closest('#plDelete');
+        if (del) {
+          const was = p;
+          spButton(del, () => setGone(was, true), () => {
+            A.go(HOME);
+            A.toast(`Deleted “${was.name}”.`, { label: 'Undo', run: () => setGone(was, false).then(() => A.go('#playlist-' + was.id), (err) => A.fail(err, 'Couldn’t put it back')) });
+          });
+          return;
+        }
         const fg = e.target.closest('#plForget');
         if (fg) { askForget(fg); return; }
         const add = e.target.closest('[data-add]');
