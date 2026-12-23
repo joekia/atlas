@@ -264,10 +264,14 @@ check("a POST from another site is refused", c.getresponse().status == 403)
 
 print("What the desktop app asks for (wishapp1)")
 json.dump({"items": [{"id": "w1", "kind": "album", "artist": "Artist 00000006", "title": "Already Here", "mbid": G(8), "source": "releases", "added": "2026-12-01T00:00:00Z"},
-                     {"id": "w2", "kind": "album", "artist": "Artist 00000007", "title": "On the List", "mbid": G(9), "source": "releases", "added": "2026-12-01T00:00:00Z"}]}, open(os.path.join(HOME, "wants.json"), "w"))
+                     {"id": "w2", "kind": "album", "artist": "Artist 00000007", "title": "On the List", "mbid": G(9), "source": "releases", "added": "2026-12-01T00:00:00Z"},
+                     {"id": "w3", "kind": "album", "artist": "Artist 00000006", "title": "Already Here", "why": "replace", "ref": "a5", "added": "2026-12-01T00:00:00Z"},
+                     {"id": "w4", "kind": "album", "artist": "Artist 00000006", "title": "Gone Since", "why": "replace", "ref": "a5", "added": "2026-12-01T00:00:00Z"}]}, open(os.path.join(HOME, "wants.json"), "w"))
 ws = {w["id"]: w for w in call("GET", "/api/wants")[1]["items"]}
 check("something you wanted that came in says where it is, and since when", (ws["w1"]["have"], ws["w1"]["nd"], ws["w1"]["came"]) == ("a5", "nd5", 1700000000), ws["w1"])
 check("  what is still missing doesn't", not ws["w2"]["have"] and "nd" not in ws["w2"], ws["w2"])
+check("a clean copy says which album it is wanted of", ws["w3"].get("was") == "nd5" and "nd" not in ws["w3"], ws["w3"])
+check("  not when that number is another album's by now", "was" not in ws["w4"], ws["w4"])
 
 
 def picture(path):
