@@ -85,7 +85,8 @@ hist = scripts.get("history.js", "")
 check("History is a page of its own: an address, a tile in the menu among the black pages, a heading while it loads, and it waits for the listens",
       "[/^history$/, 'history']" in core and "['history', 'History', '#history'," in core and core.index("['history', 'History'") < core.index("['library', 'Library'")
       and "history: ['void', 'History']" in page and re.search(r"A\.pages\.history = \{\s+theme: 'void', title: 'History', needs: 'listens',", hist) is not None)
-check("its search and its sessions are worked out in the browser: it asks the NAS for nothing", "fetch(" not in hist and "A.api" not in hist and "getJSON" not in hist)
+asks = hist.replace("A.api.plays(", "")
+check("its search and its sessions are worked out in the browser: only the switch for old plays (ndhistory1) asks the NAS anything", "fetch(" not in asks and "A.api" not in asks and "getJSON" not in asks)
 
 slk = scripts.get("soulseek.js", "")
 check("Soulseek lives in the Inbox (slskmerge1): no tile of its own, the old addresses lead to the Inbox's Downloads and Search",

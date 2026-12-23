@@ -1,9 +1,11 @@
-"""Old listens into Navidrome (tools/nd_history.py): no overlap, nothing sent on to ListenBrainz, and the undo.
+"""Old listens into Navidrome (server/atlas_plays.py plans and checks, doctor/doctor_plays.py sends, tools/nd_history.py
+undoes): no overlap, never the same batch twice, nothing sent on to ListenBrainz, the switch, and the undo.
 
   python3 tests/test_nd_history.py
 
 A fake Navidrome over HTTP counts plays the way 0.65 does (a scrobble adds one to the song, its album and its artists,
-writes a history row, and passes the play on only when that client's switch is on). Standard library only.
+writes a history row, and passes the play on only when that client's switch is on). tests/navidrome/plays.sh does it with
+a real one. Standard library only.
 """
 import http.server
 import json
@@ -17,9 +19,12 @@ import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(ROOT, "tools", "nd_history.py")
-sys.path.insert(0, os.path.join(ROOT, "tools"))
+for d in ("tools", "server", "doctor"):
+    sys.path.insert(0, os.path.join(ROOT, d))
 sys.dont_write_bytecode = True
-import nd_history as N  # noqa: E402
+import atlas_plays as N  # noqa: E402
+import doctor_plays as D  # noqa: E402
+import nd_history as U  # noqa: E402
 
 PASSED, FAILED = [], []
 
@@ -45,7 +50,8 @@ check("a song Navidrome hasn't scanned waits", P({"new": [T]})[0] == [])
 first = P({"a": [T, T + 500], "b": [T, T + 900]})[0]
 hist = {k: sorted(t for m, t in first if m == k) for k in ("a", "b")}
 check("a second time adds nothing", P({"a": [T, T + 500], "b": [T, T + 900]}, {k: len(v) for k, v in hist.items()}, hist)[0] == [])
-fold, norm = N.matching()
+check("a play on a copy that is only missing for now still counts", P({"a": [T]}, {}, {"gone": [T]})[0] == [])
+fold, norm = U.matching()
 check("the title rules are Atlas's own", fold("Björk & Co.") == "bjorkandco" and norm("Song (2011 Remaster)") == "song")
 
 print("The whole way, against a fake Navidrome")
@@ -73,7 +79,7 @@ json.dump({"rec": {}, "at": {"artist|one": "k1", "artist|two": "k2"}, "nd": {"k1
 
 
 class Fake(http.server.BaseHTTPRequestHandler):
-    players, passed_on, stuck = {}, [], False
+    players, passed_on, stuck, down_after = {}, [], False, None
 
     def answer(self, d):
         raw = json.dumps(d).encode()
@@ -94,7 +100,10 @@ class Fake(http.server.BaseHTTPRequestHandler):
             return self.answer({})
         q = urllib.parse.parse_qs(body)
         me = self.players.setdefault("p" + q["c"][0], {"id": "p" + q["c"][0], "client": q["c"][0], "scrobbleEnabled": True})
+        if self.path == "/rest/scrobble" and Fake.down_after == 0:
+            return self.send_error(500)
         if self.path == "/rest/scrobble":
+            Fake.down_after = Fake.down_after and Fake.down_after - 1
             c = sqlite3.connect(DB)
             for sid, ms in zip(q["id"], q["time"]):
                 ts = int(ms) // 1000
@@ -117,13 +126,26 @@ class Fake(http.server.BaseHTTPRequestHandler):
 
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-ENV = dict(os.environ, ND_URL="http://127.0.0.1:%d" % srv.server_port, ND_USER="someone", ND_PASS="word")
-REC = os.path.join(TMP, "records")
+DIR, DONE = os.path.join(TMP, "nd-plays"), os.path.join(TMP, "doctor.json")
+LOG, CLOCK = [], [2000000000]
+D.BATCH = 1
+
+
+def atlas(on=True, built=1):
+    """One look by Atlas."""
+    CLOCK[0] += 1
+    m, st = N.load(os.path.join(TMP, "match.json")), N.load(os.path.join(TMP, "listens.json"))
+    N.step(DIR, DONE, DB, lambda: N.listens_by_song(st["rows"], m, fold, norm), on, built, LOG.append, now=CLOCK[0])
+    return N.view(DIR, on)
+
+
+def doctor():
+    CLOCK[0] += 1
+    return D.one_pass(D.Navidrome("http://127.0.0.1:%d" % srv.server_port, "someone", "word"), os.path.join(DIR, "now.json"), DONE, now=lambda: CLOCK[0])
 
 
 def tool(*args):
-    return subprocess.run([sys.executable, TOOL, "--db", DB, "--atlas", TMP, "--records", REC, "--sender", sys.executable] + list(args),
-                          env=ENV, capture_output=True, text=True)
+    return subprocess.run([sys.executable, TOOL, "--db", DB, "--atlas", TMP] + list(args), capture_output=True, text=True)
 
 
 def state():
@@ -136,26 +158,90 @@ def state():
 
 start = state()
 r = tool()
-check("a dry run writes nothing", "To add: 2 plays" in r.stdout and state() == start and not Fake.players, r.stdout + r.stderr)
+check("the tool's look writes nothing", "To add: 2 plays" in r.stdout and state() == start and not Fake.players, r.stdout + r.stderr)
+atlas(on=False)
+check("switched off, nothing is planned", not os.path.exists(os.path.join(DIR, "now.json")))
+v = atlas()
+check("after a build Atlas hands over what is missing", v["sending"] and len(N.load(os.path.join(DIR, "now.json"))["plays"]) == 2, v)
+one = N.load(os.path.join(DIR, "now.json"))["id"]
+check("with a copy of the database first, for Atlas's own user only", os.stat(os.path.join(DIR, "navidrome-%s.db" % one)).st_mode & 0o777 == 0o600)
+atlas(built=2)
+check("another build doesn't plan while a batch is out", N.load(os.path.join(DIR, "now.json"))["id"] == one)
 Fake.stuck = True
-r = tool("--apply")
-check("nothing is sent while the switch won't go off", r.returncode == 1 and state() == start and not Fake.passed_on, r.stdout + r.stderr)
+d = doctor()
+check("Doctor sends nothing while the switch won't go off", d["state"] == "stopped" and state() == start and not Fake.passed_on, d)
+v = atlas(built=2)
+check("Atlas says so and tries again later", "scrobbling is off" in v["error"] and not v["sending"] and not v["halted"], v)
 Fake.stuck = False
-r = tool("--apply")
+
+CLOCK[0] += N.LEASE
+atlas(built=2)
+Fake.down_after = 1
+d = doctor()
+check("Navidrome going away in the middle stops the batch", d["state"] == "stopped" and d["sent"] == 1 and len(state()[1]) == 2, d)
+check("and Doctor doesn't pick it up again", doctor() is None and len(state()[1]) == 2)
+Fake.down_after = None
+v = atlas(built=2)
+check("Atlas counts what did go in", v["last"]["plays"] == 1 and not v["halted"], (v, LOG))
+first = N.load(os.path.join(DIR, "state.json"))["last"]["record"]
+CLOCK[0] += N.LEASE
+atlas(built=2)
+check("the next batch is only the rest", len(N.load(os.path.join(DIR, "now.json"))["plays"]) == 1)
+d = doctor()
+v = atlas(built=2)
 ann, rows = state()
-check("the plays are in, song, album and artist", r.returncode == 0 and [x[:3] for x in ann] == [
-    ("album", "al", 3), ("artist", "ar", 3), ("media_file", "a", 2), ("media_file", "b", 1)], r.stdout + r.stderr)
+check("the plays are in, song, album and artist", d["state"] == "done" and [x[:3] for x in ann] == [
+    ("album", "al", 3), ("artist", "ar", 3), ("media_file", "a", 2), ("media_file", "b", 1)], (d, ann))
 check("with their old dates", rows == [("a", T), ("a", T + 500), ("b", T + 900)], rows)
 check("last played, the star and the rating stay", ann[2][3:] == ("2026-12-01 10:00:00.123+00:00", 5, 1), ann)
 check("nothing is passed on to ListenBrainz", not Fake.passed_on, Fake.passed_on)
-check("the login isn't printed or kept", "word" not in r.stdout + r.stderr + "".join(open(os.path.join(REC, f)).read() for f in os.listdir(REC)))
-r = tool("--apply")
-check("a second run adds nothing", "Nothing to add." in r.stdout and state() == (ann, rows), r.stdout)
-last = os.path.join(REC, max(f for f in os.listdir(REC) if json.load(open(os.path.join(REC, f)))["done"]))
-tool("--undo", last)
-check("the undo's dry run writes nothing", state() == (ann, rows))
-r = tool("--undo", last, "--apply")
-check("the undo puts everything back", state() == start, (state(), r.stdout + r.stderr))
+check("read back, and it adds up", not v["halted"] and not v["error"] and v["total"] == 2, v)
+second = v["last"]["record"]
+atlas(built=3)
+check("the next build finds nothing to add", not atlas(built=3)["sending"] and doctor() is None and state() == (ann, rows))
+check("the login is nowhere in the files", "word" not in open(DONE).read() + "".join(open(os.path.join(DIR, f)).read() for f in os.listdir(DIR) if f.endswith(".json")))
+
+print("When something is off")
+N.save(DONE, {"id": "x", "state": "sending", "sent": 1, "of": 9})
+N.save(os.path.join(DIR, "now.json"), {"id": "x", "at": CLOCK[0], "plays": [["a", T + 7000]]})
+doctor()
+check("Doctor restarted in the middle: that batch is left", N.load(DONE)["state"] == "stopped" and state() == (ann, rows))
+N.save(os.path.join(DIR, "now.json"), {"id": "y", "at": CLOCK[0] - D.TOO_OLD, "plays": [["a", T + 7000]]})
+check("an old batch isn't sent", doctor() is None and state() == (ann, rows))
+check("by then Atlas hasn't planned again yet", D.TOO_OLD + 120 < N.LEASE)
+N.save(os.path.join(DIR, "now.json"), {"id": "z", "at": CLOCK[0], "plays": [["a", T + 7000]]})
+N.switched(DIR, False)
+check("switching off takes back what wasn't sent", doctor() is None and state() == (ann, rows))
+con = sqlite3.connect(DB)
+con.execute("insert into scrobbles (media_file_id, user_id, submission_time) values ('b', 'u', ?)", (T + 900,))
+con.commit()
+st = dict(N.load(os.path.join(DIR, "state.json")), out=second)
+N.save(os.path.join(DIR, "state.json"), st)
+N.save(DONE, {"id": second, "state": "done"})
+v = atlas(built=3)
+check("a play that is there twice stops everything", v["halted"] == "a play went in twice", v)
+json.dump({"user": "x", "synced": T, "rows": [[T + 9000, "Artist", "Two", "", ""]] * 1 + N.load(os.path.join(TMP, "listens.json"))["rows"]}, open(os.path.join(TMP, "listens.json"), "w"))
+check("and it stays stopped over the next builds", not atlas(built=9)["sending"])
+con.execute("delete from scrobbles where id = (select max(id) from scrobbles)")
+con.commit()
+con.close()
+N.switched(DIR, True)
+check("until it is switched on again", atlas(built=9)["sending"])
+N.switched(DIR, False)
+
+print("The undo")
+rec = lambda i: os.path.join(DIR, i + ".json")
+r = tool("--undo", rec(second), "--apply")
+check("refuses while the switch is on", r.returncode == 1 and state() == (ann, rows), r.stdout + r.stderr)
+json.dump({"plays_off": True}, open(os.path.join(TMP, "settings.json"), "w"))
+tool("--undo", rec(second))
+check("its look writes nothing", state() == (ann, rows))
+r = tool("--undo", rec(second), "--apply")
+r2 = tool("--undo", rec(first), "--apply")
+check("puts everything back", state() == start, (state(), start, r.stdout + r.stderr + r2.stdout + r2.stderr))
+for i in range(5):
+    N.backup(DB, DIR, "2099%d" % i)
+check("only the last few copies are kept", len([f for f in os.listdir(DIR) if f.endswith(".db")]) == N.KEEP)
 srv.shutdown()
 
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))

@@ -120,5 +120,14 @@
     return j;
   }
 
-  A.api = { live, doctor, wants, search, discography, playlists, playlistAction, releases, releasesCheck, releasesIgnore, refreshDoctor, errText };
+  /* Old listens into Navidrome (ndhistory1): how it stands, or with on = true / false the switch. */
+  async function plays(on) {
+    const r = await fetch('api/plays', on === undefined ? { credentials: 'same-origin' }
+      : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) });
+    const j = await json(r);
+    if (!r.ok || j.error && j.on === undefined) throw new Error(j.error || `Atlas answered ${r.status}`);
+    return j;
+  }
+
+  A.api = { live, plays, doctor, wants, search, discography, playlists, playlistAction, releases, releasesCheck, releasesIgnore, refreshDoctor, errText };
 })();

@@ -240,6 +240,7 @@
       main.innerHTML = `<div class="page wrap hist">
         <header class="phead"><div><h1>History</h1><p class="phead__sub">${plural(K.n, 'listen')} in ${plural(K.first.length, 'session')} since ${first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}, newest first. A session ends after half an hour of silence.</p></div>
           <div class="row"><a class="btn btn--soft" href="#stats">Stats</a></div></header>
+        <div class="hist__nd" id="hNd" hidden></div>
         <div class="bar hist__bar"><div class="field">${SVG_FIND}<input id="hQ" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="${matchMedia('(max-width: 560px)').matches ? 'Name, date or time' : 'Song, album, artist, date or time'}" aria-label="Search your listening history by song, album, artist, date or time" aria-describedby="hRead" value="${esc(ui.q)}"></div></div>
         <div class="hist__read" id="hRead"></div>
         <p class="lib__count" id="hCount" aria-live="polite"></p>
@@ -330,6 +331,25 @@
         }
       });
       moreBox.addEventListener('click', more);
+      // Old listens into Navidrome: the switch, and what it did last
+      const nd = $('#hNd');
+      function drawNd(p) {
+        const l = p.last, day = l && new Date(l.at * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        const say = p.halted ? `Stopped itself: ${p.halted}. Switch it off and on to try again.`
+          : !p.on ? 'Off. Albums you add keep only the plays from Navidrome itself.'
+          : p.sending ? 'Adding old plays now.'
+          : p.error ? `${p.error} Atlas tries again by itself.`
+          : l ? `Last added ${plural(l.plays, 'play')} on ${plural(l.songs, 'song')}, ${day}.` : 'When you add an album, its old plays from ListenBrainz go into Navidrome too.';
+        nd.innerHTML = `<button class="swt" type="button" role="switch" aria-checked="${p.on}">Old plays into Navidrome <i aria-hidden="true"></i><b>${p.on ? 'On' : 'Off'}</b></button><p role="status">${esc(say)}</p>`;
+        nd.hidden = false;
+      }
+      nd.addEventListener('click', async (e) => {
+        const b = e.target.closest('.swt'); if (!b) return;
+        b.disabled = true;
+        try { drawNd(await A.api.plays(b.getAttribute('aria-checked') !== 'true')); nd.querySelector('.swt').focus(); }
+        catch (err) { b.disabled = false; A.fail(err, 'The switch'); }
+      });
+      if (A.live) A.api.plays().then(drawNd).catch(() => {});
       return () => { clearTimeout(timer); io?.disconnect(); };
     },
   };

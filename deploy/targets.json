@@ -39,6 +39,11 @@
       "container": "atlas"
     },
     {
+      "src": "server/atlas_plays.py",
+      "dest": "scripts/atlas_plays.py",
+      "container": "atlas"
+    },
+    {
       "src": "doctor/library_doctor.py",
       "dest": "scripts/library_doctor.py",
       "container": "doctor",
@@ -73,6 +78,11 @@
     {
       "src": "doctor/doctor_playlists.py",
       "dest": "scripts/doctor_playlists.py",
+      "container": "doctor"
+    },
+    {
+      "src": "doctor/doctor_plays.py",
+      "dest": "scripts/doctor_plays.py",
       "container": "doctor"
     },
     {
