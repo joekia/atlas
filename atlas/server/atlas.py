@@ -38,8 +38,9 @@ if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dressed in, looks1)
 import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
+import atlas_credits  # noqa: E402  (beside this file: who made the songs MusicBrainz names nobody for, credits2)
 
-VERSION = "0.6.47"
+VERSION = "0.6.48"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -79,6 +80,7 @@ MATCH_FILE = os.path.join(HOME, "match.json")
 SONGKEYS_FILE = os.path.join(HOME, "songkeys.json")   # each song's musical key (0.6.29; songkeys_merge). "key" here
                                                       # is the key a song is in, never an API key
 CREDITS_FILE = os.path.join(HOME, "credits.json")     # who made each song (0.6.47; credits_rows)
+GAPS_FILE = os.path.join(HOME, "credits-gaps.json")     # the songs MusicBrainz names nobody for (credits2)
 WANTS_FILE = os.path.join(HOME, "wants.json")
 PLFOLDERS_FILE = os.path.join(HOME, "playlist-folders.json")   # the folders of Joey's playlists (0.6.30; folders_save)
 LB_API = "https://api.listenbrainz.org/1/"
@@ -697,6 +699,39 @@ def credits_rows(albums, tracks, artists, people):
         if mine:
             out["artists"].append({"id": ar["id"], "name": ar["name"], "albums": mine})
     return out
+
+
+WRITING = {"Writer", "Composer", "Lyricist"}
+
+
+def credits_gaps(albums, tracks):
+    """The songs MusicBrainz names nobody for, per album: {album: [[song, title, disc, place, seconds]]}."""
+    out = {}
+    for a in albums.values():
+        rows = [[k, t["title"], t["disc"] or 1, t["no"] or 0, round(t["len"] or 0, 1)] for k, t in ((k, tracks[k]) for k in a["tracks"]) if not t["credits"]]
+        if rows:
+            out[a["key"]] = rows
+    return out
+
+
+def credits_apple(gaps, tracks, albums, named, name_pid):
+    """Puts the people Apple Music names (atlas_credits.named) under the songs MusicBrainz names nobody for. Apple says
+    who by name only: the album's and the song's own artists are known by it, then anyone MusicBrainz credits in this
+    library, and anyone else gets an ID made of the name, like a name in a tag."""
+    done = 0
+    for key, rows in gaps.items():
+        own = {fold(name): i for i, name in albums[key]["artists"]}
+        for k, title, *_ in rows:
+            was, t = named.get(k), tracks[k]
+            if not was or was[0] != title:
+                continue
+            mine = {**{fold(name): i for i, name in t["artists"]}, **own}
+            for name, role, detail in was[1]:
+                pid = mine.get(fold(name)) or name_pid.get(fold(name)) or hid("x", fold(name))
+                if [pid, role, detail] not in [[c[0], c[2], c[3]] for c in t["credits"]]:
+                    t["credits"].append([pid, name, role, detail])
+            done += 1
+    return done
 
 
 def credits_build(albums, tracks, artists, people, now=None):
@@ -1827,6 +1862,25 @@ def looks_run():
         atlas_stories.refresh(HOME, stories_library, log=log, ua=PLAIN_UA)
     except Exception:
         log("stories stopped\n" + traceback.format_exc())
+    try:                                # the people it found are put under their songs by a build, so one follows
+        if atlas_credits.refresh(HOME, credits_library, log=log):
+            while BUILD_LOCK.locked():
+                time.sleep(5)
+            build()
+    except Exception:
+        log("credits stopped\n" + traceback.format_exc())
+
+
+def credits_library():
+    """The albums with songs MusicBrainz names nobody for (credits_gaps, from the last build) whose artist's page at
+    Apple the looks found, as atlas_credits.refresh wants them. Nothing is asked of anyone."""
+    lib, looks, gaps = load_json(LIB_FILE, {}), atlas_looks.load(HOME), load_json(GAPS_FILE, {})
+    count, out = Counter(t[2] for t in lib.get("tracks") or []), []
+    for row in lib.get("albums") or []:
+        look = looks.get(row[3]) or {}
+        if gaps.get(row[0]) and look.get("apple"):
+            out.append({"id": row[0], "title": row[1], "front": look["front"], "apple": look["apple"], "count": count[row[0]], "songs": gaps[row[0]]})
+    return out
 
 
 def stories_library():
@@ -4886,9 +4940,18 @@ def _build():
                 name_pid.setdefault(fold(c[1]), c[0])
     log("musicbrainz lookups left in budget:", budget[0])
 
+    # Apple Music's for the songs MusicBrainz names nobody for, and a list of those for the next look at Apple
+    gaps = credits_gaps(albums, tracks)
+    write_json_atomic(HOME, os.path.basename(GAPS_FILE), gaps)
+    log("credits from Apple Music for", credits_apple(gaps, tracks, albums, atlas_credits.named(HOME), name_pid), "of the",
+        sum(map(len, gaps.values())), "songs MusicBrainz names nobody for")
+
     # tag credits as a fallback for tracks MusicBrainz knows nothing about
-    for t in tracks.values():
+    bare = {row[0] for rows in gaps.values() for row in rows}
+    for k, t in tracks.items():
         have = {r for _, _, r, _ in t["credits"]}
+        if k in bare and have & WRITING:        # Apple named who wrote it: the tag would only say the same people again
+            have |= WRITING
         for role, names in t["names"].items():
             if role in have:
                 continue

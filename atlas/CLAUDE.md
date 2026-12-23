@@ -142,6 +142,14 @@ the normal way from then on.
 - Who made each song (credits1, 0.6.47; "Who made this song" in the desktop app): a build keeps the credits song by
   song in `atlas/credits.json`, with the instruments, under Navidrome's ids (`credits_rows`, `GET api/credits`).
   Atlas's own pages use them added up (`lib_rows`). `tests/test_credits.py`.
+  Where MusicBrainz names nobody, Apple Music does (credits2, 0.6.48; Joey, Dec 22: "Do both", asked about the 1,728
+  songs without credits): `server/atlas_credits.py` runs after the stories, on the songs a build wrote down as gaps
+  (`credits_gaps`), and starts one more build when it found somebody new. MusicBrainz always wins, then Apple, then the
+  tags. Only Apple's own numbers for the artist (from the looks) and the album are sent. A song counts as Apple's on an
+  album of the same name (numbers in it must agree: "Beat Tape 40" is not 41) with the same title and length; live
+  against studio only at the same length to 1.5 s. Asked again after 180 days, after 30 with songs still missing. Raise
+  `CREDITS_V` when the matching or `role_of` changes. Apple has no names for mixtapes it doesn't sell, and a few albums
+  it sells have none either.
 - Every song gets its musical key (songkey1, Joey's "What would be best for longevity and redundancy, do", Dec 16).
   "key" in these names is the key a song is in, never an API key; `atlas/songkeys.json` is not a secret. AudioMuse
   works a key out for every song (`score.key`, `score.scale`). Atlas keeps its own copy for good (`songkeys_merge` in

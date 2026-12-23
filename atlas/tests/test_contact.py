@@ -97,6 +97,9 @@ if atlas:
     looks = atlas.atlas_looks
     got = told(looks.cover_video, looks.Apple(), "A", "B", [b""])
     check("Apple Music, asked for the video of a cover, gets no contact", got and all(ua == looks.BROWSER and "@" not in ua for ua in got), got)
+    row = {"id": "a1", "title": "A", "front": "us", "apple": "1", "count": 1, "songs": [["t1", "S", 1, 1, 9]]}
+    got = told(lambda: atlas.atlas_credits.refresh(HOME, lambda: [row], log=lambda *a: None, pause=0))
+    check("nor when it is asked who made a song", got and all(ua == looks.BROWSER and "@" not in ua for ua in got), got)
     atlas.time.sleep = slept
     code = open(os.path.join(ROOT, "server", "atlas.py"), encoding="utf-8").read()
     check("no request names UA itself: ua_for decides", not re.search(r'"User-Agent":\s*UA\b', code))
