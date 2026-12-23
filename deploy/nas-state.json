@@ -1,17 +1,17 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "listens1",
+  "release": "ndhistory1",
   "installed": "2026-12-23",
   "versions": {
-    "atlas_server": "0.6.53",
-    "atlas_app": "0.6.65",
-    "doctor": "2.21.2",
+    "atlas_server": "0.6.54",
+    "atlas_app": "0.6.66",
+    "doctor": "2.22.0",
     "inbox": "2.14.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "7ae02a8dc7d42fa700e58741548ca87ffdb0d37e00e759ec3d22a0974fc24ff6",
-    "scripts/library_doctor.py": "ec5882e8312bd698fd1095b332dfbd584dd728ac3c35e90a7c66e221445f38a1",
+    "scripts/atlas.py": "b31dd4af7c544264ffd92e6451fc80f205a45eb3a5b34140277b04a8deccdbbb",
+    "scripts/library_doctor.py": "0ac281e49b3ae161c17e94e3af45672ee1906e0001b75ef57f962c2e9ad492a5",
     "scripts/doctor_inbox.py": "b164299444051c1e481aacc72010522afe70548a510ab2eede88361b89034301",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "e1fb483869cb3226ccbde0e981c3864017a2475898f8d3fe432aa45561b6934b",
@@ -24,9 +24,11 @@
     "scripts/doctor_playlists.py": "4201aa5ecba9170618e9dcaa5e55a72644ff7754db415413bce4226b9aafbcb2",
     "scripts/atlas_looks.py": "1ae19cb8c418c6b0b419073f3bfdfe80067bbd0d473a5fa6f1ab28bc2c8cbd47",
     "scripts/atlas_stories.py": "54cc5a37cf57c435cd6ac12b94c8e695ca408e300fde686b1ed341b3cccf855e",
-    "scripts/atlas_credits.py": "c51382297a79ba6db03ce02ae95846445ec12098cfcccaef93ed44553ceb60e6"
+    "scripts/atlas_credits.py": "c51382297a79ba6db03ce02ae95846445ec12098cfcccaef93ed44553ceb60e6",
+    "scripts/atlas_plays.py": "4179d60d01af8c906d940d7f2c976bb347dca02991df1f91072eb51f51474a88",
+    "scripts/doctor_plays.py": "8a6cf7518c35e060a96f08958e839f75bd9be46746024f87460b76b1d742af79"
   },
-  "app": "96faf258ec0c85dc5657d468a3b89a42178b2b21e26a5fab2893f01b52f6d589",
+  "app": "ec1b2585c8734e4f2c8c144454ec9ccc75f335a744350975152dc8f4342b424c",
   "history": [
     {
       "release": "doctor-2.0",
@@ -833,6 +835,14 @@
       "commit": "a383df084d1778e87de3d9a1aae88d29b6a55d56",
       "sha256": "fdb57c7b7fc3f803fef56f8307bc3b647f758f299cd03890775c21b215aefd53",
       "note": "The listens under Navidrome's ids, a look for new ones now, and small videos of the animated covers, for the desktop app"
+    },
+    {
+      "release": "ndhistory1",
+      "action": "installed",
+      "date": "2026-12-23",
+      "commit": "95523007fba87ab1ac13f2b448b936a7596ed3f2",
+      "sha256": "c763881cacb3b4a3134fc6044bde11af622d10dc685cf8189f1632aaac3e8204",
+      "note": "Old listens go into Navidrome by themselves after each build, with a switch on the History page"
     }
   ]
 }

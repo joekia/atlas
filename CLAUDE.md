@@ -342,7 +342,7 @@ the normal way from then on.
   there's no Import all. docs/history/spotplay1-NOTES.md.
 - **Old listens into Navidrome (0.6.54, ndhistory1; Joey: "I 1) don't want overlap in listening history 2) don't wish to
   keep asking when I add an album"):** after each build `atlas_plays.py` works out which ListenBrainz listens Navidrome
-  is missing, copies Navidrome's database (the last three, `atlas/nd-plays/`, 0600: it holds sign-ins) and writes
+  is missing, copies Navidrome's database (the last three, `atlas/nd-plays/`; they hold sign-ins) and writes
   `atlas/nd-plays/now.json`; Doctor (`doctor/doctor_plays.py`) gives them to Navidrome through its scrobble call with
   their old dates; Atlas reads them back (`settle`) and stops for good when something doesn't add up. Navidrome would
   pass such plays on to ListenBrainz, so Doctor uses a client of its own, `atlas-history`, with "scrobble to external
