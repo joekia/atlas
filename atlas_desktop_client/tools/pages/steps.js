@@ -1271,6 +1271,84 @@ module.exports = async ({ open, is, shot }) => {
   is("and is back among the others", (await heads()) === "pinned 1,all playlists 6");
   await page.close();
 
+  // A playlist for every month.
+  page = await open(WIDE);
+  {
+    const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
+    const names = (where) => page.locator(where).allInnerTexts().then((all) => all.map((one) => one.replace(/\s+/g, " ").trim().toLowerCase()).join());
+    const headings = () => names("#view .artist-kind");
+    const month = new Date().toLocaleString("en", { month: "long" });
+    await page.click("#go-playlists");
+    await now();
+    is("without a playlist for this month the band says so and makes none", (await names("#view .month-name")) === month.toLowerCase() && /no playlist yet/i.test(await page.locator(".month-top").innerText()) && !(await page.evaluate(() => window.FAKE_ASKED.some(([what]) => what === "month_make"))));
+    is("what was played most since the first of the month is offered", await until(() => document.querySelectorAll(".month-more .month-song").length === 12 && /31 plays/.test(document.querySelector(".month-more").textContent)) && await page.evaluate(() => {
+      const [month, since] = window.ASKED_PLAYED[0], day = new Date(since * 1000);
+      return window.ASKED_PLAYED.length === 1 && month === monthNow() && day.getDate() === 1 && day.getHours() === 0 && day.getMonth() === new Date().getMonth();
+    }));
+    await page.waitForTimeout(700);
+    await shot(page, "months-none");
+    await page.locator(".month-more .month-song").nth(1).getByRole("button", { name: /^Add to/ }).click();
+    is("the plus of a song makes the playlist with that song in it", await until(() => document.querySelectorAll(".month-in .month-song").length === 1) && JSON.stringify((await lastAsked("month_make")).songs) === '["s-5"]');
+    is("the song is not offered again, and what was played is asked for once", await until(() => document.querySelectorAll(".month-more .month-song").length === 12 && ![...document.querySelectorAll(".month-more .month-song")].some((one) => one.dataset.song === "s-5")) && await page.evaluate(() => window.ASKED_PLAYED.length === 1));
+    is("the month's playlist is not among the others too", (await headings()) === "all playlists 7" && (await page.locator("#view .card").count()) === 7);
+    await page.locator(".month-more .month-song").nth(0).getByRole("button", { name: /^Add to DECEMBER/ }).click();
+    is("the next one goes into it", await until(() => document.querySelectorAll(".month-in .month-song").length === 2) && (await lastAsked("playlist_add")).songs[0] === "s-2");
+    // With other months.
+    await page.evaluate(() => {
+      const back = (count) => { const day = new Date(); const then = new Date(day.getFullYear(), day.getMonth() - count, 1); return `${then.getFullYear()}-${String(then.getMonth() + 1).padStart(2, "0")}`; };
+      const made = Object.keys(window.FAKE_MONTHS)[0];
+      window.FAKE_MONTHS = { "pl-0": back(0), "pl-2": back(2), "pl-1": back(1), "pl-4": back(14) };
+      return tauri.core.invoke("playlist_delete", { id: made }).then(() => refresh());
+    });
+    await page.waitForTimeout(900);
+    is("the other months stand under it, the newest first", (await names(".month-old-name")) === "running,sunday,electronic 2019" && (await headings()) === "all playlists 3" && (await page.locator("#view .card").count()) === 3);
+    is("a month has its cover at the left and its name at the right", await page.evaluate(() => [...document.querySelectorAll(".month-old")].every((one) => one.querySelector(".cover").getBoundingClientRect().right < one.querySelector(".month-old-name").getBoundingClientRect().left)));
+    is("the band is low, and nothing hangs out of it", await page.evaluate(() => {
+      const band = document.querySelector(".month"), box = band.getBoundingClientRect();
+      const inside = [...band.querySelectorAll(".month-cover, .month-in, .month-top, .month-strip, .month-more")].every((one) => { const its = one.getBoundingClientRect(); return its.top >= box.top && its.bottom <= box.bottom + 0.5 && its.right <= box.right + 0.5; });
+      const at = (what) => band.querySelector(what).getBoundingClientRect(), cover = at(".month-cover .cover");
+      return box.height < 290 && inside && view.scrollWidth <= view.clientWidth && cover.right <= at(".month-in").left + 0.5 && Math.abs(cover.width - cover.height) < 1 && at(".month-top").bottom <= at(".month-strip").top;
+    }));
+    await shot(page, "months");
+    await page.locator(".month-in .month-play").nth(2).click();
+    await now();
+    is("a song in it plays, with the playlist lined up", (await lastAsked("queue_play")).songs.length === 8 && (await lastAsked("queue_play")).at === 2);
+    await page.locator(".month-more .month-play").nth(1).click();
+    await now();
+    is("what was played most plays too, and says where it is from", (await lastAsked("queue_play")).from.kind === "month");
+    await page.locator(".month-old .month-open").nth(0).click();
+    await now();
+    is("another month opens, with nothing offered at its end", (await page.locator("#view h2").innerText()).toLowerCase() === "running" && (await page.locator(".month-end").count()) === 0);
+    await page.click("#back");
+    await now();
+    await page.locator("button.month-name").click();
+    is("this month's own page ends with what was played most", await until(() => document.querySelectorAll(".month-end .track").length > 12) && (await names(".month-end .artist-kind h3")) === "played most this month" && (await page.locator(".month-end .track .mini[data-sign=more]").first().evaluate((key) => getComputedStyle(key).opacity)) === "1");
+    await shot(page, "months-own");
+    const before = await page.evaluate(() => [document.querySelectorAll(".tracks:not(.month-end *) .track").length, document.querySelectorAll(".month-end .track").length]);
+    await page.locator(".month-end .track").nth(3).hover();
+    await page.locator(".month-end .track").nth(3).getByRole("button", { name: /^Add to Late night/ }).click();
+    is("where a plus adds it", await until(([songs, more]) => document.querySelectorAll(".tracks:not(.month-end *) .track").length === songs + 1 && document.querySelectorAll(".month-end .track").length === more - 1, before));
+    // Switched off, they are playlists among the others.
+    await page.click("#back");
+    await now();
+    await page.click("#shows");
+    await page.locator("#shows-menu").getByText("Your months", { exact: true }).click();
+    is("switched off under Show, the months are among the other playlists", await until(() => !document.querySelector(".month, .month-old") && document.querySelectorAll("#view .card").length === 7) && (await headings()) === "");
+    await page.locator("#shows-menu").getByText("Your months", { exact: true }).click();
+    is("and they come back", await until(() => document.querySelector(".month") && document.querySelectorAll(".month-old").length === 3));
+    await page.keyboard.press("Escape");
+    // Without Atlas.
+    await page.evaluate(() => { window.FAKE_NO_PLAYED = true; monthPlayed.songs = null; here.marks = []; return refresh(); });
+    is("without Atlas the rest of it stands", await until(() => /can.t say just now/.test(document.querySelector(".month-more").textContent)) && (await page.locator(".month-in .month-song").count()) === 9);
+    await page.setViewportSize({ width: 900, height: 700 });
+    await page.evaluate(() => { window.FAKE_NO_PLAYED = false; here.marks = []; return refresh(); });
+    await until(() => document.querySelectorAll(".month-more .month-song").length === 12);
+    await page.waitForTimeout(700);
+    is("in a small window nothing hangs out of it either", await page.evaluate(() => view.scrollWidth <= view.clientWidth && document.querySelector(".month-top").scrollWidth <= document.querySelector(".month-top").clientWidth));
+    await shot(page, "months-small");
+  }
+  await page.close();
+
   // Favorites.
   page = await open(WIDE);
   await page.click("#go-favorites");
@@ -1347,9 +1425,10 @@ module.exports = async ({ open, is, shot }) => {
     await page.evaluate(() => { window.FAKE_MOVING = ["al-1", "al-3"]; window.ASKED_MOVING = []; window.WAS_GOING = isGoing; window.GOING = false; isGoing = () => window.GOING; });
     await page.evaluate(() => go({ kind: "album", id: "al-1" }));
     is("an album's cover moves on its page, over the still one", await moves(".release-cover") && await page.evaluate(() => {
-      const [one, other] = [...document.querySelectorAll(".release-cover img")].map((img) => JSON.stringify(img.getBoundingClientRect()));
+      const [one, other] = [...document.querySelectorAll(".release-cover > *")].map((img) => JSON.stringify(img.getBoundingClientRect()));
       return one === other && document.querySelector(".release-cover .cover").complete;
     }));
+    is("the cover there is the picture as it is in the library, in the small one's place", await until(() => document.querySelectorAll(".release-cover .cover").length === 1 && /\/cover\/[^/]+\/whole$/.test(document.querySelector(".release-cover .cover").src)));
     const box = await page.locator(".release-cover").boundingBox(), seen = async () => (await page.screenshot({ clip: box })).toString("base64");
     const first = await seen();
     await page.waitForTimeout(430);
@@ -1371,9 +1450,18 @@ module.exports = async ({ open, is, shot }) => {
     const asked = await page.evaluate(() => window.ASKED_MOVING.length);
     await page.evaluate(() => { window.MARKED = document.querySelector(".moving"); nowSong({ ...queue.songs[1], id: "s-42", cover: "c-42", album_id: "al-3" }); drawBar(); });
     await page.waitForTimeout(1300);
-    is("the next song of the album lets it move on", await page.evaluate((asked) => window.MARKED.isConnected && document.querySelector(".moving") === window.MARKED && window.ASKED_MOVING.length === asked && byId("now-cover").src.endsWith("/cover/c-42/400"), asked));
+    is("the next song of the album lets it move on", await page.evaluate((asked) => window.MARKED.isConnected && document.querySelector(".moving") === window.MARKED && window.ASKED_MOVING.length === asked && byId("now-cover").src.endsWith("/cover/c-42/whole"), asked));
     await page.evaluate(() => { window.GOING = false; drawBar(); });
-    is("paused, it fades and does not vanish", await until(() => { const it = document.querySelector(".moving"), clear = it && Number(getComputedStyle(it).opacity); return it && clear > 0.05 && clear < 0.95; }) && await still());
+    is("paused, it stops where it is and stays", await page.evaluate(async () => {
+      const it = window.MARKED, at = it.currentTime;
+      await new Promise((go) => setTimeout(go, 900));
+      return it.paused && it.isConnected && it.currentTime === at && getComputedStyle(it).opacity === "1";
+    }));
+    await page.evaluate(() => { window.GOING = true; drawBar(); });
+    is("and goes on from there with the music", await until(() => !window.MARKED.paused && window.MARKED.isConnected));
+    await page.evaluate(() => { window.GOING = false; nowSong({ ...queue.songs[1], id: "s-43", album_id: "al-2" }); drawBar(); });
+    is("another album's song has it fade, not vanish", await until(() => { const it = document.querySelector(".moving"), clear = it && Number(getComputedStyle(it).opacity); return it && clear > 0.05 && clear < 0.95; }) && await still());
+    is("and nothing is left of it on the graphics chip", await page.evaluate(() => !window.MARKED.getAttribute("src") && window.MARKED.readyState === 0));
     await page.evaluate(() => { window.GOING = true; for (let at = 0; at < 6; at += 1) nowSong({ ...queue.songs[1], id: `s-5${at}`, album_id: `al-${at + 4}` }); drawBar(); });
     await page.waitForTimeout(800);
     is("songs that are skipped through ask for nothing", await page.evaluate((asked) => window.ASKED_MOVING.slice(asked).join() === "al-9", asked));
@@ -1400,7 +1488,7 @@ module.exports = async ({ open, is, shot }) => {
   }));
   is("nothing in a drawing hangs out of it", await page.evaluate(() => [...document.querySelectorAll(".road-view")].every((view) => {
     const box = view.getBoundingClientRect();
-    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-days span, .road-artist, .road-old, .road-month-rows > *, .road-screen > *")].every((one) => {
+    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-days span, .road-artist, .road-find > *, .road-screen > *")].every((one) => {
       const its = one.getBoundingClientRect();
       return its.left >= box.left - 1 && its.right <= box.right + 1 && its.top >= box.top - 1 && its.bottom <= box.bottom + 1;
     });
@@ -1535,7 +1623,7 @@ module.exports = async ({ open, is, shot }) => {
     });
     is("a song with a guest says who, beside the logo", await until(() => document.querySelector("#now-text .now-logo img") && byId("now-by").textContent === "Tall Houses feat. Mira Vale · Night Bus" && document.querySelectorAll("#now-title span").length === 2));
     is("the colours of the song before turn into its own", await until(() => flow.mix > 0 && flow.mix < 1) && await until(() => flow.mix === 1 && !flow.frame && flow.next.filter((unused, at) => at % 3 === 2).reduce((sum, part) => sum + part, 0) / (flow.next.length / 3) < -0.03));
-    is("and only one cover and one set of words are left", await until(() => document.querySelectorAll("#now-album img").length === 1 && document.querySelectorAll(".now-song > .now-text").length === 1 && byId("now-cover").src.endsWith("/cover/c-31/400")));
+    is("and only one cover and one set of words are left", await until(() => document.querySelectorAll("#now-album img").length === 1 && document.querySelectorAll(".now-song > .now-text").length === 1 && byId("now-cover").src.endsWith("/cover/c-31/whole")));
     is("nothing of it hangs out of its place", await page.evaluate(() => {
       const box = byId("now-song").getBoundingClientRect();
       return byId("now-song").scrollHeight <= byId("now-song").clientHeight && [...document.querySelectorAll("#now-text > *, #now-album")].every((one) => { const its = one.getBoundingClientRect(); return its.right <= box.right + 1 && its.bottom <= box.bottom + 1; });

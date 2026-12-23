@@ -1,14 +1,18 @@
 //! What the app asks of Atlas, Joey's web app on the same server as Navidrome: the key each song is in, which
 //! Navidrome's answers do not carry, the folders of playlists (`folders`), which Navidrome does not have, what
-//! artists' pages are dressed in (`looks`), and what there is to read about albums and artists (`stories`).
+//! artists' pages are dressed in (`looks`), the covers that move (`moving`), and what there is to read about albums and artists (`stories`).
 //!
 //! Atlas stands at `/atlas/` on Navidrome's own address and has no sign-in, so none is sent.
 
 use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::media::Desk;
 use crate::smart::Key;
 use crate::subsonic::{self, Server};
 
@@ -55,47 +59,88 @@ pub(crate) fn post(server: &Server, path: &str, what: &Value) -> Result<Saved, S
     }
 }
 
-/// The bytes of a file of Atlas's from one place to another, both included, and how long the whole file is.
-pub(crate) fn part(server: &Server, path: &str, from: u64, to: u64) -> Result<(Vec<u8>, u64), String> {
-    let agent = subsonic::agent(server.address(), Duration::from_secs(30));
-    let asked = agent.get(format!("{}/atlas{path}", server.address())).header("Range", format!("bytes={from}-{to}")).call();
-    let mut response = asked.map_err(|why| format!("Atlas can't be reached: {}.", subsonic::plainly(why)))?;
-    let status = response.status().as_u16();
-    if status != 206 {
-        return Err(refused(status, &Value::Null));
-    }
-    let said = response.headers().get("Content-Range").and_then(|value| value.to_str().ok()).unwrap_or_default().to_string();
-    let total = said.strip_prefix(&format!("bytes {from}-")).and_then(|rest| rest.split_once('/')).and_then(|(_, total)| total.parse().ok());
-    let total = total.ok_or("Atlas sent another part than the one asked for.")?;
-    let bytes = response.body_mut().with_config().limit(to - from + 1).read_to_vec().map_err(|_| "Atlas's answer could not be read.".to_string())?;
-    Ok((bytes, total))
-}
-
-/// What became of asking for a whole file, by the mark (its ETag) of the one that is here.
+/// What became of asking for a file, by the mark (its ETag) of the one that is here.
 pub(crate) enum Got {
-    New(Vec<u8>, String),
+    /// All of it is here now. The mark it carries, empty when it carries none.
+    New(String),
     /// The one that is here is still the one.
     Same,
     Nothing,
 }
 
-/// A whole file of Atlas's, and the mark it carries, when that is another than `have`.
-pub(crate) fn file(server: &Server, path: &str, have: Option<&str>, most: u64) -> Result<Got, String> {
+/// How much of a file is asked for at a time: 512 KB.
+const STEP: u64 = 512 * 1024;
+
+/// Fetches a file of Atlas's to this place, a part at a time, each part taking its turn at the desk's gate, so that a
+/// song goes first. When it comes to nothing, nothing is left there. It ends early once `wanted` says no.
+pub(crate) fn bring(server: &Server, desk: &Desk, path: &str, have: Option<&str>, to: &Path, most: u64, wanted: &dyn Fn() -> bool) -> Result<Got, String> {
+    let came = (|| {
+        let on_disk = |why: std::io::Error| format!("The file could not be kept: {why}.");
+        let (mut file, mut here, mut whole) = (None, 0, None);
+        while whole.as_ref().is_none_or(|(total, _)| here < *total) {
+            if !wanted() {
+                return Err("Another one was asked for before all of it was here.".to_string());
+            }
+            let part = {
+                let _turn = desk.gate().enter();
+                part(server, path, have.filter(|_| here == 0), here, here + STEP - 1)?
+            };
+            let (bytes, total, mark) = match part {
+                Part::Of(bytes, total, mark) => (bytes, total, mark),
+                Part::Same => return Ok(Got::Same),
+                Part::Nothing if here == 0 => return Ok(Got::Nothing),
+                Part::Nothing => return Err("The file went away part way.".to_string()),
+            };
+            let as_before = whole.get_or_insert_with(|| (total, mark.clone())) == &(total, mark);
+            if total > most || bytes.is_empty() || !as_before {
+                return Err("Atlas sent something else than the file.".to_string());
+            }
+            if file.is_none() {
+                file = Some(fs::File::create(to).map_err(on_disk)?);
+            }
+            file.as_mut().map_or(Ok(()), |file| file.write_all(&bytes)).map_err(on_disk)?;
+            here += bytes.len() as u64;
+        }
+        let (total, mark) = whole.unwrap_or_default();
+        if total != here {
+            return Err("The file came with too much in it.".to_string());
+        }
+        file.map_or(Ok(()), |file| file.sync_all()).map_err(on_disk)?;
+        Ok(Got::New(mark))
+    })();
+    if came.is_err() {
+        let _ = fs::remove_file(to);
+    }
+    came
+}
+
+enum Part {
+    /// The bytes, how long the whole file is, and its mark.
+    Of(Vec<u8>, u64, String),
+    Same,
+    Nothing,
+}
+
+/// The bytes of a file from one place to another, both included, when that is another file than `have`.
+fn part(server: &Server, path: &str, have: Option<&str>, from: u64, to: u64) -> Result<Part, String> {
     let agent = subsonic::agent(server.address(), Duration::from_secs(30));
-    let mut asked = agent.get(format!("{}/atlas{path}", server.address()));
+    let mut asked = agent.get(format!("{}/atlas{path}", server.address())).header("Range", format!("bytes={from}-{to}"));
     if let Some(mark) = have {
         asked = asked.header("If-None-Match", format!("\"{mark}\""));
     }
     let mut response = asked.call().map_err(|why| format!("Atlas can't be reached: {}.", subsonic::plainly(why)))?;
     match response.status().as_u16() {
-        200 => {}
-        304 => return Ok(Got::Same),
-        404 => return Ok(Got::Nothing),
+        206 => {}
+        304 => return Ok(Part::Same),
+        404 => return Ok(Part::Nothing),
         status => return Err(refused(status, &Value::Null)),
     }
-    let mark = response.headers().get("ETag").and_then(|value| value.to_str().ok()).unwrap_or_default().trim_matches('"').to_string();
-    let bytes = response.body_mut().with_config().limit(most).read_to_vec().map_err(|_| "Atlas's answer could not be read.".to_string())?;
-    Ok(Got::New(bytes, mark))
+    let said = |name: &str| response.headers().get(name).and_then(|value| value.to_str().ok()).unwrap_or_default().to_string();
+    let (range, mark) = (said("Content-Range"), said("ETag").trim_matches('"').to_string());
+    let total = range.strip_prefix(&format!("bytes {from}-")).and_then(|rest| rest.split_once('/')).and_then(|(_, total)| total.parse().ok());
+    let total = total.ok_or("Atlas sent another part than the one asked for.")?;
+    let bytes = response.body_mut().with_config().limit(to - from + 1).read_to_vec().map_err(|_| "Atlas's answer could not be read.".to_string())?;
+    Ok(Part::Of(bytes, total, mark))
 }
 
 /// The status and the JSON of an answer. A page that is no JSON, with a status that is no success, is no

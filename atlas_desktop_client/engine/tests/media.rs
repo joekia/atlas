@@ -230,6 +230,8 @@ fn an_id_with_marks_in_it_reaches_navidrome_as_the_id_and_nothing_more() {
         ("/cover/dc-2Zn8mPq0%3A2_0/300", "dc-2Zn8mPq0:2_0"),
         ("/cover/dc-2Zn8mPq0:2_0", "dc-2Zn8mPq0:2_0"),
         ("/cover/pl-abc/300/v20261217T020608179Z", "pl-abc"),
+        ("/cover/al-1/whole", "al-1"),
+        ("/cover/pl-abc/whole/v20261217T020608179Z", "pl-abc"),
         ("/song/a%26u%3Dsomeone%26id%3Dother", "a&u=someone&id=other"),
         ("/song/a%2Fb%20c%3Fd%23e", "a/b c?d#e"),
         ("/song/%C3%A9t%C3%A9", "été"),
@@ -238,6 +240,7 @@ fn an_id_with_marks_in_it_reaches_navidrome_as_the_id_and_nothing_more() {
         assert!(answer.status == 200 || answer.status == 206, "{path}: {}", answer.status);
         let call = navidrome.calls().pop().unwrap();
         assert_eq!(call.param("id"), Some(id), "{path}");
+        assert_eq!(call.param("size"), path.contains("/300").then_some("300"), "{path}: whole is the picture as it is");
         assert_eq!(call.param("u"), Some(USER), "{path}: the call is still made as the user who signed in");
         assert_eq!(call.query.iter().filter(|(key, _)| key == "id" || key == "u").count(), 2, "{path}");
     }

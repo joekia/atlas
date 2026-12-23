@@ -596,7 +596,7 @@ function drawBar() {
 // Marks the current song wherever the library shows it in a list.
 function markPlaying() {
   const song = current();
-  for (const row of document.querySelectorAll(".track[data-song]")) {
+  for (const row of document.querySelectorAll(":is(.track, .month-song)[data-song]")) {
     const same = Boolean(song) && row.dataset.song === song.id;
     row.classList.toggle("is-playing", same);
     // The current song's heart is the freshest word there is on it.

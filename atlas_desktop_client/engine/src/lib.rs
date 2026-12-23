@@ -64,6 +64,9 @@ pub mod pins;
 /// Playlists: what pages are told of them, and the changes pages ask for.
 #[cfg(feature = "navidrome")]
 pub mod playlists;
+/// A playlist for every month, and what was played most in one.
+#[cfg(feature = "navidrome")]
+pub mod months;
 /// How well one song fits after another: the rule under autoplay, smart shuffle and smart playlists.
 pub mod smart;
 /// A song read from the store, for a decoder. Needs the Navidrome client, as the store does.
@@ -91,7 +94,7 @@ pub mod waveform;
 /// Updates from GitHub: the app's pages, and the app itself.
 #[cfg(feature = "navidrome")]
 pub mod updates;
-/// Covers that move, from Atlas's small copies.
+/// Covers that move, from the videos Atlas keeps.
 #[cfg(feature = "navidrome")]
 pub mod moving;
 #[cfg(feature = "navidrome")]

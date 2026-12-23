@@ -23,13 +23,13 @@ What each one means is in the features table of [docs/PLAN.md](docs/PLAN.md).
 - [ ] **Talk a vibe, get a playlist.** Realistic, tried on the NAS. Not started.
 - [ ] **An option to hide AudioMuse's playlists.** Built and tested on the NAS: Show > AudioMuse playlists. Joey first asked to disable them, then chose "option to hide them". Not run on the Mac yet.
 - [ ] **Now playing in the artist's look,** with the colours of the cover flowing behind it. Built and tested on the NAS. Not run on the Mac yet.
-- [ ] **A playlist for every month,** with this month's open, the older ones small under it, and the most played songs of the month to add. Not started. On the Roadmap tab.
+- [ ] **A playlist for every month,** with this month's open, the older ones small under it, and the most played songs of the month to add. Built and tested on the NAS. Not run on the Mac yet.
 - [ ] **Playlist keys as signs, an edit menu, the tabs with signs, and the tabs out of sight on Now playing.** Built and tested on the NAS. Not run on the Mac yet.
 - [ ] **Lyrics word by word,** with the lines further off soft, backing voices small beside the lead, and a line that fills in a long break. Built and tested on the NAS. Not run on the Mac yet.
 - [ ] **Switches in place of the checks,** and a Show menu with only what the page it is on can show. Joey: "extremely hard to see and aren't intuitive at all. Streamline the show list". Built and tested on the NAS. Not run on the Mac yet.
 - [ ] **Artist photos on the Artists tab.** Not started. On the Roadmap tab.
 - [ ] **A new look for the queue:** the song that plays on a card, songs under the name of where they come from, dragging, clearing with an Undo, how long is left, and a sleep timer. Built and tested on the NAS. Not run on the Mac yet.
-- [ ] **Animated covers,** on Now playing while the music plays and on the album's page, one at a time, from Atlas's small copies. Built and tested on the NAS. Not run on the Mac yet. Still soft: 16 of the 78 copies are under 400 px, and all of them are shown at 750 px on a sharp screen. Better: Atlas makes a video of each, which can also stop where it is when the music is paused. That needs an Atlas release.
+- [ ] **Animated covers,** on Now playing and on the album's page, one at a time, as videos from Atlas: Apple's own at up to 2160 px for 75 of the 78 albums, three made here. They stop where they are on pause. **And still covers at full size** wherever one is drawn large. Built and tested on the NAS. Not run on the Mac yet. Covers that are small in the library itself (24 under 600 px, 49 from 600 to 999 px) can only get better with better files: ask Joey first.
 - [ ] **Down the road: a rework in Swift** for the Mac, then iPhone and iPad, **and the closest separate app for Windows.** Not started, after everything else. "Down the road" in docs/PLAN.md.
 
 ## Development history and remaining work

@@ -4,7 +4,8 @@
 //! a page is never given one. It is given an address only the app understands instead, such as
 //! `media://localhost/song/<id>`, and the app's Rust side answers it from here by asking Navidrome itself.
 //!
-//! - `/cover/<id>` and `/cover/<id>/<size>`: a cover, whole. `size` is the most its longer side may measure.
+//! - `/cover/<id>` and `/cover/<id>/<size>`: a cover, whole. `size` is the most its longer side may measure. Without
+//!   one, or with "whole", it is the picture as it is in the library.
 //!   A cover that moves is the one kind that is not sent whole: a page gets its first picture (`still`).
 //! - `/song/<id>`: a song's file as it is on the server, never transcoded.
 //!
@@ -63,10 +64,11 @@ pub const PART: u64 = 1024 * 1024;
 const STOP_LOOK: Duration = Duration::from_millis(100);
 /// The most that the answer with a song's first byte holds: 256 KB. About a second of a 24-bit FLAC.
 pub const FIRST: u64 = 256 * 1024;
-/// How many bytes of covers are kept at most: 64 MB. A cover at the size a grid asks for is about 50,000.
-pub const KEPT: usize = 64 * 1024 * 1024;
-/// A cover bigger than this is not kept: 4 MB.
-const TOO_BIG_TO_KEEP: usize = 4 * 1024 * 1024;
+/// How many bytes of covers are kept at most: 128 MB. A cover at the size a grid asks for is about 50,000, one as it
+/// is in the library half a million to 12 million.
+pub const KEPT: usize = 128 * 1024 * 1024;
+/// A cover bigger than this is not kept: 16 MB.
+const TOO_BIG_TO_KEEP: usize = 16 * 1024 * 1024;
 /// The biggest song that is sent whole, to a caller that did not ask for a part: 256 MB.
 const WHOLE: u64 = 256 * 1024 * 1024;
 /// How many bytes of songs are kept at most: 512 MB. A CD-quality album is about 300 MB, one song at 24/192
@@ -117,7 +119,7 @@ pub fn answer(server: &Server, path: &str, range: Option<&str>) -> Answer {
     // such as "v20261217T0206", which makes it another address. It says nothing else.
     let rest = rest.filter(|turn| over.is_some() || kind != Some("cover") || !is_a_turn(turn));
     match (kind, more, rest) {
-        (Some("cover"), None, None) => cover(server, id, None),
+        (Some("cover"), None | Some("whole"), None) => cover(server, id, None),
         (Some("cover"), Some(size), None) => match size.parse::<u32>() {
             Ok(size) if (1..=4096).contains(&size) => cover(server, id, Some(size)),
             _ => refuse(400, "that is not a size a cover can have"),
@@ -394,7 +396,7 @@ impl Desk {
 
     /// Cache rendered stills by server, user, cover id, revision and size.
     pub fn keep_covers(&self, dir: &Path) {
-        self.covers.open(dir, 256);
+        self.covers.open(dir, 512);
     }
 
     fn offline_cover(&self, name: &str) -> Answer {

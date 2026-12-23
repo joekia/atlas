@@ -67,8 +67,8 @@ fn the_playlists_are_listed_and_one_comes_with_its_songs_and_their_places() {
     assert_eq!(
         playlists::all(&server).unwrap(),
         json!([
-            {"id": "pl-1", "name": "Mine", "songs": 3, "counted": "3 songs", "seconds": 600, "cover": "pl-pl-1", "turn": "20261217T020608179Z", "fixed": false, "audiomuse": false},
-            {"id": "pl-2", "name": "Smart", "songs": 1, "counted": "1 song", "seconds": 1, "cover": null, "turn": "", "fixed": true, "audiomuse": false},
+            {"id": "pl-1", "name": "Mine", "songs": 3, "counted": "3 songs", "seconds": 600, "cover": "pl-pl-1", "turn": "20261217T020608179Z", "fixed": false, "audiomuse": false, "month": null},
+            {"id": "pl-2", "name": "Smart", "songs": 1, "counted": "1 song", "seconds": 1, "cover": null, "turn": "", "fixed": true, "audiomuse": false, "month": null},
         ])
     );
     let page = playlists::one(&server, "pl-1").unwrap();
