@@ -89,7 +89,7 @@ else:
         if r.returncode:
             print("  FAIL", os.path.relpath(f, ROOT), r.stderr.strip().splitlines()[-1:])
             bad += 1
-    for test in ("history_search.js", "live_cover.js", "lyrics_clock.js"):
+    for test in ("album_id.js", "history_search.js", "live_cover.js", "lyrics_clock.js"):
         step(test)
         r = subprocess.run([node, os.path.join(ROOT, "tests", test)], cwd=ROOT)
         if r.returncode:

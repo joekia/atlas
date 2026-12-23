@@ -244,6 +244,10 @@ the normal way from then on.
   there and serves it at `plcovers/`; the card and the playlist page use it, else the grid of album covers. A
   never-shared playlist would need Joey's Apple Music sign-in (a MusicKit user token): not done. The full-size
   originals are in `streaming_imports/Apple Music Import/Playlist Covers/`. `tests/test_playlists.py`.
+- An album's page links the ID beets matched it to (mbidlink1, Joey, Dec 22: "Link the musicbrainz ID that albums use"):
+  `idLink(a.mb)` in `app/js/pages.js`, at the end of the album's meta line, as a MusicBrainz release, or as a Spotify
+  album for the 22-letter Spotify IDs in the same field. Not on the Library's cards: each card is one link already.
+  The server keeps a Spotify ID's capitals (`album_id`; they used to be lowercased, breaking the link). `tests/album_id.js`.
 - Soulseek lives in the Inbox (slskmerge1, Joey, Dec 19: "merge Soulseek and Inbox", with a list of asks). The Inbox's
   tabs are Inbox · Downloads · Search · History; Trash is the button next to the filters; "Soulseek stats" is a
   panel under the tabs on every Inbox view (slskd's History: `GET api/slskd/stats?range=` from slskd's
