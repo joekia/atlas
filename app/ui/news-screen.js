@@ -3,7 +3,8 @@
 //
 // It opens by itself once for each release: when ATLAS is opened, or when a release goes in, and only while nothing
 // plays, is typed, dragged or asked. While a song plays the bar says that the release is in, and a square stays on the
-// Settings key. It is counted as seen the moment it opens. The sound is never touched.
+// Settings key. Both wait while the window or its player bar is out of sight. It is counted as seen the moment it opens.
+// The sound is never touched.
 //
 // Read after app.js and before library.js, which starts it.
 "use strict";
@@ -57,6 +58,11 @@ let newsFrom = null;
 
 const newsIsOpen = () => newsScreen.classList.contains("is-open");
 const newsUnseen = () => NEWS.filter((one) => one.release > (newsSeen ?? newestNews - 1));
+// What a press on one of them in the list shows. Behind one that is new come the older ones that were missed too, for
+// what is seen is kept as one number.
+const newsFor = (one) => (newsUnseen().includes(one) ? newsUnseen().filter((other) => other.release <= one.release) : [one]);
+// The map alone (H) has no player bar.
+const barOnShow = () => !byId("bar").hidden && !byId("page").classList.contains("map-only");
 
 function sawNews(release) {
   if (newsSeen !== null && release <= newsSeen) return;
@@ -103,8 +109,10 @@ function newsThing(one, things) {
   });
   show.textContent = "Show me";
   where.append(el("p", "ma-label", "Where it is"), el("p", "body", one.where));
-  // A long name is set smaller, so that all of it has room.
-  words.append(el("h2", one.name.length > 26 ? "is-long" : "", one.name), el("p", "news-line", one.line), where, show);
+  // A long name is set smaller, and so is one with a long word in it: no word is broken (news.css).
+  const name = el("h2", one.name.length > 26 ? "is-long" : "", one.name), face = getComputedStyle(document.documentElement).getPropertyValue("--font-display");
+  name.style.setProperty("--widest", Math.max(...one.name.toUpperCase().split(/\s+/).map((word) => wideIn(face, 700, word))));
+  words.append(name, el("p", "news-line", one.line), where, show);
   const drawing = el("div", "news-drawing");
   drawing.setAttribute("aria-hidden", "true");
   try {
@@ -140,6 +148,19 @@ function drawNewsFoot() {
   }
   keys.append(next);
   byId("news-foot").replaceChildren(...foot, keys);
+  fadeNewsFoot();
+}
+
+// More names or small things than fit: they fade out at the end, and can be scrolled.
+function fadeNewsFoot() {
+  const row = newsScreen.querySelector(".news-names, .news-also");
+  if (!row) return;
+  row.classList.remove("is-more");
+  const more = row.scrollWidth > row.clientWidth || row.scrollHeight > row.clientHeight;
+  row.classList.toggle("is-more", more);
+  // The names are keys, which Tab gets to. The small things are only words.
+  if (more && row.matches(".news-also")) row.tabIndex = 0;
+  else row.removeAttribute("tabindex");
 }
 
 function turnNews(to) {
@@ -155,7 +176,6 @@ function turnNews(to) {
   });
   if (names.length) {
     const row = names[0].parentElement;
-    row.classList.toggle("is-more", row.scrollWidth > row.clientWidth);
     // With one more to be seen on either side.
     const to = names[newsAt].offsetLeft - (row.clientWidth - names[newsAt].offsetWidth) / 2;
     row.classList.toggle("is-past", to > 0);
@@ -174,10 +194,17 @@ const nextNews = () => (newsAt === newsOn.length - 1 ? shutNews() : turnNews(new
 
 // ---- Open and shut
 
-// Opens it with these releases. It is on show only once its covers and its light are there. With `byItself` it looks
-// again then, and hands back false when something is going on by now.
+// What it would open over.
+const newsUnder = () => [here, byId("settings").hidden, nowIsOpen()];
+
+// Opens it with these releases. It is on show only once its covers and its light are there, so it looks again then, and
+// hands back false when it would be in the way by now. One that was pressed for is dropped when the person has gone on
+// to something else meanwhile.
 async function openNews(list, byItself) {
   if (newsIsOpen()) return true;
+  // Whoever presses for it is done with what they typed.
+  if (!byItself && isTyping(document.activeElement)) document.activeElement.blur();
+  const under = newsUnder();
   const mine = newsComing = {};
   const soon = (what, or) => Promise.race([what, new Promise((late) => setTimeout(late, NEWS_READY[byItself ? "byItself" : "pressed"], or))]);
   try {
@@ -191,6 +218,10 @@ async function openNews(list, byItself) {
     await soon(Promise.allSettled(ready));
     if (newsComing !== mine) return true;
     if (byItself && !newsMayOpen()) return false;
+    if (!byItself && (newsInTheWay() || newsUnder().some((one, at) => one !== under[at]))) {
+      if (newsUnseen().length && !newsWait) markNews(true);
+      return false;
+    }
     byId("news-lights").replaceChildren(...lights);
     byId("news-things").replaceChildren(...made);
     showNews(list);
@@ -219,7 +250,11 @@ function showNews(list) {
   newsScreen.getBoundingClientRect();
   newsScreen.classList.add("is-open");
   newsScreen.focus({ preventScroll: true });
+  newsLeaves = setTimeout(restMap, NEWS_FADES + 200);
 }
+
+// The map rests once the screen is all over it, and goes on when it leaves (orbits.js).
+const restMap = () => document.querySelector("atlas-orbits")?.measure();
 
 function shutNews() {
   if (!newsIsOpen()) return;
@@ -234,6 +269,8 @@ function shutNews() {
     if (newsFrom?.isConnected) newsFrom.focus({ preventScroll: true });
   }
   newsFrom = null;
+  restMap();
+  clearTimeout(newsLeaves);
   newsLeaves = setTimeout(() => {
     newsScreen.hidden = true;
     for (const part of ["news-lights", "news-things", "news-foot"]) byId(part).replaceChildren();
@@ -245,7 +282,8 @@ function shutNews() {
 // Space and the keys with Command, Ctrl or Shift that steer the song go on to the player. The rest are for this screen,
 // or for nothing: what is under it does not hear them.
 window.addEventListener("keydown", (event) => {
-  if (!newsIsOpen()) return;
+  // A question over it has the keys to itself.
+  if (!newsIsOpen() || byId("ask").open) return;
   const { key, target } = event, command = event.metaKey || event.ctrlKey, bare = !command && !event.altKey && !event.shiftKey;
   const slides = target.tagName === "INPUT", inBar = byId("bar").contains(target);
   const take = (act) => {
@@ -271,8 +309,21 @@ window.addEventListener("keydown", (event) => {
 
 byId("news-shut").innerHTML = `<svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true">${SIGNS.out}</svg>`;
 byId("news-shut").addEventListener("click", shutNews);
-// What these keys of the bar bring up is under it.
-byId("bar").addEventListener("click", (event) => event.target.closest("#open-now, .bar-link, .bar-side button") && shutNews(), true);
+window.addEventListener("resize", () => {
+  if (!newsIsOpen()) return;
+  fadeNewsFoot();
+  turnNews(newsAt);
+});
+
+// What these keys of the bar bring up is under it, so it makes way. Where that is there already the key has done its
+// work: it would put it away again.
+const BAR_BRINGS = { "open-now": () => nowIsOpen(), "toggle-words": () => wordsOnShow(), "toggle-people": () => peopleOnShow(), "toggle-queue": () => queueOnShow() };
+byId("bar").addEventListener("click", (event) => {
+  const key = event.target.closest("#open-now, .bar-link, .bar-side button");
+  if (!key || !newsIsOpen()) return;
+  shutNews();
+  if (BAR_BRINGS[key.id]?.()) event.stopPropagation();
+}, true);
 
 // ---- While a song plays: a line on the bar, and a square on the Settings key
 
@@ -282,7 +333,7 @@ function markNews(on) {
 }
 
 function hideSaidNews() {
-  clearTimeout(newsSaid);
+  clearInterval(newsSaid);
   byId("bar-news").classList.remove("is-on");
 }
 
@@ -292,19 +343,26 @@ function sayNews() {
   byId("bar-news-said").textContent = `Release ${release} is in: ${name}`;
   note(`news: release ${release} is in. A song plays, so only the bar says so`);
   line.classList.add("is-on");
-  // It stays while its key is pointed at.
-  const rest = () => (line.matches(":hover, :focus-within") ? (newsSaid = setTimeout(rest, 1000)) : hideSaidNews());
-  newsSaid = setTimeout(rest, NEWS_SAID);
+  // Only the time in which it can be read counts, and it stays while one of its keys is pointed at.
+  let left = NEWS_SAID / 1000;
+  clearInterval(newsSaid);
+  newsSaid = setInterval(() => {
+    if (!barOnShow() || document.hidden || byId("bar-said").textContent || line.querySelector("button:is(:hover, :focus-visible)")) return;
+    left -= 1;
+    if (!left) hideSaidNews();
+  }, 1000);
 }
 
 byId("bar-news-open").addEventListener("click", () => openNews(newsUnseen()));
+buttonIcon(byId("bar-news-shut"), "out", "Close");
+byId("bar-news-shut").addEventListener("click", hideSaidNews);
 
 // ---- In Settings: open it again, or any release since the first
 
 function drawNewsList() {
   byId("news-kept").hidden = !NEWS.length;
   byId("news-list").replaceChildren(...NEWS.map((one) => {
-    const row = press("news-row", () => openNews([one]));
+    const row = press("news-row", () => openNews(newsFor(one)));
     row.append(el("span", "ma-data", `Release ${one.release}`), el("span", "", one.name), el("span", "ma-data", one.date ? newsDay(one.date) : ""));
     return row;
   }));
@@ -314,11 +372,13 @@ byId("news-again").addEventListener("click", () => openNews(newsUnseen().length 
 
 // ---- The moment to open by itself
 
-// True when it would be in nobody's way: the library is on show, no song plays, and nothing is typed, dragged, asked
-// or being changed.
+// Something is typed, asked or chosen, or the map has the window to itself.
+const newsInTheWay = () => byId("ask").open || isTyping(document.activeElement) || !barOnShow() || Boolean(document.querySelector("#page :is(.menu, .edit-menu, .picks):not([hidden])"));
+
+// True when it would be seen, and in nobody's way: the library is on show, no song plays, and nothing is typed,
+// dragged, asked or being changed.
 function newsMayOpen() {
-  const inTheWay = byId("ask").open || isTyping(document.activeElement) || document.querySelector("#page :is(.menu, .edit-menu, .picks):not([hidden])");
-  return !byId("top").hidden && shown && engineTaken && !isGoing() && !inTheWay && !changing && isQuiet();
+  return !document.hidden && !byId("top").hidden && shown && engineTaken && !isGoing() && !newsInTheWay() && !changing && isQuiet();
 }
 
 function waitForNews() {
@@ -327,7 +387,7 @@ function waitForNews() {
   newsWait = setInterval(async () => {
     calm = newsMayOpen() ? calm + 1 : 0;
     const plays = !byId("top").hidden && engineTaken && isGoing();
-    if (!plays && calm < 3) return;
+    if (plays ? !barOnShow() : calm < 3) return;
     clearInterval(newsWait);
     newsWait = 0;
     if (!newsUnseen().length || newsIsOpen()) return;

@@ -26,7 +26,7 @@ module.exports = async ({ open, is, shot }) => {
       if (at.width && (at.top < box.top - 1 || at.bottom > box.bottom + 1 || at.right > box.right + 1 || at.left < box.left - 4)) found.push(`${one.tagName}.${one.className}`);
     }
     const words = document.querySelector(".is-on > .news-words").getBoundingClientRect(), drawing = document.querySelector(".is-on > .news-drawing").getBoundingClientRect();
-    for (const one of document.querySelectorAll(".is-on > .news-words > *")) if (one.scrollWidth > one.clientWidth + 1 && one.tagName !== "BUTTON") found.push(`${one.tagName} is cut`);
+    for (const one of document.querySelectorAll(".is-on > .news-words > *, .news-also > *")) if (one.scrollWidth > one.clientWidth + 1 && one.tagName !== "BUTTON") found.push(`${one.tagName} is cut`);
     for (const id of ["news-shut", "news-things", "news-foot"]) if (byId(id).getBoundingClientRect().right > innerWidth - 20) found.push(`${id} is wider than the window`);
     if (words.right > drawing.left) found.push("the words are on the drawing");
     if (foot.bottom > byId("bar").getBoundingClientRect().top + 1) found.push("the foot is on the bar");
@@ -297,6 +297,212 @@ module.exports = async ({ open, is, shot }) => {
     await page.close();
   }
 
+  // A press on the newest of those that were missed brings the older ones too.
+  page = await open(WIDE, "", false, { releases: 3, before: () => {
+    localStorage.setItem("news-seen", "3");
+  } });
+  await wait(500);
+  await see(() => (newsSeen = 1));
+  await page.click("#go-settings");
+  await page.click(".news-row >> nth=1");
+  await opened();
+  is("one that was missed is shown by itself when none before it was", (await onShow()).startsWith("On this day") && (await names()) === "" && (await see(() => newsSeen)) === 2);
+  await page.keyboard.press("Escape");
+  await see(() => (newsSeen = 1));
+  await wait(700);
+  await page.click(".news-row >> nth=0");
+  await opened();
+  is("the newest pressed in the list has the older one behind it, and both are seen", (await names()) === "3 Playlists with a memory, 2 On this day" && (await see(() => newsSeen)) === 3);
+  await page.keyboard.press("Escape");
+  await wait(700);
+  await page.click(".news-row >> nth=0");
+  await opened();
+  is("once it was seen it is shown by itself", (await names()) === "");
+  await page.close();
+
+  // The map alone has no player bar: everything waits until it is back.
+  page = await open(WIDE, "", false, { releases: 1 });
+  await page.keyboard.press("h");
+  await wait(3500);
+  is("it does not open over the map alone", await see(() => byId("page").classList.contains("map-only")) && !(await isOpen()) && (await kept()) !== "1");
+  await page.keyboard.press("h");
+  await opened();
+  is("it opens when the player bar is back", (await isOpen()) && await page.locator("#play").isVisible());
+  // The map rests under it.
+  const drawn = () => see(async () => {
+    const map = document.querySelector("atlas-orbits"), draw = map.frame.draw;
+    let times = 0;
+    map.frame.draw = (...given) => (times += 1, draw(...given));
+    map.state.motion = true;
+    map.paint();
+    await new Promise((later) => setTimeout(later, 600));
+    map.frame.draw = draw;
+    return times;
+  });
+  is("the map is not drawn under it", (await drawn()) === 0);
+  await page.keyboard.press("Escape");
+  await wait(700);
+  is("and moves again after it", (await drawn()) > 5);
+  await page.close();
+  page = await open(WIDE);
+  await wait(800);
+  await page.keyboard.press("h");
+  await see((how) => window.FAKE_KEEP("engine", how), PLAYING);
+  page.releases = 1;
+  await update();
+  await wait(2500);
+  is("nor is anything said while the map is alone", await see(() => byId("page").classList.contains("map-only") && !byId("bar-news").classList.contains("is-on")));
+  await page.keyboard.press("h");
+  await page.locator("#bar-news").waitFor({ state: "visible", timeout: 3000 });
+  await page.keyboard.press("h");
+  await wait(9000);
+  await page.keyboard.press("h");
+  is("the bar says it once it is back, and the time it was away does not count", await page.locator("#bar-news").isVisible());
+  await page.click("#bar-news-shut");
+  await wait(500);
+  is("the line can be sent away, and the square stays", !(await page.locator("#bar-news").isVisible()) && await see(() => byId("go-settings").classList.contains("has-news")));
+  await page.close();
+
+  // In a window that nobody can see.
+  page = await open(WIDE, "", false, { releases: 1, before: () => Object.defineProperty(document, "hidden", { get: () => window.OUT_OF_SIGHT !== false }) });
+  await wait(3500);
+  is("it does not open in a window that is hidden", !(await isOpen()) && (await kept()) !== "1");
+  await see(() => (window.OUT_OF_SIGHT = false));
+  await opened();
+  is("it opens when the window is back", await isOpen());
+  await page.close();
+
+  // The keys of the bar whose thing is there already, under the screen.
+  page = await open(WIDE, "", false, { releases: 1, before: () => localStorage.setItem("news-seen", "1") });
+  await wait(500);
+  await page.click("#go-explore");
+  await wait(500);
+  const barKeys = [["#toggle-queue", "the queue", () => queueOnShow()], ["#toggle-people", "the credits", () => peopleOnShow()], ["#toggle-words", "the lyrics", () => wordsOnShow()], ["#open-now", "Now playing", () => nowIsOpen()]];
+  for (const [key, name, does] of barKeys) {
+    if (!(await see(does))) await page.click(key);
+    await wait(600);
+    const before = await see(does);
+    await see(() => openNews(NEWS));
+    await opened();
+    await page.click(key);
+    await wait(700);
+    is(`${name} under it stays when its key is pressed`, before && !(await isOpen()) && await see(does));
+  }
+  await page.click("#open-now");
+  await wait(300);
+  is("after it the key does what it always does", !(await see(() => nowIsOpen())));
+  // A question that comes up over it has the keys.
+  await see(() => openNews(NEWS));
+  await opened();
+  await see(() => void askName("Name", "", "Keep"));
+  await page.keyboard.press("Escape");
+  await wait(300);
+  is("Escape closes a question over it first", (await isOpen()) && !(await see(() => byId("ask").open)));
+  await page.close();
+
+  // Pressed for, but slow to come, and the person has gone on.
+  for (const [what, does, still] of [
+    ["the search box in use", async () => {
+      await page.click("#go-albums");
+      await page.click("#search");
+      await page.keyboard.type("half li", { delay: 300 });
+    }, () => searchBox.value === "half li" && document.activeElement === searchBox],
+    ["another page", () => page.click("#go-albums"), () => here.kind === "albums"],
+    ["a question", () => see(() => void askName("Name", "", "Keep")), () => byId("ask").open],
+  ]) {
+    page = await open(WIDE, "", false, { releases: 1, before: () => {
+      localStorage.setItem("news-seen", "1");
+      window.FAKE_MORE = () => ({ favorites: () => new Promise(() => {}) });
+    } });
+    await wait(500);
+    await page.click("#go-settings");
+    await page.click(".news-row");
+    await does();
+    await wait(4000);
+    is(`one that comes late does not open over ${what}`, !(await isOpen()) && await see(still));
+    await page.close();
+  }
+
+  // The line on the bar and the keys of the map.
+  for (const [width, height, queue] of [[1440, 900], [960, 640], [1240, 800, true], [960, 640, true], [900, 600, true]]) {
+    page = await open({ width, height }, "", false, { releases: 1, before: () => localStorage.setItem("news-seen", "1") });
+    await wait(800);
+    if (queue !== await see(() => queueOnShow())) await see((on) => on !== undefined && changeSide(() => openSide(on)), queue);
+    await wait(700);
+    await see(() => sayNews());
+    await wait(500);
+    const covered = await see(() => [...document.querySelectorAll(":is(.orbit-actions, .orbit-tools) > *")].filter((key) => {
+      const at = key.getBoundingClientRect();
+      return byId("bar-news").contains(document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2));
+    }).map((key) => key.dataset.does || key.tagName).join(", "));
+    is(`at ${width} by ${height}${queue ? " with the queue" : ""} the line leaves the map's keys free${covered && `: ${covered}`}`, !covered && await page.locator("#bar-news").isVisible());
+    await shot(page, `news-line-map-${width}${queue ? "-queue" : ""}`);
+    await page.close();
+  }
+
+  // Its header stands on the page's own.
+  const place = (one) => page.locator(one).evaluate((node) => {
+    const { left, top, width, height } = node.getBoundingClientRect();
+    return [left, top, width, height].map(Math.round).join(" ");
+  });
+  for (const [width, height] of [[2560, 1440], [1440, 900], [1280, 720], [960, 640], [900, 600]]) {
+    page = await open({ width, height }, "", false, { releases: 3, before: () => localStorage.setItem("news-seen", "0") });
+    await opened();
+    is(`at ${width} by ${height} its header stands on the page's own`, (await place(".news-top .wordmark")) === (await place(".top .wordmark")) && (await place(".news-top")) === (await place(".top")) && (await place("#news-shut")) === (await place("#go-settings")));
+    await page.close();
+  }
+
+  // Its keys, too much in it, and words that are too long.
+  page = await open({ width: 960, height: 640 }, "", true, { releases: 3, before: () => localStorage.setItem("news-seen", "0") });
+  await opened();
+  is("a key that can't be pressed is dim", await see(() => getComputedStyle(document.querySelector(".news-keys :disabled")).opacity === "0.35"));
+  await page.locator(".news-keys .is-on").focus();
+  await page.keyboard.press("Shift+Tab");
+  is("the line round a name leaves its number free, and is not cut off", await see(() => {
+    const name = document.activeElement, row = name.parentElement.getBoundingClientRect(), at = name.getBoundingClientRect(), { outlineOffset, outlineWidth } = getComputedStyle(name);
+    const out = parseFloat(outlineOffset) + parseFloat(outlineWidth);
+    return name.matches(".news-name:focus-visible") && parseFloat(outlineOffset) >= 2 && at.top - out >= row.top && at.bottom + out <= row.bottom;
+  }));
+  await see(() => document.querySelector(".news-name").focus());
+  await shot(page, "news-name-focus");
+  await page.close();
+  const small = Array.from({ length: 14 }, (unused, at) => `Small thing number ${at + 1} that was put right in this release`);
+  const much = { name: "Playlists with a memory", line: "Atlas keeps every playlist as it was each night. If one is changed by mistake, here or in Narjo, you bring the old one back.", where: "On a playlist: the pencil, then Earlier versions. Also in Settings, under Playlists." };
+  for (const [width, height] of [[1440, 900], [1280, 720], [960, 640], [900, 600]]) {
+    page = await open({ width, height }, "", true, { releases: 1, before: () => localStorage.setItem("news-seen", "1") });
+    await wait(500);
+    const draw = async (name, what) => {
+      await see((given) => openNews([{ ...NEWS[0], ...given }]), what);
+      await opened();
+      const wrong = await outside();
+      is(`at ${width} by ${height} ${name} stands where it should${wrong && `: ${wrong}`}`, !wrong);
+      await shot(page, `news-${name.replaceAll(" ", "-")}-${width}`);
+    };
+    const shut = async () => {
+      await page.keyboard.press("Escape");
+      await wait(700);
+    };
+    for (const many of [6, 9, 14]) {
+      await draw(`one with ${many} small things`, { ...much, fixed: small.slice(0, many) });
+      if (many < 14) await shut();
+    }
+    is("small things that do not fit can be scrolled to", await see(() => {
+      const strip = document.querySelector(".news-also"), last = strip.lastElementChild;
+      strip.focus();
+      strip.scrollTop = 1e6;
+      return document.activeElement === strip && strip.matches(".is-more") && last.getBoundingClientRect().bottom <= strip.getBoundingClientRect().bottom - 15;
+    }));
+    await shut();
+    await draw("a long word", { name: "Recommendations" });
+    is("a long word in a name is not broken", await see(() => {
+      const name = document.querySelector(".is-on > .news-words h2");
+      return name.getBoundingClientRect().height < 1.5 * parseFloat(getComputedStyle(name).fontSize);
+    }));
+    await shut();
+    await draw("words without an end", { line: "x".repeat(120), where: "y".repeat(90), fixed: ["z".repeat(200)] });
+    await page.close();
+  }
+
   // After a long time away: more names than fit, and the one on show is always among those in sight.
   page = await open({ width: 960, height: 640 }, "", true, { releases: 12, before: () => localStorage.setItem("news-seen", "0") });
   await opened();
@@ -315,7 +521,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.close();
 
   // The releases that are in the app: every drawing is drawn and has room.
-  for (const [width, height] of [[1440, 900], [1280, 720], [960, 640]]) {
+  for (const [width, height] of [[1440, 900], [1280, 720], [960, 640], [900, 600]]) {
     page = await open({ width, height }, "", true, { releases: "real" });
     for (const release of await see(() => NEWS.map((one) => one.release))) {
       await wait(600);

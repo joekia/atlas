@@ -121,13 +121,22 @@ def is_day(date):
         return False
 
 
+def no_twice(pairs):
+    """A part that stands twice in an entry: Python and the page would both take the last one without a word."""
+    names = [name for name, _ in pairs]
+    twice = sorted({name for name in names if names.count(name) > 1})
+    if twice:
+        raise ValueError(f"{', '.join(twice)} stands twice in one entry")
+    return dict(pairs)
+
+
 def news_is_whole():
     """What each release brought (news.js): comments, then a list that is plain JSON, the newest release first."""
     held = re.fullmatch(r"(?://[^\n]*\n|\n)*const NEWS = (.*);\s*", read(os.path.join(UI, "news.js")), re.S)
     try:
-        news = json.loads(held[1]) if held else None
+        news = json.loads(held[1], object_pairs_hook=no_twice) if held else None
     except ValueError as why:
-        wrong.append(f"news.js: the list is not plain JSON: {why}")
+        wrong.append(f"news.js: the list cannot be read as plain JSON: {why}")
         return
     if not isinstance(news, list):
         wrong.append('news.js: is not comments, then "const NEWS = ", a list and ";"')
@@ -146,7 +155,7 @@ def news_is_whole():
         "release": "a number from 1", "date": 'null or a day like "2026-12-25"', "name": "words", "line": "words", "where": "words",
         "go": "a name in NEWS_PLACES (news-screen.js)", "drawing": "a name in NEWS_DRAWINGS (news-drawings.js)", "fixed": "a list of words",
     }
-    before = None
+    before = after = None
     for at, one in enumerate(news):
         if not isinstance(one, dict):
             wrong.append(f"news.js: entry {at + 1} is not a release")
@@ -164,6 +173,14 @@ def news_is_whole():
             if before is not None and number >= before:
                 wrong.append(f"{which}: stands after release {before}. " + ("Two have the same number" if number == before else "The newest goes first"))
             before = number
+        date = one.get("date")
+        if is_day(date):
+            if after and date > after:
+                wrong.append(f"{which}: went out on {date}, after the newer one of {after}")
+            after = date
+    # tools/release.py writes the day over exactly these words.
+    if held[1].count('"date": null') != sum(isinstance(one, dict) and "date" in one and one["date"] is None for one in news):
+        wrong.append('news.js: a date without a day is written "date": null, with one space')
 
 
 pages = sorted(name for name in os.listdir(UI) if name.endswith(".html"))

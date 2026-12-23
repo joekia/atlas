@@ -10,5 +10,5 @@
 //   "go"       where Show me goes: a name in NEWS_PLACES (news-screen.js)
 //   "drawing"  the picture of it: a name in NEWS_DRAWINGS (news-drawings.js)
 //   "fixed"    the small things put right since the release before, or []
-// tools/check-pages.py refuses an entry that is not whole.
+// tools/check-pages.py refuses an entry that is not whole (tools/check-news.py checks that it does).
 const NEWS = [];
