@@ -13,7 +13,7 @@ A fourth key on the player bar. At the right of the window, for the song that pl
 - [x] The page and its looks (`yours.js`, `yours.css`)
 - [x] The release on the update screen: its words, its drawing, Show me
 - [x] Checks for all of it on the pages, and the pictures looked at in four sizes
-- [ ] Every check of the repo passes
+- [x] Every check of the repo passes
 
 ## What was decided, and why
 
