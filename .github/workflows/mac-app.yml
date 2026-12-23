@@ -17,8 +17,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-15
-    timeout-minutes: 30
+    # An Intel Mac, which builds for Apple's chips all the same. GitHub has had too few Macs with those since November
+    # 2026: a build that waits 15 minutes for one is dropped, and nobody is told.
+    runs-on: macos-15-intel
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,11 +30,11 @@ jobs:
           path: |
             ~/.cargo/registry
             atlas_desktop_client/app/target
-          key: mac-app-${{ hashFiles('atlas_desktop_client/app/Cargo.lock', 'atlas_desktop_client/app/rust-toolchain.toml') }}
+          key: mac-app-${{ runner.arch }}-${{ hashFiles('atlas_desktop_client/app/Cargo.lock', 'atlas_desktop_client/app/rust-toolchain.toml') }}
       - name: Build
         working-directory: atlas_desktop_client
         run: |
-          (cd app && rustup toolchain install --profile minimal --no-self-update)
+          (cd app && rustup toolchain install --profile minimal --no-self-update && rustup target add aarch64-apple-darwin)
           native="$(python3 tools/native-id.py)"
           tools/package-mac.sh --zip "$RUNNER_TEMP/out/ATLAS-$native.zip"
           printf '{"native": "%s", "commit": "%s", "path": "ATLAS-%s.zip"}\n' "$native" "$GITHUB_SHA" "$native" > "$RUNNER_TEMP/out/build.json"
