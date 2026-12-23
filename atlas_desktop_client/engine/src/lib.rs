@@ -32,6 +32,9 @@ pub mod credits;
 /// The wishlist, and what the library's artists put out.
 #[cfg(feature = "navidrome")]
 pub mod wishes;
+/// New music: what is found on Soulseek, what is on its way, and what waits in the Inbox.
+#[cfg(feature = "navidrome")]
+pub mod inbox;
 /// A photo for everyone on the Artists tab.
 #[cfg(feature = "navidrome")]
 pub mod photos;

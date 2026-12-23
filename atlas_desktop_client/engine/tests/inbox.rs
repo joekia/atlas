@@ -1,0 +1,418 @@
+//! New music: what a search on Soulseek found, how far the downloads are, what waits in the Inbox, and what Doctor and
+//! Atlas are asked to do. Against a pretend Atlas and a pretend Doctor.
+
+// The Navidrome client is left out of one build: see the `navidrome` feature in Cargo.toml.
+#![cfg(feature = "navidrome")]
+#![recursion_limit = "256"]
+
+mod common;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use audio_probe::inbox::{self, Inbox};
+use audio_probe::subsonic::Server;
+use audio_probe::wishes::Now;
+use common::{Call, FakeNavidrome, Reply};
+use serde_json::{Value, json};
+
+/// December 22, 2026, 23:30 in New York.
+const NOW: Now = Now { time: 1_798_000_200, ahead: -300 };
+
+fn id(n: u32) -> String {
+    format!("{n:08x}-1111-4111-8111-{n:012x}")
+}
+
+fn file(name: &str, size: u64, got: u64, state: &str, more: Value) -> Value {
+    let mut one = json!({"id": "f", "name": name, "size": size, "got": got, "state": state, "why": "", "speed": 0, "place": null, "at": NOW.time});
+    one.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    one
+}
+
+fn download(folder: &str, state: &str, at: i64, speed: u64, files: Vec<Value>) -> Value {
+    let (mut size, mut got, mut count) = (0, 0, json!({}));
+    for file in &files {
+        size += file["size"].as_u64().unwrap();
+        got += file["got"].as_u64().unwrap();
+        let state = file["state"].as_str().unwrap();
+        count[state] = (count[state].as_u64().unwrap_or(0) + 1).into();
+    }
+    json!({"user": "somebody", "dir": format!("music\\{folder}"), "folder": folder, "state": state, "count": count, "size": size, "got": got, "pct": 0.0, "speed": speed, "at": at, "files": files})
+}
+
+fn soulseek() -> Value {
+    json!({"ok": true, "status": {"connected": true, "loggedIn": true, "files": 4000}, "uploads": {"active": 0, "queued": 0}, "downloads": [
+        download("On Its Way", "active", NOW.time, 2_000_000, vec![
+            file("01 One.flac", 40_000_000, 40_000_000, "done", json!({})), file("02 Two.flac", 40_000_000, 10_000_000, "active", json!({"speed": 2_000_000})),
+            file("03 Three.flac", 40_000_000, 0, "queued", json!({"place": 4})), file("cover.jpg", 400_000, 0, "queued", json!({"place": 0})),
+        ]),
+        download("In Line", "queued", NOW.time, 0, vec![file("01.mp3", 9_000_000, 0, "queued", json!({"place": 31})), file("02.mp3", 9_000_000, 0, "queued", json!({"place": 30}))]),
+        download("Just Asked", "queued", NOW.time, 0, vec![file("01.m4a", 9_000_000, 0, "queued", json!({}))]),
+        download("Some Of It", "partial", NOW.time, 0, vec![file("01.flac", 9_000_000, 9_000_000, "done", json!({})), file("02.flac", 9_000_000, 3, "failed", json!({"why": "timed out"})), file("03.flac", 9_000_000, 3, "failed", json!({"why": "timed out"}))]),
+        download("None Of It", "failed", NOW.time, 0, vec![file("01.flac", 9_000_000, 0, "failed", json!({"why": "refused"}))]),
+        download("Done Just Now", "done", NOW.time - 700, 0, vec![file("01.flac", 9_000_000, 9_000_000, "done", json!({}))]),
+        download("Done Long Ago", "done", NOW.time - 200_000, 0, vec![file("01.flac", 9_000_000, 9_000_000, "done", json!({}))]),
+    ]})
+}
+
+fn folder(key: &str, state: &str, changed: i64, more: Value) -> Value {
+    let mut one = json!({"key": key, "name": format!("Folder {key}"), "files": 12, "size": 412_000_000_u64, "changed": changed as f64 + 0.25, "state": state, "best": null, "quality": {"format": "FLAC", "bitdepth": 24, "samplerate": 96_000}, "error": null, "job": null, "looking": false});
+    one.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    one
+}
+
+fn best(n: u32, pct: u32, more: Value) -> Value {
+    let mut one = json!({"n": 0, "pct": pct, "id": id(n), "album": format!("Album {n}"), "artist": "Mira Vale", "year": 2019, "missing": 0, "misplaced": 0, "rg": id(100 + n), "dups": 0});
+    one.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    one
+}
+
+fn the_inbox() -> Value {
+    json!({"version": "2.14.0", "trashDays": 14.0, "counts": {"all": 9}, "running": {"op": "undo", "hid": "h-back", "name": "h-back"}, "queued": [{"op": "restore", "bid": "i:thrown", "name": "x"}], "recent": [
+        {"op": "undo", "hid": "h-1", "state": "failed", "msg": "Couldn't undo it: the first try."}, {"op": "undo", "hid": "h-1", "state": "done", "msg": "Undone."}, {"op": "undo", "hid": "h-2", "state": "failed", "msg": "Couldn't undo it: that album is not in the library any more."},
+        {"op": "restore", "bid": "i:left", "state": "failed", "msg": "Error: a folder of that name is in the way."}, {"op": "undo", "hid": "h-back", "state": "failed", "msg": "Couldn't undo it: before."},
+    ], "items": [
+        folder("old", "ready", NOW.time - 90_000, json!({"best": [best(1, 98, json!({}))]})),
+        folder("new", "ready", NOW.time - 600, json!({"best": [best(2, 97, json!({}))]})),
+        folder("going", "ready", NOW.time - 7200, json!({"best": [best(3, 97, json!({}))], "job": {"op": "import", "state": "running"}})),
+        folder("have", "dupe", NOW.time - 7300, json!({"best": [best(4, 99, json!({"dups": 1}))], "job": {"op": "import", "state": "done", "msg": "You have more than one copy of this album already."}})),
+        folder("short", "look", NOW.time - 7400, json!({"best": [best(5, 84, json!({"missing": 2}))], "job": {"op": "import", "state": "done", "msg": "Imported Mira Vale – Album 5 (1 album(s) in the folder skipped)."}})),
+        folder("astray", "look", NOW.time - 7500, json!({"best": [best(6, 95, json!({"misplaced": 1}))]})),
+        folder("two", "look", NOW.time - 7600, json!({"best": [best(7, 95, json!({})), best(8, 71, json!({}))], "job": {"op": "import", "state": "failed", "msg": "Error: beets stopped."}})),
+        folder("what", "nomatch", NOW.time - 7700, json!({"best": [{"n": 0, "none": true, "tags": {}}], "quality": null})),
+        folder("wait", "waiting", NOW.time - 7800, json!({})),
+        folder("bare", "empty", NOW.time - 7900, json!({"files": 0})),
+    ]})
+}
+
+fn past() -> Value {
+    let one = |id: &str, at: i64, album: &str, more: Value| {
+        let mut one = json!({"id": id, "at": at as f64 + 0.5, "name": "A folder", "albums": [{"albumId": 1, "albumartist": "Weezer", "album": album, "tracks": 10}], "replaced": null, "dup": "skip", "undoable": true});
+        one.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        one
+    };
+    json!({"days": 14.0, "imports": [
+        one("h-1", NOW.time - 60, "Weezer", json!({})), one("h-gone", NOW.time - 90, "Undone", json!({"undone": 1_797_990_000})), one("h-2", NOW.time - 4000, "Pinkerton", json!({"replaced": "l:was", "dup": "replace"})),
+        one("h-back", NOW.time - 90_000, "Maladroit", json!({"dup": "keep"})), one("h-3", NOW.time - 900_000, "Raditude", json!({"merged": [{"moved": 2, "kept": 0, "trashed": 8}], "dup": "keep", "undoable": false})),
+        one("h-4", NOW.time - 900_000, "x", json!({"albums": []})),
+        one("h-7", NOW.time - 900_000, "Green", json!({"merged": [{"moved": 1, "kept": 3, "trashed": 0}], "dup": "keep"})), one("h-8", NOW.time - 900_000, "Red", json!({"merged": [{"moved": 0, "kept": 0, "trashed": 9}], "dup": "keep"})),
+        // Two albums of the same name by the same people. Navidrome has not read in the one of 2001 yet.
+        one("h-5", NOW.time - 900_000, "Hana", json!({"albums": [{"albumartist": "Duo", "album": "Hana", "year": 1994}]})), one("h-6", NOW.time - 900_000, "Hana", json!({"albums": [{"albumartist": "Duo", "album": "Hana", "year": 2001}, {"albumartist": "Duo", "album": "B-Sides"}]})),
+    ]})
+}
+
+fn trash() -> Value {
+    let one = |id: &str, origin: &str, left: f64| json!({"id": id, "label": format!("{}Label {id}", if origin == "leftovers" { "leftovers of " } else { "" }), "origin": origin, "where": "inbox", "created": NOW.time as f64 - 90_000.0, "daysLeft": left, "audio": 1, "size": 8_000_000});
+    // Only covers and the like were left over.
+    let mut bare = one("i:covers", "leftovers", 9.0);
+    bare["audio"] = 0.into();
+    json!({"days": 14.0, "batches": [one("i:thrown", "inbox", 13.2), one("l:was", "replace", 13.0), one("i:file", "file", 0.4), one("i:left", "leftovers", 1.0), one("l:out", "library", 5.0), bare]})
+}
+
+fn searches() -> Value {
+    json!({"ok": true, "running": 1, "total": 2, "searches": [
+        {"id": id(70), "q": "mira vale", "done": false, "people": 1, "started": NOW.time - 3}, {"id": id(71), "q": "weezer", "done": true, "people": 250, "started": NOW.time - 90_000},
+    ]})
+}
+
+fn result(n: usize, rank: f64, quality: &str, more: Value) -> Value {
+    let mut one = json!({"user": "somebody", "dir": format!("share\\Weezer\\{n}"), "folder": format!("Copy {n}"), "parent": "Weezer", "songs": 10, "files": 11, "size": 300_000_000, "length": 2500, "quality": quality, "rank": rank,
+        "free": true, "queue": 0, "speed": 1_500_000, "depth": 16, "rate": 44_100, "kbps": 900, "list": [{"name": "01.flac", "size": 30_000_000, "length": 205}]});
+    one.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    one
+}
+
+fn track(at: u32, title: &str) -> Value {
+    json!({"title": title, "index": at, "medium": 1, "medium_index": at, "length": 200.4})
+}
+
+fn on_disk(name: &str, title: &str) -> Value {
+    json!({"file": name, "rel": format!("CD/{name}"), "title": title, "track": 1, "length": 201.0, "format": "FLAC", "bitdepth": 16, "samplerate": 44_100, "gone": false})
+}
+
+fn item() -> Value {
+    let info = |n: u32, more: Value| {
+        let mut one = json!({"id": id(n), "album": "Blue", "artist": "Weezer", "year": 1994, "label": "Geffen", "country": "US", "media": "CD", "albumdisambig": null, "mediums": 1, "releasegroup_id": id(60), "source": "MusicBrainz", "tracks": 3, "files": 4});
+        one.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        one
+    };
+    let had = json!([{"id": 460, "albumartist": "Weezer", "album": "Weezer", "year": 1994, "tracks": 10, "format": "MP3", "bitrate": 320_000}]);
+    json!({"key": "abc123", "name": "Weezer - Blue", "files": 4, "size": 120_000_000, "changed": 1.0, "error": null, "lookedUp": NOW.time as f64 - 60.0, "stale": false, "searched": {"id": null, "artist": "Weezer", "album": "Blue"}, "job": null, "looking": false,
+        "all": [{"rel": "CD/01.flac", "size": 30_000_000, "audio": true}, {"rel": "cover.jpg", "size": 400_000, "audio": false}],
+        "lookup": {"albums": [{"n": 0, "dir": ".", "tags": {"artist": "Weezer", "album": "Blue Album"}, "files": [on_disk("01.flac", "My Name Is Jonas"), on_disk("02.flac", "No One Else")], "asisDups": [], "candidates": [
+            {"pct": 88, "missing": 1, "misplaced": 1, "penalties": ["missing_tracks", "album", "track_title"], "dups": had, "info": info(9, json!({})),
+                "rows": [{"track": track(1, "My Name Is Jonas"), "file": on_disk("01.flac", "My Name Is Jonas"), "lengthDiff": 0.6}, {"track": track(2, "No One Else"), "file": on_disk("01 (1).flac", "My Name Is Jonas"), "lengthDiff": -11.4, "looksLike": {"title": "My Name Is Jonas", "index": 1, "medium": 1, "medium_index": 1, "copy": true}},
+                    {"track": track(3, "Buddy Holly"), "file": null, "lengthDiff": 0}],
+                "extra": [on_disk("99 Bonus.flac", "Bonus")]},
+            {"pct": 71, "missing": 0, "misplaced": 0, "penalties": [], "dups": [], "info": info(10, json!({"id": "2noRn2Aes5aoNVsU6iWThc", "source": "Spotify", "releasegroup_id": null, "mediums": 2, "albumdisambig": "Deluxe"})), "rows": [{"track": {"title": "Hash Pipe", "index": 12, "medium": 2, "medium_index": 1, "length": 0}, "file": null}], "extra": []},
+        ]}]}})
+}
+
+/// What the pretend Atlas and Doctor do not have an answer to: nothing, one of them, or both.
+fn nas(without: &'static [&'static str]) -> (FakeNavidrome, Server) {
+    let starts = AtomicUsize::new(1);
+    let is = FakeNavidrome::start(move |call: &Call| {
+        let said: Value = serde_json::from_slice(&call.body).unwrap_or_default();
+        let no = |status: u16, body: Value| Reply::page(status, "application/json", body.to_string().as_bytes());
+        if without.iter().any(|one| call.path.starts_with(one)) {
+            return no(502, json!({"error": "slskd didn't answer.", "msg": "It is starting."}));
+        }
+        match (call.request_line.split(' ').next().unwrap(), call.path.as_str()) {
+            ("GET", "/doctor/api/inbox") => Reply::json(&the_inbox().to_string()),
+            ("GET", "/doctor/api/inbox/history") => Reply::json(&past().to_string()),
+            ("GET", "/doctor/api/bin") => Reply::json(&trash().to_string()),
+            ("GET", "/doctor/api/inbox/item/abc123") => Reply::json(&item().to_string()),
+            ("GET", "/doctor/api/inbox/item/gone") => no(404, json!({"error": "gone"})),
+            // Doctor starts again after the first thing it was told, and has another token from then on.
+            ("GET", "/doctor/api/state") => Reply::json(&json!({"token": format!("token-{}", starts.fetch_add(1, Ordering::SeqCst))}).to_string()),
+            ("POST", "/doctor/api/action") if said["token"] == "token-1" || said["id"] == "never" => no(409, json!({"ok": false, "stale": true, "msg": "Doctor restarted since this page loaded."})),
+            ("POST", "/doctor/api/action") if said["id"] == "spotify" => Reply::json(r#"{"ok":true,"msg":"That Spotify link isn't to an album."}"#),
+            ("POST", "/doctor/api/action") if said["dup"] == "replace" && said["replace"].as_array().unwrap().is_empty() => no(400, json!({"ok": false, "msg": "Error: nothing was replaced."})),
+            ("POST", "/doctor/api/action") => Reply::json(r#"{"ok":true,"msg":"Importing Weezer…","undo":null}"#),
+            ("GET", "/atlas/api/slskd") => Reply::json(&soulseek().to_string()),
+            ("GET", "/atlas/api/slskd/searches") => Reply::json(&searches().to_string()),
+            ("GET", path) if path == format!("/atlas/api/slskd/search/{}", id(70)) => Reply::json(
+                &json!({"ok": true, "id": id(70), "q": "weezer", "done": false, "people": 3, "results": [
+                    result(1, 3.0, "MP3 320", json!({"kbps": 320, "depth": 0, "rate": 0, "speed": 9_000_000, "size": 90_000_000})), result(2, 4.0, "FLAC 16/44.1", json!({"dir": "music\\On Its Way"})),
+                    result(3, 5.0, "FLAC 24/96", json!({"depth": 24, "rate": 96_000, "free": false, "queue": 1, "speed": 0, "size": 900_000_000})), result(4, 4.0, "FLAC 16/44.1", json!({"kbps": 950, "free": false, "queue": 12, "speed": 40_000, "songs": 1, "length": 0})),
+                ]})
+                .to_string(),
+            ),
+            ("GET", path) if path.starts_with("/atlas/api/slskd/search/") => no(404, json!({"error": "slskd answered 404."})),
+            ("POST", "/atlas/api/slskd") => match said["action"].as_str().unwrap() {
+                "search" if said["q"] == "x" => no(400, json!({"error": "Type at least three letters to search."})),
+                "search" => Reply::json(&json!({"ok": true, "id": id(72), "q": said["q"]}).to_string()),
+                "browse" => Reply::json(r#"{"ok":true,"songs":2,"files":3,"size":61000000,"list":[{"name":"01.flac","size":30000000,"length":205},{"name":"02.flac","size":30000000,"length":0}],"other":[{"name":"cover.jpg","size":1000000,"length":0}]}"#),
+                action => Reply::json(&json!({"ok": true, "msg": format!("Did {action}.")}).to_string()),
+            },
+            ("GET", path) if path.contains("getAlbumList2") => Reply::json(
+                &json!({"subsonic-response": {"status": "ok", "version": "1.16.1", "albumList2": {"album": [
+                    {"id": "al-other", "name": "Weezer", "artist": "Somebody Else"}, {"id": "al-deluxe", "name": "Weezer (Deluxe)", "artist": "Weezer"}, {"id": "al-1", "name": "weezer", "artist": "Weezer"}, {"id": "al-2", "name": "Pinkerton [2016]", "artist": "Weezer"},
+                    {"id": "al-3", "name": "Raditude Live", "artist": "Weezer"}, {"id": "al-4", "name": "Hana", "artist": "Duo", "year": 1994},
+                ]}}})
+                .to_string(),
+            ),
+            _ => no(404, json!({"error": "not found"})),
+        }
+    });
+    let server = Server::new(&is.base, "joey-test", "zebra-7").unwrap();
+    (is, server)
+}
+
+fn told(server: &Server) -> Value {
+    inbox::told(&Inbox::default().ask(server).unwrap(), NOW)
+}
+
+fn each<'a>(all: &'a Value, name: &str) -> Vec<&'a Value> {
+    all.as_array().unwrap().iter().map(|one| &one[name]).collect()
+}
+
+fn sent(is: &FakeNavidrome) -> Vec<Value> {
+    is.calls().iter().filter(|call| call.request_line.starts_with("POST")).map(|call| serde_json::from_slice(&call.body).unwrap()).collect()
+}
+
+#[test]
+fn what_waits_in_the_inbox() {
+    let (_is, server) = nas(&[]);
+    let page = told(&server);
+    let waiting = &page["waiting"];
+    assert_eq!(each(waiting, "key"), ["new", "going", "have", "short", "astray", "two", "what", "wait", "bare", "old"]);
+    assert_eq!(each(waiting, "words"), ["Ready", "Ready", "You have this already", "2 songs missing", "1 file is on the wrong track", "Needs a look", "Nobody knows this release", "Being looked up", "There is no music in it", "Ready"]);
+    assert_eq!(waiting[0], json!({
+        "key": "new", "title": "Album 2", "artist": "Mira Vale", "folder": "Folder new", "sleeve": id(102), "state": "ready", "words": "Ready", "facts": "2019 · 12 songs · FLAC 24/96 · 412 MB · 10 minutes ago", "percent": 97, "doing": "", "failed": "",
+    }));
+    // An import that Doctor calls done and yet did not do says why.
+    assert_eq!(each(waiting, "failed")[..4], ["", "", "You have more than one copy of this album already.", ""]);
+    assert_eq!([&waiting[1]["doing"], &waiting[5]["failed"], &waiting[5]["title"], &waiting[5]["percent"]], [&json!("Importing"), &json!("beets stopped."), &json!("Album 7 and 1 more"), &json!(71)]);
+    // Without a match, the folder's own name is all there is.
+    assert_eq!([&waiting[6]["title"], &waiting[6]["artist"], &waiting[6]["percent"], &waiting[6]["facts"]], [&json!("Folder what"), &Value::Null, &Value::Null, &json!("12 songs · 412 MB · 2 hours ago")]);
+    // What Doctor is at already needs no press, and is not counted.
+    assert_eq!([&page["ready"], &page["count"]], [&json!(["new", "old"]), &json!({"waiting": 7, "ready": 2})]);
+    assert_eq!(inbox::count(&server).unwrap(), page["count"]);
+}
+
+#[test]
+fn how_far_each_download_is() {
+    let (_is, server) = nas(&[]);
+    let page = told(&server);
+    let moving = &page["moving"];
+    assert_eq!(each(moving, "title"), ["On Its Way", "In Line", "Just Asked", "Some Of It", "None Of It", "Done Just Now"]);
+    assert_eq!(each(moving, "words"), [
+        "1 of 4 here · under a minute left · 2.0 MB/s", "Number 30 in line at somebody", "Waiting for somebody", "1 of 3 here, 2 not: timed out", "Nothing came: refused", "All here 11 minutes ago",
+    ]);
+    assert_eq!(each(moving, "percent"), [41, 0, 0, 33, 0, 100]);
+    assert_eq!(moving[0]["facts"], "FLAC · 4 files · 120 MB · from somebody");
+    assert_eq!(each(&moving[0]["files"], "words"), ["Here", "25%", "Number 4 in line", "Waiting"]);
+    assert_eq!(each(&moving[0]["files"], "percent"), [100, 25, 0, 0]);
+    assert_eq!(page["finished"], 2);
+    assert_eq!(page["soulseek"], json!({"on": true, "words": "Signed in to Soulseek", "gone": false}));
+}
+
+#[test]
+fn what_came_in_and_what_was_thrown_out() {
+    let (_is, server) = nas(&[]);
+    let page = told(&server);
+    let came = &page["came"];
+    assert_eq!(each(came, "title"), ["Weezer", "Pinkerton", "Maladroit", "Raditude", "A folder", "Green", "Red", "Hana", "Hana and 1 more"]);
+    // Navidrome's own album, by its name and its artist. A name in front of other words is another album.
+    assert_eq!(each(came, "album"), [&json!("al-1"), &json!("al-2"), &Value::Null, &Value::Null, &Value::Null, &Value::Null, &Value::Null, &json!("al-4"), &Value::Null]);
+    assert_eq!(each(came, "words")[..7], ["", "In place of the copy you had", "Beside the copy you had", "2 songs joined the album you had", "", "Beside the copy you had: 3 songs did not fit into it", "You had all of its songs already"]);
+    assert_eq!(each(came, "day")[..5], ["A minute ago", "An hour ago", "Yesterday", "December 12", "December 12"]);
+    // One that is on its way back already is not sent back twice.
+    assert_eq!(each(came, "undo")[..5], [true, true, false, false, true]);
+    assert_eq!(came[2]["doing"], "Putting it back in the Inbox");
+    // What could not be brought back says so, until it is tried again.
+    assert_eq!(each(came, "failed")[..4], ["", "Couldn't undo it: that album is not in the library any more.", "", ""]);
+    assert_eq!(page["out"], json!([
+        {"id": "i:thrown", "title": "Label i:thrown", "words": "Thrown out yesterday · 1 song · 8 MB · 14 days left", "doing": "Putting it back", "failed": ""},
+        {"id": "i:file", "title": "Label i:file", "words": "Taken out of a folder yesterday · 1 song · 8 MB · 1 day left", "doing": "", "failed": ""},
+        {"id": "i:left", "title": "Label i:left", "words": "Left over after an import yesterday · 1 song · 8 MB · 1 day left", "doing": "", "failed": "a folder of that name is in the way."},
+    ]));
+    assert_eq!(page["days"], 14);
+    assert_eq!(page["searches"], json!([
+        {"id": id(70), "words": "mira vale", "line": "Searching · 1 person so far", "running": true}, {"id": id(71), "words": "weezer", "line": "250 people · yesterday", "running": false},
+    ]));
+    assert_eq!(page["busy"], true);
+}
+
+#[test]
+fn one_of_the_two_may_be_out_of_reach() {
+    let (_is, server) = nas(&["/atlas/"]);
+    let page = told(&server);
+    assert_eq!(page["waiting"].as_array().unwrap().len(), 10);
+    assert_eq!([&page["moving"], &page["searches"], &page["soulseek"]], [&json!([]), &Value::Null, &json!({"on": false, "words": "Atlas says: slskd didn't answer.", "gone": true})]);
+    let (_is, server) = nas(&["/doctor/"]);
+    let page = told(&server);
+    assert_eq!([&page["waiting"], &page["came"], &page["count"], &page["days"], &page["inbox_why"]], [&json!([]), &json!([]), &Value::Null, &Value::Null, &json!("Library Doctor says: It is starting.")]);
+    assert_eq!(page["moving"].as_array().unwrap().len(), 6);
+    let (_is, server) = nas(&["/doctor/", "/atlas/"]);
+    assert_eq!(Inbox::default().ask(&server).unwrap_err(), "Library Doctor says: It is starting.");
+    assert_eq!(inbox::count(&server).unwrap_err(), "Library Doctor says: It is starting.");
+}
+
+#[test]
+fn what_seldom_changes_is_not_asked_for_each_time() {
+    let (is, server) = nas(&[]);
+    let inbox = Inbox::default();
+    let asked = |path: &str| is.calls().iter().filter(|call| call.path == path).count();
+    for _ in 0..3 {
+        inbox.ask(&server).unwrap();
+    }
+    assert_eq!([asked("/doctor/api/inbox"), asked("/doctor/api/inbox/history"), asked("/doctor/api/bin")], [3, 1, 1]);
+    // After something was done it is.
+    inbox.tell(&server, &json!({"act": "out", "keys": ["old"]})).unwrap();
+    inbox.ask(&server).unwrap();
+    assert_eq!([asked("/doctor/api/inbox/history"), asked("/doctor/api/bin")], [2, 2]);
+}
+
+#[test]
+fn doctor_is_told_what_to_do_with_the_token_it_has_now() {
+    let (is, server) = nas(&[]);
+    let inbox = Inbox::default();
+    let tell = |what: Value| inbox.tell(&server, &what);
+    // It started again since: it is asked for its token once more, and told once more.
+    assert_eq!(tell(json!({"act": "import", "key": "abc", "picks": {"0": id(9)}, "dup": "replace", "replace": ["460"]})).unwrap(), json!({"said": "Importing Weezer…"}));
+    assert_eq!(sent(&is).last().unwrap(), &json!({"token": "token-2", "op": "inbox_import", "key": "abc", "choice": [format!("0={}", id(9))], "dup": "replace", "replace": ["460"], "set": []}));
+    assert_eq!(sent(&is).len(), 2);
+    tell(json!({"act": "import", "key": "abc", "picks": {"0": "asis", "1": "skip"}, "dup": "merge", "replace": ["460"]})).unwrap();
+    tell(json!({"act": "ready", "keys": ["a", "b"]})).unwrap();
+    tell(json!({"act": "look", "key": "abc", "words": "Weezer - Blue"})).unwrap();
+    tell(json!({"act": "out", "keys": ["abc"]})).unwrap();
+    tell(json!({"act": "out-file", "key": "abc", "file": "CD/01.flac"})).unwrap();
+    tell(json!({"act": "undo", "id": "h-1"})).unwrap();
+    tell(json!({"act": "restore", "id": "i:1"})).unwrap();
+    let token = "token-2";
+    assert_eq!(sent(&is)[2..], [
+        json!({"token": token, "op": "inbox_import", "key": "abc", "choice": ["0=asis", "1=skip"], "dup": "merge", "set": []}),
+        json!({"token": token, "op": "inbox_import_best", "keys": ["a", "b"]}),
+        json!({"token": token, "op": "inbox_lookup", "key": "abc", "artist": "Weezer", "album": "Blue"}),
+        json!({"token": token, "op": "inbox_trash", "keys": ["abc"]}),
+        json!({"token": token, "op": "inbox_trash_file", "key": "abc", "rel": "CD/01.flac"}),
+        json!({"token": token, "op": "inbox_undo", "id": "h-1"}),
+        json!({"token": token, "op": "bin_restore", "id": "i:1"}),
+    ]);
+    // What it would not do, it says itself.
+    assert_eq!(tell(json!({"act": "import", "key": "abc", "picks": {"0": id(9)}, "dup": "replace"})).unwrap_err(), "Nothing was replaced.");
+    assert_eq!(tell(json!({"act": "undo", "id": "spotify"})).unwrap_err(), "That Spotify link isn't to an album.");
+    let before = sent(&is).len();
+    assert_eq!(tell(json!({"act": "undo", "id": "never"})).unwrap_err(), "Doctor restarted since this page loaded.");
+    assert_eq!(sent(&is).len(), before + 2);
+    assert!(tell(json!({"act": "import", "key": "abc", "picks": {}})).is_err() && tell(json!({"act": "everything"})).is_err());
+    assert_eq!(sent(&is).len(), before + 2);
+}
+
+#[test]
+fn a_search_says_which_copy_is_lossless() {
+    let (is, server) = nas(&[]);
+    let found = inbox::found(&server, &id(70)).unwrap();
+    assert_eq!([&found["words"], &found["line"], &found["running"]], [&json!("weezer"), &json!("3 people answered so far"), &json!(true)]);
+    assert_eq!([each(&found["lossless"], "quality"), each(&found["lossy"], "quality")], [vec!["FLAC 16/44.1", "FLAC 24/96", "FLAC 16/44.1"], vec!["MP3 320"]]);
+    assert_eq!(each(&found["lossless"], "fine"), [false, true, false]);
+    assert_eq!(each(&found["lossless"], "line"), ["Free now · 1.5 MB/s", "1 person in line", "12 people in line · 40 KB/s"]);
+    assert_eq!([&found["lossless"][0]["facts"], &found["lossless"][2]["facts"]], ["10 songs · 41:40 · 300 MB", "1 song · 300 MB"]);
+    // Where each stands in another order. Of two that are alike, the better one is first.
+    assert_eq!(each(&found["lossless"], "order"), [&json!({"quality": 2, "size": 1, "speed": 1}), &json!({"quality": 0, "size": 0, "speed": 3}), &json!({"quality": 1, "size": 2, "speed": 2})]);
+    assert_eq!(found["lossy"][0]["order"], json!({"quality": 3, "size": 3, "speed": 0}));
+    // The one that is on its way already says so.
+    assert_eq!(each(&found["lossless"], "state"), [&json!("active"), &Value::Null, &Value::Null]);
+    assert_eq!(found["lossless"][0]["list"], json!([{"name": "01.flac", "size": "30 MB", "time": "3:25"}]));
+    assert_eq!(inbox::found(&server, &id(99)).unwrap_err(), "Soulseek's answers to this search are gone. Search again.");
+    // Only a search's own id is ever put in an address.
+    let before = is.calls().len();
+    assert!(inbox::found(&server, "../lib").is_err() && inbox::clear(&server, "everything").is_err());
+    assert_eq!(is.calls().len(), before);
+}
+
+#[test]
+fn soulseek_is_asked_only_what_was_pressed() {
+    let (is, server) = nas(&[]);
+    assert_eq!(inbox::search(&server, &json!({"words": "  weezer   -live "})).unwrap(), json!({"id": id(72), "words": "weezer -live"}));
+    assert_eq!(inbox::search(&server, &json!({"artist": "AC/DC", "title": "Live - At Donington"})).unwrap()["words"], "AC DC Live At Donington");
+    assert_eq!(inbox::search(&server, &json!({"words": "x"})).unwrap_err(), "Type at least three letters to search.");
+    let whole = inbox::folder(&server, "somebody", "music\\Weezer").unwrap();
+    assert_eq!([&whole["songs"], &whole["files"], &whole["facts"], &whole["others"]], [&json!(2), &json!(3), &json!("2 songs · 61 MB"), &json!([{"name": "cover.jpg", "size": "1 MB", "time": ""}])]);
+    assert_eq!(inbox::take(&server, "somebody", "music\\Weezer", &id(72), true).unwrap(), json!({"said": "Did get."}));
+    for act in ["stop", "again", "off"] {
+        inbox::change(&server, act, "somebody", "music\\Weezer").unwrap();
+    }
+    assert!(inbox::change(&server, "get", "somebody", "music\\Weezer").is_err());
+    for what in ["done", "searches", &id(72)] {
+        inbox::clear(&server, what).unwrap();
+    }
+    let (user, dir) = ("somebody", "music\\Weezer");
+    assert_eq!(sent(&is)[3..], [
+        json!({"action": "browse", "user": user, "dir": dir}), json!({"action": "get", "user": user, "dir": dir, "search": id(72), "whole": true}),
+        json!({"action": "cancel", "user": user, "dir": dir}), json!({"action": "retry", "user": user, "dir": dir}), json!({"action": "forget", "user": user, "dir": dir}),
+        // Not all that is over: what failed can still be asked for again.
+        json!({"action": "forget", "user": user, "dir": "music\\Done Just Now"}), json!({"action": "forget", "user": user, "dir": "music\\Done Long Ago"}),
+        json!({"action": "clear-searches"}), json!({"action": "forget-search", "id": id(72)}),
+    ]);
+}
+
+#[test]
+fn a_folder_is_looked_at_track_by_track() {
+    let (is, server) = nas(&[]);
+    let page = inbox::review(&server, "abc123").unwrap();
+    assert_eq!([&page["folder"], &page["facts"], &page["searched"], &page["waits"], &page["doing"]], [&json!("Weezer - Blue"), &json!("4 songs · FLAC 16/44.1 · 120 MB"), &json!("Weezer - Blue"), &json!(false), &json!("")]);
+    assert_eq!(page["files"], json!([{"name": "CD/01.flac", "size": "30 MB", "song": true}, {"name": "cover.jpg", "size": "400 KB", "song": false}]));
+    let album = &page["albums"][0];
+    assert_eq!([&album["n"], &album["name"], &album["first"], &album["songs"]], [&json!(0), &json!("Blue Album"), &json!(id(9)), &json!(2)]);
+    assert_eq!(each(&album["options"], "id"), [&json!(id(9)), &json!("2noRn2Aes5aoNVsU6iWThc"), &json!("asis")]);
+    let first = &album["options"][0];
+    assert_eq!([&first["facts"], &first["notes"], &first["sleeve"], &first["percent"]], [&json!("1994 · Geffen · US · CD"), &json!(["1 song missing", "1 file not on it", "1 on the wrong track", "album differs", "track title differs"]), &json!(id(60)), &json!(88)]);
+    assert_eq!(first["tracks"], json!([
+        {"at": "1", "title": "My Name Is Jonas", "time": "3:20", "file": "01.flac", "id": "CD/01.flac", "off": "", "astray": "", "gone": false},
+        {"at": "2", "title": "No One Else", "time": "3:20", "file": "01 (1).flac", "id": "CD/01 (1).flac", "off": "11 s off", "astray": "A second copy of 1", "gone": false},
+        {"at": "3", "title": "Buddy Holly", "time": "3:20", "file": null, "id": null, "off": "", "astray": "", "gone": false},
+    ]));
+    assert_eq!(first["others"], json!([{"file": "99 Bonus.flac", "id": "CD/99 Bonus.flac", "time": "3:21", "gone": false}]));
+    // The one that is here has more songs than the folder, which is a part of it.
+    assert_eq!([&first["have"], &first["dup"]], [&json!([{"id": 460, "title": "Weezer", "artist": "Weezer", "facts": "1994 · 10 songs · MP3 320", "more": true}]), &json!("merge")]);
+    assert_eq!(album["options"][1]["dup"], "skip");
+    let second = &album["options"][1];
+    assert_eq!([&second["spotify"], &second["sleeve"], &second["facts"], &second["tracks"][0]["at"]], [&json!(true), &Value::Null, &json!("1994 · Geffen · US · CD · Deluxe"), &json!("2-1")]);
+    assert_eq!(each(&album["options"][2]["tracks"], "title"), ["My Name Is Jonas", "No One Else"]);
+    assert_eq!(inbox::review(&server, "gone").unwrap(), json!({"gone": true}));
+    let before = is.calls().len();
+    assert_eq!([inbox::review(&server, "../state").unwrap(), inbox::review(&server, "").unwrap()], [json!({"gone": true}), json!({"gone": true})]);
+    assert_eq!(is.calls().len(), before);
+}

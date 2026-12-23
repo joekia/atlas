@@ -20,7 +20,8 @@
 .top nav button { display: flex; align-items: center; gap: 8px; }
 .top nav svg { flex: none; width: 16px; height: 16px; }
 .top nav.shows-names svg { display: none; }
-.top nav.shows-names { gap: clamp(16px, 1.7vw, 54px); }
+.top nav.shows-names { gap: clamp(14px, 1.35vw, 44px); }
+.top nav.shows-names button { font-size: clamp(14px, 1.08vw, 18px); }
 .top nav.shows-icons .tab-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .top nav.shows-icons svg { width: 20px; height: 20px; }
 .top nav.shows-both { gap: clamp(20px, 1.75vw, 40px); }
@@ -41,22 +42,24 @@
 .top:has(.no-line:not([hidden])) #go-settings { grid-column: 5; }
 /* With less room the sign stands over the name. */
 @media (max-width: 2100px) {
-  .top nav.shows-both { gap: clamp(24px, 2.2vw, 36px); }
+  .top nav.shows-both { gap: clamp(20px, 1.7vw, 36px); }
   .top nav.shows-both button { flex-direction: column; gap: 6px; padding: 6px 0; font-size: 13px; }
   .top nav.shows-both .is-on::before { left: calc(50% - 2px); top: auto; bottom: -3px; }
 }
 @media (max-width: 1260px) {
   .top nav, .top nav.shows-both, .top nav.shows-names { gap: 14px; transform: none; }
+  .top nav.shows-names button { font-size: 13px; }
   .identity { gap: 8px; }
   .top .search { width: 114px; }
   .top .search .field { padding-inline: 7px; }
   .top nav .is-on::before { left: -8px; }
   .top .no-line { font-size: 10px; }
 }
-/* Ten tabs, the wordmark and the search in the smallest window there is. */
-@media (max-width: 980px) {
-  .top nav, .top nav.shows-both, .top nav.shows-names { gap: 10px; }
-  .top nav button, .top nav.shows-both button { font-size: 12px; }
+/* Eleven tabs, the wordmark and the search in the smallest window there is. */
+@media (max-width: 1000px) {
+  .top nav, .top nav.shows-both, .top nav.shows-names { gap: 9px; }
+  .top .search { width: 110px; }
+  .top nav button, .top nav.shows-both button, .top nav.shows-names button { font-size: 12px; }
 }
 
 /* Use the entire window for the camera so its centre stays under the

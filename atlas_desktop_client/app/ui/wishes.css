@@ -12,8 +12,8 @@
 .wish-artist { display: block; max-width: 100%; font: inherit; font-size: 12px; line-height: 16px; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wish-artist:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .wish-keys { display: flex; gap: 6px; }
-.want-key, .wish-ignore { width: 38px; height: 38px; border: 1px solid #ffffff4d; background: #050505b3; color: #f6f6f4; }
-.want-key:enabled:hover, .wish-ignore:enabled:hover { border-color: #fff; }
+.want-key, .find-key, .wish-ignore { width: 38px; height: 38px; border: 1px solid #ffffff4d; background: #050505b3; color: #f6f6f4; }
+.want-key:enabled:hover, .find-key:enabled:hover, .wish-ignore:enabled:hover { border-color: #fff; }
 .want-key.is-on { background: #f6f6f4; border-color: #f6f6f4; color: #050505; }
 
 /* What is not out yet: a card for each, lit by its own cover, with its day in large letters. */
@@ -57,7 +57,7 @@
 .want-row .wish-bare { padding: 6px; font-size: 13px; }
 .want-title { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .want-row .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.want-row.is-off > :not(.want-key) { opacity: .45; }
+.want-row.is-off > :not(.wish-keys), .want-row.is-off .find-key { opacity: .45; }
 
 .wish-came .ma-data { font-size: 11px; color: var(--ink-muted); }
 .wish-came.is-news .ma-data { color: var(--ink); }
