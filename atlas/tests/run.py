@@ -26,7 +26,8 @@
    (tests/test_english_api.py), releases refusing Impeccable's live mode (tests/test_release_guard.py), the
    home page and the two greys every page wears (tests/test_lab.py), live lyrics: where the song is and
    Navidrome's lyrics as TTML (tests/test_lyrics.py), and fixcover and fixanimcover asking which album and which
-   edition (tests/test_fixcover.py), and old listens going into Navidrome once (tests/test_nd_history.py).
+   edition (tests/test_fixcover.py), old listens going into Navidrome once (tests/test_nd_history.py), and the earlier
+   versions of Navidrome's playlists (tests/test_playlist_memory.py; tests/navidrome/memory.sh does it with a real one).
 6. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
 """
 import glob
@@ -142,7 +143,8 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("The home page and the two greys every page wears", "test_lab.py"),
                     ("Live lyrics: where the song is, and Navidrome's lyrics as TTML", "test_lyrics.py"),
                     ("fixcover and fixanimcover ask which album and which edition", "test_fixcover.py"),
-                    ("Old listens into Navidrome: no overlap, nothing sent on, the undo (fake Navidrome)", "test_nd_history.py")):
+                    ("Old listens into Navidrome: no overlap, nothing sent on, the undo (fake Navidrome)", "test_nd_history.py"),
+                    ("Earlier versions of Navidrome's playlists: what is kept, thinned out, found again (fake Navidrome)", "test_playlist_memory.py")):
     step(title)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", test)], cwd=ROOT)
     bad += 1 if r.returncode else 0

@@ -31,6 +31,7 @@ the wishlist; Atlas talks to deepcrate.
 | The Atlas web app as deployed | `/mnt/Main/apps/beets/config/beets/atlas/app6/` | not shared |
 | Your wishlist | `.../beets/atlas/wants.json` | |
 | Playlists read from Spotify links | `.../beets/atlas/playlists/spotify.json` | |
+| Earlier versions of your Navidrome playlists | `.../beets/atlas/playlist-memory.db` | |
 | Your reports ("Report a problem") | `.../beets/library-doctor/backlog.json` | |
 | Everything you've called "It's fine" | `.../beets/library-doctor/ignore.json` | |
 | Doctor's check of each download | `.../beets/library-doctor/intake.json` | |
@@ -48,6 +49,7 @@ the wishlist; Atlas talks to deepcrate.
 | Folder | What's in it |
 | --- | --- |
 | `server/atlas.py` | Atlas's server: builds the library data each night, serves the app, keeps the wishlist, talks to deepcrate |
+| `server/atlas_memory.py` | Looks at Navidrome's playlists every hour and keeps how each one was before it changed, so the desktop app can bring it back |
 | `doctor/library_doctor.py` | Doctor: scans beets, the nightly health check, duplicates, fixes, its own pages, and the API Atlas calls |
 | `doctor/doctor_inbox.py` | The Inbox: beets lookups and imports, the Inbox trash, import history |
 | `doctor/doctor_intake.py` | The download check: decodes every file, holds damaged downloads, passes clean ones to the Inbox |

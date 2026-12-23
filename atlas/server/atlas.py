@@ -40,8 +40,9 @@ import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dre
 import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
 import atlas_credits  # noqa: E402  (beside this file: who made the songs MusicBrainz names nobody for, credits2)
 import atlas_plays  # noqa: E402  (beside this file: old listens into Navidrome, ndhistory1)
+import atlas_memory  # noqa: E402  (beside this file: earlier versions of Navidrome's playlists, plmemory1)
 
-VERSION = "0.6.55"
+VERSION = "0.6.56"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -4035,6 +4036,12 @@ def plays_switch(body):
     return 200, atlas_plays.view(PLAYS_DIR, plays_on())
 
 
+# ---- playlists with a memory (plmemory1): atlas_memory.py looks at Navidrome's playlists and keeps the ones that change
+
+MEMORY = atlas_memory.Memory(os.path.join(HOME, "playlist-memory.db"), ND_DB, os.path.join(DOCTOR_DIR, "moodlists.json"), log,
+                             folders=lambda: folders_load()["in"])
+
+
 def rel_credit(rel):
     """One MusicBrainz relation to (mbid, name, role, detail) or None."""
     if rel.get("target-type") != "artist" or not rel.get("artist"):
@@ -5567,6 +5574,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200, json.dumps(folders_load(), ensure_ascii=False), cache="no-cache")
                 except ValueError:
                     return self.send(500, '{"error":"Atlas can\'t read the folders it keeps."}')
+            if path == "/api/playlist-memory":
+                code, res = MEMORY.get(q)
+                return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
             if path == "/api/audiomuse/clustering":
                 return self.send(200, json.dumps(audiomuse_clustering()))
             if path == "/api/songkeys":
@@ -5663,12 +5673,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.save_folders()
         if path == "/api/slskd":
             return self.slskd_post()
-        if path == "/api/plays":
+        if path in ("/api/plays", "/api/playlist-memory"):
             try:
                 body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1024)) or b"{}")
             except (ValueError, OSError):
                 body = None
-            code, res = plays_switch(body)
+            code, res = plays_switch(body) if path == "/api/plays" else MEMORY.post(body)
             return self.send(code, json.dumps(res))
         if path == "/api/listens":
             code, res = listens_check()
@@ -5912,6 +5922,7 @@ def serve():
     threading.Thread(target=rebuild_watcher, daemon=True).start()
     threading.Thread(target=listens_loop, daemon=True).start()
     threading.Thread(target=plays_loop, daemon=True).start()
+    threading.Thread(target=MEMORY.loop, daemon=True).start()
     threading.Thread(target=lib_warmer, daemon=True).start()
     threading.Thread(target=dc_loop, daemon=True).start()
     threading.Thread(target=make_live_small, daemon=True).start()
