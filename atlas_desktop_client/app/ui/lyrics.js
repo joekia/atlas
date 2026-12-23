@@ -24,7 +24,9 @@ function nowIsOpen() {
 const page = document.getElementById("page").classList;
 const sideIsOpen = () => (page.contains("on-map") ? page.contains("map-queue") : !page.contains("queue-closed"));
 const wordsInSide = () => sideIsOpen() && page.contains("side-words") && !nowIsOpen();
-const wordsOnShow = () => nowIsOpen() || wordsInSide();
+// Whether the picture for the whole screen lies over all of it (room.js). The words are in there then.
+const roomIsOpen = () => !document.getElementById("room").hidden;
+const wordsOnShow = () => nowIsOpen() || wordsInSide() || roomIsOpen();
 
 // The cover on the bar: opens the view, or closes it when it is open.
 function openNow() {
@@ -71,7 +73,8 @@ function nowSong(song) {
 // The song's name and cover (dressed.js), and its lyrics as far as they are known. Asks for them when they are not.
 function drawNow() {
   const song = nowFor;
-  if (nowIsOpen()) dressNow(song);
+  if (roomIsOpen()) dressRoom(song);
+  else if (nowIsOpen()) dressNow(song);
   dropSung();
   followOn(true);
   const box = byId("words");

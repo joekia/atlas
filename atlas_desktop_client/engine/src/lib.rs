@@ -111,6 +111,11 @@ pub mod stories;
 /// Everything that was listened to, from Atlas.
 #[cfg(feature = "navidrome")]
 pub mod history;
+/// The picture for the whole screen, when ATLAS is left alone: when it comes and when it goes.
+#[cfg(feature = "navidrome")]
+pub mod room;
+/// Who is at the computer, and what keeps its screen on.
+pub mod awake;
 #[cfg(feature = "navidrome")]
 mod shelf;
 mod bounds;

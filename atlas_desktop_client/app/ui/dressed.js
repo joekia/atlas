@@ -194,7 +194,7 @@ flow.canvas.addEventListener("webglcontextlost", (event) => {
 });
 flow.canvas.addEventListener("webglcontextrestored", () => {
   flow.glass = null;
-  if (!flow.next || !flow.of || nowPlain) return;
+  if (!flow.next || !flow.of || (nowPlain && !roomIsOpen())) return;
   drawFlow();
   flow.canvas.classList.add("is-lit");
 });
@@ -244,13 +244,16 @@ function drawFlow() {
   flow.glass();
 }
 
+// On Now playing, and behind the picture for the whole screen (room.js), which has no plain view and may have a video over them.
+const flowShows = () => (roomIsOpen() ? !document.querySelector("#room-film.is-lit > .is-lit") : nowIsOpen() && !nowPlain);
+
 // Goes on for as long as it is on show and something in it moves. With no music it comes to rest.
 function flowOn() {
-  if (flow.frame || !flow.next || !nowIsOpen() || nowPlain) return;
+  if (flow.frame || !flow.next || !flowShows()) return;
   flow.last = 0;
   const step = (now) => {
     flow.frame = 0;
-    if (!nowIsOpen() || nowPlain) return;
+    if (!flowShows()) return;
     const passed = flow.last ? Math.min(100, now - flow.last) : 33;
     if (passed >= 30) {
       const calm = isCalm(), goal = isGoing() && !calm ? 1 : 0;
@@ -266,10 +269,10 @@ function flowOn() {
   flow.frame = requestAnimationFrame(step);
 }
 
-// Gives it the cover of a song. The one of the song before turns into it.
-async function flowIn(song, mine) {
+// Gives it the cover of a song, if `still` says that this is the one on show. The one of the song before turns into it.
+async function flowIn(song, still) {
   const colours = song.cover && (await coverColours([song.cover]));
-  if (mine !== nowTurn) return;
+  if (!still()) return;
   if (!colours || !colours.dots) {
     // Nothing is known of its colours. The plain glow is under this.
     flow.canvas.classList.remove("is-lit");
@@ -425,7 +428,7 @@ async function dressNow(song) {
     words(null, null);
     return;
   }
-  flowIn(song, mine);
+  flowIn(song, () => mine === nowTurn);
   const looked = nowLook(song);
   // One that is slow to come does not hold up the rest.
   if (!(await inTime(looked)) && mine === nowTurn) words(null, null);

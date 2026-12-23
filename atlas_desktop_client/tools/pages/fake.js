@@ -31,6 +31,7 @@
   // Another queue for a step: some songs of the library, some with marks of their own.
   window.FAKE_QUEUE = (count, at, how = () => ({}), more = {}) => (queue = { ...queue, songs: many(count, (n) => ({ ...song(n), ...how(n) })), serials: many(count, (n) => n + 1000), at, then: "stay", cleared: 0, ...more });
   let auto = { on: true, strength: 70 };
+  let room = { on: true, minutes: 3, shows: "both", choices: [1, 3, 5, 10] };
   // What autoplay would tell the page after lining up two songs by itself.
   window.FAKE_MORE_SONGS = () => ({ ...queue, songs: [...queue.songs, ...many(2, (n) => ({ ...song(n + 40), auto: true }))], serials: [...queue.serials, 40, 41], then: "stay" });
   const asked = [];
@@ -376,6 +377,17 @@
       const here = n === 4 ? window.FAKE_WAVE || 0 : 1;
       if (here === 0) return { state: "waiting" };
       return here < 1 ? { state: "arriving", loud: loud.slice(0, 1200 * here), seconds: 188 * here } : { state: "here", loud };
+    },
+    // The picture for the whole screen: what the rule says is `FAKE_ROOM`, and what it was told is kept.
+    room: () => room,
+    room_set: ({ on, minutes, shows }) => (room = { ...room, on, minutes, shows }),
+    room_ask: ({ told }) => {
+      window.ROOM_TOLD = told;
+      return window.FAKE_ROOM || "stay";
+    },
+    room_whole: ({ on }) => {
+      (window.ROOM_WHOLE ||= []).push(on);
+      return null;
     },
     autoplay: () => auto,
     autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),
