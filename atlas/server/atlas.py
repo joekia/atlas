@@ -40,7 +40,7 @@ import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dre
 import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
 import atlas_credits  # noqa: E402  (beside this file: who made the songs MusicBrainz names nobody for, credits2)
 
-VERSION = "0.6.50"
+VERSION = "0.6.51"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -2108,6 +2108,9 @@ def wants_view():
         w["key"] = want_key(w["kind"], w["artist"], w["title"])
         w["have"] = want_have(w, idx)
         w.update(at_navidrome(w["have"]))
+        old = (match_now().get("albums") or {}).get(w.get("ref") or "")
+        if old and not w["have"] and norm_title(old[0]) == norm_title(w["title"]):   # beets gives a removed album's number out again
+            w["was"] = (library_albums().get(w["ref"]) or ("", 0))[0]                # the copy a clean one is wanted of (wishapp3)
         if DC["on"] and not w["have"]:
             s = DC["states"].get(w["id"])
             if kept_back(w, paused):
