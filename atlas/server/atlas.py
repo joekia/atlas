@@ -40,7 +40,7 @@ import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dre
 import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
 import atlas_credits  # noqa: E402  (beside this file: who made the songs MusicBrainz names nobody for, credits2)
 
-VERSION = "0.6.51"
+VERSION = "0.6.52"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -2099,6 +2099,18 @@ def want_have(w, idx):
     return (t[4] if t and t[4] else None) or "song"
 
 
+def clean_copy_at(w):
+    """at_navidrome for a clean copy that came in. beets gives a removed album's number out again (the clean copy of Let It
+    Bleed was merged into the album it was wanted of, and its number went to Hail to the Thief), so a number counts only
+    while it has the wanted title: the copy's own first, then the album it was wanted of (wishapp4)."""
+    titles = match_now().get("albums") or {}
+    for key in (w["have"], w.get("ref")):
+        at = at_navidrome(key) if norm_title((titles.get(key) or [""])[0]) == norm_title(w["title"]) else {}
+        if at:
+            return dict(at, came=int((w.get("got") or {}).get("at") or at["came"]))
+    return {}
+
+
 def wants_view():
     idx = have_index()
     paused = dc_paused()
@@ -2107,7 +2119,7 @@ def wants_view():
         w = dict(w)
         w["key"] = want_key(w["kind"], w["artist"], w["title"])
         w["have"] = want_have(w, idx)
-        w.update(at_navidrome(w["have"]))
+        w.update(clean_copy_at(w) if w["have"] and w.get("why") == "replace" else at_navidrome(w["have"]))
         old = (match_now().get("albums") or {}).get(w.get("ref") or "")
         if old and not w["have"] and norm_title(old[0]) == norm_title(w["title"]):   # beets gives a removed album's number out again
             w["was"] = (library_albums().get(w["ref"]) or ("", 0))[0]                # the copy a clean one is wanted of (wishapp3)
