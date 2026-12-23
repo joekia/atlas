@@ -304,6 +304,9 @@ the normal way from then on.
   The desktop app's Wishlist tab reads the same (wishapp1, 0.6.49): whatever is in the library also says Navidrome's
   id and when it came in (`nd`, `came`; `at_navidrome`), in `api/releases`, `api/wants` and an artist's discography,
   and `api/caa/<release group>?s=500|1200` gives a sharper cover than the 250 px Atlas's own pages use.
+  Its History tab reads `GET api/listens?by=nd` (listens1, 0.6.53; `listens_by_nd`): every listen under Navidrome's ids,
+  in one answer whose ETag changes only with what is in it, and `POST api/listens {"action":"check"}` looks for new
+  listens now (at most once a minute; a look that finds nothing leaves listens.json its time). `tests/test_serve.py`.
   A single whose song is already here, on an album or by itself, says `song` (wishapp2). A clean copy (`why: replace`) says which album it is wanted of (`was`, wishapp3), and once it came, `nd` is a number that still has its title, else the album it was wanted of (`clean_copy_at`, wishapp4: beets reuses numbers).
 - The quick add page and matches for what was added as is (quickadd1, Joey's TikTok Shortcut, Dec 18):
   `/atlas/add` (`app/add.html` + `app/js/add.js`, its own small page on atlas.css; not in the tile menu, keep it out)
