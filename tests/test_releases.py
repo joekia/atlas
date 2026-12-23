@@ -137,7 +137,7 @@ artists += [[VA, "Various Artists", 0, 5, 0, None, [], ""], ["x123abc", "Frank O
             ["x456def", "上山", 0, 2, 0, None, [], ""]]
 here = ["a5", "Already Here", "Artist 00000006", A[5], 2020, 0, 0, "", None, "", [], "", "", "nd5"]
 json.dump({"albums": [here], "tracks": [], "artists": artists}, open(os.path.join(HOME, "lib.json"), "w"))
-json.dump({"t": {}, "rec": {}, "at": {}, "albums": {"a5": ["Already Here", "Artist 00000006", None, 9, 1700000000.5]}, "rg": {G(8): "a5"}, "nd": {}},
+json.dump({"t": {"s1": ["Weekly 3", "Artist 0000001d", "", 0, "a5"]}, "rec": {}, "at": {atlas.fold("Artist 0000001d") + "|" + atlas.norm_title("Weekly 3"): "s1"}, "albums": {"a5": ["Already Here", "Artist 00000006", None, 9, 1700000000.5]}, "rg": {G(8): "a5"}, "nd": {}},
           open(os.path.join(HOME, "match.json"), "w"))
 json.dump({"items": [{"id": "w1", "kind": "album", "artist": "Artist 00000007", "title": "On the List", "mbid": G(9),
                       "source": "releases", "added": "2026-12-01T00:00:00Z"}]}, open(os.path.join(HOME, "wants.json"), "w"))
@@ -221,6 +221,7 @@ gs = {g["title"]: g for g in j.get("groups", [])}
 check("GET /api/releases: the pass, newest first", code == 200 and j["checked"] == 30 and j["noid"] == ["Frank Ocean", "上山"]
       and len(j["groups"]) == len(rec["groups"]) and not j["running"], (code, {k: j.get(k) for k in ("checked", "noid", "running")}))
 check("  one you have points to its album", gs["Already Here"]["owned"] == "a5" and not gs["Fresh Album"]["owned"], gs["Already Here"])
+check("a single whose song is on an album you have says so, and the others don't", gs["Weekly 3"].get("song") is True and "song" not in gs["Weekly 5"] and "song" not in gs["Already Here"], gs["Weekly 3"])
 check("  with its id at Navidrome and when it came in, for the desktop app", (gs["Already Here"]["nd"], gs["Already Here"]["came"]) == ("nd5", 1700000000) and "nd" not in gs["Fresh Album"], gs["Already Here"])
 check("  one on the wishlist says so", gs["On the List"]["wanted"] == "w1" and not gs["Fresh Album"]["wanted"], gs["On the List"])
 code, j = call("POST", "/api/wants", {"action": "add", "kind": "album", "artist": "Artist 00000000", "title": "Fresh Album", "mbid": G(1), "type": "album",
