@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "plhold1",
+  "release": "plmemory1",
   "installed": "2026-12-23",
   "versions": {
-    "atlas_server": "0.6.55",
+    "atlas_server": "0.6.56",
     "atlas_app": "0.6.67",
     "doctor": "2.22.0",
     "inbox": "2.14.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "dcaa37e5c4b5111545863e2c363c401b2ba37ea9f2b5b002fd96bd2d85495129",
+    "scripts/atlas.py": "39dca094e80111b88068d3da3180bb6b13dd9c919f2bd1112ed9e1eeddccf82d",
     "scripts/library_doctor.py": "0ac281e49b3ae161c17e94e3af45672ee1906e0001b75ef57f962c2e9ad492a5",
     "scripts/doctor_inbox.py": "b164299444051c1e481aacc72010522afe70548a510ab2eede88361b89034301",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -26,7 +26,8 @@
     "scripts/atlas_stories.py": "54cc5a37cf57c435cd6ac12b94c8e695ca408e300fde686b1ed341b3cccf855e",
     "scripts/atlas_credits.py": "c51382297a79ba6db03ce02ae95846445ec12098cfcccaef93ed44553ceb60e6",
     "scripts/atlas_plays.py": "4179d60d01af8c906d940d7f2c976bb347dca02991df1f91072eb51f51474a88",
-    "scripts/doctor_plays.py": "8a6cf7518c35e060a96f08958e839f75bd9be46746024f87460b76b1d742af79"
+    "scripts/doctor_plays.py": "8a6cf7518c35e060a96f08958e839f75bd9be46746024f87460b76b1d742af79",
+    "scripts/atlas_memory.py": "e4570bc1505145447265606053f6daf5c71487265106e3a38306febc77ce87df"
   },
   "app": "cdcf475e2d01dd2fc54c458da8429da557591c893d9ec39ca5649edc23c7ed79",
   "history": [
@@ -851,6 +852,14 @@
       "commit": "38462ea582598faba079bb3ccef52416e19bde16",
       "sha256": "70e0e89f94749baf9f5ddaa3f701afbca1927f6ba961aa3c42a4c9faf5e1a726",
       "note": "Hold a playlist that isn't imported down to delete it; a Deleted list puts it back"
+    },
+    {
+      "release": "plmemory1",
+      "action": "installed",
+      "date": "2026-12-23",
+      "commit": "405fc9f62a00fb2dda614ddf8e58095ce33e9239",
+      "sha256": "baadf01a754c6871c086ebf3b0783c3e716fc435b7592db8725f2f4bd0ecaa19",
+      "note": "Atlas keeps earlier versions of Navidrome's playlists, for the desktop app"
     }
   ]
 }
