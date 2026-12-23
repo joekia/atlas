@@ -8,6 +8,7 @@ module.exports = async ({ part, open, is, shot }) => {
   const wait = (long) => page.waitForTimeout(long);
   const see = (what, given) => page.evaluate(what, given);
   const isOpen = () => see(() => newsIsOpen());
+  const until = (what, of, timeout = 9000) => page.waitForFunction(what, of, { timeout }).then(() => true, () => false);
   const opened = () => page.waitForFunction(() => newsIsOpen(), null, { timeout: 6000 }).then(() => wait(1000));
   const asks = (name) => see((what) => window.FAKE_ASKED.filter(([one]) => one === what).length, name);
   const onShow = () => see(() => `${document.querySelector(".news-thing.is-on h2").textContent}, ${byId("news-which").textContent.split("  //  ").slice(1).join(", ")}`);
@@ -435,6 +436,163 @@ module.exports = async ({ part, open, is, shot }) => {
     is(`one that comes late does not open over ${what}`, !(await isOpen()) && await see(still));
     await page.close();
   }
+  }
+
+  // Across the room (room.js) and this screen are never there together. The window is out of sight until each page stands
+  // as it should.
+  const roomHere = () => until(() => roomIsOpen() && !roomOn.running);
+  const roomGone = () => until(() => !roomIsOver());
+  const free = () => see(() => !byId("page").inert && byId("news").inert && byId("news").hidden);
+  const unseen = () => Object.defineProperty(document, "hidden", { configurable: true, get: () => window.OUT_OF_SIGHT !== false });
+  if (part("news-room")) {
+  page = await open(WIDE, "", false, { releases: 1, before: unseen });
+  await page.click("#go-history");
+  await page.locator(".past-span").nth(2).focus();
+  await see(() => {
+    window.OUT_OF_SIGHT = false;
+    wantRoom(true, true);
+  });
+  await wait(200);
+  is("the way to the picture for the whole screen counts as that already", await see(() => !roomIsOpen() && !barOnShow() && !newsMayOpen()));
+  is("the picture comes", await roomHere());
+  await wait(4000);
+  is("the release does not open over the picture for the whole screen", !(await isOpen()) && (await kept()) !== "1" && await see(() => byId("news").hidden && roomIsOpen()));
+  await page.keyboard.press("Escape");
+  is("Escape there brings back the page", await roomGone() && !(await isOpen()));
+  await wait(3500);
+  is("nor does the release open as soon as somebody is back", !(await isOpen()) && await see(() => roomIsNear() && document.activeElement === document.querySelectorAll(".past-span")[2]));
+  await opened();
+  is("a moment later it does, over History", (await onShow()).startsWith("You and this song") && !(await under()) && await see(() => here.kind === "history" && byId("page").inert && document.activeElement === byId("news")));
+
+  // While it is open nothing calls the picture.
+  await see(() => {
+    window.isGoing = () => true;
+    window.FAKE_ROOM = "come";
+    return askRoom();
+  });
+  is("the rule is told that the window is taken, and nothing comes over the release", await see(() => window.ROOM_TOLD.busy && !roomOn.wanted) && await isOpen());
+  const calls = await asks("room_whole");
+  await page.keyboard.press("f");
+  await see(() => byId("open-now").focus());
+  await page.keyboard.press("f");
+  await see(() => wantRoom(true, true));
+  await wait(600);
+  is("F does not call it either", await see(() => !roomOn.wanted && !roomIsOver()) && (await asks("room_whole")) === calls && await isOpen());
+  await see(() => byId("news").focus());
+  await page.keyboard.press("Escape");
+  await wait(700);
+  is("closed over History, the page is free and the keyboard is on the key it was on", await free() && !(await isOpen()) && await see(() => here.kind === "history" && document.activeElement === document.querySelectorAll(".past-span")[2]));
+  await see(() => askRoom());
+  is("then the picture comes by itself", await roomHere() && !(await see(() => window.ROOM_TOLD.busy)));
+  await see(() => (window.FAKE_ROOM = "stay"));
+  for (const key of ["Enter", "ArrowRight", "Tab"]) {
+    if (key !== "Enter") {
+      await see(() => wantRoom(true, true));
+      await roomHere();
+    }
+    await page.keyboard.press(key);
+    is(`${key} in the picture brings the page back, free, and no release`, await roomGone() && !(await isOpen()) && await free() && await see(() => document.activeElement === document.querySelectorAll(".past-span")[2]));
+  }
+  // Pressed for, it does not wait until somebody is back for good.
+  await page.click("#go-settings");
+  await page.click("#news-again");
+  await opened();
+  is("a press on What's new opens it also right after the picture", (await isOpen()) && await see(() => roomIsNear()));
+  await page.keyboard.press("Escape");
+  await wait(700);
+  await page.click("#room-now");
+  is("the key in Settings shows the picture once the release is closed", await roomHere() && !(await isOpen()));
+  await page.keyboard.press("Escape");
+  is("and comes back to Settings, with the keyboard on that key", await roomGone() && await free() && await see(() => !byId("settings").hidden && document.activeElement === byId("room-now")));
+  await page.click("#news-again");
+  await opened();
+  await page.keyboard.press("Meta+,");
+  await wait(700);
+  is("the key for Settings closes the release over them", !(await isOpen()) && await free() && await page.locator("#room-minutes").isVisible());
+  await page.click("#open-now");
+  await see(() => openNews(NEWS));
+  await opened();
+  is("the picture's key on Now playing is under the release", await see(() => {
+    const at = byId("now-room").getBoundingClientRect();
+    byId("now-room").focus();
+    return byId("news").contains(document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)) && document.activeElement !== byId("now-room");
+  }));
+  await page.keyboard.press("Escape");
+  await wait(700);
+  await page.click("#now-room");
+  is("and works again after it", await roomHere());
+  await page.keyboard.press("Escape");
+  is("back on Now playing", await roomGone() && await free() && await see(() => nowIsOpen()));
+  await page.close();
+
+  // Pressed for, and then F before its covers are here.
+  page = await open(WIDE, "", false, { releases: 1, before: () => {
+    localStorage.setItem("news-seen", "0");
+    window.FAKE_MORE = () => ({ favorites: () => new Promise(() => {}) });
+    Object.defineProperty(document, "hidden", { get: () => true });
+  } });
+  await see(() => {
+    clearInterval(newsWait);
+    newsWait = 0;
+    void openNews(newsUnseen());
+  });
+  await page.keyboard.press("f");
+  is("the picture comes before a release that is slow to come", await roomHere());
+  await wait(3500);
+  is("which then stays away, and leaves its square", !(await isOpen()) && (await kept()) === "0" && await see(() => !newsComing && byId("go-settings").classList.contains("has-news")));
+  await page.close();
+  }
+
+  // While a song plays: the line on the bar waits for whoever is back.
+  if (part("news-room-bar")) {
+  page = await open(WIDE, "", false, { releases: 1, before: unseen });
+  await see(() => {
+    window.isGoing = () => true;
+    wantRoom(true, true);
+    window.OUT_OF_SIGHT = false;
+  });
+  await roomHere();
+  await wait(1500);
+  is("nothing is said on the bar under the picture", await see(() => !byId("bar-news").classList.contains("is-on")));
+  await page.keyboard.press("Escape");
+  is("it is said once the page is back", await roomGone() && await until(() => byId("bar-news").classList.contains("is-on")) && !(await isOpen()));
+  await wait(2000);
+  await see(() => wantRoom(true, true));
+  await roomHere();
+  is("the picture takes the line out of sight", await see(() => getComputedStyle(byId("bar-news")).visibility === "hidden" && getComputedStyle(byId("bar-news-open")).visibility === "hidden"));
+  await wait(9000);
+  await page.keyboard.press("Escape");
+  await roomGone();
+  is("the time under the picture does not count: the line is still there after", await page.locator("#bar-news").isVisible() && (await kept()) === "0");
+  await page.click("#bar-news-open");
+  await opened();
+  is("and its key opens the release", (await onShow()).startsWith("You and this song"));
+  await page.close();
+
+  // History under it, with something asked for, and as a place to go.
+  page = await open(WIDE, "", false, { releases: 1, before: () => localStorage.setItem("news-seen", "0") });
+  await page.click("#go-history");
+  await page.fill(".past-ask .field", "mira");
+  await until(() => document.querySelector(".past-name").textContent === "mira");
+  await wait(2500);
+  is("it does not open while something is typed in History", !(await isOpen()));
+  await see(() => {
+    byId("library").scrollTop = 200;
+    document.activeElement.blur();
+  });
+  const past = () => see(() => [here.kind, document.querySelector(".past-name").textContent, document.querySelector(".past-ask .field").value, byId("library").scrollTop].join());
+  const was = await past();
+  await opened();
+  for (const key of ["PageDown", "End", "x"]) await page.keyboard.press(key);
+  await page.keyboard.press("Escape");
+  await wait(700);
+  is("History under it hears no key, and is as it was", (await past()) === was && was === "history,mira,mira,200" && await free());
+  await page.click("#go-albums");
+  await see(() => openNews([{ ...NEWS[0], go: "history" }]));
+  await opened();
+  await page.click(".news-words button");
+  is("Show me goes to History, on all time", await until(() => here.kind === "history" && document.querySelector(".past-name")?.textContent === "All time") && !(await isOpen()) && (await page.locator("#go-history").getAttribute("aria-current")) === "page");
+  await page.close();
   }
 
   // The line on the bar and the keys of the map.

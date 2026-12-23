@@ -4,7 +4,8 @@
 // It opens by itself once for each release: when ATLAS is opened, or when a release goes in, and only while nothing
 // plays, is typed, dragged or asked. While a song plays the bar says that the release is in, and a square stays on the
 // Settings key. Both wait while the window or its player bar is out of sight. It is counted as seen the moment it opens.
-// The sound is never touched.
+// The sound is never touched. It and the picture for the whole screen (room.js) are never there together: whichever is
+// on show keeps the other away.
 //
 // Read after app.js and before library.js, which starts it.
 "use strict";
@@ -18,6 +19,7 @@ const NEWS_PLACES = {
   artists: () => go({ kind: "artists" }),
   playlists: () => go({ kind: "playlists" }),
   favorites: () => go({ kind: "favorites" }),
+  history: () => go({ kind: "history", words: "" }),
   wishlist: () => go({ kind: "wishlist" }),
   now: () => nowIsOpen() || openNow(),
   settings: () => openSettings(),
@@ -61,8 +63,8 @@ const newsUnseen = () => NEWS.filter((one) => one.release > (newsSeen ?? newestN
 // What a press on one of them in the list shows. Behind one that is new come the older ones that were missed too, for
 // what is seen is kept as one number.
 const newsFor = (one) => (newsUnseen().includes(one) ? newsUnseen().filter((other) => other.release <= one.release) : [one]);
-// The map alone (H) has no player bar.
-const barOnShow = () => !byId("bar").hidden && !byId("page").classList.contains("map-only");
+// The map alone (H) has no player bar, and the picture for the whole screen lies over it.
+const barOnShow = () => !byId("bar").hidden && !byId("page").classList.contains("map-only") && !roomIsOver();
 
 function sawNews(release) {
   if (newsSeen !== null && release <= newsSeen) return;
@@ -372,19 +374,22 @@ byId("news-again").addEventListener("click", () => openNews(newsUnseen().length 
 
 // ---- The moment to open by itself
 
-// Something is typed, asked or chosen, or the map has the window to itself.
+// Something is typed, asked or chosen, or the map or the picture for the whole screen has the window to itself.
 const newsInTheWay = () => byId("ask").open || isTyping(document.activeElement) || !barOnShow() || Boolean(document.querySelector("#page :is(.menu, .edit-menu, .picks):not([hidden])"));
 
 // True when it would be seen, and in nobody's way: the library is on show, no song plays, and nothing is typed,
-// dragged, asked or being changed.
+// dragged, asked or being changed. Whoever has just come back from the picture for the whole screen finds the page as
+// it was first.
 function newsMayOpen() {
-  return !document.hidden && !byId("top").hidden && shown && engineTaken && !isGoing() && !newsInTheWay() && !changing && isQuiet();
+  return !document.hidden && !byId("top").hidden && shown && engineTaken && !isGoing() && !newsInTheWay() && !changing && isQuiet() && !roomIsNear();
 }
 
 function waitForNews() {
   // The library is there first, for a moment.
   let calm = 0;
   newsWait = setInterval(async () => {
+    // Some of what it looks at is in scripts that are read after this one.
+    if (document.readyState === "loading") return;
     calm = newsMayOpen() ? calm + 1 : 0;
     const plays = !byId("top").hidden && engineTaken && isGoing();
     if (plays ? !barOnShow() : calm < 3) return;
