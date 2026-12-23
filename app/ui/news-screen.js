@@ -22,6 +22,7 @@ const NEWS_PLACES = {
   history: () => go({ kind: "history", words: "" }),
   wishlist: () => go({ kind: "wishlist" }),
   now: () => nowIsOpen() || openNow(),
+  song: () => yoursOnShow() || byId("toggle-yours").click(),
   settings: () => openSettings(),
 };
 
@@ -319,7 +320,7 @@ window.addEventListener("resize", () => {
 
 // What these keys of the bar bring up is under it, so it makes way. Where that is there already the key has done its
 // work: it would put it away again.
-const BAR_BRINGS = { "open-now": () => nowIsOpen(), "toggle-words": () => wordsOnShow(), "toggle-people": () => peopleOnShow(), "toggle-queue": () => queueOnShow() };
+const BAR_BRINGS = { "open-now": () => nowIsOpen(), "toggle-words": () => wordsOnShow(), "toggle-people": () => peopleOnShow(), "toggle-yours": () => yoursOnShow(), "toggle-queue": () => queueOnShow() };
 byId("bar").addEventListener("click", (event) => {
   const key = event.target.closest("#open-now, .bar-link, .bar-side button");
   if (!key || !newsIsOpen()) return;

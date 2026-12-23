@@ -10,4 +10,23 @@
 // tools/check-pages.py reads the names: each stands at the start of its line, two spaces in.
 "use strict";
 
-const NEWS_DRAWINGS = {};
+const NEWS_DRAWINGS = {
+  // A cover, its weeks from the first until now, and the covers that come after it. The cover is a song somebody loves,
+  // so there is no number here: a made-up one would say something false of it.
+  yours({ cover }) {
+    const most = 21, much = (at) => Math.exp(-((at - most) ** 2) / 26) * 0.78 + Math.exp(-((at - 49) ** 2) / 60) * 0.5 + 0.12 * Math.abs(Math.sin(at * 1.9 + 1));
+    const drawing = el("div", "drawn-yours"), weeks = el("div", "drawn-weeks"), after = el("div", "drawn-after");
+    weeks.append(...Array.from({ length: 64 }, (unused, at) => {
+      const week = el("i", at === most ? "is-most" : "");
+      week.style.setProperty("--much", at === most ? 1 : much(at).toFixed(3));
+      week.style.setProperty("--at", at);
+      if (at === most) week.append(el("span", "ma-label", "The week you played it most"));
+      return week;
+    }));
+    const ends = el("div", "drawn-ends");
+    ends.append(el("span", "ma-label", "First played"), el("span", "ma-label", "Now"));
+    after.append(el("p", "ma-label", "Often right after it"), cover(1), cover(2), cover(3));
+    drawing.append(cover(0), weeks, ends, after);
+    return drawing;
+  },
+};

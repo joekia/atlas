@@ -100,3 +100,21 @@
   .news-names { scroll-behavior: smooth; }
   .news-name::after { transition: transform .5s cubic-bezier(.3, 0, .1, 1); }
 }
+
+/* The drawings, one for each release (news-drawings.js). */
+.drawn-yours { --side: clamp(96px, min(12vw, 21vh), 190px); }
+.drawn-yours .cover { display: block; width: var(--side); height: var(--side); }
+.drawn-weeks { display: flex; align-items: flex-end; gap: 2px; height: clamp(80px, 17vh, 180px); margin-top: clamp(28px, 5vh, 48px); border-bottom: 1px solid #ffffff7a; }
+.drawn-weeks i { position: relative; flex: 1; height: calc(var(--much) * 100%); background: #ffffff9c; transform-origin: bottom; }
+.drawn-weeks .is-most { background: #fff; }
+.drawn-weeks span { position: absolute; left: 0; bottom: calc(100% + 8px); font-style: normal; white-space: nowrap; }
+.drawn-ends { display: flex; justify-content: space-between; margin-top: 9px; }
+.drawn-after { display: grid; grid-template-columns: 1fr repeat(3, auto); align-items: end; gap: 10px; margin-top: clamp(12px, 3vh, 32px); padding-top: 12px; border-top: 1px solid #ffffff5c; }
+.drawn-after .cover { width: calc(var(--side) * .5); height: calc(var(--side) * .5); }
+.drawn-after p { align-self: start; margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .is-on .drawn-weeks i { animation: drawn-week .7s calc(.25s + var(--at) * 10ms) cubic-bezier(.3, 0, .1, 1) both; }
+  .is-on .drawn-weeks span { animation: drawn-in .4s 1.1s ease-out both; }
+}
+@keyframes drawn-week { from { transform: scaleY(0); } }
+@keyframes drawn-in { from { opacity: 0; } }

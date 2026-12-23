@@ -11,4 +11,15 @@
 //   "drawing"  the picture of it: a name in NEWS_DRAWINGS (news-drawings.js)
 //   "fixed"    the small things put right since the release before, or []
 // tools/check-pages.py refuses an entry that is not whole (tools/check-news.py checks that it does).
-const NEWS = [];
+const NEWS = [
+  {
+    "release": 1,
+    "date": null,
+    "name": "You and this song",
+    "line": "The day you first played it, how often since, the week you played it most, and what you often play right after it.",
+    "where": "A key at the end of the player bar, beside Lyrics and Credits.",
+    "go": "song",
+    "drawing": "yours",
+    "fixed": []
+  }
+];
