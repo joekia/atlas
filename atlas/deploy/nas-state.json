@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "wishapp3",
-  "installed": "2026-12-22",
+  "release": "wishapp4",
+  "installed": "2026-12-23",
   "versions": {
-    "atlas_server": "0.6.51",
+    "atlas_server": "0.6.52",
     "atlas_app": "0.6.65",
     "doctor": "2.21.2",
     "inbox": "2.14.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "843ea2e17f83aa9a8a69e865cae8131016f05b4f361d856665baccee383d5527",
+    "scripts/atlas.py": "f0b57177fca8ebd1e967deef1e8d5541918f4cf6f7e5f199df50e6aafebbe984",
     "scripts/library_doctor.py": "ec5882e8312bd698fd1095b332dfbd584dd728ac3c35e90a7c66e221445f38a1",
     "scripts/doctor_inbox.py": "b164299444051c1e481aacc72010522afe70548a510ab2eede88361b89034301",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -817,6 +817,14 @@
       "commit": "9bac255974173aeb95fef5fc3f6c47cb3bfff197",
       "sha256": "729ae230d021a556735bd1e121256899e84c9d4d9e531a29e25b6b0bf50f9bd9",
       "note": "A clean copy says which album it is wanted of"
+    },
+    {
+      "release": "wishapp4",
+      "action": "installed",
+      "date": "2026-12-23",
+      "commit": "cb2de584a2f60b2f0a5fb82ca87b803b9d054cce",
+      "sha256": "48cf7bdaf0e36aec9e5f7178c24121d5ea958d83802d3a40261554dbed9a8a6c",
+      "note": "A clean copy that came in points at the album that still has its title"
     }
   ]
 }
