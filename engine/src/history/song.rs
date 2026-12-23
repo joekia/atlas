@@ -6,9 +6,9 @@
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::{History, Past, day_told, known, without_guests};
+use super::{Heard, History, Item, Past, day_told, known, without_guests};
 use crate::browse::Json;
 use crate::days::{Zone, date, day, weekday};
 use crate::shelf::letters;
@@ -113,7 +113,8 @@ impl History {
     /// - `times`: how often it was heard, as on the page. The play that is going on is not among them yet.
     /// - `first`: the day of the first time, or null when there was none.
     /// - `week`: `{times, told}`, the calendar week it was heard most, or null when there is nothing to tell apart.
-    /// - `bars`: `[{told, times}]`, from the first time until now, or none when it was all on one day.
+    /// - `bars`: `[{told, times, best}]`, from the first time until now, or none when it was all on one day. `best` are the
+    ///   ones with that week in them.
     /// - `next`: what often comes right after it, as the page has its songs, each with its `times`.
     /// - `lately`: with no times, the day it was heard after all. `before` is when that was, from who knows it
     ///   (`Listens::before`): it takes a while until a listen comes back from Atlas.
@@ -124,19 +125,31 @@ impl History {
 }
 
 impl Past {
-    /// Its place in the list. A song Atlas knows no id for is there by its names alone: the one on the same album, or
-    /// else the one that was heard the most.
+    /// Its place in the list. Atlas gives the listens of a song that is in the library twice to one of the two, and a file
+    /// that was put in the place of another has a new id. So a song whose id is not there is looked for by its names, as
+    /// Atlas does it: best the one with the same title on the same album, or else the one that was heard the most.
     fn place_of(&self, song: &Song) -> Option<usize> {
         if let Some(at) = known(&song.id).and_then(|id| self.items.iter().position(|item| item.id == id)) {
             return Some(at);
         }
-        let [title, artist, album] = [&song.title, without_guests(&song.artist), &song.album].map(letters);
+        let [title, artist, credit, album] = [&song.title, without_guests(&song.artist), &song.artist, &song.album].map(letters);
+        let bare = letters(&undressed(&song.title));
         if title.is_empty() || artist.is_empty() {
             return None;
         }
-        let same: Vec<usize> = (0..self.items.len()).filter(|at| self.items[*at].id.is_empty() && letters(&self.items[*at].title) == title && letters(&self.who[self.items[*at].who]) == artist).collect();
-        let on_it = |at: &usize| self.items[*at].album.is_some_and(|one| letters(&self.albums[one].title) == album);
-        same.iter().copied().find(on_it).or_else(|| same.into_iter().max_by_key(|at| self.of.iter().filter(|one| *one == at).count()))
+        let whose: Vec<bool> = self.who.iter().map(|name| letters(name) == artist).collect();
+        let is_it = |item: &Item| (whose[item.who] || letters(&item.artist) == credit) && letters(&undressed(&item.title)) == bare;
+        let mut same: HashMap<usize, u32> = self.items.iter().enumerate().filter(|(_, item)| is_it(item)).map(|(at, _)| (at, 0)).collect();
+        for one in &self.of {
+            if let Some(times) = same.get_mut(one) {
+                *times += 1;
+            }
+        }
+        same.into_iter().max_by_key(|(at, times)| {
+            let item = &self.items[*at];
+            let exact = letters(&item.title) == title;
+            (exact, exact && item.album.is_some_and(|one| letters(&self.albums[one].title) == album), *times, Reverse(*at))
+        }).map(|(at, _)| at)
     }
 
     fn song(&self, song: &Song, now: i64, zone: &Zone, before: Option<i64>) -> Json {
@@ -145,10 +158,12 @@ impl Past {
         let mut days: Vec<i64> = hits.iter().map(|one| zone.of(self.at[*one]).0).collect();
         // Where the clocks go back at midnight, a later listen can be on the day before.
         days.sort_unstable();
+        let best = best_week(&days);
         json!({
             "mark": self.mark, "times": hits.len(),
             "first": days.first().map(|one| day_with_year(*one, today)),
-            "week": most_in_a_week(&days, today), "bars": bars(&days, today), "next": self.next_of(&hits),
+            "week": best.map(|(week, times)| json!({"times": times, "told": Stretch::Week.told(week, today)})),
+            "bars": bars(&days, best.map(|(week, _)| week), today), "next": self.next_of(&hits),
             "lately": before.filter(|_| hits.is_empty()).map(|time| day_with_year(zone.of(time).0, today)),
             "until": self.at.last().map(|time| day_with_year(zone.of(*time).0, today)),
         })
@@ -156,27 +171,58 @@ impl Past {
 
     /// What often came right after these listens of a song, most first, in the same sitting.
     fn next_of(&self, hits: &[usize]) -> Vec<Json> {
-        let Some(its) = hits.first().map(|one| self.of[*one]) else { return Vec::new() };
-        // Another copy of the song is the song as well. Asked once of each that came after.
-        let is_it = |at: usize| at == its || (self.items[at].who == self.items[its].who && letters(&self.items[at].title) == letters(&self.items[its].title));
-        let (mut after, mut all): (HashMap<usize, (u32, usize, bool)>, u32) = Default::default();
+        // Copies of a song are one song, also of the one it is asked about.
+        let name = |at: usize| (self.items[at].who, letters(&undressed(&self.items[at].title)));
+        let Some(its) = hits.first().map(|one| name(self.of[*one])) else { return Vec::new() };
+        let mut rows: HashMap<usize, Heard> = HashMap::new();
         for one in hits.iter().map(|one| one + 1).filter(|one| *one < self.of.len() && self.sittings.binary_search(one).is_err()) {
-            let (times, last, same) = after.entry(self.of[one]).or_insert_with(|| (0, 0, is_it(self.of[one])));
-            (*times, *last) = (*times + 1, one);
-            all += u32::from(!*same);
+            let row = rows.entry(self.of[one]).or_default();
+            (row.times, row.last) = (row.times + 1, one);
         }
-        let mut often: Vec<_> = after.into_iter().filter(|(_, (times, _, same))| !same && *times >= OFTEN && *times * ONE_IN >= all).collect();
+        let mut after: HashMap<_, Vec<(usize, Heard)>> = HashMap::new();
+        for (at, row) in rows {
+            after.entry(name(at)).or_default().push((at, row));
+        }
+        after.remove(&its);
+        let is_here = |at: usize| !self.items[at].id.is_empty();
+        // Each stands there as the copy that came the most, of those that can be played.
+        let mut often: Vec<_> = after.into_values().map(|copies| {
+            let heard = copies.iter().fold(Heard::default(), |all, (_, one)| Heard { times: all.times + one.times, last: all.last.max(one.last) });
+            let at = copies.iter().max_by_key(|(at, one)| (is_here(*at), one.times, one.last)).map_or(0, |(at, _)| *at);
+            (at, heard)
+        }).collect();
+        let all: u32 = often.iter().map(|(_, heard)| heard.times).sum();
+        often.retain(|(_, heard)| heard.times >= OFTEN && heard.times * ONE_IN >= all);
         // The others can't be played, so they only stand in where none of the library's does.
-        if often.iter().any(|(at, _)| !self.items[*at].id.is_empty()) {
-            often.retain(|(at, _)| !self.items[*at].id.is_empty());
+        if often.iter().any(|(at, _)| is_here(*at)) {
+            often.retain(|(at, _)| is_here(*at));
         }
-        often.sort_unstable_by_key(|(_, (times, last, _))| Reverse((*times, *last)));
-        often.into_iter().take(NEXT).map(|(at, (times, _, _))| {
+        often.sort_unstable_by_key(|(_, heard)| Reverse((heard.times, heard.last)));
+        often.into_iter().take(NEXT).map(|(at, heard)| {
             let mut song = self.a_row(at);
-            song["times"] = json!(times);
+            song["times"] = json!(heard.times);
             song
         }).collect()
     }
+}
+
+/// A title without the words for an edition or a guest, as Atlas leaves them out to tell which song a listen was
+/// (`title_core` in its `server/atlas.py`): "Undertow" of "Undertow (2011 Remaster)", and of "Undertow - Live in Oslo".
+fn undressed(title: &str) -> String {
+    const IN_BRACKETS: [&str; 14] = ["remaster", "remastered", "feat", "ft", "featuring", "version", "mono", "stereo", "bonus", "deluxe", "edition", "expanded", "anniversary", "edit"];
+    const AFTER_A_DASH: [&str; 7] = ["remaster", "remastered", "version", "mono", "stereo", "edit", "live"];
+    let has = |part: &str, words: &[&str]| part.split(|letter: char| !letter.is_alphanumeric()).any(|word| words.contains(&word.to_lowercase().as_str()));
+    let (mut left, mut rest) = (String::new(), title);
+    while let Some(from) = rest.find(['(', '[']) {
+        let Some(to) = rest[from..].find([')', ']']).map(|to| from + to + 1) else { break };
+        let dress = has(&rest[from..to], &IN_BRACKETS);
+        left.push_str(if dress { rest[..from].trim_end() } else { &rest[..to] });
+        rest = &rest[to..];
+    }
+    left.push_str(rest);
+    let dash = left.match_indices(" - ").map(|(at, _)| at).find(|at| left[at + 3..].split('-').next().is_some_and(|part| has(part, &AFTER_A_DASH)));
+    left.truncate(dash.unwrap_or(left.len()));
+    if left.trim().is_empty() { title.to_string() } else { left }
 }
 
 /// How many days there are of each stretch. The days come oldest first.
@@ -184,18 +230,17 @@ fn counted(days: &[i64], stretch: Stretch) -> Vec<(i64, usize)> {
     days.chunk_by(|one, other| stretch.of(*one) == stretch.of(*other)).map(|some| (stretch.of(some[0]), some.len())).collect()
 }
 
-/// The week with the most, and of two with as many the later one. Nothing when all of them were in one week, or when no
-/// week had two: that is said already.
-fn most_in_a_week(days: &[i64], today: i64) -> Value {
+/// The number of the week with the most, and how many: of two with as many the later one. Nothing when all of them were
+/// in one week, or when no week had two: that is said already.
+fn best_week(days: &[i64]) -> Option<(i64, usize)> {
     let weeks = counted(days, Stretch::Week);
-    match weeks.iter().max_by_key(|(nth, times)| (*times, *nth)) {
-        Some((nth, times)) if weeks.len() > 1 && *times > 1 => json!({"times": times, "told": Stretch::Week.told(*nth, today)}),
-        _ => Value::Null,
-    }
+    let best = weeks.iter().copied().max_by_key(|(nth, times)| (*times, *nth))?;
+    (weeks.len() > 1 && best.1 > 1).then_some(best)
 }
 
-/// A bar for each stretch from the first of the days until now, those with nothing in them too.
-fn bars(days: &[i64], today: i64) -> Vec<Json> {
+/// A bar for each stretch from the first of the days until now, those with nothing in them too. `best` are the ones that
+/// have listens of the best week in them.
+fn bars(days: &[i64], best: Option<i64>, today: i64) -> Vec<Json> {
     let (Some(first), Some(last)) = (days.first(), days.last()) else { return Vec::new() };
     if first == last {
         return Vec::new();
@@ -203,10 +248,11 @@ fn bars(days: &[i64], today: i64) -> Vec<Json> {
     // A clock that was put back does not lose a listen.
     let until = today.max(*last);
     let stretch = Stretch::for_days(*first, until);
+    let of_best: Vec<i64> = days.iter().filter(|one| best == Some(Stretch::Week.of(**one))).map(|one| stretch.of(*one)).collect();
     let mut some = counted(days, stretch).into_iter().peekable();
     (stretch.of(*first)..=stretch.of(until)).map(|nth| {
         let times = some.next_if(|(one, _)| *one == nth).map_or(0, |(_, times)| times);
-        json!({"told": stretch.told(nth, today), "times": times})
+        json!({"told": stretch.told(nth, today), "times": times, "best": of_best.contains(&nth)})
     }).collect()
 }
 
@@ -240,6 +286,17 @@ mod tests {
         }
         assert_eq!(before, Stretch::Year);
         assert_eq!([51, 52, 7 * 51, 380, 1500, 1600, 4600].map(|long| Stretch::for_days(from, from + long)), [Stretch::Day, Stretch::Week, Stretch::Week, Stretch::Month, Stretch::Month, Stretch::Quarter, Stretch::Quarter]);
+    }
+
+    #[test]
+    fn a_title_loses_what_atlas_leaves_out() {
+        for (title, bare) in [
+            ("Undertow (2011 Remaster)", "Undertow"), ("Undertow [feat. Kit] (Reprise)", "Undertow (Reprise)"), ("Undertow (Reprise) [Mono]", "Undertow (Reprise)"),
+            ("Undertow - Live in Oslo - 1999", "Undertow"), ("Undertow - Part Two - Remastered", "Undertow - Part Two"), ("Undertow (Live)", "Undertow (Live)"),
+            ("Alive - Oliver", "Alive - Oliver"), ("Édition (Ünder", "Édition (Ünder"), ("(Version)", "(Version)"), ("", ""),
+        ] {
+            assert_eq!(undressed(title), bare, "{title}");
+        }
     }
 
     #[test]

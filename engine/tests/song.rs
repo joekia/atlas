@@ -342,6 +342,65 @@ fn a_song_without_an_id_is_known_by_its_names() {
     assert_eq!(times("s-2", "Undertow", "Artist 0", "Album 1"), 0, "an id that is known says which it is");
 }
 
+/// Atlas gives every listen of a song that is in the library twice to one of the two, and the other is not in its list.
+#[test]
+fn a_song_whose_id_is_not_in_the_list_is_known_by_its_names() {
+    let evenings: Vec<Vec<i64>> = (0..40).map(|n| if n < 38 { vec![0, 1] } else { vec![2] }).collect();
+    let mut all = list(&self::evenings(&evenings.iter().map(Vec::as_slice).collect::<Vec<_>>()), 40, 0);
+    all["songs"][0] = json!(["s-0", "Undertow", "", 0, 0, 200, ""]);
+    all["songs"][2] = json!(["s-2", "Undertow", "", 1, 0, 200, ""]);
+    all["songs"][3] = json!(["s-3", "Low Tide (2011 Remaster)", "Artist 0 & Kit", 0, 0, 200, ""]);
+    all["s"][0] = json!(3);
+    let (nas, folder) = (nas(all), Folder::new());
+    let (server, history) = (sign_in(&nas), folder.opened());
+    let ask = |id: &str, title: &str, artist: &str, album: &str| history.song(&server, &Song { id: id.into(), title: title.into(), artist: artist.into(), album: album.into() }, now(), &zone(), None).unwrap();
+    let times = |id: &str, title: &str, artist: &str, album: &str| ask(id, title, artist, album)["times"].clone();
+    assert_eq!((times("s-0", "Undertow", "Artist 0", "Album 0"), times("s-2", "Undertow", "Artist 0", "Album 1")), (json!(37), json!(2)), "an id in the list says which it is");
+    let new_file = ask("s-new", "Undertow", "Artist 0", "Album 0");
+    assert_eq!((&new_file["times"], &new_file["next"][0]["times"], new_file["first"].is_string()), (&json!(37), &json!(37), true), "Navidrome gave the file another id");
+    assert_eq!(times("s-new", "Undertow", "Artist 0", "Album 1"), 2, "the one on its album");
+    assert_eq!(times("s-new", "Undertow", "Artist 0 feat. Kit", "Best of"), 37, "the copy on the best-of");
+    // What Atlas takes for one song is one song here: it leaves such words out of a title.
+    for title in ["Undertow (2011 Remaster)", "Undertow - Remastered 2011", "Undertow [Deluxe Edition]", "Undertow (feat. Kit)"] {
+        assert_eq!(times("s-new", title, "Artist 0", "Best of"), 37, "{title}");
+    }
+    assert_eq!(times("s-new", "Low Tide", "Artist 0 & Kit", "Best of"), 1, "and the other way round, by the credit as it is written");
+    for title in ["Undertow (Reprise)", "Undertow - Part Two", "Undertow Remastered", "(Remastered)"] {
+        assert_eq!(times("s-new", title, "Artist 0", "Album 0"), 0, "{title} is another song");
+    }
+    assert_eq!(times("s-new", "Undertow", "Artist 1", "Album 0"), 0, "and so is somebody else's");
+}
+
+#[test]
+fn two_copies_of_what_comes_next_are_one_song() {
+    let next = |all: &[&[i64]]| {
+        let mut all = list(&evenings(all), 40, 1);
+        all["songs"][1] = json!(["s-1", "Half Light", "", 0, 0, 200, ""]);
+        all["songs"][2] = json!(["s-2", "Half Light (Remastered)", "", 1, 0, 200, ""]);
+        all["outside"][0] = json!(["Half Light", "Artist 0", ""]);
+        let (nas, folder) = (nas(all), Folder::new());
+        let next = folder.opened().song(&sign_in(&nas), &here(0), now(), &zone(), None).unwrap()["next"].clone();
+        next.as_array().unwrap().iter().map(|one| (one["id"].as_str().unwrap_or_default().to_string(), one["times"].as_u64().unwrap())).collect::<Vec<_>>()
+    };
+    assert_eq!(next(&[&[0, 1], &[0, 2], &[0, 1], &[0, 2], &[0, 1], &[0, 2], &[0, 1]]), [("s-1".to_string(), 7)], "it stands there once, as the copy that came most");
+    assert_eq!(next(&[&[0, 1], &[0, 2], &[0, 1], &[0, 2]]).iter().map(|one| one.1).collect::<Vec<_>>(), [4], "twice and twice is four times");
+    assert_eq!(next(&[&[0, -1], &[0, -1], &[0, 2]]), [("s-2".to_string(), 3)], "and as the one that can be played");
+}
+
+#[test]
+fn the_bar_with_the_best_week_in_it_says_so() {
+    let best = |listens: &[(i64, i64)]| told(listens, &here(0))["bars"].as_array().unwrap().iter().filter(|bar| bar["best"] == true).map(|bar| bar["told"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    // More of it in the summer, but the best week was in March.
+    let mut years = vec![(at(2019, 3, 9, 9, 0), 0), (at(2020, 3, 9, 9, 0), 0), (at(2020, 3, 10, 9, 0), 0), (at(2020, 3, 11, 9, 0), 0)];
+    years.extend((0..10).map(|n| (at(2021, 7, 1, 9, 0) + n * 8 * 86_400, 0)));
+    assert_eq!(best(&years), ["Jan – Mar 2020"]);
+    // A week that is in two of them is in both, and where bars are days it is all the days of it that had any.
+    assert_eq!(best(&[(at(2018, 3, 9, 9, 0), 0), (at(2020, 3, 30, 9, 0), 0), (at(2020, 4, 1, 9, 0), 0)]), ["Jan – Mar 2020", "Apr – Jun 2020"]);
+    assert_eq!(best(&[(at(2026, 12, 9, 9, 0), 0), (at(2026, 12, 14, 9, 0), 0), (at(2026, 12, 16, 9, 0), 0)]), ["Monday, Dec 14", "Wednesday, Dec 16"]);
+    // With no such week there is none.
+    assert!(best(&[(at(2026, 12, 21, 9, 0), 0), (at(2026, 12, 22, 10, 0), 0)]).is_empty());
+}
+
 #[test]
 fn a_play_that_has_not_come_round_yet_is_known_here() {
     let (nas, folder) = (nas(list(&[(at(2026, 12, 20, 9, 0), 1)], 40, 0)), Folder::new());
@@ -360,6 +419,12 @@ fn a_play_that_has_not_come_round_yet_is_known_here() {
     assert!(play(1, now() - 100, 150.0));
     assert!(!play(3, now(), 1.0));
     assert_eq!(lately(1), Value::Null, "Atlas knows this one");
+    // One that Navidrome could not be told of was heard all the same.
+    nas.up.store(false, Ordering::SeqCst);
+    let (number, _) = listens.started(&server, "s-4", now() as u64 * 1000);
+    assert!(listens.heard(&server, number, 150.0, 200.0).is_err() && listens.before("s-4").is_none());
+    let _ = listens.started(&server, "s-5", now() as u64 * 1000);
+    assert_eq!(listens.before("s-4"), Some(now()));
     listens.forget();
     assert_eq!(listens.before("s-0"), None, "somebody else signs in");
 }

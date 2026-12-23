@@ -93,11 +93,10 @@ impl Listens {
             current.counted = true;
             (current.id.clone(), current.since_ms)
         };
+        // It was heard, whether Navidrome can be told so or not.
+        self.first().entry(id.clone()).or_insert((play, since_ms));
         match server.listened(&id, since_ms) {
-            Ok(()) => {
-                self.first().entry(id).or_insert((play, since_ms));
-                Ok(true)
-            }
+            Ok(()) => Ok(true),
             Err(why) => {
                 if let Some(current) = self.now().1.as_mut().filter(|current| current.number == play) {
                     current.counted = false;
