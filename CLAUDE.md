@@ -122,6 +122,9 @@ the normal way from then on.
   `--dup keep` for the rest. Replace with more than one album to go names each (year, songs) and needs a yes: the page
   asks and sends the ids it named (`replace`), and Doctor refuses without them (`unasked`).
   `tests/test_inbox_copies.py`, `tests/inbox_replace.js`, `tests/beets/inbox_twins.sh`.
+  Doctor's Duplicates page goes by the same rule (`duplicate_groups` in `doctor/library_doctor.py`, samename2): the
+  same artist and title joins two albums only when neither is clearly another one, also not through a third album; a
+  shared release group or folder always joins. `tests/test_dupes.py`.
 - One file out of an Inbox folder (filetrash1, Joey, Dec 18: "an option to delete a specific file from the import"):
   the bin on a file's row in Track by track sends `inbox_trash_file {key, rel}`. Doctor moves just that file to a trash
   batch of its own (origin `file`, kept under the folder's name, so Restore and the toast's Undo put it back in place),
