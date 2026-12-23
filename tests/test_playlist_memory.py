@@ -433,8 +433,20 @@ check("not a look: refused", [ask(body=b)[0] for b in ({}, {"action": "x"}, [], 
 check("from a page on another site: refused", ask(body={"action": "look"}, headers={"Sec-Fetch-Site": "cross-site"})[0] == 403)
 check("the kept file isn't served", all(atlas.APP6_DIR in atlas.safe_join(atlas.APP6_DIR, x) if atlas.safe_join(atlas.APP6_DIR, x) else True for x in ("playlist-memory.db", "../playlist-memory.db")))
 
+print("\n  -- the only playlist there is")
+srv_file, FILE = FILE, os.path.join(TMP, "single.db")
+MEM.file, MEM.checked = FILE, False
+others = nd.execute("select id from playlist where id != 'p1' and rules is null").fetchall()
+for (pid,) in others + [(r[0],) for r in nd.execute("select id from playlist where rules is not null").fetchall()]:
+    drop(pid)
+put("p1", "The only one", [1, 2])
+look()
+drop("p1")
+check("deleted: that is believed, and it is among the deleted ones", look(3600)[0] == 200 and [p["id"] for p in ask()[1]["playlists"]] == ["p1"] and ask("?id=p1")[1]["gone"] == now[0])
+put("p1", "Two Atlases", [1, 2, 3])
+
 print("\n  -- thinning")
-srv_file, FILE = FILE, os.path.join(TMP, "thin.db")
+FILE = os.path.join(TMP, "thin.db")
 MEM.file, MEM.checked = FILE, False
 now[0] = T0
 look()

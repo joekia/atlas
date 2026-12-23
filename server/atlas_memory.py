@@ -28,7 +28,8 @@ What is kept: name, comment, public or not, owner and the songs in order, when t
 A song is kept once, with Navidrome's id and what finds it again without that id. Not kept: smart playlists (their songs
 change by themselves) and AudioMuse's mixes (by_audiomuse).
 
-When Navidrome's database is missing, locked, damaged, or suddenly shows no songs, no playlists or only empty ones,
+When Navidrome's database is missing, locked, damaged, or suddenly shows no songs, only empty playlists or, where there
+were several, none at all,
 that look counts for nothing: nothing is added, and nothing is taken for deleted. "error" says so until a look goes well.
 
 All of it is in one SQLite file, atlas/playlist-memory.db. A look is one transaction, so it is there whole or not at all.
@@ -298,7 +299,7 @@ class Memory:
         """Keep what is new in this look. Returns what for the log, or ""."""
         facts = dict(con.execute("select name, value from fact"))
         before = dict(con.execute("select id, gone from playlist"))
-        if not lists and not all(before.values()):
+        if not lists and sum(not gone for gone in before.values()) > 1:     # a single one may well have been deleted
             raise Unsure("Navidrome shows no playlists at all, so Atlas left everything as it was.")
         mixes = load(self.mixes).get("managed")
         mixes = mixes if isinstance(mixes, dict) else {}
