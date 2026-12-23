@@ -1,4 +1,4 @@
-# The ideas, one at a time: a week for a small one, two for a medium one
+# The ideas, one every week
 
 Written Dec 23, 2026. The ideas are in [IDEAS.md](IDEAS.md). This says in which order they come, what each one needs, how a release shows itself and how the work goes on by itself.
 
@@ -10,38 +10,38 @@ Joey, Dec 23: "Let's do all of the ideas.md after we get the main roadmap down, 
 - The main roadmap is the numbered steps on the Roadmap tab (`STEPS` in `app/ui/roadmap.js`), and Across the room, wherever it is put among them.
 - Release under way: none. First release day: none yet.
 - **One idea in each release.** Joey, Dec 23, asked whether a release has a few ideas in it or one: "One at a time".
-- **A small idea has one week, a medium one two.** Joey, Dec 23, after asking whether once a week would be better: "Small 1, medium 2 weeks". The lengths are a guess until the first three are out. Then look whether a week is enough.
+- **One every week, small or medium.** Joey, Dec 23: "One every week". A small idea is about an hour of work, most medium ones 2 to 3, and three of them 4 to 5 (Is it really hi-res?, Can you hear it?, How it sounds). That is an estimate, from what went out on Dec 22 and 23. The week is there for use, not because the work needs it.
 
 ## The order
 
 Two of the 20 went to the main roadmap: idea 2, "How are these two connected?", its step 5, and idea 11, "Across the room" (Joey, Dec 23: "I'm pushing Release 15 to main branch to be something done within the timeline"). That leaves 18.
 
-| Release | What it brings | Idea | Size | Weeks |
+| Release | What it brings | Idea | Size | Week |
 | --- | --- | --- | --- | --- |
 | 1 | You and this song | 1 | small | 1 |
 | 2 | On this day | 15 | small | 2 |
 | 3 | Playlists with a memory | 19 | small | 3 |
-| 4 | One field for everything | 16 | medium | 4 and 5 |
-| 5 | Keep tonight | 17 | small | 6 |
-| 6 | Front to back | 9 | small | 7 |
-| 7 | The booklet | 4 | medium | 8 and 9 |
-| 8 | Moments | 6 | small | 10 |
-| 9 | The unheard half | 3 | small | 11 |
-| 10 | From here to there | 7 | medium | 12 and 13 |
-| 11 | Is it really hi-res? | 5 | medium | 14 and 15 |
-| 12 | Can you hear it? | 10 | medium | 16 and 17 |
-| 13 | A poster of your month | 13 | small | 18 |
-| 14 | Your year, whenever you want it | 14 | medium | 19 and 20 |
-| 15 | The shape of a night | 8 | medium | 21 and 22 |
-| 16 | Links into ATLAS | 18 | small | 23 |
-| 17 | The family tree | 20 | medium | 24 and 25 |
-| 18 | How it sounds, under how it is written | 12 | medium | 26 and 27 |
+| 4 | One field for everything | 16 | medium | 4 |
+| 5 | Keep tonight | 17 | small | 5 |
+| 6 | Front to back | 9 | small | 6 |
+| 7 | The booklet | 4 | medium | 7 |
+| 8 | Moments | 6 | small | 8 |
+| 9 | The unheard half | 3 | small | 9 |
+| 10 | From here to there | 7 | medium | 10 |
+| 11 | Is it really hi-res? | 5 | medium | 11 |
+| 12 | Can you hear it? | 10 | medium | 12 |
+| 13 | A poster of your month | 13 | small | 13 |
+| 14 | Your year, whenever you want it | 14 | medium | 14 |
+| 15 | The shape of a night | 8 | medium | 15 |
+| 16 | Links into ATLAS | 18 | small | 16 |
+| 17 | The family tree | 20 | medium | 17 |
+| 18 | How it sounds, under how it is written | 12 | medium | 18 |
 
-**18 releases, 27 weeks.** Nine are small and nine are medium.
+**18 releases, 18 weeks.** Nine are small and nine are medium.
 
 Why this order:
 
-- **The first two are nearly free** once History and stats is there. They show soon whether a week is enough for a small one.
+- **The first two are nearly free** once History and stats is there. A calm start for the weekly rhythm.
 - **Playlists with a memory is third** because it can only bring back what it has kept: the sooner it starts, the further back it goes.
 - **One field comes early** because later ideas give it more to do. Links into ATLAS comes after it because a link and the field say the same things ("play this", "open that") and use one list of them.
 - **The poster comes before the year,** which is drawn with the same hand.
@@ -241,43 +241,30 @@ Draft: [design/splash/index.html](../design/splash/index.html). Open it in a bro
 - `check-pages.py` refuses an entry that is not whole: a name, a line, a place, a drawing and a page that exists.
 - What was seen is kept by the page (`localStorage`), as other choices are.
 
-**It is built before the first week starts,** so that release 1 has its whole week for itself.
+**It is built before the first week starts,** so that release 1 has its week for itself.
 
-## The weeks
+## The week
 
-Release day is always a **Friday**. The days after are the weekend, when there is time to try it and say what is wrong. On the Friday in the middle of a medium idea nothing goes out.
-
-**A small idea, one week**
+Release day is **every Friday**. The days after are the weekend, when there is time to use it.
 
 | Day | What happens |
 | --- | --- |
-| Monday | What Joey said about the last release is put right first. Then the plan of this one: `docs/ideas/release-N.md`, with its steps as boxes to tick, and the words of its screen |
-| Tuesday | Building. If Atlas needs a release, it goes out today, so that it has run for three nights |
-| Wednesday | The rest. **The evening is the end of new things.** What does not work by then is left out, or the idea waits |
-| Thursday | Polish: every screen drawn at three window sizes, with nothing in it, with too much in it and with no connection. A second reader goes over the code. Everything is run once as on release day, with `publish.py --try` |
+| Monday | What Joey said about the last release is put right first. Then the plan of this one, `docs/ideas/release-N.md`, with its steps as boxes to tick, and the building, as long as it takes. If Atlas needs a release, it goes out today, so that it has run for four nights |
+| Tuesday | What Monday left. **The evening is the end of new things** |
+| Wednesday | The second pass, with fresh eyes: every screen drawn at three window sizes, with nothing in it, with too much in it and with no connection. A second reader goes over the code. The words and the drawing of its screen |
+| Thursday | What the second pass found is put right. Everything is run once as on release day, with `publish.py --try` |
 | **Friday** | **The release goes out.** Joey gets one message: what is in it and where it is. Nothing is asked of them |
 
-**A medium idea, two weeks**
+A day with nothing left to do ends at once. **When an idea is done early,** the next one is not started: a run that has time looks over this one again.
 
-| Day | What happens |
-| --- | --- |
-| Monday, week 1 | As above: first what Joey said, then the plan of this one |
-| Tuesday to Friday, week 1 | Building. If Atlas needs a release, it goes out this week, so that it has run for a week before the app counts on it. |
-| Monday and Tuesday, week 2 | The rest. **Tuesday evening is the end of new things** |
-| Wednesday, week 2 | Polish, as above |
-| Thursday, week 2 | The second reader, and everything run once as on release day |
-| **Friday, week 2** | **The release goes out,** as above |
-
-**When it is done early,** the days left over go to the next idea. Only one goes out each time, on its own Friday.
-
-**When it is not good enough,** it waits. If the next one is ready, the two change places and the day holds. If not, nothing goes out that Friday, everything after it moves by one week, and Joey is told why in a line. Polish is never what is cut to make the day.
+**When it is not good enough,** it waits. If the next one can be ready by Friday, the two change places. If not, nothing goes out that Friday, everything after it moves by one week, and Joey is told why in a line. The second pass is never what is cut to make the day.
 
 ### How it goes on by itself
 
 One scheduled task in the Claude app, **Monday to Friday at 10:00**, on the NAS, in `/mnt/Main/documents/code/atlas_app`. Each run is a new session that knows nothing of the ones before. So all it has to know is in two files: this one, and `docs/ideas/release-N.md`. A run:
 
 1. reads "Where it stands" above, and stops at once if the switch is off;
-2. works out which idea is under way, whether it has one week or two, and which day of it this is;
+2. works out which idea is under way, and what is left of it;
 3. does what the table says for that day, in small steps, each one tested, committed and ticked;
 4. writes two lines on what it did and what comes next, and ends.
 
@@ -312,7 +299,7 @@ Checked Dec 23: a session on the NAS cannot make a scheduled task. The app refus
 3. Weekdays, 10:00.
 4. Paste this:
 
-> Work on the ATLAS ideas releases. Read `atlas_desktop_client/docs/IDEAS-PLAN.md` first, then both repos' `CLAUDE.md`. If "Where it stands" says the switch is off, end there. Otherwise find out which idea is under way, whether it has one week or two, and which day of it this is. Open its file in `docs/ideas/` and do what the table under "The weeks" says for that day, in small steps: in the worktree of that idea, each one tested, committed and ticked. Then end. Keep to "What a run may not do". Only on release day: merge, run every check, publish with the release's screen, and with `--github` so that GitHub's Mac builds the app. Then tell Joey in short plain sentences what is out and where it is. Ask nothing of them.
+> Work on the ATLAS ideas releases. Read `atlas_desktop_client/docs/IDEAS-PLAN.md` first, then both repos' `CLAUDE.md`. If "Where it stands" says the switch is off, end there. Otherwise find out which idea is under way. Open its file in `docs/ideas/` and do what the table under "The week" says for today, and what an earlier day left, in small steps: in the worktree of that idea, each one tested, committed and ticked. Then end. Keep to "What a run may not do". Only on Friday: merge, run every check, publish with the release's screen, and with `--github` so that GitHub's Mac builds the app. Then tell Joey in short plain sentences what is out and where it is. Ask nothing of them.
 
 If the app does not offer the NAS there, the other way is a repeating job inside one session on the NAS. It is weaker: it stops when the NAS restarts, and its sign-in can run out while the Claude app is closed.
 
