@@ -1,0 +1,31 @@
+/* The Artists tab (artists.js): a photo of everyone, three to two, with the name under it. */
+.artist-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(206px, 1fr)); gap: 26px 16px; }
+.artist-card { min-width: 0; display: flex; flex-direction: column; font: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; scroll-margin-top: 54px; }
+.artist-card:focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; }
+.photo { position: relative; display: block; aspect-ratio: 3 / 2; overflow: hidden; background: var(--surface-2); margin-bottom: 9px; }
+.photo-of { position: absolute; inset: 0; opacity: 0; transition: opacity .45s ease-out; }
+.photo-of.is-lit { opacity: 1; }
+/* Faces are in the upper part of a photo that is as high as it is wide. */
+.photo-of img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; }
+.photo-of.is-cover img { object-fit: contain; object-position: 50% 50%; }
+.photo-of.is-cover .photo-behind { inset: -12%; width: 124%; height: 124%; object-fit: cover; filter: blur(18px) brightness(.55); }
+.photo-none { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); color: var(--ink-faint); opacity: 0; }
+.photo.is-none .photo-none { opacity: 1; }
+.photo-letter { position: absolute; z-index: 1; left: 0; top: 0; min-width: 26px; box-sizing: border-box; padding: 5px 7px; font: 700 18px/1 var(--font-display); text-align: center; color: var(--ink); background: var(--ground); }
+.artist-card-name { font: 700 22px/1.05 var(--font-display); text-transform: uppercase; letter-spacing: .01em; color: #f6f6f4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artist-card .ma-data { margin-top: 4px; color: var(--ink-faint); }
+.artist-card:hover .artist-card-name { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+
+/* The letters, in sight however far down the page is. */
+.letters { position: sticky; top: 0; z-index: 3; display: flex; justify-content: space-between; gap: 2px; margin: -4px 0 2px; padding: 6px 0; background: var(--ground); border-bottom: 1px solid var(--line); }
+.letter { flex: 1 1 0; min-width: 0; max-width: 44px; height: 30px; padding: 0; border: 0; background: none; font: 700 17px/1 var(--font-display); color: var(--ink-muted); text-align: center; cursor: pointer; }
+.letter:hover { color: var(--ground); background: var(--ink); }
+.letter:focus-visible { outline: 1px solid var(--ink); outline-offset: -1px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .photo-of img:not(.photo-behind) { transition: transform .6s cubic-bezier(.2, .7, .2, 1); }
+  .artist-card:hover .photo-of:not(.is-cover) img { transform: scale(1.035); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .photo-of { transition: none; }
+}

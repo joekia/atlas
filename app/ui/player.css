@@ -1,10 +1,11 @@
 /* One strip across the window. The library reserves its height, including at 900 × 600. */
 :root { --deck: clamp(80px, 10.6vh, 116px); }
-@media (max-width: 900px) { .queue-closed:not(.on-map) .side { display: none; } }
+/* It is shut by its key, and also when it is the lyrics' and Now playing has them (side.js). */
+@media (max-width: 900px) { .side-shut:not(.on-map) .side { display: none; } }
 @media (min-width: 901px) {
   .side { width: 340px; }
-  .hello.is-in.queue-closed { grid-template-columns: minmax(0, 1fr) 0px; column-gap: 0px; }
-  .queue-closed:not(.on-map) .side { visibility: hidden; transform: translateX(var(--edge)); }
+  .hello.is-in.side-shut { grid-template-columns: minmax(0, 1fr) 0px; column-gap: 0px; }
+  .side-shut:not(.on-map) .side { visibility: hidden; transform: translateX(var(--edge)); }
 }
 /* The queue slides, and what is beside it gives way, only while its key was just pressed (player.js). */
 @media (prefers-reduced-motion: no-preference) {
@@ -28,13 +29,14 @@
 .bar-link:focus-visible, .bar summary:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
 .bar-link.title { font: 600 clamp(14px,1.23vw,18px)/1.25 var(--font-sans); letter-spacing: -.022em; }
 .bar-by { display: flex; gap: 5px; width: 100%; color: #a5a9b1; font-size: clamp(12px,1.05vw,15px); }
+.bar-side { display: flex; gap: 4px; }
 .transport, .bar-time { display: flex; align-items: center; }
 .transport { gap: 4px; }
 .bar .ma-icon svg { width: 16px; height: 16px; }
 .bar .ma-icon.is-main { width: 39px; height: 39px; }
 .bar .ma-icon.is-main:enabled:hover { background: white; }
-.bar .ma-icon:not(.is-main):not(:disabled,.is-on,[aria-expanded=true]) { color: #a5a9b1; }
-.bar .ma-icon.is-on, .bar #toggle-queue[aria-expanded=true] { border-color: #ffffff36; background: #ffffff0b; }
+.bar .ma-icon:not(.is-main):not(:disabled,.is-on,[aria-expanded=true],[aria-pressed=true]) { color: #a5a9b1; }
+.bar .ma-icon.is-on, .bar #toggle-queue[aria-expanded=true], .bar #toggle-words[aria-pressed=true] { border-color: #ffffff36; background: #ffffff0b; }
 .bar-time { gap: 10px; color: #a5a9b1; }
 .time-scale { flex: 1; position: relative; height: 32px; }
 #wave, #seek { position: absolute; inset: 0; height: 100%; width: 100%; }

@@ -1,5 +1,6 @@
 // Now playing: the song that plays, large, with its lyrics beside it. It takes the library's place, as the
-// settings do, and the cover on the player bar opens and closes it.
+// settings do, and the cover on the player bar opens and closes it. Without it the lyrics can stand at the right, in
+// the queue's place (side.js).
 //
 // The words come from the Rust side (`lyrics`), which asks Navidrome. Where each line has its moment in the
 // song, they follow it (sung.js), and a press on a line jumps the song there.
@@ -18,6 +19,12 @@ let nowScrolledTo = 0;
 function nowIsOpen() {
   return !byId("now").hidden;
 }
+
+// What is on show is in the classes of the page: at the right of the window is the queue, or the lyrics (side.js).
+const page = document.getElementById("page").classList;
+const sideIsOpen = () => (page.contains("on-map") ? page.contains("map-queue") : !page.contains("queue-closed"));
+const wordsInSide = () => sideIsOpen() && page.contains("side-words") && !nowIsOpen();
+const wordsOnShow = () => nowIsOpen() || wordsInSide();
 
 // The cover on the bar: opens the view, or closes it when it is open.
 function openNow() {
@@ -55,7 +62,7 @@ function closeNow() {
 function nowSong(song) {
   const same = (nowFor && nowFor.id) === (song && song.id);
   nowFor = song;
-  if (nowIsOpen() && !same) {
+  if (wordsOnShow() && !same) {
     drawNow();
   }
 }
@@ -63,7 +70,7 @@ function nowSong(song) {
 // The song's name and cover (dressed.js), and its lyrics as far as they are known. Asks for them when they are not.
 function drawNow() {
   const song = nowFor;
-  dressNow(song);
+  if (nowIsOpen()) dressNow(song);
   dropSung();
   followOn(true);
   const box = byId("words");
@@ -89,7 +96,7 @@ function drawNow() {
   box.classList.toggle("is-timed", timed);
   if (timed) {
     drawSung(told.lines);
-    showSung(playingAt() * 1000);
+    showSung(wordsAt() * 1000);
     followLyrics();
   } else {
     box.replaceChildren(
@@ -123,14 +130,14 @@ async function askWords(song) {
     // A failure is not kept: the next look asks again.
     setTimeout(() => wordsOf.get(song.id) === told && wordsOf.delete(song.id), 5000);
   }
-  if (nowIsOpen() && nowFor && nowFor.id === song.id) {
+  if (wordsOnShow() && nowFor && nowFor.id === song.id) {
     drawNow();
   }
 }
 
 // The next song's lyrics are asked for while this one plays, so that they are there when it starts.
 setInterval(() => {
-  const next = nowIsOpen() && lineUp && isGoing() && queue.at !== null && queue.songs[queue.at + 1];
+  const next = wordsOnShow() && lineUp && isGoing() && queue.at !== null && queue.songs[queue.at + 1];
   if (next && nowFor && wordsOf.has(nowFor.id) && !wordsOf.has(next.id)) {
     askWords(next);
   }
@@ -158,9 +165,38 @@ function wordsMoved() {
   followOn(false);
 }
 
+// A finger that only rests on the mouse rolls its wheel a little, too. That is no scrolling.
+const PULL = 12;
+const pull = { by: 0, when: 0 };
+function wordsPulled(event) {
+  const now = performance.now();
+  if (now - pull.when > 300) pull.by = 0;
+  pull.when = now;
+  pull.by += event.deltaY;
+  if (Math.abs(pull.by) >= PULL) wordsMoved();
+}
+
+// A line that is pointed at is clear, for as long as the pointer moves. Under one that rests, the lines that glide by
+// would each light up in passing.
+const POINTS = 1200;
+const point = { x: 0, y: 0, timer: 0 };
+function wordsPoint(event) {
+  if (event.clientX === point.x && event.clientY === point.y) return;
+  [point.x, point.y] = [event.clientX, event.clientY];
+  byId("words").classList.add("is-pointed");
+  clearTimeout(point.timer);
+  point.timer = setTimeout(wordsRest, POINTS);
+}
+function wordsRest() {
+  clearTimeout(point.timer);
+  byId("words").classList.remove("is-pointed");
+}
+
 // This file is read before the player's own (`app.js`), which calls into it from its first lines. So the
 // keys are found the long way here: the short one is the player's.
 document.getElementById("open-now").addEventListener("click", openNow);
-document.getElementById("words").addEventListener("wheel", wordsMoved, { passive: true });
+document.getElementById("words").addEventListener("wheel", wordsPulled, { passive: true });
+document.getElementById("words").addEventListener("pointermove", wordsPoint);
+document.getElementById("words").addEventListener("pointerleave", wordsRest);
 document.getElementById("words").addEventListener("touchmove", wordsMoved, { passive: true });
 document.getElementById("now-follow").addEventListener("click", followAgain);

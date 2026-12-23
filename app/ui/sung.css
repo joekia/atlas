@@ -11,7 +11,7 @@ p.word-line { color: #c9cdd2; font-weight: 500; font-size: 20px; letter-spacing:
 
 /* Timed ones follow the song. The first line starts a third of the way down, and the last one can get there. They
    go out of sight softly at both ends. The room at the sides is for the glow of a word that is held. */
-.is-timed { flex: 1; margin-left: -18px; padding: 0 18px; scrollbar-width: none; mask-image: linear-gradient(#0000, #000 13%, #000 76%, #0000); }
+.is-timed { flex: 1; margin-left: -28px; padding: 0 18px 0 28px; scrollbar-width: none; mask-image: linear-gradient(#0000, #000 13%, #000 76%, #0000); }
 .is-timed::-webkit-scrollbar { display: none; }
 .is-timed::before, .is-timed::after { content: ""; display: block; height: 21vh; }
 .is-timed::after { height: 48vh; }
@@ -19,19 +19,25 @@ p.word-line { color: #c9cdd2; font-weight: 500; font-size: 20px; letter-spacing:
 
 /* The further from the line being sung, the softer. Scrolled by hand, or pointed at, a line is clear. */
 .is-timed > * { --far: 1; opacity: calc(1 - var(--far) * .145); filter: blur(calc(var(--far) * .55px)); }
-.is-timed > .is-now, .is-read > *, .is-timed > button:hover, .is-timed > button:focus-visible { opacity: 1; filter: none; }
+.is-timed > .is-now, .is-read > *, .is-pointed > button:hover, .is-timed > button:focus-visible { opacity: 1; filter: none; }
+/* Each line is drawn on a sheet of its own for good. One that gets its sheet when it starts to glide, and gives it back
+   after, is drawn anew both times, and that can be seen. */
+.is-timed > * { will-change: transform; }
 
 /* A line that is timed as a whole lights up as a whole. */
 .word-line.is-now:not(.is-by-word) { color: var(--lit); }
 
 /* The light on a word is a second drawing of it that is let through from its start to where the song is. */
 .word { display: inline-block; max-width: 100%; }
-.word-piece { position: relative; }
+/* A box of its own, so that both drawings of it have one line height and lie on each other to the dot. */
+.word-piece { position: relative; display: inline-block; }
 .word-piece::after { content: attr(data-text); position: absolute; left: 0; top: 0; white-space: pre; color: var(--lit); pointer-events: none; opacity: 0; --edge: calc(var(--sung, 0) * 125%); mask-image: linear-gradient(to right, #000 calc(var(--edge) - 25%), #0000 var(--edge)); }
 .is-right-to-left .word-piece::after { left: auto; right: 0; mask-image: linear-gradient(to left, #000 calc(var(--edge) - 25%), #0000 var(--edge)); }
 .is-now .word-piece::after { opacity: 1; }
 .is-now .word.is-up { transform: translateY(-.045em); }
-.is-now .word.is-held.is-sounding { text-shadow: 0 0 .5em #ffffff59; }
+/* The light has no glow of its own: it is let through no further than the word's own box, and a glow would end there. */
+.is-now .word.is-held.is-sounding { text-shadow: 0 0 .5em #ffffff80; }
+.is-now .word.is-held .word-piece::after { text-shadow: none; }
 
 /* The voice behind the lead, smaller and under the line. The second singer stands at the other side. */
 .word-back { display: block; font-size: .62em; line-height: 1.3; margin-top: .3em; font-weight: 500; letter-spacing: 0; }

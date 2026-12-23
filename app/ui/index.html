@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="sung.css">
   <link rel="stylesheet" href="favorites.css">
   <link rel="stylesheet" href="months.css">
+  <link rel="stylesheet" href="artists.css">
   <link rel="stylesheet" href="roadmap.css">
   <script src="updates.js"></script>
 </head>
@@ -140,7 +141,7 @@
           <p class="body" id="now-by"></p>
         </div>
       </div>
-      <div class="now-words">
+      <div class="now-words" id="now-words">
         <div class="line">
           <p class="ma-label">Lyrics</p>
           <button class="ma-btn" id="now-follow" type="button" hidden>Follow</button>
@@ -188,6 +189,8 @@
           <button class="ma-icon" id="queue-sleep" type="button" aria-haspopup="menu" aria-expanded="false"></button>
         </div>
       </section>
+
+      <section class="frame words-box" id="words-box" aria-label="Lyrics"></section>
 
       <p class="small is-wrong" id="no-line-why"></p>
       <p class="small" id="sign-in-note"></p>
@@ -240,7 +243,10 @@
       </span>
       <span id="volume-value" aria-hidden="true">0.0 dB</span>
     </div>
-    <button class="ma-icon" id="toggle-queue" type="button" aria-controls="side" aria-expanded="true" aria-label="Queue"></button>
+    <div class="bar-side">
+      <button class="ma-icon" id="toggle-words" type="button" aria-pressed="false" aria-label="Lyrics"></button>
+      <button class="ma-icon" id="toggle-queue" type="button" aria-controls="side" aria-expanded="true" aria-label="Queue"></button>
+    </div>
     <p class="small bar-said" id="bar-said" role="status"></p>
     <audio id="player" preload="metadata"></audio>
   </footer>
@@ -249,6 +255,7 @@
   <script src="moving.js"></script>
   <script src="player.js"></script>
   <script src="app.js"></script>
+  <script src="side.js"></script>
   <script src="playlists.js"></script>
   <script src="explore.js"></script>
   <script src="orbit-map.js"></script>
@@ -258,6 +265,7 @@
   <script src="dressed.js"></script>
   <script src="favorites.js"></script>
   <script src="months.js"></script>
+  <script src="artists.js"></script>
   <script src="roadmap.js"></script>
   <script src="queue.js"></script>
   <script src="library.js"></script>

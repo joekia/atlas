@@ -214,6 +214,7 @@ async function repick(changes) {
     for (const was of trail) {
       if (was.place.kind === "favorites") was.place.stale = true;
     }
+    photosChanged();
     if (mine === pickTurn && picking) await drawPicks();
   } catch (why) {
     if (mine === pickTurn) worn.look = before;

@@ -29,22 +29,6 @@ function roadmapView(kind, covers) {
 
 const STEPS = [
   {
-    name: "Photos of your artists",
-    what: "The Artists tab with a photo of everyone on it, where it has a list of names now.",
-    ideas: ["The photos their own pages have already", "A picture you picked yourself comes first", "Photos or the plain list, as you like"],
-    draw({ covers, songs }) {
-      const view = roadmapView("artists", covers.slice(6, 7).length ? covers.slice(6, 7) : covers.slice(0, 1));
-      const names = [...new Set(songs.map((song) => song.artist).filter(Boolean))];
-      for (const at of [0, 1, 2, 3, 4, 5]) {
-        const one = el("div", "road-artist"), photo = el("span", "road-photo");
-        photo.innerHTML = `<svg viewBox="0 0 14 14">${SIGNS.artists}</svg>`;
-        one.append(photo, el("span", "", names[at] || "An artist of yours"));
-        view.append(one);
-      }
-      return view;
-    },
-  },
-  {
     name: "Who made this song",
     what: "The people behind the song that's playing: who wrote it, produced it and played on it, from Atlas on the web.",
     ideas: ["Press a name to see everything of theirs you have", "How two artists are connected", "Credits beside the lyrics"],
@@ -122,6 +106,20 @@ const STEPS = [
         row.append(el("span", "ma-data", word), bar);
         view.append(row);
       }
+      return view;
+    },
+  },
+  {
+    name: "Talk a vibe",
+    what: "Say what you are in the mood for in your own words, and get a playlist of your own songs that sound like it.",
+    ideas: ["Bands you name count for how they sound", "Worked out on your NAS, nothing leaves home", "Keep it as a playlist, or ask for more like it"],
+    // Some words of his own, and covers that could come of them.
+    draw({ covers }) {
+      const view = roadmapView("vibe", covers.slice(9, 10).length ? covers.slice(9, 10) : covers.slice(0, 1));
+      const field = el("div", "road-field"), row = el("div", "road-covers");
+      field.append(el("span", "", "Sad, slow, like Lovejoy and Panchiko"));
+      row.append(...[9, 10, 11, 12].map((at) => coverImage(covers[at] || covers[at % 4] || covers[0])));
+      view.append(field, row);
       return view;
     },
   },

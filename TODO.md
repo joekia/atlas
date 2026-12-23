@@ -20,14 +20,18 @@ What each one means is in the features table of [docs/PLAN.md](docs/PLAN.md).
 - [ ] **Descriptions of albums and artists.** Built and tested on the NAS. Needs an Atlas release, a try on the Mac, and an update.
 - [ ] **A Favorites tab.** Drafted. Joey: "Draft this up before shipping".
 - [ ] **Pinned playlists,** in a row above the others. Drafted together with Favorites.
-- [ ] **Talk a vibe, get a playlist.** Realistic, tried on the NAS. Not started.
+- [ ] **Talk a vibe, get a playlist.** Realistic, tried on the NAS. Not started. On the Roadmap tab.
 - [ ] **An option to hide AudioMuse's playlists.** Built and tested on the NAS: Show > AudioMuse playlists. Joey first asked to disable them, then chose "option to hide them". Not run on the Mac yet.
 - [ ] **Now playing in the artist's look,** with the colours of the cover flowing behind it. Built and tested on the NAS. Not run on the Mac yet.
 - [ ] **A playlist for every month,** with this month's open, the older ones small under it, and the most played songs of the month to add. Built and tested on the NAS. Not run on the Mac yet.
 - [ ] **Playlist keys as signs, an edit menu, the tabs with signs, and the tabs out of sight on Now playing.** Built and tested on the NAS. Not run on the Mac yet.
 - [ ] **Lyrics word by word,** with the lines further off soft, backing voices small beside the lead, and a line that fills in a long break. Built and tested on the NAS. Not run on the Mac yet.
 - [ ] **Switches in place of the checks,** and a Show menu with only what the page it is on can show. Joey: "extremely hard to see and aren't intuitive at all. Streamline the show list". Built and tested on the NAS. Not run on the Mac yet.
-- [ ] **Artist photos on the Artists tab.** Not started. On the Roadmap tab.
+- [ ] **Artist photos on the Artists tab,** by letter, or the plain list of names. Built and tested on the NAS. Not run on the Mac yet. Artists with a video show the first frame of it, which has nobody on it for some (twenty one pilots, Joji, Muse, Palace): a small Atlas release can send Apple's photo beside it. Ask Joey first.
+- [ ] **The colours on Now playing at every dot of the screen.** Joey: "The background is very low quality". Drawn by the graphics chip (`flowGlass` in `app/ui/dressed.js`). Built and tested on the NAS. Not run on the Mac yet.
+- [ ] **No flicker in the lyrics, and no box around a held word's glow.** Joey: "at some points the lyrics flicker. Can't replicate but I saw twice", "You can see the glow's boundaries". Four causes found in the code and taken out (`app/ui/sung.js`, `app/ui/lyrics.js`). Not seen on the Mac yet, so whether it was one of these is for Joey to say.
+- [ ] **A Lyrics key** that puts the lyrics in the queue's place, and back. Built and tested on the NAS (`app/ui/side.js`). Not run on the Mac yet.
+- [ ] **A device that stops over news that changed nothing** is started again, and the song goes on. Joey's record, Dec 22: "the device was lost at 0:00". Tested on the NAS with a made-up device. Not run on the Mac yet.
 - [ ] **A new look for the queue:** the song that plays on a card, songs under the name of where they come from, dragging, clearing with an Undo, how long is left, and a sleep timer. Built and tested on the NAS. Not run on the Mac yet.
 - [ ] **Animated covers,** on Now playing and on the album's page, one at a time, as videos from Atlas: Apple's own at up to 2160 px for 75 of the 78 albums, three made here. They stop where they are on pause. **And still covers at full size** wherever one is drawn large. Built and tested on the NAS. Not run on the Mac yet. Covers that are small in the library itself (24 under 600 px, 49 from 600 to 999 px) can only get better with better files: ask Joey first.
 - [ ] **Down the road: a rework in Swift** for the Mac, then iPhone and iPad, **and the closest separate app for Windows.** Not started, after everything else. "Down the road" in docs/PLAN.md.
