@@ -1,10 +1,15 @@
 // What is looked at, in order.
+//
+// It is cut into parts, which run side by side (show.js): each stands between `if (part("name")) {` and `}`, not indented,
+// and opens pages of its own. A part can go on further down under the same name. What two parts use stands between them.
 "use strict";
-module.exports = async ({ open, is, shot }) => {
+module.exports = async ({ part, open, is, shot }) => {
   const WIDE = { width: 1280, height: 800 };
   const shown = (page, id) => page.locator(`#${id}`).isVisible();
   const now300 = (page) => page.waitForTimeout(300);
-  let page = await open(WIDE, "#signed-out");
+  let page;
+  if (part("start")) {
+  page = await open(WIDE, "#signed-out");
   is("signed out: the sign-in form is on show", await shown(page, "sign-in"));
   await shot(page, "sign-in");
   await page.close();
@@ -113,7 +118,9 @@ module.exports = async ({ open, is, shot }) => {
     return first === 70 && player.currentTime === 97;
   }));
   await page.close();
+  }
 
+  if (part("map")) {
   page = await open({ width: 1440, height: 900 });
   const sky = page.locator("atlas-orbits");
   const canvas = sky.locator("canvas");
@@ -451,7 +458,9 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#toggle-queue");
   is("queue reopens at the current song", await shown(page, "side") && (await page.locator("#queue-now .queue-title").innerText()) === "Undertow");
   await page.close();
+  }
 
+  if (part("queue")) {
   page = await open(WIDE);
   await page.click("#go-explore");
   await page.click("#toggle-queue");
@@ -644,7 +653,9 @@ module.exports = async ({ open, is, shot }) => {
     is("a press on a song plays it", JSON.stringify(await asks("queue_jump")) === '[{"at":2}]' && (await page.locator("#title").innerText()) === "Half Light");
     await page.close();
   }
+  }
 
+  if (part("library")) {
   page = await open(WIDE);
   await page.click("#go-explore");
   is("Explore opens with the daily mix first", (await page.locator("#view h2").first().innerText()).toUpperCase() === "DAILY MIX" && (await page.locator("#go-explore.is-on").isVisible()));
@@ -708,6 +719,8 @@ module.exports = async ({ open, is, shot }) => {
   is("a word fills while it is sung, piece by piece", (await sungTo(7600)) === "Pa1.0 per0.5 boats0.0 on0.0 the0.0 tide0.0");
   is("its pieces are one word, and the line reads as it is written", await page.evaluate(() => { const line = document.querySelector("#words .is-now"); return line.innerText === "Paper boats on the tide" && line.querySelectorAll(".word").length === 5 && line.getAttribute("aria-label") === "Paper boats on the tide"; }));
   is("the voice behind the lead is lit in its own time", (await sungTo(11500)) === "Hold1.0 on,1.0 hold1.0 on0.1 hold1.0 on0.7 to0.0 me0.0" && (await page.locator("#words .is-now .word-back").innerText()) === "hold on to me" && (await page.locator("#words .is-now .is-held.is-sounding").count()) === 1);
+  // The list has to be told of one line's place before the next: a busy WebKit puts it back otherwise.
+  await now300(page);
   is("the next line comes forward a moment before it is sung", (await sungTo(13700)).startsWith("Hold") && (await sungTo(13800)).startsWith("The0.0"));
   await page.evaluate(() => document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish()));
   await shot(page, "now-words");
@@ -983,8 +996,10 @@ module.exports = async ({ open, is, shot }) => {
   await page.evaluate(() => { window.FAKE_STORY = () => { throw "Atlas can't be reached."; }; return go({ kind: "album", id: "al-2" }); });
   is("a story that can't be had leaves the page as it was, with a line in What happened", await page.evaluate(() => !document.querySelector(".story") && document.querySelectorAll(".album-songs .track").length > 5 && byId("log").textContent.includes("Atlas can't be reached.")));
   await page.close();
+  }
 
   // The lyrics in the queue's place, by a key on the player bar.
+  if (part("side")) {
   page = await open(WIDE);
   {
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
@@ -1155,8 +1170,10 @@ module.exports = async ({ open, is, shot }) => {
     is("the credits are kept when the pages change", await page.evaluate(() => { keepPlace(); return JSON.parse(sessionStorage.getItem(PLACE)).looks.includes("side-people"); }));
   }
   await page.close();
+  }
 
   // The Artists tab: everyone with a photo, by letter.
+  if (part("artists")) {
   page = await open(WIDE);
   {
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
@@ -1238,6 +1255,7 @@ module.exports = async ({ open, is, shot }) => {
   const two = await picked(["#1f4fd8", "#ffd400"]);
   is("a blue and yellow sleeve gives both", two.length === 2 && two.some((hue) => hue > 245 && hue < 280) && two.some((hue) => hue > 75 && hue < 110));
   is("a sleeve in black and white has no colour, and its page is lit all the same", (await picked(["#101010", "#e8e8e8"])).length === 0);
+  }
   // Words can be read on the light of any sleeve: the brightest dot behind each kind of small words, with the
   // words themselves taken away, against the colour the words are in.
   const readable = async (sleeve, words, bare = "") => {
@@ -1262,6 +1280,7 @@ module.exports = async ({ open, is, shot }) => {
       });
     }, { picture, spots, sleeve });
   };
+  if (part("artists")) {
   const seen = [];
   const white = (kind) => ({ still: { f: "white.webp", w: 1600, h: 900, kind }, logo: { f: "logo.webp", w: 600, h: 200 } });
   for (const [sleeve, dressed] of [[["#ffffff", "#ffe600"]], [["#ffe600", "#00e5ff"]], [["#00ff66", "#ffffff"]], [["#ffffff", "#f2f2f2"]], [["#ff5ad0", "#ff9000"]], [["#ffe600", "#ffffff"], white("wide")], [["#ffffff", "#ffd400"], white("photo")]]) {
@@ -1399,12 +1418,16 @@ module.exports = async ({ open, is, shot }) => {
   await now300(page);
   is("with no cover to be had the page is there, on the plain ground", await page.evaluate(() => !document.querySelector(".sleeve-light.is-lit") && document.querySelectorAll(".artist-page .card").length === 8));
   await page.close();
+  }
 
   // Playlists.
+  if (part("playlists")) {
   page = await open(WIDE);
+  }
   const now = () => page.waitForTimeout(250);
   const titles = () => page.locator("#view .track .track-title").allInnerTexts();
   const lastAsked = (name) => page.evaluate((wanted) => window.FAKE_ASKED.filter(([one]) => one === wanted).pop()[1], name);
+  if (part("playlists")) {
   await page.click("#go-playlists");
   await now();
   is("the playlists are on show", (await page.locator("#view .card").count()) === 7 && (await page.locator("#go-playlists.is-on").isVisible()));
@@ -1636,8 +1659,10 @@ module.exports = async ({ open, is, shot }) => {
     await shot(page, "months-small");
   }
   await page.close();
+  }
 
   // Favorites.
+  if (part("favorites")) {
   page = await open(WIDE);
   await page.click("#go-favorites");
   await page.locator(".fav-band .box-light.is-lit").waitFor({ timeout: 5000 });
@@ -1940,9 +1965,10 @@ module.exports = async ({ open, is, shot }) => {
     is("and with nothing to show, nothing is there", await until(() => !document.querySelector(".missing").childNodes.length));
     await page.evaluate(() => { delete window.FAKE_MISSING; });
   }
+  }
 
   // Across the room: the picture for the whole screen.
-  {
+  if (part("room")) {
     let page = await open(WIDE);
     const until = (what, of, timeout = 7000) => page.waitForFunction(what, of, { timeout }).then(() => true, () => false);
     const here = () => until(() => roomIsOpen() && byId("room-veil").hidden && byId("room-stage").classList.contains("is-lit") && Number(getComputedStyle(byId("room-stage")).opacity) > 0.99);
@@ -2172,7 +2198,7 @@ module.exports = async ({ open, is, shot }) => {
   }
 
   // History.
-  {
+  if (part("history")) {
     let page = await open(WIDE);
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
     const asked = (name) => page.evaluate((name) => window.FAKE_ASKED.filter(([one]) => one === name).map(([, args]) => args), name);
@@ -2337,6 +2363,7 @@ module.exports = async ({ open, is, shot }) => {
   }
 
   // The Roadmap.
+  if (part("favorites")) {
   await page.click("#go-roadmap");
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
@@ -2378,9 +2405,10 @@ module.exports = async ({ open, is, shot }) => {
   await page.waitForTimeout(900);
   await shot(page, "favorites-small");
   await page.close();
+  }
 
   // The tabs at the top: their signs, their names, or both; and out of sight on Now playing.
-  {
+  if (part("tabs")) {
     page = await open(WIDE);
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
     is("the tabs have their signs and names, Explore beside Orbits", await page.evaluate(() => [...document.querySelectorAll("#top nav button")].map((tab) => tab.textContent).join() === "Orbits,Explore,Albums,Songs,Artists,Playlists,Favorites,History,Wishlist,Roadmap" &&
@@ -2444,7 +2472,7 @@ module.exports = async ({ open, is, shot }) => {
   }
 
   // Now playing in the look of whoever plays.
-  {
+  if (part("now")) {
     page = await open(WIDE);
     const until = (what) => page.waitForFunction(what, null, { timeout: 5000 }).then(() => true, () => false);
     await page.evaluate(() => {
@@ -2577,7 +2605,7 @@ module.exports = async ({ open, is, shot }) => {
   }
 
   // Your own picks for an artist's page, under the rules the app's window has for what may load.
-  {
+  if (part("picks")) {
     page = await open(WIDE, "", true);
     const found = { video: { f: "film.mp4", w: 192, h: 108, s: 1 }, still: { f: "white.webp", w: 1600, h: 900, kind: "wide" }, logo: { f: "logo.webp", w: 600, h: 200 } };
     await page.evaluate((look) => { window.FAKE_LOOK = look; return go({ kind: "artist", id: "ar-1" }); }, found);
@@ -2693,6 +2721,7 @@ module.exports = async ({ open, is, shot }) => {
   }
 
   // Folders.
+  if (part("playlists")) {
   page = await open(WIDE);
   const card = (words) => page.locator("#view .card").filter({ hasText: words });
   const drag = async (what, onto, picture) => {
@@ -2788,8 +2817,10 @@ module.exports = async ({ open, is, shot }) => {
   await now();
   is("switched on, they are back", (await listed()) === "7,playlists · 7");
   await page.close();
+  }
 
   // Updates. What the pretend Rust side says of them is kept over a reload, and so is the engine's song.
+  if (part("updates")) {
   const asks = (name) => page.evaluate((what) => window.FAKE_ASKED.filter(([one]) => one === what).length, name);
   const tellUpdate = (how) => page.evaluate((what) => {
     window.FAKE_KEEP("update", what);
@@ -2894,6 +2925,7 @@ module.exports = async ({ open, is, shot }) => {
   is("a narrow window shows the settings too", await shown(page, "settings"));
   await shot(page, "settings-narrow");
   await page.close();
+  }
 
-  await require("./news-steps.js")({ open, is, shot });
+  await require("./news-steps.js")({ part, open, is, shot });
 };

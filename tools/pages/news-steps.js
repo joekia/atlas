@@ -1,7 +1,7 @@
 // The screen after an update (app/ui/news-screen.js), with made-up releases (made-up-news.json), and at the end with
-// the ones that are really in the app. Called at the end of steps.js.
+// the ones that are really in the app. Called at the end of steps.js, and cut into parts as it is.
 "use strict";
-module.exports = async ({ open, is, shot }) => {
+module.exports = async ({ part, open, is, shot }) => {
   const WIDE = { width: 1280, height: 720 };
   const PLAYING = { state: "playing", play: 4, song: "s-1", follows: null, at: 61, length: 217, short: "FLAC 24/44.1", exact: true, volume: 80 };
   let page;
@@ -33,7 +33,19 @@ module.exports = async ({ open, is, shot }) => {
     return found.slice(0, 5).join(", ");
   });
 
+  // The Rust side has new pages, and they are taken.
+  const update = async () => {
+    await see(() => {
+      window.SAME_PAGE = true;
+      const told = { version: "0.3.0", state: "pages", why: null, on_show: null, newest: { number: 17, title: "Release 1: You and this song", made: "2026-12-25T10:00:00-05:00" } };
+      window.FAKE_KEEP("update", told);
+      window.FAKE_EMIT("update", told);
+    });
+    await page.waitForFunction(() => !window.SAME_PAGE && !byId("top").hidden && shown, null, { timeout: 9000 });
+  };
+
   // ATLAS is opened with its first release in it, and nothing was ever kept.
+  if (part("news")) {
   page = await open(WIDE, "", false, { releases: 1 });
   is("the library is on show first, not the new release", !(await isOpen()) && await under());
   await opened();
@@ -139,8 +151,10 @@ module.exports = async ({ open, is, shot }) => {
   await opened();
   is("where nothing was ever kept only the newest is shown", (await onShow()).startsWith("Playlists with a memory") && (await names()) === "");
   await page.close();
+  }
 
   // Not before anyone is signed in, and not while something is typed or asked.
+  if (part("news-waits")) {
   page = await open(WIDE, "#signed-out", false, { releases: 1 });
   await wait(2500);
   is("nobody is signed in: nothing opens, and nothing is counted", !(await isOpen()) && (await kept()) !== "1");
@@ -161,15 +175,6 @@ module.exports = async ({ open, is, shot }) => {
   await page.close();
 
   // A release goes in while a song plays, then something small, then ATLAS is opened again.
-  const update = async () => {
-    await see(() => {
-      window.SAME_PAGE = true;
-      const told = { version: "0.3.0", state: "pages", why: null, on_show: null, newest: { number: 17, title: "Release 1: You and this song", made: "2026-12-25T10:00:00-05:00" } };
-      window.FAKE_KEEP("update", told);
-      window.FAKE_EMIT("update", told);
-    });
-    await page.waitForFunction(() => !window.SAME_PAGE && !byId("top").hidden && shown, null, { timeout: 9000 });
-  };
   page = await open(WIDE);
   await wait(1500);
   is("without a release Settings has no What's new", await see(() => byId("news-kept").hidden && !byId("bar-news").matches(".is-on")));
@@ -207,8 +212,10 @@ module.exports = async ({ open, is, shot }) => {
   await wait(3000);
   is("the update goes in after it, and it does not come again", !(await isOpen()));
   await page.close();
+  }
 
   // The key on the bar's line. And a release that goes in while nothing plays.
+  if (part("news-comes")) {
   page = await open(WIDE);
   await page.click("#go-explore");
   await see((how) => window.FAKE_KEEP("engine", how), PLAYING);
@@ -271,8 +278,10 @@ module.exports = async ({ open, is, shot }) => {
   is("with less motion it fades, and nothing moves", await see(() => getComputedStyle(byId("news")).transitionDuration === "0.6s" && getComputedStyle(document.querySelector(".news-words")).transform === "none" && getComputedStyle(document.querySelector(".news-words")).transitionDuration === "0s"));
   await shot(page, "news-without-covers");
   await page.close();
+  }
 
   // How it looks, at three sizes and at the smallest the window gets, with the app's own rules for a page.
+  if (part("news-looks")) {
   for (const [width, height] of [[1440, 900], [1280, 720], [960, 640], [900, 600]]) {
     page = await open({ width, height }, "", true, { releases: 4, before: () => localStorage.setItem("news-seen", "0") });
     await opened();
@@ -319,8 +328,10 @@ module.exports = async ({ open, is, shot }) => {
   await opened();
   is("once it was seen it is shown by itself", (await names()) === "");
   await page.close();
+  }
 
   // The map alone has no player bar: everything waits until it is back.
+  if (part("news-map")) {
   page = await open(WIDE, "", false, { releases: 1 });
   await page.keyboard.press("h");
   await wait(3500);
@@ -371,8 +382,10 @@ module.exports = async ({ open, is, shot }) => {
   await opened();
   is("it opens when the window is back", await isOpen());
   await page.close();
+  }
 
   // The keys of the bar whose thing is there already, under the screen.
+  if (part("news-keys")) {
   page = await open(WIDE, "", false, { releases: 1, before: () => localStorage.setItem("news-seen", "1") });
   await wait(500);
   await page.click("#go-explore");
@@ -422,8 +435,10 @@ module.exports = async ({ open, is, shot }) => {
     is(`one that comes late does not open over ${what}`, !(await isOpen()) && await see(still));
     await page.close();
   }
+  }
 
   // The line on the bar and the keys of the map.
+  if (part("news-line")) {
   for (const [width, height, queue] of [[1440, 900], [960, 640], [1240, 800, true], [960, 640, true], [900, 600, true]]) {
     page = await open({ width, height }, "", false, { releases: 1, before: () => localStorage.setItem("news-seen", "1") });
     await wait(800);
@@ -451,8 +466,10 @@ module.exports = async ({ open, is, shot }) => {
     is(`at ${width} by ${height} its header stands on the page's own`, (await place(".news-top .wordmark")) === (await place(".top .wordmark")) && (await place(".news-top")) === (await place(".top")) && (await place("#news-shut")) === (await place("#go-settings")));
     await page.close();
   }
+  }
 
   // Its keys, too much in it, and words that are too long.
+  if (part("news-much")) {
   page = await open({ width: 960, height: 640 }, "", true, { releases: 3, before: () => localStorage.setItem("news-seen", "0") });
   await opened();
   is("a key that can't be pressed is dim", await see(() => getComputedStyle(document.querySelector(".news-keys :disabled")).opacity === "0.35"));
@@ -533,5 +550,6 @@ module.exports = async ({ open, is, shot }) => {
       await page.keyboard.press("Escape");
     }
     await page.close();
+  }
   }
 };

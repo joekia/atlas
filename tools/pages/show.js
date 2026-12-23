@@ -1,6 +1,11 @@
 // Opens the app's pages in WebKit with a pretend Rust side, goes through the screens, checks what each step
 // should do, and takes a picture of each. Run by tools/nas-show-pages.sh. Any error on a page fails it.
+//
+// The steps are cut into parts (steps.js), and a few of them run side by side, each in a process and a browser of its
+// own. With the names of parts after it, only those run.
 "use strict";
+const { fork } = require("child_process");
+const { once } = require("events");
 const { webkit } = require("playwright-core");
 const fs = require("fs");
 const path = require("path");
@@ -101,26 +106,76 @@ async function open(browser, size, hash, strict, { releases = 0, before } = {}) 
   return page;
 }
 
-(async () => {
-  const browser = await webkit.launch();
+const STEPS = "/work/tools/pages/steps.js";
+// How many parts run at a time.
+const BESIDE = 4;
+
+// The names of the parts, as the steps themselves give them, so that none can be left out.
+async function allParts() {
+  const names = new Set();
+  const open = () => {
+    throw new Error("the steps open a page outside of a part");
+  };
+  await require(STEPS)({ part: (name) => (names.add(name), false), open });
+  return [...names];
+}
+
+// One part, in this process. The last thing it does is to hand over what was wrong: a part that ends without that has
+// not come to its end.
+async function runPart(name) {
   const is = (what, ok) => {
     console.log(`${ok ? "ok  " : "BAD "} ${what}`);
     if (!ok) {
       wrong.push(what);
     }
   };
-  const steps = require("/work/tools/pages/steps.js");
-  await steps({ open: (size, hash, strict, more) => open(browser, size, hash, strict, more), is, shot: async (page, name) => page.screenshot({ path: `/out/${name}.png` }) });
-  await browser.close();
-  for (const what of wrong) {
+  try {
+    const browser = await webkit.launch();
+    await require(STEPS)({
+      part: (one) => one === name, is, open: (size, hash, strict, more) => open(browser, size, hash, strict, more),
+      shot: async (page, picture) => page.screenshot({ path: `/out/${picture}.png` }),
+    });
+    await browser.close();
+  } catch (why) {
+    // What a page itself complained of is often why a step waited for nothing. It stands before this.
+    wrong.push(why.stack || String(why));
+  }
+  process.send(wrong, () => process.exit());
+}
+
+// Runs a part in a process of its own, and says what it said once it is over, so that no two are mixed up.
+async function startPart(name) {
+  const began = Date.now(), child = fork(__filename, ["--part", name], { silent: true });
+  let said = "", told = null;
+  for (const out of [child.stdout, child.stderr]) out.setEncoding("utf8").on("data", (words) => (said += words));
+  child.on("message", (list) => (told = list));
+  const [[code, signal]] = await Promise.all([once(child, "close"), once(child, "disconnect")]);
+  const checks = (said.match(/^(ok|BAD) /gm) || []).length;
+  console.log(`-- ${name}: ${checks} checks, ${Math.round((Date.now() - began) / 1000)} s\n${said.trimEnd()}`);
+  if (!told) told = [`it stopped halfway (${signal || code}). Its last words are above`];
+  else if (!checks) told.push("it checked nothing");
+  return { checks, wrong: told.map((what) => `${name}: ${what}`) };
+}
+
+async function runParts(asked) {
+  const all = await allParts(), unknown = asked.filter((name) => !all.includes(name));
+  if (unknown.length) throw new Error(`there is no part "${unknown.join('", "')}". There are: ${all.join(", ")}`);
+  // The last ones take the longest, so they go first.
+  const left = (asked.length ? all.filter((name) => asked.includes(name)) : all).reverse(), ended = [];
+  const began = Date.now(), count = left.length;
+  await Promise.all(Array.from({ length: BESIDE }, async () => {
+    while (left.length) ended.push(await startPart(left.shift()));
+  }));
+  const found = ended.flatMap((one) => one.wrong);
+  console.log(`-- ${ended.reduce((sum, one) => sum + one.checks, 0)} checks in ${count} ${count === 1 ? "part" : "parts"}, ${Math.round((Date.now() - began) / 1000)} s`);
+  for (const what of found) {
     console.log(`WRONG: ${what}`);
   }
-  process.exit(wrong.length ? 1 : 0);
-})().catch((why) => {
-  // What a page itself complained of is often why a step waited for nothing.
-  for (const what of wrong) {
-    console.log(`WRONG: ${what}`);
-  }
+  process.exitCode = found.length ? 1 : 0;
+}
+
+const [first, second] = process.argv.slice(2);
+(first === "--part" ? runPart(second) : runParts(process.argv.slice(2))).catch((why) => {
   console.log(`WRONG: ${why.stack || why}`);
   process.exit(1);
 });
