@@ -158,7 +158,7 @@ fn a_search_narrows_all_of_it() {
         assert_eq!(count(typed), many, "{typed}");
     }
     let year = history.page(&server, &ask("joji 2026")).unwrap();
-    assert_eq!((&year["read"], &year["is_all"]), (&json!([{"label": "2026", "from": 5, "to": 9}]), &json!(false)));
+    assert_eq!((&year["read"], &year["is_all"]), (&json!([{"label": "2026", "lead": 5, "from": 5, "to": 9, "kind": "date"}]), &json!(false)));
     // Nobody new in 2026 but one, and what was before it is only told of a whole stretch.
     let year = history.page(&server, &ask("2026")).unwrap();
     assert_eq!((&year["new"]["count"], &year["new"]["some"][0]["name"], &year["new"]["some"][0]["first"], &year["before"]), (&json!(1), &json!("草東沒有派對"), &json!("Dec 10"), &json!(0)));
@@ -197,6 +197,7 @@ fn sittings_are_told_newest_first_and_their_songs_as_they_were_heard() {
         ("Wednesday, Aug 29, 2018", "8 PM – 8:09 PM", 2, "aug 29 2018"),
     ]);
     let first = &all["some"][0];
+    assert_eq!(first["name"], "Dec 9, 2026, 11:40 PM");
     assert_eq!(first["songs"].as_array().unwrap().iter().map(|song| (song["title"].as_str().unwrap(), song["time"].as_str().unwrap(), song["id"].is_string())).collect::<Vec<_>>(), [("Will He", "11:40 PM", true), ("Slow Dancing", "11:58 PM", true), ("Peach Scone", "12:10 AM", false), ("草東", "12:15 AM", true)]);
     // What was asked for is marked among the others.
     let found = history.page(&server, &ask("slow dancing")).unwrap()["sittings"].clone();

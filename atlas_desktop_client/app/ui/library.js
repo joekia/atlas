@@ -382,8 +382,9 @@ const places = {
   orbits: (place, have) => orbitPlace(place, have),
   // And these in explore.js.
   explore: (place, have) => explorePlace(place, have),
-  // favorites.js, wishes.js and roadmap.js.
+  // favorites.js, history.js, wishes.js and roadmap.js.
   favorites: (place, have) => favoritesPlace(place, have),
+  history: (place, have) => historyPlace(place, have),
   wishlist: (place, have) => wishlistPlace(place, have),
   roadmap: (place, have) => roadmapPlace(place, have),
   mix: (place, have) => mixPlace(place, have),
@@ -608,6 +609,9 @@ function samePlace(one, other) {
   return one.kind === other.kind && one.id === other.id && one.order === other.order && one.words === other.words;
 }
 
+// What is said while it is asked for.
+const waitingFor = (place) => (!lineUp ? "Opening saved copy." : { orbits: "Loading your library…", history: "Getting what you listened to…" }[place.kind] || "Asking Navidrome.");
+
 // Goes somewhere. With `keep`, what is on show now is kept for Back. Going to what is on show already (a
 // press on Albums or on the order the albums are in) goes to its top and asks whether anything has changed.
 // It is not drawn again, and Back does not come back to it.
@@ -638,7 +642,7 @@ async function go(place, keep = true) {
     byId("where").textContent = "";
     view.replaceChildren();
   }
-  said("library-said", !lineUp ? "Opening saved copy." : place.kind === "orbits" ? "Loading your library…" : "Asking Navidrome.", false);
+  said("library-said", waitingFor(place), false);
   const from = performance.now();
   try {
     const made = await places[place.kind](place);
@@ -670,7 +674,7 @@ async function go(place, keep = true) {
 // Called by the player bar. Goes to an artist or an album, unless that is what is on show already.
 function goTo(place) {
   closeSettings();
-  if (here && shown && here.kind === place.kind && here.id === place.id) {
+  if (here && shown && here.kind === place.kind && here.id === place.id && (here.words || "") === (place.words || "")) {
     return;
   }
   go(place);
@@ -785,7 +789,7 @@ async function refresh(quiet = false) {
   asked += 1;
   const mine = asked;
   if (!quiet) {
-    said("library-said", !lineUp ? "Opening saved copy." : place.kind === "orbits" ? "Loading your library…" : "Asking Navidrome.", false);
+    said("library-said", waitingFor(place), false);
   }
   const from = performance.now();
   try {
@@ -918,6 +922,7 @@ byId("back").addEventListener("click", back);
 byId("go-orbits").addEventListener("click", () => go({ kind: "orbits" }));
 byId("go-explore").addEventListener("click", () => go({ kind: "explore" }));
 byId("go-favorites").addEventListener("click", () => go({ kind: "favorites" }));
+byId("go-history").addEventListener("click", () => go({ kind: "history", words: "" }));
 byId("go-wishlist").addEventListener("click", () => go({ kind: "wishlist" }));
 byId("go-roadmap").addEventListener("click", () => go({ kind: "roadmap" }));
 byId("go-playlists").addEventListener("click", () => go({ kind: "playlists" }));

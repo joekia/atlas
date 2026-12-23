@@ -37,12 +37,23 @@ pub enum Every {
     Weekday(i64),
 }
 
-/// Something that was understood: in words, and from where to where it was typed, counted as a page counts letters.
+/// Something that was understood: in words, and from where to where it was typed, counted as a page counts letters. To
+/// take it out, it goes from `lead` on: the "in" of "in 2024" goes with it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Read {
     pub label: String,
+    pub lead: usize,
     pub from: usize,
     pub to: usize,
+    pub kind: What,
+}
+
+/// What was understood: some days, a day of every week, or a time of the day. All three go together, two of one hardly.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum What {
+    Date,
+    Weekday,
+    Time,
 }
 
 impl Asked {
@@ -144,6 +155,8 @@ struct Item {
     at: Option<i64>,
     win: Vec<(i64, i64)>,
     label: String,
+    /// Where it stands, and where the small words before it begin.
+    lead: usize,
     a: usize,
     b: usize,
     joined: bool,
@@ -151,7 +164,7 @@ struct Item {
 
 impl Item {
     fn new(kind: Kind, label: String) -> Item {
-        Item { kind, text: String::new(), quoted: false, from: None, to: None, every: None, at: None, win: Vec::new(), label, a: 0, b: 0, joined: false }
+        Item { kind, text: String::new(), quoted: false, from: None, to: None, every: None, at: None, win: Vec::new(), label, lead: 0, a: 0, b: 0, joined: false }
     }
 
     fn is_dated(&self) -> bool {
@@ -191,7 +204,7 @@ pub fn read(typed: &str, now: i64, zone: &Zone, years: (i64, i64)) -> Asked {
         let hit = if token.quoted { None } else { reader.date_at(at).or_else(|| reader.time_at(at)) };
         let taken = hit.as_ref().map_or(1, |(taken, _)| *taken);
         let mut item = hit.map_or_else(|| Item { text: token.text.clone(), quoted: token.quoted, ..Item::new(Kind::Word, String::new()) }, |(_, item)| item);
-        (item.a, item.b) = (token.from, reader.tokens[at + taken - 1].to);
+        (item.lead, item.a, item.b) = (token.from, token.from, reader.tokens[at + taken - 1].to);
         items.push(item);
         at += taken;
     }
@@ -204,7 +217,12 @@ pub fn read(typed: &str, now: i64, zone: &Zone, years: (i64, i64)) -> Asked {
             }
             continue;
         }
-        asked.read.push(Read { label: item.label, from: item.a, to: item.b });
+        let kind = match (item.kind, item.every) {
+            (Kind::Time, _) => What::Time,
+            (_, Some(Every::Weekday(_))) => What::Weekday,
+            _ => What::Date,
+        };
+        asked.read.push(Read { label: item.label, lead: item.lead, from: item.a, to: item.b, kind });
         if item.kind == Kind::Time {
             asked.times.push(item.win);
         } else if let Some(every) = item.every {
@@ -598,17 +616,23 @@ impl Reader<'_> {
     fn joined(&self, items: Vec<Item>) -> Vec<Item> {
         let mut out: Vec<Item> = Vec::new();
         let mut at = 0;
+        // Where the small words begin that were just left out.
+        let mut lead = None;
         while at < items.len() {
-            let item = &items[at];
+            let mut item = items[at].clone();
+            item.lead = lead.take().unwrap_or(item.lead);
             at += 1;
             let word = if item.kind == Kind::Word && !item.quoted { item.text.to_lowercase() } else { String::new() };
             let next = items.get(at).filter(|next| next.kind != Kind::Word);
             let Some(next) = next.filter(|_| !word.is_empty()) else {
-                out.push(item.clone());
+                out.push(item);
                 continue;
             };
             match word.as_str() {
-                "on" | "at" | "in" | "around" | "from" | "during" => continue,
+                "on" | "at" | "in" | "around" | "from" | "during" => {
+                    lead = Some(item.lead);
+                    continue;
+                }
                 "since" | "after" | "before" | "until" => {
                     let early = matches!(word.as_str(), "before" | "until");
                     if next.kind == Kind::Date {
@@ -619,13 +643,13 @@ impl Reader<'_> {
                                 "after" => (pin.to, None),
                                 _ => (pin.from, None),
                             };
-                            out.push(Item { from, to, a: item.a, b: next.b, ..Item::new(Kind::Date, format!("{} {}", capital(&word), pin.label)) });
+                            out.push(Item { from, to, lead: item.lead, a: item.a, b: next.b, ..Item::new(Kind::Date, format!("{} {}", capital(&word), pin.label)) });
                             at += 1;
                             continue;
                         }
                     } else if let Some(time) = next.at {
                         let all = if early { stretch(0, time) } else { stretch(time, 0) };
-                        out.push(Item { a: item.a, b: next.b, label: format!("{} {}", if early { "Before" } else { "After" }, clock(time)), ..all });
+                        out.push(Item { lead: item.lead, a: item.a, b: next.b, label: format!("{} {}", if early { "Before" } else { "After" }, clock(time)), ..all });
                         at += 1;
                         continue;
                     }
@@ -641,9 +665,9 @@ impl Reader<'_> {
                             _ => before.at.zip(next.at).map(|(from, to)| stretch(from, to)),
                         };
                         if let Some(both) = both {
-                            let a = before.a;
+                            let (lead, a) = (before.lead, before.a);
                             out.pop();
-                            out.push(Item { a, b: next.b, joined: true, ..both });
+                            out.push(Item { lead, a, b: next.b, joined: true, ..both });
                             at += 1;
                             continue;
                         }
@@ -651,7 +675,7 @@ impl Reader<'_> {
                 }
                 _ => {}
             }
-            out.push(item.clone());
+            out.push(item);
         }
         out
     }
@@ -823,6 +847,15 @@ mod tests {
         assert!(["9", "25:00", "9:75", "13pm", "am"].iter().all(|typed| read(typed).read.is_empty()));
         assert!(at("at night", 23, 0) && at("at night", 4, 59) && !at("at night", 5, 0) && !at("at night", 20, 59) && at("in the morning", 5, 0) && !at("in the morning", 12, 0));
         assert_eq!((labels("at night"), labels("in the evening")), (vec!["At night · 9 PM – 5 AM".to_string()], vec!["In the evening · 5 PM – 9 PM".to_string()]));
+    }
+
+    #[test]
+    fn a_date_is_taken_out_with_the_small_words_before_it() {
+        for (typed, without) in [("radiohead in 2024", "radiohead "), ("from 2023 to 2024 radiohead", " radiohead"), ("in the last 7 days joji", " joji"), ("live in the evening in 2024", "live in the evening "), ("joji since june", "joji "), ("in rainbows 2024", "in rainbows ")] {
+            let date = read(typed).read.into_iter().find(|one| one.kind == What::Date).unwrap();
+            assert_eq!(format!("{}{}", &typed[..date.lead], &typed[date.to..]), without, "{typed}");
+        }
+        assert_eq!(read("in the evening in 2024 on friday").read.iter().map(|one| (one.lead, one.from, one.kind)).collect::<Vec<_>>(), [(0, 0, What::Time), (15, 18, What::Date), (23, 26, What::Weekday)]);
     }
 
     #[test]
