@@ -18,6 +18,7 @@ import shutil
 import socket
 import sqlite3
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -38,7 +39,7 @@ if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
 import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dressed in, looks1)
 import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
 
-VERSION = "0.6.42"
+VERSION = "0.6.43"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -61,7 +62,10 @@ LIB_FILE = os.path.join(HOME, "lib.json")     # the last build, as the rows GET 
                                               # the fingerprint (its crc32) each song on the sound map was placed by
 COVER_DIR = os.path.join(HOME, "covers")
 LIVE_FILE = os.path.join(HOME, "live.json")   # {album key: its animated cover's path}
-LIVE_DIR = os.path.join(HOME, "live")         # a small copy of each animated cover (0.6.22; live_small_path)
+LIVE_DIR = os.path.join(HOME, "live")         # a small copy of each animated cover (0.6.22; live_small_path) and a sharp
+                                              # video of it for the player app (0.6.43; live_video_path)
+# The standalone one fixanimcover uses. This container has none of its own; without it there are no videos.
+FFMPEG = os.environ.get("ATLAS_FFMPEG", "/config/beets/bin/ffmpeg")
 MB_DIR = os.path.join(HOME, "mb")
 MBS_DIR = os.path.join(HOME, "mbsearch")
 CAA_DIR = os.path.join(HOME, "caa")
@@ -4428,12 +4432,84 @@ def live_small(src, dst, ladder=LIVE_SMALL, most=LIVE_SMALL_MAX, fps=12.5, frame
     os.replace(dst + ".tmp", dst)
 
 
-_small = {"lock": threading.Lock(), "again": False, "bad": {}}
+# A video made of a cover is tried at each of these in turn until it fits in LIVE_VIDEO_MAX: px, and x264's quality
+# (lower is better). No cover is made larger than it is.
+LIVE_VIDEO = [(1080, 18), (1080, 21), (1080, 24), (800, 24), (800, 28), (640, 30)]
+LIVE_VIDEO_MAX = 24 * 1024 * 1024
+LIVE_VIDEO_V = 1      # as LIVE_SMALL_V
+
+
+def live_video_path(key):
+    return os.path.join(LIVE_DIR, "%s.v%d.mp4" % (key, LIVE_VIDEO_V))
+
+
+def live_video(src, dst, artist="", title=""):
+    """The video of an album's animated cover, at the best quality there is (Joey, Dec 22, 2026: "I want highest quality
+    album covers"). A WebP is decoded one picture at a time by the processor and can't be held still; a video plays on
+    the graphics chip and stops where it is.
+
+    Apple's own, up to 2160 px, when Apple has one with the same picture (75 of 78 did). Else one made of the cover here.
+    It gets the cover's own mtime, as the small copy does."""
+    from PIL import Image
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    with Image.open(src) as im:
+        n, mine = getattr(im, "n_frames", 1), []
+        for i in range(n):
+            im.seek(i)
+            if i % max(1, n // 8) == 0:
+                mine.append(atlas_looks.tiny(im))
+    held = atlas_looks.cover_video(_small["apple"], artist, title, mine) if artist and title else None
+    if held:
+        with open(dst + ".tmp", "wb") as f:
+            f.write(held)
+    else:
+        video_of(src, dst + ".tmp")
+    m = os.path.getmtime(src)
+    os.utime(dst + ".tmp", (m, m))
+    os.replace(dst + ".tmp", dst)
+
+
+def video_of(src, to, ladder=LIVE_VIDEO, most=LIVE_VIDEO_MAX):
+    """Makes a video of an animated cover, with all of its pictures and as sharp as it is. ffmpeg doesn't read animated
+    WebPs, so Pillow hands it the pictures."""
+    from PIL import Image
+    with Image.open(src) as im:
+        ms, n = 0, getattr(im, "n_frames", 1)
+        for i in range(n):
+            im.seek(i)
+            im.load()
+            ms += im.info.get("duration") or 42
+        done = None
+        for size, quality in ladder:
+            if done == (min(size, im.width), quality):
+                continue
+            done = (min(size, im.width), quality)
+            cmd = ["nice", "-n", "15", FFMPEG, "-nostdin", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                   "-s", "%dx%d" % im.size, "-r", "%.5f" % (n * 1000 / ms), "-i", "-", "-an", "-vf",
+                   "scale=%d:-2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p" % (done[0] // 2 * 2),
+                   "-c:v", "libx264", "-preset", "slow", "-crf", str(quality), "-threads", "4", "-colorspace", "bt709",
+                   "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", "-f", "mp4", to]
+            run = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                for i in range(n):
+                    im.seek(i)
+                    run.stdin.write(im.convert("RGB").tobytes())
+            except BrokenPipeError:
+                pass                       # ffmpeg stopped: it says why
+            why = run.communicate()[1]
+            if run.returncode:
+                raise RuntimeError("ffmpeg: " + why.decode("utf-8", "replace").strip()[-200:])
+            if os.path.getsize(to) <= most:
+                break
+
+
+_small = {"lock": threading.Lock(), "again": False, "bad": {}, "apple": atlas_looks.Apple()}
 
 
 def make_live_small():
-    """Makes the small copies that are missing or older than their cover, one at a time, and removes those whose album
-    no longer has one. Runs in the background when Atlas starts and after each build (about 5 s an album)."""
+    """Makes the small copies that are missing or older than their cover, one at a time, then the videos, and removes
+    those whose album no longer has one. Runs in the background when Atlas starts and after each build (about 5 s an
+    album for the copy and 15 s for the video, once)."""
     _small["again"] = True
     if not _small["lock"].acquire(blocking=False):
         return
@@ -4441,27 +4517,39 @@ def make_live_small():
         while _small["again"]:
             _small["again"] = False
             covers = {k: p for k, p in live_covers().items() if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", k)}
-            made, t0 = 0, time.time()
-            for key, src in covers.items():
-                dst = live_small_path(key)
-                try:
-                    m = int(os.path.getmtime(src))
-                    if _small["bad"].get(key) == m or (os.path.exists(dst) and int(os.path.getmtime(dst)) == m):
-                        continue
-                    _small["bad"][key] = m      # a cover that can't be read is tried once, not on every build
-                    live_small(src, dst)
-                    del _small["bad"][key]
-                    made += 1
-                except ImportError:
-                    return
-                except Exception as e:
-                    log("animated cover: no small copy for", key, type(e).__name__, e)
-            keep = {os.path.basename(live_small_path(k)) for k in covers}
+            videos = os.access(FFMPEG, os.X_OK)
+            names = {r[0]: (r[2] or "", r[1] or "") for r in load_json(LIB_FILE, {}).get("albums") or []}
+            for what, path_of, make in [("small copies", live_small_path, live_small)] + [("videos", live_video_path, live_video)] * videos:
+                made, gone, t0 = 0, 0, time.time()
+                for key, src in covers.items():
+                    if what == "videos" and _small["again"]:
+                        break                   # a new album's small copy goes before the videos that are left
+                    dst = path_of(key)
+                    name = os.path.basename(dst)
+                    try:
+                        m = int(os.path.getmtime(src))
+                        if _small["bad"].get(name) == m or (os.path.exists(dst) and int(os.path.getmtime(dst)) == m):
+                            continue
+                        _small["bad"][name] = m     # a cover that can't be read is tried once, not on every build
+                        make(src, dst, *(names.get(key, ()) if what == "videos" else ()))
+                        del _small["bad"][name]
+                        made += 1
+                    except ImportError:
+                        return
+                    except atlas_looks.Gone as e:
+                        del _small["bad"][name]     # Apple can't be asked now: tried again after the next build
+                        gone += 1
+                        if gone == 3:
+                            log("animated covers: the videos wait,", e)
+                            break
+                    except Exception as e:
+                        log("animated cover: nothing for", name, type(e).__name__, e)
+                if made:
+                    log("animated covers: %d %s made in %.0fs" % (made, what, time.time() - t0))
+            keep = {os.path.basename(p) for k in covers for p in (live_small_path(k), live_video_path(k))}
             for f in os.listdir(LIVE_DIR) if os.path.isdir(LIVE_DIR) else []:
                 if f not in keep:
                     os.remove(os.path.join(LIVE_DIR, f))
-            if made:
-                log("animated covers: %d small copies made in %.0fs" % (made, time.time() - t0))
     except OSError as e:
         log("animated covers: small copies stopped,", e)
     finally:
@@ -4920,33 +5008,23 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, body, TYPES.get(ext, "application/octet-stream"), cache, extra)
 
     def live(self, name, small):
-        """An album's animated cover, straight from its folder, or with ?s=1 the small copy Atlas made of it.
-        The covers run to tens of MB, so the file is passed on in pieces."""
+        """An album's animated cover, straight from its folder, or with ?s=1 the small copy Atlas made of it. As
+        <album>.mp4: the video. The covers run to tens of MB, so the file is passed on in pieces."""
         name = urllib.parse.unquote(name)
-        key = name[:-5] if name.endswith(".webp") else ""
+        video = name.endswith(".mp4")
+        key = name[:-4] if video else name[:-5] if name.endswith(".webp") else ""
         path = live_covers().get(key)
         root = os.path.realpath(MUSIC_ROOT) + os.sep
         if not path or os.path.basename(path) != "cover.webp" or not os.path.realpath(path).startswith(root) or not os.path.isfile(path):
             return self.send(404, '{"error":"no animated cover"}')
-        if small:
-            path = live_small_path(key)                      # key is one of live.json's own keys here
+        if small or video:
+            path = live_video_path(key) if video else live_small_path(key)    # key is one of live.json's own keys here
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key) or not os.path.isfile(path):
                 return self.send(404, '{"error":"no small copy yet"}')
         etag = '"%x-%x"' % (int(os.path.getmtime(path)), os.path.getsize(path))
         if self.headers.get("If-None-Match") == etag:
             return self.not_modified({"ETag": etag})
-        self.send_response(200)
-        for k, v in (("Content-Type", "image/webp"), ("Content-Length", str(os.path.getsize(path))), ("ETag", etag),
-                     ("Cache-Control", "no-cache"), ("Content-Security-Policy", CSP),
-                     ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer")):
-            self.send_header(k, v)
-        self.end_headers()
-        if self.command != "HEAD":
-            try:
-                with open(path, "rb") as f:
-                    shutil.copyfileobj(f, self.wfile, 256 * 1024)
-            except (BrokenPipeError, ConnectionResetError):
-                pass                       # the page moved on before the file was all there
+        self.send_part(path, "video/mp4" if video else "image/webp", (("ETag", etag), ("Cache-Control", "no-cache")))
 
     def look(self, name):
         """A video, photo or logo of an artist (atlas/looks/), whole or the part a player asks for (Range). A file never
@@ -4954,6 +5032,10 @@ class Handler(BaseHTTPRequestHandler):
         path = os.path.join(HOME, "looks", name)
         if not atlas_looks.NAME.fullmatch(name) or not os.path.isfile(path):
             return self.send(404, '{"error":"not found"}')
+        self.send_part(path, "video/mp4" if name.endswith(".mp4") else "image/webp", (("Cache-Control", "public, max-age=31536000, immutable"),))
+
+    def send_part(self, path, kind, more):
+        """A file, or the part of it that is asked for (Range), in pieces."""
         size = os.path.getsize(path)
         a, z, code = 0, size - 1, 200
         m = re.fullmatch(r"bytes=(\d*)-(\d*)", (self.headers.get("Range") or "").strip())
@@ -4966,8 +5048,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(416, '{"error":"no such part"}', extra={"Content-Range": "bytes */%d" % size})
             code = 206
         self.send_response(code)
-        for k, v in (("Content-Type", "video/mp4" if name.endswith(".mp4") else "image/webp"), ("Content-Length", str(z - a + 1)),
-                     ("Accept-Ranges", "bytes"), ("Cache-Control", "public, max-age=31536000, immutable"),
+        for k, v in (("Content-Type", kind), ("Content-Length", str(z - a + 1)), ("Accept-Ranges", "bytes"), *more,
                      ("Content-Security-Policy", CSP), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer")):
             self.send_header(k, v)
         if code == 206:

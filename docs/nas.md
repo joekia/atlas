@@ -44,6 +44,8 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   `link`),
   `atlas/playlist-folders.json` (the folders of his Navidrome playlists, made in the desktop app; the one before the last
   save is `playlist-folders.prev.json`).
+  `atlas/live/` (of each animated cover a small copy and a video for the player app, Apple's own at its best where the
+  picture is the same, about 3 GB; remade when missing),
   `atlas/looks/` (videos, photos and logos of the artists, from Apple Music and Wikimedia, about 400 MB, for the
   artists' pages of the desktop app; `looks.json` beside it says whose is what. Both can be deleted: they are fetched
   again).

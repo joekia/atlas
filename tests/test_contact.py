@@ -94,6 +94,9 @@ if atlas:
         check("only Atlas's name goes to " + what, got and all(ua.startswith("AtlasMusicCompanion/") and "@" not in ua for ua in got), got)
     check("an address that only looks like MusicBrainz's gets the plain name", all("@" not in atlas.ua_for(u) for u in (
         "https://musicbrainz.org.example.org/ws/2/x", "https://example.org/?u=https://musicbrainz.org/ws/2/x", "https://coverartarchive.org/release/x")))
+    looks = atlas.atlas_looks
+    got = told(looks.cover_video, looks.Apple(), "A", "B", [b""])
+    check("Apple Music, asked for the video of a cover, gets no contact", got and all(ua == looks.BROWSER and "@" not in ua for ua in got), got)
     atlas.time.sleep = slept
     code = open(os.path.join(ROOT, "server", "atlas.py"), encoding="utf-8").read()
     check("no request names UA itself: ua_for decides", not re.search(r'"User-Agent":\s*UA\b', code))

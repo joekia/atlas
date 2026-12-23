@@ -110,12 +110,14 @@ check("the index is in front of the pictures", [k for k, _, _ in looks.boxes(don
 check("every picture is there, in order, byte for byte", [r[0] for r in rows] == [bytes([n]) * 4 * (n + 1) for n in range(5)])
 check("the ones that stand alone are marked", [r[1] for r in rows] == [True, False, False, True, False])
 check("showing starts at the first picture shown", min(r[2] for r in rows) == edit[1] == 1000 and edit[0] == 5000)
-for what, data in (("another kind of video", fragments(b"hvc1")), ("a locked video", fragments(b"encv")), ("half a file", raw[:-9]), ("no video at all", b"<html>no</html>" * 9)):
+for what, data in (("another kind of video", fragments(b"av01")), ("a locked video", fragments(b"encv")), ("half a file", raw[:-9]), ("no video at all", b"<html>no</html>" * 9)):
     try:
         looks.whole(data)
         check(what + " is refused", False)
     except (ValueError, StopIteration, struct.error):
         check(what + " is refused", True)
+
+check("HEVC goes the same way", [r[0] for r in tables(looks.whole(fragments(b"hvc1"))[0])[0]] == [r[0] for r in rows])
 
 # ---------------------------------------------------------------- pretend servers
 
@@ -147,7 +149,12 @@ ARTISTS = {
 ALBUMS = {"44": ["Another Record"], "45": ["Night Bus", "Day Bus"]}
 FOUND = {"Hue": ["44", "45"]}
 ARTISTS["45"] = {"name": "hue", "artwork": art("face3", 2000, 2000)}
-calls, trouble = [], {"apple": None}
+calls, trouble = [], {"apple": None, "file": None}
+cover = lambda name, where, look: {"id": where, "attributes": {"name": name, "editorialVideo": {"motionDetailSquare": {
+    "video": "https://mvod.itunes.apple.com/cover/%s/master.m3u8" % where, "previewFrame": art("square-%s" % look, 3840, 3840)}}}}
+COVERS = {("us", "Tall Houses First"): [cover("First (Live)", "live", "theirs"), {"id": "5", "attributes": {"name": "First"}}, cover("First", "first", "theirs")],
+          ("tw", "Tall Houses First"): [cover("First", "first", "theirs"), cover("First (Deluxe)", "deluxe", "ours")],
+          ("us", "Tall Houses Second"): [cover("Second", "locked", "ours")], ("us", "Tall Houses Third"): [cover("Third", "third", "theirs")]}
 
 
 def pretend(url, headers=None, timeout=60, most=None):
@@ -163,6 +170,8 @@ def pretend(url, headers=None, timeout=60, most=None):
         if (headers or {}).get("Authorization") != "Bearer " + TOKEN:
             raise gone(401)
         bits = p.path.split("/")
+        if bits[-1] == "search" and q.get("types") == "albums":
+            return json.dumps({"results": {"albums": {"data": COVERS.get((bits[3], q["term"]), [])}}}).encode()
         if bits[-1] == "search":
             data = [{"id": i, "attributes": {"name": ARTISTS[i]["name"]}} for i in FOUND.get(q["term"], [])] if bits[3] == "us" else []
             return json.dumps({"results": {"artists": {"data": data}} if data else {}}).encode()
@@ -179,6 +188,18 @@ def pretend(url, headers=None, timeout=60, most=None):
         return b'#EXTM3U\n#EXT-X-MAP:URI="film.mp4",BYTERANGE="800@0"\n#EXTINF:1,\n#EXT-X-BYTERANGE:9@800\nfilm.mp4\n#EXTINF:1,\n#EXT-X-BYTERANGE:9@809\nfilm.mp4\n'
     if p.path == "/tall/film.mp4":
         return raw
+    if p.path.startswith("/cover/"):
+        row = '#EXT-X-STREAM-INF:BANDWIDTH=%d,CODECS="%s",RESOLUTION=%s,VIDEO-RANGE=%s\n%s.m3u8\n'
+        if p.path.endswith("master.m3u8"):
+            return ("#EXTM3U\n" + row % (9000, "avc1.640020", "1080x1080", "SDR", "plain") + row % (7000, "hvc1.2.2", "2160x2160", "SDR", "low")
+                    + row % (29000, "hvc1.2.2", "2160x2160", "SDR", "best") + row % (40000, "hvc1.2.2", "2160x2160", "PQ", "bright")).encode()
+        if p.path.endswith(".m3u8"):
+            return b"#EXTM3U\n#EXTINF:1,\n" + p.path.rsplit("/", 1)[1][:-5].encode() + b".mp4\n"
+        if trouble["file"]:
+            raise gone(trouble["file"])
+        return fragments(b"encv") if "locked" in p.path and "best" in p.path else fragments(b"hvc1") if "best" in p.path else raw
+    if "square-" in p.path:
+        return drawing("RGB", (200, 200), "#204060" if "ours" in p.path else "#e0c020", "#cc3311", (20, 20, 120, 120))
     if "mark.png" in p.path:
         return drawing("RGBA", (900, 300), (0, 0, 0, 0), (250, 250, 250, 255), (100, 50, 799, 249))
     if p.path.endswith("Hue_sign.svg"):
@@ -227,6 +248,25 @@ if Image:
     out = io.BytesIO()
     im.save(out, "PNG")
     check("one on a picture is left out", looks.logo(out.getvalue()) is None)
+
+    print("The video of an album's cover (0.6.43)")
+    mine = [looks.tiny(Image.open(io.BytesIO(drawing("RGB", (90, 90), g, "#cc3311", (9, 9, 54, 54))))) for g in ("#f0f0f0", "#22405e")]
+    del calls[:]
+    got = looks.cover_video(apple, "Tall Houses", "First", mine)
+    where = [c[1] for c in calls if c[0] == "mvod.itunes.apple.com"]
+    check("the picture decides which album, in whichever store it is", got == looks.whole(fragments(b"hvc1"))[0] and where and all("/deluxe/" in p for p in where))
+    check("the best one there is that isn't HDR, and only that file", where == ["/cover/deluxe/" + f for f in ("master.m3u8", "best.m3u8", "best.mp4")])
+    check("each picture is looked at once, though two stores have it", sum("square-theirs" in c[1] for c in calls) == 2)
+    check("only the names are sent", [c[2]["term"] for c in calls if c[1].endswith("/search")] == ["Tall Houses First"] * 2 and not any("@" in str(c[3]) for c in calls))
+    check("one that can't be taken apart: the H.264 one instead", looks.cover_video(apple, "Tall Houses", "Second", mine) == done)
+    check("nothing that looks like it: none", looks.cover_video(apple, "Tall Houses", "Third", mine) is None and looks.cover_video(apple, "Nobody", "Nothing", mine) is None)
+    trouble["file"] = 503
+    try:
+        looks.cover_video(apple, "Tall Houses", "First", mine)
+        check("a file that can't be had now is tried again later", False)
+    except looks.Gone:
+        check("a file that can't be had now is tried again later", True)
+    trouble["file"] = None
 
     print("The looks of a library")
     said = []

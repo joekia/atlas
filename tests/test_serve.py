@@ -194,7 +194,7 @@ print("Small copies of the animated covers (0.6.22)")
 real_small, made = atlas.live_small, []
 
 
-def fake_small(src, dst):
+def fake_small(src, dst, *names):
     made.append(os.path.basename(dst))
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     open(dst, "wb").write(b"small copy of " + src.encode())
@@ -217,7 +217,95 @@ atlas.make_live_small()
 check("a cover that changed gets a new small copy", made == [name] and os.path.getmtime(small) == 1700000500, made)
 check("small copies nobody needs, an older recipe's and half-written ones are removed",
       sorted(os.listdir(atlas.LIVE_DIR)) == sorted(os.path.basename(atlas.live_small_path(k)) for k in ("a1", "other", "out")), os.listdir(atlas.LIVE_DIR))
-atlas.live_small = real_small
+print("Sharp videos of the animated covers, for the player app (0.6.43)")
+check("without ffmpeg there are no videos, and the small copies are made all the same", not [f for f in made if f.endswith(".mp4")])
+real_video, real_ffmpeg = atlas.live_video, atlas.FFMPEG
+atlas.live_video, atlas.FFMPEG = fake_small, sys.executable
+video, clip = atlas.live_video_path("a1"), os.path.basename(atlas.live_video_path("a1"))
+del made[:]
+atlas.make_live_small()
+check("with it each cover gets a video too, dated as the cover is", sorted(made) == sorted(os.path.basename(atlas.live_video_path(k)) for k in ("a1", "other", "out"))
+      and os.path.getmtime(video) == os.path.getmtime(blue), made)
+del made[:]
+os.utime(blue, (1700000700, 1700000700))
+atlas.make_live_small()
+check("a cover that changed gets its small copy first, then its video, and the others keep theirs", made == [name, clip], made)
+
+
+def broken_video(src, dst, *names):
+    made.append(os.path.basename(dst))
+    raise RuntimeError("ffmpeg: no")
+
+
+def no_apple(src, dst, *names):
+    made.append(os.path.basename(dst))
+    raise atlas.atlas_looks.Gone("Apple Music answered HTTP 500")
+
+
+atlas.live_video = broken_video
+os.utime(blue, (1700000800, 1700000800))
+del made[:]
+atlas.make_live_small()
+atlas.make_live_small()
+check("one that can't be made is tried once, and says so once", made == [name, clip], made)
+atlas._small["bad"].clear()
+atlas.live_video = no_apple
+del made[:]
+atlas.make_live_small()
+atlas.make_live_small()
+check("one Apple can't be asked about now is tried again after the next build", made == [clip, clip], made)
+atlas.live_video = fake_small
+atlas.make_live_small()
+
+
+class FakeFfmpeg:
+    """Takes the pictures as ffmpeg would, and writes a file that is large while its quality is high."""
+    ran = []
+
+    def __init__(self, cmd, **more):
+        self.cmd, self.stdin, self.returncode = cmd, self, 0
+        self.got = 0
+        FakeFfmpeg.ran.append(self)
+
+    def write(self, held):
+        self.got += len(held)
+
+    def communicate(self):
+        open(self.cmd[-1], "wb").write(b"v" * (5000 if self.cmd[self.cmd.index("-crf") + 1] == "21" else 50))
+        return b"", b""
+
+
+atlas.live_small, atlas.live_video, atlas.FFMPEG = real_small, real_video, real_ffmpeg
+try:
+    from PIL import Image
+    src, out = os.path.join(TMP, "for-video.webp"), os.path.join(TMP, "video", "a.mp4")
+    frames = [Image.new("RGB", (96, 96), (30 * i, 255 - 30 * i, 128)) for i in range(8)]
+    frames[0].save(src, "WEBP", save_all=True, append_images=frames[1:], duration=40, loop=0, lossless=True)
+    os.utime(src, (1700000900, 1700000900))
+    popen, atlas.subprocess.Popen = atlas.subprocess.Popen, FakeFfmpeg
+    os.makedirs(os.path.dirname(out))
+    atlas.video_of(src, out, ladder=[(1080, 21), (1080, 24)], most=1000)
+    atlas.subprocess.Popen = popen
+    args = [" ".join(r.cmd) for r in FakeFfmpeg.ran]
+    check("a video gets every picture at the cover's own speed and size, and one too big is made again", len(args) == 2
+          and all(r.got == 8 * 96 * 96 * 3 for r in FakeFfmpeg.ran) and all("-s 96x96 -r 25.00000 " in a and "scale=96:-2" in a for a in args)
+          and "-crf 21" in args[0] and "-crf 24" in args[1], args)
+    asked, real_of, real_cover = [], atlas.video_of, atlas.atlas_looks.cover_video
+    atlas.video_of = lambda src, to: open(to, "wb").write(b"made here")
+    atlas.atlas_looks.cover_video = lambda apple, artist, title, mine: asked.append((artist, title, len(mine))) or (b"Apple's own" if title == "First" else None)
+    atlas.live_video(src, out, "Tall Houses", "First")
+    held = open(out, "rb").read()
+    check("Apple's own video of the cover is taken when it has one, by the cover's own pictures", held == b"Apple's own" and asked == [("Tall Houses", "First", 8)], (held, asked))
+    check("it is dated as the cover is, and nothing half made is left", os.path.getmtime(out) == 1700000900 and os.listdir(os.path.dirname(out)) == ["a.mp4"])
+    atlas.live_video(src, out, "Tall Houses", "Second")
+    check("else one is made of the cover here", open(out, "rb").read() == b"made here")
+    del asked[:]
+    atlas.live_video(src, out)
+    check("and Apple isn't asked about an album whose name isn't known", not asked and open(out, "rb").read() == b"made here", asked)
+    atlas.video_of, atlas.atlas_looks.cover_video = real_of, real_cover
+except ImportError:
+    print("  skipped: handing pictures to ffmpeg needs Pillow")
+
 try:
     from PIL import Image
     src, out = os.path.join(TMP, "moving.webp"), os.path.join(TMP, "small", "moving.webp")
@@ -362,6 +450,14 @@ check("GET live/<album>.webp?s=1: the small copy, with its own ETag", code == 20
 codes = [get(u)[0] for u in ("/atlas/live/a2.webp?s=1", "/atlas/live/out.webp?s=1", "/atlas/live/zz.webp?s=1", "/atlas/live/..%2Fa1.webp?s=1",
                              "/atlas/live/a1.v%d.webp?s=1" % atlas.LIVE_SMALL_V)]
 check("no small copy for an album without an animated cover, or one whose cover is outside the music folder", codes == [404] * 5, codes)
+code, hv, body = get("/atlas/live/a1.mp4")
+check("GET live/<album>.mp4: the video, with an ETag of its own", code == 200 and body == b"small copy of " + blue.encode()
+      and hv["content-type"] == "video/mp4" and get("/atlas/live/a1.mp4", {"If-None-Match": hv["etag"]})[0] == 304, (code, hv))
+code, hv, part = get("/atlas/live/a1.mp4", {"Range": "bytes=6-9"})
+check("and the part of it a player asks for", code == 206 and part == body[6:10] and hv["content-range"] == "bytes 6-9/%d" % len(body), (code, hv, part))
+os.remove(video)
+codes = [get(u)[0] for u in ("/atlas/live/a1.mp4", "/atlas/live/a2.mp4", "/atlas/live/out.mp4", "/atlas/live/..%2Fa1.mp4", "/atlas/live/" + clip)]
+check("no video yet, an album without one, one outside the music folder: all 404", codes == [404] * 5, codes)
 os.remove(small)
 code, hs, body = get("/atlas/live/a1.webp?s=1")
 check("a small copy that isn't made yet: 404, and the big cover is not sent in its place", code == 404 and b"no small copy yet" in body, (code, body))

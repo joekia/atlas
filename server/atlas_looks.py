@@ -176,15 +176,16 @@ def apple_ids(mb):
 
 # ---------------------------------------------------------------- the video
 
-def video_file(master_url, get=fetch, width=1920):
+def video_file(master_url, get=fetch, width=1920, kind="avc1", best=False):
     """The address of the one file behind an HLS playlist: H.264 (every Mac and Windows plays it), as wide as `width`
-    or the widest under it, at the lowest rate Apple has at that size."""
+    or the widest under it, at the lowest rate Apple has at that size, or with `best` at the highest. `kind` "hvc1" is
+    HEVC, the only one Apple has above 1080. None in HDR is taken: a cover would shine brighter than the page."""
     rows, lines = [], get(master_url, timeout=30).decode("utf-8", "replace").splitlines()
     for line, after in zip(lines, lines[1:]):
-        if line.startswith("#EXT-X-STREAM-INF:") and "avc1" in line and after and not after.startswith("#"):
+        if line.startswith("#EXT-X-STREAM-INF:") and kind in line and after and not after.startswith("#") and not re.search("VIDEO-RANGE=(PQ|HLG)", line):
             res, rate = re.search(r"RESOLUTION=(\d+)x", line), re.search(r"[:,]BANDWIDTH=(\d+)", line)
             if res and rate and int(res.group(1)) <= width:
-                rows.append((-int(res.group(1)), int(rate.group(1)), urllib.parse.urljoin(master_url, after.strip())))
+                rows.append((-int(res.group(1)), int(rate.group(1)) * (-1 if best else 1), urllib.parse.urljoin(master_url, after.strip())))
     if not rows:
         return None
     media = min(rows)[2]
@@ -316,8 +317,8 @@ def whole(b):
                 raise ValueError("not a video")
             elif k == b"stbl":
                 stsd = next(b[p:q] for kk, p, q in boxes(b, x, y) if kk == b"stsd")
-                if stsd[12:16] not in (b"avc1", b"avc3"):
-                    raise ValueError("not H.264, or locked")
+                if stsd[12:16] not in (b"avc1", b"avc3", b"hvc1"):
+                    raise ValueError("not H.264 or HEVC, or locked")
                 times, moved, groups = runs(lasts), runs(shifts), []
                 for n, count in enumerate(chunks):
                     if not groups or groups[-1][1] != count:
@@ -368,6 +369,73 @@ def with_edit(moov, start):
             body = b"".join(box(kk, p) + (edts if kk == b"tkhd" else b"") for kk, p in parts)
         out.append(box(k, body))
     return b"".join(out)
+
+
+# ---------------------------------------------------------------- the video of an album's cover (0.6.43)
+
+SAME = 14                         # how far apart two pictures of one cover are at the most, of 255 (see `apart`)
+COVER_MOST = 200 * 1024 * 1024    # the best video of a cover is 10 to 80 MB
+
+
+def tiny(im):
+    """A picture as a few dots, to be laid beside another."""
+    from PIL import Image
+    return im.convert("RGB").resize((24, 24), Image.BOX).tobytes()
+
+
+def apart(a, b):
+    """How far apart two tiny pictures are: the mean difference of their dots, 0 to 255."""
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+
+
+def cover_videos(apple, artist, title):
+    """The square videos of Apple's albums that could be this one, one storefront after the other, in each the likeliest
+    name first: (playlist, its first picture)."""
+    term = re.sub(r"\s+", " ", re.sub(r'[<>|:"]', " ", unicodedata.normalize("NFKC", "%s %s" % (artist, title)))).strip()
+    given = set()
+    for front in FRONTS:
+        got = apple.ask("/v1/catalog/%s/search" % front, term=term, types="albums", limit=25, extend="editorialVideo") or {}
+        found = {}
+        for one in (((got.get("results") or {}).get("albums") or {}).get("data")) or []:
+            facts = one.get("attributes") or {}
+            for which in ("motionDetailSquare", "motionSquareVideo1x1"):
+                video = (facts.get("editorialVideo") or {}).get(which) or {}
+                if video.get("video") and sized(video.get("previewFrame"), 200, 200):
+                    found.setdefault(video["video"], (alike(title, facts.get("name") or ""), video["previewFrame"]))
+                    break
+        for url in sorted(found, key=lambda url: -found[url][0]):
+            if url not in given:
+                given.add(url)
+                yield url, found[url][1]
+
+
+def cover_video(apple, artist, title, mine):
+    """Apple's own video of an album's cover, at the best quality it has: the file, or None when Apple has none that
+    looks like `mine`, tiny pictures out of the cover here. The picture decides, not the name: an album has editions,
+    and a namesake has another cover. Gone when Apple can't be asked now."""
+    try:
+        for url, art in cover_videos(apple, artist, title):
+            if not (allowed(url) and allowed(sized(art, 200, 200))):
+                continue
+            shown = tiny_file(apple.get(sized(art, 200, 200), timeout=30))
+            if min(apart(shown, one) for one in mine) > SAME:
+                continue
+            for kind, width in (("hvc1", 2160), ("avc1", 1080)):
+                file = video_file(url, apple.get, width, kind, best=True)
+                try:
+                    if file and allowed(file):
+                        return whole(apple.get(file, timeout=300, most=COVER_MOST))[0]
+                except (ValueError, StopIteration, struct.error):
+                    continue               # not one this can take apart: the other kind
+    except OSError as e:                   # urllib's errors are OSErrors
+        raise Gone("Apple's file can't be had (%s)" % type(e).__name__) from None
+    return None
+
+
+def tiny_file(data):
+    from PIL import Image
+    with Image.open(io.BytesIO(data)) as im:
+        return tiny(im)
 
 
 # ---------------------------------------------------------------- pictures
