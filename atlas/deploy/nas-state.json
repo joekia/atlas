@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "credits2",
+  "release": "wishapp1",
   "installed": "2026-12-22",
   "versions": {
-    "atlas_server": "0.6.48",
+    "atlas_server": "0.6.49",
     "atlas_app": "0.6.65",
     "doctor": "2.21.2",
     "inbox": "2.14.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "50f3858115457197c1a36d6b30c330f075c11a69e5ecc53d2c6802019d58cccd",
+    "scripts/atlas.py": "8387775ec88d77b2602fa163cf64275c6fde4c385557848428446637dee023af",
     "scripts/library_doctor.py": "ec5882e8312bd698fd1095b332dfbd584dd728ac3c35e90a7c66e221445f38a1",
     "scripts/doctor_inbox.py": "b164299444051c1e481aacc72010522afe70548a510ab2eede88361b89034301",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -793,6 +793,14 @@
       "commit": "527162726a815a6f4530dcdd054d0f5775306640",
       "sha256": "69705e0f6a7eb0d62c074d67245b64f9f4ae9a02eb02bdd18f54afff99c7412c",
       "note": "Who made a song, from Apple Music where MusicBrainz names nobody"
+    },
+    {
+      "release": "wishapp1",
+      "action": "installed",
+      "date": "2026-12-22",
+      "commit": "b918b68ddba28ca3878ab2920d8c0bcc18254d52",
+      "sha256": "7e0294f986533b614e4f6b2348b4c7f1413d1dc91c365fb83f8af10b5938a9c6",
+      "note": "The wishlist and new releases for the desktop app: Navidrome's id, when it came in, sharper covers"
     }
   ]
 }
