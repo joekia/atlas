@@ -40,7 +40,7 @@ import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dre
 import atlas_stories  # noqa: E402  (beside this file: what there is to read about albums and artists, stories1)
 import atlas_credits  # noqa: E402  (beside this file: who made the songs MusicBrainz names nobody for, credits2)
 
-VERSION = "0.6.48"
+VERSION = "0.6.49"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -1173,6 +1173,29 @@ def library_artists():
     return _lib_artists["n"]
 
 
+_lib_albums = {"mt": None, "a": {}}
+
+
+def library_albums():
+    """{album key: (Navidrome's id, when beets took it in)} from the last build. The desktop app opens an album by
+    Navidrome's id, and says when something you wanted came in (wishapp1)."""
+    try:
+        mt = os.path.getmtime(LIB_FILE)
+    except OSError:
+        return {}
+    if _lib_albums["mt"] != mt:
+        came = {k: int(v[4] or 0) for k, v in (match_now().get("albums") or {}).items() if len(v) > 4}
+        rows = load_json(LIB_FILE, {}).get("albums") or []
+        _lib_albums.update(mt=mt, a={r[0]: (r[13], came.get(r[0], 0)) for r in rows if len(r) > 13 and r[13]})
+    return _lib_albums["a"]
+
+
+def at_navidrome(key):
+    """What says where a library album is for a player: {"nd": its id, "came": when it came in}, or nothing."""
+    nd, came = library_albums().get(key) or ("", 0)
+    return {"nd": nd, "came": came} if nd else {}
+
+
 def mark_albums(rows):
     idx = have_index()
     wants = load_wants()
@@ -1184,6 +1207,7 @@ def mark_albums(rows):
         r["owned"] = ((idx["rg"].get(r["mbid"]) or idx["alb"].get(fold(r["artist"]) + "|" + norm_title(r["title"]))) if idx else None)
         w = by_mbid.get(r["mbid"]) or by_key.get(want_key("album", r["artist"], r["title"]))
         r["wanted"] = w.get("id") if w else None
+        r.update(at_navidrome(r["owned"]))
         out.append(r)
     return out
 
@@ -1607,9 +1631,14 @@ def lib_warmer():
         time.sleep(60)
 
 
-def caa_front(mbid):
-    """(bytes, type) of a release group's 250 px front cover, None when it has none. Raises on a failed lookup."""
-    jpg, png, none = (os.path.join(CAA_DIR, mbid + x) for x in (".jpg", ".png", ".none"))
+CAA_SIZES = (250, 500, 1200)      # what the Cover Art Archive makes; Atlas's own pages use the first, the desktop app the others
+
+
+def caa_front(mbid, size=250):
+    """(bytes, type) of a release group's front cover at one of CAA_SIZES, None when it has none. Raises on a failed
+    lookup."""
+    name = mbid if size == 250 else "%s-%d" % (mbid, size)
+    jpg, png, none = (os.path.join(CAA_DIR, x) for x in (name + ".jpg", name + ".png", mbid + ".none"))
     for path, ctype in ((jpg, "image/jpeg"), (png, "image/png")):
         if os.path.exists(path) and time.time() - os.path.getmtime(path) < 180 * 86400:
             with open(path, "rb") as f:
@@ -1618,7 +1647,7 @@ def caa_front(mbid):
         return None
     os.makedirs(CAA_DIR, exist_ok=True)
     with _caa_slots:
-        req = urllib.request.Request(CAA_URL + "/release-group/%s/front-250" % mbid,
+        req = urllib.request.Request(CAA_URL + "/release-group/%s/front-%d" % (mbid, size),
                                      headers={"User-Agent": PLAIN_UA, "Accept": "image/jpeg, image/png"})
         try:
             with urllib.request.urlopen(req, timeout=15) as r:
@@ -2076,6 +2105,7 @@ def wants_view():
         w = dict(w)
         w["key"] = want_key(w["kind"], w["artist"], w["title"])
         w["have"] = want_have(w, idx)
+        w.update(at_navidrome(w["have"]))
         if DC["on"] and not w["have"]:
             s = DC["states"].get(w["id"])
             if kept_back(w, paused):
@@ -5333,7 +5363,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in ("/api/slskd", "/api/slskd/searches", "/api/slskd/stats") or path.startswith("/api/slskd/search/"):
                 return self.slskd_get(path, q)
             if path.startswith("/api/caa/"):
-                return self.caa(path[9:].lower())
+                return self.caa(path[9:].lower(), (q.get("s") or [""])[0])
             return self.file(app, path, "no-cache")
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -5364,11 +5394,12 @@ class Handler(BaseHTTPRequestHandler):
                 log("slskd:", text(body.get("action"))[:20], "-", e)
             return self.send(e.code, json.dumps({"ok": False, "error": str(e), "nokey": e.nokey}, ensure_ascii=False))
 
-    def caa(self, mbid):
-        if not is_uuid(mbid):
+    def caa(self, mbid, size=""):
+        size = num(size, int) or 250
+        if not is_uuid(mbid) or size not in CAA_SIZES:
             return self.send(404, '{"error":"not found"}')
         try:
-            got = caa_front(mbid)
+            got = caa_front(mbid, size)
         except (urllib.error.URLError, OSError, ValueError) as e:
             log("cover art archive failed", mbid, e)
             return self.send(502, '{"error":"Cover Art Archive didn\'t answer"}')

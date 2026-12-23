@@ -73,6 +73,13 @@ class FakeMB(http.server.BaseHTTPRequestHandler):
         u = urllib.parse.urlsplit(self.path)
         q = urllib.parse.parse_qs(u.query)
         SEEN.append((u.path, q, self.headers.get("User-Agent", "")))
+        front = re.fullmatch(r"/release-group/([0-9a-f-]{36})/front-(\d+)", u.path)
+        if front:                       # the Cover Art Archive: a picture for one album, none for the others
+            raw = b"\xff\xd8\xff " + front.group(2).encode() if front.group(1) == G(8) else b""
+            self.send_response(200 if raw else 404)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            return self.wfile.write(raw)
         if FAIL["slow"]:
             time.sleep(FAIL["slow"])
         if FAIL["hard"]:
@@ -105,7 +112,7 @@ class FakeMB(http.server.BaseHTTPRequestHandler):
 mb = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeMB)
 threading.Thread(target=mb.serve_forever, daemon=True).start()
 
-os.environ.update(ATLAS_HOME=HOME, ATLAS_MB_URL="http://127.0.0.1:%d/ws/2" % mb.server_address[1])
+os.environ.update(ATLAS_HOME=HOME, ATLAS_MB_URL="http://127.0.0.1:%d/ws/2" % mb.server_address[1], ATLAS_CAA_URL="http://127.0.0.1:%d" % mb.server_address[1])
 spec = importlib.util.spec_from_file_location("atlas", os.path.join(ROOT, "server", "atlas.py"))
 atlas = importlib.util.module_from_spec(spec)
 try:
@@ -128,8 +135,9 @@ def check(name, cond, detail=""):
 artists = [[i, "Artist %s" % i[:8], 0, 10, 0, None, [], ""] for i in A]
 artists += [[VA, "Various Artists", 0, 5, 0, None, [], ""], ["x123abc", "Frank Ocean", 0, 3, 0, None, [], ""],
             ["x456def", "上山", 0, 2, 0, None, [], ""]]
-json.dump({"albums": [], "tracks": [], "artists": artists}, open(os.path.join(HOME, "lib.json"), "w"))
-json.dump({"t": {}, "rec": {}, "at": {}, "albums": {"a5": ["Already Here", "Artist 00000006"]}, "rg": {G(8): "a5"}, "nd": {}},
+here = ["a5", "Already Here", "Artist 00000006", A[5], 2020, 0, 0, "", None, "", [], "", "", "nd5"]
+json.dump({"albums": [here], "tracks": [], "artists": artists}, open(os.path.join(HOME, "lib.json"), "w"))
+json.dump({"t": {}, "rec": {}, "at": {}, "albums": {"a5": ["Already Here", "Artist 00000006", None, 9, 1700000000.5]}, "rg": {G(8): "a5"}, "nd": {}},
           open(os.path.join(HOME, "match.json"), "w"))
 json.dump({"items": [{"id": "w1", "kind": "album", "artist": "Artist 00000007", "title": "On the List", "mbid": G(9),
                       "source": "releases", "added": "2026-12-01T00:00:00Z"}]}, open(os.path.join(HOME, "wants.json"), "w"))
@@ -213,6 +221,7 @@ gs = {g["title"]: g for g in j.get("groups", [])}
 check("GET /api/releases: the pass, newest first", code == 200 and j["checked"] == 30 and j["noid"] == ["Frank Ocean", "上山"]
       and len(j["groups"]) == len(rec["groups"]) and not j["running"], (code, {k: j.get(k) for k in ("checked", "noid", "running")}))
 check("  one you have points to its album", gs["Already Here"]["owned"] == "a5" and not gs["Fresh Album"]["owned"], gs["Already Here"])
+check("  with its id at Navidrome and when it came in, for the desktop app", (gs["Already Here"]["nd"], gs["Already Here"]["came"]) == ("nd5", 1700000000) and "nd" not in gs["Fresh Album"], gs["Already Here"])
 check("  one on the wishlist says so", gs["On the List"]["wanted"] == "w1" and not gs["Fresh Album"]["wanted"], gs["On the List"])
 code, j = call("POST", "/api/wants", {"action": "add", "kind": "album", "artist": "Artist 00000000", "title": "Fresh Album", "mbid": G(1), "type": "album",
                                       "source": "releases", "note": "New release"})
@@ -251,6 +260,27 @@ check("  then it's done, with no error", not call("GET", "/api/releases")[1]["ru
 c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
 c.request("POST", "/api/releases", body="{}", headers={"Content-Type": "application/json", "Origin": "http://evil.example", "Host": "127.0.0.1:%d" % port})
 check("a POST from another site is refused", c.getresponse().status == 403)
+
+print("What the desktop app asks for (wishapp1)")
+json.dump({"items": [{"id": "w1", "kind": "album", "artist": "Artist 00000006", "title": "Already Here", "mbid": G(8), "source": "releases", "added": "2026-12-01T00:00:00Z"},
+                     {"id": "w2", "kind": "album", "artist": "Artist 00000007", "title": "On the List", "mbid": G(9), "source": "releases", "added": "2026-12-01T00:00:00Z"}]}, open(os.path.join(HOME, "wants.json"), "w"))
+ws = {w["id"]: w for w in call("GET", "/api/wants")[1]["items"]}
+check("something you wanted that came in says where it is, and since when", (ws["w1"]["have"], ws["w1"]["nd"], ws["w1"]["came"]) == ("a5", "nd5", 1700000000), ws["w1"])
+check("  what is still missing doesn't", not ws["w2"]["have"] and "nd" not in ws["w2"], ws["w2"])
+
+
+def picture(path):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    c.request("GET", path)
+    r = c.getresponse()
+    return r.status, r.read()
+
+
+check("covers come in the size that is asked for, 250 when none is", [picture("/api/caa/" + G(8) + s) for s in ("", "?s=500", "?s=1200")] == [(200, b"\xff\xd8\xff " + n) for n in (b"250", b"500", b"1200")])
+asked = len(SEEN)
+check("  each is kept", picture("/api/caa/%s?s=500" % G(8))[0] == 200 and len(SEEN) == asked)
+check("  no other size is asked for", picture("/api/caa/%s?s=99999" % G(8))[0] == 404 and picture("/api/caa/%s?s=-1" % G(8))[0] == 404 and len(SEEN) == asked)
+check("  an album without a cover says so, whatever the size, and is asked about once", picture("/api/caa/%s?s=500" % G(9))[0] == 404 and picture("/api/caa/%s?s=1200" % G(9))[0] == 404 and len(SEEN) == asked + 1)
 
 print("Started with Atlas")
 src = open(os.path.join(ROOT, "server", "atlas.py"), encoding="utf-8").read()

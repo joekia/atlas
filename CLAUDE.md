@@ -301,6 +301,9 @@ the normal way from then on.
   (Albums & EPs, Singles, Coming), Want it adds to the wishlist (source `releases`), and pointing at a row lights up
   its artists' songs. Artists without an ID are named under it. `tests/test_releases.py` (fake MusicBrainz).
   docs/history/releases1-NOTES.md.
+  The desktop app's Wishlist tab reads the same (wishapp1, 0.6.49): whatever is in the library also says Navidrome's
+  id and when it came in (`nd`, `came`; `at_navidrome`), in `api/releases`, `api/wants` and an artist's discography,
+  and `api/caa/<release group>?s=500|1200` gives a sharper cover than the 250 px Atlas's own pages use.
 - The quick add page and matches for what was added as is (quickadd1, Joey's TikTok Shortcut, Dec 18):
   `/atlas/add` (`app/add.html` + `app/js/add.js`, its own small page on atlas.css; not in the tile menu, keep it out)
   is for an iOS Shortcut in the share sheet: `?q=` fills the search, a link in it (the TikTok video) is kept on what
