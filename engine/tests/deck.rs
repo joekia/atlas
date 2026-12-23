@@ -55,6 +55,10 @@ struct Rig {
     opening: Arc<AtomicBool>,
     /// What is to be told the person about the choice of device.
     note: Option<&'static str>,
+    /// Once true, the system plays to another device: any that is made from then on is "Pretend Speakers".
+    moved: Arc<AtomicBool>,
+    /// The rates that other device has.
+    others: Vec<u32>,
     opened: Arc<Mutex<Vec<Opened>>>,
     /// How many times a device was made.
     made: Arc<AtomicU64>,
@@ -92,6 +96,8 @@ impl Rig {
             slow_to_open: Arc::default(),
             opening: Arc::default(),
             note: None,
+            moved: Arc::default(),
+            others: vec![44_100, 48_000],
             opened: Arc::default(),
             made: Arc::default(),
             open_now: Arc::default(),
@@ -102,7 +108,8 @@ impl Rig {
         let rig = self.clone();
         Box::new(move || {
             rig.made.fetch_add(1, Ordering::SeqCst);
-            Ok((Box::new(Pretend { rig: rig.clone(), running: None }) as Box<dyn Output>, rig.note.map(str::to_string)))
+            let other = rig.moved.load(Ordering::SeqCst);
+            Ok((Box::new(Pretend { rig: rig.clone(), other, running: None }) as Box<dyn Output>, rig.note.map(str::to_string)))
         })
     }
 
@@ -117,20 +124,27 @@ impl Rig {
 
 struct Pretend {
     rig: Rig,
+    /// True for the other device: see `Rig::moved`.
+    other: bool,
     running: Option<(Arc<AtomicBool>, thread::JoinHandle<()>, Arc<Feed>, usize)>,
 }
 
 impl Output for Pretend {
     fn name(&self) -> String {
-        "Pretend Solo".to_string()
+        if self.other { "Pretend Speakers" } else { "Pretend Solo" }.to_string()
     }
 
     fn offers(&self) -> Result<Vec<Offer>, String> {
-        Ok(self.rig.rates.iter().map(|rate| Offer { channels: 2, min_rate: *rate, max_rate: *rate, wire: Wire::F32 }).collect())
+        let rates = if self.other { &self.rig.others } else { &self.rig.rates };
+        Ok(rates.iter().map(|rate| Offer { channels: 2, min_rate: *rate, max_rate: *rate, wire: Wire::F32 }).collect())
     }
 
     fn rate_now(&self) -> Option<u32> {
         self.rig.before
+    }
+
+    fn moved(&self) -> bool {
+        self.rig.moved.load(Ordering::SeqCst) != self.other
     }
 
     fn start(&mut self, plan: &Plan, feed: Arc<Feed>) -> Result<Option<u32>, String> {
@@ -147,7 +161,7 @@ impl Output for Pretend {
         while self.rig.slow_to_open.load(Ordering::SeqCst) {
             thread::sleep(Duration::from_millis(2));
         }
-        let (rig, stop) = (self.rig.clone(), Arc::new(AtomicBool::new(false)));
+        let (rig, other, stop) = (self.rig.clone(), self.other, Arc::new(AtomicBool::new(false)));
         let (stopped, theirs) = (stop.clone(), feed.clone());
         let (chunk, rate) = (usize::from(plan.device_channels) * 256, plan.rate);
         let device = thread::spawn(move || {
@@ -178,7 +192,7 @@ impl Output for Pretend {
                     feed.rate_told(rate, Some(rate));
                     return;
                 }
-                if rig.holds_at.is_some_and(|limit| before < limit && heard >= limit) {
+                if rig.holds_at.is_some_and(|limit| !other && before < limit && heard >= limit) {
                     rig.held.store(true, Ordering::SeqCst);
                 }
                 // The device is done when the queue says the last sample is out. Silence at the end of a
@@ -298,6 +312,47 @@ fn a_long_song_comes_through_whole_and_says_it_plays_while_it_does() {
     until_state(&deck, 1, "ended");
     assert!(rig.opened()[0].heard == samples, "the device was not handed the file's samples");
     assert_eq!(lines(&deck).last().unwrap(), NO_GAPS);
+}
+
+/// Plays the long song until the device has some of it, then has the system play to another device.
+fn moved_part_way(rig: &Rig, deck: &Deck, file: Vec<u8>) {
+    assert_eq!(play(deck, file)["then"], "engine");
+    until("the device to have some of the song", || rig.held.load(Ordering::SeqCst));
+    // Where the music goes is looked at every half second.
+    thread::sleep(Duration::from_millis(600));
+    rig.moved.store(true, Ordering::SeqCst);
+    rig.held.store(false, Ordering::SeqCst);
+}
+
+#[test]
+fn a_song_goes_on_at_the_next_sample_when_the_system_plays_to_another_device() {
+    let mut rig = Rig::scarlett();
+    rig.holds_at = Some(20_000);
+    let deck = rig.deck();
+    let (file, samples) = long();
+    moved_part_way(&rig, &deck, file);
+    until_state(&deck, 1, "ended");
+    let opened = rig.opened();
+    assert_eq!(opened.len(), 2, "one device after the other");
+    assert!(opened[0].heard.len() >= 20_000 && opened[1].heard.len() > 100_000, "each has its part of the song");
+    assert!([&opened[0].heard[..], &opened[1].heard[..]].concat() == samples, "a sample was lost or given twice");
+    assert_eq!(rig.open_now.load(Ordering::SeqCst), 0);
+    let lines = lines(&deck);
+    assert_eq!(lines[2..4], ["engine: The system's sound output is Pretend Speakers now. The song goes on there.", "engine: FLAC 16/44.1 -> Pretend Speakers 44100 Hz, bit-perfect"]);
+    // The one stop there was is this test's own, on the first device. The move itself is no gap.
+    assert!(lines[4].starts_with("engine: played to its end. The device stopped asking for samples once") && !lines[4].contains("gap"), "{}", lines[4]);
+}
+
+#[test]
+fn a_song_the_other_device_does_not_take_is_given_to_the_web_player() {
+    let mut rig = Rig::scarlett();
+    (rig.holds_at, rig.others) = (Some(20_000), vec![48_000]);
+    let deck = rig.deck();
+    moved_part_way(&rig, &deck, long().0);
+    until_state(&deck, 1, "failed");
+    assert_eq!(deck.told(0)["device_lost"], true);
+    assert_eq!(lines(&deck).last().unwrap(), "engine: playing broke off: The system's sound output is Pretend Speakers now, which does not take this song as it is.");
+    assert_eq!((rig.opened().len(), rig.open_now.load(Ordering::SeqCst)), (1, 0));
 }
 
 #[test]
@@ -1646,11 +1701,11 @@ fn a_song_with_no_audio_in_it_goes_to_the_web_player_and_no_device_is_asked_for(
 #[test]
 fn what_is_to_be_said_of_the_choice_of_device_comes_first() {
     let mut rig = Rig::scarlett();
-    rig.note = Some("No device has \"Scarlett\" in its name. Playing to the default one.");
+    rig.note = Some("The device chosen in the app is not connected. Playing to the default one.");
     let deck = rig.deck();
     play(&deck, tone().0);
     until_state(&deck, 1, "ended");
-    assert_eq!(lines(&deck)[..2], ["engine: No device has \"Scarlett\" in its name. Playing to the default one.".to_string(), format!("engine: {READOUT}")]);
+    assert_eq!(lines(&deck)[..2], ["engine: The device chosen in the app is not connected. Playing to the default one.".to_string(), format!("engine: {READOUT}")]);
 }
 
 /// A song whose bytes stop coming for a while, half way.

@@ -37,8 +37,7 @@ audio-probe play [--device <part of its name>] <file or Navidrome song id>...
         FLAC 24/96 -> Scarlett Solo 96000 Hz, bit-perfect
     \"bit-perfect\" means every sample was handed over unchanged and the device said it was running
     at the file's rate. Songs at the same rate follow each other with no gap.
-    Without --device it plays to the device with \"Scarlett\" in its name, or else to the system's
-    default output.
+    Without --device it plays to the system's default output: on a Mac, the one ticked in its Sound menu.
 
 Navidrome is reached with three settings from the environment:
     ND_URL (https://...), ND_USER, ND_PASS";

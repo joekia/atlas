@@ -20,8 +20,8 @@ const MARK: &str = "sound out";
 ///   nothing when it could not be read. `said` is all of that in one line. `chosen` is true for the
 ///   one that was chosen in the app.
 /// - `plays_to`: the name of the device the engine would play to, or nothing. The rule is
-///   `play::pick_chosen`'s: the device chosen in the app when it is connected, or else the first device
-///   with "Scarlett" in its name, or else the system's default output.
+///   `play::pick_chosen`'s: the device chosen in the app when it is connected, or else the system's default
+///   output, which on a Mac is the one ticked in its Sound menu.
 /// - `chosen`: the name that was chosen in the app, or nothing. It is told also when that device is not
 ///   connected.
 /// - `said`: one or two sentences about that choice. `wrong` is true when there is nothing to play to.
@@ -44,14 +44,8 @@ pub fn devices(listed: Result<Vec<Listed>, String>, chosen: Option<&str>) -> Jso
         Ok((at, None)) if here => (Some(at), format!("The engine would play to {}: it is the one chosen here. {}", names[at], rate_now(&listed[at])), false),
         // The chosen device is not connected. The line says so, and where the sound goes in its place.
         Ok((at, Some(note))) if chosen.is_some() => (Some(at), format!("{} {}", note.replace("Playing to", "The engine would play to"), rate_now(&listed[at])), false),
-        // No note means the choice is the expected one: the device named "Scarlett".
-        Ok((at, None)) => (Some(at), format!("The engine would play to {}: it has \"Scarlett\" in its name. {}", names[at], rate_now(&listed[at])), false),
-        Ok((at, Some(_))) => (
-            Some(at),
-            format!("No device has \"Scarlett\" in its name. The engine would play to the system's default output, {}. {}", names[at], rate_now(&listed[at])),
-            false,
-        ),
-        Err(_) => (None, "No device has \"Scarlett\" in its name, and the system names no default output. The engine has nothing to play to.".to_string(), true),
+        Ok((at, _)) => (Some(at), format!("The engine plays to {}: it is the system's own sound output. {}", names[at], rate_now(&listed[at])), false),
+        Err(_) => (None, "The system names no sound output of its own. Choose a device here.".to_string(), true),
     };
     let devices: Vec<Json> = listed.iter().enumerate().map(|(at, device)| one(device, plays == Some(at), chosen == Some(device.name.as_str()))).collect();
     let count = if devices.len() == 1 { "1 output device".to_string() } else { format!("{} output devices", devices.len()) };
@@ -109,13 +103,14 @@ fn one(device: &Listed, plays: bool, chosen: bool) -> Json {
 
 /// The device chosen in the app, as the text of the file it is kept in.
 pub fn keep(chosen: Option<&str>) -> String {
-    json!({"device": chosen}).to_string()
+    json!({"play_to": chosen}).to_string()
 }
 
 /// The device chosen in the app, read from the text of the file it is kept in. None when none was chosen,
-/// and when the text is not such a file: the usual rule then holds.
+/// and when the text is not such a file: the usual rule then holds. A choice made before the app followed the
+/// system's own output was kept as "device", and is let go: it was a way round the rule of that time.
 pub fn kept(text: &str) -> Option<String> {
     let kept: Json = serde_json::from_str(text).ok()?;
-    kept["device"].as_str().filter(|name| !name.is_empty()).map(str::to_string)
+    kept["play_to"].as_str().filter(|name| !name.is_empty()).map(str::to_string)
 }
 

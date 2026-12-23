@@ -18,7 +18,9 @@
 //!   (It also has a 24-bit whole-number kind. On the Mac it tells the system those are 32-bit numbers and
 //!   does not shift them up, so they would play 48 dB too quiet with 8 bits lost. Not used.)
 //! - A device picked from the list stays the device played to. Only "the default device" follows the system
-//!   when the default changes, so the default is never asked for as such here.
+//!   when the default changes, and then it goes on at whatever rate the other device has. So the default is
+//!   never asked for as such here: `moved` says when it is another one, and `deck.rs` opens that one anew, at
+//!   the song's own rate.
 //! - It has no hog mode. Other programs can play to the same device at the same time, and the system mixes
 //!   them in. That is the accepted trade: untouched whenever this is the only thing playing.
 //!
@@ -48,7 +50,7 @@ pub use crate::play::Listed;
 /// Every output device the system has.
 pub fn list() -> Result<Vec<Listed>, String> {
     let host = cpal::default_host();
-    let default = host.default_output_device().and_then(|device| device.id().ok());
+    let default = default_id(&host);
     let devices = host.output_devices().map_err(|err| words(&err))?;
     Ok(devices
         .map(|device| Listed {
@@ -65,29 +67,38 @@ pub struct Device {
     device: cpal::Device,
     name: String,
     stream: Option<cpal::Stream>,
+    /// True when it was picked for being the system's default output.
+    as_default: bool,
+}
+
+/// The device the system plays to.
+fn default_id(host: &cpal::Host) -> Option<cpal::DeviceId> {
+    host.default_output_device().and_then(|device| device.id().ok())
 }
 
 /// Finds the device to play to: see `play::pick` for which. The second part is a line to tell the user, when
 /// the choice is one they may not expect.
 pub fn open(wanted: Option<&str>) -> Result<(Device, Option<String>), String> {
-    open_by(|names, default| play::pick(names, default, wanted))
+    open_by(wanted, |names, default| play::pick(names, default, wanted))
 }
 
 /// Finds the device to play to for the app, where one may be chosen: see `play::pick_chosen`. A chosen
 /// device that is not connected is no failure: the usual one is played to, and the line says so.
 pub fn open_chosen(chosen: Option<&str>) -> Result<(Device, Option<String>), String> {
-    open_by(|names, default| play::pick_chosen(names, default, chosen))
+    open_by(chosen, |names, default| play::pick_chosen(names, default, chosen))
 }
 
-/// Opens the device that `pick` chooses out of the system's output devices.
-fn open_by(pick: impl Fn(&[String], Option<usize>) -> Result<(usize, Option<String>), String>) -> Result<(Device, Option<String>), String> {
+/// Opens the device that `pick` chooses out of the system's output devices. `named` is the name that was asked
+/// for, if one was.
+fn open_by(named: Option<&str>, pick: impl Fn(&[String], Option<usize>) -> Result<(usize, Option<String>), String>) -> Result<(Device, Option<String>), String> {
     let host = cpal::default_host();
-    let default = host.default_output_device().and_then(|device| device.id().ok());
+    let default = default_id(&host);
     let mut devices: Vec<cpal::Device> = host.output_devices().map_err(|err| words(&err))?.collect();
     let names: Vec<String> = devices.iter().map(name_of).collect();
     let default = devices.iter().position(|device| default.is_some() && device.id().ok() == default);
     let (at, note) = pick(&names, default)?;
-    Ok((Device { device: devices.swap_remove(at), name: names[at].clone(), stream: None }, note))
+    let as_default = default == Some(at) && named != Some(names[at].as_str());
+    Ok((Device { device: devices.swap_remove(at), name: names[at].clone(), stream: None, as_default }, note))
 }
 
 fn name_of(device: &cpal::Device) -> String {
@@ -202,6 +213,11 @@ impl Output for Device {
 
     fn rate_now(&self) -> Option<u32> {
         self.device.default_output_config().ok().map(|config| config.sample_rate())
+    }
+
+    fn moved(&self) -> bool {
+        // A system that names none just now, as while a device is being plugged in, has not chosen another.
+        self.as_default && default_id(&cpal::default_host()).is_some_and(|now| self.device.id().is_ok_and(|mine| mine != now))
     }
 
     #[cfg(target_os = "windows")]
