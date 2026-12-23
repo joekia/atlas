@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "samename2",
+  "release": "artphoto1",
   "installed": "2026-12-22",
   "versions": {
-    "atlas_server": "0.6.44",
+    "atlas_server": "0.6.45",
     "atlas_app": "0.6.65",
     "doctor": "2.21.2",
     "inbox": "2.14.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "c612eaa84b0289f8cac86da6be1d96b12f5280e8e7a975a02560d56a847eefae",
+    "scripts/atlas.py": "fe889a9006e6782ed56315de09e8f5c3ed8c60b1cf91bd1d1c9fe9755407258c",
     "scripts/library_doctor.py": "ec5882e8312bd698fd1095b332dfbd584dd728ac3c35e90a7c66e221445f38a1",
     "scripts/doctor_inbox.py": "b164299444051c1e481aacc72010522afe70548a510ab2eede88361b89034301",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -22,7 +22,7 @@
     "scripts/cover_upgrade.py": "2a9ace014b8c74dc88b3c86037ea8288304568516163c2faab71b28568a87039",
     "scripts/fixcover.py": "6a204c5c07c65b6c9261cf205467a75849d2198243a19bda05732e825b2c29f4",
     "scripts/doctor_playlists.py": "4201aa5ecba9170618e9dcaa5e55a72644ff7754db415413bce4226b9aafbcb2",
-    "scripts/atlas_looks.py": "73d36e65e23c2989703000dd506796552ea1873323dd689cd5bf3769d2280746",
+    "scripts/atlas_looks.py": "205eb49f0f33d330b1f5c03d5e68cd4e58ad85fca4def1e6fccd23569885ba17",
     "scripts/atlas_stories.py": "54cc5a37cf57c435cd6ac12b94c8e695ca408e300fde686b1ed341b3cccf855e"
   },
   "app": "96faf258ec0c85dc5657d468a3b89a42178b2b21e26a5fab2893f01b52f6d589",
@@ -760,6 +760,14 @@
       "commit": "fef5c5b2a43dbc9f294d8fce0bec0fe17c7544d0",
       "sha256": "0c30720ee2a4833fc27ab3f915134d59c4f04c0bc7aa7e4529454fcf2588f7aa",
       "note": "The Duplicates page no longer lists two different albums that only share an artist and a name"
+    },
+    {
+      "release": "artphoto1",
+      "action": "installed",
+      "date": "2026-12-22",
+      "commit": "cab146e8e67b74c5cd434843a1fd7799d53918a6",
+      "sha256": "94f1e1787bda3715cbfb7b14e8c5b8cb9aadc2ab01fdd4d77a7bcab725856ff2",
+      "note": "A photo of the artist beside their video"
     }
   ]
 }
