@@ -171,6 +171,9 @@ fn as_history_has_it(history: &History, server: &Server, now: i64, zone: &Zone, 
         let who = row["who"].as_array().unwrap();
         assert_eq!((who, row["others"].as_u64().unwrap()), (&first(&theirs["top"]["artists"], "name", who.len()), theirs["artists"].as_u64().unwrap() - who.len() as u64));
         assert_eq!(row["mostly"], who.len() == 1 && theirs["artists"] != 1);
+        // One name alone is only told when that artist had more than all the others together.
+        let most = theirs["top"]["artists"][0]["times"].as_u64().unwrap();
+        assert_eq!(who.len() == 1, most * 2 > theirs["listens"].as_u64().unwrap(), "{:?}", date(one));
         assert_eq!(row["covers"].as_array().unwrap(), &first(&theirs["top"]["albums"], "id", 4));
         // Played, it is what History has under that date, in the order of time, without what is not here.
         let mut sittings = theirs["sittings"]["some"].as_array().unwrap().clone();
@@ -230,6 +233,25 @@ fn where_the_clocks_change_at_midnight_it_is_still_historys_day() {
 }
 
 #[test]
+fn east_of_greenwich_too_a_day_without_a_midnight_is_the_date_on_the_clock() {
+    // Amman: on Mar 27, 2015 the clocks went from midnight to 1:00. A listen every half hour, each on the date the clock had.
+    let forth = day(2015, 2, 26) * 86_400 + 22 * 3600;
+    let zone = Zone::new(vec![(0, 120), (forth, 180)]);
+    let listens: Vec<(i64, i64)> = (-200..200).map(|n| (forth + n * 1800 + 60, (n + 200) % 90)).collect();
+    let (nas, folder) = (nas(list(&listens, 90, 0)), Folder::new());
+    let (server, history) = (sign_in(&nas), folder.opened());
+    for of_month in 25..=29 {
+        let one = day(2015, 2, of_month);
+        let on_the_clock = listens.iter().filter(|(time, _)| zone.of(*time).0 == one).count() as u64;
+        assert_eq!(on_the_clock, if of_month == 27 { 46 } else { 48 }, "that day has 23 hours");
+        let now = zone.at(day(2026, 2, of_month), 700);
+        assert_eq!(years_of(&history.this_day(&server, now, &zone).unwrap()), [(2015, on_the_clock)], "Mar {of_month}");
+        let theirs = history.page(&server, &Question { typed: format!("3/{of_month}/2015"), now, zone: zone.clone(), year: None }).unwrap();
+        assert_eq!(theirs["listens"], on_the_clock, "History has the same for Mar {of_month}");
+    }
+}
+
+#[test]
 fn february_29_is_only_in_the_years_that_had_one() {
     let around: Vec<(i64, i64)> = (2019..=2028).flat_map(|year| {
         let days = if year % 4 == 0 { vec![(2, 28), (2, 29), (3, 1)] } else { vec![(2, 28), (3, 1)] };
@@ -284,8 +306,10 @@ fn it_is_told_who_it_was_mostly() {
     assert_eq!(who(&[0]), ("Artist 0".into(), false, 0));
     assert_eq!(who(&[0, 9, 0]), ("Artist 0".into(), false, 0), "all of it is not mostly");
     assert_eq!(who(&[0, 1, 2, 32, 64]), ("Artist 0".into(), true, 2));
-    assert_eq!(who(&[0, 1, 32, 64]), ("Artist 0".into(), true, 2), "half of it is");
-    assert_eq!(who(&[0, 1, 32, 64, 96]), ("Artist 0, Artist 3, Artist 2".into(), false, 1), "less than that is not, and of two with as many the last goes first");
+    assert_eq!(who(&[0, 1, 32, 64]), ("Artist 0, Artist 2, Artist 1".into(), false, 0), "half of it is not mostly, and of two with as many the last goes first");
+    assert_eq!(who(&[0, 32]), ("Artist 1, Artist 0".into(), false, 0), "where two are level, both are named");
+    assert_eq!(who(&[0, 32, 1, 33]), ("Artist 1, Artist 0".into(), false, 0));
+    assert_eq!(who(&[0, 1, 32, 64, 96]), ("Artist 0, Artist 3, Artist 2".into(), false, 1));
     // Not in the library, and nobody's name.
     assert_eq!(who(&[-1, -1, 0]), ("Stranger 0".into(), true, 1));
 }
@@ -362,6 +386,36 @@ fn it_is_there_without_a_connection_once_it_was_kept() {
     assert_eq!(years_of(&ask(&folder.opened()).unwrap()), [(2025, 1)]);
     line(false);
     assert_eq!(years_of(&ask(&folder.opened()).unwrap()), [(2025, 1)]);
+}
+
+/// The card asks beside whatever else is opened. When Atlas is slow and then fails, History does not ask it all over
+/// again.
+#[test]
+fn whoever_waited_for_a_question_that_failed_has_its_answer() {
+    let asked = Arc::new(AtomicU64::new(0));
+    let count = asked.clone();
+    let is = FakeNavidrome::start(move |call: &Call| {
+        if call.path != "/atlas/api/listens" {
+            return Reply::ok("");
+        }
+        count.fetch_add(1, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(600));
+        Reply::page(500, "text/plain", b"no")
+    });
+    let (server, folder) = (Server::new(&is.base, "joey-test", "zebra-7").unwrap(), Folder::new());
+    let history = folder.opened();
+    let day = || history.this_day(&server, at(2026, 12, 23, 9, 0), &zone()).unwrap_err();
+    let page = || history.page(&server, &Question { typed: String::new(), now: at(2026, 12, 23, 9, 0), zone: zone(), year: None }).unwrap_err();
+    let (card, theirs) = std::thread::scope(|beside| {
+        let card = beside.spawn(day);
+        while asked.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        (page(), card.join().unwrap())
+    });
+    assert_eq!((card, asked.load(Ordering::SeqCst)), (theirs, 1), "Atlas was asked once for both");
+    page();
+    assert_eq!(asked.load(Ordering::SeqCst), 2, "whoever asks later asks anew");
 }
 
 /// As many as there are in life. `cargo test --release --test this_day -- fast --nocapture` says how long it takes in the

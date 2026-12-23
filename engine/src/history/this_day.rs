@@ -29,7 +29,7 @@ impl History {
     /// - `years`: newest first, only the ones that have listens then:
     ///   `[{day, year, date, name, listens, here, who, mostly, others, covers}]`. `day` names it to `day_again`, `date` is
     ///   the day as it is typed, `name` what a queue calls it. `here` is how many of the listens can be played. `who` has
-    ///   the artists heard most then, or only the first when half of it or more was theirs (`mostly`), and `others` is how
+    ///   the artists heard most then, or only the first when more than half of it was theirs (`mostly`), and `others` is how
     ///   many there were besides. `covers` are ids of the library's albums, the most played first.
     /// - `behind`: true when the list ends before last year's day does, so that Atlas may know more of it.
     pub fn this_day(&self, server: &Server, now: i64, zone: &Zone) -> Result<Json, String> {
@@ -82,7 +82,7 @@ impl Past {
         }
         let artists = most_first(artists);
         let named: Vec<&str> = artists.iter().filter_map(|(who, _)| known(&self.who[*who])).collect();
-        let mostly = named.len() > 1 && artists[0].1.times as usize * 2 >= all.len() && known(&self.who[artists[0].0]).is_some();
+        let mostly = named.len() > 1 && artists[0].1.times as usize * 2 > all.len() && known(&self.who[artists[0].0]).is_some();
         let who = &named[..named.len().min(if mostly { 1 } else { NAMES })];
         let year = date(one).0;
         Some(json!({
