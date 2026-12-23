@@ -31,6 +31,7 @@
   // Another queue for a step: some songs of the library, some with marks of their own.
   window.FAKE_QUEUE = (count, at, how = () => ({}), more = {}) => (queue = { ...queue, songs: many(count, (n) => ({ ...song(n), ...how(n) })), serials: many(count, (n) => n + 1000), at, then: "stay", cleared: 0, ...more });
   let auto = { on: true, strength: 70 };
+  let room = { on: true, minutes: 3, shows: "both", choices: [1, 3, 5, 10] };
   // What autoplay would tell the page after lining up two songs by itself.
   window.FAKE_MORE_SONGS = () => ({ ...queue, songs: [...queue.songs, ...many(2, (n) => ({ ...song(n + 40), auto: true }))], serials: [...queue.serials, 40, 41], then: "stay" });
   const asked = [];
@@ -76,6 +77,55 @@
     const added = Object.entries(theirs.on).filter(([, id]) => id.startsWith("w-new")).map(([rg, id]) => want(Number(rg.slice(3)) % 10, "Added today", { id, sleeve: rg }));
     page.wants = [...added, ...page.wants].filter((one) => !theirs.off.has(one.id));
     return page;
+  };
+  // What was listened to, as the engine tells it, for a few ways to ask. It is always December 23, 2026 there. Every third
+  // song and every fourth artist is not in the library. `FAKE_HEARD` changes the answer.
+  const heard = (n, more = {}) => ({ ...(({ id, title, artist, album, album_id }) => ({ id, title, artist, album, album_id }))(song(n)), ...(n % 3 === 2 ? { id: null, album_id: null } : {}), ...more });
+  const sitting = (n, hits) => {
+    const day = 23 - Math.floor(n / 2), hour = n % 2 ? 9 : 10, long = n % 3 === 0 ? 14 : 4, songs = many(long, (nth) => heard(nth + n, { time: `${hour}:${String(10 + nth * 3).padStart(2, "0")} PM`, hit: hits ? nth % 5 === 1 : true }));
+    return { at: 1798080000 - n * 43200, date: `dec ${day} 2026`, day: `${["Wednesday", "Tuesday", "Monday", "Sunday", "Saturday", "Friday", "Thursday"][Math.floor(n / 2) % 7]}, Dec ${day}`, name: `Dec ${day}, 2026, ${hour}:10 PM`, time: `${hour}:10 PM – ${hour}:58 PM`, listens: long, found: songs.filter((one) => one.hit).length, seconds: long * 200, songs };
+  };
+  const SHORT = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  const past = ({ typed, year }) => {
+    const read = [], days = [0, 365];
+    let shown = 2026;
+    const take = (kind, label, what, does = () => {}) => {
+      const found = new RegExp(`(^| )(${what})(?= |$)`, "i").exec(typed);
+      if (!found || read.some((one) => one.kind === kind)) return;
+      const from = found.index + found[1].length;
+      read.push({ kind, label: label(found[2]), lead: from, from, to: from + found[2].length });
+      does(found[2]);
+    };
+    const inYear = (day) => {
+      const [month, date, its] = day.split(" ");
+      shown = Number(its);
+      return Math.round((Date.UTC(shown, SHORT.indexOf(month), Number(date)) - Date.UTC(shown, 0, 1)) / 86400000);
+    };
+    take("date", () => "This year · 2026", "this year");
+    take("date", () => "Last 7 days · Dec 17 – Dec 23", "last 7 days", () => days.splice(0, 2, 350, 357));
+    take("date", () => "Last summer · Jun – Aug 2026", "last summer", () => days.splice(0, 2, 151, 243));
+    take("date", (words) => words, "[a-z]{3} \\d+ \\d{4} to [a-z]{3} \\d+ \\d{4}", (words) => days.splice(0, 2, ...words.split(" to ").map(inYear).map((at, end) => at + end)));
+    take("date", (words) => words, "[a-z]{3} \\d+ \\d{4}", (words) => days.splice(0, 2, inYear(words), inYear(words) + 1));
+    take("date", (words) => words, "20\\d\\d", (words) => (shown = Number(words)));
+    take("time", () => "At night · 9 PM – 5 AM", "at night");
+    take("time", (words) => `${words} on the clock`, "\\d+[ap]m");
+    take("weekday", (words) => `${words}s`, "(?:sun|mon|tues|wednes|thurs|fri|satur)day");
+    read.sort((one, other) => one.from - other.from);
+    const names = read.reduceRight((words, one) => words.slice(0, one.from) + words.slice(one.to), typed).trim(), none = names.startsWith("zz"), found = Boolean(names) && !none;
+    const drawn = year || shown, each = many(365, (n) => (drawn === 2026 && n > 356 ? 0 : (n * 7) % 11 ? (n * 13) % 60 : 0));
+    return {
+      mark: `h${window.FAKE_NEW_LISTENS ? 1 : 0}`, read, all: 182238, since: "August 2018", is_all: !typed, listens: none ? 0 : 1801, seconds: 220370, days: 66, artists: 432, songs: 830, before: read.some((one) => one.kind === "date") ? 1204 : null,
+      calendar: { year: drawn, years: [2023, 2026], first: new Date(Date.UTC(drawn, 0, 1)).getUTCDay(), days: each, shades: [12, 28, 44], from: drawn === shown ? days[0] : 0, to: drawn === shown ? days[1] : 0, today: drawn === 2026 ? 356 : null, listens: each.reduce((sum, one) => sum + one, 0), on: each.filter(Boolean).length },
+      top: {
+        artists: none ? [] : many(30, (n) => ({ id: n % 4 === 3 ? null : `ar-${n}`, name: n % 4 === 3 ? `Outsider ${n}` : ARTISTS[n % 5], cover: n % 4 === 3 ? null : `al-${n}`, times: 300 - n * 7 })),
+        albums: none ? [] : many(14, (n) => ({ id: n % 4 === 3 ? null : `al-${n}`, title: NAMES[n % 10], artist: ARTISTS[n % 5], year: 1994 + n, times: 90 - n })),
+        songs: none ? [] : many(50, (n) => heard(n, { times: 60 - n })),
+      },
+      new: { count: found || none ? 0 : 60, some: found || none ? [] : many(12, (n) => ({ id: n % 2 ? `ar-${n}` : null, name: `New ${n}`, cover: n % 2 ? `al-${n}` : null, times: 12 - n, first: `Dec ${n + 1}` })) },
+      hours: many(24, (n) => 20 + ((n * 7) % 24)), week: [121, 154, 90, 80, 160, 170, 99],
+      families: [["Rock & Alt", 900, 0.43], ["Electronic", 300, 0.18], ["Jazz & Blues", 40, 0.21], ["Folk & Country", 0, 0.004]].map(([name, listens, own]) => ({ name, colour: "#9B6CF0", listens, own })),
+      sittings: { count: none ? 0 : 20, some: none ? [] : many(12, (n) => sitting(n, found)) }, ...(window.FAKE_HEARD || {}),
+    };
   };
   // What is loved: `FAKE_LOVED`, or by the numbers.
   const hearts = {};
@@ -243,6 +293,13 @@
       return have === mark ? { same: true } : { mark, page };
     },
     love_mark: ({ kind, id, on }) => ((hearts[`${kind} ${id}`] = on), { loved: on }),
+    history: async (what) => {
+      if (window.FAKE_SLOW_HISTORY) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_HISTORY(what)));
+      return past(what);
+    },
+    history_more: ({ typed, from }) => ({ count: 20, some: many(8, (n) => sitting(from + n, /^[a-y]/.test(typed) && !/^(this|last|at) /.test(typed))) }),
+    history_look: () => ({ new: Boolean(window.FAKE_NEW_LISTENS), running: false, why: null }),
+    history_songs: ({ at, ids }) => (window.FAKE_NO_HEARD ? [] : ids ? ids.map((id) => song(Number(id.slice(2)))) : many(9, (n) => ({ ...song(n), nth: n + Math.floor(n / 2) }))),
     playlist_put: ({ id, folder }) => ((held[id] = folder), null),
     folder_make: ({ name, parent }) => (folders.push({ id: `f-${folders.length}`, name, parent }), { id: `f-${folders.length - 1}` }),
     folder_rename: ({ id, name }) => ((folders.find((one) => one.id === id).name = name), null),
@@ -320,6 +377,17 @@
       const here = n === 4 ? window.FAKE_WAVE || 0 : 1;
       if (here === 0) return { state: "waiting" };
       return here < 1 ? { state: "arriving", loud: loud.slice(0, 1200 * here), seconds: 188 * here } : { state: "here", loud };
+    },
+    // The picture for the whole screen: what the rule says is `FAKE_ROOM`, and what it was told is kept.
+    room: () => room,
+    room_set: ({ on, minutes, shows }) => (room = { ...room, on, minutes, shows }),
+    room_ask: ({ told }) => {
+      window.ROOM_TOLD = told;
+      return window.FAKE_ROOM || "stay";
+    },
+    room_whole: ({ on }) => {
+      (window.ROOM_WHOLE ||= []).push(on);
+      return null;
     },
     autoplay: () => auto,
     autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),

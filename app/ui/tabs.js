@@ -4,7 +4,7 @@
 // Read after library.js.
 "use strict";
 
-const TABS = { orbits: "rings", explore: "explore", albums: "albums", songs: "songs", artists: "artists", playlists: "playlists", favorites: "love", wishlist: "want", roadmap: "flag" };
+const TABS = { orbits: "rings", explore: "explore", albums: "albums", songs: "songs", artists: "artists", playlists: "playlists", favorites: "love", history: "before", wishlist: "want", roadmap: "flag" };
 const TAB_LOOKS = [["both", "Icons and names"], ["icons", "Icons"], ["names", "Names"]];
 
 const keptChoice = (name, or) => {

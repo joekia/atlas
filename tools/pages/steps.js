@@ -1941,13 +1941,408 @@ module.exports = async ({ open, is, shot }) => {
     await page.evaluate(() => { delete window.FAKE_MISSING; });
   }
 
+  // Across the room: the picture for the whole screen.
+  {
+    let page = await open(WIDE);
+    const until = (what, of, timeout = 7000) => page.waitForFunction(what, of, { timeout }).then(() => true, () => false);
+    const here = () => until(() => roomIsOpen() && byId("room-veil").hidden && byId("room-stage").classList.contains("is-lit") && Number(getComputedStyle(byId("room-stage")).opacity) > 0.99);
+    const gone = () => until(() => !roomIsOpen() && !roomOn.running && byId("room-veil").hidden && getComputedStyle(byId("page")).visibility === "visible");
+    // The queue goes to a song by its number. Music plays the whole time.
+    const plays = (n, more = {}) => page.evaluate(([n, more]) => {
+      window.FAKE_QUEUE(3, 0, (at) => (at ? {} : { id: `s-${n}`, title: `Song ${n}`, ...more }));
+      return tauri.core.invoke("queue").then((told) => took({ ...told, serial: n }));
+    }, [n, more]);
+    await page.evaluate(() => (window.isGoing = () => true));
+    await page.click("#go-albums");
+    await page.locator("#view .card").nth(12).waitFor({ timeout: 5000 });
+    await plays(61);
+    await page.mouse.move(300, 300);
+    await page.evaluate(() => (scroller().scrollTop = 340));
+    await page.waitForTimeout(300);
+    const before = await page.evaluate(() => scroller().scrollTop);
+
+    await page.evaluate(() => askRoom());
+    is("the rule is told how things stand, and nothing comes while it says no", await page.evaluate(() => {
+      const { music, still, shown, by_hand, busy, sleeps } = window.ROOM_TOLD;
+      return music && still >= 250 && still < 60000 && !shown && !by_hand && !busy && !sleeps && !roomIsOpen() && byId("room-veil").hidden;
+    }));
+    await page.evaluate(() => {
+      window.FAKE_ROOM = "come";
+      return askRoom();
+    });
+    await page.waitForTimeout(900);
+    is("it comes softly: the page goes dark first", await page.evaluate(() => { const dark = Number(getComputedStyle(byId("room-veil")).opacity); return !roomIsOpen() && dark > 0.05 && dark < 0.95; }));
+    is("then the picture has the whole screen", await here() && await page.evaluate(() => {
+      const box = byId("room").getBoundingClientRect();
+      return window.ROOM_WHOLE.join() === "false,true" && box.width === innerWidth && box.height === innerHeight && getComputedStyle(byId("page")).visibility === "hidden" && getComputedStyle(byId("bar")).visibility === "hidden";
+    }));
+    is("with the cover, the title and the song's words in it", await page.evaluate(() => byId("room").classList.contains("has-words") && document.querySelectorAll("#room-cover .cover").length === 1 && byId("room-text").textContent.startsWith("Song 61") && byId("words").closest("#room-words") && document.querySelectorAll("#words").length === 1));
+    const words = () => page.evaluate(() => {
+      showSung(15000);
+      settleSung();
+      const line = document.querySelector("#words .is-now"), box = line.getBoundingClientRect();
+      return { high: parseFloat(getComputedStyle(line).fontSize) / innerHeight, top: box.top / innerHeight, left: box.left, right: box.right, wide: innerWidth };
+    });
+    await words();
+    await page.waitForTimeout(900);
+    let line = await words();
+    is("the line being sung is large, and high on the screen", line.high > 0.055 && line.top > 0.2 && line.top < 0.45 && line.left >= 0 && line.right <= line.wide);
+    await shot(page, "room");
+    const cut = [];
+    for (const [width, height] of [[3840, 2160], [2560, 1440], [1512, 982], [1280, 720], [900, 600]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(500);
+      line = await words();
+      const out = await page.evaluate(() => {
+        const cover = byId("room-cover").getBoundingClientRect(), song = byId("room-text").getBoundingClientRect(), sung = byId("room-words").getBoundingClientRect();
+        return cover.top < 0 || song.bottom > innerHeight || cover.left < 0 || cover.right > innerWidth || !(sung.right <= cover.left || cover.right <= sung.left);
+      });
+      if (out || line.high < 0.05 || line.right > line.wide) cut.push(`${width}x${height} ${JSON.stringify(line)}`);
+    }
+    await page.setViewportSize(WIDE);
+    if (cut.length) console.log(`     does not fit: ${cut.join("; ")}`);
+    is("it fits a television, a laptop and a small window", !cut.length);
+    is("all of it drifts", await page.evaluate(async () => {
+      const [drift] = byId("room-stage").getAnimations().filter((one) => one.animationName === "room-drift"), at = () => byId("room-cover").getBoundingClientRect();
+      drift.currentTime = 0;
+      const one = at();
+      drift.currentTime = 230000 / 3;
+      const two = at();
+      return Math.abs(one.left - two.left) > 20 && Math.abs(one.left - two.left) < 80;
+    }));
+
+    // Who is here, and who is not.
+    await page.evaluate(() => (window.FAKE_ROOM = "stay"));
+    await page.mouse.move(303, 302);
+    await page.waitForTimeout(200);
+    is("a mouse that only shook leaves it", await page.evaluate(() => roomOn.wanted && roomIsOpen()));
+    await page.evaluate(() => (window.PRESSED = [], pressPlay = () => window.PRESSED.push("play"), setVolume = () => window.PRESSED.push("volume")));
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Control+ArrowUp");
+    is("the player's keys steer it, and the picture stays", await page.evaluate(() => window.PRESSED.join() === "play,volume" && roomOn.wanted));
+    const side = await page.evaluate(() => byId("room").classList.contains("is-turned"));
+    await plays(62);
+    is("the next song has it the other way round", await until((side) => roomOn.scene.includes("s-62") && byId("room").classList.contains("is-turned") !== side, side) && await here() && (await page.locator("#room-text").textContent()).startsWith("Song 62"));
+    await plays(4);
+    is("a song with no words has its title beside a larger cover", await until(() => roomOn.scene.includes("s-4")) && await here() && await page.evaluate(() => {
+      const cover = byId("room-cover").getBoundingClientRect(), text = byId("room-text").getBoundingClientRect();
+      return !byId("room").classList.contains("has-words") && getComputedStyle(byId("words")).visibility === "hidden" && cover.height > innerHeight * 0.6 && (text.left >= cover.right || text.right <= cover.left);
+    }));
+    await shot(page, "room-no-words");
+    await plays(3);
+    is("words without times are not shown", await until(() => roomOn.scene.includes("s-3")) && await here() && await page.evaluate(() => !byId("room").classList.contains("has-words")));
+    await page.evaluate(() => { roomOn.stood = -1e9; return askRoom(); });
+    is("a song that goes on and on has it turned round", await until(() => performance.now() - roomOn.stood < 5000) && await here());
+    await page.evaluate(() => (roomOn.stood = -1e9));
+    await plays(60);
+    await page.evaluate(() => askRoom());
+    is("and the one after it is not lost to that", await until(() => roomOn.scene.includes("s-60")) && await here() && (await page.locator("#room-text").textContent()).startsWith("Song 60"));
+    await plays(59);
+    const swapped = await page.evaluate(async () => {
+      const began = performance.now();
+      dressRoom(nowFor);
+      while (byId("room-text").textContent.startsWith("Song 60") && performance.now() - began < 5000) await roomPause(10);
+      return performance.now() - began;
+    });
+    is("a scene is gone from sight before the next one is put in, also when it is asked for twice", swapped > 450 && swapped < 5000 && await here());
+
+    await page.mouse.move(340, 330);
+    is("a move of the mouse brings the page back where it was", await gone() && await page.evaluate(() => roomIsNear()) && await page.evaluate((before) => here.kind === "albums" && scroller().scrollTop === before && window.ROOM_WHOLE.join() === "false,true,false" && byId("words").closest("#words-box") !== null && byId("room-film").childElementCount === 0, before));
+    await page.evaluate(() => (window.FAKE_ROOM = "stay", window.ROOM_WHOLE = []));
+
+    // Called by hand.
+    await page.keyboard.down("f");
+    for (let held = 0; held < 4; held += 1) await page.keyboard.down("f");
+    await page.keyboard.up("f");
+    await page.waitForTimeout(150);
+    await page.mouse.move(420, 400);
+    is("F calls it, and the hand that is still on the mouse does not end it", await here() && await page.evaluate(() => roomOn.byHand && document.activeElement === document.body));
+    await page.keyboard.press("/");
+    is("any other key ends it, and does nothing else", await gone() && await page.evaluate(() => document.activeElement !== byId("search")));
+    await page.keyboard.press("f");
+    await page.waitForTimeout(200);
+    await page.keyboard.press("Escape");
+    is("a change of mind on the way is heard", await gone() && await page.evaluate(() => window.ROOM_WHOLE.join() === "true,false"));
+    await page.evaluate(() => (window.FAKE_ROOM = "come", wantRoom(true)));
+    await here();
+    await page.evaluate(() => { window.FAKE_ROOM = "go"; return askRoom(); });
+    is("it goes when the rule says so", await gone());
+    await page.evaluate(() => (window.FAKE_ROOM = "stay"));
+    is("it stays away from a question", await page.evaluate(() => {
+      byId("ask").showModal();
+      wantRoom(true, true);
+      const away = !roomOn.wanted;
+      byId("ask").close();
+      return away;
+    }));
+
+    // Over Now playing: its words, its colours and its moving cover go there and come back.
+    await page.evaluate(() => (window.FAKE_MOVING = ["al-1"], window.FAKE_SMALLS = ["al-1"], smalls.albums = new Set(["al-1"])));
+    await plays(63, { album_id: "al-1" });
+    await page.click("#open-now");
+    await page.locator("#now-album > .moving").waitFor({ timeout: 5000 });
+    is("Now playing has a key for it", await page.locator("#now-room").isVisible());
+    await page.click("#now-room");
+    is("the cover that moves does so in the picture, and nothing plays behind it", await here() && await until(() => {
+      const all = [...document.querySelectorAll("video")].filter((one) => !one.paused);
+      return all.length === 1 && all[0].closest("#room-cover") && flow.canvas.parentElement === byId("room");
+    }));
+    await page.waitForTimeout(2700);
+    await page.mouse.move(700, 500);
+    is("and all of it is back on Now playing after", await gone() && await until(() => nowIsOpen() && document.querySelector("#now-album > .moving") && flow.canvas.parentElement === byId("now") && flow.canvas.classList.contains("is-lit") && byId("now-words").parentElement === byId("now") && byId("now-title").textContent.trim() === "Song 63"));
+    await page.click("#open-now");
+
+    // The artist's video.
+    await page.evaluate(() => (window.FAKE_LOOK = { video: { f: "film.mp4", w: 192, h: 108, s: 1 }, logo: { f: "logo.webp", w: 600, h: 200 } }));
+    await plays(64, { album_id: "al-1", artist_id: "ar-9", artist: "Somebody" });
+    await page.keyboard.press("f");
+    is("where there is a moving cover and a video, each has its turn", await here() && await until(() => roomOn.kind === "artist" && document.querySelector("#room-film.is-lit .room-reel.is-lit video.is-lit") && !document.querySelector("#room-film video").paused) && await page.evaluate(() => byId("room-cover").hidden && !document.querySelector("#room .moving") && document.querySelector("#room-text .room-logo img")));
+    is("the colours under it rest", await until(() => !flow.frame));
+    await plays(68);
+    await page.waitForTimeout(120);
+    await plays(64, { album_id: "al-1", artist_id: "ar-9", artist: "Somebody" });
+    is("a song that was skipped and comes straight back has all of its scene", await until(() => roomOn.scene.includes("s-64")) && await here() && await until(() => roomOn.kind === "artist" ? document.querySelector("#room-film.is-lit .room-reel.is-lit video.is-lit") : !byId("room-cover").hidden && !byId("room").classList.contains("is-film")));
+    if (await page.evaluate(() => roomOn.kind !== "artist")) {
+      await plays(69, { album_id: "al-1", artist_id: "ar-9", artist: "Somebody" });
+      await until(() => roomOn.kind === "artist" && document.querySelector("#room-film.is-lit video.is-lit"));
+      await here();
+    }
+    await words();
+    await page.waitForTimeout(900);
+    await shot(page, "room-artist");
+    await plays(65, { album_id: "al-1", artist_id: "ar-9", artist: "Somebody" });
+    is("then it is the cover's again", await until(() => roomOn.scene.includes("s-65") && roomOn.kind === "cover") && await here() && await until(() => document.querySelector("#room-cover > .moving") && !document.querySelector("#room-film video") && flow.frame));
+    await page.evaluate(() => (window.FAKE_LOOK = { video: { f: "nothing.mp4", w: 192, h: 108, s: 1 } }));
+    await plays(66, { album_id: "al-2", artist_id: "ar-8", artist: "Nobody" });
+    is("a video that will not come leaves it to the cover", await until(() => roomOn.scene.includes("s-66") && roomOn.kind === "artist") && await until(() => roomOn.scene.includes("s-66") && roomOn.kind === "cover", null, 15000) && await here() && await page.evaluate(() => !byId("room-cover").hidden && !document.querySelector("#room-film video")));
+    await page.keyboard.press("Escape");
+    await gone();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => (window.FAKE_LOOK = { video: { f: "film.mp4", w: 192, h: 108, s: 1 } }));
+    await plays(67, { album_id: "al-3", artist_id: "ar-7" });
+    await page.keyboard.press("f");
+    is("with less motion asked for, it is the cover, and nothing drifts", await here() && await page.evaluate(() => roomOn.kind === "cover" && !byId("room-stage").getAnimations().length && !document.querySelector("#room video")));
+    await page.keyboard.press("Escape");
+    await gone();
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+
+    // Over an artist's page, which has a video and large letters of its own.
+    const title = () => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector("#room-text .room-title")).fontSize));
+    await page.evaluate(() => (window.FAKE_LOOK = null));
+    await plays(71, { artist_id: "ar-6" });
+    await page.keyboard.press("f");
+    await here();
+    const large = await title();
+    await page.keyboard.press("Escape");
+    await gone();
+    await page.evaluate(() => {
+      window.FAKE_LOOK = { video: { f: "film.mp4", w: 192, h: 108, s: 1 }, still: { f: "white.webp", w: 1600, h: 900, kind: "wide" } };
+      return go({ kind: "artist", id: "ar-2" });
+    });
+    const own = () => until(() => document.querySelector(".artist-stage video") && !document.querySelector(".artist-stage video").paused);
+    await own();
+    await page.evaluate(() => (window.FAKE_LOOK = null));
+    await page.keyboard.press("f");
+    is("over an artist's page the title is as large as anywhere", await here() && (await title()) === large);
+    is("and the page's own video rests until it is back", await page.evaluate(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      return [...document.querySelectorAll(".artist-stage video")].every((one) => one.paused);
+    }));
+    await page.keyboard.press("Escape");
+    is("then it goes on", await gone() && await own());
+
+    // The settings.
+    await page.click("#go-settings");
+    const set = page.locator("#settings .frame", { has: page.locator("#room-minutes") });
+    is("Settings has when it comes and what it shows", (await set.locator(".switch").isChecked()) && (await set.locator(".is-on").allTextContents()).join() === "3 min,Covers and artists");
+    await set.getByRole("button", { name: "10 min" }).click();
+    await set.locator("button", { hasText: /^Covers$/ }).click();
+    await set.locator(".switch").click();
+    is("each is kept, and with the switch off no minutes are to choose", await until(() => {
+      const { on, minutes, shows } = roomOn.set;
+      return !on && minutes === 10 && shows === "covers" && [...byId("room-minutes").children].every((key) => key.disabled);
+    }) && (await set.locator(".is-on").allTextContents()).join() === "10 min,Covers");
+    await set.scrollIntoViewIfNeeded();
+    await shot(page, "room-settings");
+    await set.getByRole("button", { name: "Show it now" }).click();
+    is("and it can be seen from there", await here());
+    await page.keyboard.press("Escape");
+    is("which comes back to the settings", await gone() && await shown(page, "settings"));
+    await page.close();
+  }
+
+  // History.
+  {
+    let page = await open(WIDE);
+    const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
+    const asked = (name) => page.evaluate((name) => window.FAKE_ASKED.filter(([one]) => one === name).map(([, args]) => args), name);
+    const typed = async () => (await asked("history")).at(-1).typed;
+    const reads = (words) => until((words) => document.querySelector(".past-name") && document.querySelector(".past-name").textContent === words, words);
+    const field = page.locator(".past-ask .field");
+    await page.click("#go-history");
+    is("History opens on all time, with its numbers and its year", (await reads("All time")) && await page.evaluate(() => document.querySelector(".past-in > .ma-data").textContent === "Since August 2018" &&
+      [...document.querySelectorAll(".past-numbers div")].map((one) => one.textContent).join() === "listens1,801,of music61 h,days66,artists432,songs830" &&
+      document.querySelectorAll(".past-square").length === 365 && document.querySelectorAll(".past-square:disabled").length === 8 && document.querySelector(".past-year-name").textContent === "2026"));
+    is("the keys are all time, the short stretches and every year before", await page.evaluate(() => [...document.querySelectorAll(".past-span")].map((one) => one.textContent).join() === "All time,This year,This month,Last 7 days,2025,2024,2023" && document.querySelector(".past-span.is-on").textContent === "All time"));
+    is("the zones of the clock go with what is asked", (await asked("history"))[0].zone.length >= 1 && (await asked("history"))[0].zone.every((one) => one.length === 2 && Number.isInteger(one[0]) && Math.abs(one[1]) <= 14 * 60) && (await asked("history"))[0].now > 1700000000);
+    is("what was played most stands in its parts", await page.evaluate(() => [...document.querySelectorAll(".past-part h3")].map((one) => one.textContent).join() === "Artists,Albums,Songs,New to you" && document.querySelectorAll(".past-chart").length === 3 && document.querySelector(".past .artist-card .ma-data").textContent === "300 listens"));
+    await page.locator(".past-band .box-light.is-lit").waitFor({ timeout: 5000 });
+    await page.waitForTimeout(900);
+    await shot(page, "history");
+
+    // The year.
+    await page.locator(".past-square").nth(65).hover();
+    is("a day that is pointed at says its date and how much", await page.evaluate(() => document.querySelector(".past-told").textContent === "Saturday, Mar 7  //  5 listens"));
+    await page.evaluate(() => (document.querySelector(".past-part").kept = true));
+    await page.locator(".past-year-head .ma-icon").first().click();
+    is("the arrow goes to the year before, and leaves what is under it", await until(() => document.querySelector(".past-year-name").textContent === "2025") && (await typed()) === "" && await page.evaluate(() => document.querySelector(".past-part").kept === true && !document.querySelector(".past-square:disabled")));
+    await page.locator(".past-year-head .ma-icon").nth(1).click();
+    await until(() => document.querySelector(".past-year-name").textContent === "2026");
+    is("there is no year after this one", await page.locator(".past-year-head .ma-icon").nth(1).isDisabled());
+    await page.locator(".past-square").nth(60).click();
+    is("a day that is pressed is what is asked for, session by session", (await reads("mar 2 2026")) && (await field.inputValue()) === "mar 2 2026" && await page.evaluate(() => document.querySelector(".past-view.is-on").textContent.startsWith("Day by day") && document.querySelectorAll(".past-square:not(.is-apart)").length === 1 && document.querySelector(".past-read").hidden));
+    await page.locator(".past-square").nth(60).click();
+    is("and pressed again it is all time", (await reads("All time")) && (await field.inputValue()) === "" && await page.evaluate(() => document.querySelector(".past-view.is-on").textContent === "Most played"));
+    await page.locator(".past-square").nth(70).hover();
+    await page.mouse.down();
+    await page.locator(".past-square").nth(72).hover();
+    await page.locator(".past-square").nth(64).hover();
+    is("days are drawn over, either way", await page.evaluate(() => document.querySelectorAll(".past-square.is-drawn").length === 7 && document.querySelector(".past-told").textContent.startsWith("Mar 6 – Mar 12  //  ")));
+    await shot(page, "history-drawn");
+    await page.mouse.up();
+    is("and are what is asked for", (await reads("mar 6 2026 to mar 12 2026")) && await page.evaluate(() => document.querySelectorAll(".past-square:not(.is-apart)").length === 7));
+    await page.getByRole("button", { name: "Last 7 days", exact: true }).click();
+    is("another stretch goes in its place", (await reads("Last 7 days")) && (await typed()) === "last 7 days" && await page.evaluate(() => document.querySelector(".past-span.is-on").textContent === "Last 7 days" && document.querySelector(".past-numbers div").textContent.endsWith("1,204 in the same time before")));
+    await page.locator(".past-month").nth(4).click();
+    is("a month is asked for by its name", (await until(() => document.querySelector(".past-ask .field").value === "may 2026")) && (await typed()) === "may 2026");
+
+    // What is typed.
+    await field.fill("mira last summer at night");
+    is("names, a date and a time are read out of what is typed", (await reads("mira, Last summer, At night")) && await page.evaluate(() => document.querySelector(".past-in > .ma-data").textContent === "Jun – Aug 2026  //  9 PM – 5 AM" && [...document.querySelectorAll(".past-chip")].map((one) => one.textContent).join("|") === "Last summer · Jun – Aug 2026|At night · 9 PM – 5 AM"));
+    is("the field keeps the keyboard while it is typed in", await page.evaluate(() => document.activeElement === document.querySelector(".past-ask .field")));
+    await page.waitForTimeout(700);
+    await shot(page, "history-typed");
+    await page.getByRole("button", { name: "2024", exact: true }).click();
+    is("a key changes the date and leaves the rest", (await until(() => document.querySelector(".past-ask .field").value === "mira at night 2024")) && (await typed()) === "mira at night 2024");
+    await field.fill("last summer");
+    await until(() => document.querySelectorAll(".past-chip").length === 1);
+    await page.locator(".past-chip").click();
+    is("a chip that is pressed makes them words to look for", (await until(() => document.querySelector(".past-ask .field").value === "\"last summer\"")) && (await until(() => window.FAKE_ASKED.filter(([name]) => name === "history").at(-1)[1].typed === "\"last summer\"")));
+    await page.evaluate(() => { window.FAKE_SLOW_HISTORY = ({ typed }) => (typed === "zz" ? 700 : 20); });
+    await field.fill("zz");
+    await page.waitForTimeout(220);
+    await field.fill("mira");
+    await page.waitForTimeout(900);
+    is("an answer that comes late does not take the place of a newer one", await page.evaluate(() => document.querySelector(".past-name").textContent === "mira"));
+    await page.evaluate(() => { delete window.FAKE_SLOW_HISTORY; });
+    await field.fill("zzz");
+    is("when there is nothing like it, that is said", (await reads("zzz")) && await page.evaluate(() => document.querySelector(".past-body").textContent === "You listened to nothing like that. Try fewer words, or a longer time." && document.querySelector(".past-views").hidden));
+    await shot(page, "history-nothing");
+    await page.locator(".past-ask .ma-icon").click();
+    is("the cross goes back to all time", (await reads("All time")) && (await field.inputValue()) === "" && !(await page.locator(".past-ask .ma-icon").isVisible()));
+
+    // What was played most.
+    await page.locator(".past-part .past-more").first().click();
+    is("More shows the rest of a part", await page.evaluate(() => document.querySelectorAll(".past-part")[0].querySelectorAll(".artist-card").length === 30));
+    is("what is not in the library stands there, and can't be pressed", await page.evaluate(() => {
+      const row = document.querySelector(".past-songs .is-outside"), card = document.querySelector(".past .artist-card.is-outside");
+      return row.title === "Not in your library" && !row.querySelector("button") && card.tagName === "DIV" && document.querySelector(".past .grid .card.is-outside").tagName === "DIV";
+    }));
+    await page.evaluate(() => (byId("library").scrollTop = document.querySelector(".past-songs").offsetTop - 120));
+    await now300(page);
+    is("the counts of the songs stand in one line", await page.evaluate(() => {
+      const rows = [...document.querySelectorAll(".past-songs .past-row")].slice(0, 10), box = (one, part) => one.querySelector(part).getBoundingClientRect();
+      return rows.every((one) => Math.abs(box(one, ".past-much").right - box(rows[0], ".past-much").right) < 1 && Math.abs(box(one, ".cover").left - box(rows[0], ".cover").left) < 1 && box(one, ".cover").width === 40);
+    }));
+    await page.locator(".past-songs .past-row").nth(3).hover();
+    await shot(page, "history-songs");
+    await page.locator(".past-songs .track-title").nth(3).click();
+    is("a song that is pressed plays, with the others that are here", await until(() => window.FAKE_ASKED.some(([name]) => name === "queue_play")) && await page.evaluate(() => {
+      const [, { songs, at, from }] = window.FAKE_ASKED.find(([name]) => name === "queue_play");
+      return songs.length === 34 && songs[at].id === "s-3" && from.kind === "history" && from.id === "" && from.name === "Most played, all time";
+    }));
+    const played = (await asked("queue_play")).length;
+    await page.locator(".past-songs .past-row").nth(4).hover();
+    await page.locator(".past-songs .past-row").nth(4).locator(".mini").nth(1).click();
+    await now300(page);
+    is("and one of its keys adds it to the queue", (await asked("queue_play")).length === played && (await asked("queue_add")).length === 1);
+    await page.locator(".past-charts").scrollIntoViewIfNeeded();
+    await page.locator(".past-column").nth(21).hover();
+    is("a column says what it stands for", await page.evaluate(() => /^9 PM – 10 PM  \/\/  \d+  \/\/  \d+%$/.test(document.querySelector(".past-chart .ma-data").textContent)));
+    await shot(page, "history-charts");
+    await page.locator(".past-column").nth(21).click();
+    is("and is asked for when it is pressed", (await reads("9pm on the clock")) && (await field.inputValue()) === "9pm");
+
+    // Day by day.
+    await page.locator(".past-view").nth(1).click();
+    is("day by day has every session under its day", await until(() => document.querySelectorAll(".past-session").length === 12) && await page.evaluate(() => document.querySelectorAll(".past-day").length === 6 && document.querySelector(".past-day").textContent === "Wednesday, Dec 23" && document.querySelector(".past-time").textContent === "10:10 PM – 10:58 PM"));
+    is("a long one is folded, a short one is not", await page.evaluate(() => {
+      const [one, other] = document.querySelectorAll(".past-session");
+      return one.querySelectorAll(".past-row").length === 8 && one.querySelector(".past-more").textContent === "All 14 songs" && other.querySelectorAll(".past-row").length === 4 && !other.querySelector(".past-more");
+    }));
+    await page.evaluate(() => (byId("library").scrollTop = document.querySelector(".past-day").offsetTop - 120));
+    await now300(page);
+    await shot(page, "history-days");
+    await page.locator(".past-session .past-more").first().click();
+    is("and unfolds", (await page.locator(".past-session").first().locator(".past-row").count()) === 14);
+    await page.locator(".past-session").first().locator(".past-row").nth(6).locator(".track-title").click();
+    is("a song in a session plays the session from there", await until((played) => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length > played, played) && await page.evaluate(() => {
+      const { songs, at, from } = window.FAKE_ASKED.filter(([name]) => name === "queue_play").at(-1)[1], what = window.FAKE_ASKED.filter(([name]) => name === "history_songs").at(-1)[1];
+      return what.ids === null && what.at === 1798080000 && songs.length === 9 && songs[at].nth === 6 && from.id === "dec 23 2026" && from.name === "Dec 23, 2026, 10:10 PM";
+    }));
+    await page.evaluate(() => (byId("library").scrollTop = 1e6));
+    is("more of them come as the end comes near", await until(() => document.querySelectorAll(".past-session").length === 20) && (await asked("history_more"))[0].from === 12 && !(await page.locator(".past-end").count()));
+    await page.evaluate(() => (byId("library").scrollTop = 0));
+    await field.fill("mira");
+    is("with names, a session shows what was found in it", (await reads("mira")) && await page.evaluate(() => {
+      const one = document.querySelector(".past-session");
+      return one.querySelector(".ma-data").textContent === "3 of 14 songs" && one.querySelectorAll(".past-row").length === 3 && one.querySelector(".past-more").textContent === "All 14 songs";
+    }));
+    await page.locator(".past-session .past-more").first().click();
+    is("and the others around it, paler", await page.evaluate(() => document.querySelector(".past-session").querySelectorAll(".past-row.is-around").length === 11));
+
+    // Away and back, and what is new.
+    await page.click("#go-albums");
+    await until(() => document.querySelector("#view .grid"));
+    await page.click("#back");
+    is("Back has what was asked for", (await reads("mira")) && (await field.inputValue()) === "mira" && await page.evaluate(() => document.querySelector(".past-view.is-on").textContent.startsWith("Day by day")));
+    const before = (await asked("history")).length;
+    await page.evaluate(() => { window.FAKE_NEW_LISTENS = true; lookedAt = -Infinity; return lookForListens(); });
+    is("new listens come in by themselves", (await asked("history")).length === before + 1 && await until(() => document.querySelector(".past-name").textContent === "mira"));
+    await page.evaluate(() => { window.FAKE_HEARD = { mark: "none", all: 0, listens: 0 }; });
+    await page.click("#go-history");
+    is("before there is anything, it says where it will come from", await until(() => document.querySelector(".past-body") && document.querySelector(".past-body").textContent === "There is nothing yet. Atlas gets what you listen to from ListenBrainz."));
+    await page.evaluate(() => { delete window.FAKE_HEARD; });
+    await page.setViewportSize({ width: 900, height: 600 });
+    await page.click("#go-history");
+    await reads("All time");
+    const out = [];
+    for (const [width, view] of [[900, 0], [900, 1], [1920, 0], [1920, 1]]) {
+      await page.setViewportSize({ width, height: width === 900 ? 600 : 1080 });
+      await page.locator(".past-view").nth(view).click();
+      await page.waitForTimeout(350);
+      if (await page.evaluate(() => { const box = document.querySelector(".past").getBoundingClientRect(); return [...document.querySelectorAll(".past *:not(.box-light, .box-light *, .past-numbers *, .photo-behind)")].some((one) => one.getBoundingClientRect().right > box.right + 1.5) || byId("library").scrollWidth > byId("library").clientWidth + 1; })) out.push(`${width}/${view}`);
+      if (width === 900) await shot(page, `history-small-${view}`);
+    }
+    if (out.length) console.log(`     hangs out: ${out.join("; ")}`);
+    is("nothing hangs out of the page, small or large", !out.length);
+    await page.close();
+
+    page = await open(WIDE, "#offline");
+    await page.click("#go-history");
+    is("History is there without a connection, and does not ask Atlas", (await page.locator(".past-name").textContent({ timeout: 5000 })) === "All time" && !(await page.evaluate(() => window.FAKE_ASKED.some(([name]) => name === "history_look"))));
+    await page.locator(".past-songs .track-title").nth(0).click();
+    is("a song that is not on this computer says that it needs one", await page.evaluate(() => byId("library-said").textContent === "This song needs a connection." && !window.FAKE_ASKED.some(([name]) => name === "queue_play")));
+    await page.close();
+  }
+
   // The Roadmap.
   await page.click("#go-roadmap");
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
   is("the Roadmap has five things in their order, each with a drawing and its ideas", await page.evaluate(() => {
     const steps = [...document.querySelectorAll(".road:not(.is-later) .road-step")];
-    return steps.length === 5 && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
+    return steps.length === 5 && steps[0].querySelector("h3").textContent === "New music from inside the app" && steps[1].querySelector("h3").textContent === "Music videos" && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
   }));
   is("what comes long after stands apart, with no number", await page.evaluate(() => {
     const later = [...document.querySelectorAll(".road.is-later .road-step")];
@@ -1955,7 +2350,7 @@ module.exports = async ({ open, is, shot }) => {
   }));
   is("nothing in a drawing hangs out of it", await page.evaluate(() => [...document.querySelectorAll(".road-view")].every((view) => {
     const box = view.getBoundingClientRect();
-    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-days span, .road-covers > *, .road-chain > *, .road-find > *, .road-screen > *")].every((one) => {
+    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-covers > *, .road-more > *, .road-chain > *, .road-find > *, .road-screen > *")].every((one) => {
       const its = one.getBoundingClientRect();
       return its.left >= box.left - 1 && its.right <= box.right + 1 && its.top >= box.top - 1 && its.bottom <= box.bottom + 1;
     });
@@ -1976,7 +2371,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.waitForTimeout(400);
   is("the header holds all its keys in the smallest window", await page.evaluate(() => {
     const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-settings")].map((one) => one.getBoundingClientRect());
-    return boxes.length === 12 && boxes.every((box, at) => box.right <= innerWidth && (!at || box.left >= boxes[at - 1].right));
+    return boxes.length === 13 && boxes.every((box, at) => box.right <= innerWidth && (!at || box.left >= boxes[at - 1].right));
   }));
   await shot(page, "roadmap-small");
   await page.click("#go-favorites");
@@ -1988,7 +2383,7 @@ module.exports = async ({ open, is, shot }) => {
   {
     page = await open(WIDE);
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
-    is("the tabs have their signs and names, Explore beside Orbits", await page.evaluate(() => [...document.querySelectorAll("#top nav button")].map((tab) => tab.textContent).join() === "Orbits,Explore,Albums,Songs,Artists,Playlists,Favorites,Wishlist,Roadmap" &&
+    is("the tabs have their signs and names, Explore beside Orbits", await page.evaluate(() => [...document.querySelectorAll("#top nav button")].map((tab) => tab.textContent).join() === "Orbits,Explore,Albums,Songs,Artists,Playlists,Favorites,History,Wishlist,Roadmap" &&
       [...document.querySelectorAll("#top nav button")].every((tab) => tab.querySelector("svg path, svg circle") && tab.querySelector("svg").getBoundingClientRect().width > 12 && tab.querySelector(".tab-name").offsetWidth > 20)));
     const fits = () => page.evaluate(() => {
       const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-settings")].map((one) => one.getBoundingClientRect());
@@ -1998,7 +2393,7 @@ module.exports = async ({ open, is, shot }) => {
     await page.click("#go-settings");
     for (const [look, words] of [["icons", "Icons"], ["names", "Names"], ["both", "Icons and names"]]) {
       await page.locator("#tabs-look").getByText(words, { exact: true }).click();
-      for (const [width, height] of [[1920, 1080], [1801, 900], [1800, 900], [1440, 900], [1280, 800], [1221, 700], [1220, 700], [900, 600]]) {
+      for (const [width, height] of [[2560, 1300], [2101, 1100], [2100, 1100], [1920, 1080], [1440, 900], [1280, 800], [1261, 700], [1260, 700], [981, 700], [980, 700], [900, 600]]) {
         await page.setViewportSize({ width, height });
         await page.waitForTimeout(80);
         if (!(await fits())) tight.push(`${look} at ${width}`);

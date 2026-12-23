@@ -24,6 +24,8 @@
   <link rel="stylesheet" href="wishes.css">
   <link rel="stylesheet" href="people.css">
   <link rel="stylesheet" href="news.css">
+  <link rel="stylesheet" href="history.css">
+  <link rel="stylesheet" href="room.css">
   <script src="updates.js"></script>
 </head>
 <body class="ma-root">
@@ -75,6 +77,7 @@
         <button type="button" id="go-artists">Artists</button>
         <button type="button" id="go-playlists">Playlists</button>
         <button type="button" id="go-favorites">Favorites</button>
+        <button type="button" id="go-history">History</button>
         <button type="button" id="go-wishlist">Wishlist</button>
         <button type="button" id="go-roadmap">Roadmap</button>
       </nav>
@@ -109,6 +112,15 @@
       <section class="frame">
         <p class="ma-label">Tabs at the top</p>
         <div class="line" id="tabs-look" role="group" aria-label="What the tabs at the top show"></div>
+      </section>
+      <section class="frame">
+        <p class="ma-label">Across the room</p>
+        <p class="small">Leave ATLAS alone while music plays, and the whole screen becomes a picture: the cover or the artist, with the words large enough to read from the couch. Move the mouse and you are back.</p>
+        <div id="room-comes"></div>
+        <div class="line" id="room-minutes" role="group" aria-label="After how long"></div>
+        <div class="line" id="room-shows" role="group" aria-label="What it shows"></div>
+        <p class="small">It stays away while the sleep timer runs. On a battery the screen still goes off when it always does.</p>
+        <button class="ma-btn" id="room-now" type="button">Show it now</button>
       </section>
       <section class="frame">
         <p class="ma-label">Updates</p>
@@ -154,6 +166,7 @@
           <p class="ma-label">Lyrics</p>
           <button class="ma-btn" id="now-follow" type="button" hidden>Follow</button>
           <button class="ma-icon" id="now-look" type="button" hidden></button>
+          <button class="ma-icon" id="now-room" type="button"></button>
         </div>
         <p class="small" id="now-said"></p>
         <div class="words" id="words"></div>
@@ -222,6 +235,17 @@
     <div class="news-things" id="news-things"></div>
     <footer class="news-foot" id="news-foot"></footer>
   </section>
+  <section class="room" id="room" aria-label="The song that plays" hidden>
+    <div class="room-film" id="room-film"></div>
+    <div class="room-stage" id="room-stage">
+      <div class="room-song">
+        <div class="room-cover" id="room-cover"></div>
+        <div class="room-text" id="room-text"></div>
+      </div>
+      <div class="room-words" id="room-words"></div>
+    </div>
+  </section>
+  <div class="room-veil" id="room-veil" hidden></div>
 
   <dialog class="ask" id="ask"><div class="ask-inside" id="ask-inside"></div></dialog>
 
@@ -299,6 +323,7 @@
   <script src="months.js"></script>
   <script src="artists.js"></script>
   <script src="wishes.js"></script>
+  <script src="history.js"></script>
   <script src="roadmap.js"></script>
   <script src="news.js"></script>
   <script src="news-drawings.js"></script>
@@ -310,5 +335,6 @@
   <script src="colours.js"></script>
   <script src="artist.js"></script>
   <script src="story.js"></script>
+  <script src="room.js"></script>
 </body>
 </html>

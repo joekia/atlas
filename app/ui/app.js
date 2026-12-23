@@ -478,6 +478,8 @@ const SIGNS = {
   playNext: `<path d="M1 1.5h12M1 5h5M1 9h3" ${SIGN_LINE}/><path d="M8 4v9l6-4.5z" fill="currentColor"/>`,
   playLast: `<path d="M1 1.5h12M1 5h12M1 8.5h5" ${SIGN_LINE}/><path d="M8 7v7l6-3.5z" fill="currentColor"/>`,
   listAdd: `<path d="M1 2h12M1 6h5M1 10h4M8 9h5M10.5 6.5v5" ${SIGN_LINE}/>`,
+  // A picture for the whole screen (room.js).
+  screen: `<path d="M1 2h12v8.2H1zM4.5 12.8h5" ${SIGN_LINE}/>`,
   // The map's: orbits with a song on one, songs that sound alike, a page of a calendar, the middle, and out of sight.
   rings: `<circle cx="7" cy="7" r="5.6" ${SIGN_LINE}/><circle cx="7" cy="7" r="2" ${SIGN_LINE}/><path d="M9.4 1.2h3.2v3.2H9.4z" fill="currentColor"/>`,
   genres: `<path d="M3 3.5 7 7l4.5-3M7 7l-2.5 4.5M7 7l4 3.5" fill="none" stroke="currentColor"/><path d="M1.7 2.2h2.6v2.6H1.7zM5.4 5.4h3.2v3.2H5.4zM10.4 2.9h2.2v2.2h-2.2zM3.4 10.4h2.2v2.2H3.4zM9.8 9.3h2.4v2.4H9.8z" fill="currentColor"/>`,
@@ -488,6 +490,7 @@ const SIGNS = {
   hide: `<path d="M1 7c1.8-2.7 3.8-4 6-4s4.2 1.3 6 4c-1.8 2.7-3.8 4-6 4S2.8 9.7 1 7zM2.5 12.5l9-11" ${SIGN_LINE}/>`,
   queue: `<path d="M1 2h12M1 6h12M1 10h5" ${SIGN_LINE}/><path d="M9 8v5l4-2.5z" fill="currentColor"/>`,
   back: `<path d="M8.5 2 3.5 7l5 5" ${SIGN_LINE}/>`,
+  forth: `<path d="M5.5 2l5 5-5 5" ${SIGN_LINE}/>`,
   // The queue's: no end, two rings that overlap, three dots, a cross, a moon, and a clock that goes back.
   endless: `<path d="M7 7C5.7 5.1 4.7 4.2 3.5 4.2a2.8 2.8 0 0 0 0 5.6C4.7 9.8 5.7 8.9 7 7s2.3-2.8 3.5-2.8a2.8 2.8 0 0 1 0 5.6C9.3 9.8 8.3 8.9 7 7z" ${SIGN_LINE}/>`,
   fit: `<circle cx="5" cy="7" r="3.7" ${SIGN_LINE}/><circle cx="9" cy="7" r="3.7" ${SIGN_LINE}/>`,
@@ -598,7 +601,7 @@ function drawBar() {
   if (followWave(song)) drawTime();
   tellSystem(going);
   // The colours behind Now playing move while the music does.
-  if (nowIsOpen()) flowOn();
+  if (nowIsOpen() || roomIsOpen()) flowOn();
 }
 
 // Marks the current song wherever the library shows it in a list.
@@ -1799,7 +1802,9 @@ setInterval(() => {
 // The keys most music players share. Space plays or pauses. Command (or Ctrl) with Right or Left is the next
 // or the previous song, and with Up or Down it is louder or quieter. Shift with Right or Left moves 5 seconds.
 // Command (or Ctrl) with F, or a slash, goes to the search box, and Esc leaves it. Command (or Ctrl) with [,
-// or Alt with Left, goes back. Command (or Ctrl) with a comma opens the settings, and Esc closes them. None of them fires while something is being typed, but the ones for search and settings.
+// or Alt with Left, goes back. Command (or Ctrl) with a comma opens the settings, and Esc closes them. F has the
+// whole screen show what plays (room.js). None of them fires while something is being typed, but the ones for
+// search and settings.
 
 // True when keys pressed there are text being typed.
 function isTyping(target) {
@@ -1858,6 +1863,8 @@ document.addEventListener("keydown", (event) => {
         mapOnly(false);
         byId("search").focus();
       };
+    } else if (key.toLowerCase() === "f") {
+      does = () => wantRoom(true, true);
     }
   } else if (command && !event.altKey && !event.shiftKey) {
     if (key === "ArrowRight") {
