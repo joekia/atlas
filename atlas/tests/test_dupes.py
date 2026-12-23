@@ -1,4 +1,5 @@
-"""Doctor's pick between duplicate albums (doctor/library_doctor.py: group_choice and the functions it uses).
+"""Which albums Doctor's Duplicates page puts in one group, and its pick between them (doctor/library_doctor.py:
+duplicate_groups, group_choice and the functions they use).
 
   python3 tests/test_dupes.py
 
@@ -50,6 +51,70 @@ def run(*albums):
     by_album = {a[0]["id"]: a[1] for a in albums}
     return group_choice(members, by_album)
 
+
+# ---- which albums are one group
+class Inbox:
+    """doctor_inbox.py as library_doctor.py sees it: the rule for "clearly another album" is the Inbox's own."""
+
+
+for _name, _fn in lift(os.path.join(ROOT, "doctor", "doctor_inbox.py"), ["other_album", "_tnorm"],
+                       {"re": re, "unicodedata": unicodedata}).items():
+    if _name in ("other_album", "_tnorm"):
+        setattr(Inbox, _name, staticmethod(_fn))
+groups_of = lift(os.path.join(ROOT, "doctor", "library_doctor.py"), ["norm", "duplicate_groups"],
+                 {"re": re, "unicodedata": unicodedata, "defaultdict": defaultdict, "inbox": Inbox})["duplicate_groups"]
+
+
+def groups(*albums):
+    """albums: (id, album, titles, year, release group) with an optional dict of more. Returns {ids: reasons}."""
+    asum, by_album = {}, {}
+    for aid, name, titles, year, rg, *more in albums:
+        asum[aid] = dict({"id": aid, "albumartist": "Weezer", "album": name, "year": year, "original_year": year, "rg": rg,
+                          "mb_albumid": "r%d" % aid, "dirs": ["/lib/%d" % aid]}, **(more[0] if more else {}))
+        by_album[aid] = [{"title": t} for t in titles]
+    out = groups_of(asum, by_album)
+    # The order the albums come in must not matter.
+    again = groups_of(dict(reversed(list(asum.items()))), by_album)
+    check("  the same groups whichever album comes first", sorted(out) == sorted(again), (out, again))
+    return {tuple(ids): why for ids, why in out}
+
+
+BLUE = ["My Name", "No One", "The World", "Buddy"]
+GREEN = ["Dont Let Go", "Photograph", "Hash Pipe", "Island"]
+RED = ["Troublemaker", "Pork and Beans", "Dreamin", "Automatic"]
+NAME, RG, DIR = "Same artist + title", "Same release group", "Same folder"
+
+print("Two albums under one name (Weezer, 1994 and 2001)")
+g = groups((1, "Weezer", BLUE, 1994, "blue"), (2, "Weezer", GREEN, 2001, "green"))
+check("other release groups: no duplicates", g == {}, g)
+g = groups((1, "Weezer", BLUE, 1994, ""), (2, "Weezer", GREEN, 2001, ""))
+check("nothing from MusicBrainz, another year and other songs: no duplicates", g == {}, g)
+g = groups((1, "Album", BLUE, 1994, "a"), (2, "Album (Live)", BLUE, 1997, "b"))
+check("a live album named after the studio one: no duplicates", g == {}, g)
+print("Two copies or editions of one album")
+g = groups((1, "Isola", BLUE, 1997, "one"), (2, "Isola", BLUE + ["Bonus"], 1997, "one"))
+check("one release group: a group, with both reasons", g == {(1, 2): [NAME, RG]}, g)
+g = groups((1, "Isola", BLUE, 1997, "one"), (2, "Isola (Deluxe Edition)", BLUE + ["Bonus"], 2017, ""))
+check("a reissue without MusicBrainz's word: a group by name", g == {(1, 2): [NAME]}, g)
+g = groups((1, "Monument", BLUE, 2020, "one"), (2, "\u041c\u043e\u043d\u0443\u043c\u0435\u043d\u0442", GREEN, 2020, "one"))
+check("two names, one release group: a group", g == {(1, 2): [RG]}, g)
+g = groups((1, "Weezer", BLUE, 1994, ""), (2, "Weezer", GREEN, 1994, ""))
+check("the same year and other songs: not sure, so still shown", g == {(1, 2): [NAME]}, g)
+g = groups((1, "Weezer", BLUE, 1994, "blue", {"mb_albumid": "same"}), (2, "Weezer", GREEN, 2001, "green", {"mb_albumid": "same"}))
+check("the same release twice, whatever else differs: a group", g == {(1, 2): [NAME]}, g)
+print("A third album in between")
+g = groups((1, "Weezer", BLUE, 1994, "blue"), (2, "Weezer", GREEN, 2001, "green"), (3, "Weezer", GREEN[:2], 0, ""))
+check("a copy without a year or an ID goes with the album whose songs it has, and doesn't join the two", g == {(2, 3): [NAME]}, g)
+g = groups((1, "Weezer", BLUE, 1994, "blue"), (2, "Weezer", GREEN, 2001, "green"), (3, "Weezer", BLUE[:2], 0, ""))
+check("  and with the other one when it has those songs", g == {(1, 3): [NAME]}, g)
+g = groups((1, "Weezer", BLUE, 1994, "blue"), (2, "Weezer", GREEN, 2001, "green"), (3, "Weezer", ["Track 1"], 0, ""))
+check("  one that fits neither is shown with one of them, never with both", len(g) == 1 and len(list(g)[0]) == 2 and 3 in list(g)[0], g)
+g = groups((1, "Weezer", BLUE, 1994, "blue"), (2, "Weezer", GREEN, 2001, "green"), (3, "Weezer", RED, 2008, "red"),
+           (4, "Weezer", BLUE, 2014, "blue"), (5, "Weezer", GREEN, 2001, "green"))
+check("three albums of one name, two of them there twice: two groups", g == {(1, 4): [NAME, RG], (2, 5): [NAME, RG]}, g)
+print("One folder")
+g = groups((1, "Weezer", BLUE, 1994, "blue", {"dirs": ["/lib/w"]}), (2, "Weezer", GREEN, 2001, "green", {"dirs": ["/lib/w"]}))
+check("two albums whose files share a folder are still shown, for that", list(g) == [(1, 2)] and DIR in g[(1, 2)], g)
 
 print("Different editions (Music for Menus): no shared recordings")
 mfm_long = album(113, [("Boot", "b1"), ("Home", "h-long"), ("Menu ¹", "m1"), ("Menu ²", "m2"), ("Menu ³", "m3"),

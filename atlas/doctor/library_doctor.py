@@ -154,6 +154,65 @@ def invalidate():
     _cache["r"] = None
 
 
+def duplicate_groups(asum, by_album):
+    """The albums that may be copies of one album: [([album ids, in order], [why])], for groups of two or more.
+    A release group or a folder in common always joins two albums. The same artist and title joins them only when
+    neither is clearly another album of that name (inbox.other_album, the Inbox's rule: Weezer, 1994 and 2001), and
+    never when that would put two such albums in one group through a third. So the pairs with the most songs in common
+    go first: a copy nobody dated goes with the album whose songs it has."""
+    parent = {aid: aid for aid in asum}
+    members = {aid: [aid] for aid in asum}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def join(a, b):
+        a, b = find(a), find(b)
+        if a != b:
+            parent[b] = a
+            members[a] += members.pop(b)
+
+    by_name = "Same artist + title"
+    keys = defaultdict(list)
+    for aid, s in asum.items():
+        if s["rg"]:
+            keys[("Same release group", s["rg"])].append(aid)
+        name = norm(s["album"])
+        if name:
+            keys[(by_name, norm(s["albumartist"]) + "|" + name)].append(aid)
+        for d in s["dirs"]:
+            keys[("Same folder", d)].append(aid)
+    pairs, facts, songs = [], {}, {}
+    for (why, _), ids in keys.items():
+        if why != by_name:
+            for other in ids[1:]:
+                join(ids[0], other)
+        elif len(ids) > 1:
+            for aid in ids:
+                s, titles = asum[aid], [i["title"] for i in by_album.get(aid, [])]
+                facts[aid] = {"id": s["mb_albumid"], "rg": s["rg"], "year": s["original_year"] or s["year"], "titles": titles}
+                songs[aid] = {norm(t) for t in titles} - {""}
+            for n, a in enumerate(sorted(ids)):
+                for b in sorted(ids)[n + 1:]:
+                    common = len(songs[a] & songs[b]) / (min(len(songs[a]), len(songs[b])) or 1)
+                    pairs.append((-common, facts[a]["year"] != facts[b]["year"], a, b))
+    for _, _, a, b in sorted(pairs):
+        x, y = find(a), find(b)
+        if x != y and not any(i in facts and j in facts and inbox.other_album(facts[i], facts[j])
+                              for i in members[x] for j in members[y]):
+            join(x, y)
+    reasons = defaultdict(set)
+    for (why, _), ids in keys.items():
+        roots = [find(aid) for aid in ids]
+        for root in set(roots):
+            if roots.count(root) > 1:
+                reasons[root].add(why)
+    return [(sorted(ids), sorted(reasons[root])) for root, ids in members.items() if len(ids) > 1]
+
+
 def scan():
     t0 = time.time()
     ignore = load_ignore()
@@ -186,7 +245,7 @@ def scan():
         fmts = sorted({i["format"] for i in its if i["format"]})
         asum[aid] = {
             "id": aid, "albumartist": a.albumartist, "album": a.album, "year": a.year,
-            "label": a.label, "catalognum": a.catalognum, "country": a.country,
+            "original_year": a.original_year, "label": a.label, "catalognum": a.catalognum, "country": a.country,
             "albumtype": a.albumtype, "mb_albumid": a.mb_albumid,
             "rg": a.mb_releasegroupid, "added": a.added, "dirs": dirs,
             "folder": os.path.basename(dirs[0]) if dirs else "",
@@ -201,45 +260,13 @@ def scan():
             "art": p(a.artpath) if a.artpath and os.path.isfile(p(a.artpath)) else "",
         }
 
-    # ---- duplicate albums (union-find over release group / normalised name / folder)
-    parent = {aid: aid for aid in asum}
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    keys = defaultdict(list)
-    for aid, s in asum.items():
-        if s["rg"]:
-            keys[("Same release group", s["rg"])].append(aid)
-        name = norm(s["album"])
-        if name:
-            keys[("Same artist + title", norm(s["albumartist"]) + "|" + name)].append(aid)
-        for d in s["dirs"]:
-            keys[("Same folder", d)].append(aid)
-    reasons = defaultdict(set)
-    for (why, _), ids in keys.items():
-        for other in ids[1:]:
-            parent[find(other)] = find(ids[0])
-    for (why, _), ids in keys.items():
-        if len(ids) > 1:
-            for aid in ids:
-                reasons[aid].add(why)
-    groups = defaultdict(list)
-    for aid in asum:
-        groups[find(aid)].append(aid)
+    # ---- duplicate albums
     dupes = []
-    for ids in groups.values():
-        if len(ids) < 2:
-            continue
-        ids.sort()
+    for ids, why in duplicate_groups(asum, by_album):
         key = "album:" + "-".join(map(str, ids))
         if key in ignore:
             continue
         members = [asum[i] for i in ids]
-        why = sorted(set().union(*(reasons[i] for i in ids)))
         dupes.append(dict(group_choice(members, by_album), key=key, albums=members, why=why))
     dupes.sort(key=lambda g: (g["albums"][0]["albumartist"] or "").casefold())
     dup_album_ids = {a["id"] for g in dupes for a in g["albums"]}
@@ -467,7 +494,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.21.1"
+DOCTOR_VERSION = "2.21.2"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
