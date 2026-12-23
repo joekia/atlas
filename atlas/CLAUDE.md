@@ -440,7 +440,9 @@ Animated covers (live2 and live3, Dec 9; Joey: "also intergrate live album cover
   and sit under the music folder. The files are big (56 albums, 15 MB on average, 76 MB the largest), so Atlas also
   makes a small copy of each (`live_small`: 400 px and at most 12 frames a second, stepping down `LIVE_SMALL` until
   it is under 2 MB; `atlas/live/<key>.v<LIVE_SMALL_V>.webp`, `?s=1` on the same address), in the background when it
-  starts and after each build. Raise `LIVE_SMALL_V` when the recipe changes and the copies are made again. In the app one piece of
+  starts and after each build. Raise `LIVE_SMALL_V` when the recipe changes and the copies are made again. The desktop app
+  gets videos instead: `live/<key>.mp4`, Apple's own (`live_video`, 10 to 90 MB), and `?s=1` the same at 600 px, 1 to 3 MB
+  (`live_clip`, listens1), which it plays wherever a cover is drawn small. In the app one piece of
   `core.js` does all of it (`A.liveAttr`, `liveWatch`): a cover of such an album carries `data-live`, and while it
   is on screen it swaps to the animated one once that has fully arrived, and goes back to the still one off screen.
   Only the big cover on the album page and the Lyrics page asks for the album's own file; every other cover gets the

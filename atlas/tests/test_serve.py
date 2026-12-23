@@ -271,6 +271,7 @@ check("small copies nobody needs, an older recipe's and half-written ones are re
 print("Sharp videos of the animated covers, for the player app (0.6.43)")
 check("without ffmpeg there are no videos, and the small copies are made all the same", not [f for f in made if f.endswith(".mp4")])
 real_video, real_ffmpeg = atlas.live_video, atlas.FFMPEG
+real_clip, atlas.live_clip = atlas.live_clip, lambda *names: None
 atlas.live_video, atlas.FFMPEG = fake_small, sys.executable
 video, clip = atlas.live_video_path("a1"), os.path.basename(atlas.live_video_path("a1"))
 del made[:]
@@ -307,6 +308,36 @@ atlas.make_live_small()
 check("one Apple can't be asked about now is tried again after the next build", made == [clip, clip], made)
 atlas.live_video = fake_small
 atlas.make_live_small()
+print("Those videos small, for covers drawn small (0.6.53)")
+atlas.live_clip = fake_small
+little = os.path.basename(atlas.live_clip_path("a1"))
+os.remove(atlas.live_video_path("other"))
+atlas.live_video = lambda src, dst, *names: made.append(os.path.basename(dst))    # "other" gets no video this time
+del made[:]
+atlas.make_live_small()
+check("an album with a video gets it small as well, one without waits", sorted(f for f in made if ".s" in f) == sorted(os.path.basename(atlas.live_clip_path(k)) for k in ("a1", "out")), made)
+atlas.live_video = fake_small
+atlas.make_live_small()
+del made[:]
+atlas.make_live_small()
+check("a second pass makes nothing again and keeps them", made == [] and little in os.listdir(atlas.LIVE_DIR) and len(os.listdir(atlas.LIVE_DIR)) == 9, (made, os.listdir(atlas.LIVE_DIR)))
+os.utime(blue, (1700000900, 1700000900))
+atlas.make_live_small()
+check("a cover that changed: the copy, the video, then the video small", made == [name, clip, little], made)
+
+
+def fake_run(cmd, **more):
+    ran.append(cmd)
+    open(cmd[-1], "wb").write(b"v" * (5000 if cmd[cmd.index("-crf") + 1] == "21" else 50))
+    return atlas.subprocess.CompletedProcess(cmd, 0, stderr=b"")
+
+
+ran, real_run, atlas.subprocess.run = [], atlas.subprocess.run, fake_run
+real_clip(blue, atlas.live_clip_path("a1"), ladder=[(600, 21), (600, 25)], most=1000)
+atlas.subprocess.run = real_run
+check("it is made of the video, never larger than that is, again when it is too big, and dated as the cover", len(ran) == 2 and all(video in c and "min(600,iw)" in " ".join(c) for c in ran)
+      and os.path.getmtime(atlas.live_clip_path("a1")) == 1700000900 and os.path.getsize(atlas.live_clip_path("a1")) == 50, ran)
+fake_small(blue, atlas.live_clip_path("a1"))
 
 
 class FakeFfmpeg:
@@ -326,7 +357,7 @@ class FakeFfmpeg:
         return b"", b""
 
 
-atlas.live_small, atlas.live_video, atlas.FFMPEG = real_small, real_video, real_ffmpeg
+atlas.live_small, atlas.live_video, atlas.live_clip, atlas.FFMPEG = real_small, real_video, real_clip, real_ffmpeg
 try:
     from PIL import Image
     src, out = os.path.join(TMP, "for-video.webp"), os.path.join(TMP, "video", "a.mp4")
@@ -520,6 +551,10 @@ check("GET live/<album>.mp4: the video, with an ETag of its own", code == 200 an
 code, hv, part = get("/atlas/live/a1.mp4", {"Range": "bytes=6-9"})
 check("and the part of it a player asks for", code == 206 and part == body[6:10] and hv["content-range"] == "bytes 6-9/%d" % len(body), (code, hv, part))
 os.remove(video)
+code, hs, _ = get("/atlas/live/a1.mp4?s=1")
+check("GET live/<album>.mp4?s=1: the video small, which is another file", code == 200 and hs["content-type"] == "video/mp4", (code, hs))
+os.remove(atlas.live_clip_path("a1"))
+check("  not made yet: 404", get("/atlas/live/a1.mp4?s=1")[0] == 404)
 codes = [get(u)[0] for u in ("/atlas/live/a1.mp4", "/atlas/live/a2.mp4", "/atlas/live/out.mp4", "/atlas/live/..%2Fa1.mp4", "/atlas/live/" + clip)]
 check("no video yet, an album without one, one outside the music folder: all 404", codes == [404] * 5, codes)
 os.remove(small)
