@@ -111,7 +111,6 @@ pub(crate) fn an_album(album: &Album) -> Json {
             ("genres", album.genres.join(", ")),
             ("plays", counted(album.plays, "play", "plays")),
             ("songs", album.song_count.map(|count| counted(count, "song", "songs")).unwrap_or_default()),
-            ("released", album.released.map(a_date).or(album.year.map(|year| year.to_string())).unwrap_or_default()),
         ]),
     })
 }
@@ -125,16 +124,6 @@ fn facts<const N: usize>(all: [(&str, String); N]) -> Json {
 /// "1 play", "12 plays".
 pub(crate) fn counted(count: u64, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
-}
-
-/// "Mar 14, 2025", "Mar 2025" or "2025", as far as the day is known.
-fn a_date((year, month, day): (u32, Option<u32>, Option<u32>)) -> String {
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    match (month.and_then(|month| MONTHS.get((month as usize).checked_sub(1)?)), day) {
-        (Some(month), Some(day)) => format!("{month} {day}, {year}"),
-        (Some(month), None) => format!("{month} {year}"),
-        _ => year.to_string(),
-    }
 }
 
 /// A file's size as the Mac counts it, a thousand to the next: "24.1 MB", "812 KB".

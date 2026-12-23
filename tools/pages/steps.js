@@ -919,9 +919,9 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-albums");
   await page.waitForTimeout(300);
   await page.click("#shows");
-  is("on Albums it has what albums show", /^albums show/i.test(await page.locator("#shows-menu").innerText()) && (await page.locator("#shows-menu").getByRole("switch").count()) === 5);
+  is("on Albums it has what albums show", /^albums show/i.test(await page.locator("#shows-menu").innerText()) && (await page.locator("#shows-menu").getByRole("switch").count()) === 4);
   await shot(page, "albums-menu");
-  for (const words of ["Genres", "Plays", "How many songs", "Release date"]) {
+  for (const words of ["Genres", "Plays", "How many songs"]) {
     await page.locator("#shows-menu .menu-part").getByText(words, { exact: true }).click();
   }
   await page.keyboard.press("Escape");
@@ -1817,11 +1817,52 @@ module.exports = async ({ open, is, shot }) => {
   {
     await page.evaluate(() => go({ kind: "songs", order: "title" }));
     await page.waitForTimeout(400);
-    is("the heart is left of the sample rate, not before the name", await page.evaluate(() => {
-      const row = document.querySelector("#view .track.is-loved"), at = (one, part) => getComputedStyle(one, part).content;
-      return /\u2665/.test(at(row.querySelector(".track-rate"), "::before")) && at(row.querySelector(".track-title"), "::before") === "none" && /none|normal/.test(at(document.querySelector("#view .track:not(.is-loved) .track-rate"), "::before"));
+    const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
+    is("every song has its cover, as large as the others and in one line with them", await page.evaluate(() => {
+      const rows = [...document.querySelectorAll("#view .track")], boxes = rows.map((row) => row.querySelector(":scope > .cover").getBoundingClientRect());
+      return rows.length === 100 && boxes.every((box) => box.width === 40 && box.height === 40 && box.left === boxes[0].left) && new Set(rows.map((row) => row.offsetHeight)).size === 1;
     }));
+    await page.mouse.move(0, 0);
+    const looks = () => page.evaluate(() => ["#view .track.is-loved", "#view .track:not(.is-loved)"].map((one) => {
+      const row = document.querySelector(one), heart = row.querySelector(".track-heart"), box = heart.getBoundingClientRect(), about = getComputedStyle(heart);
+      return { shows: about.opacity === "1", sign: heart.dataset.sign, bare: about.borderTopColor === "rgba(0, 0, 0, 0)", left: box.right <= row.querySelector(".track-rate").getBoundingClientRect().left && box.left > row.querySelector(".track-name").getBoundingClientRect().right };
+    }));
+    const [loved, other] = await looks();
+    is("a loved song's heart stands left of the sample rate, and the others have none", loved.shows && loved.bare && loved.sign === "loved" && loved.left && !other.shows && other.sign === "love" && other.left);
     await shot(page, "hearts");
+    // Pressed, in a list that is on show and one that is kept for Back.
+    const plays = await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length), row = page.locator("#view .track").nth(6), heart = row.locator(".track-heart");
+    const told = () => page.evaluate(() => JSON.stringify(window.FAKE_ASKED.filter(([name]) => name === "love_song").map(([, what]) => what)));
+    await row.hover();
+    is("the row under the pointer has a heart to press, beside its other keys", await heart.evaluate((key) => getComputedStyle(key).opacity === "1" && /^Love · /.test(key.title)));
+    await shot(page, "heart-key");
+    await heart.click();
+    is("pressed, the song is loved, and it does not play", await until(() => document.querySelectorAll("#view .track")[6].classList.contains("is-loved")) && (await told()) === '[{"id":"s-6","on":true}]' &&
+      /^Loved\. Press to take it back/.test(await heart.getAttribute("title")) && (await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length)) === plays);
+    await page.evaluate(() => (window.FAKE_LOVE_FAILS = true));
+    await heart.click();
+    is("when Navidrome can't be told, it says so and the heart stays", await until(() => /can't be reached/.test(byId("library-said").textContent)) && await row.evaluate((one) => one.classList.contains("is-loved") && !one.querySelector(".track-heart").disabled));
+    await page.evaluate(() => (window.FAKE_LOVE_FAILS = false));
+    await page.evaluate(() => go({ kind: "search", words: "a" }));
+    await until(() => document.querySelector("#view .track.has-cover"));
+    is("the songs a search finds have covers and hearts too", await page.evaluate(() => [...document.querySelectorAll("#view .track")].every((one) => one.querySelector(":scope > .cover") && one.querySelector(".track-heart"))));
+    const same = page.locator('#view .track[data-song="s-6"] .track-heart');
+    // What the pretend search says of a song does not change with a press, so it is loved there first.
+    for (const on of [true, false]) {
+      await same.click();
+      await until((on) => document.querySelector('#view .track[data-song="s-6"]').classList.contains("is-loved") === on, on);
+    }
+    await page.click("#back");
+    is("taken back elsewhere, it is taken back on the page that was kept", await until(() => { const row = document.querySelectorAll("#view .track")[6]; return row && row.dataset.song === "s-6" && !row.classList.contains("is-loved"); }));
+    const hidden = await page.evaluate(() => {
+      const row = document.querySelector("#view .track"), apart = () => row.querySelector(".mini:not(.track-heart)").getBoundingClientRect().left - row.querySelector(".track-heart").getBoundingClientRect().right;
+      const before = apart();
+      byId("library").classList.remove("shows-song-rate");
+      const after = apart();
+      byId("library").classList.add("shows-song-rate");
+      return before - after;
+    });
+    is("without the sample rate there is no gap where it was", hidden > 80);
     const lines = [];
     for (const id of await page.evaluate(() => [...document.querySelectorAll(".bar .bar-link")].filter((one) => !one.disabled && one.offsetParent).map((one) => one.id))) {
       await page.hover(`#${id}`);
@@ -2272,6 +2313,24 @@ module.exports = async ({ open, is, shot }) => {
     await shot(page, "history-charts");
     await page.locator(".past-column").nth(21).click();
     is("and is asked for when it is pressed", (await reads("9pm on the clock")) && (await field.inputValue()) === "9pm");
+
+    // What was chosen last stays, for a day too.
+    const viewed = () => page.evaluate(() => document.querySelector(".past-view.is-on").textContent.replace(/[\d,]+ sessions?$/, ""));
+    await page.locator(".past-ask .ma-icon").click();
+    await reads("All time");
+    await page.locator(".past-view").nth(0).click();
+    await page.locator(".past-square").nth(60).click();
+    is("Most played stays when a day is pressed", (await reads("mar 2 2026")) && (await viewed()) === "Most played");
+    await page.locator(".past-view").nth(1).click();
+    await page.locator(".past-month").nth(2).click();
+    is("and Day by day when a month is", (await until(() => document.querySelector(".past-ask .field").value === "mar 2026" && document.querySelector(".past-name").textContent !== "mar 2 2026")) && (await viewed()) === "Day by day" && await page.evaluate(() => localStorage.getItem("past-view") === "days"));
+    await page.locator(".past-ask .ma-icon").click();
+    await reads("All time");
+    await page.locator(".past-span", { hasText: "This year" }).click();
+    is("and a year", (await until(() => document.querySelector(".past-ask .field").value === "this year" && /^This year/.test(document.querySelector(".past-name").textContent))) && (await viewed()) === "Day by day");
+    await page.locator(".past-view").nth(0).click();
+    await field.fill("9pm");
+    await reads("9pm on the clock");
 
     // Day by day.
     await page.locator(".past-view").nth(1).click();

@@ -166,8 +166,6 @@ pub struct Album {
     /// How many times the user has played songs of it.
     pub plays: u64,
     pub starred: bool,
-    /// The day it came out, as far as it is known: the year, the month, the day.
-    pub released: Option<(u32, Option<u32>, Option<u32>)>,
 }
 
 /// What a search found, each kind in the order Navidrome gives it.
@@ -807,12 +805,6 @@ fn genres(value: &Value) -> Vec<String> {
     if all.is_empty() { text(value, "genre").filter(|genre| !genre.is_empty()).into_iter().collect() } else { all }
 }
 
-/// Reads a day: `{"year": 2025, "month": 3, "day": 14}`, of which the later ones may be left out.
-fn a_day(day: &Value) -> Option<(u32, Option<u32>, Option<u32>)> {
-    let month = above_zero(day, "month").filter(|month| *month <= 12);
-    Some((above_zero(day, "year")?, month, month.and(above_zero(day, "day").filter(|day| *day <= 31))))
-}
-
 /// Reads one song out of an answer. `id` is the id it was asked for by, to use when the answer names none.
 /// None when there is no id either way.
 fn a_song(song: &Value, id: Option<&str>) -> Option<Song> {
@@ -873,7 +865,6 @@ fn an_album(album: &Value) -> Option<Album> {
         genres: genres(album),
         plays: album.get("playCount").and_then(Value::as_u64).unwrap_or(0),
         starred: text(album, "starred").is_some_and(|when| !when.is_empty()),
-        released: ["releaseDate", "originalReleaseDate"].iter().find_map(|key| a_day(album.get(*key)?)),
     })
 }
 

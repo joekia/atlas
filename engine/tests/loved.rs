@@ -111,6 +111,21 @@ fn when_navidrome_cant_be_asked_the_queue_keeps_what_it_had() {
 }
 
 #[test]
+fn a_song_in_a_list_gets_the_star_whether_it_plays_or_not() {
+    let navidrome = FakeNavidrome::start(|call| if call.param("id") == Some("gone") { Reply::refused(70, "not found") } else { Reply::ok("") });
+    let (server, queue) = (sign_in(&navidrome), queue());
+    // One that is further on in the queue: the queue says so, and the one that plays stays as it is.
+    let told = loved::song(&server, &queue, "s-2", false).unwrap();
+    assert_eq!((&told["songs"][0]["loved"], &told["songs"][1]["loved"], &told["at"], &told["then"]), (&json!(false), &json!(false), &json!(0), &json!("stay")));
+    let told = loved::song(&server, &queue, "s-2", true).unwrap();
+    assert_eq!(told["songs"][1]["loved"], true);
+    // One that is not in the queue at all, and one Navidrome doesn't know.
+    assert_eq!(loved::song(&server, &queue, "s-9", true).unwrap()["songs"].as_array().unwrap().len(), 2);
+    assert!(loved::song(&server, &queue, "gone", true).is_err());
+    assert_eq!(asked(&navidrome), ["unstar s-2", "star s-2", "star s-9", "star gone"]);
+}
+
+#[test]
 fn an_album_and_an_artist_get_the_star_from_their_own_page() {
     let navidrome = FakeNavidrome::start(|_| Reply::ok(""));
     let server = sign_in(&navidrome);

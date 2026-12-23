@@ -13,7 +13,7 @@
   });
   const album = (n) => ({
     id: `al-${n}`, name: NAMES[n % 10], artist: ARTISTS[n % 5], artist_id: `ar-${n % 5}`, year: 1994 + (n * 3) % 30, songs: 10, seconds: 2400 + n, cover: `c-${n}`,
-    loved: n % 5 === 0, facts: { genres: KINDS[n % 5], plays: `${n * 4} plays`, songs: "10 songs", released: `Mar 1${n % 10}, ${1994 + (n * 3) % 30}` },
+    loved: n % 5 === 0, facts: { genres: KINDS[n % 5], plays: `${n * 4} plays`, songs: "10 songs" },
   });
   // Somebody who made songs. Every other one has a photo.
   const maker = (n) => ({ id: `p-${n}`, name: ["Kit Moran", "Jo Brandt", "Sam Oduya", "Ana Lenz-Hartmann", "Wren"][n % 5], photo: n % 2 ? null : `ph00000000000000${n}0.webp`, songs: 126 - n * 25 });
@@ -358,6 +358,11 @@
       const page = window.FAKE_LOVED || { songs: many(24, (n) => ({ ...song(n * 4), loved: true })), seconds: 17738, albums: many(7, (n) => ({ ...album(n * 5), id: `al-${n}`, loved: true })), artists: many(3, (n) => ({ id: `ar-${n}`, name: ARTISTS[n], albums: n * 4 + 1 })) };
       const mark = JSON.stringify([page, hearts]);
       return have === mark ? { same: true } : { mark, page };
+    },
+    love_song: ({ id, on }) => {
+      if (window.FAKE_LOVE_FAILS) throw "Navidrome can't be reached right now.";
+      queue = { ...queue, songs: queue.songs.map((one) => (one.id === id ? { ...one, loved: on } : one)), then: "stay" };
+      return queue;
     },
     love_mark: ({ kind, id, on }) => ((hearts[`${kind} ${id}`] = on), { loved: on }),
     history: async (what) => {
