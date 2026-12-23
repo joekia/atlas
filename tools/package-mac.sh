@@ -1,7 +1,7 @@
 #!/bin/bash
-# Builds ATLAS.app, on a Mac with an Apple chip:
+# Builds ATLAS.app for Macs with an Apple chip, on a Mac:
 #   tools/package-mac.sh --install      and puts it in Applications, and opens it
-#   tools/package-mac.sh --zip <file>   and packs it, for an update (GitHub's Mac does this)
+#   tools/package-mac.sh --zip <file>   and packs it, for an update (GitHub's Mac does this, which may be an Intel one)
 #
 # The app gets the name of its Rust side built in (tools/native-id.py), so it can tell which updates fit it.
 # It is signed with no name ("ad hoc"), which is all a Mac asks of an app that was not downloaded in a browser.
@@ -18,7 +18,12 @@ case "$WHAT" in
   --zip) [ -n "$ZIP" ] || stop "name the file to pack it into" ;;
   *) stop "say --install, or --zip and a file" ;;
 esac
-[ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || stop "this needs a Mac with an Apple chip"
+[ "$(uname -s)" = Darwin ] || stop "this needs a Mac"
+FOR="" OUT=release
+if [ "$(uname -m)" != arm64 ]; then
+  [ "$WHAT" = --zip ] || stop "ATLAS runs on a Mac with an Apple chip, and this one has none"
+  FOR=aarch64-apple-darwin OUT=aarch64-apple-darwin/release
+fi
 for tool in cargo python3 sips iconutil codesign ditto plutil; do
   command -v "$tool" >/dev/null || stop "$tool is not on this Mac"
 done
@@ -30,8 +35,8 @@ NATIVE="$(python3 "$ROOT/tools/native-id.py")"
 VERSION="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$ROOT/app/tauri.conf.json")"
 say "building version $VERSION, Rust side $NATIVE. The first time takes some minutes."
 export ATLAS_NATIVE="$NATIVE" MACOSX_DEPLOYMENT_TARGET=14.2
-(cd "$ROOT/app" && cargo build --release --locked --features tauri/custom-protocol)
-PROGRAM="${CARGO_TARGET_DIR:-$ROOT/app/target}/release/atlas-desktop"
+(cd "$ROOT/app" && cargo build --release --locked --features tauri/custom-protocol ${FOR:+--target "$FOR"})
+PROGRAM="${CARGO_TARGET_DIR:-$ROOT/app/target}/$OUT/atlas-desktop"
 [ -f "$PROGRAM" ] || stop "the built program is not at $PROGRAM"
 
 WORK="$(mktemp -d)"
