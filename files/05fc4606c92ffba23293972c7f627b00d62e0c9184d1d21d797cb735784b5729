@@ -53,11 +53,6 @@
 .road-chain .cover { flex: none; width: 24cqw; }
 .road-chain i { flex: none; width: 6cqw; aspect-ratio: 1; background: #f6f6f4; }
 
-/* A column for a week, a square for a day. */
-.road-view.is-days { display: grid; align-items: center; padding: 0 6%; }
-.road-days { position: static; display: grid; grid-template-rows: repeat(7, 1fr); grid-auto-flow: column; grid-auto-columns: 1fr; gap: .7cqw; }
-.road-days span { aspect-ratio: 1; background: #f6f6f4; opacity: var(--much); }
-
 /* A search, and what it found on its way here. */
 .road-view.is-vibe { display: flex; flex-direction: column; justify-content: center; gap: 5cqw; padding: 0 9%; }
 .road-view.is-vibe .road-field { padding: 3.4cqw; margin: 0; }
@@ -71,12 +66,10 @@
 .road-find i { flex: 1; height: 5px; background: linear-gradient(#f6f6f4, #f6f6f4) 0 / calc(var(--much) * 100%) 100% no-repeat #ffffff2e; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .road-days span { animation: road-day 7s calc(var(--at) * .07s) infinite both; }
   .road-view path { animation: road-draw 7s calc(var(--at) * .35s) infinite both; }
   .road-find i { animation: road-find 6s ease-in-out infinite both; }
   .road-chain i { animation: road-link 6s calc(var(--at) * .6s) infinite both; }
 }
-@keyframes road-day { 0% { opacity: .1; } 8%, 88% { opacity: var(--much); } 100% { opacity: .1; } }
 @keyframes road-draw { 0% { stroke-dashoffset: 1; } 16%, 88% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: .25; } }
 @keyframes road-find { 0% { background-size: 0 100%; } 70%, 100% { background-size: calc(var(--much) * 100%) 100%; } }
 @keyframes road-link { 0% { transform: scale(.2); opacity: .3; } 10%, 85% { transform: none; opacity: 1; } 100% { transform: scale(.2); opacity: .3; } }
