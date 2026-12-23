@@ -20,6 +20,7 @@ What each one means is in the features table of [docs/PLAN.md](docs/PLAN.md).
 - [ ] **Descriptions of albums and artists.** Built and tested on the NAS. Needs an Atlas release, a try on the Mac, and an update.
 - [ ] **A Favorites tab.** Drafted. Joey: "Draft this up before shipping".
 - [ ] **Pinned playlists,** in a row above the others. Drafted together with Favorites.
+- [ ] **Music videos.** Joey, Dec 23. On the Roadmap tab, after New music. Not started: not that night, he said. First to find out: where the videos may come from.
 - [ ] **Talk a vibe, get a playlist.** Realistic, tried on the NAS. Not started. On the Roadmap tab.
 - [ ] **An option to hide AudioMuse's playlists.** Built and tested on the NAS: Show > AudioMuse playlists. Joey first asked to disable them, then chose "option to hide them". Not run on the Mac yet.
 - [ ] **Now playing in the artist's look,** with the colours of the cover flowing behind it. Built and tested on the NAS. Not run on the Mac yet.
