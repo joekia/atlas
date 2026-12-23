@@ -26,6 +26,8 @@ use crate::when::{self, Asked, DAYS, MONTHS, What, clock, plain, short};
 /// One song in all of it.
 mod song;
 pub use song::Song;
+/// Today's date in other years.
+mod this_day;
 
 const KEPT: &str = "listens.json";
 const PAGES: &str = "artists.json";
