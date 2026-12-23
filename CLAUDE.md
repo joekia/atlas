@@ -362,6 +362,16 @@ the normal way from then on.
   `atlas/playlist-folders.json`, served and saved whole by `GET`/`POST api/playlist-folders` (`folders_load`,
   `folders_save` in `server/atlas.py`). A save names the version it started from; an older one gets 409 and the newer
   set. A file that can't be read is an error, never "no folders". Atlas's own pages don't use them. `tests/test_folders.py`.
+- **Playlists with a memory (0.6.56, plmemory1):** `server/atlas_memory.py` looks at Navidrome's playlists every hour and
+  keeps the ones whose name, comment or songs changed, and the deleted ones, in `atlas/playlist-memory.db`, for the desktop
+  app: `GET`/`POST api/playlist-memory` (the shapes are at the top of the file). Smart playlists and AudioMuse's mixes are
+  left out. It reads Navidrome's database where it is, on a read-only connection in one transaction: in WAL mode that
+  holds up nobody, and `snapshot_db`'s copy can catch the file between two writes. A look that shows no songs, no
+  playlists or only empty ones counts for nothing (`Unsure`), and a kept file that can't be read is never written over.
+  Which versions stay is in `KEEP`, the most it may weigh in `MOST`. Atlas never brings anything back itself: the app does
+  that through Navidrome, after a `look`, so that what it replaces is kept too. Navidrome's Subsonic answers leave out
+  songs whose file is away, its database has them. `tests/test_playlist_memory.py`, `tests/navidrome/memory.sh` (a real
+  one). docs/history/plmemory1-NOTES.md.
 - **What artists' pages are dressed in (0.6.38, looks1; Joey, Dec 21: "What bout the videos Apple Music uses?", "Build
   it"):** `server/atlas_looks.py` saves, for the album artists, the video, wide photo and logo of Apple Music's own
   artist page (the catalogue behind music.apple.com, asked like `animated_cover.py` does; not an official service) and
