@@ -1,18 +1,18 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "mbidlink2",
+  "release": "samename1",
   "installed": "2026-12-22",
   "versions": {
     "atlas_server": "0.6.44",
-    "atlas_app": "0.6.64",
+    "atlas_app": "0.6.65",
     "doctor": "2.21.1",
-    "inbox": "2.13.0",
+    "inbox": "2.14.0",
     "intake": "2.5"
   },
   "files": {
     "scripts/atlas.py": "c612eaa84b0289f8cac86da6be1d96b12f5280e8e7a975a02560d56a847eefae",
     "scripts/library_doctor.py": "821c9782f2ff71bc286f69bb7e0c2a4d5cd65ed4ab9cfebae63de240ec030ad2",
-    "scripts/doctor_inbox.py": "2868e29793b940fc47fc9d2b8b2cb936e79a9816ab60f8c6f1753489e6749709",
+    "scripts/doctor_inbox.py": "b164299444051c1e481aacc72010522afe70548a510ab2eede88361b89034301",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "e1fb483869cb3226ccbde0e981c3864017a2475898f8d3fe432aa45561b6934b",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
@@ -25,7 +25,7 @@
     "scripts/atlas_looks.py": "73d36e65e23c2989703000dd506796552ea1873323dd689cd5bf3769d2280746",
     "scripts/atlas_stories.py": "54cc5a37cf57c435cd6ac12b94c8e695ca408e300fde686b1ed341b3cccf855e"
   },
-  "app": "550c4b6f665a5d291342f2a8b3457bce9019c556127e122bf7c3fcc9995516a9",
+  "app": "96faf258ec0c85dc5657d468a3b89a42178b2b21e26a5fab2893f01b52f6d589",
   "history": [
     {
       "release": "doctor-2.0",
@@ -744,6 +744,14 @@
       "commit": "a41a10aa179ca75388bca8d25d2b95dcf690943d",
       "sha256": "a71c47ffa5b2642abea79d6b4e0cc0012c91991687fbca6f89fb06739ad716db",
       "note": "Spotify album IDs keep their capitals, so the album page's Spotify link works"
+    },
+    {
+      "release": "samename1",
+      "action": "installed",
+      "date": "2026-12-22",
+      "commit": "813141d2d48da4087bf25c10f7a414349cac0308",
+      "sha256": "91228c028d3ed1750f9c4422c3a620b99df5a3ebf9f542f6061dd6ea3e523a7d",
+      "note": "The Inbox no longer takes another album of the same name for a copy (Replace, Merge, Skip); Replace asks before more than one album goes to the trash"
     }
   ]
 }
