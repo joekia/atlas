@@ -11,6 +11,7 @@ Joey, Dec 23: "Let's do all of the ideas.md after we get the main roadmap down, 
 - Release under way: none. First release day: none yet.
 - **One idea in each release.** Joey, Dec 23, asked whether a release has a few ideas in it or one: "One at a time".
 - **One every week, small or medium.** Joey, Dec 23: "One every week". A small idea is about an hour of work, most medium ones 2 to 3, and three of them 4 to 5 (Is it really hi-res?, Can you hear it?, How it sounds). That is an estimate, from what went out on Dec 22 and 23. The week is there for use, not because the work needs it.
+- **Built ahead by agents, released by the NAS.** Joey, Dec 23: "You can't just use an agent?", and to this way of doing it: "Yes, do that". There is no scheduled task in the Claude app.
 
 ## The order
 
@@ -241,73 +242,60 @@ Draft: [design/splash/index.html](../design/splash/index.html). Open it in a bro
 - `check-pages.py` refuses an entry that is not whole: a name, a line, a place, a drawing and a page that exists.
 - What was seen is kept by the page (`localStorage`), as other choices are.
 
-**It is built before the first week starts,** so that release 1 has its week for itself.
+**It is built first,** before any of the ideas.
 
-## The week
+## How it goes
 
-Release day is **every Friday**. The days after are the weekend, when there is time to use it.
+Two parts that do not wait for each other: the building, which needs agents, and the releasing, which does not.
 
-| Day | What happens |
-| --- | --- |
-| Monday | What Joey said about the last release is put right first. Then the plan of this one, `docs/ideas/release-N.md`, with its steps as boxes to tick, and the building, as long as it takes. If Atlas needs a release, it goes out today, so that it has run for four nights |
-| Tuesday | What Monday left. **The evening is the end of new things** |
-| Wednesday | The second pass, with fresh eyes: every screen drawn at three window sizes, with nothing in it, with too much in it and with no connection. A second reader goes over the code. The words and the drawing of its screen |
-| Thursday | What the second pass found is put right. Everything is run once as on release day, with `publish.py --try` |
-| **Friday** | **The release goes out.** Joey gets one message: what is in it and where it is. Nothing is asked of them |
+### The building
 
-A day with nothing left to do ends at once. **When an idea is done early,** the next one is not started: a run that has time looks over this one again.
+It starts when the main roadmap is done and goes through the list in its order, as long as it takes: about 40 hours of work, so several days. The Claude app has to be open for it. When it stops, it goes on from the files below.
 
-**When it is not good enough,** it waits. If the next one can be ready by Friday, the two change places. If not, nothing goes out that Friday, everything after it moves by one week, and Joey is told why in a line. The second pass is never what is cut to make the day.
+For each idea:
 
-### How it goes on by itself
+1. **A plan:** `docs/ideas/release-N.md`, with its steps as boxes to tick, and what is decided on taste and why.
+2. **The building,** in small steps, each one tested, committed and ticked. Its entry in `news.js` and its drawing belong to it.
+3. **The second pass, by another agent** that did not build it: the code, every screen at three window sizes, with nothing in it, with too much in it and with no connection, and each line of "Done when". What it finds is put right and looked at again. This is never what is cut.
+4. **Ready:** a line in `docs/ideas/ready.json` with the idea, its branch and its commit. Only what is in there can go out.
 
-One scheduled task in the Claude app, **Monday to Friday at 10:00**, on the NAS, in `/mnt/Main/documents/code/atlas_app`. Each run is a new session that knows nothing of the ones before. So all it has to know is in two files: this one, and `docs/ideas/release-N.md`. A run:
+**The ideas are built one after another,** because they change the same files. Each has a branch of its own, such as `ideas/03-playlists-with-a-memory`, that starts from the one before it, in a worktree outside this folder. `main` gets a branch only on its Friday. So half-built things never go to GitHub and never get into a small fix that somebody publishes in between.
 
-1. reads "Where it stands" above, and stops at once if the switch is off;
-2. works out which idea is under way, and what is left of it;
-3. does what the table says for that day, in small steps, each one tested, committed and ticked;
-4. writes two lines on what it did and what comes next, and ends.
+**What an idea needs from Atlas goes to the NAS while it is built,** by Atlas's own loop, one release at a time. It adds and changes nothing Joey sees, so it can run for weeks before the app counts on it. What would be seen, such as "Open in ATLAS" on the web, stays off until its Friday. Playlists with a memory starts keeping at once.
 
-It says nothing to Joey but the message on release day.
+**What Joey says about a release** is put right in a session and carried into the branches that are still to come.
 
-**The work stays apart.** Each idea has a branch of its own, such as `ideas/3-playlists-with-a-memory`, in a worktree outside this folder, for `atlas` too when that has a part in it. `main` gets it on release day, that one branch and no other. So half-built things never go to GitHub, never get into a small fix somebody publishes in between, and never meet another session's loose files.
+**What may not be done:** publish by hand on a Friday's behalf, build on Joey's Mac, restart the app, press anything on Soulseek, change a music file, bring in a pull request, or write in the files of another session.
 
-**One publisher at a time.** Before release 1, `publish.py` gets a lock, so that two sessions cannot publish at once. Before it merges, a run looks whether `main` has loose changes of another session. If so it waits, and says so.
+### The releasing
 
-**What a run may not do:** publish on another day than release day, build on the Mac, restart the app, press anything on Soulseek, change a music file, bring in a pull request, or write in the files of another session.
+A timer on the NAS, as `tools/mirror.py` has one. It runs a new tool, `tools/release.py`, **every Friday at 10:00**. It needs no agent, no Claude app and no Mac that is awake. It:
 
-**What it costs and needs.** Five runs a week, on Joey's Claude plan. The Claude app has to be open and the Mac awake at that hour. What the app does about a run it missed is not tried yet. The plan does not count on it: the next run does first what the missed one left.
+1. stops when the switch is off, or when nothing is ready;
+2. merges the next ready branch with the newest `main` in a worktree of its own, and runs every check there;
+3. moves `main` on only when all of them pass, and only when no other session has loose files there that are in the way. Otherwise it looks again every hour until the evening;
+4. publishes with `publish.py --release N --github`: GitHub's Mac builds the app, the NAS checks and signs it, and ATLAS takes it the next time it is closed;
+5. writes down what it did (`tools/release.py --state`).
+
+**When something fails, nothing goes out.** `main` and the installed app stay as they are, the reason is written down, and the same idea is tried again the next Friday. It never skips to another idea by itself and never repairs anything by itself. An agent has to look at it in a session. Until then a Friday without a new screen is the sign.
+
+**One publisher at a time.** `publish.py` gets a lock, so that a session and the timer cannot publish at once.
+
+**After the NAS has restarted** the timer has to come back by itself. Checked Dec 23: this user's timers only run once the user has signed in (`Linger=no`). To be settled before the first Friday. It may take one command from Joey.
+
+**GitHub's Mac** built six versions that went out on Dec 21 and 22 (updates 2 to 17), each between 1 and 50 minutes after it was asked for. On the evening of Dec 22 Joey went back to building on the Mac, "until we start spacing out development". These releases are spaced out. When GitHub has no Mac free, the pages wait and the timer asks again the next day.
 
 ### Hands off
 
-Joey, Dec 23: "I want this hands off from me". So:
-
-- **No builds for Joey.** A release goes out with `publish.py --github`: GitHub's Mac builds the app, the NAS checks and signs it, and ATLAS takes it the next time it is closed. Six versions went out that way on Dec 21 and 22 (updates 2 to 17), each between 1 and 50 minutes after it was asked for. On the evening of Dec 22 Joey went back to building on the Mac, "until we start spacing out development". These releases are spaced out.
-- **No drafts to approve and no checks to run.** What is a matter of taste is decided by the design rules and what Joey has said before, and written down in the release's file.
-- **What Joey says after using it** is put right first in the next run. They need not say anything.
-- **Going back is there.** A new app that does not get as far as its first page gives way to the one before it.
-- If GitHub has no Mac free, the release waits and is tried again the next day. The line for Joey's own Mac is not the way out.
-
-What is left for Joey: making the scheduled task once.
-
-### To set it up
-
-Checked Dec 23: a session on the NAS cannot make a scheduled task. The app refuses it there. So Joey makes this one, once, on the day the main roadmap is done:
-
-1. In the Claude app, open **Scheduled** and make a new task.
-2. Choose the NAS and the folder `/mnt/Main/documents/code/atlas_app`.
-3. Weekdays, 10:00.
-4. Paste this:
-
-> Work on the ATLAS ideas releases. Read `atlas_desktop_client/docs/IDEAS-PLAN.md` first, then both repos' `CLAUDE.md`. If "Where it stands" says the switch is off, end there. Otherwise find out which idea is under way. Open its file in `docs/ideas/` and do what the table under "The week" says for today, and what an earlier day left, in small steps: in the worktree of that idea, each one tested, committed and ticked. Then end. Keep to "What a run may not do". Only on Friday: merge, run every check, publish with the release's screen, and with `--github` so that GitHub's Mac builds the app. Then tell Joey in short plain sentences what is out and where it is. Ask nothing of them.
-
-If the app does not offer the NAS there, the other way is a repeating job inside one session on the NAS. It is weaker: it stops when the NAS restarts, and its sign-in can run out while the Claude app is closed.
+Joey, Dec 23: "I want this hands off from me". No builds, no drafts to approve, no checks to run, no task to set up. ATLAS itself says what is new, on its screen. What is a matter of taste is decided by the design rules and what Joey has said before. A new app that does not get as far as its first page gives way to the one before it.
 
 ### On the day the main roadmap is done
 
-1. Look at the Roadmap tab and ask the session that built it whether all its steps are out and well, and Across the room with them.
+The session that builds the roadmap tells the one that keeps this plan. Then:
+
+1. Ask whether all its steps are out and well, and Across the room with them. Look at the Roadmap tab.
 2. Go through this plan again: what those steps have changed, and what they already brought.
-3. Build the screen after an update, and put the lock in `publish.py`. This is done before the first week starts.
-4. Then set the first release day, the Friday of the next whole week, and write it under "Where it stands". Switch: ON. Make the first branch and its worktree.
-5. Give the Roadmap tab the releases in place of the finished steps.
-6. Joey makes the scheduled task.
+3. Build the screen after an update, the lock in `publish.py`, `--release`, and `tools/release.py` with its timer. Try the timer on a pretend GitHub first, with a check that fails, with loose files in the way, and with no Mac free. Settle the restart.
+4. Start building the ideas.
+5. When the first is ready: write the first Friday under "Where it stands". Switch: ON.
+6. Give the Roadmap tab the releases in place of the finished steps.
