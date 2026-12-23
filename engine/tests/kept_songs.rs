@@ -976,9 +976,11 @@ fn a_song_that_is_being_written_when_the_person_signs_out_is_not_kept() {
 
     assert_eq!(desk.answer_ahead(&server, "/song/abc", Some("bytes=0-1")).status, 206);
     until("the sign-out to have happened", || done.load(Ordering::SeqCst));
-    thread::sleep(Duration::from_millis(150));
-    assert_eq!((folder.holds(), desk.song_on_disk(&server, "abc"), desk.song_here(&server, "abc")), ((0, 0), false, None));
+    // Whoever fetches a song holds the desk until the song is written, or thrown away again. Once the desk is the test's
+    // alone, nothing more comes to the folder, however long the disk took.
     *slot.lock().unwrap() = None;
+    until("the fetching to be over", || Arc::strong_count(&desk) == 1);
+    assert_eq!((folder.holds(), desk.song_on_disk(&server, "abc"), desk.song_here(&server, "abc")), ((0, 0), false, None));
 }
 
 #[test]
