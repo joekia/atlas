@@ -116,8 +116,11 @@ module.exports = async ({ open, is, shot }) => {
 
   page = await open({ width: 1440, height: 900 });
   const sky = page.locator("atlas-orbits");
-  const canvas = sky.locator("canvas");
+  // The map's own canvas. Under it lie the layers on which its ground is drawn.
+  const canvas = sky.locator("canvas:not(.under)");
   await canvas.waitFor({ timeout: 5000 });
+  // The cover's colours come over the ground when the map is new. After that nothing moves, and nothing is drawn.
+  await page.waitForFunction(() => { const m = document.querySelector("atlas-orbits"); return !m.frame.active && !m.next; }, null, { timeout: 20000 }).catch(() => {});
   is("online opens Orbits with exactly one pickable point per recording", await sky.evaluate(m =>
     m.frame.px.length === 4348 && new Set(m.frame.model.songs.map(t => t.key)).size === 4348 &&
     m.querySelector(".orbit-count strong").textContent === "4,348" && !m.next) &&
@@ -290,11 +293,21 @@ module.exports = async ({ open, is, shot }) => {
     await page.click("#back");
     await canvas.waitFor({ timeout: 5000 });
   }
-  const names = (zoom) => sky.evaluate((m, zoom) => { Object.assign(m.state, { zoom, panX: 0, panY: 0 }); m.frame.arrive(); m.paint(); return m.frame.years; }, zoom);
+  // The decades are named on the scale along the top of the map's frame: what is written there in one picture,
+  // from left to right, each with where it begins and ends.
+  const names = (zoom) => sky.evaluate((m, zoom) => {
+    Object.assign(m.state, { zoom, panX: 0, panY: 0 });
+    m.frame.arrive();
+    const pen = m.canvas.getContext("2d"), said = [];
+    pen.fillText = (words, x, y) => { said.push([words, x, y, pen.measureText(words).width / 2]); CanvasRenderingContext2D.prototype.fillText.call(pen, words, x, y); };
+    m.paint();
+    delete pen.fillText;
+    return said.filter(([words, , y]) => /^(\d{4}|Undated)$/.test(words) && y < m.frame.look.box[1]).map(([, x, , half]) => [x - half, x + half]).sort((p, q) => p[0] - q[0]);
+  }, zoom);
   const far = await names(.5);
   await names(1.4);
-  is("zoomed out, each decade that is named has a line to itself", far.length >= 2 && far.length < 8 &&
-    far.every((y, at) => at === 0 || far[at - 1] - y >= 30));
+  is("zoomed out, each decade that is named has room to itself", far.length >= 2 && far.length <= 16 &&
+    far.every(([from], at) => at === 0 || from - far[at - 1][1] >= 2));
   await shot(page, "orbits-near");
   // The middle colour of a square of the map, which no single dot or line can change, and its brightest point.
   const ground = (x, y, wide, tall) => sky.evaluate((m, [x, y, wide, tall]) => {
@@ -304,10 +317,21 @@ module.exports = async ({ open, is, shot }) => {
   }, [x, y, wide, tall]);
   const [across, down, bar] = await sky.evaluate((m) => [m.clientWidth, m.clientHeight, byId("bar").offsetHeight]);
   const under = () => ground(0, down - bar + 2, across, bar - 4);
+  // The cover's colours lie on a layer under the map's own canvas, drawn with WebGL, or without where there
+  // is none: the middle colour of a square of that. WebGL can only be read right after it has drawn, and a
+  // layer in which nothing has changed is drawn again only after a rest.
+  const tint = (x, y, wide, tall) => page.locator("atlas-orbits").evaluate(async (m, box) => {
+    for (let rested = 0, tries = 0; rested < 300 && tries < 300; tries += 1, rested = m.frame.active || m.next ? 0 : rested + 50) await new Promise((done) => setTimeout(done, 50));
+    m.paint();
+    const layer = m.querySelector("canvas.under"), gl = layer.getContext("webgl2"), [x, y, wide, tall] = box.map((length) => Math.round(length * m.canvas.width / innerWidth));
+    const dots = gl ? new Uint8Array(wide * tall * 4) : layer.getContext("2d").getImageData(x, y, wide, tall).data;
+    if (gl) gl.readPixels(x, layer.height - y - tall, wide, tall, gl.RGBA, gl.UNSIGNED_BYTE, dots);
+    return Array.from({ length: dots.length / 4 }, (unused, i) => dots[i * 4] + dots[i * 4 + 1] + dots[i * 4 + 2]).sort((p, q) => p - q)[dots.length >> 3];
+  }, [x, y, wide, tall]);
   is("no dots or rings are drawn under the player bar", (await under()).top < 90 && (await ground(0, down - 2 * bar, across, bar)).top > 150);
   await names(.6);
-  const [among, beside] = [await ground(across * .58 + 120, down * .5 + 60, 50, 50), await ground(4, 100, 50, 50)];
-  is("there is fog where the songs are, and none where there are none", among.middle > beside.middle + 12 && beside.middle < 36);
+  const [among, beside] = [await tint(across * .58 + 120, down * .5 + 60, 50, 50), await tint(4, 100, 50, 50)];
+  is("the cover's colours lie where the songs are, and there are none where there are no songs", among > beside + 12 && beside < 36);
   await names(.6);
   await shot(page, "orbits-far");
   // The camera's spring. Every picture that is drawn is measured: how large the map is, and where one dot is.
@@ -358,9 +382,12 @@ module.exports = async ({ open, is, shot }) => {
   await page.mouse.move(700, 400);
   await page.mouse.down();
   await page.mouse.move(690, 400);
-  for (let x = 680; x >= 500; x -= 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
-  is("while it is held, the map stays under the pointer", Math.abs((await middle()) - from + 200) < .01);
-  await page.mouse.up();
+  for (let x = 680; x >= 540; x -= 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
+  is("while it is held, the map stays under the pointer", Math.abs((await middle()) - from + 160) < .01);
+  // The hand lets go while it still moves: its last moves and the letting go are sent in one go. Sent one
+  // after another they come apart on a machine that draws slowly, as the NAS does, and that is no throw.
+  const letGo = (...last) => Promise.all([...last.map((x) => page.mouse.move(x, 400)), page.mouse.up()]);
+  await letGo(520, 500);
   await page.keyboard.up("Shift");
   const thrown = await sky.evaluate(async m => {
     const seen = [];
@@ -371,14 +398,15 @@ module.exports = async ({ open, is, shot }) => {
   const turned = () => sky.evaluate(m => m.state.rotation);
   await page.mouse.move(700, 400);
   await page.mouse.down();
-  for (let x = 700; x <= 800; x += 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
-  await page.mouse.up();
+  for (let x = 700; x <= 780; x += 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
+  await letGo(790, 800);
   is("a turn goes on as well", (await turned()) > .62);
   await page.waitForTimeout(60);
   // Beside the name of the selected song: that lies over the map, goes along with it, and is a key of its own.
+  // And beside every song, left of the map's frame: a press on a song waits to hold that song.
   const bareSpot = await sky.evaluate(m => {
     const name = m.callout.getBoundingClientRect();
-    return [800, 500, 300].map(x => ({ x, y: 400 })).find(({ x, y }) => (x < name.left - 60 || x > name.right + 60) && document.elementFromPoint(x, y) === m.canvas);
+    return [30, 800, 500, 300].map(x => ({ x, y: 400 })).find(({ x, y }) => (x < name.left - 60 || x > name.right + 60) && document.elementFromPoint(x, y) === m.canvas);
   });
   await page.mouse.move(bareSpot.x, bareSpot.y);
   is("it is still going when the hand comes", await sky.evaluate(m => m.frame.gliding));
@@ -430,7 +458,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.locator(".tracks").first().waitFor({ timeout: 5000 });
   const opened = await page.evaluate(() => here.kind === "mix" && !byId("page").classList.contains("on-map"));
   await page.click("#back");
-  await sky.locator("canvas").waitFor({ timeout: 5000 });
+  await canvas.waitFor({ timeout: 5000 });
   is("it opens today's mix, and Back is the map again", opened && await page.evaluate(() => here.kind === "orbits"));
   await page.setViewportSize({width: 900, height: 600});
   await page.click("#toggle-queue");
@@ -444,7 +472,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.close();
 
   page = await open(WIDE, "#offline-map");
-  await page.locator("atlas-orbits canvas").waitFor({ timeout: 5000 });
+  await page.locator("atlas-orbits canvas:not(.under)").waitFor({ timeout: 5000 });
   is("a saved map opens offline with the queue paused and no online lookups", await shown(page, "no-line") &&
     await page.evaluate(() => !window.FAKE_ASKED.some(([n]) => ["song_keys", "engine_play", "explore"].includes(n))));
   await page.close();
@@ -3808,7 +3836,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.evaluate((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, play: 1 });
   await page.click("#play");
   await page.locator('atlas-orbits [data-does="Genres"]').click();
-  await page.locator("atlas-orbits canvas").focus();
+  await page.locator("atlas-orbits canvas:not(.under)").focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Equal");
   await now300(page);
@@ -3843,7 +3871,7 @@ module.exports = async ({ open, is, shot }) => {
   await page.waitForFunction(() => document.querySelectorAll("#view .card").length === 60 && byId("library").scrollTop > 0, null, { timeout: 5000 });
   is("Back goes to the albums, as far down as they were", (await page.evaluate(() => byId("library").scrollTop)) === 420);
   await page.click("#back");
-  await page.locator("atlas-orbits canvas").waitFor({ timeout: 5000 });
+  await page.locator("atlas-orbits canvas:not(.under)").waitFor({ timeout: 5000 });
   is("and then to the map, seen from the same place", (await seenFrom()) === looked);
   await page.waitForTimeout(1500);
   is("the new page says that it works", (await asks("update_alive")) === 1);
