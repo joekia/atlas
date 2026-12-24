@@ -1,0 +1,80 @@
+/* The picture for the whole screen when ATLAS is left alone (room.js). Made to be seen from the other end of a room, on
+   a television too: every size goes by the screen's own. */
+.room, .room-veil { position: fixed; inset: 0; z-index: 30; cursor: none; user-select: none; -webkit-user-select: none; }
+.room *, .room-veil { cursor: none !important; }
+.room-veil { z-index: 31; background: #000; opacity: 0; }
+.room { background: #050505; color: #f6f6f4; overflow: hidden; }
+.room[hidden], .room-veil[hidden], .room [hidden] { display: none; }
+.is-across :is(#page, #bar, #cover-light) { visibility: hidden; }
+.room > #now-flow { position: absolute; z-index: 0; width: 100%; height: 100%; }
+
+.room-film { position: absolute; z-index: 1; inset: 0; opacity: 0; }
+.room-film.is-lit { opacity: 1; }
+.room-reel { position: absolute; inset: 0; opacity: 0; }
+.room-reel.is-lit { opacity: 1; }
+.room-reel video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+/* Dark under the title, and under the words, which stand on the right or, turned round, on the left. */
+.room-reel::after { content: ""; position: absolute; z-index: 1; inset: 0; background: linear-gradient(#0000 55%, #050505b3), linear-gradient(90deg, #05050500 26%, #050505d1 66%); }
+.is-turned .room-reel::after { background: linear-gradient(#0000 55%, #050505b3), linear-gradient(-90deg, #05050500 26%, #050505d1 66%); }
+.room:not(.has-words) .room-reel::after { background: linear-gradient(#0000 45%, #050505c7); }
+
+/* All that stands on it drifts, by a little more than a line is thick, all the time. */
+.room-stage { position: absolute; z-index: 2; inset: 0; display: flex; align-items: center; justify-content: center; gap: 5vw; padding: 0 6vw; opacity: 0; }
+.room-stage.is-lit { opacity: 1; }
+.is-turned > .room-stage { flex-direction: row-reverse; }
+.room-song { --side: min(34vw, 58vh); flex: none; width: var(--side); container-type: inline-size; }
+.room-cover { position: relative; aspect-ratio: 1; box-shadow: 0 3vh 9vh #0008; }
+.room-cover .cover { display: block; width: 100%; height: 100%; object-fit: cover; }
+.room-text { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 1.6vh; margin-top: 3.2vh; }
+.room-text .room-title { font-size: clamp(max(26px, 4.6vh), min(190cqw / var(--letters), var(--most, 13vh) / (.2 + .8 * var(--lines))), 22vh); line-height: .92; margin: 0; }
+.room-text .room-title.is-foreign { font-size: clamp(max(24px, 3.8vh), min(190cqw / var(--letters), .8 * var(--most, 13vh) / (.2 + .8 * var(--lines))), 16vh); line-height: 1.12; }
+.room-text .room-title.is-picked { line-height: 1.06; }
+/* One with more in it than two lines hold is broken wherever that comes out even. */
+.room-title.is-long { text-wrap: balance; line-height: 1; }
+.room-title.is-long span { display: inline; }
+.room-by { margin: 0; font: 500 max(18px, 2.9vh)/1.25 var(--font-sans); color: #f0f1f3; }
+.room-logo { line-height: 0; }
+.room-logo img { display: block; aspect-ratio: var(--wide); height: auto; width: min(70cqw, 7.5vh * var(--wide), 8.5vh * var(--even)); }
+
+/* With no words to sing, the title has their place, beside a larger cover. */
+.room:not(.has-words, .is-film) .room-stage { padding: 0 8vw; }
+.room:not(.has-words, .is-film) .room-song { --side: min(44vw, 72vh); flex: 1; min-width: 0; display: flex; align-items: center; gap: 5vw; container-type: normal; }
+.room:not(.has-words, .is-film) .room-cover { flex: none; width: var(--side); }
+.room:not(.has-words, .is-film) .room-text { flex: 1; min-width: 0; margin: 0; gap: 3vh; container-type: inline-size; }
+.room.is-turned:not(.has-words, .is-film) .room-song { flex-direction: row-reverse; }
+.room:not(.has-words, .is-film) .room-title { --most: 34vh; }
+.room:not(.has-words, .is-film) .room-title.is-long { font-size: 7.4vh; }
+.room:not(.has-words, .is-film) .room-logo img { width: min(80cqw, 10vh * var(--wide), 12vh * var(--even)); }
+.room:not(.has-words, .is-film) .room-by { font-size: max(20px, 4vh); }
+
+/* Over the video there is no cover: the title stands at the foot. */
+.is-film .room-song { align-self: flex-end; padding-bottom: 8vh; }
+.is-film:not(.has-words) .room-stage { justify-content: flex-start; }
+.is-film.is-turned:not(.has-words) .room-stage { justify-content: flex-start; }
+.is-film .room-text .room-title { text-shadow: 0 0 3vh #0009; }
+
+.room-words { flex: 1; min-width: 0; height: 100vh; }
+.room:not(.has-words) .room-words, .room-stage:not(.is-lit) .room-words { visibility: hidden; }
+.room:not(.has-words) .room-words { position: absolute; }
+.room-words .now-words { height: 100%; }
+.room-words .now-words > :not(.words) { display: none; }
+.room-words .word-line { --lit: #fff; color: #ffffff8c; font-size: max(30px, min(4.1vw, 7.6vh)); line-height: 1.13; padding: .3em 0; letter-spacing: -.018em; }
+.room-words .word-break { font-size: max(30px, min(4.1vw, 7.6vh)); }
+.room-words .is-timed { mask-image: linear-gradient(#0000 4%, #000 24%, #000 66%, #0000 94%); }
+.room-words .is-timed::before { height: 30vh; }
+.room-words .is-timed::after { height: 70vh; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .room-stage { transition: opacity .5s ease-in; animation: room-drift 230s ease-in-out infinite; }
+  .room-stage.is-lit { transition: opacity 1.1s ease-out; }
+  .room-film { transition: opacity .5s ease-in; }
+  .room-film.is-lit, .room-reel { transition: opacity 1.4s ease-in-out; }
+}
+@keyframes room-drift {
+  0%, 100% { translate: -1.5vw -1.2vh; }
+  17% { translate: .9vw .4vh; }
+  33% { translate: 1.6vw -1.5vh; }
+  50% { translate: .1vw 1.6vh; }
+  67% { translate: -1.7vw .7vh; }
+  83% { translate: 1.1vw -1.4vh; }
+}
