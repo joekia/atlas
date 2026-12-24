@@ -21,9 +21,9 @@ GET api/way: {"ready": can it be asked, "why": why not}. It also has the songs r
 POST api/way {"from", "to": Navidrome's ids of the first and the last song, "count": how many songs, those two counted, 3 to
   60, or "minutes": how long all of it is to be, "not": [ids of songs that are not wanted, for another way or another step],
   "keep": [the way there is, an id or null for each place]}. With "keep" only the places that are null are filled, and
-  its length is the count, 2 to 60. With no null in it the answer is how large the steps of that way are, as after a song was
-  taken out. A way that was turned round is filled as the way it was: each song less like the first than the one before it.
-  The same question has the same answer.
+  its length is the count, 2 to 60. With no null in it the answer is how large the steps of that way are, as after a
+  song was taken out. A way that was turned round, so that its songs don't each sound more like the last, is filled as
+  the way it was: each one less like the first than the one before it. The same question has the same answer.
   {"songs": [{"id", "along": 0 to 1, "step": how large the step to it is, 0 like songs that are neighbors here, 1 like two
   songs picked at random, null for the first, "jump": true when it is more than half of that}], "seconds": how long it
   all is, "good": false when a step is a jump or nothing lies between, "loose": true when the rules for artists and albums had
