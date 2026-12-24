@@ -95,6 +95,19 @@ ledger = {"m|%d" % i: {"what": "none", "at": now} for i in range(15)}
 check("an artist with nothing in fifteen songs is left alone", f.dull(ledger, now) == {"m"})
 check("not one with a single find", f.dull({**ledger, "m|x": {"what": "got", "at": now}}, now) == set())
 check("what counts as refused", all(f.REFUSED.search(x) for x in ("HTTP Error 403: Forbidden", "Sign in to confirm you're not a bot", "HTTP Error 429")) and not f.REFUSED.search("Video unavailable"))
+
+print("Where it is, for Atlas's page")
+f.PROGRESS = os.path.join(TMP, "progress.json")
+ledger = {"m|a": {"what": "got", "at": 100, "line": "/videos/x"}, "m|b": {"what": "none", "at": 200, "line": "nothing"}, "m|c": {"what": "fail", "at": 300, "line": "403", "fails": 1},
+          "m|d": {"what": "fail", "at": 400, "line": "403", "fails": 4}}
+f.tell("work", ledger, [song] * 20, song)
+told = f.read(f.PROGRESS, {})
+check("the song it is at, what is left, the next few", told["state"] == "work" and told["now"] == song and told["left"] == 20 and len(told["next"]) == 12, told)
+check("when each is looked for again", [r["again"] for r in told["songs"]] == [0, 200 + f.NONE_AGAIN, 300 + f.FAIL_AGAIN, 0], told["songs"])
+f.PROGRESS = os.path.join(TMP, "no", "such", "place")
+f.log = lambda *a: None
+f.tell("idle", ledger, [])
+check("a note that can't be written stops nothing", True)
 shutil.rmtree(TMP)
 print("%d BAD" % len(bad) if bad else "all good")
 sys.exit(1 if bad else 0)

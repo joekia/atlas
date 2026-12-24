@@ -140,6 +140,9 @@ misread as in playing direct from youtube". So: downloads from YouTube are fine,
 - **Compressing (measured on Dirty Harry, 4:55, 1080p):** YouTube's H.264 is about 103 MB and plays as it is. Vidarr's own pick
   (VP9, 107 MB) as HEVC: crf 23 107 MB, crf 26 77 MB, 4.5 minutes on 8 cores. Zipping 100 MB of video saves 0.2%.
 
+**Atlas's Videos page** (videopage1, Dec 24) shows how far the helper is, every video, and the songs without one with the day
+they are tried again (`GET api/videos/progress`, `Videos.progress`; the page is in `app/js/videos.js`).
+
 ## Steps
 
 Each is a release of its own, by the release path in `CLAUDE.md`. 2, 3 and 4 are done, in one release (musicvid1), and

@@ -295,7 +295,7 @@
     [/^(?:home|lab)?$/, 'lab'], [/^explore(?:-([\w-]+))?$/, 'explore'], [/^library(?:-(playlists))?$/, 'library'], [/^album-([\w-]+)$/, 'album'],
     [/^people$/, 'people'], [/^person-([\w-]+)$/, 'person'], [/^connections(?:-([\w-]+))?$/, 'connections'],
     [/^wishlist$/, 'wishlist'], [/^doctor(?:-([a-z]+))?(?:-([\w-]+))?$/, 'doctor'], [/^stats$/, 'stats'], [/^inbox(?:-([\w-]+))?$/, 'inbox'],
-    [/^playlists$/, 'playlists'], [/^playlist-([\w-]+)$/, 'playlist'], [/^lyrics$/, 'lyrics'], [/^history$/, 'history'],
+    [/^playlists$/, 'playlists'], [/^playlist-([\w-]+)$/, 'playlist'], [/^lyrics$/, 'lyrics'], [/^videos$/, 'videos'], [/^history$/, 'history'],
     [/^soulseek(?:-(search))?$/, 'soulseek'],
   ];
   let current = null, ctx = null, cleanup = null, busy = false, firstLoad = true;
@@ -405,6 +405,7 @@
     ['home', 'Home', '#home', 'Map, wishlist, issues, people'],
     ['explore', 'Explore', '#explore', 'The whole map, by layer'],
     ['lyrics', 'Lyrics', '#lyrics', 'The words, as they’re sung'],
+    ['videos', 'Videos', '#videos', 'Music videos, and what’s coming'],
     ['history', 'History', '#history', 'Every listen, by session'],
     ['wishlist', 'Wishlist', '#wishlist', 'What you want next'],
     ['people', 'People', '#people', 'Artists and credits'],
@@ -497,6 +498,7 @@
     ['Library', '#library', 'Every album', 'library albums collection'],
     ['Playlists', '#library-playlists', 'Apple Music and Spotify playlists, in the Library', 'playlists playlist apple music spotify navidrome'],
     ['Lyrics', '#lyrics', 'The words, as they’re sung', 'lyrics words karaoke sing'],
+    ['Videos', '#videos', 'Music videos, and how far the downloads are', 'videos music video clips vidarr youtube progress downloads'],
     ['Listening history', '#history', 'Every listen, by session', 'history listens listening scrobbles sessions plays'],
     ['Wishlist', '#wishlist', 'What you want next', 'wishlist wishlists wants want deepcrate'],
     ['Quick add', 'add.html', 'Add to the wishlist from a link or a name', 'quick add tiktok link'],

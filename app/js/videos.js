@@ -92,4 +92,104 @@
       if (d.file) show(d.file); else note('This song has no video any more.');
     }, (e) => { if (!gone) note('Couldn’t get the video. ' + A.api.errText(e)); });
   };
+
+  /* ---------------------------------------------------------------- the Videos page (videopage1; Joey, Dec 24: "add a page in Atlas that shows video progress")
+     How far the helper beside Vidarr is (GET api/videos/progress), every video there is to press and play, and the songs
+     without one. It asks again every POLL ms while it is on screen and only redraws what changed. */
+  const POLL = 15000;
+  const SEARCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
+  const plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
+  const size = (b) => (b >= 1e12 ? `${(b / 1e12).toFixed(1)} TB` : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
+  const clock = (ts) => new Date(ts * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const day = (ts) => { const d = new Date(ts * 1000); return `${A.MONTHS[d.getMonth()]} ${d.getDate()}`; };
+  const span = (s) => (s < 5400 ? `about ${plural(Math.max(1, Math.round(s / 60)), 'minute')}` : s < 129600 ? `about ${plural(Math.round(s / 3600), 'hour')}` : `about ${plural(Math.round(s / 86400), 'day')}`);
+  const by = (x) => (x.artist ? `${x.title} by ${x.artist}` : x.title);
+  const ui = { show: 'videos', q: '' };
+  const TABS = [['videos', 'Videos'], ['none', 'No video found'], ['fail', 'Failed'], ['next', 'Up next']];
+
+  function statusLine(p) {
+    if (p.state === 'work') return p.now ? `Looking for ${by(p.now)}` : 'Looking for the next video';
+    if (p.state === 'rest') return `YouTube is refusing downloads, so it’s waiting until ${A.when(p.until).startsWith('today') ? '' : day(p.until) + ', '}${clock(p.until)}`;
+    if (p.state === 'full') return 'Paused: the NAS is running out of space';
+    if (p.state === 'idle') return 'Every song has been tried. New albums are picked up by themselves';
+    return p.at ? `Not running. It last reported ${A.when(p.at)}. Check the vidarr app in TrueNAS` : 'The video downloader isn’t running. Check the vidarr app in TrueNAS';
+  }
+  const cover = (x) => { const a = db.album[x.album]; return a ? A.coverImg(a, 'srow__cov') : '<span class="srow__cov srow__cov--none" aria-hidden="true"></span>'; };
+  const row = (x, right) => {
+    const tag = db.album[x.album] ? `a href="#album-${esc(x.album)}"` : 'div';
+    return `<${tag} class="srow vrow">${cover(x)}<span class="srow__t"><b>${esc(x.title)}</b><span>${esc(x.artist || '')}</span>${x.line ? `<span class="vrow__why">${esc(x.line)}</span>` : ''}</span><span class="srow__k">${esc(right)}</span></${tag.split(' ')[0]}>`;
+  };
+  const vcard = (v) => `<button class="vcard" type="button" data-play="${esc(v.key)}" aria-label="${esc(`Play the video of ${by(v)}`)}"><span class="vcard__art"><img src="videos/${esc(v.name.replace(/\.mp4$/, '.jpg'))}" alt="" loading="lazy" decoding="async" data-album="${esc(v.album || '')}"><i>${A.dur(v.seconds)}</i></span><b>${esc(v.title)}</b><span>${esc(v.artist)}</span></button>`;
+
+  A.pages.videos = {
+    theme: 'void', title: 'Videos',
+    render(main) {
+      main.innerHTML = `<div class="page wrap">
+        <header class="phead"><div><h1>Videos</h1><p class="phead__sub vnow" id="vNow" role="status"></p></div></header>
+        <div id="vHead"></div>
+        <div class="bar" id="vBar" hidden><div class="field">${SEARCH}<input id="vQ" type="search" autocomplete="off" placeholder="Find a song or an artist" aria-label="Find a song or an artist" value="${esc(ui.q)}"></div>
+          <div class="chips" role="group" aria-label="Show" id="vShow"></div></div>
+        <div id="vList"></div></div>`;
+      const $ = (id) => main.querySelector('#' + id), now = $('vNow'), head = $('vHead'), bar = $('vBar'), chips = $('vShow'), list = $('vList');
+      const blank = (title, text) => `<div class="empty"><b>${esc(title)}</b><span>${esc(text)}</span></div>`;
+      if (!A.live) {
+        now.textContent = 'Music videos for the songs you own.';
+        list.innerHTML = blank('Nothing to show here', 'On the NAS this page shows how far the video downloads are, and every video there is. This copy has a sample library.');
+        return null;
+      }
+      now.textContent = 'Asking the NAS…';
+      let p = null, alive = true, timer = 0, drawn = null;
+      const rows = (k) => (k === 'videos' ? p.videos : k === 'next' ? p.next : p.missed.filter((x) => x.what === k));
+      const put = (el, html) => { if (el._html !== html) { el._html = html; el.innerHTML = html; } };   // unchanged parts stay, with their focus
+      function paint() {
+        if (!p) return;
+        const known = p.tried + p.left + (p.now ? 1 : 0), done = known ? p.tried / known : 0, running = p.state === 'work' && p.left > 0;
+        put(now, `<i class="dot vdot" data-state="${esc(p.state)}"></i> ${esc(statusLine(p))}.`);
+        put(head, `<dl class="sst__nums vnums"><div><dt>Videos</dt><dd><b>${A.fmtN(p.videos.length)}</b><span>${size(p.bytes)}</span></dd></div>
+          <div><dt>Songs tried</dt><dd><b>${A.fmtN(p.tried)}</b><span>of ${A.fmtN(known)}</span></dd></div>
+          <div><dt>Still to go</dt><dd><b>${A.fmtN(p.left)}</b><span>${running && p.pace ? span(p.left * p.pace) : p.left ? 'waiting' : 'all done'}</span></dd></div></dl>
+          <div class="plbar vbar" role="progressbar" aria-label="Songs tried" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.floor(done * 100)}"><i style="width:${(done * 100).toFixed(2)}%"></i></div>`);
+        bar.hidden = false;
+        put(chips, TABS.filter(([k]) => k !== 'fail' || ui.show === 'fail' || rows('fail').length).map(([k, l]) => `<button class="chip" type="button" data-show="${k}" aria-pressed="${ui.show === k}">${l}${k === 'next' ? '' : ` <b>${A.fmtN(rows(k).length)}</b>`}</button>`).join(''));
+        const f = A.fold(ui.q.trim()), L = rows(ui.show).filter((x) => !f || A.fold(`${x.title} ${x.artist}`).includes(f));
+        const draw = ui.show === 'videos' ? vcard : (x) => row(x, ui.show === 'next' ? '' : x.again ? `Again ${day(x.again)}` : ui.show === 'fail' ? 'Given up' : '');
+        const view = ui.show + '|' + f, ids = L.map((x) => [x.key, x.title, x.name, x.at].join('|')), was = drawn;
+        drawn = { view, ids };
+        if (was && was.view === view) {
+          const more = ids.length - was.ids.length;
+          if (more >= 0 && was.ids.length && was.ids.every((id, i) => id === ids[i + more])) {      // only new ones at the front: the rest stays where it is
+            if (more) list.insertAdjacentHTML('afterbegin', L.slice(0, more).map(draw).join(''));
+            return;
+          }
+          if (!more && !was.ids.length) return;
+        }
+        list.className = ui.show === 'videos' ? 'vgrid' : 'vlist';
+        const none = f ? blank('Nothing matches', 'Try another word.')
+          : ui.show === 'videos' ? blank('No videos yet', 'The first ones show up here within minutes of being found.')
+            : ui.show === 'next' ? blank('Nothing is waiting', 'New albums are picked up by themselves.') : blank('None', 'Every song tried so far has its video.');
+        A.paged(list, L, draw, none, 60);
+      }
+      const ask = () => {
+        clearTimeout(timer);
+        return window.AtlasReal.getJSON('api/videos/progress').then((d) => { p = d; if (alive) paint(); },
+          (e) => { if (alive && !p) { now.textContent = ''; list.className = ''; list.innerHTML = blank('Couldn’t ask the NAS', A.api.errText(e)); } })
+          .finally(() => { if (alive && !document.hidden) { clearTimeout(timer); timer = setTimeout(ask, POLL); } });
+      };
+      chips.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-show]');
+        if (!b) return;
+        ui.show = b.dataset.show; paint();
+        chips.querySelector(`[data-show="${ui.show}"]`)?.focus({ preventScroll: true });
+      });
+      $('vQ').addEventListener('input', (e) => { ui.q = e.target.value; paint(); });
+      list.addEventListener('click', (e) => { const b = e.target.closest('[data-play]'); if (b) A.openVideo(b.dataset.play, p.videos.find((v) => v.key === b.dataset.play)); });
+      // a new video has no picture of its own for some minutes: its album's cover stands in
+      list.addEventListener('error', (e) => { const im = e.target; if (im.tagName === 'IMG' && im.closest('.vcard') && im.dataset.album && db.album[im.dataset.album]) { im.src = A.cover(db.album[im.dataset.album]); delete im.dataset.album; } }, true);
+      const seen = () => { if (!document.hidden) ask(); };
+      document.addEventListener('visibilitychange', seen);
+      const off = A.on('videos', ask);
+      ask();
+      return () => { alive = false; clearTimeout(timer); off(); document.removeEventListener('visibilitychange', seen); };
+    },
+  };
 })();

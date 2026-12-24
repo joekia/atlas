@@ -5,6 +5,7 @@
 The library is made up and the videos are only the parts of an MP4 that Atlas reads. Standard library only; nothing is
 fetched. The part with Atlas's own server is skipped where Python is too old for it.
 """
+import gzip
 import http.client
 import importlib.util
 import json
@@ -289,6 +290,29 @@ v.post({"action": "wrong", "song": "t9", "which": "file", "name": name})
 v.want()
 check("a song whose video was wrong is not asked for again", "Feel Good Inc." not in [r["title"] for r in json.load(open(v.want_file))["songs"]])
 v.post({"action": "right", "song": "t9", "which": "file", "name": name})
+
+print("How far the helper is")
+now = int(av.time.time())
+check("no helper: off, and the videos all the same", v.progress()["state"] == "off" and [r["title"] for r in v.progress()["videos"]] != [] and v.progress()["missed"] == [])
+HER = MB[:-1] + "5"
+json.dump({"v": 1, "at": now, "state": "work", "now": rows[1], "until": 0, "left": 2, "next": [rows[0], {"mb": "x", "artist": "Gone", "title": "Away"}],
+           "songs": [{"key": HER + "|don't get lost", "what": "none", "at": now - 100, "again": now + 9, "line": "nothing"},
+                     {"key": HER + "|gone since", "what": "fail", "at": now - 50, "again": now + 5, "line": "403"}, {"key": HER + "|feel good inc.", "what": "got", "at": now - 10, "again": 0, "line": ""}]},
+          open(v.told_file, "w"))
+p = v.progress()
+check("what it is at, as this library has it", p["state"] == "work" and p["now"] == {"key": "t19", "title": "Don\u2019t Get Lost (feat. Somebody)", "artist": "Gorillaz", "album": "a7"}, p["now"])
+check("what comes next, also a song that went", [r.get("key") for r in p["next"]] == ["t6", None] and p["next"][1] == {"title": "Away", "artist": "Gone"}, p["next"])
+check("the songs without one, the latest first, a reason only for what failed", [(r["title"], r["what"], r.get("line")) for r in p["missed"]] == [
+    ("gone since", "fail", "403"), ("Don\u2019t Get Lost (feat. Somebody)", "none", None)] and p["tried"] == 3 and p["left"] == 2, p["missed"])
+check("a video once, though its song is on two albums", sorted(r["title"] for r in p["videos"]) == ["All My Friends", "Feel Good Inc."] and p["bytes"] > 0, p["videos"])
+told = json.load(open(v.told_file))
+json.dump({**told, "at": now - 3 * 3600}, open(v.told_file, "w"))
+check("one that says nothing any more is off", v.progress()["state"] == "off" and v.progress()["now"] is None)
+json.dump({**told, "at": now - 3 * 3600, "state": "rest", "until": now + 3600}, open(v.told_file, "w"))
+check("but not one that said it would rest", v.progress()["state"] == "rest")
+open(v.told_file, "w").write("{half")
+check("a half written note is no error", v.progress()["state"] == "off")
+json.dump(told, open(v.told_file, "w"))
 ALBUMS[:] = KEPT
 library()
 
@@ -313,6 +337,8 @@ if atlas:
         data = r.read()
         c.close()
         return r.status, dict(r.getheaders()), data
+    code, head, data = ask("GET", "/atlas/api/videos/progress", Accept_Encoding="gzip")
+    check("the progress, packed", code == 200 and head.get("Content-Encoding") == "gzip" and json.loads(gzip.decompress(data))["tried"] == 3, head)
     code, _, data = ask("GET", "/atlas/api/videos")
     check("the list", code == 200 and json.loads(data) == json.loads(json.dumps(v.view())), data[:200])
     check("the list by Atlas's keys", set(json.loads(ask("GET", "/atlas/api/videos?by=t")[2])["songs"]) == {"t1", "t3", "t9"})

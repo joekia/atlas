@@ -49,7 +49,7 @@ import atlas_moments  # noqa: E402  (beside this file: the seconds in songs that
 import atlas_videos  # noqa: E402  (beside this file: which song has a music video, musicvid1)
 import atlas_vibe  # noqa: E402  (beside this file: a playlist out of a few words, vibe1)
 
-VERSION = "0.6.62"
+VERSION = "0.6.63"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -5575,6 +5575,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(PL_COVER_DIR, path[10:], "public, max-age=604800")
             if path == "/api/videos":              # which songs have a music video (atlas_videos.py)
                 return self.send(200, json.dumps(VIDEOS.view((q.get("by") or ["nd"])[0] != "t"), ensure_ascii=False), cache="no-cache")
+            if path == "/api/videos/progress":     # the Videos page
+                body, more = json.dumps(VIDEOS.progress(), ensure_ascii=False).encode("utf-8"), {"Vary": "Accept-Encoding"}
+                if "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                    body, more = gzip.compress(body, 5), {**more, "Content-Encoding": "gzip"}
+                return self.send(200, body, cache="no-cache", extra=more)
             if path.startswith("/api/video/"):
                 code, res = VIDEOS.one(urllib.parse.unquote(path[len("/api/video/"):]))
                 return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
