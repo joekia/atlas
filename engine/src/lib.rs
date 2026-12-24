@@ -40,6 +40,11 @@ pub mod inbox;
 pub mod photos;
 #[cfg(feature = "navidrome")]
 pub mod loved;
+/// One song going over into the next: in time, in key, and with nothing silent between them.
+pub mod mix;
+/// Which songs are mixed into each other.
+#[cfg(feature = "navidrome")]
+pub mod mixing;
 /// Covers and sound requested by the app through media URLs. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod media;

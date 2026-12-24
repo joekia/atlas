@@ -340,7 +340,7 @@ function took(answer) {
   const before = queue.serials[queue.at];
   queue = {
     serial: answer.serial, songs: answer.songs, serials: answer.serials || [], at: answer.at, repeat: answer.repeat, shuffle: answer.shuffle === true,
-    from: answer.from || null, sleep: answer.sleep || null, cleared: answer.cleared || 0,
+    from: answer.from || null, sleep: answer.sleep || null, cleared: answer.cleared || 0, mix: answer.mix || null,
   };
   drawQueue();
   // The Now playing view is for the queue's current song.
@@ -445,7 +445,7 @@ function drawAutoplay() {
   const how = autoplay.strength === 0 ? "Any songs from the library" : `Songs that fit the last ones (${fitInWords(autoplay.strength).toLowerCase()}, by tempo, genre and key)`;
   const auto = autoplay.on ? `${how} are lined up when the queue is about to run out.` : "Autoplay is off. The music stops when the queue ends.";
   const mixed = autoplay.strength === 0 ? "Shuffle is by chance alone." : "Shuffle keeps songs that fit together, and artists apart.";
-  said("autoplay-said", `${auto} ${mixed}`, false);
+  said("autoplay-said", `${auto} ${mixed}${queue.mix && autoplay.strength ? " Both look for songs that mix first." : ""}`, false);
 }
 
 async function openAutoplay() {
@@ -498,6 +498,8 @@ const SIGNS = {
   forth: `<path d="M5.5 2l5 5-5 5" ${SIGN_LINE}/>`,
   // The queue's: no end, two rings that overlap, three dots, a cross, a moon, and a clock that goes back.
   endless: `<path d="M7 7C5.7 5.1 4.7 4.2 3.5 4.2a2.8 2.8 0 0 0 0 5.6C4.7 9.8 5.7 8.9 7 7s2.3-2.8 3.5-2.8a2.8 2.8 0 0 1 0 5.6C9.3 9.8 8.3 8.9 7 7z" ${SIGN_LINE}/>`,
+  // One gets less as the other gets more.
+  mix: `<path d="M1.2 2.4 9.4 7l-8.2 4.6zM12.8 2.4 4.6 7l8.2 4.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="miter"/>`,
   fit: `<circle cx="5" cy="7" r="3.7" ${SIGN_LINE}/><circle cx="9" cy="7" r="3.7" ${SIGN_LINE}/>`,
   dots: '<path d="M2 6.2h1.6v1.6H2zM6.2 6.2h1.6v1.6H6.2zM10.4 6.2H12v1.6h-1.6z" fill="currentColor"/>',
   out: `<path d="M3.5 3.5l7 7M10.5 3.5l-7 7" ${SIGN_LINE}/>`,
@@ -585,8 +587,10 @@ function drawBar() {
   const signal = byId("signal-path");
   const format = engines ? engineShort.split(" → ")[0] : song && song.readout;
   byId("readout").textContent = format || "Audio";
-  byId("mode").textContent = engines ? (engineExact ? "Bit-perfect" : "Not bit-perfect") : loaded ? "Web player" : "Source";
+  const mixing = engines && Boolean(engineMix && engineMix.on);
+  byId("mode").textContent = mixing ? "Mixing" : engines ? (engineExact ? "Bit-perfect" : "Not bit-perfect") : loaded ? "Web player" : "Source";
   signal.classList.toggle("exact", engines && engineExact);
+  signal.classList.toggle("lab", mixing);
   paintVolume(Number(byId("volume").value));
   byId("engine-readout").textContent = engines ? engineShort : loaded ? "Playing through the web player." : "Output details appear when playback starts.";
   byId("play").disabled = queue.songs.length === 0;
@@ -606,8 +610,8 @@ function drawBar() {
   byId("repeat").classList.toggle("is-on", queue.repeat !== "off");
   markPlaying();
   followMoving();
-  // That script is read after this one.
-  if (document.readyState !== "loading") drawWatchKeys();
+  // Those scripts are read after this one.
+  if (document.readyState !== "loading") drawWatchKeys(), drawMix();
   // Another song has another waveform. The one of the song before goes at once.
   if (followWave(song)) drawTime();
   tellSystem(going);
@@ -999,6 +1003,8 @@ let engineLength = 0;
 // engine has said.
 let engineShort = "";
 let engineExact = false;
+// How the engine's song goes over into the next one, once that is worked out: `{next, kind, from, to, on}`.
+let engineMix = null;
 // Counts the presses that pause the engine, have it go on, or have it jump. How the engine stood is asked
 // all the time, and an answer that was asked for before such a press is not followed: it says how things
 // were, and where the song was.
@@ -1064,6 +1070,7 @@ async function loadByEngine(song, from) {
   engineAt = from;
   engineLength = 0;
   engineShort = "";
+  engineMix = null;
   drawTime();
   drawBar();
   let answer;
@@ -1197,9 +1204,11 @@ async function engineLines() {
         engineLength = told.length;
       }
       const short = told.short || "";
-      if (short !== engineShort || (told.exact === true) !== engineExact) {
+      const mix = told.mix || null;
+      if (short !== engineShort || (told.exact === true) !== engineExact || JSON.stringify(mix) !== JSON.stringify(engineMix)) {
         engineShort = short;
         engineExact = told.exact === true;
+        engineMix = mix;
         drawBar();
       }
       drawTime();
@@ -1282,6 +1291,7 @@ function takeOver(told) {
   engineLength = same ? told.length || 0 : 0;
   engineShort = (same && told.short) || "";
   engineExact = same && told.exact === true;
+  engineMix = (same && told.mix) || null;
   note(`sound: "${song.title}" plays on from the page before, at ${clock(engineAt)}`);
   showCover(song);
 }

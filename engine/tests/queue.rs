@@ -3,7 +3,10 @@
 // The queue needs the JSON library, which is left out of one build: see the `navidrome` feature in Cargo.toml.
 #![cfg(feature = "navidrome")]
 
+use std::collections::BTreeMap;
+
 use audio_probe::queue::{AGAIN_AFTER, MOST, Queue, Then};
+use audio_probe::smart::{self, Facts, Key};
 use serde_json::{Value, json};
 
 /// Songs named by one letter each, as a page hands them over.
@@ -20,7 +23,7 @@ fn line(queue: &Queue) -> String {
 
 /// What a page is told of a queue with nothing in it.
 fn empty(repeat: &str, then: &str) -> Value {
-    json!({"songs": [], "serials": [], "at": null, "repeat": repeat, "shuffle": false, "then": then, "from": null, "sleep": null, "cleared": 0})
+    json!({"songs": [], "serials": [], "at": null, "repeat": repeat, "shuffle": false, "then": then, "from": null, "sleep": null, "mix": null, "cleared": 0})
 }
 
 /// A queue of these songs, with the one at `at` playing.
@@ -1101,4 +1104,84 @@ mod on_disk {
         saved.save(&queue).unwrap();
         assert_eq!(folder.read("me"), "a[b]c");
     }
+}
+
+/// A queue of songs with their album, disc and track, the first one playing.
+fn off_albums(songs: &[(&str, &str, u64, u64)]) -> Queue {
+    let songs: Vec<Value> = songs.iter().map(|(id, album, disc, track)| json!({"id": id, "title": id, "artist": "somebody", "album_id": album, "disc": disc, "track": track, "bpm": 120})).collect();
+    let mut queue = Queue::new();
+    queue.play(&json!(songs), 0).unwrap();
+    queue
+}
+
+#[test]
+fn what_a_song_is_mixed_into_is_what_follows_it_unless_the_two_belong_together() {
+    let mut queue = off_albums(&[("a", "one", 1, 4), ("b", "two", 1, 5), ("c", "two", 1, 6), ("d", "two", 1, 9), ("e", "three", 1, 12), ("f", "three", 2, 1), ("f", "three", 2, 1)]);
+    let into = |queue: &Queue, now: &str| queue.mixes_into(now).map(|(id, _)| id);
+    assert_eq!(into(&queue, "a"), None, "songs are not mixed until that is switched on");
+    queue.set_mixed(true);
+    queue.set_keys(BTreeMap::from([("a".to_string(), "Am 8A".to_string()), ("b".to_string(), "C 8B".to_string())]));
+    let (next, (one, other)) = queue.mixes_into("a").unwrap();
+    assert_eq!((next.as_str(), one.bpm, other.bpm, one.key, other.key), ("b", Some(120.0), Some(120.0), Key::read("Am"), Key::read("C")));
+    assert_eq!(into(&queue, "b"), None, "only the current song has one that follows it");
+    // The songs of the album one after the other: b, c, then d which stands further on, then the next disc.
+    let mut all = Vec::new();
+    for now in ["b", "c", "d", "e", "f"] {
+        queue.ended();
+        assert_eq!(queue.told(Then::Stay)["mix"] == "joined", queue.joined());
+        all.push((now, into(&queue, now), queue.joined()));
+    }
+    let some = |id: &str| Some(id.to_string());
+    assert_eq!(all, [("b", None, true), ("c", some("d"), false), ("d", some("e"), false), ("e", None, true), ("f", None, false)]);
+    let says = |queue: &Queue| queue.told(Then::Stay)["mix"].clone();
+    // Nothing follows, one song repeats, all of them do, and the sleep timer.
+    queue.ended();
+    assert_eq!((into(&queue, "f"), says(&queue)), (None, json!("none")));
+    queue.repeat("all").unwrap();
+    assert_eq!((into(&queue, "f"), says(&queue)), (some("a"), json!("next")));
+    queue.sleep(Some(0), 0).unwrap();
+    assert_eq!(into(&queue, "f"), None);
+    queue.sleep(None, 0).unwrap();
+    queue.repeat("one").unwrap();
+    assert_eq!(into(&queue, "f"), None);
+}
+
+#[test]
+fn while_songs_are_mixed_a_shuffle_has_more_of_them_in_a_row_that_can_be() {
+    let names = ["C", "G", "D", "A", "E", "B", "F#", "C#", "G#", "D#", "A#", "F"];
+    let songs: Vec<Value> = (0..400).map(|n| json!({"id": format!("s{n}"), "title": format!("{n}"), "artist": format!("artist {}", n % 90), "bpm": 80 + n * 37 % 90, "genres": [(["Rock", "Hip-Hop", "House"][n % 3])]})).collect();
+    let keys: BTreeMap<String, String> = (0..400).map(|n| (format!("s{n}"), format!("{} 1A", names[n * 7 % 12]))).collect();
+    let mixing = |mixed: bool| {
+        let mut queue = Queue::new();
+        queue.set_fit(70);
+        queue.set_keys(keys.clone());
+        queue.set_mixed(mixed);
+        queue.play(&json!(songs), 0).unwrap();
+        queue.shuffle(true, 99);
+        assert_eq!(queue.songs().len(), 400);
+        let known: Vec<Facts> = queue.songs().iter().map(|song| Facts { bpm: song["bpm"].as_f64(), genres: Vec::new(), key: Key::read(keys[song["id"].as_str().unwrap()].split(' ').next().unwrap()) }).collect();
+        let genre = |song: &Value| song["genres"][0].clone();
+        let alike = queue.songs().windows(2).filter(|two| genre(&two[0]) == genre(&two[1])).count();
+        (known.windows(2).filter(|two| smart::mixes(&two[0], &two[1])).count(), alike)
+    };
+    let ((without, _), (with, alike)) = (mixing(false), mixing(true));
+    assert!(with > 200 && with > without * 3, "{with} pairs that mix, {without} without");
+    // And the genres hold together still: by chance it would be a third.
+    assert!(alike > 200, "{alike} of the same genre in a row");
+}
+
+#[test]
+fn the_longest_queue_is_shuffled_to_mix_in_no_time() {
+    let songs: Value = (0..MOST).map(|n| json!({"id": format!("s{n}"), "title": format!("s{n}"), "artist": format!("artist {}", n % 400), "bpm": 60 + n % 120, "genres": [format!("genre {}", n % 9), "Other"]})).collect();
+    let mut queue = Queue::new();
+    queue.set_fit(70);
+    queue.set_mixed(true);
+    queue.set_keys((0..MOST).map(|n| (format!("s{n}"), ["Am 8A", "C 8B", "F#m 11A", "G 9B"][n % 4].to_string())).collect());
+    queue.play(&songs, 0).unwrap();
+    let began = std::time::Instant::now();
+    queue.shuffle(true, 5);
+    let took = began.elapsed();
+    eprintln!("a shuffle of {MOST} to mix: {took:?}");
+    // The engine asks the queue what comes next, and has two seconds of sound at a time.
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
 }
