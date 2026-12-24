@@ -189,7 +189,7 @@ The app has these and the playground does not draw them yet. Astra is asked for 
 - The Songs list with its Show menu.
 - `NO CONNECTION`, a song that will not play, an empty library, a slow line.
 - Explore's albums under the daily mix.
-- A small window, for the mini player.
+- A small window, for the mini player. Built Dec 24, 2026 without a drawing (`app/ui/mini.css`): round corners as in docs/PROJECT.md, white on the colours of the cover.
 
 ## What stays as it is
 

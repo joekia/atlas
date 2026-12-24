@@ -131,6 +131,9 @@ pub mod history;
 /// The picture for the whole screen, when ATLAS is left alone: when it comes and when it goes.
 #[cfg(feature = "navidrome")]
 pub mod room;
+/// The mini player: its forms, and where it stands on the screens.
+#[cfg(feature = "navidrome")]
+pub mod mini;
 /// Who is at the computer, and what keeps its screen on.
 pub mod awake;
 #[cfg(feature = "navidrome")]

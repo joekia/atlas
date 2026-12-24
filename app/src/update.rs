@@ -130,9 +130,13 @@ pub fn serve(context: &mut tauri::Context<Wry>) -> Watch {
         native,
         &updates::public_key(SIGNED_BY).unwrap_or_default(),
         &dir,
-        // Tauri adds marks of its own to the first page as it builds it in. The update names the page as it is
+        // Tauri adds marks of its own to the windows' pages as it builds them in. The update names a page as it is
         // in the repository, so that is the one to compare with.
-        Box::new(move |name| if name == "index.html" { Some(include_bytes!("../ui/index.html").to_vec()) } else { own.get(&AssetKey::from(name)).map(Cow::into_owned) }),
+        Box::new(move |name| match name {
+            "index.html" => Some(include_bytes!("../ui/index.html").to_vec()),
+            "mini.html" => Some(include_bytes!("../ui/mini.html").to_vec()),
+            _ => own.get(&AssetKey::from(name)).map(Cow::into_owned),
+        }),
     ));
     context.set_assets(Box::new(Pages { built_in, updates: updates.clone() }));
     Watch { updates, dir, key: Mutex::default(), wanted: Mutex::default(), wake: Condvar::new(), again: AtomicBool::new(false) }
@@ -154,7 +158,7 @@ pub fn follow(app: &tauri::AppHandle) {
             if minds.state::<Watch>().updates.overdue(updates::PATIENCE) {
                 eprintln!("update: the new pages did not say that they work. The ones before are back.");
                 minds.state::<super::Session>().pages.saved_first(AGAIN);
-                if let Some(window) = minds.get_webview_window("main") {
+                for window in minds.webview_windows().into_values() {
                     let _ = window.reload();
                 }
             }
@@ -207,12 +211,16 @@ pub fn update(watch: tauri::State<'_, Watch>) -> Json {
     watch.told()
 }
 
-/// The page takes the new pages now: `{reload, sheets}`, or null when none wait.
+/// The page takes the new pages now: `{reload, sheets}`, or null when none wait. The mini player's is loaded again with
+/// them, whatever is new: it has nothing to lose, and is told how things stand at once.
 #[tauri::command]
 pub fn update_show(app: tauri::AppHandle) -> Json {
     let shown = app.state::<Watch>().updates.show();
     if shown["reload"] == true {
         app.state::<super::Session>().pages.saved_first(AGAIN);
+    }
+    if let Some(mini) = app.get_webview_window(super::MINI).filter(|_| !shown.is_null()) {
+        let _ = mini.reload();
     }
     shown
 }

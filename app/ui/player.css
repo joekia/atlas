@@ -112,8 +112,9 @@
   .bar .ma-icon:not(.is-main) { width: 31px; height: 32px; }
   .bar-time { gap: 6px; }
 }
-/* Four keys at the end leave the wave its room in the smallest windows. */
+/* Five keys at the end leave the wave its room in the smallest windows. */
+@media (max-width: 1040px) { .bar-side { gap: 0; } }
 @media (max-width: 960px) {
   .bar { grid-template-columns: minmax(0, 24%) auto minmax(120px, 1fr) auto auto auto; }
-  .bar-side { gap: 0; }
+  .bar .bar-side .ma-icon { width: 26px; }
 }

@@ -634,6 +634,10 @@
       return { reload: !sheets, sheets: sheets || [] };
     },
     update_alive: () => null,
+    mini: () => Boolean(sessionStorage.getItem("fake-mini")),
+    mini_toggle: () => null,
+    mini_turn: () => null,
+    mini_back: () => null,
     update_check: () => null,
     update_key: ({ key }) => {
       if (key.includes(" ")) throw "That is not a GitHub key. It starts with github_pat_ and has no spaces.";
@@ -643,6 +647,7 @@
     update_restart: () => null,
     ...(window.FAKE_MORE ? window.FAKE_MORE({ many, marked, song, album }) : {}),
   };
+  const sent = (window.FAKE_SENT = []);
   window.FAKE_ASKED = asked;
   const listeners = {};
   window.FAKE_EMIT = (name, payload) => (listeners[name] || []).forEach((hear) => hear({ payload }));
@@ -659,6 +664,13 @@
         return answers[name](args || {}, options);
       },
     },
-    event: { listen: async (name, hear) => (listeners[name] = listeners[name] || []).push(hear) },
+    event: {
+      listen: async (name, hear) => (listeners[name] = listeners[name] || []).push(hear),
+      // What this window says to the other one. A step that has both open passes it on (mini-steps.js).
+      emitTo: async (window_, name, payload) => {
+        sent.push([window_, name, JSON.parse(JSON.stringify(payload))]);
+        window.FAKE_WIRE?.(...sent.at(-1));
+      },
+    },
   };
 })();
