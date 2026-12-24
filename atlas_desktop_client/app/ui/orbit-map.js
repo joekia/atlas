@@ -803,7 +803,8 @@ function scrollReader() {
   };
 }
 
-function bindMap(canvas, frame, selectSong, resetMap, play, redraw, hideRest) {
+// `pressSong` is a click on a dot. With the right button or Shift it is `selectSong`: that only selects it.
+function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, hideRest) {
   const view=frame.v, skyModel=frame.model;
   const pointers=new Map();
   const scroll=scrollReader();
@@ -892,9 +893,9 @@ function bindMap(canvas, frame, selectSong, resetMap, play, redraw, hideRest) {
     if (!pointers.delete(event.pointerId)) return;
     if (pointers.size===0) frame.dragging=false;
     if (event.type==='pointerup' && drag && pointers.size===0) frame.letGo(event.timeStamp);
-    if (event.type==='pointerup' && !panning && !drag) {
+    if (event.type==='pointerup' && !drag) {
       const i=hit(event);
-      if (i>=0) selectSong(i);
+      if (i>=0) (panning || event.ctrlKey ? selectSong : pressSong)(i);
     }
     redraw();
   }

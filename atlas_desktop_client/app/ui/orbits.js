@@ -70,25 +70,41 @@ class LibraryOrbits extends HTMLElement {
     place.camera = state;
     const canvas = this.canvas = el("canvas");
     canvas.tabIndex = 0;
-    canvas.setAttribute("aria-label", "Music map. Select a dot to inspect it. Arrows rotate, Shift and arrows pan. Plus and minus zoom. Home resets. Enter plays the selection.");
+    canvas.setAttribute("aria-label", "Music map. Click a dot to play its song, twice for its album. Arrows rotate, Shift and arrows pan. Plus and minus zoom. Home resets. Enter plays the selection.");
     const frame = this.frame = OrbitMap.createOrbitFrame(canvas.getContext("2d", {alpha: false}), model, state);
     const heading = this.heading = el("div", "orbit-count");
     const total = el("strong"), noun = el("span"), totals = el("p"), caption = el("p");
     heading.append(total, noun, totals, caption);
     const facts = el("div", "orbit-facts");
     const title = el("strong"), artist = el("span"), plays = el("span");
-    const callout = this.callout = press("orbit-song", () => play());
+    const callout = this.callout = press("orbit-song", event => event.detail ? pressed(state.tag) : play());
     callout.append(title, artist, plays);
     const actions = el("div", "orbit-actions");
     const tools = this.tools = el("div", "orbit-tools");
     const hint = el("div", "hover-song");
     hint.hidden = true;
     const guide = el("div", "orbit-guide");
-    guide.append(el("span", "", "Drag to rotate"), el("span", "", "Shift + drag to pan"), el("span", "", "Scroll to zoom"), el("span", "", "H to hide all but the map"));
+    guide.append(el("span", "", "Click a song to play it"), el("span", "", "Click twice for its album"), el("span", "", "Right-click to select it"),
+      el("span", "", "Drag to rotate"), el("span", "", "Shift + drag to pan"), el("span", "", "Scroll to zoom"), el("span", "", "H to hide all but the map"));
     this.append(canvas, hint, heading, facts, guide, callout, actions, tools, el("p", "orbit-return", "H or Esc brings the rest back"));
 
     const chosen = () => songs[state.tag].song;
     const play = () => playSongs([chosen()], 0);
+    // Joey, Dec 24: one click on a song plays it, two in quick succession go to its album. So the first one selects
+    // the song and waits a moment before it plays. A second one that is slower than that still goes to the album.
+    let last = {};
+    const pressed = i => {
+      const song = songs[i].song;
+      const again = last.i === i && performance.now() - last.at < 600 && song.album_id;
+      clearTimeout(last.wait);
+      last = {};
+      if (again) {
+        go({ kind: "album", id: song.album_id });
+        return;
+      }
+      if (i !== state.tag) select(i);
+      last = { i, at: performance.now(), wait: setTimeout(() => playSongs([song], 0), 300) };
+    };
     // A key with a word on it, or with one of the signs in app.js. `letter` is the key that does the same.
     const control = (parent, label, handle, icon, letter) => {
       const key = press("orbit-key", handle);
@@ -206,7 +222,7 @@ class LibraryOrbits extends HTMLElement {
       callout.style.visibility = alpha < .05 ? "hidden" : "visible";
       callout.disabled = i !== state.tag;
     };
-    OrbitMap.bindMap(canvas, frame, select, reset, play, redraw, () => mapOnly(!byId("page").classList.contains("map-only")));
+    OrbitMap.bindMap(canvas, frame, select, pressed, reset, play, redraw, () => mapOnly(!byId("page").classList.contains("map-only")));
     facts.setAttribute("aria-live", "polite");
     describe();
     select(tag);

@@ -133,8 +133,9 @@ module.exports = async ({ open, is, shot }) => {
       !f.px.some((other, j) => j !== i && Math.hypot(other - x, f.py[j] - f.py[i]) < 3));
     return { x: f.px[i], y: f.py[i], id: f.model.songs[i].key };
   });
-  await page.mouse.click(spot.x, spot.y);
-  is("selecting a real dot leaves playback and queue alone", await sky.evaluate((m, id) =>
+  await page.mouse.click(spot.x, spot.y, { button: "right" });
+  await page.waitForTimeout(450);
+  is("a right-click on a dot selects it and leaves playback and queue alone", await sky.evaluate((m, id) =>
     m.frame.model.songs[m.state.tag].key === id && !window.FAKE_ASKED.some(([n]) => n === "queue_play" || n === "queue_add"), spot.id));
   await sky.getByRole("button", { name: /^Next ·/ }).click();
   await sky.getByRole("button", { name: /^Add to queue ·/ }).click();
@@ -248,6 +249,40 @@ module.exports = async ({ open, is, shot }) => {
   await page.keyboard.press("Escape");
   await sky.getByRole("button", { name: "Rings", exact: true }).click();
   await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 1, null, { timeout: 8000 });
+  // One click on a song plays it, two in quick succession open its album.
+  {
+    const dot = () => sky.evaluate(m => {
+      const f = m.frame, name = m.callout.getBoundingClientRect();
+      const i = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 && f.model.songs[i].song.album_id && x > 500 && x < 900 && f.py[i] > 330 && f.py[i] < 590 &&
+        !(x > name.left - 9 && x < name.right + 9 && f.py[i] > name.top - 9 && f.py[i] < name.bottom + 9) &&
+        !f.px.some((other, j) => j !== i && Math.hypot(other - x, f.py[j] - f.py[i]) < 3));
+      return { x: f.px[i], y: f.py[i], id: f.model.songs[i].key, album: f.model.songs[i].song.album_id };
+    });
+    const plays = () => page.evaluate(() => window.FAKE_ASKED.filter(([n]) => n === "queue_play").map(([, data]) => data.songs.map((song) => song.id).join()));
+    let had = (await plays()).length;
+    let on = await dot();
+    await page.mouse.click(on.x, on.y);
+    is("a click on a dot selects its song at once", await sky.evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, on.id) && (await plays()).length === had);
+    await page.waitForTimeout(700);
+    is("and plays that song a moment later, once", JSON.stringify((await plays()).slice(had)) === JSON.stringify([on.id]) && await page.evaluate(() => here.kind === "orbits"));
+    on = await dot();
+    had = (await plays()).length;
+    await page.mouse.dblclick(on.x, on.y);
+    is("two quick clicks go to its album", await page.evaluate((id) => here.kind === "album" && here.id === id, on.album));
+    await page.waitForTimeout(500);
+    is("and leave alone what is playing", (await plays()).length === had);
+    await page.click("#back");
+    await canvas.waitFor({ timeout: 5000 });
+    is("Back is the map, with that song selected", await sky.evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, on.id));
+    await sky.locator(".orbit-song").click();
+    await page.waitForTimeout(500);
+    is("a click on the song's name plays it too", JSON.stringify((await plays()).slice(had)) === JSON.stringify([on.id]));
+    await sky.locator(".orbit-song").dblclick();
+    await page.waitForTimeout(500);
+    is("and two go to the album", (await plays()).length === had + 1 && await page.evaluate((id) => here.kind === "album" && here.id === id, on.album));
+    await page.click("#back");
+    await canvas.waitFor({ timeout: 5000 });
+  }
   const names = (zoom) => sky.evaluate((m, zoom) => { Object.assign(m.state, { zoom, panX: 0, panY: 0 }); m.frame.arrive(); m.paint(); return m.frame.years; }, zoom);
   const far = await names(.5);
   await names(1.4);
