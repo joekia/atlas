@@ -707,7 +707,41 @@ module.exports = async ({ part, open, is, shot }) => {
       await shot(page, `release-${release}-${width}`);
       await page.keyboard.press("Escape");
     }
+    if (width === 1440) {
+      await see(() => go({ kind: "roadmap" }));
+      is("on the Roadmap a release that is in has left the list, and the next one is first", await until(() => {
+        const left = [...document.querySelectorAll(".road.is-ideas .road-number")].map((one) => Number(one.textContent)), here = NEWS.map((one) => one.release);
+        return document.querySelector(".road-later") && left.length + here.length === 18 && !left.some((one) => here.includes(one)) && (!left.length || left[0] === Math.max(...here) + 1);
+      }));
+    }
     await page.close();
   }
+  }
+
+  // A music video over it, from the key on the player bar.
+  if (part("news-video")) {
+  page = await open(WIDE, "", true, { releases: 1, before: () => localStorage.setItem("news-seen", "99") });
+  await wait(600);
+  await see(() => { window.FAKE_VIDEOS = [1, 2, 4]; whoHasVideos(); });
+  await until(() => !byId("watch-key").hidden);
+  await see(() => openNews(NEWS));
+  await opened();
+  await page.click("#watch-key");
+  is("a video opens over the screen, which can't be reached under it", await until(() => watchIsOpen() && document.body.classList.contains("is-watching")) && await see(() =>
+    byId("news").inert && byId("page").inert && byId("bar").inert && watchBox.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2))));
+  await page.keyboard.press("Escape");
+  is("closed again, the screen is there as it was, and the page is still out of reach", await until(() => watchBox.hidden && !watchIsOpen()) && await isOpen() && await see(() =>
+    !byId("news").inert && !byId("bar").inert && byId("page").inert && byId("news").contains(document.elementFromPoint(innerWidth / 2, innerHeight / 3))));
+  await page.keyboard.press("Escape");
+  is("and the page can be reached once the screen is closed too", await until(() => !newsIsOpen() && !byId("page").inert && byId("news").hidden));
+  // While a video is on, a release waits, and so does the line on the bar that one is in.
+  await see(() => { sayNews(); openWatch(current()); });
+  await until(() => watchIsOpen());
+  is("a release does not open over a video", await see(() => newsInTheWay()));
+  await wait(9500);
+  is("the line that it is in waits until the video is closed", await see(() => byId("bar-news").classList.contains("is-on")));
+  await page.keyboard.press("Escape");
+  is("and goes a while after that", await until(() => !watchIsOpen()) && await until(() => !byId("bar-news").classList.contains("is-on"), null, 12000));
+  await page.close();
   }
 };

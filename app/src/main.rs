@@ -6,7 +6,8 @@
 //! - **Commands**, for signing in: `about`, `session`, `sign_in`, `sign_out`. And for the library: `artists`,
 //!   `artist`, `albums`, `album`, `search`, `song`. For the queue: `queue` and the `queue_…` commands, each of
 //!   which answers with the queue and what the player should do next. `autoplay` and `autoplay_set` for
-//!   whether songs are lined up when the queue is about to run out. And `look`, which says why a cover or
+//!   whether songs are lined up when the queue is about to run out, `queue_mix` for whether songs go over into
+//!   each other. And `look`, which says why a cover or
 //!   a song did not load. For what Navidrome is told: `playing` when a song starts, and `heard` as it plays,
 //!   which counts it as a listen once enough of it has been heard. And `sound_out`, which lists the
 //!   system's sound output devices and says which one the engine would play to. And for the engine, when
@@ -15,7 +16,7 @@
 //!   `lyrics` for a song's words, with the moment of each line where Navidrome knows it. `waveform` for how
 //!   loud a song is from its start to its end, as far as it has arrived. The `update` commands are for
 //!   updates from GitHub (update.rs). The `room` commands are for the picture that has the whole screen when ATLAS
-//!   is left alone.
+//!   is left alone. The `video` commands are for music videos: which songs have one, and whose they are.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
@@ -53,6 +54,7 @@ use audio_probe::pins;
 use audio_probe::lyrics as words;
 use audio_probe::media;
 use audio_probe::months;
+use audio_probe::mixing;
 use audio_probe::moving;
 use audio_probe::orbits;
 use audio_probe::photos;
@@ -67,6 +69,8 @@ use audio_probe::stories;
 use audio_probe::system;
 use audio_probe::sound;
 use audio_probe::subsonic::Server;
+use audio_probe::vibe;
+use audio_probe::videos;
 use audio_probe::waveform::Waveforms;
 use serde::Serialize;
 use tauri::{Manager, http};
@@ -209,10 +213,11 @@ impl Lined {
         Ok(queue.told(then))
     }
 
-    /// The id of the song that plays by itself when the current one ends, when one does.
-    fn follows(&self) -> Option<String> {
+    /// The id of the song that plays by itself when the current one ends, when one does, and whether it is the next
+    /// track of the same album.
+    fn follows(&self) -> Option<(String, bool)> {
         let queue = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        queue.follows().and_then(|song| song["id"].as_str()).map(str::to_string)
+        queue.follows().and_then(|song| song["id"].as_str()).map(|id| (id.to_string(), queue.joined()))
     }
 
     /// The queue as a page is told it.
@@ -393,6 +398,50 @@ fn autoplay_set(app: tauri::AppHandle, auto: tauri::State<'_, Auto>, on: bool, s
     }
     top_up(&app);
     setting.told()
+}
+
+/// Where the choice of mixing songs into each other is kept.
+fn mix_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    Ok(folder.join("mix.json"))
+}
+
+/// Has songs mixed into each other, or no longer, from the song that plays now on, and keeps it for the next time the
+/// app runs. A shuffle and what autoplay lines up look for songs that mix from then on. Answers with the queue, whose
+/// `mix` says what comes of it. The rules are in the engine (`audio_probe::mixing`).
+#[tauri::command]
+fn queue_mix(app: tauri::AppHandle, lined: tauri::State<'_, Lined>, on: bool) -> Result<Json, String> {
+    let kept = mix_file(&app).and_then(|file| {
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder).map_err(|why| why.to_string())?;
+        }
+        std::fs::write(&file, mixing::keep(on)).map_err(|why| why.to_string())
+    });
+    if let Err(why) = kept {
+        eprintln!("Whether songs are mixed could not be kept for next time: {why}");
+    }
+    lined.change(|queue| {
+        queue.set_mixed(on);
+        Ok(Then::Stay)
+    })
+}
+
+/// Where the engine finds the queue, the songs and Navidrome when it asks what to mix.
+#[derive(Clone)]
+struct Here(tauri::AppHandle);
+
+impl mixing::Has for Here {
+    fn queue<R>(&self, what: impl FnOnce(&mut Queue) -> R) -> R {
+        what(&mut self.0.state::<Lined>().queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    }
+
+    fn desk(&self) -> Arc<media::Desk> {
+        self.0.state::<Arc<media::Desk>>().inner().clone()
+    }
+
+    fn server(&self) -> Option<Arc<Server>> {
+        self.0.state::<Session>().server().ok()
+    }
 }
 
 /// Across the room: the rule for the picture that comes when ATLAS is left alone (`audio_probe::room`), what keeps
@@ -703,6 +752,18 @@ async fn month_make(session: tauri::State<'_, Session>, month: String, songs: Ve
     ask(&session, move |server| months::make(server, &month, &songs)).await
 }
 
+/// Whether Atlas can make a playlist out of words. It gets itself ready when it is asked.
+#[tauri::command]
+async fn vibe_ready(session: tauri::State<'_, Session>) -> Result<Json, String> {
+    ask(&session, vibe::ready).await
+}
+
+/// The songs that fit these words, without the parts in `off` and the songs in `seen`.
+#[tauri::command]
+async fn vibe(session: tauri::State<'_, Session>, words: String, off: Vec<String>, seen: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| vibe::songs(server, &words, &off, &seen)).await
+}
+
 /// Pins a playlist, or takes its pin out.
 #[tauri::command]
 fn playlist_pin(app: tauri::AppHandle, id: String, on: bool) -> Result<(), String> {
@@ -941,6 +1002,16 @@ async fn love(app: tauri::AppHandle) -> Result<Json, String> {
     }
 }
 
+/// Gives any song Navidrome's star, or takes it off. Answers with the queue, as `love` does.
+#[tauri::command]
+async fn love_song(app: tauri::AppHandle, id: String, on: bool) -> Result<Json, String> {
+    let server = app.state::<Session>().server()?;
+    match tauri::async_runtime::spawn_blocking(move || loved::song(&server, &app.state::<Lined>().queue, &id, on)).await {
+        Ok(told) => told,
+        Err(_) => Err("Telling Navidrome stopped part way.".to_string()),
+    }
+}
+
 /// Turns shuffle on or off. The current song plays on, and the others are put in a new order or back in
 /// the order they were lined up in. The new order is a smart one, by the fit set with `autoplay_set`: at
 /// 0 it is by chance alone. The first time, the songs' keys are asked of Atlas for it. Without Atlas the
@@ -1136,6 +1207,53 @@ async fn look_bring(session: tauri::State<'_, Session>, looks: tauri::State<'_, 
     tauri::async_runtime::spawn_blocking(move || looks.bring(&server, &desk, &file)).await.map_err(|_| "Fetching the video stopped part way.".to_string())?
 }
 
+/// The songs that have a music video (`videos::Videos::songs`).
+#[tauri::command]
+async fn video_songs(session: tauri::State<'_, Session>, videos: tauri::State<'_, Arc<videos::Videos>>) -> Result<Json, String> {
+    let videos = videos.inner().clone();
+    ask(&session, move |server| videos.songs(server)).await
+}
+
+/// The video of a song, or null (`videos::Videos::of`).
+#[tauri::command]
+async fn video_of(session: tauri::State<'_, Session>, videos: tauri::State<'_, Arc<videos::Videos>>, id: String) -> Result<Json, String> {
+    let videos = videos.inner().clone();
+    ask(&session, move |server| videos.of(server, &id)).await
+}
+
+/// The videos of an artist's songs (`videos::Videos::of_artist`).
+#[tauri::command]
+async fn artist_videos(session: tauri::State<'_, Session>, videos: tauri::State<'_, Arc<videos::Videos>>, id: String) -> Result<Json, String> {
+    let videos = videos.inner().clone();
+    ask(&session, move |server| videos.of_artist(server, &id)).await
+}
+
+/// Says that a file is not this song's video, or takes it back (`videos::Videos::wrong`).
+#[tauri::command]
+async fn video_wrong(session: tauri::State<'_, Session>, videos: tauri::State<'_, Arc<videos::Videos>>, id: String, name: String, wrong: bool) -> Result<Json, String> {
+    let videos = videos.inner().clone();
+    ask(&session, move |server| videos.wrong(server, &id, &name, wrong)).await
+}
+
+/// Whether a music video is on show. While one is, the system's media keys are the page's, which gives them to the
+/// video. Once none is, nothing more of it is fetched.
+#[derive(Default)]
+struct Watching(AtomicBool);
+
+#[tauri::command]
+fn video_shown(watching: tauri::State<'_, Watching>, videos: tauri::State<'_, Arc<videos::Videos>>, on: bool) {
+    watching.0.store(on, Ordering::SeqCst);
+    if !on {
+        videos.over();
+    }
+}
+
+/// Why the video on show does not come, or null (`videos::Videos::trouble`).
+#[tauri::command]
+fn video_trouble(videos: tauri::State<'_, Arc<videos::Videos>>) -> Option<String> {
+    videos.trouble()
+}
+
 /// The albums whose covers move (`moving::Moving::albums`).
 #[tauri::command]
 async fn moving_albums(session: tauri::State<'_, Session>, moving: tauri::State<'_, Arc<moving::Moving>>) -> Result<Json, String> {
@@ -1169,6 +1287,27 @@ async fn who_made(session: tauri::State<'_, Session>, credits: tauri::State<'_, 
 async fn person(session: tauri::State<'_, Session>, credits: tauri::State<'_, Arc<credits::Credits>>, id: String, have: Option<String>) -> Result<Json, String> {
     let credits = credits.inner().clone();
     page(&session, format!("person/{id}"), have, move |server| credits.person(server, &id)).await
+}
+
+/// The chain of people between two artists, with a song for every step (`credits::Credits::chain`).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn chain(session: tauri::State<'_, Session>, credits: tauri::State<'_, Arc<credits::Credits>>, from: Option<String>, to: Option<String>, seen: Vec<Vec<String>>, luck: String, whole: bool) -> Result<Json, String> {
+    let (credits, pages) = (credits.inner().clone(), session.pages.clone());
+    ask(&session, move |server| {
+        let artists = pages.page(server, "artists", || browse::artists(server))?;
+        // An album that was opened before is there offline.
+        let album = |id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id));
+        credits.chain(server, &artists, &credits::Ask { from, to, seen, luck, whole }, &album)
+    })
+    .await
+}
+
+/// The artists a chain can have at its other end, with how many people are between (`credits::Credits::chain_ends`).
+#[tauri::command]
+async fn chain_ends(session: tauri::State<'_, Session>, credits: tauri::State<'_, Arc<credits::Credits>>, other: Option<String>) -> Result<Json, String> {
+    let (credits, pages) = (credits.inner().clone(), session.pages.clone());
+    ask(&session, move |server| credits.chain_ends(server, &pages.page(server, "artists", || browse::artists(server))?, other.as_deref())).await
 }
 
 /// The artists who are connected with one (`credits::Credits::connected`).
@@ -1551,7 +1690,8 @@ fn system_controls(app: &tauri::App) {
             _ => return,
         };
         let deck = presses.state::<Arc<Deck>>();
-        let state = deck.told(u64::MAX)["state"].as_str().unwrap_or("idle").to_string();
+        // The song stands still under a video, and is to stay so.
+        let state = if presses.state::<Watching>().0.load(Ordering::SeqCst) { "idle".to_string() } else { deck.told(u64::MAX)["state"].as_str().unwrap_or("idle").to_string() };
         match system::press(pressed, &state) {
             system::Do::Pause => deck.pause(),
             system::Do::GoOn => deck.go_on(),
@@ -1732,6 +1872,8 @@ fn main() {
         .manage(Arc::new(wishes::Sleeves::default()))
         .manage(Arc::new(inbox::Inbox::default()))
         .manage(Arc::new(moving::Moving::default()))
+        .manage(Arc::new(videos::Videos::default()))
+        .manage(Watching::default())
         .manage(Arc::new(history::History::default()))
         .manage(picks::Picks::default())
         // The engine's player. It opens no device until a song is played through it.
@@ -1755,6 +1897,7 @@ fn main() {
                     app.state::<Arc<credits::Credits>>().open(dir.join("credits-v1"));
                     app.state::<Arc<wishes::Sleeves>>().open(dir.join("sleeves-v1"));
                     app.state::<Arc<moving::Moving>>().open(dir.join("moving-v2"));
+                    app.state::<Arc<videos::Videos>>().open(dir.join("videos-v1"));
                     app.state::<Arc<history::History>>().open(dir.join("history-v1"));
                     // The small copies of before.
                     let _ = std::fs::remove_dir_all(dir.join("moving-v1"));
@@ -1776,13 +1919,18 @@ fn main() {
             if let Some(text) = room_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
                 app.state::<Across>().room().setting = room::Setting::read(&text);
             }
+            // Songs are mixed only when that was switched on.
+            if let Some(text) = mix_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
+                app.state::<Lined>().queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_mixed(mixing::read(&text));
+            }
+            app.state::<Arc<Deck>>().mix_with(Box::new(mixing::Mixer(Here(app.handle().clone()))));
             // Shuffle goes by the same fit.
             app.state::<Lined>().set_fit(app.state::<Auto>().now().strength);
             // The engine asks what plays after a song, to have it follow with no gap: the queue says
             // which song, and the store hands out its bytes, as for a song that is pressed.
             let handle = app.handle().clone();
             app.state::<Arc<Deck>>().follow_with(Box::new(move || {
-                let id = handle.state::<Lined>().follows()?;
+                let (id, joined) = handle.state::<Lined>().follows()?;
                 let server = handle.state::<Session>().server().ok()?;
                 let stop = Arc::new(AtomicBool::new(false));
                 let desk = handle.state::<Arc<media::Desk>>();
@@ -1790,7 +1938,7 @@ fn main() {
                     return None;
                 }
                 let reader = desk.reader(&server, &id, stop.clone());
-                Some(Follower { name: id, reader: Box::new(reader), stop })
+                Some(Follower { name: id, reader: Box::new(reader), stop, joined })
             }));
             // The engine says what was heard of each song it plays, and Navidrome is told from a thread
             // of its own: playing now, and listened to once enough of it went to the device.
@@ -1834,6 +1982,8 @@ fn main() {
             playlist_pin,
             month_played,
             month_make,
+            vibe_ready,
+            vibe,
             favorites,
             love_mark,
             playlist_add,
@@ -1856,6 +2006,12 @@ fn main() {
             artist_look,
             artist_photos,
             look_bring,
+            video_songs,
+            video_of,
+            artist_videos,
+            video_wrong,
+            video_shown,
+            video_trouble,
             moving_cover,
             moving_albums,
             moving_small,
@@ -1873,6 +2029,8 @@ fn main() {
             who_made,
             person,
             connected,
+            chain,
+            chain_ends,
             wishes,
             inbox,
             inbox_count,
@@ -1903,6 +2061,7 @@ fn main() {
             queue_follow,
             queue_shuffle,
             love,
+            love_song,
             love_check,
             queue_remove,
             queue_clear,
@@ -1913,6 +2072,7 @@ fn main() {
             queue_repeat,
             autoplay,
             autoplay_set,
+            queue_mix,
             playing,
             heard,
             sound_out,
@@ -1951,6 +2111,7 @@ fn main() {
             let moving = context.app_handle().state::<Arc<moving::Moving>>().inner().clone();
             let credits = context.app_handle().state::<Arc<credits::Credits>>().inner().clone();
             let sleeves = context.app_handle().state::<Arc<wishes::Sleeves>>().inner().clone();
+            let videos = context.app_handle().state::<Arc<videos::Videos>>().inner().clone();
             let path = request.uri().path().to_string();
             if picks::is_pick(&path) {
                 responder.respond(respond(context.app_handle().state::<picks::Picks>().answer(&path)));
@@ -1962,6 +2123,7 @@ fn main() {
                 // fetches a song ahead of the player and keeps that too, so a line that drops does not stop it.
                 let answer = match server {
                     Ok(_) if moving::is_moving(&path) => moving.answer(&path, range.as_deref()),
+                    Ok(server) if videos::is_video(&path) => videos.answer(&server, &desk, &path, range.as_deref()),
                     Ok(server) if looks::is_look(&path) => looks.answer(&server, &desk, &path, range.as_deref()),
                     Ok(server) if credits::is_face(&path) => credits.answer(&server, &desk, &path),
                     Ok(server) if wishes::is_sleeve(&path) => sleeves.answer(&server, &path),

@@ -73,11 +73,13 @@ impl Setting {
 pub struct Asked {
     stamp: Vec<u64>,
     songs: Vec<Json>,
+    /// Songs are mixed into each other: those that mix come sooner.
+    mixed: bool,
 }
 
 /// Notes how the queue stands, when it wants more songs. None when it does not.
 pub fn asked(queue: &Queue) -> Option<Asked> {
-    queue.wants_more().then(|| Asked { stamp: queue.stamp(), songs: queue.songs().to_vec() })
+    queue.wants_more().then(|| Asked { stamp: queue.stamp(), songs: queue.songs().to_vec(), mixed: queue.is_mixed() })
 }
 
 /// A song by who plays it and what it is called. The same song on a single and on its album is one song.
@@ -88,8 +90,9 @@ fn name(artist: &str, title: &str) -> (String, String) {
 /// Picks up to `AT_A_TIME` songs from those on offer, each by how well it follows the ones before it.
 /// `tail` is what is known of the queue's last songs, the newest last. `lined` are the songs lined up
 /// already: none of them is picked again, by id or by name. One song of an artist at most, and nothing
-/// shorter than a minute or longer than a quarter of an hour. `luck` is not 0.
-pub fn pick(tail: &[Facts], offered: &[Song], keys: &BTreeMap<String, String>, lined: &[Json], strength: u32, luck: &mut u64) -> Vec<Song> {
+/// shorter than a minute or longer than a quarter of an hour. `mixed` is whether songs are mixed into each other.
+/// `luck` is not 0.
+pub fn pick(tail: &[Facts], offered: &[Song], keys: &BTreeMap<String, String>, lined: &[Json], (strength, mixed): (u32, bool), luck: &mut u64) -> Vec<Song> {
     let text = |song: &Json, field: &str| song[field].as_str().unwrap_or_default().to_string();
     let ids: HashSet<String> = lined.iter().map(|song| text(song, "id")).collect();
     let mut names: HashSet<(String, String)> = lined.iter().map(|song| name(&text(song, "artist"), &text(song, "title"))).collect();
@@ -97,7 +100,8 @@ pub fn pick(tail: &[Facts], offered: &[Song], keys: &BTreeMap<String, String>, l
     let (mut picked, mut recent, mut artists): (Vec<Song>, Vec<Facts>, HashSet<String>) = (Vec::new(), tail.to_vec(), HashSet::new());
     while picked.len() < AT_A_TIME {
         let on_offer: Vec<Facts> = pool.iter().map(|song| facts(song, keys)).collect();
-        let Some(at) = smart::next(&on_offer, &recent, strength, luck) else { break };
+        let next = if mixed { smart::next_to_mix } else { smart::next };
+        let Some(at) = next(&on_offer, &recent, strength, luck) else { break };
         let song = pool.swap_remove(at);
         if artists.contains(&song.artist.to_lowercase()) || !names.insert(name(&song.artist, &song.title)) {
             continue;
@@ -120,7 +124,7 @@ pub fn more(server: &Server, asked: &Asked, strength: u32, seed: u64) -> Result<
     let from = asked.songs.len().saturating_sub(TAIL);
     let tail: Vec<Facts> = asked.songs[from..].iter().filter_map(|song| server.song(song["id"].as_str()?).ok()).map(|song| facts(&song, &keys)).collect();
     let mut luck = seed.max(1);
-    let picked = pick(&tail, &offered, &keys, &asked.songs, strength, &mut luck);
+    let picked = pick(&tail, &offered, &keys, &asked.songs, (strength, asked.mixed), &mut luck);
     Ok(picked
         .iter()
         .map(|song| {

@@ -340,7 +340,7 @@ function took(answer) {
   const before = queue.serials[queue.at];
   queue = {
     serial: answer.serial, songs: answer.songs, serials: answer.serials || [], at: answer.at, repeat: answer.repeat, shuffle: answer.shuffle === true,
-    from: answer.from || null, sleep: answer.sleep || null, cleared: answer.cleared || 0,
+    from: answer.from || null, sleep: answer.sleep || null, cleared: answer.cleared || 0, mix: answer.mix || null,
   };
   drawQueue();
   // The Now playing view is for the queue's current song.
@@ -445,7 +445,7 @@ function drawAutoplay() {
   const how = autoplay.strength === 0 ? "Any songs from the library" : `Songs that fit the last ones (${fitInWords(autoplay.strength).toLowerCase()}, by tempo, genre and key)`;
   const auto = autoplay.on ? `${how} are lined up when the queue is about to run out.` : "Autoplay is off. The music stops when the queue ends.";
   const mixed = autoplay.strength === 0 ? "Shuffle is by chance alone." : "Shuffle keeps songs that fit together, and artists apart.";
-  said("autoplay-said", `${auto} ${mixed}`, false);
+  said("autoplay-said", `${auto} ${mixed}${queue.mix && autoplay.strength ? " Both look for songs that mix first." : ""}`, false);
 }
 
 async function openAutoplay() {
@@ -480,6 +480,11 @@ const SIGNS = {
   listAdd: `<path d="M1 2h12M1 6h5M1 10h4M8 9h5M10.5 6.5v5" ${SIGN_LINE}/>`,
   // A picture for the whole screen (room.js).
   screen: `<path d="M1 2h12v8.2H1zM4.5 12.8h5" ${SIGN_LINE}/>`,
+  // A video, the whole screen and back out of it, and how loud (watch.js).
+  video: `<path d="M1 2.5h12v9H1z" ${SIGN_LINE}/><path d="M5.6 4.7 9.6 7l-4 2.3z" fill="currentColor"/>`,
+  whole: `<path d="M1.5 5V1.5H5M9 1.5h3.5V5M12.5 9v3.5H9M5 12.5H1.5V9" ${SIGN_LINE}/>`,
+  shrink: `<path d="M5 1.5V5H1.5M12.5 5H9V1.5M9 12.5V9h3.5M1.5 9H5v3.5" ${SIGN_LINE}/>`,
+  speaker: `<path d="M1.5 5H4l3-2.7v9.4L4 9H1.5zM9.3 4.9c1 1.2 1 3 0 4.2M11.2 3.2c2 2.2 2 5.4 0 7.6" ${SIGN_LINE}/>`,
   // The map's: orbits with a song on one, songs that sound alike, a page of a calendar, the middle, and out of sight.
   rings: `<circle cx="7" cy="7" r="5.6" ${SIGN_LINE}/><circle cx="7" cy="7" r="2" ${SIGN_LINE}/><path d="M9.4 1.2h3.2v3.2H9.4z" fill="currentColor"/>`,
   genres: `<path d="M3 3.5 7 7l4.5-3M7 7l-2.5 4.5M7 7l4 3.5" fill="none" stroke="currentColor"/><path d="M1.7 2.2h2.6v2.6H1.7zM5.4 5.4h3.2v3.2H5.4zM10.4 2.9h2.2v2.2h-2.2zM3.4 10.4h2.2v2.2H3.4zM9.8 9.3h2.4v2.4H9.8z" fill="currentColor"/>`,
@@ -493,6 +498,8 @@ const SIGNS = {
   forth: `<path d="M5.5 2l5 5-5 5" ${SIGN_LINE}/>`,
   // The queue's: no end, two rings that overlap, three dots, a cross, a moon, and a clock that goes back.
   endless: `<path d="M7 7C5.7 5.1 4.7 4.2 3.5 4.2a2.8 2.8 0 0 0 0 5.6C4.7 9.8 5.7 8.9 7 7s2.3-2.8 3.5-2.8a2.8 2.8 0 0 1 0 5.6C9.3 9.8 8.3 8.9 7 7z" ${SIGN_LINE}/>`,
+  // One gets less as the other gets more.
+  mix: `<path d="M1.2 2.4 9.4 7l-8.2 4.6zM12.8 2.4 4.6 7l8.2 4.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="miter"/>`,
   fit: `<circle cx="5" cy="7" r="3.7" ${SIGN_LINE}/><circle cx="9" cy="7" r="3.7" ${SIGN_LINE}/>`,
   dots: '<path d="M2 6.2h1.6v1.6H2zM6.2 6.2h1.6v1.6H6.2zM10.4 6.2H12v1.6h-1.6z" fill="currentColor"/>',
   out: `<path d="M3.5 3.5l7 7M10.5 3.5l-7 7" ${SIGN_LINE}/>`,
@@ -522,6 +529,8 @@ const SIGNS = {
   // A brush, for how an artist's page looks.
   // What somebody says, in two lines.
   lyrics: `<path d="M1.5 2h11v7.6H7.2L4.2 12.3V9.6H1.5zM4.2 4.7h5.6M4.2 7h3.6" ${SIGN_LINE}/>`,
+  // The same, with a sound in it.
+  vibe: `<path d="M1.5 2h11v7.6H7.2L4.2 12.3V9.6H1.5zM4 6.6V5M6 7.6V4M8 6.9V4.7M10 6.3V5.3" ${SIGN_LINE}/>`,
   // Somebody, and what they did.
   credits: `<path d="M4.5 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM1 12v-1.6L2.6 8.8h3.8L8 10.4V12M9 3h4M9 6h4M10.5 9H13" ${SIGN_LINE}/>`,
   // How often, from the first time until now.
@@ -580,8 +589,10 @@ function drawBar() {
   const signal = byId("signal-path");
   const format = engines ? engineShort.split(" → ")[0] : song && song.readout;
   byId("readout").textContent = format || "Audio";
-  byId("mode").textContent = engines ? (engineExact ? "Bit-perfect" : "Not bit-perfect") : loaded ? "Web player" : "Source";
+  const mixing = engines && Boolean(engineMix && engineMix.on);
+  byId("mode").textContent = mixing ? "Mixing" : engines ? (engineExact ? "Bit-perfect" : "Not bit-perfect") : loaded ? "Web player" : "Source";
   signal.classList.toggle("exact", engines && engineExact);
+  signal.classList.toggle("lab", mixing);
   paintVolume(Number(byId("volume").value));
   byId("engine-readout").textContent = engines ? engineShort : loaded ? "Playing through the web player." : "Output details appear when playback starts.";
   byId("play").disabled = queue.songs.length === 0;
@@ -601,6 +612,8 @@ function drawBar() {
   byId("repeat").classList.toggle("is-on", queue.repeat !== "off");
   markPlaying();
   followMoving();
+  // Those scripts are read after this one.
+  if (document.readyState !== "loading") drawWatchKeys(), drawMix();
   // Another song has another waveform. The one of the song before goes at once.
   if (followWave(song)) drawTime();
   tellSystem(going);
@@ -615,9 +628,7 @@ function markPlaying() {
     const same = Boolean(song) && row.dataset.song === song.id;
     row.classList.toggle("is-playing", same);
     // The current song's heart is the freshest word there is on it.
-    if (same) {
-      row.classList.toggle("is-loved", Boolean(song.loved));
-    }
+    if (same && row.heart) row.heart(Boolean(song.loved));
   }
 }
 
@@ -633,14 +644,18 @@ function markPlaying() {
 const system = navigator.mediaSession;
 // The song the system was last told about: its id and its cover.
 let systemTold = "";
+// The song whose video is on show (watch.js), or null. The system is told of that then.
+let watched = null;
+const watchIsOpen = () => Boolean(watched);
 
 function tellSystem(going) {
   if (!system) {
     return;
   }
-  // The engine's song is not the web view's to tell of.
-  const song = engineSong ? null : current();
-  const telling = song ? `${song.id} ${song.cover || ""}` : "";
+  // The engine's song is not the web view's to tell of. A video is.
+  const song = watched || (engineSong ? null : current());
+  if (watched) going = !byId("watch-film").paused;
+  const telling = song ? `${song.id} ${song.cover || ""} ${watched ? "video" : ""}` : "";
   if (telling !== systemTold) {
     systemTold = telling;
     const about = song ? { title: song.title || "No title", artist: song.artist || "", album: song.album || "" } : null;
@@ -682,6 +697,7 @@ async function pressLove() {
     took(await tauri.core.invoke("love"));
     lovesChanged();
     const now = queue.songs.find((other) => other.id === song.id);
+    markSongs(song.id, Boolean(now && now.loved));
     note(`love: "${song.title}" is ${now && now.loved ? "loved now" : "not loved any more"}. Navidrome was told`);
   } catch (why) {
     note(`love: Navidrome could not be told. ${why}`);
@@ -697,6 +713,7 @@ async function pressLove() {
 // when the engine has no song, so they are for the web view's player.
 function systemPress(pressed) {
   note(`keys: the system's controls, ${pressed.press}`);
+  if (watchPressed(pressed)) return;
   if (pressed.press === "next") {
     pressNext();
   } else if (pressed.press === "previous") {
@@ -988,6 +1005,8 @@ let engineLength = 0;
 // engine has said.
 let engineShort = "";
 let engineExact = false;
+// How the engine's song goes over into the next one, once that is worked out: `{next, kind, from, to, on}`.
+let engineMix = null;
 // Counts the presses that pause the engine, have it go on, or have it jump. How the engine stood is asked
 // all the time, and an answer that was asked for before such a press is not followed: it says how things
 // were, and where the song was.
@@ -1053,6 +1072,7 @@ async function loadByEngine(song, from) {
   engineAt = from;
   engineLength = 0;
   engineShort = "";
+  engineMix = null;
   drawTime();
   drawBar();
   let answer;
@@ -1186,9 +1206,11 @@ async function engineLines() {
         engineLength = told.length;
       }
       const short = told.short || "";
-      if (short !== engineShort || (told.exact === true) !== engineExact) {
+      const mix = told.mix || null;
+      if (short !== engineShort || (told.exact === true) !== engineExact || JSON.stringify(mix) !== JSON.stringify(engineMix)) {
         engineShort = short;
         engineExact = told.exact === true;
+        engineMix = mix;
         drawBar();
       }
       drawTime();
@@ -1271,6 +1293,7 @@ function takeOver(told) {
   engineLength = same ? told.length || 0 : 0;
   engineShort = (same && told.short) || "";
   engineExact = same && told.exact === true;
+  engineMix = (same && told.mix) || null;
   note(`sound: "${song.title}" plays on from the page before, at ${clock(engineAt)}`);
   showCover(song);
 }
@@ -1513,6 +1536,7 @@ function setVolume(percent) {
   byId("volume").value = String(loud);
   paintVolume(loud);
   player.volume = loud / 100;
+  watchVolume();
   // The engine has the same volume. At 100 it leaves the samples untouched. Below it the song is not
   // bit-perfect, and the readout on the bar says so.
   if (tauri) {
@@ -1927,7 +1951,7 @@ if (system) {
       // headphones off, for one, has the system ask for a pause.
       system.setActionHandler(what, (asking) => {
         note(`keys: the system asked for "${what}"`);
-        doIt(asking);
+        if (!watchPressed({ press: { nexttrack: "next", previoustrack: "previous", seekto: "jump" }[what] || what, seconds: asking.seekTime })) doIt(asking);
       });
     } catch (unused) {
       // A web view that does not know one of these still takes the others.

@@ -350,7 +350,7 @@ function sayNews() {
   let left = NEWS_SAID / 1000;
   clearInterval(newsSaid);
   newsSaid = setInterval(() => {
-    if (!barOnShow() || document.hidden || byId("bar-said").textContent || line.querySelector("button:is(:hover, :focus-visible)")) return;
+    if (!barOnShow() || watchIsOpen() || document.hidden || byId("bar-said").textContent || line.querySelector("button:is(:hover, :focus-visible)")) return;
     left -= 1;
     if (!left) hideSaidNews();
   }, 1000);
@@ -376,7 +376,7 @@ byId("news-again").addEventListener("click", () => openNews(newsUnseen().length 
 // ---- The moment to open by itself
 
 // Something is typed, asked or chosen, or the map or the picture for the whole screen has the window to itself.
-const newsInTheWay = () => byId("ask").open || isTyping(document.activeElement) || !barOnShow() || Boolean(document.querySelector("#page :is(.menu, .edit-menu, .picks):not([hidden])"));
+const newsInTheWay = () => watchIsOpen() || byId("ask").open || isTyping(document.activeElement) || !barOnShow() || Boolean(document.querySelector("#page :is(.menu, .edit-menu, .picks):not([hidden])"));
 
 // True when it would be seen, and in nobody's way: the library is on show, no song plays, and nothing is typed,
 // dragged, asked or being changed. Whoever has just come back from the picture for the whole screen finds the page as

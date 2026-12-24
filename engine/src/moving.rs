@@ -229,7 +229,7 @@ fn tag_of(name: &str) -> Option<&str> {
 }
 
 /// Marks a file as shown now.
-fn shown(path: &Path) {
+pub(crate) fn shown(path: &Path) {
     if let Ok(file) = fs::File::options().append(true).open(path) {
         let _ = file.set_modified(SystemTime::now());
     }

@@ -20,7 +20,9 @@ impl SavedQueue {
         }
         let (file, mut back) = QueueFile::open(folder, who);
         let mut queue = queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        // What was set for the app holds, whoever signs in.
         back.set_fit(queue.fit());
+        back.set_mixed(queue.is_mixed());
         *queue = back;
         *current = Some(file);
     }

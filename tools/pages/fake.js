@@ -13,13 +13,13 @@
   });
   const album = (n) => ({
     id: `al-${n}`, name: NAMES[n % 10], artist: ARTISTS[n % 5], artist_id: `ar-${n % 5}`, year: 1994 + (n * 3) % 30, songs: 10, seconds: 2400 + n, cover: `c-${n}`,
-    loved: n % 5 === 0, facts: { genres: KINDS[n % 5], plays: `${n * 4} plays`, songs: "10 songs", released: `Mar 1${n % 10}, ${1994 + (n * 3) % 30}` },
+    loved: n % 5 === 0, facts: { genres: KINDS[n % 5], plays: `${n * 4} plays`, songs: "10 songs" },
   });
   // Somebody who made songs. Every other one has a photo.
   const maker = (n) => ({ id: `p-${n}`, name: ["Kit Moran", "Jo Brandt", "Sam Oduya", "Ana Lenz-Hartmann", "Wren"][n % 5], photo: n % 2 ? null : `ph00000000000000${n}0.webp`, songs: 126 - n * 25 });
   const many = (count, make) => Array.from({ length: count }, (unused, n) => make(n));
   const marked = (page) => ({ mark: "m", page });
-  let queue = { songs: many(5, song), serials: many(5, (n) => n + 1), at: 1, repeat: "off", shuffle: false, then: "stay", from: { kind: "album", id: "al-1", name: "Paper Lanterns", cover: "c-1" }, sleep: null, cleared: 0 };
+  let queue = { songs: many(5, song), serials: many(5, (n) => n + 1), at: 1, repeat: "off", shuffle: false, then: "stay", from: { kind: "album", id: "al-1", name: "Paper Lanterns", cover: "c-1" }, sleep: null, mix: null, cleared: 0 };
   // The queue with its songs in another order, or some of them: the current one stays current.
   let regret = [];
   const lineUp = (order, more = {}) => {
@@ -177,6 +177,7 @@
   const told = (list) => ({ id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${turn}`, fixed: list.fixed, month: (window.FAKE_MONTHS || {})[list.id] || null });
   const inList = (id) => lists.find((list) => list.id === id);
   const count = (list) => list.tracks.forEach((one, at) => (one.at = at + 1));
+  const clip = (n) => ({ name: `${window.FAKE_TROUBLE ? "dead" : String(n).repeat(4)}0000000000000000.mp4`, called: `Video ${n}.mp4`, seconds: 12, width: 640, height: 360 });
   const answers = {
     about: () => ({ name: "Atlas", version: "0.1.0", system: "macos" }),
     session: () => (location.hash === "#signed-out"
@@ -225,6 +226,17 @@
     },
     pick_bytes: ({ file }) => added[file],
     look_bring: () => null,
+    // Music videos (`FAKE_VIDEOS`, songs by number): none, unless a step says so. What was asked is counted. One that is
+    // said to be wrong leaves another in its place when `FAKE_OTHER_VIDEO` says so.
+    video_songs: () => (window.FAKE_VIDEOS || []).map((n) => `s-${n}`),
+    video_of: ({ id }) => ((window.FAKE_VIDEOS || []).includes(Number(id.slice(2))) ? clip(Number(id.slice(2))) : null),
+    artist_videos: () => (window.FAKE_VIDEOS || []).map((n) => ({ song: song(n), video: clip(n) })),
+    video_wrong: ({ id, name, wrong }) => {
+      (window.ASKED_WRONG ||= []).push([id, name, wrong]);
+      return wrong ? (window.FAKE_OTHER_VIDEO ? clip(9) : null) : clip(Number(id.slice(2)));
+    },
+    video_shown: ({ on }) => void (window.ASKED_SHOWN ||= []).push(on),
+    video_trouble: () => window.FAKE_TROUBLE || null,
     // The albums whose cover moves (`FAKE_MOVING`): none, unless a step says so. What was asked is counted.
     moving_cover: ({ id }) => {
       (window.ASKED_MOVING ||= []).push(id);
@@ -260,6 +272,25 @@
         { id: "ar-0", name: "Mira Vale", more: 2, through: [{ ...maker(0), here: 14, there: 25 }, { ...maker(1), here: 1, there: 3 }] },
         { id: "ar-3", name: "The Quiet Hours", more: 0, through: [{ ...maker(2), here: 0, there: 1 }, { ...maker(3), here: 1, there: 0 }] },
       ];
+    },
+    // How two are connected: over three people, one of them an artist too, and the other way over two. Nothing links
+    // anyone with ar-4. `FAKE_CHAIN` answers in its place.
+    chain: async ({ from, to, seen, whole }) => {
+      if (window.FAKE_CHAIN) return window.FAKE_CHAIN({ from, to, seen, whole });
+      if (window.FAKE_CHAIN_SLOW) await new Promise((then) => setTimeout(then, 700));
+      const one = (id) => ({ id, name: ARTISTS[Number(id.slice(3)) % 5], albums: 2 }), ends = { from: one(from || "ar-1"), to: one(to || "ar-3") };
+      const none = { ...ends, between: null, people: [], links: [], through: [], more: false };
+      if ([from, to].includes("ar-4")) return none;
+      const other = seen.length === 1, end = (it) => ({ id: `m-${it.id}`, name: it.name, photo: null, songs: 30, artist: it.id });
+      const middle = other ? [maker(1), maker(2)] : [maker(0), { ...maker(4), name: "Oskar Lind", artist: "ar-2" }, maker(1)];
+      if (!whole) return { ...none, between: middle.length };
+      const did = ["Lead vocals, electric guitar, writer", "Guest", "Drums", "Mixing"];
+      const links = [...middle, 0].map((unused, n) => ({ song: { ...song(n * 7 + 1), id: `ch-${n}` }, who: n % 2 ? 0 : 1, did: did[n], desk: other && n === 2 }));
+      return { ...ends, between: middle.length, people: [end(ends.from), ...middle.map((it) => ({ artist: null, ...it })), end(ends.to)], links, through: middle.map((it) => it.id), more: !other };
+    },
+    chain_ends: ({ other }) => {
+      if (window.FAKE_NO_ENDS) throw "Atlas can't be reached.";
+      return many(40, (n) => ({ id: `ar-${n}`, name: n < 5 ? ARTISTS[n] : n === 5 ? "Beyoncé" : `Somebody ${n}`, between: `ar-${n}` === other || n === 4 || n > 24 ? null : n % 5 }));
     },
     inbox: ({ have }) => {
       if (window.FAKE_NO_TRAY) throw window.FAKE_NO_TRAY;
@@ -361,6 +392,16 @@
       if (window.FAKE_NO_PLAYED) throw "Atlas can't be reached.";
       return marked(many(24, (n) => ({ ...song(n * 3 + 2), heard: n ? `${Math.ceil(30 / (n + 1))} plays` : "31 plays" })));
     },
+    // Talk a vibe: each stretch of the words is a part. 60 songs fit. `FAKE_VIBE` answers in its place.
+    vibe_ready: () => window.FAKE_VIBE_READY || { ready: true, why: "" },
+    vibe: async ({ words, off, seen }) => {
+      await new Promise((done) => setTimeout(done, window.FAKE_VIBE_TAKES || 120));
+      if (window.FAKE_VIBE) return window.FAKE_VIBE({ words, off, seen });
+      const parts = words.split(/[.,]\s*/).filter(Boolean).map((label) => ({ id: `:mood:${label.toLowerCase()}`, label: label.charAt(0).toUpperCase() + label.slice(1), off: off.includes(`:mood:${label.toLowerCase()}`) }));
+      const on = parts.filter((part) => !part.off).map((part) => part.label), had = new Set(seen);
+      const all = many(60, (n) => song(n * 7 + 1 + off.length * 100)).filter((one) => !had.has(one.id));
+      return { parts, said: /smiths/i.test(words) ? ["The Smiths isn't in your library, so there is no telling what it sounds like."] : [], songs: all.slice(0, 25).map((one, at) => ({ ...one, fits: on.filter((label, nth) => (at + nth) % 2 === 0) })), left: Math.max(0, all.length - 25) };
+    },
     month_make: ({ month, songs }) => {
       const made = answers.playlist_make({ name: "DECEMBER", songs });
       (window.FAKE_MONTHS ||= {})[made.id] = month;
@@ -371,6 +412,11 @@
       const page = window.FAKE_LOVED || { songs: many(24, (n) => ({ ...song(n * 4), loved: true })), seconds: 17738, albums: many(7, (n) => ({ ...album(n * 5), id: `al-${n}`, loved: true })), artists: many(3, (n) => ({ id: `ar-${n}`, name: ARTISTS[n], albums: n * 4 + 1 })) };
       const mark = JSON.stringify([page, hearts]);
       return have === mark ? { same: true } : { mark, page };
+    },
+    love_song: ({ id, on }) => {
+      if (window.FAKE_LOVE_FAILS) throw "Navidrome can't be reached right now.";
+      queue = { ...queue, songs: queue.songs.map((one) => (one.id === id ? { ...one, loved: on } : one)), then: "stay" };
+      return queue;
     },
     love_mark: ({ kind, id, on }) => ((hearts[`${kind} ${id}`] = on), { loved: on }),
     history: async (what) => {
@@ -495,6 +541,7 @@
       return lineUp(order, { cleared: 0 });
     },
     queue_sleep: ({ minutes }) => (queue = { ...queue, then: "stay", sleep: minutes === null ? null : minutes === 0 ? "song" : Math.floor(Date.now() / 1000) + minutes * 60 }),
+    queue_mix: ({ on }) => (queue = { ...queue, then: "stay", mix: on ? "next" : null }),
     // The engine went on to the next song by itself, and the queue goes with it.
     queue_follow: () => (queue = { ...queue, at: queue.at + 1, then: "stay" }),
     // What a page that is loaded again finds: how the engine and the updates stand is kept over a reload.

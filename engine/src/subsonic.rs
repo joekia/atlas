@@ -16,6 +16,7 @@ use crate::source::hex;
 use crate::still::{self, Seen};
 
 mod native;
+pub(crate) use native::written_out;
 pub use native::{Playlist, SongOrder, Songs};
 
 /// The Subsonic API version asked for. Navidrome accepts it; Doctor uses the same.
@@ -105,6 +106,8 @@ pub struct Song {
     /// The ids to ask `album` and `artist` for more.
     pub album_id: Option<String>,
     pub artist_id: Option<String>,
+    /// Everyone it is by, guests too, by id.
+    pub artist_ids: Vec<String>,
     /// True when the user has marked the song as a favourite: Navidrome's star.
     pub starred: bool,
     pub genres: Vec<String>,
@@ -166,8 +169,6 @@ pub struct Album {
     /// How many times the user has played songs of it.
     pub plays: u64,
     pub starred: bool,
-    /// The day it came out, as far as it is known: the year, the month, the day.
-    pub released: Option<(u32, Option<u32>, Option<u32>)>,
 }
 
 /// What a search found, each kind in the order Navidrome gives it.
@@ -807,12 +808,6 @@ fn genres(value: &Value) -> Vec<String> {
     if all.is_empty() { text(value, "genre").filter(|genre| !genre.is_empty()).into_iter().collect() } else { all }
 }
 
-/// Reads a day: `{"year": 2025, "month": 3, "day": 14}`, of which the later ones may be left out.
-fn a_day(day: &Value) -> Option<(u32, Option<u32>, Option<u32>)> {
-    let month = above_zero(day, "month").filter(|month| *month <= 12);
-    Some((above_zero(day, "year")?, month, month.and(above_zero(day, "day").filter(|day| *day <= 31))))
-}
-
 /// Reads one song out of an answer. `id` is the id it was asked for by, to use when the answer names none.
 /// None when there is no id either way.
 fn a_song(song: &Value, id: Option<&str>) -> Option<Song> {
@@ -835,12 +830,19 @@ fn a_song(song: &Value, id: Option<&str>) -> Option<Song> {
         starred: text(song, "starred").is_some_and(|when| !when.is_empty()),
         album_id: text(song, "albumId"),
         artist_id: text(song, "artistId"),
+        artist_ids: ids(song, "artists"),
         genres: genres(song),
         bpm: above_zero(song, "bpm"),
         bit_rate: above_zero(song, "bitRate"),
         plays: number("playCount").unwrap_or(0),
         year: above_zero(song, "year"),
     })
+}
+
+/// The ids of the artists of a song or an album. Older answers name only the first.
+fn ids(what: &Value, key: &str) -> Vec<String> {
+    let all: Vec<String> = list(what, key).iter().filter_map(|one| text(one, "id")).collect();
+    if all.is_empty() { text(what, "artistId").into_iter().collect() } else { all }
 }
 
 fn an_artist(artist: &Value) -> Option<Artist> {
@@ -860,10 +862,7 @@ fn an_album(album: &Value) -> Option<Album> {
         name: text(album, "name").or_else(|| text(album, "title")).or_else(|| text(album, "album")).unwrap_or_default(),
         artist: text(album, "artist"),
         artist_id: text(album, "artistId"),
-        artist_ids: {
-            let all: Vec<String> = list(album, "artists").iter().filter_map(|one| text(one, "id")).collect();
-            if all.is_empty() { text(album, "artistId").into_iter().collect() } else { all }
-        },
+        artist_ids: ids(album, "artists"),
         year: above_zero(album, "year"),
         song_count: album.get("songCount").and_then(Value::as_u64),
         duration: album.get("duration").and_then(Value::as_u64),
@@ -873,7 +872,6 @@ fn an_album(album: &Value) -> Option<Album> {
         genres: genres(album),
         plays: album.get("playCount").and_then(Value::as_u64).unwrap_or(0),
         starred: text(album, "starred").is_some_and(|when| !when.is_empty()),
-        released: ["releaseDate", "originalReleaseDate"].iter().find_map(|key| a_day(album.get(*key)?)),
     })
 }
 

@@ -81,7 +81,7 @@ async function aMovingCover(file, looks) {
 function moveOrHold() {
   const { picture, box } = moving;
   if (!picture) return;
-  if (!document.hidden && (isGoing() || ![byId("now-album"), byId("room-cover")].includes(box))) picture.play().catch(() => {});
+  if (!document.hidden && !watchIsOpen() && (isGoing() || ![byId("now-album"), byId("room-cover")].includes(box))) picture.play().catch(() => {});
   else picture.pause();
 }
 
@@ -154,8 +154,8 @@ async function whoMoves() {
   tendSoon();
 }
 
-// Nobody sees them: the window is hidden, or the picture for the whole screen is over them.
-const smallsRest = () => document.hidden || roomIsOpen();
+// Nobody sees them: the window is hidden, or the picture for the whole screen or a music video is over them.
+const smallsRest = () => document.hidden || roomIsOpen() || watchIsOpen();
 
 function tendSmalls() {
   clearTimeout(smalls.timer);

@@ -19,15 +19,18 @@
   <link rel="stylesheet" href="sung.css">
   <link rel="stylesheet" href="favorites.css">
   <link rel="stylesheet" href="months.css">
+  <link rel="stylesheet" href="vibe.css">
   <link rel="stylesheet" href="artists.css">
   <link rel="stylesheet" href="roadmap.css">
   <link rel="stylesheet" href="wishes.css">
   <link rel="stylesheet" href="people.css">
   <link rel="stylesheet" href="yours.css">
   <link rel="stylesheet" href="news.css">
+  <link rel="stylesheet" href="chain.css">
   <link rel="stylesheet" href="history.css">
   <link rel="stylesheet" href="inbox.css">
   <link rel="stylesheet" href="room.css">
+  <link rel="stylesheet" href="watch.css">
   <script src="updates.js"></script>
 </head>
 <body class="ma-root">
@@ -159,6 +162,7 @@
         <button class="cover-key" id="now-album" type="button" aria-label="Open album" title="Open album" disabled>
           <img class="cover is-missing" id="now-cover" alt="">
         </button>
+        <button class="now-watch" id="now-watch" type="button" hidden>Video</button>
         <div class="now-text" id="now-text">
           <h2 class="display-m" id="now-title"></h2>
           <p class="body" id="now-by"></p>
@@ -182,6 +186,7 @@
           <h2 class="queue-name" id="queue-name">Queue</h2>
           <span class="ma-data" id="queue-count"></span>
           <button class="ma-icon" id="autoplay" type="button" aria-pressed="false"></button>
+          <button class="ma-icon" id="queue-mix" type="button" aria-pressed="false"></button>
           <button class="ma-icon" id="queue-fit" type="button" aria-expanded="false" aria-controls="queue-fit-part"></button>
           <button class="ma-icon online-only" id="queue-keep" type="button" disabled></button>
           <button class="ma-icon is-danger" id="queue-clear" type="button" disabled></button>
@@ -201,6 +206,7 @@
             <button class="queue-before" id="queue-before" type="button" aria-expanded="false" hidden><span class="queue-before-sign" id="queue-before-sign"></span><span id="queue-before-count"></span></button>
           </div>
           <div id="queue-now"></div>
+          <p class="queue-mixes ma-data" id="queue-mixes" hidden><i></i><span id="queue-mixes-said"></span><span id="queue-mixes-tempo"></span></p>
         </div>
         <div class="queue-cleared" id="queue-cleared" role="status" hidden>
           <p class="small" id="queue-cleared-said"></p>
@@ -262,6 +268,41 @@
   </section>
   <div class="room-veil" id="room-veil" hidden></div>
 
+  <section class="watch" id="watch" role="dialog" aria-modal="true" aria-label="Music video" tabindex="-1" hidden>
+    <canvas id="watch-glow" width="32" height="18" aria-hidden="true"></canvas>
+    <img id="watch-still" alt="">
+    <video id="watch-film" preload="auto" playsinline disablepictureinpicture></video>
+    <p class="watch-wait" id="watch-wait" role="status"></p>
+    <div class="watch-says" id="watch-says" role="alert" hidden>
+      <p class="body" id="watch-says-what"></p>
+      <div class="line" id="watch-says-keys"></div>
+    </div>
+    <button class="ma-icon watch-close" id="watch-close" type="button"></button>
+    <div class="watch-foot">
+      <div class="watch-top">
+        <div class="watch-about">
+          <h2 class="watch-title" id="watch-title"></h2>
+          <p class="watch-by" id="watch-by"></p>
+        </div>
+        <button class="ma-btn" id="watch-wrong" type="button" title="It is the video of something else">Not this video</button>
+      </div>
+      <input class="watch-line" id="watch-seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Where in the video">
+      <div class="watch-keys">
+        <span class="watch-times"><span id="watch-at">0:00</span> / <span id="watch-all">0:00</span></span>
+        <div class="watch-steps">
+          <button class="ma-icon" id="watch-previous" type="button" hidden></button>
+          <button class="ma-icon is-main" id="watch-play" type="button"></button>
+          <button class="ma-icon" id="watch-next" type="button" hidden></button>
+        </div>
+        <div class="watch-end">
+          <span class="watch-loud" id="watch-loud"></span>
+          <input class="watch-line" id="watch-volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
+          <button class="ma-icon" id="watch-whole" type="button"></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <dialog class="ask" id="ask"><div class="ask-inside" id="ask-inside"></div></dialog>
 
   <footer class="bar" id="bar" hidden>
@@ -275,6 +316,7 @@
           <button class="bar-link" id="bar-album" type="button" disabled></button>
         </p>
       </div>
+      <button class="ma-icon" id="watch-key" type="button" hidden></button>
       <button class="ma-icon" id="love" type="button" disabled aria-label="Love" title="Love"></button>
     </div>
     <div class="transport">
@@ -334,9 +376,11 @@
   <script src="orbits.js"></script>
   <script src="picks.js"></script>
   <script src="edit.js"></script>
+  <script src="watch.js"></script>
   <script src="dressed.js"></script>
   <script src="favorites.js"></script>
   <script src="months.js"></script>
+  <script src="vibe.js"></script>
   <script src="artists.js"></script>
   <script src="wishes.js"></script>
   <script src="history.js"></script>
@@ -346,6 +390,7 @@
   <script src="news-drawings.js"></script>
   <script src="news-screen.js"></script>
   <script src="people.js"></script>
+  <script src="chain.js"></script>
   <script src="queue.js"></script>
   <script src="library.js"></script>
   <script src="tabs.js"></script>

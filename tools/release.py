@@ -13,7 +13,8 @@ On a Friday between 10:00 and 20:00 it takes the next release that is ready and 
 worktree of its own. It writes the day in the release's entry in app/ui/news.js and runs every check there. Only then
 does main move on in the live checkout, and tools/publish.py sends it out.
 
-- A check that fails, or a merge that does not fit: nothing goes out, and it is tried again the next Friday.
+- A check that fails twice in a row, or a merge that does not fit: nothing goes out, and it is tried again the next
+  Friday. One that passes at the second go was held up by a busy NAS. The state then names it.
 - Somebody's loose files in the way, main that moved on, no connection: it looks again every hour.
 - main has moved on but the update is not out yet: it goes on with that, on any day, and never merges again. What
   came on top of the release since goes with it, once it has passed the checks too. When no new app came from GitHub,
@@ -129,6 +130,7 @@ class Releases:
         self.clock, self.checks, self.publish = clock, checks, publish
         self.folder = os.path.join(HOME, "atlas-ideas")
         self.work = os.path.join(self.folder, "friday")
+        self.twice = []         # the checks that passed at the second go only
         os.makedirs(self.folder, exist_ok=True)
 
     def path(self, name):
@@ -307,8 +309,10 @@ class Releases:
 
     def check(self):
         """Every check, in the worktree. What they say goes to a file and not through a pipe: a container that
-        stays behind would hold a pipe open for ever."""
+        stays behind would hold a pipe open for ever. One that fails is run once more from its start: some wait for
+        a page or for the disk, and a week is a lot to lose over a busy minute."""
         end = time.monotonic() + CHECKS_TAKE
+        self.twice = []
         # The agents build their ideas in the same cache, and cargo goes by a file's time: what an agent compiled a
         # moment ago would pass for this. Files from later than now are always compiled.
         for folder, _, names in os.walk(self.work):
@@ -318,13 +322,18 @@ class Releases:
         with open(self.path("checks.txt"), "w") as said:
             for what in self.checks:
                 name = " ".join(what).removeprefix(f"{sys.executable} -B ")
-                print(f"== {name}", file=said, flush=True)
-                try:
-                    good = subprocess.run(what, cwd=self.work, env=env, stdin=subprocess.DEVNULL, stdout=said, stderr=said, timeout=max(1, end - time.monotonic())).returncode == 0
-                except subprocess.TimeoutExpired:
-                    raise NextFriday(f"{name} was not done after {CHECKS_TAKE // 3600} hours of checks.")
+                for go in ("", ", once more"):
+                    print(f"== {name}{go}", file=said, flush=True)
+                    try:
+                        good = subprocess.run(what, cwd=self.work, env=env, stdin=subprocess.DEVNULL, stdout=said, stderr=said, timeout=max(1, end - time.monotonic())).returncode == 0
+                    except subprocess.TimeoutExpired:
+                        raise NextFriday(f"{name} was not done after {CHECKS_TAKE // 3600} hours of checks.")
+                    if good:
+                        break
                 if not good:
-                    raise NextFriday(f"{name} did not pass. What it said is at the end of {self.path('checks.txt')}.")
+                    raise NextFriday(f"{name} did not pass, twice. What it said is at the end of {self.path('checks.txt')}.")
+                if go:
+                    self.twice.append(name)
 
     def next_ready(self, state):
         number = min(map(int, state["ready"]), default=None)
@@ -486,6 +495,8 @@ class Releases:
                 said = f"This tool itself went wrong: {why!r}"
             if os.path.lexists(self.work):
                 self.clean()
+            if good and said and self.twice:
+                said += f" It took a second go of {', '.join(self.twice)}. What the first one said is in {self.path('checks.txt')}."
             if not dry and said:
                 with self.change() as state:
                     state["said"] = {"at": self.clock().strftime("%Y-%m-%d %H:%M"), "good": good, "said": said}

@@ -149,7 +149,7 @@ No screen holds this up. It is a feature Joey has asked for since Dec 13, and **
 ### 10. Credits and connections
 
 - **Shows:** a short list of people and roles for an artist, and band members to follow.
-- **Real today:** built Dec 22, drawn by the app (`app/ui/people.js`, `engine/src/credits.rs`): who made the song that plays, at the right of the window; a page for each person; and "Connected with" on an artist's page.
+- **Real today:** built Dec 22, drawn by the app (`app/ui/people.js`, `engine/src/credits.rs`): who made the song that plays, at the right of the window; a page for each person; and "Connected with" on an artist's page. Since Dec 24 also the chain of people between any two artists (`app/ui/chain.js`, `engine/src/credits/chain.rs`).
 
 ### 11. The Atlas tools: Wishlist, Soulseek, Inbox, Doctor
 
