@@ -79,6 +79,9 @@ pub mod playlists;
 /// A playlist for every month, and what was played most in one.
 #[cfg(feature = "navidrome")]
 pub mod months;
+/// A playlist out of a few words.
+#[cfg(feature = "navidrome")]
+pub mod vibe;
 /// How well one song fits after another: the rule under autoplay, smart shuffle and smart playlists.
 pub mod smart;
 /// A song read from the store, for a decoder. Needs the Navidrome client, as the store does.

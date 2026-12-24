@@ -63,13 +63,6 @@
 .road-more { position: static; flex: none; width: 21cqw; display: grid; gap: 3cqw; }
 .road-more .cover { aspect-ratio: 16 / 9; height: auto; }
 
-/* Some words, and covers that could come of them. */
-.road-view.is-vibe { display: flex; flex-direction: column; justify-content: center; gap: 5cqw; padding: 0 9%; }
-.road-view.is-vibe .road-field { padding: 3.4cqw; margin: 0; }
-.road-covers { position: static; display: grid; grid-template-columns: repeat(4, 1fr); gap: 3cqw; }
-.road-field { position: static; display: flex; align-items: center; gap: 3cqw; }
-.road-field { padding: 2cqw 2.6cqw; margin-bottom: 1cqw; border: 1px solid #ffffff7a; background: #0505054d; font: 13px/1.2 var(--font-sans); color: #f6f6f4; }
-
 @media (prefers-reduced-motion: no-preference) {
   .road-view path { animation: road-draw 7s calc(var(--at) * .35s) infinite both; }
   .road-clip i { animation: road-far 6s ease-in-out infinite both; }

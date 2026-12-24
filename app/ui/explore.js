@@ -84,7 +84,7 @@ async function explorePlace(place, have) {
   if (got.same) {
     return null;
   }
-  const nodes = [mixHead(got.page, false)];
+  const nodes = [mixHead(got.page, false), vibeBand()];
   for (const row of [{ label: "Picked for today", albums: got.page.albums }, ...got.page.rows]) {
     if (row.albums.length) {
       // One row of them, as many as fit.

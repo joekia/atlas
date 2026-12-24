@@ -1559,6 +1559,115 @@ module.exports = async ({ open, is, shot }) => {
   is("and is back among the others", (await heads()) === "pinned 1,all playlists 6");
   await page.close();
 
+  // Talk a vibe: a few words, and the songs that go with them.
+  page = await open(WIDE);
+  {
+    const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
+    const all = (where) => page.locator(where).allInnerTexts().then((all) => all.map((one) => one.replace(/\s+/g, " ").trim()).join("|"));
+    const rows = (count) => until((count) => document.querySelectorAll("#view .vibe-body .track").length === count && !document.querySelector("#view .is-asking"), count);
+    const asks = () => page.evaluate(() => window.FAKE_ASKED.filter(([what]) => what === "vibe").length);
+    await page.click("#go-explore");
+    await now();
+    const field = page.getByRole("textbox", { name: /^What you are in the mood for/ });
+    is("Explore has a line to say a vibe on, at the left under the daily mix", await page.evaluate(() => {
+      const band = document.querySelector("#view .vibe-band").getBoundingClientRect(), mix = document.querySelector("#view .album-head").getBoundingClientRect();
+      return band.top >= mix.bottom && Math.abs(band.left - mix.left) < 1 && band.right <= mix.right;
+    }));
+    await field.click();
+    is("Atlas gets ready while it is typed", await until(() => window.FAKE_ASKED.some(([what]) => what === "vibe_ready")));
+    const low = await page.evaluate(() => document.querySelector(".vibe-band .vibe-grow").getBoundingClientRect().height);
+    await field.fill("British vibes, like Lovejoy and Panchiko. Sad, slow, for a very long walk home through the rain after the last train has gone");
+    is("the line grows with what is typed, and no more than that", await page.evaluate((low) => {
+      const grow = document.querySelector(".vibe-band .vibe-grow"), words = grow.querySelector("textarea"), high = words.clientHeight;
+      words.style.height = "0px";
+      const wants = words.scrollHeight;
+      words.style.height = "";
+      return high > low * 1.8 && Math.abs(high - wants) < 3;
+    }, low));
+    await page.locator(".vibe-band").scrollIntoViewIfNeeded();
+    await shot(page, "vibe-explore");
+    await field.fill("British vibes, like Panchiko.  Sad, slow");
+    await page.evaluate(() => (window.FAKE_VIBE_TAKES = 700));
+    await page.keyboard.press("Enter");
+    await now();
+    is("Enter goes to its page, where the words stand while Atlas is at it", await page.evaluate(() => here.kind === "vibe" && document.querySelector(".vibe .vibe-words").value === "British vibes, like Panchiko. Sad, slow" && /Going through your songs/.test(document.querySelector(".vibe").textContent)));
+    await shot(page, "vibe-asking");
+    is("the songs come", (await rows(25)) && (await lastAsked("vibe")).words === "British vibes, like Panchiko. Sad, slow" && /25 songs/.test(await page.locator(".vibe .ma-data").innerText()));
+    await page.evaluate(() => (window.FAKE_VIBE_TAKES = 120));
+    is("and what was understood stands under the words", (await all(".vibe-part")) === "British vibes|Like Panchiko|Sad|Slow");
+    is("nothing hangs out of the page", await page.evaluate(() => view.scrollWidth <= view.clientWidth && document.querySelector(".vibe-words").scrollHeight <= document.querySelector(".vibe-words").clientHeight + 1));
+    is("the colours of its covers lie behind it", await until(() => document.querySelector("#view .sleeve-light.is-lit")));
+    await page.waitForTimeout(1000);
+    await page.mouse.move(700, 640);
+    await now();
+    await shot(page, "vibe");
+    await page.locator(".vibe-body .track").first().hover();
+    is("pointing at a song lights the parts it goes with", (await all(".vibe-part.is-fit")) === "British vibes|Sad");
+    await page.locator(".vibe-body .track-title").nth(2).click();
+    await now();
+    is("a press on a song plays all of them from there", await lastAsked("queue_play").then((it) => it.songs.length === 25 && it.at === 2 && it.from.kind === "vibe" && it.from.name === "British vibes, like Panchiko. Sad, slow"));
+    await page.getByRole("button", { name: "Slow", exact: true }).click();
+    is("a part is left out with a press", (await until(() => document.querySelectorAll(".vibe-part.is-out").length === 1)) && (await rows(25)) && (await lastAsked("vibe")).off.join() === ":mood:slow");
+    is("and has the focus still", await page.evaluate(() => document.activeElement.textContent === "Slow"));
+    await shot(page, "vibe-out");
+    await page.getByRole("button", { name: "Slow", exact: true }).click();
+    is("and counted again with another", (await until(() => !document.querySelector(".vibe-part.is-out"))) && (await lastAsked("vibe")).off.length === 0);
+    await rows(25);
+    await page.getByRole("button", { name: "More like it" }).click();
+    is("more of them go under the ones there are", (await rows(50)) && (await lastAsked("vibe")).seen.length === 25 && await page.evaluate(() => new Set([...document.querySelectorAll(".vibe-body .track")].map((one) => one.dataset.song)).size === 50));
+    await page.getByRole("button", { name: "More like it" }).click();
+    is("until there are no more", (await rows(60)) && !(await page.getByRole("button", { name: "More like it" }).isVisible()) && (await page.getByRole("button", { name: "Get other songs" }).count()) === 0);
+    await page.locator(".vibe .vibe-words").fill("Loud guitars");
+    await page.keyboard.press("Enter");
+    is("other words make another list", (await rows(25)) && (await all(".vibe-part")) === "Loud guitars" && (await lastAsked("vibe")).seen.length === 0);
+    const first = await page.locator(".vibe-body .track").first().getAttribute("data-song");
+    await page.getByRole("button", { name: "Get other songs" }).click();
+    is("other songs take the place of these", (await until((first) => document.querySelector(".vibe-body .track").dataset.song !== first, first)) && (await rows(25)) && (await lastAsked("vibe")).seen.length === 25);
+    // Going away and coming back leaves it as it was.
+    const asked = await asks();
+    await page.click("#go-albums");
+    await now();
+    await page.click("#back");
+    await now();
+    is("Back finds it as it was", (await page.locator(".vibe-body .track").count()) === 25 && (await asks()) === asked);
+    await page.locator("#view").getByRole("button", { name: "Keep as playlist" }).click();
+    await now();
+    is("the words are offered as its name", (await page.locator("#ask-inside .field").inputValue()) === "Loud guitars");
+    await page.getByRole("button", { name: "Keep it" }).click();
+    await now();
+    is("it is kept as a playlist and opened", (await lastAsked("playlist_make")).songs.length === 25 && await page.evaluate(() => here.kind === "playlist"));
+    // From Playlists, with nothing said yet.
+    await page.click("#go-playlists");
+    await now();
+    await page.getByRole("button", { name: "Talk a vibe" }).click();
+    await page.waitForTimeout(300);
+    is("Playlists leads to it as well, ready to type", await page.evaluate(() => here.kind === "vibe" && document.activeElement === document.querySelector(".vibe .vibe-words")));
+    await shot(page, "vibe-empty");
+    await page.keyboard.press("Enter");
+    await now();
+    is("nothing is asked for without words", (await asks()) === asked);
+    await page.getByRole("button", { name: "Driving at night" }).click();
+    is("one of the examples is asked for with a press", (await rows(25)) && (await lastAsked("vibe")).words === "Driving at night" && !(await page.locator(".vibe-tries").isVisible()));
+    // What goes wrong is said there, and the words stay.
+    await page.evaluate(() => (window.FAKE_VIBE = () => { throw "Atlas says: Atlas hasn't put the songs together yet."; }));
+    await page.locator(".vibe .vibe-words").fill("Sad, like The Smiths");
+    await page.keyboard.press("Enter");
+    is("why not is said under the words, which stay", (await until(() => /hasn't put the songs together/.test(document.querySelector(".vibe-told").textContent))) && (await page.locator(".vibe .vibe-words").inputValue()) === "Sad, like The Smiths");
+    await page.evaluate(() => { window.FAKE_VIBE = null; return refresh(); });
+    is("it is asked for again with the page", (await rows(25)) && /isn't in your library/.test(await page.locator(".vibe-told").innerText()));
+    await page.evaluate(() => (window.FAKE_VIBE = () => ({ parts: [{ id: "a", label: "Not slow", off: false }], said: ["No song goes with all of that. Take something out."], songs: [], left: 0 })));
+    await page.locator(".vibe .vibe-words").fill("not slow");
+    await page.keyboard.press("Enter");
+    is("with no song there is a sentence, and nothing to press but the parts", (await until(() => !document.querySelector(".vibe-body .track") && /No song goes/.test(document.querySelector(".vibe-told").textContent))) && (await page.locator(".vibe-keys button").count()) === 0 && !(await page.locator(".vibe-foot").isVisible()));
+    await shot(page, "vibe-none");
+    await page.close();
+    page = await open({ width: 760, height: 800 });
+    await page.evaluate(() => go({ kind: "vibe", words: "British, like Lovejoy and Panchiko. Sad, slow" }));
+    await page.waitForTimeout(1600);
+    is("in a narrow window all of it is there", await page.evaluate(() => view.scrollWidth <= view.clientWidth && document.querySelectorAll(".vibe-body .track").length === 25));
+    await shot(page, "vibe-narrow");
+    await page.close();
+  }
   // A playlist for every month.
   page = await open(WIDE);
   {
@@ -2608,9 +2717,9 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-roadmap");
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap has four things in their order, each with a drawing and its ideas", await page.evaluate(() => {
+  is("the Roadmap has three things in their order, each with a drawing and its ideas", await page.evaluate(() => {
     const steps = [...document.querySelectorAll(".road:not(.is-later) .road-step")];
-    return steps.length === 4 && steps[0].querySelector("h3").textContent === "Music videos" && steps[1].querySelector("h3").textContent === "Talk a vibe" && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
+    return steps.length === 3 && steps[0].querySelector("h3").textContent === "Music videos" && steps[1].querySelector("h3").textContent === "Songs that mix into each other" && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
   }));
   is("what comes long after stands apart, with no number", await page.evaluate(() => {
     const later = [...document.querySelectorAll(".road.is-later .road-step")];
@@ -2618,7 +2727,7 @@ module.exports = async ({ open, is, shot }) => {
   }));
   is("nothing in a drawing hangs out of it", await page.evaluate(() => [...document.querySelectorAll(".road-view")].every((view) => {
     const box = view.getBoundingClientRect();
-    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-covers > *, .road-more > *, .road-chain > *, .road-screen > *")].every((one) => {
+    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-more > *, .road-chain > *, .road-screen > *")].every((one) => {
       const its = one.getBoundingClientRect();
       return its.left >= box.left - 1 && its.right <= box.right + 1 && its.top >= box.top - 1 && its.bottom <= box.bottom + 1;
     });

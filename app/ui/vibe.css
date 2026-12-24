@@ -1,0 +1,45 @@
+/* Talk a vibe (vibe.js): the words stand where a playlist has its name, and are typed there. */
+.vibe-ask { width: 100%; display: flex; align-items: flex-end; gap: var(--space-4); margin: 0; }
+.vibe-ask > .ma-icon { flex: none; width: 39px; height: 39px; border-color: var(--line-strong); }
+.vibe-ask > .ma-icon:hover { border-color: var(--ink); }
+/* The words once more, unseen, in the same place: the field is as high as they are. */
+.vibe-grow { flex: 1; min-width: 0; display: grid; border-bottom: 1px solid var(--line-strong); }
+.vibe-grow:focus-within { border-color: var(--ink); }
+.vibe-grow::after { content: attr(data-words) " "; visibility: hidden; }
+.vibe-words, .vibe-grow::after { grid-area: 1 / 1; min-width: 0; font: 700 var(--size, clamp(32px, 3.5vw, 58px))/1 var(--font-display); letter-spacing: .012em; text-transform: uppercase; white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 0 8px; }
+.vibe-words { display: block; width: 100%; box-sizing: border-box; margin: 0; color: var(--ink); background: none; border: 0; border-radius: 0; outline: 0; resize: none; overflow: hidden; -webkit-user-select: text; user-select: text; }
+.vibe-words::placeholder { color: var(--ink-faint); opacity: .75; }
+
+/* On Explore, under the daily mix. */
+.vibe-band { --size: clamp(28px, 2.7vw, 42px); display: flex; flex-direction: column; gap: var(--space-2); max-width: 960px; margin: var(--space-3) 0 var(--space-6); }
+
+.vibe { align-items: start; }
+.vibe .about { gap: var(--space-3); }
+.vibe-cover { aspect-ratio: 1; }
+.vibe-sign { width: 100%; height: 100%; box-sizing: border-box; display: grid; place-items: center; border: 1px solid var(--line-strong); color: var(--ink-faint); }
+.vibe-sign svg { width: 34%; }
+.vibe-sign path { vector-effect: non-scaling-stroke; }
+.vibe :is(p, .release-actions) { margin: 0; }
+.vibe :is(.ma-data, .vibe-parts, .vibe-told, .vibe-keys):empty { display: none; }
+.vibe-parts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.vibe-part { font: 13px/18px var(--font-sans); color: var(--ink); background: var(--surface-2); border: 1px solid var(--line-strong); padding: 5px 11px; cursor: pointer; }
+.vibe-part:hover { border-color: var(--ink); }
+.vibe-part.is-fit { color: var(--ink-inverse); background: var(--ink); border-color: var(--ink); }
+.vibe-part.is-out { color: var(--ink-muted); background: none; border-style: dashed; text-decoration: line-through; }
+:is(.vibe-part, .vibe-try):focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.vibe-told { display: flex; flex-direction: column; gap: 4px; }
+
+.vibe-tries { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.vibe-tries[hidden] { display: none; }
+.vibe-try { font: 400 17px/26px var(--font-sans); color: var(--ink-muted); text-align: left; background: none; border: 0; padding: 2px 0; cursor: pointer; }
+.vibe-try:hover { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+
+.vibe-body { display: flex; flex-direction: column; gap: var(--space-4); }
+.vibe-body > [hidden] { display: none; }
+.is-asking:is(.vibe-body, .vibe) > :is(.tracks, .vibe-cover) { opacity: .45; }
+@media (prefers-reduced-motion: no-preference) {
+  .vibe-body > .tracks, .vibe-cover { transition: opacity .3s ease-out; }
+  .vibe-part { transition: background-color .15s ease-out, color .15s ease-out; }
+  .vibe.is-asking .vibe-sign svg { animation: vibe-listens 1.4s ease-in-out infinite alternate; }
+}
+@keyframes vibe-listens { from { opacity: .35; } to { opacity: 1; } }

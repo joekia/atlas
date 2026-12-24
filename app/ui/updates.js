@@ -63,7 +63,7 @@ function soundIsOurs() {
 }
 
 // What a place in the library needs to be gone to again: what it is, and for the map where it was looked at from.
-const bare = ({ kind, id, order, words, camera }) => ({ kind, id, order, words, camera });
+const bare = ({ kind, id, order, words, off, camera }) => ({ kind, id, order, words, off, camera });
 
 function keepPlace() {
   const root = byId("page").classList;
