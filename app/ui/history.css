@@ -1,0 +1,150 @@
+/* The History tab (history.js): what is asked for, its numbers and its year in the light of the album played most, and
+   under it what was played most, or every session. */
+.past { container-type: inline-size; display: flex; flex-direction: column; gap: var(--space-4); }
+.past-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-6); }
+.past-spans { flex: 1 1 420px; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 15px; }
+.past-span { font: 500 13px/20px var(--font-sans); color: var(--ink-muted); background: none; border: 0; padding: 5px 0; cursor: pointer; }
+.past-span:hover { color: var(--ink); }
+.past-span.is-on { color: var(--ink); box-shadow: inset 0 -1px 0 0 var(--ink); }
+.past-ask { flex: 0 1 276px; margin: 0; position: relative; }
+.past-ask .field { width: 100%; min-width: 0; height: 34px; box-sizing: border-box; padding-right: 36px; font: 14px var(--font-sans); }
+.past-ask .field:focus-visible { outline: 0; border-color: var(--ink); }
+.past-ask .ma-icon { position: absolute; right: 3px; top: 3px; width: 28px; height: 28px; border-color: transparent; color: var(--ink-muted); }
+.past-ask .ma-icon:hover { color: var(--ink); }
+.past :is(.past-span, .past-chip, .past-view, .past-month, .past-year-name, .past-column):focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.past-read { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.past-chip { font: 13px/18px var(--font-sans); color: var(--ink); background: var(--surface-2); border: 1px solid var(--line-strong); padding: 5px 10px; cursor: pointer; }
+.past-chip:hover { border-color: var(--ink); }
+.past-hint { color: var(--ink-faint); }
+
+/* The numbers. */
+.past-band { padding: clamp(18px, 2.4cqw, 28px); border: 1px solid var(--line); }
+.past-in { container-type: inline-size; display: flex; flex-direction: column; }
+.past-name { font: 700 clamp(44px, min(9cqw, 200cqw / var(--letters)), 108px)/.9 var(--font-display); text-transform: uppercase; color: #f6f6f4; margin: 0 0 10px -.02em; overflow-wrap: anywhere; }
+.past-band :is(.ma-data, .ma-label, .small) { color: var(--ink-muted); }
+.past-numbers { display: flex; flex-wrap: wrap; gap: var(--space-4) clamp(24px, 4.4cqw, 56px); margin: clamp(18px, 2.4cqw, 28px) 0; }
+.past-numbers div { display: flex; flex-direction: column; gap: 6px; }
+.past-numbers dt { order: 1; }
+.past-numbers dd { margin: 0; font: 700 clamp(28px, 4cqw, 46px)/.9 var(--font-display); color: #f6f6f4; }
+.past-numbers dd.ma-data { order: 2; width: 0; white-space: nowrap; font: 12px/16px var(--font-mono); }
+
+/* The year: a column for a week, a square for a day. */
+.past-year { max-width: 1400px; display: flex; flex-direction: column; gap: 10px; }
+.past-year-head { display: flex; align-items: center; gap: 6px; }
+.past-year-head .ma-icon { width: 28px; height: 28px; }
+.past-year-head .ma-icon:disabled { opacity: .3; cursor: default; }
+.past-year-name { font: 700 24px/1 var(--font-display); color: #f6f6f4; background: none; border: 0; padding: 2px 4px; cursor: pointer; }
+.past-year-name:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.past-told { margin-left: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.past-scale { margin: 0 0 0 auto; display: flex; align-items: center; gap: 4px; }
+.past-scale .small { padding: 0 4px; }
+.past-days { display: grid; grid-template-columns: repeat(54, minmax(0, 1fr)); grid-template-rows: 18px; gap: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+.past-month { justify-self: start; font: 11px/14px var(--font-mono); color: var(--ink-muted); background: none; border: 0; padding: 0 0 4px 1px; cursor: pointer; }
+.past-month:enabled:hover { color: #fff; }
+.past-month:disabled { opacity: .45; cursor: default; }
+/* The room between two squares belongs to them, so that a line can be drawn over them without a gap. */
+.past-square { aspect-ratio: 1; min-width: 0; padding: 0; border: 0; background: none; cursor: pointer; position: relative; }
+.past-square::before, .past-scale i { content: ""; background: #ffffff12; box-shadow: inset 0 0 0 1px #ffffff14; }
+.past-square::before { position: absolute; inset: min(1.5px, 9%); }
+.past-scale i { width: 11px; height: 11px; }
+.past-square[data-shade="1"]::before, .past-scale [data-shade="1"] { background: #f6f6f447; box-shadow: none; }
+.past-square[data-shade="2"]::before, .past-scale [data-shade="2"] { background: #f6f6f480; box-shadow: none; }
+.past-square[data-shade="3"]::before, .past-scale [data-shade="3"] { background: #f6f6f4bf; box-shadow: none; }
+.past-square[data-shade="4"]::before, .past-scale [data-shade="4"] { background: #fff; box-shadow: none; }
+.past-square.is-apart { opacity: .22; }
+.past-square:disabled { opacity: .35; cursor: default; }
+.past-square.is-today::before { outline: 1px solid #fff; outline-offset: 1px; }
+.past-square:enabled:hover { opacity: 1; }
+.past-square:enabled:hover::before, .past-square.is-drawn::before { outline: 2px solid #fff; outline-offset: 0; }
+.past-square.is-drawn { opacity: 1; }
+
+/* What is under it. */
+.past-views { display: flex; gap: clamp(20px, 3cqw, 36px); border-bottom: 1px solid var(--line); margin-top: var(--space-3); }
+.past-view { display: flex; align-items: baseline; gap: 10px; font: 700 clamp(26px, 3cqw, 34px)/1 var(--font-display); text-transform: uppercase; color: var(--ink-faint); background: none; border: 0; padding: 0 0 12px; margin-bottom: -1px; cursor: pointer; }
+.past-view:hover { color: var(--ink-muted); }
+.past-view.is-on { color: #f6f6f4; border-bottom: 2px solid #f6f6f4; padding-bottom: 10px; }
+.past-view .ma-data { text-transform: none; font-weight: 400; color: var(--ink-faint); }
+.past-body { display: flex; flex-direction: column; gap: 44px; }
+.past-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-4); }
+.past-part > * { width: 100%; }
+.past-part > .past-more { width: auto; }
+.past .artist-kind { margin: 0; align-items: center; }
+.past .artist-kind .ma-icon { margin-left: auto; border-color: var(--line-strong); }
+.past .artist-kind .ma-icon:hover { border-color: var(--ink); }
+.past .artist-cards { row-gap: var(--space-6); }
+.past .grid { row-gap: 20px; }
+.past .card .wish-sleeve { container-type: inline-size; }
+.past .card .wish-bare { font-size: clamp(16px, 13cqw, 24px); border-color: var(--line); color: var(--ink-muted); }
+.past .card > .ma-data { font-size: 11px; color: var(--ink-faint); }
+.past .is-outside { cursor: default; }
+.past .artist-card.is-outside .artist-card-name { color: var(--ink-muted); text-decoration: none; }
+
+/* A song of the past. In what was played most a line under it says how much. */
+.track.past-row { position: relative; grid-template-columns: 34px 40px minmax(0, 1fr) auto auto minmax(0, auto); min-height: 56px; box-sizing: border-box; }
+.past-row .cover { width: 40px; height: 40px; }
+.past-none { display: block; box-shadow: inset 0 0 0 1px var(--line); }
+.past-mark { text-align: right; white-space: nowrap; color: var(--ink-faint) !important; }
+.past-words { display: flex; flex-direction: column; min-width: 0; }
+.past-words > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track.past-row.is-outside { cursor: default; background: none; }
+.is-outside .track-title { color: var(--ink-muted); }
+.past-songs { container-type: inline-size; column-gap: 36px; border-top: 1px solid var(--line); }
+.past-songs .past-row { break-inside: avoid; }
+.past-songs .past-row::after { content: ""; position: absolute; left: 0; bottom: -1px; height: 1px; width: calc(var(--much) * 100%); background: var(--ink-muted); }
+.past-row > * { grid-row: 1; }
+.past-much { grid-column: 6; }
+.past-row .mini { grid-column: 4; }
+.past-row .mini + .mini { grid-column: 5; }
+.is-playing .past-mark { color: var(--signal) !important; }
+
+/* Two or three small charts, side by side where there is room. */
+.past-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 36px; align-items: start; }
+.past-chart { margin: 0; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.past-chart-head { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.past-chart-head h3 { font: 700 26px/1 var(--font-display); text-transform: uppercase; color: #f6f6f4; margin: 0; }
+.past-chart-head .ma-data { min-height: 16px; margin: 0; color: var(--ink-muted); }
+.past-columns { display: flex; height: 170px; }
+.past-column { flex: 1 1 0; min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr) 14px; align-items: end; gap: 6px; font: inherit; background: none; border: 0; padding: 0 1px; cursor: pointer; }
+.past-column i { display: block; height: calc(var(--much) * 100%); min-height: 1px; background: var(--ink-muted); }
+.past-column:hover i { background: var(--ink); }
+.past-column .ma-data { min-width: 0; font-size: 11px; line-height: 14px; color: var(--ink-faint); white-space: nowrap; text-align: left; overflow: visible; }
+.past-key { display: flex; align-items: center; gap: 6px; margin: 0; min-height: 16px; line-height: 16px; }
+.past-key i { width: 14px; height: 8px; background: var(--ink-muted); }
+.past-key .is-line { width: 2px; height: 14px; margin-left: 12px; background: var(--ink); }
+.past-kinds { display: flex; flex-direction: column; gap: 2px; }
+.past-kind { display: grid; grid-template-columns: 116px minmax(0, 1fr) 36px 36px; align-items: center; gap: 8px; min-height: 22px; }
+.past-kind .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.past-kind .ma-data { text-align: right; }
+.past-kind .is-own { color: var(--ink-faint); }
+.past-bar { position: relative; height: 8px; background: linear-gradient(var(--ink-muted), var(--ink-muted)) 0 / calc(var(--much) * 100%) 100% no-repeat; }
+.past-bar::after { content: ""; position: absolute; top: -3px; bottom: -3px; left: calc(var(--own) * 100% - 1px); width: 2px; background: var(--ink); }
+
+/* Every session: when it was at the left, its songs at the right. */
+.past-sessions { display: flex; flex-direction: column; }
+.past-day { font: 700 clamp(30px, 4cqw, 44px)/1 var(--font-display); text-transform: uppercase; color: #f6f6f4; margin: var(--space-8) 0 var(--space-4); }
+.past-day:first-child { margin-top: 0; }
+.past-session { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 0 var(--space-6); padding: 0 0 var(--space-6); border-top: 1px solid var(--line); }
+.past-when { position: sticky; top: 0; align-self: start; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-3); }
+.past-time { margin: 0 0 4px; font-size: 14px; line-height: 20px; font-weight: 500; }
+.past-when .ma-icon { border-color: var(--line-strong); }
+.past-when .ma-icon:hover { border-color: var(--ink); }
+.past-when .ma-data { color: var(--ink-faint); margin: 0; }
+.past-list .track.past-row { grid-template-columns: 70px 40px minmax(0, 1fr) auto auto; }
+.past-list .past-much { display: none; }
+.past-list .past-more { margin-top: var(--space-3); }
+.past-list .is-around { opacity: .5; }
+.past-end { padding: var(--space-4) 0; }
+.past-foot { margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--line); color: var(--ink-faint); }
+
+@container (min-width: 860px) {
+  .past-songs { column-count: 2; }
+}
+@container (max-width: 700px) {
+  .past-session { grid-template-columns: minmax(0, 1fr); }
+  .past-when { position: static; padding-bottom: var(--space-2); }
+  .past-list .track.past-row { grid-template-columns: 62px 40px minmax(0, 1fr) auto auto; }
+  .past-scale { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .past-square::before, .past-column i { transition: background .16s ease-out; }
+}

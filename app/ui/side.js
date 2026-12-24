@@ -28,7 +28,7 @@ function fillSide(what) {
 // Puts the lyrics where they belong, and shows on the keys what is on show. Called whenever another part of the window
 // comes on show.
 function drawSide() {
-  const words = byId("now-words"), to = nowIsOpen() ? byId("now") : byId("words-box");
+  const words = byId("now-words"), to = byId(roomIsOpen() ? "room-words" : nowIsOpen() ? "now" : "words-box");
   const shut = !sideIsOpen() || (page.contains("side-words") && nowIsOpen());
   page.toggle("side-shut", shut);
   const lyrics = nowIsOpen() ? shut : wordsInSide();

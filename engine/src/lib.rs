@@ -32,11 +32,19 @@ pub mod credits;
 /// The wishlist, and what the library's artists put out.
 #[cfg(feature = "navidrome")]
 pub mod wishes;
+/// New music: what is found on Soulseek, what is on its way, and what waits in the Inbox.
+#[cfg(feature = "navidrome")]
+pub mod inbox;
 /// A photo for everyone on the Artists tab.
 #[cfg(feature = "navidrome")]
 pub mod photos;
 #[cfg(feature = "navidrome")]
 pub mod loved;
+/// One song going over into the next: in time, in key, and with nothing silent between them.
+pub mod mix;
+/// Which songs are mixed into each other.
+#[cfg(feature = "navidrome")]
+pub mod mixing;
 /// Covers and sound requested by the app through media URLs. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod media;
@@ -76,6 +84,9 @@ pub mod playlists;
 /// A playlist for every month, and what was played most in one.
 #[cfg(feature = "navidrome")]
 pub mod months;
+/// A playlist out of a few words.
+#[cfg(feature = "navidrome")]
+pub mod vibe;
 /// How well one song fits after another: the rule under autoplay, smart shuffle and smart playlists.
 pub mod smart;
 /// A song read from the store, for a decoder. Needs the Navidrome client, as the store does.
@@ -103,6 +114,9 @@ pub mod waveform;
 /// Updates from GitHub: the app's pages, and the app itself.
 #[cfg(feature = "navidrome")]
 pub mod updates;
+/// Music videos, from the files Atlas has.
+#[cfg(feature = "navidrome")]
+pub mod videos;
 /// Covers that move, from the videos Atlas keeps.
 #[cfg(feature = "navidrome")]
 pub mod moving;
@@ -111,6 +125,11 @@ pub mod stories;
 /// Everything that was listened to, from Atlas.
 #[cfg(feature = "navidrome")]
 pub mod history;
+/// The picture for the whole screen, when ATLAS is left alone: when it comes and when it goes.
+#[cfg(feature = "navidrome")]
+pub mod room;
+/// Who is at the computer, and what keeps its screen on.
+pub mod awake;
 #[cfg(feature = "navidrome")]
 mod shelf;
 mod bounds;

@@ -179,14 +179,17 @@ function artistStage(look, light) {
 }
 
 // The video plays over the photo, with no sound, round and round, once all of it is here. It stands still
-// while nobody can see it: another page is on show, this one is scrolled down, or the window is hidden.
-async function artistFilm(stage, film) {
+// while nobody can see it: another page is on show, this one is scrolled down, the window is hidden, or the picture
+// for the whole screen (room.js) is over it. `wanted` says whether there is still a use for it once it is fetched.
+// True when it was put in.
+async function artistFilm(stage, film, wanted = () => true) {
   try {
     await tauri.core.invoke("look_bring", { file: film.f });
   } catch (why) {
     note(`An artist's video could not be fetched: ${why}`);
-    return;
+    return false;
   }
+  if (!wanted()) return false;
   const video = el("video");
   Object.assign(video, { muted: true, defaultMuted: true, loop: true, playsInline: true, disablePictureInPicture: true, disableRemotePlayback: true, preload: "auto" });
   video.addEventListener("playing", () => {
@@ -200,12 +203,22 @@ async function artistFilm(stage, film) {
   video.src = lookAddress(film);
   stage.append(video);
   let seen = false;
-  const turn = () => (seen && !document.hidden ? video.play().catch(() => {}) : video.pause());
+  const turn = () => (seen && !document.hidden && (!roomIsOpen() || stage.closest("#room")) ? video.play().catch(() => {}) : video.pause());
+  stage.tend = turn;
   new IntersectionObserver((all) => {
     seen = all.at(-1).isIntersecting;
     turn();
   }).observe(stage);
-  document.addEventListener("visibilitychange", () => stage.isConnected && turn());
+  document.addEventListener("visibilitychange", function again() {
+    if (stage.isConnected) turn();
+    else document.removeEventListener("visibilitychange", again);
+  });
+  return true;
+}
+
+// Has the videos at the top of a page look again whether they can be seen.
+function tendFilms() {
+  for (const stage of document.querySelectorAll(".artist-stage")) if (stage.tend) stage.tend();
 }
 
 document.addEventListener("scroll", (event) => {
@@ -371,8 +384,9 @@ async function artistPlace(place, have) {
   }
 
   const story = el("div", "story-place"), known = el("p", "ma-data artist-facts");
+  const clips = el("div", "clips-place");
   page.append(hero, story);
-  const read = Promise.all([storyPlace(told, artist.name, story), told.then((all) => {
+  const read = Promise.all([clipsPlace(artist, clips, hero.querySelector(".artist-keys")), storyPlace(told, artist.name, story), told.then((all) => {
     known.textContent = storyFacts(all);
     if (known.textContent) hero.querySelector(".ma-data").after(known);
   }, () => {})]);
@@ -395,7 +409,11 @@ async function artistPlace(place, have) {
     const grid = el("div", "grid");
     grid.append(...set.albums.map((album) => albumCard(album, false)));
     page.append(...(head.childNodes.length ? [head] : []), grid);
+    // Their videos come after their albums, over what else there is.
+    if (at === 0) page.append(clips);
   });
+  // Somebody who is only a guest here has no albums.
+  if (!groups.length) page.append(clips);
   missingPart(artist, page);
   connectedPart(artist, page);
   // Lit in the colours of all the covers when the look is slow to come: they are what most artists have.

@@ -141,7 +141,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* An album's songs: number, title, who (when it is not the album's artist), what kind of file, how long. */
 .tracks { border-top: 1px solid var(--line); display: flex; flex-direction: column; }
 .tracks > .ma-label { padding: var(--space-3) var(--space-2) var(--space-1); border-bottom: 1px solid var(--line); }
-.track { cursor: pointer; display: grid; grid-template-columns: 28px minmax(0, 2fr) minmax(0, 1fr) auto 48px auto auto auto; align-items: center; gap: var(--space-3); padding: var(--space-2); border-bottom: 1px solid var(--line); font-size: 14px; line-height: 20px; }
+.track { cursor: pointer; display: grid; grid-template-columns: 28px minmax(0, 2fr) minmax(0, 1fr) auto auto 48px auto auto auto; align-items: center; gap: var(--space-3); padding: var(--space-2); border-bottom: 1px solid var(--line); font-size: 14px; line-height: 20px; }
 .track .ma-data { color: var(--ink-muted); }
 .track-number { color: var(--ink-faint); text-align: right; }
 .track-name { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
@@ -151,14 +151,12 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .facts { display: flex; flex-wrap: wrap; column-gap: var(--space-3); white-space: nowrap; min-width: 0; font-size: 11px; }
 .track .facts, .card .facts { color: var(--ink-faint); }
 .fact { display: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.library:not(.shows-song-rate) .track-rate { visibility: hidden; }
+.library:not(.shows-song-rate) .track-rate { visibility: hidden; width: 0; min-width: 0; margin: 0; overflow: hidden; }
 .shows-song-genres .is-song-genres, .shows-song-tempo .is-song-tempo, .shows-song-rate .is-song-rate, .shows-song-plays .is-song-plays, .shows-song-size .is-song-size, .shows-song-year .is-song-year,
-.shows-album-genres .is-album-genres, .shows-album-plays .is-album-plays, .shows-album-songs .is-album-songs, .shows-album-released .is-album-released { display: inline; }
-/* Loved: a heart before an album's name, where a long name does not push it out of sight, and before what a song's
-   file is, in a place of its own, so that the hearts stand under each other. It is there with those facts hidden too. */
+.shows-album-genres .is-album-genres, .shows-album-plays .is-album-plays, .shows-album-songs .is-album-songs { display: inline; }
+/* Loved: a heart before an album's name, where a long name does not push it out of sight. A song's is a key, left of
+   what its file is: it is there while the row is pointed at, as the other keys are, and stays on a song that is loved. */
 .shows-album-loved .card.is-loved .card-title::before { content: "\2665\00a0"; color: var(--ink-muted); }
-.shows-song-loved .track-rate { position: relative; padding-left: 22px; }
-.shows-song-loved .track.is-loved .track-rate::before { content: "\2665"; visibility: visible; position: absolute; left: 0; color: var(--ink); font-size: 13px; }
 .track-time { text-align: right; }
 /* The song that is playing is marked in a list, as the design system marks it: its number in the signal colour. */
 .track.is-playing .track-title { font-weight: 600; }
@@ -166,6 +164,15 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* The small keys of a row show when the pointer or the keyboard is on that row. */
 .track .mini { opacity: 0; }
 .track:hover .mini, .track:focus-within .mini { opacity: 1; }
+.track.is-loved .track-heart.mini { color: var(--ink); }
+.shows-song-loved .track.is-loved .track-heart { opacity: 1; }
+.track.is-loved:not(:hover, :focus-within) .track-heart.mini { border-color: transparent; }
+/* Offline the hearts can be seen and not pressed. */
+.offline .track-heart { pointer-events: none; }
+.offline .track:not(.is-loved) .track-heart { visibility: hidden; }
+/* A song in a list of songs from everywhere has its cover where an album's songs have their number. */
+.track.has-cover { grid-template-columns: 40px minmax(0, 2fr) minmax(0, 1fr) auto auto 48px auto auto auto; min-height: 56px; padding-block: 7px; box-sizing: border-box; }
+.track.has-cover > .cover { width: 40px; }
 
 /* Explore: the mix's covers, and albums in one row, as many as fit. */
 button.mix-covers { cursor: pointer; }
@@ -278,16 +285,18 @@ body:has(#now:not([hidden])) .top { background: transparent; }
 .release-actions .ma-icon:hover { border-color: var(--ink); }
 .release-actions :not(.online-only) + .online-only { margin-left: 8px; }
 .album-songs { container-type: inline-size; }
-.album-songs .track { grid-template-columns: 28px minmax(0, 1fr) minmax(0, auto) auto auto auto auto 48px; gap: 4px; min-height: 46px; padding: 4px 8px; box-sizing: border-box; }
+.album-songs .track { grid-template-columns: 28px minmax(0, 1fr) minmax(0, auto) auto auto auto auto auto 48px; gap: 4px; min-height: 46px; padding: 4px 8px; box-sizing: border-box; }
 .album-songs .track-name { padding-left: 10px; }
 .album-songs .track-artist { max-width: 16cqw; }
-.album-songs .track-rate { margin-left: 10px; }
-.album-songs .track-time { grid-column: 8; grid-row: 1; }
+.album-songs .track-heart { margin-left: 10px; }
+.album-songs .track-rate { margin-left: 6px; }
+.album-songs .track-time { grid-column: 9; grid-row: 1; }
 .album-songs .mini { color: #f0f1f3; border: 1px solid #ffffff40; }
 .album-songs .mini:hover { border-color: var(--ink); }
 @container (max-width: 640px) {
   .album-songs .track-artist { display: none; }
-  .album-songs .track-rate { grid-column: 4; }
+  .album-songs .track-heart { grid-column: 4; }
+  .album-songs .track-rate { grid-column: 5; }
 }
 @media (hover: none) {
   .album-songs .mini { opacity: 1; }

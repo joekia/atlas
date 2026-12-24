@@ -977,6 +977,8 @@ fn a_song_that_is_being_written_when_the_person_signs_out_is_not_kept() {
     assert_eq!(desk.answer_ahead(&server, "/song/abc", Some("bytes=0-1")).status, 206);
     until("the sign-out to have happened", || done.load(Ordering::SeqCst));
     thread::sleep(Duration::from_millis(150));
+    // What was being written goes once the disk has it all, which takes a busy disk longer than that.
+    until("the file to be gone", || folder.holds() == (0, 0));
     assert_eq!((folder.holds(), desk.song_on_disk(&server, "abc"), desk.song_here(&server, "abc")), ((0, 0), false, None));
     *slot.lock().unwrap() = None;
 }

@@ -42,9 +42,12 @@ function photosChanged() {
 function showPhotos() {
   if (!photosKnown.all) return;
   for (const node of [...view.childNodes, ...trail.flatMap((was) => was.nodes || [])]) {
-    for (const card of node.querySelectorAll(".artist-card.is-near")) putPhoto(card, photosKnown.all[card.dataset.artist]);
+    for (const card of node.querySelectorAll(".artist-card.is-near")) putPhoto(card, photoOf(card));
   }
 }
+
+// Whose photo is not known may have an album's cover instead, which came with the card (`sleeve`).
+const photoOf = (card) => photosKnown.all[card.dataset.artist] || (card.dataset.sleeve ? { cover: card.dataset.sleeve } : null);
 
 // One card's photo. One that is there already stays. Another one comes over it.
 function putPhoto(card, photo) {
@@ -82,9 +85,11 @@ function putPhoto(card, photo) {
   }, none);
 }
 
-function artistCard(artist, letter) {
-  const card = press("artist-card", () => go({ kind: "artist", id: artist.id }));
-  card.dataset.artist = artist.id;
+// An artist without an id is not in the library: the card leads nowhere. With `act`, a press does that instead.
+function artistCard(artist, letter, act) {
+  const card = artist.id ? press("artist-card", act || (() => go({ kind: "artist", id: artist.id }))) : el("div", "artist-card is-outside");
+  card.dataset.artist = artist.id || "";
+  if (artist.sleeve) card.dataset.sleeve = artist.sleeve;
   const photo = el("span", "photo");
   photo.innerHTML = `<svg class="photo-none" viewBox="0 0 14 14" aria-hidden="true">${SIGNS.artists}</svg>`;
   if (letter) {
@@ -95,7 +100,7 @@ function artistCard(artist, letter) {
   if (artist.albums) card.append(el("span", "ma-data", plural(artist.albums, "release", "releases")));
   onceNear(card, () => {
     card.classList.add("is-near");
-    if (photosKnown.all) putPhoto(card, photosKnown.all[artist.id]);
+    if (photosKnown.all) putPhoto(card, photoOf(card));
   });
   return card;
 }

@@ -10,10 +10,12 @@ The player, Now playing, album controls, navigation, Orbits, the map alone, the 
 - **Volume.** A fixed 52 px socket with a rotating needle. Horizontal travel is 240 px, or 1,200 px with Shift. Double-click restores full level. The native range preserves arrow keys. Display gain in dB using the engine’s cubic taper or the fallback player’s linear scale.
 - **Now playing.** The small sleeve toggles lyrics and the large one opens the album. The backdrop reuses the cached cover. Agency FB sets the title, Plex Sans sets lyrics and Plex Mono sets the readouts.
 - **Albums.** Use the release’s own art for background light. Keep Play, Play Next and Play Last in sequence, followed by the existing playlist action. Single-track actions appear on hover and keyboard focus, as icons in every list.
-- **Navigation.** One header holds Back, the ATLAS wordmark, six labelled tabs, search and Settings. Orbits opens first. Explore keeps its own tab while History is still in the study. Both Command-K and Control-K focus the existing search.
+- **Navigation.** One header holds Back, the ATLAS wordmark, ten tabs with a sign and a name each, search and Settings. Orbits opens first. The name stands under its sign in a window narrower than 2100 px. Both Command-K and Control-K focus the existing search.
 - **Orbits.** The desktop port in `app/ui/orbit-map.js` uses the playground camera, sound projection, perspective, play-count scaling and annual bands. The drawing rests between interactions. Only the recording buffers participate in picking. The filter changes the visible counts. A pick selects the recording and its title plays it. Next and Add to queue keep the playing song intact. Every point is a song: no dust, no fixed stars, no glow of its own. Behind them lies a soft fog, as in ATLAS web: each song gives a little of its genre's colour to the space round it. It thins out up close and goes on under the player bar, where nothing else is drawn. Zoomed out, dots get finer and closer to one colour, song names go and a decade is named only where it has 30 px to itself. H, or a double-click beside the dots, hides everything but the map; Esc brings it back; G, R and Y switch views. Space always pauses.
 - **Data.** `engine/src/orbits.rs` reads Navidrome in batches of 500, matching ATLAS coordinates by recording ID. It uses the higher play count from the two sources. Missing coordinates use the album or genre region. Without ATLAS metadata the recordings remain available under Other. The daily mix remains separate in Explore. Refresh with Command-R or Control-R.
-- **Next visual work.** History and artist artwork remain in the study. Use verified artist assets only.
+- **History.** One field says what is on show: names, dates and times in any order. Every key and every day of the calendar writes into it, so there is one way to ask and it can always be read. The band takes its light from the album played most in that time. Squares go from faint to white, never coloured. What is not in the library is paler and can't be pressed. `app/ui/history.js`.
+- **Across the room.** Two pictures: the cover on its own colours, and the artist's video over the whole screen. Where a song has both, each has its turn. The words are Now playing's own, about 7% of the screen high. With none to follow, the title stands large beside a larger cover. All of it drifts by a few dots a second and every song has it the other way round, so that nothing burns into a television. The page goes dark, then the window changes, then the picture comes: the window is never seen to jump. `app/ui/room.js`.
+- **Next visual work.** Use verified artist assets only.
 
 ## What this is
 
@@ -142,19 +144,18 @@ No screen holds this up. It is a feature Joey has asked for since Dec 13, and **
 ### 9. History and stats
 
 - **Shows:** a week with one mark per song, sessions you can replay, search by song or time, the most played albums.
-- **Real today:** plays are counted and sent to Navidrome, and on to ListenBrainz (`listens.rs`). The app cannot read them back.
-- **To build:** Atlas already shows history and stats on the web. The app needs them as data: one Atlas API (to check what Atlas has), then the screen, then "replay this session" into the queue.
+- **Built Dec 23, 2026.** `engine/src/history.rs` keeps every listen on this computer and does all the counting; `engine/src/when.rs` reads what is typed; `app/ui/history.js` is the tab. Atlas gives the listens under Navidrome's ids (`GET api/listens?by=nd`, Atlas 0.6.53) and looks for new ones when asked.
 
 ### 10. Credits and connections
 
 - **Shows:** a short list of people and roles for an artist, and band members to follow.
-- **Real today:** built Dec 22, drawn by the app (`app/ui/people.js`, `engine/src/credits.rs`): who made the song that plays, at the right of the window; a page for each person; and "Connected with" on an artist's page.
+- **Real today:** built Dec 22, drawn by the app (`app/ui/people.js`, `engine/src/credits.rs`): who made the song that plays, at the right of the window; a page for each person; and "Connected with" on an artist's page. Since Dec 24 also the chain of people between any two artists (`app/ui/chain.js`, `engine/src/credits/chain.rs`).
 
 ### 11. The Atlas tools: Wishlist, Soulseek, Inbox, Doctor
 
 - **Shows:** four sample panels under the menu.
-- **Real today:** the Wishlist, built Dec 23, drawn by the app (`app/ui/wishes.js`, `engine/src/wishes.rs`). The other three work in Atlas on the web.
-- **To build:** first, each one as its Atlas page inside the app, with a badge when the Inbox or Doctor has something waiting. Then "Play" buttons in Atlas that open the app (`atlas-player://play?album=...`). Native panels only where the web page inside the app falls short. The slskd key stays on the NAS; Atlas makes the calls.
+- **Real today:** the Wishlist (`app/ui/wishes.js`, `engine/src/wishes.rs`), and Soulseek and the Inbox in one tab (`app/ui/inbox.js`, `engine/src/inbox.rs`), all built Dec 23 and drawn by the app. Doctor works in Atlas on the web.
+- **To build:** Doctor's issues, with a number when it has some. Then "Play" buttons in Atlas that open the app (`atlas-player://play?album=...`). Native panels only where the web page inside the app falls short. The slskd key stays on the NAS; Atlas makes the calls.
 
 ### 12. Audio Lab, behind the EQ button
 
@@ -171,10 +172,11 @@ Each line is a small change in `../atlas`, released by Atlas's own loop, one at 
 | 3 | The small moving cover | Atlas makes them already |
 | 6b | An artist's photo and name font | New |
 | 8 | Where a song sits on the sound map | Atlas reads AudioMuse already; an API for the app is new |
-| 9 | Listening history and stats as data | To check |
+| 9 | Listening history and stats as data | Done: `GET /atlas/api/listens?by=nd`, and `POST` to look for new ones (Atlas 0.6.53) |
 | 10 | Credits and connections as data, and ids that match Navidrome's | Done: `GET /atlas/api/credits` (Atlas 0.6.47) |
 | 11 | Where a wanted album is in Navidrome, and covers sharper than 250 px for what is not in the library | Done: `nd`, `came` and `was` in `GET /atlas/api/wants` and `api/releases`, `api/caa/<id>?s=500` (Atlas 0.6.49 to 0.6.52) |
-| 11 | A count of what waits in the Inbox and in Doctor | To check |
+| 11 | A count of what waits in the Inbox | Done: from Doctor's own Inbox answer |
+| 11 | A count of what waits in Doctor | To check |
 
 ## Asked of the design
 

@@ -69,6 +69,14 @@ impl Key {
     }
 }
 
+impl Key {
+    /// True when songs in the two can sound at once: the same key, a neighbour on the wheel, or the major and the minor
+    /// that share a place.
+    pub fn goes_with(self, other: Key) -> bool {
+        keys(Some(self), Some(other)).is_some_and(|how| how >= 0.8)
+    }
+}
+
 /// A key written as the wheel names it: `8A`, `12b`.
 fn wheel(text: &str) -> Option<Key> {
     let side = text.chars().last()?.to_ascii_uppercase();
@@ -135,6 +143,19 @@ fn keys(before: Option<Key>, after: Option<Key>) -> Option<f64> {
     })
 }
 
+/// How far the tempos of two songs that are mixed may lie apart: 8 in 100. Half and double time are one tempo.
+pub const MIXED_APART: f64 = 0.08;
+/// While songs are mixed into each other, one that mixes with the song before it is picked this much sooner.
+const MIXES_COUNTS: f64 = 8.0;
+
+/// True when one song can go over into the other on the beat, as far as their tempo and key say: both are known, the
+/// tempos lie close and the keys go together.
+pub fn mixes(before: &Facts, after: &Facts) -> bool {
+    let (Some(one), Some(other)) = (before.bpm.filter(|bpm| *bpm > 0.0), after.bpm.filter(|bpm| *bpm > 0.0)) else { return false };
+    let close = [0.5, 1.0, 2.0].into_iter().any(|times| (other * times / one - 1.0).abs() <= MIXED_APART);
+    close && before.key.zip(after.key).is_some_and(|(one, other)| one.goes_with(other))
+}
+
 /// How well a song fits after the songs heard last. `recent` has the newest last. The newest counts most,
 /// the one before it half as much, and so on, three songs back at most.
 pub fn fit_after(recent: &[Facts], song: &Facts) -> f64 {
@@ -154,12 +175,23 @@ pub fn fit_after(recent: &[Facts], song: &Facts) -> f64 {
 /// it is, the more a good fit is favoured over a poor one. A poor fit can still come, less and less often.
 /// `luck` is where the run of chance has got to (not 0). It is moved on, so that the next pick differs.
 pub fn next(offered: &[Facts], recent: &[Facts], strength: u32, luck: &mut u64) -> Option<usize> {
+    pick(offered, recent, strength, 1.0, luck)
+}
+
+/// The same while songs are mixed into each other: those that mix with the song heard last come sooner. At a
+/// strength of 0 it is all chance still.
+pub fn next_to_mix(offered: &[Facts], recent: &[Facts], strength: u32, luck: &mut u64) -> Option<usize> {
+    pick(offered, recent, strength, if strength > 0 { MIXES_COUNTS } else { 1.0 }, luck)
+}
+
+fn pick(offered: &[Facts], recent: &[Facts], strength: u32, mixed: f64, luck: &mut u64) -> Option<usize> {
     if offered.is_empty() {
         return None;
     }
     let power = f64::from(strength.min(100)) / 100.0 * 8.0;
     // A fit of 0 still gets a sliver, so that no song is shut out for good.
-    let shares: Vec<f64> = offered.iter().map(|song| fit_after(recent, song).max(0.02).powf(power)).collect();
+    let sooner = |song: &Facts| if mixed > 1.0 && recent.last().is_some_and(|last| mixes(last, song)) { mixed } else { 1.0 };
+    let shares: Vec<f64> = offered.iter().map(|song| fit_after(recent, song).max(0.02).powf(power) * sooner(song)).collect();
     let all: f64 = shares.iter().sum();
     *luck ^= *luck << 13;
     *luck ^= *luck >> 7;
@@ -225,6 +257,22 @@ mod tests {
         assert_eq!((pair("Am", "C"), pair("Am", "Em"), pair("Am", "Dm"), pair("12A", "1A"), pair("1B", "12B")), (0.8, 0.8, 0.8, 0.8, 0.8));
         assert_eq!((pair("Am", "G"), pair("Am", "Bm"), pair("Am", "D#m"), pair("8A", "2A")), (0.2, 0.2, 0.2, 0.2));
         assert_eq!((keys(None, Key::read("Am")), keys(Key::read("Am"), None)), (None, None));
+    }
+
+    #[test]
+    fn songs_mix_when_tempo_and_key_are_known_and_close() {
+        let one = song(Some(120.0), &["Rock"], Some("Am"));
+        let with = |bpm: Option<f64>, key: Option<&str>| mixes(&one, &song(bpm, &[], key));
+        assert_eq!((with(Some(124.0), Some("C")), with(Some(129.0), Some("Em")), with(Some(62.0), Some("Am")), with(Some(240.0), Some("Am"))), (true, true, true, true));
+        assert_eq!((with(Some(131.0), Some("Am")), with(Some(120.0), Some("G")), with(None, Some("Am")), with(Some(120.0), None), with(Some(0.0), Some("Am"))), (false, false, false, false, false));
+        // One that mixes comes sooner, and not always. With no strength it is chance.
+        let offered = [song(Some(122.0), &["Jazz"], Some("C")), song(Some(122.0), &["Rock"], Some("G#"))];
+        let first = |mixed: bool, strength: u32| {
+            let mut luck = 77;
+            (0..2000).filter(|_| if mixed { next_to_mix(&offered, std::slice::from_ref(&one), strength, &mut luck) } else { next(&offered, std::slice::from_ref(&one), strength, &mut luck) } == Some(0)).count()
+        };
+        assert!(first(true, 70) > first(false, 70) * 2 && first(true, 70) < 1600, "{} {}", first(true, 70), first(false, 70));
+        assert_eq!(first(true, 0), first(false, 0));
     }
 
     #[test]

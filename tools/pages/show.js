@@ -53,6 +53,13 @@ async function open(browser, size, hash, strict) {
     if (url.pathname.startsWith("/moving/")) {
       return look(route, "film.mp4", "moving.mp4");
     }
+    // Music videos: twelve seconds with sound, and a still of each but the last.
+    if (url.pathname.startsWith("/video/")) {
+      if (url.pathname.endsWith(".mp4")) {
+        return /^\/video\/dead/.test(url.pathname) ? route.fulfill({ status: 502, body: "" }) : look(route, "film.mp4", "clip.mp4");
+      }
+      return /^\/video\/4/.test(url.pathname) ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "image/svg+xml", body: cover(url.pathname).replace('width="400" height="400">', 'width="1280" height="720" viewBox="0 88 400 225">') });
+    }
     // The small photo of an artist: any picture will do.
     if (url.pathname.startsWith("/look/") && url.pathname.endsWith(".jpg")) {
       return route.fulfill({ contentType: "image/svg+xml", body: cover(url.pathname) });

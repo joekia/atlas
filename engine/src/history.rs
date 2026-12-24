@@ -17,11 +17,11 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::atlas;
-use crate::browse::{Json, in_words};
+use crate::browse::{Json, in_words, songs_in};
 use crate::days::{Zone, date, day, weekday};
 use crate::shelf::{self, held, letters};
 use crate::subsonic::Server;
-use crate::when::{self, Asked, DAYS, MONTHS, clock, plain, short};
+use crate::when::{self, Asked, DAYS, MONTHS, What, clock, plain, short};
 
 const KEPT: &str = "listens.json";
 const PAGES: &str = "artists.json";
@@ -39,8 +39,6 @@ const TOP: usize = 50;
 const NEW: usize = 12;
 /// How many sittings a page gets at a time.
 pub const SITTINGS: usize = 12;
-/// How many albums are asked for at a time, to play a sitting again.
-const AT_ONCE: usize = 4;
 
 /// What a page asks: what is typed, and where and when the page is.
 #[derive(Debug, Clone)]
@@ -208,7 +206,7 @@ impl History {
 
     /// What was heard, as a page shows it:
     ///
-    /// - `read`: what was understood of what is typed, `[{label, from, to}]`.
+    /// - `read`: what was understood of what is typed, `[{label, lead, from, to, kind}]` (`when::Read`).
     /// - `listens`, `seconds`, `artists`, `songs`, `days`: how many, and how long. `before`: how many there were in as
     ///   long a stretch before this one, or null.
     /// - `top`: `{artists, albums, songs}`, most played first.
@@ -463,7 +461,11 @@ impl Past {
         json!({
             "mark": self.mark,
             "all": self.at.len(),
-            "read": asked.read.iter().map(|one| json!({"label": one.label, "from": one.from, "to": one.to})).collect::<Vec<_>>(),
+            "read": asked.read.iter().map(|one| json!({"label": one.label, "lead": one.lead, "from": one.from, "to": one.to, "kind": match one.kind {
+                What::Date => "date",
+                What::Weekday => "weekday",
+                What::Time => "time",
+            }})).collect::<Vec<_>>(),
             "is_all": asked.read.is_empty() && asked.words.is_empty(),
             "since": self.at.first().map(|time| { let (year, month, _) = date(zone.of(*time).0); format!("{} {year}", MONTHS[month as usize]) }),
             "listens": hits.len(), "seconds": seconds, "days": on, "artists": heard(&artists), "songs": heard(&songs), "before": before,
@@ -508,8 +510,9 @@ impl Past {
         })
     }
 
-    /// `{count, some: [{at, day, time, listens, found, seconds, songs}]}`, from the `from`th on. `songs` are all of a
-    /// sitting's, in the order they were heard, with `hit` on those that were asked for.
+    /// `{count, some: [{at, day, date, name, time, listens, found, seconds, songs}]}`, from the `from`th on. `date` is its
+    /// day as it is typed, and `name` what a queue calls it. `songs` are all of a sitting's, in the order they were heard,
+    /// with `hit` on those that were asked for.
     fn sittings(&self, hits: &[usize], question: &Question, from: usize) -> Json {
         let zone = &question.zone;
         let today = zone.of(question.now).0;
@@ -538,6 +541,7 @@ impl Past {
             }).collect();
             json!({
                 "at": began, "day": day_told(zone.of(began).0, today), "date": date_typed(zone.of(began).0),
+                "name": format!("{}, {}, {}", short(zone.of(began).0), date(zone.of(began).0).0, clock(zone.of(began).1)),
                 "time": format!("{} – {}", clock(zone.of(began).1), clock(zone.of(ended).1)),
                 "listens": all.len(), "found": found.len(), "seconds": all.map(|one| self.items[self.of[one]].seconds).sum::<i64>(), "songs": songs,
             })
@@ -550,31 +554,7 @@ impl Past {
         let mut ids: Vec<&str> = wanted.iter().filter(|(_, item)| !self.items[*item].id.is_empty()).filter_map(|(_, item)| Some(self.albums[self.items[*item].album?].id.as_str())).filter(|id| !id.is_empty()).collect();
         ids.sort_unstable();
         ids.dedup();
-        let mut songs: HashMap<String, Json> = HashMap::new();
-        let mut why = None;
-        for some in ids.chunks(AT_ONCE) {
-            let came: Vec<Result<Json, String>> = std::thread::scope(|scope| {
-                let asked: Vec<_> = some.iter().map(|id| scope.spawn(move || album(id))).collect();
-                asked.into_iter().map(|one| one.join().unwrap_or_else(|_| Err("Asking for an album broke off.".to_string()))).collect()
-            });
-            for one in came {
-                match one {
-                    Ok(album) => {
-                        for song in album["tracks"].as_array().into_iter().flatten() {
-                            let mut song = song.clone();
-                            for (what, instead) in [("cover", &album["cover"]), ("album", &album["name"])] {
-                                if song[what].as_str().unwrap_or_default().is_empty() {
-                                    song[what] = instead.clone();
-                                }
-                            }
-                            songs.insert(song["id"].as_str().unwrap_or_default().to_string(), song);
-                        }
-                    }
-                    // An album that went since is no reason to play nothing.
-                    Err(because) => why = Some(because),
-                }
-            }
-        }
+        let (songs, why) = songs_in(&ids, album);
         let all: Vec<Json> = wanted.into_iter().filter_map(|(nth, item)| {
             let mut song = songs.get(&self.items[item].id)?.clone();
             song["nth"] = json!(nth);

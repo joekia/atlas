@@ -50,8 +50,8 @@ body:has(#library:not([hidden]) .artist-stage) .side { background: #050505a8; }
   text-transform: uppercase; letter-spacing: -.005em; color: #f6f6f4; margin: 0 0 0 -.03em; max-width: 100%; }
 .artist-name.is-foreign { font-size: clamp(40px, min(195cqw / var(--letters), 17vh / (.2 + .8 * var(--lines))), 220px); line-height: 1.04; margin-left: 0; letter-spacing: -.02em; }
 /* With somebody to look at, the letters leave them room. */
-body:has(#library:not([hidden]) .artist-stage) .artist-name:not(.has-logo) { font-size: clamp(44px, min(105cqw / var(--letters), 19vh / (.2 + .8 * var(--lines))), 240px); }
-body:has(#library:not([hidden]) .artist-stage) .artist-name.is-foreign:not(.has-logo) { font-size: clamp(40px, min(105cqw / var(--letters), 14vh / (.2 + .8 * var(--lines))), 180px); }
+body:has(#library:not([hidden]) .artist-stage) .artist-name:not(.has-logo, .room-title) { font-size: clamp(44px, min(105cqw / var(--letters), 19vh / (.2 + .8 * var(--lines))), 240px); }
+body:has(#library:not([hidden]) .artist-stage) .artist-name.is-foreign:not(.has-logo, .room-title) { font-size: clamp(40px, min(105cqw / var(--letters), 14vh / (.2 + .8 * var(--lines))), 180px); }
 /* As much room for a round logo as for a long one. */
 .artist-name.has-logo { margin: 0; line-height: 0; }
 .artist-name img { display: block; aspect-ratio: var(--wide); height: auto;

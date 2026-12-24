@@ -6,9 +6,11 @@ Joey, Dec 23: "Let's do all of the ideas.md after we get the main roadmap down, 
 
 ## Where it stands
 
-- **Switch: OFF.** Nothing here is built, scheduled or published until the main roadmap is done.
+- **Releasing: OFF.** Nothing here goes out, and no timer runs, until the main roadmap is done.
+- **Building: started Dec 23.** Joey: "You can start the ideas here while we continue the roadmap. The roadmap should be finished before friday, with the way things are going." It is all in worktrees under `~/atlas-ideas/`, on branches named `ideas/...`. This folder and its `main` get nothing but this plan.
 - The main roadmap is the numbered steps on the Roadmap tab (`STEPS` in `app/ui/roadmap.js`), and Across the room, wherever it is put among them.
-- Release under way: none. First release day: none yet.
+- **Ready:** the update screen, the Friday timer (off), release 1, You and this song (`ideas/01-you-and-this-song`), release 2, On this day (`ideas/02-on-this-day`), release 3, Playlists with a memory (`ideas/03-playlists-with-a-memory`), release 4, One field for everything (`ideas/04-one-field-for-everything`), release 5, Keep tonight (`ideas/05-keep-tonight`), release 6, Front to back (`ideas/06-front-to-back`), release 7, The booklet (`ideas/07-the-booklet`), release 8, Moments (`ideas/08-moments`), and release 9, The unheard half (`ideas/09-the-unheard-half`). Each was looked at by agents that did not build it, and passes every check on the NAS. Not seen on a Mac yet. Release 3's Atlas part, `plmemory1`, is on the NAS since Dec 23 and keeps earlier versions from that day on. Release 8's, `moments1`, is on the NAS since Dec 23 too. **Being built:** release 10, From here to there (`ideas/10-from-here-to-there`, in both repos). `tools/release.py --state`, run in `~/atlas-ideas/desktop`, has the list of what is ready.
+- First release day: none yet.
 - **One idea in each release.** Joey, Dec 23, asked whether a release has a few ideas in it or one: "One at a time".
 - **One every week, small or medium.** Joey, Dec 23: "One every week". A small idea is about an hour of work, most medium ones 2 to 3, and three of them 4 to 5 (Is it really hi-res?, Can you hear it?, How it sounds). That is an estimate, from what went out on Dec 22 and 23. The week is there for use, not because the work needs it.
 - **Built ahead by agents, released by the NAS.** Joey, Dec 23: "You can't just use an agent?", and to this way of doing it: "Yes, do that". There is no scheduled task in the Claude app.
@@ -250,14 +252,14 @@ Two parts that do not wait for each other: the building, which needs agents, and
 
 ### The building
 
-It starts when the main roadmap is done and goes through the list in its order, as long as it takes: about 40 hours of work, so several days. The Claude app has to be open for it. When it stops, it goes on from the files below.
+It goes through the list in its order, as long as it takes: about 40 hours of work, so several days. The Claude app has to be open for it. When it stops, it goes on from the files below.
 
 For each idea:
 
 1. **A plan:** `docs/ideas/release-N.md`, with its steps as boxes to tick, and what is decided on taste and why.
 2. **The building,** in small steps, each one tested, committed and ticked. Its entry in `news.js` and its drawing belong to it.
 3. **The second pass, by another agent** that did not build it: the code, every screen at three window sizes, with nothing in it, with too much in it and with no connection, and each line of "Done when". What it finds is put right and looked at again. This is never what is cut.
-4. **Ready:** a line in `docs/ideas/ready.json` with the idea, its branch and its commit. Only what is in there can go out.
+4. **Ready:** `tools/release.py --ready N` writes down the idea, its branch and its commit, in `~/atlas-ideas/releases.json`. That file is outside git, so the branches cannot disagree about it, and it holds the switch as well. Only what is in there can go out.
 
 **The ideas are built one after another,** because they change the same files. Each has a branch of its own, such as `ideas/03-playlists-with-a-memory`, that starts from the one before it, in a worktree outside this folder. `main` gets a branch only on its Friday. So half-built things never go to GitHub and never get into a small fix that somebody publishes in between.
 
@@ -295,7 +297,7 @@ The session that builds the roadmap tells the one that keeps this plan. Then:
 
 1. Ask whether all its steps are out and well, and Across the room with them. Look at the Roadmap tab.
 2. Go through this plan again: what those steps have changed, and what they already brought.
-3. Build the screen after an update, the lock in `publish.py`, `--release`, and `tools/release.py` with its timer. Try the timer on a pretend GitHub first, with a check that fails, with loose files in the way, and with no Mac free. Settle the restart.
-4. Start building the ideas.
-5. When the first is ready: write the first Friday under "Where it stands". Switch: ON.
+3. Bring the newest `main` into the branches, run everything again. Releases 1 to 3 took `b8c30a3` (Dec 23) without a hand; from release 4 on it needs one. `302c9e2` on `ideas/08-moments` has it done: copy from there. Release 5 needs its lines in `app/ui/history.js` (`place.view`) although git finds nothing to ask about, or its Show me goes to the wrong view. Talk a vibe (`1c5590d`) is brought in on `ideas/09-the-unheard-half`, and music videos (`b46b733`) and songs that mix into each other (`033c3dd`) on `ideas/10-from-here-to-there` (`0141077`, `25d8938`): copy from there too. Both sides had given the queue a field called `mixed`: what the ideas shuffle is `jumbled` since, from release 6 on. An album front to back (6) and pieces (8) are never mixed (`Queue::mixes_into`, `joined`). What git does not ask about: on Explore the cards of releases 2 and 9 come after Talk a vibe, for Show me as well (`explore.js`, `thisday.js`); a video over the booklet, at a turn of release 6 and before the update screen (`watch.js`, `newsInTheWay` in `news-screen.js`); and the check "Explore does not wait for it" of release 2, which failed on a busy NAS until its answer was held back (`FAKE_DAY_HELD`). Then tell the other session before `publish.py` and the screen go into `main`.
+4. Settle that the timer comes back after a restart of the NAS, and start it (`tools/release.py --install`, then `--on`).
+5. Write the first Friday under "Where it stands".
 6. Give the Roadmap tab the releases in place of the finished steps.

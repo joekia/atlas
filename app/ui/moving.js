@@ -13,7 +13,9 @@ const moving = { box: null, of: "", picture: null, timer: 0 };
 // Where a cover is to move now, and of which album.
 function movingPlace() {
   let box = null, of = "";
-  if (nowIsOpen()) {
+  if (roomIsOpen()) {
+    if (roomOn.album) [box, of] = [byId("room-cover"), roomOn.album];
+  } else if (nowIsOpen()) {
     const album = nowFor && nowFor.album_id, at = byId("now-album");
     // One that has begun stays while the music is paused. None begins then.
     if (album && (isGoing() || (moving.box === at && moving.of === album))) [box, of] = [at, album];
@@ -75,11 +77,11 @@ async function aMovingCover(file, looks) {
   return null;
 }
 
-// The one on Now playing goes with the music. None goes while the window can't be seen.
+// The one of the song that plays goes with the music. None goes while the window can't be seen.
 function moveOrHold() {
   const { picture, box } = moving;
   if (!picture) return;
-  if (!document.hidden && (box !== byId("now-album") || isGoing())) picture.play().catch(() => {});
+  if (!document.hidden && !watchIsOpen() && (isGoing() || ![byId("now-album"), byId("room-cover")].includes(box))) picture.play().catch(() => {});
   else picture.pause();
 }
 
@@ -152,6 +154,9 @@ async function whoMoves() {
   tendSoon();
 }
 
+// Nobody sees them: the window is hidden, or the picture for the whole screen or a music video is over them.
+const smallsRest = () => document.hidden || roomIsOpen() || watchIsOpen();
+
 function tendSmalls() {
   clearTimeout(smalls.timer);
   smalls.timer = 0;
@@ -162,10 +167,10 @@ function tendSmalls() {
   for (const [picture, one] of [...smalls.on]) {
     if (!smalls.seen.has(picture) || isCalm()) stillSmall(picture);
     // A row that was moved on the page may have stopped its video.
-    else if (one.video && document.hidden) one.video.pause();
+    else if (one.video && smallsRest()) one.video.pause();
     else if (one.video && one.video.paused) one.video.play().catch(() => {});
   }
-  if (isCalm() || document.hidden) return;
+  if (isCalm() || smallsRest()) return;
   for (const picture of smalls.seen) {
     if (smalls.on.size >= SMALLS_MOST) break;
     if (!smalls.on.has(picture) && smalls.albums.has(picture.dataset.of)) moveSmall(picture);
@@ -197,7 +202,7 @@ async function moveSmall(picture) {
   picture.after(video);
   picture.classList.add("is-moving");
   smallsEye.observe(video);
-  if (!document.hidden) video.play().catch(() => {});
+  if (!smallsRest()) video.play().catch(() => {});
 }
 
 function stillSmall(picture) {
