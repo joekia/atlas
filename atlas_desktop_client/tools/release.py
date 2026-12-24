@@ -50,6 +50,7 @@ FRIDAY, FROM, UNTIL = 4, 10, 20
 CHECKS = [[sys.executable, "-B", "tools/check-pages.py"], [sys.executable, "-B", "tools/check-mirror.py"], [sys.executable, "-B", "tools/check-release.py"],
           ["bash", "tools/nas-cargo.sh", "test"], ["bash", "tools/nas-check-targets.sh"], ["bash", "tools/nas-check-app.sh"], ["bash", "tools/nas-show-pages.sh", "--patient"]]
 CHECKS_TAKE = 2 * 3600      # seconds, all of them together, at most
+CALM_WITHIN = 30 * 60       # seconds a second go waits for the NAS to be less busy, at most
 DOCKER = ["sudo", "-n", "docker"]
 PATIENCE = 3                # so many days without a new app, and it is not a Mac that was busy
 # What signs and sends. It runs as it lies in the live checkout, so it has to be what is committed there.
@@ -308,10 +309,17 @@ class Releases:
         git(self.work, "reset", "-q", "--hard", merged)
         return merged
 
+    def calm(self, end):
+        """Waits until the NAS has a processor for each program that wants one. Other sessions draw pages here too, and
+        what fails for want of time would fail again at once. After half an hour it goes on in any case."""
+        end = min(end, time.monotonic() + CALM_WITHIN)
+        while os.getloadavg()[0] >= os.cpu_count() and time.monotonic() < end:
+            time.sleep(min(20, max(0, end - time.monotonic())))
+
     def check(self):
         """Every check, in the worktree. What they say goes to a file and not through a pipe: a container that
-        stays behind would hold a pipe open for ever. One that fails is run once more from its start: some wait for
-        a page or for the disk, and a week is a lot to lose over a busy minute."""
+        stays behind would hold a pipe open for ever. One that fails is run once more from its start, when the NAS is
+        calmer: some wait for a page or for the disk, and a week is a lot to lose over a busy hour."""
         end = time.monotonic() + CHECKS_TAKE
         self.twice = []
         # The agents build their ideas in the same cache, and cargo goes by a file's time: what an agent compiled a
@@ -324,6 +332,8 @@ class Releases:
             for what in self.checks:
                 name = " ".join(what).removeprefix(f"{sys.executable} -B ")
                 for go in ("", ", once more"):
+                    if go:
+                        self.calm(end)
                     print(f"== {name}{go}", file=said, flush=True)
                     try:
                         good = subprocess.run(what, cwd=self.work, env=env, stdin=subprocess.DEVNULL, stdout=said, stderr=said, timeout=max(1, end - time.monotonic())).returncode == 0
