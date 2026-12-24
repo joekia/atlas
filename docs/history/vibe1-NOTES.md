@@ -24,3 +24,10 @@ Joey, Dec 22: "A huge feature that may require a local AI- if too unrealistic sa
 - To teach it a word: `MOODS` (what people write, and the sounds it asks for), `SOUNDS`, `LANDS`, `GENRES_TOO`.
 - What it did: `docker logs ix-navidrome-atlas-1 | grep vibe`. The words somebody writes are never in the log.
 - To undo: the rollback script of vibe1, then `sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-vibemodel1.sh`.
+
+## vibe2 (Dec 23, 2026; Atlas 0.6.60)
+
+Right after vibe1 was installed, "Driving at night" took 18 seconds live, and one sentence more than 60. AudioMuse was going
+through new songs (load over 50 on 20 cores). numpy's OpenBLAS starts a thread for every core, and on a busy machine they wait
+for each other: a phrase took 2.1 to 3.6 s, with 1, 2 or 4 threads 0.02 to 0.07 s, measured in Atlas's own container at the
+same moment. Atlas now sets `OPENBLAS_NUM_THREADS` to 2 before numpy is first read in. Undo: the rollback of vibe2.

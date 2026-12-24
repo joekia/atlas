@@ -34,6 +34,10 @@ from datetime import datetime, timezone
 from html import unescape as html_unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# numpy starts a thread for every core, and when the NAS is busy they wait for each other: one phrase of Talk a vibe took
+# 2 to 3 s instead of 0.05 (vibe2). It reads this once, when it is first imported, which is later than here.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
+
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import atlas_looks  # noqa: E402  (beside this file: what artists' pages are dressed in, looks1)
@@ -45,7 +49,7 @@ import atlas_moments  # noqa: E402  (beside this file: the seconds in songs that
 import atlas_videos  # noqa: E402  (beside this file: which song has a music video, musicvid1)
 import atlas_vibe  # noqa: E402  (beside this file: a playlist out of a few words, vibe1)
 
-VERSION = "0.6.59"
+VERSION = "0.6.60"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
