@@ -116,6 +116,7 @@ function songMenu(from, row, song) {
   const first = (queue.at ?? -1) + 1;
   const all = [];
   if (songAt(row) > first) all.push(["playNext", "Play next", () => moveInQueue(row, first)]);
+  if (hasVideo(song)) all.push(["video", "Watch the video", () => openWatch(song, { from: row.querySelector(".cover") })]);
   if (song.album_id) all.push(["albums", "Go to the album", () => goTo({ kind: "album", id: song.album_id })]);
   if (song.artist_id) all.push(["artists", "Go to the artist", () => goTo({ kind: "artist", id: song.artist_id })]);
   if (lineUp) all.push(["listAdd", "Add to a playlist", () => addToPlaylist([song])]);

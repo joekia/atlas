@@ -6,7 +6,7 @@
 // loved, when there are any. Read after app.js and before library.js.
 "use strict";
 
-const ROADMAP_FROM = "December 23, 2026";
+const ROADMAP_FROM = "December 24, 2026";
 
 // What the drawings are made with: covers of what is loved, and loved songs.
 async function roadmapThings() {
@@ -28,21 +28,6 @@ function roadmapView(kind, covers) {
 }
 
 const STEPS = [
-  {
-    name: "Music videos",
-    what: "The video of a song, inside the app, the way Apple Music has them. They come through ATLAS web.",
-    ideas: ["A key on the player when the song has a video", "An artist's videos in a row on their page", "Large in the window, or on the whole screen"],
-    // A wide picture that plays, and two more beside it.
-    draw({ covers }) {
-      const view = roadmapView("clips", covers.slice(5, 6).length ? covers.slice(5, 6) : covers.slice(0, 1));
-      const clip = el("div", "road-clip"), more = el("div", "road-more"), bar = el("i");
-      bar.style.setProperty("--much", 0.7);
-      clip.append(coverImage(covers[5] || covers[0]), el("b"), bar);
-      more.append(coverImage(covers[6] || covers[1] || covers[0]), coverImage(covers[7] || covers[2] || covers[0]));
-      view.append(clip, more);
-      return view;
-    },
-  },
   {
     name: "Songs that mix into each other",
     what: "The end of one song goes over into the start of the next, in time and in key, as a DJ would do it.",

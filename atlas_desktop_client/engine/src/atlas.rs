@@ -2,7 +2,7 @@
 //! Navidrome's answers do not carry, the folders of playlists (`folders`), which Navidrome does not have, what
 //! artists' pages are dressed in (`looks`), the covers that move (`moving`), what there is to read about albums and artists
 //! (`stories`), who made each song (`credits`), the wishlist with the new releases (`wishes`), everything that was
-//! listened to (`history`), what is found on Soulseek and waits in the Inbox (`inbox`), and a playlist out of a few words
+//! listened to (`history`), music videos (`videos`), what is found on Soulseek and waits in the Inbox (`inbox`), and a playlist out of a few words
 //! (`vibe`).
 //!
 //! Atlas stands at `/atlas/` on Navidrome's own address and has no sign-in, so none is sent. Library Doctor, which has
@@ -209,6 +209,20 @@ enum Part {
     Of(Vec<u8>, u64, String),
     Same,
     Nothing,
+}
+
+/// A file of Atlas's from one place on, to be read as it comes, with how long all of it is. None when Atlas has no such
+/// file. `agent` keeps its line open from one call to the next.
+pub(crate) fn from_on(agent: &ureq::Agent, server: &Server, path: &str, from: u64) -> Result<Option<(u64, impl Read + use<>)>, String> {
+    let response = agent.get(format!("{}/atlas{path}", server.address())).header("Range", format!("bytes={from}-")).call().map_err(|why| format!("Atlas can't be reached: {}.", subsonic::plainly(why)))?;
+    match response.status().as_u16() {
+        206 => {}
+        404 => return Ok(None),
+        status => return Err(refused(status, &Value::Null)),
+    }
+    let range = response.headers().get("Content-Range").and_then(|value| value.to_str().ok()).unwrap_or_default();
+    let total = range.strip_prefix(&format!("bytes {from}-")).and_then(|rest| rest.split_once('/')).and_then(|(_, total)| total.parse().ok());
+    Ok(Some((total.ok_or("Atlas sent another part than the one asked for.")?, response.into_body().into_reader())))
 }
 
 /// The bytes of a file from one place to another, both included, when that is another file than `have`.

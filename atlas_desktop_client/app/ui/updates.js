@@ -154,7 +154,7 @@ async function takeUpdate() {
 }
 
 setInterval(() => {
-  if (updates?.state === "pages" && !changing && isQuiet() && !soundIsOurs() && !roomIsNear()) takeUpdate();
+  if (updates?.state === "pages" && !changing && isQuiet() && !soundIsOurs() && !roomIsNear() && !watchIsOpen()) takeUpdate();
 }, 500);
 
 // Says on the bar that something has changed, for a few seconds.

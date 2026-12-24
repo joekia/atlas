@@ -16,6 +16,7 @@ use crate::source::hex;
 use crate::still::{self, Seen};
 
 mod native;
+pub(crate) use native::written_out;
 pub use native::{Playlist, SongOrder, Songs};
 
 /// The Subsonic API version asked for. Navidrome accepts it; Doctor uses the same.
@@ -105,6 +106,8 @@ pub struct Song {
     /// The ids to ask `album` and `artist` for more.
     pub album_id: Option<String>,
     pub artist_id: Option<String>,
+    /// Everyone it is by, guests too, by id.
+    pub artist_ids: Vec<String>,
     /// True when the user has marked the song as a favourite: Navidrome's star.
     pub starred: bool,
     pub genres: Vec<String>,
@@ -827,12 +830,19 @@ fn a_song(song: &Value, id: Option<&str>) -> Option<Song> {
         starred: text(song, "starred").is_some_and(|when| !when.is_empty()),
         album_id: text(song, "albumId"),
         artist_id: text(song, "artistId"),
+        artist_ids: ids(song, "artists"),
         genres: genres(song),
         bpm: above_zero(song, "bpm"),
         bit_rate: above_zero(song, "bitRate"),
         plays: number("playCount").unwrap_or(0),
         year: above_zero(song, "year"),
     })
+}
+
+/// The ids of the artists of a song or an album. Older answers name only the first.
+fn ids(what: &Value, key: &str) -> Vec<String> {
+    let all: Vec<String> = list(what, key).iter().filter_map(|one| text(one, "id")).collect();
+    if all.is_empty() { text(what, "artistId").into_iter().collect() } else { all }
 }
 
 fn an_artist(artist: &Value) -> Option<Artist> {
@@ -852,10 +862,7 @@ fn an_album(album: &Value) -> Option<Album> {
         name: text(album, "name").or_else(|| text(album, "title")).or_else(|| text(album, "album")).unwrap_or_default(),
         artist: text(album, "artist"),
         artist_id: text(album, "artistId"),
-        artist_ids: {
-            let all: Vec<String> = list(album, "artists").iter().filter_map(|one| text(one, "id")).collect();
-            if all.is_empty() { text(album, "artistId").into_iter().collect() } else { all }
-        },
+        artist_ids: ids(album, "artists"),
         year: above_zero(album, "year"),
         song_count: album.get("songCount").and_then(Value::as_u64),
         duration: album.get("duration").and_then(Value::as_u64),

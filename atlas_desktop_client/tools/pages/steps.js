@@ -2713,13 +2713,146 @@ module.exports = async ({ open, is, shot }) => {
     await page.close();
   }
 
+  // Music videos.
+  {
+    const page = await open(WIDE);
+    const until = (what, of) => page.waitForFunction(what, of, { timeout: 6000 }).then(() => true, () => false);
+    await page.evaluate(() => { window.GOING = true; isGoing = () => window.GOING; pressPlay = () => { window.GOING = !window.GOING; (window.PRESSED ||= []).push(window.GOING); drawBar(); }; });
+    is("a song without a video has no key for one", await page.evaluate(() => byId("watch-key").hidden && byId("now-watch").hidden));
+    const heart = async () => (await page.locator("#love").boundingBox()).x;
+    const at = await heart();
+    await page.evaluate(() => { window.FAKE_VIDEOS = [1, 2, 4]; whoHasVideos(); });
+    is("a song with one has a key on the player bar, and nothing else there moves", await until(() => !byId("watch-key").hidden) && Math.abs((await heart()) - at) < 1 && await page.evaluate(() => byId("bar").scrollWidth <= byId("bar").clientWidth));
+    await page.evaluate(() => openNow());
+    await page.locator("#now-title.is-foreign, #now.is-dressed").first().waitFor({ timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+    is("and one on its cover on Now playing, inside it", await page.evaluate(() => {
+      const [key, cover] = ["now-watch", "now-album"].map((id) => byId(id).getBoundingClientRect());
+      return key.left > cover.left && key.right < cover.right && key.bottom < cover.bottom && key.top > cover.top + cover.height / 2 && document.elementFromPoint(key.left + 20, key.top + 20).closest("#now-watch");
+    }));
+    await shot(page, "video-key");
+    await page.evaluate(() => {
+      const lefts = (window.LEFTS = []), look = () => {
+        const shape = getComputedStyle(watchBox).clipPath.match(/[\d.]+px/g);
+        if (!watchBox.hidden) lefts.push(shape ? parseFloat(shape[1] ?? shape[0]) : 0);
+        if (lefts.at(-1) !== 0) requestAnimationFrame(look);
+      };
+      look();
+    });
+    await page.click("#now-watch");
+    is("it grows out of the cover", await until(() => window.LEFTS.length > 1 && window.LEFTS.at(-1) === 0) && await page.evaluate(() => window.LEFTS[0] > 300 && window.LEFTS.every((one, at) => !at || one <= window.LEFTS[at - 1])));
+    is("the video plays, and the song stands still", await until(() => !watchFilm.paused && watchFilm.currentTime > 0.3 && watchFilm.classList.contains("is-lit")) && await page.evaluate(() => window.GOING === false && !watchFilm.muted));
+    is("the media keys are the video's then, and the page under it can't be reached", await until(() => window.ASKED_SHOWN.join() === "true" && byId("page").inert && byId("bar").inert && document.body.classList.contains("is-watching")));
+    await page.waitForTimeout(600);
+    await shot(page, "video");
+    is("it says what it is, and how long", await page.evaluate(() => byId("watch-title").textContent === "Undertow" && byId("watch-all").textContent === "0:12" && byId("watch-next").hidden));
+    is("nothing of it stands out of the window", await page.evaluate(() => [...watchBox.querySelectorAll("button, input, h2")].filter((one) => one.offsetParent).every((one) => { const its = one.getBoundingClientRect(); return its.left >= 0 && its.right <= innerWidth && its.top >= 0 && its.bottom <= innerHeight; })));
+    is("left alone, the keys go", await until(() => watchBox.classList.contains("is-resting") && getComputedStyle(document.querySelector(".watch-foot")).opacity === "0"));
+    await shot(page, "video-alone");
+    await page.mouse.move(500, 300);
+    await page.mouse.move(520, 310);
+    is("and come back with the mouse", await until(() => !watchBox.classList.contains("is-resting")));
+    await page.keyboard.press("Space");
+    is("Space holds the video, not the song", await until(() => watchFilm.paused && byId("watch-play").dataset.sign === "play") && await page.evaluate(() => window.GOING === false && window.PRESSED.length === 1));
+    await page.waitForTimeout(2900);
+    is("held, its keys stay", await page.evaluate(() => !watchBox.classList.contains("is-resting")));
+    await page.evaluate(() => systemPress({ press: "toggle" }));
+    is("the keyboard's own play key goes on with it", await until(() => !watchFilm.paused));
+    await page.keyboard.press("ArrowRight");
+    is("the arrows move in it", await until(() => watchFilm.currentTime >= 5));
+    await page.keyboard.press("ArrowDown");
+    is("and make it quieter, as loud as the music would be", await page.evaluate(() => byId("volume").value === "95" && Math.abs(watchFilm.volume - 0.95 ** 3) < 0.001 && byId("watch-volume").value === "95"));
+    await page.evaluate(() => setVolume(100));
+    // Held, so that it does not come to its end while this is looked at.
+    await page.evaluate(() => { watchFilm.pause(); jumpWatch(6); });
+    await page.keyboard.press("f");
+    is("F gives it the whole screen", await until(() => watch.whole && byId("room-veil").hidden && !watch.turning && byId("watch-whole").dataset.sign === "shrink") && (await page.evaluate(() => !roomIsOpen())));
+    await page.keyboard.press("Escape");
+    is("Escape leaves the whole screen first", await until(() => !watch.whole && !watch.turning && byId("room-veil").hidden) && await page.evaluate(() => watchIsOpen()));
+    await page.keyboard.press("Escape");
+    is("and then closes it, and the song goes on", await until(() => watchBox.hidden && !watchIsOpen()) && await page.evaluate(() => window.GOING && window.ASKED_SHOWN.join() === "true,false" && !byId("page").inert && !watchFilm.getAttribute("src") && document.activeElement === byId("now-watch") && nowIsOpen()));
+    await page.click("#now-watch");
+    is("opened again, it goes on where it was left", await until(() => watchFilm.readyState > 1 && watchFilm.currentTime >= 6));
+
+    // The wrong one. The keys have to be there to be pressed.
+    const stir = async () => { await page.mouse.move(400 + Math.random() * 200, 300); await until(() => !watchBox.classList.contains("is-resting") && getComputedStyle(document.querySelector(".watch-foot")).opacity === "1"); };
+    await stir();
+    await page.click("#watch-wrong");
+    is("a video that is not the song's goes, and that can be taken back", await until(() => !byId("watch-says").hidden && watchFilm.paused) && await page.evaluate(() => window.ASKED_WRONG.length === 1 && window.ASKED_WRONG[0][0] === "s-1" && window.ASKED_WRONG[0][2] === true));
+    await page.waitForTimeout(500);
+    await shot(page, "video-wrong");
+    await page.locator("#watch-says-keys button", { hasText: "Undo" }).click();
+    is("Undo plays it again", await until(() => byId("watch-says").hidden && !watchFilm.paused && window.ASKED_WRONG.length === 2 && window.ASKED_WRONG[1][2] === false));
+    await page.evaluate(() => (window.FAKE_OTHER_VIDEO = true));
+    await page.click("#watch-wrong");
+    is("where there is another one, that comes", await until(() => !byId("watch-says").hidden && watchFilm.src.includes("/video/9999")));
+    await page.locator("#watch-says-keys button", { hasText: "Keep it" }).click();
+
+    // Its end is the song's end.
+    await until(() => watchFilm.readyState > 1 && !watchFilm.paused);
+    const ended = await page.evaluate(() => window.FAKE_ASKED ? window.FAKE_ASKED.filter(([name]) => name === "queue_ended").length : 0);
+    await page.evaluate(() => (watchFilm.currentTime = watchFilm.duration - 0.3));
+    is("seen to its end it closes, and the queue goes on with the next song", await until((ended) => watchBox.hidden && window.FAKE_ASKED.filter(([name]) => name === "queue_ended").length === ended + 1, ended));
+
+    // An artist's, in a row.
+    await page.evaluate(() => { closeNow(); window.GOING = false; window.FAKE_OTHER_VIDEO = false; go({ kind: "artist", id: "ar-1" }); });
+    // Its end in the moment the screen goes dark.
+    await page.evaluate(() => (window.GOING = false));
+    await page.click("#watch-key");
+    await until(() => watchFilm.currentTime > 0.1 && document.body.classList.contains("is-watching"));
+    await page.evaluate(() => { wholeWatch(); closeWatch(true); });
+    is("the dark does not stay when it ends on the way to the whole screen", await until(() => watchBox.hidden && !watch.turning && byId("room-veil").hidden && !watch.whole));
+    is("an artist's videos stand in a row on their page, after the albums and over the rest", await until(() => document.querySelectorAll(".clip").length === 3) && await page.evaluate(() => {
+      const [videos, albums, rest] = [document.querySelector(".clips-place"), ...document.querySelectorAll(".artist-page > .grid")].map((one) => one.getBoundingClientRect());
+      return videos.top >= albums.bottom && videos.bottom <= rest.top;
+    }));
+    is("and a key under the name plays them all", await page.evaluate(() => document.querySelector(".artist-keys").lastElementChild.title === "Watch the 3 videos · Tall Houses"));
+    await page.evaluate(() => document.querySelector(".clips-place").scrollIntoView({ block: "center" }));
+    is("one without a still has its song's cover", await until(() => { const all = [...document.querySelectorAll(".clip-still")]; all.forEach((one) => (one.loading = "eager")); return all[2].src.includes("/cover/c-4/") && all.every((one) => one.complete && one.naturalWidth); }));
+    await page.waitForTimeout(700);
+    await shot(page, "artist-videos");
+    await page.locator(".artist-keys button").last().click();
+    is("the row can be gone through", await until(() => watchFilm.currentTime > 0.1) && await page.evaluate(() => !byId("watch-next").hidden && !byId("watch-next").disabled && byId("watch-previous").disabled));
+    await page.waitForTimeout(700);
+    await shot(page, "video-row");
+    is("nothing slides it aside", await page.evaluate(() => { watchBox.scrollLeft = 90; watchBox.scrollTop = 90; return watchBox.scrollLeft === 0 && watchBox.scrollTop === 0; }));
+    await stir();
+    await page.click("#watch-next");
+    is("to the next one", await until(() => byId("watch-title").textContent === "Half Light" && watchFilm.src.includes("/video/2222") && !watchFilm.paused && watchFilm.classList.contains("is-lit")));
+    await page.evaluate(() => (watchFilm.currentTime = watchFilm.duration - 0.3));
+    is("and at its end by itself", await until(() => watchFilm.src.includes("/video/4444") && watchFilm.currentTime > 0.1 && byId("watch-next").disabled));
+    await page.evaluate(() => (watchFilm.currentTime = watchFilm.duration - 0.3));
+    is("after the last it closes into that one's picture, and music that did not play stays quiet", await until(() => watchBox.hidden) && await page.evaluate(() => !window.GOING));
+
+    // One that can't be had.
+    await page.evaluate(() => { window.FAKE_TROUBLE = "Atlas doesn't have this video any more."; openWatch(queue.songs[1], { from: cover }); });
+    is("one that does not come says why", await until(() => !byId("watch-says").hidden && byId("watch-says-what").textContent === "Atlas doesn't have this video any more."));
+    await page.waitForTimeout(400);
+    await shot(page, "video-trouble");
+    await page.evaluate(() => (window.FAKE_TROUBLE = ""));
+    await page.locator("#watch-says-keys button", { hasText: "Close" }).click();
+    is("and can be closed", await until(() => watchBox.hidden));
+    await page.evaluate(() => { window.FAKE_VIDEOS = []; whoHasVideos(); });
+    is("a video that is gone takes its key with it", await until(() => byId("watch-key").hidden));
+    // The smallest window, with less motion asked for.
+    await page.evaluate(() => { window.FAKE_VIDEOS = [1]; whoHasVideos(); });
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await until(() => !byId("watch-key").hidden);
+    await page.click("#watch-key");
+    is("it fits the smallest window", await until(() => watchFilm.currentTime > 0.1) && await page.evaluate(() => [...watchBox.querySelectorAll("button, input, h2")].filter((one) => one.offsetParent).every((one) => { const its = one.getBoundingClientRect(); return its.left >= 0 && its.right <= innerWidth && its.top >= 0 && its.bottom <= innerHeight; })));
+    await page.waitForTimeout(900);
+    await shot(page, "video-small");
+    await page.close();
+  }
+
   // The Roadmap.
   await page.click("#go-roadmap");
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap has three things in their order, each with a drawing and its ideas", await page.evaluate(() => {
+  is("the Roadmap has two things in their order, each with a drawing and its ideas", await page.evaluate(() => {
     const steps = [...document.querySelectorAll(".road:not(.is-later) .road-step")];
-    return steps.length === 3 && steps[0].querySelector("h3").textContent === "Music videos" && steps[1].querySelector("h3").textContent === "Songs that mix into each other" && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
+    return steps.length === 2 && steps[0].querySelector("h3").textContent === "Songs that mix into each other" && steps[1].querySelector("h3").textContent === "How are these two connected?" && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
   }));
   is("what comes long after stands apart, with no number", await page.evaluate(() => {
     const later = [...document.querySelectorAll(".road.is-later .road-step")];
@@ -2727,7 +2860,7 @@ module.exports = async ({ open, is, shot }) => {
   }));
   is("nothing in a drawing hangs out of it", await page.evaluate(() => [...document.querySelectorAll(".road-view")].every((view) => {
     const box = view.getBoundingClientRect();
-    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-more > *, .road-chain > *, .road-screen > *")].every((one) => {
+    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-chain > *, .road-screen > *")].every((one) => {
       const its = one.getBoundingClientRect();
       return its.left >= box.left - 1 && its.right <= box.right + 1 && its.top >= box.top - 1 && its.bottom <= box.bottom + 1;
     });
