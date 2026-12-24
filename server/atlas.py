@@ -41,6 +41,7 @@ import atlas_stories  # noqa: E402  (beside this file: what there is to read abo
 import atlas_credits  # noqa: E402  (beside this file: who made the songs MusicBrainz names nobody for, credits2)
 import atlas_plays  # noqa: E402  (beside this file: old listens into Navidrome, ndhistory1)
 import atlas_memory  # noqa: E402  (beside this file: earlier versions of Navidrome's playlists, plmemory1)
+import atlas_videos  # noqa: E402  (beside this file: which song has a music video, musicvid1)
 import atlas_vibe  # noqa: E402  (beside this file: a playlist out of a few words, vibe1)
 
 VERSION = "0.6.58"
@@ -49,6 +50,7 @@ BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
 WISHLIST = os.environ.get("ATLAS_WISHLIST", "/config/beets/wishlist/top-songs.json")
 MUSIC_ROOT = os.environ.get("ATLAS_MUSIC_ROOT", "/music/library").rstrip("/")
+VIDEO_DIR = os.environ.get("ATLAS_VIDEO_DIR", os.path.join(os.path.dirname(MUSIC_ROOT), "videos"))   # music videos, only read
 PG_HOST = os.environ.get("ATLAS_PG_HOST", "audiomuse-postgres")
 PG_DB = os.environ.get("ATLAS_PG_DB", "audiomusedb")
 PG_USER = os.environ.get("ATLAS_PG_USER", "atlas_ro")
@@ -4041,6 +4043,7 @@ def plays_switch(body):
 
 MEMORY = atlas_memory.Memory(os.path.join(HOME, "playlist-memory.db"), ND_DB, os.path.join(DOCTOR_DIR, "moodlists.json"), log,
                              folders=lambda: folders_load()["in"])
+VIDEOS = atlas_videos.Videos(HOME, VIDEO_DIR, fold, log)       # music videos (musicvid1)
 
 
 # ---- talk a vibe (vibe1): atlas_vibe.py makes a playlist out of a few words
@@ -5351,6 +5354,7 @@ def _build():
     write_json_atomic(HOME, os.path.basename(LIVE_FILE), live)
     threading.Thread(target=make_live_small, daemon=True).start()
     threading.Thread(target=looks_run, daemon=True).start()
+    VIDEOS.kick()
     for f in list(STALE):
         if f.endswith(".webp") and "/" not in f:
             try:
@@ -5560,6 +5564,16 @@ class Handler(BaseHTTPRequestHandler):
                 if not PL_COVER_NAME.fullmatch(path[10:]):
                     return self.send(404, '{"error":"not found"}')
                 return self.file(PL_COVER_DIR, path[10:], "public, max-age=604800")
+            if path == "/api/videos":              # which songs have a music video (atlas_videos.py)
+                return self.send(200, json.dumps(VIDEOS.view((q.get("by") or ["nd"])[0] != "t"), ensure_ascii=False), cache="no-cache")
+            if path.startswith("/api/video/"):
+                code, res = VIDEOS.one(urllib.parse.unquote(path[len("/api/video/"):]))
+                return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
+            if path.startswith("/videos/"):        # a video never changes under its name
+                file = VIDEOS.path(path[8:])
+                if not file:
+                    return self.send(404, '{"error":"not found"}')
+                return self.send_part(file, "video/mp4", (("Cache-Control", "private, max-age=31536000, immutable"),))
             if path == "/api/looks":
                 lib = load_json(LIB_FILE, {})
                 seen = atlas_looks.view(HOME, lib.get("albums") or [], {r[0]: r[1] for r in lib.get("artists") or []})
@@ -5701,12 +5715,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.save_folders()
         if path == "/api/slskd":
             return self.slskd_post()
-        if path in ("/api/plays", "/api/playlist-memory"):
+        if path in ("/api/plays", "/api/playlist-memory", "/api/video"):
             try:
                 body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1024)) or b"{}")
             except (ValueError, OSError):
                 body = None
-            code, res = plays_switch(body) if path == "/api/plays" else MEMORY.post(body)
+            code, res = plays_switch(body) if path == "/api/plays" else VIDEOS.post(body) if path == "/api/video" else MEMORY.post(body)
             return self.send(code, json.dumps(res))
         if path == "/api/vibe":
             try:
@@ -5958,6 +5972,7 @@ def serve():
     threading.Thread(target=listens_loop, daemon=True).start()
     threading.Thread(target=plays_loop, daemon=True).start()
     threading.Thread(target=MEMORY.loop, daemon=True).start()
+    threading.Thread(target=VIDEOS.loop, daemon=True).start()
     threading.Thread(target=lib_warmer, daemon=True).start()
     threading.Thread(target=dc_loop, daemon=True).start()
     threading.Thread(target=make_live_small, daemon=True).start()

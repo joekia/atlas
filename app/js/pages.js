@@ -204,19 +204,20 @@
         main.querySelector('[data-rename]').onclick = () => renameAlbum(a);
         main.querySelector('[data-report]').onclick = () => A.openReport(a.key);
         main.querySelector('[data-delete]').onclick = (e) => deleteAlbum(a, e.currentTarget);
-        // songs with lyrics (beets' lyrics plugin) get a Lyrics button
+        // songs with a music video get a Video button, songs with lyrics (beets' lyrics plugin) a Lyrics one
         const tl = main.querySelector('.tracks');
-        tl.onclick = (e) => { const b = e.target.closest('.trk__lyr'); if (b) A.openLyrics(b.dataset.lyr); };
-        A.lyricsHave().then((have) => {
+        tl.onclick = (e) => { const b = e.target.closest('.trk__lyr'); if (b) (b.dataset.vid ? A.openVideo(b.dataset.vid) : A.openLyrics(b.dataset.lyr)); };
+        A.videoKeys(tl).then(A.lyricsHave).then((have) => {
           if (!have.size || !tl.isConnected) return;
           tl.querySelectorAll('.trk[data-k]').forEach((li) => {
-            if (have.has(li.dataset.k) && !li.querySelector('.trk__lyr')) li.querySelector('.trk__t').insertAdjacentHTML('beforeend', `<button type="button" class="trk__lyr" data-lyr="${li.dataset.k}" aria-label="Lyrics for ${esc(db.track[li.dataset.k]?.title || 'this song')}">Lyrics</button>`);
+            if (have.has(li.dataset.k) && !li.querySelector('[data-lyr]')) li.querySelector('.trk__t').insertAdjacentHTML('beforeend', `<button type="button" class="trk__lyr" data-lyr="${li.dataset.k}" aria-label="Lyrics for ${esc(db.track[li.dataset.k]?.title || 'this song')}">Lyrics</button>`);
           });
         });
       };
       paint();
       const offDoc = A.on('doctor', paint), offAlb = A.on('album', (k) => { if (k === a.key) { document.title = `${a.title} · Atlas`; paint(); } });
-      return () => { offDoc(); offAlb(); };
+      const offVid = A.on('videos', () => { const tl = main.querySelector('.tracks'); if (tl) A.videoKeys(tl); });   // "Wrong video", or its Undo
+      return () => { offDoc(); offAlb(); offVid(); };
     },
   };
 

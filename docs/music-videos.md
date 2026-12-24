@@ -1,7 +1,7 @@
 # Music videos: handoff to the Atlas session
 
-Written Dec 23, 2026 by the session that builds the desktop app (`../atlas_desktop_client`). Nothing is built yet, in
-either repo. Every fact below was checked that day unless it says otherwise.
+Written Dec 23, 2026 by the session that builds the desktop app (`../atlas_desktop_client`). Steps 2 to 4 were built and
+installed the same day (musicvid1). Steps 1, 5, 6 and 7 wait for Joey. Nothing is built in the desktop app yet. Every fact below was checked that day unless it says otherwise.
 
 ## The job
 
@@ -58,13 +58,14 @@ qBittorrent. Their pages and one script were read. **None of these was installed
 
 ## What is on the NAS
 
-- **The folder: `/mnt/Main/media/Music/videos`** (not made yet; making it needs Joey's yes).
+- **The folder: `/mnt/Main/media/Music/videos`** (made Dec 23 with Joey's yes, empty).
   - Atlas already sees it as `/music/videos`, read-only: its container has all of `media/Music`. No app needs changing.
   - Navidrome does not: it only has `media/Music/library`. That matters, because it could take an `.mp4` for a song.
   - qBittorrent, Radarr and Plex see all of `/mnt/Main/media`. Lidarr sees `media/Music`.
   - Never chmod under Music.
-- **No ffmpeg in Atlas's container.** Doctor's has it. Anything that must be repacked or measured goes through Doctor, or
-  Atlas reads the length out of the file's own header.
+- **Atlas can run ffmpeg after all:** the standalone one at `/config/beets/bin/ffmpeg` (`FFMPEG` in `server/atlas.py`, used
+  for the animated covers). So an MKV could be repacked by Atlas into its own folder. Not built: an MKV is listed as left
+  over. Length and size are read out of the MP4's own header.
 - **What plays:** MP4 with H.264 or HEVC and AAC is safe in Safari and in the desktop app (both WebKit). Many shared videos
   are MKV and will not play. Repacking an MKV that holds H.264 is quick and loses nothing.
 - **Already there to build on, in `server/atlas.py`:** `send_part` (a file or a part of it, `Range`), `look` (the artists'
@@ -73,16 +74,17 @@ qBittorrent. Their pages and one script were read. **None of these was installed
 
 ## What the app needs
 
-A proposal. Change it where Atlas has a better way, and write here what it became.
+**Answered since musicvid1 (server 0.6.57, Dec 23): the desktop session can start its half.** `server/atlas_videos.py`:
 
-- `GET api/videos` → `{mark, songs: {"<Navidrome song id>": "file" | "tube"}}`. All of them at once, so the key can show
-  without asking per song. `mark` changes when the list does.
-- `GET api/video/<Navidrome song id>` → `{file: {name, seconds, width, height}, tube: {id, title, channel, official}}`, each
-  null when there is none.
-- `GET videos/<name>` → the file, with `Range`. The name changes when the file does, as `looks/` does it, so that it can be
-  kept.
-- `GET tube/<video id>` → a small page with YouTube's player and nothing else.
-- `POST api/video` with `{action: "wrong", song, which}` → that one is not offered again for this song. An undo for it.
+- `GET api/videos` → `{mark, songs: {"<Navidrome song id>": "file"}, left: [{name, why}]}`. All of them at once. `mark`
+  changes when a song gets another video, and is "" when no song has one. `left` is every file that isn't used, and why.
+  `?by=t` gives Atlas's own song keys instead (its web pages use those).
+- `GET api/video/<song id>` → `{file: {name, called, seconds, width, height} or null, tube: null}`. `called` is the file's
+  own name, to show; `name` is its address. 404 when the song isn't in the library.
+- `GET videos/<name>` → the file as `video/mp4`, with `Range`. The name changes when the file does, so it can be kept.
+- `POST api/video` `{action: "wrong", song, which: "file", name}` → answers like `GET api/video`, with the next best file or
+  none. It counts for that recording on every album it is on. `{action: "right", ...}` with the same fields is the undo.
+- `tube` stays null and there is no `tube/<id>` page until Joey says yes to YouTube.
 
 The app reaches Atlas at `https://music.tail37e969.ts.net/atlas/` (or `100.100.152.72`), never at a LAN address, and its pages
 are never given a sign-in. Its Rust side fetches files and hands them to the page.
@@ -110,9 +112,10 @@ are never given a sign-in. Its Rust side fetches files and hands them to the pag
 
 ## Steps
 
-Each is a release of its own, by the release path in `CLAUDE.md`.
+Each is a release of its own, by the release path in `CLAUDE.md`. 2, 3 and 4 are done, in one release (musicvid1), and
+tried with made-up videos in Chromium and WebKit, never yet with a real one or on a real phone.
 
-1. **Ask Joey:** YouTube when there is no file, yes or no, and whether `media/Music/videos` may be made.
+1. **Ask Joey:** YouTube when there is no file, yes or no. (The folder: yes, made Dec 23.)
 2. **Files to songs.** Atlas reads the folder in its background run and matches each file to Navidrome's songs. Done when
    `api/videos` is right for a test folder with a match, a live version, an MKV, a file of an unknown artist and two files for
    one song, and when an empty or missing folder is not an error.

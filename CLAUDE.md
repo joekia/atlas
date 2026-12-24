@@ -373,6 +373,15 @@ the normal way from then on.
   and `"action": "back"` lets its versions go on under that. Navidrome's Subsonic answers leave out
   songs whose file is away, its database has them. `tests/test_playlist_memory.py`, `tests/navidrome/memory.sh` (a real
   one). docs/history/plmemory1-NOTES.md.
+- **Music videos (0.6.57, musicvid1; Joey, Dec 23: "Apple Music like music video integration that will be supplied through
+  ATLAS web"):** `server/atlas_videos.py` reads the plain folder `/music/videos` (`media/Music/videos`; no folder is no
+  videos), every ten minutes and after a build, and matches files to songs by name. A wrong video is worse than none: live,
+  remix, lyric, cover... has to be on both sides, two live takes or remixes must share a word, and songs on a live album
+  count as live. Only MP4 with H.264/HEVC and AAC is offered; `left` in `GET api/videos` says why a file isn't. "Wrong
+  video" is kept in `atlas/videos-wrong.json`. Raise `VIDEOS_V` when what is read out of a file changes. The key and the
+  player are in `app/js/videos.js` (album pages, the Lyrics page). Nothing is asked of YouTube or anyone; that, and
+  what fills the folder, is Joey's to decide. The plan and the API for the desktop app: `docs/music-videos.md`.
+  `tests/test_videos.py`.
 - **Talk a vibe (0.6.58, vibe1; Joey, Dec 22: "Talk a vibe, build a playlist"):** `server/atlas_vibe.py` takes what somebody
   writes in the desktop app apart into parts (`read`: words and names by lists, no chat AI) and picks songs by AudioMuse's
   fingerprints (`pick`); `GET`/`POST api/vibe`, the shapes are at the top of the file. The word half of AudioMuse's CLAP

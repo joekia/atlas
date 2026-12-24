@@ -912,6 +912,20 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .lyr__t { flex: none; width: 3.2em; color: var(--muted); font: 500 .8125rem/1 var(--body); font-variant-numeric: tabular-nums; }
 .lyr__gap { height: 12px; }
 .lyr__src { margin-top: 22px; color: var(--muted); font-size: .8125rem; }
+/* ---- music videos (musicvid1): js/videos.js. The picture is as wide as the sheet, or as high as the screen leaves room for */
+.trk__lyr[hidden] { display: none; }
+.live__vid { margin: 12px 0 0; }
+.vid h2 { font: 700 clamp(1.9rem, 1.5rem + 1.5vw, 2.6rem)/1.05 var(--display); margin: 6px 0 0; }
+.vid__by { color: var(--muted); margin-top: 6px; }
+.vid__stage { position: relative; margin: 20px auto 0; aspect-ratio: var(--shape, 16 / 9); width: min(100%, calc(58svh * var(--wide, 1.778))); background: #000; overflow: hidden; }
+.vid__stage video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; opacity: 0; transition: opacity .3s var(--ease-out); }
+.vid__stage.is-on video { opacity: 1; transition-duration: .5s; }
+.vid__stage video:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.vid__msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--muted); pointer-events: none; }
+.vid__msg:empty { display: none; }
+.vid__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-top: 14px; }
+.vid__info { min-width: 0; flex: 1 1 260px; color: var(--muted); font: 400 .8125rem/1.5 var(--mono); overflow-wrap: anywhere; }
+@media (max-width: 640px) { .vid__stage { margin-inline: calc(-1 * clamp(28px, 4vw, 52px)); width: auto; } }
 .spn--group .spn__b, .spn--note .spn__b { transform: translate(-50%, -50%) scale(var(--ls, 1)); }
 .spn--root .sp__role { transform-origin: 50% -330%; }
 .spn--up .spn__b { flex-direction: column-reverse; transform: translate(-50%, calc(var(--d) / 2 - 100%)); }
@@ -1281,7 +1295,7 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
    with :root to win over them. A rule here and a rule above for the same thing can be folded into one. */
 :root { --r-s: 0px; --r-m: 0px; --r-l: 0px; --r-xl: 0px; }
 :root *:not(.face, :root .face *, :root .dot, :root .mb__spin, :root .ibx__spin, :root .curtain__disc, :root .spn__ring, :root .legend i, :root .chip i), :root *:not(.spn__b)::before, :root *::after { border-radius: 0 !important; }
-:root .phead h1, :root .sec__head h2, :root .xl, :root .l, :root .tile__label, :root .curtain__label, :root .empty b, :root .pop__panel h3, :root .sheet__body h2, :root .ahero h1, :root .phero h1, :root .dhero h2, :root .dgroup__head h2, :root .conn__top h1, :root .tree__bar h1, :root .explore__top h1, :root .conn__card h2, :root .sp__card h2, :root .lyr h2 { text-transform: uppercase; letter-spacing: .012em; }
+:root .phead h1, :root .sec__head h2, :root .xl, :root .l, :root .tile__label, :root .curtain__label, :root .empty b, :root .pop__panel h3, :root .sheet__body h2, :root .ahero h1, :root .phero h1, :root .dhero h2, :root .dgroup__head h2, :root .conn__top h1, :root .tree__bar h1, :root .explore__top h1, :root .conn__card h2, :root .sp__card h2, :root .lyr h2, :root .vid h2 { text-transform: uppercase; letter-spacing: .012em; }
 :root .label, :root .srow__k, :root .chip, :root .seg button, :root .dtab, :root .selwrap select, :root .check, :root .pill, :root .cal__tip, :root .toast, :root .toast__act, :root .proto, :root .acard__flag, :root .trk__n, :root .trk__l, :root .lib__count, :root .meta, :root .kv dt, :root .bars__v, :root .bars__n, :root .wrow__meta, :root .menu__search, :root .menu__tile[aria-current]::after, :root .tile__sub { font-family: var(--mono); letter-spacing: .08em; text-transform: uppercase; }
 :root .label, :root .srow__k { font-weight: 400; font-size: .6875rem; line-height: 1.4; letter-spacing: .1em; }
 :root .chip, :root .seg button, :root .dtab, :root .selwrap select, :root .check { font-weight: 400; font-size: .6875rem; }
