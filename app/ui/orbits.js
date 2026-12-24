@@ -284,8 +284,8 @@ class LibraryOrbits extends HTMLElement {
     this.measure();
   }
 
-  // Off the page the map keeps its camera and nothing else: the look's layers and their WebGL contexts go
-  // back to the browser, which gives a page only so many.
+  // Off the page the map keeps its camera and nothing else. The look's layers go back to orbit-map.js, which
+  // keeps those with a WebGL context for the next map on the page: a web view gives a page only so many.
   disconnectedCallback() {
     this.resize.disconnect();
     this.covered.disconnect();

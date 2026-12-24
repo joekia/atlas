@@ -213,6 +213,31 @@ function zoomAround(v,cam,zoom,x=cam.w/2,y=cam.h/2) {
   panCamera(v,cam,(x-cam.x)*k,(y-cam.y)*k);
 }
 
+/* A web view gives a page only so many WebGL contexts (WebKit: sixteen), and one that a page has given up
+   still counts until the browser has cleared its canvas away, which can be long after. A map that asked for
+   new ones at every visit would soon push out the oldest context on the page, and that may be the one that
+   draws the colours behind Now playing (dressed.js). So a canvas with a WebGL2 context is kept here when a
+   map leaves the page, one dot small, and the next map that comes onto the page takes it: all maps together
+   never have more than a map's own layers. `options`: what the context was asked for.
+   Gives {canvas, gl, lost}, or null where there is no WebGL2. `lost` is called when the graphics chip takes
+   the context away: whoever has the layer says what happens then. */
+const spareLayers=[];
+function glLayer(options) {
+  const asked=JSON.stringify(options||{}), kept=spareLayers.findIndex(one=>one.asked===asked);
+  if (kept>=0) {
+    const [one]=spareLayers.splice(kept,1);
+    if (!one.gl.isContextLost()) return one;
+  }
+  const canvas=document.createElement('canvas');
+  const made={canvas,asked,lost:null,gl:canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'low-power',...options})};
+  if (!made.gl) return null;
+  canvas.addEventListener('webglcontextlost',event=>{
+    event.preventDefault();
+    made.lost?.();
+  });
+  return made;
+}
+
 /* The frame: where every song is in one picture, and the camera that looks at it. It works out where each
    song is at home on the screen (hx, hy). The look may then move songs away from there: where it puts one
    (px, py) is where the song is drawn and where it is picked. `look` is what draws (orbit-look.js). */
@@ -416,9 +441,8 @@ function createOrbitFrame(top,model,v,look) {
   /* The layers under the top canvas, on which the look draws its ground. It asks for them when it is put on:
      under('2d') gives {canvas, ctx}, under('webgl2') gives {canvas, gl}, or null where there is no WebGL2.
      The first asked for is the lowest. They are as large as the top canvas (`fitAll`, from the page).
-     A web view gives a page only so many WebGL contexts, and one that is merely dropped still counts until
-     the browser clears it away. So the layers are given back as soon as the map is taken off the page (`end`),
-     and made anew when it is shown again (`start`). */
+     A map that is taken off the page gives its layers back (`end`) and asks again when it is shown (`start`).
+     Those with a WebGL2 context are kept for the next time: see `spareLayers`. */
   const layers=[];
   let wide=0, high=0;
   function fit(canvas) {
@@ -433,24 +457,20 @@ function createOrbitFrame(top,model,v,look) {
   }
   function under(kind='2d',options) {
     if (kind==='webgl2' && env.nogl) return null;
-    const canvas=document.createElement('canvas');
-    canvas.className='under';
-    canvas.setAttribute('aria-hidden','true');
-    const made=kind==='webgl2'
-      ? {canvas,gl:canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'low-power',...options})}
-      : {canvas,ctx:canvas.getContext('2d',options||{alpha:false})};
-    if (kind==='webgl2' && !made.gl) return null;
+    const made=kind==='webgl2' ? glLayer(options) : {canvas:document.createElement('canvas')};
+    if (!made) return null;
+    if (kind==='2d') made.ctx=made.canvas.getContext('2d',options||{alpha:false});
     // The graphics chip took the context away: the look is put on again, and draws without WebGL2 from here on.
-    // (A layer that the map gave back itself is no longer in the list, and its loss is no news.)
-    if (kind==='webgl2') canvas.addEventListener('webglcontextlost',event=>{
-      event.preventDefault();
-      if (!layers.includes(made) || env.nogl) return;
+    else made.lost=()=>{
+      if (env.nogl) return;
       env.nogl=true;
       setTimeout(()=>{ if (worn) { end(); start(true); frame.ask?.(); } },0);
-    });
-    top.before(canvas);
+    };
+    made.canvas.className='under';
+    made.canvas.setAttribute('aria-hidden','true');
+    top.before(made.canvas);
     layers.push(made);
-    fit(canvas);
+    fit(made.canvas);
     return made;
   }
   // The look is put on: when the map comes onto the page. `again`: after the chip took a context away.
@@ -460,14 +480,18 @@ function createOrbitFrame(top,model,v,look) {
     worn=true;
     look.start(frame);
   }
-  // And taken off, when the map leaves the page. Its WebGL contexts go back to the browser at once.
+  // And taken off, when the map leaves the page. A layer with a WebGL2 context is put by, small and empty.
   function end() {
     if (!worn) return;
     worn=false;
     look.end(frame);
     for (const l of layers.splice(0)) {
       l.canvas.remove();
-      l.gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      if (!l.gl) continue;
+      l.lost=null;
+      l.canvas.removeAttribute('style');
+      Object.assign(l.canvas,{width:1,height:1});
+      if (!l.gl.isContextLost()) spareLayers.push(l);
     }
     hand.in=hand.down=false;
     hand.held=hand.maybe=-1;
