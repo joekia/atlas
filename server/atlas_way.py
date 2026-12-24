@@ -148,10 +148,11 @@ class Search:
         pools = [self.first_look(may, *gap) for gap in gaps]
         looked = 0
         while True:
-            parts = [self.road(gap, pool[may[pool]], rules) for gap, pool in zip(gaps, pools)]
-            way = [places[0]]
-            for part, gap in zip(parts, gaps):
-                way += part + [gap[2]]
+            parts, way = [], [places[0]]
+            for gap, pool in zip(gaps, pools):
+                # Between kept songs that go back and forth, two gaps can want the same song.
+                parts.append(self.road(gap, pool[may[pool] & ~np.isin(pool, way)], rules))
+                way += parts[-1] + [gap[2]]
             if self.too_many(way, set(kept), limits, may):
                 continue                                        # each time an album or an artist is settled for good
             if looked == TURNS:

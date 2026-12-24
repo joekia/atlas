@@ -122,6 +122,10 @@ back = sorted(near, key=lambda i: -search.along[i])
 d, new = ask(a, b, keep=["s%d" % a, "s%d" % back[0], None, "s%d" % back[1], None, "s%d" % b])
 check("kept songs that go back: nothing fits between them, and that is said", new[:3] == [a, *back] and "Only" in d["word"], (new, d["word"]))
 
+late, soon = "s%d" % got[18], "s%d" % got[6]
+new = ask(a, b, keep=["s%d" % a] + [None] * 26 + [late, soon] + [None] * 26 + ["s%d" % b])[1]
+check("and no song comes twice, though both gaps go over the same ground", len(set(new)) == len(new) > 40 and rules_hold(new, rows), len(new) - len(set(new)))
+
 # ---- how many, how long
 for n in (3, 4, 60):
     d, new = ask(a, b, count=n)
