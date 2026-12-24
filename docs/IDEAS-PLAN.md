@@ -6,11 +6,11 @@ Joey, Dec 23: "Let's do all of the ideas.md after we get the main roadmap down, 
 
 ## Where it stands
 
-- **Releasing: OFF.** Nothing here goes out, and no timer runs, until the main roadmap is done.
+- **Releasing: ON since Dec 24, 2026.** The main roadmap is done (update 36). The timer on the NAS looks every hour and puts out the next ready release on a Friday from 10:00. Off with `python3 tools/release.py --off`, on again with `--on`, how it stands with `--state`.
 - **Building: started Dec 23.** Joey: "You can start the ideas here while we continue the roadmap. The roadmap should be finished before friday, with the way things are going." It is all in worktrees under `~/atlas-ideas/`, on branches named `ideas/...`. This folder and its `main` get nothing but this plan.
-- The main roadmap is the numbered steps on the Roadmap tab (`STEPS` in `app/ui/roadmap.js`), and Across the room, wherever it is put among them.
-- **Ready:** the update screen, the Friday timer (off), release 1, You and this song (`ideas/01-you-and-this-song`), release 2, On this day (`ideas/02-on-this-day`), release 3, Playlists with a memory (`ideas/03-playlists-with-a-memory`), release 4, One field for everything (`ideas/04-one-field-for-everything`), release 5, Keep tonight (`ideas/05-keep-tonight`), release 6, Front to back (`ideas/06-front-to-back`), release 7, The booklet (`ideas/07-the-booklet`), release 8, Moments (`ideas/08-moments`), and release 9, The unheard half (`ideas/09-the-unheard-half`). Each was looked at by agents that did not build it, and passes every check on the NAS. Not seen on a Mac yet. Release 3's Atlas part, `plmemory1`, is on the NAS since Dec 23 and keeps earlier versions from that day on. Release 8's, `moments1`, is on the NAS since Dec 23 too. **Being built:** release 10, From here to there (`ideas/10-from-here-to-there`, in both repos). `tools/release.py --state`, run in `~/atlas-ideas/desktop`, has the list of what is ready.
-- First release day: none yet.
+- The Roadmap tab has the 18 ideas from release 1 on. One that is in leaves the list by itself (`STEPS` in `app/ui/roadmap.js`).
+- **Ready:** the update screen, the Friday timer (off), release 1, You and this song (`ideas/01-you-and-this-song`), release 2, On this day (`ideas/02-on-this-day`), release 3, Playlists with a memory (`ideas/03-playlists-with-a-memory`), release 4, One field for everything (`ideas/04-one-field-for-everything`), release 5, Keep tonight (`ideas/05-keep-tonight`), release 6, Front to back (`ideas/06-front-to-back`), release 7, The booklet (`ideas/07-the-booklet`), release 8, Moments (`ideas/08-moments`), and release 9, The unheard half (`ideas/09-the-unheard-half`). Each was looked at by agents that did not build it, and passes every check on the NAS. Not seen on a Mac yet. Releases 1 and 2 stand on the finished roadmap since Dec 24; 3 to 10 are being brought up to it, one after the other. Release 3's Atlas part, `plmemory1`, is on the NAS since Dec 23 and keeps earlier versions from that day on. Release 8's, `moments1`, is on the NAS since Dec 23 too. Release 10, From here to there (`ideas/10-from-here-to-there`, in both repos), is built and reviewed; its Atlas part, `way1`, is packed and waits to be installed. **Next to build:** release 11, Is it really hi-res?. `tools/release.py --state`, run in `~/atlas-ideas/desktop`, has the list of what is ready.
+- **First release day: Friday, Dec 25, 2026,** release 1. Its whole pass was tried on Dec 24 with `--dry`: it fits on `main` and passes every check. GitHub's Mac built that day's code in 15 minutes (update 38).
 - **One idea in each release.** Joey, Dec 23, asked whether a release has a few ideas in it or one: "One at a time".
 - **One every week, small or medium.** Joey, Dec 23: "One every week". A small idea is about an hour of work, most medium ones 2 to 3, and three of them 4 to 5 (Is it really hi-res?, Can you hear it?, How it sounds). That is an estimate, from what went out on Dec 22 and 23. The week is there for use, not because the work needs it.
 - **Built ahead by agents, released by the NAS.** Joey, Dec 23: "You can't just use an agent?", and to this way of doing it: "Yes, do that". There is no scheduled task in the Claude app.
@@ -279,6 +279,8 @@ A timer on the NAS, as `tools/mirror.py` has one. It runs a new tool, `tools/rel
 4. publishes with `publish.py --release N --github`: GitHub's Mac builds the app, the NAS checks and signs it, and ATLAS takes it the next time it is closed;
 5. writes down what it did (`tools/release.py --state`).
 
+**A check that fails has a second go.** Some of them measure time, and a busy NAS is late. A part of the page checks is run again by itself, and one in which the test browser gets stuck is ended and begun anew. What fails twice counts.
+
 **When something fails, nothing goes out.** `main` and the installed app stay as they are, the reason is written down, and the same idea is tried again the next Friday. It never skips to another idea by itself and never repairs anything by itself. An agent has to look at it in a session. Until then a Friday without a new screen is the sign.
 
 **One publisher at a time.** `publish.py` gets a lock, so that a session and the timer cannot publish at once.
@@ -301,3 +303,5 @@ The session that builds the roadmap tells the one that keeps this plan. Then:
 4. Settle that the timer comes back after a restart of the NAS, and start it (`tools/release.py --install`, then `--on`).
 5. Write the first Friday under "Where it stands".
 6. Give the Roadmap tab the releases in place of the finished steps.
+
+Done on Dec 24, 2026, but for two things: releases 3 to 10 are still being brought up to the newest `main` (3), and after a restart of the NAS the timers only run once the user has signed in (4). That needs a system setting, which is Joey's to allow.
