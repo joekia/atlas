@@ -27,7 +27,8 @@
    home page and the two greys every page wears (tests/test_lab.py), live lyrics: where the song is and
    Navidrome's lyrics as TTML (tests/test_lyrics.py), and fixcover and fixanimcover asking which album and which
    edition (tests/test_fixcover.py), old listens going into Navidrome once (tests/test_nd_history.py), and the earlier
-   versions of Navidrome's playlists (tests/test_playlist_memory.py; tests/navidrome/memory.sh does it with a real one).
+   versions of Navidrome's playlists (tests/test_playlist_memory.py; tests/navidrome/memory.sh does it with a real one), and moments, the seconds in songs
+   the desktop app keeps (tests/test_moments.py; the same memory.sh).
 6. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
 """
 import glob
@@ -145,7 +146,8 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("fixcover and fixanimcover ask which album and which edition", "test_fixcover.py"),
                     ("Old listens into Navidrome: no overlap, nothing sent on, the undo (fake Navidrome)", "test_nd_history.py"),
                     ("Music videos: which file is which song's, what plays, how it is handed over", "test_videos.py"),
-                    ("Earlier versions of Navidrome's playlists: what is kept, thinned out, found again (fake Navidrome)", "test_playlist_memory.py")):
+                    ("Earlier versions of Navidrome's playlists: what is kept, thinned out, found again (fake Navidrome)", "test_playlist_memory.py"),
+                    ("Moments: kept once, taken away for good, found again with the song (fake Navidrome)", "test_moments.py")):
     step(title)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", test)], cwd=ROOT)
     bad += 1 if r.returncode else 0

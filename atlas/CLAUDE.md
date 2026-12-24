@@ -373,6 +373,13 @@ the normal way from then on.
   and `"action": "back"` lets its versions go on under that. Navidrome's Subsonic answers leave out
   songs whose file is away, its database has them. `tests/test_playlist_memory.py`, `tests/navidrome/memory.sh` (a real
   one). docs/history/plmemory1-NOTES.md.
+- **Moments (0.6.58, moments1):** `server/atlas_moments.py` keeps the seconds in songs that got Joey in
+  `atlas/moments.json`, for the desktop app: `GET`/`POST api/moments` (the shapes are at the top of the file). Each
+  Navidrome user has their own list (`who`). The app makes the ids, so a request can be sent again; an id that was taken
+  away stays away for good. It reads Navidrome's database like the playlist memory (`reading`, `songs_in`) and finds a
+  song again with the same `Finder`. Navidrome gives a file that was away and purged a new id, so another album's copy
+  of the recording only stands in for it and is never kept as the song itself (`follow`). `tests/test_moments.py`, the
+  end of `tests/navidrome/memory.sh` (a real one). docs/history/moments1-NOTES.md.
 - **Music videos (0.6.57, musicvid1; Joey, Dec 23: "Apple Music like music video integration that will be supplied through
   ATLAS web"):** `server/atlas_videos.py` reads the plain folder `/music/videos` (`media/Music/videos`; no folder is no
   videos), every ten minutes and after a build, and matches files to songs by name. A wrong video is worse than none: live,

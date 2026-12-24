@@ -41,9 +41,10 @@ import atlas_stories  # noqa: E402  (beside this file: what there is to read abo
 import atlas_credits  # noqa: E402  (beside this file: who made the songs MusicBrainz names nobody for, credits2)
 import atlas_plays  # noqa: E402  (beside this file: old listens into Navidrome, ndhistory1)
 import atlas_memory  # noqa: E402  (beside this file: earlier versions of Navidrome's playlists, plmemory1)
+import atlas_moments  # noqa: E402  (beside this file: the seconds in songs that got Joey, moments1)
 import atlas_videos  # noqa: E402  (beside this file: which song has a music video, musicvid1)
 
-VERSION = "0.6.57"
+VERSION = "0.6.58"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -4044,6 +4045,10 @@ MEMORY = atlas_memory.Memory(os.path.join(HOME, "playlist-memory.db"), ND_DB, os
                              folders=lambda: folders_load()["in"])
 VIDEOS = atlas_videos.Videos(HOME, VIDEO_DIR, fold, log)       # music videos (musicvid1)
 
+# ---- moments (moments1): atlas_moments.py keeps the seconds in songs that got Joey, for the desktop app
+
+MOMENTS = atlas_moments.Moments(os.path.join(HOME, "moments.json"), ND_DB, log)
+
 
 def rel_credit(rel):
     """One MusicBrainz relation to (mbid, name, role, detail) or None."""
@@ -5591,6 +5596,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/playlist-memory":
                 code, res = MEMORY.get(q)
                 return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
+            if path == "/api/moments":
+                code, res = MOMENTS.get((q.get("who") or [""])[0])
+                return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
             if path == "/api/audiomuse/clustering":
                 return self.send(200, json.dumps(audiomuse_clustering()))
             if path == "/api/songkeys":
@@ -5685,6 +5693,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.playlist_action()
         if path == "/api/playlist-folders":
             return self.save_folders()
+        if path == "/api/moments":
+            return self.save_moments()
         if path == "/api/slskd":
             return self.slskd_post()
         if path in ("/api/plays", "/api/playlist-memory", "/api/video"):
@@ -5734,6 +5744,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, '{"error":"bad request"}')
         code, out = folders_save(body)
         self.send(code, json.dumps(out, ensure_ascii=False), cache="no-cache")
+
+    def save_moments(self):
+        """Moments to keep or to take away (atlas_moments.py). The desktop app calls this."""
+        most = atlas_moments.LONGEST
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(max(0, min(n, 8 * most)))       # one that is too long is read too, or its sender never hears why
+            if n > most:
+                return self.send(413, '{"error":"That is too much at once."}')
+            body = json.loads(raw)
+        except (ValueError, OSError, RecursionError):
+            return self.send(400, '{"error":"bad request"}')
+        code, res = MOMENTS.post(body)
+        self.send(code, json.dumps(res, ensure_ascii=False))
 
     def save_wants(self):
         """Add to or take from your own wishlist. Atlas pages and Library Doctor both call this."""
@@ -5937,6 +5961,7 @@ def serve():
     threading.Thread(target=listens_loop, daemon=True).start()
     threading.Thread(target=plays_loop, daemon=True).start()
     threading.Thread(target=MEMORY.loop, daemon=True).start()
+    threading.Thread(target=MOMENTS.loop, daemon=True).start()
     threading.Thread(target=VIDEOS.loop, daemon=True).start()
     threading.Thread(target=lib_warmer, daemon=True).start()
     threading.Thread(target=dc_loop, daemon=True).start()

@@ -54,7 +54,7 @@ print("  python %d.%d: every .py compiles" % sys.version_info[:2] if not bad els
 sys.exit(1 if bad else 0)' || bad=1
 fi
 if [ -n "$PY" ]; then
-  for t in test_folders.py test_videos.py test_playlist_memory.py test_playlists.py test_serve.py test_songkeys.py test_credits.py test_soulseek.py test_spotify_playlists.py test_releases.py test_quickadd.py; do
+  for t in test_folders.py test_videos.py test_playlist_memory.py test_moments.py test_playlists.py test_serve.py test_songkeys.py test_credits.py test_soulseek.py test_spotify_playlists.py test_releases.py test_quickadd.py; do
     out=$(sudo -n docker run --rm --network none -v "$R:/src:ro" "$PY" python3 /src/tests/$t 2>&1) \
       && echo "  python 3.12: tests/$t ($(echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/$t"; bad=1; }
   done
@@ -124,7 +124,7 @@ else
   echo "  Navidrome (a throwaway copy, a pretend ListenBrainz, no network out): old listens go in once, and stay there"
   out=$(sudo -n env ND_IMAGE="$ND" DOC_IMAGE="$DOC" bash "$R/tests/navidrome/plays.sh" 2>&1) \
     && echo "    $(echo "$out" | tail -1)" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/navidrome/plays.sh"; bad=1; }
-  echo "  Navidrome (a throwaway copy, no network out): Atlas keeps earlier versions of its playlists, and only reads"
+  echo "  Navidrome (a throwaway copy, no network out): Atlas keeps earlier versions of its playlists, and moments in its songs, and only reads"
   out=$(sudo -n env ND_IMAGE="$ND" DOC_IMAGE="$DOC" bash "$R/tests/navidrome/memory.sh" 2>&1) \
     && echo "    $(echo "$out" | tail -1)" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/navidrome/memory.sh"; bad=1; }
 fi
