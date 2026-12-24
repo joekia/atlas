@@ -116,6 +116,9 @@ async function open(browser, size, hash, strict, { releases = 0, before } = {}) 
 const STEPS = "/work/tools/pages/steps.js";
 // How many parts run at a time.
 const BESIDE = 4;
+// How long a part may take, in seconds: five times what the longest one takes on a busy NAS. The browser itself can get stuck
+// (seen Dec 24, 2026: its web process waited for a lock of its own, for good), and nothing in a step ends that.
+const LONGEST = 360;
 
 // The names of the parts, as the steps themselves give them, so that none can be left out.
 async function allParts() {
@@ -125,6 +128,25 @@ async function allParts() {
   };
   await require(STEPS)({ part: (name) => (names.add(name), false), open });
   return [...names];
+}
+
+// A process and all that it started. The browser has a group of its own, so it is looked for by its parents.
+function endAll(pid) {
+  const parents = new Map(fs.readdirSync("/proc").filter((one) => /^\d+$/.test(one)).flatMap((one) => {
+    try {
+      return [[Number(one), Number(fs.readFileSync(`/proc/${one}/stat`, "utf8").split(") ").pop().split(" ")[1])]];
+    } catch (unused) {
+      return [];
+    }
+  }));
+  const under = (one) => [...parents].filter(([, parent]) => parent === one).flatMap(([child]) => [...under(child), child]);
+  for (const one of [...under(pid), pid]) {
+    try {
+      process.kill(one, "SIGKILL");
+    } catch (unused) {
+      // It is gone already.
+    }
+  }
 }
 
 // One part, in this process. The last thing it does is to hand over what was wrong: a part that ends without that has
@@ -150,16 +172,27 @@ async function runPart(name) {
   process.send(wrong, () => process.exit());
 }
 
-// Runs a part in a process of its own, and says what it said once it is over, so that no two are mixed up.
-async function startPart(name) {
+// Runs a part in a process of its own, and says what it said once it is over, so that no two are mixed up. One that is
+// stuck is ended with its browser, and begun once more. Stuck twice is a fault.
+async function startPart(name, again = false) {
   const began = Date.now(), child = fork(__filename, ["--part", name], { silent: true });
-  let said = "", told = null;
+  let said = "", told = null, stuck = false;
+  const limit = setTimeout(() => {
+    stuck = true;
+    endAll(child.pid);
+  }, LONGEST * 1000);
   for (const out of [child.stdout, child.stderr]) out.setEncoding("utf8").on("data", (words) => (said += words));
   child.on("message", (list) => (told = list));
   const [[code, signal]] = await Promise.all([once(child, "close"), once(child, "disconnect")]);
+  clearTimeout(limit);
+  if (stuck && !again) {
+    console.log(`-- ${name}: stuck for ${LONGEST} s, so it begins once more. Its last words: ${said.trimEnd().split("\n").pop() || "none"}`);
+    return startPart(name, true);
+  }
   const checks = (said.match(/^(ok|BAD) /gm) || []).length;
   console.log(`-- ${name}: ${checks} checks, ${Math.round((Date.now() - began) / 1000)} s\n${said.trimEnd()}`);
-  if (!told) told = [`it stopped halfway (${signal || code}). Its last words are above`];
+  if (stuck) told = [`it was stuck twice, for ${LONGEST} s each time. Its last words are above`];
+  else if (!told) told = [`it stopped halfway (${signal || code}). Its last words are above`];
   else if (!checks) told.push("it checked nothing");
   return { checks, wrong: told.map((what) => `${name}: ${what}`) };
 }
