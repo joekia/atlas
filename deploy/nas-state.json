@@ -1,17 +1,17 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "bundle1",
+  "release": "plgap1",
   "installed": "2026-12-24",
   "versions": {
-    "atlas_server": "0.6.65",
+    "atlas_server": "0.6.66",
     "atlas_app": "0.6.70",
-    "doctor": "2.22.0",
+    "doctor": "2.22.1",
     "inbox": "2.15.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "d7624d4b386b4b47523aa748f6168e34d8b49a98fe800b1065a0d268518ae51c",
-    "scripts/library_doctor.py": "0ac281e49b3ae161c17e94e3af45672ee1906e0001b75ef57f962c2e9ad492a5",
+    "scripts/atlas.py": "ab5a1d4a792124a4cc21226c93ba6c2894db927f29eef7904b24a081d8177bc8",
+    "scripts/library_doctor.py": "edfc03723bcfea1139a92cc665a85560a0506c879644b0b7c33df914b07cc503",
     "scripts/doctor_inbox.py": "42f9706ad2a87a15a5290f1040a07ba1b2b44794cd6d45c0d80073257cda772f",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
     "scripts/atlas_beets.py": "af903b631c90dba17e80bb08accf78913eb6ac075fc9cb8c44b44e40bdc93139",
@@ -21,7 +21,7 @@
     "scripts/doctor_lyrics.py": "69dce44a0a6ead5fa9888097734d81034a953fcc4555c6b488e93bb1da05f688",
     "scripts/cover_upgrade.py": "2a9ace014b8c74dc88b3c86037ea8288304568516163c2faab71b28568a87039",
     "scripts/fixcover.py": "6a204c5c07c65b6c9261cf205467a75849d2198243a19bda05732e825b2c29f4",
-    "scripts/doctor_playlists.py": "4201aa5ecba9170618e9dcaa5e55a72644ff7754db415413bce4226b9aafbcb2",
+    "scripts/doctor_playlists.py": "6fdfb89b6114205b163759aab135f29fe0cebbaf38097d72766e068b9f96ded0",
     "scripts/atlas_looks.py": "1ae19cb8c418c6b0b419073f3bfdfe80067bbd0d473a5fa6f1ab28bc2c8cbd47",
     "scripts/atlas_stories.py": "54cc5a37cf57c435cd6ac12b94c8e695ca408e300fde686b1ed341b3cccf855e",
     "scripts/atlas_credits.py": "c51382297a79ba6db03ce02ae95846445ec12098cfcccaef93ed44553ceb60e6",
@@ -936,6 +936,14 @@
       "commit": "804a3aba281159af87e3aec005f0a8beb8e359b3",
       "sha256": "1ab60644b175068891afccc7369f3aa5f9587b36dc8862c51f18d54e5e20940e",
       "note": "Songs of one album are one Inbox import; a deleted download goes to your own list"
+    },
+    {
+      "release": "plgap1",
+      "action": "installed",
+      "date": "2026-12-24",
+      "commit": "7c3fd51e26b3d50192b3fc114678890869502e9f",
+      "sha256": "d25ca34c3ae9efd39a051ee213eb524783c4b20fb763661d3206dc05879293b4",
+      "note": "The app can show the songs a playlist is still missing, and a new song goes where it belongs"
     }
   ]
 }
