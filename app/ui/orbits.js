@@ -88,6 +88,9 @@ document.addEventListener("keydown", event => {
 // Now playing, under the listening room or a video. Keep only the camera state. What a picture looks like
 // is the look's (orbit-look.js); the layers under this canvas are its own.
 class LibraryOrbits extends HTMLElement {
+  // The picture that has been asked of the browser (0: none, the map rests or cannot be seen).
+  next = 0;
+
   prepare(model, place) {
     const songs = model.songs;
     const selected = songs.findIndex(t => t.key === (place.camera?.follow || current()?.id));
@@ -362,11 +365,10 @@ class LibraryOrbits extends HTMLElement {
   closeOpening() {
     if (!this.opens) return;
     for (const kind of ["keydown", "pointerdown"]) document.removeEventListener(kind, this.opens.skip, true);
-    for (const node of [byId("top"), byId("bar")]) {
-      for (const what of ["transition", "opacity"]) node.style.removeProperty(what);
+    for (const node of [byId("top"), byId("bar"), this]) {
+      for (const what of ["transition", "opacity", "--chrome"]) node.style.removeProperty(what);
       if (!node.getAttribute("style")) node.removeAttribute("style");
     }
-    this.style.removeProperty("--chrome");
     this.opens = null;
     this.frame.endIntro();
   }

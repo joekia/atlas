@@ -140,6 +140,10 @@ const OrbitGrain = (() => {
      lanes lie, a: the step) for the shader.
      Also gives places on the letters' edges for the songs, and the letters as a dark picture. ---- */
   const FACE = '"Agency FB", "Arial Narrow", "Roboto Condensed", sans-serif';
+  // The wordmark's own face is asked for as soon as this file is read, well before the library has come: a
+  // canvas draws in another face until its own has been read. (`faceRead` stays false if it cannot be read.)
+  let faceRead = false;
+  document.fonts.load('700 100px "Agency FB"').then(() => { faceRead = true; }, () => {});
   function makeWord(n) {
     const { tw, th, unit } = WORD, cv = document.createElement("canvas"), face = FACE;
     cv.width = tw; cv.height = th;
@@ -232,7 +236,7 @@ const OrbitGrain = (() => {
       sp.d[i] = m ? (ex - lo) / Math.max(1, hi - lo) : rnd(); sp.ph[i] = rnd(); sp.lane[i] = .3 + .4 * rnd();
     }
     // (`own`: the letters are in the wordmark's own face, not in the one that stands in until it is read)
-    return { mask, wake, step, loose, most, bytes, sp, dark: cv, own: document.fonts.check(`700 100px ${face}`) };
+    return { mask, wake, step, loose, most, bytes, sp, dark: cv, own: faceRead };
   }
   // where the word stands in the window: its middle and the width of its strip
   const wordAt = f => [f.W / 2, f.H * .47, Math.min(f.W * .84, 1500)];
@@ -816,7 +820,7 @@ void main() { o = vCol; }`;
        the place of the album's colour softly. */
     function ready(f, dots) {
       // (letters that were drawn before the wordmark's own face was read are drawn again)
-      if (!word || (!word.own && document.fonts.check(`700 100px ${FACE}`))) { word = makeWord(f.N); spots = word.sp; wordUp = false; }
+      if (!word || (!word.own && faceRead)) { word = makeWord(f.N); spots = word.sp; wordUp = false; }
       if (gl && !wordUp) {
         gl.deleteTexture(texWord);
         texWord = texture(gl, 0, WORD.tw, WORD.th, word.bytes);
