@@ -41,7 +41,7 @@ services:
       - /mnt/Main/apps/vidarr/staging:/staging
       - /mnt/Main/apps/vidarr/library:/media
       - /mnt/Main/apps/vidarr/fill:/fill:ro
-      - /mnt/Main/apps/beets/config/beets/atlas/video-want:/want:ro
+      - /mnt/Main/apps/beets/config/beets/atlas/video-want:/want
       - /mnt/Main/media/Music/videos:/videos
     cap_drop:
       - ALL

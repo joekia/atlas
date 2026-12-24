@@ -388,7 +388,10 @@ the normal way from then on.
   video" is kept in `atlas/videos-wrong.json`. Raise `VIDEOS_V` when what is read out of a file changes. The key and the
   player are in `app/js/videos.js` (album pages, the Lyrics page). Atlas asks YouTube nothing and has no player of
   theirs (Joey, Dec 23). The folder is filled by the app `vidarr` and its helper `vidarr/fill.py` (Joey: "yes youtube"), from
-  the list Atlas writes to `atlas/video-want/want.json`; both live outside the releases. The plan and the API for the desktop app: `docs/music-videos.md`.
+  the list Atlas writes to `atlas/video-want/want.json`; both live outside the releases.
+  The Videos page (`#videos`, videopage1, 0.6.63; Joey, Dec 24: "add a page in Atlas that shows video progress") reads
+  `GET api/videos/progress`: the helper leaves where it is in `atlas/video-want/progress.json` before every song, and one
+  that wrote nothing for 45 minutes counts as not running. The plan and the API for the desktop app: `docs/music-videos.md`.
   `tests/test_videos.py`.
 - **Talk a vibe (0.6.59, vibe1; Joey, Dec 22: "Talk a vibe, build a playlist"):** `server/atlas_vibe.py` takes what somebody
   writes in the desktop app apart into parts (`read`: words and names by lists, no chat AI) and picks songs by AudioMuse's
