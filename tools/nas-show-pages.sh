@@ -4,6 +4,7 @@
 # the app looks and works on the Mac is still seen on the Mac only.
 #
 #     tools/nas-show-pages.sh              every check, in parts that run side by side
+#     tools/nas-show-pages.sh --patient    a part that fails has one more go, by itself (for tools/release.py)
 #     tools/nas-show-pages.sh room side    only these parts (their names are in tools/pages/steps.js and news-steps.js)
 #
 # A throwaway container from Microsoft's Playwright image, run as you, not root, and with no network. The one

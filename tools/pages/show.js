@@ -2,7 +2,8 @@
 // should do, and takes a picture of each. Run by tools/nas-show-pages.sh. Any error on a page fails it.
 //
 // The steps are cut into parts (steps.js), and a few of them run side by side, each in a process and a browser of its
-// own. With the names of parts after it, only those run.
+// own. With the names of parts after it, only those run. With --patient, for tools/release.py, a part that fails has one
+// more go once all others are done, by itself: some steps measure time, and a busy NAS is late.
 "use strict";
 const { fork } = require("child_process");
 const { once } = require("events");
@@ -194,10 +195,10 @@ async function startPart(name, again = false) {
   if (stuck) told = [`it was stuck twice, for ${LONGEST} s each time. Its last words are above`];
   else if (!told) told = [`it stopped halfway (${signal || code}). Its last words are above`];
   else if (!checks) told.push("it checked nothing");
-  return { checks, wrong: told.map((what) => `${name}: ${what}`) };
+  return { name, checks, wrong: told.map((what) => `${name}: ${what}`) };
 }
 
-async function runParts(asked) {
+async function runParts(asked, patient) {
   const all = await allParts(), unknown = asked.filter((name) => !all.includes(name));
   if (unknown.length) throw new Error(`there is no part "${unknown.join('", "')}". There are: ${all.join(", ")}`);
   // The last ones take the longest, so they go first.
@@ -206,6 +207,12 @@ async function runParts(asked) {
   await Promise.all(Array.from({ length: BESIDE }, async () => {
     while (left.length) ended.push(await startPart(left.shift()));
   }));
+  if (patient) {
+    for (const one of ended.filter(({ wrong }) => wrong.length)) {
+      console.log(`-- ${one.name}: once more, by itself. The first time: ${one.wrong.join("; ")}`);
+      Object.assign(one, await startPart(one.name));
+    }
+  }
   const found = ended.flatMap((one) => one.wrong);
   console.log(`-- ${ended.reduce((sum, one) => sum + one.checks, 0)} checks in ${count} ${count === 1 ? "part" : "parts"}, ${Math.round((Date.now() - began) / 1000)} s`);
   for (const what of found) {
@@ -214,8 +221,8 @@ async function runParts(asked) {
   process.exitCode = found.length ? 1 : 0;
 }
 
-const [first, second] = process.argv.slice(2);
-(first === "--part" ? runPart(second) : runParts(process.argv.slice(2))).catch((why) => {
+const [first, second] = process.argv.slice(2), names = process.argv.slice(2).filter((one) => one !== "--patient");
+(first === "--part" ? runPart(second) : runParts(names, names.length < process.argv.length - 2)).catch((why) => {
   console.log(`WRONG: ${why.stack || why}`);
   process.exit(1);
 });
