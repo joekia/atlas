@@ -374,12 +374,12 @@ the normal way from then on.
   songs whose file is away, its database has them. `tests/test_playlist_memory.py`, `tests/navidrome/memory.sh` (a real
   one). docs/history/plmemory1-NOTES.md.
 - **Moments (0.6.57, moments1):** `server/atlas_moments.py` keeps the seconds in songs that got Joey in
-  `atlas/moments.json`, for the desktop app: `GET`/`POST api/moments` (the shapes are at the top of the file). The app
-  makes the ids, so a request can be sent again; an id that was taken away stays away for good. It reads Navidrome's
-  database like the playlist memory (`reading`, `songs_in`) and finds a song again with the same `Finder`. Navidrome gives
-  a file that was away and purged a new id, so another album's copy of the recording only stands in for it and is never
-  kept as the song itself (`follow`). `tests/test_moments.py`, the end of `tests/navidrome/memory.sh` (a real one).
-  docs/history/moments1-NOTES.md.
+  `atlas/moments.json`, for the desktop app: `GET`/`POST api/moments` (the shapes are at the top of the file). Each
+  Navidrome user has their own list (`who`). The app makes the ids, so a request can be sent again; an id that was taken
+  away stays away for good. It reads Navidrome's database like the playlist memory (`reading`, `songs_in`) and finds a
+  song again with the same `Finder`. Navidrome gives a file that was away and purged a new id, so another album's copy
+  of the recording only stands in for it and is never kept as the song itself (`follow`). `tests/test_moments.py`, the
+  end of `tests/navidrome/memory.sh` (a real one). docs/history/moments1-NOTES.md.
 - **What artists' pages are dressed in (0.6.38, looks1; Joey, Dec 21: "What bout the videos Apple Music uses?", "Build
   it"):** `server/atlas_looks.py` saves, for the album artists, the video, wide photo and logo of Apple Music's own
   artist page (the catalogue behind music.apple.com, asked like `animated_cover.py` does; not an official service) and

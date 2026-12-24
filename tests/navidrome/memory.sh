@@ -233,9 +233,9 @@ check("every playlist gone at once: not believed, and said", code == 503 and "no
 
 print("  -- moments (moments1): a second in a song, whose file is replaced, moved, taken out and put back")
 mom = N.Moments("/atlas/moments.json", DB, said.append)
-keep = lambda mid, song, at=0.5: mom.post({"add": [{"id": mid, "song": song, "at": at, "kept": time.time()}]})
+keep = lambda mid, song, at=0.5: mom.post({"who": "admin", "add": [{"id": mid, "song": song, "at": at, "kept": time.time()}]})
 def song_of(mid):
-    code, got = mom.get()
+    code, got = mom.get("admin")
     return next(((m["song"], m["missing"]) for m in got["moments"] if m["id"] == mid), None) if code == 200 else got
 def tagged(path, title, track):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=22050:cl=mono", "-t", "2", "-metadata", "title=" + title, "-metadata", "artist=Test Artist",
@@ -247,7 +247,7 @@ hold(True)
 before, names = files(), rest()
 for n in range(20):
     keep("h%d" % n, now["Echo"])
-    mom.get()
+    mom.get("admin")
 mom.look()
 check("keeping twenty and asking twenty times changed no byte of the database or its log, and left no file", files() == before and rest() == names, (before, files(), names, rest()))
 hold(False)

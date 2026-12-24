@@ -5583,7 +5583,7 @@ class Handler(BaseHTTPRequestHandler):
                 code, res = MEMORY.get(q)
                 return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
             if path == "/api/moments":
-                code, res = MOMENTS.get()
+                code, res = MOMENTS.get((q.get("who") or [""])[0])
                 return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
             if path == "/api/audiomuse/clustering":
                 return self.send(200, json.dumps(audiomuse_clustering()))

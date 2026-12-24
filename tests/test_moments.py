@@ -15,6 +15,7 @@ import sqlite3
 import sys
 import tempfile
 import threading
+import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.mkdtemp(prefix="atlas-moments-test-")
@@ -68,9 +69,11 @@ srv = atlas.ThreadingHTTPServer(("127.0.0.1", 0), handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 
-def ask(body=None, headers=None):
+def ask(body=None, headers=None, who="joey"):
     c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=60)
-    c.request("GET" if body is None else "POST", "/atlas/api/moments", body if body is None or isinstance(body, bytes) else json.dumps(body), headers or {})
+    if isinstance(body, dict):
+        body = {"who": who, **body}
+    c.request("GET" if body is None else "POST", "/atlas/api/moments" + ("?" + urllib.parse.urlencode({"who": who}) if body is None else ""), body if body is None or isinstance(body, bytes) else json.dumps(body), headers or {})
     r = c.getresponse()
     raw = r.read()
     c.close()
@@ -81,12 +84,12 @@ def one(mid, song="s1", at=30, kept=T0 - 100, **more):
     return dict({"id": mid, "song": song, "at": at, "kept": kept}, **more)
 
 
-def add(*moments):
-    return ask({"add": list(moments)})
+def add(*moments, who="joey"):
+    return ask({"add": list(moments)}, who=who)
 
 
-def moments():
-    return {m["id"]: m for m in ask()[1]["moments"]}
+def moments(who="joey"):
+    return {m["id"]: m for m in ask(who=who)[1]["moments"]}
 
 
 def raw():
@@ -97,7 +100,7 @@ def raw():
 check("before the first one: none, and asking made no file", ask() == (200, {"moments": []}) and not os.path.exists(FILE))
 check("one is kept", add(one("a", at=42.26)) == (200, {"ok": True, "gone": []}))
 check("and handed out with its song, to a tenth of a second", ask() == (200, {"moments": [
-    {"id": "a", "song": "s1", "missing": False, "at": 42.3, "kept": T0 - 100, "title": "Song 1", "artist": "Artist", "album": "Album"}]}), ask())
+    {"id": "a", "song": "s1", "missing": False, "seconds": 60.4, "at": 42.3, "kept": T0 - 100, "title": "Song 1", "artist": "Artist", "album": "Album"}]}), ask())
 was = raw()
 check("sent twice, it is one moment", add(one("a", at=42.26))[0] == 200 and raw() == was)
 check("sent again with other numbers, it stays what it was", add(one("a", "s2", 1))[0] == 200 and raw() == was)
@@ -124,8 +127,8 @@ for what, m in [
     ("a second that is no number", one("x", at=float("nan"))),
     ("a second without end, in a song nobody knows", one("x", "nobody", at=float("inf"))),
     ("true for a second", one("x", at=True)),
-    ("a time in the future", one("x", kept=T0 + 90000)),
     ("no time", one("x", kept=0)),
+    ("a time that is no number", one("x", kept=float("nan"))),
     ("an id with a slash", one("../x")),
     ("an id with a line's end", one("x\n")),
     ("an id with another alphabet's digits", one("x\u0661")),
@@ -137,7 +140,7 @@ for what, m in [
 ]:
     code, got = add(one("fine"), m)
     check("refused: " + what, code == 400 and got["error"].endswith(".") and raw() == was and (got.get("id") == "x") == (isinstance(m, dict) and m["id"] == "x"), (code, got))
-for what, body in [("nothing in it", {}), ("a list", []), ("not JSON", b"{"), ("nothing at all", b""), ("brackets without end", b"[" * 200000), ("not text", b"\xff\xfe"),
+for what, body in [("nothing in it", {}), ("nobody's name", {"who": "", "away": ["b"]}), ("a name that is no text", {"who": 7, "away": ["b"]}), ("a list", []), ("not JSON", b"{"), ("nothing at all", b""), ("brackets without end", b"[" * 200000), ("not text", b"\xff\xfe"),
                    ("a name for a list", {"add": "a"}), ("an odd id to take away", {"away": ["a/b"]}), ("a number to take away", {"away": [1]}),
                    ("501 at once", {"away": ["n%d" % i for i in range(501)]})]:
     code, got = ask(body)
@@ -146,15 +149,33 @@ code, got = ask(b'{"add": "' + b"x" * M.LONGEST + b'"}')
 check("refused: too long, and its sender hears why", code == 413 and got["error"] == "That is too much at once." and raw() == was, (code, got))
 check("from a page on another site: refused", ask({"away": ["b"]}, {"Sec-Fetch-Site": "cross-site"})[0] == 403 and raw() == was)
 check("the very end of a song is in it, a player's clock may be a little ahead", add(one("end", at=61))[0] == 200)
-check("a clock that is some hours ahead: kept, as of now", add(one("ahead", kept=T0 + 36000))[0] == 200 and moments()["ahead"]["kept"] == T0)
+for ahead in (36000, 3 * 86400, 10 * 365 * 86400, float("inf")):
+    check("a clock that is %s seconds ahead: kept, as of now" % ahead, add(one("ahead", kept=T0 + ahead))[0] == 200 and moments()["ahead"]["kept"] == T0)
+    ask({"away": ["ahead"]})
+    put_back = json.loads(raw())
+    put_back["people"]["joey"]["gone"].remove("ahead")
+    with open(FILE, "w") as f:
+        json.dump(put_back, f, separators=(",", ":"))
 check("half a letter in a name breaks nothing", add(one("half", "unknown", title="Ha\ud800lf  one"))[0] == 200 and moments()["half"]["title"] == "Half one")
 check("  and a song nobody knows is said not to be in the library", moments()["half"]["song"] is None and not moments()["half"]["missing"])
-ask({"away": ["end", "ahead", "half"]})
-most, M.MOST = M.MOST, sum(len(json.loads(raw())[k]) for k in ("moments", "gone"))
+ask({"away": ["end", "half"]})
+most, M.MOST = M.MOST, sum(M.count(json.loads(raw())))
 code, got = add(one("over"))
 check("no room: said, and nothing is lost", code == 409 and "room" in got["error"] and set(moments()) == {"b", "c", "g"}, got)
 check("  taking one away still works", ask({"away": ["g"]})[0] == 200 and "g" not in moments())
 M.MOST = most
+
+print("\n  -- each person has their own")
+was = moments()
+check("somebody else sees none of them", ask(who="guest") == (200, {"moments": []}))
+check("  and takes none of them away", ask({"away": ["b", "c"]}, who="guest")[0] == 200 and moments() == was)
+check("what they keep is theirs, also in a song that has one already", add(one("guest", "s2", 9), who="guest")[0] == 200 and set(moments("guest")) == {"guest"} and moments() == was)
+check("a name in capitals is the same person, as in Navidrome", moments("JOEY") == was and moments("Guest") == moments("guest"))
+check("a name with odd marks is one too", add(one("odd", "s2", 9), who="J\u00f6rg & S\u00f6hne?")[0] == 200 and set(moments("j\u00f6rg & s\u00f6hne?")) == {"odd"})
+ask({"away": ["odd"]}, who="J\u00f6rg & S\u00f6hne?")
+check("nobody's name: said", ask(who="")[0] == 400 and ask(who=" ")[1]["error"].endswith("."))
+ask({"away": ["guest"]}, who="guest")
+check("what one took away still finds the other's song", moments() == was and set(json.loads(raw())["songs"]) == {"s2"})
 
 print("\n  -- the song is found again")
 song_of = lambda mid: (moments()[mid]["song"], moments()[mid]["missing"])
@@ -180,6 +201,9 @@ check("taken out for good: kept, not in the library, and its name is known", son
 MOM.look()
 put("s2", 2)
 check("back as it was at first: it has its song again", song_of("b") == ("s2", False) and song_of("c") == ("s2", False), song_of("b"))
+put("s2", 1, "Artist/Album/02.flac", "Song 2")
+check("its file is a shorter one now: the second stays, and how long the song is, is said", (moments()["c"]["at"], moments()["c"]["seconds"]) == (120.4, 60.4), moments()["c"])
+put("s2", 2)
 put("s6", 6, "Best/6.flac", album="Best Of", rec="REC-7")
 add(one("best", "s7", 8))
 drop("s7")
