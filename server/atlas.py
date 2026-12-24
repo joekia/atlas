@@ -41,8 +41,9 @@ import atlas_stories  # noqa: E402  (beside this file: what there is to read abo
 import atlas_credits  # noqa: E402  (beside this file: who made the songs MusicBrainz names nobody for, credits2)
 import atlas_plays  # noqa: E402  (beside this file: old listens into Navidrome, ndhistory1)
 import atlas_memory  # noqa: E402  (beside this file: earlier versions of Navidrome's playlists, plmemory1)
+import atlas_vibe  # noqa: E402  (beside this file: a playlist out of a few words, vibe1)
 
-VERSION = "0.6.56"
+VERSION = "0.6.58"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -4042,6 +4043,26 @@ MEMORY = atlas_memory.Memory(os.path.join(HOME, "playlist-memory.db"), ND_DB, os
                              folders=lambda: folders_load()["in"])
 
 
+# ---- talk a vibe (vibe1): atlas_vibe.py makes a playlist out of a few words
+
+VIBE = atlas_vibe.Vibe(HOME, ND_DB, log)
+
+
+def vibe_build(tracks, albums, artists):
+    """What a build knows of the songs, for atlas_vibe, with AudioMuse's fingerprints of them."""
+    def connect():
+        import psycopg
+        with open(PG_PASS_FILE) as f:
+            return psycopg.connect(host=PG_HOST, dbname=PG_DB, user=PG_USER, password=f.read().strip(), connect_timeout=10)
+    pages = {}
+
+    def about(aid):
+        if aid not in pages:
+            pages[aid] = load_json(os.path.join(MB_DIR, "artist-%s.json" % aid), {}) if is_uuid(aid) else {}
+        return pages[aid]
+    atlas_vibe.gather(HOME, tracks, albums, artists, about, lambda: atlas_vibe.fingerprints(connect), log)
+
+
 def rel_credit(rel):
     """One MusicBrainz relation to (mbid, name, role, detail) or None."""
     if rel.get("target-type") != "artist" or not rel.get("artist"):
@@ -5317,6 +5338,11 @@ def _build():
         credits_build(albums, tracks, artists, people)         # who made each song, for the desktop app
     except Exception:
         log("credits step failed\n" + traceback.format_exc())
+    try:
+        if nd["ok"] and nd_to_track:
+            vibe_build(tracks, albums, artists)                # what each song sounds like, for Talk a vibe
+    except Exception:
+        log("vibe step failed\n" + traceback.format_exc())
     rows = lib_rows(albums, tracks, artists, people, wish, points, len(vec_ids))
     rows["prints"] = prints
     write_json_atomic(HOME, os.path.basename(LIB_FILE), rows)
@@ -5560,6 +5586,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps({"listenbrainz": settings().get("listenbrainz") or ""}))
             if path == "/api/plays":
                 return self.send(200, json.dumps(atlas_plays.view(PLAYS_DIR, plays_on())))
+            if path == "/api/vibe":
+                return self.send(200, json.dumps(VIBE.view()), cache="no-cache")
             if path == "/api/wants":
                 return self.send(200, json.dumps(wants_view(), ensure_ascii=False))
             if path == "/api/playlists":
@@ -5680,6 +5708,13 @@ class Handler(BaseHTTPRequestHandler):
                 body = None
             code, res = plays_switch(body) if path == "/api/plays" else MEMORY.post(body)
             return self.send(code, json.dumps(res))
+        if path == "/api/vibe":
+            try:
+                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 256 * 1024)) or b"{}")
+            except (ValueError, OSError):
+                body = None
+            code, res = VIBE.post(body)
+            return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
         if path == "/api/listens":
             code, res = listens_check()
             return self.send(code, json.dumps(res))

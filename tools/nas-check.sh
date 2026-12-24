@@ -54,12 +54,17 @@ print("  python %d.%d: every .py compiles" % sys.version_info[:2] if not bad els
 sys.exit(1 if bad else 0)' || bad=1
 fi
 if [ -n "$PY" ]; then
-  for t in test_folders.py test_playlist_memory.py test_playlists.py test_serve.py test_songkeys.py test_credits.py test_soulseek.py test_spotify_playlists.py test_releases.py test_quickadd.py; do
+  for t in test_folders.py test_playlist_memory.py test_vibe.py test_playlists.py test_serve.py test_songkeys.py test_credits.py test_soulseek.py test_spotify_playlists.py test_releases.py test_quickadd.py; do
     out=$(sudo -n docker run --rm --network none -v "$R:/src:ro" "$PY" python3 /src/tests/$t 2>&1) \
       && echo "  python 3.12: tests/$t ($(echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/$t"; bad=1; }
   done
-  # These need Pillow, which Atlas's container keeps in Atlas's own folder.
+  # These need Pillow or numpy, which Atlas's container keeps in Atlas's own folder.
   LIBS=/mnt/Main/apps/beets/config/beets/atlas/py
+  # Talk a vibe's numbers, and its model against what AudioMuse's own copy says (its files came with vibemodel1).
+  MODEL=/mnt/Main/apps/beets/config/beets/atlas/vibe/model
+  out=$(sudo -n docker run --rm --network none -e PYTHONUSERBASE=/libs -v "$LIBS:/libs:ro" $(sudo -n test -f "$MODEL/words.bin" && echo "-v $MODEL:/model:ro") \
+    -v "$R:/src:ro" "$PY" python3 /src/tests/vibe_sound.py 2>&1) \
+    && echo "  python 3.12: tests/vibe_sound.py ($(echo "$out" | grep skipped; echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/vibe_sound.py"; bad=1; }
   for t in test_looks.py test_stories.py test_contact.py; do
     out=$(sudo -n docker run --rm --network none -e PYTHONUSERBASE=/libs -v "$LIBS:/libs:ro" -v "$R:/src:ro" "$PY" python3 /src/tests/$t 2>&1) \
       && echo "  python 3.12: tests/$t ($(echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/$t"; bad=1; }
