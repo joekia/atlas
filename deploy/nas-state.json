@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "vibe3",
-  "installed": "2026-12-23",
+  "release": "videofill1",
+  "installed": "2026-12-24",
   "versions": {
-    "atlas_server": "0.6.61",
+    "atlas_server": "0.6.62",
     "atlas_app": "0.6.68",
     "doctor": "2.22.0",
     "inbox": "2.14.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "4f2b03019e5811b0184185247e540902d28c90870b5e9fe21c3796484a2bedf2",
+    "scripts/atlas.py": "9aa10a08519018fa68c72ef4c0a5203b30e2cea500534d51e8b1bcf11165f226",
     "scripts/library_doctor.py": "0ac281e49b3ae161c17e94e3af45672ee1906e0001b75ef57f962c2e9ad492a5",
     "scripts/doctor_inbox.py": "b164299444051c1e481aacc72010522afe70548a510ab2eede88361b89034301",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -28,7 +28,7 @@
     "scripts/atlas_plays.py": "4179d60d01af8c906d940d7f2c976bb347dca02991df1f91072eb51f51474a88",
     "scripts/doctor_plays.py": "8a6cf7518c35e060a96f08958e839f75bd9be46746024f87460b76b1d742af79",
     "scripts/atlas_memory.py": "efc33fbc80e41a2891768575cf9fb4a286496016950e5c2858c745d694d1aab4",
-    "scripts/atlas_videos.py": "0b820788679d733c092765150e0e1b8b055e1e2b50a1586f6fc1cc5f12a3d72b",
+    "scripts/atlas_videos.py": "0d444fadb977772f5062dc568e914e1fa05e241f389a66b907137bd2013e0227",
     "scripts/atlas_moments.py": "fb636d694c65718ea4f70757a755d7a7ca228446c02b9f0525644c052237ddbd",
     "scripts/atlas_vibe.py": "14e2ff9e1399d81b317329610fcfb71a38bc03f443aa74debaca3596e8d17a5b"
   },
@@ -903,6 +903,14 @@
       "commit": "003f01e8912a1d5f5edd4d5a84dd4c15caa160d5",
       "sha256": "fe112cd94bf5c6e04caef938d22313eaa66c6bd331a3dc66590b6ea1629c43a3",
       "note": "Talk a vibe: how long a song should be, who sings, chores"
+    },
+    {
+      "release": "videofill1",
+      "action": "installed",
+      "date": "2026-12-24",
+      "commit": "6a3406ff3946108a11282656e44974fb7f38c18b",
+      "sha256": "7a55aec499cf4c281d6d15d26688af7ffe4f39975fb799c8abb3df3547dd64da",
+      "note": "Music videos fill themselves: the list of songs without one for Vidarr, and a still picture of each video"
     }
   ]
 }
