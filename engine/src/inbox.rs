@@ -103,6 +103,7 @@ impl Inbox {
     /// - `ready`: `keys`, folders that need no look
     /// - `look`: `key`, and in `words` a link to the release, "Artist - Album", or nothing to look the same way again
     /// - `out`: `keys`, to the trash. `out-file`: `key` and `file`
+    /// - `apart`: `key`, a folder Doctor put together from several downloads. Each song goes back to the folder it came in
     /// - `undo`: an import, by its `id`. `restore`: something in the trash, by its `id`
     ///
     /// Comes back with Doctor's own words: `{said}`.
@@ -121,6 +122,7 @@ impl Inbox {
             "look" => looked_for(what),
             "out" => json!({"op": "inbox_trash", "keys": what["keys"]}),
             "out-file" => json!({"op": "inbox_trash_file", "key": what["key"], "rel": what["file"]}),
+            "apart" => json!({"op": "inbox_split", "key": what["key"]}),
             "undo" => json!({"op": "inbox_undo", "id": what["id"]}),
             "restore" => json!({"op": "bin_restore", "id": what["id"]}),
             _ => return Err("The Inbox does not know how to do that.".to_string()),
@@ -305,12 +307,18 @@ fn a_folder(one: &Value, now: Now) -> Json {
         None => text(&one["name"]).to_string(),
     };
     let year = first.map(|first| number(&first["year"])).filter(|year| *year > 0).map(|year| year.to_string());
-    let facts = [year, Some(songs(number(&one["files"]))), quality(&one["quality"]), Some(size(number(&one["size"]))), Some(in_words(&now.since(whole(&one["changed"]))))];
+    let together = Some(put_together(one)).filter(|many| *many > 1).map(|many| format!("{many} downloads in one"));
+    let facts = [year, Some(songs(number(&one["files"]))), together, quality(&one["quality"]), Some(size(number(&one["size"]))), Some(in_words(&now.since(whole(&one["changed"]))))];
     let (doing, failed) = a_job(&one["job"]);
     json!({
         "key": one["key"], "title": title, "artist": first.map(|first| first["artist"].clone()), "folder": one["name"], "sleeve": first.and_then(|first| first["rg"].as_str()).filter(|id| is_an_id(id)),
         "state": one["state"], "words": words, "facts": in_a_line(facts), "percent": percent, "doing": doing, "failed": failed,
     })
+}
+
+/// How many downloads Doctor put together in a folder: songs of one album that came one by one.
+fn put_together(one: &Value) -> u64 {
+    number(&one["bundle"]["downloads"])
 }
 
 /// What Doctor is doing with a folder, and what it could not do. Each is empty when there is no such thing. An import that
@@ -559,7 +567,8 @@ fn said(answer: Value) -> Result<Json, String> {
 /// as they are. `tracks` are `{at, title, time, file, id, off, astray, gone}`: the song of the release, and the file that
 /// stands for it, if there is one. `others` are the files that are on none. `have` is what the library has of it:
 /// `{id, title, artist, facts, more}`, where `more` is true for one with more songs than come in, and `dup` what is best done with that (`in_the_library`). While Doctor is still at it,
-/// `waits` is true and nothing can be imported. Once the folder is not there any more, all that comes back is `{gone: true}`.
+/// `waits` is true and nothing can be imported. `together` is how many downloads Doctor put together in it, 0 when it came as it
+/// is. `key` is the folder's own: one that went into another is answered for by that one. Once the folder is not there any more, all that comes back is `{gone: true}`.
 pub fn review(server: &Server, key: &str) -> Result<Json, String> {
     if key.is_empty() || !key.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
         return Ok(json!({"gone": true}));
@@ -580,7 +589,7 @@ pub fn review(server: &Server, key: &str) -> Result<Json, String> {
     let facts = [Some(songs(number(&one["files"]))), first_file.and_then(quality), Some(size(number(&one["size"])))];
     let files: Vec<Json> = one["all"].as_array().into_iter().flatten().map(|file| json!({"name": file["rel"], "size": size(number(&file["size"])), "song": file["audio"]})).collect();
     Ok(json!({
-        "key": key, "folder": one["name"], "facts": in_a_line(facts),
+        "key": one["key"], "folder": one["name"], "facts": in_a_line(facts), "together": Some(put_together(&one)).filter(|many| *many > 1).unwrap_or(0),
         "doing": if doing.is_empty() && looking { "Being looked up".to_string() } else { doing }, "failed": failed, "why": one["error"], "searched": words,
         "waits": looking || is_busy(&one["job"]), "albums": albums, "files": files,
     }))

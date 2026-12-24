@@ -69,7 +69,7 @@ fn all() -> Value {
         ]},
         "wants": {"deepcrate": {"on": false, "paused": true}, "items": [
             {"id": "w-far", "kind": "album", "artist": "houses", "title": "Far Off", "mbid": id(1), "added": "2026-12-16T00:00:00Z", "have": "a1", "nd": "al-1", "came": NOW.time - 86_400},
-            {"id": "w-old", "kind": "album", "artist": "Doom", "title": "Doomsday", "year": "1999", "mbid": id(50), "type": "album", "source": "musicbrainz", "added": "2026-12-19T00:49:30Z", "status": "wanted", "have": null, "dl": {"state": "lost", "label": "No files came through"}},
+            {"id": "w-old", "kind": "album", "artist": "Doom", "title": "Doomsday", "year": "1999", "mbid": id(50), "type": "album", "source": "musicbrainz", "added": "2026-12-19T00:49:30Z", "status": "wanted", "have": null, "dl": {"state": "lost", "label": "No files came through", "finished": true, "retry": "Get another copy"}},
             {"id": "w-mine", "kind": "album", "artist": "Pilots", "title": "Stadium", "mbid": id(51), "added": "2026-12-22T04:00:00Z", "have": null, "hold": true},
             {"id": "w-song", "kind": "song", "artist": "Joji", "title": "Run", "mbid": id(52), "added": "2026-12-23T01:00:00Z", "have": null},
             {"id": "w-clean", "kind": "album", "artist": "Pixies", "title": "Rosa", "why": "replace", "ref": "a437", "was": "al-9", "note": "Clean copy: Track 12 plays 1:19 of 1:43", "source": "doctor", "added": "2026-12-21T06:18:25Z", "have": null},
@@ -103,6 +103,14 @@ fn releases_are_sorted_by_whose_they_are_and_when() {
     assert_eq!(said("fresh"), ["Album Today", "Live EP November 20", "Soundtrack October 2026", "Album September 23"]);
     assert_eq!((said("singles"), &told["singles"][0]["artist_id"]), (vec!["Remix single December 1".to_string()], &Value::Null));
     assert_eq!((told["looked"].as_str(), &told["looking"]), (Some("Atlas looked 3 hours ago"), &json!(false)));
+    assert_eq!(told["about"], json!(["Tomorrow comes out tomorrow"]));
+    // Without the ones that have a day, the next is one with only a year, or a month.
+    let mut all = all();
+    let mut without = |titles: &[&str]| {
+        all["releases"]["groups"].as_array_mut().unwrap().retain(|one| !titles.contains(&one["title"].as_str().unwrap()));
+        wishes::told(&all, NOW)["about"][0].as_str().unwrap().to_string()
+    };
+    assert_eq!([without(&["Tomorrow"]), without(&["Soon"]), without(&["Some Day"])], ["Soon comes out Friday", "Some Day comes out in 2027", "Far Off comes out April 9"]);
 }
 
 #[test]
@@ -128,7 +136,7 @@ fn what_is_wanted_says_how_it_stands_and_what_came_is_told_apart() {
     // What came, the last one first. Not what was here long before it was wanted, or an album with only some songs out.
     let came = told["arrived"].as_array().unwrap();
     assert_eq!(titles(&told["arrived"]), ["Rock", "Fall"]);
-    assert_eq!((&came[0]["album"], &came[0]["day"], &came[0]["came"]), (&json!("al-5"), &json!("Today"), &json!(NOW.time - 3600)));
+    assert_eq!((&came[0]["album"], &came[0]["day"], &came[0]["came"], &came[0]["when"]), (&json!("al-5"), &json!("Today"), &json!(NOW.time - 3600), &json!("The last 7 days")));
 
     // With deepcrate at work, its own words. And one that comes out later says when.
     all["wants"]["deepcrate"] = json!({"on": true, "paused": false});
@@ -136,7 +144,42 @@ fn what_is_wanted_says_how_it_stands_and_what_came_is_told_apart() {
     let told = wishes::told(&all, NOW);
     assert_eq!((&told["hunting"], &lines(&told)[1], &lines(&told)[3]), (&json!(true), &"Stadium: Comes out Friday".to_string(), &"Doomsday: No files came through".to_string()));
     all["releases"]["groups"][1]["wanted"] = Value::Null;
-    assert_eq!(lines(&wishes::told(&all, NOW))[1], "Stadium: Yours to find");
+    assert_eq!(lines(&wishes::told(&all, NOW))[1], "Stadium: Added yesterday");
+}
+
+#[test]
+fn each_is_on_a_list_with_a_mark_for_how_it_stands() {
+    let mut all = all();
+    all["wants"]["deepcrate"] = json!({"on": true, "paused": false});
+    let told = |all: &Value| {
+        let told = wishes::told(all, NOW);
+        told["wants"].as_array().unwrap().iter().map(|one| [&one["title"], &one["list"], &one["stands"], &one["line"]].map(|part| part.as_str().unwrap().to_string()).join(" | ") + if one["retry"] == true { " | again" } else { "" }).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        told(&all),
+        ["Run | theirs |  | Added today", "Stadium | mine |  | Added yesterday", "Rosa | clean |  | A clean copy. Track 12 plays 1:19 of 1:43", "Doomsday | theirs | wrong | No files came through | again"]
+    );
+
+    // On its way, and in the Inbox: before the others, whenever they were added.
+    let items = |all: &mut Value, at: usize, download: Value| all["wants"]["items"][at]["dl"] = download;
+    items(&mut all, 1, json!({"state": "downloading", "label": "Downloading 40%", "pct": 40}));
+    items(&mut all, 4, json!({"state": "inbox", "label": "In your Inbox. Import it there", "finished": true}));
+    items(&mut all, 3, json!({"state": "waiting", "label": "Waiting for deepcrate's next run (hourly)"}));
+    assert_eq!(told(&all)[..3], ["Rosa | clean | here | Waits in your Inbox", "Doomsday | theirs | moving | Downloading 40%", "Run | theirs |  | Waiting for deepcrate's next run (hourly)"]);
+    assert_eq!(wishes::told(&all, NOW)["wants"][1]["far"], 0.4);
+    assert_eq!(wishes::told(&all, NOW)["about"], json!(["Tomorrow comes out tomorrow", "1 waits in your Inbox"]));
+
+    // Deleted in the Inbox instead of imported: his to find, and deepcrate isn't asked again.
+    items(&mut all, 2, json!({"state": "dropped", "label": "Downloaded, then deleted", "finished": true, "retry": "Get another copy"}));
+    assert_eq!(told(&all)[3], "Stadium | mine |  | You deleted its download in the Inbox");
+    // Just imported: the time it was is put in Atlas's words.
+    items(&mut all, 3, json!({"state": "imported", "label": "Imported {when}. The Library lists it a few minutes later", "at": NOW.time - 90, "finished": true}));
+    assert!(told(&all).contains(&"Run | theirs |  | Imported a minute ago. The Library lists it a few minutes later".to_string()));
+
+    // With deepcrate switched off, what already came in is still told, and nothing else of it.
+    all["wants"]["deepcrate"] = json!({"on": true, "paused": true});
+    items(&mut all, 1, json!({"state": "failed", "label": "Didn't download", "retry": "Try again"}));
+    assert_eq!((told(&all)[0].as_str(), told(&all).last().unwrap().as_str()), ("Rosa | clean | here | Waits in your Inbox", "Doomsday | theirs |  | Added 4 days ago"));
 }
 
 #[test]
@@ -180,6 +223,7 @@ fn nas() -> (FakeNavidrome, Server, Folder, Credits) {
                 )
             }
             ("POST", "/atlas/api/wants") if said["title"] == "Full" => Reply::page(400, "application/json", br#"{"error":"the wishlist is full (5,000 items)"}"#),
+            ("POST", "/atlas/api/wants") if said["action"] == "retry" => Reply::json(r#"{"ok":true,"msg":"deepcrate will look for another copy of Doomsday."}"#),
             ("POST", "/atlas/api/wants") => Reply::json(r#"{"ok":true,"already":false,"item":{"id":"w-new"}}"#),
             ("POST", "/atlas/api/releases") if said["action"] == "check" => Reply::page(202, "application/json", br#"{"ok":true}"#),
             ("POST", "/atlas/api/releases") => Reply::json(r#"{"ok":true,"ignored":1}"#),
@@ -233,6 +277,15 @@ fn wanting_and_no_longer_wanting() {
     assert_eq!(sent[0], json!({"action": "add", "kind": "album", "artist": "houses", "title": "Out Today", "year": "2026", "mbid": id(4), "type": "album", "source": "releases"}));
     assert_eq!((&sent[1]["why"], &sent[1]["ref"], &sent[1]["source"], &sent[1]["mbid"]), (&json!("replace"), &json!("a437"), &json!("doctor"), &Value::Null));
     assert_eq!(sent[2], json!({"action": "remove", "id": "w-new"}));
+}
+
+#[test]
+fn one_can_be_handed_over_and_looked_for_once_more() {
+    let (is, server, _folder, _credits) = nas();
+    wishes::hand_over(&server, "w-old", true).unwrap();
+    wishes::hand_over(&server, "w-old", false).unwrap();
+    assert_eq!(wishes::try_again(&server, "w-old"), Ok(json!({"said": "deepcrate will look for another copy of Doomsday."})));
+    assert_eq!(sent(&is), [json!({"action": "hold", "id": "w-old", "on": true}), json!({"action": "hold", "id": "w-old", "on": false}), json!({"action": "retry", "id": "w-old"})]);
 }
 
 #[test]
