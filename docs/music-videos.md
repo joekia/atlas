@@ -1,7 +1,7 @@
 # Music videos: handoff to the Atlas session
 
 Written Dec 23, 2026 by the session that builds the desktop app (`../atlas_desktop_client`). Steps 2 to 4 were built and
-installed the same day (musicvid1). **Joey, Dec 23: "No YouTube"**, so steps 5 and 6 are off; step 7 is open. Nothing is built in the desktop app yet. Every fact below was checked that day unless it says otherwise.
+installed the same day (musicvid1). Joey wants no YouTube player, so steps 5 and 6 are off. Step 7 is Vidarr: see "How the folder is filled". Nothing is built in the desktop app yet. Every fact below was checked that day unless it says otherwise.
 
 ## The job
 
@@ -109,6 +109,26 @@ are never given a sign-in. Its Rust side fetches files and hands them to the pag
    that is asked gets a line in `tests/test_contact.py`.
 7. **Look and feel, from Joey about other videos:** no hard cuts, no blurry pictures, no bloat. An artist's video behind Now
    playing was "a bit much", so a music video is something he opens, never a background.
+
+## How the folder is filled (Dec 23)
+
+Joey: "The goal is to autopopulate all music videos of the songs, download them from Vidarr, compress them and then when in
+use uncompress so they don't take up tons of storage", and, told that Vidarr downloads from YouTube: "yes youtube, apologies i
+misread as in playing direct from youtube". So: downloads from YouTube are fine, a YouTube player is not.
+
+- **The app `vidarr`** (TrueNAS custom app, `vidarr/compose.yaml`, pinned to one image). No port is open and no owner account
+  was made: only the helper talks to it. It has its own folders in `/mnt/Main/apps/vidarr` and nothing of the music.
+  Its API key is in its database: never print it. No Google sign-in, no cookies.
+- **The helper `vidarr-fill`** (`vidarr/fill.py`, in the same app and image; the running copy is `/mnt/Main/apps/vidarr/fill/`)
+  takes the songs in `atlas/video-want/want.json` one after another, has Vidarr look for each, and moves what comes to
+  `/videos` as "Artist/Artist - Title.mp4". What was asked is in `config/fill.json`. Vidarr's own searches are switched off:
+  it works by artist and would fetch every video by one, owned or not.
+- **Atlas writes that list** (`Videos.want`): songs without a video, the most played first; no remixes, live takes, interludes.
+- **Vidarr can't write to the music folder itself:** it does a chmod after each copy, and that folder refuses chmod.
+- **The downloader:** the yt-dlp in the image (October) got "403 Forbidden" on every third file. `config/bin/yt-dlp` is the
+  project's own current one, brought up to date weekly. `config/xdg/yt-dlp/config` has it take H.264 with AAC.
+- **Compressing (measured on Dirty Harry, 4:55, 1080p):** YouTube's H.264 is about 103 MB and plays as it is. Vidarr's own pick
+  (VP9, 107 MB) as HEVC: crf 23 107 MB, crf 26 77 MB, 4.5 minutes on 8 cores. Zipping 100 MB of video saves 0.2%.
 
 ## Steps
 

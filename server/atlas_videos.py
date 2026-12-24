@@ -18,8 +18,9 @@ and what was found out before it are in docs/music-videos.md.
   POST api/video          {action: "wrong", song, which: "file", name}: not offered for this song again, on any album it is on;
                           "right" with the same fields takes that back. Both answer like GET api/video/<id>.
 
-"tube" is where YouTube's player would come in: nothing is asked of YouTube, Joey has not decided on it. Nothing here
-goes to the internet. Standard library only.
+"tube" was meant for YouTube's player and is always null: Joey wants none (Dec 23). The files come from Vidarr, an app of
+its own, which a small helper (vidarr/fill.py) asks for the songs in video-want/want.json, one after another. That list is
+all Atlas does for it, and nothing here goes to the internet. Standard library only.
 """
 import hashlib
 import json
@@ -62,6 +63,8 @@ DASH = re.compile(r"\s+[-–—]\s+")
 TUBE_ID = re.compile(r"\s*\[([A-Za-z0-9_-]{11})\]\s*$")
 KIND_TAIL = re.compile(r"-(video|live|lyrics|concert|interview|behindthescenes|scene|short|trailer)$", re.I)   # Plex's and Lidarr's endings
 ALBUM_LIVE = re.compile(r"\blive\s+(?:at|in|from|on)\b|[(\[]live\b|\blive$|\bunplugged\b|\bin concert\b", re.I)
+MB_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+SHORTEST = 60                     # a song under a minute has no video worth looking for
 NOBODY = {"variousartists", "various", "va", "unknown", "unknownartist"}
 
 
@@ -290,7 +293,8 @@ class Videos:
         self.lock, self.bell = threading.RLock(), threading.Event()
         self.files = None              # {place in the folder: {size, at, name, seconds, width, height} or {size, at, why}}
         self.songs_at, self.songs, self.ids = None, {}, {}
-        self.seen, self.told, self.last_wrong = None, "", {}
+        self.seen, self.told, self.last_wrong, self.wanted = None, "", {}, None
+        self.want_file = os.path.join(home, "video-want", "want.json")
 
     # ---- the files
 
@@ -341,6 +345,7 @@ class Videos:
             try:
                 self.scan()
                 self.state()
+                self.want()
             except Exception:
                 self.log("videos stopped\n" + traceback.format_exc())
             self.bell.wait(EVERY)
@@ -386,7 +391,8 @@ class Videos:
                     readings.append((core, marks, words, short))
             if not readings or not who:
                 continue
-            song = {"key": key, "nd": nd.get(key) or "", "title": title, "artist": artist, "seconds": seconds or 0, "readings": readings, "who": who,
+            mb = str(aid or album[3] or "")
+            song = {"key": key, "nd": nd.get(key) or "", "title": title, "mb": mb if MB_ID.fullmatch(mb) else "", "main": (names.get(mb) or [artist])[0], "plays": r[7] or 0, "artist": artist, "seconds": seconds or 0, "readings": readings, "who": who,
                     "same": "|".join((min(who), readings[0][0], ",".join(sorted(readings[0][1])), ",".join(sorted(readings[0][2]))))}
             ids[key] = song
             if song["nd"]:
@@ -458,6 +464,27 @@ class Videos:
         """{song: {file: when}}: what Joey said is the wrong video. A file that can't be read is an error, not "none"."""
         return read_json(self.no).get("wrong") or {}
 
+    def want(self):
+        """Writes down the songs without a video, the most played first, for the helper beside Vidarr: the artist's
+        MusicBrainz id, the artist and a plain title, one row for all copies of a song. Not the live takes, remixes and
+        interludes, nor a song whose video Joey said is wrong: it would only bring the same one back."""
+        with self.lock:
+            st, rows = self.state(), {}
+            for key, s in self.ids.items():
+                core, marks = s["readings"][0][:2]
+                if key != s["key"] or marks or not s["mb"] or 0 < s["seconds"] < SHORTEST or PART.search(s["title"]):
+                    continue
+                row = rows.setdefault((s["mb"], core), {"mb": s["mb"], "artist": s["main"], "title": plain(s["title"]), "plays": 0, "has": False})
+                row["plays"] += s["plays"]
+                row["has"] = row["has"] or key in st["songs"] or bool(self.last_wrong.get(s["same"]))
+        left = [r for r in rows.values() if not r["has"]]
+        left.sort(key=lambda r: (-r["plays"], r["artist"], r["title"]))
+        out = [{k: r[k] for k in ("mb", "artist", "title")} for r in left]
+        if out != self.wanted and (out or os.path.exists(self.want_file)):
+            os.makedirs(os.path.dirname(self.want_file), exist_ok=True)
+            write_json(self.want_file, {"v": 1, "songs": out})
+            self.wanted = out
+
     # ---- what the server answers
 
     def view(self, by_nd=True):
@@ -514,6 +541,12 @@ class Videos:
             write_json(self.no, {"v": 1, "wrong": wrong})
             self.seen = None
             return self.one(song["key"])
+
+
+def plain(title):
+    """A title as somebody would type it: no "(feat. ...)" or subtitle in brackets, plain dashes and apostrophes."""
+    s = re.sub(r"\s+[(\[].*$", "", title).strip() or title
+    return re.sub(r"[\u2010-\u2014]", "-", re.sub(r"[\u2018\u2019\u02bc]", "'", s))
 
 
 def long_enough(video, song):

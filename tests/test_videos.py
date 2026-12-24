@@ -241,6 +241,29 @@ os.rename(FOLDER + "-away", FOLDER)
 v.scan()
 check("it is back", len(v.view()["songs"]) == 3, v.view())
 
+print("The list for the helper beside Vidarr")
+MB = "e21857d5-3256-4547-afb3-4b6ded592596"
+KEPT = [a[:] for a in ALBUMS]
+for a in ALBUMS:
+    if a[3] in ("ar1", "ar2", "ar5"):
+        a[3] = MB[:-1] + a[3][-1]
+library([s[:7] + [{"t1": 2, "t6": 9, "t9": 50}.get(s[0], 0)] + s[8:] for s in SONGS] + [["t18", "Dare \u2013 (Intro)", "a7", None, None, 9, 200, 0, 0, 1, None, ""], ["t19", "Don\u2019t Get Lost (feat. Somebody)", "a7", None, None, 8, 200, 3, 0, 1, None, ""],
+                                                                                                ["t20", "Skip", "a7", None, None, 7, 30, 3, 0, 1, None, ""]])
+v.want()
+rows = json.load(open(v.want_file))["songs"]
+check("songs without a video, the most played first, in plain words, no remix, live take, intro or snippet, and only artists MusicBrainz knows",
+      [r["title"] for r in rows] == ["Hoe Cakes", "Don't Get Lost"] and rows[1] == {"mb": MB[:-1] + "5", "artist": "Gorillaz", "title": "Don't Get Lost"}, rows)
+at = os.stat(v.want_file).st_mtime_ns
+v.want()
+check("written only when it changed", os.stat(v.want_file).st_mtime_ns == at)
+name = v.one("t9")[1]["file"]["name"]
+v.post({"action": "wrong", "song": "t9", "which": "file", "name": name})
+v.want()
+check("a song whose video was wrong is not asked for again", "Feel Good Inc." not in [r["title"] for r in json.load(open(v.want_file))["songs"]])
+v.post({"action": "right", "song": "t9", "which": "file", "name": name})
+ALBUMS[:] = KEPT
+library()
+
 print("Through Atlas's server")
 os.environ.update(ATLAS_HOME=HOME, ATLAS_DOCTOR_DIR=os.path.join(TMP, "doctor"), ATLAS_MUSIC_ROOT=os.path.join(TMP, "music", "library"))
 spec = importlib.util.spec_from_file_location("atlas", os.path.join(ROOT, "server", "atlas.py"))

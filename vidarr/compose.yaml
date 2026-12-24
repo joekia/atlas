@@ -1,0 +1,52 @@
+services:
+  vidarr:
+    image: ghcr.io/chese79/vidarr@sha256:adaa816ea7b7a062ba557908b7d8866b40313ca4baac9e6a5cf76e225168e0d1
+    container_name: vidarr
+    user: "568:568"
+    environment:
+      HOME: /tmp
+      TZ: America/New_York
+      STAGING_DIR: /staging
+      YTDLP_PATH: /config/bin/yt-dlp
+      XDG_CONFIG_HOME: /config/xdg
+      YTDLP_CONCURRENT_FRAGMENTS: "2"
+    volumes:
+      - /mnt/Main/apps/vidarr/config:/config
+      - /mnt/Main/apps/vidarr/staging:/staging
+      - /mnt/Main/apps/vidarr/library:/media
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 3g
+    cpus: 4
+    restart: unless-stopped
+  fill:
+    image: ghcr.io/chese79/vidarr@sha256:adaa816ea7b7a062ba557908b7d8866b40313ca4baac9e6a5cf76e225168e0d1
+    container_name: vidarr-fill
+    user: "568:568"
+    entrypoint: ["python3", "/fill/fill.py"]
+    healthcheck:
+      disable: true
+    depends_on:
+      - vidarr
+    environment:
+      HOME: /tmp
+      TZ: America/New_York
+      YTDLP_PATH: /config/bin/yt-dlp
+      XDG_CONFIG_HOME: /config/xdg
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - /mnt/Main/apps/vidarr/config:/config
+      - /mnt/Main/apps/vidarr/staging:/staging
+      - /mnt/Main/apps/vidarr/library:/media
+      - /mnt/Main/apps/vidarr/fill:/fill:ro
+      - /mnt/Main/apps/beets/config/beets/atlas/video-want:/want:ro
+      - /mnt/Main/media/Music/videos:/videos
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1
+    restart: unless-stopped
