@@ -127,40 +127,47 @@ impl Inbox {
             "restore" => json!({"op": "bin_restore", "id": what["id"]}),
             _ => return Err("The Inbox does not know how to do that.".to_string()),
         };
-        // It may have started again since it gave its token. Then it did nothing, and says so.
-        let mut token = self.token.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        for again in [true, false] {
-            if token.is_none() {
-                let (status, state) = Who::Doctor.asked(server, "/api/state", LONG)?;
-                *token = state["token"].as_str().filter(|_| status == 200).map(str::to_string);
-            }
-            body["token"] = token.clone().ok_or("Library Doctor answered, but not with what is needed to have it do something.")?.into();
-            let (status, answer) = Who::Doctor.sent(server, "/api/action", &body, LONG)?;
-            if status == 409 && answer["stale"] == true {
-                *token = None;
-                if again {
-                    continue;
-                }
-            }
-            *self.slow.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-            // What it could not do, it says in its own words, sometimes with "Error:" in front, and sometimes as if all were well.
-            let said = answer["msg"].as_str().unwrap_or_default();
-            let no = said.strip_prefix("Error: ");
-            return if status == 200 && no.is_none() && !is_a_no(said) {
-                Ok(json!({"said": said}))
-            } else if said.is_empty() {
-                Err(Who::Doctor.refused(status, &answer))
-            } else {
-                Err(capital(no.unwrap_or(said)))
-            };
-        }
-        Err("Library Doctor keeps starting again. Try once more in a moment.".to_string())
+        let answer = have_doctor(server, &self.token, &mut body);
+        *self.slow.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        answer.map(|answer| json!({"said": text(&answer["msg"])}))
     }
+}
+
+/// Has Doctor do what is in `body`, and comes back with its answer. `token` is what it gives a page to send back with
+/// everything it is to do: it is asked for when there is none, and it goes in the body here.
+pub(crate) fn have_doctor(server: &Server, token: &Mutex<Option<String>>, body: &mut Json) -> Result<Value, String> {
+    // It may have started again since it gave its token. Then it did nothing, and says so.
+    let mut token = token.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    for again in [true, false] {
+        if token.is_none() {
+            let (status, state) = Who::Doctor.asked(server, "/api/state", LONG)?;
+            *token = state["token"].as_str().filter(|_| status == 200).map(str::to_string);
+        }
+        body["token"] = token.clone().ok_or("Library Doctor answered, but not with what is needed to have it do something.")?.into();
+        let (status, answer) = Who::Doctor.sent(server, "/api/action", body, LONG)?;
+        if status == 409 && answer["stale"] == true {
+            *token = None;
+            if again {
+                continue;
+            }
+        }
+        // What it could not do, it says in its own words, sometimes with "Error:" in front, and sometimes as if all were well.
+        let said = text(&answer["msg"]);
+        let no = said.strip_prefix("Error: ");
+        return if status == 200 && no.is_none() && !is_a_no(said) {
+            Ok(answer)
+        } else if said.is_empty() {
+            Err(Who::Doctor.refused(status, &answer))
+        } else {
+            Err(capital(no.unwrap_or(said)))
+        };
+    }
+    Err("Library Doctor keeps starting again. Try once more in a moment.".to_string())
 }
 
 /// Doctor's ways to say that nothing was done.
 fn is_a_no(said: &str) -> bool {
-    ["That ", "Nothing ", "Unknown action"].iter().any(|start| said.starts_with(start))
+    ["That ", "Nothing ", "Unknown action", "Atlas didn't take it", "This album", "Cover Art Archive has no", "Group already"].iter().any(|start| said.starts_with(start))
 }
 
 /// How to look a folder up: by a link or an id, by an artist and an album, or as before.
@@ -225,14 +232,7 @@ pub fn told(all: &Json, now: Now) -> Json {
     let is_done = |one: &&Value| one["state"] == "done";
     let moving: Vec<Json> = downloads().filter(|one| !is_done(one) || now.time - one["at"].as_i64().unwrap_or(0) < DONE).map(|one| a_download(one, now)).collect();
 
-    // What Doctor is at that has no folder in the Inbox of its own: something on its way back.
-    let jobs: Vec<(&str, &Value)> = std::iter::once(&inbox["running"]).chain(inbox["queued"].as_array().into_iter().flatten()).filter_map(|job| Some((job["hid"].as_str().or(job["bid"].as_str())?, job))).collect();
-    let doing = |id: &Value| jobs.iter().any(|(job, _)| id == job);
-    // That it could not bring something back is only told among the last things it did.
-    let failed = |id: &Value| {
-        let last = inbox["recent"].as_array().into_iter().flatten().rfind(|job| !id.is_null() && (job["hid"] == *id || job["bid"] == *id));
-        last.filter(|job| job["state"] == "failed" && !doing(id)).map(|job| text(&job["msg"]).trim_start_matches("Error: ").to_string()).unwrap_or_default()
-    };
+    let back = Back::of(inbox);
 
     let past: Vec<&Value> = all["past"].as_array().into_iter().flatten().filter(|one| one["undone"].is_null()).collect();
     // Artists have more than one album of the same name. Then its year says which one it is.
@@ -240,7 +240,7 @@ pub fn told(all: &Json, now: Now) -> Json {
         let this = &one["albums"][0];
         past.iter().flat_map(|other| other["albums"].as_array().into_iter().flatten()).any(|other| other["album"] == this["album"] && other["albumartist"] == this["albumartist"] && other["year"] != this["year"])
     };
-    let came: Vec<Json> = past.iter().take(CAME).map(|one| an_import(one, in_navidrome(&all["albums"], &one["albums"][0], is_one_of_two(one)), doing(&one["id"]), failed(&one["id"]), now)).collect();
+    let came: Vec<Json> = past.iter().take(CAME).map(|one| an_import(one, in_navidrome(&all["albums"], &one["albums"][0], is_one_of_two(one)), back.doing(&one["id"]), back.failed(&one["id"]), now)).collect();
     let out: Vec<Json> = (all["bin"].as_array().into_iter().flatten())
         .filter_map(|one| {
             let from = match one["origin"].as_str()? {
@@ -249,10 +249,8 @@ pub fn told(all: &Json, now: Now) -> Json {
                 "leftovers" if number(&one["audio"]) > 0 => "Left over after an import",
                 _ => return None,
             };
-            let left = one["daysLeft"].as_f64().unwrap_or(0.0).ceil() as i64;
-            let words = [format!("{from} {}", in_words(&now.since(whole(&one["created"])))), songs(number(&one["audio"])), size(number(&one["size"])), if left < 1 { "goes today".to_string() } else { format!("{left} {} left", if left == 1 { "day" } else { "days" }) }];
             let title = text(&one["label"]);
-            Some(json!({"id": one["id"], "title": title.strip_prefix("leftovers of ").unwrap_or(title), "words": in_a_line(words.map(Some)), "doing": if doing(&one["id"]) { "Putting it back" } else { "" }, "failed": failed(&one["id"])}))
+            Some(in_the_trash(one, title.strip_prefix("leftovers of ").unwrap_or(title), from, &back, now))
         })
         .take(OUT)
         .collect();
@@ -273,13 +271,43 @@ pub fn told(all: &Json, now: Now) -> Json {
     };
     let busy = moving.iter().any(|one| matches!(one["state"].as_str(), Some("active" | "queued")))
         || items.iter().any(|one| one["state"] == "waiting" || one["looking"] == true || is_busy(&one["job"]))
-        || !jobs.is_empty()
+        || !back.jobs.is_empty()
         || searches.iter().any(|one| one["running"] == true);
     json!({
         "waiting": waiting, "ready": ready, "count": inbox.is_object().then(|| counted(inbox)), "moving": moving, "finished": downloads().filter(is_done).count(), "came": came, "out": out,
         "days": inbox.is_object().then(|| whole(&inbox["trashDays"]).max(1)), "searches": all["searches"].is_array().then_some(searches), "soulseek": {"on": on, "words": soulseek, "gone": !all["soulseek"].is_object()},
         "inbox_why": all["inbox_why"], "busy": busy,
     })
+}
+
+/// What Doctor is at that has no folder in the Inbox of its own: something on its way back.
+pub(crate) struct Back<'a> {
+    inbox: &'a Value,
+    pub(crate) jobs: Vec<&'a str>,
+}
+
+impl<'a> Back<'a> {
+    pub(crate) fn of(inbox: &'a Value) -> Back<'a> {
+        let jobs = std::iter::once(&inbox["running"]).chain(inbox["queued"].as_array().into_iter().flatten()).filter_map(|job| job["hid"].as_str().or(job["bid"].as_str())).collect();
+        Back { inbox, jobs }
+    }
+
+    fn doing(&self, id: &Value) -> bool {
+        self.jobs.iter().any(|job| id == job)
+    }
+
+    /// That it could not bring something back is only told among the last things it did.
+    fn failed(&self, id: &Value) -> String {
+        let last = self.inbox["recent"].as_array().into_iter().flatten().rfind(|job| !id.is_null() && (job["hid"] == *id || job["bid"] == *id));
+        last.filter(|job| job["state"] == "failed" && !self.doing(id)).map(|job| text(&job["msg"]).trim_start_matches("Error: ").to_string()).unwrap_or_default()
+    }
+}
+
+/// Something in Doctor's trash that can be put back. `from` says how it got there: "Thrown out".
+pub(crate) fn in_the_trash(one: &Value, title: &str, from: &str, back: &Back, now: Now) -> Json {
+    let left = one["daysLeft"].as_f64().unwrap_or(0.0).ceil() as i64;
+    let words = [format!("{from} {}", in_words(&now.since(whole(&one["created"])))), songs(number(&one["audio"])), size(number(&one["size"])), if left < 1 { "goes today".to_string() } else { format!("{left} {} left", if left == 1 { "day" } else { "days" }) }];
+    json!({"id": one["id"], "title": title, "words": in_a_line(words.map(Some)), "doing": if back.doing(&one["id"]) { "Putting it back" } else { "" }, "failed": back.failed(&one["id"])})
 }
 
 /// A folder in the Inbox, with what beets makes of it.
@@ -408,7 +436,7 @@ fn an_import(one: &Value, album: Option<String>, doing: bool, failed: String, no
 
 /// Navidrome's id for an album that was imported, once it has it. It may add which edition it is behind the name. With
 /// `strictly`, the year has to be the same too.
-fn in_navidrome(albums: &Value, this: &Value, strictly: bool) -> Option<String> {
+pub(crate) fn in_navidrome(albums: &Value, this: &Value, strictly: bool) -> Option<String> {
     let (title, artist, year) = (text(&this["album"]).to_lowercase(), text(&this["albumartist"]).to_lowercase(), number(&this["year"]));
     let is_it = |name: &str| name == title || name.strip_prefix(&title).is_some_and(|rest| rest.starts_with(" (") || rest.starts_with(" ["));
     let mut same: Vec<(bool, usize, &str)> = (albums.as_array()?.iter())
@@ -678,28 +706,28 @@ fn in_the_library(all: &Value, files: u64) -> (Vec<Json>, &'static str) {
 // ---- Words for numbers
 
 /// What there is of these, with a dot between two.
-fn in_a_line(all: impl IntoIterator<Item = Option<String>>) -> String {
+pub(crate) fn in_a_line(all: impl IntoIterator<Item = Option<String>>) -> String {
     all.into_iter().flatten().filter(|one| !one.is_empty()).collect::<Vec<_>>().join(" · ")
 }
 
-fn text(value: &Value) -> &str {
+pub(crate) fn text(value: &Value) -> &str {
     value.as_str().unwrap_or_default()
 }
 
 /// A number as Atlas and Doctor write them: some are whole, some are not, and a year may be a text.
-fn number(value: &Value) -> u64 {
+pub(crate) fn number(value: &Value) -> u64 {
     value.as_u64().or_else(|| value.as_f64().map(|value| value.max(0.0).round() as u64)).or_else(|| value.as_str()?.parse().ok()).unwrap_or(0)
 }
 
-fn whole(value: &Value) -> i64 {
+pub(crate) fn whole(value: &Value) -> i64 {
     value.as_f64().unwrap_or(0.0) as i64
 }
 
-fn plural(count: u64, one: &str, many: &str) -> String {
+pub(crate) fn plural(count: u64, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
-fn songs(count: u64) -> String {
+pub(crate) fn songs(count: u64) -> String {
     plural(count, "song", "songs")
 }
 
@@ -708,7 +736,7 @@ fn people_of(count: u64) -> String {
 }
 
 /// "412 MB" and "1.2 GB", counted as the Mac does. Nothing for nothing.
-fn size(bytes: u64) -> String {
+pub(crate) fn size(bytes: u64) -> String {
     match bytes {
         0 => String::new(),
         1..1_000_000 => format!("{} KB", bytes.div_ceil(1000)),
@@ -731,7 +759,7 @@ fn time_left(seconds: u64) -> String {
 }
 
 /// "3:25" and "1:02:03". Nothing for nothing.
-fn time(seconds: u64) -> String {
+pub(crate) fn time(seconds: u64) -> String {
     match (seconds / 3600, seconds / 60 % 60, seconds % 60) {
         (0, 0, 0) => String::new(),
         (0, minutes, seconds) => format!("{minutes}:{seconds:02}"),
@@ -745,7 +773,7 @@ fn percent(got: u64, all: u64) -> u64 {
 }
 
 /// "FLAC 24/96", "MP3 320", from what the first file of a folder says.
-fn quality(of: &Value) -> Option<String> {
+pub(crate) fn quality(of: &Value) -> Option<String> {
     let format = of["format"].as_str()?;
     let (depth, rate, bits) = (number(&of["bitdepth"]), number(&of["samplerate"]), number(&of["bitrate"]));
     let is_lossless = LOSSLESS.contains(&format.to_lowercase().as_str());
@@ -775,12 +803,12 @@ fn most_common(all: impl Iterator<Item = String>) -> Option<String> {
 }
 
 /// When something was, in the middle of a sentence: "yesterday", "an hour ago", but "December 3" and "Friday".
-fn in_words(when: &str) -> String {
+pub(crate) fn in_words(when: &str) -> String {
     let is_a_day = !when.ends_with("ago") && !matches!(when, "Just now" | "Yesterday" | "Today" | "Tomorrow");
     if is_a_day { when.to_string() } else { when.chars().take(1).flat_map(char::to_lowercase).chain(when.chars().skip(1)).collect() }
 }
 
-fn capital(words: &str) -> String {
+pub(crate) fn capital(words: &str) -> String {
     let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }

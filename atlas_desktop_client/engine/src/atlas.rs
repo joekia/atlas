@@ -6,7 +6,7 @@
 //! (`vibe`).
 //!
 //! Atlas stands at `/atlas/` on Navidrome's own address and has no sign-in, so none is sent. Library Doctor, which has
-//! the Inbox, stands beside it at `/doctor/`.
+//! the Inbox and looks after the files (`fixes`), stands beside it at `/doctor/`.
 
 use std::collections::BTreeMap;
 use std::fs;
