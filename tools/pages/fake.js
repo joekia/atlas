@@ -166,6 +166,7 @@
   const told = (list) => ({ id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${turn}`, fixed: list.fixed, month: (window.FAKE_MONTHS || {})[list.id] || null });
   const inList = (id) => lists.find((list) => list.id === id);
   const count = (list) => list.tracks.forEach((one, at) => (one.at = at + 1));
+  const clip = (n) => ({ name: `${window.FAKE_TROUBLE ? "dead" : String(n).repeat(4)}0000000000000000.mp4`, called: `Video ${n}.mp4`, seconds: 12, width: 640, height: 360 });
   const answers = {
     about: () => ({ name: "Atlas", version: "0.1.0", system: "macos" }),
     session: () => (location.hash === "#signed-out"
@@ -212,6 +213,17 @@
     },
     pick_bytes: ({ file }) => added[file],
     look_bring: () => null,
+    // Music videos (`FAKE_VIDEOS`, songs by number): none, unless a step says so. What was asked is counted. One that is
+    // said to be wrong leaves another in its place when `FAKE_OTHER_VIDEO` says so.
+    video_songs: () => (window.FAKE_VIDEOS || []).map((n) => `s-${n}`),
+    video_of: ({ id }) => ((window.FAKE_VIDEOS || []).includes(Number(id.slice(2))) ? clip(Number(id.slice(2))) : null),
+    artist_videos: () => (window.FAKE_VIDEOS || []).map((n) => ({ song: song(n), video: clip(n) })),
+    video_wrong: ({ id, name, wrong }) => {
+      (window.ASKED_WRONG ||= []).push([id, name, wrong]);
+      return wrong ? (window.FAKE_OTHER_VIDEO ? clip(9) : null) : clip(Number(id.slice(2)));
+    },
+    video_shown: ({ on }) => void (window.ASKED_SHOWN ||= []).push(on),
+    video_trouble: () => window.FAKE_TROUBLE || null,
     // The albums whose cover moves (`FAKE_MOVING`): none, unless a step says so. What was asked is counted.
     moving_cover: ({ id }) => {
       (window.ASKED_MOVING ||= []).push(id);

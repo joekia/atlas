@@ -384,8 +384,9 @@ async function artistPlace(place, have) {
   }
 
   const story = el("div", "story-place"), known = el("p", "ma-data artist-facts");
+  const clips = el("div", "clips-place");
   page.append(hero, story);
-  const read = Promise.all([storyPlace(told, artist.name, story), told.then((all) => {
+  const read = Promise.all([clipsPlace(artist, clips, hero.querySelector(".artist-keys")), storyPlace(told, artist.name, story), told.then((all) => {
     known.textContent = storyFacts(all);
     if (known.textContent) hero.querySelector(".ma-data").after(known);
   }, () => {})]);
@@ -408,7 +409,11 @@ async function artistPlace(place, have) {
     const grid = el("div", "grid");
     grid.append(...set.albums.map((album) => albumCard(album, false)));
     page.append(...(head.childNodes.length ? [head] : []), grid);
+    // Their videos come after their albums, over what else there is.
+    if (at === 0) page.append(clips);
   });
+  // Somebody who is only a guest here has no albums.
+  if (!groups.length) page.append(clips);
   missingPart(artist, page);
   connectedPart(artist, page);
   // Lit in the colours of all the covers when the look is slow to come: they are what most artists have.

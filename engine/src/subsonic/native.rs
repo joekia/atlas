@@ -143,7 +143,7 @@ fn native_json(response: &mut ureq::http::Response<ureq::Body>) -> Result<Value,
 }
 
 /// Text as it stands in an address: every mark that means something there is written out of the way.
-pub(super) fn written_out(text: &str) -> String {
+pub(crate) fn written_out(text: &str) -> String {
     text.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect()
 }
 
@@ -174,6 +174,7 @@ fn a_native_song(song: &Value) -> Option<Song> {
         starred: song.get("starred").and_then(Value::as_bool).unwrap_or(false),
         album_id,
         artist_id: text(song, "artistId").filter(|id| !id.is_empty()),
+        artist_ids: text(song, "artistId").filter(|id| !id.is_empty()).into_iter().collect(),
         genres: names(song, "genres"),
         bpm: above_zero(song, "bpm"),
         bit_rate: above_zero(song, "bitRate"),

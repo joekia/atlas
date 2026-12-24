@@ -36,7 +36,7 @@ const roomFrames = () => Promise.race([new Promise((done) => requestAnimationFra
 // ---- Coming and going
 
 function wantRoom(on, byHand = false) {
-  if (on && (!current() || byId("top").hidden || byId("ask").open || roomOn.wanted)) return;
+  if (on && (!current() || byId("top").hidden || byId("ask").open || watchIsOpen() || roomOn.wanted)) return;
   if (!on) roomOn.touched = performance.now();
   if (roomOn.wanted === on) return;
   note(`across the room: ${on ? (byHand ? "called" : "nobody is here, so it comes") : "it goes"}`);

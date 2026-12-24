@@ -480,6 +480,11 @@ const SIGNS = {
   listAdd: `<path d="M1 2h12M1 6h5M1 10h4M8 9h5M10.5 6.5v5" ${SIGN_LINE}/>`,
   // A picture for the whole screen (room.js).
   screen: `<path d="M1 2h12v8.2H1zM4.5 12.8h5" ${SIGN_LINE}/>`,
+  // A video, the whole screen and back out of it, and how loud (watch.js).
+  video: `<path d="M1 2.5h12v9H1z" ${SIGN_LINE}/><path d="M5.6 4.7 9.6 7l-4 2.3z" fill="currentColor"/>`,
+  whole: `<path d="M1.5 5V1.5H5M9 1.5h3.5V5M12.5 9v3.5H9M5 12.5H1.5V9" ${SIGN_LINE}/>`,
+  shrink: `<path d="M5 1.5V5H1.5M12.5 5H9V1.5M9 12.5V9h3.5M1.5 9H5v3.5" ${SIGN_LINE}/>`,
+  speaker: `<path d="M1.5 5H4l3-2.7v9.4L4 9H1.5zM9.3 4.9c1 1.2 1 3 0 4.2M11.2 3.2c2 2.2 2 5.4 0 7.6" ${SIGN_LINE}/>`,
   // The map's: orbits with a song on one, songs that sound alike, a page of a calendar, the middle, and out of sight.
   rings: `<circle cx="7" cy="7" r="5.6" ${SIGN_LINE}/><circle cx="7" cy="7" r="2" ${SIGN_LINE}/><path d="M9.4 1.2h3.2v3.2H9.4z" fill="currentColor"/>`,
   genres: `<path d="M3 3.5 7 7l4.5-3M7 7l-2.5 4.5M7 7l4 3.5" fill="none" stroke="currentColor"/><path d="M1.7 2.2h2.6v2.6H1.7zM5.4 5.4h3.2v3.2H5.4zM10.4 2.9h2.2v2.2h-2.2zM3.4 10.4h2.2v2.2H3.4zM9.8 9.3h2.4v2.4H9.8z" fill="currentColor"/>`,
@@ -601,6 +606,8 @@ function drawBar() {
   byId("repeat").classList.toggle("is-on", queue.repeat !== "off");
   markPlaying();
   followMoving();
+  // That script is read after this one.
+  if (document.readyState !== "loading") drawWatchKeys();
   // Another song has another waveform. The one of the song before goes at once.
   if (followWave(song)) drawTime();
   tellSystem(going);
@@ -631,14 +638,18 @@ function markPlaying() {
 const system = navigator.mediaSession;
 // The song the system was last told about: its id and its cover.
 let systemTold = "";
+// The song whose video is on show (watch.js), or null. The system is told of that then.
+let watched = null;
+const watchIsOpen = () => Boolean(watched);
 
 function tellSystem(going) {
   if (!system) {
     return;
   }
-  // The engine's song is not the web view's to tell of.
-  const song = engineSong ? null : current();
-  const telling = song ? `${song.id} ${song.cover || ""}` : "";
+  // The engine's song is not the web view's to tell of. A video is.
+  const song = watched || (engineSong ? null : current());
+  if (watched) going = !byId("watch-film").paused;
+  const telling = song ? `${song.id} ${song.cover || ""} ${watched ? "video" : ""}` : "";
   if (telling !== systemTold) {
     systemTold = telling;
     const about = song ? { title: song.title || "No title", artist: song.artist || "", album: song.album || "" } : null;
@@ -696,6 +707,7 @@ async function pressLove() {
 // when the engine has no song, so they are for the web view's player.
 function systemPress(pressed) {
   note(`keys: the system's controls, ${pressed.press}`);
+  if (watchPressed(pressed)) return;
   if (pressed.press === "next") {
     pressNext();
   } else if (pressed.press === "previous") {
@@ -1512,6 +1524,7 @@ function setVolume(percent) {
   byId("volume").value = String(loud);
   paintVolume(loud);
   player.volume = loud / 100;
+  watchVolume();
   // The engine has the same volume. At 100 it leaves the samples untouched. Below it the song is not
   // bit-perfect, and the readout on the bar says so.
   if (tauri) {
@@ -1925,7 +1938,7 @@ if (system) {
       // headphones off, for one, has the system ask for a pause.
       system.setActionHandler(what, (asking) => {
         note(`keys: the system asked for "${what}"`);
-        doIt(asking);
+        if (!watchPressed({ press: { nexttrack: "next", previoustrack: "previous", seekto: "jump" }[what] || what, seconds: asking.seekTime })) doIt(asking);
       });
     } catch (unused) {
       // A web view that does not know one of these still takes the others.

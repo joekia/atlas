@@ -15,7 +15,7 @@
 //!   `lyrics` for a song's words, with the moment of each line where Navidrome knows it. `waveform` for how
 //!   loud a song is from its start to its end, as far as it has arrived. The `update` commands are for
 //!   updates from GitHub (update.rs). The `room` commands are for the picture that has the whole screen when ATLAS
-//!   is left alone.
+//!   is left alone. The `video` commands are for music videos: which songs have one, and whose they are.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
@@ -68,6 +68,7 @@ use audio_probe::system;
 use audio_probe::sound;
 use audio_probe::subsonic::Server;
 use audio_probe::vibe;
+use audio_probe::videos;
 use audio_probe::waveform::Waveforms;
 use serde::Serialize;
 use tauri::{Manager, http};
@@ -1159,6 +1160,53 @@ async fn look_bring(session: tauri::State<'_, Session>, looks: tauri::State<'_, 
     tauri::async_runtime::spawn_blocking(move || looks.bring(&server, &desk, &file)).await.map_err(|_| "Fetching the video stopped part way.".to_string())?
 }
 
+/// The songs that have a music video (`videos::Videos::songs`).
+#[tauri::command]
+async fn video_songs(session: tauri::State<'_, Session>, videos: tauri::State<'_, Arc<videos::Videos>>) -> Result<Json, String> {
+    let videos = videos.inner().clone();
+    ask(&session, move |server| videos.songs(server)).await
+}
+
+/// The video of a song, or null (`videos::Videos::of`).
+#[tauri::command]
+async fn video_of(session: tauri::State<'_, Session>, videos: tauri::State<'_, Arc<videos::Videos>>, id: String) -> Result<Json, String> {
+    let videos = videos.inner().clone();
+    ask(&session, move |server| videos.of(server, &id)).await
+}
+
+/// The videos of an artist's songs (`videos::Videos::of_artist`).
+#[tauri::command]
+async fn artist_videos(session: tauri::State<'_, Session>, videos: tauri::State<'_, Arc<videos::Videos>>, id: String) -> Result<Json, String> {
+    let videos = videos.inner().clone();
+    ask(&session, move |server| videos.of_artist(server, &id)).await
+}
+
+/// Says that a file is not this song's video, or takes it back (`videos::Videos::wrong`).
+#[tauri::command]
+async fn video_wrong(session: tauri::State<'_, Session>, videos: tauri::State<'_, Arc<videos::Videos>>, id: String, name: String, wrong: bool) -> Result<Json, String> {
+    let videos = videos.inner().clone();
+    ask(&session, move |server| videos.wrong(server, &id, &name, wrong)).await
+}
+
+/// Whether a music video is on show. While one is, the system's media keys are the page's, which gives them to the
+/// video. Once none is, nothing more of it is fetched.
+#[derive(Default)]
+struct Watching(AtomicBool);
+
+#[tauri::command]
+fn video_shown(watching: tauri::State<'_, Watching>, videos: tauri::State<'_, Arc<videos::Videos>>, on: bool) {
+    watching.0.store(on, Ordering::SeqCst);
+    if !on {
+        videos.over();
+    }
+}
+
+/// Why the video on show does not come, or null (`videos::Videos::trouble`).
+#[tauri::command]
+fn video_trouble(videos: tauri::State<'_, Arc<videos::Videos>>) -> Option<String> {
+    videos.trouble()
+}
+
 /// The albums whose covers move (`moving::Moving::albums`).
 #[tauri::command]
 async fn moving_albums(session: tauri::State<'_, Session>, moving: tauri::State<'_, Arc<moving::Moving>>) -> Result<Json, String> {
@@ -1566,7 +1614,8 @@ fn system_controls(app: &tauri::App) {
             _ => return,
         };
         let deck = presses.state::<Arc<Deck>>();
-        let state = deck.told(u64::MAX)["state"].as_str().unwrap_or("idle").to_string();
+        // The song stands still under a video, and is to stay so.
+        let state = if presses.state::<Watching>().0.load(Ordering::SeqCst) { "idle".to_string() } else { deck.told(u64::MAX)["state"].as_str().unwrap_or("idle").to_string() };
         match system::press(pressed, &state) {
             system::Do::Pause => deck.pause(),
             system::Do::GoOn => deck.go_on(),
@@ -1747,6 +1796,8 @@ fn main() {
         .manage(Arc::new(wishes::Sleeves::default()))
         .manage(Arc::new(inbox::Inbox::default()))
         .manage(Arc::new(moving::Moving::default()))
+        .manage(Arc::new(videos::Videos::default()))
+        .manage(Watching::default())
         .manage(Arc::new(history::History::default()))
         .manage(picks::Picks::default())
         // The engine's player. It opens no device until a song is played through it.
@@ -1770,6 +1821,7 @@ fn main() {
                     app.state::<Arc<credits::Credits>>().open(dir.join("credits-v1"));
                     app.state::<Arc<wishes::Sleeves>>().open(dir.join("sleeves-v1"));
                     app.state::<Arc<moving::Moving>>().open(dir.join("moving-v2"));
+                    app.state::<Arc<videos::Videos>>().open(dir.join("videos-v1"));
                     app.state::<Arc<history::History>>().open(dir.join("history-v1"));
                     // The small copies of before.
                     let _ = std::fs::remove_dir_all(dir.join("moving-v1"));
@@ -1873,6 +1925,12 @@ fn main() {
             artist_look,
             artist_photos,
             look_bring,
+            video_songs,
+            video_of,
+            artist_videos,
+            video_wrong,
+            video_shown,
+            video_trouble,
             moving_cover,
             moving_albums,
             moving_small,
@@ -1968,6 +2026,7 @@ fn main() {
             let moving = context.app_handle().state::<Arc<moving::Moving>>().inner().clone();
             let credits = context.app_handle().state::<Arc<credits::Credits>>().inner().clone();
             let sleeves = context.app_handle().state::<Arc<wishes::Sleeves>>().inner().clone();
+            let videos = context.app_handle().state::<Arc<videos::Videos>>().inner().clone();
             let path = request.uri().path().to_string();
             if picks::is_pick(&path) {
                 responder.respond(respond(context.app_handle().state::<picks::Picks>().answer(&path)));
@@ -1979,6 +2038,7 @@ fn main() {
                 // fetches a song ahead of the player and keeps that too, so a line that drops does not stop it.
                 let answer = match server {
                     Ok(_) if moving::is_moving(&path) => moving.answer(&path, range.as_deref()),
+                    Ok(server) if videos::is_video(&path) => videos.answer(&server, &desk, &path, range.as_deref()),
                     Ok(server) if looks::is_look(&path) => looks.answer(&server, &desk, &path, range.as_deref()),
                     Ok(server) if credits::is_face(&path) => credits.answer(&server, &desk, &path),
                     Ok(server) if wishes::is_sleeve(&path) => sleeves.answer(&server, &path),
