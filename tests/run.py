@@ -8,7 +8,8 @@
 3. The NAS app builds, and how it compares with what's on the NAS (deploy/nas-state.json).
 4. README's fingerprint command is current.
 5. Doctor's pick between duplicate albums (tests/test_dupes.py), which albums the Inbox calls copies of the one coming
-   in (tests/test_inbox_copies.py; tests/beets/inbox_twins.sh does it with real beets), Doctor's "It's fine" (tests/test_fine.py), the
+   in (tests/test_inbox_copies.py; tests/beets/inbox_twins.sh does it with real beets), songs of one album that came one
+   by one becoming one Inbox folder (tests/test_bundles.py; tests/beets/inbox_bundle.sh with real beets), Doctor's "It's fine" (tests/test_fine.py), the
    wishlist's deepcrate hand-off against a fake deepcrate (tests/test_wishlist.py), downloads stuck in slskd's
    complete folder (tests/test_stuck.py), the Soulseek page's server side against a fake slskd
    (tests/test_soulseek.py), Atlas building again after the library changes (tests/test_rebuild.py),
@@ -122,6 +123,7 @@ else:
 
 for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Which albums the Inbox calls copies, and what Replace may put in the trash", "test_inbox_copies.py"),
+                    ("Songs of one album that came one by one are one import, and can be taken apart", "test_bundles.py"),
                     ("Doctor's \"It's fine\" and its Undo", "test_fine.py"),
                     ("The wishlist follows each download (fake deepcrate)", "test_wishlist.py"),
                     ("Downloads stuck in slskd's complete folder", "test_stuck.py"),

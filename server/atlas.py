@@ -50,7 +50,7 @@ import atlas_videos  # noqa: E402  (beside this file: which song has a music vid
 import atlas_vibe  # noqa: E402  (beside this file: a playlist out of a few words, vibe1)
 import atlas_way  # noqa: E402  (beside this file: the way from one song to another, way1)
 
-VERSION = "0.6.64"
+VERSION = "0.6.65"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -2205,9 +2205,12 @@ def wants_view():
             s = DC["states"].get(w["id"])
             if kept_back(w, paused):
                 s = s if s and s.get("finished") else None   # only a download that already came in is still followed
+            if w.get("dropped") and w.get("hold") and not (s and s["state"] in ("inbox", "imported")):
+                s = {"state": "dropped", "finished": True, "label": DROPPED, "at": w["dropped"].get("at")}
             if s or not kept_back(w, paused):
                 w["dl"] = s or {"state": "sending", "label": "Waiting to go to deepcrate"}
         w.pop("dc", None)
+        w.pop("dropped", None)
         out.append(w)
     dc = {"on": DC["on"], "ok": DC["ok"], "error": DC["error"], "checked": DC["checked"], "link": DC["link"],
           "paused": paused}
@@ -2593,6 +2596,13 @@ def wants_match(body, action):
 # deepcrate's off switch (server 0.6.17). Two ways to keep the wishlist from deepcrate, both on the Wishlist page:
 # the switch at the top (settings.json "deepcrate_off": nothing goes while it is off) and one item's hold (wants.json
 # "hold": that item is Joey's to find himself). Either way dc_sync takes back what deepcrate hasn't finished.
+# An item goes to his list by itself when he deletes its download in the Inbox instead of importing it (0.6.65; Joey,
+# Dec 24: "it moves it to "Do it myself" instead of having deepcrate re-search"): dc_sync sets hold and "dropped"
+# {task, at, mine: it was his already}. Restoring the download from the trash gives it back; "Send to deepcrate" has
+# deepcrate look for another copy.
+
+DROPPED = "Downloaded, then deleted from the Inbox instead of imported. deepcrate won’t look for it again"
+
 
 def dc_paused():
     return bool(settings().get("deepcrate_off"))
@@ -2614,6 +2624,8 @@ def wants_hold(body):
             w["hold"] = True
         else:
             w.pop("hold", None)
+            if w.pop("dropped", None):      # he deleted what came: forget that download, so another copy is looked for
+                w.pop("dc", None)
         save_wants(items)
     DC_KICK.set()
     return w
@@ -3461,6 +3473,7 @@ DC_POLL = int(os.environ.get("ATLAS_DC_POLL", "120"))
 # Doctor's files that say what happened to a download after deepcrate (read-only from here).
 DOCTOR_DIR = os.environ.get("ATLAS_DOCTOR_DIR", "/config/beets/library-doctor")
 REVIEW_DIR = os.environ.get("ATLAS_REVIEW_DIR", "/music/review")
+INBOX_TRASH_DIR = os.environ.get("ATLAS_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW_DIR.rstrip("/")) or "/", ".inbox-trash"))
 # slskd hands a folder to Doctor (to-beets.sh moves it into intake) only once every file in it downloaded. Anything
 # refused or failed leaves the folder in slskd's complete folder, and deepcrate still calls the download completed.
 SLSKD_DONE = os.environ.get("ATLAS_SLSKD_DONE", "/music/slskd/complete")
@@ -3555,10 +3568,28 @@ def dc_state(entry, task):
 _trail = {"key": None, "data": None}
 
 
+def inbox_trash():
+    """What Joey deleted in the Inbox: whole folders, and single files out of one (Doctor's .batch.json in each batch)."""
+    out = []
+    try:
+        names = os.listdir(INBOX_TRASH_DIR)
+    except OSError:
+        return out
+    for n in names:
+        m = load_json(os.path.join(INBOX_TRASH_DIR, n, ".batch.json"), None)
+        if isinstance(m, dict) and m.get("origin") in ("inbox", "file"):
+            whole = m["origin"] == "inbox"
+            out.append({"at": num(m.get("created")), "folder": os.path.basename(text(m.get("from")).rstrip("/")) if whole else text(m.get("folder")),
+                        "file": "" if whole else os.path.basename(text(m.get("rel")))})
+    return out
+
+
 def doctor_trail():
-    """What Doctor did with recent downloads: the folders its check passed or held (intake.json) and the Inbox's
-    imports (inbox/history.json). Read from Doctor's own files, cached until one of them changes."""
-    paths = [os.path.join(DOCTOR_DIR, "intake.json"), os.path.join(DOCTOR_DIR, "inbox", "history.json")]
+    """What Doctor did with recent downloads: the folders its check passed or held (intake.json), the Inbox's
+    imports (inbox/history.json) and the folders it put together from songs of one album (inbox/bundles.json). Read
+    from Doctor's own files, cached until one of them changes. What was deleted in the Inbox is looked up every time."""
+    paths = [os.path.join(DOCTOR_DIR, "intake.json"), os.path.join(DOCTOR_DIR, "inbox", "history.json"),
+             os.path.join(DOCTOR_DIR, "inbox", "bundles.json")]
     key = tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in paths)
     if _trail["key"] != key:
         intake, hist = load_json(paths[0], {}), load_json(paths[1], [])
@@ -3571,8 +3602,11 @@ def doctor_trail():
                     "albums": [(text(a.get("albumartist")), text(a.get("album")), int(num(a.get("albumId"), int)))
                                for a in h.get("albums") or [] if isinstance(a, dict)]}
                    for h in (hist if isinstance(hist, list) else []) if isinstance(h, dict) and not h.get("undone")]
-        _trail.update(key=key, data={"intake": recs, "imports": imports})
-    return _trail["data"]
+        book = load_json(paths[2], {})
+        bundles = [{"name": text(b["name"]), "gone": bool(b.get("gone")), "from": [(text(p.get("name")), num(p.get("at"))) for p in b.get("pieces") or [] if isinstance(p, dict)]}
+                   for b in (book.get("bundles") if isinstance(book, dict) else None) or [] if isinstance(b, dict) and b.get("name")]
+        _trail.update(key=key, data={"intake": recs, "imports": imports, "bundles": bundles})
+    return dict(_trail["data"], trash=inbox_trash())
 
 
 def audio_count(path):
@@ -3581,6 +3615,15 @@ def audio_count(path):
         return None
     return sum(1 for _, _, files in os.walk(path) for f in files
                if f.lower().endswith(DL_AUDIO) and not f.startswith("."))
+
+
+DISC_DIR = re.compile(r"(cd|disc|disk)[\s_.-]*\d*", re.I)      # "CD1", "Disc 2": to-beets.sh and Doctor put such a folder under its album's
+
+
+def came_as(path):
+    """The names Doctor may have a download under, from the folder it had at the other end."""
+    parts = [p for p in re.split(r"[\\/]", text(path)) if p]
+    return {parts[-1], parts[-2]} if len(parts) > 1 and DISC_DIR.fullmatch(parts[-1].strip()) else set(parts[-1:])
 
 
 def in_intake(folder):
@@ -3597,10 +3640,10 @@ def dc_follow(w, task, trail, now=None):
     now = now or time.time()
     since = (iso_time(task.get("startedAt")) or iso_time(task.get("queuedAt")) or iso_time(task.get("completedAt"))) - 120
     want = (fold(w["artist"]), norm_title(w["title"]))
-    folder = re.split(r"[\\/]", text(task.get("slskdDirectory")).rstrip("\\/"))[-1]
+    folder, called = re.split(r"[\\/]", text(task.get("slskdDirectory")).rstrip("\\/"))[-1], came_as(task.get("slskdDirectory"))
 
     def same(artist, album, name=""):
-        return (fold(artist), norm_title(album)) == want or bool(folder and name == folder)
+        return (fold(artist), norm_title(album)) == want or name in called
 
     s = {"task": task.get("id"), "finished": True, "retry": "Get another copy"}
     recs = [r for r in trail["intake"] if r["when"] >= since and same(r["artist"], r["album"], r["name"])]
@@ -3622,6 +3665,14 @@ def dc_follow(w, task, trail, now=None):
         return dict(s, state="held", label="Downloaded, but %d of %d files are damaged, so Doctor is holding it"
                     % (r["bad"], r["total"]))
     first, names = min(r["when"] for r in passed), {r["name"] for r in passed}
+    # Songs of one album that came one by one are in one folder now. A later folder of the same name isn't this one.
+    into = [b for b in trail.get("bundles") or [] if any(n in names and at >= first for n, at in b["from"])]
+    here = {b["name"] for b in into if not b["gone"]} or names - {b["name"] for b in into}
+    names = names | {b["name"] for b in into}
+    gone = [b for b in trail.get("trash") or [] if b["at"] >= first and b["folder"] in names]
+    if w["kind"] == "song" and any(b["file"] and song_file(b["file"], w["title"]) for b in gone) \
+            and not any(song_file(f, w["title"]) for f in inbox_files(here)):
+        return dict(s, state="dropped", sure=True, label=DROPPED)      # only this song went, out of a folder with others
     for h in trail["imports"]:
         if h["at"] >= first - 60 and (h["name"] in names or any(same(a, b) for a, b, _ in h["albums"])):
             aid = next((i for a, b, i in h["albums"] if same(a, b)), None) or (h["albums"][0][2] if h["albums"] else 0)
@@ -3629,9 +3680,20 @@ def dc_follow(w, task, trail, now=None):
                 "Imported {when}. The Library lists it a few minutes later"
             return {"task": task.get("id"), "finished": True, "state": "imported", "label": label, "at": h["at"],
                     "album": "a%d" % aid if aid else None}
-    if any(os.path.isdir(os.path.join(REVIEW_DIR, n)) for n in names):
+    if any(os.path.isdir(os.path.join(REVIEW_DIR, n)) for n in here):
         return {"task": task.get("id"), "finished": True, "state": "inbox", "label": "In your Inbox. Import it there"}
-    return dict(s, state="dropped", label="Downloaded, then taken out of the Inbox without importing")
+    return dict(s, state="dropped", sure=any(not b["file"] for b in gone), label="Downloaded, then taken out of the Inbox without importing")
+
+
+def song_file(name, title):
+    """Is a file this song, going by its name? "Aphex Twin - Drukqs - 15 - Kesson Dalek.flac"; not "19 - Other.flac" for "#19"."""
+    name, title = norm_title(os.path.splitext(name)[0]), norm_title(title)
+    return bool(title) and name.endswith(title)
+
+
+def inbox_files(names):
+    """The songs in these Inbox folders, by file name."""
+    return [f for n in names for _, _, files in os.walk(os.path.join(REVIEW_DIR, n)) for f in files if f.lower().endswith(DL_AUDIO)]
 
 
 def dc_tasks(conf):
@@ -3750,7 +3812,7 @@ def dc_sync():
     # 4. Where each item stands. A clean copy (why=replace) counts as got once the Inbox has imported it.
     entries = {e.get("id"): e for e in (dc_call(conf, "GET", "/api/v1/wishlist").get("entries") or [])}
     trail = doctor_trail()
-    states, got = {}, {}
+    states, got, drop, back = {}, {}, {}, set()
     for w in load_wants():
         if want_have(w, idx):
             continue
@@ -3768,7 +3830,25 @@ def dc_sync():
         s = dc_follow(w, t, trail) if t and t.get("status") == "completed" else dc_state(e or {}, t)
         if s.get("album") and w.get("why") == "replace":
             got[w["id"]] = {"album": s["album"], "at": int(s["at"])}
+        # Deleted in the Inbox instead of imported: his to find from now on. A folder that went without Doctor's trash
+        # (moved by hand, or an import that is just being written down) has to be gone at two looks in a row.
+        sure = s.pop("sure", False)
+        if s["state"] == "dropped" and not w.get("dropped") and (sure or (DC["states"].get(w["id"]) or {}).get("state") == "dropped"):
+            drop[w["id"]] = {"task": s.get("task"), "at": int(time.time()), "mine": bool(w.get("hold"))}
+        elif w.get("dropped") and s["state"] == "inbox":
+            back.add(w["id"])           # restored from the trash
         states[w["id"]] = s
+    if drop or back:
+        with WANTS_LOCK:
+            items = load_wants(strict=True)
+            for w in items:
+                if w.get("id") in drop and not w.get("dropped"):
+                    w["dropped"], w["hold"] = drop[w["id"]], True
+                elif w.get("id") in back and w.get("dropped") and not w.pop("dropped").get("mine"):
+                    w.pop("hold", None)
+            save_wants(items)
+        if drop:
+            log("deepcrate: %d download%s deleted in the Inbox: yours to find now" % (len(drop), "" if len(drop) == 1 else "s"))
     if got:
         with WANTS_LOCK:
             items = load_wants(strict=True)
@@ -3795,7 +3875,7 @@ def dc_loop():
             if DC.get("ok") is not False:
                 log("deepcrate sync failed:", msg)
             DC.update(ok=False, error=msg, checked=time.time())
-        busy = any(s.get("state") in DC_BUSY for s in DC["states"].values())
+        busy = any(s.get("state") in DC_BUSY + ("inbox",) for s in DC["states"].values())    # inbox: he may import or delete it any moment
         DC_KICK.wait(DC_POLL if busy else DC_POLL * 5)
         DC_KICK.clear()
 

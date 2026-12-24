@@ -6,6 +6,9 @@ and Atlas can import it with any candidate, a MusicBrainz or Spotify link or as 
 the album, set a few album fields, trash it, trash single files out of it (a second copy, a stray track), or undo an
 import.
 
+Songs of one album that were downloaded one by one, each into a folder of its own, become one folder before they're
+looked up, so the album is one import (2.15, "songs of one album" below). It can be taken apart again.
+
 The trash keeps everything for DOCTOR_TRASH_DAYS (14) days, then a sweep deletes it:
   - folders trashed from the Inbox, single files taken out of a folder, and the leftovers of an import, go to
     <music>/.inbox-trash
@@ -22,6 +25,7 @@ Env vars:
   DOCTOR_TRASH_DAYS     days a trashed batch is kept (default 14)
   DOCTOR_ATLAS_BEETS    the beets helper (default: atlas_beets.py next to this file)
   DOCTOR_PY             the Python that runs it (default: the one running Doctor)
+  DOCTOR_BUNDLE         0 leaves songs of one album in the folders they came in
 """
 import hashlib
 import errno
@@ -37,7 +41,7 @@ import time
 import traceback
 import unicodedata
 
-INBOX_VERSION = "2.14.0"
+INBOX_VERSION = "2.15.0"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -49,9 +53,11 @@ LOOKUP_TIMEOUT = 600
 IMPORT_TIMEOUT = 1800
 META = ".batch.json"
 READY_PCT = 90
+BUNDLE = os.environ.get("DOCTOR_BUNDLE", "1") != "0"
 
 _st = {"lock": threading.Lock(), "kick": threading.Event(), "jkick": threading.Event(), "jobs": [], "done": [], "running": None,
-       "lookup": None, "prio": [], "search": {}, "fails": {}, "list": (0, None), "tags": {}}
+       "lookup": None, "prio": [], "search": {}, "fails": {}, "list": (0, None), "tags": {},
+       "parts": {}, "work": threading.Lock()}     # work: held while a job runs or a bundle is made, never both at once
 
 
 def D():
@@ -365,6 +371,7 @@ def job_for(key):
 
 
 def api_inbox():
+    book = book_load()
     items, counts = [], {"all": 0, "ready": 0, "dupe": 0, "look": 0, "nomatch": 0, "waiting": 0, "error": 0, "empty": 0}
     for e in entries():
         rec = lookup_of(e)
@@ -375,7 +382,7 @@ def api_inbox():
         items.append({"key": e["key"], "name": e["name"], "files": e["files"], "size": e["size"], "changed": e["changed"],
                       "state": st, "best": best, "quality": quality_of(rec), "albums": len(best or []) or None,
                       "lookedUp": (rec or {}).get("at"), "error": (rec or {}).get("error"),
-                      "searched": (rec or {}).get("searched"), "job": job_for(e["key"]),
+                      "bundle": bundle_said(e["name"], book), "searched": (rec or {}).get("searched"), "job": job_for(e["key"]),
                       "looking": _st["lookup"] == e["key"]})
     with _st["lock"]:
         running = dict(_st["running"]) if _st["running"] else None
@@ -388,8 +395,20 @@ def api_inbox():
             "helper": os.path.exists(HELPER)}
 
 
+def bundle_said(name, book):
+    """For the pages: how many downloads a folder was put together from, and how many songs they are. None for others."""
+    r = bundle_of(name, book)
+    n, songs = pieces_here(r) if r else (0, 0)
+    return {"downloads": n, "songs": songs, "from": [p["name"] for p in r["pieces"]]} if n else None
+
+
 def api_item(key):
+    book = book_load()
     e = entry(key)
+    if not e:       # its songs were put together with others while its page was open: answer with that folder, under its own key
+        r = next((r for r in reversed(book["bundles"]) if any(key_of(p["name"]) == key for p in r["pieces"])), None)
+        e = entry(key_of(r["name"])) if r and bundle_of(r["name"], book) is r else None
+        key = e["key"] if e else key
     if not e:
         return None
     rec = lookup_of(e) or {}
@@ -409,6 +428,7 @@ def api_item(key):
     return {"key": key, "name": e["name"], "path": e["path"], "files": e["files"], "size": e["size"], "changed": e["changed"],
             "lookup": rec.get("result"), "error": rec.get("error"), "lookedUp": rec.get("at"), "stale": rec.get("stale"),
             "searched": rec.get("searched"), "job": job_for(key), "looking": _st["lookup"] == key, "all": files,
+            "bundle": bundle_said(e["name"], book),
             "readyPct": READY_PCT}
 
 
@@ -500,6 +520,7 @@ def lookup_worker():
     while True:
         try:
             todo = None
+            bundle_pass()
             with _st["lock"]:
                 while _st["prio"] and not todo:
                     k = _st["prio"].pop(0)
@@ -525,6 +546,311 @@ def lookup_worker():
             traceback.print_exc()
         _st["kick"].wait(30)
         _st["kick"].clear()
+
+
+# ---------------------------------------------------------------- songs of one album, downloaded one by one (2.15)
+#
+# deepcrate and the Soulseek page can get a song at a time, each from whoever has it, so ten songs off one album came in
+# as ten folders with ten names, to be looked up and imported one after the other (Joey, Dec 24, 2026: "can we bundle
+# multiple song downloads that are under the same album as one album import after some parsing?"). Before the lookups,
+# folders that hold a few songs of the same album, going by the tags, are put together in one folder named "Artist -
+# Album". Only what is surely part of one album is touched: a folder with a whole album in it, with songs of several
+# albums, or with a song the others already have is left as it came. inbox/bundles.json says which file came from
+# where, so "Take apart" puts every song back (and leaves those folders alone from then on), and Atlas's wishlist can
+# follow each song through the folder it ended up in (dc_follow in server/atlas.py reads it).
+
+FEW = 6         # songs a folder may hold and still count as a part of an album when its tags don't say how many there are
+NO_ALBUM = {"", "unknown", "unknownalbum", "single", "singles", "misc", "music", "songs", "playlist", "downloads", "various", "none"}
+EDITION = re.compile(r"\b(deluxe|expanded|special|limited|anniversary|remaster(ed)?|reissue|edition|bonus|explicit|clean|(cd|dis[ck])[\s_.-]*\d+)\b"
+                     r"|^\s*(19|20)\d\d\s*$", re.I)
+OTHER_TAKE = re.compile(r"\b(live|remix(es|ed)?|instrumentals?|acoustic|demos?|karaoke|sessions?|soundtrack|score)\b", re.I)
+JUNK = {".ds_store", "thumbs.db", "desktop.ini"}
+
+
+def album_name(s):
+    """An album's name for telling whether two folders mean the same one: a note on the edition or the disc is dropped
+    ("Drukqs (Disc 3)", "Blurryface [Deluxe]"), a note that says it's something else stays ("(Live)", "(Instrumental)")."""
+    s = unicodedata.normalize("NFKC", s or "").casefold()
+    s = re.sub(r"[\(\[]([^\)\]]*)[\)\]]", lambda m: " " if EDITION.search(m[1]) and not OTHER_TAKE.search(m[1]) else m[0], s)
+    s = re.sub(r"[\s,:_-]+(cd|dis[ck])[\s_.-]*\d+\s*$", "", s)
+    return re.sub(r"[\W_]+", "", s)
+
+
+def artist_name(s):
+    s = re.split(r"\s+[\(\[]?(?:feat\.?|ft\.?|featuring)\s", unicodedata.normalize("NFKC", s or "").casefold())[0]
+    return re.sub(r"[\W_]+", "", re.sub(r"^\s*the\s+", "", s))
+
+
+def song_tags(path):
+    """What a file says it is. Empty where it says nothing or can't be read."""
+    import mutagen
+    try:
+        f = mutagen.File(path, easy=True)
+        tags = f.tags if f is not None else None
+    except Exception:
+        tags = None
+
+    def g(*names):
+        for k in names:
+            try:
+                v = tags.get(k) if tags is not None else None
+                v = str(v[0]).strip() if v else ""
+            except Exception:
+                v = ""
+            if v:
+                return v
+        return ""
+    total = [g("tracktotal"), g("totaltracks"), g("tracknumber").partition("/")[2]]
+    return {"artist": g("albumartist", "album artist") or ("Various Artists" if g("compilation") == "1" else g("artist")),
+            "album": g("album"), "title": g("title"), "total": max([int(t) for t in total if t.strip().isdigit()] or [0]),
+            "years": re.findall(r"(?:19|20)\d\d", " ".join([g("originaldate"), g("originalyear"), g("date"), g("year")])),
+            "rg": g("musicbrainz_releasegroupid").lower()}
+
+
+def songs_in(e):
+    """Every file of an Inbox folder, as paths inside it: (songs, the rest). None when there's a link in it."""
+    if os.path.isfile(e["path"]):
+        return ([""], []) if is_audio(e["path"]) else ([], [""])
+    songs, rest = [], []
+    for root, dirs, files in os.walk(e["path"]):
+        if any(os.path.islink(os.path.join(root, x)) for x in dirs + files):
+            return None
+        for f in sorted(files):
+            if f.lower() not in JUNK and not f.startswith("._"):
+                (songs if is_audio(f) else rest).append(os.path.relpath(os.path.join(root, f), e["path"]))
+    return sorted(songs), sorted(rest)
+
+
+def part_of(songs, whole=False):
+    """What a folder holds, from its songs' tags [(path, tags)], when it is a few songs of one album; else None. whole:
+    count it in however many songs it has (a folder that was put together before)."""
+    keys = {(artist_name(t["artist"]), album_name(t["album"])) for _, t in songs}
+    if len(keys) != 1:
+        return None
+    artist, album = keys.pop()
+    total = max(t["total"] for _, t in songs)
+    if not artist or artist in ("unknown", "unknownartist") or album in NO_ALBUM:
+        return None
+    if not whole and (len(songs) >= total if total else len(songs) > FEW):
+        return None
+    titles = {_tnorm(n) or n.casefold() for n in (file_title({"title": t["title"], "file": os.path.basename(p)}) for p, t in songs)}
+    return {"key": (artist, album), "n": len(songs), "titles": titles, "dirs": len({os.path.dirname(p) for p, _ in songs}),
+            "years": {y for _, t in songs for y in t["years"]}, "rg": {t["rg"] for _, t in songs if t["rg"]},
+            "names": [(t["artist"], t["album"]) for _, t in songs]}
+
+
+def same_album(a, b):
+    """Two parts of one album, with no song in both. An album called like its artist needs more than the name: Weezer
+    made six of them, so the year or MusicBrainz's number has to agree too."""
+    if a["key"] != b["key"] or a["titles"] & b["titles"]:
+        return False
+    if a["rg"] and b["rg"]:
+        return bool(a["rg"] & b["rg"])
+    return a["key"][0] != a["key"][1] or bool(a["years"] & b["years"])
+
+
+def bundle_plan(parts):
+    """Which folders to put together: [(name, part, was it put together before)] -> lists of names, the one the others
+    go into first. A folder on its own is in a list too when its songs lie in more than one folder inside it ("Disc 3"
+    and "Disc 3 (2)"), which beets would take for that many albums."""
+    groups = []
+    for name, p, old in sorted(parts, key=lambda x: (not x[2], -x[1]["n"], x[0])):
+        g = next((g for g in groups if not (old and g[0][2]) and all(same_album(q, p) for _, q, _ in g)), None)
+        if g is not None:
+            g.append((name, p, old))
+        else:
+            groups.append([(name, p, old)])
+    return [[n for n, _, _ in g] for g in groups if len(g) > 1 or (g[0][1]["dirs"] > 1 and not g[0][2])]
+
+
+def book_file():
+    return os.path.join(data_dir(), "bundles.json")
+
+
+def book_load():
+    """{"bundles": [{"name", "artist", "album", "at", "gone", "pieces": [{"name", "at", "songs", "files": {there: here}}]}],
+    "apart": {folder: when it was taken apart}}. gone: when the folder left the Inbox (imported, trashed)."""
+    b = read_json(book_file(), None)
+    b = b if isinstance(b, dict) else {}
+    return {"v": 1, "bundles": [r for r in b.get("bundles") or [] if isinstance(r, dict) and r.get("name")],
+            "apart": b.get("apart") if isinstance(b.get("apart"), dict) else {}}
+
+
+def book_save(book):
+    book["bundles"] = [r for r in book["bundles"] if not r.get("gone") or now() - r["gone"] < 60 * 86400][-200:]
+    write_json(book_file(), book)
+
+
+def bundle_of(name, book=None):
+    """What bundles.json says of a folder that is in the Inbox now, or None. The newest record of that name counts: an
+    earlier one was imported or trashed."""
+    r = next((r for r in reversed((book or book_load())["bundles"]) if r["name"] == name), None)
+    return r if r and os.path.isdir(os.path.join(REVIEW, name)) else None
+
+
+def pieces_here(r):
+    """The downloads a bundle still has files of, and how many songs they are."""
+    home = os.path.join(REVIEW, r["name"])
+    here = [sum(1 for f in p["files"].values() if is_audio(f) and os.path.isfile(os.path.join(home, f))) for p in r["pieces"]]
+    return sum(1 for n in here if n), sum(here)
+
+
+def most(words):
+    """The spelling most of them use ("Drukqs", not "drukqs"); the first of those that are used as often."""
+    return max(words, key=words.count) if words else ""
+
+
+def fresh_name(name, taken):
+    """A file's name in the folder everything goes into: "07 - Song.flac", or "07 - Song (2).flac" if that's taken."""
+    stem, ext = os.path.splitext(name)
+    n, out = 2, name
+    while out.casefold() in taken:
+        out, n = f"{stem} ({n}){ext}", n + 1
+    taken.add(out.casefold())
+    return out
+
+
+def bundle_pass():
+    """Look over the Inbox for songs of one album in several folders, and put them together. Folders that are still
+    changing, or that a job is waiting to work on, are left for the next look."""
+    if not BUNDLE or not _st["work"].acquire(blocking=False):
+        return 0
+    try:
+        es, book = entries(), book_load()
+        with _st["lock"]:
+            busy = {j.get("key") for j in _st["jobs"] + ([_st["running"]] if _st["running"] else [])}
+        here, dirty = {e["name"] for e in es}, False
+        newest = {}
+        for r in book["bundles"]:
+            newest[r["name"]] = r
+        for r in book["bundles"]:       # what left the Inbox, and what an Undo or a Restore brought back
+            there = newest[r["name"]] is r and r["name"] in here
+            if bool(r.get("gone")) == there:
+                r["gone"], dirty = None if there else now(), True
+        for name in [n for n in book["apart"] if n not in here]:
+            book["apart"].pop(name)
+            dirty = True
+        parts, by, wait = [], {}, set()
+        for e in es:
+            old = e["name"] in newest and not newest[e["name"]].get("gone")
+            if not e["files"] or e["key"] in busy or now() - e["changed"] < SETTLE or e["name"] in book["apart"]:
+                if old:         # more songs of that album wait for it, or they would start a second folder
+                    wait.add((artist_name(newest[e["name"]].get("artist")), album_name(newest[e["name"]].get("album"))))
+                continue
+            kept = _st["parts"].get(e["key"])
+            if not kept or kept[0] != (e["sig"], old):
+                found = songs_in(e) if old or e["files"] <= 60 else None      # more songs than that is no part of an album
+                part = part_of([(p or e["name"], song_tags(os.path.join(e["path"], p) if p else e["path"])) for p in found[0]], old) \
+                    if found and found[0] else None
+                kept = _st["parts"][e["key"]] = ((e["sig"], old), part)
+            if kept[1]:
+                parts.append((e["name"], kept[1], old))
+                by[e["name"]] = (e, kept[1])
+        made = 0
+        for names in bundle_plan([p for p in parts if p[1]["key"] not in wait]):
+            made += put_together([by[n] for n in names], book)
+        if dirty and not made:
+            book_save(book)
+        return made
+    finally:
+        _st["work"].release()
+
+
+def put_together(group, book):
+    """Move the songs of these folders [(entry, part)] into one. The first is where they go when it was put together
+    before; otherwise a new folder is made. What goes where is written down before a file moves."""
+    first, part = group[0]
+    rec = bundle_of(first["name"], book)
+    if rec:
+        group = group[1:]
+    else:
+        said = [n for _, p in group for n in p["names"]]
+        artist, album = most([a for a, _ in said]), most([b for _, b in said])
+        name = D().intake.safe_name(f"{artist} - {album}") or first["name"]
+        if os.path.exists(os.path.join(REVIEW, name)):
+            name = os.path.basename(free_name(os.path.join(REVIEW, name + " (songs)")))
+        rec = {"name": name, "artist": artist, "album": album, "at": now(), "gone": None, "pieces": []}
+        book["bundles"].append(rec)
+    home = os.path.join(REVIEW, rec["name"])
+    os.makedirs(home, exist_ok=True)
+    taken = {f.casefold() for f in os.listdir(home)}
+    for e, _ in group:
+        songs, rest = songs_in(e) or ([], [])
+        files = {p: fresh_name(os.path.basename(p) or e["name"], taken) for p in songs + rest}
+        rec["pieces"].append({"name": e["name"], "at": now(), "songs": len(songs), "files": files})
+        book_save(book)
+        with D().intake._st["move"]:            # the download check moves folders in here too
+            for p, new in files.items():
+                src = os.path.join(e["path"], p) if p else e["path"]
+                if os.path.isfile(src):
+                    D().intake.move_any(src, os.path.join(home, new))
+            sweep(e["path"])
+        old = read_json(lookup_file(e["key"]), None) or {}
+        with _st["lock"]:                       # a release Joey had already pasted for one of them holds for them all
+            if (old.get("searched") or {}).get("id") and key_of(rec["name"]) not in _st["search"]:
+                _st["search"][key_of(rec["name"])] = old["searched"]
+        try:
+            os.remove(lookup_file(e["key"]))
+        except OSError:
+            pass
+    _st["list"] = (0, None)
+    n, songs = pieces_here(rec)
+    print(time.strftime("%F %T"), f"inbox: {songs} songs from {n} downloads are one folder now: {rec['name']}", flush=True)
+    return 1
+
+
+def sweep(path):
+    """Take away a folder its files have left. One that still has something in it stays."""
+    if not os.path.isdir(path):
+        return
+    for root, _, files in os.walk(path, topdown=False):
+        for f in files:
+            if f.lower() in JUNK or f.startswith("._"):
+                try:
+                    os.remove(os.path.join(root, f))
+                except OSError:
+                    pass
+        try:
+            os.rmdir(root)
+        except OSError:
+            pass
+
+
+def run_split(job):
+    """Take apart: every song goes back into the folder it came in, and those folders are left alone from then on."""
+    book = book_load()
+    rec = bundle_of(job["name"], book)
+    if not rec:
+        return "That folder wasn't put together here."
+    home, back, songs = os.path.join(REVIEW, rec["name"]), {}, 0
+    with D().intake._st["move"]:
+        for p in rec["pieces"]:
+            loose = "" in p["files"]
+            for there, here in p["files"].items():
+                src = os.path.join(home, here)
+                if not os.path.isfile(src):
+                    continue
+                if p["name"] not in back:
+                    back[p["name"]] = free_name(os.path.join(REVIEW, p["name"]))
+                dest = back[p["name"]] if loose else free_name(os.path.join(back[p["name"]], there))
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                D().intake.move_any(src, dest)
+                songs += is_audio(here)
+        sweep(home)
+    if not back:
+        return "Nothing to take apart: the songs that came in one by one aren't in that folder any more."
+    names = [os.path.basename(b) for b in back.values()]
+    book["apart"].update({n: now() for n in names})
+    rec["gone"] = None if os.path.isdir(home) else now()
+    book_save(book)
+    if not os.path.isdir(home):
+        try:
+            os.remove(lookup_file(job["key"]))
+        except OSError:
+            pass
+    _st.setdefault("back", []).extend(names)
+    _st["list"] = (0, None)
+    return f"Taken apart: {songs} song{'s' if songs != 1 else ''} back in {len(names)} folder{'s' if len(names) != 1 else ''}. Doctor leaves them as they are now."
 
 
 # ---------------------------------------------------------------- the trash: batches with a 14-day clock
@@ -996,7 +1322,8 @@ def job_worker():
             continue
         try:
             D().bind_beets()
-            msg = RUN[job["op"]](job)
+            with _st["work"]:
+                msg = RUN[job["op"]](job)
             ok = not str(msg).startswith(("Error", "Couldn't", "Nothing", "That "))
         except Exception as ex:
             traceback.print_exc()
@@ -1138,6 +1465,10 @@ def run_import(job):
                     a["albumId"] = m["into"]
         history_save(h)
         D().nd_rescan_async()
+        odd = [t for a in imp for t in a.get("odd") or []]      # songs the release you have doesn't know stay in the Inbox
+        if odd:
+            msg += f" {len(odd)} stayed in the Inbox, because {'they aren’t' if len(odd) > 1 else 'it isn’t'} on the release you have: " + \
+                ", ".join(f"“{t}”" for t in odd[:4]) + (f" and {len(odd) - 4} more." if len(odd) > 4 else ".")
         return msg
     D().nd_rescan_async()
     names = ", ".join(f"{a.get('albumartist')} – {a.get('album')}" for a in imp)
@@ -1274,7 +1605,7 @@ def run_delete(job):
     return "Deleted for good."
 
 
-RUN = {"trash": run_trash, "import": run_import, "undo": run_undo, "restore": run_restore, "delete": run_delete}
+RUN = {"trash": run_trash, "import": run_import, "undo": run_undo, "restore": run_restore, "delete": run_delete, "split": run_split}
 
 
 def start():
@@ -1374,6 +1705,12 @@ def action(f):
         if not n:
             return "Nothing to trash."
         return f"Moving {n} to the trash…"
+    if op == "inbox_split":
+        e = entry(f.get("key", ""))
+        if not e or not bundle_of(e["name"]):
+            return "That folder wasn't put together here."
+        j = queue({"op": "split", "key": e["key"], "name": e["name"]})
+        return f"Taking {e['name']} apart…" if j else "That folder is already being worked on."
     if op == "inbox_undo":
         if not any(x["id"] == f.get("id") for x in history()):
             return "That import isn't in the history."
