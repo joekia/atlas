@@ -57,5 +57,5 @@ mkdir -p "$BEETS/atlas/vibe" && mv "$TMP" "$TO" && chown -R "$OWNER" "$BEETS/atl
 [ "$(q "select has_table_privilege('$ROLE', '$TABLE', 'select')")" = t ] || fail "read back: $ROLE still can't read $TABLE."
 [ "$(q "select has_table_privilege('$ROLE', '$TABLE', 'insert,update,delete,truncate')")" = f ] || fail "read back: $ROLE can write $TABLE."
 cp "$HERE/vibemodel1-rollback.sh" "$BEETS/scripts/rollback-vibemodel1.sh" || fail "couldn't install the rollback script."
-echo "Read back: $ROLE can read $TABLE, and can't write it. The model is at $TO ($(du -sh "$TO" | cut -f1))."
+echo "Read back: $ROLE can read $TABLE, and can't write it. The model is at $TO ($(du -sh --apparent-size "$TO" | cut -f1))."
 echo "Done: vibemodel1. Undo: sudo bash $BEETS/scripts/rollback-vibemodel1.sh"
