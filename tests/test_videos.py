@@ -241,6 +241,34 @@ os.rename(FOLDER + "-away", FOLDER)
 v.scan()
 check("it is back", len(v.view()["songs"]) == 3, v.view())
 
+print("Still pictures")
+v.make_stills()
+check("none without ffmpeg", not os.path.exists(v.stills))
+
+
+class Pretend:                             # ffmpeg: a fuller picture past 110 s, and nothing for one of the files
+    DEVNULL = None
+
+    @staticmethod
+    def run(cmd, **_):
+        out = b"" if "Glastonbury" in " ".join(cmd) else b"the fullest picture" if float(cmd[cmd.index("-ss") + 1]) > 110 else b"plain"
+        return type("Done", (), {"returncode": 0 if out else 1, "stdout": out})
+
+
+kept_run, av.subprocess = av.subprocess, Pretend
+v.ffmpeg = sys.executable
+v.scan()
+v.make_stills()
+name = v.one("t9")[1]["file"]["name"][:20] + ".jpg"
+check("the fullest of a few places", v.still(name) and open(v.still(name)).read() == "the fullest picture", v.still(name))
+check("one it can't be made of is not tried for ever", len(v.no_still) == 1 and all(not n.endswith(".tmp") for n in os.listdir(v.stills)), (v.no_still, os.listdir(v.stills)))
+check("nothing but pictures by that address", not any(v.still(n) for n in ("../videos.json", "x.jpg", name[:-4] + ".mp4", "")))
+open(os.path.join(v.stills, "0" * 20 + ".jpg"), "w").close()
+v.make_stills()
+check("the picture of a file that went goes too", "0" * 20 + ".jpg" not in os.listdir(v.stills) and v.still(name))
+
+av.subprocess, v.ffmpeg = kept_run, ""
+
 print("The list for the helper beside Vidarr")
 MB = "e21857d5-3256-4547-afb3-4b6ded592596"
 KEPT = [a[:] for a in ALBUMS]
@@ -294,6 +322,8 @@ if atlas:
     check("the whole file, as a video, to be kept", code == 200 and data == whole and head["Content-Type"] == "video/mp4" and "immutable" in head["Cache-Control"], head)
     code, head, data = ask("GET", "/atlas/videos/" + one["file"]["name"], Range="bytes=1000-1999")
     check("a part from the middle", code == 206 and data == whole[1000:2000] and head["Content-Range"] == "bytes 1000-1999/%d" % len(whole), head)
+    code, head, data = ask("GET", "/atlas/videos/" + json.loads(ask("GET", "/atlas/api/video/t9")[2])["file"]["name"][:20] + ".jpg")
+    check("its still picture", code == 200 and head["Content-Type"] == "image/jpeg" and data == b"the fullest picture", head)
     check("not anything else", [ask("GET", "/atlas/videos/" + n)[0] for n in ("..%2f..%2fetc%2fpasswd", "a.mp4", "")] == [404] * 3)
     code, _, data = ask("POST", "/atlas/api/video", {"action": "wrong", "song": "nd-t1", "which": "file", "name": one["file"]["name"]})
     check("\"wrong\" gets through", code == 200 and json.loads(data)["file"]["name"] == second, data)

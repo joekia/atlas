@@ -15,6 +15,7 @@ and what was found out before it are in docs/music-videos.md.
   GET api/videos          {mark, songs: {"<Navidrome song id>": "file"}, left: [{name, why}]}; ?by=t: Atlas's own song keys
   GET api/video/<id>      {file: {name, called, seconds, width, height} or null, tube: null}; either kind of id
   GET videos/<name>       the file, or a part of it (Range). The name changes when the file does, so it can be kept.
+  GET videos/<name>.jpg   a still picture of it (the name without .mp4), at most 960 px wide; 404 while there is none
   POST api/video          {action: "wrong", song, which: "file", name}: not offered for this song again, on any album it is on;
                           "right" with the same fields takes that back. Both answer like GET api/video/<id>.
 
@@ -27,6 +28,7 @@ import json
 import os
 import re
 import struct
+import subprocess
 import threading
 import time
 import traceback
@@ -34,6 +36,9 @@ import traceback
 EVERY = 600                       # look at the folder this often, and after each build
 VIDEOS_V = 1                      # raise it when what is read out of a file changes: every file is then read again
 NAME = re.compile(r"[0-9a-f]{20}\.mp4")
+STILL = re.compile(r"[0-9a-f]{20}\.jpg")
+STILL_AT = (0.2, 0.28, 0.37, 0.45, 0.52, 0.6)     # where in the video to look for one: a fixed place can be all white, or black
+STILL_WIDE = 960
 PLAYS = (".mp4", ".m4v", ".mov")
 OTHERS = (".mkv", ".webm", ".avi", ".wmv", ".flv", ".ts", ".m2ts", ".mpg", ".mpeg", ".vob", ".ogv", ".3gp")
 PICTURE = {"avc1": "H.264", "avc3": "H.264", "hvc1": "HEVC"}
@@ -286,7 +291,8 @@ def when(path):
 
 
 class Videos:
-    def __init__(self, home, folder, fold, log=print):
+    def __init__(self, home, folder, fold, log=print, ffmpeg=""):
+        self.ffmpeg, self.stills, self.no_still = ffmpeg, os.path.join(home, "video-stills"), set()
         self.home, self.folder, self.fold, self.log = home, folder, fold, log
         self.kept, self.no = os.path.join(home, "videos.json"), os.path.join(home, "videos-wrong.json")
         self.lib, self.match = os.path.join(home, "lib.json"), os.path.join(home, "match.json")
@@ -346,6 +352,7 @@ class Videos:
                 self.scan()
                 self.state()
                 self.want()
+                self.make_stills()
             except Exception:
                 self.log("videos stopped\n" + traceback.format_exc())
             self.bell.wait(EVERY)
@@ -354,6 +361,39 @@ class Videos:
     def kick(self):
         """A build is done: the songs may be others now."""
         self.bell.set()
+
+    def make_stills(self):
+        """A picture of every video that plays, for the desktop app's rows of them. Of a few places the one with the most in
+        it, which is the biggest JPEG. Pictures of files that went are taken away."""
+        if not os.access(self.ffmpeg, os.X_OK):
+            return
+        with self.lock:
+            rows = {r["name"][:20] + ".jpg": (rel, r["seconds"]) for rel, r in (self.files or {}).items() if "name" in r}
+        have = set(os.listdir(self.stills)) if os.path.isdir(self.stills) else set()
+        for n in have - set(rows):
+            os.remove(os.path.join(self.stills, n))
+        for n in sorted(set(rows) - have - self.no_still):
+            os.makedirs(self.stills, exist_ok=True)
+            rel, seconds = rows[n]
+            best, tmp = b"", os.path.join(self.stills, n + ".tmp")
+            for part in STILL_AT:
+                run = subprocess.run(["nice", "-n", "15", self.ffmpeg, "-nostdin", "-loglevel", "error", "-ss", "%.2f" % (seconds * part),
+                                      "-i", os.path.join(self.folder, rel), "-frames:v", "1", "-vf", "scale='min(%d,iw)':-2:flags=lanczos" % STILL_WIDE,
+                                      "-q:v", "3", "-f", "image2pipe", "-c:v", "mjpeg", "-"], stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+                if not run.returncode and len(run.stdout) > len(best):
+                    best = run.stdout
+            if not best:
+                self.no_still.add(n)
+                self.log("videos: no picture could be made of", rel)
+                continue
+            with open(tmp, "wb") as f:
+                f.write(best)
+            os.replace(tmp, os.path.join(self.stills, n))
+
+    def still(self, name):
+        """Where the picture behind videos/<name>.jpg is, or None."""
+        path = os.path.join(self.stills, name)
+        return path if STILL.fullmatch(name) and os.path.isfile(path) else None
 
     # ---- the songs
 

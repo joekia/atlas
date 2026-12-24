@@ -82,6 +82,8 @@ qBittorrent. Their pages and one script were read. **None of these was installed
 - `GET api/video/<song id>` → `{file: {name, called, seconds, width, height} or null, tube: null}`. `called` is the file's
   own name, to show; `name` is its address. 404 when the song isn't in the library.
 - `GET videos/<name>` → the file as `video/mp4`, with `Range`. The name changes when the file does, so it can be kept.
+- `GET videos/<name without .mp4>.jpg` → a still of it, `image/jpeg`, at most 960 px wide, made beforehand (0.6.62). 404
+  while there is none.
 - `POST api/video` `{action: "wrong", song, which: "file", name}` → answers like `GET api/video`, with the next best file or
   none. It counts for that recording on every album it is on. `{action: "right", ...}` with the same fields is the undo.
 - `tube` is always null and there is no `tube/<id>` page: Joey said "No YouTube" (Dec 23). A song without a file has no video.
@@ -126,13 +128,12 @@ misread as in playing direct from youtube". So: downloads from YouTube are fine,
 - **Atlas writes that list** (`Videos.want`): songs without a video, the most played first; no remixes, live takes, interludes.
 - **Vidarr can't write to the music folder itself:** it does a chmod after each copy, and that folder refuses chmod.
 - **The downloader:** the yt-dlp in the image (October) got "403 Forbidden" on every third file. `config/bin/yt-dlp` is the
-  project's own current one, brought up to date weekly. `config/xdg/yt-dlp/config` has it take H.264 with AAC.
+  project's own current one, brought up to date weekly. `config/xdg/yt-dlp/config` (`vidarr/yt-dlp.conf`)
+  has it take H.264 with AAC. Don't write `res:1080` there: it makes 4K the "worst" version, which is the one Vidarr samples.
 - **Places to jump to:** YouTube's H.264 marks open GOPs as keyframes, and WebKit gave up when a jump landed there (the same
   spots every time). `true_starts` in the helper takes them out of the file's list; picture and sound stay identical.
-- **The trial (Gorillaz, Dec 23):** 61 songs, 12 videos, 772 MB. The other 49 have no upload called "official video", but for
-  On Melancholy Hill, whose check failed; that counts as a failure now and is tried again.
-- **Next:** release this branch (`videos/fill`) once the release slot is free. Atlas then writes the whole list (about 4,000
-  songs) and the helper starts on it by itself.
+- **The trial (Gorillaz, Dec 23):** 61 songs, 13 videos. The other 48 have no upload called "official video".
+- **The whole library** (videofill1): Atlas writes the list, about 4,000 songs, and the helper takes one every half minute.
 - **Compressing (measured on Dirty Harry, 4:55, 1080p):** YouTube's H.264 is about 103 MB and plays as it is. Vidarr's own pick
   (VP9, 107 MB) as HEVC: crf 23 107 MB, crf 26 77 MB, 4.5 minutes on 8 cores. Zipping 100 MB of video saves 0.2%.
 
