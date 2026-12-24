@@ -375,8 +375,15 @@ module.exports = async ({ open, is, shot }) => {
   await page.mouse.up();
   is("a turn goes on as well", (await turned()) > .62);
   await page.waitForTimeout(60);
+  // Beside the name of the selected song: that lies over the map, goes along with it, and is a key of its own.
+  const bareSpot = await sky.evaluate(m => {
+    const name = m.callout.getBoundingClientRect();
+    return [800, 500, 300].map(x => ({ x, y: 400 })).find(({ x, y }) => (x < name.left - 60 || x > name.right + 60) && document.elementFromPoint(x, y) === m.canvas);
+  });
+  await page.mouse.move(bareSpot.x, bareSpot.y);
+  is("it is still going when the hand comes", await sky.evaluate(m => m.frame.gliding));
   await page.mouse.down();
-  is("and a hand on the map stops it", await sky.evaluate(m => !m.frame.gliding));
+  is("and a hand on the map stops it", await sky.evaluate(m => !m.frame.gliding && m.frame.dragging));
   await page.waitForTimeout(120);
   await page.mouse.up();
   is("held still and let go, it stays", await sky.evaluate(m => !m.frame.gliding));
