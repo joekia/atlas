@@ -33,7 +33,7 @@ the wishlist; Atlas talks to deepcrate.
 | Playlists read from Spotify links | `.../beets/atlas/playlists/spotify.json` | |
 | Earlier versions of your Navidrome playlists | `.../beets/atlas/playlist-memory.db` | |
 | Your moments (seconds in songs, kept in the desktop app) | `.../beets/atlas/moments.json` | |
-| What every song sounds like, and the model that understands words (Talk a vibe) | `.../beets/atlas/vibe/` | |
+| What every song sounds like, and the model that understands words (Talk a vibe, From here to there) | `.../beets/atlas/vibe/` | |
 | Your reports ("Report a problem") | `.../beets/library-doctor/backlog.json` | |
 | Everything you've called "It's fine" | `.../beets/library-doctor/ignore.json` | |
 | Doctor's check of each download | `.../beets/library-doctor/intake.json` | |
@@ -54,6 +54,7 @@ the wishlist; Atlas talks to deepcrate.
 | `server/atlas_memory.py` | Looks at Navidrome's playlists every hour and keeps how each one was before it changed, so the desktop app can bring it back |
 | `server/atlas_moments.py` | Keeps your moments for the desktop app, and finds each one's song again when its file was replaced or moved |
 | `server/atlas_vibe.py` | Talk a vibe: takes a few words apart ("British, like Lovejoy, sad, slow") and picks songs of yours that sound like them, for the desktop app |
+| `server/atlas_way.py` | From here to there: finds the songs of yours between a first and a last one, each a little more like the last, for the desktop app |
 | `doctor/library_doctor.py` | Doctor: scans beets, the nightly health check, duplicates, fixes, its own pages, and the API Atlas calls |
 | `doctor/doctor_inbox.py` | The Inbox: beets lookups and imports, the Inbox trash, import history |
 | `doctor/doctor_intake.py` | The download check: decodes every file, holds damaged downloads, passes clean ones to the Inbox |
