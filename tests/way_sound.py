@@ -130,7 +130,7 @@ check("a number that is too small or too large is taken as the nearest", [len(as
 check("without a number there are %d" % W.COUNT, len(ask(a, b)[1]) == W.COUNT)
 for minutes in (30, 60, 100):
     d, new = ask(a, b, minutes=minutes)
-    check("%d minutes" % minutes, abs(d["seconds"] - minutes * 60) <= 120 and rules_hold(new, rows), d["seconds"] / 60)
+    check("%d minutes, to within a song" % minutes, abs(d["seconds"] - minutes * 60) <= ground.usual and rules_hold(new, rows), d["seconds"] / 60)
 check("a minute is the shortest there is", len(ask(a, b, minutes=1)[1]) == 3)
 
 # ---- what is not a song for this, or not there

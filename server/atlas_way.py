@@ -6,9 +6,10 @@ is one copy of it in Atlas's memory). Nothing is written anywhere, and no word l
 
 How far along a song is: where it falls on the straight line from the first song to the last, 0 to 1. Songs are taken in
 that order, so each one is further along than the one before it, and none comes twice. Among all ways like that Atlas
-takes the one with the least trouble (`cost`): a step costs its size many times over, so one large step is worse than many
-small ones. Going far along at once costs too, and so does a song that is near to everything. Tempo, key and loudness are
-not in it: songs.npz has none of them. What else was tried, with numbers: docs/history/way1-NOTES.md.
+takes the one with the least trouble (`road`): a step that is larger than one to a neighbor costs its size many times
+over, so one large step is worse than many small ones. Going far along at once costs too, and so does a song that is near
+to everything. Tempo, key and loudness are not in it: songs.npz has none of them. What else was tried, with numbers:
+docs/history/way1-NOTES.md.
 
 The rules of the list: the first and the last song are the ones picked. No song twice, and another version of it or the
 same one on another album is the same song. Nobody twice in a row, the two ends counted too. Two songs of an album at
@@ -44,6 +45,8 @@ LONG = MINUTES * 60                 # seconds: over it a track is a whole set
 POOL = 800                          # songs a way is looked for among, out of all there are
 TURNS = 2                           # times the songs beside a way are looked at for a better one
 STEEP = 8                           # a step twice as large costs 2 ** 8 times as much
+ENOUGH = 1.1                        # a step up to this many times a neighbor's is as good as any smaller one
+COMMON = .3                         # what a song costs that is near to more songs than most are
 AT_ONCE = .07                       # this much further along costs as much as the step to a neighbor
 JUMP = .5                           # a step larger than this is a jump
 NEAR = .6                           # how alike neighbors are at least, or in a tiny library any two would be neighbors
@@ -210,9 +213,10 @@ class Search:
             return []
         rows = np.concatenate([[left], rows[np.argsort(self.along[rows], kind="stable")], [right]])
         at, n = self.along[rows], len(rows)
-        cost = (apart(np, alike(self.s, rows, rows)) / g.step) ** STEEP
+        # Were smaller always better, the few songs that sound most like all others would be in every way.
+        cost = np.maximum(ENOUGH, apart(np, alike(self.s, rows, rows)) / g.step) ** STEEP
         ahead = at[None, :] - at[:, None]
-        cost += (ahead / AT_ONCE) ** 2 + g.common[rows]
+        cost += (ahead / AT_ONCE) ** 2 + COMMON * g.common[rows]
         cost[ahead <= 0] = np.inf
         if rules:
             cost[self.same(rows)] = np.inf
