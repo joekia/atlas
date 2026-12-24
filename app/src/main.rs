@@ -1289,6 +1289,27 @@ async fn person(session: tauri::State<'_, Session>, credits: tauri::State<'_, Ar
     page(&session, format!("person/{id}"), have, move |server| credits.person(server, &id)).await
 }
 
+/// The chain of people between two artists, with a song for every step (`credits::Credits::chain`).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn chain(session: tauri::State<'_, Session>, credits: tauri::State<'_, Arc<credits::Credits>>, from: Option<String>, to: Option<String>, seen: Vec<Vec<String>>, luck: String, whole: bool) -> Result<Json, String> {
+    let (credits, pages) = (credits.inner().clone(), session.pages.clone());
+    ask(&session, move |server| {
+        let artists = pages.page(server, "artists", || browse::artists(server))?;
+        // An album that was opened before is there offline.
+        let album = |id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id));
+        credits.chain(server, &artists, &credits::Ask { from, to, seen, luck, whole }, &album)
+    })
+    .await
+}
+
+/// The artists a chain can have at its other end, with how many people are between (`credits::Credits::chain_ends`).
+#[tauri::command]
+async fn chain_ends(session: tauri::State<'_, Session>, credits: tauri::State<'_, Arc<credits::Credits>>, other: Option<String>) -> Result<Json, String> {
+    let (credits, pages) = (credits.inner().clone(), session.pages.clone());
+    ask(&session, move |server| credits.chain_ends(server, &pages.page(server, "artists", || browse::artists(server))?, other.as_deref())).await
+}
+
 /// The artists who are connected with one (`credits::Credits::connected`).
 #[tauri::command]
 async fn connected(session: tauri::State<'_, Session>, credits: tauri::State<'_, Arc<credits::Credits>>, id: String, name: String, albums: Vec<String>) -> Result<Json, String> {
@@ -1999,6 +2020,8 @@ fn main() {
             who_made,
             person,
             connected,
+            chain,
+            chain_ends,
             wishes,
             inbox,
             inbox_count,

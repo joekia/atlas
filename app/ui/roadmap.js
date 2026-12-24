@@ -27,26 +27,8 @@ function roadmapView(kind, covers) {
   return view;
 }
 
-const STEPS = [
-  {
-    name: "How are these two connected?",
-    what: "Pick two artists and see the shortest chain of people between them, out of who made every song you have.",
-    ideas: ["Radiohead to Tyler, The Creator goes through Thom Yorke, MF DOOM and Prince Paul", "Each step names the song it goes through", "The whole chain plays as a short playlist"],
-    // Two sleeves, and the people between them.
-    draw({ covers }) {
-      const view = roadmapView("chain", [covers[12] || covers[0], covers[13] || covers[1]].filter(Boolean)), row = el("div", "road-chain");
-      row.append(coverImage(covers[12] || covers[0]));
-      for (let at = 0; at < 3; at += 1) {
-        const link = el("i");
-        link.style.setProperty("--at", at);
-        row.append(link);
-      }
-      row.append(coverImage(covers[13] || covers[1] || covers[0]));
-      view.append(row);
-      return view;
-    },
-  },
-];
+// Every step so far is built. The next ones go in here, as {name, what, ideas, draw}, like those in LATER.
+const STEPS = [];
 
 // A screen of some device with a cover and its lines on it.
 function roadmapScreen(kind, cover) {
@@ -95,9 +77,10 @@ async function roadmapPlace(place, have) {
   if (have && have[0]) return null;
   const things = await roadmapThings();
   const head = el("header", "road-head");
-  head.append(el("h2", "road-top", "Roadmap"), el("p", "ma-data", `The next ${STEPS.length === 1 ? "thing" : `${STEPS.length} things`}  //  as of ${ROADMAP_FROM}`));
+  head.append(el("h2", "road-top", "Roadmap"), el("p", "ma-data", `${!STEPS.length ? "Every step is built" : STEPS.length === 1 ? "The next thing" : `The next ${STEPS.length} things`}  //  as of ${ROADMAP_FROM}`));
+  if (!STEPS.length) head.append(el("p", "body road-done", "Everything that stood here is in the app. Your ideas come next, one a week, and each says what is new when it is in."));
   const list = el("ol", "road"), later = el("ul", "road is-later");
   list.append(...STEPS.map((step, at) => roadmapRow(step, at + 1, at ? `Step ${at + 1}` : "Next up", things)));
   later.append(...LATER.map((step) => roadmapRow(step, "+", "Later", things)));
-  return { title: "Roadmap", nodes: [head, list, el("h2", "road-top road-later", "Down the road"), later, el("p", "small", "The drawings are ideas, not the finished thing. Want another order, or something else? Say so in Claude Code.")], empty: "", marks: ["roadmap"] };
+  return { title: "Roadmap", nodes: [head, ...(STEPS.length ? [list] : []), el("h2", "road-top road-later", "Down the road"), later, el("p", "small", "The drawings are ideas, not the finished thing. Want another order, or something else? Say so in Claude Code.")], empty: "", marks: ["roadmap"] };
 }

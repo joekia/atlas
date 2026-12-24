@@ -186,7 +186,9 @@ async function connectedPart(artist, page) {
     if (other.more) one.append(el("p", "ma-data", `and ${other.more} more`));
     return one;
   }));
-  part.append(peopleHead("Connected with"), cards);
+  const head = peopleHead("Connected with");
+  head.append(chainKey(artist));
+  part.append(head, cards);
   page.append(part);
   if (photosShown) askPhotos();
   comeIn(part, 500);

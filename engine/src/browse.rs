@@ -12,6 +12,7 @@
 //!
 //! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use md5::{Digest, Md5};
@@ -163,6 +164,39 @@ pub(crate) fn a_song(song: &Song) -> Json {
 /// facts}`. `loved` is true when the song has Navidrome's star. `facts` is what a list can show beside it.
 pub fn song(server: &Server, id: &str) -> Result<Json, String> {
     server.song(id).map(|song| a_song(&song)).map_err(in_words)
+}
+
+/// How many albums are asked for at once (`songs_in`).
+const AT_ONCE: usize = 4;
+
+/// Every song of these albums by its id, whole, as a queue takes them. `album` hands over an album's page. One that
+/// could not be had is left out, and why the last of them could not be is handed back beside the songs.
+pub(crate) fn songs_in(ids: &[&str], album: &(dyn Fn(&str) -> Result<Json, String> + Sync)) -> (HashMap<String, Json>, Option<String>) {
+    let mut songs: HashMap<String, Json> = HashMap::new();
+    let mut why = None;
+    for some in ids.chunks(AT_ONCE) {
+        let came: Vec<Result<Json, String>> = std::thread::scope(|scope| {
+            let asked: Vec<_> = some.iter().map(|id| scope.spawn(move || album(id))).collect();
+            asked.into_iter().map(|one| one.join().unwrap_or_else(|_| Err("Asking for an album broke off.".to_string()))).collect()
+        });
+        for one in came {
+            match one {
+                Ok(album) => {
+                    for song in album["tracks"].as_array().into_iter().flatten() {
+                        let mut song = song.clone();
+                        for (what, instead) in [("cover", &album["cover"]), ("album", &album["name"])] {
+                            if song[what].as_str().unwrap_or_default().is_empty() {
+                                song[what] = instead.clone();
+                            }
+                        }
+                        songs.insert(song["id"].as_str().unwrap_or_default().to_string(), song);
+                    }
+                }
+                Err(because) => why = Some(because),
+            }
+        }
+    }
+    (songs, why)
 }
 
 /// Every artist, filed by letter: `[{letter, artists: [{id, name, albums}]}]`.

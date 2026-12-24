@@ -84,15 +84,18 @@ async function explorePlace(place, have) {
   if (got.same) {
     return null;
   }
-  const nodes = [mixHead(got.page, false), vibeBand()];
+  const nodes = [mixHead(got.page, false), vibeBand()], pair = [chainBand()];
   for (const row of [{ label: "Picked for today", albums: got.page.albums }, ...got.page.rows]) {
     if (row.albums.length) {
       // One row of them, as many as fit.
       const grid = el("div", "grid one-row");
       grid.append(...row.albums.map((album) => albumCard(album, true)));
       nodes.push(el("p", "ma-label", row.label), grid);
+      // The two of the day come after the first row.
+      nodes.push(...pair.splice(0));
     }
   }
+  nodes.push(...pair);
   return { title: "Explore", nodes, empty: "", marks: [got.mark] };
 }
 

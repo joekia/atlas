@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::atlas;
-use crate::browse::{Json, in_words};
+use crate::browse::{Json, in_words, songs_in};
 use crate::days::{Zone, date, day, weekday};
 use crate::shelf::{self, held, letters};
 use crate::subsonic::Server;
@@ -39,8 +39,6 @@ const TOP: usize = 50;
 const NEW: usize = 12;
 /// How many sittings a page gets at a time.
 pub const SITTINGS: usize = 12;
-/// How many albums are asked for at a time, to play a sitting again.
-const AT_ONCE: usize = 4;
 
 /// What a page asks: what is typed, and where and when the page is.
 #[derive(Debug, Clone)]
@@ -556,31 +554,7 @@ impl Past {
         let mut ids: Vec<&str> = wanted.iter().filter(|(_, item)| !self.items[*item].id.is_empty()).filter_map(|(_, item)| Some(self.albums[self.items[*item].album?].id.as_str())).filter(|id| !id.is_empty()).collect();
         ids.sort_unstable();
         ids.dedup();
-        let mut songs: HashMap<String, Json> = HashMap::new();
-        let mut why = None;
-        for some in ids.chunks(AT_ONCE) {
-            let came: Vec<Result<Json, String>> = std::thread::scope(|scope| {
-                let asked: Vec<_> = some.iter().map(|id| scope.spawn(move || album(id))).collect();
-                asked.into_iter().map(|one| one.join().unwrap_or_else(|_| Err("Asking for an album broke off.".to_string()))).collect()
-            });
-            for one in came {
-                match one {
-                    Ok(album) => {
-                        for song in album["tracks"].as_array().into_iter().flatten() {
-                            let mut song = song.clone();
-                            for (what, instead) in [("cover", &album["cover"]), ("album", &album["name"])] {
-                                if song[what].as_str().unwrap_or_default().is_empty() {
-                                    song[what] = instead.clone();
-                                }
-                            }
-                            songs.insert(song["id"].as_str().unwrap_or_default().to_string(), song);
-                        }
-                    }
-                    // An album that went since is no reason to play nothing.
-                    Err(because) => why = Some(because),
-                }
-            }
-        }
+        let (songs, why) = songs_in(&ids, album);
         let all: Vec<Json> = wanted.into_iter().filter_map(|(nth, item)| {
             let mut song = songs.get(&self.items[item].id)?.clone();
             song["nth"] = json!(nth);
