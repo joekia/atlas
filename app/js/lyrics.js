@@ -47,7 +47,7 @@
       main.innerHTML = `<div class="live" data-state="wait"><div class="wrap live__grid">
         <aside class="live__side">
           <div class="live__cover" id="liveCover"></div>
-          <div class="live__what"><p class="label">Lyrics</p><h1 class="live__title" id="liveTitle">Lyrics</h1><p class="live__by" id="liveBy"></p></div>
+          <div class="live__what"><p class="label">Lyrics</p><h1 class="live__title" id="liveTitle">Lyrics</h1><p class="live__by" id="liveBy"></p><button class="trk__lyr live__vid" type="button" id="liveVid" data-vid hidden>Music video</button></div>
           <div class="live__players" id="livePlayers" role="group" aria-label="Player" hidden></div>
           <p class="live__time" id="liveTime" aria-hidden="true"></p>
           <p class="live__sync" id="liveSync" role="status"></p>
@@ -152,9 +152,15 @@
         if (k === coverFor) return;
         coverFor = k; $('liveCover').innerHTML = a ? A.coverImg(a) : '';
       }
+      // the song's music video, when it has one (js/videos.js)
+      function paintVideo() {
+        const id = row ? row.id : '';
+        $('liveVid').hidden = true;
+        if (id) A.videoOf(id).then((f) => { if (alive && row && row.id === id) $('liveVid').hidden = !f; });
+      }
       function idle(title, text) {
         row = null; songKey = ''; el = null; root.dataset.state = 'idle'; delete root.dataset.sync;
-        $('liveTitle').textContent = 'Lyrics'; $('liveBy').textContent = ''; paintCover(null); $('liveTime').textContent = '';
+        $('liveTitle').textContent = 'Lyrics'; $('liveBy').textContent = ''; paintCover(null); paintVideo(); $('liveTime').textContent = '';
         $('liveSync').textContent = ''; $('livePlayers').hidden = true; paintNudge();
         empty(title, text);
       }
@@ -181,7 +187,7 @@
           const a = byNd.get(next.albumId);
           $('liveTitle').textContent = next.title || 'Untitled';
           $('liveBy').innerHTML = `${esc(next.artist)}${next.album ? ` · ${a ? `<a class="link" href="#album-${esc(a.key)}">${esc(next.album)}</a>` : esc(next.album)}` : ''}`;
-          paintCover(a);
+          paintCover(a); paintVideo();
           showLyrics(next);
         }
         show(rows); paintSync(); tick();
@@ -191,13 +197,15 @@
         const n = e.target.closest('[data-nudge]'), p = e.target.closest('[data-player]');
         if (n) setNudge(+n.dataset.nudge ? nudge + +n.dataset.nudge : 0);
         if (p) { chosen = p.dataset.player; poll(); }
+        if (row && e.target.closest('[data-vid]')) A.openVideo(row.id, { title: row.title || 'Untitled', artist: row.artist || '' });
       };
       const seen = () => { if (!document.hidden) poll(); };
+      const offVid = A.on('videos', paintVideo);
       main.addEventListener('click', click);
       document.addEventListener('visibilitychange', seen);
       feed = setInterval(tick, FEED);
       poll();
-      return () => { alive = false; clearTimeout(timer); clearInterval(feed); document.removeEventListener('visibilitychange', seen); main.removeEventListener('click', click); };
+      return () => { alive = false; clearTimeout(timer); clearInterval(feed); offVid(); document.removeEventListener('visibilitychange', seen); main.removeEventListener('click', click); };
     },
   };
 })();

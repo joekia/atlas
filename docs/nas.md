@@ -49,6 +49,7 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   this folder has it).
   `atlas/live/` (of each animated cover a small copy and a video for the player app, Apple's own at its best where the
   picture is the same, about 3 GB; remade when missing),
+  `atlas/videos.json` (what is in each music video file) and `atlas/videos-wrong.json` (the ones Joey said are wrong),
   `atlas/looks/` (videos, photos and logos of the artists, from Apple Music and Wikimedia, about 400 MB, for the
   artists' pages of the desktop app; `looks.json` beside it says whose is what. Both can be deleted: they are fetched
   again).

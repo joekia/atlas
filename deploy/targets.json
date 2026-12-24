@@ -49,6 +49,11 @@
       "container": "atlas"
     },
     {
+      "src": "server/atlas_videos.py",
+      "dest": "scripts/atlas_videos.py",
+      "container": "atlas"
+    },
+    {
       "src": "doctor/library_doctor.py",
       "dest": "scripts/library_doctor.py",
       "container": "doctor",

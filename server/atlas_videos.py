@@ -1,0 +1,523 @@
+"""Music videos: which song has one, and the file itself (musicvid1).
+
+Joey, Dec 23, 2026: "also add Apple Music like music video integration that will be supplied through ATLAS web". The plan
+and what was found out before it are in docs/music-videos.md.
+
+- The videos are files in one plain folder, /music/videos (on the NAS /mnt/Main/media/Music/videos). Atlas only reads it
+  and does not care who filled it. No folder, or an empty one, means no videos, never an error.
+- A file belongs to a song when its name says the artist and the title: "Artist - Title.mp4", or "Title.mp4" in a folder
+  named after the artist, with whatever a download adds ("(Official Video) [1080p]", a YouTube id, a track number).
+- A wrong video is worse than none. What says live, remix, lyric, visualizer, cover, making of... only fits a song that
+  says the same, and "(Madlib remix)" is not "(Jake One remix)". Songs on a live album count as live.
+- Only what Safari and the desktop app can play is offered: MP4 with H.264 or HEVC and AAC. That is read out of the file's
+  own header. Every file that is not used says why, in "left" of GET api/videos.
+
+  GET api/videos          {mark, songs: {"<Navidrome song id>": "file"}, left: [{name, why}]}; ?by=t: Atlas's own song keys
+  GET api/video/<id>      {file: {name, called, seconds, width, height} or null, tube: null}; either kind of id
+  GET videos/<name>       the file, or a part of it (Range). The name changes when the file does, so it can be kept.
+  POST api/video          {action: "wrong", song, which: "file", name}: not offered for this song again, on any album it is on;
+                          "right" with the same fields takes that back. Both answer like GET api/video/<id>.
+
+"tube" is where YouTube's player would come in: nothing is asked of YouTube, Joey has not decided on it. Nothing here
+goes to the internet. Standard library only.
+"""
+import hashlib
+import json
+import os
+import re
+import struct
+import threading
+import time
+import traceback
+
+EVERY = 600                       # look at the folder this often, and after each build
+VIDEOS_V = 1                      # raise it when what is read out of a file changes: every file is then read again
+NAME = re.compile(r"[0-9a-f]{20}\.mp4")
+PLAYS = (".mp4", ".m4v", ".mov")
+OTHERS = (".mkv", ".webm", ".avi", ".wmv", ".flv", ".ts", ".m2ts", ".mpg", ".mpeg", ".vob", ".ogv", ".3gp")
+PICTURE = {"avc1": "H.264", "avc3": "H.264", "hvc1": "HEVC"}
+KNOWN = {"hev1": "HEVC in the form Safari refuses (hev1)", "av01": "AV1", "vp09": "VP9", "vp08": "VP8", "mp4v": "old MPEG-4"}
+MOST_INDEX = 64 * 1024 * 1024     # no file's index (moov) is bigger
+
+# ---------------------------------------------------------------- what a name says
+
+# Words that make it another recording, or not the music video. The same one has to be on both sides.
+MARKS = (("live", r"live|unplugged|in concert|concert|sessions?|performance|performs"), ("remix", r"remix(?:ed)?|rmx|mix|bootleg|mashup|flip"),
+         ("lyric", r"lyrics?|letra"), ("visualizer", r"visuali[sz]ers?|visuals?"), ("cover", r"cover(?:ed)?|tribute"),
+         ("acoustic", r"acoustic|stripped|piano version"), ("instrumental", r"instrumental|karaoke"), ("demo", r"demo"),
+         ("making of", r"making of|behind the scenes|bts|b-roll|interview|reaction|teaser|trailer|preview|tutorial|commentary|outtakes?"),
+         ("audio", r"audio"), ("speed", r"slowed|sped up|speed up|nightcore|reverb|8d"))
+MARKS = tuple((name, re.compile(r"\b(?:%s)\b" % words, re.I)) for name, words in MARKS)
+# Words that say nothing about which recording it is.
+PLAIN = re.compile(r"\b(?:the|official(?:ly)?|music|video(?:clip)?|clip|mv|m/v|hd|hq|uhd|4k|8k|\d{3,4}[pi]|\d{2,3}\s?fps|hdr|(?:4k\s)?upgrade|restored|"
+                   r"remaster(?:ed)?|explicit|clean|uncensored|censored|dirty|mono|stereo|bonus|track|deluxe|edition|expanded|anniversary|"
+                   r"single|album|radio|edit|version|original|full|film|short film|vevo|h\.?26[45]|x26[45]|hevc|avc|aac|web-?(?:dl|rip)?|us|uk|(?:19|20)\d\d)\b", re.I)
+GUEST = re.compile(r"^\s*(?:feat|ft|featuring|with|prod|dir|directed)\b", re.I)
+GUEST_TAIL = re.compile(r"\s+(?:feat|ft|featuring)\b\.?\s.*$", re.I)
+SMALL = {"at", "in", "on", "from", "the", "a", "an", "of", "for", "by", "and", "to", "de", "la", "el",
+         "theatre", "theater", "hall", "arena", "stadium", "festival", "fest", "studio", "studios", "tour", "show", "tv", "club", "park", "street"}
+PART = re.compile(r"\b(?:intro|outro|interlude|reprise|skit|part|pt|movement|vol)\b", re.I)
+GROUP = re.compile(r"[(\[{]([^()\[\]{}]*)[)\]}]")
+DASH = re.compile(r"\s+[-–—]\s+")
+TUBE_ID = re.compile(r"\s*\[([A-Za-z0-9_-]{11})\]\s*$")
+KIND_TAIL = re.compile(r"-(video|live|lyrics|concert|interview|behindthescenes|scene|short|trailer)$", re.I)   # Plex's and Lidarr's endings
+ALBUM_LIVE = re.compile(r"\blive\s+(?:at|in|from|on)\b|[(\[]live\b|\blive$|\bunplugged\b|\bin concert\b", re.I)
+NOBODY = {"variousartists", "various", "va", "unknown", "unknownartist"}
+
+
+def dressing(s):
+    """What a piece of a title in brackets or after a dash says: None when it belongs to the title itself, else (marks,
+    the words that tell one live take or remix from another)."""
+    if GUEST.match(s) and not re.search(r"\blyrics?\b", s, re.I):        # "(with lyrics)" is no guest
+        return set(), set()
+    marks, rest = set(), PLAIN.sub(" ", s)
+    for name, words in MARKS:
+        if words.search(s):
+            marks.add(name)
+            rest = words.sub(" ", rest)
+    words = {w for w in re.findall(r"[^\W_]+", rest.lower()) if w not in SMALL and not w.isdigit()}
+    return None if words and not marks else (marks, words)
+
+
+def read_title(title, fold):
+    """(the title itself, folded; its marks; the words beside them)."""
+    marks, words = set(), set()
+
+    def take(got):
+        marks.update(got[0])
+        words.update(got[1])
+
+    def group(m):
+        got = dressing(m.group(1))
+        if got is None:
+            return m.group(0)
+        take(got)
+        return " "
+    s, before = title, None
+    while s != before:                       # the innermost brackets first
+        before, s = s, GROUP.sub(group, s)
+    s = GUEST_TAIL.sub("", s)
+    bits = DASH.split(s)
+    while len(bits) > 1:
+        got = dressing(bits[-1])
+        if got is None:
+            break
+        take(got)
+        bits.pop()
+    s = " - ".join(bits).strip()
+    # "Title Official Music Video", without brackets
+    s = re.sub(r"\s+(?:official\s+)?(?:music\s+)?video(?:\s+(?:hd|hq|4k))*\s*$|\s+(?:hd|hq|4k|\d{3,4}p)\s*$", "", s, flags=re.I) or s
+    return (fold(s) if re.search(r"\w", s) else ""), marks, words
+
+
+def fits(video, song):
+    """Whether two readings are the same recording: the same marks, and for a live take or a remix the same one."""
+    return video[0] == song[0] and video[1] == song[1] and (not video[1] or not (video[2] or song[2]) or bool(video[2] & song[2]))
+
+
+def read_name(rel, fold):
+    """The (artist, title reading) pairs a file's place can mean, the likeliest first."""
+    parts = rel.split("/")
+    stem = os.path.splitext(parts[-1])[0]
+    if " " not in stem:
+        stem = stem.replace("_", " ")
+    m = TUBE_ID.search(stem)
+    if m and dressing(m.group(1)) is None:
+        stem = stem[:m.start()]
+    stem = KIND_TAIL.sub(lambda k: " (%s)" % re.sub("behindthescenes", "behind the scenes", k.group(1), flags=re.I), stem)
+    folders = [re.sub(r"\s*[(\[][^()\[\]]*[)\]]\s*$", "", p) or p for p in reversed(parts[:-1])]
+    bare = re.sub(r"^\d{1,3}(?:-\d{1,3})?\s*[-._ ]\s*(?=\S)", "", stem)          # a track number in front
+    out, seen = [], set()
+
+    def add(artist, title):
+        a, t = fold(artist) if re.search(r"\w", artist) else "", read_title(title, fold)
+        key = (a, t[0], tuple(sorted(t[1])))
+        if a and a not in NOBODY and t[0] and key not in seen:
+            seen.add(key)
+            out.append((a, t))
+    for s in dict.fromkeys((stem, bare)):
+        cuts = list(DASH.finditer(s))
+        for c in cuts:
+            who, title = s[:c.start()].strip(), s[c.end():].strip()
+            for a in dict.fromkeys((who, first_name(who))):
+                add(a, title)
+        for f in folders:
+            add(f, s)
+    return out
+
+
+def first_name(who):
+    """The artist in front: "LCD Soundsystem feat. Somebody", "Gorillaz, De La Soul"."""
+    who = re.split(r"\s+(?:feat|ft|featuring|with|x|vs)\b\.?\s+", who, maxsplit=1, flags=re.I)[0]
+    return re.split(r"\s*(?:,|;|&|•)\s+", who, maxsplit=1)[0].strip() or who
+
+
+# ---------------------------------------------------------------- what is in a file
+
+class Unfit(Exception):
+    """This file is not offered, and the reason in words."""
+
+
+def boxes(buf, at, end):
+    """The boxes of an MP4 between two places: (kind, where its content starts, where it ends)."""
+    while at + 8 <= end:
+        size, kind = struct.unpack(">I4s", buf[at:at + 8])
+        head = 8
+        if size == 1 and at + 16 <= end:
+            size, head = struct.unpack(">Q", buf[at + 8:at + 16])[0], 16
+        elif size == 0:
+            size = end - at
+        if size < head or at + size > end:
+            return
+        yield kind.decode("latin-1"), at + head, at + size
+        at += size
+
+
+def probe(path):
+    """{seconds, width, height} of an MP4 that will play, out of its own index. Unfit otherwise."""
+    size, moov, data = os.path.getsize(path), None, False
+    with open(path, "rb") as f:
+        at = 0
+        while at < size:
+            f.seek(at)
+            head = f.read(16)
+            if len(head) < 8:
+                raise Unfit("it isn't all there yet")
+            n, kind = struct.unpack(">I4s", head[:8])
+            skip = 8
+            if n == 1 and len(head) == 16:
+                n, skip = struct.unpack(">Q", head[8:])[0], 16
+            elif n == 0:
+                n = size - at
+            if not at and kind not in (b"ftyp", b"moov", b"mdat", b"free", b"skip", b"wide", b"pnot", b"styp"):
+                raise Unfit("it isn't an MP4 inside")
+            if n < skip or at + n > size:
+                raise Unfit("it isn't all there yet")
+            data = data or kind == b"mdat"
+            if kind == b"moov" and moov is None:
+                if n > MOST_INDEX:
+                    raise Unfit("its index is too big to be right")
+                f.seek(at + skip)
+                moov = f.read(n - skip)
+            at += n
+    if moov is None or not data:
+        raise Unfit("it isn't all there yet")
+    out, picture, sound = {"seconds": 0, "width": 0, "height": 0}, None, None
+    for kind, a, z in boxes(moov, 0, len(moov)):
+        if kind == "mvhd":
+            out["seconds"] = clock(moov, a)
+        elif kind == "mvex":
+            for k, x, _ in boxes(moov, a, z):
+                if k == "mehd" and not out["seconds"]:
+                    out["fragments"] = struct.unpack(">Q", moov[x + 4:x + 12])[0] if moov[x] else struct.unpack(">I", moov[x + 4:x + 8])[0]
+        elif kind == "trak":
+            what, codec, wide, high = track(moov, a, z)
+            if what == "vide" and picture is None:
+                picture, out["width"], out["height"] = codec, wide, high
+            elif what == "soun" and sound is None:
+                sound = codec
+    if out.pop("fragments", None) and not out["seconds"]:
+        raise Unfit("it is in fragments and has to be repacked")
+    if picture is None:
+        raise Unfit("there is no picture in it")
+    if picture not in PICTURE:
+        raise Unfit("its picture is %s, which doesn't play everywhere" % KNOWN.get(picture, picture))
+    if sound is None:
+        raise Unfit("there is no sound in it")
+    if sound != "mp4a":
+        raise Unfit("its sound is %s, which doesn't play everywhere" % sound.strip())
+    if out["seconds"] <= 0:
+        raise Unfit("it doesn't say how long it is")
+    return out
+
+
+def clock(b, a):
+    """The length a movie's header (mvhd) gives, in seconds."""
+    scale, length = struct.unpack(">IQ", b[a + 20:a + 32]) if b[a] else struct.unpack(">II", b[a + 12:a + 20])
+    return round(length / scale, 1) if scale and length not in (0xffffffff, 0xffffffffffffffff) else 0
+
+
+def track(b, a, z):
+    """(vide or soun, its codec, width, height) of one track."""
+    what = codec = ""
+    wide = high = 0
+    for kind, x, y in boxes(b, a, z):
+        if kind == "tkhd":
+            wide, high = (v >> 16 for v in struct.unpack(">II", b[y - 8:y]))
+        elif kind == "mdia":
+            for k, p, q in boxes(b, x, y):
+                if k == "hdlr":
+                    what = b[p + 8:p + 12].decode("latin-1")
+                elif k == "minf":
+                    for k2, r, s in boxes(b, p, q):
+                        if k2 == "stbl":
+                            for k3, t, _ in boxes(b, r, s):
+                                if k3 == "stsd":
+                                    codec = b[t + 12:t + 16].decode("latin-1")
+    return what, codec, wide, high
+
+
+# ---------------------------------------------------------------- the folder and the songs
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            got = json.load(f)
+        return got if isinstance(got, dict) else {}
+    except FileNotFoundError:
+        return {}
+
+
+def write_json(path, what):
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(what, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(path + ".tmp", path)
+
+
+def when(path):
+    try:
+        s = os.stat(path)
+        return s.st_mtime_ns, s.st_size
+    except OSError:
+        return None
+
+
+class Videos:
+    def __init__(self, home, folder, fold, log=print):
+        self.home, self.folder, self.fold, self.log = home, folder, fold, log
+        self.kept, self.no = os.path.join(home, "videos.json"), os.path.join(home, "videos-wrong.json")
+        self.lib, self.match = os.path.join(home, "lib.json"), os.path.join(home, "match.json")
+        self.lock, self.bell = threading.RLock(), threading.Event()
+        self.files = None              # {place in the folder: {size, at, name, seconds, width, height} or {size, at, why}}
+        self.songs_at, self.songs, self.ids = None, {}, {}
+        self.seen, self.told, self.last_wrong = None, "", {}
+
+    # ---- the files
+
+    def scan(self):
+        """Look at the folder. Only a file that is new or changed is opened."""
+        with self.lock:
+            if self.files is None:
+                try:
+                    old = read_json(self.kept)
+                except (OSError, ValueError):
+                    old = {}
+                self.files = old.get("files") or {} if old.get("v") == VIDEOS_V else {}
+            now, root = {}, os.path.realpath(self.folder)
+            for at, dirs, names in os.walk(root):
+                dirs[:] = sorted(d for d in dirs if d[0] not in ".@#")
+                for n in sorted(names):
+                    ext, path = os.path.splitext(n)[1].lower(), os.path.join(at, n)
+                    if n[0] == "." or ext not in PLAYS + OTHERS or os.path.islink(path):
+                        continue
+                    st = when(path)
+                    if st is None:
+                        continue
+                    rel = os.path.relpath(path, root)
+                    was = self.files.get(rel)
+                    if was and (was["at"], was["size"]) == st and was.get("why") != "it can't be read":
+                        now[rel] = was
+                        continue
+                    row = {"at": st[0], "size": st[1]}
+                    if ext in OTHERS:
+                        row["why"] = "it is %s, which has to be repacked as MP4" % ext[1:].upper()
+                    else:
+                        try:
+                            row.update(probe(path))
+                            row["name"] = hashlib.sha1(("%s|%d|%d" % (rel, st[0], st[1])).encode("utf-8", "replace")).hexdigest()[:20] + ".mp4"
+                        except Unfit as e:
+                            row["why"] = str(e)
+                        except (OSError, struct.error, IndexError):
+                            row["why"] = "it can't be read"
+                    now[rel] = row
+            if now != self.files:
+                self.files, self.seen = now, None
+                if now or os.path.exists(self.kept):
+                    write_json(self.kept, {"v": VIDEOS_V, "files": now})
+                self.log("videos: %d files, %d of them play" % (len(now), sum("name" in r for r in now.values())))
+
+    def loop(self):
+        while True:
+            try:
+                self.scan()
+                self.state()
+            except Exception:
+                self.log("videos stopped\n" + traceback.format_exc())
+            self.bell.wait(EVERY)
+            self.bell.clear()
+
+    def kick(self):
+        """A build is done: the songs may be others now."""
+        self.bell.set()
+
+    # ---- the songs
+
+    def read_songs(self):
+        """{artist, folded: {title, folded: [song]}} of the last build, read again when there is a new one."""
+        at = (when(self.lib), when(self.match))
+        if at == self.songs_at:
+            return
+        try:
+            lib, nd = read_json(self.lib), read_json(self.match).get("nd") or {}
+        except (OSError, ValueError):
+            return                                      # half written: what is known stays
+        fold, names = self.fold, {r[0]: [r[1], r[7] if len(r) > 7 else ""] for r in lib.get("artists") or []}
+        albums = {r[0]: r for r in lib.get("albums") or []}
+        songs, ids = {}, {}
+        for r in lib.get("tracks") or []:
+            key, title, album, aid, artist, seconds = r[0], r[1], albums.get(r[2]) or ["", "", "", None], r[3], r[4], r[6]
+            artist = artist or album[2]
+            who = {fold(n) for n in [artist, first_name(artist), *(names.get(aid or album[3]) or [])] if n and re.search(r"\w", n)}
+            if fold(album[2] or "") not in NOBODY and not aid:
+                who.add(fold(album[2]))
+            who -= NOBODY | {""}
+            live = ALBUM_LIVE.search(album[1] or "")
+            readings = []
+            for t in dict.fromkeys(x for x in (title, r[11] if len(r) > 11 else "") if x):
+                core, marks, words = read_title(t, fold)
+                short = ""
+                m = re.fullmatch(r"(.*\S)\s+\(([^()]*)\)\s*", t)
+                if m and not marks and dressing(m.group(2)) is None and not PART.search(m.group(2)):
+                    short = read_title(m.group(1), fold)[0]
+                if live:
+                    marks = marks | {"live"}
+                    words = words | dressing(album[1])[1] if dressing(album[1]) else words
+                if core:
+                    readings.append((core, marks, words, short))
+            if not readings or not who:
+                continue
+            song = {"key": key, "nd": nd.get(key) or "", "title": title, "artist": artist, "seconds": seconds or 0, "readings": readings, "who": who,
+                    "same": "|".join((min(who), readings[0][0], ",".join(sorted(readings[0][1])), ",".join(sorted(readings[0][2]))))}
+            ids[key] = song
+            if song["nd"]:
+                ids[song["nd"]] = song
+            for w in who:
+                for core, _, _, short in readings:
+                    for t in {core, short} - {""}:
+                        songs.setdefault(w, {}).setdefault(t, []).append(song)
+        self.songs, self.ids, self.songs_at, self.seen = songs, ids, at, None
+
+    def find(self, rel):
+        """The songs a file is the video of: every copy of the one recording."""
+        for artist, t in read_name(rel, self.fold):
+            rows = self.songs.get(artist, {}).get(t[0]) or []
+            got = [s for s in rows if any(fits(t, r[:3]) for r in s["readings"])]
+            # "There There" for "There There. (The Boney King of Nowhere.)", when no song is called just that
+            if not got and not t[1] and not any(r[0] == t[0] for s in rows for r in s["readings"]):
+                got = [s for s in rows if any(r[3] == t[0] and not r[1] for r in s["readings"])]
+            if got:
+                return got
+        return []
+
+    # ---- the two together
+
+    def state(self):
+        """{songs: {song key: [files, the best first]}, left, mark, names}: worked out again when something changed."""
+        with self.lock:
+            if self.files is None:
+                self.scan()
+            self.read_songs()
+            if self.seen:
+                return self.seen
+            try:
+                self.last_wrong = self.wrong()
+            except (OSError, ValueError):
+                self.log("videos: videos-wrong.json can't be read; going by what was known")
+            wrong, songs, left, names = self.last_wrong, {}, [], {}
+            for rel, row in self.files.items():
+                if row.get("why"):
+                    left.append({"name": rel, "why": row["why"]})
+                    continue
+                names[row["name"]] = rel
+                found = self.find(rel)
+                if not found:
+                    left.append({"name": rel, "why": "no song in the library goes by that artist and title"})
+                    continue
+                fit = [s for s in found if long_enough(row["seconds"], s["seconds"])]
+                if not fit:
+                    left.append({"name": rel, "why": "its length doesn't fit the song's"})
+                for s in fit:
+                    if self.mark_of(rel, row) not in (wrong.get(s["same"]) or {}):
+                        songs.setdefault(s["key"], []).append(rel)
+            for rows in songs.values():
+                rows.sort(key=lambda rel: (-self.files[rel]["height"], -self.files[rel]["size"], rel))
+            told = sorted((k, self.files[v[0]]["name"]) for k, v in songs.items())
+            self.seen = {"songs": songs, "left": left, "names": names,
+                         "mark": hashlib.sha1(json.dumps(told).encode()).hexdigest()[:12] if told else ""}
+            line = "videos: %d songs have one, %d files are left over" % (len(songs), len(left))
+            if line != self.told and self.files:
+                self.told = line
+                self.log(line)
+            return self.seen
+
+    @staticmethod
+    def mark_of(rel, row):
+        return "%s|%d" % (rel, row["size"])
+
+    def wrong(self):
+        """{song: {file: when}}: what Joey said is the wrong video. A file that can't be read is an error, not "none"."""
+        return read_json(self.no).get("wrong") or {}
+
+    # ---- what the server answers
+
+    def view(self, by_nd=True):
+        st = self.state()
+        ids = ((self.ids[k]["nd"] if by_nd else k) for k in st["songs"])
+        return {"mark": st["mark"], "songs": {i: "file" for i in ids if i}, "left": st["left"]}
+
+    def one(self, sid):
+        """(status, answer) for one song, by Navidrome's id or Atlas's key."""
+        with self.lock:
+            st, song = self.state(), self.ids.get(sid)
+            if not song:
+                return 404, {"error": "That song isn't in the library."}
+            rel = (st["songs"].get(song["key"]) or [None])[0]
+            row = rel and self.files[rel]
+            return 200, {"file": row and {"name": row["name"], "called": os.path.basename(rel), "seconds": row["seconds"],
+                                          "width": row["width"], "height": row["height"]} or None, "tube": None}
+
+    def path(self, name):
+        """Where the file behind videos/<name> is, or None. Only a file the last look found has a name."""
+        if not NAME.fullmatch(name):
+            return None
+        with self.lock:
+            rel = self.state()["names"].get(name)
+            row = rel and self.files.get(rel)
+        if not row:
+            return None
+        root = os.path.realpath(self.folder)
+        path = os.path.realpath(os.path.join(root, rel))
+        return path if path.startswith(root + os.sep) and when(path) == (row["at"], row["size"]) else None
+
+    def post(self, body):
+        """(status, answer) to {action: "wrong" or "right", song, which: "file", name}."""
+        if not isinstance(body, dict) or body.get("action") not in ("wrong", "right") or body.get("which") != "file":
+            return 400, {"error": "bad request"}
+        with self.lock:
+            st = self.state()
+            song, rel = self.ids.get(str(body.get("song") or "")), st["names"].get(str(body.get("name") or ""))
+            if not song:
+                return 404, {"error": "That song isn't in the library."}
+            if not rel:
+                return 404, {"error": "That video isn't there any more."}
+            try:
+                wrong = self.wrong()
+            except (OSError, ValueError):
+                return 503, {"error": "Atlas couldn't read which videos are wrong, so it changed nothing."}
+            mark = self.mark_of(rel, self.files[rel])
+            if body["action"] == "wrong":
+                wrong.setdefault(song["same"], {})[mark] = int(time.time())
+            else:
+                wrong.get(song["same"], {}).pop(mark, None)
+                if not wrong.get(song["same"], True):
+                    del wrong[song["same"]]
+            write_json(self.no, {"v": 1, "wrong": wrong})
+            self.seen = None
+            return self.one(song["key"])
+
+
+def long_enough(video, song):
+    """A half-minute preview is no music video, and neither is an hour with the song somewhere in it."""
+    if not song:
+        return True
+    return not (video < 60 and song > 90) and video < song * 3 + 300

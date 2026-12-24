@@ -232,7 +232,7 @@
   };
 
   /* ---------------------------------------------------------------- sheet (a page that slides over the page) */
-  A.sheet = function (html, { wide = false, theme = null, label = 'Details' } = {}) {
+  A.sheet = function (html, { wide = false, theme = null, label = 'Details', onClose = null } = {}) {
     const root = $('#sheet');
     root.innerHTML = `<div class="sheet__scrim" data-close></div><section class="sheet__panel ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(label)}" ${theme ? `data-time="${theme}"` : ''} data-lenis-prevent>
       <button class="iconbtn sheet__x" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -245,6 +245,7 @@
     const close = (instant) => {
       document.removeEventListener('keydown', key);
       A._closeSheet = null;
+      onClose?.(instant === true); onClose = null;
       if (instant === true) { root.hidden = true; root.innerHTML = ''; A.startScroll(); return; }
       gsap.to(panel, { yPercent: 6, autoAlpha: 0, duration: A.reduced ? 0.01 : 0.35, ease: 'power3.in' });
       gsap.to($('.sheet__scrim', root), { autoAlpha: 0, duration: 0.3, onComplete: () => { root.hidden = true; root.innerHTML = ''; A.startScroll(); last?.focus?.(); } });
