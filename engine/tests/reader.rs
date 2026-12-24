@@ -325,10 +325,13 @@ fn a_song_that_cant_be_had_fails_with_the_stores_sentence() {
     assert_eq!(all_of(odd).unwrap_err().to_string(), "That is not the id of a song.");
 
     // A file that changes on the server part way is never read as one song.
+    // Only its start can be had before it does: the store fetches ahead, and could have all of it by then.
+    line.down_from(1);
     let (mut changed, _) = reader(&desk, &server, "abc");
     let mut start = [0u8; 10];
     changed.read_exact(&mut start).unwrap();
     line.grown.store(true, Ordering::SeqCst);
+    line.down_from(u64::MAX);
     let mut rest = Vec::new();
     let failed = changed.read_to_end(&mut rest).unwrap_err();
     assert_eq!(failed.to_string(), "The song's file on the server changed while it was being fetched. Play it again.");
