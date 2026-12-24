@@ -31,3 +31,9 @@ Right after vibe1 was installed, "Driving at night" took 18 seconds live, and on
 through new songs (load over 50 on 20 cores). numpy's OpenBLAS starts a thread for every core, and on a busy machine they wait
 for each other: a phrase took 2.1 to 3.6 s, with 1, 2 or 4 threads 0.02 to 0.07 s, measured in Atlas's own container at the
 same moment. Atlas now sets `OPENBLAS_NUM_THREADS` to 2 before numpy is first read in. Undo: the rollback of vibe2.
+
+## vibe3 (Dec 23, 2026; Atlas 0.6.61)
+
+38 more everyday sentences, asked of the live server. New: how long each song is ("under 3 minutes", "long songs", "short punk
+songs"; up to MINUTES of them, more are the whole list's), "a woman sings" and "girls singing" without a word left over, chores
+("music to clean the house to" was house music), "pump me up".

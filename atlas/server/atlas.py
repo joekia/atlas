@@ -49,7 +49,7 @@ import atlas_moments  # noqa: E402  (beside this file: the seconds in songs that
 import atlas_videos  # noqa: E402  (beside this file: which song has a music video, musicvid1)
 import atlas_vibe  # noqa: E402  (beside this file: a playlist out of a few words, vibe1)
 
-VERSION = "0.6.60"
+VERSION = "0.6.61"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")

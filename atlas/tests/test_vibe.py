@@ -89,6 +89,14 @@ for q, want in [
     ("20 songs for a party", ["For a party", "20 songs"]), ("an hour of calm piano music", ["Calm", "Piano", "3600 s"]),
     ("20 sad songs", ["Sad", "20 songs"]), ("8 bit songs", ["Like a video game"]),
     ("half an hour of rap", ["genre rap", "1800 s"]), ("45 minutes, happy", ["Happy", "2700 s"]),
+    ("soft songs under 3 minutes", ["Calm", "length Under 3 minutes"]), ("no longer than two minutes, punk", ["length Under 2 minutes", "genre punk"]),
+    ("over 7 minutes", ["length Over 7 minutes"]), ("under 45 minutes, sad", ["Sad", "2700 s"]),
+    ("short sad songs", ["length Short songs", "Sad"]), ("long instrumental songs", ["length Long songs", "Instrumental"]), ("a long walk", ["words long walk"]),
+    ("no long songs", ["not length Long songs"]),
+    # who sings, said as people say it
+    ("warm and happy, a woman sings", ["Cosy", "Happy", "voice A woman sings"]), ("girls singing, dreamy", ["voice A woman sings", "Dreamy"]),
+    ("songs where a man sings", ["voice A man sings"]),
+    ("music to clean the house to", ["For chores"]), ("pump me up", ["Energetic"]), ("between 1995 and 2003", ["years 1995 to 2003"]), ("acoustic versions", ["Acoustic"]),
     # scenes
     ("driving home at 3am in the rain", ["To drive to", "Late at night", "Rainy"]),
     ("lo-fi hip hop beats", ["genre lo-fi", "genre hip hop", "Beats"]),
