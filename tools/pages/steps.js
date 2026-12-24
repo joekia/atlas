@@ -3005,49 +3005,49 @@ module.exports = async ({ open, is, shot }) => {
     is("nor of a search", await page.evaluate(() => [...document.querySelectorAll(".seek-head")].every((row) => row.scrollWidth <= row.clientWidth + 1)));
     await shot(page, "soulseek-small");
     await page.close();
-  }
 
-  // The Mac's scroll bar lies over what scrolls, so nothing to press may be where it is (Joey, Dec 24: "the scroll
-  // overlaps the stop/delete button"). WebKit here takes no room for one either.
-  {
-    const page = await open(WIDE);
-    const BAR = 15;
-    // The keys that are too near the right edge of what they scroll in.
-    const under = () => page.evaluate((bar) => {
-      const wrong = [];
-      for (const one of document.querySelectorAll("button, input, select, a[href]")) {
-        const box = one.getBoundingClientRect();
-        if (!box.width || !one.checkVisibility({ opacityProperty: false, visibilityProperty: true })) continue;
-        let room = one.parentElement;
-        while (room && !["auto", "scroll"].includes(getComputedStyle(room).overflowY)) room = room.parentElement;
-        // A shelf that is moved sideways has no bar at its right, and beside the queue it is the queue that scrolls.
-        if (!room || room.scrollWidth > room.clientWidth + 1 || room.classList.contains("side")) continue;
-        const edge = room.getBoundingClientRect().right;
-        if (box.right > edge - bar) wrong.push(`${one.title || one.textContent.trim() || one.id || one.className} ${Math.round(box.right - edge)}`);
-      }
-      return [...new Set(wrong)].slice(0, 6).join(", ");
-    }, BAR);
-    const places = ["albums", "songs", "artists", "playlists", "favorites", "history", "wishlist", "inbox", "roadmap"];
-    for (const [width, height] of [[1280, 800], [900, 640]]) {
-      await page.setViewportSize({ width, height });
-      const wrong = [];
-      for (const place of places) {
-        await page.evaluate((kind) => go({ kind }), place);
-        await page.waitForFunction((kind) => here.kind === kind && shown, place, { timeout: 6000 }).catch(() => wrong.push(`${place} did not open`));
+    // The Mac's scroll bar lies over what scrolls, so nothing to press may be where it is (Joey, Dec 24: "the scroll
+    // overlaps the stop/delete button"). WebKit here takes no room for one either.
+    {
+      const page = await open(WIDE);
+      const BAR = 15;
+      // The keys that are too near the right edge of what they scroll in.
+      const under = () => page.evaluate((bar) => {
+        const wrong = [];
+        for (const one of document.querySelectorAll("button, input, select, a[href]")) {
+          const box = one.getBoundingClientRect();
+          if (!box.width || !one.checkVisibility({ opacityProperty: false, visibilityProperty: true })) continue;
+          let room = one.parentElement;
+          while (room && !["auto", "scroll"].includes(getComputedStyle(room).overflowY)) room = room.parentElement;
+          // A shelf that is moved sideways has no bar at its right, and beside the queue it is the queue that scrolls.
+          if (!room || room.scrollWidth > room.clientWidth + 1 || room.classList.contains("side")) continue;
+          const edge = room.getBoundingClientRect().right;
+          if (box.right > edge - bar) wrong.push(`${one.title || one.textContent.trim() || one.id || one.className} ${Math.round(box.right - edge)}`);
+        }
+        return [...new Set(wrong)].slice(0, 6).join(", ");
+      }, BAR);
+      const places = ["albums", "songs", "artists", "playlists", "favorites", "history", "wishlist", "inbox", "roadmap"];
+      for (const [width, height] of [[1280, 800], [900, 640]]) {
+        await page.setViewportSize({ width, height });
+        const wrong = [];
+        for (const place of places) {
+          await page.evaluate((kind) => go({ kind }), place);
+          await page.waitForFunction((kind) => here.kind === kind && shown, place, { timeout: 6000 }).catch(() => wrong.push(`${place} did not open`));
+          await page.waitForTimeout(250);
+          const which = await under();
+          if (which) wrong.push(`${place}: ${which}`);
+        }
+        await page.evaluate(() => go({ kind: "wishlist" }));
+        await page.locator('.wish-tabs [data-tab="wanted"]').click();
         await page.waitForTimeout(250);
         const which = await under();
-        if (which) wrong.push(`${place}: ${which}`);
+        if (which) wrong.push(`wanted: ${which}`);
+        is(`no key lies under the scroll bar in a window ${width} wide`, !wrong.length);
+        if (wrong.length) console.log(wrong.join("\n"));
+        is("and the page is not wider than its room for that", await page.evaluate(() => byId("page").scrollWidth <= byId("page").clientWidth && document.documentElement.scrollWidth <= innerWidth));
       }
-      await page.evaluate(() => go({ kind: "wishlist" }));
-      await page.locator('.wish-tabs [data-tab="wanted"]').click();
-      await page.waitForTimeout(250);
-      const which = await under();
-      if (which) wrong.push(`wanted: ${which}`);
-      is(`no key lies under the scroll bar in a window ${width} wide`, !wrong.length);
-      if (wrong.length) console.log(wrong.join("\n"));
-      is("and the page is not wider than its room for that", await page.evaluate(() => byId("page").scrollWidth <= byId("page").clientWidth && document.documentElement.scrollWidth <= innerWidth));
+      await page.close();
     }
-    await page.close();
   }
 
   // Music videos.
