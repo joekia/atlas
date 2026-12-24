@@ -798,7 +798,10 @@ def opened_songs(path):
         facts = json.loads(f["facts"].tobytes())
         if facts.get("v") != SONGS_V:
             raise ValueError("songs.npz is of another version")
-        return facts, f["clap"].astype(np.float32), f["tone"].astype(np.float32)
+        clap, tone = f["clap"].astype(np.float32), f["tone"].astype(np.float32)
+    for table in (clap, tone):
+        table[~np.isfinite(table).all(1)] = 0         # one song that isn't a number would spoil the average of all
+    return facts, clap, tone
 
 
 class Songs:
@@ -811,9 +814,13 @@ class Songs:
         self.rows, self.artists = facts["songs"], facts["artists"]
         self.ids = [r[0] for r in self.rows]
         self.heard = np.abs(self.clap).sum(1) > 0
+        # AudioMuse has told all it tells of a song: both fingerprints, or the one there is at all.
+        self.told = sum(bool(t.any()) for t in (self.clap, self.tone))
+        self.known = np.full(len(self.rows), self.told > 0)
         # A song nobody has listened to yet sounds like the rest of its album, and without that like nothing special.
         for table in (self.clap, self.tone):
             there, by_album = np.abs(table).sum(1) > 0, {}
+            self.known &= there | (not there.any())
             for i, r in enumerate(self.rows):
                 by_album.setdefault(r[4], []).append(i)
             for own in by_album.values():
@@ -846,6 +853,12 @@ SCRAPS = re.compile(r"^\W*(intro|outro|interlude|skit|untitled|prelude|segue|rep
 
 def standard(np, a):
     return (a - a.mean()) / (a.std() + 1e-9)
+
+
+def once(row):
+    """A song by its artist and its name without what stands in brackets: one of its versions is enough."""
+    words = words_of(re.sub(r"(?<=\S)\s*[(\[].*| - .*", "", row[1])) or (plain(row[1]),)
+    return (row[3][0] if row[3] else plain(row[2]), " ".join({"pt": "part"}.get(w, w) for w in words))
 
 
 class Picker:
@@ -992,7 +1005,7 @@ class Picker:
         order = [int(i) for i in np.argsort(-total) if keep[i]]
         if not order:
             return [], 0
-        titles, artists, albums, taken = {self.once(r) for r in rows if r[0] in seen}, {}, {}, []
+        titles, artists, albums, taken = {once(r) for r in rows if r[0] in seen}, {}, {}, []
         by = any(p["kind"] == "by" and not p["not"] for p in parts)
         named = {p["who"] for p in likes if "who" in p}
 
@@ -1000,7 +1013,7 @@ class Picker:
             r = rows[i]
             lead = r[3][0] if r[3] else r[2]
             taken.append(i)
-            titles.add(self.once(r))
+            titles.add(once(r))
             artists[lead], albums[r[4]] = artists.get(lead, 0) + 1, albums.get(r[4], 0) + 1
 
         # "Like Heat Waves" begins with Heat Waves.
@@ -1016,17 +1029,12 @@ class Picker:
                     break
                 r = rows[i]
                 lead = r[3][0] if r[3] else r[2]
-                if i in taken or self.once(r) in titles or artists.get(lead, 0) >= (max(one, 4) if lead in named else one) or albums.get(r[4], 0) >= album:
+                if i in taken or once(r) in titles or artists.get(lead, 0) >= (max(one, 4) if lead in named else one) or albums.get(r[4], 0) >= album:
                     continue
                 take(i)
         fit = [i for i in order if not most or total[i] >= .1 * most]
         out = [(i, [k for k, z in enumerate(fits) if z is not None and z[i] >= .8]) for i in self.flow(taken)]
-        return out, max(0, len({self.once(rows[i]) for i in fit} - titles))
-
-    def once(self, row):
-        """A song by its artist and its name without what stands in brackets: one of its versions is enough."""
-        words = words_of(re.sub(r"(?<=\S)\s*[(\[].*| - .*", "", row[1])) or (plain(row[1]),)
-        return (row[3][0] if row[3] else plain(row[2]), " ".join({"pt": "part"}.get(w, w) for w in words))
+        return out, max(0, len({once(rows[i]) for i in fit} - titles))
 
     def enough(self, taken, count, seconds):
         if seconds:
@@ -1066,7 +1074,7 @@ class Vibe:
         self.folder, self.nd_db, self.log = os.path.join(home, "vibe"), nd_db, log
         self.lock, self.used = threading.Lock(), 0.0
         self.model = self.songs = self.names = None
-        self.stamp, self.places = None, {}
+        self.stamp, self.places, self.staying = None, {}, False
 
     def why_not(self):
         if not os.path.exists(os.path.join(self.folder, "model", "words.bin")):
@@ -1086,21 +1094,36 @@ class Vibe:
             return {}
         return {i: (n or 0, when or 0, bool(love)) for i, n, when, love in rows}
 
-    def ready(self):
-        """Has everything loaded. Called with the lock held."""
+    def sounds(self):
+        """The songs, read in when there are newer ones. Called with the lock held. The way between two songs (atlas_way.py)
+        needs no more than these."""
         self.used = time.time()
         path = os.path.join(self.folder, "songs.npz")
         stamp = os.stat(path).st_mtime_ns
+        if self.songs is None or stamp != self.stamp:
+            self.songs, self.stamp, self.names = Songs(path), stamp, None
+        self.stay()
+        return self.songs
+
+    def ready(self):
+        """Has everything loaded. Called with the lock held."""
+        self.used = time.time()
         if self.model is None:
             t = time.time()
             self.model = Model(os.path.join(self.folder, "model"))
             self.log("vibe: loaded in %.1f s" % (time.time() - t))
-            threading.Thread(target=self.leave, daemon=True).start()
-        if self.songs is None or stamp != self.stamp:
-            self.songs, self.stamp = Songs(path), stamp
+            self.stay()
+        self.sounds()
+        if self.names is None:
             plays = self.heard()
             self.names = Names(self.songs.artists, [(r[1], r[2], plays.get(r[0], (0,))[0]) for r in self.songs.rows],
                                {g for r in self.songs.rows for g in r[7]}, self.model.common)
+
+    def stay(self):
+        """What is loaded stays until nobody has asked for a while."""
+        if not self.staying:
+            self.staying = True
+            threading.Thread(target=self.leave, daemon=True).start()
 
     def leave(self):
         while True:
@@ -1108,6 +1131,7 @@ class Vibe:
             with self.lock:
                 if time.time() - self.used > IDLE:
                     self.model = self.songs = self.names = None
+                    self.staying = False
                     return
 
     def warm(self):
