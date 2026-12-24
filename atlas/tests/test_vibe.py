@@ -135,6 +135,7 @@ except SyntaxError as e:
     print("  skipped the server: server/atlas.py needs a newer Python than %d.%d (%s)" % (sys.version_info[0], sys.version_info[1], e))
     atlas = None
 if atlas:
+    check("numpy may start two threads, not one for every core", os.environ.get("OPENBLAS_NUM_THREADS") == "2" and "numpy" not in sys.modules)
     lines = []
     atlas.VIBE.log = lambda *a: lines.append(" ".join(map(str, a)))
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), atlas.Handler)

@@ -397,7 +397,8 @@ the normal way from then on.
   sounds it had when AudioMuse is silent or refuses. A mood is always a description and its opposite (`SOUNDS`): one alone picks
   badly. An activity ("gym") has to be put into sounds (`MOODS`). Try a changed list on the real library, not only on the
   tests. What somebody writes never goes to the log. Raise `SONGS_V` when what is in songs.npz changes.
-  `tests/test_vibe.py`, `tests/vibe_sound.py` (numpy, from nas-check). docs/history/vibe1-NOTES.md.
+  numpy gets two threads in Atlas (`OPENBLAS_NUM_THREADS`, vibe2): one for each of the 20 cores made a phrase 50 times
+  slower whenever the NAS was busy. `tests/test_vibe.py`, `tests/vibe_sound.py` (numpy, from nas-check). docs/history/vibe1-NOTES.md.
 - **What artists' pages are dressed in (0.6.38, looks1; Joey, Dec 21: "What bout the videos Apple Music uses?", "Build
   it"):** `server/atlas_looks.py` saves, for the album artists, the video, wide photo and logo of Apple Music's own
   artist page (the catalogue behind music.apple.com, asked like `animated_cover.py` does; not an official service) and

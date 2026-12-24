@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "vibe1",
+  "release": "vibe2",
   "installed": "2026-12-23",
   "versions": {
-    "atlas_server": "0.6.59",
+    "atlas_server": "0.6.60",
     "atlas_app": "0.6.68",
     "doctor": "2.22.0",
     "inbox": "2.14.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "e4340f5d0b980b8e9dda9e846f6c7fba970250d46becf2d8282cb5b01984fb7e",
+    "scripts/atlas.py": "6f785e3c14f3df164b1554d72a914c9818c130fdcf98afa6fd628829425353cb",
     "scripts/library_doctor.py": "0ac281e49b3ae161c17e94e3af45672ee1906e0001b75ef57f962c2e9ad492a5",
     "scripts/doctor_inbox.py": "b164299444051c1e481aacc72010522afe70548a510ab2eede88361b89034301",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -887,6 +887,14 @@
       "commit": "659695a5c94eb13743b805b3889964f97c5d880b",
       "sha256": "d67b1514b0725dd658c40dc687770bbe80f5f31090fa4fffe2c92a33f28d38ef",
       "note": "Talk a vibe: a few words, and Atlas picks songs of yours that sound like them, for the desktop app"
+    },
+    {
+      "release": "vibe2",
+      "action": "installed",
+      "date": "2026-12-23",
+      "commit": "601182492a4ea64269cb65ac2f591ddc60966cf5",
+      "sha256": "2f313d9e9293364553895ab6a82d5aa5f666d3296f9612eece400073d2bc09fa",
+      "note": "Talk a vibe answers fast when the NAS is busy"
     }
   ]
 }
