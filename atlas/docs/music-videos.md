@@ -58,7 +58,7 @@ qBittorrent. Their pages and one script were read. **None of these was installed
 
 ## What is on the NAS
 
-- **The folder: `/mnt/Main/media/Music/videos`** (not made yet; making it needs Joey's yes).
+- **The folder: `/mnt/Main/media/Music/videos`** (made Dec 23 with Joey's yes, empty).
   - Atlas already sees it as `/music/videos`, read-only: its container has all of `media/Music`. No app needs changing.
   - Navidrome does not: it only has `media/Music/library`. That matters, because it could take an `.mp4` for a song.
   - qBittorrent, Radarr and Plex see all of `/mnt/Main/media`. Lidarr sees `media/Music`.
@@ -115,7 +115,7 @@ are never given a sign-in. Its Rust side fetches files and hands them to the pag
 Each is a release of its own, by the release path in `CLAUDE.md`. 2, 3 and 4 are done, in one release (musicvid1), and
 tried with made-up videos in Chromium and WebKit, never yet with a real one or on a real phone.
 
-1. **Ask Joey:** YouTube when there is no file, yes or no, and whether `media/Music/videos` may be made.
+1. **Ask Joey:** YouTube when there is no file, yes or no. (The folder: yes, made Dec 23.)
 2. **Files to songs.** Atlas reads the folder in its background run and matches each file to Navidrome's songs. Done when
    `api/videos` is right for a test folder with a match, a live version, an MKV, a file of an unknown artist and two files for
    one song, and when an empty or missing folder is not an error.
