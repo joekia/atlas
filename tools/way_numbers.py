@@ -7,7 +7,8 @@ songs.npz it makes up libraries whose shape is known. It writes nothing beside t
 
 For each rule: how large the largest step of a way is (0 like neighbors, 1 like two songs picked at random) and how many
 ways have a jump, how much the steps differ (their spread by their mean), the most that one step goes along (an even way of
-15 songs has .07), how many steps go back, and how often the same songs come between other pairs.
+15 songs has .07), how many steps go back (to a song that sounds less like the last one than the song before it does), and
+how often the same songs come between other pairs.
 """
 import heapq
 import json
@@ -148,7 +149,7 @@ def measured(songs, ground, ways):
         largest.append(max(steps))
         spread.append(far.std() / far.mean())
         most.append(ahead.max())
-        back.append((ahead < 0).mean())
+        back.append((np.diff(W.alike(songs, way, [way[-1]])[:, 0]) < 0).mean())
         came.update(way[1:-1])
     return {"largest": np.mean(largest), "jumps": np.mean(np.array(largest) > W.JUMP), "spread": np.mean(spread), "along": np.mean(most), "back": np.mean(back),
             "often": came.most_common(1)[0][1] if came else 0, "others": len(came) / max(1, sum(came.values()))}

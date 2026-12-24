@@ -403,13 +403,14 @@ the normal way from then on.
   tests. What somebody writes never goes to the log. Raise `SONGS_V` when what is in songs.npz changes.
   numpy gets two threads in Atlas (`OPENBLAS_NUM_THREADS`, vibe2): one for each of the 20 cores made a phrase 50 times
   slower whenever the NAS was busy. `tests/test_vibe.py`, `tests/vibe_sound.py` (numpy, from nas-check). docs/history/vibe1-NOTES.md.
-- **From here to there (0.6.64, way1):** `server/atlas_way.py` finds the way between two songs for the desktop app; `GET`/`POST
-  api/way`, the shapes and the rules of the list are at the top of the file. It reads nothing of its own: the songs are the
-  ones Talk a vibe has open (`Vibe.sounds`, which doesn't need the model), one copy in memory, and `Ground` holds no
-  fingerprints. Songs go in the order they lie between the two, and the way with the least trouble wins (`road`). Change a
-  number there only with `tools/way_numbers.py`, which measures it against the straight line, neighbors and songs at
-  random. "jump" and "good" are claims: they have to hold by the numbers. `tests/test_way.py`, `tests/way_sound.py`
-  (numpy, from nas-check). docs/history/way1-NOTES.md.
+- **From here to there (0.6.64, way1):** `server/atlas_way.py` finds the way between two songs for the desktop app;
+  `GET`/`POST api/way`, the shapes and the rules of the list are at the top of the file. It reads nothing of its own:
+  the songs are the ones Talk a vibe has open (`Vibe.sounds`, which doesn't need the model), one copy in memory, and
+  `Ground` holds no fingerprints. Songs go in the order they lie between the two, each more like the last one than the
+  song before it, and the way with the least trouble wins (`road`). Change a number there only with
+  `tools/way_numbers.py`, which measures it against the straight line, neighbors and songs at random. "jump" and
+  "good" are claims: they have to hold by the numbers. `tests/test_way.py`, `tests/way_sound.py` (numpy, from
+  nas-check). docs/history/way1-NOTES.md.
 - **What artists' pages are dressed in (0.6.38, looks1; Joey, Dec 21: "What bout the videos Apple Music uses?", "Build
   it"):** `server/atlas_looks.py` saves, for the album artists, the video, wide photo and logo of Apple Music's own
   artist page (the catalogue behind music.apple.com, asked like `animated_cover.py` does; not an official service) and
