@@ -31,7 +31,7 @@ if [ -n "${ATLAS_MUSIC_DIR:-}" ]; then
   [ -d "$ATLAS_MUSIC_DIR" ] || { echo "nas-cargo: ATLAS_MUSIC_DIR is not a folder: $ATLAS_MUSIC_DIR"; exit 1; }
   MUSIC=(--network none -e CARGO_NET_OFFLINE=true -v "$(cd "$ATLAS_MUSIC_DIR" && pwd)":/music:ro)
 fi
-exec sudo -n docker run --rm --init \
+exec sudo -n docker run --rm --init --label "atlas=$HERE" \
   -u "$(id -u):$(id -g)" \
   -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target \
   -v "$CACHE/cargo":/cargo -v "$CACHE/target":/target \

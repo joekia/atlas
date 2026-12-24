@@ -20,7 +20,7 @@ CACHE="${ATLAS_CARGO_CACHE:-$HOME/.cache/atlas-desktop-client}"
 mkdir -p "$CACHE/cargo" "$CACHE/target-cross" "$CACHE/rustup"
 CACHE="$(cd "$CACHE" && pwd)"
 TARGETS="${*:-aarch64-apple-darwin x86_64-pc-windows-msvc}"
-exec sudo -n docker run --rm --init \
+exec sudo -n docker run --rm --init --label "atlas=$HERE" \
   -u "$(id -u):$(id -g)" \
   -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target -e RUSTUP_HOME=/rustup -e TARGETS="$TARGETS" \
   -v "$CACHE/cargo":/cargo -v "$CACHE/target-cross":/target -v "$CACHE/rustup":/rustup \
