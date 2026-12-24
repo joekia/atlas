@@ -99,4 +99,9 @@ does that ahead.
 To measure the real library, in Atlas's image as nas-check does it, with the folder `atlas/vibe` lent read-only as /vibe:
 `python3 /src/tools/way_numbers.py /vibe/songs.npz 15 100`. It prints numbers and no names, and writes nothing.
 
+Measured on the real library on Dec 24, 2026, before it was installed (4,776 songs, 60 pairs, 15 songs; the straight line in brackets):
+largest step .14 (.37), a jump in none (27%), steps back none (36%), one song in 12% of the ways (10%), .72 different (.87), 0.08 s. With 30
+songs, 40 pairs: .22 (.42), a jump in 8% (32%), 0.13 s. Of 120 pairs, 116 had all 15 songs and 109 all 30. The short ones lie between two
+songs that sound nearly the same already. Five ways were read through by their names, and none had a song that stood out. Nobody has listened to one yet.
+
 To undo: the rollback script of way1.
