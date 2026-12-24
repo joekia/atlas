@@ -6,9 +6,11 @@
 //! is asked whether it is still at that place. When it is not, nothing is changed and the page is told.
 
 use std::collections::HashSet;
+use std::thread;
 
 use serde_json::json;
 
+use crate::absent;
 use crate::browse::{Json, a_song, counted, in_words};
 use crate::folders;
 use crate::months;
@@ -111,12 +113,24 @@ pub fn shown(mut shelf: Json, audiomuse: bool, pins: &[String]) -> Json {
 }
 
 /// One playlist: its fields, and `tracks`: each song as on an album's page, with `at`, its place from 1. One that is
-/// filled by rules has them in words as `rules` (`rules::told`).
+/// filled by rules has them in words as `rules` (`rules::told`). One that was imported and misses songs still has them as
+/// `absent` (`absent::told`).
 pub fn one(server: &Server, id: &str) -> Result<Json, String> {
     let lists = server.playlists().map_err(in_words)?;
     let list = lists.iter().find(|list| list.id == id).ok_or("That playlist isn't there any more.")?;
-    let songs = server.playlist_songs(id).map_err(in_words)?;
+    let (songs, behind) = thread::scope(|both| {
+        let behind = both.spawn(|| if list.readonly { None } else { absent::behind(server, id) });
+        (server.playlist_songs(id).map_err(in_words), behind.join().unwrap_or(None))
+    });
+    let songs = songs?;
     let mut page = a_playlist(list);
+    if let Some(all) = behind {
+        let there: Vec<(usize, &str)> = songs.iter().map(|(at, song)| (*at, song.id.as_str())).collect();
+        let absent = absent::told(&all, &there, absent::seconds_now());
+        if absent["songs"].as_array().is_some_and(|songs| !songs.is_empty()) {
+            page["absent"] = absent;
+        }
+    }
     if let Some(told) = list.readonly.then(|| rules::on_page(server, id, &lists)).flatten() {
         page["rules"] = told;
         // Navidrome filled it when its songs were asked for just now. What it said of the playlist is from before.

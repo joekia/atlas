@@ -661,12 +661,16 @@ async function playlistsPlace(place, have) {
 async function playlistPlace(place, have) {
   const got = await tauri.core.invoke("playlist", { id: place.id, have: have ? have[0] : null });
   if (got.same) {
+    lookForAbsent(place);
     return null;
   }
   const list = got.page;
   const songs = list.tracks;
+  const absent = list.absent ? list.absent.songs : [];
+  place.absentMoves = absent.some((one) => one.stands === "moving" || (one.line && !one.stands && one.wanted));
+  lookForAbsent(place);
   const about = el("div", "about");
-  about.append(el("h2", "display-m", list.name || "No name"), el("p", "ma-data", listFacts(list)));
+  about.append(el("h2", "display-m", list.name || "No name"), el("p", "ma-data", [listFacts(list), absent.length && `${absent.length} not here yet`].filter(Boolean).join("  //  ")));
   const name = list.name || "No name", edits = () => listEdits(list);
   const keys = songs.length ? [["play", `Play · ${name}`, () => playSongs(songs, 0, fromList(list))], ["playNext", "Play Next", () => addToQueue(songs, true)], ["playLast", "Play Last", () => addToQueue(songs, false)]] : [];
   keys.push(
@@ -679,6 +683,7 @@ async function playlistPlace(place, have) {
     }, "danger"],
   );
   about.append(signKeys(keys));
+  if (absent.length) about.append(absentTold(list, place));
   if (list.rules) {
     about.append(smartTold(list));
   } else if (list.fixed) {
@@ -706,7 +711,8 @@ async function playlistPlace(place, have) {
     }
     rows.append(row);
   });
+  putAbsent(rows, absent);
   const nodes = [head, rows];
   if (list.month === monthNow() && !list.fixed) nodes.push(monthEnd(list, songs));
-  return { title: "Playlist", nodes, empty: songs.length ? "" : list.rules ? "No song fits its rules right now." : "Nothing in it yet. Songs and albums have a key that adds them here.", marks: [got.mark] };
+  return { title: "Playlist", nodes, empty: songs.length || absent.length ? "" : list.rules ? "No song fits its rules right now." : "Nothing in it yet. Songs and albums have a key that adds them here.", marks: [got.mark] };
 }

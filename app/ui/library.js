@@ -215,7 +215,7 @@ const SHOWS = [
 ];
 // The lists each kind of page has. A page that is not here has nothing to choose, and no key for it.
 const LISTS_ON = {
-  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs"], mix: ["Songs"], vibe: ["Songs"], chain: ["Songs"], smart: ["Songs"], albums: ["Albums"], artist: ["Albums"],
+  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs", "Absent"], mix: ["Songs"], vibe: ["Songs"], chain: ["Songs"], smart: ["Songs"], albums: ["Albums"], artist: ["Albums"],
   explore: ["Albums"], favorites: ["Albums"], search: ["Songs", "Albums"], playlists: ["Playlists"],
 };
 const SHOWN_AT_FIRST = ["song-rate", "song-loved", "album-loved"];
@@ -287,6 +287,7 @@ function fillShowsMenu(kinds) {
       keepChoice("shows", JSON.stringify([...shows]));
     })));
   }
+  if (kinds.includes("Absent") && view.querySelector(".absent")) column("Playlists", [absentSwitch()]);
   if (kinds.includes("Artists")) column("Artists", [switchRow("Photos", photosShown, (on) => {
     photosShown = on;
     keepChoice("artist-photos", on ? "shown" : "hidden");

@@ -214,6 +214,9 @@
   let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
   const told = (list) => ({ id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${turn}`, fixed: list.fixed, month: (window.FAKE_MONTHS || {})[list.id] || null });
   const inList = (id) => lists.find((list) => list.id === id);
+  // `FAKE_ABSENT`: what the first playlist still misses, as `absent::told` has it.
+  const absentIn = (id) => (window.FAKE_ABSENT && id === "pl-0" ? { absent: JSON.parse(JSON.stringify(window.FAKE_ABSENT)) } : {});
+  const putOn = (one, id) => Object.assign(one, { wanted: id, line: id ? "On its way to deepcrate" : "", more: "", stands: "", far: null, retry: null });
   // A rule in words, about as the Rust side says it.
   const ruleSaid = (rule) => rule.words && rule.kept ? rule.words : { loved: "Loved", playcount: "Never played" }[rule.field] || (rule.field === "year" ? rule.values.join(" to ") : `${rule.field.charAt(0).toUpperCase()}${rule.field.slice(1)} ${rule.values.join(rule.values[1] === "months" ? " " : " or ")}`);
   const count = (list) => list.tracks.forEach((one, at) => (one.at = at + 1));
@@ -439,6 +442,7 @@
       const rg = what.id || what.mbid, id = `w-new-${rg || what.title}`;
       if (rg) theirs.on[rg] = id;
       theirs.off.delete(id);
+      if (what.source === "playlists") putOn(window.FAKE_ABSENT.songs.find((one) => one.title === what.title), id);
       return { id };
     },
     want_remove: ({ id }) => {
@@ -446,8 +450,17 @@
         if (wanted === id) delete theirs.on[rg];
       }
       theirs.off.add(id);
+      const away = window.FAKE_ABSENT && window.FAKE_ABSENT.songs.find((one) => one.wanted === id);
+      if (away) putOn(away, null);
       return null;
     },
+    want_all: ({ list }) => {
+      if (window.FAKE_NO_WANT) throw window.FAKE_NO_WANT;
+      const all = window.FAKE_ABSENT.songs.filter((one) => !one.line);
+      all.forEach((one) => putOn(one, `w-${one.title}`));
+      return { list, ids: all.map((one) => one.wanted) };
+    },
+    want_none: ({ ids }) => (window.FAKE_ABSENT.songs.filter((one) => ids.includes(one.wanted)).forEach((one) => putOn(one, null)), null),
     want_hand_over: ({ id, mine }) => ((theirs.over[id] = mine), null),
     want_again: ({ id }) => (theirs.again.add(id), { said: "deepcrate will try Northern Exit again on its next run." }),
     release_ignore: ({ what, on }) => (theirs.out[on ? "add" : "delete"](what.id), null),
@@ -582,7 +595,7 @@
       Object.keys(held).filter((list) => held[list] === id).forEach((list) => (held[list] = gone.parent));
       return null;
     },
-    playlist: ({ id }) => ({ mark: JSON.stringify(inList(id)) + turn + pinned, page: { ...told(inList(id)), pinned: pinned.includes(id), tracks: inList(id).tracks.map((one) => ({ ...one })), ...(inList(id).ruled ? { rules: { any: inList(id).ruled.any, parts: inList(id).ruled.rules.map(ruleSaid), order: `Shuffled${inList(id).ruled.limit ? `, at most ${inList(id).ruled.limit} songs` : ""}` } } : {}) } }),
+    playlist: ({ id }) => ({ mark: JSON.stringify([inList(id), absentIn(id)]) + turn + pinned, page: { ...told(inList(id)), ...absentIn(id), pinned: pinned.includes(id), tracks: inList(id).tracks.map((one) => ({ ...one })), ...(inList(id).ruled ? { rules: { any: inList(id).ruled.any, parts: inList(id).ruled.rules.map(ruleSaid), order: `Shuffled${inList(id).ruled.limit ? `, at most ${inList(id).ruled.limit} songs` : ""}` } } : {}) } }),
     playlist_make: ({ name, songs }) => {
       lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
       return { id: lists[lists.length - 1].id, name };

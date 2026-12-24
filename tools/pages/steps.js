@@ -2427,6 +2427,7 @@ module.exports = async ({ part, open, is, shot }) => {
 
   await require("./mini-steps.js")({ part, open, is, shot });
   await require("./smart-steps.js")({ part, open, is, shot });
+  await require("./absent-steps.js")({ part, open, is, shot });
 
   // Across the room: the picture for the whole screen.
   if (part("room")) {

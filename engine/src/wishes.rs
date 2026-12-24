@@ -275,7 +275,7 @@ pub fn told(all: &Json, now: Now) -> Json {
 
 /// How a download stands, for a mark beside it, and in words. While deepcrate has nothing to do with it (`with_them` is
 /// false), only what became of a download that came in is told.
-fn how_it_stands(download: &Value, with_them: bool, now: Now) -> (&'static str, Option<String>) {
+pub(crate) fn how_it_stands(download: &Value, with_them: bool, now: Now) -> (&'static str, Option<String>) {
     let state = download["state"].as_str().unwrap_or_default();
     let stands = match state {
         "inbox" => "here",
@@ -402,7 +402,7 @@ fn kind_of(one: &Value) -> String {
 
 /// What Atlas needs to put something on the wishlist.
 fn again(one: &Value) -> Json {
-    ["kind", "artist", "title", "year", "mbid", "type", "source", "note", "why", "ref", "link", "hold"].iter().filter(|name| !one[**name].is_null()).map(|name| (name.to_string(), one[*name].clone())).collect::<serde_json::Map<_, _>>().into()
+    ["kind", "artist", "title", "album", "year", "mbid", "type", "source", "note", "why", "ref", "link", "hold"].iter().filter(|name| !one[**name].is_null()).map(|name| (name.to_string(), one[*name].clone())).collect::<serde_json::Map<_, _>>().into()
 }
 
 fn capital(words: &str) -> String {

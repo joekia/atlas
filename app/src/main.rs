@@ -37,6 +37,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use audio_probe::absent;
 use audio_probe::account::{self, Ask, Start, Tries, Who};
 use audio_probe::atlas;
 use audio_probe::autoplay::{self, Asked, Setting};
@@ -1392,6 +1393,18 @@ async fn want_remove(session: tauri::State<'_, Session>, id: String) -> Result<J
     ask(&session, move |server| wishes::unwant(server, &id)).await
 }
 
+/// Puts all songs of an imported playlist that are not here on the wishlist, by Atlas's id for the playlist.
+#[tauri::command]
+async fn want_all(session: tauri::State<'_, Session>, list: String) -> Result<Json, String> {
+    ask(&session, move |server| absent::want_all(server, &list)).await
+}
+
+/// Takes the ones that were put on it that way off again.
+#[tauri::command]
+async fn want_none(session: tauri::State<'_, Session>, ids: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| absent::unwant_all(server, &ids)).await
+}
+
 /// Keeps something on the wishlist from deepcrate, for somebody to find by hand, or has deepcrate look for it.
 #[tauri::command]
 async fn want_hand_over(session: tauri::State<'_, Session>, id: String, mine: bool) -> Result<Json, String> {
@@ -2342,6 +2355,8 @@ fn main() {
             artist_missing,
             want_add,
             want_remove,
+            want_all,
+            want_none,
             want_hand_over,
             want_again,
             release_ignore,

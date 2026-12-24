@@ -191,6 +191,7 @@ The app has these and the playground does not draw them yet. Astra is asked for 
 - Explore's albums under the daily mix.
 - A small window, for the mini player. Built Dec 24, 2026 without a drawing (`app/ui/mini.css`): round corners as in docs/PROJECT.md, white on the colours of the cover.
 - The editor of smart playlists. Built Dec 24, 2026 without a drawing (`app/ui/smart.css`): the head of Talk a vibe, one row for each rule, the songs under it.
+- The songs of a playlist that are not here yet. Built Dec 24, 2026 without a drawing (`app/ui/absent.css`): a greyed row in its place, with the Wishlist's squares for how it stands.
 
 ## What stays as it is
 
