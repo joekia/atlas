@@ -115,6 +115,43 @@ W5 = want({"key": "spotify-A", "name": "Night Drive", "since": "s1", "songs": ["
 done = dp.sync(nd, W5, done, now=1550)
 check("a song gone from Atlas's list isn't taken out of a changed playlist", nd.lists[pid]["songs"] == ["s0", "s2", "s3", "s4"], nd.lists[pid])
 
+print("A new song goes where it belongs (plgap1)")
+rows = lambda *ids: list(enumerate(ids, 1))
+check("behind the song before it, with one that was taken out between", dp.spot(["a", "b", "c", "d"], "c", rows("a", "d")) == 2)
+check("  behind that song wherever it was moved to", dp.spot(["a", "b", "c", "d"], "b", rows("d", "c", "a")) is None
+      and dp.spot(["a", "b", "c"], "b", rows("a", "c")) == 2)
+check("  the first of all: in front of the next that is there", dp.spot(["a", "b", "c"], "a", rows("x", "c")) == 2)
+check("  none of the others there: the end", dp.spot(["a", "b"], "a", rows("x", "y")) is None)
+moved = []
+
+
+def tracks(p):
+    return list(enumerate(nd.lists[p]["songs"], 1))
+
+
+def move(p, place, before):
+    moved.append((place, before))
+    nd.lists[p]["songs"].insert(before - 1, nd.lists[p]["songs"].pop(place - 1))
+
+
+nd.lists[pid]["songs"] = ["s2", "x", "s0"]
+W6 = want({"key": "spotify-A", "name": "Night Drive", "since": "s1", "songs": ["s5", "s0", "s1", "s2", "s6", "s7"]})
+nd.calls.clear()
+done = dp.sync(nd, W6, done, now=1560, tracks=tracks, move=move)
+check("in a changed playlist, each new song behind the one it follows", nd.lists[pid]["songs"] == ["s2", "s6", "s7", "x", "s5", "s0"], nd.lists[pid])
+check("  added in one call, then moved", len(nd.writes()) == 1 and len(moved) == 3, (nd.writes(), moved))
+nd.lists[pid]["songs"] = ["s2", "s0"]
+W7 = want({"key": "spotify-A", "name": "Night Drive", "since": "s1", "songs": ["s0", "s8", "s2"]})
+
+
+def broken(p, place, before):
+    raise OSError("no")
+
+
+done = dp.sync(nd, W7, done, now=1570, tracks=tracks, move=broken)
+check("a move that fails: the song is in, at the end, and Doctor doesn't add it again", nd.lists[pid]["songs"] == ["s2", "s0", "s8"]
+      and not done["playlists"]["spotify-A"].get("error") and "s8" in done["playlists"]["spotify-A"]["sent"], done["playlists"]["spotify-A"])
+
 print("Deleted in Navidrome")
 del nd.lists[pid]
 done = dp.sync(nd, W4, done, now=1600)

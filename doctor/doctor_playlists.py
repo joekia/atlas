@@ -9,7 +9,9 @@ later are in it too. Each pass, Doctor makes each playlist once and keeps it fil
   number added when Navidrome already has a playlist by that name);
 - while nobody has changed it in Navidrome, it's rewritten to Atlas's list, so the order follows the playlist;
 - once it has been changed in Navidrome (a song taken out, moved or added by hand), Doctor only adds songs it never
-  put in before, at the end, and never takes anything out;
+  put in before, and never takes anything out. A song it adds goes behind the one it follows in Atlas's list, which is
+  where the desktop app kept its place (plgap1): added at the end first, then moved, so nothing is lost when the move
+  fails;
 - once it has been deleted in Navidrome, Doctor leaves it deleted, until Atlas imports it again.
 
 Doctor never deletes a playlist and never touches one it didn't make. What it did goes to
@@ -80,9 +82,39 @@ def songs_of(p):
     return out
 
 
-def sync(call, want, done, now=None):
+def spot(songs, new, there):
+    """Where a new song goes in a changed playlist: in front of the place this gives, None for the end. `songs` is Atlas's
+    list, `there` the playlist as [(place, song id), ...]."""
+    at = songs.index(new)
+    places = {}
+    for place, s in there:
+        places.setdefault(s, place)
+    before = next((places[s] for s in reversed(songs[:at]) if s in places), None)
+    if before is not None:
+        return next((place for place, _ in there if place > before), None)
+    return next((places[s] for s in songs[at + 1:] if s in places), None)
+
+
+def put_in_place(tracks, move, pid, songs, new):
+    """Move the songs that were just added at the end to where they belong. tracks(pid) gives [(place, song id), ...] from
+    1, move(pid, place, before) puts the song at a place in front of another. Both are Navidrome's own API: a song whose
+    file is away keeps its place there. What can't be moved stays at the end. Returns how many moved."""
+    n = 0
+    for s in new:
+        there = tracks(pid)
+        if not there or s not in songs:
+            break
+        mine = max((place for place, x in there if x == s), default=None)
+        to = spot(songs, s, [(place, x) for place, x in there if place != mine])
+        if mine is not None and to is not None and to < mine:
+            move(pid, mine, to)
+            n += 1
+    return n
+
+
+def sync(call, want, done, now=None, tracks=None, move=None):
     """One pass. call(method, params) gives Navidrome's subsonic-response, which may say "failed". want is Atlas's
-    file, done is what Doctor did up to now (its own file). Returns the new done."""
+    file, done is what Doctor did up to now (its own file). tracks and move are for put_in_place. Returns the new done."""
     now = time.time() if now is None else now
     old = (done or {}).get("playlists") if isinstance((done or {}).get("playlists"), dict) else {}
     out = {}
@@ -132,6 +164,11 @@ def sync(call, want, done, now=None):
                         new = [s for s in songs if s not in sent and s not in cur]
                         if new:
                             ok(call("updatePlaylist", {"playlistId": st["id"], "songIdToAdd": new}))
+                            if tracks and move:
+                                try:
+                                    put_in_place(tracks, move, st["id"], songs, new)
+                                except (OSError, ValueError, KeyError, TypeError) as e:
+                                    print("playlists: %d new songs stay at the end (%s)" % (len(new), e.__class__.__name__), flush=True)
                         st["wrote"] = cur + new
                         sent += new
                     st["sent"] = sent
@@ -150,7 +187,7 @@ def sync(call, want, done, now=None):
     return {"v": 1, "at": stamp(now), "playlists": out}
 
 
-def worker(call, logged_in, want_path, done_path, sleep=time.sleep):
+def worker(call, logged_in, want_path, done_path, tracks=None, move=None, sleep=time.sleep):
     """Run a pass when Atlas's list changes, every PASS_EVERY seconds anyway, and sooner after a failure. Nothing is
     asked of Navidrome until Atlas has written a list."""
     last_mt, last_at, again = None, 0.0, PASS_EVERY
@@ -162,7 +199,7 @@ def worker(call, logged_in, want_path, done_path, sleep=time.sleep):
                 if not logged_in():
                     new = dict(done, v=1, off=True, at=stamp(time.time()))
                 else:
-                    new = sync(call, load(want_path) or {}, done)
+                    new = sync(call, load(want_path) or {}, done, None, tracks, move)
                     new.pop("off", None)
                 save(done_path, new)
                 last_mt, last_at = mt, time.time()
@@ -174,5 +211,5 @@ def worker(call, logged_in, want_path, done_path, sleep=time.sleep):
         sleep(30)
 
 
-def start(call, logged_in, want_path, done_path):
-    threading.Thread(target=worker, args=(call, logged_in, want_path, done_path), daemon=True).start()
+def start(call, logged_in, want_path, done_path, tracks=None, move=None):
+    threading.Thread(target=worker, args=(call, logged_in, want_path, done_path, tracks, move), daemon=True).start()

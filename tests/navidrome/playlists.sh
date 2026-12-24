@@ -83,6 +83,26 @@ call("updatePlaylist", {"playlistId": st["id"], "songIndexToRemove": 1})      # 
 done = dp.sync(call, W("s1", [Cc, B, A, D]), done)
 check("changed by hand: the new song at the end, the one taken out stays out", songs_in(st["id"]) == [Cc, A, D], songs_in(st["id"]))
 check("  marked as changed", done["playlists"]["spotify-X"].get("edited"))
+
+TOKEN = json.load(urllib.request.urlopen(urllib.request.Request(URL + "/auth/login", data=json.dumps({"username": "admin", "password": "testpass"}).encode(),
+                                                                headers={"Content-Type": "application/json"}), timeout=20))["token"]
+def api(method, path, body=None):     # what library_doctor.nd_api does
+    req = urllib.request.Request(URL + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"X-ND-Authorization": "Bearer " + TOKEN, "Accept": "application/json", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        raw = r.read()
+    return json.loads(raw) if raw.strip() else None
+tracks = lambda p: [(int(r["id"]), str(r["mediaFileId"])) for r in api("GET", "/api/playlist/%s/tracks" % p) or []]
+move = lambda p, place, before: api("PUT", "/api/playlist/%s/tracks/%d" % (p, place), {"insert_before": str(before)})
+mine = dp.sync(call, W("s5", [A, D]), {})
+pid3 = mine["playlists"]["spotify-X"]["id"]
+call("createPlaylist", {"playlistId": pid3, "songId": [D, A]})                # Joey turns it round
+mine = dp.sync(call, W("s5", [A, B, Cc, D]), mine, None, tracks, move)
+check("changed by hand: new songs go behind the one they follow (plgap1)", songs_in(pid3) == [D, A, B, Cc], songs_in(pid3))
+call("createPlaylist", {"playlistId": pid3, "songId": [D, Cc, B]})
+mine["playlists"]["spotify-X"]["sent"] = [B, Cc, D]
+mine = dp.sync(call, W("s5", [Cc, A, B, D]), mine, None, tracks, move)
+check("  in the middle too, moved by Navidrome's own API", songs_in(pid3) == [D, Cc, A, B], songs_in(pid3))
 big = [A, B, Cc, D] * 60
 other = dp.sync(call, W("s9", big[:1]), {})
 pid2 = other["playlists"]["spotify-X"]["id"]
@@ -93,7 +113,7 @@ r = call("getPlaylist", {"id": st["id"]})
 check("a deleted playlist is error 70", r.get("status") == "failed" and (r.get("error") or {}).get("code") == 70, r)
 done = dp.sync(call, W("s1", [Cc, B, A, D]), done)
 check("  so Doctor marks it gone and doesn't make it again", done["playlists"]["spotify-X"].get("gone")
-      and not any(p["name"].startswith("Night Drive (Spotify)") and p["id"] != pid2 for p in call("getPlaylists", {})["playlists"]["playlist"]))
+      and not any(p["name"].startswith("Night Drive (Spotify)") and p["id"] not in (pid2, pid3) for p in call("getPlaylists", {})["playlists"]["playlist"]))
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))
 sys.exit(1 if FAILED else 0)
 PY

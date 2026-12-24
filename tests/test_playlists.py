@@ -94,6 +94,55 @@ try:
 except ValueError as e:
     check("a playlist that isn't there: a plain error", "isn't there" in str(e))
 
+print("A title spelled otherwise (plgap1)")
+near = lambda a, b: bool(atlas.near_title(a, b))
+check("the same song: the rest of its name, other signs, a letter off", near("Jynweythek", "Jynweythek Ylow") and near("Wavestep", "W∆VESTEP")
+      and near("Photosynthesis", "PH0T0SYNTHESIS") and near("Tu m'as Tué", "Tu m’as tuée") and near("Bitter F**k", "Bitter Fuck")
+      and near("Polyethylene, Pts. 1 & 2 (Remastered)", "Polyethylene (Parts 1 & 2)"))
+check("two songs: another number, a live take, a remix, a short name, another name", not near("Recorder 21", "Recorder 22")
+      and not near("Pyramid Song", "Pyramid Song (live)") and not near("Ageispolis", "Ageispolis (Mix)") and not near("#3", "#19")
+      and not near("QKThr", "hat 2b 2012b") and not near("I", "Isle"))
+LIB["t4"] = ["Jynweythek Ylow", "Aphex Twin", "ar4", "electronic", "a13", None]
+LIB["t5"] = ["Minipops 67", "Aphex Twin", "ar4", "electronic", "a13", None]
+ND = {"t1": "nd1", "t2": "nd2", "t3": "nd3", "t4": "nd4", "t5": "nd5"}
+json.dump({"t": LIB, "rec": {}, "rg": {}, "albums": {"a13": ["Drukqs", "Aphex Twin"]}, "nd": ND,
+           "at": {f(v[1]) + "|" + n(v[0]): k for k, v in LIB.items()}}, open(os.path.join(HOME, "match.json"), "w"))
+os.utime(os.path.join(HOME, "match.json"), (1, 1))
+json.dump({"albums": [], "tracks": [["t4", "Jynweythek Ylow", "a13", None, None, 1, 143], ["t5", "Minipops 67", "a13", None, None, 2, 287]]},
+          open(os.path.join(HOME, "lib.json"), "w"))
+idx = atlas.have_index()
+check("found when it is as long, not without a length or with another one", atlas.song_in_library("Aphex Twin", "Jynweythek", idx, 144) == "t4"
+      and atlas.song_in_library("Aphex Twin", "Jynweythek", idx) is None and atlas.song_in_library("Aphex Twin", "Jynweythek", idx, 150) is None
+      and atlas.song_in_library("Somebody", "Jynweythek", idx, 144) is None)
+
+print("The playlist behind one in Navidrome, for the desktop app (plgap1)")
+GAPS = [SONGS[0], {"artist": "Aphex Twin", "title": "Avril 14th", "album": "Drukqs", "year": 2001, "length": 126},
+        {"artist": "Aphex Twin", "title": "Jynweythek", "album": "Drukqs", "length": 144}, SONGS[5], SONGS[3], {"artist": "", "title": ""}]
+json.dump({"source": "Spotify", "playlists": [{"id": "spotify-G", "name": "Gaps", "items": GAPS}]}, open(os.path.join(HOME, "playlists", "gaps.json"), "w"))
+atlas.save_wants([{"id": "w1", "kind": "album", "artist": "Tame Impala", "title": "Currents", "status": "wanted", "hold": True},
+                  {"id": "w2", "kind": "song", "artist": "Molchat Doma", "title": "Sudno", "status": "wanted"},
+                  {"id": "w3", "kind": "album", "artist": "Aphex Twin", "title": "Drukqs", "status": "wanted"}])
+check("not one Doctor keeps: nothing", atlas.playlist_behind("pl-9") == {"playlist": None} and atlas.playlist_behind("") == {"playlist": None})
+os.makedirs(os.path.join(TMP, "doctor"), exist_ok=True)
+json.dump({"playlists": [{"key": "spotify-G", "since": "s"}]}, open(os.path.join(HOME, "nd-playlists.json"), "w"))
+dfile = os.path.join(TMP, "doctor", "nd-playlists.json")
+json.dump({"playlists": {"spotify-G": {"since": "s", "id": "pl-9"}, "old": {"since": "s"}}}, open(dfile, "w"))
+g = atlas.playlist_behind("pl-9")["playlist"]
+check("its songs in order: an id for each that is here, the rest by name", [x if isinstance(x, str) else x["title"] for x in g["songs"]]
+      == ["nd1", "Avril 14th", "nd4", "Let It Happen", "Sudno"], g["songs"])
+check("  with what is on the wishlist for each: the song, or its album", g["songs"][3]["want"]["id"] == "w1" and g["songs"][3]["want"]["hold"] is True
+      and g["songs"][4]["want"]["id"] == "w2" and g["songs"][4]["want"]["kind"] == "song", g["songs"])
+check("  an album that came without the song brings it no more", g["songs"][1]["want"] is None
+      and [r["state"] for r in atlas.playlists_view("spotify-G")["items"]][:2] == ["have", "missing"], g["songs"][1])
+check("  and what it is", (g["id"], g["name"], g["source"], g["hunting"]) == ("spotify-G", "Gaps", "Spotify", False), g)
+json.dump({"playlists": {"spotify-G": {"since": "s", "id": "pl-9", "gone": "x"}}}, open(dfile, "w"))
+check("one deleted in Navidrome: nothing", atlas.playlist_behind("pl-9") == {"playlist": None})
+json.dump({"playlists": {"spotify-G": {"since": "s", "id": "pl-9"}}}, open(dfile, "w"))
+json.dump({"playlists": []}, open(os.path.join(HOME, "nd-playlists.json"), "w"))
+check("one that isn't kept filled any more: nothing", atlas.playlist_behind("pl-9") == {"playlist": None})
+json.dump({"playlists": [{"key": "spotify-G", "since": "s"}]}, open(os.path.join(HOME, "nd-playlists.json"), "w"))
+GAP_ANSWER = atlas.playlist_behind("pl-9")
+
 print("The 5,000 cap")
 atlas.save_wants([{"id": "x%d" % i, "kind": "song", "artist": "A", "title": "S%d" % i, "status": "wanted"} for i in range(4999)])
 new, already, full = atlas.wants_add_many([{"kind": "song", "artist": "B", "title": "T%d" % i} for i in range(3)])
@@ -119,6 +168,11 @@ def call(method, path, body=None):
 
 code, j = call("GET", "/api/playlists")
 check("GET /api/playlists lists them with counts", code == 200 and j["playlists"][1]["have"] == 2, (code, j))
+check("GET /api/playlists?nd= answers with the one behind it", call("GET", "/api/playlists?nd=pl-9")[1]["playlist"]["name"] == "Gaps"
+      and [type(x) for x in call("GET", "/api/playlists?nd=pl-9")[1]["playlist"]["songs"]] == [type(x) for x in GAP_ANSWER["playlist"]["songs"]]
+      and call("GET", "/api/playlists?nd=nope") == (200, {"playlist": None}))
+os.remove(os.path.join(HOME, "playlists", "gaps.json"))
+os.remove(os.path.join(HOME, "nd-playlists.json"))
 code, j = call("GET", "/api/playlists/am1")
 check("GET /api/playlists/am1 has the songs", code == 200 and len(j["items"]) == 8, code)
 code, j = call("GET", "/api/playlists/nope")
