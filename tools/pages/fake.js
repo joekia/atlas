@@ -6,6 +6,13 @@
   // (orbits.js). The checks open the page many times and act at once: for them it has been shown. Only the
   // address #map-opening leaves the store as it is, so that the opening plays there the first time.
   if (location.hash !== "#map-opening") sessionStorage.setItem("map-opened", "1");
+  // The address #map-no-webgl is a web view that has no WebGL at all: the map draws its ground on plain layers then.
+  if (location.hash === "#map-no-webgl") {
+    const context = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...how) {
+      return /webgl/.test(kind) ? null : context.call(this, kind, ...how);
+    };
+  }
   const KINDS = ["House", "Synthpop", "Ambient", "Hip-Hop", "Shoegaze"];
   const NAMES = ["Northern Exit", "Paper Lanterns", "Slow Signal", "Glass Harbour", "Night Bus", "Low Orbit", "Soft Static", "Cedar & Salt", "A Very Long Album Title That Does Not Fit On One Line", "Kilo"];
   const ARTISTS = ["Mira Vale", "Tall Houses", "Oskar Lind", "The Quiet Hours", "Ines Duarte"];

@@ -471,6 +471,214 @@ module.exports = async ({ open, is, shot }) => {
   }));
   await page.close();
 
+  // The home page's new look (Joey, Dec 24): every song in its album's colour inside a frame, the count small,
+  // the cover's colours as the ground, and an opening once for each start of the app. And a music player
+  // rests: the map draws nothing while nothing moves, and nothing while it cannot be seen.
+  page = await open({ width: 1440, height: 900 });
+  const home = () => page.locator("atlas-orbits");
+  // True once nothing on the map moves and no picture has been asked of the browser.
+  const rests = (most = 20000) => page.waitForFunction(() => { const m = document.querySelector("atlas-orbits"); return m && !m.frame.active && !m.next; }, null, { timeout: most }).then(() => true, () => false);
+  // What the map does in so many milliseconds: the pictures it asks the browser for, the pictures it draws,
+  // how far the music's drift has gone, and whether the page says the map can be seen.
+  const pictures = (time) => home().evaluate(async (m, time) => {
+    const ask = window.requestAnimationFrame, draw = m.frame.draw, from = m.frame.time;
+    let asked = m.next ? 1 : 0, drawn = 0;
+    window.requestAnimationFrame = (then) => { asked += then === m.tick; return ask.call(window, then); };
+    m.frame.draw = () => { drawn += 1; draw(); };
+    await new Promise((done) => setTimeout(done, time));
+    window.requestAnimationFrame = ask;
+    m.frame.draw = draw;
+    return { asked, drawn, drift: m.frame.time - from, seen: m.visible };
+  }, time);
+  const asksOf = (name) => page.evaluate((name) => window.FAKE_ASKED.filter(([asked]) => asked === name).map(([, data]) => data), name);
+  // A song to aim at, once the map stands still: its dot is clear of every other and of the selected song's
+  // name. `far`: on the other side of the map from the selected song, so that the map turns a long way to it.
+  const aim = async (far) => (await rests()) && home().evaluate((m, far) => {
+    const f = m.frame, name = m.callout.getBoundingClientRect(), [middle] = f.centre.disc;
+    const i = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 && f.model.songs[i].song.album_id && (far ? x > 300 && x < middle - 150 && f.py[i] > 480 : x > 500 && x < 900 && f.py[i] > 330) && f.py[i] < 590 &&
+      !(x > name.left - 9 && x < name.right + 9 && f.py[i] > name.top - 9 && f.py[i] < name.bottom + 9) &&
+      !f.px.some((other, j) => j !== i && f.pa[j] && Math.hypot(other - x, f.py[j] - f.py[i]) < 12));
+    return { i, x: f.px[i], y: f.py[i], id: f.model.songs[i].key, name: f.model.songs[i].name, album: f.model.songs[i].song.album_id, cover: f.model.songs[i].song.cover };
+  }, far);
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await rests();
+  const worn = await home().evaluate(async (m) => {
+    const f = m.frame, told = (await tauri.core.invoke("orbit_library", { have: null })).page, k = m.canvas.width / m.clientWidth, [left, top, right, bottom] = f.look.box;
+    const hue = (red, green, blue) => { const [, a, b] = oklab(red, green, blue); return { turn: Math.atan2(b, a), much: Math.hypot(a, b) }; };
+    const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+    const apart = (p, q) => Math.abs(Math.atan2(Math.sin(p.turn - q.turn), Math.cos(p.turn - q.turn)));
+    // A dot that stands clear of every other, and is large enough for its middle to be all its own colour.
+    const clear = (i) => i !== m.state.tag && f.pa[i] > .7 && f.ps[i] > 3 && f.px[i] > left + 20 && f.px[i] < right - 20 && f.py[i] > top + 20 && f.py[i] < bottom - 20 &&
+      !f.px.some((x, j) => j !== i && f.pa[j] && Math.hypot(x - f.px[i], f.py[j] - f.py[i]) < 12);
+    const drawn = (i) => hue(...m.canvas.getContext("2d").getImageData(Math.round(f.px[i] * k), Math.round(f.py[i] * k), 1, 1).data);
+    const genre = (i) => hue(...rgb(f.model.colours[f.tracks[i].genre]));
+    // A song whose album has a colour far from its genre's, and one whose album has none.
+    const own = told.findIndex((one, i) => one.colour && clear(i) && hue(...rgb(one.colour)).much > .08 && apart(hue(...rgb(one.colour)), genre(i)) > 1);
+    const bare = told.findIndex((one, i) => !one.colour && clear(i) && genre(i).much > .08);
+    return { own, bare, album: apart(drawn(own), hue(...rgb(told[own].colour))), other: apart(drawn(own), genre(own)), genre: apart(drawn(bare), genre(bare)) };
+  });
+  is("a song is drawn in its album's colour, and one whose album has none in its genre's", worn.own >= 0 && worn.bare >= 0 && worn.album < .2 && worn.other > .6 && worn.genre < .2);
+  is("the count is small, in the face of the data, inside the frame at the bottom left", await home().evaluate((m) => {
+    const number = m.querySelector(".orbit-count strong"), face = getComputedStyle(number), at = m.querySelector(".orbit-count").getBoundingClientRect(), [left, top, right, bottom] = m.frame.look.box;
+    return number.textContent === "4,348" && parseFloat(face.fontSize) === 34 && face.fontFamily.includes("IBM Plex Mono") &&
+      at.left > left && at.bottom < bottom && at.right < (left + right) / 2 && at.top > (top + bottom) / 2;
+  }));
+  is("what the selected song is and how the map is worked is said to a screen reader, and not shown", await home().evaluate((m) => {
+    const [facts, guide] = [".orbit-facts", ".orbit-guide"].map((one) => m.querySelector(one)), song = m.frame.model.songs[m.state.tag];
+    const said = (one) => getComputedStyle(one).display !== "none" && getComputedStyle(one).visibility === "visible" && !one.closest("[aria-hidden], [hidden], [inert]");
+    const unseen = (one) => one.getBoundingClientRect().width <= 1 && one.getBoundingClientRect().height <= 1;
+    return said(facts) && said(guide) && unseen(facts) && unseen(guide) && facts.getAttribute("aria-live") === "polite" &&
+      facts.textContent.includes(song.name) && facts.textContent.includes(song.artist) && guide.textContent.includes("Click a song to play it") &&
+      m.canvas.getAttribute("aria-description") === `${song.name} · ${song.artist}`;
+  }));
+  const idle = await pictures(1000);
+  is("with nobody at it and no music, the map asks for no picture and draws none", idle.asked === 0 && idle.drawn === 0 && idle.seen && await rests(1000));
+  await page.mouse.move(700, 480);
+  await page.mouse.move(760, 500, { steps: 4 });
+  is("after the pointer has crossed it, it rests again", (await rests(8000)) && (await pictures(500)).drawn === 0);
+  await page.mouse.move(700, 870);
+  await page.click("#play");
+  await page.waitForFunction(() => isGoing(), null, { timeout: 5000 });
+  const going = await pictures(1500);
+  is("while a song plays the map drifts", going.asked > 5 && going.drawn > 5 && going.drift > 0 && going.seen);
+  // Whatever lies over the map, nothing of the map is drawn under it, and the music plays on. (A video holds
+  // the music itself: there it is the page's word that counts, that the map cannot be seen.)
+  for (const [what, comes, goes] of [
+    ["Settings", () => page.click("#go-settings"), () => page.evaluate(() => closeSettings())],
+    ["Now playing", () => page.evaluate(() => openNow()), () => page.evaluate(() => closeNow())],
+    ["the listening room", () => page.evaluate(() => wantRoom(true, true)).then(() => page.waitForFunction(() => roomIsOpen() && byId("room-veil").hidden, null, { timeout: 8000 })),
+      () => page.evaluate(() => wantRoom(false)).then(() => page.waitForFunction(() => !roomIsOpen() && !roomOn.running, null, { timeout: 8000 }))],
+    ["a video", () => page.evaluate(() => { window.FAKE_VIDEOS = [1]; return openWatch(current()); }).then(() => page.waitForFunction(() => watchIsOpen() && !watchBox.hidden, null, { timeout: 8000 })),
+      () => page.evaluate(() => closeWatch()).then(() => page.waitForFunction(() => !watchIsOpen() && isGoing(), null, { timeout: 8000 }))],
+  ]) {
+    await comes().catch(() => {});
+    await page.waitForTimeout(400);
+    const covered = await pictures(700);
+    await goes().catch(() => {});
+    const back = await page.waitForFunction(() => document.querySelector("atlas-orbits").next !== 0, null, { timeout: 8000 }).then(() => true, () => false);
+    is(`under ${what} the map draws nothing, and it goes on when that is gone`, covered.asked === 0 && covered.drawn === 0 && !covered.seen && back);
+  }
+  await page.click("#play");
+  const paused = await rests(10000), after = await pictures(700);
+  is("paused, the map comes to rest again", paused && after.asked === 0 && after.drawn === 0 && await page.evaluate(() => !isGoing()));
+  // A press that is held lifts the song. Carried to the player bar and let go there, it joins the queue.
+  const lifted = await aim();
+  await page.mouse.move(lifted.x, lifted.y);
+  await page.mouse.down();
+  await page.waitForFunction((i) => document.querySelector("atlas-orbits").frame.look.up === i && document.querySelector("atlas-orbits").frame.look.lift === 1, lifted.i, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction((cover) => document.querySelector("atlas-orbits").frame.look.pictures.get(cover)?.naturalWidth > 0, lifted.cover, { timeout: 5000 }).catch(() => {});
+  is("a press that is held lifts the song, with its cover", await home().evaluate((m, on) => m.frame.hand.held === on.i && m.frame.look.lift === 1 && m.frame.look.pictures.get(on.cover).naturalWidth > 0 && m.state.tag !== on.i, lifted));
+  await page.mouse.move(lifted.x + 60, lifted.y - 40, { steps: 3 });
+  await now300(page);
+  await shot(page, "orbits-held");
+  await page.mouse.move(lifted.x + 60, 860, { steps: 5 });
+  await page.mouse.up();
+  await now300(page);
+  is("let go on the player bar, it is added to the queue, and neither played nor selected", await page.evaluate((id) => {
+    const adds = window.FAKE_ASKED.filter(([name]) => name === "queue_add"), m = document.querySelector("atlas-orbits");
+    return adds.length === 1 && adds[0][1].songs.length === 1 && adds[0][1].songs[0].id === id && !adds[0][1].next && !window.FAKE_ASKED.some(([name]) => name === "queue_play") &&
+      m.frame.model.songs[m.state.tag].key !== id && m.frame.hand.held === -1 && byId("library-said").textContent === "1 song added to the queue.";
+  }, lifted.id));
+  const short = await aim();
+  await page.mouse.click(short.x, short.y);
+  await page.waitForTimeout(700);
+  is("a short click still plays the song, and the screen reader is told which", JSON.stringify((await asksOf("queue_play")).map((one) => one.songs.map((song) => song.id).join())) === JSON.stringify([short.id]) &&
+    (await home().locator(".orbit-facts").textContent()).includes(short.name));
+  // After the first click the map turns to the song, so the second one lands where the dot no longer is.
+  await page.evaluate(() => {
+    window.FAKE_HIDES = 0;
+    const hide = window.mapOnly;
+    window.mapOnly = (on) => { window.FAKE_HIDES += 1; hide(on); };
+  });
+  const twice = await aim(true);
+  await page.mouse.click(twice.x, twice.y);
+  const turnedBy = await home().evaluate((m, on) => {
+    for (let pictures = 0; pictures < 10; pictures += 1) m.frame.advance(.05);
+    m.paint();
+    return Math.hypot(m.frame.px[on.i] - on.x, m.frame.py[on.i] - on.y);
+  }, twice);
+  await page.mouse.click(twice.x, twice.y, { clickCount: 2 });
+  is("a second click that comes when the map has begun to turn opens the album, and hides nothing", turnedBy > 12 && await page.waitForFunction((id) => here.kind === "album" && here.id === id, twice.album, { timeout: 3000 }).then(() => true, () => false) &&
+    await page.evaluate(() => window.FAKE_HIDES === 0));
+  await page.click("#back");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  // A web view gives a page sixteen WebGL contexts, and takes the oldest away for one more. `FAKE_OLDEST`
+  // stands for the one that draws the colours behind Now playing.
+  await page.evaluate(() => { window.FAKE_OLDEST = document.createElement("canvas").getContext("webgl2"); window.FAKE_MAP = document.querySelector("atlas-orbits"); });
+  for (let visit = 0; visit < 20; visit += 1) {
+    await page.click("#go-albums");
+    await page.locator("#view .card").first().waitFor({ timeout: 5000 });
+    if (visit === 19) is("off the page the map holds no layer", await page.evaluate(() => !window.FAKE_MAP.isConnected && window.FAKE_MAP.querySelectorAll("canvas").length === 1 && window.FAKE_MAP.canvas.width === 1));
+    await page.click("#go-orbits");
+    await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  }
+  is("opened and left twenty times, the map still draws with WebGL, and no other picture lost its own", await home().evaluate((m) => {
+    const layers = [...m.querySelectorAll("canvas.under")].map((one) => one.getContext("webgl2"));
+    return m === window.FAKE_MAP && layers.length === 2 && layers.every((gl) => gl && !gl.isContextLost()) && !m.frame.env.nogl && !window.FAKE_OLDEST.isContextLost();
+  }));
+  await home().evaluate((m) => m.querySelector("canvas.under").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.env.nogl, null, { timeout: 5000 }).catch(() => {});
+  await rests();
+  is("when the graphics chip takes a context away, the map goes on with plain layers", await home().evaluate((m) => [...m.querySelectorAll("canvas.under")].map((one) => Boolean(one.getContext("2d"))).join() === "true,true") &&
+    (await tint(across * .58 + 120, down * .5 + 60, 50, 50)) > (await tint(4, 100, 50, 50)) + 12);
+  await page.close();
+
+  // The opening: once for each start of the app. For the page checks the pretend Rust side says that it has been
+  // shown, except at this address.
+  page = await open({ width: 1440, height: 900 }, "#map-opening");
+  const opens = (most = 8000) => page.waitForFunction(() => { const m = document.querySelector("atlas-orbits"); return m && m.opens && m.frame.intro < 1; }, null, { timeout: most }).then(() => true, () => false);
+  // (the header comes to its full strength softly: a third of a second)
+  const opened0 = () => page.waitForTimeout(500).then(() => page.evaluate(() => {
+    const m = document.querySelector("atlas-orbits");
+    return !m.opens && m.frame.intro === 1 && !document.body.classList.contains("map-opens") && [byId("top"), byId("bar"), m].every((one) => !one.getAttribute("style")) &&
+      [byId("top"), byId("bar"), m.querySelector(".orbit-count")].every((one) => getComputedStyle(one).opacity === "1");
+  }));
+  is("the first time the map is on show the opening plays, and the header and the bar wait for its end", (await opens()) &&
+    await page.evaluate(() => sessionStorage.getItem("map-opened") === "1" && [byId("top"), byId("bar")].every((one) => Number(getComputedStyle(one).opacity) < .1)));
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.intro > .3, null, { timeout: 15000 }).catch(() => {});
+  await shot(page, "orbits-opening");
+  is("it ends by itself, and nothing of it is left on the page", (await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.intro === 1, null, { timeout: 30000 }).then(() => true, () => false)) && (await opened0()) && await rests());
+  await page.click("#go-albums");
+  await page.locator("#view .card").first().waitFor({ timeout: 5000 });
+  await page.click("#go-orbits");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  is("the next visit to the tab has no opening", await opened0());
+  await page.reload();
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 8000 });
+  is("nor have pages that are loaded anew while the app runs", await opened0());
+  // The app is started again: the store of the session is empty. A press runs the opening out, and does nothing else.
+  await page.evaluate(() => sessionStorage.removeItem("map-opened"));
+  await page.reload();
+  // (pressed once its first pictures have been drawn: a page that has only just been read draws none for a moment)
+  const again = (await opens()) && await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.intro > .03, null, { timeout: 15000 }).then(() => true, () => false);
+  const pressedAt = await home().evaluate((m) => ({ far: m.frame.intro, tag: m.state.tag })), began = Date.now();
+  await page.mouse.click(720, 450);
+  const ranOut = await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.intro === 1, null, { timeout: 15000 }).then(() => Date.now() - began, () => 1e9);
+  is("at the next start it plays again, and a press runs it out", again && pressedAt.far < .6 && ranOut < (1 - pressedAt.far) * 3400 / 2 && (await opened0()) &&
+    await home().evaluate((m, tag) => m.state.tag === tag && !window.FAKE_ASKED.some(([name]) => name === "queue_play"), pressedAt.tag));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => sessionStorage.removeItem("map-opened"));
+  await page.reload();
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 8000 });
+  is("with less motion asked for there is no opening, now or later", (await opened0()) && await page.evaluate(() => sessionStorage.getItem("map-opened") === "1"));
+  const calm = await aim();
+  await page.mouse.move(calm.x, calm.y);
+  await page.mouse.down();
+  await page.waitForTimeout(450);
+  const pulled = await home().evaluate((m) => m.frame.hand.held);
+  await page.mouse.up();
+  is("and a press lifts no song: it is a click", pulled === -1 && await home().evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, calm.id));
+  await page.close();
+
+  // A web view with no WebGL at all: the ground is drawn on plain layers.
+  page = await open({ width: 1440, height: 900 }, "#map-no-webgl");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await rests();
+  is("with no WebGL the map still has its ground, and rests", await home().evaluate((m) => [...m.querySelectorAll("canvas.under")].map((one) => Boolean(one.getContext("2d"))).join() === "true,true") &&
+    (await tint(across * .58 + 120, down * .5 + 60, 50, 50)) > (await tint(4, 100, 50, 50)) + 12 && await rests(1000));
+  await shot(page, "orbits-plain");
+  await page.close();
+
   page = await open(WIDE, "#offline-map");
   await page.locator("atlas-orbits canvas:not(.under)").waitFor({ timeout: 5000 });
   is("a saved map opens offline with the queue paused and no online lookups", await shown(page, "no-line") &&
