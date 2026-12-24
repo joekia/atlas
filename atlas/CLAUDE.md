@@ -356,6 +356,14 @@ the normal way from then on.
   Spotify), `tests/test_doctor_playlists.py` (fake Navidrome), `tests/navidrome/playlists.sh` (a throwaway real
   Navidrome, from nas-check). Since plimport1 (Joey's "Yes, add it") every playlist has Import, Apple Music's too;
   there's no Import all. docs/history/spotplay1-NOTES.md.
+- **Songs that are not here yet (0.6.66, Doctor 2.22.1, plgap1):** the desktop app shows an imported playlist's missing songs
+  greyed where they belong. `GET api/playlists?nd=<Navidrome's id>` (`playlist_behind`) gives the playlist behind one of
+  Navidrome's in order: an id for a song that is here, name and wishlist item for one that isn't. A title spelled otherwise
+  counts as here (`near_title`: Spotify's "Jynweythek" is beets' "Jynweythek Ylow") only by the same artist, at the same
+  length to 2 s, with the same numbers and marks (live, remix). In a playlist Joey changed, Doctor adds a new song at the end and
+  then moves it behind the one it follows in Atlas's list (`put_in_place`), with Navidrome's own API: Subsonic's places are
+  off when a file is away. An album that came without the song no longer counts as "on the wishlist".
+  `tests/test_playlists.py`, `tests/test_doctor_playlists.py`, `tests/navidrome/playlists.sh`.
 - **Old listens into Navidrome (0.6.54, ndhistory1; Joey: "I 1) don't want overlap in listening history 2) don't wish to
   keep asking when I add an album"):** after each build `atlas_plays.py` works out which ListenBrainz listens Navidrome
   is missing, copies Navidrome's database (the last three, `atlas/nd-plays/`; they hold sign-ins) and writes

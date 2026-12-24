@@ -495,7 +495,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.22.0"
+DOCTOR_VERSION = "2.22.1"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -693,9 +693,10 @@ def nd_token():
     return _nd["token"]
 
 
-def nd_api(method, path, retry=True):
-    req = urllib.request.Request(ND_URL + path, method=method,
-                                 headers={"X-ND-Authorization": "Bearer " + nd_token(), "Accept": "application/json"})
+def nd_api(method, path, retry=True, body=None):
+    req = urllib.request.Request(ND_URL + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"X-ND-Authorization": "Bearer " + nd_token(), "Accept": "application/json",
+                                          "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
             fresh = resp.headers.get("X-ND-Authorization")
@@ -705,9 +706,19 @@ def nd_api(method, path, retry=True):
     except urllib.error.HTTPError as e:
         if e.code == 401 and retry:
             _nd["token"] = None
-            return nd_api(method, path, False)
+            return nd_api(method, path, False, body)
         raise
     return json.loads(raw) if raw.strip() else None
+
+
+def nd_tracks(pid):
+    """A playlist as Navidrome keeps it: [(place, song id), ...], places from 1."""
+    return [(int(r["id"]), str(r["mediaFileId"])) for r in nd_api("GET", "/api/playlist/%s/tracks" % quote(pid, safe="")) or []]
+
+
+def nd_move(pid, place, before):
+    """The song at a place in a playlist goes in front of the one at another."""
+    nd_api("PUT", "/api/playlist/%s/tracks/%d" % (quote(pid, safe=""), place), body={"insert_before": str(before)})
 
 
 def subsonic(method, **params):
@@ -3678,7 +3689,7 @@ if __name__ == "__main__":
     threading.Thread(target=health_worker, daemon=True).start()
     intake.start()
     inbox.start()
-    ndlists.start(subsonic_form, nd_on, ND_PLAYLISTS_WANT, os.path.join(DATA_DIR, "nd-playlists.json"))
+    ndlists.start(subsonic_form, nd_on, ND_PLAYLISTS_WANT, os.path.join(DATA_DIR, "nd-playlists.json"), nd_tracks, nd_move)
     ndplays.start(ND_URL, ND_USER, ND_PASS, nd_on, ND_PLAYS_WANT, os.path.join(DATA_DIR, "nd-plays.json"))
     _nd["kick"].set()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)

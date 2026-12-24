@@ -9,6 +9,7 @@ plain files into its own folder (/config/beets/atlas) and nothing else.
 """
 import base64
 import calendar
+import difflib
 import gzip
 import hashlib
 import json
@@ -50,7 +51,7 @@ import atlas_videos  # noqa: E402  (beside this file: which song has a music vid
 import atlas_vibe  # noqa: E402  (beside this file: a playlist out of a few words, vibe1)
 import atlas_way  # noqa: E402  (beside this file: the way from one song to another, way1)
 
-VERSION = "0.6.65"
+VERSION = "0.6.66"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -2656,6 +2657,7 @@ PL_COVER_DIR = os.path.join(PLAYLISTS_DIR, "covers")
 PL_COVER_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}\.jpg")
 _pl_cache = {"sig": None, "lists": []}
 _pl_loose = {"mtime": None, "idx": {}}
+_pl_near = {"sig": None, "by": {}}
 
 
 def loose_title(s):
@@ -2668,8 +2670,50 @@ def no_the(f):
     return f[3:] if f.startswith("the") and len(f) > 6 else f
 
 
-def song_in_library(artist, title, idx):
-    """The track key of a library song with this artist and title (the wishlist's match, then a looser one)."""
+def spelled(title):
+    """(a title's words, the numbers in it, what kind of take it says it is), to tell two spellings of one title."""
+    s = "".join(c for c in unicodedata.normalize("NFKD", title.lower()) if not unicodedata.combining(c))
+    s = re.sub(r"(?<=[a-z])0|0(?=[a-z])", "o", re.sub(r"['’‘`]", "", s))        # W0RLD VISI0N
+    return re.findall(r"[^\W_]+", s), sorted(re.findall(r"\d+", s)), {n for n, words in atlas_videos.MARKS if words.search(title)}
+
+
+def near_title(a, b):
+    """How alike two titles of one artist are, 0 when they may be two songs: "Jynweythek" and "Jynweythek Ylow" are one,
+    "Recorder 21" and "Recorder 22" are not, nor is a live take its studio one. It counts only with the length."""
+    (_, n1, m1), (_, n2, m2) = spelled(a), spelled(b)
+    if n1 != n2 or m1 != m2:
+        return 0
+    best = 0
+    for x in {a, re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", a)}:
+        for y in {b, re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", b)}:
+            short, long = sorted((spelled(x)[0], spelled(y)[0]), key=len)
+            s, l = "".join(short), "".join(long)
+            if len(s) >= 4:
+                best = max(best, 0.9 if long[:len(short)] == short else 0, difflib.SequenceMatcher(None, s, l, False).ratio())
+    return best if best >= 0.8 else 0
+
+
+def song_spelled_otherwise(artist, title, length, idx):
+    """The track key of a library song by this artist, as long as this one to two seconds, under a title written a little
+    differently (plgap1). Spotify's and Apple's titles aren't always the ones beets has."""
+    try:
+        sig = (_have_cache["mtime"], os.path.getmtime(LIB_FILE))
+    except OSError:
+        return None
+    if _pl_near["sig"] != sig:
+        long, by = {r[0]: r[6] for r in load_json(LIB_FILE, {}).get("tracks") or [] if len(r) > 6 and r[6]}, defaultdict(list)
+        for k, t in (idx.get("t") or {}).items():
+            if k in long:
+                by[no_the(fold(t[1]))].append((long[k], k, t[0]))
+        _pl_near.update(sig=sig, by=dict(by))
+    near = [(near_title(title, t), -abs(s - length), k) for s, k, t in _pl_near["by"].get(no_the(fold(artist))) or [] if abs(s - length) <= 2]
+    best = max(near, default=(0, 0, None))
+    return best[2] if best[0] else None
+
+
+def song_in_library(artist, title, idx, length=0):
+    """The track key of a library song with this artist and title: the wishlist's match, then a looser one, then, when
+    its length is known, one that is as long and spelled nearly the same."""
     if not idx:
         return None
     k = idx["at"].get(fold(artist) + "|" + norm_title(title))
@@ -2680,7 +2724,8 @@ def song_in_library(artist, title, idx):
         for tk, t in (idx.get("t") or {}).items():
             lo.setdefault(no_the(fold(t[1])) + "|" + loose_title(t[0]), tk)
         _pl_loose.update(mtime=_have_cache["mtime"], idx=lo)
-    return _pl_loose["idx"].get(no_the(fold(artist)) + "|" + loose_title(title))
+    k = _pl_loose["idx"].get(no_the(fold(artist)) + "|" + loose_title(title))
+    return k or (song_spelled_otherwise(artist, title, length, idx) if length and artist and title else None)
 
 
 def playlists_load():
@@ -2750,7 +2795,7 @@ def playlist_rows(p, idx, wanted):
         if not isinstance(it, dict):
             continue
         artist, title, album = text(it.get("artist")), text(it.get("title")), text(it.get("album"))
-        k = song_in_library(artist, title, idx)
+        k = song_in_library(artist, title, idx, num(it.get("length"), int))
         t = (idx or {}).get("t", {}).get(k) if k else None
         if k:
             state = "have"
@@ -2767,7 +2812,8 @@ def playlists_view(pid=None):
     """All playlists with counts, or one (pid) with its songs. None if pid isn't there. The ones he deleted (plhold1)
     are under "removed", apart from the rest, and can't be opened."""
     idx = have_index()
-    wanted = {want_key(w["kind"], w["artist"], w["title"]) for w in load_wants()}
+    # An album that came without the song brings it no more.
+    wanted = {want_key(w["kind"], w["artist"], w["title"]) for w in load_wants() if not want_have(w, idx)}
     on, done, removed = ndpl_on(), ndpl_done(), playlists_removed()
     out, gone = [], []
     for p in playlists_load():
@@ -2787,6 +2833,32 @@ def playlists_view(pid=None):
             return v
         (gone if p["id"] in removed else out).append(v)
     return None if pid else {"playlists": out, "removed": gone, "built": bool(idx)}
+
+
+def playlist_behind(nid):
+    """The imported playlist that Doctor keeps in Navidrome under this id, for the desktop app, which shows the songs that
+    are not here yet where they belong (plgap1): {"playlist": None}, or {"playlist": {"id", "name", "source", "hunting",
+    "songs": [...]}}. "songs" is all of it in order: a song in the library is Navidrome's id for it, and one that isn't is
+    {"artist", "title", "album", "year", "length", "want"}, with "want" what is on the wishlist for it (the song, or its
+    album), as in wants_view, or None. "hunting" is whether deepcrate looks for what is on the wishlist."""
+    done = ndpl_done().get("playlists")
+    kept = {k for k, st in (done if isinstance(done, dict) else {}).items() if isinstance(st, dict) and st.get("id") == nid and not st.get("gone")}
+    kept &= set(ndpl_on())
+    p = next((p for p in playlists_load() if p["id"] in kept), None)
+    if not p or not nid:
+        return {"playlist": None}
+    idx, wants = have_index(), wants_view()
+    wanted = {w["key"]: w for w in reversed(wants["items"]) if not w["have"]}
+    nd, songs = (idx or {}).get("nd") or {}, []
+    for r in playlist_rows(p, idx, wanted):
+        if r["state"] == "have":
+            songs += [nd[r["track"]]] if nd.get(r["track"]) else []
+        elif r["title"]:
+            w = wanted.get(want_key("song", r["artist"], r["title"])) or (r["album"] and wanted.get(want_key("album", r["artist"], r["album"]))) or None
+            songs.append(dict({f: r[f] for f in ("artist", "title", "album", "year", "length")},
+                              want=w and {f: w.get(f) for f in ("id", "kind", "title", "hold", "dl")}))
+    return {"playlist": {"id": p["id"], "name": p.get("name"), "source": p.get("source"), "songs": songs,
+                         "hunting": bool(wants["deepcrate"]["on"] and not wants["deepcrate"]["paused"])}}
 
 
 def playlist_wish(pid):
@@ -3113,7 +3185,7 @@ def ndpl_songs(p, idx):
     for it in p.get("items") or []:
         if not isinstance(it, dict):
             continue
-        k = song_in_library(text(it.get("artist")), text(it.get("title")), idx)
+        k = song_in_library(text(it.get("artist")), text(it.get("title")), idx, num(it.get("length"), int))
         n = nd.get(k) if k else None
         if n and n not in out:
             out.append(n)
@@ -5702,6 +5774,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(WAY.view()), cache="no-cache")
             if path == "/api/wants":
                 return self.send(200, json.dumps(wants_view(), ensure_ascii=False))
+            if path == "/api/playlists" and q.get("nd"):        # the one behind a playlist in Navidrome (plgap1)
+                return self.send(200, json.dumps(playlist_behind(q["nd"][0]), ensure_ascii=False), cache="no-cache")
             if path == "/api/playlists":
                 return self.send(200, json.dumps(playlists_view(), ensure_ascii=False))
             if path == "/api/releases":
