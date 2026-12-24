@@ -177,6 +177,40 @@ function nowCard(song) {
   return card;
 }
 
+// ---- How it goes over into the next song
+
+// What there is to say of it, and the tempos when it goes by the beat. Null when there is nothing to say.
+function mixSays() {
+  const song = current();
+  if (!song || !queue.mix) return null;
+  const mix = engineSong === song.id ? engineMix : null;
+  const tempo = () => {
+    const [from, to] = [mix.from, mix.to].map(Math.round);
+    return mix.kind !== "beat" ? "" : from === to ? `${to} BPM` : `${from} → ${to} BPM`;
+  };
+  if (mix && mix.on) return ["Mixing", tempo()];
+  if (queue.mix === "none") return null;
+  if (queue.mix === "joined") return ["Next on the album: no mix", ""];
+  if (loaded) return ["The web player does not mix songs", ""];
+  const next = queue.songs[queue.at + 1] || queue.songs[0];
+  if (!mix || mix.next !== next.id) return ["Goes into the next near its end", ""];
+  return [{ beat: "Mixes in on the beat", flow: "Comes in as this rings out" }[mix.kind] || "No mix suits the next one", tempo()];
+}
+
+function drawMix() {
+  const on = Boolean(queue.mix), key = byId("queue-mix"), line = byId("queue-mixes"), says = mixSays();
+  sign("queue-mix", "mix", on ? "Songs mix into each other. Bit-perfect up to the mix and after it" : "Mix songs into each other");
+  if ((key.getAttribute("aria-pressed") === "true") !== on) {
+    key.setAttribute("aria-pressed", String(on));
+    key.classList.toggle("is-on", on);
+    // What it says of shuffle and autoplay has to do with it.
+    drawAutoplay();
+  }
+  line.hidden = !says;
+  line.classList.toggle("is-mixing", Boolean(says) && says[0] === "Mixing");
+  if (says) [byId("queue-mixes-said").textContent, byId("queue-mixes-tempo").textContent] = says;
+}
+
 // ---- All of it
 
 // Draws the queue as it was last told. Rows that were there are kept, and slide to where they are now.
@@ -212,6 +246,7 @@ function drawQueue() {
   }
   if (song) queueCard.card.dataset.at = at;
   byId("queue-now-part").hidden = !song;
+  drawMix();
   const all = [];
   // The songs before this one are out of the way until they are asked for.
   const before = at || 0;
@@ -505,6 +540,7 @@ byId("queue-fit").addEventListener("click", () => {
   byId("queue-fit").setAttribute("aria-expanded", String(open));
   byId("queue-fit").classList.toggle("is-on", open);
 });
+byId("queue-mix").addEventListener("click", () => change(tauri.core.invoke("queue_mix", { on: !queue.mix })));
 byId("queue-keep").addEventListener("click", () => addToPlaylist(queue.songs));
 byId("queue-clear").addEventListener("click", async () => {
   clearedAt = performance.now();

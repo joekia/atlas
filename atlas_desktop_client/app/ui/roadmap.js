@@ -29,30 +29,6 @@ function roadmapView(kind, covers) {
 
 const STEPS = [
   {
-    name: "Songs that mix into each other",
-    what: "The end of one song goes over into the start of the next, in time and in key, as a DJ would do it.",
-    ideas: ["The tempo of one eases into the tempo of the next", "Only between songs whose keys go together", "Bit-perfect stays the way it plays until you turn this on"],
-    // The end of one song and the start of the next, over each other.
-    draw({ covers }) {
-      const view = roadmapView("mixing", [covers[10] || covers[0], covers[11] || covers[1]].filter(Boolean));
-      const web = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      web.setAttribute("viewBox", "0 0 320 190");
-      for (let at = 0; at < 80; at += 1) {
-        const x = 2 + at * 4, beat = 0.55 + 0.45 * Math.abs(Math.sin(at * 0.785)) * (0.7 + 0.3 * Math.sin(at * 2.1));
-        for (const [y, much] of [[70, Math.min(1, Math.max(0, (52 - at) / 24))], [120, Math.min(1, Math.max(0, (at - 27) / 24))]]) {
-          if (!much) continue;
-          const high = 24 * beat * much, line = document.createElementNS("http://www.w3.org/2000/svg", "path");
-          line.setAttribute("d", `M${x} ${(y - high).toFixed(1)}V${(y + high).toFixed(1)}`);
-          line.setAttribute("pathLength", "1");
-          line.style.setProperty("--at", at / 14);
-          web.append(line);
-        }
-      }
-      view.append(web);
-      return view;
-    },
-  },
-  {
     name: "How are these two connected?",
     what: "Pick two artists and see the shortest chain of people between them, out of who made every song you have.",
     ideas: ["Radiohead to Tyler, The Creator goes through Thom Yorke, MF DOOM and Prince Paul", "Each step names the song it goes through", "The whole chain plays as a short playlist"],
@@ -119,7 +95,7 @@ async function roadmapPlace(place, have) {
   if (have && have[0]) return null;
   const things = await roadmapThings();
   const head = el("header", "road-head");
-  head.append(el("h2", "road-top", "Roadmap"), el("p", "ma-data", `The next ${STEPS.length} things  //  as of ${ROADMAP_FROM}`));
+  head.append(el("h2", "road-top", "Roadmap"), el("p", "ma-data", `The next ${STEPS.length === 1 ? "thing" : `${STEPS.length} things`}  //  as of ${ROADMAP_FROM}`));
   const list = el("ol", "road"), later = el("ul", "road is-later");
   list.append(...STEPS.map((step, at) => roadmapRow(step, at + 1, at ? `Step ${at + 1}` : "Next up", things)));
   later.append(...LATER.map((step) => roadmapRow(step, "+", "Later", things)));

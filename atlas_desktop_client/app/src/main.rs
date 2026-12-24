@@ -6,7 +6,8 @@
 //! - **Commands**, for signing in: `about`, `session`, `sign_in`, `sign_out`. And for the library: `artists`,
 //!   `artist`, `albums`, `album`, `search`, `song`. For the queue: `queue` and the `queue_…` commands, each of
 //!   which answers with the queue and what the player should do next. `autoplay` and `autoplay_set` for
-//!   whether songs are lined up when the queue is about to run out. And `look`, which says why a cover or
+//!   whether songs are lined up when the queue is about to run out, `queue_mix` for whether songs go over into
+//!   each other. And `look`, which says why a cover or
 //!   a song did not load. For what Navidrome is told: `playing` when a song starts, and `heard` as it plays,
 //!   which counts it as a listen once enough of it has been heard. And `sound_out`, which lists the
 //!   system's sound output devices and says which one the engine would play to. And for the engine, when
@@ -53,6 +54,7 @@ use audio_probe::pins;
 use audio_probe::lyrics as words;
 use audio_probe::media;
 use audio_probe::months;
+use audio_probe::mixing;
 use audio_probe::moving;
 use audio_probe::orbits;
 use audio_probe::photos;
@@ -211,10 +213,11 @@ impl Lined {
         Ok(queue.told(then))
     }
 
-    /// The id of the song that plays by itself when the current one ends, when one does.
-    fn follows(&self) -> Option<String> {
+    /// The id of the song that plays by itself when the current one ends, when one does, and whether it is the next
+    /// track of the same album.
+    fn follows(&self) -> Option<(String, bool)> {
         let queue = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        queue.follows().and_then(|song| song["id"].as_str()).map(str::to_string)
+        queue.follows().and_then(|song| song["id"].as_str()).map(|id| (id.to_string(), queue.joined()))
     }
 
     /// The queue as a page is told it.
@@ -395,6 +398,50 @@ fn autoplay_set(app: tauri::AppHandle, auto: tauri::State<'_, Auto>, on: bool, s
     }
     top_up(&app);
     setting.told()
+}
+
+/// Where the choice of mixing songs into each other is kept.
+fn mix_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    Ok(folder.join("mix.json"))
+}
+
+/// Has songs mixed into each other, or no longer, from the song that plays now on, and keeps it for the next time the
+/// app runs. A shuffle and what autoplay lines up look for songs that mix from then on. Answers with the queue, whose
+/// `mix` says what comes of it. The rules are in the engine (`audio_probe::mixing`).
+#[tauri::command]
+fn queue_mix(app: tauri::AppHandle, lined: tauri::State<'_, Lined>, on: bool) -> Result<Json, String> {
+    let kept = mix_file(&app).and_then(|file| {
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder).map_err(|why| why.to_string())?;
+        }
+        std::fs::write(&file, mixing::keep(on)).map_err(|why| why.to_string())
+    });
+    if let Err(why) = kept {
+        eprintln!("Whether songs are mixed could not be kept for next time: {why}");
+    }
+    lined.change(|queue| {
+        queue.set_mixed(on);
+        Ok(Then::Stay)
+    })
+}
+
+/// Where the engine finds the queue, the songs and Navidrome when it asks what to mix.
+#[derive(Clone)]
+struct Here(tauri::AppHandle);
+
+impl mixing::Has for Here {
+    fn queue<R>(&self, what: impl FnOnce(&mut Queue) -> R) -> R {
+        what(&mut self.0.state::<Lined>().queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    }
+
+    fn desk(&self) -> Arc<media::Desk> {
+        self.0.state::<Arc<media::Desk>>().inner().clone()
+    }
+
+    fn server(&self) -> Option<Arc<Server>> {
+        self.0.state::<Session>().server().ok()
+    }
 }
 
 /// Across the room: the rule for the picture that comes when ATLAS is left alone (`audio_probe::room`), what keeps
@@ -1843,13 +1890,18 @@ fn main() {
             if let Some(text) = room_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
                 app.state::<Across>().room().setting = room::Setting::read(&text);
             }
+            // Songs are mixed only when that was switched on.
+            if let Some(text) = mix_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
+                app.state::<Lined>().queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_mixed(mixing::read(&text));
+            }
+            app.state::<Arc<Deck>>().mix_with(Box::new(mixing::Mixer(Here(app.handle().clone()))));
             // Shuffle goes by the same fit.
             app.state::<Lined>().set_fit(app.state::<Auto>().now().strength);
             // The engine asks what plays after a song, to have it follow with no gap: the queue says
             // which song, and the store hands out its bytes, as for a song that is pressed.
             let handle = app.handle().clone();
             app.state::<Arc<Deck>>().follow_with(Box::new(move || {
-                let id = handle.state::<Lined>().follows()?;
+                let (id, joined) = handle.state::<Lined>().follows()?;
                 let server = handle.state::<Session>().server().ok()?;
                 let stop = Arc::new(AtomicBool::new(false));
                 let desk = handle.state::<Arc<media::Desk>>();
@@ -1857,7 +1909,7 @@ fn main() {
                     return None;
                 }
                 let reader = desk.reader(&server, &id, stop.clone());
-                Some(Follower { name: id, reader: Box::new(reader), stop })
+                Some(Follower { name: id, reader: Box::new(reader), stop, joined })
             }));
             // The engine says what was heard of each song it plays, and Navidrome is told from a thread
             // of its own: playing now, and listened to once enough of it went to the device.
@@ -1988,6 +2040,7 @@ fn main() {
             queue_repeat,
             autoplay,
             autoplay_set,
+            queue_mix,
             playing,
             heard,
             sound_out,

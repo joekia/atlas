@@ -19,7 +19,7 @@
   const maker = (n) => ({ id: `p-${n}`, name: ["Kit Moran", "Jo Brandt", "Sam Oduya", "Ana Lenz-Hartmann", "Wren"][n % 5], photo: n % 2 ? null : `ph00000000000000${n}0.webp`, songs: 126 - n * 25 });
   const many = (count, make) => Array.from({ length: count }, (unused, n) => make(n));
   const marked = (page) => ({ mark: "m", page });
-  let queue = { songs: many(5, song), serials: many(5, (n) => n + 1), at: 1, repeat: "off", shuffle: false, then: "stay", from: { kind: "album", id: "al-1", name: "Paper Lanterns", cover: "c-1" }, sleep: null, cleared: 0 };
+  let queue = { songs: many(5, song), serials: many(5, (n) => n + 1), at: 1, repeat: "off", shuffle: false, then: "stay", from: { kind: "album", id: "al-1", name: "Paper Lanterns", cover: "c-1" }, sleep: null, mix: null, cleared: 0 };
   // The queue with its songs in another order, or some of them: the current one stays current.
   let regret = [];
   const lineUp = (order, more = {}) => {
@@ -504,6 +504,7 @@
       return lineUp(order, { cleared: 0 });
     },
     queue_sleep: ({ minutes }) => (queue = { ...queue, then: "stay", sleep: minutes === null ? null : minutes === 0 ? "song" : Math.floor(Date.now() / 1000) + minutes * 60 }),
+    queue_mix: ({ on }) => (queue = { ...queue, then: "stay", mix: on ? "next" : null }),
     // The engine went on to the next song by itself, and the queue goes with it.
     queue_follow: () => (queue = { ...queue, at: queue.at + 1, then: "stay" }),
     // What a page that is loaded again finds: how the engine and the updates stand is kept over a reload.

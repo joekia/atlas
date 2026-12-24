@@ -500,3 +500,42 @@ fn percent_decode(text: &str) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
+
+/// A made-up song with a beat, 24 bits, two channels: a drum on every beat, a snare on the second and the fourth, a bass
+/// and a chord that change with every bar. The first beat is at `first` seconds. It stops after `beats` beats, and
+/// `rings` seconds in which the last chord dies away. Gives its samples, and when each beat is.
+pub fn beating(rate: u32, bpm: f64, first: f64, beats: usize, rings: f64, root: f64) -> (Vec<i32>, Vec<f64>) {
+    let apart = 60.0 / bpm;
+    let at: Vec<f64> = (0..beats).map(|nth| first + nth as f64 * apart).collect();
+    let body = first + beats as f64 * apart;
+    let frames = ((body + rings) * f64::from(rate)) as usize;
+    let chords = [[1.0, 1.25, 1.5], [0.8333, 1.0, 1.25], [0.6667, 0.8333, 1.0], [0.75, 0.9375, 1.125]];
+    let mut noise: u32 = 99;
+    let mut out = Vec::with_capacity(frames * 2);
+    for frame in 0..frames {
+        let seconds = frame as f64 / f64::from(rate);
+        let beat = (seconds - first) / apart;
+        noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let hiss = f64::from(noise as i32) / 2_147_483_648.0;
+        let turn = |pitch: f64| (std::f64::consts::TAU * pitch * seconds).sin();
+        let mut both = 0.0;
+        if beat >= 0.0 {
+            let (nth, since) = (beat.floor(), beat.fract() * apart);
+            if seconds < body {
+                let bar = nth as usize % 4;
+                // The drum starts at its loudest: when it comes is known to the sample.
+                both += if bar == 0 { 0.4 } else { 0.25 } * (std::f64::consts::TAU * 58.0 * since).cos() * (-since * 30.0).exp();
+                if bar % 2 == 1 {
+                    both += 0.18 * hiss * (-since * 45.0).exp();
+                }
+            }
+            let chord = chords[(nth as usize / 4).min((beats - 1) / 4) % 4];
+            let dies = if seconds < body { 1.0 } else { (-(seconds - body) * 6.9 / rings.max(0.01)).exp() };
+            both += dies * chord.iter().map(|note| 0.05 * turn(root * note)).sum::<f64>();
+            both += dies * 0.08 * turn(root * chord[0] / 4.0);
+        }
+        let sample = (both.clamp(-0.99, 0.99) * 8_388_607.0) as i32;
+        out.extend([sample, (f64::from(sample) * 0.9) as i32]);
+    }
+    (out, at)
+}

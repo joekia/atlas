@@ -251,7 +251,14 @@ module.exports = async ({ open, is, shot }) => {
   await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 1, null, { timeout: 8000 });
   // One click on a song plays it, two in quick succession open its album.
   {
-    const dot = () => sky.evaluate(m => {
+    // A dot can only be aimed at once the map stands still, which takes a busy machine longer.
+    const dot = () => sky.evaluate(async m => {
+      const where = () => m.frame.px.map((x, i) => `${x.toFixed(1)} ${m.frame.py[i].toFixed(1)}`).join() + m.callout.getBoundingClientRect().left;
+      for (let was = "", now = where(), tries = 0; was !== now && tries < 40; tries += 1) {
+        was = now;
+        await new Promise((then) => setTimeout(then, 150));
+        now = where();
+      }
       const f = m.frame, name = m.callout.getBoundingClientRect();
       const i = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 && f.model.songs[i].song.album_id && x > 500 && x < 900 && f.py[i] > 330 && f.py[i] < 590 &&
         !(x > name.left - 9 && x < name.right + 9 && f.py[i] > name.top - 9 && f.py[i] < name.bottom + 9) &&
@@ -714,6 +721,49 @@ module.exports = async ({ open, is, shot }) => {
   is("the fit is shuffle's too: the slider works with autoplay off, and says what shuffle does", JSON.stringify(await autoSet()) === '{"on":false,"strength":60}' && /Shuffle keeps songs that fit together/.test(await autoSaid()));
   await page.click("#autoplay");
   is("and on again", (await page.locator("#autoplay.is-on").count()) === 1 && JSON.stringify(await autoSet()) === '{"on":true,"strength":60}');
+  // Songs that mix into each other: the key beside autoplay's, and what comes of it under the song that plays.
+  {
+    const line = () => page.evaluate(() => (byId("queue-mixes").hidden ? "" : byId("queue-mixes").innerText.trim().replace(/\s+/g, " ")));
+    const told = (mix, more = {}) => page.evaluate(async ([mix, more]) => {
+      [engineSong, enginePlay, engineState] = [current().id, 1, "playing"];
+      window.FAKE_KEEP("engine", { state: "playing", play: 1, song: engineSong, follows: null, at: 200, length: 217, short: "FLAC 16/44.1 → Scarlett Solo 44.1 kHz", exact: true, mix, ...more });
+      await engineLines();
+    }, [mix, more]);
+    is("songs do not mix until that is switched on", (await page.locator("#queue-mix").getAttribute("aria-pressed")) === "false" && (await line()) === "");
+    await page.click("#queue-mix");
+    is("the key switches it on, and the queue says what comes of it", (await page.locator("#queue-mix.is-on[aria-pressed=true]").count()) === 1 && (await line()) === "Goes into the next near its end" && / Both look for songs that mix first\.$/.test(await autoSaid()));
+    const next = await page.evaluate(() => queue.songs[queue.at + 1].id);
+    await told({ next, kind: "beat", from: 123.6, to: 126.2, beats: 32, at: 201, on: false });
+    is("once the engine knows how, the line says so, with the tempos", (await line()) === "Mixes in on the beat 124 → 126 BPM" && (await page.locator("#mode").textContent()) === "Bit-perfect");
+    await shot(page, "mix");
+    await told({ next, kind: "beat", from: 123.6, to: 126.2, beats: 32, at: 201, on: true }, { exact: false });
+    is("while it mixes the player says so, in the colour of what changes the sound", (await line()) === "Mixing 124 → 126 BPM" && (await page.locator("#mode").textContent()) === "Mixing" &&
+      await page.evaluate(() => getComputedStyle(byId("mode")).color === "rgb(168, 184, 110)" && getComputedStyle(byId("queue-mixes-said")).color === "rgb(168, 184, 110)"));
+    await shot(page, "mixing");
+    await told({ next, kind: "flow", at: 201, on: false });
+    is("every line of it stands on one line", await page.evaluate(() => {
+      const box = byId("queue-mixes"), says = byId("queue-mixes-said"), was = says.textContent, tall = box.offsetHeight;
+      const all = ["Next on the album: no mix", "Goes into the next near its end", "Comes in as this rings out", "The web player does not mix songs"].every((words) => ((says.textContent = words), box.offsetHeight === tall));
+      says.textContent = was;
+      return all && tall < 24;
+    }));
+    is("a song that rings out has the next one come in", (await line()) === "Comes in as this rings out");
+    await told({ next, kind: "none", on: false });
+    is("two that nothing suits play as they are, and it says so", (await line()) === "No mix suits the next one");
+    await told({ next: "s-99", kind: "flow", at: 201, on: false });
+    is("a mix with a song that is not the next any more is not told", (await line()) === "Goes into the next near its end");
+    await told(null);
+    await page.evaluate(() => took({ ...queue, mix: "joined", then: "stay" }));
+    is("two songs in a row on an album are left as they are", (await line()) === "Next on the album: no mix");
+    is("nothing of it hangs over the column", await page.evaluate(() => byId("queue-box").scrollWidth <= byId("queue-box").clientWidth && byId("queue-clear").getBoundingClientRect().right <= byId("queue-box").getBoundingClientRect().right - 10));
+    await page.click("#queue-mix");
+    is("and off again", (await page.locator("#queue-mix.is-on").count()) === 0 && (await line()) === "" && JSON.stringify(await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_mix").map(([, data]) => data.on))) === "[true,false]");
+    await page.evaluate(() => {
+      [engineSong, enginePlay, engineState, engineShort, engineExact, engineMix] = ["", 0, "idle", "", false, null];
+      sessionStorage.removeItem("fake-engine");
+      drawBar();
+    });
+  }
   // Now playing, with the lyrics: the cover on the bar opens it.
   const nowLines = () => page.locator("#words .word-line");
   await page.click("#open-now");
@@ -2885,10 +2935,11 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-roadmap");
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap has two things in their order, each with a drawing and its ideas", await page.evaluate(() => {
+  is("the Roadmap has what comes next, with a drawing and its ideas", await page.evaluate(() => {
     const steps = [...document.querySelectorAll(".road:not(.is-later) .road-step")];
-    return steps.length === 2 && steps[0].querySelector("h3").textContent === "Songs that mix into each other" && steps[1].querySelector("h3").textContent === "How are these two connected?" && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
+    return steps.length === 1 && steps[0].querySelector("h3").textContent === "How are these two connected?" && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
   }));
+  is("and its head counts them as one would say it", /^The next thing \/\/ as of /.test(await page.locator("#view p", { hasText: "as of" }).first().innerText()));
   is("what comes long after stands apart, with no number", await page.evaluate(() => {
     const later = [...document.querySelectorAll(".road.is-later .road-step")];
     return document.querySelector(".road-later").textContent === "Down the road" && later.length === 2 && later.every((step) => step.querySelector(".road-number").textContent === "+" && step.querySelector(".road-screen"));
