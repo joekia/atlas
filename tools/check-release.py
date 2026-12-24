@@ -799,7 +799,7 @@ check("--off says what is under way", "1, Idea 1, is under way and not out yet. 
 check("  and --on, that it goes on", "goes on within the hour" in told("--on")[1] and the.state()["under_way"]["not_before"] is None)
 slips = [(name, line) for name in ("release", "check-release", "publish", "mirror") for line in read(ROOT, f"tools/{name}.py").split("\n") if the.release.mirror.finds(line)]
 check("nothing in these tools would have tools/mirror.py hold them back", not slips, slips)
-check("each real check is there to be run", all(os.path.isfile(os.path.join(ROOT, what[-1] if what[-1] != "test" else what[-2])) and not what[0].startswith("tools/") for what in the.release.CHECKS), the.release.CHECKS)
+check("each real check is there to be run", all(os.path.isfile(os.path.join(ROOT, next(part for part in what if part.startswith("tools/")))) and not what[0].startswith("tools/") for what in the.release.CHECKS), the.release.CHECKS)
 
 print("check-release: all good" if not bad else f"check-release: {bad} wrong")
 sys.exit(bool(bad))
