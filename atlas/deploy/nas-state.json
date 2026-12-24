@@ -1,20 +1,20 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "way1",
+  "release": "bundle1",
   "installed": "2026-12-24",
   "versions": {
-    "atlas_server": "0.6.64",
-    "atlas_app": "0.6.69",
+    "atlas_server": "0.6.65",
+    "atlas_app": "0.6.70",
     "doctor": "2.22.0",
-    "inbox": "2.14.0",
+    "inbox": "2.15.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "ca1ac8e0b2f20e9a1aa74e49b074f9c42097ae3a28d794cda42548050b63a20d",
+    "scripts/atlas.py": "d7624d4b386b4b47523aa748f6168e34d8b49a98fe800b1065a0d268518ae51c",
     "scripts/library_doctor.py": "0ac281e49b3ae161c17e94e3af45672ee1906e0001b75ef57f962c2e9ad492a5",
-    "scripts/doctor_inbox.py": "b164299444051c1e481aacc72010522afe70548a510ab2eede88361b89034301",
+    "scripts/doctor_inbox.py": "42f9706ad2a87a15a5290f1040a07ba1b2b44794cd6d45c0d80073257cda772f",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
-    "scripts/atlas_beets.py": "e1fb483869cb3226ccbde0e981c3864017a2475898f8d3fe432aa45561b6934b",
+    "scripts/atlas_beets.py": "af903b631c90dba17e80bb08accf78913eb6ac075fc9cb8c44b44e40bdc93139",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
     "scripts/animated_cover.py": "9241517a883f5e03d71626110f6b37bff05ead1644adb9f70171b5de8313767b",
     "plugins/engtitles.py": "38077131205f29c1b530630746669407d3d720244cd277e85b4d644d9b802b75",
@@ -33,7 +33,7 @@
     "scripts/atlas_vibe.py": "5b99478d93205e726bd1873843f4df67d7c30dc4f7e775c724de2522af6f2f03",
     "scripts/atlas_way.py": "680e9f829e4ae5020ea34e8693c6bfb5a7c3e18218fb2cb4bb8cdd8ee05d7a2e"
   },
-  "app": "35daf274b0d0c70bdb63de82c05d70ebdd3fb2f8fac61cfd8fddf1dd441ddb6e",
+  "app": "cdab68b152ac2d7d2c69c20cc173c2d03e5ca803b925789199fff829e96a1755",
   "history": [
     {
       "release": "doctor-2.0",
@@ -928,6 +928,14 @@
       "commit": "0e5f6cb5189ebc065d00409400d88138943b65c7",
       "sha256": "64a163af3196679655e581feb5605a740472034f739a02ff936643e8ef984e57",
       "note": "Atlas finds the way between two songs for the desktop app"
+    },
+    {
+      "release": "bundle1",
+      "action": "installed",
+      "date": "2026-12-24",
+      "commit": "804a3aba281159af87e3aec005f0a8beb8e359b3",
+      "sha256": "1ab60644b175068891afccc7369f3aa5f9587b36dc8862c51f18d54e5e20940e",
+      "note": "Songs of one album are one Inbox import; a deleted download goes to your own list"
     }
   ]
 }
