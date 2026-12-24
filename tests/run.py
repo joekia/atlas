@@ -27,8 +27,9 @@
    home page and the two greys every page wears (tests/test_lab.py), live lyrics: where the song is and
    Navidrome's lyrics as TTML (tests/test_lyrics.py), and fixcover and fixanimcover asking which album and which
    edition (tests/test_fixcover.py), old listens going into Navidrome once (tests/test_nd_history.py), and the earlier
-   versions of Navidrome's playlists (tests/test_playlist_memory.py; tests/navidrome/memory.sh does it with a real one),
-   and Talk a vibe reading what somebody writes (tests/test_vibe.py; tests/vibe_sound.py has the numbers, from tools/nas-check.sh).
+   versions of Navidrome's playlists (tests/test_playlist_memory.py; tests/navidrome/memory.sh does it with a real one), moments, the seconds in songs
+   the desktop app keeps (tests/test_moments.py; the same memory.sh), and Talk a vibe reading what somebody writes
+   (tests/test_vibe.py; tests/vibe_sound.py has the numbers, from tools/nas-check.sh).
 6. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
 """
 import glob
@@ -147,6 +148,7 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Old listens into Navidrome: no overlap, nothing sent on, the undo (fake Navidrome)", "test_nd_history.py"),
                     ("Music videos: which file is which song's, what plays, how it is handed over", "test_videos.py"),
                     ("Earlier versions of Navidrome's playlists: what is kept, thinned out, found again (fake Navidrome)", "test_playlist_memory.py"),
+                    ("Moments: kept once, taken away for good, found again with the song (fake Navidrome)", "test_moments.py"),
                     ("Talk a vibe: what somebody writes, read into parts, and the API before it is set up", "test_vibe.py")):
     step(title)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", test)], cwd=ROOT)

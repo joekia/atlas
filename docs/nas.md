@@ -48,6 +48,8 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   `atlas/playlist-memory.db` (the earlier versions of Navidrome's playlists, for the desktop app, looked for every hour;
   plmemory1. SQLite, at most 200 MB. Not made again when deleted: the versions in it are gone then. The daily snapshot of
   this folder has it).
+  `atlas/moments.json` (Joey's moments, the seconds in songs kept in the desktop app; moments1. Not made again when
+  deleted. The daily snapshot of this folder has it).
   `atlas/vibe/` (Talk a vibe, vibe1: `songs.npz`, what each song sounds like, written by every build; `model/`, 240 MB,
   out of AudioMuse's image by the one-off `vibemodel1`).
   `atlas/live/` (of each animated cover a small copy and a video for the player app, Apple's own at its best where the

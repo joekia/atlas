@@ -46,7 +46,7 @@ import unicodedata
 import urllib.parse
 import zlib
 from collections import Counter, defaultdict
-from contextlib import closing
+from contextlib import closing, contextmanager
 
 from atlas_plays import load, opened
 
@@ -112,9 +112,9 @@ def by_audiomuse(pid, name, comment, mixes):
     return bool(dot and words) and MIX_WORDS.issuperset(words)
 
 
-def navidrome(db):
-    """({playlist id: {"name", "comment", "public", "owner", "smart", "cover", "songs": [ids in order]}}, {song id: (path,
-    title, artist, album, recording id, missing)}), all from one moment. Raises Unsure when it can't be read or can't be right.
+@contextmanager
+def reading(db):
+    """Navidrome's database, open for reading, all from one moment. Raises Unsure when it can't be read.
 
     Read where it is, on a connection that can't write. Navidrome keeps its database in WAL mode, in which a reader
     holds up nobody and sees one moment, so this is safer than a copy, which can catch the file between two writes. In
@@ -124,18 +124,32 @@ def navidrome(db):
             if con.execute("pragma journal_mode").fetchone()[0] != "wal":
                 raise Unsure("Navidrome's database isn't as Atlas knows it, so Atlas left it alone.")
             con.execute("begin")
-            picture = "p.uploaded_image" if any(r[1] == "uploaded_image" for r in con.execute("pragma table_info(playlist)")) else "''"
-            lists = {r[0]: {"name": r[1] or "", "comment": r[2] or "", "public": int(bool(r[3])), "owner": r[4] or "",
-                            "smart": bool(r[5]) and r[5] not in ("null", b"null"), "count": r[6] or 0, "cover": int(bool(r[7])), "songs": []}
-                     for r in con.execute("select p.id, p.name, p.comment, p.public, u.user_name, p.rules, p.song_count, " + picture +
-                                          " from playlist p left join user u on u.id = p.owner_id")}
-            rows = con.execute("select playlist_id, media_file_id from playlist_tracks order by playlist_id, id").fetchall()
-            media = {r[0]: tuple(x or "" for x in r[1:6]) + (bool(r[6]),) for r in con.execute(
-                "select id, path, title, artist, album, lower(mbz_recording_id), missing from media_file")}
+            yield con
     except (sqlite3.Error, OSError) as e:
         raise Unsure("Atlas can't read Navidrome's database right now.") from e
+
+
+def songs_in(con):
+    """{song id: (path, title, artist, album, recording id, missing)}. Raises Unsure when there are none: that can't be
+    right."""
+    media = {r[0]: tuple(x or "" for x in r[1:6]) + (bool(r[6]),) for r in con.execute(
+        "select id, path, title, artist, album, lower(mbz_recording_id), missing from media_file")}
     if not media:
         raise Unsure("Navidrome shows no songs at all, so Atlas left everything as it was.")
+    return media
+
+
+def navidrome(db):
+    """({playlist id: {"name", "comment", "public", "owner", "smart", "cover", "songs": [ids in order]}}, songs_in), all
+    from one moment. Raises Unsure when it can't be read or can't be right."""
+    with reading(db) as con:
+        picture = "p.uploaded_image" if any(r[1] == "uploaded_image" for r in con.execute("pragma table_info(playlist)")) else "''"
+        lists = {r[0]: {"name": r[1] or "", "comment": r[2] or "", "public": int(bool(r[3])), "owner": r[4] or "",
+                        "smart": bool(r[5]) and r[5] not in ("null", b"null"), "count": r[6] or 0, "cover": int(bool(r[7])), "songs": []}
+                 for r in con.execute("select p.id, p.name, p.comment, p.public, u.user_name, p.rules, p.song_count, " + picture +
+                                      " from playlist p left join user u on u.id = p.owner_id")}
+        rows = con.execute("select playlist_id, media_file_id from playlist_tracks order by playlist_id, id").fetchall()
+        media = songs_in(con)
     if not rows and any(p["count"] for p in lists.values()):
         raise Unsure("Navidrome shows every playlist empty, so Atlas left everything as it was.")
     for pid, song in rows:

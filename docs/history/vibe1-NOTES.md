@@ -1,4 +1,4 @@
-# vibe1: talk a vibe (Dec 23, 2026; Atlas 0.6.58)
+# vibe1: talk a vibe (Dec 23, 2026; Atlas 0.6.59)
 
 Joey, Dec 22: "A huge feature that may require a local AI- if too unrealistic say so- Talk a vibe, build a playlist.
 "British vibes, like Lovejoy and Panchiko. Sad, slow."" The desktop app asks, Atlas picks. No chat AI, nothing leaves the NAS.
