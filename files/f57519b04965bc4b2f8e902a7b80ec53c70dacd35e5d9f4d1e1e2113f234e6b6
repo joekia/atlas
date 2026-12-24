@@ -53,28 +53,9 @@
 .road-chain .cover { flex: none; width: 24cqw; }
 .road-chain i { flex: none; width: 6cqw; aspect-ratio: 1; background: #f6f6f4; }
 
-/* A video that plays, with a line for how far it is, and two more beside it. */
-.road-view.is-clips { display: flex; align-items: center; justify-content: center; gap: 3cqw; padding: 0 7%; }
-.road-clip { position: relative; flex: 1; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid #ffffffa6; }
-.road-clip .cover, .road-more .cover { display: block; width: 100%; height: 100%; object-fit: cover; }
-.road-clip::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#05050526, #05050599); }
-.road-clip b { position: absolute; z-index: 1; left: 50%; top: 50%; width: 9cqw; aspect-ratio: .88; translate: -40% -50%; background: #f6f6f4; clip-path: polygon(0 0, 100% 50%, 0 100%); }
-.road-clip i { position: absolute; z-index: 1; left: 4%; right: 4%; bottom: 6%; height: 3px; background: linear-gradient(#f6f6f4, #f6f6f4) 0 / calc(var(--much) * 100%) 100% no-repeat #ffffff3d; }
-.road-more { position: static; flex: none; width: 21cqw; display: grid; gap: 3cqw; }
-.road-more .cover { aspect-ratio: 16 / 9; height: auto; }
-
-/* Some words, and covers that could come of them. */
-.road-view.is-vibe { display: flex; flex-direction: column; justify-content: center; gap: 5cqw; padding: 0 9%; }
-.road-view.is-vibe .road-field { padding: 3.4cqw; margin: 0; }
-.road-covers { position: static; display: grid; grid-template-columns: repeat(4, 1fr); gap: 3cqw; }
-.road-field { position: static; display: flex; align-items: center; gap: 3cqw; }
-.road-field { padding: 2cqw 2.6cqw; margin-bottom: 1cqw; border: 1px solid #ffffff7a; background: #0505054d; font: 13px/1.2 var(--font-sans); color: #f6f6f4; }
-
 @media (prefers-reduced-motion: no-preference) {
   .road-view path { animation: road-draw 7s calc(var(--at) * .35s) infinite both; }
-  .road-clip i { animation: road-far 6s ease-in-out infinite both; }
   .road-chain i { animation: road-link 6s calc(var(--at) * .6s) infinite both; }
 }
 @keyframes road-draw { 0% { stroke-dashoffset: 1; } 16%, 88% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: .25; } }
-@keyframes road-far { 0% { background-size: 0 100%; } 70%, 100% { background-size: calc(var(--much) * 100%) 100%; } }
 @keyframes road-link { 0% { transform: scale(.2); opacity: .3; } 10%, 85% { transform: none; opacity: 1; } 100% { transform: scale(.2); opacity: .3; } }
