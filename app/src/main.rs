@@ -1349,6 +1349,18 @@ async fn want_remove(session: tauri::State<'_, Session>, id: String) -> Result<J
     ask(&session, move |server| wishes::unwant(server, &id)).await
 }
 
+/// Keeps something on the wishlist from deepcrate, for somebody to find by hand, or has deepcrate look for it.
+#[tauri::command]
+async fn want_hand_over(session: tauri::State<'_, Session>, id: String, mine: bool) -> Result<Json, String> {
+    ask(&session, move |server| wishes::hand_over(server, &id, mine)).await
+}
+
+/// Has deepcrate look once more for something that did not come.
+#[tauri::command]
+async fn want_again(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
+    ask(&session, move |server| wishes::try_again(server, &id)).await
+}
+
 /// Leaves a release out of what is new, or no longer.
 #[tauri::command]
 async fn release_ignore(session: tauri::State<'_, Session>, what: Json, on: bool) -> Result<Json, String> {
@@ -2037,6 +2049,8 @@ fn main() {
             artist_missing,
             want_add,
             want_remove,
+            want_hand_over,
+            want_again,
             release_ignore,
             releases_look,
             artist_story,

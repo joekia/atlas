@@ -526,6 +526,8 @@ const SIGNS = {
   wanted: '<path d="M3.2 1.5h7.6v11L7 9.4l-3.8 3.1z" fill="currentColor" stroke="currentColor" stroke-width="1.5"/>',
   // A tray, for what waits to be put away.
   tray: `<path d="M1.5 8.2 3.4 2h7.2l1.9 6.2v4.3h-11zM1.5 8.2h3.3l.8 1.7h2.8l.8-1.7h3.3" ${SIGN_LINE}/>`,
+  // A crate, for deepcrate.
+  crate: `<path d="M1.5 4.5h11v8h-11zM1.5 4.5l1.6-3h7.8l1.6 3M5 7.5h4" ${SIGN_LINE}/>`,
   // A brush, for how an artist's page looks.
   // What somebody says, in two lines.
   lyrics: `<path d="M1.5 2h11v7.6H7.2L4.2 12.3V9.6H1.5zM4.2 4.7h5.6M4.2 7h3.6" ${SIGN_LINE}/>`,

@@ -66,7 +66,7 @@
    crosshair as the header and transport change size. */
 .on-map .top { background: transparent; }
 .on-map .where, .on-map .library::after { display: none; }
-.on-map .library { overflow: hidden; }
+.on-map .library { overflow: hidden; --bar-room: 0px; }
 .on-map #library-said:not(:empty) { z-index: 2; position: relative; padding: 5px 9px; align-self: flex-start; background: var(--surface-1); }
 /* Closed, the queue waits just outside the window. It moves by `right`, as the map's edge does: a transform
    runs on a clock of its own, and the two would come apart on the way. */

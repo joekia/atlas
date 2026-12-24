@@ -93,22 +93,23 @@
   const unlessHad = (page, have) => (have === JSON.stringify(page) ? { same: true } : { mark: JSON.stringify(page), page: JSON.parse(JSON.stringify(page)) });
   // The wishlist, and what came out: `FAKE_WISHES` changes it for a step. What is put on it or left out stays that way.
   const release = (n, more = {}) => ({ id: `rg-${n}`, title: NAMES[n % 10], artist: ARTISTS[n % 5], artist_id: n % 5 === 4 ? null : `ar-${n % 5}`, kind: "Album", type: "album", year: "2026", day: `December ${20 - (n % 19)}`, far: "", album: null, wanted: null, ...more });
-  const want = (n, line, more = {}) => ({ id: `w-${n}`, kind: "album", title: NAMES[n], artist: ARTISTS[n % 5], year: "1999", line, sleeve: `rg-${n + 60}`, album: null, again: { kind: "album", artist: ARTISTS[n % 5], title: NAMES[n], mbid: `rg-${n + 60}` }, ...more });
-  const theirs = { on: { "rg-2": "w-90", "rg-3": "w-91" }, off: new Set(), out: new Set(), looking: false };
+  const want = (n, line, more = {}) => ({ id: `w-${n}`, kind: "album", title: NAMES[n], artist: ARTISTS[n % 5], year: "1999", line, list: "theirs", stands: "", far: null, retry: false, sleeve: `rg-${n + 60}`, album: null, again: { kind: "album", artist: ARTISTS[n % 5], title: NAMES[n], mbid: `rg-${n + 60}` }, ...more });
+  const theirs = { on: { "rg-2": "w-90", "rg-3": "w-91" }, off: new Set(), out: new Set(), looking: false, over: {}, again: new Set() };
   const wishlist = () => {
     const page = {
       coming: [release(1, { day: "Friday", far: "in 3 days", kind: "EP", type: "ep" }), release(2, { day: "January 15", far: "in 24 days" }), release(3, { day: "April 9", far: "in 108 days", album: "al-3" }), release(4, { day: "2027", year: "2027" })],
       fresh: many(30, (n) => release(n + 10, n === 1 ? { album: "al-1" } : n === 2 ? { kind: "Live album" } : {})), guests: many(5, (n) => release(n + 40)), singles: many(3, (n) => release(n + 50, { kind: "Single", type: "single" })), ignored: [],
-      wants: [want(5, "Added yesterday"), want(6, "Comes out January 15"), want(7, "A clean copy. Missing 9 of 10 songs", { sleeve: null, album: "al-7", again: { kind: "album", artist: ARTISTS[2], title: NAMES[7], why: "replace", ref: "a7" } })],
-      arrived: many(16, (n) => ({ id: `w-${n + 20}`, kind: "album", title: NAMES[n % 10], artist: ARTISTS[n % 5], album: `al-${n % 10}`, day: n ? `December ${19 - n}` : "Today", came: 1000 - n })),
-      hunting: false, looked: "Atlas looked 3 hours ago", looking: theirs.looking, ...(window.FAKE_WISHES || {}),
+      about: ["Paper Lanterns comes out Friday", "1 waits in your Inbox", "1 did not come"],
+      wants: [want(5, "Waits in your Inbox", { stands: "here" }), want(9, "Downloading 40%", { stands: "moving", far: 0.4 }), want(6, "Comes out January 15"), want(8, "Didn't download: No results after 3 search attempts", { stands: "wrong", retry: true }), want(3, "You deleted its download in the Inbox", { list: "mine" }), want(7, "A clean copy. Missing 9 of 10 songs", { list: "clean", sleeve: null, album: "al-7", again: { kind: "album", artist: ARTISTS[2], title: NAMES[7], why: "replace", ref: "a7" } })],
+      arrived: many(16, (n) => ({ id: `w-${n + 20}`, kind: "album", title: NAMES[n % 10], artist: ARTISTS[n % 5], album: `al-${n % 10}`, day: n ? `December ${19 - n}` : "Today", came: 1000 - n, when: n < 5 ? "The last 7 days" : "December" })),
+      hunting: true, looked: "Atlas looked 3 hours ago", looking: theirs.looking, ...(window.FAKE_WISHES || {}),
     };
     for (const list of ["coming", "fresh", "guests", "singles"]) {
       page.ignored = [...page.ignored, ...page[list].filter((one) => theirs.out.has(one.id))];
       page[list] = page[list].filter((one) => !theirs.out.has(one.id)).map((one) => ({ ...one, wanted: theirs.on[one.id] || null }));
     }
-    const added = Object.entries(theirs.on).filter(([, id]) => id.startsWith("w-new")).map(([rg, id]) => want(Number(rg.slice(3)) % 10, "Added today", { id, sleeve: rg }));
-    page.wants = [...added, ...page.wants].filter((one) => !theirs.off.has(one.id));
+    const added = Object.entries(theirs.on).filter(([, id]) => id.startsWith("w-new")).map(([rg, id]) => want(Number(rg.slice(3)) % 10, "Added today", { id, sleeve: rg, again: { kind: "album", title: NAMES[Number(rg.slice(3)) % 10], mbid: rg } }));
+    page.wants = [...added, ...page.wants].filter((one) => !theirs.off.has(one.id)).map((one) => ({ ...one, ...(one.id in theirs.over ? { list: theirs.over[one.id] ? "mine" : "theirs", stands: "", retry: false, line: "Added yesterday" } : {}), ...(theirs.again.has(one.id) ? { stands: "", retry: false, line: "Waiting for deepcrate's next run (hourly)" } : {}) }));
     return page;
   };
   // What was listened to, as the engine tells it, for a few ways to ask. It is always December 23, 2026 there. Every third
@@ -319,8 +320,9 @@
     },
     want_add: ({ what }) => {
       if (window.FAKE_NO_WANT) throw window.FAKE_NO_WANT;
-      const id = `w-new-${what.id || what.title}`;
-      if (what.id) theirs.on[what.id] = id;
+      const rg = what.id || what.mbid, id = `w-new-${rg || what.title}`;
+      if (rg) theirs.on[rg] = id;
+      theirs.off.delete(id);
       return { id };
     },
     want_remove: ({ id }) => {
@@ -330,6 +332,8 @@
       theirs.off.add(id);
       return null;
     },
+    want_hand_over: ({ id, mine }) => ((theirs.over[id] = mine), null),
+    want_again: ({ id }) => (theirs.again.add(id), { said: "deepcrate will try Northern Exit again on its next run." }),
     release_ignore: ({ what, on }) => (theirs.out[on ? "add" : "delete"](what.id), null),
     releases_look: () => ((theirs.looking = true), setTimeout(() => (theirs.looking = false), 1500), null),
     artist_missing: async () => {

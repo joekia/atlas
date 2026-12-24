@@ -2213,46 +2213,53 @@ module.exports = async ({ open, is, shot }) => {
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
     const asked = (what) => page.evaluate((name) => window.FAKE_ASKED.filter(([one]) => one === name).map(([, given]) => given), what);
     const titles = (of) => page.evaluate((which) => [...document.querySelectorAll(`${which} .artist-kind h3`)].map((one) => one.textContent).join(), of);
+    const tab = (name) => page.locator(`.wish-tabs [data-tab="${name}"]`);
+    const onTab = (name) => page.evaluate((which) => [...document.querySelectorAll(".wish-tabs .past-view")].filter((one) => one.classList.contains("is-on")).map((one) => one.dataset.tab).join() === which && [...document.querySelectorAll(".wish-panel")].filter((one) => !one.hidden).map((one) => one.className).join() === `wish-panel is-${which}`, name);
+    const LONG = "A Very Long Album Title That Does Not Fit On One Line";
+    const rows = () => page.evaluate(() => ["theirs", "mine", "clean"].map((which) => [...document.querySelectorAll(`.want-side.is-${which} .want-title`)].map((one) => one.textContent).join()).join(" | "));
     is("nothing is said to be new the first time", await page.evaluate(() => !byId("go-wishlist").classList.contains("has-news") && localStorage.getItem("wish-seen") === "1000"));
     await page.click("#go-wishlist");
-    is("the Wishlist shows what comes out, what is new, what is wanted and what came", await until(() => document.querySelectorAll(".wish-out").length === 4) && (await titles(".wish-page")) === "Coming out,New,What you want,Clean copies you want,Arrived" &&
-      await page.evaluate(() => byId("go-wishlist").classList.contains("is-on") && byId("where").textContent === "Wishlist"));
+    is("the Wishlist has a tab for what comes out, what is new, what is wanted and what came, each with how much", await until(() => document.querySelectorAll(".wish-out").length === 4) && await page.evaluate(() =>
+      [...document.querySelectorAll(".wish-tabs .past-view")].map((one) => one.innerText.replace(/\s+/g, " ").trim().toLowerCase()).join() === "coming out 4,new 30,wanted 6,arrived 16" && byId("go-wishlist").classList.contains("is-on") && byId("where").textContent === "Wishlist" &&
+        document.querySelector(".wish-page > .tray-about .ma-data").textContent === "Paper Lanterns comes out Friday  //  1 waits in your Inbox  //  1 did not come") && await onTab("coming"));
     is("each that comes out has its day, how far off it is, and the light of its cover", await until(() => document.querySelectorAll(".wish-out .box-light.is-lit").length === 4) && await page.evaluate(() => {
       const [first, , third, last] = document.querySelectorAll(".wish-out"), said = (card, what) => card.querySelector(what).textContent;
       return said(first, ".wish-date") === "Friday" && said(first, ".wish-day .ma-data") === "in 3 days" && said(first, ".wish-words .ma-data") === "EP" && first.querySelector("img").src.endsWith("/sleeve/rg-1/1200") &&
         said(third, ".wish-words .ma-data") === "Album  //  Some of its songs are here" && third.querySelector(".wish-open") && !third.querySelector(".wish-ignore") && said(last, ".wish-day .ma-data") === "The day is not known yet";
     }));
+    is("the next one out has the whole row, the others share theirs", await page.evaluate(() => {
+      const [first, second, third] = [...document.querySelectorAll(".wish-out")].map((one) => one.getBoundingClientRect()), sleeve = document.querySelector(".is-next .wish-sleeve").getBoundingClientRect(), day = document.querySelector(".is-next .wish-date").getBoundingClientRect();
+      return first.width > second.width * 2 && second.top === third.top && day.left > sleeve.right && Math.abs(sleeve.width - sleeve.height) < 1;
+    }));
     is("an album nobody has a sleeve of has its name there", await until(() => document.querySelectorAll(".wish-out")[3].querySelector(".wish-bare")) && await page.evaluate(() => document.querySelectorAll(".wish-out")[3].querySelector(".wish-bare").textContent === "Night Bus"));
-    is("what is on the list is marked, and nothing hangs out of its card", await page.evaluate(() => {
-      const cards = [...document.querySelectorAll(".wish-out, .wish-card, .want-row")];
-      return [...document.querySelectorAll(".wish-out .want-key")].map((key) => key.getAttribute("aria-pressed")).join() === "false,true,true,false" && cards.every((card) => {
-        const box = card.getBoundingClientRect();
-        return [...card.querySelectorAll(":scope > *:not(.box-light, .wish-undo)")].every((one) => one.getBoundingClientRect().right <= box.right + 1 && one.getBoundingClientRect().left >= box.left - 1);
-      });
+    const inside = () => page.evaluate(() => [...document.querySelectorAll(".wish-panel:not([hidden]) :is(.wish-out, .wish-card, .want-row)")].every((card) => {
+      const box = card.getBoundingClientRect();
+      return [...card.querySelectorAll(":scope > *:not(.box-light, .wish-undo, .want-far)")].every((one) => one.getBoundingClientRect().right <= box.right + 1 && one.getBoundingClientRect().left >= box.left - 1);
     }));
-    is("new ones stand in a grid, so many at first, with a key for each list that has something", await page.evaluate(() => {
-      const part = document.querySelector(".wish-lists");
-      return part.querySelectorAll(".wish-card").length === 24 && [...part.querySelectorAll(".line .ma-btn")].map((key) => key.textContent).join() === "Your artists 30,Guests on your songs 5,Singles 3" && part.querySelector(".wish-part > .ma-btn").textContent === "More · 6";
-    }));
+    is("what is on the list is marked, and nothing hangs out of its card", await inside() && await page.evaluate(() => [...document.querySelectorAll(".wish-out .want-key")].map((key) => key.getAttribute("aria-pressed")).join() === "false,true,true,false"));
     await shot(page, "wishlist");
+
+    // What is new.
+    await tab("new").click();
+    is("new ones stand in a grid, so many at first, with a key for each list that has something", await onTab("new") && await inside() && await page.evaluate(() => {
+      const part = document.querySelector(".wish-lists");
+      return part.querySelectorAll(".wish-card").length === 24 && !part.querySelector("h3") && [...part.querySelectorAll(".line .ma-btn")].map((key) => key.textContent).join() === "Your artists 30,Guests on your songs 5,Singles 3" && part.querySelector(".wish-part > .ma-btn").textContent === "More · 6";
+    }));
+    await now300(page);
+    await shot(page, "wishlist-new");
     await page.locator(".wish-part > .ma-btn").first().click();
     is("More shows the rest", await page.evaluate(() => { const part = document.querySelector(".wish-lists"); return part.querySelectorAll(".wish-card").length === 30 && part.querySelector(".wish-part > .ma-btn").hidden; }));
     await page.locator(".wish-lists .line .ma-btn").nth(2).click();
     is("another list takes its place", await page.evaluate(() => document.querySelectorAll(".wish-lists .wish-card").length === 3 && document.querySelector(".wish-lists .wish-card > .ma-data").textContent.endsWith(" · Single")));
     await page.locator(".wish-lists .line .ma-btn").first().click();
 
-    // Wanting one, and taking it off again.
+    // Wanting one.
     await page.locator(".wish-lists .wish-card .want-key").first().click();
-    is("a press on the bookmark wants an album, and the list under it has it at once", await until(() => document.querySelectorAll(".want-side:first-child .want-row").length === 3) && await page.evaluate(() => {
-      const key = document.querySelector(".wish-lists .want-key"), row = document.querySelector(".want-row");
-      return key.classList.contains("is-on") && key.title.startsWith("On your wishlist") && row.querySelector(".want-title").textContent === "Northern Exit" && row.querySelector(".want-line").textContent === "Added today";
+    is("a press on the bookmark wants an album, and the tab beside it counts one more", await until(() => document.querySelector('[data-tab="wanted"] .ma-data').textContent === "7") && await page.evaluate(() => {
+      const key = document.querySelector(".wish-lists .want-key");
+      return key.classList.contains("is-on") && key.title.startsWith("On your wishlist");
     }) && (await asked("want_add"))[0].what.source === "releases");
     is("the rest of the page stays as it is", await page.evaluate(() => document.querySelectorAll(".wish-lists .wish-card").length === 24 && !byId("library-said").textContent));
-    await page.locator(".want-row .want-key").first().click();
-    is("a row taken off says so, with a way back, and the bookmark above goes out", await until(() => document.querySelector(".want-row.is-off")) && await page.evaluate(() => document.querySelector(".want-row .want-line").textContent === "Taken off your wishlist" &&
-      !document.querySelector(".wish-lists .want-key").classList.contains("is-on")));
-    await page.locator(".want-row .want-key").first().click();
-    is("and the way back puts it on again", await until(() => !document.querySelector(".want-row.is-off")) && (await asked("want_add")).length === 2 && await page.evaluate(() => document.querySelector(".want-row .want-line").textContent === "Added today"));
     await page.evaluate(() => (window.FAKE_NO_WANT = "Atlas says: the wishlist is full (5,000 items)"));
     await page.locator(".wish-lists .wish-card .want-key").nth(1).click();
     is("a refusal is said, and nothing is marked", await until(() => byId("library-said").textContent.includes("the wishlist is full")) && await page.evaluate(() => !document.querySelectorAll(".wish-lists .want-key")[1].classList.contains("is-on")));
@@ -2268,31 +2275,85 @@ module.exports = async ({ open, is, shot }) => {
     await shot(page, "wishlist-left-out");
     await card.locator(".wish-undo").click();
     is("and comes back", await until(() => !document.querySelector(".wish-lists .is-left-out")) && (await asked("release_ignore"))[1].on === false);
+    await page.locator(".wish-panel.is-new .wish-looked .ma-btn").click();
+    is("Atlas can be told to look now, and says that it does", await until(() => document.querySelector(".is-new .wish-looked").textContent.startsWith("Atlas is looking for new releases.")) && (await asked("releases_look")).length === 1 && await onTab("new"));
 
-    await page.locator(".wish-wants").scrollIntoViewIfNeeded();
-    await page.evaluate(() => (byId("library").scrollTop = document.querySelector(".wish-wants").offsetTop - 120));
+    // What is wanted, and whose it is to find.
+    await tab("wanted").click();
+    is("what is wanted is on the list of who finds it", await onTab("wanted") && (await titles(".wish-panel.is-wanted")) === "deepcrate looks for these,Do it myself,Clean copies" && (await rows()) === `Northern Exit,Low Orbit,Kilo,Soft Static,${LONG} | Glass Harbour | Cedar & Salt` && await inside(), await rows());
+    is("each row says how it stands, with a mark, and how far it is", await page.evaluate(() => {
+      const all = [...document.querySelectorAll(".want-row")], by = (title) => all.find((row) => row.querySelector(".want-title").textContent === title), keys = (title) => [...by(title).querySelectorAll(".wish-keys button")].filter((one) => !one.hidden).map((one) => one.title.split(" · ")[0]).join();
+      const moving = all.find((row) => row.dataset.stands === "moving"), far = moving.querySelector(".want-far").getBoundingClientRect().width / moving.getBoundingClientRect().width;
+      return all.map((row) => row.dataset.stands).join() === ",here,moving,,wrong,," && Math.abs(far - 0.4) < 0.02 && keys("A Very Long Album Title That Does Not Fit On One Line") === "Have deepcrate look once more,Find it on Soulseek,Do it myself,Take it off your wishlist" && keys("Glass Harbour") === "Find it on Soulseek,Send it to deepcrate,Take it off your wishlist" &&
+        by("Glass Harbour").querySelector(".want-line").textContent === "You deleted its download in the Inbox";
+    }));
     await now300(page);
     await shot(page, "wishlist-wants");
-    is("what came stands side by side and opens its album", await page.evaluate(() => document.querySelectorAll(".wish-came").length === 12 && !document.querySelector(".wish-came.is-news") && document.querySelector(".wish-came").innerText.split("\n").filter(Boolean).join("|") === "Northern Exit|Mira Vale|Today"));
-    await page.locator(".wish-looked .ma-btn").click();
-    is("Atlas can be told to look now, and says that it does", await until(() => document.querySelector(".wish-looked").textContent.startsWith("Atlas is looking for new releases.")) && (await asked("releases_look")).length === 1);
+    await page.locator(".want-row .want-key").first().click();
+    is("a row taken off says so, with a way back, and the bookmark on the other tab goes out", await until(() => document.querySelector(".want-row.is-off") && document.querySelector('[data-tab="wanted"] .ma-data').textContent === "6") && await page.evaluate(() => document.querySelector(".want-row .want-line").textContent === "Taken off your wishlist" &&
+      !document.querySelector(".wish-lists .want-key").classList.contains("is-on")));
+    await page.locator(".want-row .want-key").first().click();
+    is("and the way back puts it on again", await until(() => !document.querySelector(".want-row.is-off")) && (await asked("want_add")).length === 3 && await page.evaluate(() => document.querySelector(".want-row .want-line").textContent === "Added today"));
+    await page.evaluate(() => (window.WAS_ROW = [...document.querySelectorAll(".want-row")].find((row) => row.querySelector(".want-title").textContent === "Low Orbit")));
+    await page.locator(".want-row", { hasText: LONG }).locator(".want-over").click();
+    is("one can be taken over from deepcrate, and its row goes to the other list", await until(() => document.querySelectorAll(".is-mine .want-row").length === 2) && (await rows()) === `Northern Exit,Low Orbit,Kilo,Soft Static | ${LONG},Glass Harbour | Cedar & Salt` && JSON.stringify(await asked("want_hand_over")) === JSON.stringify([{ id: "w-8", mine: true }]), await rows());
+    is("the rows that stay are the same ones, not new ones", await page.evaluate(() => window.WAS_ROW.isConnected));
+    await page.locator(".want-row", { hasText: "Glass Harbour" }).locator(".want-over").click();
+    is("and one can be sent back to deepcrate", await until(() => document.querySelectorAll(".is-mine .want-row").length === 1) && (await asked("want_hand_over"))[1].mine === false);
+    await page.locator(".want-row", { hasText: LONG }).locator(".want-over").click();
+    await until(() => document.querySelectorAll(".is-mine .want-row").length === 0);
+    is("a list with nothing on it says how something gets there", await page.evaluate(() => document.querySelector(".want-side.is-mine > .small").textContent.includes("deleting its download in the Inbox")));
+    await page.evaluate(() => (window.FAKE_WISHES = { hunting: false }));
+    await page.evaluate(() => refresh(true));
+    is("with deepcrate switched off that is said, and nothing can be handed to it", await until(() => document.querySelector(".is-theirs h3").textContent === "What you want") && await page.evaluate(() => document.querySelector(".is-theirs > .small").textContent.startsWith("deepcrate is switched off on Atlas") && document.querySelector(".want-side.is-mine").hidden && [...document.querySelectorAll(".want-over")].every((one) => one.hidden)));
+    await page.evaluate(() => { delete window.FAKE_WISHES; return refresh(true); });
+    await page.evaluate(() => (window.FAKE_WISHES = { wants: [{ id: "w-1", kind: "album", title: "Paper Lanterns", artist: "Tall Houses", year: "2019", list: "theirs", stands: "wrong", far: null, retry: true, line: "No files came through", sleeve: null, album: null, again: {} }] }));
+    await page.evaluate(() => refresh(true));
+    await until(() => document.querySelectorAll(".want-row").length === 2);
+    await page.locator(".want-row", { hasText: "No files came through" }).locator(".want-again").click();
+    is("deepcrate can be told to look once more, and what it answers is said", await until(() => byId("library-said").textContent === "deepcrate will try Northern Exit again on its next run.") && JSON.stringify(await asked("want_again")) === JSON.stringify([{ id: "w-1" }]) && await until(() => document.querySelector(".is-theirs .want-row:last-child .want-line").textContent.startsWith("Waiting for deepcrate")));
+    await page.evaluate(() => { delete window.FAKE_WISHES; byId("library-said").textContent = ""; return refresh(true); });
+
+    await page.locator(".want-row", { hasText: "Added today" }).locator(".want-key").click();
+    await until(() => document.querySelector(".want-row.is-off"));
+
+    // What came.
+    await tab("arrived").click();
+    is("what came stands side by side, by when it did", await onTab("arrived") && (await titles(".wish-panel.is-arrived")) === "The last 7 days,December" && await page.evaluate(() => document.querySelectorAll(".wish-came").length === 16 && !document.querySelector(".wish-came.is-news") && document.querySelector(".wish-came").innerText.split("\n").filter(Boolean).join("|") === "Northern Exit|Mira Vale|Today"));
+    await now300(page);
+    await shot(page, "wishlist-arrived");
     await page.locator(".wish-came").first().click();
     is("a press on what came opens it", await until(() => byId("where").textContent === "Album"));
+    await page.click("#back");
+    is("and Back is at the same tab", await until(() => here.kind === "wishlist" && shown) && await onTab("arrived"));
+    await tab("coming").click();
+    await page.click("#go-albums");
+    await until(() => byId("where").textContent === "Albums" || here.kind === "albums");
 
     // Something comes while another page is open.
-    await page.evaluate(() => { window.FAKE_WISHES = { arrived: [{ id: "w-6", kind: "album", title: "Soft Static", artist: "Ines Duarte", album: "al-6", day: "Today", came: 2000 }, { id: "w-20", kind: "album", title: "Kilo", artist: "Ines Duarte", album: "al-9", day: "December 1", came: 1000 }], coming: [], guests: [], singles: [], fresh: [], wants: [], hunting: true }; return lookForNews(); });
+    await page.evaluate(() => { window.FAKE_WISHES = { arrived: [{ id: "w-6", kind: "album", title: "Soft Static", artist: "Ines Duarte", album: "al-6", day: "Today", came: 2000, when: "The last 7 days" }, { id: "w-20", kind: "album", title: "Kilo", artist: "Ines Duarte", album: "al-9", day: "December 1", came: 1000, when: "December" }], about: [], coming: [], guests: [], singles: [], fresh: [], wants: [], hunting: true }; return lookForNews(); });
     is("when something wanted has come, the tab says so", await page.evaluate(() => byId("go-wishlist").classList.contains("has-news") && byId("go-wishlist").getAttribute("aria-label") === "Wishlist. 1 album you wanted came"));
     await shot(page, "wishlist-news");
     await page.click("#go-wishlist");
-    is("and it stands first on the Wishlist, marked, and the tab is quiet again", await until(() => document.querySelector(".wish-came.is-news")) && (await titles(".wish-page")) === "Arrived,Coming out,New,What you want" && await page.evaluate(() => {
+    is("and the Wishlist opens with what came, marked, and the tab is quiet again", await until(() => document.querySelector(".wish-came.is-news")) && await onTab("arrived") && await page.evaluate(() => {
       const [one, other] = document.querySelectorAll(".wish-came");
       return one.innerText.endsWith("New · Today") && !other.classList.contains("is-news") && !byId("go-wishlist").classList.contains("has-news") && localStorage.getItem("wish-seen") === "2000";
     }));
-    is("with nothing on it, each part says what it is for", await page.evaluate(() => {
-      const said = document.querySelector(".wish-page").textContent;
-      return said.includes("Nobody in your library has announced anything yet.") && said.includes("Nothing new in the last three months.") && said.includes("The bookmark on an album puts it here.");
-    }));
+    await page.click("#go-albums");
+    await page.click("#go-wishlist");
+    is("the next time it opens with the tab that was pressed last", await until(() => here.kind === "wishlist" && document.querySelector(".wish-panel")) && await onTab("coming"));
+    const nothing = [await page.evaluate(() => document.querySelector(".wish-panel.is-coming").textContent)];
     await shot(page, "wishlist-empty");
+    for (const name of ["new", "wanted"]) {
+      await tab(name).click();
+      nothing.push(await page.evaluate((which) => document.querySelector(`.wish-panel.is-${which}`).textContent, name));
+    }
+    is("with nothing on it, each tab says what it is for", nothing[0].includes("Nobody in your library has announced anything yet.") && nothing[1].includes("Nothing new in the last three months.") && nothing[2].includes("The bookmark on an album puts it here."));
+    await page.evaluate(() => (window.FAKE_WISHES.arrived = [{ ...window.FAKE_WISHES.arrived[0], id: "w-30", came: 3000 }, ...window.FAKE_WISHES.arrived]));
+    await page.evaluate(() => lookForNews());
+    is("something that comes while the page is open marks its tab, and nothing jumps", await until(() => document.querySelector('[data-tab="arrived"]').classList.contains("has-news")) && await onTab("wanted"));
+    await tab("arrived").click();
+    is("the mark is gone once it is looked at", await page.evaluate(() => !document.querySelector('[data-tab="arrived"]').classList.contains("has-news") && document.querySelectorAll(".wish-came.is-news").length === 2));
     await page.evaluate(() => { delete window.FAKE_WISHES; });
 
     // The end of an artist's page.
@@ -2912,12 +2973,17 @@ module.exports = async ({ open, is, shot }) => {
     is("what is being typed stays while the page changes under it", await until(() => document.querySelector(".tray-review-head .tray-state").textContent === "Being looked up", null, 20000) && await page.evaluate(() => document.activeElement === document.querySelector(".tray-which .field") && document.activeElement.value === "The Quiet Hours - Glass" && document.querySelector(".tray-review-head .ma-btn").disabled));
     await page.keyboard.press("Enter");
     is("a folder can be looked up by other names", await until(() => window.FAKE_ASKED.some(([name, given]) => name === "inbox_tell" && given.what.act === "look" && given.what.words === "The Quiet Hours - Glass")));
+    await page.evaluate(() => (window.FAKE_REVIEW = { together: 4 }));
+    is("a folder that was put together from several downloads says so, and can be taken apart", await until(() => document.querySelector(".tray-together"), null) && await page.evaluate(() => document.querySelector(".tray-together").textContent === "Put together from 4 downloads of this album. Take apart"));
+    await page.locator(".tray-together .link").click();
+    is("which is Doctor's to do", await until(() => window.FAKE_ASKED.some(([name, given]) => name === "inbox_tell" && given.what.act === "apart" && given.what.key === "k4")));
     await page.evaluate(() => (window.FAKE_REVIEW = null));
     is("once it is imported the page goes back to the Inbox", await until(() => here.kind === "inbox" && document.querySelectorAll(".tray-card").length > 0, null, 8000));
     await page.evaluate(() => { delete window.FAKE_REVIEW; return go({ kind: "review", id: "k-gone" }); });
 
     // From elsewhere in the app.
     await page.click("#go-wishlist");
+    await page.locator('.wish-tabs [data-tab="wanted"]').click();
     await until(() => document.querySelectorAll(".want-row").length);
     await page.locator(".want-row .find-key").first().click();
     is("something on the wishlist can be looked for on Soulseek", await until(() => here.kind === "soulseek" && document.querySelectorAll(".seek-row").length > 0) && JSON.stringify((await asked("soulseek_search")).at(-1)) === JSON.stringify({ what: { artist: "Mira Vale", title: "Low Orbit" } }));
@@ -2938,6 +3004,49 @@ module.exports = async ({ open, is, shot }) => {
     await until(() => document.querySelectorAll(".seek-row").length > 0);
     is("nor of a search", await page.evaluate(() => [...document.querySelectorAll(".seek-head")].every((row) => row.scrollWidth <= row.clientWidth + 1)));
     await shot(page, "soulseek-small");
+    await page.close();
+  }
+
+  // The Mac's scroll bar lies over what scrolls, so nothing to press may be where it is (Joey, Dec 24: "the scroll
+  // overlaps the stop/delete button"). WebKit here takes no room for one either.
+  {
+    const page = await open(WIDE);
+    const BAR = 15;
+    // The keys that are too near the right edge of what they scroll in.
+    const under = () => page.evaluate((bar) => {
+      const wrong = [];
+      for (const one of document.querySelectorAll("button, input, select, a[href]")) {
+        const box = one.getBoundingClientRect();
+        if (!box.width || !one.checkVisibility({ opacityProperty: false, visibilityProperty: true })) continue;
+        let room = one.parentElement;
+        while (room && !["auto", "scroll"].includes(getComputedStyle(room).overflowY)) room = room.parentElement;
+        // A shelf that is moved sideways has no bar at its right, and beside the queue it is the queue that scrolls.
+        if (!room || room.scrollWidth > room.clientWidth + 1 || room.classList.contains("side")) continue;
+        const edge = room.getBoundingClientRect().right;
+        if (box.right > edge - bar) wrong.push(`${one.title || one.textContent.trim() || one.id || one.className} ${Math.round(box.right - edge)}`);
+      }
+      return [...new Set(wrong)].slice(0, 6).join(", ");
+    }, BAR);
+    const places = ["albums", "songs", "artists", "playlists", "favorites", "history", "wishlist", "inbox", "roadmap"];
+    for (const [width, height] of [[1280, 800], [900, 640]]) {
+      await page.setViewportSize({ width, height });
+      const wrong = [];
+      for (const place of places) {
+        await page.evaluate((kind) => go({ kind }), place);
+        await page.waitForFunction((kind) => here.kind === kind && shown, place, { timeout: 6000 }).catch(() => wrong.push(`${place} did not open`));
+        await page.waitForTimeout(250);
+        const which = await under();
+        if (which) wrong.push(`${place}: ${which}`);
+      }
+      await page.evaluate(() => go({ kind: "wishlist" }));
+      await page.locator('.wish-tabs [data-tab="wanted"]').click();
+      await page.waitForTimeout(250);
+      const which = await under();
+      if (which) wrong.push(`wanted: ${which}`);
+      is(`no key lies under the scroll bar in a window ${width} wide`, !wrong.length);
+      if (wrong.length) console.log(wrong.join("\n"));
+      is("and the page is not wider than its room for that", await page.evaluate(() => byId("page").scrollWidth <= byId("page").clientWidth && document.documentElement.scrollWidth <= innerWidth));
+    }
     await page.close();
   }
 

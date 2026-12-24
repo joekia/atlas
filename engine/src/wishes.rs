@@ -27,6 +27,8 @@ const NEW: i64 = 90;
 const FAR: i64 = 300;
 /// How much sooner than it was wanted something may have come in, in seconds: a clean copy keeps its album's day.
 const SOONER: i64 = 86_400;
+/// What puts one thing on the wishlist before another, whenever the two were added, in seconds.
+const AHEAD: i64 = 1 << 40;
 /// How many covers Atlas is asked for at a time. It may have to ask further for each.
 const AT_ONCE: usize = 3;
 /// No cover weighs more. The large ones are half a megabyte or so.
@@ -143,7 +145,8 @@ pub fn ask(server: &Server, credits: &Credits) -> Result<Json, String> {
 }
 
 /// The Wishlist page, out of what `ask` came back with:
-/// `{coming, fresh, guests, singles, ignored, wants, arrived, hunting, looked, looking}`.
+/// `{about, coming, fresh, guests, singles, ignored, wants, arrived, hunting, looked, looking}`. `about` is what stands under
+/// the page's name: a few short sentences.
 ///
 /// `coming` is what has its day still ahead, the next one first. The others are new, the newest first: `fresh` the albums
 /// and EPs of the library's own artists, `guests` those of whoever else is on its songs, `singles` those of its own artists
@@ -151,15 +154,22 @@ pub fn ask(server: &Server, credits: &Credits) -> Result<Json, String> {
 /// when, `far` how far off that is, `album` Navidrome's id when it is in the library, and `wanted` its place on the
 /// wishlist. An album with its day ahead may have an `album` already: some of its songs are out.
 ///
-/// `wants` is what has not come yet, the last one added first: `{id, kind, title, artist, line, sleeve, album, again}`,
-/// where `again` is what puts it back once it is taken off. `arrived` is what came, the last one first:
-/// `{id, kind, title, artist, album, day, came}`.
+/// `wants` is what has not come yet: `{id, kind, title, artist, list, line, stands, far, retry, sleeve, album, again}`. What
+/// waits in the Inbox is first, then what is on its way, then the last one added. `list` is whose it is to find: "theirs"
+/// for deepcrate, "mine" for what somebody finds by hand, "clean" for a clean copy deepcrate looks for. `stands` is "here"
+/// in the Inbox, "moving" on its way, "wrong" when it did not come, else empty. `far` is how much of it is here, from 0 to
+/// 1, `retry` whether deepcrate can be told to look once more, and `again` what puts it back once it is taken off.
+///
+/// `arrived` is what came, the last one first: `{id, kind, title, artist, album, day, came, when}`, where `when` is the
+/// stretch of time it belongs to: "The last 7 days", "December".
 pub fn told(all: &Json, now: Now) -> Json {
     let today = now.day_of(now.time);
     let mine = all["mine"].as_object().filter(|mine| !mine.is_empty());
     let (mut coming, mut fresh, mut guests, mut singles, mut ignored) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     // The day each wanted album comes out, by its place on the wishlist.
     let mut ahead: HashMap<&str, String> = HashMap::new();
+    // The next one that comes out: its day, and the words for it.
+    let mut next: Option<(i64, String)> = None;
     for one in all["releases"]["groups"].as_array().into_iter().flatten() {
         let Some(date) = one["date"].as_str().and_then(Date::read) else { continue };
         let first = date.first();
@@ -182,7 +192,10 @@ pub fn told(all: &Json, now: Now) -> Json {
             }
         } else if still_ahead {
             if let Some(id) = one["wanted"].as_str() {
-                ahead.insert(id, date.told(today).0);
+                ahead.insert(id, date.in_a_sentence(today));
+            }
+            if next.as_ref().is_none_or(|(sooner, _)| first < *sooner) {
+                next = Some((first, format!("{} comes out {}", one["title"].as_str().unwrap_or_default(), date.in_a_sentence(today))));
             }
             coming.push((first, card));
         } else if !is_single {
@@ -192,6 +205,7 @@ pub fn told(all: &Json, now: Now) -> Json {
         }
     }
     coming.sort_by_key(|(first, _)| *first);
+    let mut about: Vec<String> = next.map(|(_, words)| words).into_iter().collect();
     let cards = |mut some: Vec<(i64, Json)>, newest_first: bool| -> Vec<Json> {
         if newest_first {
             some.sort_by_key(|(first, _)| Reverse(*first));
@@ -206,37 +220,89 @@ pub fn told(all: &Json, now: Now) -> Json {
         let day = ahead.get(one["id"].as_str().unwrap_or_default());
         let mut card = json!({"id": one["id"], "kind": one["kind"], "title": one["title"], "artist": one["artist"]});
         if one["have"].is_null() {
-            let words = if one["why"] == "replace" {
+            let (is_mine, is_clean) = (one["hold"] == true, one["why"] == "replace");
+            let (stands, said) = how_it_stands(&one["dl"], hunting && !is_mine, now);
+            let words = if let Some(said) = said.filter(|_| stands == "here" || day.is_none() && !(is_clean && stands.is_empty())) {
+                said
+            } else if is_clean {
                 let what = one["note"].as_str().and_then(|note| note.strip_prefix("Clean copy: ")).unwrap_or_default();
                 if what.is_empty() { "A clean copy".to_string() } else { format!("A clean copy. {what}") }
             } else if let Some(day) = day {
-                format!("Comes out {}", in_a_sentence(day))
-            } else if let Some(said) = one["dl"]["label"].as_str().filter(|_| hunting) {
-                said.to_string()
-            } else if one["hold"] == true && hunting {
-                "Yours to find".to_string()
+                format!("Comes out {day}")
             } else {
                 format!("Added {}", in_a_sentence(&Date::of(now.day_of(added)).told(today).0))
             };
             card["line"] = words.into();
+            card["list"] = if is_mine { "mine" } else if is_clean { "clean" } else { "theirs" }.into();
+            card["stands"] = stands.into();
+            card["far"] = one["dl"]["pct"].as_f64().filter(|_| stands == "moving").map(|percent| (percent / 100.0).clamp(0.0, 1.0)).into();
+            card["retry"] = (hunting && !is_mine && one["dl"]["retry"].is_string()).into();
             card["year"] = one["year"].clone();
             card["sleeve"] = one["mbid"].as_str().filter(|id| is_an_id(id) && one["kind"] == "album").into();
             card["album"] = one["was"].clone();
             card["again"] = again(one);
-            wants.push((added, card));
+            let first = match stands {
+                "here" => 2 * AHEAD,
+                "moving" => AHEAD,
+                _ => 0,
+            };
+            wants.push((added + first, card));
         } else if let Some(came) = one["came"].as_i64().filter(|came| day.is_none() && one["nd"].is_string() && came + SOONER >= added) {
             card["album"] = one["nd"].clone();
             card["day"] = Date::of(now.day_of(came)).told(today).0.into();
             card["came"] = came.into();
+            card["when"] = stretch(now.day_of(came), today).into();
             arrived.push((came, card));
         }
     }
+    let how_many = |stands: &str| wants.iter().filter(|(_, one): &&(i64, Json)| one["stands"] == stands).count();
+    match how_many("here") {
+        0 => {}
+        1 => about.push("1 waits in your Inbox".to_string()),
+        many => about.push(format!("{many} wait in your Inbox")),
+    }
+    match how_many("wrong") {
+        0 => {}
+        many => about.push(format!("{many} did not come")),
+    }
     let looking = all["releases"]["running"] == true;
     json!({
-        "coming": cards(coming, false), "fresh": cards(fresh, true), "guests": cards(guests, true), "singles": cards(singles, true), "ignored": cards(ignored, true),
+        "about": about, "coming": cards(coming, false), "fresh": cards(fresh, true), "guests": cards(guests, true), "singles": cards(singles, true), "ignored": cards(ignored, true),
         "wants": cards(wants, true), "arrived": cards(arrived, true), "hunting": hunting,
         "looked": looked(all["releases"]["ts"].as_i64().unwrap_or(0), now.time), "looking": looking,
     })
+}
+
+/// How a download stands, for a mark beside it, and in words. While deepcrate has nothing to do with it (`with_them` is
+/// false), only what became of a download that came in is told.
+fn how_it_stands(download: &Value, with_them: bool, now: Now) -> (&'static str, Option<String>) {
+    let state = download["state"].as_str().unwrap_or_default();
+    let stands = match state {
+        "inbox" => "here",
+        "searching" | "queued" | "downloading" | "checking" => "moving",
+        "failed" | "lost" | "partial" | "stuck" | "held" | "gone" => "wrong",
+        _ => "",
+    };
+    let said = match state {
+        "inbox" => Some("Waits in your Inbox".to_string()),
+        "dropped" => Some("You deleted its download in the Inbox".to_string()),
+        _ if with_them || state == "imported" => download["label"].as_str().map(|said| {
+            let when = download["at"].as_f64().map(|at| in_a_sentence(&now.since(at as i64))).unwrap_or_default();
+            said.replace("{when}", &when).replace("  ", " ")
+        }),
+        _ => return ("", None),
+    };
+    (stands, said)
+}
+
+/// The stretch of time a day belongs to, both as days since January 1, 1970: "The last 7 days", then its month.
+fn stretch(day: i64, today: i64) -> String {
+    if today - day < 7 {
+        return "The last 7 days".to_string();
+    }
+    let date = Date::of(day);
+    let month = MONTHS[date.month.unwrap_or(1) as usize - 1];
+    if date.year == Date::of(today).year { month.to_string() } else { format!("{month} {}", date.year) }
 }
 
 /// What an artist (the name, and Navidrome's ids of the albums) put out that is not in the library, from MusicBrainz by way
@@ -287,6 +353,16 @@ pub fn unwant(server: &Server, id: &str) -> Result<Json, String> {
     atlas::tell(server, "/api/wants", &json!({"action": "remove", "id": id})).map(|_| Json::Null)
 }
 
+/// Keeps something on the wishlist from deepcrate, for somebody to find by hand (`mine`), or has deepcrate look for it.
+pub fn hand_over(server: &Server, id: &str, mine: bool) -> Result<Json, String> {
+    atlas::tell(server, "/api/wants", &json!({"action": "hold", "id": id, "on": mine})).map(|_| Json::Null)
+}
+
+/// Has deepcrate look once more for something that did not come. This reaches other people on Soulseek.
+pub fn try_again(server: &Server, id: &str) -> Result<Json, String> {
+    atlas::tell(server, "/api/wants", &json!({"action": "retry", "id": id})).map(|answer| json!({"said": answer["msg"]}))
+}
+
 /// Leaves a release out of what is new from now on, here and on Atlas's own pages, or no longer.
 pub fn ignore(server: &Server, what: &Json, on: bool) -> Result<Json, String> {
     let action = if on { "ignore" } else { "unignore" };
@@ -334,9 +410,9 @@ fn capital(words: &str) -> String {
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 
-/// A day the way it stands in a sentence: "today", but "Friday" and "April 9".
+/// A day or a time the way it stands in a sentence: "today" and "an hour ago", but "Friday" and "April 9".
 pub(crate) fn in_a_sentence(day: &str) -> String {
-    if matches!(day, "Today" | "Tomorrow" | "Yesterday") { day.to_lowercase() } else { day.to_string() }
+    if matches!(day, "Today" | "Tomorrow" | "Yesterday" | "Just now" | "A minute ago" | "An hour ago") { day.to_lowercase() } else { day.to_string() }
 }
 
 /// When Atlas last looked for new releases, in words.
@@ -387,6 +463,12 @@ impl Date {
         let of_era = year.rem_euclid(400);
         let of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
         year.div_euclid(400) * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
+    }
+
+    /// The date as it stands after "comes out": "today", "Friday", "April 9", "in April 2027".
+    fn in_a_sentence(self, today: i64) -> String {
+        let day = self.told(today).0;
+        if self.day.is_some() { in_a_sentence(&day) } else { format!("in {day}") }
     }
 
     /// The date in words, and how far ahead it is, where that says more: "Friday" and "in 3 days", "April 9" and
@@ -443,6 +525,14 @@ mod tests {
             ("2026-12-15", "December 15", ""), ("2025-01-02", "January 2, 2025", ""), ("2027-04", "April 2027", ""), ("2027", "2027", ""),
         ] {
             assert_eq!(told(date), (day.to_string(), far.to_string()), "{date}");
+        }
+    }
+
+    #[test]
+    fn what_came_belongs_to_a_stretch_of_time() {
+        let day = |date: &str| Date::read(date).unwrap().first();
+        for (came, when) in [("2026-01-09", "The last 7 days"), ("2026-01-03", "The last 7 days"), ("2026-01-02", "January"), ("2025-12-31", "December 2025"), ("2025-01-20", "January 2025")] {
+            assert_eq!(stretch(day(came), day("2026-01-09")), when, "{came}");
         }
     }
 
