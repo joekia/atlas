@@ -1,4 +1,4 @@
-# way1: from here to there (Atlas 0.6.63)
+# way1: from here to there (Atlas 0.6.64)
 
 Idea 7 of the desktop app's `docs/IDEAS.md`: "Choose a first song and a last one, and ATLAS finds the way between them: each
 step sounds a little more like the end." The app asks, Atlas answers, out of what AudioMuse heard.

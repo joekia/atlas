@@ -15,7 +15,7 @@ Joey, Dec 23, 2026: "The goal is to autopopulate all music videos of the songs, 
   refusals in a row nothing is asked for half a day.
 
 Runs beside Vidarr in the same app and image (docs/music-videos.md in the Atlas repo). What was asked is in
-/config/fill.json. Vidarr's key is read from its own database and never printed. Standard library only.
+/config/fill.json, and where it is right now in /want/progress.json, for Atlas's Videos page. Vidarr's key is read from its own database and never printed. Standard library only.
 
   fill.py            for good
   fill.py once N     N songs, then stop
@@ -36,6 +36,7 @@ import urllib.request
 
 VIDARR = os.environ.get("VIDARR_URL", "http://vidarr:3434") + "/api/v1"
 DB, WANT, LEDGER = "/config/vidarr.db", os.environ.get("WANT", "/want/want.json"), "/config/fill.json"
+PROGRESS = os.path.join(os.path.dirname(WANT), "progress.json")
 MEDIA, VIDEOS = "/media", "/videos"
 YTDLP = os.environ.get("YTDLP_PATH", "/config/bin/yt-dlp")
 PAUSE = int(os.environ.get("FILL_PAUSE", "20"))          # seconds between two songs
@@ -102,10 +103,32 @@ def read(path, other):
         return other
 
 
+def write(path, what):
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(what, f, ensure_ascii=False, indent=0)
+    os.replace(path + ".tmp", path)
+
+
 def keep(ledger):
-    with open(LEDGER + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(ledger, f, ensure_ascii=False, indent=0)
-    os.replace(LEDGER + ".tmp", LEDGER)
+    write(LEDGER, ledger)
+
+
+def again(row):
+    """When a song is looked for once more, or 0 for never."""
+    if row["what"] == "fail":
+        return row["at"] + FAIL_AGAIN if row.get("fails", 1) < FAILS else 0
+    return row["at"] + NONE_AGAIN if row["what"] == "none" else 0
+
+
+def tell(state, ledger, waiting, song=None, until=0):
+    """Where this is, for Atlas's Videos page: state is "work", "idle" (everything has been tried), "rest" (YouTube keeps
+    refusing, until then) or "full" (the disk). It must never stop the work itself."""
+    try:
+        write(PROGRESS, {"v": 1, "at": int(time.time()), "state": state, "now": song, "until": int(until), "left": len(waiting), "next": waiting[:12],
+                         "songs": [{"key": k, "what": r["what"], "at": r["at"], "again": again(r), "line": r["line"] if r["what"] != "got" else ""}
+                                   for k, r in ledger.items()]})
+    except OSError as e:
+        log("couldn't write the progress:", e)
 
 
 def safe(name):
@@ -296,12 +319,18 @@ def ask(song, setup):
     found = look(song)
     if not found:
         return "none", "nothing on YouTube that is surely its video"
-    # Vidarr's name for it is only its own: two titles without Latin letters would be the same one to it
-    vid = video_id(artist_id(song, setup), song["title"] if song["title"].isascii() else "song " + hashlib.sha1(song["title"].encode()).hexdigest()[:12])
+    aid = artist_id(song, setup)
+    known = rows("select id from MusicVideo where youtubeVideoId=?", found[0])       # Vidarr reads the artist's channel and may list it already
+    # else Vidarr's name for it is only its own: two titles without Latin letters would be the same one to it
+    vid = known[0]["id"] if known else video_id(aid, song["title"] if song["title"].isascii() else "song " + hashlib.sha1(song["title"].encode()).hexdigest()[:12])
     before = rows("select max(id) m from DownloadQueueItem")[0]["m"] or 0        # what failed earlier stays in its list
     if not any(os.path.exists(r["path"]) for r in rows("select path from MusicVideoFile where musicVideoId=?", vid)):
-        api("PUT", "/musicvideo/%d" % vid, {"youtubeVideoId": found[0]})
-        api("POST", "/musicvideo/%d/grab" % vid)
+        if not known:
+            api("PUT", "/musicvideo/%d" % vid, {"youtubeVideoId": found[0]})
+        if not rows("select 1 from DownloadQueueItem where musicVideoId=? and status in ('queued', 'downloading', 'importing')", vid):
+            api("POST", "/musicvideo/%d/grab" % vid)
+        else:
+            before = 0                                      # it was under way when this was started again: wait for that one
     end = time.time() + 1800
     while time.time() < end:
         f = rows("select path from MusicVideoFile where musicVideoId=?", vid)
@@ -351,17 +380,21 @@ def main(most=None):
         if now - fresh > 7 * 86400:
             fresh = now
             update()
+        skip = dull(ledger, now)
+        waiting = [s for s in read(WANT, {}).get("songs") or [] if s["mb"] not in skip and due(s, ledger, now)]
         if shutil.disk_usage(VIDEOS).free < ROOM:
             log("less than %d GB free, waiting" % (ROOM // 1024 ** 3))
-            time.sleep(3600)
+            tell("full", ledger, waiting)
+            time.sleep(1800)
             continue
-        skip = dull(ledger, now)
-        song = next((s for s in read(WANT, {}).get("songs") or [] if s["mb"] not in skip and due(s, ledger, now)), None)
-        if not song:
+        if not waiting:
+            tell("idle", ledger, waiting)
             if most is not None:
                 break
             time.sleep(600)
             continue
+        song = waiting.pop(0)
+        tell("work", ledger, waiting, song)
         try:
             what, line = ask(song, setup)
         except urllib.error.HTTPError as e:
@@ -385,6 +418,7 @@ def main(most=None):
             refused = 0
             if most is not None:
                 break
+            tell("rest", ledger, waiting, until=time.time() + REST)
             time.sleep(REST)
         time.sleep(PAUSE)
     log("done:", done)

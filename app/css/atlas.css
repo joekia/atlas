@@ -925,6 +925,31 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .vid__msg:empty { display: none; }
 .vid__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-top: 14px; }
 .vid__info { min-width: 0; flex: 1 1 260px; color: var(--muted); font: 400 .8125rem/1.5 var(--mono); overflow-wrap: anywhere; }
+/* the Videos page (videopage1) */
+.vnow { display: flex; align-items: baseline; gap: 12px; max-width: 62ch; min-height: 1.5em; }
+.vdot { --c: var(--muted); }
+.vdot[data-state='work'], .vdot[data-state='idle'] { --c: var(--ok); }
+.vdot[data-state='work'] { animation: vdot 2.4s ease-in-out infinite; }
+.vdot[data-state='rest'], .vdot[data-state='full'], .vdot[data-state='off'] { --c: var(--bad); }
+@keyframes vdot { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .vdot[data-state] { animation: none; } }
+.vnums { margin-bottom: 18px; }
+.vbar { margin: 0 0 clamp(28px, 5vh, 48px); }
+.vbar i { background: var(--ink); transition: width .6s var(--ease-out); }
+.vgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(156px, 22vw, 300px)), 1fr)); gap: clamp(24px, 3vw, 40px) clamp(14px, 1.8vw, 26px); }
+.vgrid > .empty { grid-column: 1 / -1; }
+.vcard { display: block; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.vcard__art { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; background: var(--raised); }
+.vcard__art img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .5s var(--ease-out); }
+.vcard__art i { position: absolute; right: 8px; bottom: 8px; padding: 4px 6px; background: rgb(0 0 0 / .72); color: #EDEDED; font: 400 .6875rem/1 var(--mono); }
+.vcard > b, .vcard > span:last-child { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vcard > b { margin-top: 12px; font-weight: 500; }
+.vcard > span:last-child { margin-top: 2px; color: var(--muted); font-size: .9375rem; }
+@media (hover: hover) { .vcard:hover img { transform: scale(1.03); } }
+.vrow { border-bottom: 1px solid var(--line); }
+.vrow .srow__k { text-align: right; }
+.vrow .vrow__why { white-space: normal; font-size: .8125rem; margin-top: 4px; }
+@media (max-width: 640px) { .sst__nums.vnums { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } .vrow .srow__k { max-width: 8ch; } }
 @media (max-width: 640px) { .vid__stage { margin-inline: calc(-1 * clamp(28px, 4vw, 52px)); width: auto; } }
 .spn--group .spn__b, .spn--note .spn__b { transform: translate(-50%, -50%) scale(var(--ls, 1)); }
 .spn--root .sp__role { transform-origin: 50% -330%; }

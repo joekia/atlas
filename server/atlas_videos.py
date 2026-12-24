@@ -13,6 +13,7 @@ and what was found out before it are in docs/music-videos.md.
   own header. Every file that is not used says why, in "left" of GET api/videos.
 
   GET api/videos          {mark, songs: {"<Navidrome song id>": "file"}, left: [{name, why}]}; ?by=t: Atlas's own song keys
+  GET api/videos/progress how far the helper beside Vidarr is, every video there is, and the songs without one (Videos.progress)
   GET api/video/<id>      {file: {name, called, seconds, width, height} or null, tube: null}; either kind of id
   GET videos/<name>       the file, or a part of it (Range). The name changes when the file does, so it can be kept.
   GET videos/<name>.jpg   a still picture of it (the name without .mp4), at most 960 px wide; 404 while there is none
@@ -69,6 +70,7 @@ TUBE_ID = re.compile(r"\s*\[([A-Za-z0-9_-]{11})\]\s*$")
 KIND_TAIL = re.compile(r"-(video|live|lyrics|concert|interview|behindthescenes|scene|short|trailer)$", re.I)   # Plex's and Lidarr's endings
 ALBUM_LIVE = re.compile(r"\blive\s+(?:at|in|from|on)\b|[(\[]live\b|\blive$|\bunplugged\b|\bin concert\b", re.I)
 MB_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+QUIET = 45 * 60                   # a helper that wrote nothing for this long isn't running (a song takes it half an hour at most)
 SHORTEST = 60                     # a song under a minute has no video worth looking for
 NOBODY = {"variousartists", "various", "va", "unknown", "unknownartist"}
 
@@ -300,7 +302,7 @@ class Videos:
         self.files = None              # {place in the folder: {size, at, name, seconds, width, height} or {size, at, why}}
         self.songs_at, self.songs, self.ids = None, {}, {}
         self.seen, self.told, self.last_wrong, self.wanted = None, "", {}, None
-        self.want_file = os.path.join(home, "video-want", "want.json")
+        self.want_file, self.told_file = (os.path.join(home, "video-want", n) for n in ("want.json", "progress.json"))
 
     # ---- the files
 
@@ -432,7 +434,7 @@ class Videos:
             if not readings or not who:
                 continue
             mb = str(aid or album[3] or "")
-            song = {"key": key, "nd": nd.get(key) or "", "title": title, "mb": mb if MB_ID.fullmatch(mb) else "", "main": (names.get(mb) or [artist])[0], "plays": r[7] or 0, "artist": artist, "seconds": seconds or 0, "readings": readings, "who": who,
+            song = {"key": key, "nd": nd.get(key) or "", "title": title, "album": r[2], "mb": mb if MB_ID.fullmatch(mb) else "", "main": (names.get(mb) or [artist])[0], "plays": r[7] or 0, "artist": artist, "seconds": seconds or 0, "readings": readings, "who": who,
                     "same": "|".join((min(who), readings[0][0], ",".join(sorted(readings[0][1])), ",".join(sorted(readings[0][2]))))}
             ids[key] = song
             if song["nd"]:
@@ -525,6 +527,44 @@ class Videos:
             write_json(self.want_file, {"v": 1, "songs": out})
             self.wanted = out
 
+    def progress(self):
+        """For the Videos page. {state: work, idle, rest, full, or off when the helper says nothing; now: the song it is at;
+        until; tried, left, pace: seconds to a song; next; videos: the newest first; bytes; missed: the songs without one}.
+        A song is {key, title, artist, album}, as this library has it, or {title, artist} when it went."""
+        try:
+            told = read_json(self.told_file)
+        except (OSError, ValueError):
+            told = {}
+        with self.lock:
+            st, names = self.state(), {}
+            for key, s in self.ids.items():
+                if key == s["key"] and s["mb"] and not s["readings"][0][1]:
+                    names.setdefault(s["mb"] + "|" + plain(s["title"]).lower(), s)
+            shown, videos = set(), []
+            for key, rels in st["songs"].items():
+                rel, s = rels[0], self.ids[key]
+                if rel not in shown:                             # one song is on several albums, its video is one
+                    shown.add(rel)
+                    row = self.files[rel]
+                    videos.append({**brief(s), "name": row["name"], "seconds": row["seconds"], "height": row["height"], "size": row["size"], "at": row["at"] // 10 ** 9})
+
+        def song(mb, title, artist=""):
+            s = names.get(mb + "|" + title.lower())
+            return brief(s) if s else {"title": title, "artist": artist}
+
+        def wanted(row):
+            return song(str(row.get("mb") or ""), str(row.get("title") or ""), str(row.get("artist") or ""))
+        rows = [r for r in told.get("songs") or [] if isinstance(r, dict) and "|" in str(r.get("key"))]
+        rows.sort(key=lambda r: -r["at"])
+        gaps = sorted(a["at"] - b["at"] for a, b in zip(rows[:60], rows[1:61]) if 0 < a["at"] - b["at"] < 600)
+        off = time.time() - (told.get("at") or 0) > QUIET and not (told.get("state") == "rest" and (told.get("until") or 0) > time.time())
+        return {"state": "off" if off else told.get("state") or "off", "at": told.get("at") or 0, "until": told.get("until") or 0,
+                "now": wanted(told["now"]) if told.get("now") and not off else None, "next": [wanted(r) for r in told.get("next") or []],
+                "tried": len(rows), "left": told.get("left") or 0, "pace": gaps[len(gaps) // 2] if len(gaps) > 4 else 0,
+                "bytes": sum(r["size"] for r in self.files.values()), "videos": sorted(videos, key=lambda v: -v["at"]),
+                "missed": [{**song(*r["key"].split("|", 1)), "what": r["what"], "at": r["at"], "again": r.get("again") or 0,
+                            **({"line": r["line"]} if r["what"] == "fail" else {})} for r in rows if r["what"] in ("none", "fail")]}
+
     # ---- what the server answers
 
     def view(self, by_nd=True):
@@ -581,6 +621,11 @@ class Videos:
             write_json(self.no, {"v": 1, "wrong": wrong})
             self.seen = None
             return self.one(song["key"])
+
+
+def brief(s):
+    """A song as the Videos page lists it."""
+    return {"key": s["key"], "title": s["title"], "artist": s["artist"], "album": s["album"]}
 
 
 def plain(title):
