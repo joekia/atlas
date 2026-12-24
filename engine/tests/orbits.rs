@@ -35,6 +35,26 @@ fn recordings_keep_their_own_ids_even_if_the_titles_match() {
 }
 
 #[test]
+fn a_song_carries_the_main_colour_of_its_album_and_nothing_that_is_not_one() {
+    let nav = FakeNavidrome::start(|call| match call.path.as_str() {
+        "/auth/login" => Reply::json(r#"{"token":"t"}"#),
+        "/api/song" => Reply::json(r#"[{"id":"a","title":"A","albumId":"nd-1"},{"id":"b","title":"B","albumId":"nd-2"},
+            {"id":"c","title":"C","albumId":"nd-3"},{"id":"d","title":"D","albumId":"nd-4"},{"id":"e","title":"E"}]"#),
+        "/atlas/api/lib" => Reply::json(r##"{"albums":[["k1","t","n","ar",2001,1,0,"","","",[],"#1A2b3C","","nd-1"],
+            ["k2","t","n","ar",2002,1,0,"","","",[],"","","nd-2"],["k3","t","n","ar",2003,1,0,"","","",[],"#12345","","nd-3"],
+            ["k4","t","n","ar",2004,1,0,"","","",[],"url(x)#1","","nd-4"]],"tracks":[]}"##),
+        "/atlas/api/songkeys" => Reply::json(r#"{"songs":{}}"#),
+        _ => Reply::refused(70, "not found"),
+    });
+    let server = Server::new(&nav.base, "test", "test").unwrap();
+    let rows = orbits::page(&server).unwrap();
+    assert_eq!(rows[0]["colour"], "#1A2b3C");
+    for n in 1..5 {
+        assert!(rows[n]["colour"].is_null(), "song {n} has no colour to give");
+    }
+}
+
+#[test]
 fn every_page_is_loaded_without_atlas_and_repeated_ids_are_not_extra_dots() {
     let nav = FakeNavidrome::start(|call| match call.path.as_str() {
         "/auth/login" => Reply::json(r#"{"token":"t"}"#),

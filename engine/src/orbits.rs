@@ -80,7 +80,10 @@ fn join(songs: Vec<Song>, lib: &Value, keys: &Value) -> Value {
         let point = track[10].as_array().filter(|p| p.len() == 3 && p.iter().all(|x| x.as_f64().is_some_and(|v| v.abs() <= 10.0)));
         let plays = song.plays.max(track[7].as_u64().unwrap_or(0));
         let year = song.year.map(u64::from).or_else(|| album[4].as_u64()).filter(|y| *y <= 9999);
+        // The main colour of the album's cover, as ATLAS worked it out: "#" and six hex digits. Anything else is
+        // no colour, and the map then draws the song in its genre's.
+        let colour = album[11].as_str().filter(|c| c.len() == 7 && c.starts_with('#') && c.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit));
         // Do not forward the key index, file paths or any other user's songs.
-        json!({"song": a_song(&song), "plays": plays, "year": year, "family": family, "g": point})
+        json!({"song": a_song(&song), "plays": plays, "year": year, "family": family, "g": point, "colour": colour})
     }).collect())
 }
