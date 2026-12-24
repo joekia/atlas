@@ -382,6 +382,7 @@ function listSpot(card, list, pinned) {
 // What the pencil offers for a playlist.
 function listEdits(list) {
   return [
+    ...(list.rules ? [["sift", "Change the rules", () => go({ kind: "smart", id: list.id })]] : []),
     ["rename", "Rename", async () => {
       const name = await askName("Rename the playlist", list.name, "Rename");
       if (name !== null) changeAndShow("playlist_rename", { id: list.id, name });
@@ -604,6 +605,7 @@ async function playlistsPlace(place, have) {
     nodes.push(line, el("h2", "display-m", folder.name));
   }
   const keys = [["listAdd", "New playlist", () => newPlaylist(inside), "online"]];
+  keys.push(["sift", "New smart playlist", () => go({ kind: "smart", folder: inside }), "online"]);
   if (!why) {
     keys.push(["folderAdd", "New folder", async () => {
       const name = await askName("New folder", "", "Make it");
@@ -677,7 +679,9 @@ async function playlistPlace(place, have) {
     }, "danger"],
   );
   about.append(signKeys(keys));
-  if (list.fixed) {
+  if (list.rules) {
+    about.append(smartTold(list));
+  } else if (list.fixed) {
     about.append(el("p", "small", "Navidrome fills this one by itself. Its songs can't be changed here."));
   }
   const head = el("div", "album-head");
@@ -704,5 +708,5 @@ async function playlistPlace(place, have) {
   });
   const nodes = [head, rows];
   if (list.month === monthNow() && !list.fixed) nodes.push(monthEnd(list, songs));
-  return { title: "Playlist", nodes, empty: songs.length ? "" : "Nothing in it yet. Songs and albums have a key that adds them here.", marks: [got.mark] };
+  return { title: "Playlist", nodes, empty: songs.length ? "" : list.rules ? "No song fits its rules right now." : "Nothing in it yet. Songs and albums have a key that adds them here.", marks: [got.mark] };
 }

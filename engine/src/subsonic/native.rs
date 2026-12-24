@@ -55,15 +55,28 @@ impl Server {
     }
 
     fn some_songs(&self, (sort, way): (&str, &str), count: usize, from: usize, only: Option<(&str, &str)>) -> Result<Songs, SubsonicError> {
+        let (rows, total) = self.song_rows((sort, way), count, from, only)?;
+        Ok(Songs { songs: rows.iter().filter_map(a_native_song).collect(), taken: rows.len(), total })
+    }
+
+    /// Songs with all that Navidrome tells about each, by title, for what a `Song` leaves out: `count` of them, leaving
+    /// out the first `from`. And how many there are in all, when Navidrome says.
+    pub fn whole_songs(&self, count: usize, from: usize) -> Result<(Vec<(Song, Value)>, Option<u64>), SubsonicError> {
+        let (rows, total) = self.song_rows(("title", "ASC"), count, from, None)?;
+        Ok((rows.into_iter().filter_map(|row| Some((a_native_song(&row)?, row))).collect(), total))
+    }
+
+    fn song_rows(&self, (sort, way): (&str, &str), count: usize, from: usize, only: Option<(&str, &str)>) -> Result<(Vec<Value>, Option<u64>), SubsonicError> {
         let (start, end) = (from.to_string(), (from + count).to_string());
         // Navidrome remembers songs whose files are gone. They can't be played, so they are not asked for.
         let mut query = vec![("_sort", sort), ("_order", way), ("_start", start.as_str()), ("_end", end.as_str()), ("missing", "false")];
         query.extend(only);
         let mut response = self.native("GET", "/api/song", &query, None)?;
         let total = header(&response, "x-total-count").and_then(|value| value.parse().ok());
-        let answer = native_json(&mut response)?;
-        let rows = answer.as_array().ok_or_else(|| SubsonicError::BadAnswer("no list of songs in it".into()))?;
-        Ok(Songs { songs: rows.iter().filter_map(a_native_song).collect(), taken: rows.len(), total })
+        match native_json(&mut response)? {
+            Value::Array(rows) => Ok((rows, total)),
+            _ => Err(SubsonicError::BadAnswer("no list of songs in it".into())),
+        }
     }
 
     /// Makes one call to Navidrome's own API, signed in. `body` is what kind of thing is sent, and the thing.
@@ -207,7 +220,40 @@ pub struct Playlist {
     pub note: String,
 }
 
+/// A smart playlist: one that Navidrome fills by rules.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ruled {
+    pub name: String,
+    /// The rules, the way Navidrome writes them (`rules` reads them).
+    pub rules: Value,
+    /// True when it was read from a file in the music folder and follows that. The file would put its own rules back.
+    pub from_file: bool,
+}
+
 impl Server {
+    /// The rules of a playlist, or None when it is an ordinary one.
+    pub fn ruled(&self, id: &str) -> Result<Option<Ruled>, SubsonicError> {
+        let list = native_json(&mut self.native("GET", &format!("/api/playlist/{}", written_out(id)), &[], None)?)?;
+        let from_file = list.get("sync").and_then(Value::as_bool).unwrap_or(false) && text(&list, "path").is_some_and(|path| !path.is_empty());
+        Ok(list.get("rules").filter(|rules| rules.is_object()).map(|rules| Ruled { name: text(&list, "name").unwrap_or_default(), rules: rules.clone(), from_file }))
+    }
+
+    /// Makes a smart playlist, and hands back its id. Navidrome fills it when its songs are asked for.
+    pub fn new_ruled(&self, name: &str, rules: &Value) -> Result<String, SubsonicError> {
+        let what = serde_json::json!({"name": name, "rules": rules}).to_string();
+        let made = native_json(&mut self.native("POST", "/api/playlist", &[], Some(("application/json", what.as_bytes())))?)?;
+        text(&made, "id").filter(|id| !id.is_empty()).ok_or_else(|| SubsonicError::BadAnswer("it does not say which playlist it made".into()))
+    }
+
+    /// Gives a smart playlist this name and these rules. One that follows a file stops following it.
+    pub fn change_ruled(&self, id: &str, name: &str, rules: &Value, from_file: bool) -> Result<(), SubsonicError> {
+        let mut what = serde_json::json!({"name": name, "rules": rules});
+        if from_file {
+            what["sync"] = Value::Bool(false);
+        }
+        self.native("PUT", &format!("/api/playlist/{}", written_out(id)), &[], Some(("application/json", what.to_string().as_bytes()))).map(|_| ())
+    }
+
     /// Every playlist the user can see, by name.
     pub fn playlists(&self) -> Result<Vec<Playlist>, SubsonicError> {
         let answer = self.call_json("getPlaylists", &[])?;

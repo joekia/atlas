@@ -214,8 +214,34 @@
   let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
   const told = (list) => ({ id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${turn}`, fixed: list.fixed, month: (window.FAKE_MONTHS || {})[list.id] || null });
   const inList = (id) => lists.find((list) => list.id === id);
+  // A rule in words, about as the Rust side says it.
+  const ruleSaid = (rule) => rule.words && rule.kept ? rule.words : { loved: "Loved", playcount: "Never played" }[rule.field] || (rule.field === "year" ? rule.values.join(" to ") : `${rule.field.charAt(0).toUpperCase()}${rule.field.slice(1)} ${rule.values.join(rule.values[1] === "months" ? " " : " or ")}`);
   const count = (list) => list.tracks.forEach((one, at) => (one.at = at + 1));
   const clip = (n) => ({ name: `${window.FAKE_TROUBLE ? "dead" : String(n).repeat(4)}0000000000000000.mp4`, called: `Video ${n}.mp4`, seconds: 12, width: 640, height: 360 });
+  // What the editor of smart playlists offers, a copy of `rules::offered`. The numbers name the ways a rule can go.
+  const WAYS = [
+    [["is", "is", "some"], ["isnot", "isn't", "some"], ["contains", "contains", "some"], ["notcontains", "doesn't contain", "some"]],
+    [["contains", "contains", "some"], ["notcontains", "doesn't contain", "some"], ["startswith", "starts with", "some"], ["endswith", "ends with", "some"]],
+    [["intherange", "from", "two"], ["is", "is", "one"], ["gt", "after", "one"], ["lt", "before", "one"]],
+    [["intherange", "from", "two"], ["gt", "over", "one"], ["lt", "under", "one"]],
+    [["is", "is", "some"], ["isnot", "isn't", "some"]],
+    [["lt", "shorter than", "one"], ["gt", "longer than", "one"], ["intherange", "from", "two"]],
+    [["yes", "yes", ""], ["no", "no", ""]],
+    [["gt", "more than", "one"], ["lt", "fewer than", "one"], ["is", "exactly", "one"], ["intherange", "from", "two"]],
+    [["inthelast", "in the last", "ago"], ["notinthelast", "not in the last", "ago"], ["after", "since", "day"], ["before", "before", "day"]],
+    [["inplaylist", "is in", "some"], ["notinplaylist", "isn't in", "some"]],
+  ];
+  const FIELDS = [
+    ["The song", [["genre", "Genre", 1, 0], ["artist", "Artist", 1, 0], ["album", "Album", 1, 0], ["title", "Title", 0, 1], ["year", "Year", 0, 2], ["bpm", "BPM", 0, 3], ["key", "Key", 1, 4], ["duration", "Length", 0, 5]]],
+    ["Your listening", [["loved", "Loved", 0, 6], ["playcount", "Plays", 0, 7], ["lastplayed", "Last played", 0, 8], ["dateloved", "Loved on", 0, 8], ["albumloved", "Its album is loved", 0, 6], ["artistloved", "Its artist is loved", 0, 6]]],
+    ["The library", [["dateadded", "Added", 0, 8], ["playlist", "Playlist", 1, 9], ["releasetype", "Release", 1, 4]]],
+    ["The file", [["samplerate", "Sample rate", 1, 4], ["bitdepth", "Bit depth", 1, 4], ["filetype", "File type", 1, 4]]],
+  ];
+  const ORDERS = [["random", "Shuffled"], ["-dateadded", "Newest in the library first"], ["-playcount", "Most played first"], ["playcount", "Least played first"], ["-lastplayed", "Heard last first"], ["lastplayed", "Not heard for longest first"], ["-dateloved", "Loved last first"], ["sortartist,year,album,discnumber,tracknumber", "By artist"], ["album,discnumber,tracknumber", "By album"], ["title", "By title"], ["-year,album,discnumber,tracknumber", "Newest year first"], ["year,album,discnumber,tracknumber", "Oldest year first"], ["bpm", "Slow to fast"], ["-bpm", "Fast to slow"]];
+  window.FAKE_OFFERED = {
+    groups: FIELDS.map(([words, fields]) => ({ words, fields: fields.map(([id, words, listed, ways]) => ({ id, words, from_list: Boolean(listed), ways: WAYS[ways].map(([id, words, takes]) => ({ id, words, takes })) })) })),
+    orders: ORDERS.map(([id, words]) => ({ id, words })),
+  };
   const answers = {
     about: () => ({ name: "Atlas", version: "0.1.0", system: "macos" }),
     session: () => (location.hash === "#signed-out"
@@ -512,6 +538,39 @@
       return told;
     },
     history_songs: ({ at, ids }) => (window.FAKE_NO_HEARD ? [] : ids ? ids.map((id) => song(Number(id.slice(2)))) : many(9, (n) => ({ ...song(n), nth: n + Math.floor(n / 2) }))),
+    // Smart playlists. How many songs fit goes by how many rules there are, not by what they say. `FAKE_TRIED` changes
+    // the answer, and `FAKE_SAVE_FAILS` is why nothing is saved.
+    rules_open: ({ id }) => {
+      if (!id) return { id: null, name: "", draft: { any: false, rules: [], sort: "random", limit: "", percent: false, rest: {} }, was: null, offered: window.FAKE_OFFERED };
+      const list = inList(id);
+      if (!list.ruled) throw "That one is an ordinary playlist. It has no rules.";
+      return JSON.parse(JSON.stringify({ id, name: list.name, draft: list.ruled, was: { made: list.ruled }, offered: window.FAKE_OFFERED }));
+    },
+    rules_try: async ({ draft }) => {
+      await new Promise((done) => setTimeout(done, 60));
+      const open = draft.rules.flatMap((rule, at) => (rule.kept || /yes|no$/.test(rule.way) || (rule.values.length && rule.values.every(Boolean)) ? [] : [at])), done = draft.rules.length - open.length;
+      const wrong = draft.rules.flatMap((rule, at) => (rule.field === "year" && rule.values.some((value) => /\D/.test(value)) ? [{ at, why: "That isn't a number it can go by." }] : []));
+      const all = done ? (draft.rules.some((rule) => rule.field === "title") ? 0 : Math.max(40, 300 - 80 * done - (draft.any ? -160 : 0))) : null, most = Number(draft.limit) || Infinity;
+      const got = { count: all === null ? null : Math.min(all, most), seconds: 0, songs: [], open, wrong, why: "", name: done ? draft.rules.filter((unused, at) => !open.includes(at)).map(ruleSaid).join(draft.any ? " or " : ", ") : "" };
+      got.songs = many(Math.min(100, got.count || 0), (n) => song(n * 3 + done * 7));
+      got.seconds = (got.count || 0) * 231;
+      return { ...got, ...(window.FAKE_TRIED ? window.FAKE_TRIED(draft) : {}) };
+    },
+    rules_offer: ({ about, typed }) => {
+      const all = { genre: [...KINDS, "Dream Pop", "Indie Rock", "Post-Punk", "Trip Hop"], artist: ARTISTS, album: NAMES, key: ["Am", "C", "F#m"], releasetype: ["Album", "EP", "Single"], filetype: ["FLAC", "MP3"], samplerate: ["44.1 kHz", "96 kHz"], bitdepth: ["16-bit", "24-bit"], playlist: lists.map((list) => list.name) }[about];
+      return all.filter((words) => words.toLowerCase().includes(typed.trim().toLowerCase())).map((words, at) => ({ value: words, words, count: 214 - at * 23 > 0 ? 214 - at * 23 : 1 }));
+    },
+    rules_save: ({ id, name, draft, folder }) => {
+      if (window.FAKE_SAVE_FAILS) throw window.FAKE_SAVE_FAILS;
+      const open = draft.rules.findIndex((rule) => !rule.kept && !/yes|no$/.test(rule.way) && !(rule.values.length && rule.values.every(Boolean)));
+      if (!draft.rules.length) throw "Add a rule first.";
+      if (open >= 0) throw `Rule ${open + 1} isn't finished. Fill it in or take it out.`;
+      let list = id && inList(id);
+      if (!list) lists.push((list = { id: `pl-new-${lists.length}`, fixed: true }));
+      Object.assign(list, { name, ruled: draft, tracks: many(Math.min(40, Number(draft.limit) || 40), (n) => ({ ...song(n * 3), at: n + 1 })) });
+      if (folder) held[list.id] = folder;
+      return { id: list.id, name };
+    },
     playlist_put: ({ id, folder }) => ((held[id] = folder), null),
     folder_make: ({ name, parent }) => (folders.push({ id: `f-${folders.length}`, name, parent }), { id: `f-${folders.length - 1}` }),
     folder_rename: ({ id, name }) => ((folders.find((one) => one.id === id).name = name), null),
@@ -523,7 +582,7 @@
       Object.keys(held).filter((list) => held[list] === id).forEach((list) => (held[list] = gone.parent));
       return null;
     },
-    playlist: ({ id }) => ({ mark: JSON.stringify(inList(id)) + turn + pinned, page: { ...told(inList(id)), pinned: pinned.includes(id), tracks: inList(id).tracks.map((one) => ({ ...one })) } }),
+    playlist: ({ id }) => ({ mark: JSON.stringify(inList(id)) + turn + pinned, page: { ...told(inList(id)), pinned: pinned.includes(id), tracks: inList(id).tracks.map((one) => ({ ...one })), ...(inList(id).ruled ? { rules: { any: inList(id).ruled.any, parts: inList(id).ruled.rules.map(ruleSaid), order: `Shuffled${inList(id).ruled.limit ? `, at most ${inList(id).ruled.limit} songs` : ""}` } } : {}) } }),
     playlist_make: ({ name, songs }) => {
       lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
       return { id: lists[lists.length - 1].id, name };
@@ -654,7 +713,7 @@
   window.__TAURI__ = {
     core: {
       invoke: async (name, args, options) => {
-        asked.push([name, args]);
+        asked.push([name, name.startsWith("rules_") ? JSON.parse(JSON.stringify(args)) : args]);
         if (!answers[name]) {
           if (/^(queue_|engine_|love)/.test(name)) {
             return queue;

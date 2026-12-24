@@ -87,6 +87,9 @@ pub mod playlists;
 /// A playlist for every month, and what was played most in one.
 #[cfg(feature = "navidrome")]
 pub mod months;
+/// The rules of a smart playlist, for the editor and for Navidrome.
+#[cfg(feature = "navidrome")]
+pub mod rules;
 /// A playlist out of a few words.
 #[cfg(feature = "navidrome")]
 pub mod vibe;

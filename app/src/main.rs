@@ -66,6 +66,7 @@ use audio_probe::queue::{Queue, SavedQueue, Then};
 use audio_probe::room;
 use audio_probe::credits;
 use audio_probe::mini;
+use audio_probe::rules;
 use audio_probe::inbox;
 use audio_probe::fixes;
 use audio_probe::wishes;
@@ -766,6 +767,44 @@ async fn vibe_ready(session: tauri::State<'_, Session>) -> Result<Json, String> 
 #[tauri::command]
 async fn vibe(session: tauri::State<'_, Session>, words: String, off: Vec<String>, seen: Vec<String>) -> Result<Json, String> {
     ask(&session, move |server| vibe::songs(server, &words, &off, &seen)).await
+}
+
+/// A smart playlist and its rules for the editor, or with no id what a new one starts from. The library is read
+/// meanwhile, for `rules_try`.
+#[tauri::command]
+async fn rules_open(session: tauri::State<'_, Session>, shelf: tauri::State<'_, Arc<rules::Shelf>>, id: Option<String>) -> Result<Json, String> {
+    let (shelf, server) = (shelf.inner().clone(), session.server()?);
+    shelf.forget();
+    tauri::async_runtime::spawn_blocking(move || shelf.warm(&server));
+    ask(&session, move |server| rules::open(server, id.as_deref())).await
+}
+
+/// What the rules in the editor find now.
+#[tauri::command]
+async fn rules_try(session: tauri::State<'_, Session>, shelf: tauri::State<'_, Arc<rules::Shelf>>, draft: Json) -> Result<Json, String> {
+    let shelf = shelf.inner().clone();
+    ask(&session, move |server| rules::tried(server, &shelf, &draft, i64::try_from(seconds_now()).unwrap_or(0))).await
+}
+
+/// What there is to pick from for a rule about `about`, with what was typed in it.
+#[tauri::command]
+async fn rules_offer(session: tauri::State<'_, Session>, shelf: tauri::State<'_, Arc<rules::Shelf>>, about: String, typed: String, but: Option<String>) -> Result<Json, String> {
+    let shelf = shelf.inner().clone();
+    ask(&session, move |server| rules::offers(server, &shelf, &about, &typed, but.as_deref())).await
+}
+
+/// Saves the rules of a smart playlist, or makes a new one, in `folder` when there is one.
+#[tauri::command]
+async fn rules_save(session: tauri::State<'_, Session>, id: Option<String>, name: String, draft: Json, was: Json, folder: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| {
+        let made = rules::save(server, id.as_deref(), &name, &draft, &was)?;
+        if let Some(folder) = folder.filter(|_| id.is_none()) {
+            // Without Atlas it stands at the top.
+            let _ = folders::put(server, made["id"].as_str().unwrap_or_default(), Some(&folder));
+        }
+        Ok(made)
+    })
+    .await
 }
 
 /// Pins a playlist, or takes its pin out.
@@ -2113,6 +2152,7 @@ fn main() {
         .manage(Arc::new(looks::Looks::default()))
         .manage(Arc::new(stories::Stories::default()))
         .manage(Arc::new(credits::Credits::default()))
+        .manage(Arc::new(rules::Shelf::default()))
         .manage(Arc::new(wishes::Sleeves::default()))
         .manage(Arc::new(inbox::Inbox::default()))
         .manage(Arc::new(fixes::Fixes::default()))
@@ -2232,6 +2272,10 @@ fn main() {
             month_make,
             vibe_ready,
             vibe,
+            rules_open,
+            rules_try,
+            rules_offer,
+            rules_save,
             favorites,
             love_mark,
             playlist_add,

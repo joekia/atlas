@@ -17,7 +17,7 @@ use crate::still::{self, Seen};
 
 mod native;
 pub(crate) use native::written_out;
-pub use native::{Playlist, SongOrder, Songs};
+pub use native::{Playlist, Ruled, SongOrder, Songs};
 
 /// The Subsonic API version asked for. Navidrome accepts it; Doctor uses the same.
 const API_VERSION: &str = "1.16.1";

@@ -12,6 +12,7 @@ use serde_json::json;
 use crate::browse::{Json, a_song, counted, in_words};
 use crate::folders;
 use crate::months;
+use crate::rules;
 use crate::subsonic::{Playlist, Server};
 
 /// The most letters a name may have.
@@ -109,12 +110,21 @@ pub fn shown(mut shelf: Json, audiomuse: bool, pins: &[String]) -> Json {
     shelf
 }
 
-/// One playlist: its fields, and `tracks`: each song as on an album's page, with `at`, its place from 1.
+/// One playlist: its fields, and `tracks`: each song as on an album's page, with `at`, its place from 1. One that is
+/// filled by rules has them in words as `rules` (`rules::told`).
 pub fn one(server: &Server, id: &str) -> Result<Json, String> {
     let lists = server.playlists().map_err(in_words)?;
     let list = lists.iter().find(|list| list.id == id).ok_or("That playlist isn't there any more.")?;
     let songs = server.playlist_songs(id).map_err(in_words)?;
     let mut page = a_playlist(list);
+    if let Some(told) = list.readonly.then(|| rules::on_page(server, id, &lists)).flatten() {
+        page["rules"] = told;
+        // Navidrome filled it when its songs were asked for just now. What it said of the playlist is from before.
+        let seconds: u64 = songs.iter().filter_map(|(_, song)| song.duration).sum();
+        page["songs"] = json!(songs.len());
+        page["counted"] = json!(counted(songs.len() as u64, "song", "songs"));
+        page["seconds"] = json!(seconds);
+    }
     page["tracks"] = songs
         .iter()
         .map(|(at, song)| {
