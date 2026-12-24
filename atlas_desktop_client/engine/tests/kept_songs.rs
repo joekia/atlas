@@ -21,6 +21,8 @@ const PASSWORD: &str = "open-sesame-42";
 /// "502, down": 0 is a line that is down, `u64::MAX` one that is up. Each part takes `slow_ms` to come.
 struct Line {
     down_from: AtomicU64,
+    /// When set, the line comes back by itself after so many more parts that it was down for: up to where.
+    back_after: Mutex<Option<(u64, u64)>>,
     slow_ms: AtomicU64,
     /// Once true, every song's file is seven bytes longer than it was: it was changed on the server.
     grown: AtomicBool,
@@ -30,11 +32,30 @@ struct Line {
 
 impl Line {
     fn up() -> Arc<Line> {
-        Arc::new(Line { down_from: AtomicU64::new(u64::MAX), slow_ms: AtomicU64::new(0), grown: AtomicBool::new(false), gone: AtomicBool::new(false) })
+        Arc::new(Line { down_from: AtomicU64::new(u64::MAX), back_after: Mutex::new(None), slow_ms: AtomicU64::new(0), grown: AtomicBool::new(false), gone: AtomicBool::new(false) })
     }
 
     fn down_from(&self, from: u64) {
         self.down_from.store(from, Ordering::SeqCst);
+    }
+
+    /// Down for every part, for so many tries. After them it is up as far as `up_to`, however long the tries took to come.
+    fn down_for(&self, tries: u64, up_to: u64) {
+        *self.back_after.lock().unwrap() = Some((tries, up_to));
+        self.down_from(0);
+    }
+
+    /// Whether the part that starts here does not come. One more try the line was down for.
+    fn drops(&self, from: u64) -> bool {
+        let mut back = self.back_after.lock().unwrap();
+        let drops = from >= self.down_from.load(Ordering::SeqCst);
+        if let (true, Some((tries, up_to))) = (drops, *back) {
+            *back = (tries > 1).then_some((tries - 1, up_to));
+            if back.is_none() {
+                self.down_from(up_to);
+            }
+        }
+        drops
     }
 }
 
@@ -45,7 +66,7 @@ fn navidrome(songs: Vec<(&'static str, Vec<u8>)>, line: &Arc<Line>) -> FakeNavid
     FakeNavidrome::start(move |call| match call.path.as_str() {
         "/rest/stream" => {
             thread::sleep(Duration::from_millis(line.slow_ms.load(Ordering::SeqCst)));
-            if call.range().is_some_and(|(from, _)| from >= line.down_from.load(Ordering::SeqCst)) {
+            if call.range().is_some_and(|(from, _)| line.drops(from)) {
                 return Reply::page(502, "text/plain", b"down");
             }
             if call.param("id") == Some("forbidden") {
@@ -198,24 +219,18 @@ fn a_line_that_drops_for_a_while_only_keeps_the_player_waiting() {
     let into = lines.clone();
     let desk = Arc::new(desk_with(5000, 100, 400).recording(move |line| into.lock().unwrap().push(line)));
 
-    // The line is down when the song is first asked for, and comes back a little later. The player is kept
-    // waiting, and then gets the song's start.
-    line.down_from(0);
-    let back = line.clone();
+    // The line is down when the song is first asked for, and comes back after two tries, up as far as the third part and
+    // still down after it. The player is kept waiting, and then gets the song's start.
+    line.down_for(2, FIRST + PART);
     let began = Instant::now();
-    let mender = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(150));
-        // Up as far as the third part, and still down after it.
-        back.down_from(FIRST + PART);
-    });
     let first = desk.answer_ahead(&server, "/song/abc", Some("bytes=0-"));
-    assert!(began.elapsed() >= Duration::from_millis(150), "{:?}", began.elapsed());
+    assert!(began.elapsed() >= Duration::from_millis(300), "{:?}", began.elapsed());
     assert_eq!((first.status, &first.body[..]), (206, &song[..FIRST as usize]));
-    mender.join().unwrap();
 
     // The fetching goes on by itself up to where the line is down, and stays there, trying.
     until("the first two parts to be here", || desk.song_here(&server, "abc").is_some_and(|(here, _)| here == FIRST + PART));
-    thread::sleep(Duration::from_millis(900));
+    let second = format!("bytes {}-{} did not come", FIRST + PART, FIRST + 2 * PART - 1);
+    until("four tries at the third part", || lines.lock().unwrap().iter().filter(|line| line.contains(&second)).count() >= 4);
     assert_eq!(desk.song_here(&server, "abc"), Some((FIRST + PART, song.len() as u64)));
     // What is here is answered at once, with the line down.
     let began = Instant::now();
@@ -249,8 +264,8 @@ fn a_line_that_drops_for_a_while_only_keeps_the_player_waiting() {
     let pauses_at = |part: &str| -> Vec<String> { lines.iter().filter(|line| line.contains(part)).map(|line| line.rsplit("Trying again in ").next().unwrap().to_string()).collect() };
     let first = lines.iter().find(|line| line.contains("did not come")).unwrap();
     assert!(first.ends_with("  /song/abc ahead: bytes 0-262143 did not come (Navidrome's address answered with HTTP 502). Trying again in 0.1 s."), "{first}");
-    assert_eq!(pauses_at("bytes 0-262143 did not come"), ["0.1 s.", "0.2 s."], "down for 0.15 s: two tries failed, the third came");
-    let second = pauses_at(&format!("bytes {}-{} did not come", FIRST + PART, FIRST + 2 * PART - 1));
+    assert_eq!(pauses_at("bytes 0-262143 did not come"), ["0.1 s.", "0.2 s."], "down for two tries, the third came");
+    let second = pauses_at(&second);
     assert_eq!(second[..4], ["0.1 s.", "0.2 s.", "0.4 s.", "0.4 s."], "twice as long each time, up to the longest");
     assert_eq!(pauses_at(&third)[0], "0.1 s.");
 }
@@ -962,12 +977,14 @@ fn a_song_that_is_being_written_when_the_person_signs_out_is_not_kept() {
     let server = sign_in(&navidrome);
     let folder = Folder::new();
     // The record's line "all of it is here" comes just before the song is written to disk. The person signs
-    // out at that very moment.
+    // out at that very moment, but not before the player has its first part: a song that is put away while a player waits
+    // for it is another matter.
     let slot: Arc<Mutex<Option<Arc<Desk>>>> = Arc::new(Mutex::new(None));
-    let (held, done) = (slot.clone(), Arc::new(AtomicBool::new(false)));
-    let did = done.clone();
+    let (held, done, answered) = (slot.clone(), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    let (did, has_it) = (done.clone(), answered.clone());
     let desk = Arc::new(desk(5000).keeping_on_disk(&folder.0, 50_000_000).recording(move |line| {
         if line.contains("all of it is here") {
+            until("the player to have its first part", || has_it.load(Ordering::SeqCst));
             held.lock().unwrap().as_ref().unwrap().forget_songs();
             did.store(true, Ordering::SeqCst);
         }
@@ -975,12 +992,13 @@ fn a_song_that_is_being_written_when_the_person_signs_out_is_not_kept() {
     *slot.lock().unwrap() = Some(desk.clone());
 
     assert_eq!(desk.answer_ahead(&server, "/song/abc", Some("bytes=0-1")).status, 206);
+    answered.store(true, Ordering::SeqCst);
     until("the sign-out to have happened", || done.load(Ordering::SeqCst));
-    thread::sleep(Duration::from_millis(150));
-    // What was being written goes once the disk has it all, which takes a busy disk longer than that.
-    until("the file to be gone", || folder.holds() == (0, 0));
-    assert_eq!((folder.holds(), desk.song_on_disk(&server, "abc"), desk.song_here(&server, "abc")), ((0, 0), false, None));
+    // Whoever fetches a song holds the desk until the song is written, or thrown away again. Once the desk is the test's
+    // alone, nothing more comes to the folder, however long the disk took.
     *slot.lock().unwrap() = None;
+    until("the fetching to be over", || Arc::strong_count(&desk) == 1);
+    assert_eq!((folder.holds(), desk.song_on_disk(&server, "abc"), desk.song_here(&server, "abc")), ((0, 0), false, None));
 }
 
 #[test]
