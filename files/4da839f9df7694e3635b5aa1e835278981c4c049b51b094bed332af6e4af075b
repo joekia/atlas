@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="roadmap.css">
   <link rel="stylesheet" href="wishes.css">
   <link rel="stylesheet" href="people.css">
+  <link rel="stylesheet" href="chain.css">
   <link rel="stylesheet" href="history.css">
   <link rel="stylesheet" href="inbox.css">
   <link rel="stylesheet" href="room.css">
@@ -179,6 +180,7 @@
           <h2 class="queue-name" id="queue-name">Queue</h2>
           <span class="ma-data" id="queue-count"></span>
           <button class="ma-icon" id="autoplay" type="button" aria-pressed="false"></button>
+          <button class="ma-icon" id="queue-mix" type="button" aria-pressed="false"></button>
           <button class="ma-icon" id="queue-fit" type="button" aria-expanded="false" aria-controls="queue-fit-part"></button>
           <button class="ma-icon online-only" id="queue-keep" type="button" disabled></button>
           <button class="ma-icon is-danger" id="queue-clear" type="button" disabled></button>
@@ -198,6 +200,7 @@
             <button class="queue-before" id="queue-before" type="button" aria-expanded="false" hidden><span class="queue-before-sign" id="queue-before-sign"></span><span id="queue-before-count"></span></button>
           </div>
           <div id="queue-now"></div>
+          <p class="queue-mixes ma-data" id="queue-mixes" hidden><i></i><span id="queue-mixes-said"></span><span id="queue-mixes-tempo"></span></p>
         </div>
         <div class="queue-cleared" id="queue-cleared" role="status" hidden>
           <p class="small" id="queue-cleared-said"></p>
@@ -349,6 +352,7 @@
   <script src="history.js"></script>
   <script src="roadmap.js"></script>
   <script src="people.js"></script>
+  <script src="chain.js"></script>
   <script src="queue.js"></script>
   <script src="library.js"></script>
   <script src="tabs.js"></script>

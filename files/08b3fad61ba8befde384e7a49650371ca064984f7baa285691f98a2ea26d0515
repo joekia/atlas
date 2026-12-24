@@ -2,6 +2,7 @@
 .road-top { font: 700 clamp(56px, 8vw, 128px)/.86 var(--font-display); text-transform: uppercase; color: #f6f6f4; margin: 0 0 12px -.02em; }
 .road-head { padding: var(--space-3) 0 var(--space-4); }
 .view:has(> .road) { container-type: inline-size; }
+.road-done { max-width: 60ch; margin: 14px 0 0; line-height: 1.55; }
 .road { list-style: none; margin: 0; padding: 0; }
 .road-step { display: grid; grid-template-columns: clamp(40px, 7cqw, 96px) minmax(0, 1fr) clamp(280px, 42cqw, 560px); gap: 0 clamp(16px, 3cqw, 44px); align-items: start; padding: clamp(20px, 3cqw, 36px) 0; border-top: 1px solid var(--line); }
 .road-number { font: 700 clamp(56px, 9cqw, 120px)/.8 var(--font-display); color: var(--ink-faint); }
@@ -42,20 +43,3 @@
 .is-tablet .road-lines, .is-phone .road-lines { flex: none; }
 .road-screen.is-pc { left: 18%; top: 14%; width: 64%; height: 72%; padding: 6cqw 3cqw 3cqw; }
 .road-screen.is-pc::before { content: "\2013\2002\25A1\2002\00D7"; position: absolute; right: 2cqw; top: 1.2cqw; font: 12px/1 var(--font-mono); color: #f6f6f4; }
-
-.road-view svg { inset: 0; width: 100%; height: 100%; }
-.road-view path { fill: none; stroke: #ffffffa6; stroke-width: 1; stroke-dasharray: 1; }
-.road-view.is-mixing path { stroke: #f6f6f4; stroke-width: 2; }
-
-/* Two sleeves with a line between them, and the people it goes through. */
-.road-view.is-chain { display: grid; align-items: center; padding: 0 7%; }
-.road-chain { position: static; display: flex; align-items: center; justify-content: space-between; background: linear-gradient(#ffffffa6, #ffffffa6) center / 100% 1px no-repeat; }
-.road-chain .cover { flex: none; width: 24cqw; }
-.road-chain i { flex: none; width: 6cqw; aspect-ratio: 1; background: #f6f6f4; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .road-view path { animation: road-draw 7s calc(var(--at) * .35s) infinite both; }
-  .road-chain i { animation: road-link 6s calc(var(--at) * .6s) infinite both; }
-}
-@keyframes road-draw { 0% { stroke-dashoffset: 1; } 16%, 88% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: .25; } }
-@keyframes road-link { 0% { transform: scale(.2); opacity: .3; } 10%, 85% { transform: none; opacity: 1; } 100% { transform: scale(.2); opacity: .3; } }
