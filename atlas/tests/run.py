@@ -147,6 +147,7 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("fixcover and fixanimcover ask which album and which edition", "test_fixcover.py"),
                     ("Old listens into Navidrome: no overlap, nothing sent on, the undo (fake Navidrome)", "test_nd_history.py"),
                     ("Music videos: which file is which song's, what plays, how it is handed over", "test_videos.py"),
+                    ("The helper beside Vidarr: whose turn it is, and putting a video in its place", "test_videofill.py"),
                     ("Earlier versions of Navidrome's playlists: what is kept, thinned out, found again (fake Navidrome)", "test_playlist_memory.py"),
                     ("Moments: kept once, taken away for good, found again with the song (fake Navidrome)", "test_moments.py"),
                     ("Talk a vibe: what somebody writes, read into parts, and the API before it is set up", "test_vibe.py")):

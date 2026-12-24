@@ -49,7 +49,7 @@ import atlas_moments  # noqa: E402  (beside this file: the seconds in songs that
 import atlas_videos  # noqa: E402  (beside this file: which song has a music video, musicvid1)
 import atlas_vibe  # noqa: E402  (beside this file: a playlist out of a few words, vibe1)
 
-VERSION = "0.6.61"
+VERSION = "0.6.62"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -4048,7 +4048,7 @@ def plays_switch(body):
 
 MEMORY = atlas_memory.Memory(os.path.join(HOME, "playlist-memory.db"), ND_DB, os.path.join(DOCTOR_DIR, "moodlists.json"), log,
                              folders=lambda: folders_load()["in"])
-VIDEOS = atlas_videos.Videos(HOME, VIDEO_DIR, fold, log)       # music videos (musicvid1)
+VIDEOS = atlas_videos.Videos(HOME, VIDEO_DIR, fold, log, FFMPEG)       # music videos (musicvid1)
 
 # ---- moments (moments1): atlas_moments.py keeps the seconds in songs that got Joey, for the desktop app
 
@@ -5579,10 +5579,10 @@ class Handler(BaseHTTPRequestHandler):
                 code, res = VIDEOS.one(urllib.parse.unquote(path[len("/api/video/"):]))
                 return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
             if path.startswith("/videos/"):        # a video never changes under its name
-                file = VIDEOS.path(path[8:])
+                file, kind = (VIDEOS.still(path[8:]), "image/jpeg") if path.endswith(".jpg") else (VIDEOS.path(path[8:]), "video/mp4")
                 if not file:
                     return self.send(404, '{"error":"not found"}')
-                return self.send_part(file, "video/mp4", (("Cache-Control", "private, max-age=31536000, immutable"),))
+                return self.send_part(file, kind, (("Cache-Control", "private, max-age=31536000, immutable"),))
             if path == "/api/looks":
                 lib = load_json(LIB_FILE, {})
                 seen = atlas_looks.view(HOME, lib.get("albums") or [], {r[0]: r[1] for r in lib.get("artists") or []})

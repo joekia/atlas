@@ -241,6 +241,57 @@ os.rename(FOLDER + "-away", FOLDER)
 v.scan()
 check("it is back", len(v.view()["songs"]) == 3, v.view())
 
+print("Still pictures")
+v.make_stills()
+check("none without ffmpeg", not os.path.exists(v.stills))
+
+
+class Pretend:                             # ffmpeg: a fuller picture past 110 s, and nothing for one of the files
+    DEVNULL = None
+
+    @staticmethod
+    def run(cmd, **_):
+        out = b"" if "Glastonbury" in " ".join(cmd) else b"the fullest picture" if float(cmd[cmd.index("-ss") + 1]) > 110 else b"plain"
+        return type("Done", (), {"returncode": 0 if out else 1, "stdout": out})
+
+
+kept_run, av.subprocess = av.subprocess, Pretend
+v.ffmpeg = sys.executable
+v.scan()
+v.make_stills()
+name = v.one("t9")[1]["file"]["name"][:20] + ".jpg"
+check("the fullest of a few places", v.still(name) and open(v.still(name)).read() == "the fullest picture", v.still(name))
+check("one it can't be made of is not tried for ever", len(v.no_still) == 1 and all(not n.endswith(".tmp") for n in os.listdir(v.stills)), (v.no_still, os.listdir(v.stills)))
+check("nothing but pictures by that address", not any(v.still(n) for n in ("../videos.json", "x.jpg", name[:-4] + ".mp4", "")))
+open(os.path.join(v.stills, "0" * 20 + ".jpg"), "w").close()
+v.make_stills()
+check("the picture of a file that went goes too", "0" * 20 + ".jpg" not in os.listdir(v.stills) and v.still(name))
+
+av.subprocess, v.ffmpeg = kept_run, ""
+
+print("The list for the helper beside Vidarr")
+MB = "e21857d5-3256-4547-afb3-4b6ded592596"
+KEPT = [a[:] for a in ALBUMS]
+for a in ALBUMS:
+    if a[3] in ("ar1", "ar2", "ar5"):
+        a[3] = MB[:-1] + a[3][-1]
+library([s[:7] + [{"t1": 2, "t6": 9, "t9": 50}.get(s[0], 0)] + s[8:] for s in SONGS] + [["t18", "Dare \u2013 (Intro)", "a7", None, None, 9, 200, 0, 0, 1, None, ""], ["t19", "Don\u2019t Get Lost (feat. Somebody)", "a7", None, None, 8, 200, 3, 0, 1, None, ""],
+                                                                                                ["t20", "Skip", "a7", None, None, 7, 30, 3, 0, 1, None, ""]])
+v.want()
+rows = json.load(open(v.want_file))["songs"]
+check("songs without a video, the most played first, in plain words, no remix, live take, intro or snippet, and only artists MusicBrainz knows",
+      [r["title"] for r in rows] == ["Hoe Cakes", "Don't Get Lost"] and rows[1] == {"mb": MB[:-1] + "5", "artist": "Gorillaz", "title": "Don't Get Lost"}, rows)
+at = os.stat(v.want_file).st_mtime_ns
+v.want()
+check("written only when it changed", os.stat(v.want_file).st_mtime_ns == at)
+name = v.one("t9")[1]["file"]["name"]
+v.post({"action": "wrong", "song": "t9", "which": "file", "name": name})
+v.want()
+check("a song whose video was wrong is not asked for again", "Feel Good Inc." not in [r["title"] for r in json.load(open(v.want_file))["songs"]])
+v.post({"action": "right", "song": "t9", "which": "file", "name": name})
+ALBUMS[:] = KEPT
+library()
+
 print("Through Atlas's server")
 os.environ.update(ATLAS_HOME=HOME, ATLAS_DOCTOR_DIR=os.path.join(TMP, "doctor"), ATLAS_MUSIC_ROOT=os.path.join(TMP, "music", "library"))
 spec = importlib.util.spec_from_file_location("atlas", os.path.join(ROOT, "server", "atlas.py"))
@@ -271,6 +322,8 @@ if atlas:
     check("the whole file, as a video, to be kept", code == 200 and data == whole and head["Content-Type"] == "video/mp4" and "immutable" in head["Cache-Control"], head)
     code, head, data = ask("GET", "/atlas/videos/" + one["file"]["name"], Range="bytes=1000-1999")
     check("a part from the middle", code == 206 and data == whole[1000:2000] and head["Content-Range"] == "bytes 1000-1999/%d" % len(whole), head)
+    code, head, data = ask("GET", "/atlas/videos/" + json.loads(ask("GET", "/atlas/api/video/t9")[2])["file"]["name"][:20] + ".jpg")
+    check("its still picture", code == 200 and head["Content-Type"] == "image/jpeg" and data == b"the fullest picture", head)
     check("not anything else", [ask("GET", "/atlas/videos/" + n)[0] for n in ("..%2f..%2fetc%2fpasswd", "a.mp4", "")] == [404] * 3)
     code, _, data = ask("POST", "/atlas/api/video", {"action": "wrong", "song": "nd-t1", "which": "file", "name": one["file"]["name"]})
     check("\"wrong\" gets through", code == 200 and json.loads(data)["file"]["name"] == second, data)

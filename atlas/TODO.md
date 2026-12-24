@@ -68,8 +68,8 @@ In order. Each item: read-only check first if it depends on the NAS, then a rele
 
 Later: delete the `before-lyrics` snapshot once lyrics look right; re-check Dan Auerbach's photo after a build;
 deepcrate's Weekly Exploration fallback; the optional jury fixes; Jellyfin music videos (back burner).
-Music videos (musicvid1, Dec 23) are in Atlas. No YouTube (Joey, Dec 23). Waiting for Joey: what fills the folder
-(`docs/music-videos.md`, step 7).
+Music videos (musicvid1, Dec 23) are in Atlas, and Vidarr fetches them (`docs/music-videos.md`). Waiting for Joey: files as
+they come (H.264), or made smaller (HEVC).
 
 10. **Spotify export (Dec 4): preview made, waiting for Joey's all clear.** `tools/spotify_import.py`; preview next to
     the export in `documents/code/`. Stars 416 liked songs, makes 1 playlist now (4 are empty until songs arrive),
