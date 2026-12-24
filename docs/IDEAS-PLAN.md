@@ -285,7 +285,7 @@ A timer on the NAS, as `tools/mirror.py` has one. It runs a new tool, `tools/rel
 
 **One publisher at a time.** `publish.py` gets a lock, so that a session and the timer cannot publish at once.
 
-**After the NAS has restarted** the timer has to come back by itself. Checked Dec 23: this user's timers only run once the user has signed in (`Linger=no`). To be settled before the first Friday. It may take one command from Joey.
+**After the NAS has restarted** the timer comes back by itself, without a sign-in. Set up on Dec 24, 2026, with Joey's yes: lingering is on for the user `agent`, and a Post Init command in TrueNAS turns it on again after an update. What it does and how to undo it is at the top of `tools/release.py`. The NAS has not been restarted since, so look at `--state` and `systemctl --user list-timers` after the first restart.
 
 **GitHub's Mac** built six versions that went out on Dec 21 and 22 (updates 2 to 17), each between 1 and 50 minutes after it was asked for. On the evening of Dec 22 Joey went back to building on the Mac, "until we start spacing out development". These releases are spaced out. When GitHub has no Mac free, the pages wait and the timer asks again the next day.
 
@@ -304,4 +304,4 @@ The session that builds the roadmap tells the one that keeps this plan. Then:
 5. Write the first Friday under "Where it stands".
 6. Give the Roadmap tab the releases in place of the finished steps.
 
-Done on Dec 24, 2026, but for two things: releases 3 to 10 are still being brought up to the newest `main` (3), and after a restart of the NAS the timers only run once the user has signed in (4). That needs a system setting, which is Joey's to allow.
+Done on Dec 24, 2026, but for one thing: releases 3 to 10 are still being brought up to the newest `main` (3).

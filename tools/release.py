@@ -31,13 +31,14 @@ It never skips a release, never repairs anything and never touches a loose file.
 ~/atlas-ideas/releases.json, outside git, and what the checks said in ~/atlas-ideas/checks.txt. The commit of a release
 that is ready is kept as refs/releases/N, so that git does not clear it away before its Friday.
 
-After a restart of the NAS the timers of this user (this one and tools/mirror.py's) only run once the user has signed
-in, because lingering is off (Linger=no, seen on Dec 23, 2026). An administrator can change that for good in TrueNAS,
-under System, Advanced Settings, Init/Shutdown Scripts: a command that runs Post Init,
+After a restart of the NAS the timers of this user (this one and tools/mirror.py's) run without a sign-in, because
+lingering is on (since Dec 24, 2026, with Joey's yes). TrueNAS has a command for it under System, Advanced Settings,
+Init/Shutdown Scripts, that runs Post Init:
     loginctl enable-linger agent && systemctl restart user@$(id -u agent).service
-The first half alone, typed once, lasts until the next TrueNAS update, which brings a new /var/lib. The second half is
-there because the user's systemd may start before the disks with this home folder are there, and then finds no timers.
-Neither has been tried yet.
+The first half is there because a TrueNAS update brings a new /var/lib, which forgets it. The second half is there
+because the user's systemd may start before the disks with this home folder are there, and then finds no timers.
+The NAS has not been restarted since, so it has not been seen at work. To undo it, delete that command there and run
+`sudo loginctl disable-linger agent`.
 """
 import argparse, contextlib, datetime, fcntl, importlib.util, json, os, re, shutil, signal, subprocess, sys, time
 
