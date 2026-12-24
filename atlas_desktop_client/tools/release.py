@@ -47,7 +47,7 @@ WHO = ["-c", "user.name=ATLAS releases", "-c", "user.email=releases@atlas.invali
 FRIDAY, FROM, UNTIL = 4, 10, 20
 # The quick ones first. Through bash, because not every one of them is marked as a program.
 CHECKS = [[sys.executable, "-B", "tools/check-pages.py"], [sys.executable, "-B", "tools/check-mirror.py"], [sys.executable, "-B", "tools/check-release.py"],
-          ["bash", "tools/nas-cargo.sh", "test"], ["bash", "tools/nas-check-targets.sh"], ["bash", "tools/nas-check-app.sh"], ["bash", "tools/nas-show-pages.sh"]]
+          ["bash", "tools/nas-cargo.sh", "test"], ["bash", "tools/nas-check-targets.sh"], ["bash", "tools/nas-check-app.sh"], ["bash", "tools/nas-show-pages.sh", "--patient"]]
 CHECKS_TAKE = 2 * 3600      # seconds, all of them together, at most
 DOCKER = ["sudo", "-n", "docker"]
 PATIENCE = 3                # so many days without a new app, and it is not a Mac that was busy
