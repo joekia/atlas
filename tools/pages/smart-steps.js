@@ -89,7 +89,12 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.mouse.move(5, 5);
   await page.waitForTimeout(400);
   is("nothing lies over something else", (await wrongWith()) === "");
+  // All of it in one picture.
+  await page.setViewportSize({ width: 1280, height: 1080 });
+  await page.evaluate(() => { document.activeElement.blur(); for (let one = document.querySelector(".smart-rules"); one; one = one.parentElement) one.scrollTop = 0; });
+  await page.waitForTimeout(300);
   await shot(page, "smart-rules");
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   await key("Any").click();
   is("one rule that fits can be enough", await until(() => window.FAKE_ASKED.filter(([name]) => name === "rules_try").pop()[1].draft.any === true) && await key("Any").getAttribute("aria-pressed") === "true" && await key("All").getAttribute("aria-pressed") === "false");
