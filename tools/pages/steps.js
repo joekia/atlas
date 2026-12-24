@@ -3042,10 +3042,138 @@ module.exports = async ({ open, is, shot }) => {
         await page.waitForTimeout(250);
         const which = await under();
         if (which) wrong.push(`wanted: ${which}`);
+        await page.evaluate(() => go({ kind: "inbox" }));
+        await page.locator('.wish-tabs [data-tab="fixes"]').click();
+        await page.waitForFunction(() => document.querySelectorAll(".fix-card").length === 5, null, { timeout: 6000 }).catch(() => wrong.push("fixes did not open"));
+        const there = await under();
+        if (there) wrong.push(`fixes: ${there}`);
         is(`no key lies under the scroll bar in a window ${width} wide`, !wrong.length);
         if (wrong.length) console.log(wrong.join("\n"));
         is("and the page is not wider than its room for that", await page.evaluate(() => byId("page").scrollWidth <= byId("page").clientWidth && document.documentElement.scrollWidth <= innerWidth));
       }
+      await page.close();
+    }
+
+    // Its second tab: what Doctor found wrong with the music that is here already, and what can be done about it.
+    {
+      const page = await open(WIDE);
+      const until = (what, of, timeout = 5000) => page.waitForFunction(what, of, { timeout }).then(() => true, () => false);
+      const asked = (what) => page.evaluate((name) => window.FAKE_ASKED.filter(([one]) => one === name).map(([, given]) => given), what);
+      const told = async () => (await asked("fixes_tell")).map((one) => one.what);
+      const card = (title) => page.locator(".fix-card", { has: page.locator(".tray-title", { hasText: title }) });
+      const key = (of, words) => of.locator("button", { hasText: words });
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      await page.click("#go-inbox");
+      is("the Inbox has a tab for what needs a fix, with how many albums do, and asks for no more than the number", await until(() => document.querySelector('.wish-tabs [data-tab="fixes"] .ma-data')?.textContent === "5") && await page.evaluate(() =>
+        [...document.querySelectorAll(".tray .past-view")].map((one) => one.innerText.replace(/\s+/g, " ").toLowerCase()).join() === "new music 5,fixes 5" && document.querySelector(".fixes").hidden && document.querySelector(".fix-check").hidden) && !(await asked("fixes")).length);
+      is("that number is not on the tab at the top, which is for what waits to come in", await page.evaluate(() => document.querySelector("#go-inbox .tab-count").textContent === "5" && byId("go-inbox").getAttribute("aria-label") === "Inbox. 5 albums wait"));
+      const waits = await page.evaluate(() => document.querySelector(".tray-about .ma-data").textContent);
+      await page.locator('.wish-tabs [data-tab="fixes"]').click();
+      is("it has a card for each album, and those with a clean copy on the way come last", await until(() => document.querySelectorAll(".fix-card").length === 5) && await page.evaluate(() => {
+        const cards = [...document.querySelectorAll(".fix-card")];
+        return cards.map((one) => one.querySelector(".tray-title").textContent).join() === "Paper Lanterns,Slow Signal,Glass Harbour,A Very Long Album Title That Does Not Fit On One Line,Low Orbit" && cards.at(-1).classList.contains("is-wanted") &&
+          document.querySelector(".tray-waiting").offsetParent === null && document.querySelector(".tray-about .ma-data").textContent === "4,776 songs played through  //  Last look 8 hours ago  //  The next one is at 04:30";
+      }));
+      is("each says what is wrong with it", await page.evaluate(() => [...document.querySelectorAll(".fix-card")].map((one) => [...one.querySelectorAll(".fix-wrong .tray-state")].map((words) => words.textContent).join("+")).join("|") ===
+        "2 songs skip or cut out+1 of 11 songs is missing|1 song ends too early|26 of 32 songs are missing|You reported it+It has no cover|7 of 15 songs are missing"));
+      is("a song has a line with the place where it ends, and one of which nothing plays has none", await page.evaluate(() => {
+        const [first, second] = document.querySelectorAll(".fix-card"), bars = first.querySelectorAll(".fix-song .fix-bar"), end = second.querySelector(".fix-bar");
+        return bars.length === 1 && !bars[0].classList.contains("is-end") && bars[0].style.getPropertyValue("--spot") === "0.52" && end.classList.contains("is-end") && end.style.getPropertyValue("--spot") === "0.956" && first.querySelectorAll(".fix-song .ma-icon").length === 1;
+      }));
+      is("the songs an album has are squares, or a line where nobody knows which they are", await page.evaluate(() => {
+        const cards = [...document.querySelectorAll(".fix-card")], squares = cards[2].querySelectorAll(".fix-squares i");
+        return squares.length === 32 && cards[2].querySelectorAll(".fix-squares .is-here").length === 6 && !cards[4].querySelector(".fix-squares") && cards[4].querySelector(".fix-bar.is-have").style.getPropertyValue("--spot") === "0.53";
+      }));
+      await until(() => document.querySelectorAll(".fix-card > .box-light.is-lit").length === 4);
+      await page.waitForTimeout(700);
+      await shot(page, "fixes");
+      await key(card("Low Orbit"), "and 3 more").click();
+      is("the names of what is missing can all be read", await page.evaluate(() => [...document.querySelectorAll(".fix-names")].at(-1).textContent === "Opening, Undertow, Carousel, Kon Queso, Rapp Snitch Knishes, Vomitspit, Kookies"));
+
+      // Hearing it.
+      const songs = await page.evaluate(() => {
+        window.FAKE_ADDS = true;
+        return queue.songs.length;
+      });
+      await card("Slow Signal").getByTitle("Hear where it ends · Half Light").click();
+      is("a song is heard from a little before the place, and what was lined up stays", await until(() => window.FAKE_ASKED.some(([name, given]) => name === "engine_play" && given.id === "s-ill" && given.from === 179)) &&
+        await page.evaluate((songs) => queue.songs.length === songs + 1 && current().id === "s-ill" && !window.FAKE_ASKED.some(([name]) => name === "queue_play"), songs) && same(await asked("fixes_song"), [{ song: { album: "al-2", disc: 1, track: 3, title: "Half Light" } }]));
+      await card("Slow Signal").getByTitle("Hear where it ends · Half Light").click();
+      is("a second press goes back there, and lines up nothing more", await until(() => window.FAKE_ASKED.filter(([name]) => name === "fixes_song").length === 2) && await page.evaluate((songs) => queue.songs.length === songs + 1, songs));
+      await card("Paper Lanterns").getByTitle("Hear where it skips · Undertow").click();
+      is("a song that Navidrome does not have says so on its album", await until(() => document.querySelector(".fix-card .fix-said .is-wrong")?.textContent === "Navidrome does not have this song."));
+
+      // It's fine, and Undo.
+      await card("Paper Lanterns").locator(".fix-wrong").nth(1).getByText("Fine", { exact: true }).click();
+      is("one thing on an album can be fine", await until(() => document.querySelectorAll(".fix-card")[0].querySelectorAll(".fix-wrong").length === 1) && same(await told(), [{ act: "fine-one", key: "inc:1" }]));
+      await key(card("Paper Lanterns"), "It's fine").click();
+      is("an album that is fine stays where it was, faded, with Undo", await until(() => document.querySelector(".fix-card").classList.contains("is-gone")) && await page.evaluate(() => {
+        const one = document.querySelector(".fix-card"), undo = one.querySelector(".fix-said button");
+        return document.querySelectorAll(".fix-card").length === 5 && one.querySelector(".fix-body").inert && !undo.hidden && undo.offsetParent && document.querySelector('.wish-tabs [data-tab="fixes"] .ma-data').textContent === "4";
+      }));
+      await page.waitForTimeout(400);
+      await shot(page, "fixes-fine");
+      await card("Paper Lanterns").locator(".fix-said button", { hasText: "Undo" }).click();
+      is("Undo brings it back to the same place", await until(() => !document.querySelector(".fix-card").classList.contains("is-gone") && document.querySelector(".fix-card .tray-title").textContent === "Paper Lanterns" && document.querySelector('.wish-tabs [data-tab="fixes"] .ma-data').textContent === "5") && (await told()).at(-1).act === "unfine");
+
+      // A clean copy.
+      await key(card("Slow Signal"), "Get a clean copy").click();
+      is("an album a clean copy is wanted of says so where it is, and can be taken off again", await until(() => document.querySelectorAll(".fix-card")[1].classList.contains("is-wanted") && document.querySelectorAll(".fix-card")[1].textContent.includes("Take it off the wishlist")) &&
+        await page.evaluate(() => !document.querySelectorAll(".fix-card")[1].classList.contains("is-gone") && document.querySelectorAll(".fix-card")[1].querySelector(".tray-title").textContent === "Slow Signal"));
+
+      // What asks first.
+      const before = (await told()).length;
+      await key(page.locator(".fix-copy").nth(0), "Keep it, with 2 more songs").click();
+      is("keeping one of two copies asks first, and says what goes", await until(() => byId("ask").open && byId("ask").textContent.includes("The other copy goes to the trash")) && (await told()).length === before);
+      await page.keyboard.press("Escape");
+      is("and does nothing when it is left", await until(() => !byId("ask").open) && (await told()).length === before);
+      await page.locator(".fix-twins").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(300);
+      await shot(page, "fixes-twice");
+      await key(page.locator(".fix-copy").nth(0), "Keep it, with 2 more songs").click();
+      await key(page.locator("#ask"), "Do it").click();
+      is("what became of it stays to be read", await until(() => document.querySelector(".fix-copies")?.classList.contains("is-gone") && document.querySelector(".fix-copies .fix-said").textContent.startsWith("Kept Tall Houses")) && same((await told()).at(-1), { act: "keep", key: "album:7-8", id: 8, merge: true }));
+      await page.locator(".fix-row").first().getByTitle("Throw this one out").nth(1).click();
+      is("a file is thrown out only after a yes", await until(() => byId("ask").open && byId("ask").textContent.includes("The MP3 of Nanou2 goes to the trash")) && (await told()).at(-1).act === "keep");
+      await key(page.locator("#ask"), "Throw it out").click();
+      is("and then that one is", await until(() => document.querySelector(".fix-row.is-gone")) && same((await told()).at(-1), { act: "out", id: 42 }));
+      await page.evaluate(() => (byId("library").scrollTop = 99999));
+      await key(page.locator(".fix-outs"), "Show").click();
+      await page.waitForTimeout(300);
+      await shot(page, "fixes-lower");
+      await key(page.locator(".fix-outs"), "Put it back").click();
+      is("what was taken out can be put back", await until(() => window.FAKE_ASKED.some(([name, given]) => name === "inbox_tell" && given.what.act === "restore" && given.what.id === "l:1")));
+
+      // Looking now, and Doctor away.
+      await page.evaluate(() => (byId("library").scrollTop = 0));
+      await key(page.locator(".tray"), "Look now").click();
+      is("Doctor can be asked to look now, and says how far it is", await until(() => document.querySelector(".tray-about .ma-data").textContent === "Playing through file 3 of 10" && document.querySelector(".fix-check").disabled));
+      await page.evaluate(() => { window.FAKE_FIXES = {}; window.FAKE_NO_TELL = "Library Doctor can't be reached: the connection was closed."; });
+      await until(() => !document.querySelector(".fix-check").disabled, null, 8000);
+      await key(card("Glass Harbour"), "Get the whole album").click();
+      is("what Doctor could not do is said on that album, which stays", await until(() => document.querySelectorAll(".fix-card")[2].querySelector(".fix-said .is-wrong")?.textContent.startsWith("Library Doctor can't be reached") && !document.querySelectorAll(".fix-card")[2].classList.contains("is-gone")));
+      await page.evaluate(() => { delete window.FAKE_NO_TELL; });
+
+      // The tabs keep to themselves.
+      await page.locator('.wish-tabs [data-tab="news"]').click();
+      is("the other tab is as it was", await until((words) => document.querySelector(".fixes").hidden && document.querySelectorAll(".tray-card").length === 5 && document.querySelector(".tray-about .ma-data").textContent === words, waits));
+      await page.locator('.wish-tabs [data-tab="fixes"]').click();
+      await card("Slow Signal").locator("button.tray-title").click();
+      is("a title opens its album", await until(() => here.kind === "album" && here.id === "al-2"));
+      await page.evaluate(() => back());
+      is("and Back comes back to this tab", await until(() => here.kind === "inbox" && document.querySelector(".fixes") && !document.querySelector(".fixes").hidden && document.querySelectorAll(".fix-card").length >= 5));
+      await page.evaluate(() => (window.FAKE_FIXES = { albums: [], copies: [], parts: [], out: [] }));
+      await page.evaluate(() => go({ kind: "albums" }));
+      await until(() => here.kind === "albums");
+      await page.click("#go-inbox");
+      await page.locator('.wish-tabs [data-tab="fixes"]').click();
+      is("with nothing wrong it says so, without a number", await until(() => document.querySelector(".fixes .tray-nothing").textContent.startsWith("Nothing needs a fix.") && document.querySelector('.wish-tabs [data-tab="fixes"] .ma-data').textContent === "") && await page.evaluate(() => [...document.querySelectorAll(".fixes .tray-part")].every((part) => part.hidden)));
+      await page.evaluate(() => { delete window.FAKE_FIXES; });
+      await page.setViewportSize({ width: 760, height: 620 });
+      await until(() => document.querySelectorAll(".fix-card").length, null, 20000);
+      is("in a small window nothing of it is wider than its card", await page.evaluate(() => document.querySelector(".tray").scrollWidth <= document.querySelector(".tray").clientWidth + 1 && [...document.querySelectorAll(".fix-card, .fix-copies, .fix-row")].every((card) => card.scrollWidth <= card.clientWidth + 1 && [...card.querySelectorAll("button, p, i")].filter((one) => one.offsetParent).every((one) => one.getBoundingClientRect().right <= card.getBoundingClientRect().right + 1))));
+      await page.waitForTimeout(600);
+      await shot(page, "fixes-small");
       await page.close();
     }
   }

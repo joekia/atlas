@@ -71,6 +71,43 @@
     out: [{ id: "i:1", title: "Oskar Lind - Slow Signal (MP3)", words: "Thrown out yesterday · 10 songs · 98 MB · 13 days left", doing: "", failed: "" }],
     soulseek: { on: true, words: "Signed in to Soulseek", gone: false }, inbox_why: null, busy: true,
   };
+  // What Doctor found wrong. A press changes it as it would, and `FAKE_FIXES` for a step.
+  const fixKey = (words, act, more = {}) => ({ words, ...more, what: { act, ...more.what } });
+  const binKey = (words, act, what, question) => ({ words, what: { act, ...what }, danger: true, sign: "bin", sure: { question, yes: "Throw it out", warning: "Throw it out?" } });
+  const ill = (track, title, words, spot, ends) => ({ disc: 1, track, title, words, spot, ends, from: spot === null ? null : Math.round(spot * 200) - 12 });
+  const sick = (n, wrongs, more = {}) => ({ key: `a${n}`, title: NAMES[n], artist: ARTISTS[n % 5], album: `al-${n}`, cover: `c-${n}`, facts: "2019 · FLAC 24/96 · 10 songs", wanted: false, wrongs,
+    keys: [fixKey("Get a clean copy", "clean", { main: true, what: { aid: n } }), fixKey("It's fine", "fine", { what: { aid: n } })], ...more });
+  const lacks = (words, more = {}) => ({ kind: "missing", words, note: "", names: [], far: 0.4, squares: null, keys: [], fine: null, ...more });
+  const oneCopyGoes = { yes: "Keep this one", warning: "One copy goes" };
+  const fixes = {
+    albums: [
+      sick(1, [{ kind: "decode", words: "2 songs skip or cut out", note: "", keys: [], fine: fixKey("Fine", "fine-songs", { what: { ids: [1, 2] }, sure: { question: "Doctor leaves these songs alone until their files change. This has no Undo.", yes: "It's fine", warning: null } }), songs: [ill(2, "Undertow", "Skips at 2:10, and 3 more times", 0.52, false), ill(5, "A Song With Quite A Long Name Indeed (feat. Somebody Else)", "Nothing in it can be played", null, false)] },
+        lacks("1 of 11 songs is missing", { far: 0.9, squares: many(11, (at) => at !== 8), names: ["Half Light"], fine: fixKey("Fine", "fine-one", { what: { key: "inc:1" } }) })]),
+      sick(2, [{ kind: "short", words: "1 song ends too early", note: "", keys: [], fine: null, songs: [ill(3, "Half Light", "Ends at 3:58 instead of 4:09", 0.956, true)] }]),
+      sick(3, [lacks("26 of 32 songs are missing", { far: 0.19, squares: many(32, (at) => [14, 16, 21, 26, 27, 31].includes(at)), names: ["Numbers 1 to 14, 16, 18 to 21, 23 to 26, 29 to 31"] })], { keys: [fixKey("Get the whole album", "clean", { main: true, what: { aid: 3 } }), fixKey("It's fine", "fine", { what: { aid: 3 } })] }),
+      sick(8, [{ kind: "report", words: "You reported it", note: "The wrong cover", quote: "It is the blue one", keys: [fixKey("It is fixed", "fixed", { what: { id: 8 } })], fine: null }, { kind: "cover", words: "It has no cover", note: "Neither in its folder nor in its files.", keys: [fixKey("Get one", "cover", { what: { aid: 8 } })], fine: fixKey("Fine", "fine-one", { what: { key: "health:8:cover" } }), songs: [] }], { album: null, cover: null }),
+      sick(5, [lacks("7 of 15 songs are missing", { far: 0.53, note: "A whole disc of it is not here.", names: ["Opening", "Undertow", "Carousel", "Kon Queso", "Rapp Snitch Knishes", "Vomitspit", "Kookies"] })], { wanted: true, keys: [fixKey("Take it off the wishlist", "unclean", { what: { aid: 5 } }), fixKey("It's fine", "fine", { what: { aid: 5 } })] }),
+    ],
+    copies: [{ key: "album:7-8", title: NAMES[6], artist: ARTISTS[1], keys: [fixKey("Keep both", "fine-one", { what: { key: "album:7-8" } })], copies: [
+      { album: "al-6", cover: "c-6", pick: true, folder: "Tall Houses/(1999) Soft Static", facts: "1999 · FLAC 16/44.1 · 9 songs · 300 MB", note: "Without 2 songs the other has", keys: [
+        fixKey("Keep it, with 2 more songs", "keep", { danger: true, what: { key: "album:7-8", id: 8, merge: true }, sure: { ...oneCopyGoes, yes: "Do it", question: "2 songs move into this copy. The other copy goes to the trash, and can be put back from there for two weeks." } }),
+        fixKey("Keep only this one", "keep", { danger: true, what: { key: "album:7-8", id: 8, merge: false }, sure: { ...oneCopyGoes, question: "The other copy goes to the trash, and can be put back from there for two weeks. 2 songs this copy does not have go with it: Low, High." } })] },
+      { album: "al-7", cover: "c-7", pick: false, folder: "Tall Houses/(1999) Soft Static (MP3)", facts: "1999 · MP3 320 · 11 songs · 90 MB", note: "It has every song", keys: [fixKey("Keep only this one", "keep", { danger: true, what: { key: "album:7-8", id: 7, merge: false }, sure: { ...oneCopyGoes, question: "The other copy goes to the trash, and can be put back from there for two weeks." } })] },
+    ] }],
+    parts: [
+      { name: "twice", title: "The same song twice", about: "One recording, in the library more than once.", count: 1, keys: [], rows: [{ key: "track:1-2", title: "Nanou2", words: "Mira Vale", keys: [fixKey("Keep both", "fine-one", { what: { key: "track:1-2" } })], lines: [
+        { words: "FLAC · 12 MB · number 22 on Low Orbit", keys: [binKey("Throw this one out", "out", { id: 41 }, "The FLAC of Nanou2 goes to the trash. It can be put back for two weeks.")] }, { words: "MP3 · 8 MB · number 32 on Low Orbit", keys: [binKey("Throw this one out", "out", { id: 42 }, "The MP3 of Nanou2 goes to the trash. It can be put back for two weeks.")] }] }] },
+      { name: "stuck", title: "Downloads that got stuck", about: "They came, or a part of them did, and never went on to the Inbox.", count: 1, keys: [], rows: [{ key: "sKilo (Blue)", title: "Kilo (Blue)", words: "There is no music in it · since yesterday", lines: [], keys: [binKey("Throw it out", "out-stuck", { name: "Kilo (Blue)" }, "Kilo (Blue) goes to the trash.")] }] },
+      { name: "ghosts", title: "Still on Navidrome's list", about: "Their files are gone. Navidrome keeps them in its list, with their plays, until they are taken off.", count: 2, keys: [fixKey("Take them all off", "ghosts", { sure: { question: "2 songs go from Navidrome's list, and how often you played them goes too. No file is touched.", yes: "Take them off", warning: null } })],
+        rows: many(2, (n) => ({ key: `nd${n}`, title: `Ghost ${n + 1}`, words: "Oskar Lind · Slow Signal", lines: [], keys: [fixKey("Take it off", "ghost", { what: { id: `g${n}` } })] })) },
+    ],
+    out: [{ id: "l:1", title: "Oskar Lind - Slow Signal", words: "Taken out yesterday · 10 songs · 98 MB · 13 days left", doing: "", failed: "" }],
+  };
+  const fixesPage = () => {
+    const page = { ...fixes, ...(window.FAKE_FIXES || {}) };
+    return { fixes: true, about: ["4,776 songs played through", "Last look 8 hours ago", "The next one is at 04:30"], checking: null, wrong: "", check: fixKey("Look now", "check"), busy: false, ...page, count: page.albums.filter((one) => !one.wanted).length + page.copies.length };
+  };
+  const mended = {};
   const trayPage = () => {
     const page = { ...tray, ...(window.FAKE_TRAY || {}) };
     const ready = page.waiting.filter((one) => one.state === "ready" && !one.doing);
@@ -293,6 +330,46 @@
       if (what.act === "undo") Object.assign(tray.came.find((one) => one.id === what.id), { undo: false, doing: "Putting it back in the Inbox" });
       if (what.act === "restore") tray.out = tray.out.filter((one) => one.id !== what.id);
       return { said: { ready: "Importing 1…", look: "Looking it up with that search…" }[what.act] || "" };
+    },
+    // Nothing is added unless a step wants to see it there.
+    queue_add: ({ songs, next }) => {
+      if (!window.FAKE_ADDS) return queue;
+      const order = inOrder(), more = songs.map((one, nth) => [one, Math.max(0, ...queue.serials) + 1 + nth]);
+      order.splice(next ? queue.at + 1 : order.length, 0, ...more);
+      return lineUp(order);
+    },
+    fixes: async ({ have }) => {
+      if (window.FAKE_NO_FIXES) throw window.FAKE_NO_FIXES;
+      return unlessHad(fixesPage(), have);
+    },
+    fixes_count: () => ({ count: fixesPage().count }),
+    fixes_song: ({ song: { track, title, album } }) => {
+      if (album === "al-1") throw "Navidrome does not have this song.";
+      return { ...song(33), id: "s-ill", title, track, album_id: album };
+    },
+    fixes_tell: ({ what }) => {
+      if (window.FAKE_NO_TELL) throw window.FAKE_NO_TELL;
+      const at = (aid) => fixes.albums.findIndex((one) => one.key === `a${aid}`);
+      if (what.act === "fine") {
+        mended[what.aid] = [at(what.aid), fixes.albums[at(what.aid)]];
+        fixes.albums = fixes.albums.filter((one) => one.key !== `a${what.aid}`);
+        return { said: "Marked as fine. If a file changes, Doctor checks it again.", undo: { act: "unfine", keys: [`inc:${what.aid}`] } };
+      }
+      if (what.act === "unfine") {
+        const aid = what.keys[0].split(":")[1];
+        if (mended[aid]) fixes.albums = [...fixes.albums, mended[aid][1]];
+        return { said: "Put back 1 thing to fix.", undo: null };
+      }
+      if (what.act === "clean") fixes.albums = fixes.albums.map((one) => (one.key === `a${what.aid}` ? { ...one, wanted: true, keys: [fixKey("Take it off the wishlist", "unclean", { what: { aid: what.aid } }), one.keys[1]] } : one));
+      if (what.act === "clean") return { said: "", undo: null };
+      if (what.act === "fine-one" && what.key === "inc:1") {
+        fixes.albums = fixes.albums.map((one) => (one.key === "a1" ? { ...one, wrongs: one.wrongs.slice(0, 1).map((wrong) => ({ ...wrong, fine: null })) } : one));
+        return { said: "Marked as fine — it won't be flagged again.", undo: { act: "unfine", keys: [what.key] } };
+      }
+      if (what.act === "keep") fixes.copies = [];
+      if (what.act === "out") fixes.parts = fixes.parts.filter((one) => one.name !== "twice");
+      if (what.act === "check") window.FAKE_FIXES = { checking: "Playing through file 3 of 10", busy: true };
+      return { said: { keep: "Kept Tall Houses/(1999) Soft Static, merged in 2 songs, trashed 1 other copy.", out: "Moved Mira Vale – Nanou2 to trash." }[what.act] || "Done.", undo: null };
     },
     soulseek_search: ({ what }) => {
       if (window.FAKE_NO_SEEK) throw window.FAKE_NO_SEEK;

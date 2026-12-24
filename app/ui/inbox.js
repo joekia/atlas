@@ -1,5 +1,6 @@
 // The Inbox tab: new music, from a search on Soulseek to its place in the library. What waits to be imported, what is on
-// its way, what just came in, and a page for a search and for a folder that needs a look.
+// its way, what just came in, and a page for a search and for a folder that needs a look. Its second tab is what Doctor
+// found wrong with the music that is here already (fixes.js).
 //
 // Atlas asks on Soulseek and Library Doctor has the Inbox. What everything means and what is best is told by the Rust side
 // (engine/src/inbox.rs). A search, a download and an import only ever follow a press. While something moves, the pages ask
@@ -340,7 +341,7 @@ function trayPart(name, title) {
   return { part, count, keys, box, head };
 }
 
-function drawTrayPage() {
+function drawTrayPage(place) {
   const root = el("div", "tray"), head = el("header", "tray-head"), about = el("div", "tray-about"), told = el("p", "ma-data"), nothing = el("p", "body tray-nothing"), wrong = el("p", "small is-wrong");
   about.append(el("h2", "tray-name", "Inbox"), told);
   head.append(about, seekField(""));
@@ -370,9 +371,59 @@ function drawTrayPage() {
   unfold.setAttribute("aria-expanded", "false");
   out.box.hidden = true;
   out.keys.append(unfold);
-  root.append(head, wrong, nothing, waiting.part, moving.part, searches.part, came.part, out.part);
+  const news = el("div", "tray-panel"), fixes = fixesPanel(), tabs = el("div", "past-views wish-tabs"), says = { news: "", fixes: "" };
+  news.append(wrong, nothing, waiting.part, moving.part, searches.part, came.part, out.part);
+  root.append(head, tabs, news, fixes);
+
+  // Two tabs. Only the one that is open is asked for, the other keeps what it had.
+  const panels = { news: { name: "New music", panel: news }, fixes: { name: "Fixes", panel: fixes } };
+  for (const [name, tab] of Object.entries(panels)) {
+    tab.key = press("past-view", () => {
+      if (place.tab === name) return;
+      place.tab = name;
+      show();
+      comeIn(tab.panel, 220);
+      traySoon();
+      trayLooks();
+    });
+    tab.count = el("span", "ma-data");
+    tab.key.dataset.tab = name;
+    tab.key.append(el("span", "", tab.name), tab.count);
+    tabs.append(tab.key);
+  }
+  tabs.append(fixes.check);
+  const show = () => {
+    for (const [name, tab] of Object.entries(panels)) {
+      const on = name === place.tab;
+      tab.key.classList.toggle("is-on", on);
+      tab.key.setAttribute("aria-pressed", String(on));
+      tab.panel.hidden = !on;
+    }
+    fixes.check.hidden = place.tab !== "fixes";
+    told.textContent = says[place.tab];
+  };
+  place.tab ||= "news";
+  show();
+  let counted = 0;
+  const countFixes = async () => {
+    if (counted && performance.now() - counted < TRAY_COUNT) return;
+    counted = performance.now();
+    try {
+      panels.fixes.count.textContent = (await tauri.core.invoke("fixes_count")).count || "";
+    } catch (why) {
+      note(`fixes: how many albums need one is not known. ${why}`);
+    }
+  };
 
   root.tell = (page) => {
+    if (page.fixes) {
+      says.fixes = fixes.tell(page);
+      counted = performance.now();
+      panels.fixes.count.textContent = page.count || "";
+      show();
+      return;
+    }
+    countFixes();
     // When one of the two does not answer, what it said last stays. That nothing is known is not that there is nothing.
     const doctor = !page.inbox_why, atlas = !page.soulseek.gone;
     if (doctor) {
@@ -380,7 +431,9 @@ function drawTrayPage() {
       drawTrayCount(page.count.waiting);
     }
     const look = page.waiting.length, on = page.moving.filter((one) => one.state === "active" || one.state === "queued").length;
-    told.textContent = [doctor && (look ? `${look} waiting` : "Nothing waits"), on && `${on} on ${on === 1 ? "its" : "their"} way`, page.soulseek.words].filter(Boolean).join("  //  ");
+    if (doctor) panels.news.count.textContent = page.count.waiting || "";
+    says.news = [doctor && (look ? `${look} waiting` : "Nothing waits"), on && `${on} on ${on === 1 ? "its" : "their"} way`, page.soulseek.words].filter(Boolean).join("  //  ");
+    show();
     tellText(wrong, page.inbox_why || "");
     keys = page.ready;
     all.hidden = keys.length < 2 || !doctor;
@@ -789,8 +842,24 @@ function drawReviewPage(place) {
 
 // ---- The pages, and asking again
 
+// What waits is counted on while the tab beside it is open.
+async function countTray() {
+  if (trayCounted && performance.now() - trayCounted < TRAY_COUNT) return;
+  trayCounted = performance.now();
+  try {
+    drawTrayCount((await tauri.core.invoke("inbox_count")).waiting);
+  } catch (why) {
+    note(`inbox: how many wait is not known. ${why}`);
+  }
+}
+
+function askTray(place, have) {
+  if (place.tab === "fixes") countTray();
+  return tauri.core.invoke(place.tab === "fixes" ? "fixes" : "inbox", { ...trayClock(), have });
+}
+
 const TRAYS = {
-  inbox: { ask: (place, have) => tauri.core.invoke("inbox", { ...trayClock(), have }), draw: drawTrayPage, busy: (page) => page.busy },
+  inbox: { ask: askTray, draw: drawTrayPage, busy: (page) => page.busy },
   soulseek: { ask: (place, have) => tauri.core.invoke("soulseek_found", { id: place.id, have }), draw: drawSeekPage, busy: (page) => page.running },
   review: { ask: (place, have) => tauri.core.invoke("inbox_review", { key: place.id, have }), draw: drawReviewPage, busy: (page) => page.waits },
 };

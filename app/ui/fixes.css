@@ -1,0 +1,69 @@
+/* The Fixes tab of the Inbox (fixes.js): what is wrong with the music that is here. Its cards are the Inbox's (inbox.css). */
+.tray-panel { display: flex; flex-direction: column; gap: 40px; min-width: 0; }
+.tray-panel[hidden] { display: none; }
+.tray > .wish-tabs { margin: 0; }
+.tray .fix-check { margin-left: auto; align-self: center; margin-bottom: 8px; }
+.fixes .link { font-size: 12px; line-height: 16px; }
+
+/* An album. The cards of a row are as high as the highest, with the keys at the foot of each. */
+.fix-albums { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 390px), 1fr)); gap: var(--space-4); }
+.fix-card { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--line); min-width: 0; }
+.fix-card > .fix-body { flex: 1; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.fix-card > .fix-body > .tray-keys { margin-top: auto; padding-top: 2px; flex-wrap: wrap; }
+.fix-head { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 16px; }
+.fix-head .tray-words { justify-content: flex-end; }
+.fix-head p.tray-title, .fix-copies p.tray-title { margin: 0; cursor: default; text-decoration: none; }
+.fix-head div.tray-cover { cursor: default; }
+
+/* What is wrong with it. */
+.fix-wrong { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.fix-wrong-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.fix-wrong:is([data-kind="decode"], [data-kind="short"]) .tray-state::before { background: var(--signal); border-color: var(--signal); }
+.fix-quote { margin: 0; padding-left: 12px; border-left: 1px solid var(--line-strong); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.fix-names { overflow-wrap: anywhere; }
+.fix-songs { display: flex; flex-direction: column; gap: 10px; }
+.fix-song { display: grid; grid-template-columns: 20px minmax(0, 1fr) 34px; align-items: center; gap: 8px 10px; }
+.fix-song .ma-data { color: var(--ink-muted); text-align: right; }
+.fix-song-words { min-width: 0; }
+.fix-song-title { margin: 0; font-size: 14px; line-height: 19px; font-weight: 500; color: #f6f6f4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fix-song .ma-icon { width: 34px; height: 34px; border: 1px solid var(--line-strong); }
+.fix-song .ma-icon:enabled:hover { border-color: var(--ink); }
+/* The whole of the song as a line: red from where nothing comes any more, or a red mark where it skips. */
+.fix-bar { position: relative; display: block; grid-column: 2 / -1; height: 3px; background: #f6f6f473; }
+.fix-bar::after { content: ""; position: absolute; top: -4px; bottom: -4px; left: calc(var(--spot) * 100%); width: 3px; background: var(--signal); }
+.fix-bar.is-end { background: linear-gradient(to right, #f6f6f4b3 calc(var(--spot) * 100%), var(--signal) 0); }
+.fix-bar.is-end::after { display: none; }
+.fix-bar.is-have { background: linear-gradient(to right, #f6f6f4 calc(var(--spot) * 100%), #f6f6f433 0); }
+/* A square for each song of the album, empty where it is missing. */
+.fix-squares { display: flex; flex-wrap: wrap; gap: 4px; }
+.fix-squares i { width: 13px; height: 13px; box-sizing: border-box; border: 1px solid #f6f6f466; }
+.fix-squares .is-here { background: #f6f6f4; border-color: #f6f6f4; }
+
+/* What was dealt with: faded where it was, with what became of it and the way back. */
+.fix-said { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 28px; }
+.fix-said[hidden] { display: none; }
+.is-gone > :is(.fix-body, .box-light.is-lit) { opacity: .28; }
+
+/* The copies of one album beside each other. */
+.fix-twins-box { display: flex; flex-direction: column; gap: var(--space-4); }
+.fix-copies { padding: 14px; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
+.fix-copies-box { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--space-4) var(--space-6); margin-top: 14px; }
+.fix-copy { display: grid; grid-template-columns: 92px minmax(0, 1fr); grid-template-rows: 1fr auto; gap: 14px; }
+.fix-copy .tray-cover { cursor: default; }
+.fix-copy .tray-keys { grid-column: 1 / -1; flex-wrap: wrap; }
+.fix-copy .fix-song-title { white-space: normal; }
+.fix-copy .ma-data { overflow-wrap: anywhere; }
+
+/* The other things, line by line. */
+.tray .fix-about { margin: calc(var(--space-3) * -1 + 4px) 0 14px; }
+.fix-outs-box, .tray-part[class*=" fix-"] > div:last-child > .fix-row:first-child { border-top: 1px solid var(--line); }
+.fix-row { padding: 11px 0; border-bottom: 1px solid var(--line); }
+.fix-row .fix-said { margin-top: 6px; }
+.fix-row-line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 34px; }
+.fix-row-line .tray-keys { flex: none; }
+.fix-row-line .tray-load-words .ma-data { overflow-wrap: anywhere; }
+.fix-row-line.is-under { margin-top: 6px; padding-left: 14px; border-left: 1px solid var(--line); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .fix-card > .fix-body, .fix-copies > .fix-body, .fix-row > .fix-body { transition: opacity .25s ease-out; }
+}

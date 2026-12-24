@@ -64,6 +64,7 @@ use audio_probe::queue::{Queue, SavedQueue, Then};
 use audio_probe::room;
 use audio_probe::credits;
 use audio_probe::inbox;
+use audio_probe::fixes;
 use audio_probe::wishes;
 use audio_probe::stories;
 use audio_probe::system;
@@ -1399,6 +1400,33 @@ async fn inbox_tell(session: tauri::State<'_, Session>, inbox: tauri::State<'_, 
     ask(&session, move |server| inbox.tell(server, &what)).await
 }
 
+/// What Doctor found wrong in the library, with what can be done about it (`fixes::told`).
+#[tauri::command]
+async fn fixes(session: tauri::State<'_, Session>, fixes: tauri::State<'_, Arc<fixes::Fixes>>, now: i64, ahead: i64, have: Option<String>) -> Result<Json, String> {
+    let fixes = fixes.inner().clone();
+    ask(&session, move |server| browse::unless_had(fixes.ask(server).map(|all| fixes::told(&all, wishes::Now { time: now, ahead })), have.as_deref())).await
+}
+
+/// How many albums need a fix (`fixes::Fixes::count`).
+#[tauri::command]
+async fn fixes_count(session: tauri::State<'_, Session>, fixes: tauri::State<'_, Arc<fixes::Fixes>>) -> Result<Json, String> {
+    let fixes = fixes.inner().clone();
+    ask(&session, move |server| fixes.count(server)).await
+}
+
+/// Has Doctor do what a key on that page is for (`fixes::Fixes::tell`).
+#[tauri::command]
+async fn fixes_tell(session: tauri::State<'_, Session>, fixes: tauri::State<'_, Arc<fixes::Fixes>>, what: Json) -> Result<Json, String> {
+    let fixes = fixes.inner().clone();
+    ask(&session, move |server| fixes.tell(server, &what)).await
+}
+
+/// The song Doctor found something in, as the queue takes it (`fixes::hear`).
+#[tauri::command]
+async fn fixes_song(session: tauri::State<'_, Session>, song: Json) -> Result<Json, String> {
+    ask(&session, move |server| fixes::hear(server, &song)).await
+}
+
 /// Starts a search on Soulseek (`inbox::search`).
 #[tauri::command]
 async fn soulseek_search(session: tauri::State<'_, Session>, what: Json) -> Result<Json, String> {
@@ -1875,6 +1903,7 @@ fn main() {
         .manage(Arc::new(credits::Credits::default()))
         .manage(Arc::new(wishes::Sleeves::default()))
         .manage(Arc::new(inbox::Inbox::default()))
+        .manage(Arc::new(fixes::Fixes::default()))
         .manage(Arc::new(moving::Moving::default()))
         .manage(Arc::new(videos::Videos::default()))
         .manage(Watching::default())
@@ -2039,6 +2068,10 @@ fn main() {
             inbox_count,
             inbox_review,
             inbox_tell,
+            fixes,
+            fixes_count,
+            fixes_tell,
+            fixes_song,
             soulseek_search,
             soulseek_found,
             soulseek_folder,

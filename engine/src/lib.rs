@@ -35,6 +35,9 @@ pub mod wishes;
 /// New music: what is found on Soulseek, what is on its way, and what waits in the Inbox.
 #[cfg(feature = "navidrome")]
 pub mod inbox;
+/// What Library Doctor found wrong in the library, and what can be done about it.
+#[cfg(feature = "navidrome")]
+pub mod fixes;
 /// A photo for everyone on the Artists tab.
 #[cfg(feature = "navidrome")]
 pub mod photos;
