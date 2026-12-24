@@ -4,9 +4,11 @@ Joey, Dec 23, 2026: "The goal is to autopopulate all music videos of the songs, 
 
 - /want/want.json says what is wanted: {"songs": [{"mb": the artist's MusicBrainz id, "artist", "title"}, ...]}, the most
   wanted first. Songs that have a video aren't in it.
-- Vidarr finds and downloads a video (its own checks: "official video" in the title, a picture that moves). It works by
-  artist and would fetch everything by one, so nothing in it is "monitored" and its own searches are off: only what is
-  asked for here is looked for.
+- Which video is a song's is decided here (fitting): one called its official video, from a verified channel or one with the
+  artist's name, or one on the artist's own verified channel called just "Artist - Title". Vidarr's own search takes only the first kind, so it passes over Radiohead's Creep,
+  and it reads no letters but Latin ones.
+- Vidarr downloads it and turns away what doesn't move (an album cover with sound). It works by artist and would fetch
+  everything by one, so nothing in it is "monitored" and its own searches are off.
 - Vidarr keeps its files in /media, its own folder. The music folder refuses chmod, which Vidarr always does after a copy,
   so the finished file is moved to /videos here, by name first and whole at once: "Artist/Artist - Title.mp4".
 - One song at a time with a pause. When YouTube refuses, the downloader is brought up to date once, and after three
@@ -18,6 +20,7 @@ Runs beside Vidarr in the same app and image (docs/music-videos.md in the Atlas 
   fill.py            for good
   fill.py once N     N songs, then stop
 """
+import hashlib
 import json
 import os
 import re
@@ -43,6 +46,9 @@ DULL = 15                      # so many songs of one artist without one video: 
 REST = 12 * 3600               # when YouTube keeps refusing
 ROOM = 200 * 1024 ** 3         # stop when the disk has less left than this
 KEEP = {"Download Queue Monitor", "Pending Video Deletions", "Log Cleanup", "Root Folder Health Check"}      # Vidarr's own jobs that stay on
+OFFICIAL = re.compile(r"official\s+(?:music\s+)?video|официальн\w*\s+(?:клип|видео)|官方|公式|공식|\bM/?V\b", re.I)
+OTHER = re.compile(r"\blive\b|lyric|\bcover\b|visuali[sz]er|\baudio\b|karaoke|remix|teaser|trailer|reaction|making of|slowed|sped up|instrumental|"
+                   r"концерт|кавер|текст|караоке|ライブ|歌詞|カラオケ|现场|現場|歌词|伴奏|翻唱|라이브|가사", re.I)
 REFUSED = re.compile(r"403|429|not a bot|sign in to confirm|too many requests|rate.?limit", re.I)
 
 
@@ -240,17 +246,62 @@ def video_id(aid, title):
     return api("POST", "/musicvideo", {"artistId": aid, "title": title, "monitored": False})["id"]
 
 
+CYRILLIC = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюяіїєґ", ("a b v g d e e zh z i y k l m n o p r s t u f kh ts ch sh shch - y - e yu ya i yi ye g").split()))
+OWN = ("", "vevo", "official", "music", "band", "tv", "officialvevo", "channel")      # what an artist's own channel may add to the name
+
+
+def fold(s):
+    s = "".join(c for c in unicodedata.normalize("NFKD", s.replace("&", "and")) if not unicodedata.combining(c)).lower()
+    return re.sub(r"[\W_]+", "", s)
+
+
+def spelled(name):
+    """A name folded, and in Latin letters where it is Cyrillic: "Судно" is "Sudno" on the band's own channel."""
+    latin = "".join(CYRILLIC.get(c, c).replace("-", "") if c in CYRILLIC else c for c in unicodedata.normalize("NFC", name).lower())
+    return [x for x in dict.fromkeys((fold(name), fold(latin))) if x]
+
+
+def fitting(song, found):
+    """Of YouTube's answers the video of a song, or None. The artist's own channel first, then one called official, then the
+    most watched."""
+    good = []
+    for v in found:
+        name, channel = v.get("title") or "", fold(v.get("channel") or v.get("uploader") or "")
+        if OTHER.search(name) or not 60 <= (v.get("duration") or 0) <= 900:
+            continue
+        sure, theirs = bool(v.get("channel_is_verified")), any(channel == a + x for a in spelled(song["artist"]) for x in OWN)
+        if not (sure or theirs):                 # anybody can call an upload the official video
+            continue
+        own = sure and theirs
+        whole, bare = fold(name), fold(re.sub(r"[(\[][^()\[\]]*[)\]]", " ", name))
+        for a in spelled(song["artist"]):
+            for t in spelled(re.sub(r"[(\[][^()\[\]]*[)\]]", " ", song["title"]).strip() or song["title"]):
+                official = bool(OFFICIAL.search(name)) and t in whole.replace(a, "", 1) and (a in whole or a in channel)
+                if official or own and bare in (a + t, t + a):
+                    good.append((own, official, v.get("view_count") or 0, v["id"], name))
+    return max(good)[3:] if good else None
+
+
+def look(song):
+    """YouTube's first answers to artist and title, and the one that fits."""
+    r = subprocess.run([YTDLP, "--js-runtimes", "node:/usr/local/bin/node", "--flat-playlist", "--dump-json",
+                        "ytsearch8:%s %s official video" % (song["artist"], song["title"])], capture_output=True, text=True, timeout=180)
+    if r.returncode:
+        raise OSError("the search failed: " + (r.stderr.strip().splitlines() or ["?"])[-1][:200])
+    return fitting(song, [json.loads(x) for x in r.stdout.splitlines() if x.startswith("{")])
+
+
 def ask(song, setup):
     """(what came of it: got, none or fail; a line about it)."""
-    vid = video_id(artist_id(song, setup), song["title"])
+    found = look(song)
+    if not found:
+        return "none", "nothing on YouTube that is surely its video"
+    # Vidarr's name for it is only its own: two titles without Latin letters would be the same one to it
+    vid = video_id(artist_id(song, setup), song["title"] if song["title"].isascii() else "song " + hashlib.sha1(song["title"].encode()).hexdigest()[:12])
     before = rows("select max(id) m from DownloadQueueItem")[0]["m"] or 0        # what failed earlier stays in its list
-    since = (rows("select max(id) m from History")[0]["m"] or 0)
-    if not rows("select 1 from MusicVideoFile where musicVideoId=?", vid):
-        got = api("POST", "/musicvideo/bulk-search", {"ids": [vid]})
-        if not got["grabbed"]:
-            why = rows("select data from History where musicVideoId=? and id>? order by id desc limit 1", vid, since)
-            d = json.loads(why[0]["data"] or "{}") if why else {}
-            return "fail" if "Could not" in d.get("reason", "") else "none", "%s (%s)" % (d.get("reason", "nothing on YouTube that fits"), d.get("title", "-"))
+    if not any(os.path.exists(r["path"]) for r in rows("select path from MusicVideoFile where musicVideoId=?", vid)):
+        api("PUT", "/musicvideo/%d" % vid, {"youtubeVideoId": found[0]})
+        api("POST", "/musicvideo/%d/grab" % vid)
     end = time.time() + 1800
     while time.time() < end:
         f = rows("select path from MusicVideoFile where musicVideoId=?", vid)
@@ -259,7 +310,8 @@ def ask(song, setup):
         q = rows("select id,status,error from DownloadQueueItem where musicVideoId=? and id>? order by id desc limit 1", vid, before)
         if q and q[0]["status"] == "failed":
             shutil.rmtree("/staging/queue-%d" % q[0]["id"], ignore_errors=True)      # it is downloaded again next time
-            return "fail", (q[0]["error"] or "failed")[-300:]
+            why = (q[0]["error"] or "failed")[-300:]
+            return ("none" if re.search(r"static|no video stream", why) else "fail"), "%s: %s" % (found[1], why)
         if f and not q:
             return "fail", "Vidarr says it has the file, but it isn't there"
         time.sleep(3)
@@ -293,7 +345,7 @@ def update():
 
 
 def main(most=None):
-    setup, refused, done, fresh = ready(), 0, 0, 0
+    setup, refused, done, fresh, busy = ready(), 0, 0, 0, 0
     while most is None or done < most:
         now, ledger = time.time(), read(LEDGER, {})
         if now - fresh > 7 * 86400:
@@ -314,13 +366,17 @@ def main(most=None):
             what, line = ask(song, setup)
         except urllib.error.HTTPError as e:
             what, line = "fail", "Vidarr said %d: %s" % (e.code, e.read().decode("utf-8", "replace")[:200])
+            if "MusicBrainz" in line and busy < 20:         # it is only busy: the same song again in a moment, not a try of its own
+                busy += 1
+                time.sleep(90)
+                continue
         except (OSError, sqlite3.Error, KeyError, ValueError) as e:
             what, line = "fail", "%s: %s" % (type(e).__name__, e)
         k = song["mb"] + "|" + song["title"].lower()
         ledger[k] = {"what": what, "at": int(time.time()), "line": line[:300], **({"fails": ledger.get(k, {}).get("fails", 0) + 1} if what == "fail" else {})}
         keep(ledger)
         log("%-4s %s - %s: %s" % (what, song["artist"], song["title"], line))
-        done += 1
+        done, busy = done + 1, 0
         refused = refused + 1 if what == "fail" and REFUSED.search(line) else 0
         if refused == 1:
             update()

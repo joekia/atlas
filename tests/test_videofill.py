@@ -57,6 +57,34 @@ finally:
     f.os.chmod = real
 check("a name can't lead out of the folder", f.safe("../../etc") == ".._.._etc" and f.safe("..") == "_" and f.safe("") == "_")
 
+print("Which video is a song's")
+KINO, CREEP = {"artist": "Молчат Дома", "title": "Судно"}, {"artist": "Radiohead", "title": "Creep"}
+
+
+def tube(i, title, channel, views=10, seconds=200, verified=True):
+    return {"id": i, "title": title, "channel": channel, "view_count": views, "duration": seconds, "channel_is_verified": verified or None}
+
+
+def pick(song, *rows):
+    return (f.fitting(song, rows) or (None,))[0]
+
+
+check("the artist's own upload, called just that", pick(CREEP, tube("x", "Creep - Radiohead", "websofrytos", 9e7, verified=False), tube("a", "Radiohead - Creep", "Radiohead")) == "a")
+check("a fan's upload isn't official because it says so", pick(CREEP, tube("a", "Radiohead Creep Official Video", "Moises", 43122, verified=False)) is None)
+check("but a small artist's own is", pick(CREEP, tube("a", "Radiohead - Creep (Official Video)", "Radiohead", 5, verified=False)) == "a")
+check("one called official by a label, if there is no better", pick(CREEP, tube("a", "Radiohead - Creep (Official Video)", "XL", 5)) == "a"
+      and pick(CREEP, tube("a", "Radiohead - Creep (Official Video)", "XL", 5e6), tube("b", "Radiohead - Creep", "Radiohead", 1)) == "b")
+check("a sign in brackets doesn't matter", pick({"artist": "alt-J", "title": "Breezeblocks"}, tube("a", "alt-J (∆) Breezeblocks", "alt-J")) == "a")
+check("Cyrillic, also where the band spells it in Latin", pick(KINO, tube("a", "Molchat Doma - Sudno (dir. by @blood.doves)", "Molchat Doma")) == "a"
+      and pick(KINO, tube("b", "Молчат Дома - Судно (Official Video)", "Молчат Дома")) == "b")
+check("not live, lyrics, a visualiser, an audio upload", not any(pick(CREEP, tube("a", "Radiohead - Creep " + x, "Radiohead")) for x in (
+    "(Live at Reading)", "(Official Lyric Video)", "(Official Visualiser)", "(Official Audio)", "Official Video (Remix)")))
+check("not another song or artist, an album track with the album's name, or an hour of it", pick(
+    CREEP, tube("a", "Radiohead - Creeping (demo tape)", "Radiohead"), tube("b", "TLC - Creep (Official Video)", "TLC"),
+    tube("c", "Radiohead - Creep - Pablo Honey", "Radiohead"), tube("d", "Radiohead - Creep", "Radiohead", seconds=3600)) is None)
+check("not the album's sound under the bare title", pick({"artist": "Pixies", "title": "Where Is My Mind?"}, tube("a", "Where Is My Mind?", "PixiesOfficial", 2e8)) is None)
+check("a song called like the artist needs its title besides", pick({"artist": "Кино", "title": "Кино"}, tube("a", "Кино - Группа крови (Official Video)", "Кино")) is None)
+
 print("Whose turn it is")
 song, now, day = {"mb": "m", "artist": "A", "title": "Song"}, 1e9, 86400
 check("a new song", f.due(song, {}, now))

@@ -132,7 +132,10 @@ misread as in playing direct from youtube". So: downloads from YouTube are fine,
   has it take H.264 with AAC. Don't write `res:1080` there: it makes 4K the "worst" version, which is the one Vidarr samples.
 - **Places to jump to:** YouTube's H.264 marks open GOPs as keyframes, and WebKit gave up when a jump landed there (the same
   spots every time). `true_starts` in the helper takes them out of the file's list; picture and sound stay identical.
-- **The trial (Gorillaz, Dec 23):** 61 songs, 13 videos. The other 48 have no upload called "official video".
+- **Which video is a song's** the helper decides itself (`fitting`). Vidarr's search takes only what is called "official
+  video", so it missed Radiohead's Creep, reads no Cyrillic, and would take a fan's upload that says it is official.
+  Now it has to come from a verified channel or one with the artist's name.
+- **The trial (Gorillaz, Dec 23):** 61 songs, 13 videos, by Vidarr's own rule.
 - **The whole library** (videofill1): Atlas writes the list, about 4,000 songs, and the helper takes one every half minute.
 - **Compressing (measured on Dirty Harry, 4:55, 1080p):** YouTube's H.264 is about 103 MB and plays as it is. Vidarr's own pick
   (VP9, 107 MB) as HEVC: crf 23 107 MB, crf 26 77 MB, 4.5 minutes on 8 cores. Zipping 100 MB of video saves 0.2%.
