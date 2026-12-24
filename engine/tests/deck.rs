@@ -66,6 +66,8 @@ struct Rig {
     moved: Arc<AtomicBool>,
     /// The rates that other device has.
     others: Vec<u32>,
+    /// How long the device says it takes until what it is handed is heard.
+    late: Duration,
     opened: Arc<Mutex<Vec<Opened>>>,
     /// How many times a device was made.
     made: Arc<AtomicU64>,
@@ -107,6 +109,7 @@ impl Rig {
             note: None,
             moved: Arc::default(),
             others: vec![44_100, 48_000],
+            late: Duration::ZERO,
             opened: Arc::default(),
             made: Arc::default(),
             open_now: Arc::default(),
@@ -181,6 +184,7 @@ impl Output for Pretend {
         while self.rig.slow_to_open.load(Ordering::SeqCst) {
             thread::sleep(Duration::from_millis(2));
         }
+        feed.heard_after(self.rig.late);
         let (rig, other, stop) = (self.rig.clone(), self.other, Arc::new(AtomicBool::new(false)));
         let (stopped, theirs) = (stop.clone(), feed.clone());
         let (chunk, rate) = (usize::from(plan.device_channels) * 256, plan.rate);
@@ -341,6 +345,10 @@ fn a_long_song_comes_through_whole_and_says_it_plays_while_it_does() {
 /// Plays the long song until the device has some of it, then has the system play to another device.
 fn moved_part_way(rig: &Rig, deck: &Deck, file: Vec<u8>) {
     assert_eq!(play(deck, file)["then"], "engine");
+    moves_on(rig);
+}
+
+fn moves_on(rig: &Rig) {
     until("the device to have some of the song", || rig.held.load(Ordering::SeqCst));
     // Where the music goes is looked at every half second.
     thread::sleep(Duration::from_millis(600));
@@ -367,16 +375,86 @@ fn a_song_goes_on_at_the_next_sample_when_the_system_plays_to_another_device() {
     assert!(lines[4].starts_with("engine: played to its end. The device stopped asking for samples once") && !lines[4].contains("gap"), "{}", lines[4]);
 }
 
+/// A song at this rate, as the engine makes it.
+fn at_rate(file: &[u8], rate: u32) -> Vec<i32> {
+    let source = audio_probe::source::jumpable(Box::new(Cursor::new(file.to_vec()))).unwrap_or_else(|_| panic!("it has a length"));
+    let mut song = Stream::new(Decoder::open(source, None).unwrap()).at_rate(rate).unwrap();
+    let (mut all, mut block) = (Vec::new(), Vec::new());
+    while song.next_block(&mut block).unwrap() {
+        all.extend_from_slice(&block);
+    }
+    all
+}
+
+/// From the Scarlett to AirPods and back (Joey, Dec 24). It is one play all along.
 #[test]
-fn a_song_the_other_device_does_not_take_is_given_to_the_web_player() {
+fn a_song_goes_on_from_its_place_on_a_device_that_needs_another_rate_and_back_at_its_own() {
+    let mut rig = Rig::scarlett();
+    (rig.holds_at, rig.others) = (Some(20_000), vec![24_000, 48_000]);
+    let deck = rig.deck();
+    let heard: Arc<Mutex<Vec<Played>>> = Arc::default();
+    let theirs = heard.clone();
+    deck.tell_with(Box::new(move |played| theirs.lock().unwrap().push(played)));
+    let (file, samples) = long();
+    // Slow enough to have the system play to the first one again part way.
+    rig.pace.store(2_000, Ordering::SeqCst);
+    moved_part_way(&rig, &deck, file.clone());
+    until("the other device to have some of it", || rig.opened().get(1).is_some_and(|there| there.heard.len() > 20_000));
+    let told = deck.told(0);
+    assert_eq!((&told["play"], &told["exact"]), (&json!(1), &json!(false)));
+    assert_eq!(told["short"], "FLAC 16/44.1 \u{2192} Pretend Speakers 48 kHz. Not bit-perfect: the device does not run at 44.1 kHz.");
+    rig.moved.store(false, Ordering::SeqCst);
+    until("the first device again", || rig.opened().len() == 3);
+    // That one stops asking at the same sample each time.
+    until("it to have some of the rest", || rig.held.load(Ordering::SeqCst));
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 1, "ended");
+
+    let opened = rig.opened();
+    assert_eq!(opened.iter().map(|one| one.plan.rate).collect::<Vec<_>>(), [44_100, 48_000, 44_100]);
+    let turned = at_rate(&file, 48_000);
+    // How many frames a device was handed before the move is looked at a moment before it is closed.
+    let there = opened[1].heard.len();
+    let from = (0..turned.len() - there).step_by(2).find(|from| is_near(&opened[1].heard[..64], &turned[*from..from + 64])).expect("it is the song, at 48,000 Hz");
+    assert!(is_near(&opened[1].heard, &turned[from..from + there]));
+    let before = opened[0].heard.len();
+    assert!((from as f64 / 96_000.0 - before as f64 / 88_200.0).abs() < 0.02, "{before} samples were heard, and it goes on at {from}");
+    assert!(opened[2].heard.len() < samples.len() - before && samples.ends_with(&opened[2].heard), "it does not go on at its own rate");
+    // One play, that began once, and all that was heard of it counted together.
+    let heard = heard.lock().unwrap();
+    assert_eq!(heard.iter().filter(|played| matches!(played, Played::Started { .. })).count(), 1);
+    let seconds: Vec<f64> = heard.iter().filter_map(|played| if let Played::Heard { play: 1, seconds } = played { Some(*seconds) } else { None }).collect();
+    assert!(seconds.is_sorted() && (seconds.last().unwrap() - 300_000.0 / 44_100.0).abs() < 0.05, "{seconds:?}");
+    assert_eq!(rig.open_now.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_song_that_cant_be_moved_about_in_is_given_to_the_web_player_when_the_other_device_needs_another_rate() {
     let mut rig = Rig::scarlett();
     (rig.holds_at, rig.others) = (Some(20_000), vec![48_000]);
     let deck = rig.deck();
-    moved_part_way(&rig, &deck, long().0);
+    assert_eq!(deck.play("song", Box::new(FrontToBack(Cursor::new(long().0))), Arc::default())["then"], "engine");
+    moves_on(&rig);
     until_state(&deck, 1, "failed");
     assert_eq!(deck.told(0)["device_lost"], true);
     assert_eq!(lines(&deck).last().unwrap(), "engine: playing broke off: The system's sound output is Pretend Speakers now, which does not take this song as it is.");
     assert_eq!((rig.opened().len(), rig.open_now.load(Ordering::SeqCst)), (1, 0));
+}
+
+/// Over Bluetooth the sound comes a good while after the samples, and words light up as they are sung.
+#[test]
+fn the_place_in_a_song_is_the_one_that_is_heard() {
+    let mut rig = Rig::scarlett();
+    (rig.holds_at, rig.late) = (Some(100_000), Duration::from_millis(250));
+    let deck = rig.deck();
+    assert_eq!(play(&deck, long().0)["then"], "engine");
+    until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
+    let handed = rig.handed();
+    assert_eq!(place(&deck), handed - 22_050);
+    // From a new place it counts on from there, and never from before it.
+    deck.jump(3.0);
+    assert_eq!(place(&deck), 3 * 88_200);
+    deck.stop();
 }
 
 #[test]
@@ -1476,14 +1554,41 @@ fn a_kind_of_file_the_decoder_does_not_read_goes_to_the_web_player() {
     assert_eq!(rig.made.load(Ordering::SeqCst), 0);
 }
 
+/// AirPods only run at 48 kHz (Joey, Dec 24: "the web player doesn't mix songs? Can we fix that?").
 #[test]
-fn a_rate_the_device_does_not_offer_goes_to_the_web_player_and_is_never_swapped_for_another() {
+fn songs_whose_rate_the_device_does_not_have_play_at_the_nearest_one_after_another_and_say_so() {
     let mut rig = Rig::scarlett();
     rig.rates = vec![24_000, 48_000];
-    assert_eq!(
-        declined(&rig, tone().0),
-        "Not played by the engine: FLAC 16/44.1, to Pretend Solo: the device can't run at the file's rate, 44100 Hz. It offers: 24000, 48000 Hz. The web player plays it."
-    );
+    let deck = rig.deck();
+    let ((first, _), deep) = (long(), fixture_bytes("tone-24-96.flac"));
+    let own = signal(16, 2, 9_000);
+    followed_by(&deck, vec![("deep", deep.clone()), ("own", wav(&own, 16, 48_000, 2))]);
+    let answer = play(&deck, first.clone());
+    assert_eq!((&answer["then"], &answer["bit_perfect"]), (&json!("engine"), &json!(false)));
+    assert_eq!(answer["said"], "FLAC 16/44.1 -> Pretend Solo 48000 Hz, NOT bit-perfect: the device does not run at 44.1 kHz");
+    until_state(&deck, 3, "ended");
+    let opened = rig.opened();
+    assert_eq!((opened.len(), opened[0].plan.rate), (1, 48_000), "all in one queue, with nothing between them");
+    let all = [at_rate(&first, 48_000), at_rate(&deep, 48_000), left_justified(&own)].concat();
+    assert!(is_near(&opened[0].heard, &all), "the songs are not whole");
+    let lines = lines(&deck);
+    assert!(lines.contains(&"engine: FLAC 24/96 -> Pretend Solo 48000 Hz, NOT bit-perfect: the device does not run at 96 kHz".to_string()));
+    assert!(lines.contains(&"engine: WAV 16/48 -> Pretend Solo 48000 Hz, bit-perfect".to_string()), "a song that has the device's rate is left alone: {lines:?}");
+}
+
+#[test]
+fn a_song_of_unknown_length_plays_whole_at_another_rate_too_and_a_jump_lands_where_it_should() {
+    let mut rig = Rig::scarlett();
+    rig.rates = vec![48_000];
+    let deck = rig.deck();
+    let file = long().0;
+    let turned = at_rate(&file, 48_000);
+    assert_eq!(deck.play("song", Box::new(FrontToBack(Cursor::new(file.clone()))), Arc::default())["then"], "engine");
+    until_state(&deck, 1, "ended");
+    assert!(is_near(&rig.opened()[0].heard, &turned));
+    assert_eq!(deck.play_from("song", Box::new(Cursor::new(file)), Arc::default(), 4.0)["then"], "engine");
+    until_state(&deck, 2, "ended");
+    assert!(is_near(&rig.opened()[1].heard, &turned[4 * 96_000..]));
 }
 
 #[test]
@@ -2313,6 +2418,27 @@ fn a_song_at_another_rate_is_mixed_in_on_the_same_device_and_says_that_it_is_not
     }
     let heard = &opened[0].heard;
     assert!(is_near(&heard[heard.len() - after.len()..], &after), "the second song does not go on from there");
+}
+
+#[test]
+fn songs_are_mixed_on_a_device_that_has_the_rate_of_neither() {
+    let (two, mut rig) = (Two::at([44_100, 44_100]), slow());
+    rig.rates = vec![24_000, 48_000];
+    // Both songs are taken to another rate for the mix. That is more work, and the test's own build is slow at it.
+    rig.pace.store(3_000, Ordering::SeqCst);
+    let (deck, _, _) = two.deck(&rig);
+    knows_the_mix(&deck);
+    rig.hurry_to(usize::MAX);
+    until_state(&deck, 2, "ended");
+    let opened = rig.opened();
+    assert_eq!((opened.len(), opened[0].plan.rate), (1, 48_000));
+    let b = at_rate(&two.files[1], 48_000);
+    let heard = &opened[0].heard;
+    assert!(heard.len() < two.a.len() / 441 * 480 + b.len() - 96_000, "the two do not lie over each other");
+    assert!(is_near(&heard[heard.len() - 96_000 * 20..], &b[b.len() - 96_000 * 20..]), "the second song does not go on from there");
+    let lines = lines(&deck);
+    assert!(lines.iter().any(|line| line.starts_with("engine: mixing into the next song on the beat")));
+    assert_eq!(lines.iter().filter(|line| line.contains("the device does not run at 44.1 kHz")).count(), 2, "{lines:?}");
 }
 
 #[test]
