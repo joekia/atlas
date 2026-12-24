@@ -1,4 +1,4 @@
-/* The Roadmap (roadmap.js): the next things in their order, each with a drawing beside its words. */
+/* The Roadmap (roadmap.js): the ideas that are still to come, and what comes long after, with a drawing beside its words. */
 .road-top { font: 700 clamp(56px, 8vw, 128px)/.86 var(--font-display); text-transform: uppercase; color: #f6f6f4; margin: 0 0 12px -.02em; }
 .road-head { padding: var(--space-3) 0 var(--space-4); }
 .view:has(> .road) { container-type: inline-size; }
@@ -18,6 +18,18 @@
   .road-step { grid-template-columns: 44px minmax(0, 1fr); row-gap: var(--space-4); }
   .road-view { grid-column: 2; }
 }
+
+/* The ideas. The next one stands out, the rest are a list. */
+.road.is-ideas .road-step { grid-template-columns: clamp(52px, 9cqw, 124px) minmax(0, 1fr); align-items: baseline; padding: clamp(14px, 1.8cqw, 22px) 0; }
+.road.is-ideas .road-number { font-size: clamp(30px, 4cqw, 52px); line-height: 1; font-variant-numeric: tabular-nums; }
+.road.is-ideas .road-words { gap: 4px; }
+.road.is-ideas .road-words h3 { font-size: clamp(22px, 2.4cqw, 32px); }
+.road.is-ideas .road-words .body { color: var(--ink-muted); }
+.road.is-ideas .road-step:first-child { align-items: start; padding: clamp(20px, 3cqw, 36px) 0; }
+.road.is-ideas .road-step:first-child .road-number { font-size: clamp(56px, 9cqw, 120px); line-height: .8; }
+.road.is-ideas .road-step:first-child .road-words { gap: 8px; }
+.road.is-ideas .road-step:first-child h3 { font-size: clamp(30px, 4cqw, 56px); }
+.road.is-ideas .road-step:first-child .body { color: var(--ink); }
 
 /* What comes long after. */
 .road-later { font-size: clamp(40px, 5vw, 80px); margin: clamp(56px, 7vw, 110px) 0 var(--space-6) -.02em; }

@@ -134,7 +134,9 @@ async function openWatch(song, { from = null, video = null, row = null, at = 0 }
   closeEdit();
   const page = byId("page"), bar = byId("bar");
   watch.was = { focus: document.activeElement, films: [...page.querySelectorAll("video")].filter((one) => !one.still && !one.paused) };
-  page.inert = bar.inert = true;
+  // The screen after an update may stand open under it, and then the page is out of reach already.
+  watch.was.under = [page, bar, byId("news")].filter((one) => !one.inert);
+  for (const one of watch.was.under) one.inert = true;
   watchBox.hidden = false;
   watchBox.focus({ preventScroll: true });
   dressWatch();
@@ -173,7 +175,7 @@ async function closeWatch(over = false) {
   byId("watch-still").removeAttribute("src");
   Object.assign(watch, { on: null, closing: false, held: false });
   watched = null;
-  byId("page").inert = byId("bar").inert = false;
+  for (const one of was.under) one.inert = false;
   if (on.gone && on.from) on.from.closest(".clip")?.remove();
   if (was.focus && was.focus.isConnected) was.focus.focus({ preventScroll: true });
   tauri.core.invoke("video_shown", { on: false }).catch((why) => note(`video: ${why}`));
