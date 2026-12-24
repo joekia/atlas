@@ -1,7 +1,7 @@
 # Music videos: handoff to the Atlas session
 
 Written Dec 23, 2026 by the session that builds the desktop app (`../atlas_desktop_client`). Steps 2 to 4 were built and
-installed the same day (musicvid1). Steps 1, 5, 6 and 7 wait for Joey. Nothing is built in the desktop app yet. Every fact below was checked that day unless it says otherwise.
+installed the same day (musicvid1). **Joey, Dec 23: "No YouTube"**, so steps 5 and 6 are off; step 7 is open. Nothing is built in the desktop app yet. Every fact below was checked that day unless it says otherwise.
 
 ## The job
 
@@ -58,7 +58,7 @@ qBittorrent. Their pages and one script were read. **None of these was installed
 
 ## What is on the NAS
 
-- **The folder: `/mnt/Main/media/Music/videos`** (not made yet; making it needs Joey's yes).
+- **The folder: `/mnt/Main/media/Music/videos`** (made Dec 23 with Joey's yes, empty).
   - Atlas already sees it as `/music/videos`, read-only: its container has all of `media/Music`. No app needs changing.
   - Navidrome does not: it only has `media/Music/library`. That matters, because it could take an `.mp4` for a song.
   - qBittorrent, Radarr and Plex see all of `/mnt/Main/media`. Lidarr sees `media/Music`.
@@ -84,7 +84,7 @@ qBittorrent. Their pages and one script were read. **None of these was installed
 - `GET videos/<name>` → the file as `video/mp4`, with `Range`. The name changes when the file does, so it can be kept.
 - `POST api/video` `{action: "wrong", song, which: "file", name}` → answers like `GET api/video`, with the next best file or
   none. It counts for that recording on every album it is on. `{action: "right", ...}` with the same fields is the undo.
-- `tube` stays null and there is no `tube/<id>` page until Joey says yes to YouTube.
+- `tube` is always null and there is no `tube/<id>` page: Joey said "No YouTube" (Dec 23). A song without a file has no video.
 
 The app reaches Atlas at `https://music.tail37e969.ts.net/atlas/` (or `100.100.152.72`), never at a LAN address, and its pages
 are never given a sign-in. Its Rust side fetches files and hands them to the page.
@@ -115,15 +115,15 @@ are never given a sign-in. Its Rust side fetches files and hands them to the pag
 Each is a release of its own, by the release path in `CLAUDE.md`. 2, 3 and 4 are done, in one release (musicvid1), and
 tried with made-up videos in Chromium and WebKit, never yet with a real one or on a real phone.
 
-1. **Ask Joey:** YouTube when there is no file, yes or no, and whether `media/Music/videos` may be made.
+1. **Asked and answered, Dec 23:** no YouTube. The folder: yes, made.
 2. **Files to songs.** Atlas reads the folder in its background run and matches each file to Navidrome's songs. Done when
    `api/videos` is right for a test folder with a match, a live version, an MKV, a file of an unknown artist and two files for
    one song, and when an empty or missing folder is not an error.
 3. **Handing them over.** `api/video/<id>` and `videos/<name>`. Done when Safari can jump to the middle of a large file.
 4. **On Atlas's pages.** A Video key where a song has one, a player that opens and closes softly, Escape closes it, and
    "wrong video" with its undo. Done when it works on the phone as well.
-5. **YouTube, if Joey said yes: the player alone.** `tube/<id>`, tried by Joey in the app before anything is built on it.
-6. **YouTube, the finding.** TheAudioDB, checked with `oembed`, official uploads first, the answer kept and asked again
+5. **(Off: Joey said no.) YouTube, if Joey said yes: the player alone.** `tube/<id>`, tried by Joey in the app before anything is built on it.
+6. **(Off: Joey said no.) YouTube, the finding.** TheAudioDB, checked with `oembed`, official uploads first, the answer kept and asked again
    rarely. Done when a song with a file never asks YouTube.
 7. **Filling it.** Compare Vidarr with the Lidarr script, tell Joey what each would do, and install one only on his yes.
 
