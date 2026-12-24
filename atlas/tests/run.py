@@ -29,7 +29,8 @@
    edition (tests/test_fixcover.py), old listens going into Navidrome once (tests/test_nd_history.py), and the earlier
    versions of Navidrome's playlists (tests/test_playlist_memory.py; tests/navidrome/memory.sh does it with a real one), moments, the seconds in songs
    the desktop app keeps (tests/test_moments.py; the same memory.sh), and Talk a vibe reading what somebody writes
-   (tests/test_vibe.py; tests/vibe_sound.py has the numbers, from tools/nas-check.sh).
+   (tests/test_vibe.py; tests/vibe_sound.py has the numbers, from tools/nas-check.sh), and the way between two songs
+   (tests/test_way.py; tests/way_sound.py has the numbers, from there too).
 6. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
 """
 import glob
@@ -150,7 +151,8 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("The helper beside Vidarr: whose turn it is, and putting a video in its place", "test_videofill.py"),
                     ("Earlier versions of Navidrome's playlists: what is kept, thinned out, found again (fake Navidrome)", "test_playlist_memory.py"),
                     ("Moments: kept once, taken away for good, found again with the song (fake Navidrome)", "test_moments.py"),
-                    ("Talk a vibe: what somebody writes, read into parts, and the API before it is set up", "test_vibe.py")):
+                    ("Talk a vibe: what somebody writes, read into parts, and the API before it is set up", "test_vibe.py"),
+                    ("From here to there: what may be asked, and the API before there are songs", "test_way.py")):
     step(title)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", test)], cwd=ROOT)
     bad += 1 if r.returncode else 0

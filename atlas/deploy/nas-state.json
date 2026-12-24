@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "videopage1",
+  "release": "way1",
   "installed": "2026-12-24",
   "versions": {
-    "atlas_server": "0.6.63",
+    "atlas_server": "0.6.64",
     "atlas_app": "0.6.69",
     "doctor": "2.22.0",
     "inbox": "2.14.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "845e0e77f928e751d0c44ea2e3094c1398320618d706b384f2736e7787690b86",
+    "scripts/atlas.py": "ca1ac8e0b2f20e9a1aa74e49b074f9c42097ae3a28d794cda42548050b63a20d",
     "scripts/library_doctor.py": "0ac281e49b3ae161c17e94e3af45672ee1906e0001b75ef57f962c2e9ad492a5",
     "scripts/doctor_inbox.py": "b164299444051c1e481aacc72010522afe70548a510ab2eede88361b89034301",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -30,7 +30,8 @@
     "scripts/atlas_memory.py": "efc33fbc80e41a2891768575cf9fb4a286496016950e5c2858c745d694d1aab4",
     "scripts/atlas_videos.py": "7beca69411af5440423d163454c8fbb7a486b3dc529333b517c350c05329083c",
     "scripts/atlas_moments.py": "fb636d694c65718ea4f70757a755d7a7ca228446c02b9f0525644c052237ddbd",
-    "scripts/atlas_vibe.py": "14e2ff9e1399d81b317329610fcfb71a38bc03f443aa74debaca3596e8d17a5b"
+    "scripts/atlas_vibe.py": "5b99478d93205e726bd1873843f4df67d7c30dc4f7e775c724de2522af6f2f03",
+    "scripts/atlas_way.py": "680e9f829e4ae5020ea34e8693c6bfb5a7c3e18218fb2cb4bb8cdd8ee05d7a2e"
   },
   "app": "35daf274b0d0c70bdb63de82c05d70ebdd3fb2f8fac61cfd8fddf1dd441ddb6e",
   "history": [
@@ -919,6 +920,14 @@
       "commit": "37e97532d12b36bd6692bbcbbf598d362fba32c2",
       "sha256": "2f65092820ecbd024f0a1baeeddcc52d3b77fcb8c8c6fda8e9f9cbee3b3075af",
       "note": "A Videos page: how far the video downloads are, and every video to press and play"
+    },
+    {
+      "release": "way1",
+      "action": "installed",
+      "date": "2026-12-24",
+      "commit": "0e5f6cb5189ebc065d00409400d88138943b65c7",
+      "sha256": "64a163af3196679655e581feb5605a740472034f739a02ff936643e8ef984e57",
+      "note": "Atlas finds the way between two songs for the desktop app"
     }
   ]
 }

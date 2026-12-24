@@ -54,7 +54,7 @@ print("  python %d.%d: every .py compiles" % sys.version_info[:2] if not bad els
 sys.exit(1 if bad else 0)' || bad=1
 fi
 if [ -n "$PY" ]; then
-  for t in test_folders.py test_videos.py test_playlist_memory.py test_moments.py test_vibe.py test_playlists.py test_serve.py test_songkeys.py test_credits.py test_soulseek.py test_spotify_playlists.py test_releases.py test_quickadd.py; do
+  for t in test_folders.py test_videos.py test_playlist_memory.py test_moments.py test_vibe.py test_way.py test_playlists.py test_serve.py test_songkeys.py test_credits.py test_soulseek.py test_spotify_playlists.py test_releases.py test_quickadd.py; do
     out=$(sudo -n docker run --rm --network none -v "$R:/src:ro" "$PY" python3 /src/tests/$t 2>&1) \
       && echo "  python 3.12: tests/$t ($(echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/$t"; bad=1; }
   done
@@ -65,6 +65,9 @@ if [ -n "$PY" ]; then
   out=$(sudo -n docker run --rm --network none -e PYTHONUSERBASE=/libs -v "$LIBS:/libs:ro" $(sudo -n test -f "$MODEL/words.bin" && echo "-v $MODEL:/model:ro") \
     -v "$R:/src:ro" "$PY" python3 /src/tests/vibe_sound.py 2>&1) \
     && echo "  python 3.12: tests/vibe_sound.py ($(echo "$out" | grep skipped; echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/vibe_sound.py"; bad=1; }
+  # The way between two songs, through libraries that are made up.
+  out=$(sudo -n docker run --rm --network none -e PYTHONUSERBASE=/libs -v "$LIBS:/libs:ro" -v "$R:/src:ro" "$PY" python3 /src/tests/way_sound.py 2>&1) \
+    && echo "  python 3.12: tests/way_sound.py ($(echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/way_sound.py"; bad=1; }
   for t in test_looks.py test_stories.py test_contact.py; do
     out=$(sudo -n docker run --rm --network none -e PYTHONUSERBASE=/libs -v "$LIBS:/libs:ro" -v "$R:/src:ro" "$PY" python3 /src/tests/$t 2>&1) \
       && echo "  python 3.12: tests/$t ($(echo "$out" | tail -1))" || { echo "$out" | grep -v '^  ok'; echo "  FAIL tests/$t"; bad=1; }
