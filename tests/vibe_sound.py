@@ -157,6 +157,7 @@ check("not a genre: none of them", 4 not in by(ask("no shoegaze, sad", count=60)
 check("a genre nobody is tagged with is a guess, and says so", ask("reggae")[0]["parts"][0].get("guess") is True)
 check("years are the album's", {1990 + n // 10 for n in ask("sad, 1994 to 1998")[1]} <= set(range(1994, 1999)))
 check("a woman sings: nobody known to be a man", 6 not in ask("a woman singing", count=60)[1] and 3 in by(ask("a woman singing")[1]))
+check("each song's length: over 3 minutes is most of them", len(ask("sad, over 3 minutes")[1]) == 25 and ask("sad, over 3 minutes")[0]["parts"][1]["label"] == "Over 3 minutes")
 check("never heard", all(n >= 100 for n in ask("sad songs I've never heard")[1]))
 check("not heard for long", all(n < 50 for n in ask("sad songs I haven't heard in a while")[1]))
 check("loved", all(n % 10 == 0 for n in ask("songs I love")[1]) and ask("songs I love")[1])
@@ -173,6 +174,11 @@ ask("sad")
 check("a description is worked out once", Toy.asked == n, Toy.asked - n)
 build(lambda: prints)
 check("a new build is picked up", len(ask("sad")[1]) == 25 and vibe.stamp == os.stat(PLACE).st_mtime_ns)
+for n in (21, 51, 81):
+    tracks["t%d" % n]["len"] = 150.0
+build(lambda: prints)
+check("under 3 minutes is only what is shorter", sorted(ask("sad songs under 3 minutes")[1]) == [21, 51, 81] and ask("sad songs under 3 minutes")[0]["left"] == 0, ask("sad songs under 3 minutes")[1])
+check("and none of it when that is refused", not {21, 51, 81} & set(ask("sad, no short songs", count=60)[1]))
 check("nobody's words are in the log", not any("Panchiko" in t or "Brazilian" in t for t in told))
 
 # ---- the real one

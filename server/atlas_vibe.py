@@ -17,7 +17,7 @@ scores every song by every part, and takes the best, few by one artist, in an or
 
 GET api/vibe: {"ready": can it be asked, "why": why not}. It also has the model loaded, so the first answer is quick.
 POST api/vibe {"words", "off": [ids of parts to leave out], "seen": [song ids not to give again], "count"}: {"parts":
-  [{"id", "kind": "mood" | "words" | "genre" | "like" | "by" | "land" | "years" | "voice" | "heard", "label", "not": true
+  [{"id", "kind": "mood" | "words" | "genre" | "like" | "by" | "land" | "years" | "length" | "voice" | "heard", "label", "not": true
   when it is something to leave out, "off": true when it was in `off`, "none": true when nothing here is from there or
   then, and it was passed over, "guess": true for a genre no song is tagged with: the nearest in sound}], "missing": [names after "like" that are not in the library], "songs": [{"id":
   Navidrome's, "fits": [places in parts it fits best]}], "left": how many more would fit}. "An hour of" and "20 songs"
@@ -42,6 +42,7 @@ IDLE = 15 * 60               # the model goes after this long without a question
 MOST_WORDS = 400             # letters somebody may write
 COUNT, MOST = 25, 60         # how many songs an answer has, and may have
 SHORT = 50                   # seconds: under it a track is no song
+MINUTES = 15                 # "under 5 minutes" is about each song, "under 30 minutes" about the whole list
 
 
 # ---------------------------------------------------------------- words the parts are made of
@@ -109,7 +110,7 @@ MOODS = [
     ("Hopeful", "hopeful uplifting inspiring motivational motivating triumphant euphoric anthem anthems anthemic victorious|feel alive", {"hopeful": 1}),
     ("Calm", "calm calmer calming chill chilled chilling relax relaxed relaxing mellow gentle soft softer smooth quiet quieter peaceful soothing tranquil serene easygoing unwind|laid back|wind down|low key|easy going", {"calm": 1}),
     ("Cosy", "cosy cozy warm comforting fireplace blanket", {"calm": .7, "acoustic": .5, "bright": .4}),
-    ("Energetic", "energetic energy energizing hype hyped pumped intense loud louder powerful banger bangers explosive wild|high energy|turn up", {"loud": 1}),
+    ("Energetic", "energetic energy energizing hype hyped pumped intense loud louder powerful banger bangers explosive wild psyched|high energy|turn up|pump me up|pumps me up|psych me up|get me going", {"loud": 1}),
     ("Angry", "angry angrier anger rage raging furious aggressive violent mad hateful|pissed off", {"angry": 1}),
     ("Slow", "slow slower slowly downtempo sluggish|slowed down", {"slow": 1, "calm": .3}),
     ("Fast", "fast faster quick speedy frantic frenetic|fast paced", {"fast": 1}),
@@ -154,11 +155,12 @@ MOODS = [
     ("Like a video game", "chiptune chiptunes|8 bit|16 bit|video game|video games|game music", {"chip": 1}),
     ("Catchy", "catchy earworm earworms hooks", {"catchy": 1}),
     ("For dinner", "dinner cooking wine|dinner party", {"jazzy": .5, "calm": .6, "tender": .3}),
+    ("For chores", "chores housework cleaning tidying|clean the house|cleaning the house|clean up|clean the kitchen|do the dishes|doing the dishes|tidy up", {"happy": .7, "fast": .5, "dance": .5}),
     ("Beautiful", "beautiful gorgeous pretty lovely", {"dreamy": .6, "tender": .5, "calm": .3}),
 ]
 # Who sings. By what is known of the singers first, and by the sound where nothing is.
-VOICES = {"woman": "female woman women girl girls lady ladies|female vocals|female vocal|female singer|female singers|female voice|women singing|woman singing|girl singing|sung by a woman|sung by women",
-          "man": "male man men guy guys|male vocals|male vocal|male singer|male singers|male voice|men singing|man singing|sung by a man|sung by men"}
+VOICES = {"woman": "female woman women girl girls lady ladies|female vocals|female vocal|female singer|female singers|female voice|female voices|female vocalist|female vocalists|women singing|woman singing|girl singing|girls singing|lady singing|woman sings|women sing|girl sings|girls sing|lady sings|she sings|sung by a woman|sung by women|sung by a girl",
+          "man": "male man men guy guys|male vocals|male vocal|male singer|male singers|male voice|male voices|male vocalist|male vocalists|men singing|man singing|guy singing|guys singing|man sings|men sing|guy sings|guys sing|he sings|sung by a man|sung by men|sung by a guy"}
 VOICE_NAMES = {"woman": "A woman sings", "man": "A man sings"}
 # What is asked of plays and hearts.
 HEARD = [("new", "New to you", "unheard unplayed|never heard|havent heard|have not heard|never played|havent played|have not played|dont know|new to me|not heard before|deep cuts"),
@@ -217,9 +219,13 @@ FILLER = set("""a an the of for to in on at as is are was be been being am im i 
  can will let lets please kind kinda sort type style styled sound sounds sounding sounded like similar alike more most much many lot lots bit little less few good great nice best
  better cool amazing awesome perfect ones one two three four five day days time times moment right now today tonight tomorrow yesterday im ill youre dont do does doing did have has had having no not without
  yes ok okay hey hi maybe perhaps stuff full whole all any every each other another again big small monday tuesday wednesday thursday friday saturday sunday weekend week friends friend family first last headphones background still even ever go going goes come coming home old new recent
- im gonna by listen listening listened hear heard hearing plus meets n x la era sound ish person people world life really hour hours minutes minute min mins song""".split())
+ im gonna by listen listening listened hear heard hearing plus meets n x la era sound ish person people world life really hour hours minutes minute min mins song
+ sing sings singing sung between during version versions""".split())
 
 NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "ten": 10, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50}
+# "Under" and the like, the longest first; True for shorter.
+SHORTER_LONGER = [(tuple(said.split()), shorter) for shorter, all_ in ((True, "no longer than|not longer than|no more than|less than|shorter than|at most|up to|under|below"),
+                                                                      (False, "no shorter than|longer than|more than|at least|over|above")) for said in all_.split("|")]
 TENS = {"twenties": 20, "thirties": 30, "forties": 40, "fifties": 50, "sixties": 60, "seventies": 70, "eighties": 80, "nineties": 90,
         "noughties": 0, "aughts": 0}
 
@@ -373,6 +379,19 @@ def years_said(frm, to, this_year):
     return "%d to %d" % (frm, to)
 
 
+def each_at(words, at):
+    """(how many words, (from, to) in seconds, what it is called) when it is said here how long each song should be: "under 3
+    minutes", "long songs", "short punk songs". More than MINUTES of them are the whole list's."""
+    for said, shorter in SHORTER_LONGER:
+        k = at + len(said)
+        n = int(words[k]) if k < len(words) and words[k].isdigit() and len(words[k]) < 3 else NUMBERS.get(words[k], 0) if k < len(words) else 0
+        if tuple(words[at:k]) == said and 0 < n <= MINUTES and words[k + 1:k + 2] and words[k + 1] in ("minute", "minutes", "min", "mins"):
+            return len(said) + 2, (1, n * 60) if shorter else (n * 60, 1 << 30), "%s %d minute%s" % ("Under" if shorter else "Over", n, "" if n == 1 else "s")
+    if words[at] in ("long", "longer", "short", "shorter") and any(x in ("songs", "tracks", "tunes", "ones") for x in words[at + 1:at + 3]):
+        return (1, (330, 1 << 30), "Long songs") if words[at].startswith("long") else (1, (1, 150), "Short songs")
+    return 0, None, ""
+
+
 def length_at(words, at):
     """(how many words, songs, seconds) when it is said here how long the list should be."""
     w, more = words[at], words[at + 1] if at + 1 < len(words) else ""
@@ -517,6 +536,11 @@ def read(text, names, this_year, off=()):
                 at += 1 + n
                 continue
         # ---- how long, when, how often heard
+        n, each, name = each_at(words, at)
+        if n:
+            add(at, n, "length", "%d-%d" % each, name, each=each)
+            at += n
+            continue
         n, many, secs = length_at(words, at)
         if n:
             songs, seconds = many or songs, secs or seconds
@@ -902,6 +926,8 @@ class Picker:
             else:
                 there = {a for a, x in self.s.artists.items() if x["land"] in part["lands"]}
             keep = np.array([bool(r[3]) and r[3][0] in there for r in rows])
+        elif kind == "length":
+            keep = np.array([part["each"][0] <= r[8] <= part["each"][1] for r in rows])
         elif kind == "years":
             keep = np.array([part["years"][0] <= r[6] <= part["years"][1] and r[6] > 0 for r in rows])
         else:
