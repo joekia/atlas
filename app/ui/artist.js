@@ -255,12 +255,12 @@ function letters(words) {
 
 // The name of an artist. A long one is set on two lines, broken where they come out most alike. The
 // stylesheet makes it as large as the longest line leaves room for. `font` is the one that was picked, if any
-// (`fontOf` in picks.js).
-function artistName(name, font) {
+// (`fontOf` in picks.js). `most` is how many letters stay on one line.
+function artistName(name, font, most = 13) {
   const long = font ? font.width : letters;
   const words = name.split(" ");
   let lines = [name];
-  if (long(name) > 13 && words.length > 1) {
+  if (long(name) > most && words.length > 1) {
     const breaks = words.slice(1).map((unused, at) => [words.slice(0, at + 1).join(" "), words.slice(at + 1).join(" ")]);
     const widest = (pair) => Math.max(...pair.map(long));
     lines = breaks.reduce((best, pair) => (widest(pair) < widest(best) ? pair : best));

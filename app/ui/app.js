@@ -21,6 +21,26 @@ function said(id, text, wrong) {
   byId(id).classList.toggle("is-wrong", wrong);
 }
 
+// Says something on the bar that asks for nothing. It goes by itself.
+let noteGoes = 0;
+function saidForNow(words, stays = 3000) {
+  const bar = byId("bar-said"), there = () => bar.textContent === words;
+  clearTimeout(noteGoes);
+  said("bar-said", words, false);
+  noteGoes = setTimeout(async () => {
+    if (there() && !isCalm()) await bar.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: "ease-out" }).finished.catch(() => {});
+    if (there()) said("bar-said", "", false);
+  }, stays);
+}
+
+// Says that the web player plays, once: not again for every song, until the engine has played one.
+let webIsTold = false;
+function saidByWeb() {
+  if (webIsTold) said("bar-said", "", false);
+  else saidForNow("The web player plays this one. Why is in Settings, under What happened.");
+  webIsTold = true;
+}
+
 // ---- Sound out
 
 // Which sound output devices the system has, and which one the engine would play to. The Rust side lists
@@ -1097,6 +1117,7 @@ async function loadByEngine(song, from) {
     if (engineState !== "paused") {
       engineState = "playing";
     }
+    webIsTold = false;
     said("bar-said", "", false);
     drawBar();
     engineLines();
@@ -1108,7 +1129,7 @@ async function loadByEngine(song, from) {
     }
     engineSong = "";
     engineState = "idle";
-    said("bar-said", answer.said, false);
+    saidByWeb();
     if (current() && current().id === song.id) {
       // A jump while the engine was opening supersedes the saved position.
       loadByWeb(song, engineAt);
@@ -1174,7 +1195,7 @@ async function engineWentOn(told) {
     engineSong = "";
     enginePlay = 0;
     engineState = "idle";
-    said("bar-said", "The engine does not play this song. Why is in Settings, under What happened.", false);
+    saidByWeb();
     loadByWeb(song);
     startListen(song);
   } else {
@@ -1235,7 +1256,8 @@ async function engineLines() {
           engineSong = "";
           enginePlay = 0;
           engineState = "idle";
-          said("bar-said", "The sound device went away or was changed. The web player plays the song on. Why is in Settings, under What happened.", true);
+          saidForNow("The sound device went away or was changed. The web player plays the song on.", 5000);
+          webIsTold = true;
           loadByWeb(song, from);
         } else {
           said("bar-said", "The engine stopped playing this song. Why is in Settings, under What happened.", true);

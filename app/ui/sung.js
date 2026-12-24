@@ -15,6 +15,9 @@ const COMES_EARLY = 220;
 const LIGHT_EARLY = 60;
 // A gap in the singing that is at least this long has a mark of its own.
 const LONG_BREAK = 5000;
+// One breath of the dots in it, and how long they take to go, in milliseconds.
+const DOTS_BREATHE = 2800;
+const DOTS_GO = 520;
 // A word that is held at least this long glows.
 const HELD = 1100;
 // With no word from the player for this long, the clock waits for it, in seconds.
@@ -91,14 +94,24 @@ function lineRow(line) {
   return { at: line.at, end: Math.max(line.end, ...pieces.map((piece) => piece.end)), node, pieces };
 }
 
-// A line that fills while nobody sings.
+// Three dots that light up one after the other while nobody sings.
 function breakRow(at, end) {
-  const node = document.createElement("div");
+  const node = document.createElement("div"), dots = document.createElement("span");
   node.className = "word-break";
   node.setAttribute("aria-hidden", "true");
-  const fill = document.createElement("i");
-  node.append(fill);
-  return { at, end, node, pieces: [], fill };
+  dots.append(...Array.from({ length: 3 }, () => document.createElement("i")));
+  node.append(dots);
+  return { at, end, node, pieces: [], dots };
+}
+
+// The dots breathe with the song's own time, so they hold their breath when it is paused. Just before somebody sings they
+// swell and are gone.
+function drawDots(row, ms) {
+  const done = Math.min(1, Math.max(0, (ms - row.at) / (row.end - row.at))), left = row.end - ms, goes = 1 - Math.min(1, Math.max(0, left / DOTS_GO));
+  [...row.dots.children].forEach((dot, at) => (dot.style.opacity = (0.28 + 0.72 * Math.min(1, Math.max(0, done * 3 - at))).toFixed(3)));
+  const breath = isCalm() ? 1 : 1.05 - 0.07 * Math.cos(((ms - row.at) / DOTS_BREATHE) * 2 * Math.PI);
+  row.dots.style.transform = `scale(${(isCalm() ? 1 : goes < 0.45 ? breath + goes * 0.4 : (breath + 0.18) * (1 - (goes - 0.45) / 0.55)).toFixed(3)})`;
+  row.dots.style.opacity = goes < 0.45 ? "" : (1 - (goes - 0.45) / 0.55).toFixed(3);
 }
 
 // Draws timed lyrics anew.
@@ -207,7 +220,7 @@ function showSung(ms) {
     other = true;
   }
   for (const row of now) {
-    if (row.fill) row.fill.style.transform = `scaleX(${Math.min(1, Math.max(0, (ms - row.at) / (row.end - row.at))).toFixed(4)})`;
+    if (row.dots) drawDots(row, ms);
     for (const piece of row.pieces) {
       const full = ms < piece.at ? 0 : ms >= piece.end ? 1 : (ms - piece.at) / (piece.end - piece.at);
       if (full === piece.full) continue;

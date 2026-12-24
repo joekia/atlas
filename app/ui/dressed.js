@@ -1,14 +1,17 @@
-// Now playing in the look of whoever plays: the title in the font that was picked for them, their logo, and the
-// colours of the cover, which flow over the whole window while the music plays. One key has it plain. That is kept for
-// the next time.
+// Now playing in the look of whoever plays: the title in the font that was picked for them, their logo when that is
+// switched on, and the colours of the cover, which flow over the whole window while the music plays. One key has it
+// plain. That is kept for the next time.
 //
 // The font and the logo are the ones of the artist's page (artist.js, picks.js), so a pick made there is worn here
 // too. Read after app.js and before library.js, whose functions it uses once something is on show.
 "use strict";
 
 let nowPlain = false;
+// Whether an artist's logo stands in the place of their name. Switched on in Settings.
+let nowLogo = false;
 try {
   nowPlain = localStorage.getItem("now-look") === "plain";
+  nowLogo = localStorage.getItem("now-logo") === "on";
 } catch (unused) {
   // Nothing is kept here. It is dressed, then.
 }
@@ -341,11 +344,12 @@ async function nowCover(song) {
 
 // ---- The words
 
-// The title, the logo, and who it is by. `look` is null for the plain view, and for an artist nothing is known of.
+// The title, and who it is by: in letters, or with their logo when that is switched on. `look` is null for the plain
+// view, and for an artist nothing is known of.
 async function nowWords(song, artist, look, dressed) {
   const words = el("div", "now-text");
   const title = song ? song.title || "No title" : "Nothing is playing";
-  const head = dressed ? artistName(title, await fontOf(look)) : el("h2", "display-m", title);
+  const head = dressed ? artistName(title, await fontOf(look), 24) : el("h2", "display-m", title);
   head.id = "now-title";
   words.append(head);
   if (!song) return words;
@@ -358,7 +362,7 @@ async function nowWords(song, artist, look, dressed) {
   const by = el("p", "body");
   by.id = "now-by";
   let who = song.artist ? link(song.artist, { kind: "artist", id: song.artist_id }) : null;
-  if (dressed && artist && look && look.logo) {
+  if (dressed && nowLogo && artist && look && look.logo) {
     const mark = press("now-logo", () => goTo({ kind: "artist", id: artist.id }));
     mark.title = artist.name;
     await artistLogo(mark, artist.name, look.logo);
@@ -380,7 +384,13 @@ function putWords(words) {
   old.replaceWith(words);
   words.id = "now-text";
   if (isCalm() || !wide) return;
-  for (const one of [old, ...old.querySelectorAll("[id]")]) one.removeAttribute("id");
+  // What goes out keeps its size: the stylesheet knows it by its id.
+  for (const one of old.querySelectorAll("[id]")) {
+    const { fontSize, lineHeight, letterSpacing, color, margin } = getComputedStyle(one);
+    Object.assign(one.style, { fontSize, lineHeight, letterSpacing, color, margin });
+    one.removeAttribute("id");
+  }
+  old.removeAttribute("id");
   old.setAttribute("aria-hidden", "true");
   Object.assign(old.style, { position: "absolute", top: `${top}px`, width: `${wide}px`, pointerEvents: "none" });
   words.after(old);
@@ -426,7 +436,7 @@ async function dressNow(song) {
   }
   const mine = ++nowTurn, dressed = Boolean(song) && !nowPlain;
   const words = async (artist, look) => {
-    const worn = JSON.stringify([song && song.id, dressed, look && [look.font, look.caps, look.logo]]);
+    const worn = JSON.stringify([song && song.id, dressed, look && [look.font, look.caps, nowLogo && look.logo]]);
     if (worn === nowWorn) return;
     const made = await nowWords(song, artist, look, dressed);
     if (mine !== nowTurn) return;
@@ -448,6 +458,13 @@ async function dressNow(song) {
   const { artist, look } = await looked;
   if (mine === nowTurn) words(artist, look);
 }
+
+// The switch in Settings. library.js, which makes it, is read after this.
+document.addEventListener("DOMContentLoaded", () => byId("now-wears").append(switchRow("The artist's logo", nowLogo, (on) => {
+  nowLogo = on;
+  keepChoice("now-logo", on ? "on" : "off");
+  if (nowIsOpen()) dressNow(nowFor);
+}, "In the place of their name, under the song. An artist who has none keeps the name.")));
 
 byId("now-look").addEventListener("click", () => {
   nowPlain = !nowPlain;

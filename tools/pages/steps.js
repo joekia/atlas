@@ -117,6 +117,13 @@ module.exports = async ({ part, open, is, shot }) => {
     player.dispatchEvent(new Event("loadedmetadata"));
     return first === 70 && player.currentTime === 97;
   }));
+  is("that the web player plays is said in few words, which go by themselves", (await page.locator("#bar-said").innerText()) === "The web player plays this one. Why is in Settings, under What happened." &&
+    await page.waitForFunction(() => byId("bar-said").textContent === "", null, { timeout: 4500 }).then(() => true, () => false));
+  is("and not again with the next song, until the engine has played one", await page.evaluate(() => {
+    const said = () => { saidByWeb(); return byId("bar-said").textContent !== ""; };
+    const [again, first] = [said(), ((webIsTold = false), said())];
+    return !again && first && !said();
+  }));
   await page.close();
   }
 
@@ -807,7 +814,15 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.evaluate(() => { nowSong({ id: "s-61", title: "Paper Boats", artist: "The Quiet Hours" }); });
   await now300(page);
   const sungTo = (ms) => page.evaluate((ms) => { showSung(ms); return [...document.querySelectorAll("#words .is-now .word-piece")].map((one) => `${one.textContent}${Number(one.style.getPropertyValue("--sung")).toFixed(1)}`).join(" "); }, ms);
-  is("before anybody sings a line fills instead", (await sungTo(3500)) === "" && await page.evaluate(() => document.querySelector("#words > .word-break.is-now i").style.transform === "scaleX(0.5)"));
+  const dots = (ms) => sungTo(ms).then(() => page.evaluate(() => [...document.querySelectorAll("#words > .word-break.is-now i")].map((dot) => Number(dot.style.opacity)).join(" ")));
+  is("before anybody sings three dots light up, one after the other", (await sungTo(0)) === "" && (await dots(0)) === "0.28 0.28 0.28" && (await dots(3500)) === "1 0.64 0.28" && (await dots(6400)).startsWith("1 1 0."));
+  await page.evaluate(() => document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish()));
+  await shot(page, "now-dots");
+  is("they stay where they are, and are gone when somebody sings", await page.evaluate(() => {
+    const box = document.querySelector("#words > .word-break span"), high = box.parentElement.offsetHeight, size = () => new DOMMatrix(getComputedStyle(box).transform).a;
+    const sizes = [100, 700, 1400, 6500, 6700, 6999].map((ms) => (showSung(ms - 60), showSung(ms), size()));
+    return Math.abs(sizes[0] - sizes[2]) > 0.05 && sizes[5] < 0.05 && Math.max(...sizes) < 1.4 && box.parentElement.offsetHeight === high;
+  }));
   is("a word fills while it is sung, piece by piece", (await sungTo(7600)) === "Pa1.0 per0.5 boats0.0 on0.0 the0.0 tide0.0");
   is("its pieces are one word, and the line reads as it is written", await page.evaluate(() => { const line = document.querySelector("#words .is-now"); return line.innerText === "Paper boats on the tide" && line.querySelectorAll(".word").length === 5 && line.getAttribute("aria-label") === "Paper boats on the tide"; }));
   is("the voice behind the lead is lit in its own time", (await sungTo(11500)) === "Hold1.0 on,1.0 hold1.0 on0.1 hold1.0 on0.7 to0.0 me0.0" && (await page.locator("#words .is-now .word-back").innerText()) === "hold on to me" && (await page.locator("#words .is-now .is-held.is-sounding").count()) === 1);
@@ -3466,9 +3481,9 @@ module.exports = async ({ part, open, is, shot }) => {
       window.FAKE_PICKS["ar-1"] = { font: { face: "IBM Plex Mono" }, caps: false };
     });
     await page.click("#open-now");
-    is("Now playing has the title in the font that was picked for the artist, and their logo in the place of the name", await until(() => {
-      const title = byId("now-title"), logo = document.querySelector("#now-text .now-logo img");
-      return title.textContent === "Undertow" && /IBM Plex Mono/.test(title.style.fontFamily) && title.style.textTransform === "none" && logo && logo.alt === "Tall Houses" && logo.offsetWidth > 60 && byId("now-by").textContent === "Paper Lanterns";
+    is("Now playing has the title in the font that was picked for the artist, no larger than it need be, and who it is by in plain letters", await until(() => {
+      const title = byId("now-title");
+      return title.textContent === "Undertow" && /IBM Plex Mono/.test(title.style.fontFamily) && title.style.textTransform === "none" && parseFloat(getComputedStyle(title).fontSize) <= 54 && !document.querySelector("#now-text img") && byId("now-by").textContent === "Tall Houses · Paper Lanterns";
     }));
     is("the colours of the cover lie over the whole window, and no picture of the artist", await until(() => {
       const box = flow.canvas.getBoundingClientRect();
@@ -3520,7 +3535,7 @@ module.exports = async ({ part, open, is, shot }) => {
       nowSong({ ...song2(), title: "A Rather Long Title That Needs Two Lines", artist: "Tall Houses feat. Mira Vale" });
       function song2() { return { ...queue.songs[1], id: "s-31", cover: "c-31", album: "Night Bus", album_id: "al-4" }; }
     });
-    is("a song with a guest says who, beside the logo", await until(() => document.querySelector("#now-text .now-logo img") && byId("now-by").textContent === "Tall Houses feat. Mira Vale · Night Bus" && document.querySelectorAll("#now-title span").length === 2));
+    is("a song with a guest says who, and a long title takes two lines", await until(() => byId("now-by").textContent === "Tall Houses feat. Mira Vale · Night Bus" && document.querySelectorAll("#now-title span").length === 2));
     is("the colours of the song before turn into its own", await until(() => flow.mix > 0 && flow.mix < 1) && await until(() => flow.mix === 1 && !flow.frame && flow.next.filter((unused, at) => at % 3 === 2).reduce((sum, part) => sum + part, 0) / (flow.next.length / 3) < -0.03));
     is("and only one cover and one set of words are left", await until(() => document.querySelectorAll("#now-album img").length === 1 && document.querySelectorAll(".now-song > .now-text").length === 1 && byId("now-cover").src.endsWith("/cover/c-31/whole")));
     is("nothing of it hangs out of its place", await page.evaluate(() => {
@@ -3531,15 +3546,35 @@ module.exports = async ({ part, open, is, shot }) => {
     const where = () => page.evaluate(() => JSON.stringify(byId("now-album").getBoundingClientRect()));
     const before = await where();
     await page.click("#now-look");
-    is("one key has it plain: no logo, no colours that flow, the app's own font", await until(() => !byId("now").classList.contains("is-dressed") && getComputedStyle(flow.canvas).opacity === "0" && !document.querySelector(".now-logo") && !byId("now-title").style.fontFamily &&
+    is("one key has it plain: no colours that flow, the app's own font", await until(() => !byId("now").classList.contains("is-dressed") && getComputedStyle(flow.canvas).opacity === "0" && !byId("now-title").style.fontFamily &&
       byId("now-by").textContent === "Tall Houses feat. Mira Vale · Night Bus" && localStorage.getItem("now-look") === "plain" && byId("now-look").getAttribute("aria-pressed") === "false"));
     is("the cover stays where it was", (await where()) === before);
     await shot(page, "now-plain");
     await page.click("#now-look");
-    is("and the same key dresses it again", await until(() => getComputedStyle(flow.canvas).opacity === "1" && document.querySelector(".now-logo") && localStorage.getItem("now-look") === "dressed"));
+    is("and the same key dresses it again", await until(() => getComputedStyle(flow.canvas).opacity === "1" && localStorage.getItem("now-look") === "dressed"));
+    // The logo, for whoever wants it.
+    const wears = async () => {
+      // The row of tabs is out of sight here until it is pointed at.
+      await page.mouse.move(640, 4);
+      await page.click("#go-settings");
+      await page.locator("#settings").getByText("The artist's logo").click();
+      await page.click("#open-now");
+      await page.mouse.move(640, 500);
+    };
+    await wears();
+    is("switched on in Settings, the logo stands in the place of the name", await until(() => document.querySelector("#now-text .now-logo img")?.alt === "Tall Houses" && localStorage.getItem("now-logo") === "on" && document.querySelectorAll(".now-song > .now-text").length === 1) && await page.evaluate(() => {
+      const box = byId("now-song").getBoundingClientRect(), logo = document.querySelector(".now-logo img").getBoundingClientRect();
+      return logo.width > 60 && logo.right <= box.right && logo.height < 60 && byId("now-by").textContent === "Paper Lanterns";
+    }));
+    await shot(page, "now-logo");
+    is("and the cover is where it was", (await where()) === before);
+    await page.evaluate(() => nowSong({ ...queue.songs[1], id: "s-32", artist: "Tall Houses feat. Mira Vale" }));
+    is("a song with a guest on it says who beside it", await until(() => byId("now-by").textContent === "Tall Houses feat. Mira Vale · Paper Lanterns" && document.querySelector("#now-text .now-logo img")));
+    await wears();
+    is("switched off, the name is back", await until(() => byId("now-by").textContent === "Tall Houses · Paper Lanterns" && !document.querySelector("#now-text .now-logo")));
     // An artist nothing is known of, and a cover that can't be read.
     await page.evaluate(() => { window.FAKE_LOOK = null; window.FAKE_PICKS["ar-3"] = {}; nowSong({ ...queue.songs[3], id: "s-33", cover: "c-33" }); });
-    is("an artist with no look keeps the title in the app's font, with the name under it", await until(() => !document.querySelector(".now-logo") && byId("now-by").textContent.startsWith("The Quiet Hours · ") && byId("now-title").textContent === "Carousel" && !byId("now-title").style.fontFamily));
+    is("an artist with no look keeps the title in the app's font, with the name under it", await until(() => byId("now-by").textContent.startsWith("The Quiet Hours · ") && byId("now-title").textContent === "Carousel" && !byId("now-title").style.fontFamily));
     await page.evaluate(() => { window.FAKE_NO_COVERS = true; nowSong({ ...queue.songs[3], id: "s-34", cover: "c-34" }); });
     is("a cover whose colours can't be read leaves the plain glow", await until(() => getComputedStyle(flow.canvas).opacity === "0" && byId("now").classList.contains("is-dressed")));
     await page.evaluate(() => { window.FAKE_NO_COVERS = false; });
