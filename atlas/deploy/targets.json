@@ -59,6 +59,11 @@
       "container": "atlas"
     },
     {
+      "src": "server/atlas_vibe.py",
+      "dest": "scripts/atlas_vibe.py",
+      "container": "atlas"
+    },
+    {
       "src": "doctor/library_doctor.py",
       "dest": "scripts/library_doctor.py",
       "container": "doctor",

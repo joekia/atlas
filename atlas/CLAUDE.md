@@ -389,6 +389,15 @@ the normal way from then on.
   player are in `app/js/videos.js` (album pages, the Lyrics page). Nothing is asked of YouTube or anyone (Joey, Dec 23:
   "No YouTube"); what fills the folder is Joey's to decide. The plan and the API for the desktop app: `docs/music-videos.md`.
   `tests/test_videos.py`.
+- **Talk a vibe (0.6.59, vibe1; Joey, Dec 22: "Talk a vibe, build a playlist"):** `server/atlas_vibe.py` takes what somebody
+  writes in the desktop app apart into parts (`read`: words and names by lists, no chat AI) and picks songs by AudioMuse's
+  fingerprints (`pick`); `GET`/`POST api/vibe`, the shapes are at the top of the file. The word half of AudioMuse's CLAP
+  model is in `atlas/vibe/model/` as plain numbers and runs on numpy (`Model`); the one-off `vibemodel1` put it there and
+  gave `atlas_ro` SELECT on `clap_embedding` (Joey: "Yes, read only"). A build writes `atlas/vibe/songs.npz` and keeps the
+  sounds it had when AudioMuse is silent or refuses. A mood is always a description and its opposite (`SOUNDS`): one alone picks
+  badly. An activity ("gym") has to be put into sounds (`MOODS`). Try a changed list on the real library, not only on the
+  tests. What somebody writes never goes to the log. Raise `SONGS_V` when what is in songs.npz changes.
+  `tests/test_vibe.py`, `tests/vibe_sound.py` (numpy, from nas-check). docs/history/vibe1-NOTES.md.
 - **What artists' pages are dressed in (0.6.38, looks1; Joey, Dec 21: "What bout the videos Apple Music uses?", "Build
   it"):** `server/atlas_looks.py` saves, for the album artists, the video, wide photo and logo of Apple Music's own
   artist page (the catalogue behind music.apple.com, asked like `animated_cover.py` does; not an official service) and

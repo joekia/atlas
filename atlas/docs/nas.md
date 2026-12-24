@@ -26,7 +26,8 @@ Reference for anyone changing code in this repo. History and the reasons behind 
 Other apps: `ix-slskd-slskd-1` (Soulseek, 5030; Atlas's Soulseek page reaches it through its container's gateway with
 its own key, soulseek1), `ix-deepcrate-deepcrate-1` (deepcrate 0.1.29, 8095),
 AudioMuse (Postgres read by Atlas as `atlas_ro`: score, embedding, track_server_map, map_projection_data, and
-task_status since `amtasks1`, `docs/examples/amtasks1-install.sh`).
+task_status since `amtasks1`, `docs/examples/amtasks1-install.sh`, and clap_embedding since `vibemodel1`,
+`docs/examples/vibemodel1-install.sh`).
 
 ## Paths
 
@@ -49,6 +50,8 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   this folder has it).
   `atlas/moments.json` (Joey's moments, the seconds in songs kept in the desktop app; moments1. Not made again when
   deleted. The daily snapshot of this folder has it).
+  `atlas/vibe/` (Talk a vibe, vibe1: `songs.npz`, what each song sounds like, written by every build; `model/`, 240 MB,
+  out of AudioMuse's image by the one-off `vibemodel1`).
   `atlas/live/` (of each animated cover a small copy and a video for the player app, Apple's own at its best where the
   picture is the same, about 3 GB; remade when missing),
   `atlas/videos.json` (what is in each music video file) and `atlas/videos-wrong.json` (the ones Joey said are wrong),
