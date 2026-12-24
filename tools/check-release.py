@@ -108,6 +108,7 @@ class Place:
         os.environ.pop("XDG_CONFIG_HOME", None)
         self.release, self.publish = self.load("release"), self.load("publish")
         self.release.DOCKER = ["sh", DOCKER]
+        self.release.CALM_WITHIN = 0        # this NAS may be busy just now
         self.sent, self.answers, self.commits = [], [], []
         self.pushes, copy = [], self.publish.copy
 
@@ -288,6 +289,17 @@ the = Place("busy").set_out(1)
 good, said = the.one(checks=[f"touch {the.home}/before", f"test -e {the.home}/been || {{ touch {the.home}/been; echo too slow; exit 1; }}", f"touch {the.home}/further"])
 check("a check that passes at the second go: the release goes out, and the state names the check", good and len(the.sent) == 1 and "is out. It took a second go of" in said and said == the.state()["said"]["said"] and os.path.exists(os.path.join(the.home, "further")), said)
 check("  what it said the first time is kept", "too slow" in read(the.home, "atlas-ideas/checks.txt"))
+the = Place("calmer").set_out(1)
+the.release.CALM_WITHIN = 1800
+busy, slept, real = [90, 60, os.cpu_count(), 3], [], os.getloadavg
+the.release.time = types.SimpleNamespace(**{**vars(time), "sleep": slept.append})
+os.getloadavg = lambda: (busy.pop(0) if len(busy) > 1 else busy[0], 0, 0)
+good, said = the.one(checks=[f"test -e {the.home}/been || {{ touch {the.home}/been; exit 1; }}"])
+check("a second go waits until the NAS is calmer", good and len(slept) == 3 and max(slept) <= 20, (said, slept))
+busy[:], slept[:], the.release.CALM_WITHIN = [90], [], .05
+the.releases().calm(time.monotonic() + 60)
+check("  but not for ever", len(slept) > 0 and max(slept) <= .05, slept[:3])
+os.getloadavg = real
 
 the = Place("conflict").set_out(1)
 start = commit(the.live, {"app/ui/index.html": "one, with something else\n"}, "The same line, another way")
