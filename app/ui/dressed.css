@@ -15,19 +15,20 @@
 .now-words > .line > .ma-icon.is-on { border-color: #ffffff4d; background: #ffffff14; }
 
 /* The song's place keeps its height from song to song, plain or not, so that the cover stays where it is: room for a
-   title of two lines, the logo, and the line under it. */
-.now { --text: clamp(132px, 26.5vh, 300px); }
+   title of two lines, and the line under it, or a short title, the logo and the line. */
+.now { --text: clamp(96px, 19vh, 172px); }
 .now-song { container-type: inline-size; }
 #now-album { width: min(100cqw, 53vh, calc(100vh - var(--deck) - var(--text) - 170px)); }
 .now-text { min-height: var(--text); }
+.now:not(.is-dressed) #now-title { font-size: clamp(22px, 4.6vh, 36px); }
 .is-dressed .now-text { display: flex; flex-direction: column; align-items: flex-start; gap: clamp(8px, 1.5vh, 16px); }
-.is-dressed #now-title { font-size: clamp(30px, min(192cqw / var(--letters), 14vh / (.2 + .8 * var(--lines))), 132px); line-height: .9; margin: 0 0 0 -.02em; color: #f6f6f4; letter-spacing: -.005em; }
-.is-dressed #now-title.is-foreign { font-size: clamp(26px, min(192cqw / var(--letters), 11vh / (.2 + .8 * var(--lines))), 96px); line-height: 1.1; margin-left: 0; }
+.is-dressed #now-title { font-size: clamp(22px, min(192cqw / var(--letters), 6.2vh), 54px); line-height: .9; margin: 0 0 0 -.02em; color: #f6f6f4; letter-spacing: -.005em; }
+.is-dressed #now-title.is-foreign { font-size: clamp(20px, min(192cqw / var(--letters), 5.2vh), 44px); line-height: 1.1; margin-left: 0; }
 .is-dressed #now-title.is-picked { line-height: 1.06; letter-spacing: 0; margin-left: 0; }
-.is-dressed #now-by { color: #e8e9eb; margin: 0; }
 /* As much room for a round logo as for a long one. */
 .now-logo { display: block; flex: none; padding: 0; margin: 2px 0; border: 0; background: none; cursor: pointer; line-height: 0; }
-.now-logo img { display: block; aspect-ratio: var(--wide); height: auto; width: min(62cqw, 7vh * var(--wide), 7.4vh * var(--even)); }
+.now-logo img { display: block; aspect-ratio: var(--wide); height: auto; width: min(50cqw, 4.6vh * var(--wide), 5.2vh * var(--even)); }
 .now-logo:focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; }
+.is-dressed #now-by { font-size: 16px; line-height: 22px; color: #e8e9eb; margin: 0; }
 
 
