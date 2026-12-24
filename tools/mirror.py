@@ -113,7 +113,8 @@ class Mirror:
                 elif line.startswith("+++ ") and not words:
                     file = line[4:].removeprefix("b/")
                 elif words or line.startswith("+"):
-                    what = finds(line)
+                    # Without the diff's own "+", which could be the start of an address: "+" and "@decorator.of.python".
+                    what = finds(line if words else line[1:])
                     if what and commit not in fine:
                         raise Held(f"commit {commit[:7]} of {part} adds what looks like {what}, in {file or 'its message'}. Nothing was sent.")
 
