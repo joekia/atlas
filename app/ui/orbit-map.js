@@ -1,16 +1,16 @@
 'use strict';
 
-// Desktop port of design/playground/map.js and navigation.js. This file
-// owns geometry and canvas input only. No sample tracks or review controls.
+// Desktop port of design/playground/map.js and navigation.js. This file owns the geometry, the camera and
+// the hand on the map: where every song is at home in a picture and where it is shown, which song the
+// pointer is on, a press that holds a song, the clock of the opening, and the canvases under the top one.
+// What a picture looks like is not decided here. That is the look's (orbit-look.js), which is called at
+// fixed places of every picture: see `draw`. No sample tracks or review controls.
 const OrbitMap = (() => {
 const genres=['Rock & Alt','Electronic','Hip-Hop & Rap','Pop','Jazz & Blues','R&B & Soul','Classical & Score','Folk & Country','Other'];
 const webFamilies=['Hip-Hop & Rap','R&B & Soul','Jazz & Blues','Classical & Score','Folk & Country',
   'Electronic','Rock & Alt','Pop','Other'];
-const palettes={
-  genre:['#2BC4A5','#4C9BE0','#9B6CF0','#9CCBF2','#7FE3C9','#D58BB0','#D5DAE0','#C8B68A','#8A929C'],
-  mono: ['#f1f3f5','#c3c6c9','#a5a7aa','#d9dbdd','#81858a','#c1bdbc','#fcfcfc','#b0adab','#94999c'],
-  mist: ['#a5cbca','#86accc','#9096c3','#cee6ee','#88b9ae','#cdbfcf','#dfe8eb','#b2beb7','#8797a9'],
-};
+// A song whose album has no colour of its own wears its genre's.
+const genreColours=['#2BC4A5','#4C9BE0','#9B6CF0','#9CCBF2','#7FE3C9','#D58BB0','#D5DAE0','#C8B68A','#8A929C'];
 const TAU=Math.PI*2;
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -22,7 +22,7 @@ const hexRgb = (h) => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n 
 // From there the songs read as one body, so their points are finer and nearer to one colour, and the names
 // that would lie across each other go. Coming closer brings size, colour and names back.
 const farAway = zoom => 1 - smooth(.5, 1, zoom);
-const INK = [237, 237, 237], GROUND = '#0A0A0A';
+const INK = [237, 237, 237];
 const MONO = '"IBM Plex Mono", ui-monospace, "SF Mono", monospace';
 
 const minZoom=.45, maxZoom=12;
@@ -31,6 +31,8 @@ const minZoom=.45, maxZoom=12;
    back: Joey found that a bit much. What it is now eases to a stop, and the swing can hardly be seen. KICK is how much of a move is felt at once, LEAN how much a push against the end of the zoom
    still moves it, and GIVE how far past that end it can be pushed at most. REACH is how long, in seconds, the map would keep the speed it is let go with. */
 const SPRING=9, SOFT=.86, KICK=.4, LEAN=.3, GIVE=.05, REACH=2*SOFT/SPRING;
+// A press on a song that stays put for this many seconds holds the song. One that moves sooner turns the map.
+const HOLD=.2;
 function homeTilt(mode,ordered=false,portrait=false) {
   return mode==='genres' ? (portrait ? .95 : .5) : Math.asin(ordered ? .68 : .4);
 }
@@ -115,7 +117,7 @@ function fanDuplicates(points) {
 // Both views and all saved studies share the same two sets of geometry.
 function mapModel(songs) {
   const groups=genres.map((name,genre)=>({name,genre,indices:[]}));
-  const colours=palettes.genre.slice();
+  const colours=genreColours.slice();
   songs.forEach((t,i)=>{
     const group=groups[t.genre];
     group.indices.push(i);
@@ -126,12 +128,9 @@ function mapModel(songs) {
   fanDuplicates(model.points);
   return model;
 }
-function mapColours(model,palette) {
-  return palette==='genre'?model.colours:palettes[palette];
-}
 
-// Every point drawn is a song. The web page's dust and fixed stars are left out: here a dot can be picked,
-// and one that can't would be in the way (Joey, Dec 21).
+// Every point laid out here is a song, and every dot that can be picked is one (Joey, Dec 21). The fine
+// grain that runs along the orbits is the look's (orbit-grain.js): it cannot be picked.
 function orbitLayout(model) {
   if (model.layout) return model.layout;
   const tracks=model.songs, N=tracks.length;
@@ -144,12 +143,12 @@ function orbitLayout(model) {
   const slot = new Uint8Array(N);
   const pl=Float32Array.from(tracks,t=>t.plays||0);
   let maxPlays = 1; for (let i = 0; i < N; i++) if (pl[i] > maxPlays) maxPlays = pl[i];
-  // Most songs have a few plays and a handful have hundreds, so sizes go by the logarithm.
-  const heat = (i) => Math.log1p(pl[i]) / Math.log1p(maxPlays);
+  // Most songs have a few plays and a handful have hundreds, so sizes go by the logarithm: `heat`, 0 to 1.
+  const heat = Float32Array.from(pl, (plays) => Math.log1p(plays) / Math.log1p(maxPlays));
 
   // the constellation: songs where the sound map puts them
   for (let i = 0; i < N; i++) {
-    const t = tracks[i], g = model.points[i], q = Math.pow(heat(i), 1.6);
+    const t = tracks[i], g = model.points[i], q = Math.pow(heat[i], 1.6);
     gx[i] = g[0]; gy[i] = g[1] * 0.8; gz[i] = g[2];
     size[i] = 1.3 + 2.4 * q; base[i] = 0.66 + 0.34 * q; slot[i] = t.genre;
   }
@@ -193,10 +192,7 @@ function orbitLayout(model) {
   }
   for (let i = 0; i < N; i++) aw[i] = Math.min(9, Math.pow(Math.max(0.08, ar[i]), -1.5));
 
-  // The most played songs are marked sites on the system.
-  const sites = Array.from({ length: N }, (_, i) => i).sort((p, q) => pl[q] - pl[p]).slice(0, 7).filter((i) => pl[i] > 0);
-
-  return model.layout={N,gx,gy,gz,delay,ar,ar2,aa,aw,slot,size,base,sites,K,rings,edge,yearR};
+  return model.layout={N,gx,gy,gz,delay,ar,ar2,aa,aw,slot,size,base,heat,K,rings,edge,yearR};
 }
 
 // Pan is expressed in viewport units, so a saved camera can be resized.
@@ -217,28 +213,30 @@ function zoomAround(v,cam,zoom,x=cam.w/2,y=cam.h/2) {
   panCamera(v,cam,(x-cam.x)*k,(y-cam.y)*k);
 }
 
-// Project and bucket into reusable arrays. px, py and pa are where each song can be picked.
-function createOrbitFrame(ctx,model,v) {
-  const {N,gx,gy,gz,delay,ar,ar2,aa,aw,slot,size,base,sites,K,rings,edge,yearR}=orbitLayout(model);
+/* The frame: where every song is in one picture, and the camera that looks at it. It works out where each
+   song is at home on the screen (hx, hy). The look may then move songs away from there: where it puts one
+   (px, py) is where the song is drawn and where it is picked. `look` is what draws (orbit-look.js). */
+function createOrbitFrame(top,model,v,look) {
+  const ctx=top.getContext('2d');
+  const lay=orbitLayout(model);
+  const {N,gx,gy,gz,delay,ar,ar2,aa,aw,slot,size,base,heat,K,rings,edge,yearR}=lay;
   const tracks=model.songs;
   const F=()=>new Float32Array(N);
-  const px=F(), py=F(), pa=F();
-  const ALEV=10, KMAX=genres.length*ALEV;
-  const keyOf=new Int32Array(N), xs=F(), ys=F(), ss=F();
-  const counts=new Int32Array(KMAX+1), orderBuf=new Int32Array(N);
-  const ink=a=>`rgba(${INK.join(',')},${a.toFixed(3)})`;
-  let styles,fogColours,palette,far=0,paled=-1;
-  function updateStyles() {
-    palette=v.palette;
-    paled=pale();
-    fogColours=mapColours(model,palette).map(hexRgb);
-    const rgb=fogColours.map(c=>c.map((n,i)=>Math.round(lerp(n,INK[i],paled))));
-    styles=rgb.flatMap(c=>Array.from({length:ALEV},(_,i)=>`rgba(${c.join(',')},${(i+1)/ALEV})`));
+  // Home and shown place, brightness (0: not on the map now), and size in page dots.
+  const hx=F(), hy=F(), px=F(), py=F(), pa=F(), ps=F();
+  const ink=a=>`rgba(${INK.join(',')},${Math.max(0,Math.min(1,a)).toFixed(3)})`;
+  // Each song's own colour is its album's main colour, which ATLAS works out from the cover. A song that has
+  // none wears its genre's. `tone` is the colour's number in `tones`, the list of all the different ones, so
+  // that dots of one colour can be drawn in one go. `acc` holds the same as red, green and blue.
+  const tones=[], tone=new Uint16Array(N), acc=new Uint8Array(N*3), known=new Map();
+  for (let i=0;i<N;i++) {
+    const own=tracks[i].accent, hex=(/^#[0-9a-f]{6}$/i.test(own||'')?own:model.colours[slot[i]]).toUpperCase();
+    if (!known.has(hex)) { known.set(hex,tones.length); tones.push(hexRgb(hex)); }
+    tone[i]=known.get(hex);
+    acc.set(tones[tone[i]],i*3);
   }
 
-  // In steps, so that zooming does not make the colours anew for every picture.
-  const pale=()=>Math.round(lerp(.1,.35,far)*20)/20;
-
+  let far=0;
   let W,H,dpr,RG,cxG,cyG,ct,st,FG,RS,cxA,cyA,FA;
   let time=0,dtF=.016,still=true,star=v.tag,lift=0;
   let morph=Number(v.mode==='rings'),order=Number(v.ordered);
@@ -247,12 +245,37 @@ function createOrbitFrame(ctx,model,v) {
   const speed={zoom:0,x:0,y:0,turn:0,sky:0,disc:0}, parts=Object.keys(speed);
   // The point that stays in its place while the zoom changes (null: the middle), and what the drag did lately.
   let gliding=false, soft=SOFT, held=null, lately=[];
-  const frame={model,v,px,py,pa,update,advance,draw,hover:-1,dragging:false,
+  /* The hand: where the pointer is over the map, how fast it goes (page dots a second, smoothed, dying away
+     when it stops), whether it is over the map, and for how many seconds it has not moved (`still`).
+     `held` is the song it holds and `pulled` whether that song has been moved. `maybe` is the song under a
+     press that has not yet lasted long enough to be a hold, and `wait` how far that is, 0 to 1. */
+  const hand={x:-9999,y:-9999,vx:0,vy:0,in:false,down:false,held:-1,pulled:false,still:9,maybe:-1,wait:0};
+  // How far the music's drift stands still because a song is under the hand (0 to 1). See advance.
+  let calm=0;
+  // `busy`: the look still moves something. `intro`: how far the opening is, 0 to 1 (1: over, or there is none).
+  let busy=false, intro=1, introRate=1, introPace=1, worn=false;
+  /* What the look reads of the place it runs in. `now` is the clock in seconds, set by the page before each
+     picture. `playing`: music is on. `nogl`: the graphics chip took a WebGL context away, so none is asked for. */
+  const env={now:0,playing:false,nogl:false};
+  const frame={model,v,lay,tracks,N,hx,hy,px,py,pa,ps,heat,slot,tone,tones,acc,K,rings,edge,yearR,hand,env,top,look,
+    update,size:fitAll,advance,draw,hover:-1,dragging:false,
     arrive,grab,drag,letGo,pinch,zoomBy,turnBy,panBy,go,get gliding(){return gliding;},
+    // False when nothing moves any more: the page asks for no further picture then.
     get active(){
-      return !still && (settling || gliding || v.motion || swapT<Math.max(RET,swapDur) ||
+      return !still && (busy || intro<1 || settling || gliding || v.motion || hand.maybe>=0 || swapT<Math.max(RET,swapDur) ||
         morph!==Number(v.mode==='rings') || order!==Number(v.ordered));
-    },get time(){return time;},get years(){return yearNames.map(y=>y.Y);},get morph(){return morph;},get order(){return order;},get still(){return still;}};
+    },
+    get time(){return time;},get morph(){return morph;},get order(){return order;},get still(){return still;},
+    get W(){return W;},get H(){return H;},get dpr(){return dpr;},get far(){return far;},get zoom(){return eye.zoom;},
+    get star(){return star;},get intro(){return intro;},get dt(){return dtF;},
+    // how far the map is the rings (1) or the sound map (0), eased; and how far the rings are in order by year
+    get mE(){return easeIO(clamp01(morph));},get oE(){return oE;},
+    get RG(){return RG;},get RS(){return RSe;},get centre(){return {sky:[cxG,cyG],disc:[cxA,cyA]};},
+    get tilt(){return {sin:sA,cos:cA,focal:FA};},get turn(){return {cos:cr,sin:sr,ct,st,focal:FG,sysRot};},
+    start,end,startIntro,skipIntro,endIntro,ink,ringPoint:ringAt,ringPath,crowd,under,followed,
+    // What the page has measured: where its own words and keys lie. The look lays its frame out by that.
+    setRoom(room){ frame.room=room; look.room(frame,room); },
+  };
   // Following another song is a move, not a cut (swapT counts the seconds since; RET is how long the bracket takes).
   // Where the map stays as it is (the constellation), the bracket glides over to the new song. Where the map turns
   // to hold the song (the system), the bracket closes on the song where you clicked it, the old one fades, and the
@@ -311,7 +334,6 @@ function createOrbitFrame(ctx,model,v) {
     ct=Math.cos(eye.sky);
     st=Math.sin(eye.sky);
     far=farAway(eye.zoom);
-    if (v.palette!==palette || pale()!==paled) updateStyles();
   }
 
   /* What moves the camera. Each of these is followed by a paint. */
@@ -391,6 +413,81 @@ function createOrbitFrame(ctx,model,v) {
     }
   }
 
+  /* The layers under the top canvas, on which the look draws its ground. It asks for them when it is put on:
+     under('2d') gives {canvas, ctx}, under('webgl2') gives {canvas, gl}, or null where there is no WebGL2.
+     The first asked for is the lowest. They are as large as the top canvas (`fitAll`, from the page).
+     A web view gives a page only so many WebGL contexts, and one that is merely dropped still counts until
+     the browser clears it away. So the layers are given back as soon as the map is taken off the page (`end`),
+     and made anew when it is shown again (`start`). */
+  const layers=[];
+  let wide=0, high=0;
+  function fit(canvas) {
+    if (wide && (canvas.width!==wide || canvas.height!==high)) Object.assign(canvas,{width:wide,height:high});
+  }
+  // `w` and `h`: the size of every canvas, in dots of the screen.
+  function fitAll(w,h) {
+    wide=w;
+    high=h;
+    fit(top);
+    for (const l of layers) fit(l.canvas);
+  }
+  function under(kind='2d',options) {
+    if (kind==='webgl2' && env.nogl) return null;
+    const canvas=document.createElement('canvas');
+    canvas.className='under';
+    canvas.setAttribute('aria-hidden','true');
+    const made=kind==='webgl2'
+      ? {canvas,gl:canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'low-power',...options})}
+      : {canvas,ctx:canvas.getContext('2d',options||{alpha:false})};
+    if (kind==='webgl2' && !made.gl) return null;
+    // The graphics chip took the context away: the look is put on again, and draws without WebGL2 from here on.
+    // (A layer that the map gave back itself is no longer in the list, and its loss is no news.)
+    if (kind==='webgl2') canvas.addEventListener('webglcontextlost',event=>{
+      event.preventDefault();
+      if (!layers.includes(made) || env.nogl) return;
+      env.nogl=true;
+      setTimeout(()=>{ if (worn) { end(); start(true); frame.ask?.(); } },0);
+    });
+    top.before(canvas);
+    layers.push(made);
+    fit(canvas);
+    return made;
+  }
+  // The look is put on: when the map comes onto the page. `again`: after the chip took a context away.
+  function start(again) {
+    if (worn) return;
+    if (!again) env.nogl=false;
+    worn=true;
+    look.start(frame);
+  }
+  // And taken off, when the map leaves the page. Its WebGL contexts go back to the browser at once.
+  function end() {
+    if (!worn) return;
+    worn=false;
+    look.end(frame);
+    for (const l of layers.splice(0)) {
+      l.canvas.remove();
+      l.gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+    hand.in=hand.down=false;
+    hand.held=hand.maybe=-1;
+    frame.hover=-1;
+    frame.dragging=busy=false;
+    intro=1;
+  }
+  // The opening. It runs from 0 to 1 in `seconds`. A press or a key runs it out six times as fast: no cut.
+  function startIntro(seconds) {
+    if (still || !(seconds>0)) { intro=1; return; }
+    intro=0;
+    introRate=introPace=1/seconds;
+  }
+  // True while there is an opening to run out.
+  function skipIntro() {
+    if (intro<1) introRate=6*introPace;
+    return intro<1;
+  }
+  function endIntro() { intro=1; }
+
   function update(w,h,ratio,hold) {
     const first=W===undefined;
     still=hold;
@@ -403,6 +500,7 @@ function createOrbitFrame(ctx,model,v) {
     if (v.tag!==star) setStar(v.tag);
     if (still) {
       swapT=9;
+      intro=1;
       morph=Number(v.mode==='rings');
       order=Number(v.ordered);
     }
@@ -429,19 +527,36 @@ function createOrbitFrame(ctx,model,v) {
 
   function advance(dt) {
     if (still) return;
+    // The opening keeps its length on a computer that draws slowly: it goes by the true time, up to a quarter second.
+    if (intro<1) intro=Math.min(1,intro+clamp(dt,0,.25)*introRate);
     dtF=dt=clamp(dt,0,.05);
-    if (v.motion) time+=dt;
+    // A press on a song that stays where it is for HOLD seconds becomes a hold (bindMap). Until then a move
+    // turns the camera.
+    if (hand.maybe>=0) {
+      hand.wait=Math.min(1,hand.wait+dt/HOLD);
+      if (hand.wait>=1) { hand.held=hand.maybe; hand.maybe=-1; frame.dragging=false; }
+    }
+    // The songs drift while music plays. They hold still while one of them is under the hand, is held or waits
+    // to be held, and whenever the pointer rests on the map, so that a song can be pressed: the drift slows
+    // down in a fifth of a second and comes back in half a second.
+    const hold=frame.hover>=0 || hand.held>=0 || hand.maybe>=0 || (hand.in && hand.still>.12);
+    calm+=((hold?1:0)-calm)*(1-Math.exp(-dt*(hold?14:5)));
+    if (calm<.002) calm=0; else if (calm>.998) calm=1;
+    // (look.drift: the look can hold the drift too, while its glass lies on the map)
+    if (v.motion) time+=dt*look.drift*(1-calm);
     if (swapT<Math.max(RET,swapDur)) swapT+=dt;
     if (gliding && dt) {
       travel(dt);
       place();
     }
+    hand.still+=dt;
+    if (hand.still>.06) { const k=Math.exp(-dt*10); hand.vx*=k; hand.vy*=k; }
     const approach=(value,on,seconds)=>clamp(value+(on?dt:-dt)/seconds,0,1);
     morph=approach(morph,v.mode==='rings',1.4);
     order=approach(order,v.ordered,.85);
   }
 
-  /* Each formation projects a point to the screen: oX, oY, size and alpha. */
+  /* Each formation projects a point to the screen: oX, oY, size, alpha and the scale of the perspective. */
   let oX = 0, oY = 0, oS = 0, oA = 0;
   let cr = 1, sr = 0, sysRot = 0;
   function pGal(i) {
@@ -459,20 +574,19 @@ function createOrbitFrame(ctx,model,v) {
     oX = cxA + x * s; oY = cyA + z * sA * s; oS = size[i] * (0.5 + 0.62 * s);
     oA = base[i] * (0.5 + 0.5 * smooth(-RSe, RSe * 0.4, z2));
   }
-  /* The fog. ATLAS web has a soft cloud of colour behind each genre. Here every song gives a little of its own
-     colour to the space round it, so the fog is where the music is, in both views and on the way between them.
-     It is worked out on a coarse grid, blurred there, and drawn at the window's size as the ground of the map. */
-  const CELL=14, FOG=.24, ground=hexRgb(GROUND);
-  const cloud=document.createElement('canvas'), cloudPen=cloud.getContext('2d',{alpha:false});
-  let sums=new Float32Array(0), spare=sums, image=null, layGround;
-  // Less than one step of a screen's colour, different for each cell. Without it the thin edge of the fog
-  // shows as steps.
-  const grain=Float32Array.from({length:997},(_,i)=>(Math.imul(i+1,2654435761)>>>0)/4294967296-.5);
+
+  /* Where the songs are, for a ground that is to lie under them and nowhere else. Every song adds its
+     brightness to its cell of a coarse grid, by its home, and the grid is then made soft. `softness` is how
+     wide that is, as a share of the map's width. Gives {sums,w,h,pad,cell,thick}: `sums` is one number for the
+     cell that stands for the place ((x-pad)*cell, (y-pad)*cell), and how much of the library is there is
+     1-exp(-sums*thick). */
+  const CELL=14;
+  let sums=new Float32Array(0), spare=sums, shownNow=0;
   // A running mean over 2r+1 cells, along one direction. Three in a row are close to a true soft blur.
   function blur(from,to,lines,length,line,step,r) {
     const share=1/(2*r+1);
-    for (let l=0;l<lines;l++) for (let k=0;k<4;k++) {
-      const start=l*line+k, at=i=>i<0||i>=length?0:from[start+i*step];
+    for (let l=0;l<lines;l++) {
+      const start=l*line, at=i=>i<0||i>=length?0:from[start+i*step];
       let sum=0;
       for (let i=0;i<r;i++) sum+=at(i);
       for (let i=0;i<length;i++) {
@@ -481,51 +595,42 @@ function createOrbitFrame(ctx,model,v) {
       }
     }
   }
-  // `size` is how wide the map is drawn, and `shown` how many songs are on it.
-  function fog(c,size,shown) {
-    const soft=Math.max(1,Math.min(9,Math.round(size*.055/CELL))), pad=soft*3;
+  function crowd(softness) {
+    const sizeNow=lerp(RG,RSe,frame.mE);
+    const softN=Math.max(1,Math.min(9,Math.round(sizeNow*softness/CELL))), pad=softN*3;
     const w=Math.ceil(W/CELL)+1+2*pad, h=Math.ceil(H/CELL)+1+2*pad;
-    if (sums.length!==w*h*4) { sums=new Float32Array(w*h*4); spare=new Float32Array(w*h*4); }
-    if (cloud.width!==w || cloud.height!==h || !image) { cloud.width=w; cloud.height=h; image=cloudPen.createImageData(w,h); }
+    if (sums.length!==w*h) { sums=new Float32Array(w*h); spare=new Float32Array(w*h); }
     sums.fill(0);
     for (let i=0;i<N;i++) {
       if (!pa[i]) continue;
-      const x=Math.round(px[i]/CELL)+pad, y=Math.round(py[i]/CELL)+pad;
+      const x=Math.round(hx[i]/CELL)+pad, y=Math.round(hy[i]/CELL)+pad;
       if (x<0||y<0||x>=w||y>=h) continue;
-      const at=(y*w+x)*4, colour=fogColours[slot[i]], a=pa[i];
-      sums[at]+=colour[0]*a; sums[at+1]+=colour[1]*a; sums[at+2]+=colour[2]*a; sums[at+3]+=a;
+      sums[y*w+x]+=pa[i];
     }
     for (let pass=0;pass<3;pass++) {
-      blur(sums,spare,h,w,w*4,4,soft);
-      blur(spare,sums,w,h,4,w*4,soft);
+      blur(sums,spare,h,w,w,1,softN);
+      blur(spare,sums,w,h,1,w,softN);
     }
-    // How thick it is does not change with the zoom: songs move apart as much as the map grows. Coming closer
-    // the camera goes into it, and it thins out.
-    const thick=1.5*(size/CELL)**2/Math.max(1,shown), most=FOG*(1-.75*smooth(1,3.2,eye.zoom));
-    for (let at=0;at<sums.length;at+=4) {
-      const a=sums[at+3], t=a>0?most*(1-Math.exp(-a*thick))/a:0;
-      for (let k=0;k<3;k++) image.data[at+k]=ground[k]+sums[at+k]*t+grain[(at+k)%997];
-      image.data[at+3]=255;
-    }
-    cloudPen.putImageData(image,0,0);
-    // The grid is soft already, so the quickest way to stretch it will do.
-    c.imageSmoothingEnabled=true; c.imageSmoothingQuality='low';
-    layGround=()=>c.drawImage(cloud,-(pad+.5)*CELL,-(pad+.5)*CELL,w*CELL,h*CELL);
-    layGround();
+    // How thick it is does not change with the zoom: songs move apart as much as the map grows.
+    const thick=1.5*(sizeNow/CELL)**2/Math.max(1,shownNow);
+    return {sums,w,h,pad,cell:CELL,thick};
   }
 
-  // Where the decades are named in this picture, and how much height each name needs.
-  const yearNames = [], YEAR_ROOM = 30;
-  function inKeep(X,Y) {
-    const k=frame.room?.keep;
-    return k && X>k[0] && X<k[2] && Y>k[1] && Y<k[3];
-  }
   function ringPoint(r, ang) {
     const x = Math.cos(ang) * r * RSe, z = Math.sin(ang) * r * RSe, z2 = z * cA;
     if (z2 > FA * 0.8) return false;
     const s = FA / (FA - z2); oX = cxA + x * s; oY = cyA + z * sA * s; return true;
   }
-  function ringPath(c, r, steps) {
+  // A point of the disc on the screen: r is 0 at the middle and 1 at the rim, ang is on the screen (the turning
+  // of the system is not in it; add frame.turn.sysRot for a place that turns with the songs). null if behind.
+  // The answer is one list that is used again: read it before the next call.
+  const spot=[0,0];
+  function ringAt(r,ang) {
+    if (!ringPoint(r,ang)) return null;
+    spot[0]=oX; spot[1]=oY;
+    return spot;
+  }
+  function ringPath(c, r, steps=160) {
     c.beginPath();
     let pen = false;
     for (let j = 0; j <= steps; j++) {
@@ -548,18 +653,74 @@ function createOrbitFrame(ctx,model,v) {
     oX = X; oY = Y;
   }
 
-  // The player bar lies over the foot of the map. The fog goes on under it, and nothing sharper.
-  function underBar(c) {
-    const deck=frame.room?.deck||0;
-    if (!deck) return;
-    c.save(); c.beginPath(); c.rect(0,H-deck,W,deck); c.clip(); layGround(); c.restore();
+  /* The followed song in this picture: where its bracket is (sx, sy), how far a change of song has got, and
+     where its tag hangs. The look draws the bracket and the leader from this, and the tag itself is on the
+     page (frame.onTag). Worked out once a picture, after the look has moved the songs. */
+  const tag={};
+  let tagFresh=false;
+  function followed() {
+    if (tagFresh) return tag;
+    tagFresh=true;
+    const sp=star;
+    const onStage = (X, Y) => X > -20 && X < W + 20 && Y > -20 && Y < H + 20;
+    // a change of song under way: how far the bracket has got (tR, eased eR)
+    const swapping = swapT < Math.max(RET, swapDur);
+    const tR = swapping ? clamp01(swapT / RET) : 1, eR = glide ? easeIO(tR) : easeOut(tR);
+    const moving = tR < 1, sx = moving && glide ? lerp(fromX, px[sp], eR) : px[sp], sy = moving && glide ? lerp(fromY, py[sp], eR) : py[sp];
+    // (in the opening the bracket and the tag come last)
+    const introK = smooth(0.92, 1, intro);
+    const vis=pa[sp]>.05 && onStage(sx,sy), retA=vis?introK:0;
+    // The tag hangs off the bracket. During a change it keeps the old words, place and side until they have faded
+    // (TEXT), then takes the new ones on the side the song will end on, so it never changes sides on the way.
+    const old = moving && !glide && tR < TEXT;   // still beside the song before this one
+    const tx = old ? px[star0] : sx, ty = old ? py[star0] : sy;
+    // (look.sides: right of the first line, counted from the map's right edge, the tag hangs to the left of
+    // its song; above the second it hangs under it)
+    const [sideX, sideY] = look.sides, lineX = W - Math.min(sideX, W * 0.6);
+    let flipX = tx > lineX, flipY = ty < sideY;
+    if (swapping && tR < TEXT) { flipX = fl0x; flipY = fl0y; }
+    else if (swapping) { settled(sp); flipX = oX > lineX; flipY = oY < sideY; }
+    const seen = old ? oldShown && pa[star0] > 0.05 && onStage(tx, ty) : vis;
+    const tagK = (!moving ? 1 : tR < TEXT ? 1 - tR / TEXT : smooth(glide ? 0.55 : 0.4, 1, tR)) * introK;
+    const r = look.reach, dx = flipX ? -1 : 1, dy = flipY ? 1 : -1;
+    // gliding, it is one bracket on its way; otherwise a new one closes on the new song while the old one fades where it was
+    const inA = moving && !glide ? smooth(0, 0.5, tR) : 1;
+    // The page's own words (the count) can be where the tag would go. It moves up or down clear of
+    // them, whichever is nearer and still on the screen, and the leader is drawn longer to reach it.
+    let liftTo = 0;
+    const room=seen?frame.room:null;
+    if (room && room.keep) {
+      const k = room.keep, m = 12, ax0 = tx + dx * (r + 60), topY = ty + dy * (r + 20) - 14;
+      const X0 = Math.max(10, Math.min(W - room.w - 10, flipX ? ax0 - room.w : ax0));
+      if (X0 < k[2] && X0 + room.w > k[0] && topY < k[3] + m && topY + room.h > k[1] - m) {
+        const up = k[1] - m - room.h - topY, down = k[3] + m - topY;
+        const upOk = topY + up > 96, downOk = topY + down + room.h < Math.min(H - 8, room.floor ?? H);
+        liftTo = upOk && (!downOk || -up <= down) ? up : downOk ? down : up;
+      }
+    }
+    if (room) {
+      const topY=ty+dy*(r+20)-14;
+      liftTo=clamp(topY+liftTo,room.ceiling,room.floor-room.h)-topY;
+    }
+    // it slides there; unseen (or with motion off) it is simply there
+    if (still || tagK < 0.03 || Math.abs(liftTo - lift) < 0.5) lift = liftTo;
+    else { lift += (liftTo - lift) * (1 - Math.exp(-dtF * 9)); }
+    settling = Math.abs(liftTo - lift) >= .5;
+    const tagY = ty + dy * (r + 20) + lift, ly = tagY < ty ? -1 : 1;
+    retX = sx; retY = sy; retSeen = retA * inA > 0.01; retFx = flipX; retFy = flipY;
+    const oldSeen = moving && !glide && oldShown && pa[star0] > 0.05 && onStage(px[star0], py[star0]);
+    return Object.assign(tag,{sp,star0,sx,sy,tx,ty,r,dx,dy,ly,flipX,flipY,moving,glide,tR,eR,retA,inA,seen,tagK,tagY,lift,
+      // the bracket of the new song closes in from this much further out, and the old one fades by this much
+      spread:moving && !glide ? 14 * (1 - eR) : 0, oldSeen, oldA:oldSeen ? 1 - smooth(0, 0.45, tR) : 0,
+      old:[px[star0],py[star0]]});
   }
 
+  /* One picture. In order: every song's home for this camera; the look moves the songs (`field`: it gives
+     true while anything of its own still moves, and is not asked at all with less motion: every song is at
+     home then); the song under the pointer is found, where the look has put it; the look draws its ground
+     on the layers (`ground`) and everything else on the top canvas (`draw`). */
   function draw() {
     const c = ctx;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.globalCompositeOperation = 'source-over';
-    const mE = easeIO(clamp01(morph));
     oE = easeIO(clamp01(order));
     const pitch=Math.asin(lerp(.4,.68,oE))+eye.disc;
     sA=Math.sin(clamp(pitch,.09,Math.PI/2));
@@ -568,18 +729,17 @@ function createOrbitFrame(ctx,model,v) {
     const rot=.6+time*.045+eye.rotation;
     const sp = star;
     cr = Math.cos(rot); sr = Math.sin(rot);
-    // a change of song under way: how far the bracket has got (tR, eased eR) and how much of the turn is still to come
     const swapping = swapT < Math.max(RET, swapDur);
     const tR = swapping ? clamp01(swapT / RET) : 1, eR = glide ? easeIO(tR) : easeOut(tR);
+    // how much of the turn to a newly followed song is still to come
     swingNow = swapping && swapT < swapDur ? swing0 * (1 - easeIO(swapT / swapDur)) : 0;
     // the followed song is held up and to the right; on a tall screen nearer straight up, so it never leaves the side
     sysRot = (H > W * 1.15 ? -1.34 : -0.97) - aa[sp] - time * 0.012 * aw[sp] + eye.rotation * 0.5 + swingNow;
 
-    // where the points are
-    counts.fill(0);
-    let n=0, shown=0;
+    // where the songs' homes are
+    let shown=0;
     for (let i=0;i<N;i++) {
-      if (v.genre>=0 && slot[i]!==v.genre) { pa[i]=0; continue; }
+      if (v.genre>=0 && slot[i]!==v.genre) { pa[i]=0; ps[i]=0; hx[i]=px[i]=-99; hy[i]=py[i]=-99; continue; }
       let X = 0, Y = 0, sz = 0, a = 0;
       const eM = morph <= 0 ? 0 : morph >= 1 ? 1 : easeIO(clamp01((morph - delay[i] * 0.42) / 0.58));
       if (eM < 1) {
@@ -597,147 +757,36 @@ function createOrbitFrame(ctx,model,v) {
       // the followed song is a bigger, brighter dot; the one before it gives that up as the bracket leaves
       if (i === sp) { sz = lerp(sz, Math.max(sz, 3.6), eR); a = lerp(a, Math.max(a, 0.95), eR); }
       else if (i === star0 && eR < 1) { sz = lerp(sz, Math.max(sz, 3.6), 1 - eR); a = lerp(a, Math.max(a, 0.95), 1 - eR); }
-      px[i] = X; py[i] = Y; pa[i] = a; shown++;
-      if (a < 0.03 || X < -8 || Y < -8 || X > W + 8 || Y > H + 8) continue;
-      const k = slot[i] * ALEV + Math.max(0, Math.min(ALEV - 1, Math.round(a * ALEV) - 1));
-      keyOf[n] = k; xs[n] = X; ys[n] = Y; ss[n] = sz; counts[k + 1]++; n++;
+      hx[i] = px[i] = X; hy[i] = py[i] = Y; pa[i] = a; ps[i] = sz; shown++;
     }
-    fog(c, lerp(RG,RSe,mE), shown);
+    shownNow=shown;
 
-    // what the system is drawn on: the decade bands, and once it is ordered the year orbits, the axes and a scale
-    c.lineWidth = 1;
-    if (mE > 0.02) {
-      const al = mE * mE;
-      c.strokeStyle = ink(lerp(0.11, 0.2, oE) * al);
-      for (let k = 0; k <= K; k++) ringPath(c, edge[k], 160);
-      if (oE > 0.02) {
-        c.strokeStyle = ink(0.07 * oE * al);
-        for (let k = 0; k < K; k++) for (let y = 0; y < 10; y++) ringPath(c, yearR(k, y), 96);
-        c.strokeStyle = ink(0.1 * oE * al);
-        c.beginPath();
-        for (const ang of [0, TAU / 4]) { if (ringPoint(1.12, ang)) { c.moveTo(oX, oY); if (ringPoint(1.12, ang + Math.PI)) c.lineTo(oX, oY); } }
-        c.stroke();
-        c.strokeStyle = ink(0.34 * oE * al);
-        c.beginPath();
-        for (let j = 0; j < 72; j++) {
-          const ang = j / 72 * TAU;
-          if (!ringPoint(1.012, ang)) continue;
-          const X0 = oX, Y0 = oY;
-          if (ringPoint(j % 6 ? 1.03 : 1.055, ang)) { c.moveTo(X0, Y0); c.lineTo(oX, oY); }
-        }
-        c.stroke();
-      }
-      if (ringPoint(0, 0)) { c.fillStyle = ink(0.5 * al); c.fillRect(oX - 6, oY, 13, 1); c.fillRect(oX, oY - 6, 1, 13); }
+    busy=still ? false : Boolean(look.field(frame));
+    // The song under the pointer. None while the camera glides: a name would stay behind while its dot moves on.
+    if (hand.in && !frame.dragging && hand.held<0 && intro>=1) {
+      const i=pickSong(frame,hand.x,hand.y,look.pick);
+      const now=!gliding && i!==v.tag ? i : -1;
+      if (now!==frame.hover) { frame.hover=now; frame.onHover?.(now); }
     }
-
-    // the points
-    for (let k = 1; k <= KMAX; k++) counts[k] += counts[k - 1];
-    for (let j = 0; j < n; j++) orderBuf[counts[keyOf[j]]++] = j;
-    let cur = -1;
-    for (let q = 0; q < n; q++) {
-      const j = orderBuf[q], k = keyOf[j];
-      if (k !== cur) { c.fillStyle = styles[k]; cur = k; }
-      const h = ss[j];
-      c.fillRect(xs[j] - h / 2, ys[j] - h / 2, h, h);
-    }
-
-    // The decades' names, over the points and with the ring and the dots cleared from behind each. The newest
-    // is named first, and an older one only where it has a line to itself.
-    yearNames.length = 0;
-    // With the header and the player bar out of the way, names may use the height those had.
-    const above = frame.room?.bare ? 24 : 100, below = H - (frame.room?.bare ? 24 : 96);
-    if (mE > 0.02) {
-      const al = mE * mE;
-      c.font = `10.5px ${MONO}`; c.textBaseline = 'middle'; c.textAlign = 'right';
-      try { c.letterSpacing = '0.08em'; } catch (e) { /* older browsers draw it unspaced */ }
-      for (let k = K - 1; k >= 0; k--) {
-        if (!ringPoint(edge[k], TAU / 4)) continue;
-        if (oX < 70 || oX > W - 20 || oY < above || oY > below || inKeep(oX, oY)) continue;
-        if (yearNames.length && yearNames[yearNames.length - 1].Y - oY < YEAR_ROOM) continue;
-        const name = rings[k].toUpperCase(), X0 = oX - 16 - c.measureText(name).width;
-        c.save(); c.beginPath(); c.rect(X0, oY - 8, oX - 8 - X0, 16); c.clip(); c.globalAlpha = 0.85 * al; layGround(); c.restore();
-        c.fillStyle = ink(lerp(0.62, 0.8, oE) * al); c.fillText(name, oX - 12, oY);
-        c.fillStyle = ink(0.5 * al); c.fillRect(oX - 7, oY, 7, 1);
-        yearNames.push({ X0, X1: oX, Y: oY });
-      }
-    }
-
-    if (!v.labels) { underBar(c); return; }
-    // the followed song: a bracket around it and a leader out to its tag (the tag itself is on the page)
-    const onStage = (X, Y) => X > -20 && X < W + 20 && Y > -20 && Y < H + 20;
-    const moving = tR < 1, sx = moving && glide ? lerp(fromX, px[sp], eR) : px[sp], sy = moving && glide ? lerp(fromY, py[sp], eR) : py[sp];
-    const vis=pa[sp]>.05 && onStage(sx,sy), retA=vis?1:0;
-    // The tag hangs off the bracket. During a change it keeps the old words, place and side until they have faded
-    // (TEXT), then takes the new ones on the side the song will end on, so it never changes sides on the way.
-    const old = moving && !glide && tR < TEXT;   // still beside the song before this one
-    const tx = old ? px[star0] : sx, ty = old ? py[star0] : sy;
-    let flipX = tx > W - Math.min(360, W * 0.6), flipY = ty < 170;
-    if (swapping && tR < TEXT) { flipX = fl0x; flipY = fl0y; }
-    else if (swapping) { settled(sp); flipX = oX > W - Math.min(360, W * 0.6); flipY = oY < 170; }
-    const seen = old ? oldShown && pa[star0] > 0.05 && onStage(tx, ty) : vis;
-    const tagK = !moving ? 1 : tR < TEXT ? 1 - tR / TEXT : smooth(glide ? 0.55 : 0.4, 1, tR);
-    const r = 11, dx = flipX ? -1 : 1, dy = flipY ? 1 : -1;
-    const bracket = (X, Y, q, al) => {
-      c.strokeStyle = ink(0.92 * al); c.lineWidth = 1; c.beginPath();
-      for (const ux of [-1, 1]) for (const uy of [-1, 1]) { c.moveTo(X + ux * q, Y + uy * (q - 4)); c.lineTo(X + ux * q, Y + uy * q); c.lineTo(X + ux * (q - 4), Y + uy * q); }
-      c.stroke();
-    };
-    // gliding, it is one bracket on its way; otherwise a new one closes on the new song while the old one fades where it was
-    const inA = moving && !glide ? smooth(0, 0.5, tR) : 1;
-    if (retA * inA > 0.01) bracket(sx, sy, r + (moving && !glide ? 14 * (1 - eR) : 0), retA * inA);
-    if (moving && !glide && oldShown && pa[star0] > 0.05 && onStage(px[star0], py[star0])) bracket(px[star0], py[star0], r, 1 - smooth(0, 0.45, tR));
-    // The page's own words (the headline, the count) can be where the tag would go. It moves up or down clear of
-    // them, whichever is nearer and still on the screen, and the leader is drawn longer to reach it.
-    let liftTo = 0;
-    const room=seen?frame.room:null;
-    if (room && room.keep) {
-      const k = room.keep, m = 12, ax0 = tx + dx * (r + 60), top = ty + dy * (r + 20) - 14;
-      const X0 = Math.max(10, Math.min(W - room.w - 10, flipX ? ax0 - room.w : ax0));
-      if (X0 < k[2] && X0 + room.w > k[0] && top < k[3] + m && top + room.h > k[1] - m) {
-        const up = k[1] - m - room.h - top, down = k[3] + m - top;
-        const upOk = top + up > 96, downOk = top + down + room.h < Math.min(H - 8, room.floor ?? H);
-        liftTo = upOk && (!downOk || -up <= down) ? up : downOk ? down : up;
-      }
-    }
-    if (room) {
-      const top=ty+dy*(r+20)-14;
-      liftTo=clamp(top+liftTo,room.ceiling,room.floor-room.h)-top;
-    }
-    // it slides there; unseen (or with motion off) it is simply there
-    if (still || tagK < 0.03 || Math.abs(liftTo - lift) < 0.5) lift = liftTo;
-    else { lift += (liftTo - lift) * (1 - Math.exp(-dtF * 9)); }
-    settling = Math.abs(liftTo - lift) >= .5;
-    const tagY = ty + dy * (r + 20) + lift, ly = tagY < ty ? -1 : 1;
-    if (seen && tagK > 0.01) {
-      c.strokeStyle = ink(0.5 * tagK); c.lineWidth = 1; c.beginPath();
-      c.moveTo(tx + dx * r, ty + ly * r); c.lineTo(tx + dx * (r + 20), tagY); c.lineTo(tx + dx * (r + 52), tagY); c.stroke();
-    }
-    retX = sx; retY = sy; retSeen = retA * inA > 0.01; retFx = flipX; retFy = flipY;
-
-    // the most played songs as marked sites, once the system has formed
-    const sa = smooth(0.85, 1, mE) * (1 - smooth(0.25, 0.6, far));
-    if (sa > 0.02) {
-      c.font = `10.5px ${MONO}`; c.textBaseline = 'middle'; c.textAlign = 'left';
-      const placed = [{ X: tx + dx * 160, Y: ty + dy * 40 + lift, w: 380, h: 110 }];
-      for (const i of sites) {
-        if (i === sp || pa[i] < 0.3) continue;
-        const X = px[i], Y = py[i];
-        if (X < 40 || X > W - 260 || Y < above + 20 || Y > below - 14 || inKeep(X, Y) || inKeep(X + 200, Y)) continue;
-        if (placed.some((p) => Math.abs(p.X - X) < p.w && Math.abs(p.Y - Y) < p.h)) continue;
-        const title = tracks[i].name.length > 26 ? tracks[i].name.slice(0, 25) + '…' : tracks[i].name;
-        const end = X + 48 + c.measureText(title.toUpperCase()).width;
-        if (yearNames.some((y) => Math.abs(y.Y - Y) < 14 && X - 8 < y.X1 && end > y.X0)) continue;
-        placed.push({ X, Y, w: 240, h: 22 });
-        const k = sa * (i === star0 && moving ? eR : 1);   // the song just left gets its site mark back as the bracket goes
-        c.strokeStyle = ink(0.7 * k); c.beginPath(); c.arc(X, Y, 5.5, 0, TAU); c.stroke();
-        c.fillStyle = ink(0.32 * k); c.fillRect(X + 8, Y, 34, 1);
-        c.fillStyle = ink(0.72 * k); c.fillText(title.toUpperCase(), X + 48, Y);
-      }
-    }
-    const hover=frame.hover;
-    if (hover >= 0 && hover !== sp && pa[hover] > 0.05) { c.strokeStyle = ink(0.8); c.beginPath(); c.arc(px[hover], py[hover], 8, 0, TAU); c.stroke(); }
-    underBar(c);
-    frame.onTag?.(moving && tR<TEXT?star0:sp,tx+dx*(r+60),tagY,flipX,seen?tagK:0);
+    for (const l of layers) if (l.ctx) l.ctx.setTransform(dpr,0,0,dpr,0,0);
+    look.ground(frame);
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 1;
+    // (the canvas can be wider than the map: see `measure` in orbits.js)
+    const across=Math.max(W,wide/dpr);
+    c.clearRect(0,0,across,H);
+    tagFresh=false;
+    look.draw(frame,c);
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 1;
+    // The player bar lies over the foot of the map. The ground goes on under it, and nothing sharper.
+    const deck=frame.room?.deck||0;
+    if (deck) c.clearRect(0,H-deck,across,deck);
+    const t=followed();
+    frame.onTag?.(t.moving && t.tR<TEXT?star0:sp,t.tx+t.dx*(t.r+60),t.tagY,t.flipX,t.seen?t.tagK:0);
+    frame.onFrame?.();
   }
 
   return frame;
@@ -803,9 +852,13 @@ function scrollReader() {
   };
 }
 
-// `pressSong` is a click on a dot. With the right button or Shift it is `selectSong`: that only selects it.
-function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, hideRest) {
-  const view=frame.v, skyModel=frame.model;
+/* The hand on the map. `pressSong` is a click on a dot. With the right button or Shift it is `selectSong`:
+   that only selects it. A press on a song that stays put for HOLD seconds holds the song (see `advance`):
+   let go where it is, that is a click too; moved and let go over the player bar, it is `dropSong`.
+   Where the pointer is and how fast it goes is kept for the look (frame.hand). A press or a key during the
+   opening runs the opening out, and does nothing else. */
+function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, hideRest, dropSong) {
+  const hand=frame.hand;
   const pointers=new Map();
   const scroll=scrollReader();
   const relative=event=>{
@@ -821,24 +874,31 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
   };
   const hit=event=>{
     const {x,y}=relative(event);
-    return pickSong(frame,x,y,event.pointerType==='touch'?16:7);
+    return pickSong(frame,x,y,event.pointerType==='touch'?16:frame.look.pick);
   };
-  let drag=false,panning=false;
-  function clearHover() {
-    if (frame.hover<0) return;
-    frame.hover=-1;
-    canvas.parentElement.querySelector('.hover-song').hidden=true;
-    if (!frame.active && frame.cam) frame.draw();
-    canvas.style.cursor='';
+  let drag=false,panning=false,lastMove=0;
+  function track(pos,at) {
+    const dt=Math.max(1,at-lastMove)/1000;
+    lastMove=at;
+    if (hand.in && dt<.12) {
+      hand.vx+=((pos.x-hand.x)/dt-hand.vx)*.5;
+      hand.vy+=((pos.y-hand.y)/dt-hand.vy)*.5;
+    }
+    hand.x=pos.x; hand.y=pos.y; hand.in=true; hand.still=0;
   }
-  canvas.addEventListener('pointerleave',clearHover);
+  function leave() {
+    hand.in=false;
+    if (frame.hover>=0) { frame.hover=-1; frame.onHover?.(-1); }
+    redraw();
+  }
+  canvas.addEventListener('pointerleave',()=>{ if (!pointers.size) leave(); });
   canvas.addEventListener('contextmenu',event=>event.preventDefault());
   // The outline is for someone who got here with Tab. The map fills the window, so after a click and a key
   // press the browser's own rule would draw a frame round everything.
   canvas.addEventListener('keyup',event=>{ if (event.key==='Tab') canvas.classList.add('tabbed-to'); });
   canvas.addEventListener('blur',()=>canvas.classList.remove('tabbed-to'));
   canvas.addEventListener('keydown',event=>{
-    clearHover();
+    if (frame.skipIntro()) { redraw(); return; }
     mapKey(event,frame,resetMap,play,redraw);
   });
   canvas.addEventListener('pointerdown',event=>{
@@ -846,40 +906,42 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     event.preventDefault();
     canvas.classList.remove('tabbed-to');
     canvas.focus({preventScroll:true});
+    if (frame.skipIntro()) { redraw(); return; }
     canvas.setPointerCapture(event.pointerId);
-    clearHover();
-    frame.dragging=true;
+    const pos=relative(event);
+    if (event.pointerType!=='touch') track(pos,event.timeStamp);
+    hand.down=true;
+    hand.held=-1; hand.pulled=false; hand.maybe=-1; hand.wait=0;
+    // A press that moves at once turns the camera, as it always did. With less motion asked for no song is
+    // held at all: a click picks and a drag turns.
+    if (!frame.still && event.button===0 && !event.shiftKey && !event.ctrlKey && pointers.size===0) hand.maybe=hit(event);
+    frame.dragging=hand.maybe<0;
     frame.grab();
-    pointers.set(event.pointerId,relative(event));
+    pointers.set(event.pointerId,pos);
     panning=event.shiftKey || event.button!==0;
     drag=pointers.size>1;
+    redraw();
   });
   canvas.addEventListener('pointermove',event=>{
     const prev=pointers.get(event.pointerId);
+    const pos=relative(event);
     if (!prev) {
       if (pointers.size || event.pointerType==='touch') return;
-      // A name would stay behind while its dot moves on.
-      if (frame.gliding) { clearHover(); return; }
-      const i=hit(event);
-      if (frame.hover===i) return;
-      if (i<0 || !view.labels || i===view.tag) { clearHover(); return; }
-      frame.hover=i;
-      const t=skyModel.songs[i],hint=canvas.parentElement.querySelector('.hover-song');
-      const {px,py,cam}=frame;
-      hint.textContent=t.name+' · '+t.artist;
-      hint.hidden=false;
-      hint.style.left=clamp(px[i]+12,4,cam.w-hint.offsetWidth-4)+'px';
-      const y=py[i];
-      hint.style.top=(y<110?y+14:y-hint.offsetHeight-12)+'px';
-      if (!frame.active && frame.cam) frame.draw();
-      canvas.style.cursor='pointer';
+      track(pos,event.timeStamp);
+      redraw();
       return;
     }
-    const pos=relative(event);
+    if (event.pointerType!=='touch') track(pos,event.timeStamp);
     const dx=pos.x-prev.x,dy=pos.y-prev.y;
     if (!drag && Math.hypot(dx,dy)<4) return;
     drag=true;
-    if (pointers.size===2) {
+    if (hand.maybe>=0) { hand.maybe=-1; hand.wait=0; frame.dragging=true; }
+    if (hand.held>=0 && pointers.size===1) {
+      hand.pulled=true;
+      pointers.set(event.pointerId,pos);
+    } else if (pointers.size===2) {
+      hand.held=-1; hand.maybe=-1;
+      frame.dragging=true;
       const a=midpoint();
       pointers.set(event.pointerId,pos);
       frame.pinch(a,midpoint());
@@ -889,19 +951,41 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     }
     redraw();
   });
+  // Where and when a song was last clicked.
+  let picked={x:-99,y:-99,at:-1e9};
   function end(event) {
     if (!pointers.delete(event.pointerId)) return;
-    if (pointers.size===0) frame.dragging=false;
-    if (event.type==='pointerup' && drag && pointers.size===0) frame.letGo(event.timeStamp);
-    if (event.type==='pointerup' && !drag) {
-      const i=hit(event);
-      if (i>=0) (panning || event.ctrlKey ? selectSong : pressSong)(i);
+    if (pointers.size===0) { frame.dragging=false; hand.down=false; }
+    hand.maybe=-1; hand.wait=0;
+    const up=event.type==='pointerup', {x,y}=relative(event);
+    const click=i=>{
+      picked={x,y,at:event.timeStamp};
+      (panning || event.ctrlKey ? selectSong : pressSong)(i);
+    };
+    if (hand.held>=0) {
+      const i=hand.held, pulled=hand.pulled;
+      hand.held=-1; hand.pulled=false;
+      if (up && !pulled) click(i);
+      // Carried and let go: over the player bar it joins the queue, anywhere else it goes home.
+      else if (up && y>frame.H-(frame.room?.deck||0)) dropSong(i);
+      redraw();
+      return;
+    }
+    if (up && drag && pointers.size===0) frame.letGo(event.timeStamp);
+    if (up && !drag) {
+      let i=hit(event);
+      // The second of two quick clicks is about the song of the first. The map has begun to turn to that
+      // song by then, so another one, or none, may lie under the pointer now. (frame.pending: the song a
+      // click still waits on, or -1.)
+      const waits=frame.pending?.() ?? -1;
+      if (waits>=0 && Math.hypot(x-picked.x,y-picked.y)<6) i=waits;
+      if (i>=0) click(i);
     }
     redraw();
   }
   for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,end);
-  // Twice beside every dot. Twice on a dot is about that song.
-  canvas.addEventListener('dblclick',event=>{ if (hit(event)<0) hideRest(); });
+  // Twice beside every dot. Twice on a dot is about that song, also when the dot has moved away meanwhile.
+  canvas.addEventListener('dblclick',event=>{ if (hit(event)<0 && event.timeStamp-picked.at>80) hideRest(); });
   // Safari delivers native trackpad pinches as GestureEvents. Chromium
   // sends Ctrl+wheel, while touchscreens use the two pointers above.
   let scale;
@@ -909,7 +993,6 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     event.preventDefault();
     if (pointers.size>=2) return;
     scale=1;
-    clearHover();
   });
   canvas.addEventListener('gesturechange',event=>{
     if (!scale || pointers.size>=2 || !(event.scale>0)) return;
@@ -922,7 +1005,7 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
   canvas.addEventListener('gestureend',()=>{scale=null;});
   canvas.addEventListener('wheel',event=>{
     event.preventDefault();
-    clearHover();
+    if (frame.skipIntro()) { redraw(); return; }
     const {x,y}=relative(event);
     const delta=event.deltaY*(event.deltaMode===1?18:event.deltaMode===2?canvas.clientHeight:1);
     const {by,push}=scroll(-delta*(event.ctrlKey ? .009 : .0016),event.timeStamp);
@@ -932,5 +1015,6 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
   },{passive:false});
 }
 
-return {mapModel, createOrbitFrame, bindMap, homeCamera, clamp, genres, webFamilies};
+return {mapModel, createOrbitFrame, bindMap, homeCamera, clamp, genres, webFamilies, pickSong,
+  util:{TAU, clamp01, smooth, easeIO, easeOut, lerp, clamp, INK, MONO}};
 })();
