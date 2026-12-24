@@ -2,7 +2,8 @@
 /* The Inbox (/music/review), handled in Atlas instead of beets-flask. Library Doctor does the work in its
    container with the same beets, config and library (atlas_beets.py): it looks every folder up in the background,
    and imports, trashes, restores and undoes on request. Single files can go to the trash too (a second copy of a song,
-   a stray track): the bin icon on a file's row, with an Undo. Trash keeps everything 14 days.
+   a stray track): the bin icon on a file's row, with an Undo. Trash keeps everything 14 days. Songs of one album that
+   came in one by one are one folder here (Doctor puts them together); Take apart on its page puts them back.
    Soulseek lives here too (slskmerge1; Joey, Dec 19: "merge Soulseek and Inbox"): the Downloads and Search tabs and the
    "Soulseek stats" panel under the tabs come from soulseek.js (A.slsk.mount, A.slsk.stats). Trash is the button next
    to the filters.
@@ -77,9 +78,13 @@
     ${A.live ? '<div class="row"><a class="btn btn--soft btn--sm" href="' + (location.protocol + '//' + location.hostname) + ':8443/" target="_blank" rel="noopener">beets-flask ↗</a></div>' : ''}</header>`;
   const coverOf = (b, name) => A.coverImg({ key: 'ibx:' + (b?.rg || name), mbid: b?.rg || '', fam: A.hash(name) % 8 }, 'ibx__cov');
   const pctBadge = (p) => `<span class="ibx__pct" data-tone="${pctTone(p)}" title="How closely beets matched the files">${p}<small>%</small></span>`;
+  // Songs of one album that were downloaded one by one, put together by Doctor before the lookup (bundle1).
+  const togetherPill = (b) => (b && b.downloads > 1 ? `<span class="pill" title="${esc(b.from.join('\n'))}">${b.downloads} downloads in one</span>` : '');
+  const togetherNote = (key, I) => (I.bundle && I.bundle.downloads > 1 ? `<p class="small muted ibx__together">Doctor put ${A.fmtN(I.bundle.songs)} songs from ${I.bundle.downloads} downloads together, because they’re of the same album.
+    <button class="btn btn--quiet btn--sm" type="button" data-act="split" data-key="${key}" title="Puts every song back in the folder it came in: ${esc(I.bundle.from.join(', '))}">Take apart</button></p>` : '');
   const jobLine = (j) => {
     if (!j) return '';
-    const what = { import: 'Importing', trash: 'Moving to the trash', undo: 'Undoing', restore: 'Restoring', delete: 'Deleting' }[j.op] || 'Working';
+    const what = { import: 'Importing', split: 'Taking it apart', trash: 'Moving to the trash', undo: 'Undoing', restore: 'Restoring', delete: 'Deleting' }[j.op] || 'Working';
     if (j.state === 'queued') return `<p class="ibx__job"><span class="pill pill--accent">Waiting</span> ${what} next</p>`;
     if (j.state === 'running') return `<p class="ibx__job"><span class="pill pill--accent"><span class="ibx__spin" aria-hidden="true"></span>${what}…</span></p>`;
     const short = j.state !== 'failed' && { undo: 'Import undone: back in the Inbox', restore: 'Back from the trash' }[j.op];
@@ -100,7 +105,7 @@
       <div class="drow__t"><b><a href="#inbox-${it.key}">${title}</a></b>
         <span>${b && !b.none && b.year ? b.year + ' · ' : ''}${it.files} file${it.files === 1 ? '' : 's'} · ${human(it.size)}${it.quality ? ' · ' + esc(qual(it.quality)) : ''}</span>
         <span class="ibx__folder" title="Folder in the Inbox (/music/review)">${esc(it.name)}</span>
-        <div class="drow__pills">${b && !b.none ? pctBadge(b.pct) : ''}${b && !b.none && b.source === 'Spotify' ? '<span class="pill" title="The best match is from Spotify">Spotify</span>' : ''}<span class="pill pill--${tone}">${it.looking ? '<span class="ibx__spin" aria-hidden="true"></span>' : ''}${label}</span>${why ? `<span class="pill">${why}</span>` : ''}${it.albums > 1 ? `<span class="pill">${it.albums} albums in this folder</span>` : ''}</div>
+        <div class="drow__pills">${b && !b.none ? pctBadge(b.pct) : ''}${b && !b.none && b.source === 'Spotify' ? '<span class="pill" title="The best match is from Spotify">Spotify</span>' : ''}<span class="pill pill--${tone}">${it.looking ? '<span class="ibx__spin" aria-hidden="true"></span>' : ''}${label}</span>${why ? `<span class="pill">${why}</span>` : ''}${togetherPill(it.bundle)}${it.albums > 1 ? `<span class="pill">${it.albums} albums in this folder</span>` : ''}</div>
         ${jobLine(it.job)}</div>
       <div class="drow__acts">${busy ? '' : it.state === 'ready' ? `<button class="btn btn--sm" type="button" data-act="import-best" data-key="${it.key}">${ICON.in} Import</button>` : `<a class="btn btn--sm" href="#inbox-${it.key}">Review</a>`}
         ${busy ? '' : `<button class="btn btn--bad btn--sm" type="button" data-act="trash" data-key="${it.key}" aria-label="Trash ${esc(it.name)}">${ICON.trash}</button>`}</div></article>`;
@@ -113,7 +118,7 @@
     const items = L.items.filter((i) => !st.filter || i.state === st.filter || (st.filter === 'look' && i.state === 'error'));
     const plug = L.plugins && L.plugins.missing && L.plugins.missing.length
       ? `<p class="proto-note">These beets plugins are in your config but didn’t load in Doctor, so imports from the Inbox run without them: <b>${L.plugins.missing.map(esc).join(', ')}</b>.</p>` : '';
-    const running = L.running ? `<p class="ibx__now"><span class="ibx__spin" aria-hidden="true"></span>${esc({ import: 'Importing', trash: 'Trashing', undo: 'Undoing', restore: 'Restoring', delete: 'Deleting' }[L.running.op] || 'Working')} ${esc(L.running.name || '')}${L.queued?.length ? ` · ${L.queued.length} more waiting` : ''}</p>` : '';
+    const running = L.running ? `<p class="ibx__now"><span class="ibx__spin" aria-hidden="true"></span>${esc({ import: 'Importing', split: 'Taking apart', trash: 'Trashing', undo: 'Undoing', restore: 'Restoring', delete: 'Deleting' }[L.running.op] || 'Working')} ${esc(L.running.name || '')}${L.queued?.length ? ` · ${L.queued.length} more waiting` : ''}</p>` : '';
     const ready = items.filter((i) => i.state === 'ready').length;
     const selReady = [...st.sel].filter((k) => L.items.find((i) => i.key === k && i.state === 'ready')).length;
     return `${plug}${running}
@@ -227,7 +232,7 @@
         <div><p class="ibx__folder">Folder: ${esc(I.name)}${I.searched?.id || I.searched?.artist ? ' · searched by hand' : ''}</p><h2 class="ibx__h">${heroTitle}</h2>
           <div class="meta">${inf?.year ? `<span>${inf.year}</span>` : ''}<span>${a.files.length} files</span><span>${human(I.size)}</span>${q ? `<span>${esc(qual(q))}</span>` : ''}${I.lookedUp ? `<span>looked up ${ago(I.lookedUp)}</span>` : ''}</div>
           ${I.stale && !(I.job && I.job.state !== 'done' && I.job.state !== 'failed') ? '<p class="ibx__job"><span class="pill pill--accent"><span class="ibx__spin" aria-hidden="true"></span>The folder changed: beets is looking it up again</span></p>' : ''}
-          ${jobLine(I.job)}</div></div>
+          ${togetherNote(key, I)}${jobLine(I.job)}</div></div>
       ${albums.length > 1 ? `<div class="seg" role="group" aria-label="Albums in this folder" style="margin-top:24px">${albums.map((x, i) => `<button type="button" data-album-n="${i}" aria-pressed="${i === n}">${esc(x.tags?.album || 'Album ' + (i + 1))}${x.dir && x.dir !== '.' ? ' · ' + esc(x.dir) : ''}</button>`).join('')}</div>` : ''}
       <section class="ibx__sec"><h3>Pick the match</h3><p class="small muted">${a.candidates.length ? `beets found ${a.candidates.length} release${a.candidates.length > 1 ? 's' : ''}. The percentage is how closely the files fit.` : 'beets found no release for these files.'}</p>
         <div class="ibx__cands">${a.candidates.map((x, i) => candidateCard(a, x, i, chosen)).join('')}
@@ -319,6 +324,8 @@
         try {
           await loadList();
           if (key) await loadItem(key);
+          const now = key && st.item[key]?.key;
+          if (now && now !== key && alive) { location.replace('#inbox-' + now); return; }   // its songs were put together with others of the album
           if (view === 'trash') st.bin = await getJSON('/api/bin');
           if (view === 'history') st.hist = await getJSON('/api/inbox/history');
           if (!st.bin && view !== 'trash') getJSON('/api/bin').then((b) => { st.bin = b; if (alive && !view) paint(); }).catch(() => {});
@@ -407,6 +414,11 @@
           const B = st.bin?.batches.find((x) => x.id === b.dataset.id);
           if (!confirm(`Delete “${B?.label || 'this'}” for good? This can’t be undone.`)) return;
           after(act('bin_delete', { id: b.dataset.id }), 'Deleted');
+          return;
+        }
+        if (a === 'split') {
+          b.disabled = true;
+          after(act('inbox_split', { key: b.dataset.key }), 'Taking it apart…').then(() => A.go('#inbox'));
           return;
         }
         if (a === 'undo') { after(act('inbox_undo', { id: b.dataset.id }), 'Undoing…'); return; }

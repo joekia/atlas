@@ -119,7 +119,9 @@ def state(wid):
     return atlas.DC["states"].get(wid) or {}
 
 
-def write_doctor(passed=(), held=(), imports=()):
+def write_doctor(passed=(), held=(), imports=(), bundles=()):
+    with open(os.path.join(TMP, "doctor", "inbox", "bundles.json"), "w") as f:
+        json.dump({"v": 1, "bundles": list(bundles), "apart": {}}, f)
     with open(os.path.join(TMP, "doctor", "intake.json"), "w") as f:
         json.dump({"held": {h["id"]: h for h in held}, "passed": list(passed), "files": 0, "allowed": []}, f)
     with open(os.path.join(TMP, "doctor", "inbox", "history.json"), "w") as f:
@@ -372,6 +374,153 @@ try:
     check("an unknown id is refused", False)
 except ValueError:
     check("an unknown id is refused", True)
+
+print("A download deleted in the Inbox instead of imported (Joey, Dec 24): his to find, and not searched for again")
+TRASH = os.path.join(TMP, ".inbox-trash")
+
+
+def item_of(wid):
+    return next(w for w in atlas.load_wants() if w["id"] == wid)
+
+
+def seen(wid):
+    return next(w for w in atlas.wants_view()["items"] if w["id"] == wid)
+
+
+def came(wid, path, files=("01 - Song.flac",), at=None):
+    """deepcrate finished it, Doctor's check passed it, and its folder is in the Inbox."""
+    w = item_of(wid)
+    dc.hourly_run()
+    t = next(t for t in dc.tasks.values() if t["album"] == w["title"])
+    t.update(status="completed", startedAt=iso(time.time() - 5), completedAt=iso(time.time()), slskdDirectory="@@p\\Music\\" + path)
+    folder = path.split("\\")[0]
+    for f in files:
+        os.makedirs(os.path.dirname(os.path.join(TMP, "review", folder, f)), exist_ok=True)
+        open(os.path.join(TMP, "review", folder, f), "w").close()
+    return t, rec(folder, w["artist"], w.get("album") or w["title"], time.time())
+
+
+def trash(folder, rel=None):
+    """What Doctor does with Trash this folder, or with the bin on one file's row."""
+    b = os.path.join(TRASH, "%d %s" % (len(os.listdir(TRASH)) if os.path.isdir(TRASH) else 0, folder))
+    os.makedirs(b)
+    src = os.path.join(TMP, "review", folder, *(rel.split("/") if rel else []))
+    shutil.move(src, os.path.join(b, os.path.basename(src)))
+    with open(os.path.join(b, ".batch.json"), "w") as f:
+        json.dump(dict({"origin": "file", "folder": folder, "rel": rel} if rel else {"origin": "inbox", "from": src}, created=time.time(), v=1), f)
+    return b, src
+
+
+w8 = want("Pixies", "Surfer Rosa")
+atlas.dc_sync()
+t8, r8 = came(w8, "[1988] Surfer Rosa")
+write_doctor(passed=[r8])
+atlas.dc_sync()
+check("in the Inbox, on deepcrate's list", state(w8).get("state") == "inbox" and not item_of(w8).get("hold"), state(w8))
+batch, src = trash("[1988] Surfer Rosa")
+atlas.dc_sync()
+check("deleted: on his list at the next look", item_of(w8).get("hold") is True and item_of(w8)["dropped"]["task"] == t8["id"], item_of(w8))
+check("  and its line says what happened, without the task's number", seen(w8)["dl"]["state"] == "dropped"
+      and "deleted from the Inbox" in seen(w8)["dl"]["label"] and "dropped" not in seen(w8), seen(w8))
+n_calls = len(dc.calls)
+atlas.wants_deepcrate({"on": False})
+atlas.dc_sync()
+atlas.wants_deepcrate({"on": True})
+atlas.dc_sync()
+dc.hourly_run()
+atlas.dc_sync()
+check("switching deepcrate off and on doesn't have it searched again", not any(m == "POST" and b["title"] == "Surfer Rosa" for m, _, b in dc.calls[n_calls:])
+      and t8["id"] in dc.tasks and item_of(w8).get("hold") is True, dc.calls[n_calls:])
+shutil.move(os.path.join(batch, os.path.basename(src)), src)
+shutil.rmtree(batch)
+atlas.dc_sync()
+check("restored from the trash: back on deepcrate's list, in the Inbox", state(w8).get("state") == "inbox"
+      and not item_of(w8).get("hold") and not item_of(w8).get("dropped"), (state(w8), item_of(w8), os.listdir(os.path.join(TMP, "review"))))
+trash("[1988] Surfer Rosa")
+atlas.dc_sync()
+saved = dict(dc.tasks)
+dc.tasks.pop(t8["id"])
+atlas.dc_sync()
+check("  it still says so when deepcrate has forgotten the download", seen(w8)["dl"]["state"] == "dropped", seen(w8))
+dc.tasks.update(saved)
+atlas.wants_hold({"id": w8, "on": False})
+atlas.dc_sync()
+check("Send to deepcrate: the deleted download is forgotten and another copy is looked for", t8["id"] not in dc.tasks
+      and any(e["title"] == "Surfer Rosa" for e in dc.wishlist.values()) and not item_of(w8).get("hold"), item_of(w8))
+dc.hourly_run()
+atlas.dc_sync()
+check("  and it stays with deepcrate", state(w8).get("state") == "searching" and not item_of(w8).get("hold"), state(w8))
+
+w9 = want("Geese", "A Beautiful Memory")
+atlas.dc_sync()
+t9, r9 = came(w9, "A Beautiful Memory (2018)")
+write_doctor(passed=[r9])
+atlas.dc_sync()
+atlas.wants_hold({"id": w9, "on": True})
+batch, src = trash("A Beautiful Memory (2018)")
+atlas.dc_sync()
+shutil.move(os.path.join(batch, os.path.basename(src)), src)
+shutil.rmtree(batch)
+atlas.dc_sync()
+check("one that was his already stays his after a Restore", item_of(w9).get("hold") is True and not item_of(w9).get("dropped"), item_of(w9))
+atlas.wants_hold({"id": w9, "on": False})
+atlas.dc_sync()
+shutil.rmtree(src)
+atlas.dc_sync()
+check("a folder that went without the trash: not at the first look (an import may just be written down)",
+      state(w9).get("state") == "dropped" and not item_of(w9).get("hold"), item_of(w9))
+atlas.dc_sync()
+check("  at the second one", item_of(w9).get("hold") is True, item_of(w9))
+
+print("Songs that came one by one and were put together in the Inbox")
+def song(title, **kw):
+    return atlas.wants_add(dict(kind="song", artist="Aphex Twin", title=title, album="Drukqs", **kw))[0]["id"]
+
+
+s1, s2, s3, s4 = song("Btoum-Roumada"), song("Kesson Dalek"), song("#19"), song("Nanou2")
+atlas.dc_sync()
+_, r1 = came(s1, "Drukqs (2001)\\Disc 3", ["Disc 3/07 - Btoum\u2010Roumada.flac"])
+write_doctor(passed=[r1])
+atlas.dc_sync()
+check("a song from a Disc 3 folder is found under its album's folder, not called lost", state(s1).get("state") == "inbox", state(s1))
+_, r2 = came(s2, "Kesson", ["Aphex Twin - Drukqs - 15 - Kesson Dalek.flac"])
+_, r3 = came(s3, "nineteen", ["19 - 19.flac"])
+_, r4 = came(s4, "Drukqs [Warp]", ["30 Nanou2.flac"])
+one = os.path.join(TMP, "review", "Aphex Twin - Drukqs")
+os.makedirs(one)
+for folder in ("Drukqs (2001)", "Kesson", "nineteen", "Drukqs [Warp]"):
+    for root, _, fs in os.walk(os.path.join(TMP, "review", folder)):
+        for f in fs:
+            shutil.move(os.path.join(root, f), os.path.join(one, f))
+    shutil.rmtree(os.path.join(TMP, "review", folder))
+book = {"name": "Aphex Twin - Drukqs", "gone": None, "pieces": [{"name": r["name"], "at": time.time(), "files": {}} for r in (r1, r2, r3, r4)]}
+write_doctor(passed=[r1, r2, r3, r4], bundles=[book])
+atlas.dc_sync()
+check("each song is followed into the folder they are in now", [state(x).get("state") for x in (s1, s2, s3, s4)] == ["inbox"] * 4,
+      [state(x) for x in (s1, s2, s3, s4)])
+trash("Aphex Twin - Drukqs", "Aphex Twin - Drukqs - 15 - Kesson Dalek.flac")
+atlas.dc_sync()
+check("one song deleted out of it: that one is his, the others aren't",
+      [bool(item_of(x).get("hold")) for x in (s1, s2, s3, s4)] == [False, True, False, False], [item_of(x) for x in (s1, s2, s3, s4)])
+open(os.path.join(one, "19 - Other.flac"), "w").close()
+trash("Aphex Twin - Drukqs", "19 - Other.flac")
+atlas.dc_sync()
+check("  a number in a file's name isn't the song called #19", not item_of(s3).get("hold"), item_of(s3))
+write_doctor(passed=[r1, r2, r3, r4], bundles=[dict(book, gone=time.time())],
+             imports=[{"id": "h9", "at": time.time(), "name": "Aphex Twin - Drukqs", "replaced": None,
+                       "albums": [{"albumId": 464, "albumartist": "Aphex Twin", "album": "Drukqs"}]}])
+shutil.rmtree(one)
+atlas.dc_sync()
+check("imported as one album: every song of it says so, and the deleted one stays his",
+      [state(x).get("state") for x in (s1, s2, s3, s4)] == ["imported", "dropped", "imported", "imported"] and item_of(s2).get("hold") is True,
+      [state(x) for x in (s1, s2, s3, s4)])
+write_doctor(passed=[r1, r2, r3, r4], bundles=[dict(book, gone=time.time()), dict(book, pieces=[{"name": "Later", "at": time.time(), "files": {}}])])
+os.makedirs(one)
+trash("Aphex Twin - Drukqs")
+os.makedirs(one)
+atlas.dc_sync()
+check("the whole of it deleted: they are all his, also when a later folder has the same name",
+      all(item_of(x).get("hold") for x in (s1, s2, s3, s4)), [state(x) for x in (s1, s2, s3, s4)])
 
 print("Nothing old about")
 fresh = {"status": "completed", "queuedAt": iso(NOW + 100), "startedAt": iso(NOW + 100), "completedAt": iso(NOW + 200)}

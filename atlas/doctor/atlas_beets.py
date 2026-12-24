@@ -678,12 +678,19 @@ def make_session_class():
         def checked(self, task, m):
             """--same-titles (a merge into an album you have, matched to that album's release whatever the files
             looked like): a file only goes onto a track that has its title. Otherwise beets would rename any file to
-            fit the release, and the merge would then take it for a song you already have."""
+            fit the release, and the merge would then take it for a song you already have. The files that don't are left
+            where they are and the rest go in (Dec 24: ten songs downloaded one by one are one folder now, and one odd
+            one shouldn't keep the other nine out); with none that fits, nothing goes in."""
             if self.same_titles:
-                odd = [(it.title, t.title) for it, t in m.mapping.items() if not same_title(it.title, t.title)]
-                if odd:
-                    task._atlas_error = "“%s” isn’t on the release you have under that name (the nearest track is “%s”)" % odd[0]
+                odd = {it: t for it, t in m.mapping.items() if not same_title(it.title, t.title)}
+                extra = [it for it in getattr(m, "extra_items", None) or []]
+                if odd and len(odd) == len(m.mapping):
+                    it, t = next(iter(odd.items()))
+                    task._atlas_error = "“%s” isn’t on the release you have under that name (the nearest track is “%s”)" % (it.title, t.title)
                     return importer.Action.SKIP
+                for it in odd:
+                    m.mapping.pop(it)
+                task._atlas_odd = [it.title or os.path.basename(text(it.path) or "") for it in list(odd) + extra]
             return m
 
         def choose_item(self, task):
@@ -827,6 +834,7 @@ def cmd_import(a):
             result.append({"n": n, "albumId": alb.id, "albumartist": alb.albumartist, "album": alb.album, "year": alb.year,
                            "mbid": alb.mb_albumid, "dir": text(os.path.dirname(items[0].path)) if items else None,
                            "paths": [text(i.path) for i in items], "art": text(alb.artpath) if alb.artpath else None,
+                           "odd": getattr(task, "_atlas_odd", []),
                            "dups": getattr(task, "_atlas_dups", []), "dupAction": a.dup if getattr(task, "_atlas_dups", None) else None})
         else:
             why = err or ("you already have this album, so it was skipped" if getattr(task, "_atlas_dups", None) else "beets skipped it")

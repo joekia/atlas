@@ -125,6 +125,14 @@ the normal way from then on.
   Doctor's Duplicates page goes by the same rule (`duplicate_groups` in `doctor/library_doctor.py`, samename2): the
   same artist and title joins two albums only when neither is clearly another one, also not through a third album; a
   shared release group or folder always joins. `tests/test_dupes.py`.
+- Songs of one album that were downloaded one by one are one Inbox folder (bundle1, Joey, Dec 24: "can we bundle multiple
+  song downloads that are under the same album as one album import after some parsing?"). `bundle_pass` in
+  `doctor/doctor_inbox.py` runs before the lookups and goes by the tags only. It touches nothing it isn't sure of: a whole
+  album, songs of two albums, a song the others already have, and an album named like its artist without a year or
+  MusicBrainz number in common (Weezer) stay as they came. `inbox/bundles.json` holds what came from where and is
+  written before a file moves; "Take apart" goes by it and marks those folders `apart`, so they are left alone. A job and
+  a bundle never run at once (`_st["work"]`). A merge (`--same-titles`) now leaves a song that isn't on the release in the
+  Inbox and takes the rest; it used to refuse them all. `tests/test_bundles.py`, `tests/beets/inbox_bundle.sh`.
 - One file out of an Inbox folder (filetrash1, Joey, Dec 18: "an option to delete a specific file from the import"):
   the bin on a file's row in Track by track sends `inbox_trash_file {key, rel}`. Doctor moves just that file to a trash
   batch of its own (origin `file`, kept under the folder's name, so Restore and the toast's Undo put it back in place),
@@ -462,8 +470,14 @@ the normal way from then on.
   them. Incomplete albums show there too: completing one is a fresh copy of the whole album (`why: replace`, like a
   clean copy), because Doctor only knows a few of the missing songs' names and an album want by name would read as
   already in the library. "Top songs you're missing" is off unless switched on (kept in the browser).
-- The wishlist follows a download after deepcrate by reading Doctor's `intake.json` and `inbox/history.json` and
-  looking in `/music/review` (all read-only from Atlas). Change those formats and `dc_follow` has to follow.
+- The wishlist follows a download after deepcrate by reading Doctor's `intake.json`, `inbox/history.json` and
+  `inbox/bundles.json` and looking in `/music/review` and the Inbox's trash (all read-only from Atlas). Change those formats
+  and `dc_follow` has to follow.
+- A download deleted in the Inbox goes to his own list (bundle1, 0.6.65; Joey, Dec 24: "it moves it to "Do it myself"
+  instead of having deepcrate re-search"). `dc_sync` sets `hold` and `dropped` (the deepcrate task it was) on the item. Before,
+  nothing was written down, and switching deepcrate off and on had every such download searched for again. A Restore from
+  the trash takes both off, unless the item was his already; "Send to deepcrate" (`wants_hold`) forgets that download. A
+  folder that went without Doctor's trash counts only when it is gone at two looks in a row.
 
 The quick add also takes a MusicBrainz ID or a musicbrainz.org link (mbid1, Dec 8; Joey: "use the ID to search
   musicbrainz and populate the data"): `mb_id_rows` in `server/atlas.py` looks it up as what the tab asks for (under

@@ -116,6 +116,14 @@ reuses its task for an "Artist - Title" it fetched before, so Atlas deletes such
 the wishlist entry with it) and sends the item again. "It's fine" in Doctor takes the album's clean copy off the
 wishlist, and Atlas stops deepcrate's download.
 
+A download Joey deletes in the Inbox instead of importing puts its wishlist item on his own list (`hold`, and `dropped`
+in `wants.json`), so it isn't searched for again. Atlas sees it in the Inbox's trash (`.inbox-trash/*/.batch.json`).
+Restoring the folder takes that back; "Send to deepcrate" has another copy looked for.
+
+Songs of one album that came in one by one, each in a folder of its own, are put together in one folder before beets
+looks them up (`bundle_pass` in `doctor/doctor_inbox.py`). `library-doctor/inbox/bundles.json` says which file came from
+which folder: "Take apart" on the folder's page goes by it, and so does the wishlist.
+
 slskd runs `to-beets.sh` (moving a folder from `/music/slskd/complete` to `/music/intake`) only when every file in it
 downloaded, and deepcrate counts refused or failed files as completed. So after deepcrate says completed, the wishlist
 also counts the songs in `slskd/complete` against deepcrate's file count ("Only 22 of 34 files came through"), and

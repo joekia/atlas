@@ -38,6 +38,7 @@ the wishlist; Atlas talks to deepcrate.
 | Everything you've called "It's fine" | `.../beets/library-doctor/ignore.json` | |
 | Doctor's check of each download | `.../beets/library-doctor/intake.json` | |
 | What the Inbox imported | `.../beets/library-doctor/inbox/history.json` | |
+| Which Inbox folders were put together from single songs | `.../beets/library-doctor/inbox/bundles.json` | |
 | deepcrate's own records | `/mnt/Main/apps/deepcrate/data/deepcrate.sqlite` (root only) | |
 | Music | `/mnt/Main/media/Music/` (`library/`, `review/` = the Inbox, `intake/`, `quarantine/`, `slskd/`) | `smb://100.100.152.72/Music` |
 

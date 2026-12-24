@@ -107,6 +107,9 @@ else
   echo "  beets in Doctor's image: two albums under one name in the Inbox (Replace, Merge, Skip), and two editions of one"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
     -v "$R/tests/beets/inbox_twins.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
+  echo "  beets in Doctor's image: songs of one album that came one by one (one folder, one import, Undo, Take apart, merge)"
+  sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
+    -v "$R/tests/beets/inbox_bundle.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
   echo "  beets in Doctor's image: Spotify album links in the Inbox (lookup, import, merge)"
   sudo -n docker run --rm --network none --entrypoint sh -v "$R/doctor:/doctor:ro" \
     -v "$R/tests/beets/inbox_spotify.sh:/check.sh:ro" "$DOC" /check.sh || bad=1
