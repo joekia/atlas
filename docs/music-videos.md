@@ -127,6 +127,12 @@ misread as in playing direct from youtube". So: downloads from YouTube are fine,
 - **Vidarr can't write to the music folder itself:** it does a chmod after each copy, and that folder refuses chmod.
 - **The downloader:** the yt-dlp in the image (October) got "403 Forbidden" on every third file. `config/bin/yt-dlp` is the
   project's own current one, brought up to date weekly. `config/xdg/yt-dlp/config` has it take H.264 with AAC.
+- **Places to jump to:** YouTube's H.264 marks open GOPs as keyframes, and WebKit gave up when a jump landed there (the same
+  spots every time). `true_starts` in the helper takes them out of the file's list; picture and sound stay identical.
+- **The trial (Gorillaz, Dec 23):** 61 songs, 12 videos, 772 MB. The other 49 have no upload called "official video", but for
+  On Melancholy Hill, whose check failed; that counts as a failure now and is tried again.
+- **Next:** release this branch (`videos/fill`) once the release slot is free. Atlas then writes the whole list (about 4,000
+  songs) and the helper starts on it by itself.
 - **Compressing (measured on Dirty Harry, 4:55, 1080p):** YouTube's H.264 is about 103 MB and plays as it is. Vidarr's own pick
   (VP9, 107 MB) as HEVC: crf 23 107 MB, crf 26 77 MB, 4.5 minutes on 8 cores. Zipping 100 MB of video saves 0.2%.
 
