@@ -1,4 +1,4 @@
-# moments1: moments (Atlas 0.6.57)
+# moments1: moments (Atlas 0.6.58)
 
 A key in the desktop app keeps the second a song is at. Atlas has all of them, so they are the same on every computer and
 outlive the app. Idea 6 of the desktop app's `docs/IDEAS.md`. Atlas's own pages don't show them.

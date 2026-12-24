@@ -21,7 +21,7 @@
    made each song (tests/test_credits.py), and the readable
    names Doctor gives AudioMuse's mood playlists (tests/test_moodlists.py), the folders of playlists Atlas keeps
    for the desktop app (tests/test_folders.py), the videos, photos and logos of its artists' pages against a fake Apple
-   Music (tests/test_looks.py), what there is to read about albums and artists (tests/test_stories.py), that only
+   Music (tests/test_looks.py), music videos (tests/test_videos.py), what there is to read about albums and artists (tests/test_stories.py), that only
    MusicBrainz gets the contact address (tests/test_contact.py), English names reaching Doctor
    (tests/test_english_api.py), releases refusing Impeccable's live mode (tests/test_release_guard.py), the
    home page and the two greys every page wears (tests/test_lab.py), live lyrics: where the song is and
@@ -145,6 +145,7 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Live lyrics: where the song is, and Navidrome's lyrics as TTML", "test_lyrics.py"),
                     ("fixcover and fixanimcover ask which album and which edition", "test_fixcover.py"),
                     ("Old listens into Navidrome: no overlap, nothing sent on, the undo (fake Navidrome)", "test_nd_history.py"),
+                    ("Music videos: which file is which song's, what plays, how it is handed over", "test_videos.py"),
                     ("Earlier versions of Navidrome's playlists: what is kept, thinned out, found again (fake Navidrome)", "test_playlist_memory.py"),
                     ("Moments: kept once, taken away for good, found again with the song (fake Navidrome)", "test_moments.py")):
     step(title)
