@@ -85,9 +85,9 @@ function putPhoto(card, photo) {
   }, none);
 }
 
-// An artist without an id is not in the library: the card leads nowhere.
-function artistCard(artist, letter) {
-  const card = artist.id ? press("artist-card", () => go({ kind: "artist", id: artist.id })) : el("div", "artist-card is-outside");
+// An artist without an id is not in the library: the card leads nowhere. With `act`, a press does that instead.
+function artistCard(artist, letter, act) {
+  const card = artist.id ? press("artist-card", act || (() => go({ kind: "artist", id: artist.id }))) : el("div", "artist-card is-outside");
   card.dataset.artist = artist.id || "";
   if (artist.sleeve) card.dataset.sleeve = artist.sleeve;
   const photo = el("span", "photo");

@@ -37,7 +37,7 @@ const HANDFUL: usize = 24;
 /// And from this many while songs are mixed into each other: tempo and key have to go together then.
 const HANDFUL_TO_MIX: usize = 60;
 /// The kinds of places songs come from, as a page names them (`Queue::come_from`).
-const PLACES: [&str; 13] = ["album", "artist", "person", "playlist", "month", "mix", "favorites", "songs", "search", "map", "song", "history", "vibe"];
+const PLACES: [&str; 14] = ["album", "artist", "person", "playlist", "month", "mix", "favorites", "songs", "search", "map", "song", "history", "vibe", "chain"];
 /// The longest a sleep timer runs, in minutes: a day.
 const LONGEST_SLEEP: u64 = 24 * 60;
 /// Goes up when what `Queue::keep` writes changes shape.

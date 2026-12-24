@@ -260,6 +260,25 @@
         { id: "ar-3", name: "The Quiet Hours", more: 0, through: [{ ...maker(2), here: 0, there: 1 }, { ...maker(3), here: 1, there: 0 }] },
       ];
     },
+    // How two are connected: over three people, one of them an artist too, and the other way over two. Nothing links
+    // anyone with ar-4. `FAKE_CHAIN` answers in its place.
+    chain: async ({ from, to, seen, whole }) => {
+      if (window.FAKE_CHAIN) return window.FAKE_CHAIN({ from, to, seen, whole });
+      if (window.FAKE_CHAIN_SLOW) await new Promise((then) => setTimeout(then, 700));
+      const one = (id) => ({ id, name: ARTISTS[Number(id.slice(3)) % 5], albums: 2 }), ends = { from: one(from || "ar-1"), to: one(to || "ar-3") };
+      const none = { ...ends, between: null, people: [], links: [], through: [], more: false };
+      if ([from, to].includes("ar-4")) return none;
+      const other = seen.length === 1, end = (it) => ({ id: `m-${it.id}`, name: it.name, photo: null, songs: 30, artist: it.id });
+      const middle = other ? [maker(1), maker(2)] : [maker(0), { ...maker(4), name: "Oskar Lind", artist: "ar-2" }, maker(1)];
+      if (!whole) return { ...none, between: middle.length };
+      const did = ["Lead vocals, electric guitar, writer", "Guest", "Drums", "Mixing"];
+      const links = [...middle, 0].map((unused, n) => ({ song: { ...song(n * 7 + 1), id: `ch-${n}` }, who: n % 2 ? 0 : 1, did: did[n], desk: other && n === 2 }));
+      return { ...ends, between: middle.length, people: [end(ends.from), ...middle.map((it) => ({ artist: null, ...it })), end(ends.to)], links, through: middle.map((it) => it.id), more: !other };
+    },
+    chain_ends: ({ other }) => {
+      if (window.FAKE_NO_ENDS) throw "Atlas can't be reached.";
+      return many(40, (n) => ({ id: `ar-${n}`, name: n < 5 ? ARTISTS[n] : n === 5 ? "Beyoncé" : `Somebody ${n}`, between: `ar-${n}` === other || n === 4 || n > 24 ? null : n % 5 }));
+    },
     inbox: ({ have }) => {
       if (window.FAKE_NO_TRAY) throw window.FAKE_NO_TRAY;
       return unlessHad(trayPage(), have);

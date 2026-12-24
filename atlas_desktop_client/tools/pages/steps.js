@@ -1248,6 +1248,142 @@ module.exports = async ({ open, is, shot }) => {
   }
   await page.close();
 
+  // How two artists are connected.
+  page = await open(WIDE);
+  {
+    const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
+    const names = (where) => page.evaluate((where) => [...document.querySelectorAll(where)].map((one) => one.textContent).join(), where);
+    const chains = () => page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "chain").map(([, data]) => data));
+    await page.click("#go-explore");
+    is("Explore has the two of the day, and not who is between them", await until(() => { const band = document.querySelector(".chain-band"); return band && !band.hidden; }) &&
+      (await names(".chain-tease-name")) === "Tall Houses,The Quiet Hours" && (await page.locator(".chain-tease i").count()) === 3 && await chains().then((all) => all.length === 1 && all[0].whole === false && /^\d{4}-\d\d-\d\d$/.test(all[0].luck)));
+    await page.locator(".chain-tease").scrollIntoViewIfNeeded();
+    await now300(page);
+    await shot(page, "chain-explore");
+    await page.evaluate(() => (window.FAKE_CHAIN_SLOW = true));
+    await page.locator(".chain-tease").click();
+    is("a press leads to them, and it says what it is at", await until(() => document.querySelector(".chain-told .small")?.textContent.startsWith("Going through")) && await page.evaluate(() => here.kind === "chain" && byId("go-explore").classList.contains("is-on")));
+    await until(() => document.querySelectorAll(".chain-step .track").length === 4);
+    await page.evaluate(() => (window.FAKE_CHAIN_SLOW = false));
+    is("everyone from the one to the other stands under each other", (await names(".chain-who .artist-card-name")) === "Tall Houses,Kit Moran,Oskar Lind,Jo Brandt,The Quiet Hours" && (await page.locator(".chain-told .small").count()) === 0);
+    is("with a song at every step, whose it is and what they did", (await names(".chain-step .track-artist")) === "Kit Moran · Lead vocals, electric guitar, writer,Kit Moran · Guest,Jo Brandt · Drums,Jo Brandt · Mixing" && (await names(".chain-way .ma-label")) === "3 people between");
+    is("their faces are on the line between the two", await until(() => document.querySelectorAll(".chain-line > .artist-card").length === 3 && document.querySelector(".chain-line .face.is-seen") && document.querySelector(".chain-end .photo-of.is-lit")) && await page.evaluate(() => {
+      const [one, other] = document.querySelectorAll(".chain-end .photo"), line = document.querySelector(".chain-line").getBoundingClientRect(), a = one.getBoundingClientRect(), b = other.getBoundingClientRect();
+      return Math.abs(a.width - a.height) < 1 && a.right <= line.left + 1 && line.right <= b.left + 1 && Math.abs((line.top + line.bottom) / 2 - (a.top + a.bottom) / 2) < 8;
+    }));
+    await page.waitForTimeout(900);
+    await shot(page, "chain");
+    await page.evaluate(() => (scroller().scrollTop = 99999));
+    await now300(page);
+    await shot(page, "chain-steps");
+    is("what they did fits beside each song", await page.evaluate(() => [...document.querySelectorAll(".chain-step .track")].every((row) => {
+      const [title, did, time] = [".track-name", ".track-artist", ".track-time"].map((one) => row.querySelector(one).getBoundingClientRect()), box = row.getBoundingClientRect();
+      return did.width > 120 && title.right <= did.left + 1 && did.right <= time.left && time.right <= box.right && did.bottom <= box.bottom + 1;
+    })));
+    await page.locator(".chain-step .track").nth(2).click();
+    await now300(page);
+    is("a press on a song plays the chain from there", await page.evaluate(() => {
+      const [, { songs, at, from }] = window.FAKE_ASKED.filter(([name]) => name === "queue_play").at(-1), place = fromPlace(from);
+      return songs.length === 4 && at === 2 && from.name === "Tall Houses to The Quiet Hours" && place.kind === "chain" && place.id === "ar-1 ar-3";
+    }));
+    const sign = (name) => page.locator(`.chain-keys [data-sign="${name}"]`);
+    await sign("again").click();
+    is("another way is another chain between the same two", await until(() => document.querySelectorAll(".chain-step .track").length === 3) && await chains().then((all) => all.at(-1).from === "ar-1" && all.at(-1).seen.length === 1 && all.at(-1).seen[0].join() === "p-0,p-4,p-1"));
+    is("one that goes over who only mixed says so", (await names(".chain-told .small")).includes("recorded, mixed or mastered"));
+    await sign("again").click();
+    is("after the last one the first comes back", await until(() => document.querySelectorAll(".chain-step .track").length === 4) && await page.evaluate(() => here.seen.length === 0));
+
+    // Another artist at one end.
+    await page.evaluate(() => (scroller().scrollTop = 0));
+    await page.locator(".chain-end.is-to .chain-pick").click();
+    is("a press on one of the two opens the artists, ready to type", await until(() => document.querySelectorAll(".chain-name").length === 39 && document.activeElement === document.querySelector(".chain-menu .field")) && await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "chain_ends").at(-1)[1].other === "ar-1"));
+    is("whom nothing links stands apart and can't be pressed", await page.evaluate(() => {
+      const all = [...document.querySelectorAll(".chain-name")];
+      return all.filter((one) => one.disabled).length === 16 && all.findIndex((one) => one.disabled) === 23 && [...document.querySelectorAll(".chain-list .ma-label")].some((one) => one.textContent === "Nobody links these with Tall Houses yet") &&
+        all[0].textContent === "Mira ValeDirectly" && all[1].textContent === "Oskar Lind2 between" && document.querySelector(".chain-name.is-on .chain-name-words").textContent === "The Quiet Hours";
+    }));
+    await now300(page);
+    is("the list stands over the picture, its key in sight, and the page stays where it was", await page.evaluate(() => {
+      const [list, end, key, room] = [".chain-menu", ".chain-end.is-to", ".chain-end.is-to .chain-change", "#library"].map((one) => document.querySelector(one).getBoundingClientRect());
+      return Math.abs(list.top - end.top) < 2 && Math.abs(list.right - end.right) < 2 && list.bottom <= key.top && list.top >= room.top && scroller().scrollTop === 0 && scroller().scrollLeft === 0 && document.querySelector(".chain-list").clientHeight > 200;
+    }));
+    await shot(page, "chain-pick");
+    await page.keyboard.type("beyonce");
+    is("what is typed finds a name without its accents", (await names(".chain-name:not([hidden]) .chain-name-words")) === "Beyoncé");
+    await page.fill(".chain-menu .field", "zzz");
+    is("and says when there is none", await page.locator(".chain-list .small").isVisible() && !(await page.locator(".chain-list .ma-label").isVisible()));
+    await page.keyboard.press("Escape");
+    is("Esc closes it", await page.evaluate(() => !document.querySelector(".chain-menu") && document.activeElement.classList.contains("chain-pick")));
+    await page.locator(".chain-end.is-to .chain-pick").click();
+    await until(() => document.querySelectorAll(".chain-name").length === 39);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    is("the arrows and Enter pick one", await until(() => !document.querySelector(".chain-menu") && document.querySelector(".chain-end.is-to .artist-card-name").textContent === "Oskar Lind") && await page.evaluate(() => here.id === "ar-1 ar-2"));
+    await page.evaluate(() => (scroller().scrollTop = 180));
+    await page.locator(".chain-end.is-from .chain-change").click();
+    await until(() => document.querySelectorAll(".chain-name").length === 39);
+    is("where the page was a little further down, what is typed is in sight", await until(() => { const field = document.querySelector(".chain-menu .field").getBoundingClientRect(); return field.top >= scroller().getBoundingClientRect().top && scroller().scrollLeft === 0; }));
+    await page.mouse.click(640, 690);
+    is("a press beside it closes it", await page.evaluate(() => !document.querySelector(".chain-menu")));
+    await sign("shuffle").click();
+    await now300(page);
+    is("two others are drawn with a press", await chains().then((all) => all.at(-1).from === null && all.at(-1).to === null && all.at(-1).luck.startsWith("0.")));
+
+    // Nothing links them, and no answer.
+    await page.evaluate(() => go({ kind: "chain", id: "ar-1 ar-4" }));
+    is("two nobody links yet say so, and can be changed", await until(() => document.querySelector(".chain-told .small")?.textContent.startsWith("Nobody links Tall Houses and Ines Duarte yet")) && await page.evaluate(() => !document.querySelector(".chain-step, .chain-line > *") && document.querySelectorAll(".chain-pick").length === 2 && !document.querySelector('.chain-keys [data-sign="play"]')));
+    await page.waitForTimeout(600);
+    await shot(page, "chain-none");
+    await page.evaluate(() => { window.FAKE_CHAIN = () => { throw "Atlas can't be reached."; }; return go({ kind: "chain", id: "" }); });
+    is("no answer is said", await until(() => document.querySelector(".chain-told .is-wrong")?.textContent === "Atlas can't be reached."));
+    await page.evaluate(() => { window.FAKE_CHAIN = null; return refresh(); });
+    is("and asked for again when the page is", await until(() => document.querySelectorAll(".chain-step .track").length === 4));
+
+    // From an artist's page.
+    await page.evaluate(() => go({ kind: "artist", id: "ar-2" }));
+    await until(() => document.querySelector(".connected .ma-btn"));
+    await page.locator(".connected .ma-btn").click();
+    is("an artist's page leads to it, with the list open for the other one", await until(() => here.kind === "chain" && document.querySelector(".chain-end.is-to .chain-menu")) && await chains().then((all) => all.at(-1).from === "ar-2" && all.at(-1).to === null));
+    await page.keyboard.press("Escape");
+    // Names that are long, or written in other signs, and five people between.
+    await page.evaluate(() => {
+      const plain = { from: { id: "ar-1", name: "The World Is a Beautiful Place & I Am No Longer Afraid to Die" }, to: { id: "ar-3", name: "草東沒有派對" }, between: 5 };
+      const ways = ["m-1", "p-0", "p-1", "p-2", "p-3", "p-4", "m-3"].map((id, n) => ({ id, name: [plain.from.name, "Kit Moran", "Jo Brandt", "A Producer With A Very Long Name Indeed Of Somewhere", "Ana Lenz-Hartmann", "Wren", plain.to.name][n], photo: null, songs: 3, artist: n === 0 ? "ar-1" : n === 6 ? "ar-3" : null }));
+      const song = queue.songs[4];
+      window.FAKE_CHAIN = ({ whole }) => (whole ? { ...plain, people: ways, through: ways.slice(1, -1).map((one) => one.id), more: true, links: ways.slice(1).map((one, n) => ({ song: n === 3 ? null : { ...song, id: `lo-${n}` }, who: n ? 0 : 1, did: "Lead vocals, electric guitar, keyboards, string arranger, writer, producer, engineer", desk: false })) } : { ...plain, people: [], links: [], through: [], more: false });
+      return go({ kind: "chain", id: "" });
+    });
+    is("a song that can't be had leaves its step in words", await until(() => document.querySelectorAll(".chain-step").length === 6) && (await names(".chain-step > .small")).endsWith("The song can't be fetched right now."));
+    const fits = () => page.evaluate(() => {
+      const edge = view.getBoundingClientRect().right + 1;
+      return view.scrollWidth <= view.clientWidth && [...document.querySelectorAll(":is(.chain-page, .chain-band) :is(.track, .artist-card, .chain-way, .chain-change, .chain-tease-name, .chain-dots)")].every((one) => one.getBoundingClientRect().right <= edge);
+    });
+    is("long names and five people between fit", await fits());
+    await page.waitForTimeout(700);
+    await shot(page, "chain-long");
+    await page.setViewportSize({ width: 900, height: 600 });
+    await page.waitForTimeout(400);
+    is("in the smallest window too", await fits());
+    await shot(page, "chain-long-small");
+    await page.evaluate(() => go({ kind: "explore" }));
+    await until(() => document.querySelector(".chain-band:not([hidden])"));
+    await page.locator(".chain-tease").scrollIntoViewIfNeeded();
+    await now300(page);
+    is("and on Explore", await fits());
+    await shot(page, "chain-explore-long");
+    await page.evaluate(() => { window.FAKE_CHAIN = null; return go({ kind: "chain", id: "ar-1 ar-3" }); });
+    await until(() => document.querySelectorAll(".chain-step .track").length === 4);
+    await page.waitForTimeout(400);
+    is("in the smallest window nothing hangs out", await page.evaluate(() => {
+      const edge = view.getBoundingClientRect().right + 1;
+      return view.scrollWidth <= view.clientWidth && [...document.querySelectorAll(".chain-page :is(.track, .artist-card, .chain-way)")].every((one) => one.getBoundingClientRect().right <= edge);
+    }));
+    await shot(page, "chain-small");
+    await page.setViewportSize(WIDE);
+  }
+  await page.close();
+
   // The Artists tab: everyone with a photo, by letter.
   page = await open(WIDE);
   {
@@ -2942,18 +3078,15 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#go-roadmap");
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap has what comes next, with a drawing and its ideas", await page.evaluate(() => {
-    const steps = [...document.querySelectorAll(".road:not(.is-later) .road-step")];
-    return steps.length === 1 && steps[0].querySelector("h3").textContent === "How are these two connected?" && steps.every((step, at) => step.querySelector(".road-number").textContent === String(at + 1) && step.querySelector(".road-view") && step.querySelectorAll(".road-ideas li").length >= 2);
-  }));
-  is("and its head counts them as one would say it", /^The next thing \/\/ as of /.test(await page.locator("#view p", { hasText: "as of" }).first().innerText()));
+  is("the Roadmap says that every step is built, and what comes then", /^Every step is built \/\/ as of /.test(await page.locator("#view p", { hasText: "as of" }).first().innerText()) &&
+    (await page.locator(".road-done").innerText()).includes("Your ideas come next") && (await page.locator(".road:not(.is-later)").count()) === 0);
   is("what comes long after stands apart, with no number", await page.evaluate(() => {
     const later = [...document.querySelectorAll(".road.is-later .road-step")];
     return document.querySelector(".road-later").textContent === "Down the road" && later.length === 2 && later.every((step) => step.querySelector(".road-number").textContent === "+" && step.querySelector(".road-screen"));
   }));
   is("nothing in a drawing hangs out of it", await page.evaluate(() => [...document.querySelectorAll(".road-view")].every((view) => {
     const box = view.getBoundingClientRect();
-    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-chain > *, .road-screen > *")].every((one) => {
+    return [...view.querySelectorAll(":scope > *:not(.box-light), .road-screen > *")].every((one) => {
       const its = one.getBoundingClientRect();
       return its.left >= box.left - 1 && its.right <= box.right + 1 && its.top >= box.top - 1 && its.bottom <= box.bottom + 1;
     });
