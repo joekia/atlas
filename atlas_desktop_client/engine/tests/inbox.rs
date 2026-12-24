@@ -72,7 +72,7 @@ fn the_inbox() -> Value {
         {"op": "restore", "bid": "i:left", "state": "failed", "msg": "Error: a folder of that name is in the way."}, {"op": "undo", "hid": "h-back", "state": "failed", "msg": "Couldn't undo it: before."},
     ], "items": [
         folder("old", "ready", NOW.time - 90_000, json!({"best": [best(1, 98, json!({}))]})),
-        folder("new", "ready", NOW.time - 600, json!({"best": [best(2, 97, json!({}))]})),
+        folder("new", "ready", NOW.time - 600, json!({"best": [best(2, 97, json!({}))], "bundle": {"downloads": 3, "songs": 12, "from": ["a", "b", "c"]}})),
         folder("going", "ready", NOW.time - 7200, json!({"best": [best(3, 97, json!({}))], "job": {"op": "import", "state": "running"}})),
         folder("have", "dupe", NOW.time - 7300, json!({"best": [best(4, 99, json!({"dups": 1}))], "job": {"op": "import", "state": "done", "msg": "You have more than one copy of this album already."}})),
         folder("short", "look", NOW.time - 7400, json!({"best": [best(5, 84, json!({"missing": 2}))], "job": {"op": "import", "state": "done", "msg": "Imported Mira Vale – Album 5 (1 album(s) in the folder skipped)."}})),
@@ -161,6 +161,12 @@ fn nas(without: &'static [&'static str]) -> (FakeNavidrome, Server) {
             ("GET", "/doctor/api/inbox/history") => Reply::json(&past().to_string()),
             ("GET", "/doctor/api/bin") => Reply::json(&trash().to_string()),
             ("GET", "/doctor/api/inbox/item/abc123") => Reply::json(&item().to_string()),
+            // It went into another folder, which answers for it.
+            ("GET", "/doctor/api/inbox/item/went1n") => {
+                let mut whole = item();
+                whole["bundle"] = json!({"downloads": 4, "songs": 9, "from": ["a", "b", "c", "d"]});
+                Reply::json(&whole.to_string())
+            }
             ("GET", "/doctor/api/inbox/item/gone") => no(404, json!({"error": "gone"})),
             // Doctor starts again after the first thing it was told, and has another token from then on.
             ("GET", "/doctor/api/state") => Reply::json(&json!({"token": format!("token-{}", starts.fetch_add(1, Ordering::SeqCst))}).to_string()),
@@ -218,7 +224,7 @@ fn what_waits_in_the_inbox() {
     assert_eq!(each(waiting, "key"), ["new", "going", "have", "short", "astray", "two", "what", "wait", "bare", "old"]);
     assert_eq!(each(waiting, "words"), ["Ready", "Ready", "You have this already", "2 songs missing", "1 file is on the wrong track", "Needs a look", "Nobody knows this release", "Being looked up", "There is no music in it", "Ready"]);
     assert_eq!(waiting[0], json!({
-        "key": "new", "title": "Album 2", "artist": "Mira Vale", "folder": "Folder new", "sleeve": id(102), "state": "ready", "words": "Ready", "facts": "2019 · 12 songs · FLAC 24/96 · 412 MB · 10 minutes ago", "percent": 97, "doing": "", "failed": "",
+        "key": "new", "title": "Album 2", "artist": "Mira Vale", "folder": "Folder new", "sleeve": id(102), "state": "ready", "words": "Ready", "facts": "2019 · 12 songs · 3 downloads in one · FLAC 24/96 · 412 MB · 10 minutes ago", "percent": 97, "doing": "", "failed": "",
     }));
     // An import that Doctor calls done and yet did not do says why.
     assert_eq!(each(waiting, "failed")[..4], ["", "", "You have more than one copy of this album already.", ""]);
@@ -318,6 +324,7 @@ fn doctor_is_told_what_to_do_with_the_token_it_has_now() {
     tell(json!({"act": "look", "key": "abc", "words": "Weezer - Blue"})).unwrap();
     tell(json!({"act": "out", "keys": ["abc"]})).unwrap();
     tell(json!({"act": "out-file", "key": "abc", "file": "CD/01.flac"})).unwrap();
+    tell(json!({"act": "apart", "key": "abc"})).unwrap();
     tell(json!({"act": "undo", "id": "h-1"})).unwrap();
     tell(json!({"act": "restore", "id": "i:1"})).unwrap();
     let token = "token-2";
@@ -327,6 +334,7 @@ fn doctor_is_told_what_to_do_with_the_token_it_has_now() {
         json!({"token": token, "op": "inbox_lookup", "key": "abc", "artist": "Weezer", "album": "Blue"}),
         json!({"token": token, "op": "inbox_trash", "keys": ["abc"]}),
         json!({"token": token, "op": "inbox_trash_file", "key": "abc", "rel": "CD/01.flac"}),
+        json!({"token": token, "op": "inbox_split", "key": "abc"}),
         json!({"token": token, "op": "inbox_undo", "id": "h-1"}),
         json!({"token": token, "op": "bin_restore", "id": "i:1"}),
     ]);
@@ -411,6 +419,9 @@ fn a_folder_is_looked_at_track_by_track() {
     let second = &album["options"][1];
     assert_eq!([&second["spotify"], &second["sleeve"], &second["facts"], &second["tracks"][0]["at"]], [&json!(true), &Value::Null, &json!("1994 · Geffen · US · CD · Deluxe"), &json!("2-1")]);
     assert_eq!(each(&album["options"][2]["tracks"], "title"), ["My Name Is Jonas", "No One Else"]);
+    assert_eq!([&page["key"], &page["together"]], [&json!("abc123"), &json!(0)]);
+    let whole = inbox::review(&server, "went1n").unwrap();
+    assert_eq!([&whole["key"], &whole["together"]], [&json!("abc123"), &json!(4)], "a folder that went into another is answered for by that one");
     assert_eq!(inbox::review(&server, "gone").unwrap(), json!({"gone": true}));
     let before = is.calls().len();
     assert_eq!([inbox::review(&server, "../state").unwrap(), inbox::review(&server, "").unwrap()], [json!({"gone": true}), json!({"gone": true})]);

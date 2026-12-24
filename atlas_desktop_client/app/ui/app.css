@@ -48,7 +48,9 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .no-line { flex: none; display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }
 .top .search { flex: 1; min-width: 0; }
 .top .search .field { min-width: 0; }
-.library { grid-area: library; align-self: stretch; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; min-height: 0; }
+/* The Mac's scroll bar lies over what scrolls. It has the gap beside the library to itself (--bar-room), so that it is never
+   over a key or a number at the right edge. */
+.library { --bar-room: 16px; grid-area: library; align-self: stretch; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; min-height: 0; margin-right: calc(-1 * var(--bar-room)); padding-right: var(--bar-room); }
 .library > * { flex: none; }
 .library > :empty { display: none; }
 /* What is on show, and the key that opens the menu of what lists show. */
@@ -88,10 +90,10 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* A narrow window: the queue goes under the library, and the two scroll together in one box. */
 @media (max-width: 900px) {
   .hello.is-in { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "library"; }
-  .rest { grid-area: library; align-self: stretch; display: flex; flex-direction: column; gap: var(--space-4); overflow-y: auto; min-width: 0; min-height: 0; }
+  .rest { grid-area: library; align-self: stretch; display: flex; flex-direction: column; gap: var(--space-4); overflow-y: auto; min-width: 0; min-height: 0; margin-right: -16px; padding-right: 16px; }
   .rest > * { flex: none; }
   .rest::after { content: ""; flex: none; height: 16px; }
-  .library { overflow-y: visible; }
+  .library { overflow-y: visible; --bar-room: 0px; }
   .library::after { content: none; }
   .side { max-height: none; overflow-y: visible; }
 }
@@ -222,7 +224,7 @@ button.mix-covers { cursor: pointer; }
 /* Now playing: the song large at the left, its lyrics at the right. The words scroll in a box of their own. */
 .cover-key { display: block; padding: 0; margin: 0; border: 0; background: none; cursor: pointer; border-radius: 3px; }
 .cover-key:focus-visible, .cover-key.is-on { outline: 1px solid var(--ink); outline-offset: 2px; }
-.library.now { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: clamp(24px, 4vw, 72px); align-items: center; overflow: hidden; padding: 20px clamp(18px, 3vw, 48px); }
+.library.now { --bar-room: 0px; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: clamp(24px, 4vw, 72px); align-items: center; overflow: hidden; padding: 20px clamp(18px, 3vw, 48px); }
 .library.now::after { content: none; }
 /* The glow is the same sleeve as the player's, behind the whole window: the header, the queue and the player
    bar lie on it. It is larger than the window by more than its blur, so that no edge of it can be seen.
