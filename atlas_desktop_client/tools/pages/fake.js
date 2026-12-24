@@ -348,6 +348,16 @@
       if (window.FAKE_NO_PLAYED) throw "Atlas can't be reached.";
       return marked(many(24, (n) => ({ ...song(n * 3 + 2), heard: n ? `${Math.ceil(30 / (n + 1))} plays` : "31 plays" })));
     },
+    // Talk a vibe: each stretch of the words is a part. 60 songs fit. `FAKE_VIBE` answers in its place.
+    vibe_ready: () => window.FAKE_VIBE_READY || { ready: true, why: "" },
+    vibe: async ({ words, off, seen }) => {
+      await new Promise((done) => setTimeout(done, window.FAKE_VIBE_TAKES || 120));
+      if (window.FAKE_VIBE) return window.FAKE_VIBE({ words, off, seen });
+      const parts = words.split(/[.,]\s*/).filter(Boolean).map((label) => ({ id: `:mood:${label.toLowerCase()}`, label: label.charAt(0).toUpperCase() + label.slice(1), off: off.includes(`:mood:${label.toLowerCase()}`) }));
+      const on = parts.filter((part) => !part.off).map((part) => part.label), had = new Set(seen);
+      const all = many(60, (n) => song(n * 7 + 1 + off.length * 100)).filter((one) => !had.has(one.id));
+      return { parts, said: /smiths/i.test(words) ? ["The Smiths isn't in your library, so there is no telling what it sounds like."] : [], songs: all.slice(0, 25).map((one, at) => ({ ...one, fits: on.filter((label, nth) => (at + nth) % 2 === 0) })), left: Math.max(0, all.length - 25) };
+    },
     month_make: ({ month, songs }) => {
       const made = answers.playlist_make({ name: "DECEMBER", songs });
       (window.FAKE_MONTHS ||= {})[made.id] = month;

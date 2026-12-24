@@ -215,7 +215,7 @@ const SHOWS = [
 ];
 // The lists each kind of page has. A page that is not here has nothing to choose, and no key for it.
 const LISTS_ON = {
-  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs"], mix: ["Songs"], albums: ["Albums"], artist: ["Albums"],
+  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs"], mix: ["Songs"], vibe: ["Songs"], albums: ["Albums"], artist: ["Albums"],
   explore: ["Albums"], favorites: ["Albums"], search: ["Songs", "Albums"], playlists: ["Playlists"],
 };
 const SHOWN_AT_FIRST = ["song-rate", "song-loved", "album-loved"];
@@ -399,6 +399,8 @@ const places = {
   soulseek: (place, have) => trayPlace(place, have),
   review: (place, have) => trayPlace(place, have),
   mix: (place, have) => mixPlace(place, have),
+  // This one is in vibe.js.
+  vibe: (place, have) => vibePlace(place, have),
 
   // This one is in artists.js.
   artists: (place, have) => artistsPlace(place, have),
@@ -916,7 +918,7 @@ function drawBack() {
   // The settings and the Now playing view stand in the library's place: Back leaves them.
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
-  const part = here && !settings ? { album: "albums", artist: "artists", person: "artists", playlist: "playlists", mix: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
+  const part = here && !settings ? { album: "albums", artist: "artists", person: "artists", playlist: "playlists", mix: "explore", vibe: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
   const map = part === "orbits";
   const root = byId("page");
   root.classList.toggle("on-map", map);

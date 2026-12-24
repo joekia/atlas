@@ -67,6 +67,7 @@ use audio_probe::stories;
 use audio_probe::system;
 use audio_probe::sound;
 use audio_probe::subsonic::Server;
+use audio_probe::vibe;
 use audio_probe::waveform::Waveforms;
 use serde::Serialize;
 use tauri::{Manager, http};
@@ -701,6 +702,18 @@ async fn month_played(session: tauri::State<'_, Session>, month: String, since: 
 #[tauri::command]
 async fn month_make(session: tauri::State<'_, Session>, month: String, songs: Vec<String>) -> Result<Json, String> {
     ask(&session, move |server| months::make(server, &month, &songs)).await
+}
+
+/// Whether Atlas can make a playlist out of words. It gets itself ready when it is asked.
+#[tauri::command]
+async fn vibe_ready(session: tauri::State<'_, Session>) -> Result<Json, String> {
+    ask(&session, vibe::ready).await
+}
+
+/// The songs that fit these words, without the parts in `off` and the songs in `seen`.
+#[tauri::command]
+async fn vibe(session: tauri::State<'_, Session>, words: String, off: Vec<String>, seen: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| vibe::songs(server, &words, &off, &seen)).await
 }
 
 /// Pins a playlist, or takes its pin out.
@@ -1836,6 +1849,8 @@ fn main() {
             playlist_pin,
             month_played,
             month_make,
+            vibe_ready,
+            vibe,
             favorites,
             love_mark,
             playlist_add,

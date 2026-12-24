@@ -44,20 +44,6 @@ const STEPS = [
     },
   },
   {
-    name: "Talk a vibe",
-    what: "Say what you are in the mood for in your own words, and get a playlist of your own songs that sound like it.",
-    ideas: ["Bands you name count for how they sound", "Worked out on your NAS, nothing leaves home", "Keep it as a playlist, or ask for more like it"],
-    // Some words of his own, and covers that could come of them.
-    draw({ covers }) {
-      const view = roadmapView("vibe", covers.slice(9, 10).length ? covers.slice(9, 10) : covers.slice(0, 1));
-      const field = el("div", "road-field"), row = el("div", "road-covers");
-      field.append(el("span", "", "Sad, slow, like Lovejoy and Panchiko"));
-      row.append(...[9, 10, 11, 12].map((at) => coverImage(covers[at] || covers[at % 4] || covers[0])));
-      view.append(field, row);
-      return view;
-    },
-  },
-  {
     name: "Songs that mix into each other",
     what: "The end of one song goes over into the start of the next, in time and in key, as a DJ would do it.",
     ideas: ["The tempo of one eases into the tempo of the next", "Only between songs whose keys go together", "Bit-perfect stays the way it plays until you turn this on"],

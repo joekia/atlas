@@ -2,7 +2,8 @@
 //! Navidrome's answers do not carry, the folders of playlists (`folders`), which Navidrome does not have, what
 //! artists' pages are dressed in (`looks`), the covers that move (`moving`), what there is to read about albums and artists
 //! (`stories`), who made each song (`credits`), the wishlist with the new releases (`wishes`), everything that was
-//! listened to (`history`), and what is found on Soulseek and waits in the Inbox (`inbox`).
+//! listened to (`history`), what is found on Soulseek and waits in the Inbox (`inbox`), and a playlist out of a few words
+//! (`vibe`).
 //!
 //! Atlas stands at `/atlas/` on Navidrome's own address and has no sign-in, so none is sent. Library Doctor, which has
 //! the Inbox, stands beside it at `/doctor/`.

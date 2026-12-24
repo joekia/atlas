@@ -151,6 +151,8 @@ fn songs_added_by_hand_say_so_and_the_queue_knows_where_the_others_come_from() {
     assert_eq!(back.told(Then::Stay), queue.told(Then::Stay));
     queue.play(&songs("c"), 0).unwrap();
     assert_eq!(queue.told(Then::Stay)["from"], json!(null));
+    queue.come_from(&json!({"kind": "vibe", "id": "sad, slow", "name": "Sad, slow", "cover": "al-1"}));
+    assert_eq!(queue.told(Then::Stay)["from"]["id"], "sad, slow", "the words lead back to their page");
     // A place that is no place is not kept.
     for not_one in [json!("album"), json!({"kind": "bank"}), json!({"name": "Late night"}), json!(null)] {
         queue.come_from(&not_one);
