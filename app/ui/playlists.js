@@ -612,6 +612,7 @@ async function playlistsPlace(place, have) {
       }
     }, "online"]);
   }
+  if (!folder) keys.push(["vibe", "Talk a vibe", () => go({ kind: "vibe", words: "" }), "online"]);
   if (folder) {
     const edit = editKey("ma-icon", folder.name, () => folderEdits(folder, folders));
     edit.classList.add("is-apart");

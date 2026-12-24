@@ -35,6 +35,46 @@ function markAlbums(id, loved) {
   }
 }
 
+// The heart of a song's row. The song that plays has its own on the player bar, and this one does what that one does.
+// `row.heart` draws how the song stands now.
+function songHeart(row, song) {
+  const key = press("mini track-heart", async (event) => {
+    event.stopPropagation();
+    if (!lineUp) return;
+    if (current() && current().id === song.id) {
+      pressLove();
+      return;
+    }
+    const on = !song.loved;
+    key.disabled = true;
+    try {
+      took(await tauri.core.invoke("love_song", { id: song.id, on }));
+      markSongs(song.id, on);
+      lovesChanged();
+      note(`love: "${song.title}" is ${on ? "loved now" : "not loved any more"}. Navidrome was told`);
+    } catch (why) {
+      said("library-said", String(why), true);
+    }
+    key.disabled = false;
+  });
+  row.heart = (loved) => {
+    song.loved = loved;
+    row.classList.toggle("is-loved", loved);
+    buttonIcon(key, loved ? "loved" : "love", `${loved ? "Loved. Press to take it back" : "Love"} · ${song.title || "No title"}`);
+  };
+  row.heart(Boolean(song.loved));
+  return key;
+}
+
+// How a song stands now, on every row of it: on show and on the pages that are kept for Back.
+function markSongs(id, loved) {
+  for (const node of [view, ...trail.flatMap((was) => was.nodes || [])]) {
+    for (const row of node.querySelectorAll(".track[data-song]")) {
+      if (row.dataset.song === id && row.heart) row.heart(loved);
+    }
+  }
+}
+
 // Something is loved now, or not any more. The page of what is loved is asked for again, now or once it is back.
 function lovesChanged() {
   for (const was of trail) {

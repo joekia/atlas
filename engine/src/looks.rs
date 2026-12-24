@@ -121,6 +121,19 @@ fn fetch(server: &Server, desk: &Desk, name: &str, path: &std::path::Path) -> Re
     }
 }
 
+/// The first and the last byte a Range header asks for of a file this long, `PART` of them at the most. None when it has no
+/// such part.
+pub(crate) fn asked_for(range: &str, total: u64) -> Option<(u64, u64)> {
+    let (from, to) = range.trim().strip_prefix("bytes=")?.split_once('-')?;
+    let end = total.saturating_sub(1);
+    let (from, to) = match (from.parse::<u64>().ok(), to.parse::<u64>().ok()) {
+        (Some(from), to) => (from, to.unwrap_or(u64::MAX).min(end).min(from.saturating_add(PART - 1))),
+        (None, Some(last)) => (total.saturating_sub(last.min(PART)), end),
+        (None, None) => return None,
+    };
+    (from < total && to >= from).then_some((from, to))
+}
+
 /// The part of a file a Range header asks for, or all of it when it asks for none.
 pub(crate) fn piece(path: &std::path::Path, range: Option<&str>) -> std::io::Result<Answer> {
     let mut file = fs::File::open(path)?;
@@ -130,20 +143,23 @@ pub(crate) fn piece(path: &std::path::Path, range: Option<&str>) -> std::io::Res
         Some("jpg") => "image/jpeg",
         _ => "image/webp",
     };
-    let asked = range.and_then(|range| range.trim().strip_prefix("bytes=")?.split_once('-'));
-    let (from, to) = match asked.map(|(from, to)| (from.parse::<u64>().ok(), to.parse::<u64>().ok())) {
-        Some((Some(from), to)) => (from, to.unwrap_or(u64::MAX).min(total.saturating_sub(1)).min(from.saturating_add(PART - 1))),
-        Some((None, Some(last))) => (total.saturating_sub(last.min(PART)), total.saturating_sub(1)),
-        _ => (0, total.saturating_sub(1)),
+    let Some((from, to)) = range.map_or(Some((0, total.saturating_sub(1))), |range| asked_for(range, total)).filter(|_| total > 0) else {
+        return Ok(no_such_part(total));
     };
-    if from >= total || to < from {
-        let mut refusal = refused(416, "The file has no such part.");
-        refusal.headers.push(("Content-Range", format!("bytes */{total}")));
-        return Ok(refusal);
-    }
     file.seek(SeekFrom::Start(from))?;
     let mut body = Vec::with_capacity((to - from + 1) as usize);
     file.take(to - from + 1).read_to_end(&mut body)?;
+    Ok(a_part(kind, body, range.map(|_| (from, total))))
+}
+
+pub(crate) fn no_such_part(total: u64) -> Answer {
+    let mut refusal = refused(416, "The file has no such part.");
+    refusal.headers.push(("Content-Range", format!("bytes */{total}")));
+    refusal
+}
+
+/// An answer with a file, or with a part of one: where that begins, and how long the whole file is.
+pub(crate) fn a_part(kind: &str, body: Vec<u8>, part: Option<(u64, u64)>) -> Answer {
     let mut headers = vec![
         ("Content-Type", kind.to_string()),
         ("Content-Length", body.len().to_string()),
@@ -151,10 +167,10 @@ pub(crate) fn piece(path: &std::path::Path, range: Option<&str>) -> std::io::Res
         // A file never changes under its name.
         ("Cache-Control", "private, max-age=86400".to_string()),
     ];
-    if asked.is_some() {
+    if let Some((from, total)) = part {
         headers.push(("Content-Range", format!("bytes {from}-{}/{total}", from + body.len() as u64 - 1)));
     }
-    Ok(Answer { status: if asked.is_some() { 206 } else { 200 }, headers, body })
+    Answer { status: if part.is_some() { 206 } else { 200 }, headers, body }
 }
 
 pub(crate) fn refused(status: u16, why: &str) -> Answer {

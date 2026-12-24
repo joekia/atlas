@@ -293,7 +293,8 @@ async function showThisDay() {
   // Whoever wants to be shown it waits for it, so it may push the albums down: it comes where the release says it is.
   if (card.hidden && place.thisDayLast) {
     place.thisDayLast = false;
-    view.querySelector(".album-head").after(card);
+    // Where it stands when it is there in time: after Talk a vibe.
+    view.querySelector(".vibe-band").after(card);
   }
   const waits = setTimeout(() => here === place && said("library-said", "Getting what you listened to.", false), 1000);
   let why = await own.comes, all = true;

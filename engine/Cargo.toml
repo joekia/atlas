@@ -39,6 +39,10 @@ flate2 = { version = "1.1", optional = true }
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 cpal = "0.18.2"
 
+# The tests of the mix work through minutes of sound. Not built to be quick, they take minutes themselves.
+[profile.test]
+opt-level = 1
+
 # Symphonia does sums that are meant to wrap around, or that wrap on a damaged file. A debug build turns each wrap
 # into a crash, so one damaged file would stop a whole run of the tool or the tests. All of Symphonia's crates are
 # built the release way always, so that a debug build and a release build say the same thing about the same file.

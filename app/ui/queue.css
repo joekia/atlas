@@ -36,6 +36,13 @@ button.queue-part-cover, .queue-back { cursor: pointer; }
 .queue-part-name .ma-data { flex: none; color: var(--ink-muted); }
 .queue-now-part { display: flex; flex-direction: column; gap: 6px; }
 .queue-now-part .queue-part { padding: 0; min-height: 26px; }
+/* How it goes over into the next song: an olive dot, as everything that changes the sound has. */
+.queue-mixes { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 2px 2px 0; color: var(--ink-muted); }
+.queue-mixes[hidden] { display: none; }
+.queue-mixes i { flex: none; width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--lab); align-self: center; }
+.queue-mixes > :nth-child(2) { flex: 1; min-width: 0; }
+.queue-mixes > :last-child { flex: none; color: var(--ink); }
+.queue-mixes.is-mixing > :nth-child(2) { color: var(--lab); }
 .queue-before { display: flex; align-items: center; gap: 6px; padding: 5px 7px; margin-right: -7px; font: 12px/1 var(--font-mono); color: var(--ink-muted); background: none; border: 1px solid transparent; cursor: pointer; }
 .queue-before[hidden] { display: none; }
 .queue-before-sign { display: flex; }

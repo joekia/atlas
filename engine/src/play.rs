@@ -190,6 +190,11 @@ pub struct Shown {
 }
 
 impl Shown {
+    /// What the bar shows while the song goes over into the next one: no sample goes out as it came then.
+    pub fn in_a_mix(&self) -> (bool, String) {
+        (false, format!("{}. Not bit-perfect: one song is going over into the next.", self.to))
+    }
+
     /// What the bar shows with the app's volume at this many percent: whether the song is bit-perfect,
     /// and the line. At full the volume changes nothing. Below full no song is bit-perfect, and the line
     /// is a sentence that says so.

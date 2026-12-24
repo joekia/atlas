@@ -51,6 +51,7 @@
 #signal-path summary:hover #readout { text-decoration: underline; }
 #mode { color: #a5a9b1; font-size: 10px; letter-spacing: .04em; }
 #signal-path.exact #mode { color: var(--bitperfect); }
+#signal-path.lab #mode { color: var(--lab); }
 .signal-detail, .bar-said:not(:empty) { position: absolute; bottom: calc(100% + 8px); background: #101215; border: 1px solid #ffffff30; padding: 16px; }
 .signal-detail { right: 0; width: 270px; }
 #engine-readout { margin-top: 8px; color: #f0f1f3; overflow-wrap: anywhere; }

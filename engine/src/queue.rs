@@ -34,8 +34,10 @@ const LONGEST_GENRE: usize = 100;
 /// Smart shuffle picks each next song from this many, drawn by chance from those not yet placed. So the
 /// order is still a shuffle, and a long queue is mixed in no time.
 const HANDFUL: usize = 24;
+/// And from this many while songs are mixed into each other: tempo and key have to go together then.
+const HANDFUL_TO_MIX: usize = 60;
 /// The kinds of places songs come from, as a page names them (`Queue::come_from`).
-const PLACES: [&str; 12] = ["album", "artist", "person", "playlist", "month", "mix", "favorites", "songs", "search", "map", "song", "history"];
+const PLACES: [&str; 14] = ["album", "artist", "person", "playlist", "month", "mix", "favorites", "songs", "search", "map", "song", "history", "vibe", "chain"];
 /// The longest a sleep timer runs, in minutes: a day.
 const LONGEST_SLEEP: u64 = 24 * 60;
 /// Goes up when what `Queue::keep` writes changes shape.
@@ -111,6 +113,8 @@ pub struct Queue {
     /// How much the fit of one song after another counts when the songs are shuffled, 0 to 100
     /// (`smart::next`). At 0 a shuffle is by chance alone.
     fit: u32,
+    /// True while songs are mixed into each other.
+    mixed: bool,
     /// The songs' keys by id, as Atlas names them ("F#m 11A"), for the fit. Empty until they are given.
     keys: BTreeMap<String, String>,
     /// Where the songs were played from: `{kind, id, name, cover}`, or nothing when that is not known.
@@ -382,15 +386,22 @@ impl Queue {
     /// `serials` has a number for each song, the same one for as long as it is in the queue. `from` is where
     /// the songs were played from, or null (`come_from`). `sleep` is null, "song" when the sound stops after
     /// the current song, or the moment the timer is up, in seconds of the clock. `cleared` is how many songs
-    /// `undo_clear` would bring back.
+    /// `undo_clear` would bring back. `mix` is null while songs are not mixed into each other, and otherwise what that
+    /// means for the current song: "next" when it is mixed into the one that follows, "joined" when that is the next
+    /// track of its album, "none" when there is nothing to mix it into.
     pub fn told(&self, then: Then) -> Json {
         let sleep = match self.sleep {
             None => Json::Null,
             Some(Sleep::AfterSong) => json!("song"),
             Some(Sleep::At(due)) => json!(due),
         };
+        let mix = self.mixed.then(|| match self.follows() {
+            Some(_) if self.joined() => "joined",
+            Some(next) if self.current().is_some_and(|song| song["id"] != next["id"]) => "next",
+            _ => "none",
+        });
         let mut answer = json!({"songs": self.songs, "at": self.at, "repeat": self.repeat.word(), "shuffle": self.straight.is_some(), "then": then.word(),
-            "serials": self.serials, "from": self.from, "sleep": sleep, "cleared": self.cleared.as_ref().map_or(0, |cleared| cleared.songs.len())});
+            "serials": self.serials, "from": self.from, "sleep": sleep, "mix": mix, "cleared": self.cleared.as_ref().map_or(0, |cleared| cleared.songs.len())});
         if let Some(at) = self.at {
             answer["serial"] = self.serials[at].into();
             answer["position"] = self.position.into();
@@ -678,6 +689,42 @@ impl Queue {
         self.fit = strength.min(100);
     }
 
+    /// Sets whether songs are mixed into each other (`mixing`). Songs that mix come sooner then, from the next shuffle
+    /// on, and in what autoplay picks.
+    pub fn set_mixed(&mut self, on: bool) {
+        self.mixed = on;
+    }
+
+    /// True while songs are mixed into each other.
+    pub fn is_mixed(&self) -> bool {
+        self.mixed
+    }
+
+    /// What the song with this id is to be mixed into: the id of the song that follows it, and what is known of the
+    /// two. None when they are to meet as they are: songs are not mixed, this one is not the current one, nothing
+    /// follows, it plays again, or the two belong together (`joined`).
+    pub fn mixes_into(&self, now: &str) -> Option<(String, (Facts, Facts))> {
+        let (current, next) = (self.current()?, self.follows()?);
+        let id = next["id"].as_str()?;
+        (self.mixed && current["id"] == now && id != now && !self.joined()).then(|| (id.to_string(), (self.facts(current), self.facts(next))))
+    }
+
+    /// True when what follows the current song is the next track of its album. Those meet as the album has them.
+    pub fn joined(&self) -> bool {
+        let (Some(one), Some(other)) = (self.current(), self.follows()) else { return false };
+        let number = |song: &Json, field: &str| song[field].as_u64();
+        let same_album = one["album_id"].as_str().is_some_and(|album| !album.is_empty() && other["album_id"] == album);
+        same_album
+            && match (number(one, "track"), number(other, "track")) {
+                (Some(track), Some(next)) if next == track + 1 => number(one, "disc") == number(other, "disc"),
+                // The next disc starts at 1.
+                (Some(_), Some(1)) => number(one, "disc").zip(number(other, "disc")).is_some_and(|(disc, next)| next == disc + 1),
+                (Some(_), Some(_)) => false,
+                // With no numbers there is only the order they stand in.
+                _ => !self.is_shuffled(),
+            }
+    }
+
     /// How much the fit counts when songs are shuffled.
     pub fn fit(&self) -> u32 {
         self.fit
@@ -785,7 +832,7 @@ impl Queue {
         let mut artists: Vec<String> = self.songs.iter().map(|song| song["artist"].as_str().unwrap_or_default().to_lowercase()).collect();
         for place in from..self.songs.len() {
             let left = self.songs.len() - place;
-            let handful = left.min(HANDFUL);
+            let handful = left.min(if self.mixed { HANDFUL_TO_MIX } else { HANDFUL });
             for nth in 0..handful {
                 let drawn = place + nth + (self.chance() % (left - nth) as u64) as usize;
                 self.swap(place + nth, drawn);
@@ -798,7 +845,8 @@ impl Queue {
             let on_offer: Vec<Facts> = offered.iter().map(|at| known[*at].clone()).collect();
             // The songs before this place, three at most, are what the pick follows.
             let mut luck = self.chance();
-            let picked = smart::next(&on_offer, &known[place.saturating_sub(3)..place], self.fit, &mut luck).unwrap_or(0);
+            let pick = if self.mixed { smart::next_to_mix } else { smart::next };
+            let picked = pick(&on_offer, &known[place.saturating_sub(3)..place], self.fit, &mut luck).unwrap_or(0);
             self.swap(place, offered[picked]);
             known.swap(place, offered[picked]);
             artists.swap(place, offered[picked]);

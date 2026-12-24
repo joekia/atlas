@@ -1,5 +1,5 @@
 //! Who made a song: who sang and played on it, wrote it, produced it and recorded it, everything of theirs in the
-//! library, and which artists are connected through them.
+//! library, which artists are connected through them, and the chain between any two (`chain`).
 //!
 //! Atlas reads the credits from MusicBrainz, Apple Music and the songs' own tags and lists them by Navidrome's ids
 //! (`credits_rows` in its `server/atlas.py`). The list is kept, so all of it but the pages of people nobody opened yet
@@ -20,6 +20,9 @@ use crate::looks::{piece, refused};
 use crate::media::{Answer, Desk};
 use crate::shelf::{self, Shelf, held};
 use crate::subsonic::{Album, Server, Song, SubsonicError};
+
+mod chain;
+pub use chain::Ask;
 
 /// The credits change when Atlas has gone through the library again, which it does once a day at most.
 const GOOD: Duration = Duration::from_secs(6 * 3600);

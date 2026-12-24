@@ -40,6 +40,11 @@ pub mod inbox;
 pub mod photos;
 #[cfg(feature = "navidrome")]
 pub mod loved;
+/// One song going over into the next: in time, in key, and with nothing silent between them.
+pub mod mix;
+/// Which songs are mixed into each other.
+#[cfg(feature = "navidrome")]
+pub mod mixing;
 /// Covers and sound requested by the app through media URLs. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod media;
@@ -79,6 +84,9 @@ pub mod playlists;
 /// A playlist for every month, and what was played most in one.
 #[cfg(feature = "navidrome")]
 pub mod months;
+/// A playlist out of a few words.
+#[cfg(feature = "navidrome")]
+pub mod vibe;
 /// How well one song fits after another: the rule under autoplay, smart shuffle and smart playlists.
 pub mod smart;
 /// A song read from the store, for a decoder. Needs the Navidrome client, as the store does.
@@ -106,6 +114,9 @@ pub mod waveform;
 /// Updates from GitHub: the app's pages, and the app itself.
 #[cfg(feature = "navidrome")]
 pub mod updates;
+/// Music videos, from the files Atlas has.
+#[cfg(feature = "navidrome")]
+pub mod videos;
 /// Covers that move, from the videos Atlas keeps.
 #[cfg(feature = "navidrome")]
 pub mod moving;

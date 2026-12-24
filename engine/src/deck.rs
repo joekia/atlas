@@ -40,6 +40,11 @@
 //!   taken the old one's last sample. Any other song starts when the old one has played out: the device
 //!   is opened anew, at the new rate. Either way the page is told which play this one follows.
 //!
+//! - **Songs that mix into each other** (`Deck::mix_with`, `mix`): while a song plays, how it goes over into the next is
+//!   worked out beside the playing thread, on readings of its own. What comes of it is samples. The song is played up to
+//!   where they take over, they go into the queue like any others, and the next song goes on right after them. When the
+//!   next song is another one by then, or it was not done in time, the songs meet as they always did.
+//!
 //! - **What was heard** (`Deck::tell_with`): the playing thread says when a song starts to play, and
 //!   how many seconds of it the device has taken: now and then while it plays, and a last time when it
 //!   is over. The seconds are counted from the samples the device took, so a jump adds nothing and a
@@ -58,6 +63,7 @@ use serde_json::{Value as Json, json};
 
 use crate::account::sentence;
 use crate::decode::{Checksum, DecodeError, Decoder, Format};
+use crate::mix::{self, Blend, Hints, Kind, Stream};
 use crate::play::{self, Feed, JUMPED, Output, Verdict};
 use crate::source::{self, Song};
 
@@ -81,10 +87,29 @@ pub struct Follower {
     pub name: String,
     pub reader: Box<dyn Song>,
     pub stop: Arc<AtomicBool>,
+    /// True when the two belong together, as two songs in a row on an album: there may be no break between them.
+    pub joined: bool,
 }
 
 /// Says what plays after the song that is playing now, when something does. Asked on the playing thread.
 pub type Follows = Box<dyn Fn() -> Option<Follower> + Send>;
+
+/// Two songs that are to be mixed.
+pub struct Pair {
+    /// The bytes of the song that plays, to be read beside the player.
+    pub now: Box<dyn Song>,
+    pub next: Follower,
+    /// What is known of the two. Asked on a thread where it can take its time.
+    pub hints: Box<dyn FnOnce() -> Hints + Send>,
+}
+
+/// Says which songs are mixed. Asked on the playing thread, now and then, so it must not wait for anything.
+pub trait Mixes: Send {
+    /// What the song with this name is to be mixed into. None when it is not, or not yet: it is asked again soon.
+    fn pair(&self, now: &str) -> Option<Pair>;
+    /// True while the one is still to be mixed into the other.
+    fn stands(&self, now: &str, next: &str) -> bool;
+}
 
 /// What the engine says of a song as it is heard.
 #[derive(Debug, Clone, PartialEq)]
@@ -108,6 +133,10 @@ const AGAIN_AT_MOST: u32 = 3;
 /// How often a song that plays looks whether the system plays to another device now.
 const FOLLOW: Duration = Duration::from_millis(500);
 const AGAIN_WITHIN: Duration = Duration::from_secs(60);
+/// How long before a song's end the way into the next one is worked out, in seconds.
+const MIX_AHEAD: f64 = 150.0;
+/// How many frames of a mix go into the queue at a time.
+const MIX_BLOCK: usize = 4096;
 
 /// The engine's player. See the top of this file.
 pub struct Deck {
@@ -123,6 +152,8 @@ struct Shared {
     follows: Mutex<Option<Follows>>,
     /// Is told what is heard, once the app has said who to tell.
     tells: Mutex<Option<Tells>>,
+    /// Says which songs are mixed, once the app has said how to find out.
+    mixes: Mutex<Option<Box<dyn Mixes>>>,
     /// The volume, in percent. 100 is full: the samples go to the device untouched.
     percent: AtomicU32,
     /// The same as a gain (`play::gain`), which every song's queue reads as it plays.
@@ -170,11 +201,35 @@ struct Told {
     jump: Option<f64>,
     /// True when the song that plays can be jumped in.
     jumpable: bool,
+    /// How the song that plays goes over into the next, once that is worked out, until it is over.
+    mix: Option<Mixing>,
+}
+
+/// What is told of a mix.
+struct Mixing {
+    next: String,
+    /// How, and where in the song that ends it begins, in seconds. None when the two are to meet as they are after all:
+    /// they were listened to, and nothing suits them.
+    how: Option<(Kind, f64)>,
+    /// Once it plays: the samples it changes, as the queue counts them.
+    plays: Option<(u64, u64)>,
+    /// Until the next song is the one that plays: where the song that ends is, in seconds, at some of the samples.
+    course: Vec<(u64, f64)>,
 }
 
 impl Told {
     /// Where the song is, in seconds, by the samples the device has taken from this queue.
     fn place(&self, feed: &Feed) -> f64 {
+        // In a mix a song does not run at its own tempo.
+        if let Some(course) = self.mix.as_ref().map(|mix| &mix.course).filter(|course| !course.is_empty()) {
+            let handed = feed.handed_over();
+            let nth = course.partition_point(|(at, _)| *at <= handed);
+            match (nth.checked_sub(1).map(|nth| course[nth]), course.get(nth)) {
+                (Some((a, from)), Some((b, to))) => return from + (to - from) * (handed - a) as f64 / (b - a).max(1) as f64,
+                (Some((_, last)), None) => return last,
+                _ => {}
+            }
+        }
         self.base + feed.handed_over().saturating_sub(self.base_handed) as f64 / self.per_second as f64
     }
 }
@@ -262,6 +317,7 @@ impl Shared {
     fn begins(&self, play: u64, name: &str, follows: Option<u64>) {
         let mut told = self.told();
         (told.play, told.state, told.song, told.follows, told.readout, told.device_lost) = (play, State::Opening, name.to_string(), follows, None, false);
+        told.mix = None;
     }
 
     /// Says what is heard, to whoever the app named.
@@ -269,6 +325,16 @@ impl Shared {
         if let Some(tells) = self.tells.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() {
             tells(played);
         }
+    }
+
+    /// What the song with this name is to be mixed into, when there is something.
+    fn pair(&self, now: &str) -> Option<Pair> {
+        self.mixes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref().and_then(|mixes| mixes.pair(now))
+    }
+
+    /// True while the one is still to be mixed into the other.
+    fn stands_mixed(&self, now: &str, next: &str) -> bool {
+        self.mixes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref().is_some_and(|mixes| mixes.stands(now, next))
     }
 
     /// What plays after the song that is playing, when the app has said how to find out and something does.
@@ -304,10 +370,12 @@ impl Deck {
                 opening_jump: None,
                 jump: None,
                 jumpable: false,
+                mix: None,
             }),
             stalled: AtomicU64::new(STALLED.as_millis() as u64),
             follows: Mutex::new(None),
             tells: Mutex::new(None),
+            mixes: Mutex::new(None),
             percent: AtomicU32::new(100),
             volume: Arc::new(AtomicU32::new(play::FULL)),
         });
@@ -330,6 +398,11 @@ impl Deck {
     /// Says who is told what is heard. See `Played`.
     pub fn tell_with(&self, tells: Tells) {
         *self.shared.tells.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(tells);
+    }
+
+    /// Says which songs are mixed into each other. Without it none are. See `Mixes`.
+    pub fn mix_with(&self, mixes: Box<dyn Mixes>) {
+        *self.shared.mixes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(mixes);
     }
 
     /// One more line for the record, from whoever follows what the engine plays.
@@ -437,8 +510,7 @@ impl Deck {
             self.shared.say(NO_JUMP);
             return;
         }
-        feed.flush();
-        (told.jump, told.base, told.base_handed) = (Some(place), place, feed.handed_over());
+        jump_to(&mut told, &feed, place);
     }
 
     /// Sets the volume, in percent: 100 is full, and more than that is 100. It holds at once, for the song
@@ -460,7 +532,7 @@ impl Deck {
         json!({"volume": percent, "db": play::decibels(percent), "full": percent == 100})
     }
 
-    /// What a page is told: `{state, play, song, follows, readout, at, length, jumpable, lines, upto}`. `state` is
+    /// What a page is told: `{state, play, song, follows, readout, at, length, jumpable, mix, lines, upto}`. `state` is
     /// "idle", "opening", "playing", "paused", "ended", "stopped", "declined" or "failed", and is about
     /// the play numbered `play`, of the song named `song`. `follows` is the number of the play that one
     /// came after by itself, or null when it was asked for. `at` is the place in the song in seconds, by the samples the device has taken, and `length`
@@ -476,7 +548,11 @@ impl Deck {
             None => told.at_end,
         };
         let percent = self.shared.percent.load(Ordering::SeqCst);
-        let bar = told.readout.as_ref().map(|shown| shown.at_volume(percent));
+        let handed = told.feed.as_ref().map_or(0, |feed| feed.handed_over());
+        // A mix that has been played is over.
+        let mix = told.mix.as_ref().filter(|mix| told.feed.is_some() && mix.plays.is_none_or(|(_, to)| handed < to));
+        let mixing = mix.is_some_and(|mix| mix.plays.is_some_and(|(from, _)| handed >= from));
+        let bar = told.readout.as_ref().map(|shown| if mixing { shown.in_a_mix() } else { shown.at_volume(percent) });
         json!({
             "state": state,
             "play": told.play,
@@ -498,10 +574,24 @@ impl Deck {
             "length": told.length,
             // True while the song that plays can be jumped in.
             "jumpable": told.feed.is_some() && told.jumpable,
+            // How the song goes over into the next one, once that is known: `{next, kind, from, to, beats, at, on}`.
+            // `kind` is "beat", with the two tempos and over how many beats, "flow", or "none" when nothing suits the two.
+            // `at` is where in the song it begins, and `on` is true while it is being heard.
+            "mix": mix.map(|mix| match mix.how {
+                Some((Kind::Beat { from, to, beats }, at)) => json!({"next": mix.next, "kind": "beat", "from": from, "to": to, "beats": beats, "at": at, "on": mixing}),
+                Some((Kind::Flow, at)) => json!({"next": mix.next, "kind": "flow", "at": at, "on": mixing}),
+                None => json!({"next": mix.next, "kind": "none", "on": false}),
+            }),
             "lines": lines,
             "upto": told.said,
         })
     }
+}
+
+/// Asks the playing thread to go to a place in the song that plays, in seconds. The sound of the old place stops at once.
+fn jump_to(told: &mut Told, feed: &Feed, place: f64) {
+    feed.flush();
+    (told.jump, told.base, told.base_handed, told.mix) = (Some(place), place, feed.handed_over(), None);
 }
 
 /// A deck that is let go stops its song.
@@ -577,7 +667,8 @@ impl Read for Forward {
 
 /// A song opened as far as its first block of samples.
 struct Opened {
-    decoder: Decoder,
+    decoder: Stream,
+    /// What the file is, at its own rate.
     format: Format,
     /// The first block, laid out as the file has it.
     block: Vec<i32>,
@@ -588,6 +679,28 @@ struct Opened {
 }
 
 impl Opened {
+    /// The format of the samples that go to the device: the file's, but for its rate when the song is played at another.
+    fn sent(&self) -> Format {
+        Format { sample_rate: self.decoder.rate(), ..self.format.clone() }
+    }
+
+    /// The same song at this rate, from its start.
+    fn at_rate(mut self, rate: u32) -> Result<Opened, DecodeError> {
+        self.decoder = self.decoder.at_rate(rate)?;
+        self.decoder.next_block(&mut self.block)?;
+        Ok(self)
+    }
+
+    /// What the player bar shows of it.
+    fn readout(&self, plan: &play::Plan, device: &str, device_rate: Option<u32>, never: Option<&str>) -> (Verdict, play::Shown) {
+        let verdict = match play::verdict(&self.sent(), plan, device_rate, never) {
+            Verdict::BitPerfect(_) if self.decoder.is_turned() => Verdict::Not("it is played at the rate of the song it was mixed with".to_string()),
+            verdict => verdict,
+        };
+        let shown = play::shown(&self.format, device, device_rate, &verdict);
+        (verdict, shown)
+    }
+
     /// What the reader last said went wrong, when a read of the song has failed.
     fn unreadable(&self) -> Option<String> {
         self.failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
@@ -645,7 +758,7 @@ fn open_song(reader: Box<dyn Song>, stop: &AtomicBool) -> Result<Opened, NotOpen
     if stop.load(Ordering::SeqCst) {
         return Err(NotOpened::Stopped);
     }
-    Ok(Opened { decoder, format, block, jumpable, failure })
+    Ok(Opened { decoder: Stream::new(decoder), format, block, jumpable, failure })
 }
 
 /// A song that is playing, or is decoded ahead to play next.
@@ -655,6 +768,60 @@ struct Playing {
     stop: Arc<AtomicBool>,
     song: Opened,
     readout: play::Shown,
+    /// Where in it, in seconds, it starts to be the one that plays, when it was mixed into.
+    mixed_at: Option<f64>,
+}
+
+/// The way from the song that plays into the next one, being worked out or done.
+struct Way {
+    next: String,
+    /// Stops the working out, and the next song's reader.
+    stop: Arc<AtomicBool>,
+    answer: Receiver<Option<(Opened, Blend)>>,
+    ready: Option<(Opened, Blend)>,
+    /// True once the next song plays on: its reader is left alone then.
+    taken: bool,
+}
+
+impl Drop for Way {
+    fn drop(&mut self) {
+        if !self.taken {
+            self.stop.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+impl Way {
+    /// Starts to work it out, for a device at this rate.
+    fn find(pair: Pair, rate: u32) -> Way {
+        let Pair { now, next, hints } = pair;
+        let (tell, answer) = mpsc::channel();
+        let (name, stop) = (next.name.clone(), next.stop.clone());
+        std::thread::spawn(move || {
+            let find = || -> Option<(Opened, Blend)> {
+                let mut now = open_song(now, &next.stop).ok()?.decoder.at_rate(rate).ok()?;
+                let mut song = open_song(next.reader, &next.stop).ok()?.at_rate(rate).ok()?;
+                let blend = mix::prepare(&mut now, &mut song.decoder, &hints(), &next.stop).ok()??;
+                song.block.clear();
+                Some((song, blend))
+            };
+            let found = find();
+            if found.is_none() {
+                // The next song starts as it always did, with a reader of its own.
+                next.stop.store(true, Ordering::SeqCst);
+            }
+            let _ = tell.send(found);
+        });
+        Way { next: name, stop, answer, ready: None, taken: false }
+    }
+}
+
+/// The samples of a mix, on their way into the queue.
+struct Mix {
+    way: Option<(Way, Opened)>,
+    blend: Blend,
+    /// How many of the samples are in the queue.
+    at: usize,
 }
 
 /// What the queue has counted, at the moment a song starts in it.
@@ -764,8 +931,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
 
     let mut never = output.never_exact();
     let mut device = output.name();
-    let verdict = play::verdict(&format, &plan, device_rate, never);
-    let readout = play::shown(&format, &device, device_rate, &verdict);
+    let (verdict, readout) = song.readout(&plan, &device, device_rate, never);
     if let Some(note) = note {
         shared.say(&note);
     }
@@ -791,7 +957,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
     // until it has.
     let mut block = std::mem::take(&mut song.block);
     // The song the device is being handed now.
-    let mut now = Playing { number, name, stop, song, readout };
+    let mut now = Playing { number, name, stop, song, readout, mixed_at: None };
     // The song after it, while that one is decoded into the queue ahead of its turn, and how many samples
     // the queue had been given when its first one went in.
     let mut ahead: Option<Playing> = None;
@@ -811,21 +977,57 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
     // How often the device was started again lately, and since when that is counted.
     let mut again = (0, Instant::now());
     let mut followed = Instant::now();
+    // How `now` goes over into the next song, once that is being worked out, and the samples of it once they play.
+    let mut way: Option<Way> = None;
+    let mut mix: Option<Mix> = None;
+    let mut looked_for_a_mix = Instant::now();
     let mut outcome = loop {
+        if looked_for_a_mix.elapsed() >= FOLLOW {
+            looked_for_a_mix = Instant::now();
+            // The next song may be another one by now, or mixing may have been switched off.
+            if way.as_ref().is_some_and(|way| !shared.stands_mixed(&now.name, &way.next)) {
+                way = None;
+                shared.told().mix = None;
+            }
+            // Also when the mix has begun. The song goes on from where it is then, at its own tempo.
+            if let Some(next) = ahead.as_ref().filter(|next| next.mixed_at.is_some() && !shared.stands_mixed(&now.name, &next.name)) {
+                next.stop.store(true, Ordering::SeqCst);
+                let mut told = shared.told();
+                if told.jump.is_none() && told.play == now.number && feed.handed_over() < boundary {
+                    let place = told.place(&feed);
+                    jump_to(&mut told, &feed, place);
+                }
+            }
+            let left = now.song.decoder.frames().map(|frames| frames.saturating_sub(now.song.decoder.block_start()) as f64 / f64::from(plan.rate));
+            if way.is_none() && mix.is_none() && ahead.is_none() && !decoded && now.song.jumpable && left.is_some_and(|left| left <= MIX_AHEAD) {
+                way = shared.pair(&now.name).map(|pair| Way::find(pair, plan.rate));
+            }
+        }
+        if let Some(way) = &mut way
+            && way.ready.is_none()
+            && let Ok(ready) = way.answer.try_recv()
+        {
+            let mut told = shared.told();
+            if told.play == now.number && told.jump.is_none() {
+                let how = ready.as_ref().map(|(_, blend)| (blend.kind, blend.from as f64 / f64::from(plan.rate)));
+                told.mix = Some(Mixing { next: way.next.clone(), how, plays: None, course: Vec::new() });
+            }
+            drop(told);
+            way.ready = ready;
+        }
         // Another device was made the system's own, as in the Mac's Sound menu, and this one was played to for
         // being that. The music goes there.
         if followed.elapsed() >= FOLLOW {
             followed = Instant::now();
             if feed.failure().is_none() && output.moved() {
-                let formats = [Some(&now), ahead.as_ref()].into_iter().flatten().map(|playing| &playing.song.format);
-                match move_over(&mut output, devices, &plan, formats, &feed) {
+                let formats: Vec<Format> = [Some(&now), ahead.as_ref()].into_iter().flatten().map(|playing| playing.song.sent()).collect();
+                match move_over(&mut output, devices, &plan, formats.iter(), &feed) {
                     Ok(there) => (offers, device_rate) = there,
                     Err(why) => break Outcome::Lost(why),
                 }
                 (device, never) = (output.name(), output.never_exact());
                 for playing in [Some(&mut now), ahead.as_mut()].into_iter().flatten() {
-                    let format = &playing.song.format;
-                    playing.readout = play::shown(format, &device, device_rate, &play::verdict(format, &plan, device_rate, never));
+                    playing.readout = playing.song.readout(&plan, &device, device_rate, never).1;
                 }
                 shared.say(&format!("The system's sound output is {device} now. The song goes on there."));
                 shared.say(&now.readout.line);
@@ -876,7 +1078,9 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
                 now.number = told.asked;
                 told.stop = Some(now.stop.clone());
                 (told.play, told.state, told.song, told.follows, told.readout) = (now.number, State::Playing, now.name.clone(), Some(before.number), Some(now.readout.clone()));
-                (told.base, told.base_handed, told.jumpable) = (0.0, boundary, now.song.jumpable);
+                (told.base, told.base_handed, told.jumpable) = (now.mixed_at.unwrap_or(0.0), boundary, now.song.jumpable);
+                // From here on the place is the next song's own. A mix that never began is over with its song.
+                told.mix = told.mix.take().filter(|mix| mix.plays.is_some()).map(|mix| Mixing { course: Vec::new(), ..mix });
                 told.length = length_of(&now.song.format);
             }
             drop(told);
@@ -884,6 +1088,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
                 shared.tell(Played::Started { play: now.number, song: now.name.clone(), length: length_of(&now.song.format) });
             }
             looked = false;
+            way = None;
         }
         // What was heard is said now and then, so that a song counts when enough of it has been heard
         // and not only at its end.
@@ -900,10 +1105,12 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             if let Some(next) = ahead.take() {
                 next.stop.store(true, Ordering::SeqCst);
             }
-            let rate = f64::from(now.song.format.sample_rate);
+            // The way into the next song is found anew from there: this one's may lie behind.
+            (way, mix) = (None, None);
+            let rate = f64::from(now.song.decoder.rate());
             let frame = (place * rate).round() as u64;
             // A place past the song's end is its end.
-            let frames = now.song.format.frames;
+            let frames = now.song.decoder.frames();
             let landed = if frames.is_some_and(|frames| frame >= frames) {
                 now.song.decoder.leave_the_rest();
                 Ok(false)
@@ -923,7 +1130,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             }
             // The place is counted on from where the first block from here really starts.
             let start = if more { now.song.decoder.block_start() } else { frames.unwrap_or(frame) };
-            (told.jump, told.base, told.base_handed) = (None, start as f64 / rate, feed.refill());
+            (told.jump, told.base, told.base_handed, told.mix) = (None, start as f64 / rate, feed.refill(), None);
             // What was left of a block from the old place is not wanted any more.
             rest = laid_out.len();
             drop(told);
@@ -933,15 +1140,25 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             // The song's last block is queued. What plays after it? A song the device takes as it is
             // set now goes into the same queue, with nothing between.
             looked = true;
+            // It was not worked out in time how the two go over into each other, or there is nothing to it.
+            if way.take().is_some() {
+                shared.told().mix = None;
+            }
             if let Some(next) = shared.follower() {
-                let fits = |song: &Opened| play::plan(&song.format, &offers).is_ok_and(|theirs| theirs == plan);
-                match open_song(next.reader, &next.stop) {
-                    Ok(song) if fits(&song) => {
-                        let verdict = play::verdict(&song.format, &plan, device_rate, never);
-                        let readout = play::shown(&song.format, &device, device_rate, &verdict);
+                let fits = |song: &Opened| play::plan(&song.sent(), &offers).is_ok_and(|theirs| theirs == plan);
+                let turned = next.joined && now.song.decoder.is_turned();
+                let same = |song: &Opened| song.format.sample_rate == now.song.format.sample_rate;
+                let opened = match open_song(next.reader, &next.stop) {
+                    // This song is played at a rate that is not its own. The one that belongs to it stays with it.
+                    Ok(song) if turned && same(&song) => song.at_rate(plan.rate).ok(),
+                    opened => opened.ok(),
+                };
+                match opened {
+                    Some(song) if fits(&song) => {
+                        let readout = song.readout(&plan, &device, device_rate, never).1;
                         let mut song = song;
                         block = std::mem::take(&mut song.block);
-                        ahead = Some(Playing { number: 0, name: next.name, stop: next.stop, song, readout });
+                        ahead = Some(Playing { number: 0, name: next.name, stop: next.stop, song, readout, mixed_at: None });
                         // Not the count of all that was ever queued: a jump throws some of that away.
                         (boundary, decoded) = (feed.end_of_queue(), false);
                     }
@@ -996,9 +1213,61 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             Err(why) if why == JUMPED => continue,
             Err(why) => break Outcome::Lost(why),
         }
+        // The song that ends is queued up to where the mix takes over. The mix is next, a piece at a time.
+        if let Some(playing) = &mut mix {
+            let (samples, wide) = (&playing.blend.samples, usize::from(plan.file_channels));
+            if let Some((mut way, song)) = playing.way.take() {
+                let queued = feed.end_of_queue();
+                let at = |frame: usize| queued + frame as u64 * u64::from(plan.device_channels);
+                let readout = song.readout(&plan, &device, device_rate, never).1;
+                way.taken = true;
+                boundary = at(playing.blend.turn);
+                ahead = Some(Playing { number: 0, name: way.next.clone(), stop: way.stop.clone(), song, readout, mixed_at: Some(playing.blend.turn_at) });
+                // The rest of the song that ends is in the mix, or left out.
+                now.song.decoder.leave_the_rest();
+                shared.say(&match playing.blend.kind {
+                    Kind::Beat { from, to, beats } => format!("mixing into the next song on the beat: from {from:.1} to {to:.1} beats a minute, over {beats} beats. NOT bit-perfect meanwhile."),
+                    Kind::Flow => "the next song starts as this one rings out. NOT bit-perfect meanwhile.".to_string(),
+                });
+                let mut told = shared.told();
+                // Not when a jump was asked for in this moment.
+                if told.jump.is_none()
+                    && let Some(mix) = &mut told.mix
+                {
+                    mix.plays = Some((at(playing.blend.changed.0), at(playing.blend.changed.1)));
+                    mix.course = playing.blend.course.iter().map(|(frame, seconds)| (at(*frame), *seconds)).collect();
+                }
+            }
+            let to = (playing.at + MIX_BLOCK * wide).min(samples.len());
+            if playing.at < to {
+                block.clear();
+                block.extend_from_slice(&samples[playing.at..to]);
+                playing.at = to;
+                continue;
+            }
+            mix = None;
+        }
         let decoding = ahead.as_mut().unwrap_or(&mut now);
         match decoding.song.decoder.next_block(&mut block) {
-            Ok(true) => {}
+            Ok(true) => {
+                // Is this where the mix takes over?
+                let ready = way.as_ref().filter(|_| ahead.is_none()).and_then(|way| way.ready.as_ref()).map(|(_, blend)| blend.from);
+                let (start, wide) = (now.song.decoder.block_start(), usize::from(plan.file_channels));
+                if let Some(from) = ready.filter(|from| *from < start + (block.len() / wide) as u64)
+                    && let Some(mut found) = way.take()
+                    && let Some((song, blend)) = found.ready.take()
+                {
+                    if from >= start && shared.stands_mixed(&now.name, &found.next) {
+                        block.truncate((from - start) as usize * wide);
+                        mix = Some(Mix { way: Some((found, song)), blend, at: 0 });
+                    } else {
+                        // Too late for it, or the next song is another one. It is not worked out again.
+                        found.stop.store(true, Ordering::SeqCst);
+                        way = Some(found);
+                        shared.told().mix = None;
+                    }
+                }
+            }
             Ok(false) => {
                 decoded = true;
                 (taken, moved) = (feed.handed_over(), Instant::now());
@@ -1094,7 +1363,7 @@ fn move_over<'a>(output: &mut Box<dyn Output>, devices: &Devices, plan: &play::P
 /// The lines for the record when a song has played to its end.
 fn say_end(shared: &Shared, song: Opened, feed: &Feed, since: (u64, u64, u64)) {
     let frames = song.format.frames;
-    let found = song.decoder.finish();
+    let found = song.decoder.into_decoder().finish();
     // After a jump the count of frames decoded is not the song's length, and says nothing.
     let short = !found.jumped && frames.is_some_and(|said| said != found.frames);
     if found.damaged_blocks > 0 || found.checksum == Checksum::Mismatch || short {

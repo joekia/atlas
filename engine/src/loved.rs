@@ -44,6 +44,15 @@ pub fn refresh(server: &Server, queue: &Mutex<Queue>) -> Result<Json, String> {
     Ok(queue.told(then))
 }
 
+/// Gives any song Navidrome's star, or takes it off: the heart of a row in a list. Gives the queue as a page is told it,
+/// in which the song says so wherever it is. The player stays as it is.
+pub fn song(server: &Server, queue: &Mutex<Queue>, id: &str, on: bool) -> Result<Json, String> {
+    server.star(Starry::Song, id, on).map_err(in_words)?;
+    let mut queue = queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let then = queue.set_loved(id, on);
+    Ok(queue.told(then))
+}
+
 /// Gives an album or an artist Navidrome's star, or takes it off: `{loved}`, how it stands now.
 pub fn mark(server: &Server, kind: &str, id: &str, on: bool) -> Result<Json, String> {
     let what = match kind {

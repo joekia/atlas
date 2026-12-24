@@ -44,13 +44,13 @@
 .person-album-words .link:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .person-album-words .small { margin-top: 3px; }
 /* What they did has the room that an album's page gives to the title. */
-.person-songs .track { grid-template-columns: 28px minmax(0, 5fr) minmax(0, 6fr) auto auto auto auto 48px; }
+.person-songs .track { grid-template-columns: 28px minmax(0, 5fr) minmax(0, 6fr) auto auto auto auto auto 48px; }
 .person-songs .track-artist { max-width: none; padding-left: 14px; white-space: normal; }
 @container (max-width: 760px) {
-  .person-songs .track { grid-template-columns: 28px minmax(0, 5fr) minmax(0, 6fr) auto auto auto 48px; }
+  .person-songs .track { grid-template-columns: 28px minmax(0, 5fr) minmax(0, 6fr) auto auto auto auto 48px; }
   .person-songs .track-artist { display: block; }
   .person-songs .track-rate { display: none; }
-  .person-songs .track-time { grid-column: 7; }
+  .person-songs .track-time { grid-column: 8; }
 }
 .person-with, .connected { margin-top: var(--space-6); }
 .person-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 16px; margin-top: 14px; }

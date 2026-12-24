@@ -64,7 +64,7 @@ function soundIsOurs() {
 }
 
 // What a place in the library needs to be gone to again: what it is, and for the map where it was looked at from.
-const bare = ({ kind, id, order, words, camera }) => ({ kind, id, order, words, camera });
+const bare = ({ kind, id, order, words, off, camera }) => ({ kind, id, order, words, off, camera });
 
 function keepPlace() {
   const root = byId("page").classList;
@@ -155,7 +155,7 @@ async function takeUpdate() {
 }
 
 setInterval(() => {
-  if (updates?.state === "pages" && !changing && isQuiet() && !soundIsOurs() && !roomIsNear()) takeUpdate();
+  if (updates?.state === "pages" && !changing && isQuiet() && !soundIsOurs() && !roomIsNear() && !watchIsOpen()) takeUpdate();
 }, 500);
 
 // Says on the bar that something has changed, for a few seconds.
@@ -178,7 +178,7 @@ function drawUpdates(told) {
     key: "To get updates, put in a GitHub key that can read joekia/atlas and nothing else.",
     fetching: "An update is coming in.",
     pages: "An update is here. It goes in when you pause for a moment.",
-    building: "There is a new version of the app. It is built on this Mac, with the line Claude gives you.",
+    building: "There is a new version of ATLAS. It comes in by itself once it is built.",
     app: "A new version is ready. It takes this one's place when you close ATLAS.",
     trouble: told.why,
     current: "Up to date.",

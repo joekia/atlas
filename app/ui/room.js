@@ -37,7 +37,7 @@ const roomFrames = () => Promise.race([new Promise((done) => requestAnimationFra
 
 function wantRoom(on, byHand = false) {
   // The screen after an update stays until it is closed (news-screen.js).
-  if (on && (!current() || byId("top").hidden || byId("ask").open || newsIsOpen() || roomOn.wanted)) return;
+  if (on && (!current() || byId("top").hidden || byId("ask").open || newsIsOpen() || watchIsOpen() || roomOn.wanted)) return;
   if (!on) roomOn.touched = performance.now();
   if (roomOn.wanted === on) return;
   note(`across the room: ${on ? (byHand ? "called" : "nobody is here, so it comes") : "it goes"}`);

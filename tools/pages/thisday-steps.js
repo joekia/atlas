@@ -26,7 +26,7 @@ module.exports = async ({ part, open, is, shot }) => {
     const card = document.querySelector("#view > .this-day"), said = (one) => (one ? one.querySelector("h2")?.textContent || one.textContent : "nothing");
     return !card ? "not there" : card.checkVisibility() ? `${said(card.previousElementSibling)}, ${said(card.nextElementSibling)}` : "hidden";
   });
-  const UNDER = "Daily mix, Picked for today";
+  const UNDER = "Talk a vibe, Picked for today";
   // Whether the so-many-th row says this for a moment, whole.
   const did = (nth, words) => until(([nth, words]) => {
     const told = document.querySelectorAll(".this-day-row")[nth].querySelector(".this-day-did");
@@ -384,9 +384,10 @@ module.exports = async ({ part, open, is, shot }) => {
 
   // The first time the listens may take a minute.
   if (part("thisday-late")) {
-  await explore({ FAKE_SLOW_DAY: 900 });
+  await explore({ FAKE_DAY_HELD: true });
   const [cards, waited] = await see(() => [document.querySelectorAll("#view .card").length, byId("library-said").textContent]);
   is("Explore does not wait for it", cards > 8 && waited === "" && await stands() === "hidden");
+  await see(() => setTimeout(() => Object.assign(window, { FAKE_DAY_HELD: false, FAKE_SLOW_DAY: 900 }), 500));
   const first = await frames(1500);
   is(`when it comes nothing on the page moves (it came after ${first.came} ms, ${first.moved} moved)`, first.came > 200 && first.moved === 0);
   is("it stands at the end then", (await stands()) === `${await see(() => document.querySelector(".this-day").previousElementSibling.textContent)}, nothing`);

@@ -12,9 +12,12 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use audio_probe::deck::{Deck, Devices, Follower, HEARD_EVERY, Played};
+use audio_probe::deck::{Deck, Devices, Follower, HEARD_EVERY, Mixes, Pair, Played};
+use audio_probe::decode::Decoder;
 use audio_probe::media::{Desk, PART, Patience};
+use audio_probe::mix::{self, Blend, Hints, Stream};
 use audio_probe::play::{Feed, Offer, Output, Plan, Wire};
+use audio_probe::smart::Key;
 use audio_probe::subsonic::Server;
 use common::*;
 use serde_json::{Value, json};
@@ -47,6 +50,10 @@ struct Rig {
     held: Arc<AtomicBool>,
     /// The device stops asking (`held`) once it has been handed this many samples.
     holds_at: Option<usize>,
+    /// How long the device takes over each 256 frames, in millionths of a second, and from which sample on it takes
+    /// as long as a real one does. This one takes a minute of music in a moment otherwise.
+    pace: Arc<AtomicU64>,
+    real_from: Arc<AtomicU64>,
     /// Asks for samples whether or not any are waiting, as a real device does.
     greedy: bool,
     /// While true, opening the device does not return: a device that takes its time.
@@ -66,14 +73,14 @@ struct Rig {
     open_now: Arc<AtomicU64>,
 }
 
-/// These tests take about a second together. A player that waits for ever would hold them for ever, and a
-/// test that never ends tells nobody anything: so after a minute the whole run is ended as a failure.
+/// These tests take a few seconds together. A player that waits for ever would hold them for ever, and a
+/// test that never ends tells nobody anything: so after three minutes the whole run is ended as a failure.
 fn watched() {
     static WATCH: std::sync::Once = std::sync::Once::new();
     WATCH.call_once(|| {
         thread::spawn(|| {
-            thread::sleep(Duration::from_secs(60));
-            eprintln!("the deck's tests have run for a minute: something waits for ever");
+            thread::sleep(Duration::from_secs(180));
+            eprintln!("the deck's tests have run for three minutes: something waits for ever");
             std::process::abort();
         });
     });
@@ -92,6 +99,8 @@ impl Rig {
             false_news: None,
             held: Arc::default(),
             holds_at: None,
+            pace: Arc::default(),
+            real_from: Arc::new(AtomicU64::new(u64::MAX)),
             greedy: false,
             slow_to_open: Arc::default(),
             opening: Arc::default(),
@@ -115,6 +124,17 @@ impl Rig {
 
     fn deck(&self) -> Deck {
         Deck::new(self.devices())
+    }
+
+    /// From this sample on the device takes as long as a real one, and until then no time at all.
+    fn hurry_to(&self, sample: usize) {
+        self.real_from.store(sample as u64, Ordering::SeqCst);
+        self.pace.store(0, Ordering::SeqCst);
+    }
+
+    /// How many samples the first device was handed.
+    fn handed(&self) -> usize {
+        self.opened.lock().unwrap()[0].heard.len()
     }
 
     fn opened(&self) -> Vec<Opened> {
@@ -184,6 +204,10 @@ impl Output for Pretend {
                 rig.opened.lock().unwrap()[at].heard.extend(back);
                 let before = heard;
                 heard += real;
+                let pace = if heard as u64 >= rig.real_from.load(Ordering::SeqCst) { 5_800 } else { rig.pace.load(Ordering::SeqCst) };
+                if pace > 0 {
+                    thread::sleep(Duration::from_micros(pace));
+                }
                 if rig.fails_after.is_some_and(|limit| heard >= limit) {
                     feed.fail("the device went away".to_string());
                     return;
@@ -281,7 +305,7 @@ const NO_GAPS: &str = "engine: played to its end. The device was never left wait
 fn a_song_reaches_the_device_sample_for_sample_and_the_record_says_how_it_went() {
     let rig = Rig::scarlett();
     let deck = rig.deck();
-    assert_eq!(deck.told(0), json!({"state": "idle", "play": 0, "song": "", "follows": null, "readout": null, "short": null, "exact": null, "volume": 100, "db": 0.0, "device_lost": false, "at": null, "length": null, "jumpable": false, "lines": [], "upto": 0}));
+    assert_eq!(deck.told(0), json!({"state": "idle", "play": 0, "song": "", "follows": null, "readout": null, "short": null, "exact": null, "volume": 100, "db": 0.0, "device_lost": false, "at": null, "length": null, "jumpable": false, "mix": null, "lines": [], "upto": 0}));
 
     let (file, samples) = tone();
     assert_eq!(play(&deck, file), json!({"then": "engine", "play": 1, "said": READOUT, "bit_perfect": true, "paused": false}));
@@ -306,7 +330,7 @@ fn a_long_song_comes_through_whole_and_says_it_plays_while_it_does() {
     let length = 300_000.0 / 44_100.0;
     assert_eq!(
         deck.told(0),
-        json!({"state": "playing", "play": 1, "song": "song", "follows": null, "readout": READOUT, "short": "FLAC 16/44.1 \u{2192} Pretend Solo 44.1 kHz", "exact": true, "volume": 100, "db": 0.0, "device_lost": false, "at": 0.0, "length": length, "jumpable": true, "lines": [format!("engine: {READOUT}"), RATES], "upto": 2})
+        json!({"state": "playing", "play": 1, "song": "song", "follows": null, "readout": READOUT, "short": "FLAC 16/44.1 \u{2192} Pretend Solo 44.1 kHz", "exact": true, "volume": 100, "db": 0.0, "device_lost": false, "at": 0.0, "length": length, "jumpable": true, "mix": null, "lines": [format!("engine: {READOUT}"), RATES], "upto": 2})
     );
     rig.held.store(false, Ordering::SeqCst);
     until_state(&deck, 1, "ended");
@@ -1097,7 +1121,7 @@ fn followed_by(deck: &Deck, songs: Vec<(&'static str, Vec<u8>)>) -> Arc<Mutex<Ve
         let (name, file) = songs.get(asked.fetch_add(1, Ordering::SeqCst) as usize)?.clone();
         let stop = Arc::new(AtomicBool::new(false));
         theirs.lock().unwrap().push(stop.clone());
-        Some(Follower { name: name.to_string(), reader: Box::new(Cursor::new(file)), stop })
+        Some(Follower { name: name.to_string(), reader: Box::new(Cursor::new(file)), stop, joined: false })
     }));
     flags
 }
@@ -1319,7 +1343,7 @@ fn a_stop_that_comes_just_as_a_song_has_played_out_keeps_the_next_one_from_start
         if flags.len() == 2 {
             weak.upgrade().unwrap().stop();
         }
-        Some(Follower { name: "b".to_string(), reader: Box::new(Cursor::new(fixture_bytes("tone-24-96.flac"))), stop })
+        Some(Follower { name: "b".to_string(), reader: Box::new(Cursor::new(fixture_bytes("tone-24-96.flac"))), stop, joined: false })
     }));
     assert_eq!(deck.play("a", Box::new(Cursor::new(tone().0)), Arc::default())["then"], "engine");
     until("the next song to be let go", || flags.lock().unwrap().get(1).is_some_and(|flag| flag.load(Ordering::SeqCst)));
@@ -2048,5 +2072,265 @@ fn lossy_audio_uses_the_device_without_a_bit_perfect_claim() {
         assert!(reply["said"].as_str().unwrap().contains("lossy"));
         until_state(&deck, 1, "ended");
         assert!(rig.opened()[0].heard.iter().any(|&sample| sample != 0));
+    }
+}
+
+// ---- Songs that mix into each other
+
+/// Mixes "a" into "b", as long as `on` is true.
+struct Mixing {
+    songs: [Vec<u8>; 2],
+    on: Arc<AtomicBool>,
+    hints: Hints,
+    /// Every flag a next song was given.
+    stops: Arc<Mutex<Vec<Arc<AtomicBool>>>>,
+}
+
+impl Mixes for Mixing {
+    fn pair(&self, now: &str) -> Option<Pair> {
+        if !self.stands(now, "b") {
+            return None;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        self.stops.lock().unwrap().push(stop.clone());
+        let [one, other] = self.songs.clone();
+        let hints = self.hints.clone();
+        let next = Follower { name: "b".to_string(), reader: Box::new(Cursor::new(other)), stop, joined: false };
+        Some(Pair { now: Box::new(Cursor::new(one)), next, hints: Box::new(move || hints) })
+    }
+
+    fn stands(&self, now: &str, next: &str) -> bool {
+        self.on.load(Ordering::SeqCst) && (now, next) == ("a", "b")
+    }
+}
+
+/// Two songs of a minute with a beat, at these rates, that go together, and what the deck needs to mix them.
+struct Two {
+    a: Vec<i32>,
+    b: Vec<i32>,
+    files: [Vec<u8>; 2],
+    rates: [u32; 2],
+    hints: Hints,
+}
+
+impl Two {
+    fn at(rates: [u32; 2]) -> Two {
+        let ((a, _), (b, _)) = (beating(rates[0], 120.0, 0.2, 110, 1.0, 220.0), beating(rates[1], 124.0, 0.4, 110, 1.0, 220.0));
+        let files = [wav(&a, 24, rates[0], 2), wav(&b, 24, rates[1], 2)];
+        let hints = Hints { bpm: (Some(120.0), Some(124.0)), key: (Key::read("Am"), Key::read("C")), sung: (None, None) };
+        let whole = |samples: &[i32]| samples.iter().map(|sample| sample << 8).collect();
+        Two { a: whole(&a), b: whole(&b), files, rates, hints }
+    }
+
+    /// The mix the deck is to play, worked out here once more.
+    fn blend(&self) -> (Blend, Stream) {
+        let open = |file: &Vec<u8>| Stream::new(Decoder::open(audio_probe::source::jumpable(Box::new(Cursor::new(file.clone()))).unwrap_or_else(|_| panic!("it has a length")), None).unwrap()).at_rate(self.rates[0]).unwrap();
+        let (mut one, mut other) = (open(&self.files[0]), open(&self.files[1]));
+        let blend = mix::prepare(&mut one, &mut other, &self.hints, &AtomicBool::new(false)).unwrap().expect("they fit");
+        (blend, other)
+    }
+
+    /// A deck that plays "a", with the mix switched on. When it is switched off "b" still follows, and nothing after it.
+    fn deck(&self, rig: &Rig) -> (Deck, Arc<AtomicBool>, Arc<Mutex<Vec<Arc<AtomicBool>>>>) {
+        let deck = rig.deck().gives_up_after(Duration::from_secs(40));
+        let (on, stops) = (Arc::new(AtomicBool::new(true)), Arc::default());
+        let (file, mixed, once) = (self.files[1].clone(), on.clone(), AtomicBool::new(false));
+        deck.follow_with(Box::new(move || {
+            let follows = !mixed.load(Ordering::SeqCst) && !once.swap(true, Ordering::SeqCst);
+            follows.then(|| Follower { name: "b".to_string(), reader: Box::new(Cursor::new(file.clone())), stop: Arc::default(), joined: false })
+        }));
+        deck.mix_with(Box::new(Mixing { songs: self.files.clone(), on: on.clone(), hints: self.hints.clone(), stops: Arc::clone(&stops) }));
+        assert_eq!(deck.play("a", Box::new(Cursor::new(self.files[0].clone())), Arc::new(AtomicBool::new(false)))["then"], "engine");
+        (deck, on, stops)
+    }
+}
+
+/// A device that takes a tenth of the time a real one does: long enough to have the mix worked out meanwhile.
+fn slow() -> Rig {
+    let rig = Rig::scarlett();
+    rig.pace.store(500, Ordering::SeqCst);
+    rig
+}
+
+fn knows_the_mix(deck: &Deck) {
+    until("the mix is known", || deck.told(0)["mix"]["kind"] == "beat");
+}
+
+fn is_near(one: &[i32], other: &[i32]) -> bool {
+    // The device takes floats: 24 bits of each sample get through, and the mix has more.
+    one.len() == other.len() && one.iter().zip(other).all(|(one, other)| (i64::from(*one) - i64::from(*other)).abs() < 256)
+}
+
+#[test]
+fn a_song_is_mixed_into_the_next_and_what_is_told_goes_with_it() {
+    let (two, rig) = (Two::at([44_100, 44_100]), slow());
+    let (blend, _) = two.blend();
+    let (from, turn, over) = (blend.from as usize * 2, blend.turn * 2, blend.changed.1 * 2);
+    let (deck, _, _) = two.deck(&rig);
+    knows_the_mix(&deck);
+    let told = deck.told(0);
+    assert_eq!((told["mix"]["on"].as_bool(), told["exact"].as_bool(), told["mix"]["next"].as_str()), (Some(false), Some(true), Some("b")));
+    assert!((told["mix"]["at"].as_f64().unwrap() - blend.from as f64 / 44_100.0).abs() < 0.001);
+    let listening = listening(&deck);
+    rig.hurry_to(usize::MAX);
+    until_state(&deck, 2, "ended");
+
+    let opened = rig.opened();
+    assert_eq!(opened.len(), 1, "one device, opened once");
+    let heard = &opened[0].heard;
+    assert!(heard[..from] == two.a[..from], "the first song is not the same up to the mix");
+    assert!(is_near(&heard[from..from + over], &blend.samples[..over]), "the mix is not what was worked out");
+    let there = ((blend.turn_at * 44_100.0).round() as usize) * 2 + over - turn;
+    assert!(heard[from + over..] == two.b[there..], "the second song is not the same after the mix");
+    let lines = lines(&deck);
+    assert!(lines.iter().any(|line| line.contains("mixing into the next song on the beat: from 120.0 to 124.0 beats a minute, over 16 beats")), "{lines:#?}");
+    assert!(!lines.iter().any(|line| line.contains("cleanly")), "{lines:#?}");
+    // The first song was heard up to the middle of the mix, and the second from there.
+    let listening = listening.lock().unwrap();
+    let last = |play: u64| listening.iter().rev().find_map(|played| match played { Played::Heard { play: which, seconds } if *which == play => Some(*seconds), _ => None }).unwrap();
+    assert!((last(1) - (from + turn) as f64 / 88_200.0).abs() < 0.001 && (last(2) - (heard.len() - from - turn) as f64 / 88_200.0).abs() < 0.001);
+}
+
+#[test]
+fn during_a_mix_the_page_is_told_so_and_where_the_songs_are() {
+    let two = Two::at([44_100, 44_100]);
+    let (blend, _) = two.blend();
+    let from = blend.from as usize * 2;
+    // Held in the first song to have the mix worked out, and then again in the middle of its two halves.
+    for (frame, song, play) in [(blend.turn * 3 / 4, "a", 1), (blend.turn + (blend.changed.1 - blend.turn) / 2, "b", 2)] {
+        let rig = slow();
+        let (deck, _, _) = two.deck(&rig);
+        knows_the_mix(&deck);
+        rig.hurry_to(from + frame * 2);
+        until("it is told", || rig.handed() >= from + frame * 2 && deck.told(0)["play"] == play);
+        let (before, told, after) = (rig.handed(), deck.told(0), rig.handed());
+        assert_eq!((told["song"].as_str(), told["mix"]["on"].as_bool(), told["exact"].as_bool()), (Some(song), Some(true), Some(false)));
+        assert!(told["short"].as_str().unwrap().contains("Not bit-perfect: one song is going over into the next."));
+        let place = |handed: usize| {
+            let there = (handed - from) / 2;
+            if play == 2 {
+                return blend.turn_at + (there - blend.turn) as f64 / 44_100.0;
+            }
+            let nth = blend.course.partition_point(|(at, _)| *at <= there);
+            let ((a, one), (b, other)) = (blend.course[nth - 1], blend.course[nth]);
+            one + (other - one) * (there - a) as f64 / (b - a) as f64
+        };
+        let at = told["at"].as_f64().unwrap();
+        assert!(at > place(before) - 0.02 && at < place(after) + 0.02, "{at} is not between {} and {}", place(before), place(after));
+        deck.stop();
+        until_state(&deck, play, "stopped");
+        assert!(deck.told(0)["mix"].is_null());
+    }
+}
+
+#[test]
+fn when_the_next_song_is_another_one_the_songs_meet_as_they_always_did() {
+    let (two, rig) = (Two::at([44_100, 44_100]), slow());
+    let (deck, on, stops) = two.deck(&rig);
+    knows_the_mix(&deck);
+    on.store(false, Ordering::SeqCst);
+    rig.hurry_to(usize::MAX);
+    until_state(&deck, 2, "ended");
+    assert!(rig.opened()[0].heard == [two.a, two.b].concat(), "both songs are whole, with nothing between");
+    assert!(stops.lock().unwrap().iter().all(|stop| stop.load(Ordering::SeqCst)), "a song that is not wanted is still read");
+}
+
+#[test]
+fn songs_that_nothing_suits_are_said_to_meet_as_they_are_and_do() {
+    let mut two = Two::at([44_100, 44_100]);
+    // Neither their keys go together, nor is there any quiet at the end of the one or the start of the other.
+    two.hints.key = (Key::read("Am"), Key::read("F#m"));
+    let cut = |samples: &mut Vec<i32>, from: usize, to: usize| *samples = samples[from * 2..to * 2].to_vec();
+    cut(&mut two.a, 0, 44_100 * 40);
+    cut(&mut two.b, 44_100, 44_100 * 41);
+    let whole = |samples: &[i32]| wav(&samples.iter().map(|sample| sample >> 8).collect::<Vec<_>>(), 24, 44_100, 2);
+    two.files = [whole(&two.a), whole(&two.b)];
+    let rig = slow();
+    let (deck, on, _) = two.deck(&rig);
+    until("they were listened to", || deck.told(0)["mix"]["kind"] == "none");
+    assert_eq!((deck.told(0)["mix"]["next"].as_str(), deck.told(0)["mix"]["on"].as_bool(), deck.told(0)["exact"].as_bool()), (Some("b"), Some(false), Some(true)));
+    // What follows is asked for the usual way.
+    on.store(false, Ordering::SeqCst);
+    rig.hurry_to(two.a.len() + 88_200);
+    until("the next song plays", || deck.told(0)["play"] == 2);
+    assert!(deck.told(0)["mix"].is_null());
+    rig.hurry_to(usize::MAX);
+    until_state(&deck, 2, "ended");
+    assert!(rig.opened()[0].heard == [two.a, two.b].concat(), "both songs are whole, with nothing between");
+}
+
+#[test]
+fn a_mix_that_has_begun_is_left_when_the_next_song_is_another_one_and_by_a_jump_back() {
+    let two = Two::at([44_100, 44_100]);
+    let (blend, _) = two.blend();
+    let from = blend.from as usize * 2;
+    for jumps in [false, true] {
+        let rig = slow();
+        let (deck, on, _) = two.deck(&rig);
+        knows_the_mix(&deck);
+        rig.hurry_to(from + blend.turn);
+        until("the mix has begun", || rig.handed() >= from + blend.turn);
+        on.store(false, Ordering::SeqCst);
+        if jumps {
+            deck.jump(20.0);
+        } else {
+            until("the mix is left", || deck.told(0)["mix"].is_null());
+        }
+        let handed = rig.handed();
+        rig.hurry_to(usize::MAX);
+        until_state(&deck, 2, "ended");
+        // From its place on the first song is itself again, and the second one follows whole.
+        let heard = &rig.opened()[0].heard;
+        let whole = heard.len() - two.b.len();
+        assert!(heard[whole..] == two.b[..], "the second song is not whole");
+        let first = if jumps { two.a.len() - 20 * 88_200 } else { whole - handed - 88_200 / 4 };
+        assert!(whole > handed && heard[whole - first..whole] == two.a[two.a.len() - first..], "the first song is not itself again");
+    }
+}
+
+#[test]
+fn a_song_at_another_rate_is_mixed_in_on_the_same_device_and_says_that_it_is_not_bit_perfect() {
+    let (two, rig) = (Two::at([48_000, 44_100]), slow());
+    let (blend, mut rest) = two.blend();
+    let (deck, _, _) = two.deck(&rig);
+    knows_the_mix(&deck);
+    let past = (blend.from as usize + blend.samples.len() / 2 + 48_000 * 5) * 2;
+    rig.hurry_to(past);
+    until("it is told", || rig.handed() >= past && deck.told(0)["play"] == 2);
+    let told = deck.told(0);
+    assert!(told["mix"].is_null() && told["exact"] == json!(false));
+    assert!(told["short"].as_str().unwrap().contains("it is played at the rate of the song it was mixed with"), "{}", told["short"]);
+    // A jump in it lands where it should.
+    deck.jump(30.0);
+    rig.hurry_to(usize::MAX);
+    until_state(&deck, 2, "ended");
+    let opened = rig.opened();
+    assert_eq!(opened.len(), 1, "one device, opened once");
+    rest.seek(30 * 48_000).unwrap();
+    let (mut after, mut block) = (Vec::new(), Vec::new());
+    while rest.next_block(&mut block).unwrap() {
+        after.extend_from_slice(&block);
+    }
+    let heard = &opened[0].heard;
+    assert!(is_near(&heard[heard.len() - after.len()..], &after), "the second song does not go on from there");
+}
+
+#[test]
+fn a_song_that_belongs_to_a_converted_one_stays_with_it_and_any_other_has_its_own_rate() {
+    let two = Two::at([48_000, 44_100]);
+    for joined in [true, false] {
+        let rig = slow();
+        let (deck, _, _) = two.deck(&rig);
+        let asked = AtomicU64::new(0);
+        let third = short().0;
+        deck.follow_with(Box::new(move || {
+            // Asked once at the second song's end, and once more when the third one does not go into the same queue.
+            let next = Follower { name: "c".to_string(), reader: Box::new(Cursor::new(third.clone())), stop: Arc::default(), joined };
+            (asked.fetch_add(1, Ordering::SeqCst) < if joined { 1 } else { 2 }).then_some(next)
+        }));
+        knows_the_mix(&deck);
+        rig.hurry_to(usize::MAX);
+        until_state(&deck, 3, "ended");
+        assert_eq!(rig.opened().iter().map(|opened| opened.plan.rate).collect::<Vec<_>>(), if joined { vec![48_000] } else { vec![48_000, 44_100] });
     }
 }

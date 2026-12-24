@@ -25,6 +25,7 @@ Each step says which song it is, and the whole chain plays as a short playlist.
 
 - **Why:** it is what the credits are for, and they just got a lot fuller.
 - **Size:** small.
+- **Built Dec 24, 2026,** as the last step of the main roadmap.
 
 ### 3. The unheard half
 2,362 of your 4,734 songs have never been played, not here and not anywhere ListenBrainz saw. A mix made only of those, starting with the ones that sound closest to what you love. Each song leaves it once you have heard it, and a count goes down.
