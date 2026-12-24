@@ -343,10 +343,15 @@ module.exports = async ({ open, is, shot }) => {
   });
   const motion = (does) => sky.evaluate(async (m, [does, dot]) => {
     const f = m.frame, start = { size: f.cam.RS, x: f.cam.x };
-    const wheel = (deltaY) => m.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY, clientX: dot.x, clientY: dot.y, cancelable: true }));
+    // The web view keeps only the whole dots of where a made-up event is. That is where the pointer is then, and
+    // the song's dot lies a part of a dot beside it: by so much more as the map has grown. `off` is how far it
+    // is from there.
+    const hand = { x: Math.trunc(dot.x), y: Math.trunc(dot.y) };
+    const wheel = (deltaY) => m.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY, clientX: hand.x, clientY: hand.y, cancelable: true }));
     const seen = [];
     const next = () => {
-      seen.push({ size: f.cam.RS / start.size, x: f.cam.x - start.x, off: Math.hypot(f.px[dot.i] - dot.x, f.py[dot.i] - dot.y) });
+      const size = f.cam.RS / start.size;
+      seen.push({ size, x: f.cam.x - start.x, off: Math.hypot(f.px[dot.i] - hand.x - (dot.x - hand.x) * size, f.py[dot.i] - hand.y - (dot.y - hand.y) * size) });
       return new Promise(requestAnimationFrame);
     };
     if (does === "notch") wheel(-150);
