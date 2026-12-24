@@ -68,6 +68,12 @@ def ask(first, last, code=200, **more):
     return (d, [int(s["id"][1:]) for s in d["songs"]]) if code == 200 else d
 
 
+def goes_there(got):
+    """Whether each of these songs sounds more like the last one than the song before it does."""
+    x = W.alike(way.open()[0], got[:-1], [got[-1]])[:, 0]
+    return bool((np.diff(x) > 0).all())
+
+
 def rules_hold(got, rows):
     near = [set(rows[a][3]) & set(rows[b][3]) for a, b in zip(got, got[1:])]
     albums = [rows[i][4] for i in got]
@@ -95,18 +101,24 @@ for a, b in N.pairs(ground, 25, seed=9):
     d, got = ask(a, b, count=25)
     ways.append((a, b, d, got))
 check("the first and the last are the ones picked", all((g[0], g[-1]) == (a, b) for a, b, _, g in ways))
-check("as many as asked for", all(len(g) == 25 for *_, g in ways), [len(g) for *_, g in ways])
+whole = [w for w in ways if len(w[3]) == 25]
+check("nearly all have as many as asked for, and the others say so", len(whole) >= 21 and all("Only" in d["word"] for *_, d, g in ways if len(g) < 25), [len(g) for *_, g in ways])
+fifteen = [ask(a, b, count=15)[1] for a, b, *_ in ways]
+check("all of them do with fifteen", all(len(g) == 15 and goes_there(g) for g in fifteen), [len(g) for g in fifteen])
 check("no song twice, nobody twice in a row, two of an album at most", all(rules_hold(g, rows) for *_, g in ways))
 check("each is further along than the one before", all(x["along"] < y["along"] for _, _, d, _ in ways for x, y in zip(d["songs"], d["songs"][1:])))
+check("and sounds more like the last song than the one before", all(goes_there(g) for *_, g in ways), sum(not goes_there(g) for *_, g in ways))
 check("from 0 to 1", all((d["songs"][0]["along"], d["songs"][-1]["along"]) == (0, 1) for _, _, d, _ in ways))
-check("few by one artist", max(max(map([rows[i][2] for i in g].count, [rows[i][2] for i in g])) for *_, g in ways) <= 3)
+most = lambda ways: sorted(max(map([rows[i][2] for i in g].count, [rows[i][2] for i in g])) for g in ways)
+check("two by one artist, and more only where it would be shorter", most(fifteen)[-3] <= 2 and most(g for *_, g in whole)[-4] <= 2, (most(fifteen), most(g for *_, g in whole)))
 check("good is what has no jump", all(d["good"] == (not any(s.get("jump") for s in d["songs"])) for _, _, d, _ in ways))
 check("the length is all of it", all(d["seconds"] == sum(rows[i][8] for i in g) for _, _, d, g in ways))
-a, b, d, got = ways[0]
+a, b, d, got = whole[0]
 check("the same question has the same answer", ask(a, b, count=25)[0] == d)
 other = ask(a, b, count=25, **{"not": ["s%d" % i for i in got]})[1]
 check("another way has none of those, and the same ends", set(got) & set(other) == {a, b} and len(other) == 25 and rules_hold(other, rows))
 check("back again is a way too", len(ask(b, a, count=25)[1]) == 25)
+check("so do the other way, a long one and one of an hour", all(goes_there(g) for g in (other, ask(a, b, count=60)[1], ask(a, b, minutes=60)[1])))
 
 # ---- one step changed, all else kept
 keep = ["s%d" % i for i in got]
@@ -116,6 +128,26 @@ check("and the new one lies between its neighbors", d["songs"][6]["along"] < d["
 d, new = ask(a, b, keep=keep[:3] + [None] * 4 + keep[7:12] + [None] + keep[13:])
 check("two gaps", len(new) == 25 and new[:3] + new[7:12] + new[13:] == got[:3] + got[7:12] + got[13:] and rules_hold(new, rows))
 check("nothing to fill: the same way", ask(a, b, keep=keep)[1] == got)
+# A song taken out: what is left is asked for once more, for how large the step over its place is.
+for x, y, _, g in whole[:8]:
+    for k in range(1, 24, 5):
+        d, new = ask(x, y, keep=["s%d" % i for i in g[:k] + g[k + 1:]])
+        size = max(0, 1 - float(W.alike(songs, [g[k - 1]], [g[k + 1]])[0, 0]) / ground.near)
+        if new != g[:k] + g[k + 1:] or abs(d["songs"][k]["step"] - min(1, size)) > .002 or bool(d["songs"][k].get("jump")) != (d["songs"][k]["step"] > W.JUMP):
+            check("one taken out: the step over its place is the true one", False, (k, d["songs"][k], size))
+            break
+    else:
+        continue
+    break
+else:
+    check("one taken out: the step over its place is the true one", True)
+d, new = ask(a, b, keep=["s%d" % a, "s%d" % b])
+check("also when only the two ends are left", new == [a, b] and d["songs"][1]["step"] is not None)
+turned, same = keep[::-1], []
+for k in range(1, 24):
+    there = ask(a, b, keep=keep[:k] + [None] + keep[k + 1:], **{"not": [keep[k]]})[1]
+    same.append(ask(b, a, keep=turned[:24 - k] + [None] + turned[25 - k:], **{"not": [keep[k]]})[1][::-1] == there)
+check("a way that was turned round has the same step changed as the way it was", all(same), same)
 near = [int(i) for i in np.argsort(W.alike(songs, [a], slice(None))[0])[::-1] if ground.fits[i] and rows[i][2] not in (rows[a][2], rows[b][2])][:2]
 search = W.Search(songs, ground, a, b, [], np.ones(len(rows), bool))
 back = sorted(near, key=lambda i: -search.along[i])
@@ -129,8 +161,8 @@ check("and no song comes twice, though both gaps go over the same ground", len(s
 # ---- how many, how long
 for n in (3, 4, 60):
     d, new = ask(a, b, count=n)
-    check("%d songs" % n, len(new) == n and (new[0], new[-1]) == (a, b) and rules_hold(new, rows), len(new))
-check("a number that is too small or too large is taken as the nearest", [len(ask(a, b, count=n)[1]) for n in (-5, 0, 2, 1000)] == [3, 3, 3, 60])
+    check("%d songs" % n, (len(new) == n or n == 60 and len(new) > 40 and "Only" in d["word"]) and (new[0], new[-1]) == (a, b) and rules_hold(new, rows), len(new))
+check("a number that is too small or too large is taken as the nearest", [len(ask(a, b, count=n)[1]) for n in (-5, 0, 2, 1000)] == [3, 3, 3, len(new)])
 check("without a number there are %d" % W.COUNT, len(ask(a, b)[1]) == W.COUNT)
 for minutes in (30, 60, 100):
     d, new = ask(a, b, minutes=minutes)
@@ -207,6 +239,7 @@ check("none of these is called good", not any(d["good"] for d, _ in told_of), [d
 opened(lambda rows, clap, tone: [r.__setitem__(slice(2, 4), ["One", ["a1"]]) for r in rows])
 loose = [ask(a, b, count=5) for a in range(5) for b in range(5) if a != b]
 check("a library by one artist: they come in a row, and it is said", all(len(g) == 2 or "more often than it should" in d["word"] for d, g in loose) and any(len(g) > 2 for _, g in loose))
+check("and marked, there only", all(d["loose"] == ("more often" in d["word"]) for d, _ in loose + told_of) and not any(d["loose"] for d, _ in told_of) and any(d["loose"] for d, _ in loose))
 N.genres(PLACE, 2, many=2)
 opened(lambda rows, clap, tone: [r.__setitem__(slice(2, 4), ["Artist %d" % i, ["a%d" % i]]) for i, r in enumerate(rows)])
 d, got = ask(0, 1, count=10)

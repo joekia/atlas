@@ -5,11 +5,12 @@ AudioMuse heard, both of its fingerprints alike, out of the songs.npz Talk a vib
 is one copy of it in Atlas's memory). Nothing is written anywhere, and no word leaves the NAS.
 
 How far along a song is: where it falls on the straight line from the first song to the last, 0 to 1. Songs are taken in
-that order, so each one is further along than the one before it, and none comes twice. Among all ways like that Atlas
-takes the one with the least trouble (`road`): a step that is larger than one to a neighbor costs its size many times
-over, so one large step is worse than many small ones. Going far along at once costs too, and so does a song that is near
-to everything. Tempo, key and loudness are not in it: songs.npz has none of them. What else was tried, with numbers:
-docs/history/way1-NOTES.md.
+that order, so each one is further along than the one before it, and none comes twice. That alone is not enough: a song
+can be further along because it is less like the first one, and less like the last one too. So each one also has to
+sound more like the last than the one before it does. Among all ways like that Atlas takes the one with the least
+trouble (`road`): a step that is larger than one to a neighbor costs its size many times over, so one large step is
+worse than many small ones. Going far along at once costs too, and so does a song that is near to everything. Tempo, key
+and loudness are not in it: songs.npz has none of them. What else was tried, with numbers: docs/history/way1-NOTES.md.
 
 The rules of the list: the first and the last song are the ones picked. No song twice, and another version of it or the
 same one on another album is the same song. Nobody twice in a row, the two ends counted too. Two songs of an album at
@@ -20,10 +21,14 @@ GET api/way: {"ready": can it be asked, "why": why not}. It also has the songs r
 POST api/way {"from", "to": Navidrome's ids of the first and the last song, "count": how many songs, those two counted, 3 to
   60, or "minutes": how long all of it is to be, "not": [ids of songs that are not wanted, for another way or another step],
   "keep": [the way there is, an id or null for each place]}. With "keep" only the places that are null are filled, and
-  its length is the count. The same question has the same answer.
+  its length is the count, 2 to 60. With no null in it the answer is how large the steps of that way are, as after a song was
+  taken out. A way that was turned round is filled as the way it was: each song less like the first than the one before it.
+  The same question has the same answer.
   {"songs": [{"id", "along": 0 to 1, "step": how large the step to it is, 0 like songs that are neighbors here, 1 like two
   songs picked at random, null for the first, "jump": true when it is more than half of that}], "seconds": how long it
-  all is, "good": false when a step is a jump or nothing lies between, "word": what there is to say about it, or ""}.
+  all is, "good": false when a step is a jump or nothing lies between, "loose": true when the rules for artists and albums had
+  to give way, "word": what there is to say about it, or ""}. A jump says that the step is large, and not that no song of the
+  library lies there: it may be one that isn't wanted, or that a rule keeps out.
   There can be fewer songs than were asked for, "word" says so.
   An answer that can't be given is {"error": words}: 400 for a bad question, 404 for a song Atlas doesn't have, 409 for one
   whose file is away, one AudioMuse hasn't listened to yet, or the same song twice (all three with "id" and the song's
@@ -102,17 +107,21 @@ def apart(np, x):
 # ---------------------------------------------------------------- the way itself
 
 class Search:
-    """One question: from `first` to `last`, by the songs that are `here` and never by the ones in `no`. All songs are
-    numbers of rows."""
+    """One question: from `first` to `last`, by the songs that are `here` and never by the ones in `no`. `kept` are the ones
+    of a way there is, in their order. All songs are numbers of rows."""
 
-    def __init__(self, songs, ground, first, last, no, here):
+    def __init__(self, songs, ground, first, last, no, here, kept=()):
         np = self.np = songs.np
         self.s, self.g = songs, ground
         x = alike(songs, slice(None), [first, last])
         self.beside = x.sum(1)                                  # near to both of them: near the straight line
         self.along = .5 + (x[:, 1] - x[:, 0]) / (2 * max(1e-6, 1 - float(x[first, 1])))
         self.along[[first, last]] = 0, 1
-        may = ground.fits & here & (self.along > 0) & (self.along < 1) & ~np.isin(ground.song, ground.song[list({first, last, *no})])
+        # What no step may go back in: how like the last song a song is. A way that was turned round went from the last to the
+        # first, so there it is how little like the first.
+        rises = lambda v: bool((np.diff(v[list(kept)]) > 0).all())
+        self.toward = -x[:, 0] if not rises(x[:, 1]) and rises(-x[:, 0]) else x[:, 1]
+        may = ground.fits & here & (self.along > 0) & (self.along < 1) & (self.toward > self.toward[first]) & (self.toward < self.toward[last]) & ~np.isin(ground.song, ground.song[list({first, last, *no})])
         # Of a song that is there more than once, the first one.
         self.may = np.zeros(len(may), bool)
         rows = np.flatnonzero(may)
@@ -124,8 +133,9 @@ class Search:
         want = len(places)
         few = max(2, want // 10)
         way = self.settle(places, few)
-        if len(way) < want:
-            way = max(way, self.settle(places, None), key=len)
+        for more in (2 * few, None):                            # few by one artist, but not at the price of a shorter way
+            if len(way) < want:
+                way = max(way, self.settle(places, more), key=len)
         if len(way) == sum(p is not None for p in places) < want:
             loose = self.settle(places, None, rules=False)
             return loose, len(loose) > len(way)
@@ -176,12 +186,20 @@ class Search:
                     found = True
         return found
 
+    def between(self, left, right):
+        """Which songs are further along than one and less far than the other, and more like the last song in the same way."""
+        rows = (self.along > self.along[left]) & (self.along < self.along[right])
+        # Kept songs may still go back, when the library was built again since. Then only how far along counts between them.
+        if self.toward[left] < self.toward[right]:
+            rows &= (self.toward > self.toward[left]) & (self.toward < self.toward[right])
+        return rows
+
     def first_look(self, may, left, gap, right):
         """Songs to look for a way among: in each stretch the ones nearest the straight line, and as many from all over, or a
         way that has to bend is never found."""
         np = self.np
         lo, hi = float(self.along[left]), float(self.along[right])
-        rows = np.flatnonzero(may & (self.along > lo) & (self.along < hi)) if gap else np.zeros(0, int)
+        rows = np.flatnonzero(may & self.between(left, right)) if gap else np.zeros(0, int)
         if len(rows) <= POOL:
             return rows
         some = [rows[np.linspace(0, len(rows) - 1, POOL // 2).astype(int)]]
@@ -194,8 +212,7 @@ class Search:
     def look_beside(self, may, gap, part):
         """The songs of the way so far, and of all there are the ones that sound nearest to the middle of each step."""
         np = self.np
-        lo, hi = self.along[gap[0]], self.along[gap[2]]
-        rows = may & (self.along > lo) & (self.along < hi)
+        rows = may & self.between(gap[0], gap[2])
         if not gap[1] or rows.sum() <= POOL:
             return np.flatnonzero(rows) if gap[1] else np.zeros(0, int)
         a, b = [gap[0]] + part, part + [gap[2]]
@@ -219,6 +236,9 @@ class Search:
         ahead = at[None, :] - at[:, None]
         cost += (ahead / AT_ONCE) ** 2 + COMMON * g.common[rows]
         cost[ahead <= 0] = np.inf
+        toward = self.toward[rows]
+        if toward[0] < toward[-1]:
+            cost[toward[None, :] <= toward[:, None]] = np.inf
         if rules:
             cost[self.same(rows)] = np.inf
         cost = cost.T.copy()                                    # by where a step leads to, which is quicker
@@ -263,7 +283,7 @@ def question(body):
     if minutes is not None and (type(minutes) not in (int, float) or not 0 < minutes <= 24 * 60):
         raise ValueError
     if keep is not None:
-        if not isinstance(keep, list) or not FEWEST <= len(keep) <= MOST or not ids([x for x in keep if x is not None], MOST):
+        if not isinstance(keep, list) or not 2 <= len(keep) <= MOST or not ids([x for x in keep if x is not None], MOST):
             raise ValueError
         if keep[0] not in (None, first) or keep[-1] not in (None, last):
             raise ValueError
@@ -356,13 +376,13 @@ class Way:
             if i is not None and ground.song[i] in met:
                 raise Refused(409, "“%s” is there twice. A way needs two different songs." % rows[i][1], songs.ids[i])
             met.add(None if i is None else ground.song[i])
-        search = Search(songs, ground, places[0], places[-1], [ground.at[nd] for nd in no if nd in ground.at], here)
+        search = Search(songs, ground, places[0], places[-1], [ground.at[nd] for nd in no if nd in ground.at], here, [i for i in places if i is not None])
         if minutes and not keep:
             want, way, loose = self.as_long_as(search, ground, places[0], places[-1], minutes * 60)
         else:
             want, (way, loose) = len(places), search.fill(places)
         steps = [round(x, 3) for x in search.steps(way)]
-        out = [{"id": songs.ids[i], "along": round(min(1.0, max(0.0, float(search.along[i]))), 4), "step": step, **({"jump": True} if step and step > JUMP else {})}
+        out = [{"id": songs.ids[i], "along": round(min(1.0, max(0.0, float(search.along[i]))), 6), "step": step, **({"jump": True} if step and step > JUMP else {})}
                for i, step in zip(way, [None] + steps)]
         jumps = [k for k, step in enumerate(steps, 1) if step > JUMP]
         between, word, searched = len(way) - 2, [], "" if keep else ": Atlas found nothing closer"
@@ -378,7 +398,7 @@ class Way:
             word.append("There is little else there, so one artist or album comes more often than it should.")
         if between and not jumps and float(alike(songs, [way[0]], [way[-1]])[0, 0]) >= ground.near:
             word.append("These two sound alike already, so the way is a short one.")
-        return {"songs": out, "seconds": int(ground.long[way].sum()), "good": bool(between) and not jumps, "word": " ".join(word)}
+        return {"songs": out, "seconds": int(ground.long[way].sum()), "good": bool(between) and not jumps, "loose": loose, "word": " ".join(word)}
 
     def as_long_as(self, search, ground, first, last, seconds):
         """The way whose length comes nearest to this: (how many songs that took, the way, whether the rules gave way)."""

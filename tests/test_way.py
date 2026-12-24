@@ -32,6 +32,7 @@ def check(what, ok, more=""):
 two = {"from": "a", "to": "b"}
 check("two songs are enough", W.question(two) == ("a", "b", W.COUNT, None, [], None), W.question(two))
 check("the ends may be left out of what is kept", W.question(dict(two, keep=[None, "x", None, None]))[5] == ["a", "x", None, "b"])
+check("two kept songs are a question too: how large is the step", W.question(dict(two, keep=["a", "b"]))[5] == ["a", "b"])
 check("3 to 60 songs", [W.question(dict(two, count=n))[2] for n in (-1, 2, 3, 60, 61)] == [3, 3, 3, 60, 60])
 
 # ---- asked over HTTP before there are songs
@@ -64,7 +65,7 @@ if atlas:
     check("and answers a question with that", code == 503 and "next builds" in d["error"], (code, d))
     for body in ("{", [], {}, "null", {"from": "a"}, {"from": 1, "to": "b"}, {"from": "a", "to": None}, {"from": "a", "to": "\ud800"}, dict(two, count="5"), dict(two, count=True),
                  dict(two, count=2.5), dict(two, minutes=0), dict(two, minutes=True), dict(two, minutes=-3), dict(two, minutes=5000), '{"from": "a", "to": "b", "minutes": NaN}',
-                 {**two, "not": "x"}, {**two, "not": [1]}, {**two, "not": ["x"] * 5001}, dict(two, keep=[]), dict(two, keep=["a", "b"]), dict(two, keep=["b", None, "a"]),
+                 {**two, "not": "x"}, {**two, "not": [1]}, {**two, "not": ["x"] * 5001}, dict(two, keep=[]), dict(two, keep=["a"]), dict(two, keep=["b", None, "a"]),
                  dict(two, keep=["a", 5, "b"]), dict(two, keep=[None] * 61), dict(two, keep="abc")):
         check("%s is refused" % (json.dumps(body)[:60] if not isinstance(body, str) else body), ask("POST", body)[0] == 400, ask("POST", body))
     check("another site can't ask", ask("POST", two, Origin="https://example.org")[0] == 403)
