@@ -16,6 +16,7 @@
 //!
 //! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
 
+use std::collections::HashMap;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 
@@ -48,6 +49,8 @@ struct Play {
 #[derive(Debug, Default)]
 pub struct Listens {
     now: Mutex<(u64, Option<Play>)>,
+    /// The first play of each song that counted since the app was opened: its number, and when it started.
+    first: Mutex<HashMap<String, (u64, u64)>>,
 }
 
 impl Listens {
@@ -90,6 +93,8 @@ impl Listens {
             current.counted = true;
             (current.id.clone(), current.since_ms)
         };
+        // It was heard, whether Navidrome can be told so or not.
+        self.first().entry(id.clone()).or_insert((play, since_ms));
         match server.listened(&id, since_ms) {
             Ok(()) => Ok(true),
             Err(why) => {
@@ -101,9 +106,21 @@ impl Listens {
         }
     }
 
+    fn first(&self) -> std::sync::MutexGuard<'_, HashMap<String, (u64, u64)>> {
+        self.first.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// When a song was first listened to since the app was opened, in seconds since 1970. The play that is going on is
+    /// left out. What was listened to comes back from Atlas a while later (`history`): until then this knows better.
+    pub fn before(&self, id: &str) -> Option<i64> {
+        let now = self.now().1.as_ref().map(|play| play.number);
+        self.first().get(id).filter(|(number, _)| Some(*number) != now).and_then(|(_, since_ms)| i64::try_from(since_ms / 1000).ok())
+    }
+
     /// Nothing is playing any more: on signing out.
     pub fn forget(&self) {
         self.now().1 = None;
+        self.first().clear();
     }
 }
 

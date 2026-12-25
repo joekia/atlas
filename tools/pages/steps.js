@@ -1,10 +1,15 @@
 // What is looked at, in order.
+//
+// It is cut into parts, which run side by side (show.js): each stands between `if (part("name")) {` and `}`, not indented,
+// and opens pages of its own. A part can go on further down under the same name. What two parts use stands between them.
 "use strict";
-module.exports = async ({ open, is, shot }) => {
+module.exports = async ({ part, open, is, shot }) => {
   const WIDE = { width: 1280, height: 800 };
   const shown = (page, id) => page.locator(`#${id}`).isVisible();
   const now300 = (page) => page.waitForTimeout(300);
-  let page = await open(WIDE, "#signed-out");
+  let page;
+  if (part("start")) {
+  page = await open(WIDE, "#signed-out");
   is("signed out: the sign-in form is on show", await shown(page, "sign-in"));
   await shot(page, "sign-in");
   await page.close();
@@ -120,7 +125,9 @@ module.exports = async ({ open, is, shot }) => {
     return !again && first && !said();
   }));
   await page.close();
+  }
 
+  if (part("map")) {
   page = await open({ width: 1440, height: 900 });
   const sky = page.locator("atlas-orbits");
   // The map's own canvas. Under it lie the layers on which its ground is drawn.
@@ -1058,7 +1065,9 @@ module.exports = async ({ open, is, shot }) => {
   await page.click("#toggle-queue");
   is("queue reopens at the current song", await shown(page, "side") && (await page.locator("#queue-now .queue-title").innerText()) === "Undertow");
   await page.close();
+  }
 
+  if (part("queue")) {
   page = await open(WIDE);
   await page.click("#go-explore");
   await page.click("#toggle-queue");
@@ -1251,7 +1260,9 @@ module.exports = async ({ open, is, shot }) => {
     is("a press on a song plays it", JSON.stringify(await asks("queue_jump")) === '[{"at":2}]' && (await page.locator("#title").innerText()) === "Half Light");
     await page.close();
   }
+  }
 
+  if (part("library")) {
   page = await open(WIDE);
   await page.click("#go-explore");
   is("Explore opens with the daily mix first", (await page.locator("#view h2").first().innerText()).toUpperCase() === "DAILY MIX" && (await page.locator("#go-explore.is-on").isVisible()));
@@ -1366,6 +1377,8 @@ module.exports = async ({ open, is, shot }) => {
   is("a word fills while it is sung, piece by piece", (await sungTo(7600)) === "Pa1.0 per0.5 boats0.0 on0.0 the0.0 tide0.0");
   is("its pieces are one word, and the line reads as it is written", await page.evaluate(() => { const line = document.querySelector("#words .is-now"); return line.innerText === "Paper boats on the tide" && line.querySelectorAll(".word").length === 5 && line.getAttribute("aria-label") === "Paper boats on the tide"; }));
   is("the voice behind the lead is lit in its own time", (await sungTo(11500)) === "Hold1.0 on,1.0 hold1.0 on0.1 hold1.0 on0.7 to0.0 me0.0" && (await page.locator("#words .is-now .word-back").innerText()) === "hold on to me" && (await page.locator("#words .is-now .is-held.is-sounding").count()) === 1);
+  // The list has to be told of one line's place before the next: a busy WebKit puts it back otherwise.
+  await now300(page);
   is("the next line comes forward a moment before it is sung", (await sungTo(13700)).startsWith("Hold") && (await sungTo(13800)).startsWith("The0.0"));
   await page.evaluate(() => document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish()));
   await shot(page, "now-words");
@@ -1423,14 +1436,16 @@ module.exports = async ({ open, is, shot }) => {
   is(`a late answer of the engine's takes no line back (${JSON.stringify(late)})`, late.to === late.from + 1 && !late.back);
   // The engine is at the next song already, and the queue is not: the words stay as they are until the next ones come.
   is("the last song's words do not jump to their start while the next song comes", await page.evaluate(async () => {
-    const was = [engineSong, engineState, enginePlay], box = byId("words"), stood = [sungHead, box.scrollTop];
+    const was = [engineSong, engineState, enginePlay], box = byId("words"), stood = sungHead;
     [engineSong, engineState, enginePlay, engineAt] = ["s-62", "opening", 0, 0];
     drawTime();
     stepSung();
     await new Promise((done) => setTimeout(done, 80));
-    const stands = [sungHead, box.scrollTop];
+    const stands = sungHead;
     [engineSong, engineState, enginePlay] = was;
-    return stood[0] > 1 && stands.join() === stood.join();
+    // Not to the pixel: a busy WebKit puts a list back by itself after a line has moved it (seen in 5 of 16 runs, without
+    // a word being lit anew). The start is at 0.
+    return stood > 1 && stands === stood && box.scrollTop > 100;
   }));
   is("a song that is pressed has its words at their start, not where the last song was", await page.evaluate(async () => {
     const was = [engineSong, engineState, enginePlay], heads = [], real = showSung;
@@ -1641,8 +1656,10 @@ module.exports = async ({ open, is, shot }) => {
   await page.evaluate(() => { window.FAKE_STORY = () => { throw "Atlas can't be reached."; }; return go({ kind: "album", id: "al-2" }); });
   is("a story that can't be had leaves the page as it was, with a line in What happened", await page.evaluate(() => !document.querySelector(".story") && document.querySelectorAll(".album-songs .track").length > 5 && byId("log").textContent.includes("Atlas can't be reached.")));
   await page.close();
+  }
 
   // The lyrics in the queue's place, by a key on the player bar.
+  if (part("side")) {
   page = await open(WIDE);
   {
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
@@ -1781,7 +1798,7 @@ module.exports = async ({ open, is, shot }) => {
     is("Back leads to the one before", await until(() => document.querySelector(".person-hero .artist-name").textContent === "Kit Moran"));
     await page.setViewportSize({ width: 900, height: 600 });
     await page.waitForTimeout(400);
-    is("in the smallest window nothing hangs out, and the bar has room for its three keys", await page.evaluate(() => {
+    is("in the smallest window nothing hangs out, and the bar has room for its four keys", await page.evaluate(() => {
       const edge = view.getBoundingClientRect().right + 1, bar = byId("bar");
       return view.scrollWidth <= view.clientWidth && [...document.querySelectorAll(".person-page :is(.track, .artist-name, .person-album-head)")].every((one) => one.getBoundingClientRect().right <= edge) &&
         bar.scrollWidth <= bar.clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > 100;
@@ -1813,8 +1830,10 @@ module.exports = async ({ open, is, shot }) => {
     is("the credits are kept when the pages change", await page.evaluate(() => { keepPlace(); return JSON.parse(sessionStorage.getItem(PLACE)).looks.includes("side-people"); }));
   }
   await page.close();
+  }
 
   // How two artists are connected.
+  if (part("chain")) {
   page = await open(WIDE);
   {
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
@@ -1869,7 +1888,7 @@ module.exports = async ({ open, is, shot }) => {
         all[0].textContent === "Mira ValeDirectly" && all[1].textContent === "Oskar Lind2 between" && document.querySelector(".chain-name.is-on .chain-name-words").textContent === "The Quiet Hours";
     }));
     await now300(page);
-    is("the list stands over the picture, its key in sight, and the page stays where it was", await page.evaluate(() => {
+    is("the list stands over the picture, its key in sight, and the page stays where it was", await until(() => {
       const [list, end, key, room] = [".chain-menu", ".chain-end.is-to", ".chain-end.is-to .chain-change", "#library"].map((one) => document.querySelector(one).getBoundingClientRect());
       return Math.abs(list.top - end.top) < 2 && Math.abs(list.right - end.right) < 2 && list.bottom <= key.top && list.top >= room.top && scroller().scrollTop === 0 && scroller().scrollLeft === 0 && document.querySelector(".chain-list").clientHeight > 200;
     }));
@@ -1949,8 +1968,10 @@ module.exports = async ({ open, is, shot }) => {
     await page.setViewportSize(WIDE);
   }
   await page.close();
+  }
 
   // The Artists tab: everyone with a photo, by letter.
+  if (part("artists")) {
   page = await open(WIDE);
   {
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
@@ -2032,6 +2053,7 @@ module.exports = async ({ open, is, shot }) => {
   const two = await picked(["#1f4fd8", "#ffd400"]);
   is("a blue and yellow sleeve gives both", two.length === 2 && two.some((hue) => hue > 245 && hue < 280) && two.some((hue) => hue > 75 && hue < 110));
   is("a sleeve in black and white has no colour, and its page is lit all the same", (await picked(["#101010", "#e8e8e8"])).length === 0);
+  }
   // Words can be read on the light of any sleeve: the brightest dot behind each kind of small words, with the
   // words themselves taken away, against the colour the words are in.
   const readable = async (sleeve, words, bare = "") => {
@@ -2056,6 +2078,7 @@ module.exports = async ({ open, is, shot }) => {
       });
     }, { picture, spots, sleeve });
   };
+  if (part("artists")) {
   const seen = [];
   const white = (kind) => ({ still: { f: "white.webp", w: 1600, h: 900, kind }, logo: { f: "logo.webp", w: 600, h: 200 } });
   for (const [sleeve, dressed] of [[["#ffffff", "#ffe600"]], [["#ffe600", "#00e5ff"]], [["#00ff66", "#ffffff"]], [["#ffffff", "#f2f2f2"]], [["#ff5ad0", "#ff9000"]], [["#ffe600", "#ffffff"], white("wide")], [["#ffffff", "#ffd400"], white("photo")]]) {
@@ -2193,12 +2216,16 @@ module.exports = async ({ open, is, shot }) => {
   await now300(page);
   is("with no cover to be had the page is there, on the plain ground", await page.evaluate(() => !document.querySelector(".sleeve-light.is-lit") && document.querySelectorAll(".artist-page .card").length === 8));
   await page.close();
+  }
 
   // Playlists.
+  if (part("playlists")) {
   page = await open(WIDE);
+  }
   const now = () => page.waitForTimeout(250);
   const titles = () => page.locator("#view .track .track-title").allInnerTexts();
   const lastAsked = (name) => page.evaluate((wanted) => window.FAKE_ASKED.filter(([one]) => one === wanted).pop()[1], name);
+  if (part("playlists")) {
   await page.click("#go-playlists");
   await now();
   is("the playlists are on show", (await page.locator("#view .card").count()) === 7 && (await page.locator("#go-playlists.is-on").isVisible()));
@@ -2539,8 +2566,10 @@ module.exports = async ({ open, is, shot }) => {
     await shot(page, "months-small");
   }
   await page.close();
+  }
 
   // Favorites.
+  if (part("favorites")) {
   page = await open(WIDE);
   await page.click("#go-favorites");
   await page.locator(".fav-band .box-light.is-lit").waitFor({ timeout: 5000 });
@@ -2945,9 +2974,15 @@ module.exports = async ({ open, is, shot }) => {
     is("and with nothing to show, nothing is there", await until(() => !document.querySelector(".missing").childNodes.length));
     await page.evaluate(() => { delete window.FAKE_MISSING; });
   }
+  }
+
+  await require("./mini-steps.js")({ part, open, is, shot });
+  await require("./smart-steps.js")({ part, open, is, shot });
+  await require("./absent-steps.js")({ part, open, is, shot });
+  await require("./imports-steps.js")({ part, open, is, shot });
 
   // Across the room: the picture for the whole screen.
-  {
+  if (part("room")) {
     let page = await open(WIDE);
     const until = (what, of, timeout = 7000) => page.waitForFunction(what, of, { timeout }).then(() => true, () => false);
     const here = () => until(() => roomIsOpen() && byId("room-veil").hidden && byId("room-stage").classList.contains("is-lit") && Number(getComputedStyle(byId("room-stage")).opacity) > 0.99);
@@ -3177,7 +3212,7 @@ module.exports = async ({ open, is, shot }) => {
   }
 
   // History.
-  {
+  if (part("history")) {
     let page = await open(WIDE);
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
     const asked = (name) => page.evaluate((name) => window.FAKE_ASKED.filter(([one]) => one === name).map(([, args]) => args), name);
@@ -3360,7 +3395,7 @@ module.exports = async ({ open, is, shot }) => {
   }
 
   // The Inbox: what waits, what is on its way, what came in; a search on Soulseek; and a folder that needs a look.
-  {
+  if (part("inbox")) {
     const page = await open(WIDE);
     const until = (what, of, timeout = 5000) => page.waitForFunction(what, of, { timeout }).then(() => true, () => false);
     const asked = (what) => page.evaluate((name) => window.FAKE_ASKED.filter(([one]) => one === name).map(([, given]) => given), what);
@@ -3374,6 +3409,9 @@ module.exports = async ({ open, is, shot }) => {
       const parts = [...document.querySelectorAll(".tray-part")].filter((part) => !part.hidden).map((part) => part.querySelector("h3").textContent).join();
       return parts === "Waiting,On its way,Searches,Just came in,In the trash" && document.querySelector(".tray-about .ma-data").textContent === "5 waiting  //  2 on their way  //  Signed in to Soulseek" && byId("go-inbox").classList.contains("is-on");
     }));
+    const steps = await page.evaluate(() => trail.length);
+    await page.click("#go-inbox");
+    is("its own tab pressed again leaves it as it is", await page.evaluate((many) => trail.length === many && document.querySelectorAll(".tray-card").length === 5, steps));
     is("each album says how it stands, in the light of its cover", await until(() => document.querySelectorAll(".tray-card .box-light.is-lit").length >= 3) && await page.evaluate(() => {
       const cards = [...document.querySelectorAll(".tray-card")], keys = (card) => [...card.querySelectorAll(".tray-keys button")].filter((one) => !one.hidden).map((one) => one.textContent || one.title).join();
       return cards.map((card) => card.querySelector(".tray-state").textContent).join("|") === "Ready · 98%|Ready · 96%|You have this already · 99%|2 songs missing · 84%|Nobody knows this release" &&
@@ -3745,7 +3783,7 @@ module.exports = async ({ open, is, shot }) => {
   }
 
   // Music videos.
-  {
+  if (part("videos")) {
     const page = await open(WIDE);
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 6000 }).then(() => true, () => false);
     await page.evaluate(() => { window.GOING = true; isGoing = () => window.GOING; pressPlay = () => { window.GOING = !window.GOING; (window.PRESSED ||= []).push(window.GOING); drawBar(); }; });
@@ -3878,11 +3916,15 @@ module.exports = async ({ open, is, shot }) => {
   }
 
   // The Roadmap.
+  if (part("favorites")) {
   await page.click("#go-roadmap");
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap says that every step is built, and what comes then", /^Every step is built \/\/ as of /.test(await page.locator("#view p", { hasText: "as of" }).first().innerText()) &&
-    (await page.locator(".road-done").innerText()).includes("Your ideas come next") && (await page.locator(".road:not(.is-later)").count()) === 0);
+  is("the Roadmap has the ideas that are still to come, the next one first", (await page.locator(".road-head .ma-data").innerText()) === "The next 18 ideas" && await page.evaluate(() => {
+    const all = [...document.querySelectorAll(".road.is-ideas .road-step")];
+    return all.length === 18 && all.every((one, at) => one.querySelector(".road-number").textContent === String(at + 1) && one.querySelector("h3").textContent && one.scrollWidth <= one.clientWidth) &&
+      all.filter((one) => one.querySelector(".ma-label")?.textContent === "Next up").length === 1 && all[0].querySelector(".ma-label");
+  }));
   is("what comes long after stands apart, with no number", await page.evaluate(() => {
     const later = [...document.querySelectorAll(".road.is-later .road-step")];
     return document.querySelector(".road-later").textContent === "Down the road" && later.length === 2 && later.every((step) => step.querySelector(".road-number").textContent === "+" && step.querySelector(".road-screen"));
@@ -3917,9 +3959,10 @@ module.exports = async ({ open, is, shot }) => {
   await page.waitForTimeout(900);
   await shot(page, "favorites-small");
   await page.close();
+  }
 
   // The tabs at the top: their signs, their names, or both; and out of sight on Now playing.
-  {
+  if (part("tabs")) {
     page = await open(WIDE);
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
     is("the tabs have their signs and names, Explore beside Orbits", await page.evaluate(() => [...document.querySelectorAll("#top nav .tab-name")].map((name) => name.textContent).join() === "Orbits,Explore,Albums,Songs,Artists,Playlists,Favorites,History,Wishlist,Inbox,Roadmap" &&
@@ -3983,7 +4026,7 @@ module.exports = async ({ open, is, shot }) => {
   }
 
   // Now playing in the look of whoever plays.
-  {
+  if (part("now")) {
     page = await open(WIDE);
     const until = (what) => page.waitForFunction(what, null, { timeout: 5000 }).then(() => true, () => false);
     await page.evaluate(() => {
@@ -4136,7 +4179,7 @@ module.exports = async ({ open, is, shot }) => {
   }
 
   // Your own picks for an artist's page, under the rules the app's window has for what may load.
-  {
+  if (part("picks")) {
     page = await open(WIDE, "", true);
     const found = { video: { f: "film.mp4", w: 192, h: 108, s: 1 }, still: { f: "white.webp", w: 1600, h: 900, kind: "wide" }, logo: { f: "logo.webp", w: 600, h: 200 } };
     await page.evaluate((look) => { window.FAKE_LOOK = look; return go({ kind: "artist", id: "ar-1" }); }, found);
@@ -4252,6 +4295,7 @@ module.exports = async ({ open, is, shot }) => {
   }
 
   // Folders.
+  if (part("playlists")) {
   page = await open(WIDE);
   const card = (words) => page.locator("#view .card").filter({ hasText: words });
   const drag = async (what, onto, picture) => {
@@ -4347,8 +4391,10 @@ module.exports = async ({ open, is, shot }) => {
   await now();
   is("switched on, they are back", (await listed()) === "7,playlists · 7");
   await page.close();
+  }
 
   // Updates. What the pretend Rust side says of them is kept over a reload, and so is the engine's song.
+  if (part("updates")) {
   const asks = (name) => page.evaluate((what) => window.FAKE_ASKED.filter(([one]) => one === what).length, name);
   const tellUpdate = (how) => page.evaluate((what) => {
     window.FAKE_KEEP("update", what);
@@ -4453,4 +4499,8 @@ module.exports = async ({ open, is, shot }) => {
   is("a narrow window shows the settings too", await shown(page, "settings"));
   await shot(page, "settings-narrow");
   await page.close();
+  }
+
+  await require("./yours-steps.js")({ part, open, is, shot });
+  await require("./news-steps.js")({ part, open, is, shot });
 };

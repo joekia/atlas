@@ -110,6 +110,12 @@ fn words(err: &cpal::Error) -> String {
     err.to_string().trim_end_matches('.').to_string()
 }
 
+/// How long from now until the samples asked for are heard, as the system says.
+fn late(info: &cpal::OutputCallbackInfo) -> Duration {
+    let at = info.timestamp();
+    at.playback.checked_duration_since(at.callback).unwrap_or_default()
+}
+
 fn offers_of(device: &cpal::Device) -> Result<Vec<Offer>, String> {
     let ranges = device.supported_output_configs().map_err(|err| words(&err))?;
     Ok(ranges
@@ -166,7 +172,8 @@ impl Output for Device {
         let built = match plan.wire {
             Wire::F32 => self.device.build_output_stream(
                 config,
-                move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                    feed.heard_after(late(info));
                     feed.pull_f32(out, Instant::now());
                 },
                 on_error,
@@ -174,7 +181,8 @@ impl Output for Device {
             ),
             Wire::I32 => self.device.build_output_stream(
                 config,
-                move |out: &mut [i32], _: &cpal::OutputCallbackInfo| {
+                move |out: &mut [i32], info: &cpal::OutputCallbackInfo| {
+                    feed.heard_after(late(info));
                     feed.pull_i32(out, Instant::now());
                 },
                 on_error,
@@ -182,7 +190,8 @@ impl Output for Device {
             ),
             Wire::I16 => self.device.build_output_stream(
                 config,
-                move |out: &mut [i16], _: &cpal::OutputCallbackInfo| {
+                move |out: &mut [i16], info: &cpal::OutputCallbackInfo| {
+                    feed.heard_after(late(info));
                     feed.pull_i16(out, Instant::now());
                 },
                 on_error,

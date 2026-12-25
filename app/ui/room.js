@@ -36,7 +36,8 @@ const roomFrames = () => Promise.race([new Promise((done) => requestAnimationFra
 // ---- Coming and going
 
 function wantRoom(on, byHand = false) {
-  if (on && (!current() || byId("top").hidden || byId("ask").open || watchIsOpen() || roomOn.wanted)) return;
+  // The screen after an update stays until it is closed (news-screen.js).
+  if (on && (!current() || byId("top").hidden || byId("ask").open || newsIsOpen() || watchIsOpen() || roomOn.wanted)) return;
   if (!on) roomOn.touched = performance.now();
   if (roomOn.wanted === on) return;
   note(`across the room: ${on ? (byHand ? "called" : "nobody is here, so it comes") : "it goes"}`);
@@ -47,8 +48,10 @@ function wantRoom(on, byHand = false) {
   })().finally(() => (roomOn.running = null));
 }
 
+// Whether it, or the dark before and after it, lies over the page.
+const roomIsOver = () => roomIsOpen() || Boolean(roomOn.running);
 // Whether it is on show, on its way, or only just gone. The page is not to be changed under anybody then.
-const roomIsNear = () => roomIsOpen() || Boolean(roomOn.running) || performance.now() - roomOn.ended < 5000;
+const roomIsNear = () => roomIsOver() || performance.now() - roomOn.ended < 5000;
 
 // The dark between the page and the picture, under which the window changes its size. A change of mind cuts it short.
 function roomDark(to, time) {
@@ -143,7 +146,7 @@ async function askRoom() {
   if (roomOn.running || byId("top").hidden) return;
   const told = {
     music: isGoing(), still: Math.round(performance.now() - roomOn.touched), shown: roomIsOpen(), by_hand: roomOn.byHand,
-    busy: byId("ask").open || pressed, sleeps: Boolean(queue.sleep),
+    busy: byId("ask").open || newsIsOpen() || pressed, sleeps: Boolean(queue.sleep),
   };
   let does;
   try {

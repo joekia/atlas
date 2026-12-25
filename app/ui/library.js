@@ -217,7 +217,7 @@ const SHOWS = [
 ];
 // The lists each kind of page has. A page that is not here has nothing to choose, and no key for it.
 const LISTS_ON = {
-  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs"], mix: ["Songs"], vibe: ["Songs"], chain: ["Songs"], albums: ["Albums"], artist: ["Albums"],
+  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs", "Absent"], mix: ["Songs"], vibe: ["Songs"], chain: ["Songs"], smart: ["Songs"], albums: ["Albums"], artist: ["Albums"],
   explore: ["Albums"], favorites: ["Albums"], search: ["Songs", "Albums"], playlists: ["Playlists"],
 };
 const SHOWN_AT_FIRST = ["song-rate", "song-loved", "album-loved"];
@@ -289,6 +289,7 @@ function fillShowsMenu(kinds) {
       keepChoice("shows", JSON.stringify([...shows]));
     })));
   }
+  if (kinds.includes("Absent") && view.querySelector(".absent")) column("Playlists", [absentSwitch()]);
   if (kinds.includes("Artists")) column("Artists", [switchRow("Photos", photosShown, (on) => {
     photosShown = on;
     keepChoice("artist-photos", on ? "shown" : "hidden");
@@ -389,6 +390,8 @@ const places = {
   // Both are in playlists.js.
   playlists: (place, have) => playlistsPlace(place, have),
   playlist: (place, have) => playlistPlace(place, have),
+  // imports.js.
+  import: (place) => importPlace(place),
   orbits: (place, have) => orbitPlace(place, have),
   // And these in explore.js.
   explore: (place, have) => explorePlace(place, have),
@@ -411,6 +414,8 @@ const places = {
   person: (place, have) => personPlace(place, have),
   // This one is in chain.js.
   chain: (place, have) => chainPlace(place, have),
+  // This one is in smart.js.
+  smart: (place, have) => smartPlace(place, have),
 
   // This one is in artist.js.
   artist: (place, have) => artistPlace(place, have),
@@ -626,13 +631,13 @@ const places = {
   },
 };
 
-// True when two places are the same place.
+// True when two places are the same place. A tab of the Playlists is a place of its own, one of the Inbox is not.
 function samePlace(one, other) {
-  return one.kind === other.kind && one.id === other.id && one.order === other.order && one.words === other.words;
+  return one.kind === other.kind && one.id === other.id && (one.kind !== "playlists" || one.tab === other.tab) && one.order === other.order && one.words === other.words;
 }
 
 // What is said while it is asked for.
-const waitingFor = (place) => (!lineUp ? "Opening saved copy." : { orbits: "Loading your library…", history: "Getting what you listened to…", inbox: "Asking Atlas.", soulseek: "Asking Soulseek.", review: "Opening the folder." }[place.kind] || "Asking Navidrome.");
+const waitingFor = (place) => (!lineUp ? "Opening saved copy." : { orbits: "Loading your library…", history: "Getting what you listened to…", inbox: "Asking Atlas.", soulseek: "Asking Soulseek.", review: "Opening the folder.", import: "Asking Atlas." }[place.kind] || "Asking Navidrome.");
 
 // Goes somewhere. With `keep`, what is on show now is kept for Back. Going to what is on show already (a
 // press on Albums or on the order the albums are in) goes to its top and asks whether anything has changed.
@@ -922,11 +927,11 @@ function drawBack() {
   // The settings and the Now playing view stand in the library's place: Back leaves them.
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
-  const part = here && !settings ? { album: "albums", artist: "artists", person: "artists", playlist: "playlists", mix: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
+  const part = here && !settings ? { album: "albums", artist: "artists", person: "artists", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
   const map = part === "orbits";
   const root = byId("page");
   root.classList.toggle("on-map", map);
-  byId("shows").hidden = !(here && LISTS_ON[here.kind]);
+  byId("shows").hidden = !(here && LISTS_ON[here.kind]) || hasImports(here);
   openShows(false);
   followMoving();
   if (!map) root.classList.remove("map-only");
@@ -1001,3 +1006,4 @@ searchBox.addEventListener("input", () => {
 // Every script has been read. Start the page: ask who is signed in.
 start();
 startUpdates();
+startNews();

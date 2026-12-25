@@ -153,6 +153,11 @@ fn a_song_at_another_rate_is_mixed_at_the_rate_that_plays_and_goes_on_at_it() {
     assert!(whole[whole.len() - rest.len()..] == rest[..], "the song goes on as it would have been from its start");
     // Of the same songs, but in keys that do not go together, the next one is not taken to another rate.
     assert!(mixed((&one, 48_000), (&other, 44_100), &hints((100.0, 98.0), ("Am", "D#m"))).is_none());
+    // On a device that doesn't have its own rate it is at another one anyway.
+    let (mut now, mut next) = (stream(&one, 48_000), stream(&other, 44_100).at_rate(48_000).unwrap());
+    next.bind(true);
+    let blend = prepare(&mut now, &mut next, &hints((100.0, 98.0), ("Am", "D#m")), &AtomicBool::new(false)).unwrap();
+    assert!(blend.is_some_and(|blend| blend.kind == Kind::Flow));
 }
 
 #[test]

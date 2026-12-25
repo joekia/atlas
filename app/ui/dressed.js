@@ -23,7 +23,15 @@ let nowWorn = "";
 let nowTurn = 0;
 
 const isCalm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-const comeIn = (node, time = 320) => isCalm() || node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: time, easing: "ease-out" });
+const comeIn = (node, time = 320) => isCalm() || moveOnce(node, [{ opacity: 0 }, { opacity: 1 }], time, "ease-out");
+
+// Moves something once, and leaves it as it is without it. It holds the last frame until then: WebKit sometimes shows
+// the first one again for a moment at the end, when something else moves too (seen Dec 23, one time in twenty).
+function moveOnce(node, frames, duration, easing) {
+  const move = node.animate(frames, { duration, easing, fill: "forwards" });
+  move.finished.then(() => move.cancel(), () => {});
+  return move;
+}
 
 // ---- The colours that flow
 //
@@ -421,6 +429,11 @@ function drawNowKey(song) {
 // Draws the song, and dresses the view for it. Called for the same song again it changes only what is not as it was:
 // a pick may have been made in between.
 async function dressNow(song) {
+  // Pages that take the place of others may have it open at once. What it needs is read a little later.
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => nowIsOpen() && dressNow(nowFor), { once: true });
+    return;
+  }
   const mine = ++nowTurn, dressed = Boolean(song) && !nowPlain;
   const words = async (artist, look) => {
     const worn = JSON.stringify([song && song.id, dressed, look && [look.font, look.caps, nowLogo && look.logo]]);

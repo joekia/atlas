@@ -553,8 +553,12 @@ const SIGNS = {
   lyrics: `<path d="M1.5 2h11v7.6H7.2L4.2 12.3V9.6H1.5zM4.2 4.7h5.6M4.2 7h3.6" ${SIGN_LINE}/>`,
   // The same, with a sound in it.
   vibe: `<path d="M1.5 2h11v7.6H7.2L4.2 12.3V9.6H1.5zM4 6.6V5M6 7.6V4M8 6.9V4.7M10 6.3V5.3" ${SIGN_LINE}/>`,
+  // A funnel: rules that sift the library.
+  sift: `<path d="M1.5 2h11L8.6 7.2v4L5.4 12.6V7.2z" ${SIGN_LINE}/>`,
   // Somebody, and what they did.
   credits: `<path d="M4.5 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM1 12v-1.6L2.6 8.8h3.8L8 10.4V12M9 3h4M9 6h4M10.5 9H13" ${SIGN_LINE}/>`,
+  // How often, from the first time until now.
+  yours: `<path d="M1.5 12.5h11M3 9.4V7.6M7 9.4V2M11 9.4V5" ${SIGN_LINE}/>`,
   look: `<path d="M12.5 1.5 6.5 8M8 9.5 6 7.5C4 7.5 3 8.5 3 10c0 1-.7 1.8-1.7 2.2C4 13 8 12.4 8 9.5z" ${SIGN_LINE}/>`,
   // A pencil, and what its menu has: letters with a cursor, a picture, no picture, a folder.
   edit: `<path d="M1.8 12.2l.7-3.1L9.6 2 12 4.4l-7.1 7.1zM8 3.6 10.4 6" ${SIGN_LINE}/>`,
@@ -1809,6 +1813,7 @@ async function checkLine() {
       openKeys();
       lookForNews();
       drawQueueAnew();
+      drawYours(true);
       if (current()) {
         showCover(current());
         checkLoved(current());

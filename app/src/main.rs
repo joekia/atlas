@@ -16,7 +16,9 @@
 //!   `lyrics` for a song's words, with the moment of each line where Navidrome knows it. `waveform` for how
 //!   loud a song is from its start to its end, as far as it has arrived. The `update` commands are for
 //!   updates from GitHub (update.rs). The `room` commands are for the picture that has the whole screen when ATLAS
-//!   is left alone. The `video` commands are for music videos: which songs have one, and whose they are.
+//!   is left alone. The `video` commands are for music videos: which songs have one, and whose they are. The `mini`
+//!   commands are for the mini player, the small window over all others. Its page plays nothing: the large window's
+//!   page tells it how things stand, and does what is pressed there.
 //! - **Addresses that start `media:`**, for a cover in a picture and a song in a player. This side answers
 //!   them by asking Navidrome itself.
 //!
@@ -35,6 +37,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use audio_probe::absent;
 use audio_probe::account::{self, Ask, Start, Tries, Who};
 use audio_probe::atlas;
 use audio_probe::autoplay::{self, Asked, Setting};
@@ -45,6 +48,7 @@ use audio_probe::days;
 use audio_probe::deck::{Deck, Follower};
 use audio_probe::folders;
 use audio_probe::history;
+use audio_probe::imports;
 use audio_probe::keys::{Keys, Locker};
 use audio_probe::listens::{self, Listens};
 use audio_probe::looks;
@@ -63,6 +67,8 @@ use audio_probe::playlists;
 use audio_probe::queue::{Queue, SavedQueue, Then};
 use audio_probe::room;
 use audio_probe::credits;
+use audio_probe::mini;
+use audio_probe::rules;
 use audio_probe::inbox;
 use audio_probe::fixes;
 use audio_probe::wishes;
@@ -740,6 +746,35 @@ async fn playlist(app: tauri::AppHandle, session: tauri::State<'_, Session>, id:
     .await
 }
 
+/// The playlists from Apple Music that are not in Navidrome yet.
+#[tauri::command]
+async fn imports(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(imports::waiting(server), have.as_deref())).await
+}
+
+/// One of them, with its songs.
+#[tauri::command]
+async fn imports_one(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
+    ask(&session, move |server| imports::one(server, &id)).await
+}
+
+/// Has these made in Navidrome.
+#[tauri::command]
+async fn imports_bring(session: tauri::State<'_, Session>, ids: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| imports::bring(server, &ids)).await
+}
+
+/// Deletes these from the list, and `imports_back` puts them back.
+#[tauri::command]
+async fn imports_delete(session: tauri::State<'_, Session>, ids: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| imports::delete(server, &ids)).await
+}
+
+#[tauri::command]
+async fn imports_back(session: tauri::State<'_, Session>, ids: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| imports::put_back(server, &ids)).await
+}
+
 /// The songs played most since `since` (seconds since 1970), which is when the month `month` ("2026-12") began where
 /// the person is.
 #[tauri::command]
@@ -763,6 +798,44 @@ async fn vibe_ready(session: tauri::State<'_, Session>) -> Result<Json, String> 
 #[tauri::command]
 async fn vibe(session: tauri::State<'_, Session>, words: String, off: Vec<String>, seen: Vec<String>) -> Result<Json, String> {
     ask(&session, move |server| vibe::songs(server, &words, &off, &seen)).await
+}
+
+/// A smart playlist and its rules for the editor, or with no id what a new one starts from. The library is read
+/// meanwhile, for `rules_try`.
+#[tauri::command]
+async fn rules_open(session: tauri::State<'_, Session>, shelf: tauri::State<'_, Arc<rules::Shelf>>, id: Option<String>) -> Result<Json, String> {
+    let (shelf, server) = (shelf.inner().clone(), session.server()?);
+    shelf.forget();
+    tauri::async_runtime::spawn_blocking(move || shelf.warm(&server));
+    ask(&session, move |server| rules::open(server, id.as_deref())).await
+}
+
+/// What the rules in the editor find now.
+#[tauri::command]
+async fn rules_try(session: tauri::State<'_, Session>, shelf: tauri::State<'_, Arc<rules::Shelf>>, draft: Json) -> Result<Json, String> {
+    let shelf = shelf.inner().clone();
+    ask(&session, move |server| rules::tried(server, &shelf, &draft, i64::try_from(seconds_now()).unwrap_or(0))).await
+}
+
+/// What there is to pick from for a rule about `about`, with what was typed in it.
+#[tauri::command]
+async fn rules_offer(session: tauri::State<'_, Session>, shelf: tauri::State<'_, Arc<rules::Shelf>>, about: String, typed: String, but: Option<String>) -> Result<Json, String> {
+    let shelf = shelf.inner().clone();
+    ask(&session, move |server| rules::offers(server, &shelf, &about, &typed, but.as_deref())).await
+}
+
+/// Saves the rules of a smart playlist, or makes a new one, in `folder` when there is one.
+#[tauri::command]
+async fn rules_save(session: tauri::State<'_, Session>, id: Option<String>, name: String, draft: Json, was: Json, folder: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| {
+        let made = rules::save(server, id.as_deref(), &name, &draft, &was)?;
+        if let Some(folder) = folder.filter(|_| id.is_none()) {
+            // Without Atlas it stands at the top.
+            let _ = folders::put(server, made["id"].as_str().unwrap_or_default(), Some(&folder));
+        }
+        Ok(made)
+    })
+    .await
 }
 
 /// Pins a playlist, or takes its pin out.
@@ -1350,6 +1423,18 @@ async fn want_remove(session: tauri::State<'_, Session>, id: String) -> Result<J
     ask(&session, move |server| wishes::unwant(server, &id)).await
 }
 
+/// Puts all songs of an imported playlist that are not here on the wishlist, by Atlas's id for the playlist.
+#[tauri::command]
+async fn want_all(session: tauri::State<'_, Session>, list: String) -> Result<Json, String> {
+    ask(&session, move |server| absent::want_all(server, &list)).await
+}
+
+/// Takes the ones that were put on it that way off again.
+#[tauri::command]
+async fn want_none(session: tauri::State<'_, Session>, ids: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| absent::unwant_all(server, &ids)).await
+}
+
 /// Keeps something on the wishlist from deepcrate, for somebody to find by hand, or has deepcrate look for it.
 #[tauri::command]
 async fn want_hand_over(session: tauri::State<'_, Session>, id: String, mine: bool) -> Result<Json, String> {
@@ -1494,6 +1579,14 @@ async fn history_more(session: tauri::State<'_, Session>, heard: tauri::State<'_
 async fn history_look(session: tauri::State<'_, Session>, heard: tauri::State<'_, Arc<history::History>>) -> Result<Json, String> {
     let heard = heard.inner().clone();
     ask(&session, move |server| heard.look(server)).await
+}
+
+/// You and this song: what there is to say about one song, for the place beside the player (`history::History::song`).
+#[tauri::command]
+async fn song_past(session: tauri::State<'_, Session>, heard: tauri::State<'_, Arc<history::History>>, listens: tauri::State<'_, Arc<Listens>>, id: String, names: [String; 3], now: i64, zone: Vec<(i64, i64)>) -> Result<Json, String> {
+    let (heard, before) = (heard.inner().clone(), listens.before(&id));
+    let [title, artist, album] = names;
+    ask(&session, move |server| heard.song(server, &history::Song { id, title, artist, album }, now, &days::Zone::new(zone), before)).await
 }
 
 /// The songs of a sitting, or the ones with these ids, as a queue takes them (`history::History::sitting`, `songs`).
@@ -1850,9 +1943,207 @@ fn cover_file(app: &tauri::AppHandle, cover: &str) -> Option<String> {
     Some(format!("file://{path}"))
 }
 
+/// The mini player: how it was left (`audio_probe::mini`). It is a window of its own, and there only while it is open.
+#[derive(Default)]
+struct Mini(Mutex<mini::Left>);
+
+const MINI: &str = "mini";
+
+impl Mini {
+    fn left(&self) -> std::sync::MutexGuard<'_, mini::Left> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+fn mini_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    Ok(folder.join("mini.json"))
+}
+
+/// Keeps how it was left for the next time the app runs.
+fn keep_mini(app: &tauri::AppHandle) {
+    let left = *app.state::<Mini>().left();
+    let kept = mini_file(app).and_then(|file| {
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder).map_err(|why| why.to_string())?;
+        }
+        std::fs::write(&file, left.keep()).map_err(|why| why.to_string())
+    });
+    if let Err(why) = kept {
+        eprintln!("Where the mini player stands could not be kept for next time: {why}");
+    }
+}
+
+/// A screen without its menu bar and its Dock, in the units the rule goes by.
+fn screen(monitor: &tauri::Monitor) -> mini::Area {
+    let (room, scale) = (monitor.work_area(), monitor.scale_factor());
+    mini::Area::new(room.position.to_logical::<f64>(scale).into(), room.size.to_logical::<f64>(scale).into())
+}
+
+fn screens(app: &tauri::AppHandle) -> Vec<mini::Area> {
+    app.available_monitors().unwrap_or_default().iter().map(screen).collect()
+}
+
+/// Brings the large window back, wherever it is: closed while the mini player was open, in the Dock, or under others.
+fn to_front(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn open_mini(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let beside = app.get_webview_window("main").and_then(|window| window.current_monitor().ok().flatten()).map(|monitor| screen(&monitor));
+    let screens = screens(app);
+    let left = *app.state::<Mini>().left();
+    let (wide, high) = left.shape.size();
+    let window = tauri::WebviewWindowBuilder::new(app, MINI, tauri::WebviewUrl::App("mini.html".into()))
+        .title("ATLAS mini player")
+        .inner_size(wide, high)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .decorations(false)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .skip_taskbar(true)
+        // A press on a key counts at once, also while another app is in front.
+        .accept_first_mouse(true)
+        .background_color(tauri::utils::config::Color(5, 5, 5, 255))
+        .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+        // It comes on show with something on it. Loaded again for an update, it is on show already.
+        .visible(false)
+        .on_page_load(|window, load| {
+            if load.event() == tauri::webview::PageLoadEvent::Finished && !window.is_visible().unwrap_or(true) {
+                let _ = window.show();
+            }
+        });
+    let window = match left.opens(&screens, beside) {
+        Some((x, y)) => window.position(x, y),
+        None => window.center(),
+    }
+    .build()?;
+    #[cfg(target_os = "macos")]
+    window.clone().run_on_main_thread(move || round_corners(&window))?;
+    #[cfg(not(target_os = "macos"))]
+    drop(window);
+    tell_mini(app, true);
+    Ok(())
+}
+
+/// The mini player is the one window with round corners (docs/PROJECT.md). A Mac window without a title bar has square ones,
+/// so what is in it is cut round, and nothing is drawn where the corners were.
+#[cfg(target_os = "macos")]
+fn round_corners(window: &tauri::WebviewWindow) {
+    use objc2_app_kit::{NSColor, NSWindow};
+    let Ok(window) = window.ns_window() else { return };
+    // Tauri's own pointer to the window, which is there for as long as this runs on the main thread.
+    let window = unsafe { &*window.cast::<NSWindow>() };
+    let Some(page) = window.contentView() else { return };
+    page.setWantsLayer(true);
+    let Some(layer) = page.layer() else { return };
+    layer.setCornerRadius(20.0);
+    layer.setMasksToBounds(true);
+    window.setOpaque(false);
+    window.setBackgroundColor(Some(&NSColor::clearColor()));
+    // The shadow follows what is drawn, and is worked out anew only when it is asked for.
+    window.invalidateShadow();
+}
+
+/// Tells the page that plays whether there is a mini player to keep up with.
+fn tell_mini(app: &tauri::AppHandle, open: bool) {
+    use tauri::Emitter;
+    let _ = app.emit_to("main", "mini", open);
+}
+
+/// Whether the mini player is open.
+#[tauri::command]
+fn mini(app: tauri::AppHandle) -> bool {
+    app.get_webview_window(MINI).is_some()
+}
+
+/// Opens the mini player, or closes it.
+#[tauri::command]
+async fn mini_toggle(app: tauri::AppHandle) -> Result<(), String> {
+    match app.get_webview_window(MINI) {
+        Some(window) => window.close(),
+        None => open_mini(&app),
+    }
+    .map_err(|why| {
+        eprintln!("The mini player: {why}");
+        format!("The mini player could not be opened or closed: {why}")
+    })
+}
+
+/// Gives the mini player its other form.
+#[tauri::command]
+async fn mini_turn(app: tauri::AppHandle) -> Result<(), String> {
+    let Some(window) = app.get_webview_window(MINI) else { return Ok(()) };
+    let now = window.outer_position().map_err(|why| why.to_string())?.to_logical::<f64>(window.scale_factor().unwrap_or(1.0));
+    let screens = screens(&app);
+    let (to, size) = {
+        let mini = app.state::<Mini>();
+        let mut left = mini.left();
+        (left.turns(now.into(), &screens), left.shape.size())
+    };
+    // Both in one go, so that it is never seen with the new size in the old place.
+    app.run_on_main_thread(move || {
+        let _ = window.set_size(tauri::LogicalSize::new(size.0, size.1));
+        let _ = window.set_position(tauri::LogicalPosition::new(to.0, to.1));
+        #[cfg(target_os = "macos")]
+        round_corners(&window);
+    })
+    .map_err(|why| why.to_string())
+}
+
+/// From the mini player back to the large window.
+#[tauri::command]
+async fn mini_back(app: tauri::AppHandle) {
+    to_front(&app);
+    if let Some(window) = app.get_webview_window(MINI) {
+        let _ = window.close();
+    }
+}
+
+/// What happens to a window has to do with the other one. The large one holds the page that plays, so with a mini player
+/// open it is only put out of sight, and the music goes on. Without the mini player it has to be there again.
+fn windows_go(window: &tauri::Window, event: &tauri::WindowEvent) {
+    let app = window.app_handle();
+    match event {
+        tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" && app.get_webview_window(MINI).is_some() => {
+            api.prevent_close();
+            if window.is_fullscreen().unwrap_or(false) {
+                // Its desktop would stay behind, black. The Mac takes about a second to fold it up.
+                let window = window.clone();
+                std::thread::spawn(move || {
+                    let _ = window.set_fullscreen(false);
+                    std::thread::sleep(std::time::Duration::from_millis(1200));
+                    let _ = window.hide();
+                });
+            } else {
+                let _ = window.hide();
+            }
+        }
+        tauri::WindowEvent::Moved(to) if window.label() == MINI => {
+            app.state::<Mini>().left().at = Some(to.to_logical::<f64>(window.scale_factor().unwrap_or(1.0)).into());
+        }
+        tauri::WindowEvent::Destroyed if window.label() == MINI => {
+            keep_mini(app);
+            tell_mini(app, false);
+            // One that was put in the Dock by hand stays there.
+            if app.get_webview_window("main").is_some_and(|window| !window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false)) {
+                to_front(app);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Adds "Settings..." to the app's own menu in the Mac's menu bar, under About, with Command and comma as
-/// its key, as Mac apps have it, and "Check for Updates..." under that. The rest of the menu bar is Tauri's
-/// usual one. A press on either brings the window to the front and tells the page to open its settings.
+/// its key, as Mac apps have it, and "Check for Updates..." under that. A press on either brings the window to the front
+/// and tells the page to open its settings. "Mini Player" goes in the Window menu. The rest of the menu bar is Tauri's
+/// usual one.
 #[cfg(target_os = "macos")]
 fn menu_bar(app: &tauri::App) -> tauri::Result<()> {
     use tauri::Emitter;
@@ -1864,17 +2155,19 @@ fn menu_bar(app: &tauri::App) -> tauri::Result<()> {
         // After About and the line under it.
         first.insert_items(&[&settings, &updates, &PredefinedMenuItem::separator(app)?], 2)?;
     }
+    if let Some(windows) = menu.get(tauri::menu::WINDOW_SUBMENU_ID).as_ref().and_then(|item| item.as_submenu()) {
+        windows.insert(&MenuItem::with_id(app, "mini", "Mini Player", true, Some("CmdOrCtrl+Shift+M"))?, 0)?;
+    }
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
+        if event.id() == "mini" {
+            tauri::async_runtime::spawn(mini_toggle(app.clone()));
+        }
         if event.id() == "updates" {
             app.state::<update::Watch>().look_now();
         }
         if event.id() == "settings" || event.id() == "updates" {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            to_front(app);
             let _ = app.emit("open-settings", ());
         }
     });
@@ -1895,12 +2188,14 @@ fn main() {
         .manage(Lined::default())
         .manage(Auto::default())
         .manage(Across::default())
+        .manage(Mini::default())
         .manage(Arc::new(Listens::new()))
         .manage(Arc::new(Tries::default()))
         .manage(Arc::new(Waveforms::default()))
         .manage(Arc::new(looks::Looks::default()))
         .manage(Arc::new(stories::Stories::default()))
         .manage(Arc::new(credits::Credits::default()))
+        .manage(Arc::new(rules::Shelf::default()))
         .manage(Arc::new(wishes::Sleeves::default()))
         .manage(Arc::new(inbox::Inbox::default()))
         .manage(Arc::new(fixes::Fixes::default()))
@@ -1951,6 +2246,9 @@ fn main() {
             }
             if let Some(text) = room_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
                 app.state::<Across>().room().setting = room::Setting::read(&text);
+            }
+            if let Some(text) = mini_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
+                *app.state::<Mini>().left() = mini::Left::read(&text);
             }
             // Songs are mixed only when that was switched on.
             if let Some(text) = mix_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
@@ -2013,10 +2311,19 @@ fn main() {
             playlist_rename,
             playlist_delete,
             playlist_pin,
+            imports,
+            imports_one,
+            imports_bring,
+            imports_delete,
+            imports_back,
             month_played,
             month_make,
             vibe_ready,
             vibe,
+            rules_open,
+            rules_try,
+            rules_offer,
+            rules_save,
             favorites,
             love_mark,
             playlist_add,
@@ -2052,6 +2359,7 @@ fn main() {
             history_more,
             history_look,
             history_songs,
+            song_past,
             artist_pick,
             pick_fonts,
             pick_font_drop,
@@ -2082,6 +2390,8 @@ fn main() {
             artist_missing,
             want_add,
             want_remove,
+            want_all,
+            want_none,
             want_hand_over,
             want_again,
             release_ignore,
@@ -2132,12 +2442,17 @@ fn main() {
             room_set,
             room_ask,
             room_whole,
+            mini,
+            mini_toggle,
+            mini_turn,
+            mini_back,
         ])
         // Coming back to the app is a good moment to look for something new.
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Focused(true)) {
                 window.state::<update::Watch>().look_now();
             }
+            windows_go(window, event);
         })
         // A page's picture or player asks for `media://localhost/cover/<id>` or `media://localhost/song/<id>`
         // (on Windows, `http://media.localhost/...`). Each is answered on a thread of its own, since the
@@ -2186,7 +2501,15 @@ fn main() {
                 eprintln!("The final queue could not be saved: {why}");
             }
         }
+        // A press on the app in the Dock, with the large window closed and the mini player open.
+        #[cfg(target_os = "macos")]
+        if matches!(event, tauri::RunEvent::Reopen { .. }) && app.get_webview_window("main").is_some_and(|window| !window.is_visible().unwrap_or(true)) {
+            to_front(app);
+        }
         if matches!(event, tauri::RunEvent::Exit) {
+            if app.get_webview_window(MINI).is_some() {
+                keep_mini(app);
+            }
             update::close(app);
         }
     });

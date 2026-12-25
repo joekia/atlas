@@ -1,0 +1,42 @@
+[
+  {
+    "release": 4,
+    "date": null,
+    "name": "How it sounds, under how it is written",
+    "line": "A name as long as a name gets, with a line that is long too. It says what the thing does in two whole sentences, so that the words need all the room that there is for them.",
+    "where": "On a song's page, under the lyrics, once it was listened to on the NAS.",
+    "go": "albums",
+    "drawing": "lists",
+    "fixed": ["The queue keeps its place when you come back", "Lyrics start a touch sooner", "Long titles end in dots, not in the middle of a letter", "Folders remember whether they were open", "The map comes up faster", "Pictures of artists are sharp again"]
+  },
+  {
+    "release": 3,
+    "date": "2027-01-08",
+    "name": "Playlists with a memory",
+    "line": "Atlas keeps every playlist as it was each night. If one is changed by mistake, here or in Narjo, you bring the old one back.",
+    "where": "On a playlist: the pencil, then Earlier versions.",
+    "go": "playlists",
+    "drawing": "lists",
+    "fixed": ["Long titles end in dots, not in the middle of a letter"]
+  },
+  {
+    "release": 2,
+    "date": "2027-01-01",
+    "name": "On this day",
+    "line": "What you were playing on this date in other years. One press plays that day again.",
+    "where": "The first card on Explore.",
+    "go": "explore",
+    "drawing": "days",
+    "fixed": []
+  },
+  {
+    "release": 1,
+    "date": "2026-12-25",
+    "name": "You and this song",
+    "line": "The day you first played it, how often since, the week you played it most, and what you usually play right after it.",
+    "where": "A key at the end of the player bar, beside Lyrics and Credits.",
+    "go": "albums",
+    "drawing": "weeks",
+    "fixed": ["The queue keeps its place when you come back", "Lyrics start a touch sooner"]
+  }
+]
