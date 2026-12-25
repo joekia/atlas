@@ -328,7 +328,26 @@ function createOrbitFrame(top,model,v,look) {
     return {zoom:Math.log(eye.zoom/v.zoom),x:eye.panX-at.x,y:eye.panY-at.y,
       turn:turn-lap*Math.round(turn/lap),sky:eye.sky-skyTo(),disc:eye.disc-discTo()};
   }
-  const atRest=left=>parts.every(k=>Math.abs(left[k])<1e-4 && Math.abs(speed[k])<2e-3);
+  /* The camera is at rest when what is left of its way would move no point of the window by more than NEAR
+     page dots, and its speed would carry no point further than that in a tenth of a second. It is then put
+     where it was going (`arrive`), and that last step cannot be seen. `lever` says by how many page dots each
+     part of the camera moves the point of the window that it moves the most: the zoom by that point's distance
+     from the point that is held in its place, a pan by the window's width or height, a turn or a tilt by how
+     far a point of the map can be from the map's middle and still be in the window (the rings turn by half
+     of the camera's turn). Until Dec 25, 2026 the measure was the same small number for every part, whatever
+     the window and the zoom: about a tenth of a dot at home, and the glide went on for pictures in which
+     nothing could be seen to move. */
+  const NEAR=1/3, lever={zoom:0,x:0,y:0,turn:0,sky:0,disc:0};
+  function atRest(left) {
+    const x=held?held.x:W/2, y=held?held.y:H/2;
+    const arm=Math.min(1.6*Math.max(1.3*RG,RS),2.5*Math.hypot(W,H));
+    lever.zoom=Math.hypot(Math.max(x,W-x),Math.max(y,H-y));
+    lever.x=W;
+    lever.y=H;
+    lever.turn=v.mode==='rings'?arm/2:arm;
+    lever.sky=lever.disc=arm;
+    return parts.every(k=>Math.abs(left[k])*lever[k]<NEAR && Math.abs(speed[k])*lever[k]*.1<NEAR);
+  }
   // Puts the camera where it was going, at once.
   function arrive() {
     Object.assign(eye,{zoom:v.zoom,panX:v.panX,panY:v.panY,rotation:v.rotation,sky:skyTo(),disc:discTo()});
