@@ -1950,15 +1950,23 @@ fn cover_file(app: &tauri::AppHandle, cover: &str) -> Option<String> {
     Some(format!("file://{path}"))
 }
 
-/// The mini player: how it was left (`audio_probe::mini`). It is a window of its own, and there only while it is open.
+/// The mini player: how it was left, and whether the large window was put away because of it (`audio_probe::mini`). It is a
+/// window of its own, and there only while it is open.
 #[derive(Default)]
-struct Mini(Mutex<mini::Left>);
+struct Mini {
+    left: Mutex<mini::Left>,
+    aside: Mutex<mini::Aside>,
+}
 
 const MINI: &str = "mini";
 
 impl Mini {
     fn left(&self) -> std::sync::MutexGuard<'_, mini::Left> {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.left.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn aside(&self) -> std::sync::MutexGuard<'_, mini::Aside> {
+        self.aside.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -1994,6 +2002,7 @@ fn screens(app: &tauri::AppHandle) -> Vec<mini::Area> {
 /// Brings the large window back, wherever it is: closed while the mini player was open, in the Dock, or under others.
 fn to_front(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        app.state::<Mini>().aside().back();
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -2032,7 +2041,10 @@ fn open_mini(app: &tauri::AppHandle) -> tauri::Result<()> {
     }
     .build()?;
     #[cfg(target_os = "macos")]
-    window.clone().run_on_main_thread(move || round_corners(&window))?;
+    window.clone().run_on_main_thread(move || {
+        round_corners(&window);
+        hold(&window, left.pinned);
+    })?;
     #[cfg(not(target_os = "macos"))]
     drop(window);
     tell_mini(app, true);
@@ -2056,6 +2068,59 @@ fn round_corners(window: &tauri::WebviewWindow) {
     window.setBackgroundColor(Some(&NSColor::clearColor()));
     // The shadow follows what is drawn, and is worked out anew only when it is asked for.
     window.invalidateShadow();
+}
+
+/// Pinned, the mini player stays when ATLAS is hidden: Apple's own word for a window that does not go along. Runs on the
+/// main thread. Windows hides no app as a whole, so there it needs nothing.
+#[cfg(target_os = "macos")]
+fn hold(window: &tauri::WebviewWindow, pinned: bool) {
+    let Ok(window) = window.ns_window() else { return };
+    // As in round_corners.
+    unsafe { &*window.cast::<objc2_app_kit::NSWindow>() }.setCanHide(!pinned);
+}
+
+/// Listens for ATLAS being hidden (Command and H, its menu, the Dock's) and coming to the front. What that means for the
+/// large window is the engine's to say (`mini::Aside`). Without a pinned mini player it is nothing: the Mac hides and
+/// shows all windows itself.
+#[cfg(target_os = "macos")]
+fn hides_and_comes(app: &tauri::AppHandle) {
+    use objc2_app_kit::{NSApplicationDidBecomeActiveNotification, NSApplicationWillHideNotification};
+    use objc2_foundation::{NSNotification, NSNotificationCenter, NSNotificationName};
+    let hears = |name: &NSNotificationName, does: fn(&tauri::AppHandle)| {
+        let app = app.clone();
+        let block = block2::RcBlock::new(move |_: std::ptr::NonNull<NSNotification>| does(&app));
+        // Said on the main thread, where this runs too. The centre keeps the block for as long as the app runs.
+        unsafe { NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(Some(name), None, None, &block) };
+    };
+    hears(unsafe { NSApplicationWillHideNotification }, hides);
+    hears(unsafe { NSApplicationDidBecomeActiveNotification }, comes);
+}
+
+#[cfg(target_os = "macos")]
+fn hides(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else { return };
+    let mini = app.state::<Mini>();
+    let pinned = app.get_webview_window(MINI).is_some() && mini.left().pinned;
+    // One that fills the screen has a desktop of its own, which the Mac puts away and brings back whole.
+    let on_show = window.is_visible().unwrap_or(false) && !window.is_fullscreen().unwrap_or(false);
+    let goes = mini.aside().hides(pinned, on_show);
+    if goes {
+        let _ = window.hide();
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn comes(app: &tauri::AppHandle) {
+    let by_mini = app.get_webview_window(MINI).and_then(|window| window.ns_window().ok()).is_some_and(|window| {
+        // As in round_corners.
+        let (at, mouse) = (unsafe { &*window.cast::<objc2_app_kit::NSWindow>() }.frame(), objc2_app_kit::NSEvent::mouseLocation());
+        let within = |mouse: f64, from: f64, long: f64| mouse >= from && mouse <= from + long;
+        within(mouse.x, at.origin.x, at.size.width) && within(mouse.y, at.origin.y, at.size.height)
+    });
+    let back = app.state::<Mini>().aside().front(by_mini);
+    if back {
+        to_front(app);
+    }
 }
 
 /// Tells the page that plays whether there is a mini player to keep up with.
@@ -2102,6 +2167,24 @@ async fn mini_turn(app: tauri::AppHandle) -> Result<(), String> {
         round_corners(&window);
     })
     .map_err(|why| why.to_string())
+}
+
+/// Whether the mini player is pinned.
+#[tauri::command]
+fn mini_pinned(state: tauri::State<'_, Mini>) -> bool {
+    state.left().pinned
+}
+
+/// Pins the mini player, or lets it go. It is kept at once: how it stands is only written down when it closes.
+#[tauri::command]
+async fn mini_pin(app: tauri::AppHandle, pinned: bool) -> Result<(), String> {
+    app.state::<Mini>().left().pinned = pinned;
+    keep_mini(&app);
+    #[cfg(target_os = "macos")]
+    if let Some(window) = app.get_webview_window(MINI) {
+        app.run_on_main_thread(move || hold(&window, pinned)).map_err(|why| why.to_string())?;
+    }
+    Ok(())
 }
 
 /// From the mini player back to the large window.
@@ -2294,6 +2377,8 @@ fn main() {
             update::follow(app.handle());
             system_controls(app);
             #[cfg(target_os = "macos")]
+            hides_and_comes(app.handle());
+            #[cfg(target_os = "macos")]
             if let Err(why) = menu_bar(app) {
                 eprintln!("The menu bar has no Settings: {why}");
             }
@@ -2453,6 +2538,8 @@ fn main() {
             mini,
             mini_toggle,
             mini_turn,
+            mini_pinned,
+            mini_pin,
             mini_back,
         ])
         // Coming back to the app is a good moment to look for something new.

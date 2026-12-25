@@ -743,6 +743,8 @@
     mini: () => Boolean(sessionStorage.getItem("fake-mini")),
     mini_toggle: () => null,
     mini_turn: () => null,
+    mini_pinned: () => Boolean(window.FAKE_PINNED),
+    mini_pin: ({ pinned }) => { if (window.FAKE_NO_PIN) throw "no"; window.FAKE_PINNED = pinned; return null; },
     mini_back: () => null,
     update_check: () => null,
     update_key: ({ key }) => {
