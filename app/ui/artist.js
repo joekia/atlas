@@ -204,7 +204,7 @@ async function artistFilm(stage, film, wanted = () => true) {
   video.src = lookAddress(film);
   stage.append(video);
   let seen = false;
-  const turn = () => (seen && !document.hidden && (!roomIsOpen() || stage.closest("#room")) ? video.play().catch(() => {}) : video.pause());
+  const turn = () => (seen && !document.hidden && (!roomIsOpen() || stage.closest("#room")) ? letMove(video, "artist's video") : video.pause());
   stage.tend = turn;
   new IntersectionObserver((all) => {
     seen = all.at(-1).isIntersecting;

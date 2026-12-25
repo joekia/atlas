@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader, Write, Read};
 use md5::Digest;
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -404,6 +405,7 @@ pub struct FakeNavidrome {
     /// Its address, such as "http://127.0.0.1:40123".
     pub base: String,
     calls: Arc<Mutex<Vec<Call>>>,
+    lines: Arc<AtomicUsize>,
 }
 
 impl FakeNavidrome {
@@ -414,10 +416,31 @@ impl FakeNavidrome {
         let seen = calls.clone();
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let _ = serve(stream, &answer, &seen);
+                let _ = serve(stream, &answer, &seen, false);
             }
         });
-        FakeNavidrome { base, calls }
+        FakeNavidrome { base, calls, lines: Arc::default() }
+    }
+
+    /// One that answers many callers at the same time, and leaves each line open for the next call, as a real one does.
+    pub fn start_with_open_lines(answer: impl Fn(&Call) -> Reply + Send + Sync + 'static) -> FakeNavidrome {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("no free local port");
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (calls, lines, answer) = (Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicUsize::new(0)), Arc::new(answer));
+        let (seen, opened) = (calls.clone(), lines.clone());
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                opened.fetch_add(1, Ordering::SeqCst);
+                let (answer, seen) = (answer.clone(), seen.clone());
+                thread::spawn(move || while stream.try_clone().and_then(|stream| serve(stream, &*answer, &seen, true)).is_ok() {});
+            }
+        });
+        FakeNavidrome { base, calls, lines }
+    }
+
+    /// How many lines were opened to one with open lines.
+    pub fn lines(&self) -> usize {
+        self.lines.load(Ordering::SeqCst)
     }
 
     pub fn calls(&self) -> Vec<Call> {
@@ -425,10 +448,12 @@ impl FakeNavidrome {
     }
 }
 
-fn serve(stream: TcpStream, answer: &impl Fn(&Call) -> Reply, seen: &Mutex<Vec<Call>>) -> std::io::Result<()> {
+fn serve(stream: TcpStream, answer: &impl Fn(&Call) -> Reply, seen: &Mutex<Vec<Call>>, stays: bool) -> std::io::Result<()> {
     let mut lines = BufReader::new(stream.try_clone()?);
     let mut first = String::new();
-    lines.read_line(&mut first)?;
+    if lines.read_line(&mut first)? == 0 && stays {
+        return Err(std::io::ErrorKind::UnexpectedEof.into());
+    }
     let mut headers = Vec::new();
     loop {
         let mut line = String::new();
@@ -468,10 +493,11 @@ fn serve(stream: TcpStream, answer: &impl Fn(&Call) -> Reply, seen: &Mutex<Vec<C
     let location = reply.more.iter().fold(location, |lines, (name, value)| format!("{lines}{name}: {value}\r\n"));
     write!(
         stream,
-        "HTTP/1.1 {} X\r\nContent-Type: {}\r\nContent-Length: {}\r\n{location}Connection: close\r\n\r\n",
+        "HTTP/1.1 {} X\r\nContent-Type: {}\r\nContent-Length: {}\r\n{location}Connection: {}\r\n\r\n",
         reply.status,
         reply.content_type,
-        reply.announced_length.unwrap_or(reply.body.len())
+        reply.announced_length.unwrap_or(reply.body.len()),
+        if stays { "keep-alive" } else { "close" }
     )?;
     stream.write_all(&reply.body)?;
     stream.flush()

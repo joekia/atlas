@@ -283,7 +283,7 @@ impl Credits {
         let Some(dir) = self.shelf.dir().ok().filter(|_| self.shelf.is_a_file(name)) else { return refused(404, "There is nothing at that address.") };
         let came = self.shelf.once(name, |path| {
             let part = path.with_extension("part");
-            match atlas::bring(server, desk, &format!("/covers/{name}"), None, &part, MOST, &|| true)? {
+            match atlas::bring(server, desk, &format!("/covers/{name}"), &part, MOST)? {
                 Got::New(_) => fs::rename(&part, path).map_err(|why| format!("The photo could not be kept: {why}.")),
                 _ => Err("Atlas does not have that photo.".to_string()),
             }

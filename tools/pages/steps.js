@@ -2701,8 +2701,58 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.evaluate(() => nowSong({ ...queue.songs[1], id: "s-61", album_id: "al-3" }));
     await page.waitForTimeout(600);
     is("with less motion asked for, nothing moves", await page.evaluate(() => { drawBar(); return !document.querySelector(".moving") && window.ASKED_MOVING.at(-1) === "al-9"; }));
+    is("and the record says why", await until(() => noted.filter((line) => line.includes("this computer asks for less motion")).length === 1));
     await page.emulateMedia({ reducedMotion: null });
-    await page.evaluate(() => { isGoing = window.WAS_GOING; window.FAKE_MOVING = null; nowSong(current()); closeNow(); drawBar(); });
+
+    // One that takes long to come: the small one moves until then.
+    await page.evaluate(() => { Object.assign(window, { FAKE_SMALLS: ["al-1"], FAKE_MOVING_WAIT: 6500 }); nowSong({ ...queue.songs[1], id: "s-62", album_id: "al-1" }); drawBar(); });
+    is("a large one that takes long has the small one move in its place", await moves("#now-album") && await page.evaluate(() => { window.MARKED = document.querySelector(".moving"); return window.MARKED.src.includes("/moving/small/al-1.") && !window.MARKED.paused; }));
+    is("and the record says how far it is", await until(() => noted.some((line) => line.includes("moving cover: after 5 s 12 of 71 MB are here."))));
+    is("the large one takes over where the small one has come to", await until(() => {
+      const [small, large] = document.querySelectorAll("#now-album > .moving");
+      if (!large) return false;
+      const off = Math.abs(large.currentTime - small.currentTime), long = large.duration;
+      // (a busy NAS is late by more than a picture or two)
+      return small === window.MARKED && large.src.endsWith("/moving/al-1.1-1.mp4") && !large.paused && Math.min(off, long - off) < 0.4;
+    }));
+    is("and is the only one then", await moves("#now-album") && await page.evaluate(() => !window.MARKED.isConnected && !window.MARKED.getAttribute("src") && !document.querySelector(".moving").src.includes("small") && noted.some((line) => /moving cover: all of it is here after \d+ s\./.test(line))));
+
+    // One that does not come.
+    await page.evaluate(() => {
+      Object.assign(window, { FAKE_MOVING: ["al-1", "al-3"], FAKE_SMALLS: ["al-3"], FAKE_MOVING_WAIT: 0, FAKE_MOVING_BREAKS: 2 });
+      moving.again = 1200;
+      nowSong({ ...queue.songs[1], id: "s-63", album_id: "al-3" });
+      drawBar();
+    });
+    is("a large one that could not be fetched has the small one stand in", await until(() => { const it = document.querySelector(".moving"); return it && it.src.includes("/moving/small/al-3.") && !it.paused && noted.filter((line) => line.includes("moving cover: Atlas's answer could not be read.")).length === 1; }));
+    is("and is asked for again until it comes", await until(() => { const all = document.querySelectorAll(".moving"); return all.length === 1 && all[0].src.endsWith("/moving/al-3.1-1.mp4") && !moving.comes && moving.picture === all[0]; }));
+
+    // One that is here and does not move: its time stands still.
+    await page.evaluate(() => {
+      const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime");
+      Object.defineProperty(HTMLMediaElement.prototype, "currentTime", { configurable: true, set: real.set, get() { return this.src.includes("/moving/al-9.") ? 0.5 : real.get.call(this); } });
+      window.REAL_TIME = real;
+      window.FAKE_MOVING.push("al-9");
+      window.FAKE_SMALLS.push("al-9");
+      window.FAKE_MOVING_WAIT = 700;
+      nowSong({ ...queue.songs[1], id: "s-65", album_id: "al-9" });
+      drawBar();
+    });
+    is("a large one that stands still makes way for the small one again", await page.waitForFunction(() => { const all = document.querySelectorAll(".moving"); return all.length === 1 && all[0].src.includes("/moving/small/al-9.") && !all[0].paused && moving.picture === all[0] && noted.some((line) => line.includes("The small one goes on.")); }, null, { timeout: 12000 }).then(() => true, () => false));
+    await page.evaluate(() => { Object.defineProperty(HTMLMediaElement.prototype, "currentTime", window.REAL_TIME); window.FAKE_MOVING_WAIT = 0; });
+
+    // One the system does not let go.
+    await page.evaluate(() => {
+      window.REAL_PLAY = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException("The request is not allowed.", "NotAllowedError"));
+      window.FAKE_MOVING.push("al-8");
+      nowSong({ ...queue.songs[1], id: "s-64", album_id: "al-8" });
+      drawBar();
+    });
+    is("one that the system refuses stands still, and the record says why", await until(() => { const it = document.querySelector(".moving"); return it && it.src.includes("al-8") && it.paused && noted.filter((line) => line.includes("moving cover: the system refused to play it. NotAllowedError: The request is not allowed.")).length === 1; }));
+    await page.evaluate(() => { clearTimeout(refused.timer); HTMLMediaElement.prototype.play = window.REAL_PLAY; });
+    is("it is asked again with the next key", (await page.keyboard.press("Shift"), await until(() => !document.querySelector(".moving").paused && !refused.timer)));
+    await page.evaluate(() => { isGoing = window.WAS_GOING; window.FAKE_MOVING = window.FAKE_SMALLS = null; nowSong(current()); closeNow(); drawBar(); });
     is("and all of it is put away", await until(() => !document.querySelector(".moving")));
   }
 
@@ -2928,6 +2978,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     });
     is("a scene is gone from sight before the next one is put in, also when it is asked for twice", swapped > 450 && swapped < 5000 && await here());
 
+    is("the record says how smoothly it went", await until(() => noted.filter((line) => /across the room: \d+ pictures a second, the longest took \d+ ms\. \d+ x \d+ at 1/.test(line)).length === 1, null, 15000));
     await page.mouse.move(340, 330);
     is("a move of the mouse brings the page back where it was", await gone() && await page.evaluate(() => roomIsNear()) && await page.evaluate((before) => here.kind === "albums" && scroller().scrollTop === before && window.ROOM_WHOLE.join() === "false,true,false" && byId("words").closest("#words-box") !== null && byId("room-film").childElementCount === 0, before));
     await page.evaluate(() => (window.FAKE_ROOM = "stay", window.ROOM_WHOLE = []));
@@ -2964,15 +3015,54 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.click("#open-now");
     await page.locator("#now-album > .moving").waitFor({ timeout: 5000 });
     is("Now playing has a key for it", await page.locator("#now-room").isVisible());
+    const asked = await page.evaluate(() => { window.MARKED = document.querySelector(".moving"); return window.ASKED_MOVING.length; });
     await page.click("#now-room");
     is("the cover that moves does so in the picture, and nothing plays behind it", await here() && await until(() => {
       const all = [...document.querySelectorAll("video")].filter((one) => !one.paused);
       return all.length === 1 && all[0].closest("#room-cover") && flow.canvas.parentElement === byId("room");
     }));
+    is("it is the same video, and is not read anew", await page.evaluate((asked) => document.querySelector("#room-cover > .moving") === window.MARKED && window.ASKED_MOVING.length === asked, asked));
     await page.waitForTimeout(2700);
     await page.mouse.move(700, 500);
     is("and all of it is back on Now playing after", await gone() && await until(() => nowIsOpen() && document.querySelector("#now-album > .moving") && flow.canvas.parentElement === byId("now") && flow.canvas.classList.contains("is-lit") && byId("now-words").parentElement === byId("now") && byId("now-title").textContent.trim() === "Song 63"));
     await page.click("#open-now");
+
+    // What is drawn while something lies over the map: nothing of the map.
+    {
+      const drawn = (over) => page.evaluate(async (over) => {
+        const kinds = [WebGL2RenderingContext, WebGLRenderingContext, CanvasRenderingContext2D].map((kind) => kind.prototype);
+        const all = new Map(), put = [];
+        for (const kind of kinds) {
+          for (const what of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced", "clear", "clearRect", "fillRect", "drawImage", "fill", "stroke", "putImageData"]) {
+            const real = kind[what];
+            if (typeof real !== "function") continue;
+            put.push(() => (kind[what] = real));
+            kind[what] = function (...given) {
+              all.set(this.canvas, (all.get(this.canvas) || 0) + 1);
+              return real.apply(this, given);
+            };
+          }
+        }
+        await roomPause(1500);
+        for (const back of put) back();
+        return { map: [...all.keys()].filter((canvas) => canvas.isConnected && canvas !== flow.canvas && canvas.closest("atlas-orbits")).length, flow: all.has(flow.canvas), others: [...all.keys()].filter((canvas) => canvas !== flow.canvas).map((canvas) => canvas.id || canvas.className || "one off the page"), over };
+      }, over);
+      const quiet = ({ map, flow, others }) => map === 0 && flow && !others.length;
+      await page.evaluate(() => go({ kind: "orbits" }));
+      await until(() => document.querySelector("atlas-orbits")?.visible);
+      const open = await drawn("nothing");
+      await page.keyboard.press("f");
+      await here();
+      const under = await drawn("the picture");
+      await page.keyboard.press("Escape");
+      await gone();
+      await page.click("#open-now");
+      await page.waitForTimeout(700);
+      const now = await drawn("Now playing");
+      await page.click("#open-now");
+      console.log(`     drawn: ${JSON.stringify([open, under, now])}`);
+      is("nothing of the map is drawn under the picture for the whole screen, or under Now playing", open.map > 0 && quiet(under) && quiet(now));
+    }
 
     // The artist's video.
     await page.evaluate(() => (window.FAKE_LOOK = { video: { f: "film.mp4", w: 192, h: 108, s: 1 }, logo: { f: "logo.webp", w: 600, h: 200 } }));
