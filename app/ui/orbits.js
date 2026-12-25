@@ -84,10 +84,10 @@ document.addEventListener("keydown", event => {
   does();
 });
 
-// Back reattaches the original element. Stop drawing when detached, in the background, under Settings or
-// Now playing, under the listening room or a video. Keep only the camera state. What a picture looks like
-// is the look's (orbit-look.js); the layers under this canvas are its own.
+// Back reattaches the original element. Stop drawing when detached, in the
+// background, or under Settings or Now playing. Keep only the camera state.
 class LibraryOrbits extends HTMLElement {
+  // What a picture looks like is the look's (orbit-look.js); the layers under this canvas are its own.
   // The picture that has been asked of the browser (0: none, the map rests or cannot be seen).
   next = 0;
 
@@ -300,12 +300,17 @@ class LibraryOrbits extends HTMLElement {
     this.canvas.width = 1;
   }
 
+  /* Can the map be seen? All of it is said from here to the fourth line of `measure`, and nowhere else.
+     What takes the map's size away (Settings, Now playing, another tab) or hides the window is read there.
+     What lies over the map and leaves its size alone is asked here, of whatever `measure` has found: the
+     listening room and a video. Each of those two says with `hidden` when it comes and goes (`covered`). */
+  set visible(sized) { this.seen = sized && !roomIsOpen() && !watchIsOpen(); }
+  get visible() { return this.seen; }
+
   measure = () => {
     if (!this.isConnected) return;
     const {clientWidth: width, clientHeight: height} = this;
-    // Can the map be seen? Settings, Now playing and another tab take its size away; the listening room and
-    // a video lie over it. All of it is said here and nowhere else.
-    this.visible = width > 0 && height > 0 && !document.hidden && !roomIsOpen() && !watchIsOpen();
+    this.visible = width > 0 && height > 0 && !document.hidden;
     if (!this.visible) {
       cancelAnimationFrame(this.next);
       this.next = 0;
