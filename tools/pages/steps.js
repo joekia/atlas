@@ -1328,13 +1328,16 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await told({ next, kind: "flow", at: 201, on: false });
     is("every line of it stands on one line", await page.evaluate(() => {
       const box = byId("queue-mixes"), says = byId("queue-mixes-said"), was = says.textContent, tall = box.offsetHeight;
-      const all = ["Next on the album: no mix", "Goes into the next near its end", "Comes in as this rings out", "The web player does not mix songs"].every((words) => ((says.textContent = words), box.offsetHeight === tall));
+      const all = ["Next on the album: no mix", "Goes into the next near its end", "Comes in as this rings out", "The web player does not mix songs", "Another sample rate next: no mix"].every((words) => ((says.textContent = words), box.offsetHeight === tall));
       says.textContent = was;
       return all && tall < 24;
     }));
     is("a song that rings out has the next one come in", (await line()) === "Comes in as this rings out");
     await told({ next, kind: "none", on: false });
     is("two that nothing suits play as they are, and it says so", (await line()) === "No mix suits the next one");
+    const others = [];
+    for (const kind of ["breath", "rate", "late"]) await told({ next, kind, on: false }), others.push(await line());
+    is("and so it does of a next one that starts at once, has another rate, or came too late for a mix", others.join() === "Starts right after this one,Another sample rate next: no mix,No time left for a mix");
     await told({ next: "s-99", kind: "flow", at: 201, on: false });
     is("a mix with a song that is not the next any more is not told", (await line()) === "Goes into the next near its end");
     await told(null);
