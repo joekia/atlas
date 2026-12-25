@@ -183,6 +183,8 @@ const OrbitLook = (() => {
       pick: 9, reach: 9,
       // The lines at which the followed song's label changes sides.
       sides: [TAG_X, TAG_Y],
+      // How many points the grain's last picture was made of (the page writes down how fast the map drew: `clocked` in orbits.js).
+      get grains() { return grain.sent; },
       // How much the music turns the map: none while the glass lies on it (see `lens`).
       drift: 1,
       // The followed song's cover as colours.js gives it: `of` the song, `dots` once they have come (see `cover`).

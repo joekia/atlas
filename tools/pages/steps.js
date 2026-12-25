@@ -594,6 +594,35 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("just past home the grain is drawn with hardly more points than at home, and with all its copies from close by",
     grains[0] === 1 && grains[1] < 1.02 && grains[2] < 1.1 && grains[3] < 1.35 && grains[4] < 2.05 && grains[5] > 3.9);
   await rests();
+  // The map says how fast it drew, where Joey can read it and copy it: after a move of the camera that was slow,
+  // one line in What happened, at the foot of Settings. The NAS draws slower than any Mac, so the page's clock
+  // is turned by hand here, a picture at a time: 16 ms from one picture to the next is a quick zoom, 40 ms a
+  // slow one. (Not in the two seconds after the opening: they are waited out first.)
+  await page.waitForTimeout(2100);
+  const clocked = await home().evaluate(async (m) => {
+    const lines = () => byId("log").textContent.split("\n").filter((line) => line.includes("  map: "));
+    const had = lines().length, nap = (ms) => new Promise((done) => setTimeout(done, ms)), real = () => Performance.prototype.now.call(performance);
+    let at = performance.now();
+    performance.now = () => at;
+    const zoom = async (apart) => {
+      let pictures = 0;
+      m.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -150, clientX: 700, clientY: 450, cancelable: true }));
+      for (; m.next && pictures < 900; pictures += 1) { cancelAnimationFrame(m.next); at += apart; m.tick(); }
+      // (the line is written once the camera has stood still for a moment)
+      await nap(1000);
+      return { pictures, rests: !m.next && !m.frame.active, said: lines().slice(had) };
+    };
+    const quick = await zoom(16), slow = await zoom(40), again = await zoom(40);
+    while (real() < at) await nap(50);
+    delete performance.now;
+    m.frame.go(OrbitMap.homeCamera("rings")); m.frame.arrive(); m.paint();
+    return { quick, slow, again };
+  });
+  is("a quick move of the camera writes nothing into What happened", clocked.quick.rests && clocked.quick.pictures > 20 && clocked.quick.said.length === 0);
+  is("a slow one writes one line there, of numbers only: what the move was, how fast its pictures came and how much grain they had", clocked.slow.rests && clocked.slow.said.length === 1 &&
+    /^ *[\d.]+  map: a zoom in from \d\.\d to \d\.\d drew \d+ pictures in \d\.\d s \(25 a second, the slowest took 0\.04 s\); [\d,]+ grain points a picture, the page's own work [\d.]+ ms a picture; Rings, \d+ by \d+ at [\d.]+$/.test(clocked.slow.said[0]));
+  is("and not another within ten seconds", clocked.again.rests && clocked.again.said.length === 1);
+  await rests();
   const worn = await home().evaluate(async (m) => {
     const f = m.frame, told = (await tauri.core.invoke("orbit_library", { have: null })).page, k = m.canvas.width / m.clientWidth, [left, top, right, bottom] = f.look.box;
     const hue = (red, green, blue) => { const [, a, b] = oklab(red, green, blue); return { turn: Math.atan2(b, a), much: Math.hypot(a, b) }; };
