@@ -321,10 +321,14 @@
     video_shown: ({ on }) => void (window.ASKED_SHOWN ||= []).push(on),
     video_trouble: () => window.FAKE_TROUBLE || null,
     // The albums whose cover moves (`FAKE_MOVING`): none, unless a step says so. What was asked is counted.
-    moving_cover: ({ id }) => {
+    // `FAKE_MOVING_WAIT`: how long one takes to come, in ms. `FAKE_MOVING_BREAKS`: how many times it does not come.
+    moving_cover: async ({ id }) => {
       (window.ASKED_MOVING ||= []).push(id);
+      if (window.FAKE_MOVING_BREAKS > 0 && window.FAKE_MOVING_BREAKS--) throw "Atlas's answer could not be read.";
+      if (window.FAKE_MOVING_WAIT) await new Promise((done) => setTimeout(done, window.FAKE_MOVING_WAIT));
       return (window.FAKE_MOVING || []).includes(id) ? `${id}.1-1.mp4` : null;
     },
+    moving_far: () => [12e6, 71e6],
     // The small ones, for everywhere else (`FAKE_SMALLS`).
     moving_albums: () => window.FAKE_SMALLS || [],
     moving_small: ({ id }) => {
