@@ -74,6 +74,15 @@
   max-width: calc(100vw - 2 * max(52px, 3.6vw) - 370px); margin: 0; padding: 4px 10px; border: 1px solid var(--line); background: #0a0a0aef;
   font: 400 11px/1.7 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
 .on-map #library-said:not(:empty, .is-wrong) { color: #d6d7d9; }
+/* A note: what asks for nothing takes no pointer, so the songs under it can still be pointed at, and it goes
+   by itself (mapNote in orbits.js). In the map alone the frame goes down to the window's foot, and the note
+   stands as far inside it there. */
+.on-map #library-said.is-note { pointer-events: none; }
+.on-map.map-only #library-said.is-note { bottom: 58px; }
+@media (prefers-reduced-motion: no-preference) {
+  .on-map #library-said.is-note { animation: map-note 2.6s ease-out both; }
+}
+@keyframes map-note { 0% { opacity: 0; } 8%, 70% { opacity: 1; } 100% { opacity: 0; } }
 .on-map.map-queue:not(.map-only) #library-said:not(:empty) { right: calc(var(--edge) + 424px); max-width: calc(100vw - var(--edge) - 826px); }
 /* (where the keys stand in two rows: see the end of this file) */
 @media (max-width: 1209px) {

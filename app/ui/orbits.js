@@ -59,6 +59,30 @@ function mapHears() {
   document.querySelector("atlas-orbits")?.hear();
 }
 
+/* A note on the map: what the page has just said there asks for nothing ("1 song added to the queue."). So it
+   takes no pointer, and it leaves by itself as the bar's notes do (saidForNow in app.js): after 2.6 seconds,
+   the last 0.8 of them fading (orbits.css). Whatever is said in its place meanwhile is no note, and stays. */
+let noteOver = null;
+function mapNote() {
+  const box = byId("library-said"), words = box.textContent;
+  noteOver?.();
+  // (read once, so that a second note begins anew and does not take over what is left of the first one's time)
+  void box.offsetWidth;
+  box.classList.add("is-note");
+  const sees = new MutationObserver(() => noteOver?.());
+  const goes = setTimeout(() => {
+    noteOver?.();
+    if (box.textContent === words) said("library-said", "", false);
+  }, 2600);
+  noteOver = () => {
+    noteOver = null;
+    clearTimeout(goes);
+    sees.disconnect();
+    box.classList.remove("is-note");
+  };
+  sees.observe(box, { childList: true, characterData: true, subtree: true });
+}
+
 // The map alone: the header, the count, the keys and the player bar go, and nothing else changes. What is
 // drawn on the map itself stays, so a ring still has its decade and the selected song its name. The class
 // only counts while the map is on show, and leaving the map takes it off (drawBack).
@@ -124,6 +148,8 @@ class LibraryOrbits extends HTMLElement {
 
     const chosen = () => songs[state.tag].song;
     const play = () => playSongs([chosen()], 0);
+    // What the app says when the songs have joined the queue asks for nothing: on the map it is a note.
+    const queue = async (list, next) => { if (await addToQueue(list, next)) mapNote(); };
     // Joey, Dec 24: one click on a song plays it, two in quick succession go to its album. So the first one selects
     // the song and waits a moment before it plays. A second one that is slower than that still goes to the album.
     let last = {};
@@ -156,8 +182,8 @@ class LibraryOrbits extends HTMLElement {
     control(actions, "Daily mix", () => go({ kind: "mix" })).classList.add("is-page");
     const playKey = control(actions, "Play song", play);
     playKey.classList.add("ma-pill");
-    const next = control(actions, "Next", () => addToQueue([chosen()], true), "playNext");
-    const add = control(actions, "Add to queue", () => addToQueue([chosen()], false), "playLast");
+    const next = control(actions, "Next", () => queue([chosen()], true), "playNext");
+    const add = control(actions, "Add to queue", () => queue([chosen()], false), "playLast");
     const filter = el("select", "orbit-key");
     filter.setAttribute("aria-label", "Filter by genre");
     filter.add(new Option("All genres", "-1"));
@@ -274,7 +300,7 @@ class LibraryOrbits extends HTMLElement {
       last.wait = on ? -1 : setTimeout(last.begin, Math.max(0, 300 - (performance.now() - last.at)));
     };
     OrbitMap.bindMap(canvas, frame, select, pressed, reset, play, redraw, () => mapOnly(!byId("page").classList.contains("map-only")),
-      i => addToQueue([songs[i].song], false));
+      i => queue([songs[i].song], false));
     facts.setAttribute("aria-live", "polite");
     describe();
     select(tag);

@@ -618,6 +618,30 @@ module.exports = async ({ open, is, shot }) => {
     return adds.length === 1 && adds[0][1].songs.length === 1 && adds[0][1].songs[0].id === id && !adds[0][1].next && !window.FAKE_ASKED.some(([name]) => name === "queue_play") &&
       m.frame.model.songs[m.state.tag].key !== id && m.frame.hand.held === -1 && byId("library-said").textContent === "1 song added to the queue.";
   }, lifted.id));
+  // What the app says there asks for nothing. So it is a note: it stands inside the frame, a song under it can
+  // still be pointed at, and it goes by itself.
+  const note = await home().evaluate((m) => {
+    const f = m.frame, box = byId("library-said"), at = box.getBoundingClientRect(), [left, top, right, bottom] = f.look.box;
+    const under = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 && x > at.left + 6 && x < at.right - 6 && f.py[i] > at.top + 6 && f.py[i] < at.bottom - 6);
+    return { is: box.classList.contains("is-note") && getComputedStyle(box).pointerEvents === "none", inside: at.left > left && at.right < right && at.top > top && at.bottom < bottom && at.bottom > bottom - 40,
+      under, x: f.px[under], y: f.py[under] };
+  });
+  await page.mouse.move(note.x - 30, note.y - 20);
+  await page.mouse.move(note.x, note.y, { steps: 3 });
+  const through = await page.waitForFunction((i) => document.querySelector("atlas-orbits").frame.hover === i && byId("library-said").textContent !== "", note.under, { timeout: 2000 }).then(() => true, () => false);
+  const wentAway = await page.waitForFunction(() => byId("library-said").textContent === "" && !byId("library-said").classList.contains("is-note"), null, { timeout: 5000 }).then(() => true, () => false);
+  await page.mouse.move(700, 870);
+  is("what it says there is a note: a song under it can be pointed at, and it goes by itself", note.is && note.inside && note.under >= 0 && through && wentAway && (await rests(8000)) && (await pictures(500)).drawn === 0);
+  // What says that something went wrong is no note. It stays, also when it comes while a note is on show.
+  await home().getByRole("button", { name: /^Add to queue ·/ }).click();
+  await page.waitForFunction(() => byId("library-said").classList.contains("is-note"), null, { timeout: 3000 }).catch(() => {});
+  await page.evaluate(() => said("library-said", "The queue could not be reached.", true));
+  await page.waitForTimeout(3200);
+  is("and what says that something went wrong stays, and takes the pointer", await page.evaluate(() => {
+    const box = byId("library-said");
+    return box.textContent === "The queue could not be reached." && box.classList.contains("is-wrong") && !box.classList.contains("is-note") && getComputedStyle(box).pointerEvents !== "none" && getComputedStyle(box).opacity === "1";
+  }));
+  await page.evaluate(() => said("library-said", "", false));
   const short = await aim();
   await page.mouse.click(short.x, short.y);
   await page.waitForTimeout(700);
