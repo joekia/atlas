@@ -1,20 +1,17 @@
 // The words as they are sung, in Now playing. Each word fills with light while it is sung, and the line it is
 // in stands clear. The lines around it are softer the further away they are, and glide up as the song goes on.
 //
-// The Rust side hands over the lines with their times (`lyrics`). A line whose words are timed one by one has
-// `words`, and one with a voice beside it has `back`. A line without them lights up as a whole.
+// The Rust side hands over the rows with their times (`shown` in engine/src/lyrics.rs): the lines, and between them the
+// gaps in which nobody sings. A line whose words are timed one by one has `words`, and one with a voice beside it has
+// `back`. A line without them lights up as a whole.
 //
 // The engine says four times a second where the song is. Between two of its answers a clock of the page's own
 // runs on, and is put right a little at a time, so that the light moves evenly.
 
 "use strict";
 
-// A line comes forward this long before it is sung, in milliseconds, when the line before it is over by then.
-const COMES_EARLY = 220;
-// The light is this far ahead of the sound: the eye takes a moment too.
+// The light is this far ahead of the sound, in milliseconds: the eye takes a moment too.
 const LIGHT_EARLY = 60;
-// A gap in the singing that is at least this long has a mark of its own.
-const LONG_BREAK = 5000;
 // One breath of the dots in it, and how long they take to go, in milliseconds.
 const DOTS_BREATHE = 2800;
 const DOTS_GO = 520;
@@ -82,26 +79,25 @@ function lineRow(line) {
     node.append(back);
   }
   // The light on a word is a second drawing of it. What is read out is the line, once.
-  node.setAttribute("aria-label", [line.text, line.back ? `(${line.back.map((piece) => piece.text).join("")})` : ""].join(" ").trim());
-  // The second singer, the fourth and so on stand at the other side.
-  node.classList.toggle("is-other", Boolean(line.voice) && line.voice % 2 === 0);
+  node.setAttribute("aria-label", line.spoken || line.text);
+  node.classList.toggle("is-other", line.other === true);
   node.classList.toggle("is-right-to-left", RIGHT_TO_LEFT.test(line.text));
   node.addEventListener("click", () => {
     followAgain();
     jumpTo(line.at / 1000);
     showSung(line.at);
   });
-  return { at: line.at, end: Math.max(line.end, ...pieces.map((piece) => piece.end)), node, pieces };
+  return { from: line.from, at: line.at, end: line.end, node, pieces };
 }
 
 // Three dots that light up one after the other while nobody sings.
-function breakRow(at, end) {
+function breakRow({ from, at, end }) {
   const node = document.createElement("div"), dots = document.createElement("span");
   node.className = "word-break";
   node.setAttribute("aria-hidden", "true");
   dots.append(...Array.from({ length: 3 }, () => document.createElement("i")));
   node.append(dots);
-  return { at, end, node, pieces: [], dots };
+  return { from, at, end, node, pieces: [], dots };
 }
 
 // The dots breathe with the song's own time, so they hold their breath when it is paused. Just before somebody sings they
@@ -116,17 +112,7 @@ function drawDots(row, ms) {
 
 // Draws timed lyrics anew.
 function drawSung(lines) {
-  sungRows = [];
-  let over = 0;
-  for (const line of lines) {
-    if (line.at - over >= LONG_BREAK) sungRows.push(breakRow(over, line.at));
-    sungRows.push(lineRow(line));
-    over = Math.max(over, line.end);
-  }
-  sungRows.forEach((row, at) => {
-    const before = at ? sungRows[at - 1].end : 0;
-    row.from = Math.min(row.at, Math.max(row.at - COMES_EARLY, before));
-  });
+  sungRows = lines.map((row) => (row.rest ? breakRow(row) : lineRow(row)));
   sungHead = -1;
   sungNow = new Set();
   sungClock.read = null;
@@ -143,12 +129,8 @@ function dropSung() {
 
 // ---- Where the song is
 
-// Whether the sound is the song's whose words are on show. The two come apart for a moment when the song changes: the
-// engine goes on by itself before the queue does, and a song that is pressed is in the queue before it is in the engine.
-const soundIsShown = () => Boolean(nowFor) && (engineSong || loaded) === nowFor.id;
-
-// Where the song on show is, in seconds: where it is to start, while the sound is still another one's.
-const wordsAt = () => (pending || soundIsShown() ? playingAt() : resumeAt);
+// Whether a player has the song whose words are on show. One that waits for the next press has none yet.
+const soundIsShown = () => Boolean(nowFor) && playing.sound === nowFor.id;
 
 // The next place that is told is a jump, however near it is.
 function lightJumps() {
@@ -157,13 +139,12 @@ function lightJumps() {
 
 // True while the sound moves on: not while it is paused, being opened or fetched.
 function soundMoves() {
-  if (pending || !soundIsShown()) return false;
-  return engineSong ? engineState === "playing" : Boolean(loaded) && !player.paused && !player.ended && player.readyState > 2;
+  return playing.moves && soundIsShown();
 }
 
 // Where the song is at this moment, in seconds.
 function sungAt() {
-  const read = wordsAt();
+  const read = playingAt();
   const when = performance.now();
   if (!soundMoves()) {
     // The last answer can be a little older than what is lit. The light rests where it is then, and does not go back.
@@ -182,7 +163,7 @@ function sungAt() {
 }
 
 // Whether there are words on show that go by the sound. The last ones stay as they are until the next song's are here.
-const wordsMove = () => wordsOnShow() && sungRows.length > 0 && (pending || soundIsShown());
+const wordsMove = () => wordsOnShow() && sungRows.length > 0 && (playing.settles || soundIsShown());
 
 // Called by the player whenever the time is drawn.
 function followLyrics() {

@@ -19,7 +19,7 @@ const pop = { open: false, told: "", of: "", light: null, timer: 0 };
 
 // What plays: a music video while one is on, else the song.
 function popState() {
-  const film = watch.on, song = film ? film.song : current();
+  const film = watch.on, song = film ? film.song : current(), { keys } = playing;
   if (song && pop.of !== song.cover) lightPop(song.cover);
   return {
     media: mediaBase,
@@ -30,8 +30,8 @@ function popState() {
     going: film ? !watchFilm.paused : isGoing(),
     at: Math.round((film ? watchFilm.currentTime : playingAt()) * 10) / 10,
     length: film ? watchLength() : songLength(),
-    jumps: film ? true : Boolean(song) && !seek.disabled,
-    can: { previous: Boolean(song), play: Boolean(film) || queue.songs.length > 0, next: Boolean(film) || queue.songs.length > 0, love: Boolean(song) && lineUp && !loving && (!film || film.theirs) },
+    jumps: film ? true : playing.can_jump,
+    can: { previous: Boolean(film) || keys.previous.can, play: Boolean(film) || keys.play.can, next: Boolean(film) || keys.next.can, love: keys.love.can && (!film || film.theirs) },
   };
 }
 
@@ -49,7 +49,8 @@ async function lightPop(cover) {
 // Says how things stand, when that is not what was said last. A window that has just opened is told whatever was said, and
 // gets the signs for its keys.
 function tellPop(fresh = false) {
-  if (!pop.open) return;
+  // Pages that have just come know of no song yet. The small window keeps what the ones before them said.
+  if (!pop.open || !(playing.turn || fresh)) return;
   const state = popState(), says = JSON.stringify(state);
   if (says === pop.told && !fresh) return;
   pop.told = says;

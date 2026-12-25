@@ -98,8 +98,8 @@ pub struct Follower {
     pub joined: bool,
 }
 
-/// Says what plays after the song that is playing now, when something does. Asked on the playing thread.
-pub type Follows = Box<dyn Fn() -> Option<Follower> + Send>;
+/// Says what plays after the song with this name, which is playing now, when something does. Asked on the playing thread.
+pub type Follows = Box<dyn Fn(&str) -> Option<Follower> + Send>;
 
 /// Two songs that are to be mixed.
 pub struct Pair {
@@ -379,9 +379,9 @@ impl Shared {
     }
 
     /// What plays after the song that is playing, when the app has said how to find out and something does.
-    fn follower(&self) -> Option<Follower> {
+    fn follower(&self, now: &str) -> Option<Follower> {
         let follows = self.follows.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        follows.as_ref().and_then(|follows| follows())
+        follows.as_ref().and_then(|follows| follows(now))
     }
 }
 
@@ -1281,7 +1281,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             // The song's last block is queued. What plays after it? A song the device takes as it is
             // set now goes into the same queue, with nothing between.
             looked = true;
-            let next = shared.follower();
+            let next = shared.follower(&now.name);
             // It was not worked out in time how the two go over into each other, or there is nothing to it.
             let how = way.as_ref().and_then(|way| way.how).filter(|how| matches!(how, How::AsTheyAre | How::OtherRate));
             let how = how.unwrap_or(if now.song.jumpable { How::Late } else { How::AsTheyAre });
@@ -1468,7 +1468,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
         Outcome::Ended => {
             say_end(shared, now.song, &feed, since);
             // What plays after it, if anything, starts now: it was no song for this queue.
-            let next = shared.follower().and_then(|next| {
+            let next = shared.follower(&now.name).and_then(|next| {
                 let mut told = shared.told();
                 // Not when a stop or another song has come since.
                 if !told.stop.as_ref().is_some_and(|theirs| Arc::ptr_eq(theirs, &now.stop)) {
