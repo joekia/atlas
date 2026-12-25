@@ -68,6 +68,9 @@ pub mod autoplay;
 pub mod absent;
 #[cfg(feature = "navidrome")]
 pub mod atlas;
+/// The Library page: the newest albums, who is played most, and which songs are.
+#[cfg(feature = "navidrome")]
+pub mod library;
 /// Library-wide desktop Orbits.
 #[cfg(feature = "navidrome")]
 pub mod orbits;

@@ -155,9 +155,9 @@ pub fn ask(server: &Server, credits: &Credits) -> Result<Json, String> {
     Ok(json!({"releases": releases, "wants": wants, "mine": credits.artists(server).unwrap_or_default()}))
 }
 
-/// The Wishlist page, out of what `ask` came back with:
-/// `{about, coming, fresh, guests, singles, ignored, wants, arrived, hunting, looked, looking}`. `about` is what stands under
-/// the page's name: a few short sentences.
+/// The wishlist and the releases, for the Inbox page, out of what `ask` came back with:
+/// `{count, coming, fresh, guests, singles, ignored, wants, arrived, hunting, looked, looking}`. `count` is what stands beside
+/// the names of the tabs: `{wanted, releases, arrived}`.
 ///
 /// `coming` is what has its day still ahead, the next one first. The others are new, the newest first: `fresh` the albums
 /// and EPs of the library's own artists, `guests` those of whoever else is on its songs, `singles` those of its own artists
@@ -165,11 +165,12 @@ pub fn ask(server: &Server, credits: &Credits) -> Result<Json, String> {
 /// when, `far` how far off that is, `album` Navidrome's id when it is in the library, and `wanted` its place on the
 /// wishlist. An album with its day ahead may have an `album` already: some of its songs are out.
 ///
-/// `wants` is what has not come yet: `{id, kind, title, artist, list, line, stands, far, retry, sleeve, album, again}`. What
+/// `wants` is what has not come yet: `{id, kind, title, artist, list, line, quiet, stands, far, retry, sleeve, album, again}`. What
 /// waits in the Inbox is first, then what is on its way, then the last one added. `list` is whose it is to find: "theirs"
 /// for deepcrate, "mine" for what somebody finds by hand, "clean" for a clean copy deepcrate looks for. `stands` is "here"
 /// in the Inbox, "moving" on its way, "wrong" when it did not come, else empty. `far` is how much of it is here, from 0 to
-/// 1, `retry` whether deepcrate can be told to look once more, and `again` what puts it back once it is taken off.
+/// 1, `retry` whether deepcrate can be told to look once more, and `again` what puts it back once it is taken off. It is
+/// `quiet` when `line` says no more than since when it is on the list.
 ///
 /// `arrived` is what came, the last one first: `{id, kind, title, artist, album, day, came, when}`, where `when` is the
 /// stretch of time it belongs to: "The last 7 days", "December".
@@ -179,8 +180,6 @@ pub fn told(all: &Json, now: Now) -> Json {
     let (mut coming, mut fresh, mut guests, mut singles, mut ignored) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     // The day each wanted album comes out, by its place on the wishlist.
     let mut ahead: HashMap<&str, String> = HashMap::new();
-    // The next one that comes out: its day, and the words for it.
-    let mut next: Option<(i64, String)> = None;
     for one in all["releases"]["groups"].as_array().into_iter().flatten() {
         let Some(date) = one["date"].as_str().and_then(Date::read) else { continue };
         let first = date.first();
@@ -205,9 +204,6 @@ pub fn told(all: &Json, now: Now) -> Json {
             if let Some(id) = one["wanted"].as_str() {
                 ahead.insert(id, date.in_a_sentence(today));
             }
-            if next.as_ref().is_none_or(|(sooner, _)| first < *sooner) {
-                next = Some((first, format!("{} comes out {}", one["title"].as_str().unwrap_or_default(), date.in_a_sentence(today))));
-            }
             coming.push((first, card));
         } else if !is_single {
             if is_mine { &mut fresh } else { &mut guests }.push((first, card));
@@ -216,7 +212,6 @@ pub fn told(all: &Json, now: Now) -> Json {
         }
     }
     coming.sort_by_key(|(first, _)| *first);
-    let mut about: Vec<String> = next.map(|(_, words)| words).into_iter().collect();
     let cards = |mut some: Vec<(i64, Json)>, newest_first: bool| -> Vec<Json> {
         if newest_first {
             some.sort_by_key(|(first, _)| Reverse(*first));
@@ -233,6 +228,7 @@ pub fn told(all: &Json, now: Now) -> Json {
         if one["have"].is_null() {
             let (is_mine, is_clean) = (one["hold"] == true, one["why"] == "replace");
             let (stands, said) = how_it_stands(&one["dl"], hunting && !is_mine, now);
+            let mut quiet = false;
             let words = if let Some(said) = said.filter(|_| stands == "here" || day.is_none() && !(is_clean && stands.is_empty())) {
                 said
             } else if is_clean {
@@ -241,9 +237,11 @@ pub fn told(all: &Json, now: Now) -> Json {
             } else if let Some(day) = day {
                 format!("Comes out {day}")
             } else {
+                quiet = true;
                 format!("Added {}", in_a_sentence(&Date::of(now.day_of(added)).told(today).0))
             };
             card["line"] = words.into();
+            card["quiet"] = quiet.into();
             card["list"] = if is_mine { "mine" } else if is_clean { "clean" } else { "theirs" }.into();
             card["stands"] = stands.into();
             card["far"] = one["dl"]["pct"].as_f64().filter(|_| stands == "moving").map(|percent| (percent / 100.0).clamp(0.0, 1.0)).into();
@@ -266,19 +264,10 @@ pub fn told(all: &Json, now: Now) -> Json {
             arrived.push((came, card));
         }
     }
-    let how_many = |stands: &str| wants.iter().filter(|(_, one): &&(i64, Json)| one["stands"] == stands).count();
-    match how_many("here") {
-        0 => {}
-        1 => about.push("1 waits in your Inbox".to_string()),
-        many => about.push(format!("{many} wait in your Inbox")),
-    }
-    match how_many("wrong") {
-        0 => {}
-        many => about.push(format!("{many} did not come")),
-    }
+    let count = json!({"wanted": wants.len(), "releases": coming.len() + fresh.len(), "arrived": arrived.len()});
     let looking = all["releases"]["running"] == true;
     json!({
-        "about": about, "coming": cards(coming, false), "fresh": cards(fresh, true), "guests": cards(guests, true), "singles": cards(singles, true), "ignored": cards(ignored, true),
+        "count": count, "coming": cards(coming, false), "fresh": cards(fresh, true), "guests": cards(guests, true), "singles": cards(singles, true), "ignored": cards(ignored, true),
         "wants": cards(wants, true), "arrived": cards(arrived, true), "hunting": hunting,
         "looked": looked(all["releases"]["ts"].as_i64().unwrap_or(0), now.time), "looking": looking,
     })

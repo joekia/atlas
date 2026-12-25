@@ -1,8 +1,6 @@
 /* The Fixes tab of the Inbox (fixes.js): what is wrong with the music that is here. Its cards are the Inbox's (inbox.css). */
-.tray-panel { display: flex; flex-direction: column; gap: 40px; min-width: 0; }
+.tray-panel { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
 .tray-panel[hidden] { display: none; }
-.tray > .wish-tabs { margin: 0; }
-.tray .fix-check { margin-left: auto; align-self: center; margin-bottom: 8px; }
 .fixes .link { font-size: 12px; line-height: 16px; }
 
 /* An album. The cards of a row are as high as the highest, with the keys at the foot of each. */

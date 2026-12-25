@@ -103,14 +103,7 @@ fn releases_are_sorted_by_whose_they_are_and_when() {
     assert_eq!(said("fresh"), ["Album Today", "Live EP November 20", "Soundtrack October 2026", "Album September 23"]);
     assert_eq!((said("singles"), &told["singles"][0]["artist_id"]), (vec!["Remix single December 1".to_string()], &Value::Null));
     assert_eq!((told["looked"].as_str(), &told["looking"]), (Some("Atlas looked 3 hours ago"), &json!(false)));
-    assert_eq!(told["about"], json!(["Tomorrow comes out tomorrow"]));
-    // Without the ones that have a day, the next is one with only a year, or a month.
-    let mut all = all();
-    let mut without = |titles: &[&str]| {
-        all["releases"]["groups"].as_array_mut().unwrap().retain(|one| !titles.contains(&one["title"].as_str().unwrap()));
-        wishes::told(&all, NOW)["about"][0].as_str().unwrap().to_string()
-    };
-    assert_eq!([without(&["Tomorrow"]), without(&["Soon"]), without(&["Some Day"])], ["Soon comes out Friday", "Some Day comes out in 2027", "Far Off comes out April 9"]);
+    assert_eq!(told["count"], json!({"wanted": 4, "releases": told["coming"].as_array().unwrap().len() + 4, "arrived": 2}));
 }
 
 #[test]
@@ -144,6 +137,10 @@ fn what_is_wanted_says_how_it_stands_and_what_came_is_told_apart() {
     let told = wishes::told(&all, NOW);
     assert_eq!((&told["hunting"], &lines(&told)[1], &lines(&told)[3]), (&json!(true), &"Stadium: Comes out Friday".to_string(), &"Doomsday: No files came through".to_string()));
     all["releases"]["groups"][1]["wanted"] = Value::Null;
+    // Of one it is only the year that is known.
+    all["releases"]["groups"][2]["wanted"] = "w-mine".into();
+    assert_eq!(lines(&wishes::told(&all, NOW))[1], "Stadium: Comes out in 2027");
+    all["releases"]["groups"][2]["wanted"] = Value::Null;
     assert_eq!(lines(&wishes::told(&all, NOW))[1], "Stadium: Added yesterday");
 }
 
@@ -160,6 +157,9 @@ fn each_is_on_a_list_with_a_mark_for_how_it_stands() {
         ["Run | theirs |  | Added today", "Stadium | mine |  | Added yesterday", "Rosa | clean |  | A clean copy. Track 12 plays 1:19 of 1:43", "Doomsday | theirs | wrong | No files came through | again"]
     );
 
+    // What says no more than since when it is wanted says so.
+    assert_eq!(wishes::told(&all, NOW)["wants"].as_array().unwrap().iter().map(|one| one["quiet"] == true).collect::<Vec<_>>(), [true, true, false, false]);
+
     // On its way, and in the Inbox: before the others, whenever they were added.
     let items = |all: &mut Value, at: usize, download: Value| all["wants"]["items"][at]["dl"] = download;
     items(&mut all, 1, json!({"state": "downloading", "label": "Downloading 40%", "pct": 40}));
@@ -167,7 +167,6 @@ fn each_is_on_a_list_with_a_mark_for_how_it_stands() {
     items(&mut all, 3, json!({"state": "waiting", "label": "Waiting for deepcrate's next run (hourly)"}));
     assert_eq!(told(&all)[..3], ["Rosa | clean | here | Waits in your Inbox", "Doomsday | theirs | moving | Downloading 40%", "Run | theirs |  | Waiting for deepcrate's next run (hourly)"]);
     assert_eq!(wishes::told(&all, NOW)["wants"][1]["far"], 0.4);
-    assert_eq!(wishes::told(&all, NOW)["about"], json!(["Tomorrow comes out tomorrow", "1 waits in your Inbox"]));
 
     // Deleted in the Inbox instead of imported: his to find, and deepcrate isn't asked again.
     items(&mut all, 2, json!({"state": "dropped", "label": "Downloaded, then deleted", "finished": true, "retry": "Get another copy"}));
