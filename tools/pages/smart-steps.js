@@ -117,8 +117,8 @@ module.exports = async ({ part, open, is, shot }) => {
   // Listening before it is kept, and coming back to it.
   await page.locator(".vibe-body .track-title").nth(2).click();
   is("a press on a song plays all of them from there", await until(() => window.FAKE_ASKED.some(([name]) => name === "queue_play")) && await lastAsked("queue_play").then((it) => it.songs.length === 30 && it.at === 2 && it.from === null));
-  await page.click("#go-albums");
-  await until(() => here.kind === "albums" && document.querySelector("#view .grid"));
+  await page.click("#go-library");
+  await until(() => here.kind === "library" && document.querySelector("#view .grid"));
   await page.click("#back");
   is("Back finds the rules as they were", await until(() => here.kind === "smart") && (await rows()) === "Genre is House|Year after 1990|Last played not in the last 6");
 

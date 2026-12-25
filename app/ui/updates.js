@@ -64,7 +64,7 @@ function soundIsOurs() {
 }
 
 // What a place in the library needs to be gone to again: what it is, and for the map where it was looked at from.
-const bare = ({ kind, id, order, words, off, camera }) => ({ kind, id, order, words, off, camera });
+const bare = ({ kind, id, tab, order, words, off, camera }) => ({ kind, id, tab, order, words, off, camera });
 
 function keepPlace() {
   const root = byId("page").classList;
@@ -74,7 +74,7 @@ function keepPlace() {
     // The box on show is the one that knows how far it is scrolled. The library under it is as it was left.
     scroll: settings ? scrolledTo : nowIsOpen() ? nowScrolledTo : scroller().scrollTop,
     trail: trail.map((was) => ({ place: bare(was.place), title: was.title, scroll: was.scroll })),
-    settings, now: nowIsOpen(), search: searchBox.value,
+    settings: settings && settingsTab, now: nowIsOpen(), search: searchBox.value,
     looks: ["map-only", "map-queue", "queue-closed", "side-words", "side-people", "side-yours"].filter((look) => root.contains(look)),
     byEngine, noted: noted.slice(-200), news: newsKept(),
   }));
@@ -83,6 +83,13 @@ function keepPlace() {
 // Called once someone is signed in. Goes back to where the page before this one was. False when there was
 // no such page: the app has just been opened.
 async function backToPlace() {
+  // The Wishlist had a tab of its own before it moved into the Inbox, and the Roadmap before it moved into the Settings.
+  for (const place of cameFrom ? [cameFrom.here, ...cameFrom.trail.map((one) => one.place)] : []) {
+    if (place && place.kind === "wishlist") Object.assign(place, { kind: "inbox", tab: "wanted" });
+    if (!place || place.kind !== "roadmap") continue;
+    if (place === cameFrom.here && !cameFrom.settings) Object.assign(cameFrom, { settings: "Roadmap", scroll: 0 });
+    place.kind = "library";
+  }
   if (!cameFrom || !cameFrom.here || !places[cameFrom.here.kind]) {
     document.documentElement.classList.remove("is-changing");
     return false;
@@ -92,7 +99,7 @@ async function backToPlace() {
   byId("page").classList.add(...was.looks);
   const going = go(was.here, false);
   searchBox.value = was.search;
-  if (was.settings) openSettings();
+  if (was.settings) openSettings(was.settings === "Roadmap" ? "Roadmap" : "Settings");
   if (was.now) openNow();
   document.documentElement.classList.remove("is-changing");
   await going;

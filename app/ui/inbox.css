@@ -1,13 +1,24 @@
-/* The Inbox tab (inbox.js): what waits, what is on its way, what came in; a search on Soulseek; and a folder that needs a
-   look. */
-.tray { container-type: inline-size; display: flex; flex-direction: column; gap: 40px; }
-.tray .artist-kind { margin: 0 0 var(--space-3); align-items: center; }
-.tray .artist-kind .line { flex-wrap: wrap; justify-content: flex-end; }
+/* The Inbox tab (inbox-page.js) and what stands on it: what waits, what is on its way, what came in. And a search on
+   Soulseek, and a folder that needs a look (inbox.js). */
+.tray { container-type: inline-size; display: flex; flex-direction: column; gap: 30px; }
+/* The five names, and the search on Soulseek beside them. */
+.box-head { display: flex; align-items: flex-end; gap: var(--space-4) 20px; border-bottom: 1px solid var(--line); }
+.box-head .past-views { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 30px; margin: 0 0 -1px; border: 0; }
+.box-head .past-view { font-size: 30px; }
+.box-head .past-ask { flex: 0 0 250px; padding-bottom: 8px; }
+.tray > .tray-panel { gap: 32px; }
+.box-head .past-view .ma-data:empty { display: none; }
+/* The line at the top of a tab. It stands close to what it is about. */
+.box-slim { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin: -8px 0 -14px; min-height: 32px; }
+.box-slim .ma-data { color: var(--ink-muted); }
+.box-slim .link { font: inherit; color: var(--ink); border-bottom-color: var(--line-strong); }
+.tray .artist-kind { margin: 0 0 var(--space-3); }
+.tray .artist-kind > .ma-data { color: var(--ink-faint); }
+.tray .artist-kind .line { align-self: center; flex-wrap: wrap; justify-content: flex-end; }
 .tray-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-4) var(--space-6); }
 .tray-about { min-width: 0; flex: 1 1 320px; display: flex; flex-direction: column; gap: 10px; }
 .tray-about .ma-data { color: var(--ink-muted); }
-.tray-name { margin: 0 0 0 -.02em; font: 700 clamp(48px, 9cqw, 104px)/.88 var(--font-display); text-transform: uppercase; color: #f6f6f4; }
-.tray-name.is-words { font-size: clamp(34px, 6cqw, 68px); line-height: .94; overflow-wrap: anywhere; }
+.tray-name { margin: 0 0 0 -.02em; font: 700 clamp(34px, 6cqw, 68px)/.94 var(--font-display); text-transform: uppercase; overflow-wrap: anywhere; color: #f6f6f4; }
 .tray-head .past-ask { flex: 0 1 276px; }
 .tray-nothing { max-width: 56ch; color: var(--ink-muted); margin: 0; }
 .tray-part { min-width: 0; }
@@ -41,9 +52,9 @@
 
 /* On its way. The line along the foot is how far it is. */
 .tray-moving-box, .seek-lossless-box, .seek-lossy-box, .tray-outs-box { border-top: 1px solid var(--line); }
-.tray-load { position: relative; padding: 12px 0; border-bottom: 1px solid var(--line); }
-.tray-load-head { display: grid; grid-template-columns: minmax(0, 1fr) auto 76px; align-items: center; gap: var(--space-4); }
-.tray-load-head .tray-keys { justify-content: flex-end; }
+.tray-load { position: relative; border-bottom: 1px solid var(--line); }
+.tray-load .tray-state { color: var(--ink); }
+.tray-load .tray-load-words .small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tray-load-words { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .tray-load-words .ma-data { color: var(--ink-muted); }
 .tray-load-title { max-width: 100%; margin: 0; font: 500 14px/20px var(--font-sans); color: var(--ink); text-align: left; background: none; border: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -51,12 +62,14 @@ button.tray-load-title { cursor: pointer; }
 button.tray-load-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 button.tray-load-title::after { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 0 3px 9px; border: solid var(--ink-faint); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 button.tray-load-title[aria-expanded="true"]::after { transform: rotate(-135deg); margin-bottom: 0; }
-.tray-load-line { margin: 0; font-size: 13px; line-height: 18px; color: var(--ink); text-align: right; }
-.tray-load[data-state="queued"] .tray-load-line { color: var(--ink-muted); }
-.tray-load:is([data-state="failed"], [data-state="partial"]) .tray-load-line { color: var(--signal); }
+/* Empty while it is on its way, filled once it is here, red when it did not come. */
+.tray-load[data-state="done"] .tray-state::before { background: currentColor; }
+.tray-load:is([data-state="failed"], [data-state="partial"]) .tray-state::before { background: var(--signal); border-color: var(--signal); }
 .tray-bar { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--ink); transform: scaleX(var(--far, 0)); transform-origin: left; }
 .tray-load[data-state="done"] .tray-bar { opacity: .35; }
-.tray-files { margin-top: 10px; padding-left: 14px; border-left: 1px solid var(--line); }
+.tray-files { margin: 4px 0 12px; padding-left: 14px; border-left: 1px solid var(--line); }
+.tray-load .tray-files { margin-left: 68px; }
+.tray-files > .ma-data { color: var(--ink-faint); line-height: 24px; }
 .tray-file { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) 68px minmax(72px, auto); gap: var(--space-3); font-size: 13px; line-height: 24px; color: var(--ink-muted); }
 .tray-file .ma-data { text-align: right; line-height: 24px; }
 .tray-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -75,8 +88,9 @@ button.tray-load-title[aria-expanded="true"]::after { transform: rotate(-135deg)
 .tray-chip .ma-icon:hover { border-color: transparent; color: var(--ink); }
 
 /* What came in. */
-.tray-cames-box { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 20px var(--space-4); }
-.tray-came { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.tray-cames-box { display: grid; grid-template-columns: repeat(auto-fill, var(--card-artist, 180px)); gap: 20px var(--space-4); }
+.tray-came.is-news::before { content: ""; position: absolute; z-index: 1; top: 0; left: 0; width: 100%; height: 4px; background: var(--ink); }
+.tray-came { position: relative; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .tray-came p { margin: 0; }
 .tray-came .card-title { margin-top: var(--space-1); }
 .tray-came .ma-data, .tray-came .tray-how { font-size: 11px; line-height: 15px; color: var(--ink-faint); }
@@ -159,8 +173,22 @@ button.tray-load-title[aria-expanded="true"]::after { transform: rotate(-135deg)
   .seek-head { grid-template-columns: 76px minmax(0, 1fr) auto; }
   .seek-who { display: none; }
   .seek-row .tray-files, .seek-row > .small { margin-left: 0; }
-  .tray-load-head { grid-template-columns: minmax(0, 1fr) 76px; }
-  .tray-load-line { grid-row: 2; grid-column: 1 / -1; text-align: left; }
+  .box-row { grid-template-columns: 52px minmax(0, 1fr) auto; row-gap: 4px; }
+  .box-row > :is(.wish-keys, .tray-keys) { grid-row: 1 / 3; grid-column: 3; min-width: 0; }
+  .box-row > :is(.tray-state, .want-line) { grid-row: 2; grid-column: 2; }
+  .box-row > :is(.tray-state, .want-line):empty { display: none; }
+  .box-row > :first-child { grid-row: 1 / 3; }
   .tray-notes { display: none; }
   .tray-card { grid-template-columns: 96px minmax(0, 1fr); }
+}
+/* Less room: the names closer together, and then the search under them. */
+@container (max-width: 860px) {
+  .box-head .past-views { gap: 20px; }
+  .box-head .past-view { font-size: 25px; gap: 7px; }
+  .box-head .past-ask { flex-basis: 190px; }
+}
+@container (max-width: 720px) {
+  .box-head { flex-wrap: wrap; }
+  .box-head .past-views { flex: 1 0 100%; order: 1; }
+  .box-head .past-ask { flex: 1 1 100%; padding: 0; }
 }

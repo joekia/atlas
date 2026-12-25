@@ -470,6 +470,19 @@ impl Server {
         Ok(answer.get("albumList2").map(|albums| list(albums, "album").iter().filter_map(an_album).collect()).unwrap_or_default())
     }
 
+    /// Every album there is, the ones added last first.
+    pub fn every_album(&self) -> Result<Vec<Album>, SubsonicError> {
+        let mut albums = Vec::new();
+        loop {
+            let more = self.albums(AlbumOrder::Newest, MAX_ALBUMS_AT_ONCE, albums.len())?;
+            let full = more.len() >= MAX_ALBUMS_AT_ONCE;
+            albums.extend(more);
+            if !full {
+                return Ok(albums);
+            }
+        }
+    }
+
     /// Songs from anywhere in the library, other ones each time: `count` of them, 500 at most.
     pub fn random_songs(&self, count: usize) -> Result<Vec<Song>, SubsonicError> {
         let answer = self.call_json("getRandomSongs", &[("size", &count.min(MAX_FOUND_AT_ONCE).to_string())])?;

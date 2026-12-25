@@ -3,7 +3,7 @@
 // It is cut into parts, which run side by side (show.js): each stands between `if (part("name")) {` and `}`, not indented,
 // and opens pages of its own. A part can go on further down under the same name. What two parts use stands between them.
 "use strict";
-module.exports = async ({ part, open, is, shot }) => {
+module.exports = async ({ part, open, whole, is, shot }) => {
   const WIDE = { width: 1280, height: 800 };
   const shown = (page, id) => page.locator(`#${id}`).isVisible();
   const now300 = (page) => page.waitForTimeout(300);
@@ -26,7 +26,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.locator("#words .is-now").waitFor({ timeout: 5000 });
   is("lyrics open at the saved line", (await page.locator("#words .is-now").innerText()) === "The harbour lights are low");
   await page.click("#open-now");
-  await page.click("#go-albums");
+  await whole(page, "albums");
   await page.locator("#view .card").first().click();
   await page.locator("#view .track.on-disk").first().waitFor({ timeout: 5000 });
   is("saved albums open and playlist edits are hidden offline", (await page.locator("#view .track").count()) === 10 &&
@@ -130,8 +130,11 @@ module.exports = async ({ part, open, is, shot }) => {
   if (part("map")) {
   page = await open({ width: 1440, height: 900 });
   const sky = page.locator("atlas-orbits");
-  const canvas = sky.locator("canvas");
+  // The map's own canvas. Under it lie the layers on which its ground is drawn.
+  const canvas = sky.locator("canvas:not(.under)");
   await canvas.waitFor({ timeout: 5000 });
+  // The cover's colours come over the ground when the map is new. After that nothing moves, and nothing is drawn.
+  await page.waitForFunction(() => { const m = document.querySelector("atlas-orbits"); return !m.frame.active && !m.next; }, null, { timeout: 20000 }).catch(() => {});
   is("online opens Orbits with exactly one pickable point per recording", await sky.evaluate(m =>
     m.frame.px.length === 4348 && new Set(m.frame.model.songs.map(t => t.key)).size === 4348 &&
     m.querySelector(".orbit-count strong").textContent === "4,348" && !m.next) &&
@@ -193,6 +196,11 @@ module.exports = async ({ part, open, is, shot }) => {
   await sky.getByRole("button", { name: "Genres", exact: true }).click();
   await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 0, null, { timeout: 8000 });
   is("Genres keeps the selection when the shape changes", await sky.evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, spot.id));
+  // (the frame is a little too low for the sound map in this window too: by a fiftieth)
+  is("the sound map is made smaller about a point 360 from the map's right edge and 170 from its top", await sky.evaluate(m => {
+    const f = m.frame, s = f.look.shrunk, [cx, cy] = f.centre.sky;
+    return Boolean(s) && s[2] < 1 && Math.abs(s[0] - (cx + f.zoom * (f.W / 2 - 360))) < .01 && Math.abs(s[1] - (cy + f.zoom * (170 - f.H / 2))) < .01;
+  }));
   await shot(page, "genres");
   await canvas.press("ArrowLeft");
   await canvas.press("Shift+ArrowRight");
@@ -254,7 +262,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.click("#back");
   is("Back restores the same filtered map without another request", await sky.evaluate(m =>
     m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
-  await page.click("#go-albums");
+  await whole(page, "albums");
   await page.locator("#view .card").first().waitFor({ timeout: 5000 });
   await page.click("#go-orbits");
   is("revisiting Orbits reuses the previous view and camera", await sky.evaluate(m =>
@@ -265,8 +273,11 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 1, null, { timeout: 8000 });
   // One click on a song plays it, two in quick succession open its album.
   {
-    // A dot can only be aimed at once the map stands still, which takes a busy machine longer.
+    // A dot can only be aimed at once the map stands still, which takes a busy machine longer. The map's own
+    // word for it comes first: on a machine that needs longer for one picture than the look below waits, a map
+    // that still turns is where it was, and would be taken for one that stands.
     const dot = () => sky.evaluate(async m => {
+      for (let tries = 0; (m.frame.active || m.next) && tries < 100; tries += 1) await new Promise((then) => setTimeout(then, 100));
       const where = () => m.frame.px.map((x, i) => `${x.toFixed(1)} ${m.frame.py[i].toFixed(1)}`).join() + m.callout.getBoundingClientRect().left;
       for (let was = "", now = where(), tries = 0; was !== now && tries < 40; tries += 1) {
         was = now;
@@ -282,8 +293,18 @@ module.exports = async ({ part, open, is, shot }) => {
     const plays = () => page.evaluate(() => window.FAKE_ASKED.filter(([n]) => n === "queue_play").map(([, data]) => data.songs.map((song) => song.id).join()));
     let had = (await plays()).length;
     let on = await dot();
+    // What the click has done at once is read in the page at the click itself: asked from here, a slow
+    // machine's answer comes when the 0.3 s are over and the song has begun.
+    await page.evaluate(() => document.addEventListener("pointerup", () => {
+      const m = document.querySelector("atlas-orbits");
+      const asked = () => window.FAKE_ASKED.filter(([n]) => n === "queue_play").length;
+      window.FAKE_AT_ONCE = [m.frame.model.songs[m.state.tag].key, asked()];
+      // and once more a moment later, by the page's own clock: the song has still not begun.
+      setTimeout(() => window.FAKE_AT_ONCE.push(asked()), 120);
+    }, { once: true }));
     await page.mouse.click(on.x, on.y);
-    is("a click on a dot selects its song at once", await sky.evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, on.id) && (await plays()).length === had);
+    is("a click on a dot selects its song at once", await page.waitForFunction(() => window.FAKE_AT_ONCE?.length === 3, null, { timeout: 3000 }).then(() => true, () => false) &&
+      await page.evaluate(([id, had]) => window.FAKE_AT_ONCE[0] === id && window.FAKE_AT_ONCE[1] === had && window.FAKE_AT_ONCE[2] === had, [on.id, had]));
     await page.waitForTimeout(700);
     is("and plays that song a moment later, once", JSON.stringify((await plays()).slice(had)) === JSON.stringify([on.id]) && await page.evaluate(() => here.kind === "orbits"));
     on = await dot();
@@ -304,11 +325,21 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.click("#back");
     await canvas.waitFor({ timeout: 5000 });
   }
-  const names = (zoom) => sky.evaluate((m, zoom) => { Object.assign(m.state, { zoom, panX: 0, panY: 0 }); m.frame.arrive(); m.paint(); return m.frame.years; }, zoom);
+  // The decades are named on the scale along the top of the map's frame: what is written there in one picture,
+  // from left to right, each with where it begins and ends.
+  const names = (zoom) => sky.evaluate((m, zoom) => {
+    Object.assign(m.state, { zoom, panX: 0, panY: 0 });
+    m.frame.arrive();
+    const pen = m.canvas.getContext("2d"), said = [];
+    pen.fillText = (words, x, y) => { said.push([words, x, y, pen.measureText(words).width / 2]); CanvasRenderingContext2D.prototype.fillText.call(pen, words, x, y); };
+    m.paint();
+    delete pen.fillText;
+    return said.filter(([words, , y]) => /^(\d{4}|Undated)$/.test(words) && y < m.frame.look.box[1]).map(([, x, , half]) => [x - half, x + half]).sort((p, q) => p[0] - q[0]);
+  }, zoom);
   const far = await names(.5);
   await names(1.4);
-  is("zoomed out, each decade that is named has a line to itself", far.length >= 2 && far.length < 8 &&
-    far.every((y, at) => at === 0 || far[at - 1] - y >= 30));
+  is("zoomed out, each decade that is named has room to itself", far.length >= 2 && far.length <= 16 &&
+    far.every(([from], at) => at === 0 || from - far[at - 1][1] >= 2));
   await shot(page, "orbits-near");
   // The middle colour of a square of the map, which no single dot or line can change, and its brightest point.
   const ground = (x, y, wide, tall) => sky.evaluate((m, [x, y, wide, tall]) => {
@@ -318,10 +349,21 @@ module.exports = async ({ part, open, is, shot }) => {
   }, [x, y, wide, tall]);
   const [across, down, bar] = await sky.evaluate((m) => [m.clientWidth, m.clientHeight, byId("bar").offsetHeight]);
   const under = () => ground(0, down - bar + 2, across, bar - 4);
+  // The cover's colours lie on a layer under the map's own canvas, drawn with WebGL, or without where there
+  // is none: the middle colour of a square of that. WebGL can only be read right after it has drawn, and a
+  // layer in which nothing has changed is drawn again only after a rest.
+  const tint = (x, y, wide, tall) => page.locator("atlas-orbits").evaluate(async (m, box) => {
+    for (let rested = 0, tries = 0; rested < 300 && tries < 300; tries += 1, rested = m.frame.active || m.next ? 0 : rested + 50) await new Promise((done) => setTimeout(done, 50));
+    m.paint();
+    const layer = m.querySelector("canvas.under"), gl = layer.getContext("webgl2"), [x, y, wide, tall] = box.map((length) => Math.round(length * m.canvas.width / innerWidth));
+    const dots = gl ? new Uint8Array(wide * tall * 4) : layer.getContext("2d").getImageData(x, y, wide, tall).data;
+    if (gl) gl.readPixels(x, layer.height - y - tall, wide, tall, gl.RGBA, gl.UNSIGNED_BYTE, dots);
+    return Array.from({ length: dots.length / 4 }, (unused, i) => dots[i * 4] + dots[i * 4 + 1] + dots[i * 4 + 2]).sort((p, q) => p - q)[dots.length >> 3];
+  }, [x, y, wide, tall]);
   is("no dots or rings are drawn under the player bar", (await under()).top < 90 && (await ground(0, down - 2 * bar, across, bar)).top > 150);
   await names(.6);
-  const [among, beside] = [await ground(across * .58 + 120, down * .5 + 60, 50, 50), await ground(4, 100, 50, 50)];
-  is("there is fog where the songs are, and none where there are none", among.middle > beside.middle + 12 && beside.middle < 36);
+  const [among, beside] = [await tint(across * .58 + 120, down * .5 + 60, 50, 50), await tint(4, 100, 50, 50)];
+  is("the cover's colours lie where the songs are, and there are none where there are no songs", among > beside + 12 && beside < 36);
   await names(.6);
   await shot(page, "orbits-far");
   // The camera's spring. Every picture that is drawn is measured: how large the map is, and where one dot is.
@@ -333,10 +375,15 @@ module.exports = async ({ part, open, is, shot }) => {
   });
   const motion = (does) => sky.evaluate(async (m, [does, dot]) => {
     const f = m.frame, start = { size: f.cam.RS, x: f.cam.x };
-    const wheel = (deltaY) => m.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY, clientX: dot.x, clientY: dot.y, cancelable: true }));
+    // The web view keeps only the whole dots of where a made-up event is. That is where the pointer is then, and
+    // the song's dot lies a part of a dot beside it: by so much more as the map has grown. `off` is how far it
+    // is from there.
+    const hand = { x: Math.trunc(dot.x), y: Math.trunc(dot.y) };
+    const wheel = (deltaY) => m.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY, clientX: hand.x, clientY: hand.y, cancelable: true }));
     const seen = [];
     const next = () => {
-      seen.push({ size: f.cam.RS / start.size, x: f.cam.x - start.x, off: Math.hypot(f.px[dot.i] - dot.x, f.py[dot.i] - dot.y) });
+      const size = f.cam.RS / start.size;
+      seen.push({ size, x: f.cam.x - start.x, off: Math.hypot(f.px[dot.i] - hand.x - (dot.x - hand.x) * size, f.py[dot.i] - hand.y - (dot.y - hand.y) * size) });
       return new Promise(requestAnimationFrame);
     };
     if (does === "notch") wheel(-150);
@@ -372,9 +419,12 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.mouse.move(700, 400);
   await page.mouse.down();
   await page.mouse.move(690, 400);
-  for (let x = 680; x >= 500; x -= 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
-  is("while it is held, the map stays under the pointer", Math.abs((await middle()) - from + 200) < .01);
-  await page.mouse.up();
+  for (let x = 680; x >= 540; x -= 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
+  is("while it is held, the map stays under the pointer", Math.abs((await middle()) - from + 160) < .01);
+  // The hand lets go while it still moves: its last moves and the letting go are sent in one go. Sent one
+  // after another they come apart on a machine that draws slowly, as the NAS does, and that is no throw.
+  const letGo = (...last) => Promise.all([...last.map((x) => page.mouse.move(x, 400)), page.mouse.up()]);
+  await letGo(520, 500);
   await page.keyboard.up("Shift");
   const thrown = await sky.evaluate(async m => {
     const seen = [];
@@ -385,19 +435,21 @@ module.exports = async ({ part, open, is, shot }) => {
   const turned = () => sky.evaluate(m => m.state.rotation);
   await page.mouse.move(700, 400);
   await page.mouse.down();
-  for (let x = 700; x <= 800; x += 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
-  await page.mouse.up();
+  for (let x = 700; x <= 780; x += 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
+  await letGo(790, 800);
   is("a turn goes on as well", (await turned()) > .62);
   await page.waitForTimeout(60);
   // Beside the name of the selected song: that lies over the map, goes along with it, and is a key of its own.
+  // And beside every song, left of the map's frame: a press on a song waits to hold that song.
   const bareSpot = await sky.evaluate(m => {
     const name = m.callout.getBoundingClientRect();
-    return [800, 500, 300].map(x => ({ x, y: 400 })).find(({ x, y }) => (x < name.left - 60 || x > name.right + 60) && document.elementFromPoint(x, y) === m.canvas);
+    return [30, 800, 500, 300].map(x => ({ x, y: 400 })).find(({ x, y }) => (x < name.left - 60 || x > name.right + 60) && document.elementFromPoint(x, y) === m.canvas);
   });
   await page.mouse.move(bareSpot.x, bareSpot.y);
   is("it is still going when the hand comes", await sky.evaluate(m => m.frame.gliding));
   await page.mouse.down();
-  is("and a hand on the map stops it", await sky.evaluate(m => !m.frame.gliding && m.frame.dragging));
+  // (the hand has the map. It drags it only once it moves: a press alone takes nothing up.)
+  is("and a hand on the map stops it", await sky.evaluate(m => !m.frame.gliding && m.frame.hand.down && !m.frame.dragging));
   await page.waitForTimeout(120);
   await page.mouse.up();
   is("held still and let go, it stays", await sky.evaluate(m => !m.frame.gliding));
@@ -412,24 +464,50 @@ module.exports = async ({ part, open, is, shot }) => {
   await now300(page);
   is("asked again with nothing new, the map says nothing", (await page.locator("#library-said").innerText()) === "");
   await names(1);
-  // The queue's key: the queue slides, and the map gives way beside it, 12px apart in every picture.
+  // The queue's key: the queue slides, and the map gives way beside it, 12px apart at every place on the way.
+  // How many of those places a picture shows hangs on how fast the machine draws: the NAS has no graphics chip,
+  // and at its slowest drew three in the 0.36 s. So the slide's own clock is turned by hand here, in eight equal
+  // steps over seven eighths of its time, and at each the queue and the map are measured and the map draws for
+  // the room it has. The last eighth runs by itself, with the pictures the browser gives: at the end `drawn` is
+  // the map's own answer to its size. At each of the eight steps a picture of the map's own is due too (`tick`),
+  // as it is while music plays, and after it the browser says that the size has changed: `pictures` counts what
+  // was drawn for the seven.
   const queueKey = () => sky.evaluate(async m => {
-    const seen = [], start = performance.now();
+    const seen = [], start = performance.now(), side = byId("side"), place = () => [m.getBoundingClientRect().right, side.getBoundingClientRect().left, m.frame.cam.w];
+    const draw = m.frame.draw;
+    let pictures = 0;
     byId("toggle-queue").click();
-    while (performance.now() - start < 700) {
-      await new Promise(requestAnimationFrame);
-      seen.push([m.getBoundingClientRect().right, byId("side").getBoundingClientRect().left, m.frame.cam.w]);
+    seen.push(place());
+    const slides = document.getAnimations().filter(one => one.transitionProperty === "right" && [m, side].includes(one.effect.target));
+    const long = Math.max(0, ...slides.map(one => one.effect.getComputedTiming().endTime));
+    for (const one of slides) one.pause();
+    for (let step = 1; step <= 7; step += 1) {
+      for (const one of slides) one.currentTime = long * step / 8;
+      m.frame.draw = () => { pictures += 1; draw(); };
+      cancelAnimationFrame(m.next);
+      m.tick();
+      m.measure();
+      m.frame.draw = draw;
+      seen.push(place());
     }
+    for (const one of slides) one.play();
+    // (the end: the slide has run out, the page has taken back what made it slide, and a picture has come since.
+    // The eight steps can have taken longer than the slide itself on a machine that draws slowly.)
+    await Promise.allSettled(slides.map(one => one.finished));
+    while (performance.now() - start < 700 || (byId("page").classList.contains("queue-moves") && performance.now() - start < 5000)) await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    seen.push(place());
     const [first, last] = [seen[0], seen[seen.length - 1]];
     const way = Math.sign(last[0] - first[0]);
-    return { window: innerWidth, from: first[0], to: last[0], stops: new Set(seen.map(([map]) => Math.round(map))).size, way,
+    return { window: innerWidth, from: first[0], to: last[0], stops: new Set(seen.map(([map]) => Math.round(map))).size, way, slides: slides.length, pictures,
       steady: seen.every(([map], i) => !i || (map - seen[i - 1][0]) * way >= -.5), apart: Math.max(...seen.map(([map, side]) => Math.abs(side - map - 12))),
-      drawn: Math.abs(last[2] - last[0]) < 1 };
+      drawn: seen.every(([map, , drawn], i) => !i || Math.abs(drawn - map) < 1) };
   });
   const comes = await queueKey();
-  is("the queue slides in and the map gives way with it", comes.way === -1 && comes.stops > 3 && comes.steady && comes.apart < 1.5 && comes.drawn && await shown(page, "side"));
+  is("the queue slides in and the map gives way with it", comes.way === -1 && comes.slides === 2 && comes.stops > 7 && comes.steady && comes.apart < 1.5 && comes.drawn && await shown(page, "side"));
   const goes = await queueKey();
-  is("the queue slides out the same way", goes.way === 1 && goes.stops > 3 && goes.steady && goes.apart < 1.5 && goes.drawn && goes.to === goes.window && !(await shown(page, "side")));
+  is("the queue slides out the same way", goes.way === 1 && goes.slides === 2 && goes.stops > 7 && goes.steady && goes.apart < 1.5 && goes.drawn && goes.to === goes.window && !(await shown(page, "side")));
+  is("and at each place on the way the map is drawn once, for the room it has there", comes.pictures === 7 && goes.pictures === 7);
   is("what comes after moves at once", await page.evaluate(() => !byId("page").classList.contains("queue-moves")));
   const apart = await sky.evaluate(m => {
     const [row, buttons] = [".orbit-tools", ".orbit-actions"].map(one => m.querySelector(one).getBoundingClientRect());
@@ -444,7 +522,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.locator(".tracks").first().waitFor({ timeout: 5000 });
   const opened = await page.evaluate(() => here.kind === "mix" && !byId("page").classList.contains("on-map"));
   await page.click("#back");
-  await sky.locator("canvas").waitFor({ timeout: 5000 });
+  await canvas.waitFor({ timeout: 5000 });
   is("it opens today's mix, and Back is the map again", opened && await page.evaluate(() => here.kind === "orbits"));
   await page.setViewportSize({width: 900, height: 600});
   await page.click("#toggle-queue");
@@ -457,8 +535,469 @@ module.exports = async ({ part, open, is, shot }) => {
   }));
   await page.close();
 
+  // The home page's new look (Joey, Dec 24): every song in its album's colour inside a frame, the count small,
+  // the cover's colours as the ground, and an opening once for each start of the app. And a music player
+  // rests: the map draws nothing while nothing moves, and nothing while it cannot be seen.
+  page = await open({ width: 1440, height: 900 });
+  const home = () => page.locator("atlas-orbits");
+  // True once nothing on the map moves and no picture has been asked of the browser.
+  const rests = (most = 20000) => page.waitForFunction(() => { const m = document.querySelector("atlas-orbits"); return m && !m.frame.active && !m.next; }, null, { timeout: most }).then(() => true, () => false);
+  // What the map does in so many milliseconds: the pictures it asks the browser for, the pictures it draws,
+  // how far the music's drift has gone, and whether the page says the map can be seen.
+  const pictures = (time) => home().evaluate(async (m, time) => {
+    const ask = window.requestAnimationFrame, draw = m.frame.draw, from = m.frame.time;
+    let asked = m.next ? 1 : 0, drawn = 0;
+    window.requestAnimationFrame = (then) => { asked += then === m.tick; return ask.call(window, then); };
+    m.frame.draw = () => { drawn += 1; draw(); };
+    await new Promise((done) => setTimeout(done, time));
+    window.requestAnimationFrame = ask;
+    m.frame.draw = draw;
+    return { asked, drawn, drift: m.frame.time - from, seen: m.visible };
+  }, time);
+  const asksOf = (name) => page.evaluate((name) => window.FAKE_ASKED.filter(([asked]) => asked === name).map(([, data]) => data), name);
+  // A song to aim at, once the map stands still: its dot is clear of every other and of the selected song's
+  // name. `far`: on the other side of the map from the selected song, so that the map turns a long way to it.
+  const aim = async (far) => (await rests()) && home().evaluate((m, far) => {
+    const f = m.frame, name = m.callout.getBoundingClientRect(), [middle] = f.centre.disc;
+    const i = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 && f.model.songs[i].song.album_id && (far ? x > 300 && x < middle - 150 && f.py[i] > 480 : x > 500 && x < 900 && f.py[i] > 330) && f.py[i] < 590 &&
+      !(x > name.left - 9 && x < name.right + 9 && f.py[i] > name.top - 9 && f.py[i] < name.bottom + 9) &&
+      !f.px.some((other, j) => j !== i && f.pa[j] && Math.hypot(other - x, f.py[j] - f.py[i]) < 12));
+    return { i, x: f.px[i], y: f.py[i], id: f.model.songs[i].key, name: f.model.songs[i].name, album: f.model.songs[i].song.album_id, cover: f.model.songs[i].song.cover };
+  }, far);
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await rests();
+  const worn = await home().evaluate(async (m) => {
+    const f = m.frame, told = (await tauri.core.invoke("orbit_library", { have: null })).page, k = m.canvas.width / m.clientWidth, [left, top, right, bottom] = f.look.box;
+    const hue = (red, green, blue) => { const [, a, b] = oklab(red, green, blue); return { turn: Math.atan2(b, a), much: Math.hypot(a, b) }; };
+    const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+    const apart = (p, q) => Math.abs(Math.atan2(Math.sin(p.turn - q.turn), Math.cos(p.turn - q.turn)));
+    // A dot that stands clear of every other, and is large enough for its middle to be all its own colour.
+    const clear = (i) => i !== m.state.tag && f.pa[i] > .7 && f.ps[i] > 3 && f.px[i] > left + 20 && f.px[i] < right - 20 && f.py[i] > top + 20 && f.py[i] < bottom - 20 &&
+      !f.px.some((x, j) => j !== i && f.pa[j] && Math.hypot(x - f.px[i], f.py[j] - f.py[i]) < 12);
+    const drawn = (i) => hue(...m.canvas.getContext("2d").getImageData(Math.round(f.px[i] * k), Math.round(f.py[i] * k), 1, 1).data);
+    const genre = (i) => hue(...rgb(f.model.colours[f.tracks[i].genre]));
+    // A song whose album has a colour far from its genre's, and one whose album has none.
+    const own = told.findIndex((one, i) => one.colour && clear(i) && hue(...rgb(one.colour)).much > .08 && apart(hue(...rgb(one.colour)), genre(i)) > 1);
+    const bare = told.findIndex((one, i) => !one.colour && clear(i) && genre(i).much > .08);
+    return { own, bare, album: apart(drawn(own), hue(...rgb(told[own].colour))), other: apart(drawn(own), genre(own)), genre: apart(drawn(bare), genre(bare)) };
+  });
+  is("a song is drawn in its album's colour, and one whose album has none in its genre's", worn.own >= 0 && worn.bare >= 0 && worn.album < .2 && worn.other > .6 && worn.genre < .2);
+  is("the count is small, in the face of the data, inside the frame at the bottom left", await home().evaluate((m) => {
+    const number = m.querySelector(".orbit-count strong"), face = getComputedStyle(number), at = m.querySelector(".orbit-count").getBoundingClientRect(), [left, top, right, bottom] = m.frame.look.box;
+    return number.textContent === "4,348" && parseFloat(face.fontSize) === 34 && face.fontFamily.includes("IBM Plex Mono") &&
+      at.left > left && at.bottom < bottom && at.right < (left + right) / 2 && at.top > (top + bottom) / 2;
+  }));
+  is("what the selected song is and how the map is worked is said to a screen reader, and not shown", await home().evaluate((m) => {
+    const [facts, guide] = [".orbit-facts", ".orbit-guide"].map((one) => m.querySelector(one)), song = m.frame.model.songs[m.state.tag];
+    const said = (one) => getComputedStyle(one).display !== "none" && getComputedStyle(one).visibility === "visible" && !one.closest("[aria-hidden], [hidden], [inert]");
+    const unseen = (one) => one.getBoundingClientRect().width <= 1 && one.getBoundingClientRect().height <= 1;
+    return said(facts) && said(guide) && unseen(facts) && unseen(guide) && facts.getAttribute("aria-live") === "polite" &&
+      facts.textContent.includes(song.name) && facts.textContent.includes(song.artist) && guide.textContent.includes("Click a song to play it") &&
+      m.canvas.getAttribute("aria-description") === `${song.name} · ${song.artist}`;
+  }));
+  const idle = await pictures(1000);
+  is("with nobody at it and no music, the map asks for no picture and draws none", idle.asked === 0 && idle.drawn === 0 && idle.seen && await rests(1000));
+  await page.mouse.move(700, 480);
+  await page.mouse.move(760, 500, { steps: 4 });
+  is("after the pointer has crossed it, it rests again", (await rests(8000)) && (await pictures(500)).drawn === 0);
+  await page.mouse.move(700, 870);
+  await page.click("#play");
+  await page.waitForFunction(() => isGoing(), null, { timeout: 5000 });
+  const going = await pictures(1500);
+  is("while a song plays the map drifts", going.asked > 5 && going.drawn > 5 && going.drift > 0 && going.seen);
+  // Whatever lies over the map, nothing of the map is drawn under it, and the music plays on. (A video holds
+  // the music itself: there it is the page's word that counts, that the map cannot be seen.)
+  for (const [what, comes, goes] of [
+    ["Settings", () => page.click("#go-settings"), () => page.evaluate(() => closeSettings())],
+    ["Now playing", () => page.evaluate(() => openNow()), () => page.evaluate(() => closeNow())],
+    ["the listening room", () => page.evaluate(() => wantRoom(true, true)).then(() => page.waitForFunction(() => roomIsOpen() && byId("room-veil").hidden, null, { timeout: 8000 })),
+      () => page.evaluate(() => wantRoom(false)).then(() => page.waitForFunction(() => !roomIsOpen() && !roomOn.running, null, { timeout: 8000 }))],
+    ["a video", () => page.evaluate(() => { window.FAKE_VIDEOS = [1]; return openWatch(current()); }).then(() => page.waitForFunction(() => watchIsOpen() && !watchBox.hidden, null, { timeout: 8000 })),
+      () => page.evaluate(() => closeWatch()).then(() => page.waitForFunction(() => !watchIsOpen() && isGoing(), null, { timeout: 8000 }))],
+  ]) {
+    await comes().catch(() => {});
+    await page.waitForTimeout(400);
+    const covered = await pictures(700);
+    await goes().catch(() => {});
+    const back = await page.waitForFunction(() => document.querySelector("atlas-orbits").next !== 0, null, { timeout: 8000 }).then(() => true, () => false);
+    is(`under ${what} the map draws nothing, and it goes on when that is gone`, covered.asked === 0 && covered.drawn === 0 && !covered.seen && back);
+  }
+  await page.click("#play");
+  const paused = await rests(10000), after = await pictures(700);
+  is("paused, the map comes to rest again", paused && after.asked === 0 && after.drawn === 0 && await page.evaluate(() => !isGoing()));
+  // A press that is held lifts the song. Carried to the player bar and let go there, it joins the queue.
+  const lifted = await aim();
+  await page.mouse.move(lifted.x, lifted.y);
+  await page.mouse.down();
+  await page.waitForFunction((i) => document.querySelector("atlas-orbits").frame.look.up === i && document.querySelector("atlas-orbits").frame.look.lift === 1, lifted.i, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction((cover) => document.querySelector("atlas-orbits").frame.look.pictures.get(cover)?.naturalWidth > 0, lifted.cover, { timeout: 5000 }).catch(() => {});
+  is("a press that is held lifts the song, with its cover", await home().evaluate((m, on) => m.frame.hand.held === on.i && m.frame.look.lift === 1 && m.frame.look.pictures.get(on.cover).naturalWidth > 0 && m.state.tag !== on.i, lifted));
+  await page.mouse.move(lifted.x + 60, lifted.y - 40, { steps: 3 });
+  await now300(page);
+  await shot(page, "orbits-held");
+  await page.mouse.move(lifted.x + 60, 860, { steps: 5 });
+  await page.mouse.up();
+  await now300(page);
+  is("let go on the player bar, it is added to the queue, and neither played nor selected", await page.evaluate((id) => {
+    const adds = window.FAKE_ASKED.filter(([name]) => name === "queue_add"), m = document.querySelector("atlas-orbits");
+    return adds.length === 1 && adds[0][1].songs.length === 1 && adds[0][1].songs[0].id === id && !adds[0][1].next && !window.FAKE_ASKED.some(([name]) => name === "queue_play") &&
+      m.frame.model.songs[m.state.tag].key !== id && m.frame.hand.held === -1 && byId("library-said").textContent === "1 song added to the queue.";
+  }, lifted.id));
+  // What the app says there asks for nothing. So it is a note: it stands inside the frame, a song under it can
+  // still be pointed at, and it goes by itself.
+  const note = await home().evaluate((m) => {
+    const f = m.frame, box = byId("library-said"), at = box.getBoundingClientRect(), [left, top, right, bottom] = f.look.box;
+    const under = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 && x > at.left + 6 && x < at.right - 6 && f.py[i] > at.top + 6 && f.py[i] < at.bottom - 6);
+    return { is: box.classList.contains("is-note") && getComputedStyle(box).pointerEvents === "none", inside: at.left > left && at.right < right && at.top > top && at.bottom < bottom && at.bottom > bottom - 40,
+      under, x: f.px[under], y: f.py[under] };
+  });
+  await page.mouse.move(note.x - 30, note.y - 20);
+  await page.mouse.move(note.x, note.y, { steps: 3 });
+  const through = await page.waitForFunction((i) => document.querySelector("atlas-orbits").frame.hover === i && byId("library-said").textContent !== "", note.under, { timeout: 2000 }).then(() => true, () => false);
+  const wentAway = await page.waitForFunction(() => byId("library-said").textContent === "" && !byId("library-said").classList.contains("is-note"), null, { timeout: 5000 }).then(() => true, () => false);
+  await page.mouse.move(700, 870);
+  is("what it says there is a note: a song under it can be pointed at, and it goes by itself", note.is && note.inside && note.under >= 0 && through && wentAway && (await rests(8000)) && (await pictures(500)).drawn === 0);
+  // What says that something went wrong is no note. It stays, also when it comes while a note is on show.
+  await home().getByRole("button", { name: /^Add to queue ·/ }).click();
+  await page.waitForFunction(() => byId("library-said").classList.contains("is-note"), null, { timeout: 3000 }).catch(() => {});
+  await page.evaluate(() => said("library-said", "The queue could not be reached.", true));
+  await page.waitForTimeout(3200);
+  is("and what says that something went wrong stays, and takes the pointer", await page.evaluate(() => {
+    const box = byId("library-said");
+    return box.textContent === "The queue could not be reached." && box.classList.contains("is-wrong") && !box.classList.contains("is-note") && getComputedStyle(box).pointerEvents !== "none" && getComputedStyle(box).opacity === "1";
+  }));
+  await page.evaluate(() => said("library-said", "", false));
+  const short = await aim();
+  await page.mouse.click(short.x, short.y);
+  await page.waitForTimeout(700);
+  is("a short click still plays the song, and the screen reader is told which", JSON.stringify((await asksOf("queue_play")).map((one) => one.songs.map((song) => song.id).join())) === JSON.stringify([short.id]) &&
+    (await home().locator(".orbit-facts").textContent()).includes(short.name));
+  // Made-up presses on the map, at the true pointer's place: for what hangs on a few hundredths of a second,
+  // which a press sent from outside the page cannot keep to on a machine that draws slowly.
+  await page.evaluate(() => {
+    window.FAKE_PRESS = (kind, at, more) => document.querySelector("atlas-orbits").canvas.dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", isPrimary: true,
+      clientX: at.x, clientY: at.y, button: 0, buttons: kind === "pointerup" ? 0 : 1, ...more }));
+  });
+  const mapPlays = async () => (await asksOf("queue_play")).length;
+  // A press holds its song a fifth of a second after the button went down, by the true clock. Here no picture
+  // can be drawn for a quarter of a second, and the first one that comes finds the song held.
+  const slow = await aim();
+  await page.mouse.move(slow.x, slow.y);
+  const heldLate = await home().evaluate(async (m, on) => {
+    window.FAKE_PRESS("pointerdown", on);
+    for (const until = performance.now() + 260; performance.now() < until;);
+    await new Promise(requestAnimationFrame);
+    const held = m.frame.hand.held;
+    window.FAKE_PRESS("pointerup", on);
+    return held;
+  }, slow);
+  is("a press holds its song a fifth of a second after the button went down, however slowly the pictures come", heldLate === slow.i);
+  await page.waitForTimeout(700);
+  // The second of two quick clicks takes a moment itself. While its button is down the first click's song does
+  // not start: the album opens, and the song has not played in between. (On the followed song, which stays
+  // where it is: the map does not turn under the press.)
+  await rests();
+  const had = await mapPlays();
+  const waited = await home().evaluate(async (m) => {
+    const on = { x: m.frame.px[m.state.tag], y: m.frame.py[m.state.tag] }, wait = (time) => new Promise((done) => setTimeout(done, time));
+    const count = () => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length, free = document.elementFromPoint(on.x, on.y) === m.canvas;
+    window.FAKE_PRESS("pointerdown", on);
+    window.FAKE_PRESS("pointerup", on);
+    await wait(100);
+    window.FAKE_PRESS("pointerdown", on);
+    await wait(260);
+    const meanwhile = count();
+    window.FAKE_PRESS("pointerup", on);
+    return { meanwhile, free };
+  });
+  is("a second click whose button is still down when the first one's song is due holds the song back, and opens the album", waited.free && waited.meanwhile === had &&
+    await page.waitForFunction((id) => here.kind === "album" && here.id === id, slow.album, { timeout: 3000 }).then(() => true, () => false) && (await mapPlays()) === had);
+  await page.click("#back");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  // The song's name does the same as its dot.
+  await rests();
+  const named = await home().evaluate(async (m) => {
+    const wait = (time) => new Promise((done) => setTimeout(done, time)), count = () => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length;
+    const click = (detail) => m.callout.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }));
+    click(1);
+    await wait(100);
+    m.callout.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1 }));
+    await wait(260);
+    const meanwhile = count();
+    click(2);
+    return meanwhile;
+  });
+  is("a second click on the song's name whose button is still down when the song is due holds it back too", named === had &&
+    await page.waitForFunction((id) => here.kind === "album" && here.id === id, slow.album, { timeout: 3000 }).then(() => true, () => false) && (await mapPlays()) === had);
+  await page.click("#back");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  // A second press that turns out to be no click does not keep the song waiting until its button comes up. It
+  // turns the map (and turns it back, and rests before it lets go, so that the map is where it was):
+  await rests();
+  const swung = await home().evaluate(async (m) => {
+    const on = { x: m.frame.px[m.state.tag], y: m.frame.py[m.state.tag] }, aside = { x: on.x + 12, y: on.y }, wait = (time) => new Promise((done) => setTimeout(done, time));
+    const count = () => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length, before = count();
+    window.FAKE_PRESS("pointerdown", on);
+    window.FAKE_PRESS("pointerup", on);
+    await wait(100);
+    window.FAKE_PRESS("pointerdown", on);
+    window.FAKE_PRESS("pointermove", aside);
+    await wait(400);
+    const meanwhile = count() - before, dragged = m.frame.dragging;
+    window.FAKE_PRESS("pointermove", on);
+    await wait(120);
+    window.FAKE_PRESS("pointerup", on);
+    return { meanwhile, dragged };
+  });
+  is("a second press that turns the map lets the song play while its button is still down", swung.dragged && swung.meanwhile === 1 && await page.evaluate(() => here.kind === "orbits"));
+  // or a second finger comes down beside it, on a touch screen: two fingers zoom, and the tapped song plays.
+  await page.waitForTimeout(400);
+  await rests();
+  const fingers = await home().evaluate(async (m) => {
+    const on = { x: m.frame.px[m.state.tag], y: m.frame.py[m.state.tag] }, wait = (time) => new Promise((done) => setTimeout(done, time));
+    const count = () => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length, before = count();
+    const finger = (kind, id, aside = 0) => window.FAKE_PRESS(kind, { x: on.x + aside, y: on.y }, { pointerId: id, pointerType: "touch", isPrimary: id === 21 });
+    // (a made-up finger cannot be given the map to keep)
+    m.canvas.setPointerCapture = () => {};
+    finger("pointerdown", 21);
+    finger("pointerup", 21);
+    await wait(100);
+    finger("pointerdown", 21);
+    finger("pointerdown", 22, 60);
+    await wait(450);
+    const played = count() - before;
+    finger("pointerup", 22, 60);
+    finger("pointerup", 21);
+    delete m.canvas.setPointerCapture;
+    return played;
+  });
+  is("a tap and then two fingers: the tapped song plays all the same", fingers === 1);
+  await page.waitForTimeout(300);
+  // The glass: the pointer rests on a crowd, and the songs under it are set apart. Gives a song that the glass
+  // has moved from its home and that stands clear there (`apart`), and a place under the glass that it has
+  // emptied (`bare`): no song is drawn within 11 dots of it, and one has its home there.
+  const glass = async () => {
+    for (let go = 0; go < 8; go += 1) {
+      await page.mouse.move(700, 870);
+      await rests();
+      const crowd = await home().evaluate((m, go) => {
+        const f = m.frame, [left, top, right, bottom] = f.look.box, name = m.callout.getBoundingClientRect(), count = m.querySelector(".orbit-count").getBoundingClientRect();
+        const clear = (x, y, of, by) => x < of.left - by || x > of.right + by || y < of.top - by || y > of.bottom + by;
+        const found = [];
+        for (let i = 0; i < f.N && found.length <= go; i += 1) {
+          const x = f.px[i], y = f.py[i];
+          if (i === m.state.tag || f.pa[i] < .5 || x < left + 90 || x > right - 90 || y < top + 90 || y > bottom - 90 || !clear(x, y, name, 90) || !clear(x, y, count, 90)) continue;
+          if (found.some((one) => Math.hypot(one.x - x, one.y - y) < 140)) continue;
+          let near = 0;
+          for (let j = 0; j < f.N; j += 1) if (j !== i && f.pa[j] && Math.abs(f.px[j] - x) < 5 && Math.abs(f.py[j] - y) < 5) near += 1;
+          if (near >= 3) found.push({ x, y });
+        }
+        return found[go] || null;
+      }, go);
+      if (!crowd) return null;
+      await page.mouse.move(crowd.x - 40, crowd.y - 30);
+      await page.mouse.move(crowd.x, crowd.y, { steps: 3 });
+      // (the hand rests half a second before the glass is laid, counted in pictures: that takes longer where they come slowly)
+      const laid = await page.waitForFunction(() => { const look = document.querySelector("atlas-orbits").frame.look; return look.set && look.k === 1; }, null, { timeout: 15000 }).then(() => true, () => false);
+      if (!laid) continue;
+      await page.waitForTimeout(200);
+      const found = await home().evaluate((m) => {
+        const f = m.frame, look = f.look, [cx, cy] = look.C, drawn = [];
+        for (let i = 0; i < f.N; i += 1) if (f.pa[i] >= .08 && Math.abs(f.px[i] - cx) < 90 && Math.abs(f.py[i] - cy) < 90) drawn.push(i);
+        const nearest = (x, y, but) => Math.min(...drawn.filter((i) => i !== but).map((i) => Math.hypot(f.px[i] - x, f.py[i] - y)));
+        let apart = null, bare = null;
+        for (let n = 0; n < look.nIn && !apart; n += 1) {
+          const i = look.inSong[n], x = f.px[i], y = f.py[i];
+          if (look.inLens[i] && i !== look.mid && i !== m.state.tag && f.pa[i] >= .5 && Math.hypot(x - f.hx[i], y - f.hy[i]) > 6 && Math.max(Math.abs(x - cx), Math.abs(y - cy)) < 50 &&
+            nearest(x, y, i) > 6 && document.elementFromPoint(x, y) === m.canvas) apart = { i, x, y, id: f.model.songs[i].key };
+        }
+        for (let y = cy - 44; y <= cy + 44 && !bare; y += 2) for (let x = cx - 44; x <= cx + 44 && !bare; x += 2) {
+          if (nearest(x, y, -1) > 11 && drawn.some((i) => i !== m.state.tag && Math.hypot(f.hx[i] - x, f.hy[i] - y) < 5) && document.elementFromPoint(x, y) === m.canvas) bare = { x, y };
+        }
+        return apart && bare && { apart, bare };
+      });
+      if (found) return found;
+    }
+    return null;
+  };
+  const tagged = () => home().evaluate((m) => m.frame.model.songs[m.state.tag].key);
+  // A press of the length of a hand's, on a song the glass shows apart from its home.
+  const pressOn = async (at, how) => {
+    await page.mouse.move(at.x, at.y, { steps: 4 });
+    const named = at.i === undefined || await page.waitForFunction((i) => document.querySelector("atlas-orbits").frame.hover === i, at.i, { timeout: 2000 }).then(() => true, () => false);
+    await page.waitForTimeout(250);
+    if (how.shift) await page.keyboard.down("Shift");
+    await page.mouse.down({ button: how.button || "left" });
+    await page.waitForTimeout(130);
+    const lies = await home().evaluate((m) => m.frame.look.set);
+    await page.mouse.up({ button: how.button || "left" });
+    if (how.shift) await page.keyboard.up("Shift");
+    await page.waitForTimeout(500);
+    return named && lies;
+  };
+  for (const [what, how] of [["A right-click", { button: "right" }], ["A Shift-click", { shift: true }]]) {
+    const under = await glass(), before = await mapPlays();
+    const pressed = under && await pressOn(under.apart, how);
+    is(`${what} on a song the glass has set apart selects the song that is named there, and plays nothing`, Boolean(pressed) && (await tagged()) === under.apart.id && (await mapPlays()) === before);
+  }
+  const emptied = await glass(), aimedAt = [await tagged(), await mapPlays()];
+  const stayed = emptied && await pressOn(emptied.bare, {});
+  is("a click on a place the glass has emptied means no song, and the glass stays", Boolean(stayed) && (await tagged()) === aimedAt[0] && (await mapPlays()) === aimedAt[1] && await home().evaluate((m) => m.frame.look.set));
+  // The map is left with a song pointed at, and the pointer is somewhere else when it is back (a key did it, or
+  // the mouse's back button): the pointing hand has not stayed.
+  const pointing = Boolean(emptied) && await (async () => {
+    await page.mouse.move(emptied.apart.x, emptied.apart.y, { steps: 3 });
+    return page.waitForFunction(() => { const m = document.querySelector("atlas-orbits"); return m.frame.hover >= 0 && m.canvas.style.cursor === "pointer"; }, null, { timeout: 2500 }).then(() => true, () => false);
+  })();
+  await page.evaluate(() => byId("go-library").click());
+  await page.locator("#view .card").first().waitFor({ timeout: 5000 });
+  await page.mouse.move(20, 400);
+  await page.evaluate(() => byId("go-orbits").click());
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await page.waitForTimeout(400);
+  is("left with a song pointed at, the map does not keep the pointing hand", pointing && await home().evaluate((m) => m.frame.hover < 0 && m.canvas.style.cursor === ""));
+  await page.mouse.move(700, 870);
+  // After the first click the map turns to the song, so the second one lands where the dot no longer is.
+  await page.evaluate(() => {
+    window.FAKE_HIDES = 0;
+    const hide = window.mapOnly;
+    window.mapOnly = (on) => { window.FAKE_HIDES += 1; hide(on); };
+  });
+  const twice = await aim(true);
+  await page.mouse.click(twice.x, twice.y);
+  const turnedBy = await home().evaluate((m, on) => {
+    for (let pictures = 0; pictures < 10; pictures += 1) m.frame.advance(.05);
+    m.paint();
+    return Math.hypot(m.frame.px[on.i] - on.x, m.frame.py[on.i] - on.y);
+  }, twice);
+  await page.mouse.click(twice.x, twice.y, { clickCount: 2 });
+  is("a second click that comes when the map has begun to turn opens the album, and hides nothing", turnedBy > 12 && await page.waitForFunction((id) => here.kind === "album" && here.id === id, twice.album, { timeout: 3000 }).then(() => true, () => false) &&
+    await page.evaluate(() => window.FAKE_HIDES === 0));
+  await page.click("#back");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  // A web view gives a page sixteen WebGL contexts, and takes the oldest away for one more. `FAKE_OLDEST`
+  // stands for the one that draws the colours behind Now playing.
+  await page.evaluate(() => { window.FAKE_OLDEST = document.createElement("canvas").getContext("webgl2"); window.FAKE_MAP = document.querySelector("atlas-orbits"); });
+  for (let visit = 0; visit < 20; visit += 1) {
+    await page.click("#go-library");
+    await page.locator("#view .card").first().waitFor({ timeout: 5000 });
+    if (visit === 19) is("off the page the map holds no layer", await page.evaluate(() => !window.FAKE_MAP.isConnected && window.FAKE_MAP.querySelectorAll("canvas").length === 1 && window.FAKE_MAP.canvas.width === 1));
+    await page.click("#go-orbits");
+    await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  }
+  is("opened and left twenty times, the map still draws with WebGL, and no other picture lost its own", await home().evaluate((m) => {
+    const layers = [...m.querySelectorAll("canvas.under")].map((one) => one.getContext("webgl2"));
+    return m === window.FAKE_MAP && layers.length === 2 && layers.every((gl) => gl && !gl.isContextLost()) && !m.frame.env.nogl && !window.FAKE_OLDEST.isContextLost();
+  }));
+  await home().evaluate((m) => m.querySelector("canvas.under").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.env.nogl, null, { timeout: 5000 }).catch(() => {});
+  await rests();
+  is("when the graphics chip takes a context away, the map goes on with plain layers", await home().evaluate((m) => [...m.querySelectorAll("canvas.under")].map((one) => Boolean(one.getContext("2d"))).join() === "true,true") &&
+    (await tint(across * .58 + 120, down * .5 + 60, 50, 50)) > (await tint(4, 100, 50, 50)) + 12);
+  await page.close();
+
+  // The opening: once for each start of the app. For the page checks the pretend Rust side says that it has been
+  // shown, except at this address.
+  page = await open({ width: 1440, height: 900 }, "#map-opening");
+  const opens = (most = 8000) => page.waitForFunction(() => { const m = document.querySelector("atlas-orbits"); return m && m.opens && m.frame.intro < 1; }, null, { timeout: most }).then(() => true, () => false);
+  // (the header comes to its full strength softly: a third of a second)
+  const opened0 = () => page.waitForTimeout(500).then(() => page.evaluate(() => {
+    const m = document.querySelector("atlas-orbits");
+    return !m.opens && m.frame.intro === 1 && !document.body.classList.contains("map-opens") && [byId("top"), byId("bar"), m].every((one) => !one.getAttribute("style")) &&
+      [byId("top"), byId("bar"), m.querySelector(".orbit-count")].every((one) => getComputedStyle(one).opacity === "1");
+  }));
+  is("the first time the map is on show the opening plays, and the header and the bar wait for its end", (await opens()) &&
+    await page.evaluate(() => sessionStorage.getItem("map-opened") === "1" && [byId("top"), byId("bar")].every((one) => Number(getComputedStyle(one).opacity) < .1)));
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.intro > .3, null, { timeout: 15000 }).catch(() => {});
+  await shot(page, "orbits-opening");
+  is("it ends by itself, and nothing of it is left on the page", (await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.intro === 1, null, { timeout: 30000 }).then(() => true, () => false)) && (await opened0()) && await rests());
+  await page.click("#go-library");
+  await page.locator("#view .card").first().waitFor({ timeout: 5000 });
+  await page.click("#go-orbits");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  is("the next visit to the tab has no opening", await opened0());
+  await page.reload();
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 8000 });
+  is("nor have pages that are loaded anew while the app runs", await opened0());
+  // The pages before the update that brings the opening knew none, and left no word that it had been shown.
+  // A reload for an update keeps where the person was (updates.js): by that it is known from a start of the app.
+  await page.evaluate(() => { keepPlace(); sessionStorage.removeItem("map-opened"); });
+  await page.reload();
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 8000 });
+  is("nor has the update that brings the opening itself, in the session in which it comes", (await opened0()) && await page.evaluate(() => Boolean(cameFrom) && sessionStorage.getItem("map-opened") === "1"));
+  // The app is started again: the store of the session is empty. A press runs the opening out, and does nothing else.
+  // `FAKE_USHERED`: how strong the header was made at each picture of the opening, and how far the opening was.
+  // `FAKE_ENDED`: how strong the header and the bar are in the first picture after it.
+  // `FAKE_TAILS`: how far the opening was when tails were first filled on the map's own canvas (a path of more
+  // than one part). `FAKE_BARE`: whether that canvas had nothing on it in the picture before the clock started.
+  await page.addInitScript(() => {
+    window.FAKE_USHERED = [];
+    new MutationObserver((changes) => {
+      for (const one of changes) if (one.target.id === "top") window.FAKE_USHERED.push([Number(one.target.style.opacity), document.querySelector("atlas-orbits")?.frame.intro ?? -1]);
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["style"] });
+    const pen = CanvasRenderingContext2D.prototype, parts = new WeakMap(), { beginPath, moveTo, fill } = pen;
+    pen.beginPath = function () { parts.set(this, 0); return beginPath.call(this); };
+    pen.moveTo = function (...where) { parts.set(this, (parts.get(this) || 0) + 1); return moveTo.apply(this, where); };
+    pen.fill = function (...how) {
+      const m = document.querySelector("atlas-orbits");
+      if (window.FAKE_TAILS === undefined && m?.canvas === this.canvas && parts.get(this) > 1) window.FAKE_TAILS = m.frame.intro;
+      return fill.apply(this, how);
+    };
+    const look = () => {
+      const m = document.querySelector("atlas-orbits");
+      if (m?.opens && m.frame.intro === 0 && window.FAKE_BARE === undefined) {
+        const dots = m.canvas.getContext("2d").getImageData(0, 0, m.canvas.width, m.canvas.height).data;
+        window.FAKE_BARE = !dots.some((part, at) => at % 4 === 3 && part);
+      }
+      if (m?.frame && window.FAKE_USHERED.length && !m.opens) window.FAKE_ENDED = ["top", "bar"].map((id) => getComputedStyle(document.getElementById(id)).opacity);
+      else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await page.evaluate(() => sessionStorage.removeItem("map-opened"));
+  await page.reload();
+  // (pressed once its first pictures have been drawn: a page that has only just been read draws none for a moment)
+  const again = (await opens()) && await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.intro > .03, null, { timeout: 15000 }).then(() => true, () => false);
+  const pressedAt = await home().evaluate((m) => ({ far: m.frame.intro, tag: m.state.tag })), began = Date.now();
+  await page.mouse.click(720, 450);
+  const ranOut = await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.intro === 1, null, { timeout: 15000 }).then(() => Date.now() - began, () => 1e9);
+  is("at the next start it plays again, and a press runs it out", again && pressedAt.far < .6 && ranOut < (1 - pressedAt.far) * 3400 / 2 && (await opened0()) &&
+    await home().evaluate((m, tag) => m.state.tag === tag && !window.FAKE_ASKED.some(([name]) => name === "queue_play"), pressedAt.tag));
+  // The first time a browser draws the header and the bar costs it more than any picture after. That falls
+  // before the opening's clock starts: they are on the page then, one part in 250 strong, and not at all from
+  // the first picture that moves until they come in.
+  const ushered = await page.evaluate(() => ({ all: window.FAKE_USHERED, ended: window.FAKE_ENDED, tails: window.FAKE_TAILS, bare: window.FAKE_BARE }));
+  is("the header and the bar are drawn once, too faint to see, before anything of the opening moves", ushered.all.length > 2 && ushered.all[0][1] === 0 && ushered.all[0][0] > 0 && ushered.all[0][0] < .01 &&
+    ushered.all.every(([strong, far]) => far === 0 || far >= .8 || strong === 0));
+  // So does the first filling of tails, which costs a browser more than any after: a few are filled and wiped
+  // off in the picture that stands before the clock starts, and that picture has nothing on the map's canvas.
+  is("the first tails are filled before anything of the opening moves, and nothing of them is seen", ushered.tails === 0 && ushered.bare === true);
+  is("run out, the header and the bar are there at once, and together", Boolean(ushered.ended) && ushered.ended.every((strong) => strong === "1"));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => sessionStorage.removeItem("map-opened"));
+  await page.reload();
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 8000 });
+  is("with less motion asked for there is no opening, now or later", (await opened0()) && await page.evaluate(() => sessionStorage.getItem("map-opened") === "1"));
+  const calm = await aim();
+  await page.mouse.move(calm.x, calm.y);
+  await page.mouse.down();
+  await page.waitForTimeout(450);
+  const pulled = await home().evaluate((m) => m.frame.hand.held);
+  await page.mouse.up();
+  is("and a press lifts no song: it is a click", pulled === -1 && await home().evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, calm.id));
+  await page.close();
+
+  // A web view with no WebGL at all: the ground is drawn on plain layers.
+  page = await open({ width: 1440, height: 900 }, "#map-no-webgl");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await rests();
+  is("with no WebGL the map still has its ground, and rests", await home().evaluate((m) => [...m.querySelectorAll("canvas.under")].map((one) => Boolean(one.getContext("2d"))).join() === "true,true") &&
+    (await tint(across * .58 + 120, down * .5 + 60, 50, 50)) > (await tint(4, 100, 50, 50)) + 12 && await rests(1000));
+  await shot(page, "orbits-plain");
+  await page.close();
+
   page = await open(WIDE, "#offline-map");
-  await page.locator("atlas-orbits canvas").waitFor({ timeout: 5000 });
+  await page.locator("atlas-orbits canvas:not(.under)").waitFor({ timeout: 5000 });
   is("a saved map opens offline with the queue paused and no online lookups", await shown(page, "no-line") &&
     await page.evaluate(() => !window.FAKE_ASKED.some(([n]) => ["song_keys", "engine_play", "explore"].includes(n))));
   await page.close();
@@ -478,6 +1017,18 @@ module.exports = async ({ part, open, is, shot }) => {
   page = await open(WIDE, "#no-songs");
   is("an empty library has no example points", await page.locator("atlas-orbits").count() === 0 &&
     (await page.locator("#library-said").textContent()).includes("No playable songs"));
+  // With no map there is no frame: what stands in the map's place stands at the top left under the header, not
+  // in the corner of a frame that is not there.
+  is("and what stands in the map's place stands at the top left under the header", await page.evaluate(() => {
+    const box = byId("library-said").getBoundingClientRect(), top = byId("top").getBoundingClientRect();
+    return getComputedStyle(byId("library-said")).position !== "fixed" && box.left < 100 && box.top >= top.bottom && box.top < top.bottom + 60;
+  }));
+  await page.click("#go-library");
+  await page.waitForFunction(() => here.kind === "library" && shown, null, { timeout: 5000 }).catch(() => {});
+  await page.click("#go-orbits");
+  await page.waitForFunction(() => here.kind === "orbits" && shown, null, { timeout: 5000 }).catch(() => {});
+  await now300(page);
+  is("and says the same at the next visit", await page.locator("atlas-orbits").count() === 0 && await page.evaluate(() => byId("library-said").textContent === "No playable songs in this library yet." && !byId("library-said").classList.contains("is-wrong")));
   await page.close();
 
   page = await open({ width: 900, height: 600 });
@@ -557,8 +1108,8 @@ module.exports = async ({ part, open, is, shot }) => {
   await grown(0.7);
   is("more of it is drawn as more arrives", (await drawn(0.45)).tall > 0.65 && (await drawn(0.8)).tall < 0.1);
   await grown(1);
-  const whole = await Promise.all([0.1, 0.35, 0.45, 0.8].map(drawn));
-  is("all of it is drawn in the end, and what was there stays where it was", whole[3].tall > 0.65 && Math.abs(whole[0].tall - partly[0].tall) < 0.1 && Math.abs(whole[1].tall - partly[1].tall) < 0.1);
+  const all4 = await Promise.all([0.1, 0.35, 0.45, 0.8].map(drawn));
+  is("all of it is drawn in the end, and what was there stays where it was", all4[3].tall > 0.65 && Math.abs(all4[0].tall - partly[0].tall) < 0.1 && Math.abs(all4[1].tall - partly[1].tall) < 0.1);
   await page.evaluate(() => { took({ ...queue, at: 3, then: "stay" }); });
   await page.waitForTimeout(900);
   is("a song that can't be measured keeps the plain line and is asked about once", (await drawn(0.8)).tall < 0.1 &&
@@ -585,7 +1136,7 @@ module.exports = async ({ part, open, is, shot }) => {
   // The queue: the song that plays on a card, and what comes after it.
   {
     page = await open(WIDE);
-    await page.click("#go-albums");
+    await whole(page, "albums");
     await page.locator("#view .card").first().waitFor({ timeout: 5000 });
     const names = () => page.evaluate(() => [...document.querySelectorAll("#queue .queue-row:not(.is-gone)")].map((row) => `${row.firstElementChild.textContent} ${row.querySelector(".queue-title").textContent.split(" ")[0]}`).join());
     const asks = (name) => page.evaluate((wanted) => window.FAKE_ASKED.filter(([one]) => one === wanted).map(([, about]) => about), name);
@@ -956,7 +1507,7 @@ module.exports = async ({ part, open, is, shot }) => {
   is("a press on its covers opens it as well", await page.evaluate(() => here.kind === "mix"));
   await page.click("#back");
   await page.waitForTimeout(300);
-  await page.click("#go-albums");
+  await whole(page, "albums");
   await page.waitForTimeout(300);
   is("the albums are on show", (await page.locator("#view .card").count()) === 60);
   is("no Keys box, name, address or sign-out", !/sign out|ts\.net|play or pause/i.test(await page.locator("body").innerText()));
@@ -1009,10 +1560,10 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.mouse.move(0, 0);
   await third.locator(".track-title").focus();
   is("the keys show from the keyboard too", await shows(third.getByRole("button", { name: /^Next ·/ })));
-  await page.click("#go-songs");
+  await whole(page, "songs");
   await page.waitForTimeout(300);
   is("Songs shows the first hundred and how many there are", (await page.locator("#view .track").count()) === 100 && /4,287/.test(await page.locator("#where").innerText()));
-  is("the key of the part on show is marked", await page.locator("#go-songs.is-on").isVisible());
+  is("the key of the part on show is marked", await page.locator("#go-library.is-on").isVisible());
   const fact = (name) => page.locator(`#view .track >> nth=1 >> .is-song-${name} >> nth=0`).isVisible();
   is("at first the bitrate shows and the genres do not", (await fact("rate")) && !(await fact("genres")));
   await page.click("#shows");
@@ -1038,7 +1589,7 @@ module.exports = async ({ part, open, is, shot }) => {
   is("a press lines up the songs on show and starts there", played.songs.length === 200 && played.at === 150);
   await page.locator("#library").evaluate((box) => (box.scrollTop = 0));
   await shot(page, "songs");
-  await page.click("#go-albums");
+  await whole(page, "albums");
   await page.waitForTimeout(300);
   await page.click("#shows");
   is("on Albums it has what albums show", /^albums show/i.test(await page.locator("#shows-menu").innerText()) && (await page.locator("#shows-menu").getByRole("switch").count()) === 4);
@@ -1048,16 +1599,16 @@ module.exports = async ({ part, open, is, shot }) => {
   }
   await page.keyboard.press("Escape");
   await shot(page, "albums-facts");
-  await page.click("#go-artists");
+  await whole(page, "artists");
   await page.waitForTimeout(300);
   is("on Artists it has the photos", /^artists show\s+photos$/i.test((await page.locator("#shows").click(), await page.locator("#shows-menu").innerText()).trim()));
   await page.keyboard.press("Escape");
-  await page.click("#go-roadmap");
+  await page.click("#go-history");
   await page.waitForTimeout(300);
   is("a page with nothing to choose has no Show", !(await shown(page, "shows")));
   await page.reload();
   await page.waitForTimeout(500);
-  await page.click("#go-albums");
+  await whole(page, "albums");
   await page.waitForTimeout(300);
   is("what lists show is kept for the next time", await page.locator("#view .card .is-album-genres").first().isVisible());
   await page.close();
@@ -1125,7 +1676,7 @@ module.exports = async ({ part, open, is, shot }) => {
     }));
     await now300(page);
     await shot(page, "words-side");
-    await page.click("#go-albums");
+    await whole(page, "albums");
     await now300(page);
     is("and stay on another tab", (await shown(page, "words-box")) && (await page.locator("#words .is-now").innerText()) === "The harbour lights are low");
     await page.evaluate(() => nowSong({ id: "s-61", title: "Paper Boats", artist: "The Quiet Hours" }));
@@ -1189,7 +1740,7 @@ module.exports = async ({ part, open, is, shot }) => {
     }));
     await page.waitForTimeout(500);
     await shot(page, "credits-side");
-    await page.click("#go-albums");
+    await whole(page, "albums");
     await now300(page);
     is("another tab leaves them, and asks no more", (await shown(page, "people-box")) && (await asked("who_made")) === 1);
     await page.evaluate(() => { queue = { ...queue, at: 2 }; nowSong(current()); });
@@ -1222,7 +1773,7 @@ module.exports = async ({ part, open, is, shot }) => {
     is("a press on a name opens a page with everything of theirs", await until(() => !nowIsOpen() && document.querySelectorAll(".person-album").length === 2 && document.querySelector(".sleeve-light.is-lit")) && await page.evaluate(() => {
       const rows = [...document.querySelectorAll(".person-songs .track")];
       return document.querySelector(".person-hero .artist-name").textContent === "Kit Moran" && document.querySelector(".person-did").textContent === "Lead vocals, guitar, writer" && document.querySelector(".person-hero .ma-data").textContent === "8 songs  //  2 releases" &&
-        rows.length === 8 && rows[1].querySelector(".track-artist").textContent === "Drums" && document.querySelector(".person-album .link").textContent === "Glass Harbour" && byId("go-artists").classList.contains("is-on");
+        rows.length === 8 && rows[1].querySelector(".track-artist").textContent === "Drums" && document.querySelector(".person-album .link").textContent === "Glass Harbour" && byId("go-library").classList.contains("is-on");
     }));
     await page.waitForTimeout(900);
     is("what they did fits beside each song", await page.evaluate(() => [...document.querySelectorAll(".person-songs .track")].every((row) => {
@@ -1424,7 +1975,7 @@ module.exports = async ({ part, open, is, shot }) => {
   page = await open(WIDE);
   {
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
-    await page.click("#go-artists");
+    await whole(page, "artists");
     is("everyone has a card with their name and how much there is of them", await until(() => document.querySelectorAll(".artist-card").length === 27) && await page.evaluate(() => {
       const card = document.querySelector(".artist-card");
       return card.querySelector(".artist-card-name").textContent === "A Mira Vale" && card.querySelector(".ma-data").textContent === "1 release" && card.getAttribute("title") === null;
@@ -1458,7 +2009,7 @@ module.exports = async ({ part, open, is, shot }) => {
     await shot(page, "artists-names");
     await page.reload();
     await page.waitForTimeout(500);
-    await page.click("#go-artists");
+    await whole(page, "artists");
     is("which is kept, and asks for no photos", await until(() => document.querySelectorAll("#view .name").length === 27) && await page.evaluate(() => !window.ASKED_PHOTOS));
     await page.click("#shows");
     await page.locator("#shows-menu").getByText("Photos", { exact: true }).click();
@@ -1475,7 +2026,7 @@ module.exports = async ({ part, open, is, shot }) => {
 
   // An artist's page: the colours of the sleeves over the whole window, the name, and the releases.
   page = await open(WIDE);
-  await page.click("#go-artists");
+  await whole(page, "artists");
   await now300(page);
   await page.locator("#view .artist-card").first().click();
   await page.locator(".sleeve-light.is-lit").waitFor({ timeout: 5000 });
@@ -1541,7 +2092,7 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.locator(".sleeve-light.is-lit").waitFor({ timeout: 5000 });
     if (dressed) await page.locator(".artist-stage.is-lit").waitFor({ timeout: 5000 });
     await page.waitForTimeout(900);
-    seen.push(...await readable(sleeve, [["#go-albums", 4.5], ["#where", 4.5], [".artist-name", 3], [".artist-hero .ma-data", 4.5], [".artist-page .card .small", 4.5], [".queue-song .small", 4.5], [".bar-by", 4.5]]));
+    seen.push(...await readable(sleeve, [["#go-library", 4.5], ["#where", 4.5], [".artist-name", 3], [".artist-hero .ma-data", 4.5], [".artist-page .card .small", 4.5], [".queue-song .small", 4.5], [".bar-by", 4.5]]));
   }
   const dim = seen.filter(({ clear, least }) => clear < least);
   if (dim.length) console.log(`     too dim: ${dim.map(({ sleeve, one, clear }) => `${one} on ${sleeve} ${clear}`).join("; ")}`);
@@ -1562,7 +2113,7 @@ module.exports = async ({ part, open, is, shot }) => {
     }, [sleeve, at]);
     await page.locator(".sleeve-light.is-lit").waitFor({ timeout: 5000 });
     await page.waitForTimeout(900);
-    onAlbum.push(...await readable(sleeve, [["#go-albums", 4.5], ["#where", 4.5], [".release .display-m", 3], [".release .link", 4.5], [".release .ma-data", 4.5], [".story p", 4.5], [".track .track-title", 4.5], [".track .ma-data", 4.5], [".queue-song .small", 4.5], [".bar-by", 4.5]]));
+    onAlbum.push(...await readable(sleeve, [["#go-library", 4.5], ["#where", 4.5], [".release .display-m", 3], [".release .link", 4.5], [".release .ma-data", 4.5], [".story p", 4.5], [".track .track-title", 4.5], [".track .ma-data", 4.5], [".queue-song .small", 4.5], [".bar-by", 4.5]]));
     if (!at) await shot(page, "album-light");
   }
   const dimmer = onAlbum.filter(({ clear, least }) => clear < least);
@@ -1769,7 +2320,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.locator("#view").getByText("Smart one").click();
   await now();
   is("a smart playlist has no handles", (await page.locator("#view .grip").count()) === 0 && (await page.locator("#view .track").count()) === 14);
-  await page.click("#go-albums");
+  await whole(page, "albums");
   await now();
   await page.locator("#view .card").first().click();
   await now();
@@ -1895,7 +2446,7 @@ module.exports = async ({ part, open, is, shot }) => {
     is("other songs take the place of these", (await until((first) => document.querySelector(".vibe-body .track").dataset.song !== first, first)) && (await rows(25)) && (await lastAsked("vibe")).seen.length === 25);
     // Going away and coming back leaves it as it was.
     const asked = await asks();
-    await page.click("#go-albums");
+    await page.click("#go-library");
     await now();
     await page.click("#back");
     await now();
@@ -2251,184 +2802,14 @@ module.exports = async ({ part, open, is, shot }) => {
     }
     is("song, artist and album on the bar are all underlined under the pointer, with room for the line", lines.length === 3 && lines.every(Boolean));
   }
-
-  // The Wishlist: what comes out, what is new, what is wanted and what came.
-  {
-    const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
-    const asked = (what) => page.evaluate((name) => window.FAKE_ASKED.filter(([one]) => one === name).map(([, given]) => given), what);
-    const titles = (of) => page.evaluate((which) => [...document.querySelectorAll(`${which} .artist-kind h3`)].map((one) => one.textContent).join(), of);
-    const tab = (name) => page.locator(`.wish-tabs [data-tab="${name}"]`);
-    const onTab = (name) => page.evaluate((which) => [...document.querySelectorAll(".wish-tabs .past-view")].filter((one) => one.classList.contains("is-on")).map((one) => one.dataset.tab).join() === which && [...document.querySelectorAll(".wish-panel")].filter((one) => !one.hidden).map((one) => one.className).join() === `wish-panel is-${which}`, name);
-    const LONG = "A Very Long Album Title That Does Not Fit On One Line";
-    const rows = () => page.evaluate(() => ["theirs", "mine", "clean"].map((which) => [...document.querySelectorAll(`.want-side.is-${which} .want-title`)].map((one) => one.textContent).join()).join(" | "));
-    is("nothing is said to be new the first time", await page.evaluate(() => !byId("go-wishlist").classList.contains("has-news") && localStorage.getItem("wish-seen") === "1000"));
-    await page.click("#go-wishlist");
-    is("the Wishlist has a tab for what comes out, what is new, what is wanted and what came, each with how much", await until(() => document.querySelectorAll(".wish-out").length === 4) && await page.evaluate(() =>
-      [...document.querySelectorAll(".wish-tabs .past-view")].map((one) => one.innerText.replace(/\s+/g, " ").trim().toLowerCase()).join() === "coming out 4,new 30,wanted 6,arrived 16" && byId("go-wishlist").classList.contains("is-on") && byId("where").textContent === "Wishlist" &&
-        document.querySelector(".wish-page > .tray-about .ma-data").textContent === "Paper Lanterns comes out Friday  //  1 waits in your Inbox  //  1 did not come") && await onTab("coming"));
-    is("each that comes out has its day, how far off it is, and the light of its cover", await until(() => document.querySelectorAll(".wish-out .box-light.is-lit").length === 4) && await page.evaluate(() => {
-      const [first, , third, last] = document.querySelectorAll(".wish-out"), said = (card, what) => card.querySelector(what).textContent;
-      return said(first, ".wish-date") === "Friday" && said(first, ".wish-day .ma-data") === "in 3 days" && said(first, ".wish-words .ma-data") === "EP" && first.querySelector("img").src.endsWith("/sleeve/rg-1/1200") &&
-        said(third, ".wish-words .ma-data") === "Album  //  Some of its songs are here" && third.querySelector(".wish-open") && !third.querySelector(".wish-ignore") && said(last, ".wish-day .ma-data") === "The day is not known yet";
-    }));
-    is("the next one out has the whole row, the others share theirs", await page.evaluate(() => {
-      const [first, second, third] = [...document.querySelectorAll(".wish-out")].map((one) => one.getBoundingClientRect()), sleeve = document.querySelector(".is-next .wish-sleeve").getBoundingClientRect(), day = document.querySelector(".is-next .wish-date").getBoundingClientRect();
-      return first.width > second.width * 2 && second.top === third.top && day.left > sleeve.right && Math.abs(sleeve.width - sleeve.height) < 1;
-    }));
-    is("an album nobody has a sleeve of has its name there", await until(() => document.querySelectorAll(".wish-out")[3].querySelector(".wish-bare")) && await page.evaluate(() => document.querySelectorAll(".wish-out")[3].querySelector(".wish-bare").textContent === "Night Bus"));
-    const inside = () => page.evaluate(() => [...document.querySelectorAll(".wish-panel:not([hidden]) :is(.wish-out, .wish-card, .want-row)")].every((card) => {
-      const box = card.getBoundingClientRect();
-      return [...card.querySelectorAll(":scope > *:not(.box-light, .wish-undo, .want-far)")].every((one) => one.getBoundingClientRect().right <= box.right + 1 && one.getBoundingClientRect().left >= box.left - 1);
-    }));
-    is("what is on the list is marked, and nothing hangs out of its card", await inside() && await page.evaluate(() => [...document.querySelectorAll(".wish-out .want-key")].map((key) => key.getAttribute("aria-pressed")).join() === "false,true,true,false"));
-    await shot(page, "wishlist");
-
-    // What is new.
-    await tab("new").click();
-    is("new ones stand in a grid, so many at first, with a key for each list that has something", await onTab("new") && await inside() && await page.evaluate(() => {
-      const part = document.querySelector(".wish-lists");
-      return part.querySelectorAll(".wish-card").length === 24 && !part.querySelector("h3") && [...part.querySelectorAll(".line .ma-btn")].map((key) => key.textContent).join() === "Your artists 30,Guests on your songs 5,Singles 3" && part.querySelector(".wish-part > .ma-btn").textContent === "More · 6";
-    }));
-    await now300(page);
-    await shot(page, "wishlist-new");
-    await page.locator(".wish-part > .ma-btn").first().click();
-    is("More shows the rest", await page.evaluate(() => { const part = document.querySelector(".wish-lists"); return part.querySelectorAll(".wish-card").length === 30 && part.querySelector(".wish-part > .ma-btn").hidden; }));
-    await page.locator(".wish-lists .line .ma-btn").nth(2).click();
-    is("another list takes its place", await page.evaluate(() => document.querySelectorAll(".wish-lists .wish-card").length === 3 && document.querySelector(".wish-lists .wish-card > .ma-data").textContent.endsWith(" · Single")));
-    await page.locator(".wish-lists .line .ma-btn").first().click();
-
-    // Wanting one.
-    await page.locator(".wish-lists .wish-card .want-key").first().click();
-    is("a press on the bookmark wants an album, and the tab beside it counts one more", await until(() => document.querySelector('[data-tab="wanted"] .ma-data').textContent === "7") && await page.evaluate(() => {
-      const key = document.querySelector(".wish-lists .want-key");
-      return key.classList.contains("is-on") && key.title.startsWith("On your wishlist");
-    }) && (await asked("want_add"))[0].what.source === "releases");
-    is("the rest of the page stays as it is", await page.evaluate(() => document.querySelectorAll(".wish-lists .wish-card").length === 24 && !byId("library-said").textContent));
-    await page.evaluate(() => (window.FAKE_NO_WANT = "Atlas says: the wishlist is full (5,000 items)"));
-    await page.locator(".wish-lists .wish-card .want-key").nth(1).click();
-    is("a refusal is said, and nothing is marked", await until(() => byId("library-said").textContent.includes("the wishlist is full")) && await page.evaluate(() => !document.querySelectorAll(".wish-lists .want-key")[1].classList.contains("is-on")));
-    await page.evaluate(() => { delete window.FAKE_NO_WANT; byId("library-said").textContent = ""; });
-
-    // Leaving one out.
-    const card = page.locator(".wish-lists .wish-card").nth(3);
-    await card.hover();
-    await card.locator(".wish-ignore").click();
-    is("one that is left out fades, with a way back over it", await until(() => document.querySelectorAll(".wish-lists .wish-card")[3].classList.contains("is-left-out")) && await card.locator(".wish-undo").isVisible() && (await asked("release_ignore"))[0].on === true);
-    await page.mouse.move(5, 500);
-    await now300(page);
-    await shot(page, "wishlist-left-out");
-    await card.locator(".wish-undo").click();
-    is("and comes back", await until(() => !document.querySelector(".wish-lists .is-left-out")) && (await asked("release_ignore"))[1].on === false);
-    await page.locator(".wish-panel.is-new .wish-looked .ma-btn").click();
-    is("Atlas can be told to look now, and says that it does", await until(() => document.querySelector(".is-new .wish-looked").textContent.startsWith("Atlas is looking for new releases.")) && (await asked("releases_look")).length === 1 && await onTab("new"));
-
-    // What is wanted, and whose it is to find.
-    await tab("wanted").click();
-    is("what is wanted is on the list of who finds it", await onTab("wanted") && (await titles(".wish-panel.is-wanted")) === "deepcrate looks for these,Do it myself,Clean copies" && (await rows()) === `Northern Exit,Low Orbit,Kilo,Soft Static,${LONG} | Glass Harbour | Cedar & Salt` && await inside(), await rows());
-    is("each row says how it stands, with a mark, and how far it is", await page.evaluate(() => {
-      const all = [...document.querySelectorAll(".want-row")], by = (title) => all.find((row) => row.querySelector(".want-title").textContent === title), keys = (title) => [...by(title).querySelectorAll(".wish-keys button")].filter((one) => !one.hidden).map((one) => one.title.split(" · ")[0]).join();
-      const moving = all.find((row) => row.dataset.stands === "moving"), far = moving.querySelector(".want-far").getBoundingClientRect().width / moving.getBoundingClientRect().width;
-      return all.map((row) => row.dataset.stands).join() === ",here,moving,,wrong,," && Math.abs(far - 0.4) < 0.02 && keys("A Very Long Album Title That Does Not Fit On One Line") === "Have deepcrate look once more,Find it on Soulseek,Do it myself,Take it off your wishlist" && keys("Glass Harbour") === "Find it on Soulseek,Send it to deepcrate,Take it off your wishlist" &&
-        by("Glass Harbour").querySelector(".want-line").textContent === "You deleted its download in the Inbox";
-    }));
-    await now300(page);
-    await shot(page, "wishlist-wants");
-    await page.locator(".want-row .want-key").first().click();
-    is("a row taken off says so, with a way back, and the bookmark on the other tab goes out", await until(() => document.querySelector(".want-row.is-off") && document.querySelector('[data-tab="wanted"] .ma-data').textContent === "6") && await page.evaluate(() => document.querySelector(".want-row .want-line").textContent === "Taken off your wishlist" &&
-      !document.querySelector(".wish-lists .want-key").classList.contains("is-on")));
-    await page.locator(".want-row .want-key").first().click();
-    is("and the way back puts it on again", await until(() => !document.querySelector(".want-row.is-off")) && (await asked("want_add")).length === 3 && await page.evaluate(() => document.querySelector(".want-row .want-line").textContent === "Added today"));
-    await page.evaluate(() => (window.WAS_ROW = [...document.querySelectorAll(".want-row")].find((row) => row.querySelector(".want-title").textContent === "Low Orbit")));
-    await page.locator(".want-row", { hasText: LONG }).locator(".want-over").click();
-    is("one can be taken over from deepcrate, and its row goes to the other list", await until(() => document.querySelectorAll(".is-mine .want-row").length === 2) && (await rows()) === `Northern Exit,Low Orbit,Kilo,Soft Static | ${LONG},Glass Harbour | Cedar & Salt` && JSON.stringify(await asked("want_hand_over")) === JSON.stringify([{ id: "w-8", mine: true }]), await rows());
-    is("the rows that stay are the same ones, not new ones", await page.evaluate(() => window.WAS_ROW.isConnected));
-    await page.locator(".want-row", { hasText: "Glass Harbour" }).locator(".want-over").click();
-    is("and one can be sent back to deepcrate", await until(() => document.querySelectorAll(".is-mine .want-row").length === 1) && (await asked("want_hand_over"))[1].mine === false);
-    await page.locator(".want-row", { hasText: LONG }).locator(".want-over").click();
-    await until(() => document.querySelectorAll(".is-mine .want-row").length === 0);
-    is("a list with nothing on it says how something gets there", await page.evaluate(() => document.querySelector(".want-side.is-mine > .small").textContent.includes("deleting its download in the Inbox")));
-    await page.evaluate(() => (window.FAKE_WISHES = { hunting: false }));
-    await page.evaluate(() => refresh(true));
-    is("with deepcrate switched off that is said, and nothing can be handed to it", await until(() => document.querySelector(".is-theirs h3").textContent === "What you want") && await page.evaluate(() => document.querySelector(".is-theirs > .small").textContent.startsWith("deepcrate is switched off on Atlas") && document.querySelector(".want-side.is-mine").hidden && [...document.querySelectorAll(".want-over")].every((one) => one.hidden)));
-    await page.evaluate(() => { delete window.FAKE_WISHES; return refresh(true); });
-    await page.evaluate(() => (window.FAKE_WISHES = { wants: [{ id: "w-1", kind: "album", title: "Paper Lanterns", artist: "Tall Houses", year: "2019", list: "theirs", stands: "wrong", far: null, retry: true, line: "No files came through", sleeve: null, album: null, again: {} }] }));
-    await page.evaluate(() => refresh(true));
-    await until(() => document.querySelectorAll(".want-row").length === 2);
-    await page.locator(".want-row", { hasText: "No files came through" }).locator(".want-again").click();
-    is("deepcrate can be told to look once more, and what it answers is said", await until(() => byId("library-said").textContent === "deepcrate will try Northern Exit again on its next run.") && JSON.stringify(await asked("want_again")) === JSON.stringify([{ id: "w-1" }]) && await until(() => document.querySelector(".is-theirs .want-row:last-child .want-line").textContent.startsWith("Waiting for deepcrate")));
-    await page.evaluate(() => { delete window.FAKE_WISHES; byId("library-said").textContent = ""; return refresh(true); });
-
-    await page.locator(".want-row", { hasText: "Added today" }).locator(".want-key").click();
-    await until(() => document.querySelector(".want-row.is-off"));
-
-    // What came.
-    await tab("arrived").click();
-    is("what came stands side by side, by when it did", await onTab("arrived") && (await titles(".wish-panel.is-arrived")) === "The last 7 days,December" && await page.evaluate(() => document.querySelectorAll(".wish-came").length === 16 && !document.querySelector(".wish-came.is-news") && document.querySelector(".wish-came").innerText.split("\n").filter(Boolean).join("|") === "Northern Exit|Mira Vale|Today"));
-    await now300(page);
-    await shot(page, "wishlist-arrived");
-    await page.locator(".wish-came").first().click();
-    is("a press on what came opens it", await until(() => byId("where").textContent === "Album"));
-    await page.click("#back");
-    is("and Back is at the same tab", await until(() => here.kind === "wishlist" && shown) && await onTab("arrived"));
-    await tab("coming").click();
-    await page.click("#go-albums");
-    await until(() => byId("where").textContent === "Albums" || here.kind === "albums");
-
-    // Something comes while another page is open.
-    await page.evaluate(() => { window.FAKE_WISHES = { arrived: [{ id: "w-6", kind: "album", title: "Soft Static", artist: "Ines Duarte", album: "al-6", day: "Today", came: 2000, when: "The last 7 days" }, { id: "w-20", kind: "album", title: "Kilo", artist: "Ines Duarte", album: "al-9", day: "December 1", came: 1000, when: "December" }], about: [], coming: [], guests: [], singles: [], fresh: [], wants: [], hunting: true }; return lookForNews(); });
-    is("when something wanted has come, the tab says so", await page.evaluate(() => byId("go-wishlist").classList.contains("has-news") && byId("go-wishlist").getAttribute("aria-label") === "Wishlist. 1 album you wanted came"));
-    await shot(page, "wishlist-news");
-    await page.click("#go-wishlist");
-    is("and the Wishlist opens with what came, marked, and the tab is quiet again", await until(() => document.querySelector(".wish-came.is-news")) && await onTab("arrived") && await page.evaluate(() => {
-      const [one, other] = document.querySelectorAll(".wish-came");
-      return one.innerText.endsWith("New · Today") && !other.classList.contains("is-news") && !byId("go-wishlist").classList.contains("has-news") && localStorage.getItem("wish-seen") === "2000";
-    }));
-    await page.click("#go-albums");
-    await page.click("#go-wishlist");
-    is("the next time it opens with the tab that was pressed last", await until(() => here.kind === "wishlist" && document.querySelector(".wish-panel")) && await onTab("coming"));
-    const nothing = [await page.evaluate(() => document.querySelector(".wish-panel.is-coming").textContent)];
-    await shot(page, "wishlist-empty");
-    for (const name of ["new", "wanted"]) {
-      await tab(name).click();
-      nothing.push(await page.evaluate((which) => document.querySelector(`.wish-panel.is-${which}`).textContent, name));
-    }
-    is("with nothing on it, each tab says what it is for", nothing[0].includes("Nobody in your library has announced anything yet.") && nothing[1].includes("Nothing new in the last three months.") && nothing[2].includes("The bookmark on an album puts it here."));
-    await page.evaluate(() => (window.FAKE_WISHES.arrived = [{ ...window.FAKE_WISHES.arrived[0], id: "w-30", came: 3000 }, ...window.FAKE_WISHES.arrived]));
-    await page.evaluate(() => lookForNews());
-    is("something that comes while the page is open marks its tab, and nothing jumps", await until(() => document.querySelector('[data-tab="arrived"]').classList.contains("has-news")) && await onTab("wanted"));
-    await tab("arrived").click();
-    is("the mark is gone once it is looked at", await page.evaluate(() => !document.querySelector('[data-tab="arrived"]').classList.contains("has-news") && document.querySelectorAll(".wish-came.is-news").length === 2));
-    await page.evaluate(() => { delete window.FAKE_WISHES; });
-
-    // The end of an artist's page.
-    await page.evaluate(() => go({ kind: "artist", id: "ar-1" }));
-    await until(() => document.querySelectorAll(".connected-one").length);
-    is("nobody asks what is missing of an artist before the end of the page is near", (await asked("artist_missing")).length <= 1);
-    await page.evaluate(() => (byId("library").scrollTop = 99999));
-    is("an artist's page has what is not in the library, before who they are connected with", await until(() => document.querySelectorAll(".missing .wish-card").length === 12) && await page.evaluate(() => {
-      const part = document.querySelector(".missing"), keys = [...part.querySelectorAll(".line .ma-btn")].map((key) => key.textContent).join();
-      return part.querySelector("h3").textContent === "Not in your library" && keys === "Albums and EPs 14,Singles 3" && part.nextElementSibling.classList.contains("connected") && !part.querySelector(".wish-ignore, .wish-artist") && part.querySelector(".wish-card > .ma-data").textContent === "2024";
-    }));
-    await page.locator(".missing").scrollIntoViewIfNeeded();
-    await page.locator(".missing .want-key").nth(1).click();
-    is("and a bookmark on each", await until(() => document.querySelectorAll(".missing .want-key")[1].classList.contains("is-on")) && (await asked("want_add")).at(-1).what.source === "discography");
-    await page.evaluate(() => (byId("library").scrollTop = document.querySelector(".missing").offsetTop - 160));
-    await page.waitForTimeout(700);
-    await shot(page, "missing");
-    await page.evaluate(() => { window.FAKE_MISSING = () => { throw "Atlas says: MusicBrainz is busy right now. Try again in a minute."; }; return go({ kind: "artist", id: "ar-2" }); });
-    await page.evaluate(() => (byId("library").scrollTop = 99999));
-    is("when MusicBrainz is busy that is said, with a key to try again", await until(() => { const part = document.querySelector(".missing"); return part && part.textContent.includes("MusicBrainz is busy") && part.querySelector(".ma-btn"); }));
-    await page.evaluate(() => { window.FAKE_MISSING = () => null; });
-    await page.locator(".missing .ma-btn").click();
-    is("and with nothing to show, nothing is there", await until(() => !document.querySelector(".missing").childNodes.length));
-    await page.evaluate(() => { delete window.FAKE_MISSING; });
-  }
   }
 
-  await require("./mini-steps.js")({ part, open, is, shot });
-  await require("./smart-steps.js")({ part, open, is, shot });
-  await require("./absent-steps.js")({ part, open, is, shot });
-  await require("./imports-steps.js")({ part, open, is, shot });
+  await require("./mini-steps.js")({ part, open, whole, is, shot });
+  await require("./smart-steps.js")({ part, open, whole, is, shot });
+  await require("./absent-steps.js")({ part, open, whole, is, shot });
+  await require("./imports-steps.js")({ part, open, whole, is, shot });
+  await require("./library-steps.js")({ part, open, whole, is, shot });
+  await require("./wishes-steps.js")({ part, open, whole, is, shot });
 
   // Across the room: the picture for the whole screen.
   if (part("room")) {
@@ -2442,7 +2823,7 @@ module.exports = async ({ part, open, is, shot }) => {
       return tauri.core.invoke("queue").then((told) => took({ ...told, serial: n }));
     }, [n, more]);
     await page.evaluate(() => (window.isGoing = () => true));
-    await page.click("#go-albums");
+    await whole(page, "albums");
     await page.locator("#view .card").nth(12).waitFor({ timeout: 5000 });
     await plays(61);
     await page.mouse.move(300, 300);
@@ -2809,7 +3190,7 @@ module.exports = async ({ part, open, is, shot }) => {
     is("and the others around it, paler", await page.evaluate(() => document.querySelector(".past-session").querySelectorAll(".past-row.is-around").length === 11));
 
     // Away and back, and what is new.
-    await page.click("#go-albums");
+    await page.click("#go-library");
     await until(() => document.querySelector("#view .grid"));
     await page.click("#back");
     is("Back has what was asked for", (await reads("mira")) && (await field.inputValue()) === "mira" && await page.evaluate(() => document.querySelector(".past-view.is-on").textContent.startsWith("Day by day")));
@@ -2854,53 +3235,64 @@ module.exports = async ({ part, open, is, shot }) => {
       return tab.querySelector(".tab-count").textContent === "5" && tab.getAttribute("aria-label") === "Inbox. 5 albums wait";
     }) && (await asked("badge")).at(-1).count === 5);
     await page.click("#go-inbox");
-    is("the Inbox has what waits, what is on its way, the searches, and what came in", await until(() => document.querySelectorAll(".tray-card").length === 5) && await page.evaluate(() => {
-      const parts = [...document.querySelectorAll(".tray-part")].filter((part) => !part.hidden).map((part) => part.querySelector("h3").textContent).join();
-      return parts === "Waiting,On its way,Searches,Just came in,In the trash" && document.querySelector(".tray-about .ma-data").textContent === "5 waiting  //  2 on their way  //  Signed in to Soulseek" && byId("go-inbox").classList.contains("is-on");
+    const tab = (name) => page.locator(`.box-head [data-tab="${name}"]`);
+    const onShow = () => page.evaluate(() => [...document.querySelectorAll(".tray > .tray-panel")].filter((one) => one.checkVisibility()).length === 1 && document.querySelector(".box-head .past-view.is-on").dataset.tab);
+    is("the Inbox opens with what waits, and has five names in one row, with how much there is of each", await until(() => document.querySelectorAll(".tray-card").length === 5 && document.querySelector('.box-head [data-tab="fixes"] .ma-data').textContent && document.querySelector('.box-head [data-tab="arrived"] .ma-data').textContent) && (await onShow()) === "waiting" && await page.evaluate(() => {
+      const names = [...document.querySelectorAll(".box-head .past-view")];
+      return names.map((one) => one.innerText.replace(/\s+/g, " ").trim().toLowerCase()).join() === "waiting 5,fixes 5,wanted 9,releases 34,arrived 16" && new Set(names.map((one) => one.getBoundingClientRect().top)).size === 1 && byId("go-inbox").classList.contains("is-on") && byId("where-line").hidden;
     }));
+    is("a line says how those that wait stand, and one key imports all that are ready", await page.evaluate(() => document.querySelector(".is-waiting .box-slim .ma-data").textContent === "2 ready  //  1 you have already  //  2 need a look  //  3 on their way" && document.querySelector(".is-waiting .box-slim .ma-btn").textContent === "Import the 2 that are ready"));
+    const steps = await page.evaluate(() => trail.length);
+    await page.click("#go-inbox");
+    is("its own tab pressed again leaves it as it is", await page.evaluate((many) => trail.length === many && document.querySelectorAll(".tray-card").length === 5, steps));
     is("each album says how it stands, in the light of its cover", await until(() => document.querySelectorAll(".tray-card .box-light.is-lit").length >= 3) && await page.evaluate(() => {
       const cards = [...document.querySelectorAll(".tray-card")], keys = (card) => [...card.querySelectorAll(".tray-keys button")].filter((one) => !one.hidden).map((one) => one.textContent || one.title).join();
       return cards.map((card) => card.querySelector(".tray-state").textContent).join("|") === "Ready · 98%|Ready · 96%|You have this already · 99%|2 songs missing · 84%|Nobody knows this release" &&
         keys(cards[0]) === "Import,Look at it,Throw it out" && keys(cards[2]) === "Look at it,Throw it out" && cards[4].querySelector(".wish-bare").textContent === "VA_unsorted_rips-2009" && cards[4].querySelector(".tray-artist").hidden;
     }));
-    is("each download says how far it is, with the keys that make sense", await page.evaluate(() => {
-      const rows = [...document.querySelectorAll(".tray-load")], keys = (row) => [...row.querySelectorAll(".tray-keys button")].filter((one) => !one.hidden).map((one) => one.title.split(" ")[0]).join();
-      return rows.map(keys).join("|") === "Stop|Stop|Ask,Take|Take" && rows[0].querySelector(".tray-load-line").textContent === "7 of 11 here · 2 min left · 2.4 MB/s" && getComputedStyle(rows[0]).getPropertyValue("--far") === "0.64";
-    }));
     is("the field for Soulseek is on the right, at the top", await page.evaluate(() => {
-      const box = document.querySelector(".tray-head .past-ask").getBoundingClientRect(), all = document.querySelector(".tray").getBoundingClientRect();
-      return Math.abs(box.right - all.right) < 2 && box.width <= 280 && box.top < 260;
+      const box = document.querySelector(".box-head .past-ask").getBoundingClientRect(), all = document.querySelector(".tray").getBoundingClientRect(), last = document.querySelector('.box-head [data-tab="arrived"]').getBoundingClientRect();
+      return Math.abs(box.right - all.right) < 2 && box.width <= 280 && box.left > last.right && box.top < last.bottom && box.bottom > last.top;
     }));
-    is("nothing hangs out of its card", await page.evaluate(() => [...document.querySelectorAll(".tray-card, .tray-load, .tray-came")].every((card) => {
+    const inside = () => page.evaluate(() => [...document.querySelectorAll(".tray-card, .tray-load, .tray-came")].filter((card) => card.checkVisibility()).every((card) => {
       const box = card.getBoundingClientRect();
       return card.scrollWidth <= card.clientWidth + 1 && [...card.querySelectorAll("button, p")].filter((one) => one.offsetParent).every((one) => one.getBoundingClientRect().right <= box.right + 1);
-    })));
+    }));
+    is("nothing hangs out of its card", await inside());
     await until(() => [...document.querySelectorAll(".tray-card img")].every((one) => one.complete && one.classList.contains("is-in") !== false));
     await page.waitForTimeout(900);
     await shot(page, "inbox");
 
-    await page.evaluate(() => (byId("library").scrollTop = document.querySelector(".tray-moving").offsetTop - 120));
-    await page.waitForTimeout(300);
-    await shot(page, "inbox-moving");
+    await page.locator(".is-waiting .box-slim .link").click();
+    is("the words about what is on its way lead to it", (await onShow()) === "wanted" && await until(() => document.querySelectorAll(".tray-load").length === 5));
+    is("each download says how far it is, with the keys that make sense", await page.evaluate(() => {
+      const rows = [...document.querySelectorAll(".tray-load")], keys = (row) => [...row.querySelectorAll(".tray-keys button")].filter((one) => !one.hidden).map((one) => one.title.split(" ")[0]).join();
+      return rows.map(keys).join("|") === "Stop|Stop|Stop|Ask,Take|Take" && rows[1].querySelector(".tray-state").textContent === "7 of 11 here · 2 min left · 2.4 MB/s" && getComputedStyle(rows[1]).getPropertyValue("--far") === "0.64";
+    }));
+    is("one from the wishlist has its cover, its own name and who it is by", await page.evaluate(() => {
+      const [one, other] = document.querySelectorAll(".tray-load");
+      return one.querySelector(".tray-load-title").textContent === "Kilo" && one.querySelector(".tray-load-words .small").textContent === "Ines Duarte" && one.querySelector("img").src.endsWith("/sleeve/rg-9/500") && other.querySelector(".tray-load-title").textContent === "Mira Vale - Low Orbit" && other.querySelector(".wish-bare");
+    }) && await inside());
 
     // It changes in place.
     await page.evaluate(() => {
-      window.firstLoad = document.querySelector(".tray-load");
+      window.firstLoad = document.querySelectorAll(".tray-load")[1];
       window.firstLoad.querySelector(".tray-load-title").click();
-      window.FAKE_TRAY = { moving: [{ user: "somebody5", dir: "music\\Low Orbit", title: "Low Orbit", state: "active", words: "9 of 11 here · 1 min left · 2.4 MB/s", percent: 82, facts: "FLAC", files: [{ name: "01.flac", size: "34 MB", state: "done", words: "Here", percent: 100 }] }] };
+      window.FAKE_TRAY = { moving: [{ user: "somebody5", dir: "music\\Low Orbit", title: "Low Orbit", artist: null, sleeve: null, want: null, state: "active", words: "9 of 11 here · 1 min left · 2.4 MB/s", percent: 82, facts: "FLAC", files: [{ name: "01.flac", size: "34 MB", state: "done", words: "Here", percent: 100 }] }] };
     });
-    is("a download goes on in the same row, which stays open", await until(() => document.querySelectorAll(".tray-load").length === 1 && document.querySelector(".tray-load-line").textContent.startsWith("9 of 11")) &&
+    is("a download goes on in the same row, which stays open", await until(() => document.querySelectorAll(".tray-load").length === 1 && document.querySelector(".tray-load .tray-state").textContent.startsWith("9 of 11")) &&
       await page.evaluate(() => document.querySelector(".tray-load") === window.firstLoad && window.firstLoad.classList.contains("is-open") && window.firstLoad.querySelectorAll(".tray-file").length === 1));
     await page.evaluate(() => { delete window.FAKE_TRAY; });
-    await until(() => document.querySelectorAll(".tray-load").length === 4);
-    await page.locator(".tray-load").nth(1).getByTitle("Stop it").click();
-    is("stopping one says so, and asks for that one only", await until(() => document.querySelectorAll(".tray-load")[1].dataset.state === "failed") && JSON.stringify(await asked("soulseek_change")) === JSON.stringify([{ act: "stop", user: "somebody6", dir: "music\\Soft Static" }]));
-    await key(".tray-moving", "Clear the 6 finished").click();
-    is("the finished ones can be taken off the list", await until(() => document.querySelectorAll(".tray-load").length === 3 && [...document.querySelectorAll(".tray-moving .line button")].every((one) => one.hidden)));
+    await until(() => document.querySelectorAll(".tray-load").length === 5);
+    await page.locator(".tray-load").nth(2).getByTitle("Stop it").click();
+    is("stopping one says so, and asks for that one only", await until(() => document.querySelectorAll(".tray-load")[2].dataset.state === "failed") && JSON.stringify(await asked("soulseek_change")) === JSON.stringify([{ act: "stop", user: "somebody6", dir: "music\\Soft Static" }]));
+    await key(".tray-moving", "Clear finished").click();
+    is("the finished ones can be taken off the list", await until(() => document.querySelectorAll(".tray-load").length === 4 && [...document.querySelectorAll(".tray-moving .line button")].every((one) => one.hidden)));
 
     // Importing.
+    await tab("waiting").click();
     await page.locator(".tray-card").first().locator("button", { hasText: /^Import$/ }).click();
-    is("a ready one is imported with a press, and says that it is", await until(() => document.querySelector(".tray-card").classList.contains("is-doing") && document.querySelector(".tray-state").textContent === "Importing") &&
+    is("a ready one is imported with a press, and says that it is", await until(() => document.querySelector(".tray-card").classList.contains("is-doing") && document.querySelector(".tray-card .tray-state").textContent === "Importing") &&
       JSON.stringify(await asked("inbox_tell")) === JSON.stringify([{ what: { act: "ready", keys: ["k1"] } }]) && await page.evaluate(() => document.querySelector("#go-inbox .tab-count").textContent === "4"));
     await page.evaluate(() => (window.FAKE_NO_TELL = "Nothing was ready to import on its own."));
     await page.locator(".tray-card").nth(1).locator("button", { hasText: /^Import$/ }).click();
@@ -2910,6 +3302,7 @@ module.exports = async ({ part, open, is, shot }) => {
     is("throwing out asks first", await until(() => byId("ask").open && byId("ask").textContent.includes("stays there for 14 days")) && (await asked("inbox_tell")).length === 2);
     await key("#ask", "Throw it out").click();
     is("and then it is gone from the Inbox", await until(() => document.querySelectorAll(".tray-card").length === 4) && (await asked("inbox_tell")).at(-1).what.act === "out");
+    await tab("arrived").click();
     await page.locator(".tray-came").nth(1).hover();
     is("what came in opens its album, once Navidrome has it", await page.evaluate(() => {
       const [first, second] = document.querySelectorAll(".tray-came");
@@ -2927,16 +3320,17 @@ module.exports = async ({ part, open, is, shot }) => {
     await shot(page, "inbox-lower");
     await key(".tray-outs", "Put it back").click();
     is("what is in the trash can be put back", await until(() => document.querySelector(".tray-outs").hidden));
+    await tab("waiting").click();
     await page.evaluate(() => (window.FAKE_TRAY = { inbox_why: "Library Doctor says: It is starting." }));
-    is("when Doctor is away, what waits is not said to be gone", await until(() => document.querySelector(".tray .is-wrong").textContent.startsWith("Library Doctor says"), null, 8000) && await page.evaluate(() => document.querySelectorAll(".tray-card").length === 4 && document.querySelector("#go-inbox .tab-count").textContent === "3" && !document.querySelector(".tray-about").textContent.includes("Nothing waits")));
+    is("when Doctor is away, what waits is not said to be gone", await until(() => document.querySelector(".is-waiting > .is-wrong").textContent.startsWith("Library Doctor says"), null, 8000) && await page.evaluate(() => document.querySelectorAll(".tray-card").length === 4 && document.querySelector("#go-inbox .tab-count").textContent === "3" && document.querySelector(".is-waiting .tray-nothing").hidden));
     await page.evaluate(() => { delete window.FAKE_TRAY; });
     await page.evaluate(() => (window.FAKE_NO_TRAY = "Library Doctor can't be reached: the connection was closed."));
-    is("when nobody answers it is said, and what was there stays", await until(() => byId("library-said").textContent.startsWith("Library Doctor can't be reached"), null, 8000) && await page.evaluate(() => document.querySelectorAll(".tray-card").length === 4));
+    is("when nobody answers it is said, and what was there stays", await until(() => document.querySelector(".is-waiting > .is-wrong").textContent.startsWith("Library Doctor can't be reached"), null, 8000) && await page.evaluate(() => document.querySelectorAll(".tray-card").length === 4));
     await page.evaluate(() => { delete window.FAKE_NO_TRAY; });
-    is("and it is quiet again once they do", await until(() => byId("library-said").textContent === "", null, 8000));
+    is("and it is quiet again once they do", await until(() => document.querySelector(".is-waiting > .is-wrong").hidden, null, 8000));
 
     // A search.
-    await page.fill(".tray-head .field", "tall houses  paper lanterns");
+    await page.fill(".box-head .field", "tall houses  paper lanterns");
     await page.keyboard.press("Enter");
     is("a search says which copies are lossless, the best ones first, and folds the others", await until(() => document.querySelectorAll(".seek-row").length === 20) && await page.evaluate(() => {
       const rows = [...document.querySelectorAll(".seek-row")];
@@ -3032,8 +3426,8 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.evaluate(() => { delete window.FAKE_REVIEW; return go({ kind: "review", id: "k-gone" }); });
 
     // From elsewhere in the app.
-    await page.click("#go-wishlist");
-    await page.locator('.wish-tabs [data-tab="wanted"]').click();
+    await page.click("#go-inbox");
+    await tab("wanted").click();
     await until(() => document.querySelectorAll(".want-row").length);
     await page.locator(".want-row .find-key").first().click();
     is("something on the wishlist can be looked for on Soulseek", await until(() => here.kind === "soulseek" && document.querySelectorAll(".seek-row").length > 0) && JSON.stringify((await asked("soulseek_search")).at(-1)) === JSON.stringify({ what: { artist: "Mira Vale", title: "Low Orbit" } }));
@@ -3041,9 +3435,10 @@ module.exports = async ({ part, open, is, shot }) => {
     await until(() => here.kind === "search" && shown);
     await key("#view", "Search Soulseek for it").click();
     is("and so can what was searched for in the library", await until(() => here.kind === "soulseek") && (await asked("soulseek_search")).at(-1).what.words === "paper");
-    await page.evaluate(() => (window.FAKE_TRAY = { waiting: [], moving: [], searches: [], came: [], out: [], finished: 0, busy: false }));
+    await page.evaluate(() => (window.FAKE_TRAY = { waiting: [], moving: [], searches: [], came: [], out: [], busy: false }));
     await page.click("#go-inbox");
-    is("an empty Inbox says how it is filled, and the number is gone", await until(() => document.querySelector(".tray-nothing").textContent.startsWith("Search Soulseek for an album")) && await page.evaluate(() => !document.querySelector("#go-inbox .tab-count") && !byId("go-inbox").hasAttribute("aria-label") && [...document.querySelectorAll(".tray-part")].every((part) => part.hidden)) && (await asked("badge")).at(-1).count === 0);
+    await tab("waiting").click();
+    is("an empty Inbox says how it is filled, and the number is gone", await until(() => document.querySelector(".is-waiting .tray-nothing").textContent.startsWith("Nothing waits. What you get on Soulseek") && !document.querySelector(".tray-card")) && await page.evaluate(() => !document.querySelector("#go-inbox .tab-count") && !byId("go-inbox").hasAttribute("aria-label") && document.querySelector(".is-waiting .box-slim").hidden && [...document.querySelectorAll(".is-waiting .tray-part")].every((part) => part.hidden)) && (await asked("badge")).at(-1).count === 0);
     await shot(page, "inbox-empty");
     await page.evaluate(() => { delete window.FAKE_TRAY; });
     await page.setViewportSize({ width: 900, height: 600 });
@@ -3076,7 +3471,7 @@ module.exports = async ({ part, open, is, shot }) => {
         }
         return [...new Set(wrong)].slice(0, 6).join(", ");
       }, BAR);
-      const places = ["albums", "songs", "artists", "playlists", "favorites", "history", "wishlist", "inbox", "roadmap"];
+      const places = ["library", "albums", "songs", "artists", "playlists", "favorites", "history"];
       for (const [width, height] of [[1280, 800], [900, 640]]) {
         await page.setViewportSize({ width, height });
         const wrong = [];
@@ -3087,16 +3482,21 @@ module.exports = async ({ part, open, is, shot }) => {
           const which = await under();
           if (which) wrong.push(`${place}: ${which}`);
         }
-        await page.evaluate(() => go({ kind: "wishlist" }));
-        await page.locator('.wish-tabs [data-tab="wanted"]').click();
-        await page.waitForTimeout(250);
-        const which = await under();
-        if (which) wrong.push(`wanted: ${which}`);
         await page.evaluate(() => go({ kind: "inbox" }));
-        await page.locator('.wish-tabs [data-tab="fixes"]').click();
-        await page.waitForFunction(() => document.querySelectorAll(".fix-card").length === 5, null, { timeout: 6000 }).catch(() => wrong.push("fixes did not open"));
-        const there = await under();
-        if (there) wrong.push(`fixes: ${there}`);
+        for (const [name, what] of [["waiting", ".tray-card"], ["fixes", ".fix-card"], ["wanted", ".want-row"], ["releases", ".wish-card"], ["arrived", ".wish-came"]]) {
+          await page.locator(`.box-head [data-tab="${name}"]`).click();
+          await page.waitForFunction((what) => document.querySelectorAll(what).length > 3, what, { timeout: 6000 }).catch(() => wrong.push(`${name} did not open`));
+          const which = await under();
+          if (which) wrong.push(`${name}: ${which}`);
+        }
+        await page.click("#go-settings");
+        for (const name of ["Settings", "Roadmap"]) {
+          await page.locator("#settings-tabs button", { hasText: name }).click();
+          await page.waitForTimeout(250);
+          const which = await under();
+          if (which) wrong.push(`${name}: ${which}`);
+        }
+        await page.click("#go-settings");
         is(`no key lies under the scroll bar in a window ${width} wide`, !wrong.length);
         if (wrong.length) console.log(wrong.join("\n"));
         is("and the page is not wider than its room for that", await page.evaluate(() => byId("page").scrollWidth <= byId("page").clientWidth && document.documentElement.scrollWidth <= innerWidth));
@@ -3114,15 +3514,14 @@ module.exports = async ({ part, open, is, shot }) => {
       const key = (of, words) => of.locator("button", { hasText: words });
       const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
       await page.click("#go-inbox");
-      is("the Inbox has a tab for what needs a fix, with how many albums do, and asks for no more than the number", await until(() => document.querySelector('.wish-tabs [data-tab="fixes"] .ma-data')?.textContent === "5") && await page.evaluate(() =>
-        [...document.querySelectorAll(".tray .past-view")].map((one) => one.innerText.replace(/\s+/g, " ").toLowerCase()).join() === "new music 5,fixes 5" && document.querySelector(".fixes").hidden && document.querySelector(".fix-check").hidden) && !(await asked("fixes")).length);
+      is("the Inbox has a tab for what needs a fix, with how many albums do, and asks for no more than the number", await until(() => document.querySelector('.wish-tabs [data-tab="fixes"] .ma-data')?.textContent === "5") && await page.evaluate(() => document.querySelector(".fixes").hidden) && !(await asked("fixes")).length);
       is("that number is not on the tab at the top, which is for what waits to come in", await page.evaluate(() => document.querySelector("#go-inbox .tab-count").textContent === "5" && byId("go-inbox").getAttribute("aria-label") === "Inbox. 5 albums wait"));
-      const waits = await page.evaluate(() => document.querySelector(".tray-about .ma-data").textContent);
+      const waits = await page.evaluate(() => document.querySelector(".is-waiting .box-slim .ma-data").textContent);
       await page.locator('.wish-tabs [data-tab="fixes"]').click();
       is("it has a card for each album, and those with a clean copy on the way come last", await until(() => document.querySelectorAll(".fix-card").length === 5) && await page.evaluate(() => {
         const cards = [...document.querySelectorAll(".fix-card")];
         return cards.map((one) => one.querySelector(".tray-title").textContent).join() === "Paper Lanterns,Slow Signal,Glass Harbour,A Very Long Album Title That Does Not Fit On One Line,Low Orbit" && cards.at(-1).classList.contains("is-wanted") &&
-          document.querySelector(".tray-waiting").offsetParent === null && document.querySelector(".tray-about .ma-data").textContent === "4,776 songs played through  //  Last look 8 hours ago  //  The next one is at 04:30";
+          document.querySelector(".is-waiting").hidden && document.querySelector(".fixes .box-slim .ma-data").textContent === "4,776 songs played through  //  Last look 8 hours ago  //  The next one is at 04:30";
       }));
       is("each says what is wrong with it", await page.evaluate(() => [...document.querySelectorAll(".fix-card")].map((one) => [...one.querySelectorAll(".fix-wrong .tray-state")].map((words) => words.textContent).join("+")).join("|") ===
         "2 songs skip or cut out+1 of 11 songs is missing|1 song ends too early|26 of 32 songs are missing|You reported it+It has no cover|7 of 15 songs are missing"));
@@ -3197,7 +3596,7 @@ module.exports = async ({ part, open, is, shot }) => {
       // Looking now, and Doctor away.
       await page.evaluate(() => (byId("library").scrollTop = 0));
       await key(page.locator(".tray"), "Look now").click();
-      is("Doctor can be asked to look now, and says how far it is", await until(() => document.querySelector(".tray-about .ma-data").textContent === "Playing through file 3 of 10" && document.querySelector(".fix-check").disabled));
+      is("Doctor can be asked to look now, and says how far it is", await until(() => document.querySelector(".fixes .box-slim .ma-data").textContent === "Playing through file 3 of 10" && document.querySelector(".fix-check").disabled));
       await page.evaluate(() => { window.FAKE_FIXES = {}; window.FAKE_NO_TELL = "Library Doctor can't be reached: the connection was closed."; });
       await until(() => !document.querySelector(".fix-check").disabled, null, 8000);
       await key(card("Glass Harbour"), "Get the whole album").click();
@@ -3205,8 +3604,8 @@ module.exports = async ({ part, open, is, shot }) => {
       await page.evaluate(() => { delete window.FAKE_NO_TELL; });
 
       // The tabs keep to themselves.
-      await page.locator('.wish-tabs [data-tab="news"]').click();
-      is("the other tab is as it was", await until((words) => document.querySelector(".fixes").hidden && document.querySelectorAll(".tray-card").length === 5 && document.querySelector(".tray-about .ma-data").textContent === words, waits));
+      await page.locator('.wish-tabs [data-tab="waiting"]').click();
+      is("the other tab is as it was", await until((words) => document.querySelector(".fixes").hidden && document.querySelectorAll(".tray-card").length === 5 && document.querySelector(".is-waiting .box-slim .ma-data").textContent === words, waits));
       await page.locator('.wish-tabs [data-tab="fixes"]').click();
       await card("Slow Signal").locator("button.tray-title").click();
       is("a title opens its album", await until(() => here.kind === "album" && here.id === "al-2"));
@@ -3363,7 +3762,9 @@ module.exports = async ({ part, open, is, shot }) => {
 
   // The Roadmap.
   if (part("favorites")) {
-  await page.click("#go-roadmap");
+  await page.click("#go-settings");
+  await page.locator("#settings-tabs button", { hasText: "Roadmap" }).click();
+  is("the Roadmap is a tab in the Settings", await page.evaluate(() => byId("settings-all").hidden && !byId("settings-roadmap").hidden && byId("go-settings").classList.contains("is-on") && !document.querySelector(".road-head h2")));
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
   is("the Roadmap has the ideas that are still to come, the next one first", (await page.locator(".road-head .ma-data").innerText()) === "The next 18 ideas" && await page.evaluate(() => {
@@ -3383,22 +3784,22 @@ module.exports = async ({ part, open, is, shot }) => {
     });
   })));
   await shot(page, "roadmap");
-  await page.evaluate(() => (byId("library").scrollTop = 900));
+  await page.evaluate(() => (scroller().scrollTop = 900));
   await page.waitForTimeout(400);
   await shot(page, "roadmap-lower");
-  await page.evaluate(() => (byId("library").scrollTop = 0));
+  await page.evaluate(() => (scroller().scrollTop = 0));
   await page.setViewportSize({ width: 1440, height: 2050 });
   await page.waitForTimeout(700);
   await shot(page, "roadmap-whole");
-  await page.evaluate(() => (byId("library").scrollTop = 99999));
+  await page.evaluate(() => (scroller().scrollTop = 99999));
   await page.waitForTimeout(400);
   await shot(page, "roadmap-later");
-  await page.evaluate(() => (byId("library").scrollTop = 0));
+  await page.evaluate(() => (scroller().scrollTop = 0));
   await page.setViewportSize({ width: 900, height: 600 });
   await page.waitForTimeout(400);
   is("the header holds all its keys in the smallest window", await page.evaluate(() => {
-    const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-settings")].map((one) => one.getBoundingClientRect());
-    return boxes.length === 14 && boxes.every((box, at) => box.right <= innerWidth && (!at || box.left >= boxes[at - 1].right));
+    const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-history, #go-settings")].map((one) => one.getBoundingClientRect());
+    return boxes.length === 10 && boxes.every((box, at) => box.right <= innerWidth && (!at || box.left >= boxes[at - 1].right));
   }));
   await shot(page, "roadmap-small");
   await page.click("#go-favorites");
@@ -3411,11 +3812,11 @@ module.exports = async ({ part, open, is, shot }) => {
   if (part("tabs")) {
     page = await open(WIDE);
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
-    is("the tabs have their signs and names, Explore beside Orbits", await page.evaluate(() => [...document.querySelectorAll("#top nav .tab-name")].map((name) => name.textContent).join() === "Orbits,Explore,Albums,Songs,Artists,Playlists,Favorites,History,Wishlist,Inbox,Roadmap" &&
+    is("the tabs have their signs and names, Explore beside Orbits", await page.evaluate(() => [...document.querySelectorAll("#top nav .tab-name")].map((name) => name.textContent).join() === "Orbits,Explore,Library,Playlists,Favorites,Inbox" &&
       [...document.querySelectorAll("#top nav button")].every((tab) => tab.querySelector("svg path, svg circle") && tab.querySelector("svg").getBoundingClientRect().width > 12 && tab.querySelector(".tab-name").offsetWidth > 20)));
     const fits = () => page.evaluate(() => {
-      const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-settings")].map((one) => one.getBoundingClientRect());
-      return boxes.every((box, at) => box.right <= innerWidth && box.top >= 0 && box.bottom <= byId("top").getBoundingClientRect().bottom + 1 && (!at || box.left >= boxes[at - 1].right + 6));
+      const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-history, #go-settings")].map((one) => one.getBoundingClientRect());
+      return boxes.length === 10 && boxes.every((box, at) => box.right <= innerWidth && box.top >= 0 && box.bottom <= byId("top").getBoundingClientRect().bottom + 1 && (!at || box.left >= boxes[at - 1].right + 6));
     });
     const tight = [];
     await page.click("#go-settings");
@@ -3427,8 +3828,8 @@ module.exports = async ({ part, open, is, shot }) => {
         if (!(await fits())) tight.push(`${look} at ${width}`);
         if (width === 1440 || width === 900) await shot(page, `tabs-${look}-${width}`);
       }
-      if (look === "icons") is("with only signs a tab still says its name", await page.evaluate(() => byId("go-albums").title === "Albums" && byId("go-albums").innerText.trim() === "Albums" && document.querySelector("#go-albums .tab-name").offsetWidth <= 1));
-      if (look === "names") is("with only names there is no sign", await page.evaluate(() => document.querySelector("#go-albums svg").getBoundingClientRect().width === 0 && !byId("go-albums").title));
+      if (look === "icons") is("with only signs a tab still says its name", await page.evaluate(() => byId("go-library").title === "Library" && byId("go-library").innerText.trim() === "Library" && document.querySelector("#go-library .tab-name").offsetWidth <= 1));
+      if (look === "names") is("with only names there is no sign", await page.evaluate(() => document.querySelector("#go-library svg").getBoundingClientRect().width === 0 && !byId("go-library").title));
       is(`"${words}" is kept for the next time`, await page.evaluate((look) => localStorage.getItem("tabs") === look && document.querySelector("#tabs-look .is-on").dataset.look === look, look));
     }
     if (tight.length) console.log(`     too tight: ${tight.join("; ")}`);
@@ -3436,7 +3837,7 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.setViewportSize(WIDE);
     // Now playing.
     const away = () => page.evaluate(() => byId("page").classList.contains("is-top-away"));
-    await page.click("#go-albums");
+    await whole(page, "albums");
     await page.mouse.move(600, 500);
     await page.waitForTimeout(1700);
     is("on a page of the library they stay", !(await away()));
@@ -3589,7 +3990,7 @@ module.exports = async ({ part, open, is, shot }) => {
         showSung(25000);
         document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish());
         const bright = (dots) => dots.map((part) => (part / 255 <= 0.03928 ? part / 3294.6 : ((part / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, part, at) => sum + part * [0.2126, 0.7152, 0.0722][at], 0);
-        const spots = [["#go-albums", 4.5], ["#now-title", 3], ["#now-by", 4.5], [".word-line:not(.is-now, .is-sung)", 3], [".word-line.is-sung", 3], [".word-line.is-now", 4.5], [".queue-song .small", 4.5], [".bar-by", 4.5]].map(([one, least]) => {
+        const spots = [["#go-library", 4.5], ["#now-title", 3], ["#now-by", 4.5], [".word-line:not(.is-now, .is-sung)", 3], [".word-line.is-sung", 3], [".word-line.is-now", 4.5], [".queue-song .small", 4.5], [".bar-by", 4.5]].map(([one, least]) => {
           const thing = document.querySelector(one), box = thing.getBoundingClientRect(), [r, g, b, solid = 1] = getComputedStyle(thing).color.match(/[\d.]+/g).map(Number);
           const [left, right] = [box.left, box.right].map((x) => Math.min(FLOW_WIDE - 1, Math.max(0, Math.floor((x / innerWidth) * FLOW_WIDE))));
           const [top, foot] = [box.top, box.bottom].map((y) => Math.min(FLOW_HIGH - 1, Math.max(0, Math.floor((y / innerHeight) * FLOW_HIGH))));
@@ -3886,7 +4287,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.evaluate((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, play: 1 });
   await page.click("#play");
   await page.locator('atlas-orbits [data-does="Genres"]').click();
-  await page.locator("atlas-orbits canvas").focus();
+  await page.locator("atlas-orbits canvas:not(.under)").focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Equal");
   await now300(page);
@@ -3895,7 +4296,7 @@ module.exports = async ({ part, open, is, shot }) => {
     return JSON.stringify({ mode, rotation: Math.round(rotation * 1000), zoom: Math.round(zoom * 1000), tag });
   });
   const looked = await seenFrom();
-  await page.click("#go-albums");
+  await whole(page, "albums");
   await now300(page);
   await page.evaluate(() => (byId("library").scrollTop = 420));
   await page.locator("#view .card").nth(14).evaluate((card) => card.click());
@@ -3921,7 +4322,9 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.waitForFunction(() => document.querySelectorAll("#view .card").length === 60 && byId("library").scrollTop > 0, null, { timeout: 5000 });
   is("Back goes to the albums, as far down as they were", (await page.evaluate(() => byId("library").scrollTop)) === 420);
   await page.click("#back");
-  await page.locator("atlas-orbits canvas").waitFor({ timeout: 5000 });
+  is("then to the Library they were opened from", await page.waitForFunction(() => here.kind === "library" && document.querySelectorAll(".shelf").length === 3, null, { timeout: 5000 }).then(() => true, () => false));
+  await page.click("#back");
+  await page.locator("atlas-orbits canvas:not(.under)").waitFor({ timeout: 5000 });
   is("and then to the map, seen from the same place", (await seenFrom()) === looked);
   await page.waitForTimeout(1500);
   is("the new page says that it works", (await asks("update_alive")) === 1);
@@ -3940,6 +4343,17 @@ module.exports = async ({ part, open, is, shot }) => {
   is("a page with an error on it does not say that it works", (await asks("update_alive")) === 0);
   await page.close();
 
+  // The pages before this one had tabs that are not there any more: the Roadmap was on show, and the Wishlist before it.
+  page = await open(WIDE, "", false, { before: () => {
+    if (!sessionStorage.getItem("was-there")) sessionStorage.setItem("atlas-place", JSON.stringify({ here: { kind: "roadmap" }, scroll: 300, trail: [{ place: { kind: "wishlist" }, title: "Wishlist", scroll: 0 }], settings: false, now: false, search: "", looks: [], byEngine: false, noted: [] }));
+    sessionStorage.setItem("was-there", "1");
+  } });
+  is("a page that was on the Roadmap comes back on it, in the Settings", await page.waitForFunction(() => !byId("settings").hidden && !byId("settings-roadmap").hidden && here.kind === "library" && shown, null, { timeout: 5000 }).then(() => true, () => false));
+  await page.click("#back");
+  await page.click("#back");
+  is("and Back goes to what is wanted, on the Inbox", await page.waitForFunction(() => here.kind === "inbox" && here.tab === "wanted" && document.querySelectorAll(".want-row").length > 0, null, { timeout: 5000 }).then(() => true, () => false));
+  await page.close();
+
   page = await open({ width: 800, height: 700 });
   await page.click("#go-settings");
   is("a narrow window shows the settings too", await shown(page, "settings"));
@@ -3947,6 +4361,6 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.close();
   }
 
-  await require("./yours-steps.js")({ part, open, is, shot });
-  await require("./news-steps.js")({ part, open, is, shot });
+  await require("./yours-steps.js")({ part, open, whole, is, shot });
+  await require("./news-steps.js")({ part, open, whole, is, shot });
 };

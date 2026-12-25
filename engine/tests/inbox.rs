@@ -50,7 +50,7 @@ fn soulseek() -> Value {
         download("Some Of It", "partial", NOW.time, 0, vec![file("01.flac", 9_000_000, 9_000_000, "done", json!({})), file("02.flac", 9_000_000, 3, "failed", json!({"why": "timed out"})), file("03.flac", 9_000_000, 3, "failed", json!({"why": "timed out"}))]),
         download("None Of It", "failed", NOW.time, 0, vec![file("01.flac", 9_000_000, 0, "failed", json!({"why": "refused"}))]),
         download("Done Just Now", "done", NOW.time - 700, 0, vec![file("01.flac", 9_000_000, 9_000_000, "done", json!({}))]),
-        download("Done Long Ago", "done", NOW.time - 200_000, 0, vec![file("01.flac", 9_000_000, 9_000_000, "done", json!({}))]),
+        download("Done Long Ago", "done", NOW.time - 1000, 0, vec![file("01.flac", 9_000_000, 9_000_000, "done", json!({}))]),
     ]})
 }
 
@@ -111,6 +111,20 @@ fn trash() -> Value {
 fn searches() -> Value {
     json!({"ok": true, "running": 1, "total": 2, "searches": [
         {"id": id(70), "q": "mira vale", "done": false, "people": 1, "started": NOW.time - 3}, {"id": id(71), "q": "weezer", "done": true, "people": 250, "started": NOW.time - 90_000},
+    ]})
+}
+
+/// deepcrate has asked for "In Line" and for a song in "Just Asked". What it is only looking for has nothing on its way.
+fn wants() -> Value {
+    let one = |id: &str, title: &str, artist: &str, more: Value| {
+        let mut one = json!({"id": id, "kind": "album", "title": title, "artist": artist, "mbid": self::id(200), "have": null, "dl": {"state": "downloading"}});
+        one.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        one
+    };
+    json!({"items": [
+        one("w-line", "In-Line!", "MUSIC", json!({})), one("w-shorter", "Line", "Music", json!({})), one("w-song", "01", "Just Asked", json!({"kind": "song", "dl": {"state": "queued"}})),
+        one("w-looking", "Some of It", "Music", json!({"dl": {"state": "searching"}})), one("w-mine", "None of It", "Music", json!({"hold": true})), one("w-here", "Done Just Now", "Music", json!({"have": "a1"})),
+        one("w-other", "On Its Way", "Somebody Else", json!({})), one("w-part", "On Its Wa", "Music", json!({})), one("w-bare", "", "Music", json!({})),
     ]})
 }
 
@@ -175,6 +189,7 @@ fn nas(without: &'static [&'static str]) -> (FakeNavidrome, Server) {
             ("POST", "/doctor/api/action") if said["dup"] == "replace" && said["replace"].as_array().unwrap().is_empty() => no(400, json!({"ok": false, "msg": "Error: nothing was replaced."})),
             ("POST", "/doctor/api/action") => Reply::json(r#"{"ok":true,"msg":"Importing Weezer…","undo":null}"#),
             ("GET", "/atlas/api/slskd") => Reply::json(&soulseek().to_string()),
+            ("GET", "/atlas/api/wants") => Reply::json(&wants().to_string()),
             ("GET", "/atlas/api/slskd/searches") => Reply::json(&searches().to_string()),
             ("GET", path) if path == format!("/atlas/api/slskd/search/{}", id(70)) => Reply::json(
                 &json!({"ok": true, "id": id(70), "q": "weezer", "done": false, "people": 3, "results": [
@@ -233,6 +248,7 @@ fn what_waits_in_the_inbox() {
     assert_eq!([&waiting[6]["title"], &waiting[6]["artist"], &waiting[6]["percent"], &waiting[6]["facts"]], [&json!("Folder what"), &Value::Null, &Value::Null, &json!("12 songs · 412 MB · 2 hours ago")]);
     // What Doctor is at already needs no press, and is not counted.
     assert_eq!([&page["ready"], &page["count"]], [&json!(["new", "old"]), &json!({"waiting": 7, "ready": 2})]);
+    assert_eq!(page["about"], json!(["2 ready", "1 you have already", "4 need a look", "1 being looked up"]));
     assert_eq!(inbox::count(&server).unwrap(), page["count"]);
 }
 
@@ -241,7 +257,10 @@ fn how_far_each_download_is() {
     let (_is, server) = nas(&[]);
     let page = told(&server);
     let moving = &page["moving"];
-    assert_eq!(each(moving, "title"), ["On Its Way", "In Line", "Just Asked", "Some Of It", "None Of It", "Done Just Now"]);
+    // One that is for the wishlist goes by its name there. The others go by their folder's.
+    assert_eq!(each(moving, "title"), ["On Its Way", "In-Line!", "01", "Some Of It", "None Of It", "Done Just Now"]);
+    assert_eq!(each(moving, "want"), [&Value::Null, &json!("w-line"), &json!("w-song"), &Value::Null, &Value::Null, &Value::Null]);
+    assert_eq!([&moving[1]["artist"], &moving[1]["sleeve"], &moving[2]["sleeve"], &moving[0]["artist"]], [&json!("MUSIC"), &json!(id(200)), &Value::Null, &Value::Null]);
     assert_eq!(each(moving, "words"), [
         "1 of 4 here · under a minute left · 2.0 MB/s", "Number 30 in line at somebody", "Waiting for somebody", "1 of 3 here, 2 not: timed out", "Nothing came: refused", "All here 11 minutes ago",
     ]);
@@ -249,7 +268,6 @@ fn how_far_each_download_is() {
     assert_eq!(moving[0]["facts"], "FLAC · 4 files · 120 MB · from somebody");
     assert_eq!(each(&moving[0]["files"], "words"), ["Here", "25%", "Number 4 in line", "Waiting"]);
     assert_eq!(each(&moving[0]["files"], "percent"), [100, 25, 0, 0]);
-    assert_eq!(page["finished"], 2);
     assert_eq!(page["soulseek"], json!({"on": true, "words": "Signed in to Soulseek", "gone": false}));
 }
 

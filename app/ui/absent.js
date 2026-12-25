@@ -36,7 +36,7 @@ function absentRow(one) {
   const row = el("div", "absent"), how = el("div", "absent-how"), line = el("span", "small absent-line");
   row.dataset.stands = one.stands;
   if (one.stands === "here") {
-    const there = press("link", () => go({ kind: "inbox" }));
+    const there = press("link", () => go({ kind: "inbox", tab: "waiting" }));
     there.textContent = one.line;
     line.append(there);
   } else {
