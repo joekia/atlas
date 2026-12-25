@@ -19,6 +19,10 @@ const LONGEST_LINE: usize = 500;
 const LAST_LINE: i64 = 5000;
 /// The most pieces kept of one line.
 const MOST_PIECES: usize = 300;
+/// A line comes forward this long before it is sung, in milliseconds, when what was sung before it is over by then.
+const COMES_EARLY: i64 = 220;
+/// A gap in the singing that is at least this long has a row of its own, in milliseconds.
+const LONG_BREAK: i64 = 5000;
 
 fn whole(value: &Value) -> Option<i64> {
     value.as_i64().or_else(|| value.as_f64().filter(|number| number.is_finite()).map(|number| number as i64))
@@ -273,4 +277,58 @@ pub fn read(sets: &Value) -> Json {
 /// error: `timing` is "none".
 pub fn page(server: &Server, id: &str) -> Result<Json, String> {
     server.lyrics(id).map(|sets| read(&sets)).map_err(in_words)
+}
+
+/// The lyrics as they are shown: what `read` told, with what there is to say in place of words, or beside them (`says`), and
+/// timed lines as the rows of a list that moves with the song:
+///
+/// - `from`: when the row comes forward, in milliseconds. It is the one to look at until the next one's `from`. A row before
+///   it whose `end` is still to come stays lit with it: two can sing over each other
+/// - `end`: when all of it is over, the backing voice too
+/// - `other`: true for the singers that stand at the other side
+/// - `spoken`: the whole of it for a screen reader, when that is more than its text
+/// - `rest`: true for a row that is no line: nobody sings for so long that this is shown
+pub fn shown(read: &Json) -> Json {
+    let mut told = read.clone();
+    told["says"] = match read["timing"].as_str() {
+        Some("lines") => "",
+        Some("plain") => "These lyrics have no times, so they do not follow the song.",
+        _ => "Navidrome has no lyrics for this song.",
+    }
+    .into();
+    if read["timing"] != "lines" {
+        return told;
+    }
+    let time = |value: &Json| value.as_i64().unwrap_or(0);
+    let mut rows: Vec<Json> = Vec::new();
+    // When the lead has sung all of the lines so far.
+    let mut over = 0;
+    for line in read["lines"].as_array().into_iter().flatten() {
+        let at = time(&line["at"]);
+        if at - over >= LONG_BREAK {
+            rows.push(json!({"at": over, "end": at, "text": "", "rest": true}));
+        }
+        let mut row = line.clone();
+        let pieces = ["words", "back"].iter().flat_map(|part| line[part].as_array().into_iter().flatten());
+        let end = pieces.map(|piece| time(&piece["end"])).fold(time(&line["end"]), i64::max);
+        row["end"] = end.into();
+        if line["voice"].as_u64().is_some_and(|voice| voice > 0 && voice % 2 == 0) {
+            row["other"] = true.into();
+        }
+        if let Some(back) = line["back"].as_array() {
+            let sung: String = back.iter().filter_map(|piece| piece["text"].as_str()).collect();
+            row["spoken"] = format!("{} ({sung})", line["text"].as_str().unwrap_or("")).into();
+        }
+        // The gap is the lead's. A backing voice can still sing in its first moments.
+        over = over.max(time(&line["end"]));
+        rows.push(row);
+    }
+    let mut before = 0;
+    for row in &mut rows {
+        let at = time(&row["at"]);
+        row["from"] = at.min(before.max(at - COMES_EARLY)).into();
+        before = time(&row["end"]);
+    }
+    told["lines"] = rows.into();
+    told
 }

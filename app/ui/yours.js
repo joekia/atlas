@@ -26,7 +26,7 @@ async function drawYours(came = false) {
     document.addEventListener("DOMContentLoaded", () => drawYours(true), { once: true });
     return;
   }
-  const song = current(), play = song ? [song.id, queue.serials[queue.at], enginePlay, plays].join(" ") : "";
+  const song = current(), play = song ? [song.id, queue.serials[queue.at], playing.play].join(" ") : "";
   if (play === yours.asked && !came) return;
   yours.asked = play;
   // What was there when somebody last looked is not what goes now.

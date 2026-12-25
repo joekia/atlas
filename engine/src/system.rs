@@ -2,11 +2,12 @@
 //! play, next and previous keys, and headphone buttons.
 //!
 //! This file holds the rule and nothing of the system: what the controls are told (`Watch::look`), and
-//! what each of their presses does (`press`). The app holds the calls to the library that talks to the
-//! system. So the rule is tested on the NAS, and the library can be changed without touching it.
+//! what presses there are (`Press`). What each does is the player's to say (`playing::Playing::press`). The app holds the
+//! calls to the library that talks to the system. So the rule is tested on the NAS, and the library can be changed without
+//! touching it.
 //!
 //! The controls are told from here only while the engine has the queue's song. A song the web view's
-//! player plays is told by the web view itself, as before, and its presses are passed to the page.
+//! player plays is told by the web view itself.
 
 use std::time::{Duration, Instant};
 
@@ -147,43 +148,28 @@ pub enum Press {
     Repeat(&'static str),
 }
 
-/// What a press does.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Do {
-    /// The engine pauses its song.
-    Pause,
-    /// The engine goes on with its song.
-    GoOn,
-    /// The engine jumps to this place, in seconds.
-    Jump(f64),
-    /// The page is told of the press, in these words, and does what its own button does. Next, Previous,
-    /// shuffle and repeat always go this way: the page changes the queue and shows it.
-    Page(Json),
-    Nothing,
-}
+impl Press {
+    /// The press in a word, for the record.
+    pub fn word(self) -> &'static str {
+        match self {
+            Press::Play => "play",
+            Press::Pause | Press::Stop => "pause",
+            Press::Toggle => "toggle",
+            Press::Next => "next",
+            Press::Previous => "previous",
+            Press::Jump(_) => "jump",
+            Press::Shuffle(_) => "shuffle",
+            Press::Repeat(_) => "repeat",
+        }
+    }
 
-/// What a press does, with the deck standing as `state`. While the engine has a song, play, pause and a
-/// jump go straight to it. With no song in the engine, the press is the page's: the web view's player
-/// may have the song.
-pub fn press(press: Press, state: &str) -> Do {
-    let page = |word: &str| Do::Page(serde_json::json!({"press": word}));
-    match press {
-        Press::Next => page("next"),
-        Press::Previous => page("previous"),
-        Press::Shuffle(on) => Do::Page(serde_json::json!({"press": "shuffle", "on": on})),
-        Press::Repeat(mode) => Do::Page(serde_json::json!({"press": "repeat", "mode": mode})),
-        _ if !has_song(state) => match press {
-            Press::Play => page("play"),
-            Press::Pause | Press::Stop => page("pause"),
-            Press::Toggle => page("toggle"),
-            Press::Jump(seconds) if seconds.is_finite() && seconds >= 0.0 => Do::Page(serde_json::json!({"press": "jump", "seconds": seconds})),
-            _ => Do::Nothing,
-        },
-        Press::Play if state == "paused" => Do::GoOn,
-        Press::Pause | Press::Stop if state != "paused" => Do::Pause,
-        Press::Toggle if state == "paused" => Do::GoOn,
-        Press::Toggle => Do::Pause,
-        Press::Jump(seconds) if seconds.is_finite() && seconds >= 0.0 => Do::Jump(seconds),
-        _ => Do::Nothing,
+    /// The press for a page, which gives it to the music video that is on show: `{press}`, with the `seconds` of a jump.
+    /// Shuffle and repeat are the queue's all the same, so there are no words for them.
+    pub fn for_video(self) -> Option<Json> {
+        match self {
+            Press::Shuffle(_) | Press::Repeat(_) => None,
+            Press::Jump(seconds) => Some(serde_json::json!({"press": "jump", "seconds": seconds})),
+            press => Some(serde_json::json!({"press": press.word()})),
+        }
     }
 }

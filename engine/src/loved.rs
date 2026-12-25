@@ -1,57 +1,13 @@
-//! The favourite: Navidrome's own star on a song, set and taken off by one button.
+//! The favourites: everything that has Navidrome's own star.
 //!
-//! Other systems call it loved, liked or starred. Here it is one thing, kept in one place: Navidrome.
-//! The queue's songs carry `loved`, as Navidrome said when they were fetched, and this file keeps that in
-//! step when the button is pressed.
-//!
-//! What a song carries can be out of date: a list on a page keeps what it knew when it was fetched, and
-//! the star can be set from Navidrome's own page or from another player. So when a song starts, Navidrome
-//! is asked (`refresh`), and what it says is what the button shows.
-//!
-//! An album and an artist can have the star too: a key on their own page sets it (`mark`). Everything that has
-//! one is on the Favorites page (`page`).
-
-use std::sync::Mutex;
+//! Other systems call it loved, liked or starred. Here it is one thing, kept in one place: Navidrome. The heart of a song
+//! is the player's (`playing::Playing::love`), since the queue's songs carry it. An album and an artist have a key on their
+//! own page (`mark`). Everything that has a star is on the Favorites page (`page`).
 
 use serde_json::{Value as Json, json};
 
 use crate::browse::{a_song, an_album, an_artist, in_words};
-use crate::queue::Queue;
 use crate::subsonic::{Server, Starry};
-
-/// A press on the favourite button: the song that is current in the queue gets Navidrome's star, or
-/// loses it when it has one. Gives the queue as a page is told it, with the song's new standing. When
-/// Navidrome could not be told, the queue stays as it was and the reason comes back.
-pub fn toggle(server: &Server, queue: &Mutex<Queue>) -> Result<Json, String> {
-    let lock = || queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let (id, loved) = lock().loved().ok_or_else(|| "Nothing is playing.".to_string())?;
-    // Navidrome is asked with the queue let go, so that a slow answer holds nothing up.
-    server.star(Starry::Song, &id, !loved).map_err(in_words)?;
-    let mut queue = lock();
-    let then = queue.set_loved(&id, !loved);
-    Ok(queue.told(then))
-}
-
-/// Asks Navidrome whether the song that is current in the queue has its star, and marks the queue's song
-/// as Navidrome says. Gives the queue as a page is told it, and the player stays as it is. When Navidrome
-/// could not be asked, the queue stays as it was and the reason comes back.
-pub fn refresh(server: &Server, queue: &Mutex<Queue>) -> Result<Json, String> {
-    let lock = || queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let (id, _) = lock().loved().ok_or_else(|| "Nothing is playing.".to_string())?;
-    let starred = server.song(&id).map_err(in_words)?.starred;
-    let mut queue = lock();
-    let then = queue.set_loved(&id, starred);
-    Ok(queue.told(then))
-}
-
-/// Gives any song Navidrome's star, or takes it off: the heart of a row in a list. Gives the queue as a page is told it,
-/// in which the song says so wherever it is. The player stays as it is.
-pub fn song(server: &Server, queue: &Mutex<Queue>, id: &str, on: bool) -> Result<Json, String> {
-    server.star(Starry::Song, id, on).map_err(in_words)?;
-    let mut queue = queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let then = queue.set_loved(id, on);
-    Ok(queue.told(then))
-}
 
 /// Gives an album or an artist Navidrome's star, or takes it off: `{loved}`, how it stands now.
 pub fn mark(server: &Server, kind: &str, id: &str, on: bool) -> Result<Json, String> {

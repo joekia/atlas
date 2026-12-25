@@ -3,7 +3,7 @@
 "use strict";
 module.exports = async ({ part, open, whole, is, shot }) => {
   const WIDE = { width: 1280, height: 720 };
-  const PLAYING = { state: "playing", play: 4, song: "s-1", follows: null, at: 61, length: 217, short: "FLAC 24/44.1", exact: true, volume: 80 };
+  const PLAYING = { goes: true, by: "engine", play: 4, at: 61, percent: 80 };
   let page;
   const wait = (long) => page.waitForTimeout(long);
   const see = (what, given) => page.evaluate(what, given);
@@ -69,7 +69,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("an arrow does not close it", await isOpen());
   await page.keyboard.press("Space");
   await wait(300);
-  is("Space plays, and it stays open", (await isOpen()) && (await page.locator("#play").getAttribute("aria-label")) === "Pause" && (await asks("engine_play")) === 1);
+  is("Space plays, and it stays open", (await isOpen()) && (await page.locator("#play").getAttribute("aria-label")) === "Pause" && (await asks("player_press")) === 1);
   await page.locator(".news-keys button").focus();
   await page.keyboard.press("Space");
   await wait(300);
@@ -77,7 +77,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.click("#play");
   await wait(300);
   is("the bar's own Play works", (await isOpen()) && (await page.locator("#play").getAttribute("aria-label")) === "Pause");
-  const sounds = () => see(() => window.FAKE_ASKED.filter(([name]) => /^(engine_(?!state)|queue_)/.test(name)).length);
+  const sounds = () => see(() => window.FAKE_ASKED.filter(([name]) => /^(player_(?!lines)|queue_)/.test(name)).length);
   const heard = await sounds();
   await page.click(".news-keys button");
   is("Done closes it, and what is under it can be pressed at once", !(await isOpen()) && await under());
@@ -180,7 +180,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await wait(1500);
   is("without a release Settings has no What's new", await see(() => byId("news-kept").hidden && !byId("bar-news").matches(".is-on")));
   await page.click("#go-explore");
-  await see((how) => window.FAKE_KEEP("engine", how), PLAYING);
+  await see((how) => window.FAKE_KEEP("player", how), PLAYING);
   page.releases = 1;
   await update();
   await wait(1500);
@@ -188,10 +188,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("and a square is on the Settings key", await see(() => byId("go-settings").classList.contains("has-news") && /something new/.test(byId("go-settings").getAttribute("aria-label"))));
   await shot(page, "news-while-a-song-plays");
   is("it is not counted as seen", (await kept()) === "0");
-  is("the song was not touched", (await asks("engine_stop")) === 0 && (await asks("engine_play")) === 0 && (await asks("engine_pause")) === 0);
+  is("the song was not touched", (await asks("player_press")) === 0);
   await wait(8500);
   is("the line goes, the square stays", !(await page.locator("#bar-news").isVisible()) && await see(() => byId("go-settings").classList.contains("has-news")));
-  await see((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, state: "paused" });
+  await see((how) => window.FAKE_KEEP("player", how), { ...PLAYING, goes: false });
   await wait(2500);
   is("a pause does not bring it up", !(await isOpen()));
   await update();
@@ -219,7 +219,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   if (part("news-comes")) {
   page = await open(WIDE);
   await page.click("#go-explore");
-  await see((how) => window.FAKE_KEEP("engine", how), PLAYING);
+  await see((how) => window.FAKE_KEEP("player", how), PLAYING);
   page.releases = 1;
   await update();
   await page.locator("#bar-news").waitFor({ state: "visible", timeout: 5000 });
@@ -227,11 +227,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await opened();
   is("the key on the bar opens it, and the line and the square go", (await onShow()).startsWith("You and this song") && await see(() => !byId("bar-news").classList.contains("is-on") && !byId("go-settings").classList.contains("has-news")) && (await page.locator("#play").getAttribute("aria-label")) === "Pause");
   await page.keyboard.press("Escape");
-  await see((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, state: "paused" });
-  await see(() => (engineState = "paused"));
+  await see((how) => window.FAKE_KEEP("player", how), { ...PLAYING, goes: false });
+  await see(() => window.FAKE_PLAYER({ goes: false }));
   // An older one from the list, while the newest is still to be seen.
-  await see((how) => window.FAKE_KEEP("engine", how), PLAYING);
-  await see(() => (engineState = "paused"));
+  await see((how) => window.FAKE_KEEP("player", how), PLAYING);
+  await see(() => window.FAKE_PLAYER({ goes: false }));
   page.releases = 2;
   await update();
   await page.locator("#bar-news").waitFor({ state: "visible", timeout: 5000 });
@@ -239,8 +239,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await opened();
   is("an older one opened from the list leaves the square for the newest", (await onShow()).startsWith("You and this song") && (await kept()) === "1" && await see(() => byId("go-settings").classList.contains("has-news")));
   await page.keyboard.press("Escape");
-  await see((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, state: "paused" });
-  await see(() => (engineState = "paused"));
+  await see((how) => window.FAKE_KEEP("player", how), { ...PLAYING, goes: false });
+  await see(() => window.FAKE_PLAYER({ goes: false }));
   page.releases = 3;
   await update();
   await opened();
@@ -360,7 +360,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   page = await open(WIDE);
   await wait(800);
   await page.keyboard.press("h");
-  await see((how) => window.FAKE_KEEP("engine", how), PLAYING);
+  await see((how) => window.FAKE_KEEP("player", how), PLAYING);
   page.releases = 1;
   await update();
   await wait(2500);

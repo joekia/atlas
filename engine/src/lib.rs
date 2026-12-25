@@ -119,6 +119,15 @@ pub mod still;
 /// The Navidrome client. See the `navidrome` feature in Cargo.toml for the one case where it is left out.
 #[cfg(feature = "navidrome")]
 pub mod subsonic;
+/// What the player bar says. Needs the JSON library.
+#[cfg(feature = "navidrome")]
+pub mod bar;
+/// The player: which song plays, who plays it, and what each key does.
+#[cfg(feature = "navidrome")]
+pub mod player;
+/// What carries out what the player decides: the engine, the queue and Navidrome, joined.
+#[cfg(feature = "navidrome")]
+pub mod playing;
 /// The rule for the system's own media controls: what they are told and what their presses do.
 #[cfg(feature = "navidrome")]
 pub mod system;

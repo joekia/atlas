@@ -60,7 +60,7 @@ function isQuiet() {
 
 // True when the sound would not survive it: the web view's own player has the song, or one is being opened.
 function soundIsOurs() {
-  return pending || engineState === "opening" || (Boolean(loaded) && !player.paused && !player.ended && !player.error);
+  return playing.opening || (playing.by === "other" && playing.goes);
 }
 
 // What a place in the library needs to be gone to again: what it is, and for the map where it was looked at from.
@@ -76,7 +76,7 @@ function keepPlace() {
     trail: trail.map((was) => ({ place: bare(was.place), title: was.title, scroll: was.scroll })),
     settings: settings && settingsTab, now: nowIsOpen(), search: searchBox.value,
     looks: ["map-only", "map-queue", "queue-closed", "side-words", "side-people", "side-yours"].filter((look) => root.contains(look)),
-    byEngine, noted: noted.slice(-200), news: newsKept(),
+    lines: linesSeen, noted: noted.slice(-200), news: newsKept(),
   }));
 }
 
@@ -142,7 +142,6 @@ async function takeUpdate() {
     if (shown?.reload) {
       // The Rust side serves the new pages from here on, so this page has to go whatever happens.
       try {
-        saveProgress();
         keepPlace();
       } catch (why) {
         note(`update: where you were could not be kept. ${why}`);
@@ -223,10 +222,7 @@ function startUpdates() {
     setTimeout(askUpdates, 1500);
   });
   byId("update-change").addEventListener("click", () => openKeyForm(byId("update-form").hidden));
-  byId("update-restart").addEventListener("click", () => {
-    saveProgress();
-    tauri.core.invoke("update_restart");
-  });
+  byId("update-restart").addEventListener("click", () => tauri.core.invoke("update_restart"));
   byId("update-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const key = byId("update-key").value;

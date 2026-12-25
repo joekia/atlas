@@ -385,7 +385,7 @@ const newsInTheWay = () => watchIsOpen() || byId("ask").open || isTyping(documen
 // dragged, asked or being changed. Whoever has just come back from the picture for the whole screen finds the page as
 // it was first.
 function newsMayOpen() {
-  return !document.hidden && !byId("top").hidden && shown && engineTaken && !isGoing() && !newsInTheWay() && !changing && isQuiet() && !roomIsNear();
+  return !document.hidden && !byId("top").hidden && shown && playing.turn > 0 && !isGoing() && !newsInTheWay() && !changing && isQuiet() && !roomIsNear();
 }
 
 function waitForNews() {
@@ -395,7 +395,7 @@ function waitForNews() {
     // Some of what it looks at is in scripts that are read after this one.
     if (document.readyState === "loading") return;
     calm = newsMayOpen() ? calm + 1 : 0;
-    const plays = !byId("top").hidden && engineTaken && isGoing();
+    const plays = !byId("top").hidden && playing.turn > 0 && isGoing();
     if (plays ? !barOnShow() : calm < 3) return;
     clearInterval(newsWait);
     newsWait = 0;

@@ -320,6 +320,31 @@ impl Queue {
         self.at
     }
 
+    /// The number the current song has for as long as it is in the queue.
+    pub fn serial(&self) -> Option<u64> {
+        self.at.map(|at| self.serials[at])
+    }
+
+    /// Where the current song was when that was last written down, in whole seconds (`progress`).
+    pub fn position(&self) -> u64 {
+        self.position
+    }
+
+    /// How it repeats: "off", "all" or "one".
+    pub fn repeats(&self) -> &'static str {
+        self.repeat.word()
+    }
+
+    /// What becomes of mixing for the current song, or None while songs are not mixed: "next" when it is mixed into the
+    /// one that follows, "joined" when that is the next track of its album, "none" when there is nothing to mix it into.
+    pub fn mix_word(&self) -> Option<&'static str> {
+        self.mixed.then(|| match self.follows() {
+            Some(_) if self.joined() => "joined",
+            Some(next) if self.current().is_some_and(|song| song["id"] != next["id"]) => "next",
+            _ => "none",
+        })
+    }
+
     /// The current song.
     pub fn current(&self) -> Option<&Json> {
         self.at.and_then(|at| self.songs.get(at))
@@ -386,22 +411,15 @@ impl Queue {
     /// `serials` has a number for each song, the same one for as long as it is in the queue. `from` is where
     /// the songs were played from, or null (`come_from`). `sleep` is null, "song" when the sound stops after
     /// the current song, or the moment the timer is up, in seconds of the clock. `cleared` is how many songs
-    /// `undo_clear` would bring back. `mix` is null while songs are not mixed into each other, and otherwise what that
-    /// means for the current song: "next" when it is mixed into the one that follows, "joined" when that is the next
-    /// track of its album, "none" when there is nothing to mix it into.
+    /// `undo_clear` would bring back. `mix` is `mix_word`.
     pub fn told(&self, then: Then) -> Json {
         let sleep = match self.sleep {
             None => Json::Null,
             Some(Sleep::AfterSong) => json!("song"),
             Some(Sleep::At(due)) => json!(due),
         };
-        let mix = self.mixed.then(|| match self.follows() {
-            Some(_) if self.joined() => "joined",
-            Some(next) if self.current().is_some_and(|song| song["id"] != next["id"]) => "next",
-            _ => "none",
-        });
         let mut answer = json!({"songs": self.songs, "at": self.at, "repeat": self.repeat.word(), "shuffle": self.straight.is_some(), "then": then.word(),
-            "serials": self.serials, "from": self.from, "sleep": sleep, "mix": mix, "cleared": self.cleared.as_ref().map_or(0, |cleared| cleared.songs.len())});
+            "serials": self.serials, "from": self.from, "sleep": sleep, "mix": self.mix_word(), "cleared": self.cleared.as_ref().map_or(0, |cleared| cleared.songs.len())});
         if let Some(at) = self.at {
             answer["serial"] = self.serials[at].into();
             answer["position"] = self.position.into();
@@ -504,16 +522,29 @@ impl Queue {
     /// same as `after`: this one names the same song again when one repeats, or when it is alone and all
     /// repeat.
     pub fn follows(&self) -> Option<&Json> {
-        let at = self.at?;
+        self.songs.get(self.next_of(self.at?)?)
+    }
+
+    fn next_of(&self, at: usize) -> Option<usize> {
         if self.sleep == Some(Sleep::AfterSong) {
             return None;
         }
         match self.repeat {
-            Repeat::One => self.songs.get(at),
-            _ if at + 1 < self.songs.len() => self.songs.get(at + 1),
-            Repeat::All => self.songs.first(),
+            Repeat::One => Some(at),
+            _ if at + 1 < self.songs.len() => Some(at + 1),
+            Repeat::All => Some(0),
             Repeat::Off => None,
         }
+    }
+
+    /// What follows the song with this id, which the engine plays now, and whether the two belong together (`joined`). The
+    /// engine can be a song ahead: it has gone on by itself, and the queue has not been told yet. A song of a second or two
+    /// is decoded whole by then, and asked for what follows it.
+    pub fn follows_on(&self, now: &str) -> Option<(&Json, bool)> {
+        let is_now = |at: &usize| self.songs.get(*at).is_some_and(|song| song["id"] == now);
+        let at = self.at.filter(is_now).or_else(|| self.next_of(self.at?).filter(is_now))?;
+        let next = self.next_of(at)?;
+        Some((&self.songs[next], self.belong(&self.songs[at], &self.songs[next])))
     }
 
     /// The engine has gone on to the song that follows, by itself. The queue moves as for `ended`, and
@@ -711,7 +742,10 @@ impl Queue {
 
     /// True when what follows the current song is the next track of its album. Those meet as the album has them.
     pub fn joined(&self) -> bool {
-        let (Some(one), Some(other)) = (self.current(), self.follows()) else { return false };
+        self.current().zip(self.follows()).is_some_and(|(one, other)| self.belong(one, other))
+    }
+
+    fn belong(&self, one: &Json, other: &Json) -> bool {
         let number = |song: &Json, field: &str| song[field].as_u64();
         let same_album = one["album_id"].as_str().is_some_and(|album| !album.is_empty() && other["album_id"] == album);
         same_album

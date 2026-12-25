@@ -234,6 +234,26 @@ fn shuffled_songs_that_were_cleared_come_back_and_still_know_their_order() {
 }
 
 #[test]
+fn what_follows_is_known_for_the_song_the_engine_is_on_while_the_queue_is_still_at_the_one_before() {
+    let mut queue = playing("abc", 0);
+    let after = |queue: &Queue, now: &str| queue.follows_on(now).map(|(song, _)| song["title"].as_str().unwrap().to_string());
+    assert_eq!([after(&queue, "s-a"), after(&queue, "s-b"), after(&queue, "s-c")], [Some("b".into()), Some("c".into()), None], "one ahead, and never two");
+    queue.jump(2).unwrap();
+    assert_eq!(after(&queue, "s-c"), None);
+    queue.repeat("all").unwrap();
+    assert_eq!((after(&queue, "s-c"), after(&queue, "s-a")), (Some("a".into()), Some("b".into())));
+    queue.repeat("one").unwrap();
+    assert_eq!(after(&queue, "s-c"), Some("c".into()));
+    queue.sleep(Some(0), 0).unwrap();
+    assert_eq!(after(&queue, "s-c"), None);
+    // Whether two belong together goes by the two that meet.
+    let mut queue = Queue::new();
+    let song = |id: &str, album: &str, track: u64| json!({"id": id, "title": id, "album_id": album, "track": track});
+    queue.play(&json!([song("a", "x", 1), song("b", "x", 2), song("c", "y", 1)]), 0).unwrap();
+    assert_eq!([queue.follows_on("a").unwrap().1, queue.follows_on("b").unwrap().1], [true, false]);
+}
+
+#[test]
 fn the_sleep_timer_lets_a_song_end_and_then_stops_with_the_next_one_ready() {
     let sleep = |queue: &Queue| queue.told(Then::Stay)["sleep"].clone();
     let follows = |queue: &Queue| queue.follows().map(|song| song["title"].clone());

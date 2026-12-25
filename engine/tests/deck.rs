@@ -1195,7 +1195,7 @@ fn a_song_of_unknown_length_plays_whole_and_says_no_to_a_jump() {
 fn followed_by(deck: &Deck, songs: Vec<(&'static str, Vec<u8>)>) -> Arc<Mutex<Vec<Arc<AtomicBool>>>> {
     let flags: Arc<Mutex<Vec<Arc<AtomicBool>>>> = Arc::default();
     let (theirs, asked) = (flags.clone(), AtomicU64::new(0));
-    deck.follow_with(Box::new(move || {
+    deck.follow_with(Box::new(move |_| {
         let (name, file) = songs.get(asked.fetch_add(1, Ordering::SeqCst) as usize)?.clone();
         let stop = Arc::new(AtomicBool::new(false));
         theirs.lock().unwrap().push(stop.clone());
@@ -1413,7 +1413,7 @@ fn a_stop_that_comes_just_as_a_song_has_played_out_keeps_the_next_one_from_start
     let deck = Arc::new(rig.deck());
     let flags: Arc<Mutex<Vec<Arc<AtomicBool>>>> = Arc::default();
     let (theirs, weak) = (flags.clone(), Arc::downgrade(&deck));
-    deck.follow_with(Box::new(move || {
+    deck.follow_with(Box::new(move |_| {
         let stop = Arc::new(AtomicBool::new(false));
         let mut flags = theirs.lock().unwrap();
         flags.push(stop.clone());
@@ -2240,7 +2240,7 @@ impl Two {
         let deck = rig.deck().gives_up_after(Duration::from_secs(40));
         let (on, stops) = (Arc::new(AtomicBool::new(true)), Arc::default());
         let (file, mixed, once) = (self.files[1].clone(), on.clone(), AtomicBool::new(false));
-        deck.follow_with(Box::new(move || {
+        deck.follow_with(Box::new(move |_| {
             let follows = !mixed.load(Ordering::SeqCst) && !once.swap(true, Ordering::SeqCst);
             follows.then(|| Follower { name: "b".to_string(), reader: Box::new(Cursor::new(file.clone())), stop: Arc::default(), joined: false })
         }));
@@ -2449,7 +2449,7 @@ fn a_song_that_belongs_to_a_converted_one_stays_with_it_and_any_other_has_its_ow
         let (deck, _, _) = two.deck(&rig);
         let asked = AtomicU64::new(0);
         let third = short().0;
-        deck.follow_with(Box::new(move || {
+        deck.follow_with(Box::new(move |_| {
             // Asked once at the second song's end, and once more when the third one does not go into the same queue.
             let next = Follower { name: "c".to_string(), reader: Box::new(Cursor::new(third.clone())), stop: Arc::default(), joined };
             (asked.fetch_add(1, Ordering::SeqCst) < if joined { 1 } else { 2 }).then_some(next)

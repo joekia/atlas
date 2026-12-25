@@ -41,13 +41,13 @@ module.exports = async ({ part, open, is, shot }) => {
     pressNext = () => window.PRESSED.push("next");
     pressPrevious = () => window.PRESSED.push("previous");
     pressLove = () => window.PRESSED.push("love");
-    loaded = current().id;
+    window.FAKE_PLAYER({ by: "engine" });
     jumpTo = (seconds) => { window.PRESSED.push(seconds); window.AT = seconds; };
     drawBar();
     drawTime();
   });
   const plays = (big, at, how = "() => ({})") => big.evaluate(([at, how]) => {
-    window.FAKE_QUEUE(5, at, (0, eval)(`(${how})`), { serial: Math.random() });
+    window.FAKE_QUEUE(5, at, (0, eval)(`(${how})`));
     return tauri.core.invoke("queue").then(took);
   }, [at, how]);
 
