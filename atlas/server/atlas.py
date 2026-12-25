@@ -51,7 +51,7 @@ import atlas_videos  # noqa: E402  (beside this file: which song has a music vid
 import atlas_vibe  # noqa: E402  (beside this file: a playlist out of a few words, vibe1)
 import atlas_way  # noqa: E402  (beside this file: the way from one song to another, way1)
 
-VERSION = "0.6.66"
+VERSION = "0.6.67"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -2761,20 +2761,58 @@ def playlist_remove(pid):
     """Take a playlist that isn't imported off the page. Nothing else is touched: not Navidrome, not the wishlist."""
     if not any(p["id"] == pid for p in playlists_load()):
         raise ValueError("That playlist isn't there any more.")
-    with _pl_removed_lock:
-        if pid in ndpl_on():
-            raise ValueError("That playlist is imported into Navidrome, so it can't be deleted here.")
-        gone = playlists_removed()
-        gone.setdefault(pid, iso_now())
-        write_json_atomic(HOME, os.path.basename(PL_REMOVED_FILE), {"v": 1, "removed": gone})
+    if not playlists_remove([pid]) and pid in ndpl_on():
+        raise ValueError("That playlist is imported into Navidrome, so it can't be deleted here.")
 
 
-def playlist_restore(pid):
-    """Put a deleted playlist back on the page. No fuss if it's already there."""
+def playlists_remove(ids):
+    """The same for several at once (amtab1). One that is imported, already deleted or not there is passed over. Returns
+    the ones that went, for Undo."""
+    there = {p["id"] for p in playlists_load()}
+    with _pl_removed_lock:
+        gone, on = playlists_removed(), ndpl_on()
+        went = [i for i in dict.fromkeys(ids) if i in there and i not in on and i not in gone]
+        if went:
+            write_json_atomic(HOME, os.path.basename(PL_REMOVED_FILE), {"v": 1, "removed": dict(gone, **{i: iso_now() for i in went})})
+    return went
+
+
+def playlist_restore(*ids):
+    """Put deleted playlists back on the page. No fuss if one is already there."""
     with _pl_removed_lock:
         gone = playlists_removed()
-        if gone.pop(pid, None) is not None:
-            write_json_atomic(HOME, os.path.basename(PL_REMOVED_FILE), {"v": 1, "removed": gone})
+        left = {i: at for i, at in gone.items() if i not in ids}
+        if left != gone:
+            write_json_atomic(HOME, os.path.basename(PL_REMOVED_FILE), {"v": 1, "removed": left})
+
+
+_pl_songs = {"sig": None, "by": {}}
+
+
+def playlists_within(lists, on):
+    """{id: the id of the playlist by the same name that has all its songs}, for the ones there is such a one for (amtab1:
+    Joey's Apple Music has "twenty øne piløts" eleven times, each older one inside the newest). Of two with the same songs,
+    the imported one stands, else the one that was changed last. The playlist named is never one that is inside another."""
+    if _pl_songs["sig"] != _pl_cache["sig"]:
+        by = {p["id"]: frozenset((text(it.get("artist")).lower(), text(it.get("title")).lower()) for it in p["items"] if isinstance(it, dict))
+              for p in playlists_load()}
+        _pl_songs.update(sig=_pl_cache["sig"], by=by)
+    songs, named = _pl_songs["by"], defaultdict(list)
+    for p in lists:
+        if songs.get(p["id"]):
+            named[(p.get("source"), text(p.get("name")).strip().lower())].append(p)
+    out = {}
+    for same in named.values():
+        # The one with the most songs first, so that whatever holds a playlist comes before it.
+        same.sort(key=lambda p: (len(songs[p["id"]]), p["id"] in on, text(p.get("modified")), p["id"]), reverse=True)
+        stand = []
+        for p in same:
+            holder = next((s for s in stand if songs[p["id"]] <= songs[s["id"]]), None)
+            if holder:
+                out[p["id"]] = holder["id"]
+            else:
+                stand.append(p)
+    return out
 
 
 def playlist_art(pid):
@@ -2815,16 +2853,20 @@ def playlists_view(pid=None):
     # An album that came without the song brings it no more.
     wanted = {want_key(w["kind"], w["artist"], w["title"]) for w in load_wants() if not want_have(w, idx)}
     on, done, removed = ndpl_on(), ndpl_done(), playlists_removed()
-    out, gone = [], []
+    out, gone, nd = [], [], (idx or {}).get("nd") or {}
+    within = {} if pid else playlists_within([p for p in playlists_load() if p["id"] not in removed], on)
     for p in playlists_load():
         if pid and (p["id"] != pid or pid in removed):
             continue
         rows = playlist_rows(p, idx, wanted)
+        faces = {r["albumKey"]: nd[r["track"]] for r in reversed(rows) if r["albumKey"] and nd.get(r["track"])}
         v = {k: p.get(k) for k in ("id", "name", "source", "kind", "added", "modified")}
         v.update(n=len(rows), have=sum(1 for r in rows if r["state"] == "have"),
                  wanted=sum(1 for r in rows if r["state"] == "wanted"), missing=sum(1 for r in rows if r["state"] == "missing"),
                  covers=list(dict.fromkeys(r["albumKey"] for r in rows if r["albumKey"]))[:4],
-                 nd=ndpl_view(p["id"], on, done), art=playlist_art(p["id"]))
+                 nd=ndpl_view(p["id"], on, done), art=playlist_art(p["id"]), within=within.get(p["id"]))
+        # For the desktop app, whose covers are Navidrome's: a song of each of the four albums.
+        v["faces"] = [faces[k] for k in v["covers"] if k in faces]
         if p.get("spotify"):
             v.update({k: p.get(k) for k in ("spotify", "url", "owner", "description", "total", "unread", "maybeMore")})
             v["skipped"] = (p.get("skipped") or []) if pid else len(p.get("skipped") or [])
@@ -3206,8 +3248,9 @@ def ndpl_write(on=None, off=None):
         if off:
             cur.pop(off, None)
         lists = {p["id"]: p for p in playlists_load()}
-        if on and on in lists and on not in cur:
-            cur[on] = {"key": on, "since": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")}
+        for key in [on] if isinstance(on, str) else on or []:
+            if key in lists and key not in cur:
+                cur[key] = {"key": key, "since": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")}
         idx = have_index()
         out = [{"key": k, "name": text(lists[k].get("name")).strip()[:200] or "Playlist", "source": text(lists[k].get("source")),
                 "since": e.get("since"), "comment": ndpl_comment(lists[k]), "songs": ndpl_songs(lists[k], idx)}
@@ -6013,7 +6056,9 @@ class Handler(BaseHTTPRequestHandler):
         """wish: a playlist's missing songs onto the wishlist. unwish: take those back off (the toast's Undo).
         spotify: read a public Spotify playlist from its link (spotplay1). import: wish, and keep a Navidrome playlist
         of the songs in the library (through Doctor). ndoff: stop keeping it. forget: take a Spotify one off the page.
-        remove: delete one that isn't imported from the page. restore: put it back (plhold1)."""
+        remove: delete one that isn't imported from the page. restore: put it back (plhold1).
+        import, remove and restore take several as "ids" too (amtab1, for the desktop app). Importing that way puts nothing on
+        the wishlist: the app shows the missing songs in the playlist, each with a key that gets it."""
         try:
             n = min(int(self.headers.get("Content-Length") or 0), 262144)
             body = json.loads(self.rfile.read(n) or b"{}")
@@ -6023,7 +6068,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, '{"error":"bad request"}')
         action = text(body.get("action")).strip().lower()
         pid = text(body.get("id"))
+        several = [text(x) for x in body["ids"]][:5000] if isinstance(body.get("ids"), list) else None
         try:
+            if several is not None and action == "import":
+                away = playlists_removed()
+                went = [p["id"] for p in playlists_load() if p["id"] in several and p["id"] not in away]
+                if not went:
+                    raise ValueError("That playlist isn't there any more." if len(several) == 1 else "Those playlists aren't there any more.")
+                ndpl_write(on=went)
+                return self.send(200, json.dumps({"ok": True, "ids": went}))
+            if several is not None and action == "remove":
+                return self.send(200, json.dumps({"ok": True, "ids": playlists_remove(several)}))
+            if several is not None and action == "restore":
+                playlist_restore(*several)
+                return self.send(200, json.dumps({"ok": True}))
             if action == "wish":
                 return self.send(200, json.dumps(playlist_wish(pid), ensure_ascii=False))
             if action == "unwish":
