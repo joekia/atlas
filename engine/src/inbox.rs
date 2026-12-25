@@ -22,8 +22,8 @@ use crate::wishes::{Now, is_an_id};
 const PATIENCE: Duration = Duration::from_secs(20);
 /// For what Atlas has to ask of somebody on Soulseek first: they get 40 seconds, and slskd another 60 to line it up.
 const LONG: Duration = Duration::from_secs(110);
-/// For how long a finished download is still told of, in seconds.
-const DONE: i64 = 86_400;
+/// For how long a finished download is still told of, in seconds: until Doctor has looked at it and it waits in the Inbox.
+const DONE: i64 = 900;
 /// How many imports, thrown out folders and searches are told of.
 const CAME: usize = 12;
 const OUT: usize = 20;
@@ -208,14 +208,14 @@ fn is_busy(job: &Value) -> bool {
 }
 
 /// The Inbox page, out of what `Inbox::ask` came back with:
-/// `{waiting, ready, about, count, moving, finished, came, out, days, searches, soulseek, inbox_why, busy}`.
+/// `{waiting, ready, about, count, moving, came, out, days, searches, soulseek, inbox_why, busy}`.
 ///
 /// `waiting` is each folder in the Inbox, the last one that came first: `{key, title, artist, folder, sleeve, state, words,
 /// facts, percent, doing, failed}`. `state` is Doctor's, and `words` what it comes down to. `ready` has the keys of those
 /// that need no look, `about` says how many there are of each kind, and `count` is the number for the tab.
 ///
-/// `moving` is what is on its way: `{user, dir, title, artist, sleeve, want, state, words, facts, percent, files}`, with
-/// `finished` the number of all that are done. When deepcrate gets it for the wishlist, `want` is its place there, and it goes
+/// `moving` is what is on its way: `{user, dir, title, artist, sleeve, want, state, words, facts, percent, files}`,
+/// and what came in the last minutes. When deepcrate gets it for the wishlist, `want` is its place there, and it goes
 /// by the name it has on the wishlist. Else it goes by its folder's. `came` is what was imported last: `{id, title, artist, album, words, day, undo, doing}`, where `album`
 /// is Navidrome's id once it has it. `out` is what was thrown out and can be put back, for `days`: `{id, title, words, doing}`.
 /// Both have `failed` when the last try to bring one back came to nothing. `searches` are the last ones: `{id, words, line,
@@ -277,7 +277,7 @@ pub fn told(all: &Json, now: Now) -> Json {
         || !back.jobs.is_empty()
         || searches.iter().any(|one| one["running"] == true);
     json!({
-        "waiting": waiting, "ready": ready, "about": how_they_stand(&items), "count": inbox.is_object().then(|| counted(inbox)), "moving": moving, "finished": downloads().filter(is_done).count(), "came": came, "out": out,
+        "waiting": waiting, "ready": ready, "about": how_they_stand(&items), "count": inbox.is_object().then(|| counted(inbox)), "moving": moving, "came": came, "out": out,
         "days": inbox.is_object().then(|| whole(&inbox["trashDays"]).max(1)), "searches": all["searches"].is_array().then_some(searches), "soulseek": {"on": on, "words": soulseek, "gone": !all["soulseek"].is_object()},
         "inbox_why": all["inbox_why"], "busy": busy,
     })

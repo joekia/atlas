@@ -5,7 +5,7 @@
 
 mod common;
 
-use audio_probe::library::{self, ALBUMS, ARTISTS, SONGS};
+use audio_probe::library::{self, ALBUMS, SONGS};
 use audio_probe::subsonic::Server;
 use common::*;
 use serde_json::{Value, json};
@@ -52,11 +52,10 @@ fn a_row_of_each_with_how_many_there_are() {
     let navidrome = navidrome(730, |n| if n % 10 == 9 { 50 } else { n % 10 });
     let page = told(&navidrome).unwrap();
     assert_eq!([&page["albums"]["count"], &page["artists"]["count"]], [&json!(730), &json!(10)]);
-    assert_eq!(names(&page["albums"]["newest"], "name"), ["Album 0", "Album 1", "Album 2", "Album 3", "Album 4", "Album 5"]);
-    assert_eq!(page["albums"]["newest"].as_array().unwrap().len(), ALBUMS);
+    assert_eq!(names(&page["albums"]["newest"], "name"), (0..ALBUMS).map(|n| format!("Album {n}")).collect::<Vec<_>>());
     // The albums of Artist 5 are by Artist 3 too, who is played as often as Artist 8 with them, and has more albums. Nobody
     // is called Various Artists, however often they are played.
-    assert_eq!(names(&page["artists"]["often"], "name"), ["Artist 3", "Artist 8", "Artist 7", "Artist 6", "Artist 5", "Artist 4"]);
+    assert_eq!(names(&page["artists"]["often"], "name"), ["Artist 3", "Artist 8", "Artist 7", "Artist 6", "Artist 5", "Artist 4", "Artist 2", "Artist 1", "Artist 0"]);
     assert_eq!(page["artists"]["often"][0], json!({"id": "ar-3", "name": "Artist 3", "albums": 17}));
     assert_eq!((page["songs"]["most"].as_array().unwrap().len(), page["songs"]["most"][0]["title"].as_str()), (SONGS, Some("Song 0")));
     let albums = navidrome.calls().iter().filter(|call| call.path == "/rest/getAlbumList2").map(|call| call.param("offset").unwrap().to_string()).collect::<Vec<_>>();
@@ -66,8 +65,7 @@ fn a_row_of_each_with_how_many_there_are() {
 #[test]
 fn before_anything_was_played_those_with_the_most_albums_are_first() {
     let page = told(&navidrome(3, |_| 0)).unwrap();
-    assert_eq!(names(&page["artists"]["often"], "name"), ["Artist 0", "Artist 1", "Artist 2", "Artist 3", "Artist 4", "Artist 5"]);
-    assert_eq!(page["artists"]["often"].as_array().unwrap().len(), ARTISTS);
+    assert_eq!(names(&page["artists"]["often"], "name"), ["Artist 0", "Artist 1", "Artist 2", "Artist 3", "Artist 4", "Artist 5", "Artist 6", "Artist 7", "Artist 8"]);
 }
 
 #[test]

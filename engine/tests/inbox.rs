@@ -50,7 +50,7 @@ fn soulseek() -> Value {
         download("Some Of It", "partial", NOW.time, 0, vec![file("01.flac", 9_000_000, 9_000_000, "done", json!({})), file("02.flac", 9_000_000, 3, "failed", json!({"why": "timed out"})), file("03.flac", 9_000_000, 3, "failed", json!({"why": "timed out"}))]),
         download("None Of It", "failed", NOW.time, 0, vec![file("01.flac", 9_000_000, 0, "failed", json!({"why": "refused"}))]),
         download("Done Just Now", "done", NOW.time - 700, 0, vec![file("01.flac", 9_000_000, 9_000_000, "done", json!({}))]),
-        download("Done Long Ago", "done", NOW.time - 200_000, 0, vec![file("01.flac", 9_000_000, 9_000_000, "done", json!({}))]),
+        download("Done Long Ago", "done", NOW.time - 1000, 0, vec![file("01.flac", 9_000_000, 9_000_000, "done", json!({}))]),
     ]})
 }
 
@@ -268,7 +268,6 @@ fn how_far_each_download_is() {
     assert_eq!(moving[0]["facts"], "FLAC · 4 files · 120 MB · from somebody");
     assert_eq!(each(&moving[0]["files"], "words"), ["Here", "25%", "Number 4 in line", "Waiting"]);
     assert_eq!(each(&moving[0]["files"], "percent"), [100, 25, 0, 0]);
-    assert_eq!(page["finished"], 2);
     assert_eq!(page["soulseek"], json!({"on": true, "words": "Signed in to Soulseek", "gone": false}));
 }
 

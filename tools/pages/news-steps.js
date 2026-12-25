@@ -1,7 +1,7 @@
 // The screen after an update (app/ui/news-screen.js), with made-up releases (made-up-news.json), and at the end with
 // the ones that are really in the app. Called at the end of steps.js, and cut into parts as it is.
 "use strict";
-module.exports = async ({ part, open, is, shot }) => {
+module.exports = async ({ part, open, whole, is, shot }) => {
   const WIDE = { width: 1280, height: 720 };
   const PLAYING = { state: "playing", play: 4, song: "s-1", follows: null, at: 61, length: 217, short: "FLAC 24/44.1", exact: true, volume: 80 };
   let page;
@@ -55,7 +55,7 @@ module.exports = async ({ part, open, is, shot }) => {
   is("with one there are no names, no Back, and the key says Done", (await names()) === "" && (await page.locator(".news-keys").innerText()) === "DONE");
   is("the small things are along the bottom", /ALSO IN IT\s+The queue keeps its place/i.test(await page.locator(".news-also").innerText()));
   is("nothing under it can be pressed or reached", !(await under()) && await see(() => {
-    byId("go-albums").focus();
+    byId("go-library").focus();
     return document.activeElement === byId("news");
   }));
   is("its colours come from covers", await see(() => document.querySelectorAll(".news-light.is-on.is-lit canvas").length === 3));
@@ -84,7 +84,7 @@ module.exports = async ({ part, open, is, shot }) => {
   is("it fades", await see(() => !byId("news").hidden && Number(getComputedStyle(byId("news")).opacity) > 0));
   await wait(700);
   is("then it is gone", await see(() => byId("news").hidden && !byId("news-things").children.length) && await under());
-  await page.click("#go-albums");
+  await whole(page, "albums");
   await page.locator("#view .card").first().waitFor({ timeout: 5000 });
   is("closing it did nothing to the song", (await sounds()) === heard);
   await page.click("#go-settings");
@@ -107,7 +107,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await opened();
   await page.click(".news-words button");
   await wait(700);
-  is("Show me closes it and goes there", !(await isOpen()) && (await page.locator("#go-albums").getAttribute("aria-current")) === "page" && !(await page.locator("#settings").isVisible()));
+  is("Show me closes it and goes there", !(await isOpen()) && (await page.locator("#go-library").getAttribute("aria-current")) === "page" && !(await page.locator("#settings").isVisible()));
   // What the bar brings up is under it, and so is the search.
   for (const [how, press, does] of [["the album on the bar", () => page.click("#bar-album"), () => here.kind === "album"], ["the cover on the bar", () => page.click("#open-now"), () => nowIsOpen()], ["Command and K", () => page.keyboard.press("Meta+k"), () => document.activeElement === searchBox]]) {
     await page.click("#go-settings");
@@ -417,11 +417,11 @@ module.exports = async ({ part, open, is, shot }) => {
   // Pressed for, but slow to come, and the person has gone on.
   for (const [what, does, still] of [
     ["the search box in use", async () => {
-      await page.click("#go-albums");
+      await whole(page, "albums");
       await page.click("#search");
       await page.keyboard.type("half li", { delay: 300 });
     }, () => searchBox.value === "half li" && document.activeElement === searchBox],
-    ["another page", () => page.click("#go-albums"), () => here.kind === "albums"],
+    ["another page", () => whole(page, "albums"), () => here.kind === "albums"],
     ["a question", () => see(() => void askName("Name", "", "Keep")), () => byId("ask").open],
   ]) {
     page = await open(WIDE, "", false, { releases: 1, before: () => {
@@ -587,7 +587,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.keyboard.press("Escape");
   await wait(700);
   is("History under it hears no key, and is as it was", (await past()) === was && was === "history,mira,mira,200" && await free());
-  await page.click("#go-albums");
+  await whole(page, "albums");
   await see(() => openNews([{ ...NEWS[0], go: "history" }]));
   await opened();
   await page.click(".news-words button");
@@ -708,7 +708,7 @@ module.exports = async ({ part, open, is, shot }) => {
       await page.keyboard.press("Escape");
     }
     if (width === 1440) {
-      await see(() => go({ kind: "roadmap" }));
+      await see(() => openSettings("Roadmap"));
       is("on the Roadmap a release that is in has left the list, and the next one is first", await until(() => {
         const left = [...document.querySelectorAll(".road.is-ideas .road-number")].map((one) => Number(one.textContent)), here = NEWS.map((one) => one.release);
         return document.querySelector(".road-later") && left.length + here.length === 18 && !left.some((one) => here.includes(one)) && (!left.length || left[0] === Math.max(...here) + 1);

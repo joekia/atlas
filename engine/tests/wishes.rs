@@ -157,6 +157,9 @@ fn each_is_on_a_list_with_a_mark_for_how_it_stands() {
         ["Run | theirs |  | Added today", "Stadium | mine |  | Added yesterday", "Rosa | clean |  | A clean copy. Track 12 plays 1:19 of 1:43", "Doomsday | theirs | wrong | No files came through | again"]
     );
 
+    // What says no more than since when it is wanted says so.
+    assert_eq!(wishes::told(&all, NOW)["wants"].as_array().unwrap().iter().map(|one| one["quiet"] == true).collect::<Vec<_>>(), [true, true, false, false]);
+
     // On its way, and in the Inbox: before the others, whenever they were added.
     let items = |all: &mut Value, at: usize, download: Value| all["wants"]["items"][at]["dl"] = download;
     items(&mut all, 1, json!({"state": "downloading", "label": "Downloading 40%", "pct": 40}));

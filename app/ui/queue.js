@@ -33,7 +33,7 @@ const FROM_NAMES = { mix: "Daily mix", favorites: "Favorites", songs: "Songs", h
 // The place in the library that `from` names, or null.
 function fromPlace({ kind, id }) {
   if (["album", "artist", "person", "playlist"].includes(kind)) return id ? { kind, id } : null;
-  return { month: { kind: "playlists" }, mix: { kind: "mix" }, favorites: { kind: "favorites" }, songs: { kind: "songs", order: "title" }, history: { kind: "history", words: id || "" }, vibe: { kind: "vibe", words: id || "" }, chain: { kind: "chain", id: id || "" } }[kind] || null;
+  return { month: { kind: "playlists" }, mix: { kind: "mix" }, favorites: { kind: "favorites" }, songs: { kind: "songs", order: id || "title" }, history: { kind: "history", words: id || "" }, vibe: { kind: "vibe", words: id || "" }, chain: { kind: "chain", id: id || "" } }[kind] || null;
 }
 
 // Which part of the queue a song belongs to: added by hand, lined up by autoplay, or from where it was played.

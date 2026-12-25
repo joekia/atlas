@@ -12,6 +12,8 @@
 
 const tauri = window.__TAURI__;
 const byId = (id) => document.getElementById(id);
+// Waits until all scripts are read. The page is started by library.js, and what is asked for then may be answered before.
+const scriptsRead = async () => document.readyState !== "loading" || new Promise((done) => document.addEventListener("DOMContentLoaded", done, { once: true }));
 
 // Where the Rust side answers for covers and songs. Windows spells the same address another way.
 let mediaBase = "media://localhost";
@@ -1707,6 +1709,7 @@ byId("previous").addEventListener("click", pressPrevious);
 // The keys have their signs from the start, before anything has been drawn.
 sign("back", "back", "Back");
 sign("search-go", "search", "Search");
+sign("go-history", "before", "History");
 sign("go-settings", "settings", "Settings");
 sign("previous", "previous", "Previous");
 sign("play", "play", "Play");

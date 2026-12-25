@@ -165,11 +165,12 @@ pub fn ask(server: &Server, credits: &Credits) -> Result<Json, String> {
 /// when, `far` how far off that is, `album` Navidrome's id when it is in the library, and `wanted` its place on the
 /// wishlist. An album with its day ahead may have an `album` already: some of its songs are out.
 ///
-/// `wants` is what has not come yet: `{id, kind, title, artist, list, line, stands, far, retry, sleeve, album, again}`. What
+/// `wants` is what has not come yet: `{id, kind, title, artist, list, line, quiet, stands, far, retry, sleeve, album, again}`. What
 /// waits in the Inbox is first, then what is on its way, then the last one added. `list` is whose it is to find: "theirs"
 /// for deepcrate, "mine" for what somebody finds by hand, "clean" for a clean copy deepcrate looks for. `stands` is "here"
 /// in the Inbox, "moving" on its way, "wrong" when it did not come, else empty. `far` is how much of it is here, from 0 to
-/// 1, `retry` whether deepcrate can be told to look once more, and `again` what puts it back once it is taken off.
+/// 1, `retry` whether deepcrate can be told to look once more, and `again` what puts it back once it is taken off. It is
+/// `quiet` when `line` says no more than since when it is on the list.
 ///
 /// `arrived` is what came, the last one first: `{id, kind, title, artist, album, day, came, when}`, where `when` is the
 /// stretch of time it belongs to: "The last 7 days", "December".
@@ -227,6 +228,7 @@ pub fn told(all: &Json, now: Now) -> Json {
         if one["have"].is_null() {
             let (is_mine, is_clean) = (one["hold"] == true, one["why"] == "replace");
             let (stands, said) = how_it_stands(&one["dl"], hunting && !is_mine, now);
+            let mut quiet = false;
             let words = if let Some(said) = said.filter(|_| stands == "here" || day.is_none() && !(is_clean && stands.is_empty())) {
                 said
             } else if is_clean {
@@ -235,9 +237,11 @@ pub fn told(all: &Json, now: Now) -> Json {
             } else if let Some(day) = day {
                 format!("Comes out {day}")
             } else {
+                quiet = true;
                 format!("Added {}", in_a_sentence(&Date::of(now.day_of(added)).told(today).0))
             };
             card["line"] = words.into();
+            card["quiet"] = quiet.into();
             card["list"] = if is_mine { "mine" } else if is_clean { "clean" } else { "theirs" }.into();
             card["stands"] = stands.into();
             card["far"] = one["dl"]["pct"].as_f64().filter(|_| stands == "moving").map(|percent| (percent / 100.0).clamp(0.0, 1.0)).into();

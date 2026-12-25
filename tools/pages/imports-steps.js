@@ -1,7 +1,7 @@
 // The tab with the playlists from Apple Music that wait to be imported (app/ui/imports.js).
 // Called at the end of steps.js, and cut into parts as it is.
 "use strict";
-module.exports = async ({ part, open, is, shot }) => {
+module.exports = async ({ part, open, whole, is, shot }) => {
   if (!part("imports")) return;
   const page = await open({ width: 1280, height: 800 }, "", true);
   const until = (what, of) => page.waitForFunction(what, of, { timeout: 6000 }).then(() => true, () => false);
@@ -24,7 +24,7 @@ module.exports = async ({ part, open, is, shot }) => {
       one("g", "TikTok Songs", ["122 songs", "31 here", "Changed Jun 8, 2024"], { faces: ["al-9"] }),
     ];
   });
-  await page.click("#go-songs");
+  await whole(page, "songs");
   await page.click("#go-playlists");
   is("with some there are two, and the one from Apple Music says how many", await until(() => document.querySelectorAll("#view .list-tabs button").length === 2) && /^Playlists\s*7$/i.test((await tab("own").innerText()).trim().replace(/\n/g, " ")) && /^Apple Music\s*7$/i.test((await tab("apple").innerText()).trim().replace(/\n/g, " ")));
   await page.waitForTimeout(250);

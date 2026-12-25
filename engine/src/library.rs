@@ -10,9 +10,9 @@ use serde_json::json;
 use crate::browse::{Json, a_song, an_album, an_artist, in_words};
 use crate::subsonic::{Album, Artist, Server, SongOrder};
 
-/// How many of each there are on the page.
-pub const ALBUMS: usize = 6;
-pub const ARTISTS: usize = 6;
+/// How many of each the page gets. It shows one row of the albums and the artists, as many as fit in the window.
+pub const ALBUMS: usize = 14;
+pub const ARTISTS: usize = 14;
 pub const SONGS: usize = 8;
 
 /// `{albums: {count, newest: [album]}, artists: {count, often: [artist]}, songs: {count, most: [song]}}`, each as in
