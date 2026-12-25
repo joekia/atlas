@@ -138,15 +138,17 @@ function albumCard(album, withArtist) {
 }
 
 // Adds songs to the queue, right after the current one (`next`) or at the end, and says so. A refusal is
-// said in the queue's own box.
+// said in the queue's own box. True when they were added and that was said.
 async function addToQueue(songs, next) {
   if (!lineUp) {
     songs = await savedSongs(songs);
-    if (!songs.length) return;
+    if (!songs.length) return false;
   }
   if (await addSongs(songs, next)) {
     said("library-said", `${plural(songs.length, "song", "songs")} added to the queue${next ? ", to play next" : ""}.`, false);
+    return true;
   }
+  return false;
 }
 
 // One song in a list: its number (or none), title, who, its heart, what kind of file, how long, and three small

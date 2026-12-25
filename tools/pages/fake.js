@@ -2,6 +2,17 @@
 // window.__TAURI__ and answers the commands with a made-up library, in the shapes the real ones have.
 "use strict";
 (() => {
+  // The map's opening plays once for each start of the app, and the app keeps that in the session's store
+  // (orbits.js). The checks open the page many times and act at once: for them it has been shown. Only the
+  // address #map-opening leaves the store as it is, so that the opening plays there the first time.
+  if (location.hash !== "#map-opening") sessionStorage.setItem("map-opened", "1");
+  // The address #map-no-webgl is a web view that has no WebGL at all: the map draws its ground on plain layers then.
+  if (location.hash === "#map-no-webgl") {
+    const context = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...how) {
+      return /webgl/.test(kind) ? null : context.call(this, kind, ...how);
+    };
+  }
   const KINDS = ["House", "Synthpop", "Ambient", "Hip-Hop", "Shoegaze"];
   const NAMES = ["Northern Exit", "Paper Lanterns", "Slow Signal", "Glass Harbour", "Night Bus", "Low Orbit", "Soft Static", "Cedar & Salt", "A Very Long Album Title That Does Not Fit On One Line", "Kilo"];
   const ARTISTS = ["Mira Vale", "Tall Houses", "Oskar Lind", "The Quiet Hours", "Ines Duarte"];
@@ -485,10 +496,14 @@
       if (have === "m") return { same: true };
       if (location.hash === "#no-songs") return marked([]);
       const size = location.hash === "#large-map" ? 12000 : 4348;
+      // Two albums in three have a main colour that ATLAS worked out from the cover. The songs of the others
+      // have none, and wear their genre's.
+      const colour = album => album % 3 ? "#" + [41, 97, 173].map(by => (56 + album * by % 190).toString(16).padStart(2, "0")).join("") : null;
       return marked(many(size, n => ({
         song: { ...song(n), album_id: `al-${Math.floor(n / 12)}`, artist_id: `ar-${n % 310}` },
         plays: (n * 7) % 59, family: n % 9, year: n % 100 ? 1960 + n % 67 : null,
         g: n % 4 ? [Math.sin(n * 23) * .6, Math.sin(n) * .25, Math.cos(n * 9) * .6] : null,
+        colour: colour(Math.floor(n / 12)),
       })));
     },
     song_keys: () => Object.fromEntries(many(400, (n) => [`s-${n}`, ["F#m 11A", "C 8B", "Am 8A"][n % 3]])),

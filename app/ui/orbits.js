@@ -1,5 +1,22 @@
 "use strict";
 
+/* The opening: the first time the map is on show after the app has started, the wordmark stands in a river of
+   grain, the cover's colours pass over it, and the songs ride from the letters to their places. The header,
+   the player bar and the map's own words come in at its end. It plays once: the session's store lives as long
+   as the app runs, also over a reload of the pages by an update (updates.js), and is empty at the next start.
+   While the library is on its way the header and the bar wait out of sight, so that they do not show, go and
+   come again; they wait a little while only, and not at all if no map comes. */
+const MAP_OPENED = "map-opened";
+// Pages that an update has loaded anew are no start of the app, whatever the pages before them wrote down:
+// the ones that knew no opening yet left no word of it. updates.js says where this page came from.
+if (cameFrom) sessionStorage.setItem(MAP_OPENED, "1");
+const mapOpening = { waits: 0 };
+function awaitOpening(on) {
+  clearTimeout(mapOpening.waits);
+  document.body.classList.toggle("map-opens", on);
+  if (on) mapOpening.waits = setTimeout(awaitOpening, 2500, false);
+}
+
 // Only a complete, account-scoped library response may become a map. The
 // recording object goes straight back to the same commands used by Songs.
 async function orbitPlace(place, have) {
@@ -8,23 +25,62 @@ async function orbitPlace(place, have) {
   if (!have) {
     const prior = trail.findLast(entry => entry.place.kind === "orbits" && !entry.place.stale);
     if (prior) place.camera = prior.place.camera;
-    if (prior?.nodes?.[0].isConnected === false) {
+    if (prior?.nodes?.[0]?.isConnected === false) {
       return { title: "Orbits", nodes: prior.nodes, marks: prior.place.marks, empty: "" };
     }
+    if (!sessionStorage.getItem(MAP_OPENED) && !isCalm()) awaitOpening(true);
   }
-  const got = await tauri.core.invoke("orbit_library", { have: have?.[0] ?? null });
+  let got;
+  try {
+    got = await tauri.core.invoke("orbit_library", { have: have?.[0] ?? null });
+  } catch (why) {
+    awaitOpening(false);
+    throw why;
+  }
   if (got.same) return null;
   if (!got.page.length) {
+    awaitOpening(false);
     return { title: "Orbits", nodes: [], marks: [got.mark], empty: "No playable songs in this library yet." };
   }
-  const tracks = got.page.map(({ song, plays, year, family, g }) => ({
+  // `accent`: the main colour of the song's album as ATLAS worked it out from the cover, or null. (`colour`
+  // on a track would be its genre's: see mapModel.)
+  const tracks = got.page.map(({ song, plays, year, family, g, colour }) => ({
     key: song.id, albumKey: song.album_id || song.id, name: song.title || "Untitled",
-    artist: song.artist, song, plays, year, g,
+    artist: song.artist, song, plays, year, g, accent: colour || null,
     genre: OrbitMap.genres.indexOf(OrbitMap.webFamilies[family] || "Other"),
   }));
   const map = document.createElement("atlas-orbits");
   map.prepare(OrbitMap.mapModel(tracks), place);
   return { title: "Orbits", nodes: [map], marks: [got.mark], empty: "" };
+}
+
+// The music has started or stopped (drawBar in app.js): while it plays the map drifts and its grain runs.
+function mapHears() {
+  document.querySelector("atlas-orbits")?.hear();
+}
+
+/* A note on the map: what the page has just said there asks for nothing ("1 song added to the queue."). So it
+   takes no pointer, and it leaves by itself as the bar's notes do (saidForNow in app.js): after 2.6 seconds,
+   the last 0.8 of them fading (orbits.css). Whatever is said in its place meanwhile is no note, and stays. */
+let noteOver = null;
+function mapNote() {
+  const box = byId("library-said"), words = box.textContent;
+  noteOver?.();
+  // (read once, so that a second note begins anew and does not take over what is left of the first one's time)
+  void box.offsetWidth;
+  box.classList.add("is-note");
+  const sees = new MutationObserver(() => noteOver?.());
+  const goes = setTimeout(() => {
+    noteOver?.();
+    if (box.textContent === words) said("library-said", "", false);
+  }, 2600);
+  noteOver = () => {
+    noteOver = null;
+    clearTimeout(goes);
+    sees.disconnect();
+    box.classList.remove("is-note");
+  };
+  sees.observe(box, { childList: true, characterData: true, subtree: true });
 }
 
 // The map alone: the header, the count, the keys and the player bar go, and nothing else changes. What is
@@ -59,20 +115,24 @@ document.addEventListener("keydown", event => {
 // background, or under Settings, Now playing or the screen after an update.
 // Keep only the camera state.
 class LibraryOrbits extends HTMLElement {
+  // What a picture looks like is the look's (orbit-look.js); the layers under this canvas are its own.
+  // The picture that has been asked of the browser (0: none, the map rests or cannot be seen).
+  next = 0;
+
   prepare(model, place) {
     const songs = model.songs;
     const selected = songs.findIndex(t => t.key === (place.camera?.follow || current()?.id));
     const tag = selected < 0 ? songs.reduce((best, t, i) => t.plays > songs[best].plays ? i : best, 0) : selected;
     const state = this.state = {
-      mode: "rings", ordered: false, motion: false, palette: "genre", labels: true, genre: -1,
-      ...OrbitMap.homeCamera("rings"), ...place.camera, tag,
+      mode: "rings", ordered: false, genre: -1,
+      ...OrbitMap.homeCamera("rings"), ...place.camera, tag, motion: false,
     };
     if (!model.groups[state.genre]?.indices.includes(tag)) state.genre = -1;
     place.camera = state;
     const canvas = this.canvas = el("canvas");
     canvas.tabIndex = 0;
     canvas.setAttribute("aria-label", "Music map. Click a dot to play its song, twice for its album. Arrows rotate, Shift and arrows pan. Plus and minus zoom. Home resets. Enter plays the selection.");
-    const frame = this.frame = OrbitMap.createOrbitFrame(canvas.getContext("2d", {alpha: false}), model, state);
+    const frame = this.frame = OrbitMap.createOrbitFrame(canvas, model, state, OrbitLook());
     const heading = this.heading = el("div", "orbit-count");
     const total = el("strong"), noun = el("span"), totals = el("p"), caption = el("p");
     heading.append(total, noun, totals, caption);
@@ -82,15 +142,15 @@ class LibraryOrbits extends HTMLElement {
     callout.append(title, artist, plays);
     const actions = el("div", "orbit-actions");
     const tools = this.tools = el("div", "orbit-tools");
-    const hint = el("div", "hover-song");
-    hint.hidden = true;
     const guide = el("div", "orbit-guide");
     guide.append(el("span", "", "Click a song to play it"), el("span", "", "Click twice for its album"), el("span", "", "Right-click to select it"),
       el("span", "", "Drag to rotate"), el("span", "", "Shift + drag to pan"), el("span", "", "Scroll to zoom"), el("span", "", "H to hide all but the map"));
-    this.append(canvas, hint, heading, facts, guide, callout, actions, tools, el("p", "orbit-return", "H or Esc brings the rest back"));
+    this.append(canvas, heading, facts, guide, callout, actions, tools, el("p", "orbit-return", "H or Esc brings the rest back"));
 
     const chosen = () => songs[state.tag].song;
     const play = () => playSongs([chosen()], 0);
+    // What the app says when the songs have joined the queue asks for nothing: on the map it is a note.
+    const queue = async (list, next) => { if (await addToQueue(list, next)) mapNote(); };
     // Joey, Dec 24: one click on a song plays it, two in quick succession go to its album. So the first one selects
     // the song and waits a moment before it plays. A second one that is slower than that still goes to the album.
     let last = {};
@@ -104,7 +164,9 @@ class LibraryOrbits extends HTMLElement {
         return;
       }
       if (i !== state.tag) select(i);
-      last = { i, at: performance.now(), wait: setTimeout(() => playSongs([song], 0), 300) };
+      // (`wait`: the timer while the song waits, also while it is held back; 0 once it plays)
+      const begin = () => { last.wait = 0; playSongs([song], 0); };
+      last = { i, at: performance.now(), begin, wait: setTimeout(begin, 300) };
     };
     // A key with a word on it, or with one of the signs in app.js. `letter` is the key that does the same.
     const control = (parent, label, handle, icon, letter) => {
@@ -121,8 +183,8 @@ class LibraryOrbits extends HTMLElement {
     control(actions, "Daily mix", () => go({ kind: "mix" })).classList.add("is-page");
     const playKey = control(actions, "Play song", play);
     playKey.classList.add("ma-pill");
-    const next = control(actions, "Next", () => addToQueue([chosen()], true), "playNext");
-    const add = control(actions, "Add to queue", () => addToQueue([chosen()], false), "playLast");
+    const next = control(actions, "Next", () => queue([chosen()], true), "playNext");
+    const add = control(actions, "Add to queue", () => queue([chosen()], false), "playLast");
     const filter = el("select", "orbit-key");
     filter.setAttribute("aria-label", "Filter by genre");
     filter.add(new Option("All genres", "-1"));
@@ -215,7 +277,8 @@ class LibraryOrbits extends HTMLElement {
         plays.textContent = clock(t.song.seconds || 0) + "  /  " + plural(t.plays, "play", "plays");
         callout.title = t.name + " · " + t.artist;
       }
-      const left = OrbitMap.clamp(flip ? x - room.w : x, 12, frame.cam.w - room.w - 12);
+      // (room.left and room.right: the frame that the look draws, which the label keeps inside)
+      const left = OrbitMap.clamp(flip ? x - room.w : x, room.left, room.right - room.w);
       const top = OrbitMap.clamp(y - 14, room.ceiling, room.floor - room.h);
       callout.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
       callout.style.textAlign = flip ? "right" : "left";
@@ -223,7 +286,26 @@ class LibraryOrbits extends HTMLElement {
       callout.style.visibility = alpha < .05 ? "hidden" : "visible";
       callout.disabled = i !== state.tag;
     };
-    OrbitMap.bindMap(canvas, frame, select, pressed, reset, play, redraw, () => mapOnly(!byId("page").classList.contains("map-only")));
+    frame.onHover = i => { canvas.style.cursor = i >= 0 ? "pointer" : ""; };
+    frame.onFrame = () => { if (this.opens) this.usher(); };
+    // The look asks for another picture when something it waited for has come (a cover).
+    frame.ask = () => this.paint(true);
+    // The song whose first click still waits for a second one: the map says so to a click that lands beside it.
+    frame.pending = () => last.i !== undefined && performance.now() - last.at < 600 ? last.i : -1;
+    // The button of that second click has gone down before the song began to play. A press takes a moment,
+    // and the song must not start in it and then give way to its album: it is held back for as long as the
+    // press can still be that click, which is until the 0.6 s are up at the most. A click then opens the
+    // album (`pressed`). Anything else the press turns out to be (it turns the map, it carries the song off,
+    // a second finger comes) lets the song play when its 0.3 s are up.
+    frame.holdBack = (on) => {
+      if (!last.wait) return;
+      clearTimeout(last.wait);
+      last.wait = setTimeout(last.begin, Math.max(0, (on ? 600 : 300) - (performance.now() - last.at)));
+    };
+    // The song's name does what its dot does: the button of a second click on it holds the waiting song back too.
+    callout.addEventListener("pointerdown", event => { if (!event.button && last.i === state.tag) frame.holdBack(true); });
+    OrbitMap.bindMap(canvas, frame, select, pressed, reset, play, redraw, () => mapOnly(!byId("page").classList.contains("map-only")),
+      i => queue([songs[i].song], false));
     facts.setAttribute("aria-live", "polite");
     describe();
     select(tag);
@@ -231,9 +313,14 @@ class LibraryOrbits extends HTMLElement {
 
   connectedCallback() {
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    this.frame.start();
+    this.state.motion = this.frame.env.playing = isGoing();
     this.resize = new ResizeObserver(this.measure);
     this.resize.observe(this);
     this.resize.observe(this.heading);
+    // The listening room and a video lie over the page and leave its size alone: each says so with `hidden`.
+    this.covered = new MutationObserver(this.measure);
+    for (const id of ["room", "watch"]) this.covered.observe(byId(id), { attributes: true, attributeFilter: ["hidden"] });
     this.reduced.addEventListener("change", this.measure);
     document.addEventListener("visibilitychange", this.measure);
     // A canvas draws in another face until its own has been read.
@@ -241,18 +328,28 @@ class LibraryOrbits extends HTMLElement {
     this.measure();
   }
 
+  // Off the page the map keeps its camera and nothing else. The look's layers go back to orbit-map.js, which
+  // keeps those with a WebGL context for the next map on the page: a web view gives a page only so many.
   disconnectedCallback() {
     this.resize.disconnect();
+    this.covered.disconnect();
     this.reduced.removeEventListener("change", this.measure);
     document.removeEventListener("visibilitychange", this.measure);
     cancelAnimationFrame(this.next);
     this.next = 0;
     this.visible = false;
+    this.closeOpening();
     this.frame.arrive();
-    this.frame.hover = -1;
-    this.querySelector(".hover-song").hidden = true;
+    this.frame.end();
     this.canvas.width = 1;
   }
+
+  /* Can the map be seen? All of it is said from here to the fourth line of `measure`, and nowhere else.
+     What takes the map's size away (Settings, Now playing, another tab) or hides the window is read there.
+     What lies over the map and leaves its size alone is asked here, of whatever `measure` has found: the
+     listening room and a video. Each of those two says with `hidden` when it comes and goes (`covered`). */
+  set visible(sized) { this.seen = sized && !roomIsOpen() && !watchIsOpen(); }
+  get visible() { return this.seen; }
 
   measure = () => {
     if (!this.isConnected) return;
@@ -261,28 +358,88 @@ class LibraryOrbits extends HTMLElement {
     if (!this.visible) {
       cancelAnimationFrame(this.next);
       this.next = 0;
+      this.closeOpening();
       return;
     }
     const ratio = this.ratio = Math.min(2, devicePixelRatio || 1);
-    // The canvas is as wide as the window, whatever the queue covers of it. A new one for each width would
-    // cost more than the picture on it while the queue slides.
-    const [wide, high] = [innerWidth, height].map((length) => Math.round(length * ratio));
-    if (this.canvas.width !== wide || this.canvas.height !== high) Object.assign(this.canvas, { width: wide, height: high });
-    const box = this.heading;
-    const bare = byId("page").classList.contains("map-only");
-    this.frame.room = {
-      bare, deck: byId("bar").offsetHeight,
-      keep: [box.offsetLeft, box.offsetTop, box.offsetLeft + box.offsetWidth, box.offsetTop + box.offsetHeight],
-      ceiling: bare ? 24 : byId("top").offsetHeight + 12, floor: bare ? height - 24 : this.tools.offsetTop - 12,
+    // The canvases are as wide as the window, whatever the queue covers of it. New ones for each width would
+    // cost more than the picture on them while the queue slides.
+    this.frame.size(...[innerWidth, height].map(length => Math.round(length * ratio)));
+    const box = this.heading, shown = node => node.offsetParent !== null;
+    const bare = byId("page").classList.contains("map-only"), deck = bare ? 0 : byId("bar").offsetHeight;
+    this.frame.setRoom({
+      bare, deck,
+      keep: shown(box) ? [box.offsetLeft, box.offsetTop, box.offsetLeft + box.offsetWidth, box.offsetTop + box.offsetHeight] : null,
+      ceiling: bare ? 24 : byId("top").offsetHeight + 12,
+      floor: shown(this.tools) ? this.tools.offsetTop - 12 : height - (bare ? 24 : deck + 12),
       w: this.callout.offsetWidth, h: this.callout.offsetHeight,
-    };
+    });
+    if (!sessionStorage.getItem(MAP_OPENED)) this.open();
     this.paint();
   };
+
+  // The music has started or stopped.
+  hear() {
+    const going = isGoing();
+    if (this.state.motion === going) return;
+    this.state.motion = this.frame.env.playing = going;
+    this.paint(true);
+  }
+
+  /* The opening begins: the map is on show for the first time since the app started. With less motion asked
+     for there is none, and none later either. A press or a key anywhere runs it out (those on the map itself
+     are bindMap's), and does what it always does.
+     The header, the bar and the map's own words have not been on show yet, and the first time the browser
+     draws them costs it more than any picture after (fonts, signs, the bar's cover). That must not fall
+     into the opening's end, where they come in: the opening stood still there. So they are drawn once
+     before the opening's clock starts, too faint to be seen (`primes`: for so many pictures; see `tick`),
+     and the opening's first picture, which is dark, stands that long. */
+  open() {
+    // (the header and the bar were on show already if the library took long to come: they go softly then)
+    const wasIn = !document.body.classList.contains("map-opens"), f = this.frame;
+    sessionStorage.setItem(MAP_OPENED, "1");
+    awaitOpening(false);
+    if (this.reduced.matches) return;
+    f.update(this.clientWidth, this.clientHeight, this.ratio, false);
+    f.startIntro(f.look.seconds);
+    const skip = event => { if (event.target !== this.canvas && f.skipIntro()) this.paint(true); };
+    for (const kind of ["keydown", "pointerdown"]) document.addEventListener(kind, skip, true);
+    this.opens = { wasIn, skip, primes: 2 };
+    this.usher();
+  }
+  // Each picture of the opening: how far the header, the bar and the map's own words have come in.
+  usher() {
+    const f = this.frame, far = f.intro, { smooth } = OrbitMap.util;
+    if (far >= 1) { this.closeOpening(); return; }
+    const words = smooth(f.look.chromeFrom, 1, far), rest = Math.max(words, this.opens.wasIn ? 1 - smooth(0, .07, far) : 0);
+    // (while they are drawn for the first time: one part in 250, which no screen shows)
+    const faint = this.opens.primes ? .004 : 0;
+    for (const node of [byId("top"), byId("bar")]) Object.assign(node.style, { transition: "none", opacity: Math.max(rest, faint).toFixed(3) });
+    this.style.setProperty("--chrome", Math.max(words, faint).toFixed(3));
+  }
+  // The opening is over, or the map went out of sight while it played: nothing of it stays on the page.
+  closeOpening() {
+    if (!this.opens) return;
+    for (const kind of ["keydown", "pointerdown"]) document.removeEventListener(kind, this.opens.skip, true);
+    // The header and the bar came in together, and end together. The header has a soft change of its own
+    // (orbits.css) and the bar has none: so both take their full strength first, and the header's own rule
+    // is let back only when the browser has taken that in. Run out by a press, the opening's last picture
+    // can still have them faint, and the header would come a third of a second after the bar.
+    for (const node of [byId("top"), byId("bar")]) node.style.removeProperty("opacity");
+    void getComputedStyle(byId("top")).opacity;
+    for (const node of [byId("top"), byId("bar"), this]) {
+      for (const what of ["transition", "--chrome"]) node.style.removeProperty(what);
+      if (!node.getAttribute("style")) node.removeAttribute("style");
+    }
+    this.opens = null;
+    this.frame.endIntro();
+  }
 
   // `soon`: the next picture may show it, when one is on its way. A scroll can say more often than that.
   paint(soon) {
     if (!this.visible || !this.isConnected) return;
     const f = this.frame;
+    f.env.now = performance.now() / 1000;
     f.update(this.clientWidth, this.clientHeight, this.ratio, this.reduced.matches);
     if (!soon || !this.next) f.draw();
     if (f.active && !this.next) {
@@ -291,13 +448,26 @@ class LibraryOrbits extends HTMLElement {
     }
   }
 
-  tick = now => {
+  tick = () => {
     this.next = 0;
     if (!this.visible || !this.isConnected || document.hidden) return;
-    this.frame.advance((now - this.last) / 1000);
+    const f = this.frame, now = performance.now();
+    f.env.now = now / 1000;
+    // Before the opening's clock starts: the browser draws the header and the bar for the first time (see
+    // `open`). The picture that is asked for after that one comes when it is done.
+    if (this.opens?.primes) {
+      this.opens.primes -= 1;
+      this.last = now;
+      this.next = requestAnimationFrame(this.tick);
+      return;
+    }
+    f.advance((now - this.last) / 1000);
     this.last = now;
-    this.frame.draw();
-    if (this.frame.active) this.next = requestAnimationFrame(this.tick);
+    // Has the map's size changed since its last picture (the queue slides beside it, the window is made
+    // larger or smaller)? Then the browser tells `measure` so later in this same frame, and that draws the
+    // picture, for the size it is now: one picture a frame, not two.
+    if (this.clientWidth === f.W && this.clientHeight === f.H) f.draw();
+    if (f.active) this.next = requestAnimationFrame(this.tick);
   };
 }
 

@@ -130,8 +130,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   if (part("map")) {
   page = await open({ width: 1440, height: 900 });
   const sky = page.locator("atlas-orbits");
-  const canvas = sky.locator("canvas");
+  // The map's own canvas. Under it lie the layers on which its ground is drawn.
+  const canvas = sky.locator("canvas:not(.under)");
   await canvas.waitFor({ timeout: 5000 });
+  // The cover's colours come over the ground when the map is new. After that nothing moves, and nothing is drawn.
+  await page.waitForFunction(() => { const m = document.querySelector("atlas-orbits"); return !m.frame.active && !m.next; }, null, { timeout: 20000 }).catch(() => {});
   is("online opens Orbits with exactly one pickable point per recording", await sky.evaluate(m =>
     m.frame.px.length === 4348 && new Set(m.frame.model.songs.map(t => t.key)).size === 4348 &&
     m.querySelector(".orbit-count strong").textContent === "4,348" && !m.next) &&
@@ -193,6 +196,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await sky.getByRole("button", { name: "Genres", exact: true }).click();
   await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 0, null, { timeout: 8000 });
   is("Genres keeps the selection when the shape changes", await sky.evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, spot.id));
+  // (the frame is a little too low for the sound map in this window too: by a fiftieth)
+  is("the sound map is made smaller about a point 360 from the map's right edge and 170 from its top", await sky.evaluate(m => {
+    const f = m.frame, s = f.look.shrunk, [cx, cy] = f.centre.sky;
+    return Boolean(s) && s[2] < 1 && Math.abs(s[0] - (cx + f.zoom * (f.W / 2 - 360))) < .01 && Math.abs(s[1] - (cy + f.zoom * (170 - f.H / 2))) < .01;
+  }));
   await shot(page, "genres");
   await canvas.press("ArrowLeft");
   await canvas.press("Shift+ArrowRight");
@@ -265,8 +273,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 1, null, { timeout: 8000 });
   // One click on a song plays it, two in quick succession open its album.
   {
-    // A dot can only be aimed at once the map stands still, which takes a busy machine longer.
+    // A dot can only be aimed at once the map stands still, which takes a busy machine longer. The map's own
+    // word for it comes first: on a machine that needs longer for one picture than the look below waits, a map
+    // that still turns is where it was, and would be taken for one that stands.
     const dot = () => sky.evaluate(async m => {
+      for (let tries = 0; (m.frame.active || m.next) && tries < 100; tries += 1) await new Promise((then) => setTimeout(then, 100));
       const where = () => m.frame.px.map((x, i) => `${x.toFixed(1)} ${m.frame.py[i].toFixed(1)}`).join() + m.callout.getBoundingClientRect().left;
       for (let was = "", now = where(), tries = 0; was !== now && tries < 40; tries += 1) {
         was = now;
@@ -282,8 +293,18 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     const plays = () => page.evaluate(() => window.FAKE_ASKED.filter(([n]) => n === "queue_play").map(([, data]) => data.songs.map((song) => song.id).join()));
     let had = (await plays()).length;
     let on = await dot();
+    // What the click has done at once is read in the page at the click itself: asked from here, a slow
+    // machine's answer comes when the 0.3 s are over and the song has begun.
+    await page.evaluate(() => document.addEventListener("pointerup", () => {
+      const m = document.querySelector("atlas-orbits");
+      const asked = () => window.FAKE_ASKED.filter(([n]) => n === "queue_play").length;
+      window.FAKE_AT_ONCE = [m.frame.model.songs[m.state.tag].key, asked()];
+      // and once more a moment later, by the page's own clock: the song has still not begun.
+      setTimeout(() => window.FAKE_AT_ONCE.push(asked()), 120);
+    }, { once: true }));
     await page.mouse.click(on.x, on.y);
-    is("a click on a dot selects its song at once", await sky.evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, on.id) && (await plays()).length === had);
+    is("a click on a dot selects its song at once", await page.waitForFunction(() => window.FAKE_AT_ONCE?.length === 3, null, { timeout: 3000 }).then(() => true, () => false) &&
+      await page.evaluate(([id, had]) => window.FAKE_AT_ONCE[0] === id && window.FAKE_AT_ONCE[1] === had && window.FAKE_AT_ONCE[2] === had, [on.id, had]));
     await page.waitForTimeout(700);
     is("and plays that song a moment later, once", JSON.stringify((await plays()).slice(had)) === JSON.stringify([on.id]) && await page.evaluate(() => here.kind === "orbits"));
     on = await dot();
@@ -304,11 +325,21 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.click("#back");
     await canvas.waitFor({ timeout: 5000 });
   }
-  const names = (zoom) => sky.evaluate((m, zoom) => { Object.assign(m.state, { zoom, panX: 0, panY: 0 }); m.frame.arrive(); m.paint(); return m.frame.years; }, zoom);
+  // The decades are named on the scale along the top of the map's frame: what is written there in one picture,
+  // from left to right, each with where it begins and ends.
+  const names = (zoom) => sky.evaluate((m, zoom) => {
+    Object.assign(m.state, { zoom, panX: 0, panY: 0 });
+    m.frame.arrive();
+    const pen = m.canvas.getContext("2d"), said = [];
+    pen.fillText = (words, x, y) => { said.push([words, x, y, pen.measureText(words).width / 2]); CanvasRenderingContext2D.prototype.fillText.call(pen, words, x, y); };
+    m.paint();
+    delete pen.fillText;
+    return said.filter(([words, , y]) => /^(\d{4}|Undated)$/.test(words) && y < m.frame.look.box[1]).map(([, x, , half]) => [x - half, x + half]).sort((p, q) => p[0] - q[0]);
+  }, zoom);
   const far = await names(.5);
   await names(1.4);
-  is("zoomed out, each decade that is named has a line to itself", far.length >= 2 && far.length < 8 &&
-    far.every((y, at) => at === 0 || far[at - 1] - y >= 30));
+  is("zoomed out, each decade that is named has room to itself", far.length >= 2 && far.length <= 16 &&
+    far.every(([from], at) => at === 0 || from - far[at - 1][1] >= 2));
   await shot(page, "orbits-near");
   // The middle colour of a square of the map, which no single dot or line can change, and its brightest point.
   const ground = (x, y, wide, tall) => sky.evaluate((m, [x, y, wide, tall]) => {
@@ -318,10 +349,21 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   }, [x, y, wide, tall]);
   const [across, down, bar] = await sky.evaluate((m) => [m.clientWidth, m.clientHeight, byId("bar").offsetHeight]);
   const under = () => ground(0, down - bar + 2, across, bar - 4);
+  // The cover's colours lie on a layer under the map's own canvas, drawn with WebGL, or without where there
+  // is none: the middle colour of a square of that. WebGL can only be read right after it has drawn, and a
+  // layer in which nothing has changed is drawn again only after a rest.
+  const tint = (x, y, wide, tall) => page.locator("atlas-orbits").evaluate(async (m, box) => {
+    for (let rested = 0, tries = 0; rested < 300 && tries < 300; tries += 1, rested = m.frame.active || m.next ? 0 : rested + 50) await new Promise((done) => setTimeout(done, 50));
+    m.paint();
+    const layer = m.querySelector("canvas.under"), gl = layer.getContext("webgl2"), [x, y, wide, tall] = box.map((length) => Math.round(length * m.canvas.width / innerWidth));
+    const dots = gl ? new Uint8Array(wide * tall * 4) : layer.getContext("2d").getImageData(x, y, wide, tall).data;
+    if (gl) gl.readPixels(x, layer.height - y - tall, wide, tall, gl.RGBA, gl.UNSIGNED_BYTE, dots);
+    return Array.from({ length: dots.length / 4 }, (unused, i) => dots[i * 4] + dots[i * 4 + 1] + dots[i * 4 + 2]).sort((p, q) => p - q)[dots.length >> 3];
+  }, [x, y, wide, tall]);
   is("no dots or rings are drawn under the player bar", (await under()).top < 90 && (await ground(0, down - 2 * bar, across, bar)).top > 150);
   await names(.6);
-  const [among, beside] = [await ground(across * .58 + 120, down * .5 + 60, 50, 50), await ground(4, 100, 50, 50)];
-  is("there is fog where the songs are, and none where there are none", among.middle > beside.middle + 12 && beside.middle < 36);
+  const [among, beside] = [await tint(across * .58 + 120, down * .5 + 60, 50, 50), await tint(4, 100, 50, 50)];
+  is("the cover's colours lie where the songs are, and there are none where there are no songs", among > beside + 12 && beside < 36);
   await names(.6);
   await shot(page, "orbits-far");
   // The camera's spring. Every picture that is drawn is measured: how large the map is, and where one dot is.
@@ -333,10 +375,15 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   });
   const motion = (does) => sky.evaluate(async (m, [does, dot]) => {
     const f = m.frame, start = { size: f.cam.RS, x: f.cam.x };
-    const wheel = (deltaY) => m.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY, clientX: dot.x, clientY: dot.y, cancelable: true }));
+    // The web view keeps only the whole dots of where a made-up event is. That is where the pointer is then, and
+    // the song's dot lies a part of a dot beside it: by so much more as the map has grown. `off` is how far it
+    // is from there.
+    const hand = { x: Math.trunc(dot.x), y: Math.trunc(dot.y) };
+    const wheel = (deltaY) => m.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY, clientX: hand.x, clientY: hand.y, cancelable: true }));
     const seen = [];
     const next = () => {
-      seen.push({ size: f.cam.RS / start.size, x: f.cam.x - start.x, off: Math.hypot(f.px[dot.i] - dot.x, f.py[dot.i] - dot.y) });
+      const size = f.cam.RS / start.size;
+      seen.push({ size, x: f.cam.x - start.x, off: Math.hypot(f.px[dot.i] - hand.x - (dot.x - hand.x) * size, f.py[dot.i] - hand.y - (dot.y - hand.y) * size) });
       return new Promise(requestAnimationFrame);
     };
     if (does === "notch") wheel(-150);
@@ -372,9 +419,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.mouse.move(700, 400);
   await page.mouse.down();
   await page.mouse.move(690, 400);
-  for (let x = 680; x >= 500; x -= 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
-  is("while it is held, the map stays under the pointer", Math.abs((await middle()) - from + 200) < .01);
-  await page.mouse.up();
+  for (let x = 680; x >= 540; x -= 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
+  is("while it is held, the map stays under the pointer", Math.abs((await middle()) - from + 160) < .01);
+  // The hand lets go while it still moves: its last moves and the letting go are sent in one go. Sent one
+  // after another they come apart on a machine that draws slowly, as the NAS does, and that is no throw.
+  const letGo = (...last) => Promise.all([...last.map((x) => page.mouse.move(x, 400)), page.mouse.up()]);
+  await letGo(520, 500);
   await page.keyboard.up("Shift");
   const thrown = await sky.evaluate(async m => {
     const seen = [];
@@ -385,19 +435,21 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   const turned = () => sky.evaluate(m => m.state.rotation);
   await page.mouse.move(700, 400);
   await page.mouse.down();
-  for (let x = 700; x <= 800; x += 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
-  await page.mouse.up();
+  for (let x = 700; x <= 780; x += 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
+  await letGo(790, 800);
   is("a turn goes on as well", (await turned()) > .62);
   await page.waitForTimeout(60);
   // Beside the name of the selected song: that lies over the map, goes along with it, and is a key of its own.
+  // And beside every song, left of the map's frame: a press on a song waits to hold that song.
   const bareSpot = await sky.evaluate(m => {
     const name = m.callout.getBoundingClientRect();
-    return [800, 500, 300].map(x => ({ x, y: 400 })).find(({ x, y }) => (x < name.left - 60 || x > name.right + 60) && document.elementFromPoint(x, y) === m.canvas);
+    return [30, 800, 500, 300].map(x => ({ x, y: 400 })).find(({ x, y }) => (x < name.left - 60 || x > name.right + 60) && document.elementFromPoint(x, y) === m.canvas);
   });
   await page.mouse.move(bareSpot.x, bareSpot.y);
   is("it is still going when the hand comes", await sky.evaluate(m => m.frame.gliding));
   await page.mouse.down();
-  is("and a hand on the map stops it", await sky.evaluate(m => !m.frame.gliding && m.frame.dragging));
+  // (the hand has the map. It drags it only once it moves: a press alone takes nothing up.)
+  is("and a hand on the map stops it", await sky.evaluate(m => !m.frame.gliding && m.frame.hand.down && !m.frame.dragging));
   await page.waitForTimeout(120);
   await page.mouse.up();
   is("held still and let go, it stays", await sky.evaluate(m => !m.frame.gliding));
@@ -412,24 +464,50 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await now300(page);
   is("asked again with nothing new, the map says nothing", (await page.locator("#library-said").innerText()) === "");
   await names(1);
-  // The queue's key: the queue slides, and the map gives way beside it, 12px apart in every picture.
+  // The queue's key: the queue slides, and the map gives way beside it, 12px apart at every place on the way.
+  // How many of those places a picture shows hangs on how fast the machine draws: the NAS has no graphics chip,
+  // and at its slowest drew three in the 0.36 s. So the slide's own clock is turned by hand here, in eight equal
+  // steps over seven eighths of its time, and at each the queue and the map are measured and the map draws for
+  // the room it has. The last eighth runs by itself, with the pictures the browser gives: at the end `drawn` is
+  // the map's own answer to its size. At each of the eight steps a picture of the map's own is due too (`tick`),
+  // as it is while music plays, and after it the browser says that the size has changed: `pictures` counts what
+  // was drawn for the seven.
   const queueKey = () => sky.evaluate(async m => {
-    const seen = [], start = performance.now();
+    const seen = [], start = performance.now(), side = byId("side"), place = () => [m.getBoundingClientRect().right, side.getBoundingClientRect().left, m.frame.cam.w];
+    const draw = m.frame.draw;
+    let pictures = 0;
     byId("toggle-queue").click();
-    while (performance.now() - start < 700) {
-      await new Promise(requestAnimationFrame);
-      seen.push([m.getBoundingClientRect().right, byId("side").getBoundingClientRect().left, m.frame.cam.w]);
+    seen.push(place());
+    const slides = document.getAnimations().filter(one => one.transitionProperty === "right" && [m, side].includes(one.effect.target));
+    const long = Math.max(0, ...slides.map(one => one.effect.getComputedTiming().endTime));
+    for (const one of slides) one.pause();
+    for (let step = 1; step <= 7; step += 1) {
+      for (const one of slides) one.currentTime = long * step / 8;
+      m.frame.draw = () => { pictures += 1; draw(); };
+      cancelAnimationFrame(m.next);
+      m.tick();
+      m.measure();
+      m.frame.draw = draw;
+      seen.push(place());
     }
+    for (const one of slides) one.play();
+    // (the end: the slide has run out, the page has taken back what made it slide, and a picture has come since.
+    // The eight steps can have taken longer than the slide itself on a machine that draws slowly.)
+    await Promise.allSettled(slides.map(one => one.finished));
+    while (performance.now() - start < 700 || (byId("page").classList.contains("queue-moves") && performance.now() - start < 5000)) await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    seen.push(place());
     const [first, last] = [seen[0], seen[seen.length - 1]];
     const way = Math.sign(last[0] - first[0]);
-    return { window: innerWidth, from: first[0], to: last[0], stops: new Set(seen.map(([map]) => Math.round(map))).size, way,
+    return { window: innerWidth, from: first[0], to: last[0], stops: new Set(seen.map(([map]) => Math.round(map))).size, way, slides: slides.length, pictures,
       steady: seen.every(([map], i) => !i || (map - seen[i - 1][0]) * way >= -.5), apart: Math.max(...seen.map(([map, side]) => Math.abs(side - map - 12))),
-      drawn: Math.abs(last[2] - last[0]) < 1 };
+      drawn: seen.every(([map, , drawn], i) => !i || Math.abs(drawn - map) < 1) };
   });
   const comes = await queueKey();
-  is("the queue slides in and the map gives way with it", comes.way === -1 && comes.stops > 3 && comes.steady && comes.apart < 1.5 && comes.drawn && await shown(page, "side"));
+  is("the queue slides in and the map gives way with it", comes.way === -1 && comes.slides === 2 && comes.stops > 7 && comes.steady && comes.apart < 1.5 && comes.drawn && await shown(page, "side"));
   const goes = await queueKey();
-  is("the queue slides out the same way", goes.way === 1 && goes.stops > 3 && goes.steady && goes.apart < 1.5 && goes.drawn && goes.to === goes.window && !(await shown(page, "side")));
+  is("the queue slides out the same way", goes.way === 1 && goes.slides === 2 && goes.stops > 7 && goes.steady && goes.apart < 1.5 && goes.drawn && goes.to === goes.window && !(await shown(page, "side")));
+  is("and at each place on the way the map is drawn once, for the room it has there", comes.pictures === 7 && goes.pictures === 7);
   is("what comes after moves at once", await page.evaluate(() => !byId("page").classList.contains("queue-moves")));
   const apart = await sky.evaluate(m => {
     const [row, buttons] = [".orbit-tools", ".orbit-actions"].map(one => m.querySelector(one).getBoundingClientRect());
@@ -444,7 +522,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.locator(".tracks").first().waitFor({ timeout: 5000 });
   const opened = await page.evaluate(() => here.kind === "mix" && !byId("page").classList.contains("on-map"));
   await page.click("#back");
-  await sky.locator("canvas").waitFor({ timeout: 5000 });
+  await canvas.waitFor({ timeout: 5000 });
   is("it opens today's mix, and Back is the map again", opened && await page.evaluate(() => here.kind === "orbits"));
   await page.setViewportSize({width: 900, height: 600});
   await page.click("#toggle-queue");
@@ -457,8 +535,469 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   }));
   await page.close();
 
+  // The home page's new look (Joey, Dec 24): every song in its album's colour inside a frame, the count small,
+  // the cover's colours as the ground, and an opening once for each start of the app. And a music player
+  // rests: the map draws nothing while nothing moves, and nothing while it cannot be seen.
+  page = await open({ width: 1440, height: 900 });
+  const home = () => page.locator("atlas-orbits");
+  // True once nothing on the map moves and no picture has been asked of the browser.
+  const rests = (most = 20000) => page.waitForFunction(() => { const m = document.querySelector("atlas-orbits"); return m && !m.frame.active && !m.next; }, null, { timeout: most }).then(() => true, () => false);
+  // What the map does in so many milliseconds: the pictures it asks the browser for, the pictures it draws,
+  // how far the music's drift has gone, and whether the page says the map can be seen.
+  const pictures = (time) => home().evaluate(async (m, time) => {
+    const ask = window.requestAnimationFrame, draw = m.frame.draw, from = m.frame.time;
+    let asked = m.next ? 1 : 0, drawn = 0;
+    window.requestAnimationFrame = (then) => { asked += then === m.tick; return ask.call(window, then); };
+    m.frame.draw = () => { drawn += 1; draw(); };
+    await new Promise((done) => setTimeout(done, time));
+    window.requestAnimationFrame = ask;
+    m.frame.draw = draw;
+    return { asked, drawn, drift: m.frame.time - from, seen: m.visible };
+  }, time);
+  const asksOf = (name) => page.evaluate((name) => window.FAKE_ASKED.filter(([asked]) => asked === name).map(([, data]) => data), name);
+  // A song to aim at, once the map stands still: its dot is clear of every other and of the selected song's
+  // name. `far`: on the other side of the map from the selected song, so that the map turns a long way to it.
+  const aim = async (far) => (await rests()) && home().evaluate((m, far) => {
+    const f = m.frame, name = m.callout.getBoundingClientRect(), [middle] = f.centre.disc;
+    const i = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 && f.model.songs[i].song.album_id && (far ? x > 300 && x < middle - 150 && f.py[i] > 480 : x > 500 && x < 900 && f.py[i] > 330) && f.py[i] < 590 &&
+      !(x > name.left - 9 && x < name.right + 9 && f.py[i] > name.top - 9 && f.py[i] < name.bottom + 9) &&
+      !f.px.some((other, j) => j !== i && f.pa[j] && Math.hypot(other - x, f.py[j] - f.py[i]) < 12));
+    return { i, x: f.px[i], y: f.py[i], id: f.model.songs[i].key, name: f.model.songs[i].name, album: f.model.songs[i].song.album_id, cover: f.model.songs[i].song.cover };
+  }, far);
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await rests();
+  const worn = await home().evaluate(async (m) => {
+    const f = m.frame, told = (await tauri.core.invoke("orbit_library", { have: null })).page, k = m.canvas.width / m.clientWidth, [left, top, right, bottom] = f.look.box;
+    const hue = (red, green, blue) => { const [, a, b] = oklab(red, green, blue); return { turn: Math.atan2(b, a), much: Math.hypot(a, b) }; };
+    const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+    const apart = (p, q) => Math.abs(Math.atan2(Math.sin(p.turn - q.turn), Math.cos(p.turn - q.turn)));
+    // A dot that stands clear of every other, and is large enough for its middle to be all its own colour.
+    const clear = (i) => i !== m.state.tag && f.pa[i] > .7 && f.ps[i] > 3 && f.px[i] > left + 20 && f.px[i] < right - 20 && f.py[i] > top + 20 && f.py[i] < bottom - 20 &&
+      !f.px.some((x, j) => j !== i && f.pa[j] && Math.hypot(x - f.px[i], f.py[j] - f.py[i]) < 12);
+    const drawn = (i) => hue(...m.canvas.getContext("2d").getImageData(Math.round(f.px[i] * k), Math.round(f.py[i] * k), 1, 1).data);
+    const genre = (i) => hue(...rgb(f.model.colours[f.tracks[i].genre]));
+    // A song whose album has a colour far from its genre's, and one whose album has none.
+    const own = told.findIndex((one, i) => one.colour && clear(i) && hue(...rgb(one.colour)).much > .08 && apart(hue(...rgb(one.colour)), genre(i)) > 1);
+    const bare = told.findIndex((one, i) => !one.colour && clear(i) && genre(i).much > .08);
+    return { own, bare, album: apart(drawn(own), hue(...rgb(told[own].colour))), other: apart(drawn(own), genre(own)), genre: apart(drawn(bare), genre(bare)) };
+  });
+  is("a song is drawn in its album's colour, and one whose album has none in its genre's", worn.own >= 0 && worn.bare >= 0 && worn.album < .2 && worn.other > .6 && worn.genre < .2);
+  is("the count is small, in the face of the data, inside the frame at the bottom left", await home().evaluate((m) => {
+    const number = m.querySelector(".orbit-count strong"), face = getComputedStyle(number), at = m.querySelector(".orbit-count").getBoundingClientRect(), [left, top, right, bottom] = m.frame.look.box;
+    return number.textContent === "4,348" && parseFloat(face.fontSize) === 34 && face.fontFamily.includes("IBM Plex Mono") &&
+      at.left > left && at.bottom < bottom && at.right < (left + right) / 2 && at.top > (top + bottom) / 2;
+  }));
+  is("what the selected song is and how the map is worked is said to a screen reader, and not shown", await home().evaluate((m) => {
+    const [facts, guide] = [".orbit-facts", ".orbit-guide"].map((one) => m.querySelector(one)), song = m.frame.model.songs[m.state.tag];
+    const said = (one) => getComputedStyle(one).display !== "none" && getComputedStyle(one).visibility === "visible" && !one.closest("[aria-hidden], [hidden], [inert]");
+    const unseen = (one) => one.getBoundingClientRect().width <= 1 && one.getBoundingClientRect().height <= 1;
+    return said(facts) && said(guide) && unseen(facts) && unseen(guide) && facts.getAttribute("aria-live") === "polite" &&
+      facts.textContent.includes(song.name) && facts.textContent.includes(song.artist) && guide.textContent.includes("Click a song to play it") &&
+      m.canvas.getAttribute("aria-description") === `${song.name} · ${song.artist}`;
+  }));
+  const idle = await pictures(1000);
+  is("with nobody at it and no music, the map asks for no picture and draws none", idle.asked === 0 && idle.drawn === 0 && idle.seen && await rests(1000));
+  await page.mouse.move(700, 480);
+  await page.mouse.move(760, 500, { steps: 4 });
+  is("after the pointer has crossed it, it rests again", (await rests(8000)) && (await pictures(500)).drawn === 0);
+  await page.mouse.move(700, 870);
+  await page.click("#play");
+  await page.waitForFunction(() => isGoing(), null, { timeout: 5000 });
+  const going = await pictures(1500);
+  is("while a song plays the map drifts", going.asked > 5 && going.drawn > 5 && going.drift > 0 && going.seen);
+  // Whatever lies over the map, nothing of the map is drawn under it, and the music plays on. (A video holds
+  // the music itself: there it is the page's word that counts, that the map cannot be seen.)
+  for (const [what, comes, goes] of [
+    ["Settings", () => page.click("#go-settings"), () => page.evaluate(() => closeSettings())],
+    ["Now playing", () => page.evaluate(() => openNow()), () => page.evaluate(() => closeNow())],
+    ["the listening room", () => page.evaluate(() => wantRoom(true, true)).then(() => page.waitForFunction(() => roomIsOpen() && byId("room-veil").hidden, null, { timeout: 8000 })),
+      () => page.evaluate(() => wantRoom(false)).then(() => page.waitForFunction(() => !roomIsOpen() && !roomOn.running, null, { timeout: 8000 }))],
+    ["a video", () => page.evaluate(() => { window.FAKE_VIDEOS = [1]; return openWatch(current()); }).then(() => page.waitForFunction(() => watchIsOpen() && !watchBox.hidden, null, { timeout: 8000 })),
+      () => page.evaluate(() => closeWatch()).then(() => page.waitForFunction(() => !watchIsOpen() && isGoing(), null, { timeout: 8000 }))],
+  ]) {
+    await comes().catch(() => {});
+    await page.waitForTimeout(400);
+    const covered = await pictures(700);
+    await goes().catch(() => {});
+    const back = await page.waitForFunction(() => document.querySelector("atlas-orbits").next !== 0, null, { timeout: 8000 }).then(() => true, () => false);
+    is(`under ${what} the map draws nothing, and it goes on when that is gone`, covered.asked === 0 && covered.drawn === 0 && !covered.seen && back);
+  }
+  await page.click("#play");
+  const paused = await rests(10000), after = await pictures(700);
+  is("paused, the map comes to rest again", paused && after.asked === 0 && after.drawn === 0 && await page.evaluate(() => !isGoing()));
+  // A press that is held lifts the song. Carried to the player bar and let go there, it joins the queue.
+  const lifted = await aim();
+  await page.mouse.move(lifted.x, lifted.y);
+  await page.mouse.down();
+  await page.waitForFunction((i) => document.querySelector("atlas-orbits").frame.look.up === i && document.querySelector("atlas-orbits").frame.look.lift === 1, lifted.i, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction((cover) => document.querySelector("atlas-orbits").frame.look.pictures.get(cover)?.naturalWidth > 0, lifted.cover, { timeout: 5000 }).catch(() => {});
+  is("a press that is held lifts the song, with its cover", await home().evaluate((m, on) => m.frame.hand.held === on.i && m.frame.look.lift === 1 && m.frame.look.pictures.get(on.cover).naturalWidth > 0 && m.state.tag !== on.i, lifted));
+  await page.mouse.move(lifted.x + 60, lifted.y - 40, { steps: 3 });
+  await now300(page);
+  await shot(page, "orbits-held");
+  await page.mouse.move(lifted.x + 60, 860, { steps: 5 });
+  await page.mouse.up();
+  await now300(page);
+  is("let go on the player bar, it is added to the queue, and neither played nor selected", await page.evaluate((id) => {
+    const adds = window.FAKE_ASKED.filter(([name]) => name === "queue_add"), m = document.querySelector("atlas-orbits");
+    return adds.length === 1 && adds[0][1].songs.length === 1 && adds[0][1].songs[0].id === id && !adds[0][1].next && !window.FAKE_ASKED.some(([name]) => name === "queue_play") &&
+      m.frame.model.songs[m.state.tag].key !== id && m.frame.hand.held === -1 && byId("library-said").textContent === "1 song added to the queue.";
+  }, lifted.id));
+  // What the app says there asks for nothing. So it is a note: it stands inside the frame, a song under it can
+  // still be pointed at, and it goes by itself.
+  const note = await home().evaluate((m) => {
+    const f = m.frame, box = byId("library-said"), at = box.getBoundingClientRect(), [left, top, right, bottom] = f.look.box;
+    const under = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 && x > at.left + 6 && x < at.right - 6 && f.py[i] > at.top + 6 && f.py[i] < at.bottom - 6);
+    return { is: box.classList.contains("is-note") && getComputedStyle(box).pointerEvents === "none", inside: at.left > left && at.right < right && at.top > top && at.bottom < bottom && at.bottom > bottom - 40,
+      under, x: f.px[under], y: f.py[under] };
+  });
+  await page.mouse.move(note.x - 30, note.y - 20);
+  await page.mouse.move(note.x, note.y, { steps: 3 });
+  const through = await page.waitForFunction((i) => document.querySelector("atlas-orbits").frame.hover === i && byId("library-said").textContent !== "", note.under, { timeout: 2000 }).then(() => true, () => false);
+  const wentAway = await page.waitForFunction(() => byId("library-said").textContent === "" && !byId("library-said").classList.contains("is-note"), null, { timeout: 5000 }).then(() => true, () => false);
+  await page.mouse.move(700, 870);
+  is("what it says there is a note: a song under it can be pointed at, and it goes by itself", note.is && note.inside && note.under >= 0 && through && wentAway && (await rests(8000)) && (await pictures(500)).drawn === 0);
+  // What says that something went wrong is no note. It stays, also when it comes while a note is on show.
+  await home().getByRole("button", { name: /^Add to queue ·/ }).click();
+  await page.waitForFunction(() => byId("library-said").classList.contains("is-note"), null, { timeout: 3000 }).catch(() => {});
+  await page.evaluate(() => said("library-said", "The queue could not be reached.", true));
+  await page.waitForTimeout(3200);
+  is("and what says that something went wrong stays, and takes the pointer", await page.evaluate(() => {
+    const box = byId("library-said");
+    return box.textContent === "The queue could not be reached." && box.classList.contains("is-wrong") && !box.classList.contains("is-note") && getComputedStyle(box).pointerEvents !== "none" && getComputedStyle(box).opacity === "1";
+  }));
+  await page.evaluate(() => said("library-said", "", false));
+  const short = await aim();
+  await page.mouse.click(short.x, short.y);
+  await page.waitForTimeout(700);
+  is("a short click still plays the song, and the screen reader is told which", JSON.stringify((await asksOf("queue_play")).map((one) => one.songs.map((song) => song.id).join())) === JSON.stringify([short.id]) &&
+    (await home().locator(".orbit-facts").textContent()).includes(short.name));
+  // Made-up presses on the map, at the true pointer's place: for what hangs on a few hundredths of a second,
+  // which a press sent from outside the page cannot keep to on a machine that draws slowly.
+  await page.evaluate(() => {
+    window.FAKE_PRESS = (kind, at, more) => document.querySelector("atlas-orbits").canvas.dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", isPrimary: true,
+      clientX: at.x, clientY: at.y, button: 0, buttons: kind === "pointerup" ? 0 : 1, ...more }));
+  });
+  const mapPlays = async () => (await asksOf("queue_play")).length;
+  // A press holds its song a fifth of a second after the button went down, by the true clock. Here no picture
+  // can be drawn for a quarter of a second, and the first one that comes finds the song held.
+  const slow = await aim();
+  await page.mouse.move(slow.x, slow.y);
+  const heldLate = await home().evaluate(async (m, on) => {
+    window.FAKE_PRESS("pointerdown", on);
+    for (const until = performance.now() + 260; performance.now() < until;);
+    await new Promise(requestAnimationFrame);
+    const held = m.frame.hand.held;
+    window.FAKE_PRESS("pointerup", on);
+    return held;
+  }, slow);
+  is("a press holds its song a fifth of a second after the button went down, however slowly the pictures come", heldLate === slow.i);
+  await page.waitForTimeout(700);
+  // The second of two quick clicks takes a moment itself. While its button is down the first click's song does
+  // not start: the album opens, and the song has not played in between. (On the followed song, which stays
+  // where it is: the map does not turn under the press.)
+  await rests();
+  const had = await mapPlays();
+  const waited = await home().evaluate(async (m) => {
+    const on = { x: m.frame.px[m.state.tag], y: m.frame.py[m.state.tag] }, wait = (time) => new Promise((done) => setTimeout(done, time));
+    const count = () => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length, free = document.elementFromPoint(on.x, on.y) === m.canvas;
+    window.FAKE_PRESS("pointerdown", on);
+    window.FAKE_PRESS("pointerup", on);
+    await wait(100);
+    window.FAKE_PRESS("pointerdown", on);
+    await wait(260);
+    const meanwhile = count();
+    window.FAKE_PRESS("pointerup", on);
+    return { meanwhile, free };
+  });
+  is("a second click whose button is still down when the first one's song is due holds the song back, and opens the album", waited.free && waited.meanwhile === had &&
+    await page.waitForFunction((id) => here.kind === "album" && here.id === id, slow.album, { timeout: 3000 }).then(() => true, () => false) && (await mapPlays()) === had);
+  await page.click("#back");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  // The song's name does the same as its dot.
+  await rests();
+  const named = await home().evaluate(async (m) => {
+    const wait = (time) => new Promise((done) => setTimeout(done, time)), count = () => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length;
+    const click = (detail) => m.callout.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }));
+    click(1);
+    await wait(100);
+    m.callout.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1 }));
+    await wait(260);
+    const meanwhile = count();
+    click(2);
+    return meanwhile;
+  });
+  is("a second click on the song's name whose button is still down when the song is due holds it back too", named === had &&
+    await page.waitForFunction((id) => here.kind === "album" && here.id === id, slow.album, { timeout: 3000 }).then(() => true, () => false) && (await mapPlays()) === had);
+  await page.click("#back");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  // A second press that turns out to be no click does not keep the song waiting until its button comes up. It
+  // turns the map (and turns it back, and rests before it lets go, so that the map is where it was):
+  await rests();
+  const swung = await home().evaluate(async (m) => {
+    const on = { x: m.frame.px[m.state.tag], y: m.frame.py[m.state.tag] }, aside = { x: on.x + 12, y: on.y }, wait = (time) => new Promise((done) => setTimeout(done, time));
+    const count = () => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length, before = count();
+    window.FAKE_PRESS("pointerdown", on);
+    window.FAKE_PRESS("pointerup", on);
+    await wait(100);
+    window.FAKE_PRESS("pointerdown", on);
+    window.FAKE_PRESS("pointermove", aside);
+    await wait(400);
+    const meanwhile = count() - before, dragged = m.frame.dragging;
+    window.FAKE_PRESS("pointermove", on);
+    await wait(120);
+    window.FAKE_PRESS("pointerup", on);
+    return { meanwhile, dragged };
+  });
+  is("a second press that turns the map lets the song play while its button is still down", swung.dragged && swung.meanwhile === 1 && await page.evaluate(() => here.kind === "orbits"));
+  // or a second finger comes down beside it, on a touch screen: two fingers zoom, and the tapped song plays.
+  await page.waitForTimeout(400);
+  await rests();
+  const fingers = await home().evaluate(async (m) => {
+    const on = { x: m.frame.px[m.state.tag], y: m.frame.py[m.state.tag] }, wait = (time) => new Promise((done) => setTimeout(done, time));
+    const count = () => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length, before = count();
+    const finger = (kind, id, aside = 0) => window.FAKE_PRESS(kind, { x: on.x + aside, y: on.y }, { pointerId: id, pointerType: "touch", isPrimary: id === 21 });
+    // (a made-up finger cannot be given the map to keep)
+    m.canvas.setPointerCapture = () => {};
+    finger("pointerdown", 21);
+    finger("pointerup", 21);
+    await wait(100);
+    finger("pointerdown", 21);
+    finger("pointerdown", 22, 60);
+    await wait(450);
+    const played = count() - before;
+    finger("pointerup", 22, 60);
+    finger("pointerup", 21);
+    delete m.canvas.setPointerCapture;
+    return played;
+  });
+  is("a tap and then two fingers: the tapped song plays all the same", fingers === 1);
+  await page.waitForTimeout(300);
+  // The glass: the pointer rests on a crowd, and the songs under it are set apart. Gives a song that the glass
+  // has moved from its home and that stands clear there (`apart`), and a place under the glass that it has
+  // emptied (`bare`): no song is drawn within 11 dots of it, and one has its home there.
+  const glass = async () => {
+    for (let go = 0; go < 8; go += 1) {
+      await page.mouse.move(700, 870);
+      await rests();
+      const crowd = await home().evaluate((m, go) => {
+        const f = m.frame, [left, top, right, bottom] = f.look.box, name = m.callout.getBoundingClientRect(), count = m.querySelector(".orbit-count").getBoundingClientRect();
+        const clear = (x, y, of, by) => x < of.left - by || x > of.right + by || y < of.top - by || y > of.bottom + by;
+        const found = [];
+        for (let i = 0; i < f.N && found.length <= go; i += 1) {
+          const x = f.px[i], y = f.py[i];
+          if (i === m.state.tag || f.pa[i] < .5 || x < left + 90 || x > right - 90 || y < top + 90 || y > bottom - 90 || !clear(x, y, name, 90) || !clear(x, y, count, 90)) continue;
+          if (found.some((one) => Math.hypot(one.x - x, one.y - y) < 140)) continue;
+          let near = 0;
+          for (let j = 0; j < f.N; j += 1) if (j !== i && f.pa[j] && Math.abs(f.px[j] - x) < 5 && Math.abs(f.py[j] - y) < 5) near += 1;
+          if (near >= 3) found.push({ x, y });
+        }
+        return found[go] || null;
+      }, go);
+      if (!crowd) return null;
+      await page.mouse.move(crowd.x - 40, crowd.y - 30);
+      await page.mouse.move(crowd.x, crowd.y, { steps: 3 });
+      // (the hand rests half a second before the glass is laid, counted in pictures: that takes longer where they come slowly)
+      const laid = await page.waitForFunction(() => { const look = document.querySelector("atlas-orbits").frame.look; return look.set && look.k === 1; }, null, { timeout: 15000 }).then(() => true, () => false);
+      if (!laid) continue;
+      await page.waitForTimeout(200);
+      const found = await home().evaluate((m) => {
+        const f = m.frame, look = f.look, [cx, cy] = look.C, drawn = [];
+        for (let i = 0; i < f.N; i += 1) if (f.pa[i] >= .08 && Math.abs(f.px[i] - cx) < 90 && Math.abs(f.py[i] - cy) < 90) drawn.push(i);
+        const nearest = (x, y, but) => Math.min(...drawn.filter((i) => i !== but).map((i) => Math.hypot(f.px[i] - x, f.py[i] - y)));
+        let apart = null, bare = null;
+        for (let n = 0; n < look.nIn && !apart; n += 1) {
+          const i = look.inSong[n], x = f.px[i], y = f.py[i];
+          if (look.inLens[i] && i !== look.mid && i !== m.state.tag && f.pa[i] >= .5 && Math.hypot(x - f.hx[i], y - f.hy[i]) > 6 && Math.max(Math.abs(x - cx), Math.abs(y - cy)) < 50 &&
+            nearest(x, y, i) > 6 && document.elementFromPoint(x, y) === m.canvas) apart = { i, x, y, id: f.model.songs[i].key };
+        }
+        for (let y = cy - 44; y <= cy + 44 && !bare; y += 2) for (let x = cx - 44; x <= cx + 44 && !bare; x += 2) {
+          if (nearest(x, y, -1) > 11 && drawn.some((i) => i !== m.state.tag && Math.hypot(f.hx[i] - x, f.hy[i] - y) < 5) && document.elementFromPoint(x, y) === m.canvas) bare = { x, y };
+        }
+        return apart && bare && { apart, bare };
+      });
+      if (found) return found;
+    }
+    return null;
+  };
+  const tagged = () => home().evaluate((m) => m.frame.model.songs[m.state.tag].key);
+  // A press of the length of a hand's, on a song the glass shows apart from its home.
+  const pressOn = async (at, how) => {
+    await page.mouse.move(at.x, at.y, { steps: 4 });
+    const named = at.i === undefined || await page.waitForFunction((i) => document.querySelector("atlas-orbits").frame.hover === i, at.i, { timeout: 2000 }).then(() => true, () => false);
+    await page.waitForTimeout(250);
+    if (how.shift) await page.keyboard.down("Shift");
+    await page.mouse.down({ button: how.button || "left" });
+    await page.waitForTimeout(130);
+    const lies = await home().evaluate((m) => m.frame.look.set);
+    await page.mouse.up({ button: how.button || "left" });
+    if (how.shift) await page.keyboard.up("Shift");
+    await page.waitForTimeout(500);
+    return named && lies;
+  };
+  for (const [what, how] of [["A right-click", { button: "right" }], ["A Shift-click", { shift: true }]]) {
+    const under = await glass(), before = await mapPlays();
+    const pressed = under && await pressOn(under.apart, how);
+    is(`${what} on a song the glass has set apart selects the song that is named there, and plays nothing`, Boolean(pressed) && (await tagged()) === under.apart.id && (await mapPlays()) === before);
+  }
+  const emptied = await glass(), aimedAt = [await tagged(), await mapPlays()];
+  const stayed = emptied && await pressOn(emptied.bare, {});
+  is("a click on a place the glass has emptied means no song, and the glass stays", Boolean(stayed) && (await tagged()) === aimedAt[0] && (await mapPlays()) === aimedAt[1] && await home().evaluate((m) => m.frame.look.set));
+  // The map is left with a song pointed at, and the pointer is somewhere else when it is back (a key did it, or
+  // the mouse's back button): the pointing hand has not stayed.
+  const pointing = Boolean(emptied) && await (async () => {
+    await page.mouse.move(emptied.apart.x, emptied.apart.y, { steps: 3 });
+    return page.waitForFunction(() => { const m = document.querySelector("atlas-orbits"); return m.frame.hover >= 0 && m.canvas.style.cursor === "pointer"; }, null, { timeout: 2500 }).then(() => true, () => false);
+  })();
+  await page.evaluate(() => byId("go-library").click());
+  await page.locator("#view .card").first().waitFor({ timeout: 5000 });
+  await page.mouse.move(20, 400);
+  await page.evaluate(() => byId("go-orbits").click());
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await page.waitForTimeout(400);
+  is("left with a song pointed at, the map does not keep the pointing hand", pointing && await home().evaluate((m) => m.frame.hover < 0 && m.canvas.style.cursor === ""));
+  await page.mouse.move(700, 870);
+  // After the first click the map turns to the song, so the second one lands where the dot no longer is.
+  await page.evaluate(() => {
+    window.FAKE_HIDES = 0;
+    const hide = window.mapOnly;
+    window.mapOnly = (on) => { window.FAKE_HIDES += 1; hide(on); };
+  });
+  const twice = await aim(true);
+  await page.mouse.click(twice.x, twice.y);
+  const turnedBy = await home().evaluate((m, on) => {
+    for (let pictures = 0; pictures < 10; pictures += 1) m.frame.advance(.05);
+    m.paint();
+    return Math.hypot(m.frame.px[on.i] - on.x, m.frame.py[on.i] - on.y);
+  }, twice);
+  await page.mouse.click(twice.x, twice.y, { clickCount: 2 });
+  is("a second click that comes when the map has begun to turn opens the album, and hides nothing", turnedBy > 12 && await page.waitForFunction((id) => here.kind === "album" && here.id === id, twice.album, { timeout: 3000 }).then(() => true, () => false) &&
+    await page.evaluate(() => window.FAKE_HIDES === 0));
+  await page.click("#back");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  // A web view gives a page sixteen WebGL contexts, and takes the oldest away for one more. `FAKE_OLDEST`
+  // stands for the one that draws the colours behind Now playing.
+  await page.evaluate(() => { window.FAKE_OLDEST = document.createElement("canvas").getContext("webgl2"); window.FAKE_MAP = document.querySelector("atlas-orbits"); });
+  for (let visit = 0; visit < 20; visit += 1) {
+    await page.click("#go-library");
+    await page.locator("#view .card").first().waitFor({ timeout: 5000 });
+    if (visit === 19) is("off the page the map holds no layer", await page.evaluate(() => !window.FAKE_MAP.isConnected && window.FAKE_MAP.querySelectorAll("canvas").length === 1 && window.FAKE_MAP.canvas.width === 1));
+    await page.click("#go-orbits");
+    await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  }
+  is("opened and left twenty times, the map still draws with WebGL, and no other picture lost its own", await home().evaluate((m) => {
+    const layers = [...m.querySelectorAll("canvas.under")].map((one) => one.getContext("webgl2"));
+    return m === window.FAKE_MAP && layers.length === 2 && layers.every((gl) => gl && !gl.isContextLost()) && !m.frame.env.nogl && !window.FAKE_OLDEST.isContextLost();
+  }));
+  await home().evaluate((m) => m.querySelector("canvas.under").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.env.nogl, null, { timeout: 5000 }).catch(() => {});
+  await rests();
+  is("when the graphics chip takes a context away, the map goes on with plain layers", await home().evaluate((m) => [...m.querySelectorAll("canvas.under")].map((one) => Boolean(one.getContext("2d"))).join() === "true,true") &&
+    (await tint(across * .58 + 120, down * .5 + 60, 50, 50)) > (await tint(4, 100, 50, 50)) + 12);
+  await page.close();
+
+  // The opening: once for each start of the app. For the page checks the pretend Rust side says that it has been
+  // shown, except at this address.
+  page = await open({ width: 1440, height: 900 }, "#map-opening");
+  const opens = (most = 8000) => page.waitForFunction(() => { const m = document.querySelector("atlas-orbits"); return m && m.opens && m.frame.intro < 1; }, null, { timeout: most }).then(() => true, () => false);
+  // (the header comes to its full strength softly: a third of a second)
+  const opened0 = () => page.waitForTimeout(500).then(() => page.evaluate(() => {
+    const m = document.querySelector("atlas-orbits");
+    return !m.opens && m.frame.intro === 1 && !document.body.classList.contains("map-opens") && [byId("top"), byId("bar"), m].every((one) => !one.getAttribute("style")) &&
+      [byId("top"), byId("bar"), m.querySelector(".orbit-count")].every((one) => getComputedStyle(one).opacity === "1");
+  }));
+  is("the first time the map is on show the opening plays, and the header and the bar wait for its end", (await opens()) &&
+    await page.evaluate(() => sessionStorage.getItem("map-opened") === "1" && [byId("top"), byId("bar")].every((one) => Number(getComputedStyle(one).opacity) < .1)));
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.intro > .3, null, { timeout: 15000 }).catch(() => {});
+  await shot(page, "orbits-opening");
+  is("it ends by itself, and nothing of it is left on the page", (await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.intro === 1, null, { timeout: 30000 }).then(() => true, () => false)) && (await opened0()) && await rests());
+  await page.click("#go-library");
+  await page.locator("#view .card").first().waitFor({ timeout: 5000 });
+  await page.click("#go-orbits");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  is("the next visit to the tab has no opening", await opened0());
+  await page.reload();
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 8000 });
+  is("nor have pages that are loaded anew while the app runs", await opened0());
+  // The pages before the update that brings the opening knew none, and left no word that it had been shown.
+  // A reload for an update keeps where the person was (updates.js): by that it is known from a start of the app.
+  await page.evaluate(() => { keepPlace(); sessionStorage.removeItem("map-opened"); });
+  await page.reload();
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 8000 });
+  is("nor has the update that brings the opening itself, in the session in which it comes", (await opened0()) && await page.evaluate(() => Boolean(cameFrom) && sessionStorage.getItem("map-opened") === "1"));
+  // The app is started again: the store of the session is empty. A press runs the opening out, and does nothing else.
+  // `FAKE_USHERED`: how strong the header was made at each picture of the opening, and how far the opening was.
+  // `FAKE_ENDED`: how strong the header and the bar are in the first picture after it.
+  // `FAKE_TAILS`: how far the opening was when tails were first filled on the map's own canvas (a path of more
+  // than one part). `FAKE_BARE`: whether that canvas had nothing on it in the picture before the clock started.
+  await page.addInitScript(() => {
+    window.FAKE_USHERED = [];
+    new MutationObserver((changes) => {
+      for (const one of changes) if (one.target.id === "top") window.FAKE_USHERED.push([Number(one.target.style.opacity), document.querySelector("atlas-orbits")?.frame.intro ?? -1]);
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["style"] });
+    const pen = CanvasRenderingContext2D.prototype, parts = new WeakMap(), { beginPath, moveTo, fill } = pen;
+    pen.beginPath = function () { parts.set(this, 0); return beginPath.call(this); };
+    pen.moveTo = function (...where) { parts.set(this, (parts.get(this) || 0) + 1); return moveTo.apply(this, where); };
+    pen.fill = function (...how) {
+      const m = document.querySelector("atlas-orbits");
+      if (window.FAKE_TAILS === undefined && m?.canvas === this.canvas && parts.get(this) > 1) window.FAKE_TAILS = m.frame.intro;
+      return fill.apply(this, how);
+    };
+    const look = () => {
+      const m = document.querySelector("atlas-orbits");
+      if (m?.opens && m.frame.intro === 0 && window.FAKE_BARE === undefined) {
+        const dots = m.canvas.getContext("2d").getImageData(0, 0, m.canvas.width, m.canvas.height).data;
+        window.FAKE_BARE = !dots.some((part, at) => at % 4 === 3 && part);
+      }
+      if (m?.frame && window.FAKE_USHERED.length && !m.opens) window.FAKE_ENDED = ["top", "bar"].map((id) => getComputedStyle(document.getElementById(id)).opacity);
+      else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await page.evaluate(() => sessionStorage.removeItem("map-opened"));
+  await page.reload();
+  // (pressed once its first pictures have been drawn: a page that has only just been read draws none for a moment)
+  const again = (await opens()) && await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.intro > .03, null, { timeout: 15000 }).then(() => true, () => false);
+  const pressedAt = await home().evaluate((m) => ({ far: m.frame.intro, tag: m.state.tag })), began = Date.now();
+  await page.mouse.click(720, 450);
+  const ranOut = await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.intro === 1, null, { timeout: 15000 }).then(() => Date.now() - began, () => 1e9);
+  is("at the next start it plays again, and a press runs it out", again && pressedAt.far < .6 && ranOut < (1 - pressedAt.far) * 3400 / 2 && (await opened0()) &&
+    await home().evaluate((m, tag) => m.state.tag === tag && !window.FAKE_ASKED.some(([name]) => name === "queue_play"), pressedAt.tag));
+  // The first time a browser draws the header and the bar costs it more than any picture after. That falls
+  // before the opening's clock starts: they are on the page then, one part in 250 strong, and not at all from
+  // the first picture that moves until they come in.
+  const ushered = await page.evaluate(() => ({ all: window.FAKE_USHERED, ended: window.FAKE_ENDED, tails: window.FAKE_TAILS, bare: window.FAKE_BARE }));
+  is("the header and the bar are drawn once, too faint to see, before anything of the opening moves", ushered.all.length > 2 && ushered.all[0][1] === 0 && ushered.all[0][0] > 0 && ushered.all[0][0] < .01 &&
+    ushered.all.every(([strong, far]) => far === 0 || far >= .8 || strong === 0));
+  // So does the first filling of tails, which costs a browser more than any after: a few are filled and wiped
+  // off in the picture that stands before the clock starts, and that picture has nothing on the map's canvas.
+  is("the first tails are filled before anything of the opening moves, and nothing of them is seen", ushered.tails === 0 && ushered.bare === true);
+  is("run out, the header and the bar are there at once, and together", Boolean(ushered.ended) && ushered.ended.every((strong) => strong === "1"));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => sessionStorage.removeItem("map-opened"));
+  await page.reload();
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 8000 });
+  is("with less motion asked for there is no opening, now or later", (await opened0()) && await page.evaluate(() => sessionStorage.getItem("map-opened") === "1"));
+  const calm = await aim();
+  await page.mouse.move(calm.x, calm.y);
+  await page.mouse.down();
+  await page.waitForTimeout(450);
+  const pulled = await home().evaluate((m) => m.frame.hand.held);
+  await page.mouse.up();
+  is("and a press lifts no song: it is a click", pulled === -1 && await home().evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, calm.id));
+  await page.close();
+
+  // A web view with no WebGL at all: the ground is drawn on plain layers.
+  page = await open({ width: 1440, height: 900 }, "#map-no-webgl");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await rests();
+  is("with no WebGL the map still has its ground, and rests", await home().evaluate((m) => [...m.querySelectorAll("canvas.under")].map((one) => Boolean(one.getContext("2d"))).join() === "true,true") &&
+    (await tint(across * .58 + 120, down * .5 + 60, 50, 50)) > (await tint(4, 100, 50, 50)) + 12 && await rests(1000));
+  await shot(page, "orbits-plain");
+  await page.close();
+
   page = await open(WIDE, "#offline-map");
-  await page.locator("atlas-orbits canvas").waitFor({ timeout: 5000 });
+  await page.locator("atlas-orbits canvas:not(.under)").waitFor({ timeout: 5000 });
   is("a saved map opens offline with the queue paused and no online lookups", await shown(page, "no-line") &&
     await page.evaluate(() => !window.FAKE_ASKED.some(([n]) => ["song_keys", "engine_play", "explore"].includes(n))));
   await page.close();
@@ -478,6 +1017,18 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   page = await open(WIDE, "#no-songs");
   is("an empty library has no example points", await page.locator("atlas-orbits").count() === 0 &&
     (await page.locator("#library-said").textContent()).includes("No playable songs"));
+  // With no map there is no frame: what stands in the map's place stands at the top left under the header, not
+  // in the corner of a frame that is not there.
+  is("and what stands in the map's place stands at the top left under the header", await page.evaluate(() => {
+    const box = byId("library-said").getBoundingClientRect(), top = byId("top").getBoundingClientRect();
+    return getComputedStyle(byId("library-said")).position !== "fixed" && box.left < 100 && box.top >= top.bottom && box.top < top.bottom + 60;
+  }));
+  await page.click("#go-library");
+  await page.waitForFunction(() => here.kind === "library" && shown, null, { timeout: 5000 }).catch(() => {});
+  await page.click("#go-orbits");
+  await page.waitForFunction(() => here.kind === "orbits" && shown, null, { timeout: 5000 }).catch(() => {});
+  await now300(page);
+  is("and says the same at the next visit", await page.locator("atlas-orbits").count() === 0 && await page.evaluate(() => byId("library-said").textContent === "No playable songs in this library yet." && !byId("library-said").classList.contains("is-wrong")));
   await page.close();
 
   page = await open({ width: 900, height: 600 });
@@ -3736,7 +4287,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.evaluate((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, play: 1 });
   await page.click("#play");
   await page.locator('atlas-orbits [data-does="Genres"]').click();
-  await page.locator("atlas-orbits canvas").focus();
+  await page.locator("atlas-orbits canvas:not(.under)").focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Equal");
   await now300(page);
@@ -3773,7 +4324,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.click("#back");
   is("then to the Library they were opened from", await page.waitForFunction(() => here.kind === "library" && document.querySelectorAll(".shelf").length === 3, null, { timeout: 5000 }).then(() => true, () => false));
   await page.click("#back");
-  await page.locator("atlas-orbits canvas").waitFor({ timeout: 5000 });
+  await page.locator("atlas-orbits canvas:not(.under)").waitFor({ timeout: 5000 });
   is("and then to the map, seen from the same place", (await seenFrom()) === looked);
   await page.waitForTimeout(1500);
   is("the new page says that it works", (await asks("update_alive")) === 1);
