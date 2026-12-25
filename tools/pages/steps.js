@@ -811,6 +811,12 @@ module.exports = async ({ open, is, shot }) => {
   await page.reload();
   await home().locator("canvas:not(.under)").waitFor({ timeout: 8000 });
   is("nor have pages that are loaded anew while the app runs", await opened0());
+  // The pages before the update that brings the opening knew none, and left no word that it had been shown.
+  // A reload for an update keeps where the person was (updates.js): by that it is known from a start of the app.
+  await page.evaluate(() => { keepPlace(); sessionStorage.removeItem("map-opened"); });
+  await page.reload();
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 8000 });
+  is("nor has the update that brings the opening itself, in the session in which it comes", (await opened0()) && await page.evaluate(() => Boolean(cameFrom) && sessionStorage.getItem("map-opened") === "1"));
   // The app is started again: the store of the session is empty. A press runs the opening out, and does nothing else.
   // `FAKE_USHERED`: how strong the header was made at each picture of the opening, and how far the opening was.
   // `FAKE_ENDED`: how strong the header and the bar are in the first picture after it.

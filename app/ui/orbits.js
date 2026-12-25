@@ -7,6 +7,9 @@
    While the library is on its way the header and the bar wait out of sight, so that they do not show, go and
    come again; they wait a little while only, and not at all if no map comes. */
 const MAP_OPENED = "map-opened";
+// Pages that an update has loaded anew are no start of the app, whatever the pages before them wrote down:
+// the ones that knew no opening yet left no word of it. updates.js says where this page came from.
+if (cameFrom) sessionStorage.setItem(MAP_OPENED, "1");
 const mapOpening = { waits: 0 };
 function awaitOpening(on) {
   clearTimeout(mapOpening.waits);
