@@ -354,7 +354,12 @@ class LibraryOrbits extends HTMLElement {
 
   /* The opening begins: the map is on show for the first time since the app started. With less motion asked
      for there is none, and none later either. A press or a key anywhere runs it out (those on the map itself
-     are bindMap's), and does what it always does. */
+     are bindMap's), and does what it always does.
+     The header, the bar and the map's own words have not been on show yet, and the first time the browser
+     draws them costs it more than any picture after (fonts, signs, the bar's cover). That must not fall
+     into the opening's end, where they come in: the opening stood still there. So they are drawn once
+     before the opening's clock starts, too faint to be seen (`primes`: for so many pictures; see `tick`),
+     and the opening's first picture, which is dark, stands that long. */
   open() {
     // (the header and the bar were on show already if the library took long to come: they go softly then)
     const wasIn = !document.body.classList.contains("map-opens"), f = this.frame;
@@ -365,7 +370,7 @@ class LibraryOrbits extends HTMLElement {
     f.startIntro(f.look.seconds);
     const skip = event => { if (event.target !== this.canvas && f.skipIntro()) this.paint(true); };
     for (const kind of ["keydown", "pointerdown"]) document.addEventListener(kind, skip, true);
-    this.opens = { wasIn, skip };
+    this.opens = { wasIn, skip, primes: 2 };
     this.usher();
   }
   // Each picture of the opening: how far the header, the bar and the map's own words have come in.
@@ -373,15 +378,23 @@ class LibraryOrbits extends HTMLElement {
     const f = this.frame, far = f.intro, { smooth } = OrbitMap.util;
     if (far >= 1) { this.closeOpening(); return; }
     const words = smooth(f.look.chromeFrom, 1, far), rest = Math.max(words, this.opens.wasIn ? 1 - smooth(0, .07, far) : 0);
-    for (const node of [byId("top"), byId("bar")]) Object.assign(node.style, { transition: "none", opacity: rest.toFixed(3) });
-    this.style.setProperty("--chrome", words.toFixed(3));
+    // (while they are drawn for the first time: one part in 250, which no screen shows)
+    const faint = this.opens.primes ? .004 : 0;
+    for (const node of [byId("top"), byId("bar")]) Object.assign(node.style, { transition: "none", opacity: Math.max(rest, faint).toFixed(3) });
+    this.style.setProperty("--chrome", Math.max(words, faint).toFixed(3));
   }
   // The opening is over, or the map went out of sight while it played: nothing of it stays on the page.
   closeOpening() {
     if (!this.opens) return;
     for (const kind of ["keydown", "pointerdown"]) document.removeEventListener(kind, this.opens.skip, true);
+    // The header and the bar came in together, and end together. The header has a soft change of its own
+    // (orbits.css) and the bar has none: so both take their full strength first, and the header's own rule
+    // is let back only when the browser has taken that in. Run out by a press, the opening's last picture
+    // can still have them faint, and the header would come a third of a second after the bar.
+    for (const node of [byId("top"), byId("bar")]) node.style.removeProperty("opacity");
+    void getComputedStyle(byId("top")).opacity;
     for (const node of [byId("top"), byId("bar"), this]) {
-      for (const what of ["transition", "opacity", "--chrome"]) node.style.removeProperty(what);
+      for (const what of ["transition", "--chrome"]) node.style.removeProperty(what);
       if (!node.getAttribute("style")) node.removeAttribute("style");
     }
     this.opens = null;
@@ -406,6 +419,14 @@ class LibraryOrbits extends HTMLElement {
     if (!this.visible || !this.isConnected || document.hidden) return;
     const f = this.frame, now = performance.now();
     f.env.now = now / 1000;
+    // Before the opening's clock starts: the browser draws the header and the bar for the first time (see
+    // `open`). The picture that is asked for after that one comes when it is done.
+    if (this.opens?.primes) {
+      this.opens.primes -= 1;
+      this.last = now;
+      this.next = requestAnimationFrame(this.tick);
+      return;
+    }
     f.advance((now - this.last) / 1000);
     this.last = now;
     // Has the map's size changed since its last picture (the queue slides beside it, the window is made

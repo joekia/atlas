@@ -812,6 +812,20 @@ module.exports = async ({ open, is, shot }) => {
   await home().locator("canvas:not(.under)").waitFor({ timeout: 8000 });
   is("nor have pages that are loaded anew while the app runs", await opened0());
   // The app is started again: the store of the session is empty. A press runs the opening out, and does nothing else.
+  // `FAKE_USHERED`: how strong the header was made at each picture of the opening, and how far the opening was.
+  // `FAKE_ENDED`: how strong the header and the bar are in the first picture after it.
+  await page.addInitScript(() => {
+    window.FAKE_USHERED = [];
+    new MutationObserver((changes) => {
+      for (const one of changes) if (one.target.id === "top") window.FAKE_USHERED.push([Number(one.target.style.opacity), document.querySelector("atlas-orbits")?.frame.intro ?? -1]);
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["style"] });
+    const look = () => {
+      const m = document.querySelector("atlas-orbits");
+      if (m?.frame && window.FAKE_USHERED.length && !m.opens) window.FAKE_ENDED = ["top", "bar"].map((id) => getComputedStyle(document.getElementById(id)).opacity);
+      else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
   await page.evaluate(() => sessionStorage.removeItem("map-opened"));
   await page.reload();
   // (pressed once its first pictures have been drawn: a page that has only just been read draws none for a moment)
@@ -821,6 +835,13 @@ module.exports = async ({ open, is, shot }) => {
   const ranOut = await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.intro === 1, null, { timeout: 15000 }).then(() => Date.now() - began, () => 1e9);
   is("at the next start it plays again, and a press runs it out", again && pressedAt.far < .6 && ranOut < (1 - pressedAt.far) * 3400 / 2 && (await opened0()) &&
     await home().evaluate((m, tag) => m.state.tag === tag && !window.FAKE_ASKED.some(([name]) => name === "queue_play"), pressedAt.tag));
+  // The first time a browser draws the header and the bar costs it more than any picture after. That falls
+  // before the opening's clock starts: they are on the page then, one part in 250 strong, and not at all from
+  // the first picture that moves until they come in.
+  const ushered = await page.evaluate(() => ({ all: window.FAKE_USHERED, ended: window.FAKE_ENDED }));
+  is("the header and the bar are drawn once, too faint to see, before anything of the opening moves", ushered.all.length > 2 && ushered.all[0][1] === 0 && ushered.all[0][0] > 0 && ushered.all[0][0] < .01 &&
+    ushered.all.every(([strong, far]) => far === 0 || far >= .8 || strong === 0));
+  is("run out, the header and the bar are there at once, and together", Boolean(ushered.ended) && ushered.ended.every((strong) => strong === "1"));
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.evaluate(() => sessionStorage.removeItem("map-opened"));
   await page.reload();
