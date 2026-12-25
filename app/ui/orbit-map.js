@@ -285,7 +285,7 @@ function createOrbitFrame(top,model,v,look) {
   const env={now:0,playing:false,nogl:false};
   const frame={model,v,lay,tracks,N,hx,hy,px,py,pa,ps,heat,slot,tone,tones,acc,K,rings,edge,yearR,hand,env,top,look,
     update,size:fitAll,advance,draw,hover:-1,dragging:false,
-    arrive,grab,drag,letGo,pinch,zoomBy,turnBy,panBy,go,get gliding(){return gliding;},
+    arrive,grab,drag,letGo,pinch,zoomBy,turnBy,panBy,go,get gliding(){return gliding;},get landing(){return landing;},
     // False when nothing moves any more: the page asks for no further picture then.
     get active(){
       return !still && (busy || intro<1 || settling || gliding || v.motion || hand.maybe>=0 || swapT<Math.max(RET,swapDur) ||
@@ -336,9 +336,13 @@ function createOrbitFrame(top,model,v,look) {
      far a point of the map can be from the map's middle and still be in the window (the rings turn by half
      of the camera's turn). Until Dec 25, 2026 the measure was the same small number for every part, whatever
      the window and the zoom: about a tenth of a dot at home, and the glide went on for pictures in which
-     nothing could be seen to move. */
-  const NEAR=1/3, lever={zoom:0,x:0,y:0,turn:0,sky:0,disc:0};
-  function atRest(left) {
+     nothing could be seen to move.
+     `landing`: the camera still glides, and has no more than LAND page dots left by the same measure. The look
+     may begin then with what it does when the camera has come to rest (the grain fills in again). */
+  const NEAR=1/3, LAND=3, lever={zoom:0,x:0,y:0,turn:0,sky:0,disc:0};
+  let landing=false;
+  const atRest=left=>within(left,NEAR);
+  function within(left,dots) {
     const x=held?held.x:W/2, y=held?held.y:H/2;
     const arm=Math.min(1.6*Math.max(1.3*RG,RS),2.5*Math.hypot(W,H));
     lever.zoom=Math.hypot(Math.max(x,W-x),Math.max(y,H-y));
@@ -346,13 +350,13 @@ function createOrbitFrame(top,model,v,look) {
     lever.y=H;
     lever.turn=v.mode==='rings'?arm/2:arm;
     lever.sky=lever.disc=arm;
-    return parts.every(k=>Math.abs(left[k])*lever[k]<NEAR && Math.abs(speed[k])*lever[k]*.1<NEAR);
+    return parts.every(k=>Math.abs(left[k])*lever[k]<dots && Math.abs(speed[k])*lever[k]*.1<dots);
   }
   // Puts the camera where it was going, at once.
   function arrive() {
     Object.assign(eye,{zoom:v.zoom,panX:v.panX,panY:v.panY,rotation:v.rotation,sky:skyTo(),disc:discTo()});
     for (const k of parts) speed[k]=0;
-    gliding=false;
+    gliding=landing=false;
     soft=SOFT;
     held=null;
   }
@@ -363,6 +367,7 @@ function createOrbitFrame(top,model,v,look) {
       left[k]+=speed[k]*h;
     }
     if (atRest(left)) { arrive(); return; }
+    landing=within(left,LAND);
     eye.zoom=v.zoom*Math.exp(left.zoom);
     const at=pinned(eye.zoom);
     eye.panX=at.x+left.x;
@@ -540,7 +545,11 @@ function createOrbitFrame(top,model,v,look) {
     H=h;
     dpr=ratio;
     if (first || still) arrive();
-    else gliding=!atRest(toGo());
+    else {
+      const left=toGo();
+      gliding=!atRest(left);
+      landing=gliding && within(left,LAND);
+    }
     place();
     if (v.tag!==star) setStar(v.tag);
     if (still) {
