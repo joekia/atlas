@@ -13,8 +13,11 @@ On a Friday between 10:00 and 20:00 it takes the next release that is ready and 
 worktree of its own. It writes the day in the release's entry in app/ui/news.js and runs every check there. Only then
 does main move on in the live checkout, and tools/publish.py sends it out.
 
+From Jan 29, 2027 the last Friday of a month has no idea: that day is for cleaning up the code (Joey, Dec 24, 2026). A
+release that is in main already and not out yet still goes on, on any day.
+
 - A check that fails twice in a row, or a merge that does not fit: nothing goes out, and it is tried again the next
-  Friday. One that passes at the second go was held up by a busy NAS. The state then names it.
+  Friday that has an idea. One that passes at the second go was held up by a busy NAS. The state then names it.
 - Somebody's loose files in the way, main that moved on, no connection: it looks again every hour.
 - main has moved on but the update is not out yet: it goes on with that, on any day, and never merges again. What
   came on top of the release since goes with it, once it has passed the checks too. When no new app came from GitHub,
@@ -46,6 +49,7 @@ ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 HOME = os.path.expanduser("~")
 WHO = ["-c", "user.name=ATLAS releases", "-c", "user.email=releases@atlas.invalid"]
 FRIDAY, FROM, UNTIL = 4, 10, 20
+CLEANING_FROM = datetime.date(2027, 1, 29)      # from here on the last Friday of a month has no idea
 # The quick ones first. Through bash, because not every one of them is marked as a program.
 CHECKS = [[sys.executable, "-B", "tools/check-pages.py"], [sys.executable, "-B", "tools/check-mirror.py"], [sys.executable, "-B", "tools/check-release.py"],
           ["bash", "tools/nas-cargo.sh", "test"], ["bash", "tools/nas-check-targets.sh"], ["bash", "tools/nas-check-app.sh"], ["bash", "tools/nas-show-pages.sh", "--patient"]]
@@ -78,7 +82,13 @@ class NextHour(Exception):
 
 
 class NextFriday(Exception):
-    """Somebody has to look at this. It is tried again the next Friday."""
+    """Somebody has to look at this. It is tried again the next Friday that has an idea."""
+
+
+def has_an_idea(day):
+    """Whether an idea may go out on this day: a Friday, but not one that is for cleaning up."""
+    last_of_month = (day + datetime.timedelta(days=7)).month != day.month
+    return day.weekday() == FRIDAY and not (last_of_month and day >= CLEANING_FROM)
 
 
 def git(where, *what, fails=False):
@@ -426,9 +436,17 @@ class Releases:
         raise NextHour(f"Release {number}, {name}, is in main but not out yet: {said}")
 
     def later(self, only_fridays=False):
-        """Ten o'clock tomorrow, or on the next Friday."""
+        """Ten o'clock tomorrow, or on the next Friday that has an idea."""
         day = self.clock().replace(hour=FROM, minute=0, second=0, microsecond=0) + datetime.timedelta(days=1)
-        return day + datetime.timedelta(days=(FRIDAY - day.weekday()) % 7 if only_fridays else 0)
+        while only_fridays and not has_an_idea(day.date()):
+            day += datetime.timedelta(days=1)
+        return day
+
+    def next_day(self, state):
+        """The day the next idea is due: today as well, as long as today is not over or used up."""
+        now = self.clock()
+        today = has_an_idea(now.date()) and now.hour < UNTIL and now.date().isoformat() not in (state["tried"], state["released"]["day"])
+        return now if today else self.later(only_fridays=True)
 
     def check_on_top(self, under_way, newest):
         """What somebody put on main after the release goes out with it, so it has to pass the same checks."""
@@ -458,7 +476,7 @@ class Releases:
                 self.cut_off(under_way)
                 with self.change() as state:
                     state["under_way"] = None
-            if now.weekday() != FRIDAY or not FROM <= now.hour < UNTIL or day in (state["tried"], state["released"]["day"]):
+            if not has_an_idea(now.date()) or not FROM <= now.hour < UNTIL or day in (state["tried"], state["released"]["day"]):
                 return None
         number = self.next_ready(state)
         if number is None:
@@ -499,7 +517,7 @@ class Releases:
             try:
                 good, said = True, self.one_pass(dry)
             except NextFriday as why:
-                said, tried = f"{why} Nothing went out. It is tried again next Friday.", self.clock().date().isoformat()
+                said, tried = f"{why} Nothing went out. It is tried again on Friday, {self.later(only_fridays=True):%b %d}.", self.clock().date().isoformat()
             except NextHour as why:
                 said = str(why)
             except Exception as why:        # nobody sees a pass go wrong, so the state has to tell
@@ -524,6 +542,8 @@ class Releases:
             yield f"Under way: {under_way['release']}, {under_way['name']}, {'in main' if under_way['moved'] else 'on its way into main'} as {under_way['commit'][:7]} and not out yet."
         for number, idea in sorted(state["ready"].items(), key=lambda one: int(one[0])):
             yield f"Ready: {number}, {idea['name']} ({idea['branch']}, at {idea['commit'][:7]})."
+        if state["on"] and state["ready"] and not under_way:
+            yield f"The next one is due on Friday, {self.next_day(state):%b %d}."
         if said:
             yield f"{said['at']}{'' if said['good'] else ', NOT WELL'}: {said['said']}"
 
