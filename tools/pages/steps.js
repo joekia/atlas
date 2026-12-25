@@ -622,6 +622,27 @@ module.exports = async ({ open, is, shot }) => {
   await page.waitForTimeout(700);
   is("a short click still plays the song, and the screen reader is told which", JSON.stringify((await asksOf("queue_play")).map((one) => one.songs.map((song) => song.id).join())) === JSON.stringify([short.id]) &&
     (await home().locator(".orbit-facts").textContent()).includes(short.name));
+  // Made-up presses on the map, at the true pointer's place: for what hangs on a few hundredths of a second,
+  // which a press sent from outside the page cannot keep to on a machine that draws slowly.
+  await page.evaluate(() => {
+    window.FAKE_PRESS = (kind, at, more) => document.querySelector("atlas-orbits").canvas.dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", isPrimary: true,
+      clientX: at.x, clientY: at.y, button: 0, buttons: kind === "pointerup" ? 0 : 1, ...more }));
+  });
+  const mapPlays = async () => (await asksOf("queue_play")).length;
+  // A press holds its song a fifth of a second after the button went down, by the true clock. Here no picture
+  // can be drawn for a quarter of a second, and the first one that comes finds the song held.
+  const slow = await aim();
+  await page.mouse.move(slow.x, slow.y);
+  const heldLate = await home().evaluate(async (m, on) => {
+    window.FAKE_PRESS("pointerdown", on);
+    for (const until = performance.now() + 260; performance.now() < until;);
+    await new Promise(requestAnimationFrame);
+    const held = m.frame.hand.held;
+    window.FAKE_PRESS("pointerup", on);
+    return held;
+  }, slow);
+  is("a press holds its song a fifth of a second after the button went down, however slowly the pictures come", heldLate === slow.i);
+  await page.waitForTimeout(700);
   // After the first click the map turns to the song, so the second one lands where the dot no longer is.
   await page.evaluate(() => {
     window.FAKE_HIDES = 0;

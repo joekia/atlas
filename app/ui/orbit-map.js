@@ -273,8 +273,9 @@ function createOrbitFrame(top,model,v,look) {
   /* The hand: where the pointer is over the map, how fast it goes (page dots a second, smoothed, dying away
      when it stops), whether it is over the map, and for how many seconds it has not moved (`still`).
      `held` is the song it holds and `pulled` whether that song has been moved. `maybe` is the song under a
-     press that has not yet lasted long enough to be a hold, and `wait` how far that is, 0 to 1. */
-  const hand={x:-9999,y:-9999,vx:0,vy:0,in:false,down:false,held:-1,pulled:false,still:9,maybe:-1,wait:0};
+     press that has not yet lasted long enough to be a hold, `since` when its button went down (seconds, on
+     the clock of `env.now`), and `wait` how far it has come, 0 to 1. */
+  const hand={x:-9999,y:-9999,vx:0,vy:0,in:false,down:false,held:-1,pulled:false,still:9,maybe:-1,wait:0,since:0};
   // How far the music's drift stands still because a song is under the hand (0 to 1). See advance.
   let calm=0;
   // `busy`: the look still moves something. `intro`: how far the opening is, 0 to 1 (1: over, or there is none).
@@ -555,9 +556,10 @@ function createOrbitFrame(top,model,v,look) {
     if (intro<1) intro=Math.min(1,intro+clamp(dt,0,.25)*introRate);
     dtF=dt=clamp(dt,0,.05);
     // A press on a song that stays where it is for HOLD seconds becomes a hold (bindMap). Until then a move
-    // turns the camera.
+    // turns the camera. The seconds are the true clock's, not the pictures': a machine that draws slowly
+    // holds a song as soon as a quick one.
     if (hand.maybe>=0) {
-      hand.wait=Math.min(1,hand.wait+dt/HOLD);
+      hand.wait=clamp01((env.now-hand.since)/HOLD);
       if (hand.wait>=1) { hand.held=hand.maybe; hand.maybe=-1; frame.dragging=false; }
     }
     // The songs drift while music plays. They hold still while one of them is under the hand, is held or waits
@@ -936,6 +938,7 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     if (event.pointerType!=='touch') track(pos,event.timeStamp);
     hand.down=true;
     hand.held=-1; hand.pulled=false; hand.maybe=-1; hand.wait=0;
+    hand.since=performance.now()/1000;
     // A press that moves at once turns the camera, as it always did. With less motion asked for no song is
     // held at all: a click picks and a drag turns.
     if (!frame.still && event.button===0 && !event.shiftKey && !event.ctrlKey && pointers.size===0) hand.maybe=hit(event);
