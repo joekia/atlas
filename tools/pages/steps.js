@@ -290,10 +290,14 @@ module.exports = async ({ open, is, shot }) => {
     // machine's answer comes when the 0.3 s are over and the song has begun.
     await page.evaluate(() => document.addEventListener("pointerup", () => {
       const m = document.querySelector("atlas-orbits");
-      window.FAKE_AT_ONCE = [m.frame.model.songs[m.state.tag].key, window.FAKE_ASKED.filter(([n]) => n === "queue_play").length];
+      const asked = () => window.FAKE_ASKED.filter(([n]) => n === "queue_play").length;
+      window.FAKE_AT_ONCE = [m.frame.model.songs[m.state.tag].key, asked()];
+      // and once more a moment later, by the page's own clock: the song has still not begun.
+      setTimeout(() => window.FAKE_AT_ONCE.push(asked()), 120);
     }, { once: true }));
     await page.mouse.click(on.x, on.y);
-    is("a click on a dot selects its song at once", await page.evaluate(([id, had]) => window.FAKE_AT_ONCE?.[0] === id && window.FAKE_AT_ONCE[1] === had, [on.id, had]));
+    is("a click on a dot selects its song at once", await page.waitForFunction(() => window.FAKE_AT_ONCE?.length === 3, null, { timeout: 3000 }).then(() => true, () => false) &&
+      await page.evaluate(([id, had]) => window.FAKE_AT_ONCE[0] === id && window.FAKE_AT_ONCE[1] === had && window.FAKE_AT_ONCE[2] === had, [on.id, had]));
     await page.waitForTimeout(700);
     is("and plays that song a moment later, once", JSON.stringify((await plays()).slice(had)) === JSON.stringify([on.id]) && await page.evaluate(() => here.kind === "orbits"));
     on = await dot();
