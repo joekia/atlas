@@ -52,7 +52,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   if (part("yours")) {
   page = await open(WIDE, "", true);
   // Not Explore: On this day asks for new listens there.
-  await page.click("#go-albums");
+  await page.click("#go-library");
   await wait(300);
   is("nothing is asked for before somebody looks", (await asked("song_past")) === 0 && (await asked("history_look")) === 0 && !(await page.locator("#yours-box").isVisible()));
   await page.click("#toggle-yours");
