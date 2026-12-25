@@ -86,6 +86,23 @@ module.exports = async ({ part, open, is, shot }) => {
     await small.waitForTimeout(600);
     await shot(small, "mini-strip");
 
+    const pin = () => small.evaluate(() => {
+      const key = document.getElementById("mini-pin"), asked = window.FAKE_ASKED.filter(([name]) => name === "mini_pin");
+      return { on: key.getAttribute("aria-pressed"), sign: key.dataset.sign, says: key.title, lit: getComputedStyle(key).backgroundColor === "rgb(246, 246, 244)", asked: asked.map(([, what]) => what.pinned).join() };
+    });
+    is("it has a pin, which is off until it is pressed", (({ on, sign, says, lit, asked }) => on === "false" && sign === "pin" && says === "Pin: it stays when you hide ATLAS" && !lit && !asked)(await pin()));
+    await small.click("#mini-pin");
+    await small.mouse.move(150, 60);
+    is("pressed, it is lit and full, and the Rust side is told", (({ on, sign, says, lit, asked }) => on === "true" && sign === "pinned" && says.startsWith("Pinned") && lit && asked === "true")(await pin()));
+    await small.waitForTimeout(300);
+    await shot(small, "mini-pinned");
+    await small.click("#mini-pin");
+    is("pressed again it lets go", (({ on, sign, asked }) => on === "false" && sign === "pin" && asked === "true,false")(await pin()));
+    await small.evaluate(() => (window.FAKE_NO_PIN = true));
+    await small.click("#mini-pin");
+    is("a pin that could not be set does not say that it is", await until(small, () => window.FAKE_ASKED.filter(([name]) => name === "mini_pin").length === 3 && document.getElementById("mini-pin").getAttribute("aria-pressed") === "false"));
+    await small.evaluate(() => (window.FAKE_NO_PIN = false));
+
     const pressed = () => big.evaluate(() => window.PRESSED.splice(0).join());
     await small.click("#mini-play");
     is("its play key pauses the music, and becomes Play", await until(small, () => document.getElementById("mini-play").title === "Play") && (await pressed()) === "play");
@@ -130,6 +147,8 @@ module.exports = async ({ part, open, is, shot }) => {
     is("the cover is as wide as the window, and nothing is cut or lies over something else", (await wrongWith(small)) === "" || (console.log(await wrongWith(small)), false));
     await small.waitForTimeout(500);
     await shot(small, "mini-cover-long");
+    await small.click("#mini-pin");
+    is("the pin is there in this form too, at the left of the cover", (await pin()).on === "true" && await small.evaluate(() => document.getElementById("mini-pin").getBoundingClientRect().left < 20) && (await wrongWith(small)) === "");
     await plays(big, 1);
     await small.waitForTimeout(1200);
     await shot(small, "mini-cover");
@@ -150,6 +169,10 @@ module.exports = async ({ part, open, is, shot }) => {
   }
 
   if (part("mini-states")) {
+    const kept = await open(STRIP, "mini.html", true, { before: () => (window.FAKE_PINNED = true) });
+    await kept.evaluate(() => window.FAKE_EMIT("mini-state", { signs: { pinned: "<path d='M1 1h1'/>" }, can: {} }));
+    is("one that was pinned the last time says so", await until(kept, () => document.getElementById("mini-pin").getAttribute("aria-pressed") === "true" && document.getElementById("mini-pin").dataset.sign === "pinned"));
+    await kept.close();
     const big = await open(WIDE, "", true), small = await open(STRIP, "mini.html", true);
     await going(big);
     await big.evaluate(() => { window.FAKE_SMALLS = ["al-1"]; whoMoves(); });
