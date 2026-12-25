@@ -16,7 +16,8 @@
         "minWidth": 900,
         "minHeight": 600,
         "backgroundColor": "#050505",
-        "backgroundThrottling": "disabled"
+        "backgroundThrottling": "disabled",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling"
       }
     ],
     "security": {

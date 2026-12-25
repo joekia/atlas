@@ -4,7 +4,7 @@ Started Dec 24, 2026, on the branch `windows/first-run`. **Windows keeps today's
 
 **The PC:** Windows 11 (Joey, Dec 24). What the sound plays through is not known yet.
 
-**Where it stands:** nothing has been built or run on Windows. All that is said below was read in the code and in the libraries' sources, or checked on the NAS. What only the PC can show is marked "to see".
+**Where it stands,** Dec 25: the release with the six tabs is in this branch and passes every check the NAS can make for Windows. Nothing has been built or run on Windows. All that is said below was read in the code and in the libraries' sources, or checked on the NAS. What only the PC can show is marked "to see".
 
 ## Why today's app, and not a new one
 
@@ -21,16 +21,16 @@ This was decided before the app ran on Windows. If the PC shows something that c
 The same features, names, look and results as on the Mac, and once Windows is finished, each new feature on the same day. What stands in the way of that today:
 
 - **Updates.** A page change reaches the Mac by itself, and the PC only with a build. "The same day" needs updates on Windows, so they come before Windows goes out.
-- **The nine places** where Chromium sets the pages differently (below).
 - **The "missing, or different" list** (below), where Windows can have the same thing.
 - **Bit-perfect.** The Mac has it, and Windows doesn't without exclusive mode. Whether Windows may go out before it has that is for Joey to say.
 
 ## What was checked on the NAS
 
 - **The app fits Windows, as far as a type-check goes.** `tools/nas-check-windows.sh` is new and checks the shell, the engine and the Navidrome client for Windows, where so far only the engine without the client was checked. It passed as it was, without a change to the app. A mistake planted in the Windows part of the media keys was caught. It links nothing and runs nothing.
-- **The pages in Chromium,** which WebView2 is made of: `tools/nas-show-pages.sh --chromium`, new too. 1,225 of 1,234 checks pass, music videos and moving covers among them. Nine do not, the same nine in a second run. All are about where something stands, and most are in small windows. The pictures of the other screens were not gone through one by one; Now playing looks as it should:
-  - The screen after an update, 7 of them, at 1280 by 720 and 900 by 600: the title breaks into more lines, and "Show me" slides into the line under it.
-  - You and this song, 2 of them: the line that says what came of a press does not stand as it should, at 960 by 640 and with no connection.
+- **The pages in Chromium,** which WebView2 is made of: `tools/nas-show-pages.sh --chromium`, new too. All 1,314 checks pass on the release with the six tabs. One of them, in `news-map`, counts how many pictures the map draws in 0.6 seconds: it fails when the NAS is busy, in WebKit too, and passes by itself.
+- **The new map** is drawn as on the Mac: the songs in their colours, the frame and the ground. It was also looked at in a real Chromium window on a pretend screen, at rest and under the screen after an update.
+
+**Put right on Dec 25:** nine places that were said here to stand differently in Chromium don't. On Linux it makes every letter a whole number of dots wide, so words came out too wide. Windows doesn't do that, and the check doesn't any more. In the check's pictures the player bar can be white where the map stands still behind it. That is the picture only: on a screen it is dark.
 
 ## What should work
 
@@ -42,6 +42,8 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 | Another device chosen in Windows, or one that is unplugged | The engine looks for that by itself, as on the Mac | All of it |
 | The queue, downloads, settings | Folders of the app's own under `AppData`. The file names that were looked at suit Windows | That they are there after a restart |
 | Keyboard | Every shortcut of the pages takes Ctrl where the Mac has Command | Ctrl+F, Ctrl+K and Ctrl+R are keys of the web view too. The page has to get them first |
+| The map on the home page | It needs WebGL2, which WebView2 has, and asks for none of its extras. The Mac's and Windows' ways of reading its drawing programs are not the same, though | How long the first visit takes, and whether it moves as smoothly as on the Mac |
+| Playing on while the window is minimised or covered | The page follows the queue four times a second. Chromium slows a page nobody sees: after five minutes to once a minute, and the setting that stops this on the Mac does nothing on Windows. So the app asks for a switch there, `--disable-background-timer-throttling`, in `app/tauri.conf.json`. Measured in Chromium on the NAS, with the five minutes made ten seconds: without it the page's clock did not run once in 30 seconds, with it 132 times. Microsoft names the switch, and says that such switches can change at any time. Should it go, the Rust side has to wake the page | Six songs with the window minimised: the right song in the media panel, and all six in History |
 | Across the room | Windows has the calls that say how long nobody touched anything, and that keep the screen on (`engine/src/awake.rs`) | All of it |
 
 ## What is missing, or different
@@ -54,7 +56,7 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 | **The cover in that panel** | Left out: it takes no file from the app as it is handed over now | Small to medium |
 | **Updates of the app** | Written for the Mac: a Mac pack, unpacked with the Mac's tools. The first builds take no updates at all, not even of pages, so a Mac pack can't reach the PC | Medium. `tools/publish.py` has to know a second app, and `engine/src/updates.rs` a second pack. Before Windows goes out |
 | **The number on the app's icon** | Windows has no such number. It has a small picture on the taskbar's icon | Small |
-| **The mini player** | Its round corners are cut with Apple's tools. Windows 11 has a call of its own for that | Small |
+| **The mini player** | Its round corners are cut with Apple's tools. Windows 11 rounds a window like this one by itself, as Tauri's docs have it, only less than on the Mac | To see. Small, if it needs anything |
 | **The menu bar** | The Mac's only. Settings are on Ctrl and comma, and in the app. The mini player opens from the player bar | Nothing to do at first |
 | **Closing the large window with the mini player open** | It hides, as on the Mac, but there is no Dock to bring it back with. The mini player's own key does | To see whether that is enough |
 | **Words that name the Mac** | "In the Dock" in the Inbox's settings, "keychain" on the sign-in page, and "Its updates come with git pull" in Settings | Small |
@@ -63,7 +65,7 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 ## The order
 
 1. **Settle where it is built** (below). Done, Dec 24.
-2. **Wait for the release with the new tabs.** Joey, Dec 24: "updates, homepage, tabs, then swift and windows initial testing then deployments". Swift and Windows both start from that release. Until then this branch only keeps fitting on `main`.
+2. **The release with the new tabs,** which Swift and Windows both start from. Joey, Dec 24: "updates, homepage, tabs, then swift and windows initial testing then deployments". Done: it went out on Dec 25 and is in this branch.
 3. **The first build,** on the PC, from that release: it installs, starts, signs in, shows the library and plays.
 4. **An hour of use on the PC,** with a list to go through: the "to see" column above.
 5. **What is different gets put right,** the small things first. A flaw in the design itself goes to the main chat, so that every version gets the same cure.
@@ -115,7 +117,7 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait
 
 Then close PowerShell and open it again, so that it finds them.
 
-**3. Once: the code,** when the release with the new tabs is out, and this branch is in `main` and so on GitHub. Git opens the browser to sign in to GitHub.
+**3. Once: the code,** when this branch is in `main` and so on GitHub. Git opens the browser to sign in to GitHub.
 
 ```
 git clone -c core.autocrlf=false https://github.com/joekia/atlas C:\Code\atlas
