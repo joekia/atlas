@@ -192,7 +192,7 @@ const OrbitGround = (() => {
      not. `fog` is how much of the library is at each place. Between the dots of a grid it goes by the sixteen
      around, so there is no corner in it anywhere; and each dot of the screen is lighter or darker by less than
      one step, by chance, so that the dark shows no rings.
-     `plate` is the map's frame and `clip` how far the ground is cut to it; `word` is the opening's word, which
+     `frame` is the map's frame and `clip` how far the ground is cut to it; `word` is the opening's word, which
      stays dark while its letters hold (wordAt: its middle, its strip's width, how much they hold). */
   const BOXED = WORD.box.map(v => v.toFixed(3));
   const GLASS = `#version 300 es
@@ -200,7 +200,7 @@ precision highp float;
 uniform sampler2D grid, fog, word;
 uniform vec2 size, page;
 uniform vec3 fogAt;
-uniform vec4 plate, wordAt;
+uniform vec4 frame, wordAt;
 uniform float dimmer, least, shade, clip;
 out vec4 dot_;
 float chance(vec2 at) {
@@ -227,7 +227,7 @@ void main() {
   float words = 1. - shade * (.3 * smoothstep(0., 1., 1. - at.y / .2) + .34 * smoothstep(0., 1., (at.y - .7) / .3));
   // the map is inside the frame only, and in the opening the letters stay dark
   vec2 pg = at * page;
-  float inside = step(plate.x, pg.x) * step(pg.x, plate.z) * step(plate.y, pg.y) * step(pg.y, plate.w);
+  float inside = step(frame.x, pg.x) * step(pg.x, frame.z) * step(frame.y, pg.y) * step(pg.y, frame.w);
   float letters = 1. - texture(word, ((pg - wordAt.xy) / wordAt.z - vec2(${BOXED[0]}, ${BOXED[1]})) / vec2(${BOXED[2]}, ${BOXED[3]})).r * wordAt.w;
   vec3 lab = flow.rgb * pool * words * dimmer * mix(1., inside, clip) * letters;
   vec3 lms = vec3(lab.x + .3963377774 * lab.y + .2158037573 * lab.z, lab.x - .1055613458 * lab.y - .0638541728 * lab.z, lab.x - .0894841775 * lab.y - 1.291485548 * lab.z);
@@ -243,14 +243,14 @@ void main() {
   // ground, in the river only, and not on the letters. It is stirred so that no steps show.
   const WASHED = `#version 300 es
 precision highp float;
-uniform vec4 uWin, uBleed, uWord;       // uWord: the word's middle x, y, the width of its strip, how much the letters hold
+uniform vec4 uWin, uLight, uWord;       // uWord: the word's middle x, y, the width of its strip, how much the letters hold
 uniform sampler2D uCoverTex, uWordTex;
 out vec4 o;
 float chance(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
   vec2 at = vec2(gl_FragCoord.x, uWin.y * uWin.z - gl_FragCoord.y) / uWin.z;      // in page dots, from the top left
-  float b = (at.x - uBleed.x) / uBleed.y + .5, v = at.y / uWin.y;
-  float much = smoothstep(0., .45, b) * (1. - smoothstep(.55, 1., b)) * (1. - smoothstep(.1, .36, abs(v - .47))) * uBleed.z;
+  float b = (at.x - uLight.x) / uLight.y + .5, v = at.y / uWin.y;
+  float much = smoothstep(0., .45, b) * (1. - smoothstep(.55, 1., b)) * (1. - smoothstep(.1, .36, abs(v - .47))) * uLight.z;
   much *= 1. - texture(uWordTex, ((at - uWord.xy) / uWord.z - vec2(${BOXED[0]}, ${BOXED[1]})) / vec2(${BOXED[2]}, ${BOXED[3]})).r * uWord.w;   // the letters stay dark
   vec3 c = texture(uCoverTex, vec2(b, v)).rgb * much * ${WASH.toFixed(3)};
   o = vec4(max(vec3(0.), c + step(.0001, much) * (chance(gl_FragCoord.xy) - .5) / 255.), 1.);
@@ -461,10 +461,10 @@ void main() {
       // (the canvas can be wider than the map, which is drawn at its left: see `measure` in orbits.js)
       const { W, H } = f, live = f.intro >= 1, wide = Math.round(W * f.dpr), high = layer.canvas.height;
       if (changed) tint.grid(kept.shown);
-      tint.draw(wide, high, { size: [W * f.dpr, H * f.dpr], page: [W, H], fogAt: kept.fogAt, ...depth(f), shade: f.room?.bare ? 0 : 1, plate: box, clip,
+      tint.draw(wide, high, { size: [W * f.dpr, H * f.dpr], page: [W, H], fogAt: kept.fogAt, ...depth(f), shade: f.room?.bare ? 0 : 1, frame: box, clip,
         wordAt: live ? [0, 0, 1, 0] : [U.wordX, U.wordY, U.wordW, U.hold] });
       // in the opening the cover's colours pass over it as light
-      if (!live && U.bleedK > .004) tint.wash(wide, high, { uWin: [W, H, f.dpr, 0], uBleed: [U.bleedX, U.bleedW, U.bleedK, 0], uWord: [U.wordX, U.wordY, U.wordW, U.hold] });
+      if (!live && U.lightK > .004) tint.wash(wide, high, { uWin: [W, H, f.dpr, 0], uLight: [U.lightX, U.lightW, U.lightK, 0], uWord: [U.wordX, U.wordY, U.wordW, U.hold] });
     }
     /* Where the songs are (0 to 1 on the map's coarse grid: `crowd` in orbit-map.js), for the ground: worked out
        anew only when their homes have moved, and then no sooner than `gap` seconds after the last time (while
@@ -528,7 +528,7 @@ void main() {
       }
       // in the opening the cover's colours pass over it as light, and the letters stay dark while they hold
       if (opens) {
-        if (U.bleedK > .004) washFlat(c, U, opens.wash);
+        if (U.lightK > .004) washFlat(c, U, opens.wash);
         if (U.hold > .004) {
           const wb = WORD.box, ww = U.wordW;
           c.globalAlpha = U.hold;
@@ -558,14 +558,14 @@ void main() {
       if (sheet.width !== w || sheet.height !== h) { sheet.width = w; sheet.height = h; }
       const p = sheet.getContext("2d");
       p.setTransform(.25, 0, 0, .25, 0, 0); p.globalCompositeOperation = "source-over"; p.clearRect(0, 0, W + 4, H + 4);
-      const x0 = U.bleedX - U.bleedW / 2, across = p.createLinearGradient(x0, 0, x0 + U.bleedW, 0);
+      const x0 = U.lightX - U.lightW / 2, across = p.createLinearGradient(x0, 0, x0 + U.lightW, 0);
       for (let k = 0; k <= STOPS; k++) {
-        const b = k / STOPS, much = smooth(0, .45, b) * (1 - smooth(.55, 1, b)) * U.bleedK * WASH;
+        const b = k / STOPS, much = smooth(0, .45, b) * (1 - smooth(.55, 1, b)) * U.lightK * WASH;
         const cu = Math.min(CV - 1, Math.floor(b * CV)), sum = [0, 0, 0];
         for (let row = 1; row < CV - 1; row++) for (let ch = 0; ch < 3; ch++) sum[ch] += wash[(row * CV + cu) * 4 + ch] / (CV - 2);
         across.addColorStop(b, `rgba(${sum.map(Math.round).join(",")},${much.toFixed(4)})`);
       }
-      p.fillStyle = across; p.fillRect(x0, 0, U.bleedW, H);
+      p.fillStyle = across; p.fillRect(x0, 0, U.lightW, H);
       p.globalCompositeOperation = "destination-in";
       const down = p.createLinearGradient(0, 0, 0, H);
       for (let k = 0; k <= STOPS; k++) down.addColorStop(k / STOPS, `rgba(0,0,0,${(1 - smooth(.1, .36, Math.abs(k / STOPS - .47))).toFixed(3)})`);

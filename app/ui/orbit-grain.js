@@ -22,7 +22,7 @@ const OrbitGrain = (() => {
   const GRAINS_GL = 200000, GRAINS_FLAT = 36000, FLAT_GAIN = 2.8;   // (without WebGL2 fewer grains, each that much brighter)
   const COPIES = 4, COPIES_FLAT = 2;  // from close by the grain is drawn up to this many times, so that the ground stays full
   const LEVELS = 120;               // lanes of the opening's river, from bank to bank
-  const STREAM = 5.4;               // the river is brighter than the grain on the orbits: it is the whole picture then
+  const RIVER = 5.4;               // the river is brighter than the grain on the orbits: it is the whole picture then
   const BANKS = [.62, .11, .06];    // how wide the river is (in window heights), and how far its banks wander
   const FLOW = 0.03;                // how fast the grain runs past the songs (an angle a second, times the orbit's speed)
   const WORD = { box: [-.5, -.3, 1.2, .6], tw: 960, th: 480, unit: 800, part: .55, bow: 110, wake: 150, trail: 110 };   // the word, as a field for the grain
@@ -33,7 +33,7 @@ const OrbitGrain = (() => {
   const T = {                       // the opening, as shares of its length
     rush: .26,                      // the grain is in
     catch0: .16, catchSpan: .24,    // songs catch on the letters, left to right
-    bleed: [.2, .68],               // the cover's colours pass
+    light: [.2, .68],               // the cover's colours pass
     go: .56,                        // the letters let go, and the ground begins to rise
   };
   const SECONDS = 3.6;              // how long the opening takes
@@ -266,10 +266,10 @@ uniform vec4 uView;     // the part of the disc that is in the window: its middl
 uniform vec4 uSpan;     // the orbits that are in the window, as shares of all the grain: middle and half width, and the same in order by year
 uniform vec4 uFilter;   // the genre that is shown alone, how much the rest steps back, and how many times the grain is drawn
 uniform vec4 uCalm;     // the most one grain alone may shine, one over the most grain on grain may (CALM), how far the map is cut to the frame
-uniform vec4 uPlate;    // the frame: left, top, right, bottom (page dots)
+uniform vec4 uFrame;    // the frame: left, top, right, bottom (page dots)
 uniform vec4 uOpen;     // the opening: how far, how much the letters hold, how far the current has run, how far it has come in
 uniform vec4 uWord;     // the word: middle x, y, width of its strip, the longest step out of a letter's way
-uniform vec4 uBleed;    // the cover's colours: middle x, width, how much, how far the unlit grain steps back
+uniform vec4 uLight;    // the cover's colours: middle x, width, how much, how far the unlit grain steps back
 uniform sampler2D uWordTex, uCoverTex;
 uniform sampler2D uQuant;           // at which radius the q-th grain lies (r), and in order by year (g): ${QSIDE} by ${QSIDE} numbers, row after row
 out vec4 vCol;
@@ -365,7 +365,7 @@ void main() {
     float y0 = H * (.47 + dd * wide);
     // toward the banks the grain thins out to black: fewer grains, and fainter
     float bank = 1. - smoothstep(.17, .5, abs(dd));
-    float aS = ${STREAM.toFixed(2)} * (.4 + .6 * bank) * step(luck, bank * bank) * first;
+    float aS = ${RIVER.toFixed(2)} * (.4 + .6 * bank) * step(luck, bank * bank) * first;
     // along a lane the grain comes in stretches, fuller and thinner: strokes, not rows
     aS *= .3 + .7 * smoothstep(-.35, .45, sin(aOwn.x * TAU * floor(3. + 5. * chance(lane * 7.31)) + lane * 13.7));
     // it comes in from the left as one front, each lane a little before or behind the next, and thin at its
@@ -386,10 +386,10 @@ void main() {
     float q = .7 * clamp(xr / W, 0., 1.) + .3 * h;
     float e = easeIO(clamp((uOpen.x - ${T.go.toFixed(2)} - .16 * q) / .26, 0., 1.));
     // the cover's colours, as light through the dust; the dust that is not lit steps back while it passes
-    float b = (s.x - uBleed.x) / uBleed.y + .5;
-    float lit = smoothstep(0., .42, b) * (1. - smoothstep(.58, 1., b)) * uBleed.z * (1. - e);
+    float b = (s.x - uLight.x) / uLight.y + .5;
+    float lit = smoothstep(0., .42, b) * (1. - smoothstep(.58, 1., b)) * uLight.z * (1. - e);
     col = mix(col, textureLod(uCoverTex, vec2(b, s.y / H), 0.).rgb, min(1., lit * 1.15));
-    glow = 1. - uBleed.w * (1. - e) + 1.5 * lit;
+    glow = 1. - uLight.w * (1. - e) + 1.5 * lit;
     vec2 d = p - s;
     p = s + d * e + vec2(-d.y, d.x) * sin(PI * e) * .22;            // and bends round into its orbit
     a = mix(aS, a, e);
@@ -401,7 +401,7 @@ void main() {
   gl_PointSize = mix(1., uWin.z, big);
   // how bright: one grain alone has a ceiling. And the map is inside the frame only: outside it there is no
   // grain (in the opening the river fills the window, and what is outside goes as the frame comes in)
-  float inside = step(uPlate.x, p.x) * step(p.x, uPlate.z) * step(uPlate.y, p.y) * step(p.y, uPlate.w);
+  float inside = step(uFrame.x, p.x) * step(p.x, uFrame.z) * step(uFrame.y, p.y) * step(p.y, uFrame.w);
   a = min(a * aOwn.w * uClock.w * glow, uCalm.x) * show * mix(1., inside, uCalm.z);
   a *= (1. + .5 * (1. - big) * step(1.5, uWin.z)) * uCalm.y;
   vCol = vec4(col * a, a);
@@ -525,9 +525,9 @@ void main() { o = vCol; }`;
         U.hold = 1 - smooth(T.go, T.go + .18, i);
         U.run = i * .36 + .2 * ease3(p);                 // fast as it comes in, then at a walk
         U.come = p;
-        U.bleedW = .8 * f.W;
-        U.bleedX = lerp(-.45, 1.45, clamp01((i - T.bleed[0]) / (T.bleed[1] - T.bleed[0]))) * f.W;
-        U.bleedK = smooth(T.bleed[0], T.bleed[0] + .06, i) * (1 - smooth(T.bleed[1] - .06, T.bleed[1], i));
+        U.lightW = .8 * f.W;
+        U.lightX = lerp(-.45, 1.45, clamp01((i - T.light[0]) / (T.light[1] - T.light[0]))) * f.W;
+        U.lightK = smooth(T.light[0], T.light[0] + .06, i) * (1 - smooth(T.light[1] - .06, T.light[1], i));
       }
       return U;
     }
@@ -609,7 +609,7 @@ void main() { o = vCol; }`;
         const xr = frac(t[at + 8] + U.run * (.75 + .5 * frac(Math.sin(lane * 91.3458) * 47453.5453))) * (W + 160) - 80;
         const side = dd >= 0 ? 1 : 0, bank = 1 - smooth(.17, .5, Math.abs(dd));
         const luck = frac(Math.sin(t[at + 10] * 5113.7 + t[at + 8] * 77.7) * 47453.5453), luck2 = frac(Math.sin(t[at + 10] * 3371.3 + 1.7) * 47453.5453);
-        let aS = luck < bank * bank && !copy ? STREAM * (.4 + .6 * bank) : 0;    // toward the banks fewer, and fainter
+        let aS = luck < bank * bank && !copy ? RIVER * (.4 + .6 * bank) : 0;    // toward the banks fewer, and fainter
         const q = .7 * clamp01(xr / W) + .3 * h, e = easeIO(clamp01((U.intro - T.go - .16 * q) / .26));
         if (aS > 0) {
           aS *= .3 + .7 * smooth(-.35, .45, Math.sin(t[at + 8] * TAU * Math.floor(3 + 5 * frac(Math.sin(lane * 7.31) * 47453.5453)) + lane * 13.7));
@@ -624,13 +624,13 @@ void main() { o = vCol; }`;
         if (j >= 0) { sy += word.step[j] * U.wordW / WORD.unit * U.hold * (.88 + .24 * luck2); j = wordCell(sx, sy, U); }
         const letter = j >= 0 ? word.mask[j] : 0, wake = j >= 0 ? word.wake[j] : 0, loose = j >= 0 ? word.loose[j] : 1;
         aS *= (1 - smooth(.2, .55, letter) * U.hold) * (1 - .88 * wake * U.hold) * lerp(1, loose, .7 * U.hold);
-        const b = (sx - U.bleedX) / U.bleedW + .5, lit = smooth(0, .42, b) * (1 - smooth(.58, 1, b)) * U.bleedK * (1 - e);
+        const b = (sx - U.lightX) / U.lightW + .5, lit = smooth(0, .42, b) * (1 - smooth(.58, 1, b)) * U.lightK * (1 - e);
         if (lit > .02 && wash) {
           const cu = Math.max(0, Math.min(CV - 1, Math.floor(b * CV))), cw = Math.max(0, Math.min(CV - 1, Math.floor(sy / H * CV)));
           const c = (cw * CV + cu) * 4, k = Math.min(1, lit * 1.15);
           oC = (Math.round(lerp(BONE[2], wash[c + 2], k)) << 16) | (Math.round(lerp(BONE[1], wash[c + 1], k)) << 8) | Math.round(lerp(BONE[0], wash[c], k));
         }
-        glow = 1 - .25 * U.bleedK * (1 - e) + 1.5 * lit;
+        glow = 1 - .25 * U.lightK * (1 - e) + 1.5 * lit;
         if (e > 0) {                                 // only now is its place on the map needed
           onMap(t, at, U, copy);
           const dx = mX - sx, dy = mY - sy, k = Math.sin(PI * e) * .22;
@@ -737,11 +737,11 @@ void main() { o = vCol; }`;
       g.uniform4f(at("uSpan"), U.qa, U.qaw, U.qb, U.qbw);
       g.uniform4f(at("uFilter"), U.fg, U.fk, U.copies, 0);
       g.uniform4f(at("uCalm"), U.one, 1 / U.cap, U.clip, 0);
-      g.uniform4f(at("uPlate"), U.x0, U.y0, U.x1, U.y1);
+      g.uniform4f(at("uFrame"), U.x0, U.y0, U.x1, U.y1);
       if (U.intro < 1) {
         g.uniform4f(at("uOpen"), U.intro, U.hold, U.run, U.come);
         g.uniform4f(at("uWord"), U.wordX, U.wordY, U.wordW, U.push);
-        g.uniform4f(at("uBleed"), U.bleedX, U.bleedW, U.bleedK, .25 * U.bleedK);
+        g.uniform4f(at("uLight"), U.lightX, U.lightW, U.lightK, .25 * U.lightK);
       } else g.uniform4f(at("uOpen"), 1, 0, 0, 0);
       g.uniform1i(at("uWordTex"), 0); g.uniform1i(at("uCoverTex"), 1); g.uniform1i(at("uQuant"), 2);
       // light on light, to white at the most: and white here is shown as CALM.cap (see above)
