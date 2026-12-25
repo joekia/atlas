@@ -258,13 +258,16 @@ void main() {
   // A program that fills the map with one shader. Gives a function draw(wide, high, uniforms): the map's size
   // in dots of the screen, then numbers, lists of 2 to 4 numbers, or {int: n}. null if the chip will not have it.
   function program(gl, frag) {
-    const prog = gl.createProgram();
+    const prog = gl.createProgram(), parts = [];
     for (const [kind, words] of [[gl.VERTEX_SHADER, "#version 300 es\nvoid main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}"], [gl.FRAGMENT_SHADER, frag]]) {
       const part = gl.createShader(kind); gl.shaderSource(part, words); gl.compileShader(part);
       if (!gl.getShaderParameter(part, gl.COMPILE_STATUS)) { note(`map: a part of the ground's shader was refused. ${gl.getShaderInfoLog(part)}`); return null; }
       gl.attachShader(prog, part);
+      parts.push(part);
     }
     gl.linkProgram(prog);
+    // (linked, the program needs its parts no more: the context is kept for the next visit, and they would pile up)
+    for (const part of parts) gl.deleteShader(part);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { note(`map: the ground's shader was refused. ${gl.getProgramInfoLog(prog)}`); return null; }
     const at = new Map(), where = n => { if (!at.has(n)) at.set(n, gl.getUniformLocation(prog, n)); return at.get(n); };
     const draw = (wide, high, u) => {

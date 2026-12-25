@@ -413,14 +413,17 @@ in vec4 vCol; out vec4 o;
 void main() { o = vCol; }`;
 
   function makeProgram(g) {
-    const p = g.createProgram();
+    const p = g.createProgram(), parts = [];
     for (const [kind, words] of [[g.VERTEX_SHADER, VERT], [g.FRAGMENT_SHADER, FRAG]]) {
       const part = g.createShader(kind);
       g.shaderSource(part, words); g.compileShader(part);
       if (!g.getShaderParameter(part, g.COMPILE_STATUS)) { note(`map: a part of the grain's shader was refused. ${g.getShaderInfoLog(part)}`); return null; }
       g.attachShader(p, part);
+      parts.push(part);
     }
     g.linkProgram(p);
+    // (linked, the program needs its parts no more: the context is kept for the next visit, and they would pile up)
+    for (const part of parts) g.deleteShader(part);
     if (!g.getProgramParameter(p, g.LINK_STATUS)) { note(`map: the grain's shader was refused. ${g.getProgramInfoLog(p)}`); return null; }
     const at = new Map();
     return { p, at: name => { if (!at.has(name)) at.set(name, g.getUniformLocation(p, name)); return at.get(name); } };
