@@ -1,0 +1,109 @@
+/* The mini player (mini.html, mini.js): a small window over all others, in one of two forms. How large they are is the Rust
+   side's (engine/src/mini.rs), and which one this is, the window's height says: 104, or 416. Nothing here waits for the
+   mouse to be over it: the Mac only says where the mouse is while ATLAS is in front, and that is not when this is used. */
+html, body { margin: 0; height: 100%; overflow: hidden; background: #050505; }
+body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; -webkit-user-select: none; }
+.mini {
+  position: relative; z-index: 0; box-sizing: border-box; height: 100%; overflow: hidden; border-radius: var(--radius-player);
+  display: grid; align-items: center; color: #f6f6f4; font-family: var(--font-sans); font-variant-numeric: tabular-nums;
+  grid-template-columns: 104px 30px 38px 30px minmax(0, 1fr) 30px 26px; grid-template-rows: 46px 34px 14px;
+  grid-template-areas:
+    "cover song song song song pin window"
+    "cover previous play next time love window"
+    "cover line line line line line window";
+  padding: 5px 10px 5px 0; column-gap: 2px;
+}
+/* The edge of the window, over everything, so that it stands out from a dark one behind it. */
+.mini::after { content: ""; position: absolute; z-index: 3; inset: 0; border: 1px solid #ffffff2e; border-radius: inherit; pointer-events: none; }
+
+/* The colours of the cover drift past each other behind it all, and stand still while the music does. */
+.mini-light, .mini-lit { position: absolute; inset: 0; overflow: hidden; }
+.mini-light { z-index: -1; }
+.mini-lit { background: var(--ground-lit); }
+.mini-lit i { position: absolute; width: 90vmax; height: 90vmax; left: var(--x); top: var(--y); margin: -45vmax; border-radius: 50%; background: radial-gradient(closest-side, var(--shine), color-mix(in srgb, var(--shine) 60%, transparent) 38%, color-mix(in srgb, var(--shine) 18%, transparent) 72%, transparent); animation: mini-drift var(--long) ease-in-out infinite alternate; }
+.mini:not(.is-going) .mini-lit i { animation-play-state: paused; }
+@keyframes mini-drift { from { transform: translate(-16vmax, 9vmax) scale(.92); } to { transform: translate(18vmax, -11vmax) scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .mini-lit i { animation: none; } }
+/* Under the words and the keys it is a little darker. */
+.mini-light::after { content: ""; position: absolute; z-index: 1; inset: 0; background: #05050547; }
+
+.mini-cover { grid-area: cover; position: relative; align-self: stretch; margin: -5px 0; background: #0505054d; overflow: hidden; }
+.mini-sleeve { position: absolute; inset: 0; display: grid; place-items: center; color: #ffffff73; }
+.mini-sleeve img, .mini-sleeve video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mini-sleeve svg { width: 26px; height: 26px; }
+
+.mini-song { grid-area: song; position: relative; align-self: stretch; margin-left: 13px; min-width: 0; }
+.mini-said { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
+.mini-said p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-title { font-size: 14px; line-height: 19px; font-weight: 600; letter-spacing: -.012em; }
+.mini-by { font-size: 12px; line-height: 16px; color: #ffffffc2; }
+
+.mini .ma-icon { width: 30px; height: 30px; padding: 0; color: inherit; }
+.mini .ma-icon svg { display: block; width: 15px; height: 15px; }
+.mini .ma-icon:enabled:hover { border-color: #ffffff66; }
+.mini .ma-icon:enabled:active { background-color: #ffffff2e; }
+.mini .ma-icon:disabled { color: #ffffff59; border-color: transparent; cursor: default; }
+.mini .ma-icon:focus-visible { outline: 1px solid #fff; outline-offset: 1px; }
+.mini .ma-icon.is-main { justify-self: center; width: 34px; height: 34px; background: #f6f6f4; color: #0a0a0a; }
+.mini .ma-icon.is-main:enabled:hover, .mini .ma-icon.is-main:enabled:active { background: #fff; }
+.mini .ma-icon.is-main:disabled { background: #ffffff59; color: #0a0a0a; }
+.mini .ma-icon.mini-small { justify-self: end; width: 24px; height: 24px; color: #ffffffc2; }
+.mini .ma-icon.mini-small:hover { color: #fff; }
+.mini .ma-icon.mini-small svg { width: 12px; height: 12px; }
+#mini-previous { grid-area: previous; margin-left: 5px; }
+#mini-play { grid-area: play; margin-left: 5px; }
+#mini-next { grid-area: next; margin-left: 5px; }
+#mini-love { grid-area: love; }
+/* What is about the window and not the music: to pin it, to close it, its other form, and back to ATLAS. */
+.mini #mini-pin { grid-area: pin; align-self: start; justify-self: center; margin-top: 4px; }
+.mini #mini-pin[aria-pressed=true] { background: #f6f6f4; color: #0a0a0a; }
+.mini-window { grid-area: window; align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; padding: 4px 0; }
+
+.mini-time { grid-area: time; margin: 0; text-align: center; white-space: nowrap; font: 10.5px/14px var(--font-mono); color: #ffffffc2; }
+#mini-all::before { content: " / "; }
+/* A song of an hour or more says only where it is: there is no room for both. */
+@media (max-height: 259px) { .is-long #mini-all { display: none; } }
+/* The line is thin, and easy to hit: the slider that lies on it is as high as its row. */
+.mini-line { grid-area: line; position: relative; align-self: stretch; margin-left: 13px; }
+.mini-line::before, .mini-line i { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 3px; margin-top: -1.5px; background: #ffffff4d; }
+.mini-line i { background: #f6f6f4; transform: scaleX(var(--done, 0)); transform-origin: 0 50%; }
+.mini-line input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; opacity: 0; cursor: pointer; }
+.mini-line input:disabled { cursor: default; }
+.mini-line input::-webkit-slider-thumb { appearance: none; width: 2px; height: 14px; }
+.mini-line:has(input:focus-visible) { outline: 1px solid #fff; outline-offset: 1px; }
+
+/* While the window takes its other form nothing is on it but the colours. */
+.mini > :not(.mini-light) { transition: opacity .16s ease-out; }
+.mini.is-turning > :not(.mini-light) { opacity: 0; transition-duration: .1s; }
+@media (prefers-reduced-motion: reduce) { .mini > :not(.mini-light) { transition: none; } }
+
+/* The other form: the cover as wide as the window, and the rest under it. */
+@media (min-height: 260px) {
+  .mini {
+    grid-template-columns: 26px 1fr 38px 46px 38px 1fr 26px; grid-template-rows: 300px 50px 14px 42px; padding: 0 0 10px; column-gap: 0;
+    grid-template-areas:
+      "cover cover cover cover cover cover cover"
+      "song song song song song song love"
+      "at line line line line line all"
+      "turn turn previous play next back back";
+    padding-inline: 16px;
+  }
+  .mini-cover { margin: 0 -16px; }
+  .mini-song, .mini-line { margin-left: 0; }
+  .mini-title { font-size: 15px; line-height: 20px; }
+  .mini-by { font-size: 13px; line-height: 17px; }
+  .mini-line { margin: 0 12px; }
+  .mini-time { display: contents; }
+  #mini-at { grid-area: at; justify-self: start; }
+  #mini-all { grid-area: all; justify-self: end; }
+  #mini-all::before { content: none; }
+  #mini-love { justify-self: end; margin-right: -7px; }
+  #mini-previous, #mini-play, #mini-next { justify-self: center; margin-left: 0; }
+  .mini .ma-icon.is-main { width: 38px; height: 38px; }
+  .mini-window { display: contents; }
+  .mini #mini-turn { grid-area: turn; justify-self: start; margin-left: -5px; }
+  #mini-back { grid-area: back; margin-right: -5px; }
+  #mini-close { grid-area: cover; z-index: 2; align-self: start; margin: 10px -6px 0 0; background: #050505a6; color: #fff; }
+  .mini #mini-pin { grid-area: cover; z-index: 2; justify-self: start; margin: 10px 0 0 -6px; }
+  .mini #mini-pin[aria-pressed=false] { background: #050505a6; color: #fff; }
+}
