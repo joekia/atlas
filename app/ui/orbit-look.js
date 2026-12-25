@@ -160,6 +160,22 @@ const OrbitLook = (() => {
       }
     }
 
+    /* The first tails a browser fills cost it far more than any after them: it makes ready for that kind of
+       drawing once. In the opening the first songs with tails come a few pictures in, and the opening stood
+       still for a moment there. So a few tails are filled before the opening's clock starts (f.intro is 0
+       until then: see `open` in orbits.js), and wiped off again in the same picture. Nothing else is on this
+       canvas yet, so the work is done and nothing of it is ever seen. */
+    function rehearse(f, c) {
+      const x = f.W / 2, y = f.H / 2;
+      c.globalAlpha = 0.36;
+      c.fillStyle = "rgba(232,231,226,1)";
+      c.beginPath();
+      for (let k = 0; k < 6; k++) { c.moveTo(x + 9 * k + 1, y - 1); c.lineTo(x + 9 * k + 14, y + 6); c.lineTo(x + 9 * k - 1, y + 1); }
+      c.fill();
+      c.globalAlpha = 1;
+      c.clearRect(x - 4, y - 4, 70, 14);
+    }
+
     const look = {
       // How long the opening takes, and from which share of it the header, the bar and the map's own words come in.
       seconds: SECONDS, chromeFrom: CHROME,
@@ -601,6 +617,7 @@ const OrbitLook = (() => {
         if (framed) this.inFrame(c);
         this.lines(f, c);
         dots(f, c);
+        if (f.intro === 0) rehearse(f, c);
         if (framed) c.restore();
         /* The point of the map that the scales and the read-outs are read at: the one the pointer is on. Under
            the glass a song stands on a cell, a few dots from where it lies on the map: with a song pointed at

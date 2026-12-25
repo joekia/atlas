@@ -849,13 +849,27 @@ module.exports = async ({ open, is, shot }) => {
   // The app is started again: the store of the session is empty. A press runs the opening out, and does nothing else.
   // `FAKE_USHERED`: how strong the header was made at each picture of the opening, and how far the opening was.
   // `FAKE_ENDED`: how strong the header and the bar are in the first picture after it.
+  // `FAKE_TAILS`: how far the opening was when tails were first filled on the map's own canvas (a path of more
+  // than one part). `FAKE_BARE`: whether that canvas had nothing on it in the picture before the clock started.
   await page.addInitScript(() => {
     window.FAKE_USHERED = [];
     new MutationObserver((changes) => {
       for (const one of changes) if (one.target.id === "top") window.FAKE_USHERED.push([Number(one.target.style.opacity), document.querySelector("atlas-orbits")?.frame.intro ?? -1]);
     }).observe(document, { subtree: true, attributes: true, attributeFilter: ["style"] });
+    const pen = CanvasRenderingContext2D.prototype, parts = new WeakMap(), { beginPath, moveTo, fill } = pen;
+    pen.beginPath = function () { parts.set(this, 0); return beginPath.call(this); };
+    pen.moveTo = function (...where) { parts.set(this, (parts.get(this) || 0) + 1); return moveTo.apply(this, where); };
+    pen.fill = function (...how) {
+      const m = document.querySelector("atlas-orbits");
+      if (window.FAKE_TAILS === undefined && m?.canvas === this.canvas && parts.get(this) > 1) window.FAKE_TAILS = m.frame.intro;
+      return fill.apply(this, how);
+    };
     const look = () => {
       const m = document.querySelector("atlas-orbits");
+      if (m?.opens && m.frame.intro === 0 && window.FAKE_BARE === undefined) {
+        const dots = m.canvas.getContext("2d").getImageData(0, 0, m.canvas.width, m.canvas.height).data;
+        window.FAKE_BARE = !dots.some((part, at) => at % 4 === 3 && part);
+      }
       if (m?.frame && window.FAKE_USHERED.length && !m.opens) window.FAKE_ENDED = ["top", "bar"].map((id) => getComputedStyle(document.getElementById(id)).opacity);
       else requestAnimationFrame(look);
     };
@@ -873,9 +887,12 @@ module.exports = async ({ open, is, shot }) => {
   // The first time a browser draws the header and the bar costs it more than any picture after. That falls
   // before the opening's clock starts: they are on the page then, one part in 250 strong, and not at all from
   // the first picture that moves until they come in.
-  const ushered = await page.evaluate(() => ({ all: window.FAKE_USHERED, ended: window.FAKE_ENDED }));
+  const ushered = await page.evaluate(() => ({ all: window.FAKE_USHERED, ended: window.FAKE_ENDED, tails: window.FAKE_TAILS, bare: window.FAKE_BARE }));
   is("the header and the bar are drawn once, too faint to see, before anything of the opening moves", ushered.all.length > 2 && ushered.all[0][1] === 0 && ushered.all[0][0] > 0 && ushered.all[0][0] < .01 &&
     ushered.all.every(([strong, far]) => far === 0 || far >= .8 || strong === 0));
+  // So does the first filling of tails, which costs a browser more than any after: a few are filled and wiped
+  // off in the picture that stands before the clock starts, and that picture has nothing on the map's canvas.
+  is("the first tails are filled before anything of the opening moves, and nothing of them is seen", ushered.tails === 0 && ushered.bare === true);
   is("run out, the header and the bar are there at once, and together", Boolean(ushered.ended) && ushered.ended.every((strong) => strong === "1"));
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.evaluate(() => sessionStorage.removeItem("map-opened"));

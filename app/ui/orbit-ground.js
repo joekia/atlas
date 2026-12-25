@@ -491,6 +491,19 @@ void main() {
       const c = flat.ctx, { W, H } = f;
       c.globalCompositeOperation = "source-over";
       c.fillStyle = "rgb(10,10,10)"; c.fillRect(0, 0, W, H);
+      /* The first time a browser draws in a new way costs it far more than any time after, and in the opening
+         that fell where the cover's light comes and where the letters let go: it stood still for a moment
+         there. So before the opening's clock starts (f.intro is 0 until then: see `open` in orbits.js) both
+         are drawn once as they will be later, and nothing of it is seen: the letters at half strength here,
+         under the rest of the ground, which covers them; the light in its place below, with nothing in it. */
+      const tried = Boolean(opens) && f.intro === 0;
+      const letters = strength => {
+        const wb = WORD.box, ww = U.wordW;
+        c.globalAlpha = strength;
+        c.drawImage(opens.word.dark, U.wordX + wb[0] * ww, U.wordY + wb[1] * ww, wb[2] * ww, wb[3] * ww);
+        c.globalAlpha = 1;
+      };
+      if (tried) letters(.5);
       if (kept.fogSize) {
         const [w, h] = kept.fogSize, [cell, pad] = kept.fogAt, { dimmer, least } = depth(f), shade = f.room?.bare ? 0 : 1, { shown, fogBuf } = kept;
         const sheet = kept.sheet ||= document.createElement("canvas");
@@ -528,13 +541,8 @@ void main() {
       }
       // in the opening the cover's colours pass over it as light, and the letters stay dark while they hold
       if (opens) {
-        if (U.lightK > .004) washFlat(c, U, opens.wash);
-        if (U.hold > .004) {
-          const wb = WORD.box, ww = U.wordW;
-          c.globalAlpha = U.hold;
-          c.drawImage(opens.word.dark, U.wordX + wb[0] * ww, U.wordY + wb[1] * ww, wb[2] * ww, wb[3] * ww);
-          c.globalAlpha = 1;
-        }
+        if (U.lightK > .004 || tried) washFlat(c, U, opens.wash, tried);
+        if (U.hold > .004) letters(U.hold);
       }
       // the map is inside the frame only
       if (clip > 0) {
@@ -551,14 +559,16 @@ void main() {
     /* The same without WebGL2, in the opening: the cover's colours pass as a band of light from left to right,
        strongest at the height of the word. Made as gradients on a sheet of its own, a quarter of the window's
        size (it is all soft), and added to the ground. (`ground2d` lays the dark letters over it.) `wash`: the
-       cover as CV by CV colours. */
-    function washFlat(c, U, wash) {
+       cover as CV by CV colours. `tried`: before the opening's clock starts (see `ground2d`). The band has no
+       light in it then and would lie left of the window, where the browser draws none of it: so for that
+       once it is laid at the sheet's left edge, a little off the dots as it lies later. It adds nothing. */
+    function washFlat(c, U, wash, tried) {
       const W = U.W, H = U.H, w = Math.ceil(W / 4), h = Math.ceil(H / 4), STOPS = 12;
       const sheet = kept.passed ||= document.createElement("canvas");
       if (sheet.width !== w || sheet.height !== h) { sheet.width = w; sheet.height = h; }
       const p = sheet.getContext("2d");
       p.setTransform(.25, 0, 0, .25, 0, 0); p.globalCompositeOperation = "source-over"; p.clearRect(0, 0, W + 4, H + 4);
-      const x0 = U.lightX - U.lightW / 2, across = p.createLinearGradient(x0, 0, x0 + U.lightW, 0);
+      const x0 = tried ? 2.3 : U.lightX - U.lightW / 2, across = p.createLinearGradient(x0, 0, x0 + U.lightW, 0);
       for (let k = 0; k <= STOPS; k++) {
         const b = k / STOPS, much = smooth(0, .45, b) * (1 - smooth(.55, 1, b)) * U.lightK * WASH;
         const cu = Math.min(CV - 1, Math.floor(b * CV)), sum = [0, 0, 0];
