@@ -242,10 +242,13 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("Space still pauses with everything hidden", await page.evaluate(() => window.FAKE_PRESSES === 2));
   await page.keyboard.press("Control+k");
   is("the search shortcut brings the search back and goes to it", (await inSight()) === rest.length && await page.evaluate(() => document.activeElement === byId("search")));
+  // What is typed is searched for after a moment, and a busy NAS can need longer than that to take the letter out again.
+  await page.evaluate(() => { window.FAKE_SEARCH = search; search = () => {}; });
   await page.keyboard.type("h");
   is("an H typed into the search is a letter", (await inSight()) === rest.length && (await page.inputValue("#search")) === "h");
   await page.fill("#search", "");
   await page.keyboard.press("Escape");
+  await page.evaluate(() => { clearTimeout(typing); search = window.FAKE_SEARCH; });
   const clear = await sky.evaluate(m => {
     for (let y = 300; y < 640; y += 5) for (let x = 20; x < 1200; x += 5) {
       if (!m.frame.px.some((px, i) => m.frame.pa[i] && Math.hypot(px - x, m.frame.py[i] - y) < 14) && document.elementFromPoint(x, y) === m.canvas) return { x, y };
@@ -423,8 +426,14 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("while it is held, the map stays under the pointer", Math.abs((await middle()) - from + 160) < .01);
   // The hand lets go while it still moves: its last moves and the letting go are sent in one go. Sent one
   // after another they come apart on a machine that draws slowly, as the NAS does, and that is no throw.
-  const letGo = (...last) => Promise.all([...last.map((x) => page.mouse.move(x, 400)), page.mouse.up()]);
-  await letGo(520, 500);
+  // Chromium gets the letting go before the moves that way, so there they are sent to the browser itself, in their order.
+  const wire = page.context().browser().browserType().name() === "chromium" ? await page.context().newCDPSession(page) : null;
+  const tells = (type, x, shift) => wire.send("Input.dispatchMouseEvent", { type, x, y: 400, button: "left", buttons: type === "mouseMoved" ? 1 : 0, clickCount: 1, modifiers: shift ? 8 : 0 });
+  const letGo = async (shift, ...last) => {
+    if (wire) await Promise.all([...last.map((x) => tells("mouseMoved", x, shift)), tells("mouseReleased", last.at(-1), shift)]);
+    await Promise.all([...(wire ? [] : last).map((x) => page.mouse.move(x, 400)), page.mouse.up()]);
+  };
+  await letGo(true, 520, 500);
   await page.keyboard.up("Shift");
   const thrown = await sky.evaluate(async m => {
     const seen = [];
@@ -436,7 +445,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.mouse.move(700, 400);
   await page.mouse.down();
   for (let x = 700; x <= 780; x += 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
-  await letGo(790, 800);
+  await letGo(false, 790, 800);
   is("a turn goes on as well", (await turned()) > .62);
   await page.waitForTimeout(60);
   // Beside the name of the selected song: that lies over the map, goes along with it, and is a key of its own.
