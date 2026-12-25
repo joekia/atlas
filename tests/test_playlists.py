@@ -205,6 +205,46 @@ check("one that is imported: refused, and still there", code == 400 and "importe
       and len(atlas.playlists_view()["playlists"]) == 2, (code, j))
 atlas.ndpl_write(off="am2")
 
+print("Several at once, and copies, for the desktop app (amtab1)")
+wants = len(atlas.load_wants())
+code, j = call("POST", "/api/playlists", {"action": "import", "ids": ["am2", "nope"]})
+check("import with ids: kept for Navidrome, and nothing goes on the wishlist", code == 200 and j["ids"] == ["am2"] and list(atlas.ndpl_on()) == ["am2"]
+      and len(atlas.load_wants()) == wants, (code, j))
+check("  none of them there: 400", call("POST", "/api/playlists", {"action": "import", "ids": ["nope"]})[0] == 400)
+code, j = call("POST", "/api/playlists", {"action": "remove", "ids": ["am1", "am2", "nope", "am1"]})
+check("remove with ids: passes over the imported one, and says which went", code == 200 and j["ids"] == ["am1"]
+      and [p["id"] for p in atlas.playlists_view()["playlists"]] == ["am2"], (code, j))
+check("  one that is deleted can't be imported", call("POST", "/api/playlists", {"action": "import", "ids": ["am1"]})[0] == 400)
+check("  again: none went", call("POST", "/api/playlists", {"action": "remove", "ids": ["am1"]})[1] == {"ok": True, "ids": []})
+code, j = call("POST", "/api/playlists", {"action": "restore", "ids": ["am1", "nope"]})
+check("restore with ids", code == 200 and [p["id"] for p in atlas.playlists_view()["playlists"]] == ["am1", "am2"], (code, j))
+atlas.ndpl_write(off="am2")
+turn = []
+def copies(*lists, on=()):
+    p = os.path.join(HOME, "playlists", "copies.json")
+    json.dump({"source": "Apple Music", "playlists": [{"id": i, "name": name, "modified": when, "items": [{"artist": "A", "title": t} for t in songs]}
+                                                       for i, name, when, songs in lists]}, open(p, "w"))
+    turn.append(1)
+    os.utime(p, (len(turn), len(turn)))          # two in one tick of the clock would pass for the same file
+    for i in on:
+        atlas.ndpl_write(on=i)
+    got = {p["id"]: p["within"] for p in atlas.playlists_view()["playlists"] if p["within"]}
+    for i in on:
+        atlas.ndpl_write(off=i)
+    os.remove(p)
+    return got
+got = copies(("c1", "Mix", "2024-01-01", "ab"), ("c2", "mix ", "2024-02-01", "abc"), ("c3", "Mix", "2024-03-01", "abcd"), ("c4", "Mix", "2024-04-01", "xy"), ("c5", "Other", "2024-04-01", "ab"))
+check("an older one is inside the newest by its name, not in another name's", got == {"c1": "c3", "c2": "c3"}, got)
+same = [("c1", "Mix", "2024-01-01", "ab"), ("c2", "Mix", "2024-02-01", "ab"), ("c3", "Mix", "2024-02-01", "")]
+check("of two the same the last changed stands, and an empty one is no copy", copies(*same) == {"c1": "c2"}, copies(*same))
+check("  or the imported one", copies(*same, on=["c1"]) == {"c2": "c1"})
+idx = json.load(open(os.path.join(HOME, "match.json")))
+json.dump(dict(idx, nd={"t1": "nd-1", "t3": "nd-3"}), open(os.path.join(HOME, "match.json"), "w"))
+os.utime(os.path.join(HOME, "match.json"), (5, 5))
+check("its covers as songs of Navidrome's", atlas.playlists_view()["playlists"][0]["faces"] == ["nd-1", "nd-3"], atlas.playlists_view()["playlists"][0])
+json.dump(idx, open(os.path.join(HOME, "match.json"), "w"))
+os.utime(os.path.join(HOME, "match.json"), (6, 6))
+
 print("A playlist's own cover (plcovers1)")
 check("no cover file: no art, so the page draws its albums' covers", atlas.playlists_view()["playlists"][0]["art"] is None)
 os.makedirs(atlas.PL_COVER_DIR)

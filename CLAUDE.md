@@ -364,6 +364,10 @@ the normal way from then on.
   then moves it behind the one it follows in Atlas's list (`put_in_place`), with Navidrome's own API: Subsonic's places are
   off when a file is away. An album that came without the song no longer counts as "on the wishlist".
   `tests/test_playlists.py`, `tests/test_doctor_playlists.py`, `tests/navidrome/playlists.sh`.
+- **Importing from the desktop app (0.6.67, amtab1; Joey, Dec 24: "We can do the Apple Music tab"):** `POST api/playlists` takes
+  `ids` for `import`, `remove` and `restore`. An import with `ids` puts nothing on the wishlist: the app shows the missing songs
+  in the playlist, each with its own "Get it" (all 126 would be 5,700 songs for deepcrate at once). `within` on a playlist
+  names the one by the same name that has all its songs (`playlists_within`), `faces` are its covers as Navidrome's songs.
 - **Old listens into Navidrome (0.6.54, ndhistory1; Joey: "I 1) don't want overlap in listening history 2) don't wish to
   keep asking when I add an album"):** after each build `atlas_plays.py` works out which ListenBrainz listens Navidrome
   is missing, copies Navidrome's database (the last three, `atlas/nd-plays/`; they hold sign-ins) and writes
