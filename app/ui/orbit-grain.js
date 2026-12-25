@@ -26,6 +26,10 @@ const OrbitGrain = (() => {
   // is drawn once. Just past home nearly all of one copy is still in the window, so the next comes slowly; from
   // zoom 5 on all of them are there. The square of the zoom, as it was until then, put twice home's points into
   // the window at zoom 1.5 to 2: Joey found zooming in very laggy.
+  // While the camera moves (it glides, or a hand drags the map or pinches it) only this share of the grain is
+  // drawn: the grain streaks past then, and every point of it is work for the graphics chip. It thins out in
+  // `goes` seconds and fills in again in `comes` seconds once the camera rests.
+  const MOVING = { share: .6, goes: .12, comes: .5 };
   const copiesAt = zoom => zoom <= 1 ? 1 : zoom < 2.6 ? 1 + Math.pow(zoom - 1, 1.7) : Math.min(COPIES, 3.22 + (zoom - 2.6) * .325);
   const LEVELS = 120;               // lanes of the opening's river, from bank to bank
   const RIVER = 5.4;               // the river is brighter than the grain on the orbits: it is the whole picture then
@@ -467,6 +471,7 @@ void main() { o = vCol; }`;
       rate: 0, flow: 0,               // how fast the current runs now (0 to 1), and how far it has run
       fg: -1, fk: 0,                  // the genre that is shown alone, and how far the rest of the grain has stepped back
       share: 1, copies: COPIES,       // the share of the grain that is drawn, and how often from close by (see `guard`)
+      move: 0,                        // how far the grain has thinned out because the camera moves (0: at rest, 1: all the way)
       sent: 0,                        // how many points the last picture of the grain was made of
       U: null,
     };
@@ -481,8 +486,13 @@ void main() { o = vCol; }`;
       U.W = f.W; U.H = f.H; U.dpr = f.dpr;
       // From far away fewer grains, and fainter: the body they make must not drown the songs. On a slow machine
       // fewer too (S.share), each a little brighter for it, but never as bright as a song.
-      U.vis = (1 - .5 * far) * S.share;
-      U.gain = lerp(1, .78, far) * (1 + .6 * smooth(1.2, 4, zoom)) * Math.min(1.6, Math.pow(1 / Math.max(.05, S.share), .8));
+      const rest = (1 - .5 * far) * S.share;
+      // While the camera moves fewer again (MOVING), and each one that is left brighter by as much as there are
+      // fewer: a lane keeps its light. (`lit`: how much light a share of the grain gives. With WebGL2 the last
+      // grains of a share are drawn fainter: see `show` in the shader.)
+      const thin = 1 - (1 - MOVING.share) * S.move * S.move * (3 - 2 * S.move), lit = v => Math.max(v - (gl ? .04 : 0), .02), more = lit(rest) / lit(rest * thin);
+      U.vis = rest * thin;
+      U.gain = lerp(1, .78, far) * (1 + .6 * smooth(1.2, 4, zoom)) * Math.min(1.6, Math.pow(1 / Math.max(.05, S.share), .8)) * more;
       U.cxA = c.disc[0]; U.cyA = c.disc[1]; U.RS = f.RS; U.FA = t.focal; U.sA = t.sin; U.cA = t.cos; U.sysRot = u.sysRot; U.oE = f.oE;
       // (the sound map: as the look fits it into its frame, see `fit` in orbit-look.js)
       const sky = f.look.sky, small = sky ? sky[2] : 1;
@@ -524,6 +534,8 @@ void main() { o = vCol; }`;
       // one grain alone may be as bright as grain on grain.
       const calm = smooth(.68, 1, i);
       U.cap = lerp(1, CALM.cap, calm); U.one = lerp(4, lerp(CALM.one, CALM.cap, smooth(1.2, 3, zoom)), calm);
+      // (a grain that is brighter because fewer are drawn may pass its own ceiling by as much, up to the ceiling of grain on grain)
+      if (more > 1 && U.one < U.cap) U.one = Math.min(U.cap, U.one * more);
       // the frame, and how far the map is cut to it
       U.x0 = box[0]; U.y0 = box[1]; U.x1 = box[2]; U.y1 = box[3]; U.clip = clip;
       // the opening, and how far the ground has risen out of the followed song's dot: it begins as the letters let go
@@ -885,12 +897,15 @@ void main() { o = vCol; }`;
       // the share of the grain that is drawn follows what the machine can do (see `guard`)
       if (S.share !== G.share) { S.share = approach(S.share, G.share, dt * .5); busy = true; }
       if (S.copies !== G.copies) { S.copies = approach(S.copies, G.copies, dt); busy = true; }
+      // while the camera moves less of the grain is drawn (see MOVING); it fills in again once the camera rests
+      const moves = f.gliding || f.dragging ? 1 : 0;
+      if (S.move !== moves) { S.move = approach(S.move, moves, dt / (moves ? MOVING.goes : MOVING.comes)); busy = true; }
       return busy;
     }
     // with less motion asked for nothing eases: every number is where it is going
     function snap(f) {
       S.rate = 0;
-      S.fg = f.v.genre; S.fk = f.v.genre >= 0 ? 1 : 0; S.share = G.share; S.copies = G.copies;
+      S.fg = f.v.genre; S.fk = f.v.genre >= 0 ? 1 : 0; S.share = G.share; S.copies = G.copies; S.move = 0;
     }
 
     /* ---- The opening, for the songs: they ride in on the current, catch on the letters' edges, and when the
