@@ -1,11 +1,11 @@
-// The Inbox tab: new music, from a search on Soulseek to its place in the library. What waits to be imported, what is on
-// its way, what just came in, and a page for a search and for a folder that needs a look. Its second tab is what Doctor
-// found wrong with the music that is here already (fixes.js).
+// New music, from a search on Soulseek to its place in the library: the cards and rows for what waits to be imported, what is
+// on its way and what just came in, which stand on the Inbox (inbox-page.js), and a page for a search and for a folder that
+// needs a look.
 //
 // Atlas asks on Soulseek and Library Doctor has the Inbox. What everything means and what is best is told by the Rust side
 // (engine/src/inbox.rs). A search, a download and an import only ever follow a press. While something moves, the pages ask
 // again by themselves and change in place, so that nothing jumps under the pointer.
-// Read after library.js and tabs.js.
+// Read after library.js, wishes.js and tabs.js.
 "use strict";
 
 // How often a page asks again while something moves and while nothing does, and how often the tab's number is, in ms.
@@ -150,7 +150,7 @@ function seekField(words) {
   return form;
 }
 
-// ---- The Inbox
+// ---- What stands on the Inbox
 
 // An album that waits: lit by its cover, with how it stands and what can be done.
 function trayCard(first) {
@@ -204,9 +204,9 @@ const throwOut = (title) => askSure(`${title} goes to the trash and stays there 
 
 // Something on its way: how far it is, and under it every file of it once it is opened.
 function trayLoad(first) {
-  const row = el("article", "tray-load"), head = el("div", "tray-load-head"), words = el("div", "tray-load-words"), files = el("div", "tray-files"), keys = el("div", "tray-keys");
-  const line = el("p", "tray-load-line"), facts = el("p", "ma-data"), wrong = el("p", "small"), bar = el("span", "tray-bar");
-  let one = first, open = false;
+  const row = el("article", "tray-load"), head = el("div", "box-row"), cover = el("div", "tray-load-cover"), words = el("div", "tray-load-words"), files = el("div", "tray-files"), keys = el("div", "tray-keys");
+  const artist = el("p", "small"), line = el("p", "tray-state ma-label"), facts = el("p", "ma-data"), some = el("div"), wrong = el("p", "small"), bar = el("span", "tray-bar");
+  let one = first, open = false, sleeve;
   const title = press("tray-load-title", () => {
     open = !open;
     title.setAttribute("aria-expanded", String(open));
@@ -220,13 +220,14 @@ function trayLoad(first) {
   };
   const stop = does("stop", "out", "Stop it"), again = does("again", "again", "Ask again for what did not come"), off = does("off", "out", "Take it off the list. No file is touched.");
   keys.append(again, stop, off);
-  words.append(title, facts);
-  head.append(words, line, keys);
+  words.append(title, artist);
+  head.append(cover, words, line, keys);
+  files.append(facts, some);
   row.append(head, wrong, files, bar);
   const drawFiles = () => {
     files.hidden = !open;
     if (!open) return;
-    keepRows(files, one.files, (file) => file.name, () => {
+    keepRows(some, one.files, (file) => file.name, () => {
       const file = el("p", "tray-file"), name = el("span", "tray-file-name"), size = el("span", "ma-data"), how = el("span", "ma-data");
       file.append(name, size, how);
       file.tell = (now) => {
@@ -241,9 +242,16 @@ function trayLoad(first) {
   row.tell = (now) => {
     one = now;
     const moves = one.state === "active" || one.state === "queued";
+    if (sleeve !== one.sleeve) {
+      sleeve = one.sleeve;
+      cover.replaceChildren(sleeveImage({ id: sleeve, title: one.title }, 500));
+    }
     title.textContent = one.title;
+    // Without an artist it goes by the name of its folder, which mostly has both.
+    artist.textContent = one.artist || one.facts;
     line.textContent = one.words;
     facts.textContent = one.facts;
+    facts.hidden = !one.artist;
     row.dataset.state = one.state;
     row.style.setProperty("--far", one.percent / 100);
     nameKey(stop, "Stop it", one.title);
@@ -277,7 +285,8 @@ function trayCame(first) {
     title.textContent = one.title;
     title.title = one.title;
     artist.textContent = one.artist;
-    day.textContent = one.doing || one.day;
+    day.textContent = one.doing || (one.news ? `New · ${one.day}` : one.day);
+    card.classList.toggle("is-news", Boolean(one.news));
     tellText(more, one.words);
     if (one.doing) tellText(wrong, "");
     trayWent(wrong, one.failed);
@@ -339,120 +348,6 @@ function trayPart(name, title) {
   part.append(head, box);
   part.hidden = true;
   return { part, count, keys, box, head };
-}
-
-function drawTrayPage(place) {
-  const root = el("div", "tray"), head = el("header", "tray-head"), about = el("div", "tray-about"), told = el("p", "ma-data"), nothing = el("p", "body tray-nothing"), wrong = el("p", "small is-wrong");
-  about.append(el("h2", "tray-name", "Inbox"), told);
-  head.append(about, seekField(""));
-  const searches = trayPart("tray-searches", "Searches"), waiting = trayPart("tray-waiting", "Waiting"), moving = trayPart("tray-moving", "On its way"), came = trayPart("tray-cames", "Just came in"), out = trayPart("tray-outs", "In the trash");
-  const line = el("p", "small");
-  tellText(line, "");
-  let keys = [];
-  const all = trayKey("Import", () => trayDoes(all, line, () => trayTell({ act: "ready", keys })));
-  waiting.keys.append(all);
-  waiting.head.after(line);
-  const clearing = el("p", "small"), clear = trayKey("Clear the finished", () => trayDoes(clear, clearing, () => tauri.core.invoke("soulseek_clear", { what: "done" })));
-  tellText(clearing, "");
-  clear.title = "Takes them off this list. No file is touched.";
-  moving.keys.append(clear);
-  moving.head.after(clearing);
-  const forgetting = el("p", "small"), forget = trayKey("Clear all", () => trayDoes(forget, forgetting, () => tauri.core.invoke("soulseek_clear", { what: "searches" })));
-  tellText(forgetting, "");
-  searches.keys.append(forget);
-  searches.head.after(forgetting);
-  // The trash is folded until it is asked for.
-  const unfold = press("ma-btn", () => {
-    out.box.hidden = !out.box.hidden;
-    unfold.textContent = out.box.hidden ? "Show" : "Hide";
-    unfold.setAttribute("aria-expanded", String(!out.box.hidden));
-  });
-  unfold.textContent = "Show";
-  unfold.setAttribute("aria-expanded", "false");
-  out.box.hidden = true;
-  out.keys.append(unfold);
-  const news = el("div", "tray-panel"), fixes = fixesPanel(), tabs = el("div", "past-views wish-tabs"), says = { news: "", fixes: "" };
-  news.append(wrong, nothing, waiting.part, moving.part, searches.part, came.part, out.part);
-  root.append(head, tabs, news, fixes);
-
-  // Two tabs. Only the one that is open is asked for, the other keeps what it had.
-  const panels = { news: { name: "New music", panel: news }, fixes: { name: "Fixes", panel: fixes } };
-  for (const [name, tab] of Object.entries(panels)) {
-    tab.key = press("past-view", () => {
-      if (place.tab === name) return;
-      place.tab = name;
-      show();
-      comeIn(tab.panel, 220);
-      traySoon();
-      trayLooks();
-    });
-    tab.count = el("span", "ma-data");
-    tab.key.dataset.tab = name;
-    tab.key.append(el("span", "", tab.name), tab.count);
-    tabs.append(tab.key);
-  }
-  tabs.append(fixes.check);
-  const show = () => {
-    for (const [name, tab] of Object.entries(panels)) {
-      const on = name === place.tab;
-      tab.key.classList.toggle("is-on", on);
-      tab.key.setAttribute("aria-pressed", String(on));
-      tab.panel.hidden = !on;
-    }
-    fixes.check.hidden = place.tab !== "fixes";
-    told.textContent = says[place.tab];
-  };
-  place.tab ||= "news";
-  show();
-  let counted = 0;
-  const countFixes = async () => {
-    if (counted && performance.now() - counted < TRAY_COUNT) return;
-    counted = performance.now();
-    try {
-      panels.fixes.count.textContent = (await tauri.core.invoke("fixes_count")).count || "";
-    } catch (why) {
-      note(`fixes: how many albums need one is not known. ${why}`);
-    }
-  };
-
-  root.tell = (page) => {
-    if (page.fixes) {
-      says.fixes = fixes.tell(page);
-      counted = performance.now();
-      panels.fixes.count.textContent = page.count || "";
-      show();
-      return;
-    }
-    countFixes();
-    // When one of the two does not answer, what it said last stays. That nothing is known is not that there is nothing.
-    const doctor = !page.inbox_why, atlas = !page.soulseek.gone;
-    if (doctor) {
-      trayDays = page.days;
-      drawTrayCount(page.count.waiting);
-    }
-    const look = page.waiting.length, on = page.moving.filter((one) => one.state === "active" || one.state === "queued").length;
-    if (doctor) panels.news.count.textContent = page.count.waiting || "";
-    says.news = [doctor && (look ? `${look} waiting` : "Nothing waits"), on && `${on} on ${on === 1 ? "its" : "their"} way`, page.soulseek.words].filter(Boolean).join("  //  ");
-    show();
-    tellText(wrong, page.inbox_why || "");
-    keys = page.ready;
-    all.hidden = keys.length < 2 || !doctor;
-    all.textContent = `Import the ${keys.length} that are ready`;
-    clear.hidden = !page.finished || !atlas;
-    clear.textContent = `Clear the ${page.finished} finished`;
-    if (page.searches) forget.hidden = page.searches.length < 2;
-    tellText(nothing, look || on || !doctor || !atlas ? "" : "Search Soulseek for an album. What you get is checked by Doctor, and stands here until you import it.");
-    for (const [part, list, name, make] of [
-      [waiting, doctor && page.waiting, (one) => one.key, trayCard], [moving, atlas && page.moving, (one) => `${one.user}/${one.dir}`, trayLoad], [searches, page.searches, (one) => one.id, seekChip],
-      [came, doctor && page.came, (one) => one.id, trayCame], [out, doctor && page.out, (one) => one.id, trayOut],
-    ]) {
-      if (!list) continue;
-      part.part.hidden = !list.length;
-      part.count.textContent = part === came ? "" : list.length;
-      keepRows(part.box, list, name, make, true);
-    }
-  };
-  return { title: "Inbox", root };
 }
 
 // ---- What a search found
@@ -523,7 +418,7 @@ function seekRow(first, search) {
 
 function drawSeekPage(place) {
   const root = el("div", "tray"), head = el("header", "tray-head"), about = el("div", "tray-about"), told = el("p", "ma-data"), lists = el("div", "seek-lists"), sorts = el("div", "line seek-sorts"), nothing = el("p", "body tray-nothing");
-  about.append(el("h2", "tray-name is-words", place.words), told);
+  about.append(el("h2", "tray-name", place.words), told);
   head.append(about, seekField(place.words));
   const lossless = trayPart("seek-lossless", "Lossless"), lossy = trayPart("seek-lossy", "MP3 and the like");
   let page = null, later = null, unfolded = null;
@@ -767,7 +662,7 @@ function drawReviewPage(place) {
       together.append(apart);
     }
     const state = el("p", "tray-state ma-label", page.doing || (one && one.percent !== null ? `${one.percent}% alike` : ""));
-    about.replaceChildren(state, el("h2", "tray-name is-words", title), el("p", "tray-artist", (one && one.artist) || ""), el("p", "ma-data", page.facts), el("p", "ma-data", `Folder: ${page.folder}`), ...(together ? [together] : []), keys, wrong);
+    about.replaceChildren(state, el("h2", "tray-name", title), el("p", "tray-artist", (one && one.artist) || ""), el("p", "ma-data", page.facts), el("p", "ma-data", `Folder: ${page.folder}`), ...(together ? [together] : []), keys, wrong);
     head.classList.toggle("is-doing", Boolean(page.doing));
     if (lit !== (sleeve || title)) {
       lit = sleeve || title;
@@ -842,7 +737,7 @@ function drawReviewPage(place) {
 
 // ---- The pages, and asking again
 
-// What waits is counted on while the tab beside it is open.
+// How many wait is asked for now and then, wherever the app is.
 async function countTray() {
   if (trayCounted && performance.now() - trayCounted < TRAY_COUNT) return;
   trayCounted = performance.now();
@@ -853,24 +748,21 @@ async function countTray() {
   }
 }
 
-function askTray(place, have) {
-  if (place.tab === "fixes") countTray();
-  return tauri.core.invoke(place.tab === "fixes" ? "fixes" : "inbox", { ...trayClock(), have });
-}
-
 const TRAYS = {
-  inbox: { ask: askTray, draw: drawTrayPage, busy: (page) => page.busy },
   soulseek: { ask: (place, have) => tauri.core.invoke("soulseek_found", { id: place.id, have }), draw: drawSeekPage, busy: (page) => page.running },
   review: { ask: (place, have) => tauri.core.invoke("inbox_review", { key: place.id, have }), draw: drawReviewPage, busy: (page) => page.waits },
 };
+// Whether one of these pages, or the Inbox, can be seen.
+const trayIsOn = (place) => Boolean(place) && shown && !document.hidden && (place.kind === "inbox" || Object.hasOwn(TRAYS, place.kind)) && byId("settings").hidden && !nowIsOpen();
 let trayAsked = 0, trayCounted = 0, trayAsking = false, trayWrong = false, trayOn = null, trayTurn = 0;
 // Something was pressed: it is asked for again at once, and an answer that is on its way since before counts for nothing.
 function traySoon() {
   trayAsked = 0;
   trayTurn += 1;
+  boxSoon();
 }
 
-// Each of the pages. When it is asked for again it changes in place.
+// A search, or a folder. When it is asked for again it changes in place.
 async function trayPlace(place, have) {
   const kind = TRAYS[place.kind], turn = trayTurn, got = await kind.ask(place, (have && have[0]) || null);
   if (have && turn !== trayTurn) return null;
@@ -891,22 +783,30 @@ async function trayPlace(place, have) {
   return { title: made.title, nodes: [made.root], empty: "", marks: [got.mark] };
 }
 
-// The number on the tab, and on the app's own icon. Asked for now and then, wherever the app is.
-let trayBadge = keptChoice("inbox-badge", "on") === "on", trayTold = -1;
+// The number on the tab, and on the app's own icon.
+let trayBadge = keptChoice("inbox-badge", "on") === "on", trayTold = -1, trayWaits = 0;
 
 function drawTrayCount(count) {
-  const tab = byId("go-inbox");
-  let number = tab.querySelector(".tab-count");
-  if (count && !number) tab.append((number = el("span", "tab-count")));
-  if (!count && number) number.remove();
-  if (count) {
-    number.textContent = count > 99 ? "99+" : count;
-    tab.setAttribute("aria-label", `Inbox. ${plural(count, "album waits", "albums wait")}`);
-  } else {
-    tab.removeAttribute("aria-label");
-  }
+  trayWaits = count;
   trayCounted = performance.now();
+  drawInboxKey();
   tellBadge(count);
+}
+
+// The Inbox's tab has the number of what waits. When nothing does, a square says that something wanted came.
+function drawInboxKey() {
+  const tab = byId("go-inbox"), box = here && boxes.get(here);
+  let number = tab.querySelector(".tab-count");
+  if (trayWaits && !number) tab.append((number = el("span", "tab-count")));
+  if (!trayWaits && number) number.remove();
+  if (trayWaits) number.textContent = trayWaits > 99 ? "99+" : trayWaits;
+  tab.classList.toggle("has-news", newsWaits > 0 && !trayWaits);
+  const says = [trayWaits && plural(trayWaits, "album waits", "albums wait"), newsWaits && `${plural(newsWaits, "album", "albums")} you wanted came`].filter(Boolean);
+  if (says.length) tab.setAttribute("aria-label", `Inbox. ${says.join(". ")}`);
+  else tab.removeAttribute("aria-label");
+  if (!box) return;
+  box.count("waiting", trayWaits);
+  box.news(newsWaits > 0);
 }
 
 function tellBadge(count) {
@@ -917,30 +817,31 @@ function tellBadge(count) {
 }
 
 async function trayLooks() {
-  if (trayAsking || !lineUp || byId("top").hidden || !byId("starting").hidden) return;
-  const now = performance.now(), place = here;
+  if (!lineUp || byId("top").hidden || !byId("starting").hidden) return;
+  const now = performance.now(), place = here, on = trayIsOn(place);
+  if (on && place.kind === "inbox") {
+    boxLooks(place);
+    return;
+  }
+  boxOn = null;
   // The number is asked for behind other windows too: that is when the app's icon is all there is to see.
-  const on = place && shown && !document.hidden && TRAYS[place.kind] && byId("settings").hidden && !nowIsOpen();
+  countTray();
+  if (!on || trayAsking) return;
   // One that was gone back to is as it was when it was left.
-  if (on && trayOn !== place) trayAsked = 0;
-  if (on ? trayAsked && now - trayAsked < (place.busy ? TRAY_SOON : TRAY_LATER) : trayCounted && now - trayCounted < TRAY_COUNT) return;
+  if (trayOn !== place) trayAsked = 0;
+  if (trayAsked && now - trayAsked < (place.busy ? TRAY_SOON : TRAY_LATER)) return;
   trayAsking = true;
   try {
-    if (on) {
-      await trayPlace(place, place.marks);
-      if (here === place && trayWrong) said("library-said", "", false);
-      trayWrong = false;
-    } else {
-      trayCounted = now;
-      drawTrayCount((await tauri.core.invoke("inbox_count")).waiting);
-    }
+    await trayPlace(place, place.marks);
+    if (here === place && trayWrong) said("library-said", "", false);
+    trayWrong = false;
   } catch (why) {
     trayAsked = performance.now();
     trayOn = place;
-    if (on && here === place) {
+    if (here === place) {
       trayWrong = true;
       said("library-said", String(why), true);
-    } else note(`inbox: how many wait is not known. ${why}`);
+    }
   }
   trayAsking = false;
 }

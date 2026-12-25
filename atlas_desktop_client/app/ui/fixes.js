@@ -1,4 +1,4 @@
-// The second tab of the Inbox: what Library Doctor found wrong with the music that is here. An album with a song that ends
+// The Fixes tab of the Inbox (inbox-page.js): what Library Doctor found wrong with the music that is here. An album with a song that ends
 // too early, songs that are missing, the same album twice, and whatever else it comes upon, each with what can be done.
 //
 // What is wrong, what can be done about it and what is asked first is told by the Rust side (engine/src/fixes.rs): a key

@@ -1,4 +1,4 @@
-// The Roadmap: the ideas that are still to come, in the order they come in, one a week, and what comes long after them.
+// The Roadmap, a tab of Settings: the ideas that are still to come, in the order they come in, one a week, and what comes long after them.
 // The words are kept here, in STEPS and LATER: a change to them reaches the app as pages do, without a new app.
 //
 // Nothing in the drawings of what comes long after works yet, and they don't pretend to. The covers and names in them are ones that are
@@ -69,9 +69,9 @@ const LATER = [
     },
   },
   {
-    name: "Its own app for Windows",
-    what: "The closest match on a PC: a separate app made with Windows' own tools, with the same music engine and the same look, that fits in there as the Swift one does on the Mac.",
-    ideas: ["The media keys and the volume pop-up of Windows", "Straight to the Scarlett, as on the Mac", "The app as it is now can run there first, to see what is missing"],
+    name: "ATLAS on Windows",
+    what: "The app you have now, on your PC: the same pages and the same music engine as on the Mac, and each new thing on the same day.",
+    ideas: ["The media keys and Windows' own media panel", "Updates that reach the PC by themselves, as on the Mac", "Untouched sound to the Scarlett, once ATLAS can have the device to itself there"],
     draw({ covers }) {
       const view = roadmapView("windows", covers.slice(4, 5));
       view.append(roadmapScreen("pc", covers[4] || covers[0]));
@@ -98,14 +98,16 @@ function roadmapIdea(step, at) {
   return row;
 }
 
-async function roadmapPlace(place, have) {
-  // It only changes with the pages themselves.
-  if (have && have[0]) return null;
+// Draws it into `box`, once: it only changes with the pages themselves.
+async function drawRoadmap(box) {
+  if (box.dataset.drawn) return;
+  box.dataset.drawn = "yes";
+  await scriptsRead();
   const things = await roadmapThings(), next = STEPS.filter((step) => !NEWS.some((one) => one.release === step.release));
   const head = el("header", "road-head"), list = el("ol", "road is-ideas"), later = el("ul", "road is-later");
-  head.append(el("h2", "road-top", "Roadmap"), el("p", "ma-data", !next.length ? "Every idea is in" : next.length === 1 ? "The last idea" : `The next ${next.length} ideas`));
+  head.append(el("p", "ma-data", !next.length ? "Every idea is in" : next.length === 1 ? "The last idea" : `The next ${next.length} ideas`));
   head.append(el("p", "body road-done", next.length ? "Your ideas, one a week, on Fridays. ATLAS says what is new when one is in, and it leaves this list." : "Everything that stood here is in the app."));
   list.append(...next.map(roadmapIdea));
   later.append(...LATER.map((step) => roadmapRow(step, "+", "Later", things)));
-  return { title: "Roadmap", nodes: [head, ...(next.length ? [list] : []), el("h2", "road-top road-later", "Down the road"), later, el("p", "small", "The drawings are ideas, not the finished thing. Want another order, or something else? Say so in Claude Code.")], empty: "", marks: ["roadmap"] };
+  box.replaceChildren(head, ...(next.length ? [list] : []), el("h2", "road-top road-later", "Down the road"), later, el("p", "small", "The drawings are ideas, not the finished thing. Want another order, or something else? Say so in Claude Code."));
 }

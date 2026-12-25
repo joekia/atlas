@@ -16,13 +16,14 @@ use serde_json::{Value, json};
 use crate::atlas::Who;
 use crate::browse::Json;
 use crate::subsonic::{Album, AlbumOrder, Server};
+use crate::when;
 use crate::wishes::{Now, is_an_id};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 /// For what Atlas has to ask of somebody on Soulseek first: they get 40 seconds, and slskd another 60 to line it up.
 const LONG: Duration = Duration::from_secs(110);
-/// For how long a finished download is still told of, in seconds.
-const DONE: i64 = 86_400;
+/// For how long a finished download is still told of, in seconds: until Doctor has looked at it and it waits in the Inbox.
+const DONE: i64 = 900;
 /// How many imports, thrown out folders and searches are told of.
 const CAME: usize = 12;
 const OUT: usize = 20;
@@ -56,16 +57,16 @@ impl Inbox {
     /// missing and `why` has the reason. When neither does, there is nothing to show.
     pub fn ask(&self, server: &Server) -> Result<Json, String> {
         let of = |who: Who, path: &str| who.asked(server, path, PATIENCE).and_then(|(status, answer)| if status == 200 { Ok(answer) } else { Err(who.refused(status, &answer)) });
-        let (inbox, soulseek, searches) = thread::scope(|all| {
-            let (inbox, soulseek) = (all.spawn(|| of(Who::Doctor, "/api/inbox")), all.spawn(|| of(Who::Atlas, "/api/slskd")));
+        let (inbox, soulseek, searches, wants) = thread::scope(|all| {
+            let (inbox, soulseek, wants) = (all.spawn(|| of(Who::Doctor, "/api/inbox")), all.spawn(|| of(Who::Atlas, "/api/slskd")), all.spawn(|| of(Who::Atlas, "/api/wants")));
             let searches = of(Who::Atlas, "/api/slskd/searches");
             let stopped = |_| Err("Asking stopped part way.".to_string());
-            (inbox.join().unwrap_or_else(stopped), soulseek.join().unwrap_or_else(stopped), searches)
+            (inbox.join().unwrap_or_else(stopped), soulseek.join().unwrap_or_else(stopped), searches, wants.join().unwrap_or_else(stopped))
         });
         if let (Err(why), Err(_)) = (&inbox, &soulseek) {
             return Err(why.clone());
         }
-        let mut all = json!({"searches": searches.unwrap_or_default()["searches"]});
+        let mut all = json!({"searches": searches.unwrap_or_default()["searches"], "wants": wants.unwrap_or_default()["items"]});
         match inbox {
             Ok(inbox) => {
                 let mark = json!([inbox["recent"], inbox["counts"]]).to_string();
@@ -207,14 +208,15 @@ fn is_busy(job: &Value) -> bool {
 }
 
 /// The Inbox page, out of what `Inbox::ask` came back with:
-/// `{waiting, ready, count, moving, finished, came, out, days, searches, soulseek, inbox_why, busy}`.
+/// `{waiting, ready, about, count, moving, came, out, days, searches, soulseek, inbox_why, busy}`.
 ///
 /// `waiting` is each folder in the Inbox, the last one that came first: `{key, title, artist, folder, sleeve, state, words,
 /// facts, percent, doing, failed}`. `state` is Doctor's, and `words` what it comes down to. `ready` has the keys of those
-/// that need no look, and `count` is the number for the tab.
+/// that need no look, `about` says how many there are of each kind, and `count` is the number for the tab.
 ///
-/// `moving` is what is on its way: `{user, dir, title, state, words, facts, percent, files}`, with `finished` the number of
-/// all that are done. `came` is what was imported last: `{id, title, artist, album, words, day, undo, doing}`, where `album`
+/// `moving` is what is on its way: `{user, dir, title, artist, sleeve, want, state, words, facts, percent, files}`,
+/// and what came in the last minutes. When deepcrate gets it for the wishlist, `want` is its place there, and it goes
+/// by the name it has on the wishlist. Else it goes by its folder's. `came` is what was imported last: `{id, title, artist, album, words, day, undo, doing}`, where `album`
 /// is Navidrome's id once it has it. `out` is what was thrown out and can be put back, for `days`: `{id, title, words, doing}`.
 /// Both have `failed` when the last try to bring one back came to nothing. `searches` are the last ones: `{id, words, line,
 /// running}`. `soulseek` is `{on, words, gone}`. While `busy`, it is worth asking again soon.
@@ -230,7 +232,8 @@ pub fn told(all: &Json, now: Now) -> Json {
 
     let downloads = || all["soulseek"]["downloads"].as_array().into_iter().flatten();
     let is_done = |one: &&Value| one["state"] == "done";
-    let moving: Vec<Json> = downloads().filter(|one| !is_done(one) || now.time - one["at"].as_i64().unwrap_or(0) < DONE).map(|one| a_download(one, now)).collect();
+    let wants = on_their_way(&all["wants"]);
+    let moving: Vec<Json> = downloads().filter(|one| !is_done(one) || now.time - one["at"].as_i64().unwrap_or(0) < DONE).map(|one| a_download(one, &wants, now)).collect();
 
     let back = Back::of(inbox);
 
@@ -274,7 +277,7 @@ pub fn told(all: &Json, now: Now) -> Json {
         || !back.jobs.is_empty()
         || searches.iter().any(|one| one["running"] == true);
     json!({
-        "waiting": waiting, "ready": ready, "count": inbox.is_object().then(|| counted(inbox)), "moving": moving, "finished": downloads().filter(is_done).count(), "came": came, "out": out,
+        "waiting": waiting, "ready": ready, "about": how_they_stand(&items), "count": inbox.is_object().then(|| counted(inbox)), "moving": moving, "came": came, "out": out,
         "days": inbox.is_object().then(|| whole(&inbox["trashDays"]).max(1)), "searches": all["searches"].is_array().then_some(searches), "soulseek": {"on": on, "words": soulseek, "gone": !all["soulseek"].is_object()},
         "inbox_why": all["inbox_why"], "busy": busy,
     })
@@ -367,9 +370,53 @@ fn a_job(job: &Value) -> (String, String) {
     }
 }
 
+/// Something on the wishlist that deepcrate is getting, with its title and its artist as `spaced` words.
+struct Wanted<'a> {
+    want: &'a Value,
+    title: String,
+    artist: String,
+}
+
+fn on_their_way(wants: &Value) -> Vec<Wanted<'_>> {
+    let comes = |one: &&Value| one["have"].is_null() && one["hold"] != true && matches!(one["dl"]["state"].as_str(), Some("queued" | "downloading" | "checking"));
+    let wanted = |want| Wanted { want, title: spaced(text(&want["title"])), artist: spaced(text(&want["artist"])) };
+    wants.as_array().into_iter().flatten().filter(comes).map(wanted).filter(|one| !one.title.trim().is_empty() && !one.artist.trim().is_empty()).collect()
+}
+
+/// What on the wishlist a download is for. Nobody says so: it is an album when its folder has the names of both, and a song
+/// when one of its files has the title. The longest title wins, for a folder with "Portal" in it and "Portal Live".
+fn whose<'a>(one: &Value, files: &[&Value], wants: &[Wanted<'a>]) -> Option<&'a Value> {
+    if wants.is_empty() {
+        return None;
+    }
+    let dir = spaced(text(&one["dir"]));
+    let names: Vec<String> = files.iter().map(|file| spaced(text(&file["name"]))).collect();
+    let is_it = |wanted: &&Wanted| {
+        let in_a_file = |words: &str| names.iter().any(|name| name.contains(words));
+        let title = if wanted.want["kind"] == "song" { in_a_file(&wanted.title) } else { dir.contains(&wanted.title) };
+        title && (dir.contains(&wanted.artist) || in_a_file(&wanted.artist))
+    };
+    wants.iter().filter(is_it).max_by_key(|wanted| wanted.title.len()).map(|wanted| wanted.want)
+}
+
+/// A name as plain words with a space on either side of each, so that "19" is not found in "2019".
+fn spaced(name: &str) -> String {
+    let words: String = when::plain(name).chars().map(|one| if one.is_alphanumeric() { one } else { ' ' }).collect();
+    format!(" {} ", words.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// How many folders there are of each kind, in words: "2 ready", "1 you have already". What Doctor is moving says so itself.
+fn how_they_stand(items: &[&Value]) -> Vec<String> {
+    let many = |states: &[&str]| items.iter().filter(|one| !is_busy(&one["job"]) && one["state"].as_str().is_some_and(|state| states.contains(&state))).count();
+    let (ready, have, look, unknown) = (many(&["ready"]), many(&["dupe"]), many(&["look", "nomatch", "error"]), many(&["waiting"]));
+    let words = [(ready, "ready"), (have, "you have already"), (look, if look == 1 { "needs a look" } else { "need a look" }), (unknown, "being looked up")];
+    words.into_iter().filter(|(many, _)| *many > 0).map(|(many, what)| format!("{many} {what}")).collect()
+}
+
 /// A folder that is asked for on Soulseek, and how far it is.
-fn a_download(one: &Value, now: Now) -> Json {
+fn a_download(one: &Value, wants: &[Wanted], now: Now) -> Json {
     let files: Vec<&Value> = one["files"].as_array().into_iter().flatten().collect();
+    let want = whose(one, &files, wants);
     let count = |state: &str| number(&one["count"][state]);
     let (done, failed, all) = (count("done"), count("failed"), files.len() as u64);
     let (got, whole_size, speed) = (number(&one["got"]), number(&one["size"]), number(&one["speed"]));
@@ -406,7 +453,8 @@ fn a_download(one: &Value, now: Now) -> Json {
     let kinds = files.iter().filter_map(|file| kind_of(text(&file["name"])));
     let facts = [most_common(kinds).map(|kind| kind.to_uppercase()), Some(plural(all, "file", "files")), Some(size(whole_size)), Some(format!("from {user}"))];
     json!({
-        "user": user, "dir": one["dir"], "title": one["folder"], "state": state, "words": words, "facts": in_a_line(facts),
+        "user": user, "dir": one["dir"], "title": want.map_or(&one["folder"], |want| &want["title"]), "artist": want.map(|want| &want["artist"]), "want": want.map(|want| &want["id"]),
+        "sleeve": want.filter(|want| want["kind"] == "album").and_then(|want| want["mbid"].as_str()).filter(|id| is_an_id(id)), "state": state, "words": words, "facts": in_a_line(facts),
         "percent": if state == "done" { 100 } else { percent(got, whole_size) }, "files": rows,
     })
 }

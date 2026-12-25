@@ -114,6 +114,13 @@ async function open(browser, size, hash, strict, { releases = 0, before } = {}) 
   return page;
 }
 
+// The whole list of the "albums", "songs" or "artists": the tab, and the key that leads to it.
+async function whole(page, what) {
+  await page.click("#go-library");
+  await page.locator(".shelf-all", { hasText: `All ${what}` }).click({ timeout: 5000 });
+  await page.waitForFunction((kind) => here.kind === kind && document.querySelector("#view .card, #view .artist-card, #view .track, #view .name"), what, { timeout: 5000 });
+}
+
 const STEPS = "/work/tools/pages/steps.js";
 // How many parts run at a time.
 const BESIDE = 4;
@@ -162,7 +169,7 @@ async function runPart(name) {
   try {
     const browser = await webkit.launch();
     await require(STEPS)({
-      part: (one) => one === name, is, open: (size, hash, strict, more) => open(browser, size, hash, strict, more),
+      part: (one) => one === name, is, open: (size, hash, strict, more) => open(browser, size, hash, strict, more), whole,
       shot: async (page, picture) => page.screenshot({ path: `/out/${picture}.png` }),
     });
     await browser.close();

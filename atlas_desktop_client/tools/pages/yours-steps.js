@@ -1,7 +1,7 @@
 // You and this song (app/ui/yours.js): what there is to say about the song that plays, in every state it can be in.
 // Called at the end of steps.js, and cut into parts as it is.
 "use strict";
-module.exports = async ({ part, open, is, shot }) => {
+module.exports = async ({ part, open, whole, is, shot }) => {
   const WIDE = { width: 1280, height: 720 };
   const SIZES = [[1440, 900], [1280, 720], [960, 640], [800, 700]];
   let page;
@@ -277,7 +277,7 @@ module.exports = async ({ part, open, is, shot }) => {
 
   if (part("yours-states")) {
   page = await open(WIDE, "", true);
-  await page.click("#go-albums");
+  await whole(page, "albums");
   await page.click("#toggle-yours");
   const states = [
     ["never", NEVER, "You have not played this before."],
