@@ -69,9 +69,9 @@ const LATER = [
     },
   },
   {
-    name: "Its own app for Windows",
-    what: "The closest match on a PC: a separate app made with Windows' own tools, with the same music engine and the same look, that fits in there as the Swift one does on the Mac.",
-    ideas: ["The media keys and the volume pop-up of Windows", "Straight to the Scarlett, as on the Mac", "The app as it is now can run there first, to see what is missing"],
+    name: "ATLAS on Windows",
+    what: "The app you have now, on your PC: the same pages and the same music engine as on the Mac, and each new thing on the same day.",
+    ideas: ["The media keys and Windows' own media panel", "Updates that reach the PC by themselves, as on the Mac", "Untouched sound to the Scarlett, once ATLAS can have the device to itself there"],
     draw({ covers }) {
       const view = roadmapView("windows", covers.slice(4, 5));
       view.append(roadmapScreen("pc", covers[4] || covers[0]));
