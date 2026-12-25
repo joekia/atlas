@@ -153,11 +153,18 @@ struct Line {
     inside: usize,
     /// How many parts of songs are being fetched.
     sound: usize,
-    /// Who is waiting, the one who came last at the end.
-    waiting: Vec<u64>,
+    /// Who is waiting. The highest place goes first.
+    waiting: Vec<Place>,
     /// How many have ever come: the next one's number.
     came: u64,
 }
+
+/// A place in the line: whether it is a cover's, and its number.
+type Place = (bool, u64);
+
+/// The place of a file that comes in many parts, such as a moving cover. It is behind every cover, and before the files
+/// that began before it. All its parts have it, so that a file asked for later goes first from then on.
+pub struct Long(Place);
 
 /// A turn at a gate. Someone waiting goes when this is dropped.
 pub struct Pass<'a>(&'a Gate);
@@ -177,18 +184,36 @@ impl Gate {
 
     /// Waits for a turn to fetch a cover.
     pub fn enter(&self) -> Pass<'_> {
+        self.wait_at((true, self.number()))
+    }
+
+    /// Takes a place for a file that comes in many parts.
+    pub fn long(&self) -> Long {
+        Long((false, self.number()))
+    }
+
+    /// Waits for a turn to fetch a part of it.
+    pub fn enter_for(&self, file: &Long) -> Pass<'_> {
+        self.wait_at(file.0)
+    }
+
+    fn number(&self) -> u64 {
         let mut line = self.line();
         line.came += 1;
-        let mine = line.came;
+        line.came
+    }
+
+    fn wait_at(&self, mine: Place) -> Pass<'_> {
+        let mut line = self.line();
         line.waiting.push(mine);
         loop {
             let room = if line.sound > 0 { 1 } else { self.at_once };
-            if line.inside < room && line.waiting.last() == Some(&mine) {
+            if line.inside < room && line.waiting.iter().max() == Some(&mine) {
                 break;
             }
             line = self.turn.wait(line).unwrap_or_else(|poisoned| poisoned.into_inner());
         }
-        line.waiting.pop();
+        line.waiting.retain(|one| *one != mine);
         line.inside += 1;
         drop(line);
         // There may be room for the one who came before this one, too.

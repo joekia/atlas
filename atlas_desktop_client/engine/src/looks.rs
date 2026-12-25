@@ -115,7 +115,7 @@ fn named(list: &Value, name: &str) -> bool {
 
 fn fetch(server: &Server, desk: &Desk, name: &str, path: &std::path::Path) -> Result<(), String> {
     let part = path.with_extension("part");
-    match atlas::bring(server, desk, &format!("/looks/{name}"), None, &part, MOST, &|| true)? {
+    match atlas::bring(server, desk, &format!("/looks/{name}"), &part, MOST)? {
         Got::New(_) => fs::rename(&part, path).map_err(|why| format!("The file could not be kept: {why}.")),
         _ => Err("Atlas does not have that file.".to_string()),
     }

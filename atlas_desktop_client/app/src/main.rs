@@ -1356,6 +1356,12 @@ async fn moving_cover(session: tauri::State<'_, Session>, moving: tauri::State<'
     tauri::async_runtime::spawn_blocking(move || moving.of(&server, &desk, &id)).await.map_err(|_| "Fetching the moving cover stopped part way.".to_string())?
 }
 
+/// How much of the one asked for last is here, and how much there is, while it comes (`moving::Moving::far`).
+#[tauri::command]
+fn moving_far(moving: tauri::State<'_, Arc<moving::Moving>>) -> Option<(u64, u64)> {
+    moving.far()
+}
+
 /// Who made a song (`credits::Credits::song`).
 #[tauri::command]
 async fn who_made(session: tauri::State<'_, Session>, credits: tauri::State<'_, Arc<credits::Credits>>, id: String) -> Result<Json, String> {
@@ -2453,6 +2459,7 @@ fn main() {
             video_shown,
             video_trouble,
             moving_cover,
+            moving_far,
             moving_albums,
             moving_small,
             history,
