@@ -1,22 +1,29 @@
 # ATLAS on Windows
 
-Started Dec 24, 2026, on the branch `windows/first-run`. The question is Joey's: is the Tauri app good enough on Windows, or is a separate native app worth it? It is answered on the real PC, not here.
+Started Dec 24, 2026, on the branch `windows/first-run`. **Windows keeps today's app: the same pages and the same engine as the Mac, one to one with it.** Joey settled that the same evening. The whole direction is in `DIRECTION.md` in the `hub` folder, beside this repo.
 
 **The PC:** Windows 11 (Joey, Dec 24). What the sound plays through is not known yet.
 
 **Where it stands:** nothing has been built or run on Windows. All that is said below was read in the code and in the libraries' sources, or checked on the NAS. What only the PC can show is marked "to see".
 
-## WebView2 or WinUI 3
+## Why today's app, and not a new one
 
-Joey, Dec 24: "What's the best way to build off windows? WebView3 or WinUI3?"
+Joey, Dec 24, on Swift and Windows: "Swift and Windows rewrites (or for windows, not really?) in conjunction, both working off the same release. Two different sessions".
 
-**First WebView2, with the app as it is.** (There is no WebView3.) It is the web view that comes with Windows 11, and Tauri uses it there as it uses WebKit on the Mac. All pages, the engine and the updates of the pages are then one piece of work for both computers.
+- **WebView2 draws the pages.** It comes with Windows 11, and Tauri uses it there as it uses WebKit on the Mac. So pages and engine are one piece of work for both computers.
+- **No app in WinUI 3,** Microsoft's own toolkit. Every screen would be made again, and each new idea built twice from then on.
+- **The sound is the same either way.** The Rust engine plays, whatever draws the windows.
 
-**WinUI 3 is the fallback.** It is Microsoft's own toolkit, and the one Microsoft recommends for new desktop apps. It has no use for the pages: every screen would be made again, in C# or C++, with a bridge to the Rust engine, and each new idea would be built twice from then on.
+This was decided before the app ran on Windows. If the PC shows something that can't be put right in this app, that goes to Joey, with what was seen.
 
-**The sound does not decide it.** The Rust engine plays, whichever of the two draws the windows. Bit-perfect playback needs the same new piece of the engine in both (see "Exclusive mode").
+## What one to one asks for
 
-What would speak for WinUI 3 is what the PC shows: scrolling or Orbits that stutter, too much memory, text or windows that feel foreign, or media keys that can't be made to work.
+The same features, names, look and results as on the Mac, and once Windows is finished, each new feature on the same day. What stands in the way of that today:
+
+- **Updates.** A page change reaches the Mac by itself, and the PC only with a build. "The same day" needs updates on Windows, so they come before Windows goes out.
+- **The nine places** where Chromium sets the pages differently (below).
+- **The "missing, or different" list** (below), where Windows can have the same thing.
+- **Bit-perfect.** The Mac has it, and Windows doesn't without exclusive mode. Whether Windows may go out before it has that is for Joey to say.
 
 ## What was checked on the NAS
 
@@ -45,7 +52,7 @@ What would speak for WinUI 3 is what the PC shows: scrolling or Orbits that stut
 | **Bit-perfect** | Never on Windows: shared mode mixes and converts. The app says so in the player bar | A piece of its own, later |
 | **The app's name and icon in Windows' media panel** | Media keys and the song are handed over (`playwire`). Windows takes the name and icon from an entry in the Start menu with the same id. Without it the panel says "Unknown app" | Small: the entry in the Start menu is there, the id is not yet |
 | **The cover in that panel** | Left out: it takes no file from the app as it is handed over now | Small to medium |
-| **Updates of the app** | Written for the Mac: a Mac pack, unpacked with the Mac's tools. The first builds take no updates at all, not even of pages, so a Mac pack can't reach the PC | Medium. `tools/publish.py` has to know a second app, and `engine/src/updates.rs` a second pack. Only when the app stays |
+| **Updates of the app** | Written for the Mac: a Mac pack, unpacked with the Mac's tools. The first builds take no updates at all, not even of pages, so a Mac pack can't reach the PC | Medium. `tools/publish.py` has to know a second app, and `engine/src/updates.rs` a second pack. Before Windows goes out |
 | **The number on the app's icon** | Windows has no such number. It has a small picture on the taskbar's icon | Small |
 | **The mini player** | Its round corners are cut with Apple's tools. Windows 11 has a call of its own for that | Small |
 | **The menu bar** | The Mac's only. Settings are on Ctrl and comma, and in the app. The mini player opens from the player bar | Nothing to do at first |
@@ -56,11 +63,13 @@ What would speak for WinUI 3 is what the PC shows: scrolling or Orbits that stut
 ## The order
 
 1. **Settle where it is built** (below). Done, Dec 24.
-2. **The first build,** on the PC, from the version that goes out on Friday, Dec 25: it installs, starts, signs in, shows the library and plays.
-3. **An hour of use on the PC,** with a list to go through: the "to see" column above.
-4. **What is small gets fixed:** the name in the media panel, the mini player's corners, the words, the number on the icon.
-5. **The recommendation,** at the end of this file.
-6. Only if the app stays: updates, then exclusive mode.
+2. **Wait for the release with the new tabs.** Joey, Dec 24: "updates, homepage, tabs, then swift and windows initial testing then deployments". Swift and Windows both start from that release. Until then this branch only keeps fitting on `main`.
+3. **The first build,** on the PC, from that release: it installs, starts, signs in, shows the library and plays.
+4. **An hour of use on the PC,** with a list to go through: the "to see" column above.
+5. **What is different gets put right,** the small things first. A flaw in the design itself goes to the main chat, so that every version gets the same cure.
+6. **Updates on Windows.** Then it can go out, together with Swift.
+
+Exclusive mode is a piece of its own (at the end). Its place in this order is not settled.
 
 ## Where it is built
 
@@ -72,7 +81,7 @@ What would speak for WinUI 3 is what the PC shows: scrolling or Orbits that stut
 | **How** | `tools/package-windows.ps1 -Install`, the twin of `tools/package-mac.sh --install` | `tools/github/windows-app.yml`, the twin of the Mac's job |
 | **Where it stands** | Written, and tried on the NAS in Microsoft's PowerShell with a pretend compiler. Not run on Windows | Written, never run, and not on GitHub. Turned on once updates know Windows (below) |
 
-**Why GitHub's job waits:** on the Mac, what GitHub builds arrives in the app by itself. On Windows nothing would take it from there yet. `tools/publish.py`, `tools/mirror.py`, `engine/src/updates.rs` and `app/src/update.rs` each have to learn a second kind of app. That is a change to what publishes for the Mac, so it goes through the session that owns it, and only when the app stays.
+**Why GitHub's job waits:** on the Mac, what GitHub builds arrives in the app by itself. On Windows nothing would take it from there yet. `tools/publish.py`, `tools/mirror.py`, `engine/src/updates.rs` and `app/src/update.rs` each have to learn a second kind of app. That is a change to what publishes for the Mac, so it goes through the session that owns it. It is step 6 of the order.
 
 **Until then every change needs a build on the PC,** a change of the pages too, which the Mac gets by itself. So changes are gathered, and Joey gets one line to run for all of them.
 
@@ -106,7 +115,7 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait
 
 Then close PowerShell and open it again, so that it finds them.
 
-**3. Once: the code,** when this branch is in `main` and so on GitHub. Git opens the browser to sign in to GitHub.
+**3. Once: the code,** when the release with the new tabs is out, and this branch is in `main` and so on GitHub. Git opens the browser to sign in to GitHub.
 
 ```
 git clone -c core.autocrlf=false https://github.com/joekia/atlas C:\Code\atlas
@@ -131,7 +140,3 @@ Not started, on purpose. What it needs:
 - A switch in Settings. While it is on, no other program on the PC can play through that device.
 - Shared mode as the fallback, when another program has the device.
 - Joey's ears and the device's own rate display. The NAS can only type-check it.
-
-## The recommendation
-
-Not yet. It comes after step 3.
