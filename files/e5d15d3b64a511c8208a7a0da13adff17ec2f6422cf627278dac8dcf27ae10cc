@@ -1,0 +1,57 @@
+/* The Roadmap (roadmap.js): the ideas that are still to come, and what comes long after, with a drawing beside its words. */
+.road-top { font: 700 clamp(56px, 8vw, 128px)/.86 var(--font-display); text-transform: uppercase; color: #f6f6f4; margin: 0 0 12px -.02em; }
+.road-head { padding: var(--space-3) 0 var(--space-4); }
+.view:has(> .road) { container-type: inline-size; }
+.road-done { max-width: 60ch; margin: 14px 0 0; line-height: 1.55; }
+.road { list-style: none; margin: 0; padding: 0; }
+.road-step { display: grid; grid-template-columns: clamp(40px, 7cqw, 96px) minmax(0, 1fr) clamp(280px, 42cqw, 560px); gap: 0 clamp(16px, 3cqw, 44px); align-items: start; padding: clamp(20px, 3cqw, 36px) 0; border-top: 1px solid var(--line); }
+.road-number { font: 700 clamp(56px, 9cqw, 120px)/.8 var(--font-display); color: var(--ink-faint); }
+.road-step:first-child .road-number { color: var(--ink); }
+.road-words { display: flex; flex-direction: column; gap: 8px; max-width: 56ch; }
+.road-words h3 { font: 700 clamp(26px, 3cqw, 40px)/1 var(--font-display); text-transform: uppercase; margin: 0; }
+.road-words .body { line-height: 1.55; }
+.road-label { margin-top: 10px; }
+.road-ideas { margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.5; color: var(--ink-muted); }
+.road-ideas li { padding: 5px 0; border-top: 1px solid var(--line); }
+.road-ideas li:last-child { border-bottom: 1px solid var(--line); }
+@container (max-width: 760px) {
+  .road-step { grid-template-columns: 44px minmax(0, 1fr); row-gap: var(--space-4); }
+  .road-view { grid-column: 2; }
+}
+
+/* The ideas. The next one stands out, the rest are a list. */
+.road.is-ideas .road-step { grid-template-columns: clamp(52px, 9cqw, 124px) minmax(0, 1fr); align-items: baseline; padding: clamp(14px, 1.8cqw, 22px) 0; }
+.road.is-ideas .road-number { font-size: clamp(30px, 4cqw, 52px); line-height: 1; font-variant-numeric: tabular-nums; }
+.road.is-ideas .road-words { gap: 4px; }
+.road.is-ideas .road-words h3 { font-size: clamp(22px, 2.4cqw, 32px); }
+.road.is-ideas .road-words .body { color: var(--ink-muted); }
+.road.is-ideas .road-step:first-child { align-items: start; padding: clamp(20px, 3cqw, 36px) 0; }
+.road.is-ideas .road-step:first-child .road-number { font-size: clamp(56px, 9cqw, 120px); line-height: .8; }
+.road.is-ideas .road-step:first-child .road-words { gap: 8px; }
+.road.is-ideas .road-step:first-child h3 { font-size: clamp(30px, 4cqw, 56px); }
+.road.is-ideas .road-step:first-child .body { color: var(--ink); }
+
+/* What comes long after. */
+.road-later { font-size: clamp(40px, 5vw, 80px); margin: clamp(56px, 7vw, 110px) 0 var(--space-6) -.02em; }
+.road.is-later .road-number { color: var(--ink-faint); font-family: var(--font-mono); font-weight: 400; font-size: clamp(36px, 5cqw, 64px); }
+
+/* The drawings. Each is a small window. */
+.road-view { container-type: inline-size; box-sizing: border-box; aspect-ratio: 16 / 9.5; border: 1px solid var(--line); background: var(--surface-1); user-select: none; }
+.road-view > * { position: absolute; }
+.road-view .cover { background: #0505054d; }
+.road-view .cover.is-missing { visibility: visible; }
+
+/* The screens the app could be on, standing on one line. */
+.road-screen { box-sizing: border-box; border: 1px solid #ffffffa6; background: #0505058c; display: flex; gap: 6%; padding: 1.6cqw; }
+.road-screen .cover { flex: none; width: 42%; height: auto; aspect-ratio: 1; align-self: center; }
+.road-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1.4cqw; }
+.road-lines i { height: 2px; background: #ffffff8c; }
+.road-lines i:first-child { height: 1.8cqw; width: 80%; background: #f6f6f4; }
+.road-lines i:last-child { width: 60%; }
+.road-screen.is-mac { left: 7%; bottom: 17%; width: 47%; aspect-ratio: 16 / 10; }
+.road-screen.is-tablet { left: 58%; bottom: 17%; width: 20%; aspect-ratio: 3 / 4; flex-direction: column; }
+.road-screen.is-phone { left: 82%; bottom: 17%; width: 11%; aspect-ratio: 9 / 19; flex-direction: column; padding: 1cqw; }
+.is-tablet .cover, .is-phone .cover { width: 100%; }
+.is-tablet .road-lines, .is-phone .road-lines { flex: none; }
+.road-screen.is-pc { left: 18%; top: 14%; width: 64%; height: 72%; padding: 6cqw 3cqw 3cqw; }
+.road-screen.is-pc::before { content: "\2013\2002\25A1\2002\00D7"; position: absolute; right: 2cqw; top: 1.2cqw; font: 12px/1 var(--font-mono); color: #f6f6f4; }

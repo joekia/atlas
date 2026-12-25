@@ -21,6 +21,26 @@ function said(id, text, wrong) {
   byId(id).classList.toggle("is-wrong", wrong);
 }
 
+// Says something on the bar that asks for nothing. It goes by itself.
+let noteGoes = 0;
+function saidForNow(words, stays = 3000) {
+  const bar = byId("bar-said"), there = () => bar.textContent === words;
+  clearTimeout(noteGoes);
+  said("bar-said", words, false);
+  noteGoes = setTimeout(async () => {
+    if (there() && !isCalm()) await bar.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: "ease-out" }).finished.catch(() => {});
+    if (there()) said("bar-said", "", false);
+  }, stays);
+}
+
+// Says that the web player plays, once: not again for every song, until the engine has played one.
+let webIsTold = false;
+function saidByWeb() {
+  if (webIsTold) said("bar-said", "", false);
+  else saidForNow("The web player plays this one. Why is in Settings, under What happened.");
+  webIsTold = true;
+}
+
 // ---- Sound out
 
 // Which sound output devices the system has, and which one the engine would play to. The Rust side lists
@@ -535,6 +555,8 @@ const SIGNS = {
   vibe: `<path d="M1.5 2h11v7.6H7.2L4.2 12.3V9.6H1.5zM4 6.6V5M6 7.6V4M8 6.9V4.7M10 6.3V5.3" ${SIGN_LINE}/>`,
   // Somebody, and what they did.
   credits: `<path d="M4.5 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM1 12v-1.6L2.6 8.8h3.8L8 10.4V12M9 3h4M9 6h4M10.5 9H13" ${SIGN_LINE}/>`,
+  // How often, from the first time until now.
+  yours: `<path d="M1.5 12.5h11M3 9.4V7.6M7 9.4V2M11 9.4V5" ${SIGN_LINE}/>`,
   look: `<path d="M12.5 1.5 6.5 8M8 9.5 6 7.5C4 7.5 3 8.5 3 10c0 1-.7 1.8-1.7 2.2C4 13 8 12.4 8 9.5z" ${SIGN_LINE}/>`,
   // A pencil, and what its menu has: letters with a cursor, a picture, no picture, a folder.
   edit: `<path d="M1.8 12.2l.7-3.1L9.6 2 12 4.4l-7.1 7.1zM8 3.6 10.4 6" ${SIGN_LINE}/>`,
@@ -1093,6 +1115,7 @@ async function loadByEngine(song, from) {
     if (engineState !== "paused") {
       engineState = "playing";
     }
+    webIsTold = false;
     said("bar-said", "", false);
     drawBar();
     engineLines();
@@ -1104,7 +1127,7 @@ async function loadByEngine(song, from) {
     }
     engineSong = "";
     engineState = "idle";
-    said("bar-said", answer.said, false);
+    saidByWeb();
     if (current() && current().id === song.id) {
       // A jump while the engine was opening supersedes the saved position.
       loadByWeb(song, engineAt);
@@ -1170,7 +1193,7 @@ async function engineWentOn(told) {
     engineSong = "";
     enginePlay = 0;
     engineState = "idle";
-    said("bar-said", "The engine does not play this song. Why is in Settings, under What happened.", false);
+    saidByWeb();
     loadByWeb(song);
     startListen(song);
   } else {
@@ -1231,7 +1254,8 @@ async function engineLines() {
           engineSong = "";
           enginePlay = 0;
           engineState = "idle";
-          said("bar-said", "The sound device went away or was changed. The web player plays the song on. Why is in Settings, under What happened.", true);
+          saidForNow("The sound device went away or was changed. The web player plays the song on.", 5000);
+          webIsTold = true;
           loadByWeb(song, from);
         } else {
           said("bar-said", "The engine stopped playing this song. Why is in Settings, under What happened.", true);
@@ -1787,6 +1811,7 @@ async function checkLine() {
       openKeys();
       lookForNews();
       drawQueueAnew();
+      drawYours(true);
       if (current()) {
         showCover(current());
         checkLoved(current());

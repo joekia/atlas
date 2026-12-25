@@ -5,7 +5,7 @@
 .room-veil { z-index: 31; background: #000; opacity: 0; }
 .room { background: #050505; color: #f6f6f4; overflow: hidden; }
 .room[hidden], .room-veil[hidden], .room [hidden] { display: none; }
-.is-across :is(#page, #bar, #cover-light) { visibility: hidden; }
+.is-across :is(#page, #bar, .bar-news, #cover-light) { visibility: hidden; }
 .room > #now-flow { position: absolute; z-index: 0; width: 100%; height: 100%; }
 
 .room-film { position: absolute; z-index: 1; inset: 0; opacity: 0; }
@@ -59,7 +59,7 @@
 .room-words .now-words { height: 100%; }
 .room-words .now-words > :not(.words) { display: none; }
 .room-words .word-line { --lit: #fff; color: #ffffff8c; font-size: max(30px, min(4.1vw, 7.6vh)); line-height: 1.13; padding: .3em 0; letter-spacing: -.018em; }
-.room-words .word-break { font-size: max(30px, min(4.1vw, 7.6vh)); height: max(3px, .4vh); }
+.room-words .word-break { font-size: max(30px, min(4.1vw, 7.6vh)); }
 .room-words .is-timed { mask-image: linear-gradient(#0000 4%, #000 24%, #000 66%, #0000 94%); }
 .room-words .is-timed::before { height: 30vh; }
 .room-words .is-timed::after { height: 70vh; }
