@@ -24,6 +24,8 @@
   <link rel="stylesheet" href="roadmap.css">
   <link rel="stylesheet" href="wishes.css">
   <link rel="stylesheet" href="people.css">
+  <link rel="stylesheet" href="yours.css">
+  <link rel="stylesheet" href="news.css">
   <link rel="stylesheet" href="chain.css">
   <link rel="stylesheet" href="history.css">
   <link rel="stylesheet" href="inbox.css">
@@ -149,6 +151,10 @@
         </div>
         <p class="small is-wrong" id="update-last"></p>
         <p class="small" id="update-version"></p>
+        <div class="news-kept" id="news-kept" hidden>
+          <button class="ma-btn" id="news-again" type="button">What's new</button>
+          <div class="news-list" id="news-list"></div>
+        </div>
       </section>
       <section class="frame">
         <p class="ma-label">What happened</p>
@@ -226,6 +232,18 @@
         <p class="body" id="people-said" role="status"></p>
         <div class="people" id="people"></div>
       </section>
+      <section class="frame yours-box" id="yours-box" tabindex="-1" aria-labelledby="yours-name">
+        <h2 class="queue-name" id="yours-name">You and this song</h2>
+        <p class="small people-song" id="yours-song"></p>
+        <div class="yours" id="yours">
+          <div class="yours-past" id="yours-past">
+            <p class="body" id="yours-said" role="status"></p>
+            <div id="yours-numbers"></div>
+            <p class="small" id="yours-until"></p>
+          </div>
+          <div class="yours-next" id="yours-next"><div id="yours-rows"></div></div>
+        </div>
+      </section>
 
       <p class="small is-wrong" id="no-line-why"></p>
       <p class="small" id="sign-in-note"></p>
@@ -233,6 +251,16 @@
     </div>
   </main>
 
+  <section class="news" id="news" role="dialog" aria-label="What's new" tabindex="-1" hidden>
+    <div class="news-lights" id="news-lights" aria-hidden="true"></div>
+    <header class="news-top">
+      <p class="wordmark">ATLAS</p>
+      <p class="ma-data" id="news-which" role="status"></p>
+      <button class="news-shut" id="news-shut" type="button" aria-label="Close" title="Close"></button>
+    </header>
+    <div class="news-things" id="news-things"></div>
+    <footer class="news-foot" id="news-foot"></footer>
+  </section>
   <section class="room" id="room" aria-label="The song that plays" hidden>
     <div class="room-film" id="room-film"></div>
     <div class="room-stage" id="room-stage">
@@ -329,9 +357,15 @@
     <div class="bar-side">
       <button class="ma-icon" id="toggle-words" type="button" aria-pressed="false" aria-label="Lyrics"></button>
       <button class="ma-icon" id="toggle-people" type="button" aria-pressed="false" aria-label="Who made this song"></button>
+      <button class="ma-icon" id="toggle-yours" type="button" aria-pressed="false" aria-label="You and this song"></button>
       <button class="ma-icon" id="toggle-queue" type="button" aria-controls="side" aria-expanded="true" aria-label="Queue"></button>
     </div>
     <p class="small bar-said" id="bar-said" role="status"></p>
+    <div class="bar-news" id="bar-news">
+      <p class="body" id="bar-news-said" role="status"></p>
+      <button class="ma-btn" id="bar-news-open" type="button">What's new</button>
+      <button class="ma-icon" id="bar-news-shut" type="button" aria-label="Close" title="Close"></button>
+    </div>
     <audio id="player" preload="metadata"></audio>
   </footer>
   <script src="lyrics.js"></script>
@@ -355,7 +389,11 @@
   <script src="artists.js"></script>
   <script src="wishes.js"></script>
   <script src="history.js"></script>
+  <script src="yours.js"></script>
   <script src="roadmap.js"></script>
+  <script src="news.js"></script>
+  <script src="news-drawings.js"></script>
+  <script src="news-screen.js"></script>
   <script src="people.js"></script>
   <script src="chain.js"></script>
   <script src="queue.js"></script>

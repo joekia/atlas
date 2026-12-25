@@ -50,11 +50,12 @@ for (const happening of ["pointerup", "pointercancel", "blur"]) {
   window.addEventListener(happening, () => (pressed = false), true);
 }
 
-// True when nobody would notice the page being changed.
+// True when nobody would notice the page being changed. The screen after an update is counted as seen once it is on
+// show (news-screen.js): it is left there until it is closed.
 function isQuiet() {
-  return document.hidden || (
+  return byId("news").hidden && (document.hidden || (
     !pressed && performance.now() - touchedAt > 1500 && !isTyping(document.activeElement) && !byId("ask").open
-  );
+  ));
 }
 
 // True when the sound would not survive it: the web view's own player has the song, or one is being opened.
@@ -74,8 +75,8 @@ function keepPlace() {
     scroll: settings ? scrolledTo : nowIsOpen() ? nowScrolledTo : scroller().scrollTop,
     trail: trail.map((was) => ({ place: bare(was.place), title: was.title, scroll: was.scroll })),
     settings, now: nowIsOpen(), search: searchBox.value,
-    looks: ["map-only", "map-queue", "queue-closed", "side-words", "side-people"].filter((look) => root.contains(look)),
-    byEngine, noted: noted.slice(-200),
+    looks: ["map-only", "map-queue", "queue-closed", "side-words", "side-people", "side-yours"].filter((look) => root.contains(look)),
+    byEngine, noted: noted.slice(-200), news: newsKept(),
   }));
 }
 
@@ -233,7 +234,8 @@ function startUpdates() {
   });
   tauri.event.listen("update", (event) => drawUpdates(event.payload));
   askUpdates().then(() => {
-    if (cameFrom) saidUpdated(updates?.on_show?.title);
+    // A release has a screen of its own, or its own line on the bar.
+    if (cameFrom && !newsCameIn) saidUpdated(updates?.on_show?.title);
   });
   // A moment for something to go wrong. Whatever does after this is a fault like any other.
   setTimeout(() => {
