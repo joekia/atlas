@@ -9,8 +9,7 @@
 # One of Tauri's libraries compiles a little Objective-C for the Mac, and the NAS has no compiler for that. A
 # type-check never reads the result, so tools/stub/cc and tools/stub/ar stand in and make empty files.
 #
-# Windows is not checked: Tauri's build for Windows needs Microsoft's resource compiler (or llvm-rc), which the
-# container does not have.
+# tools/nas-check-windows.sh does the same for Windows.
 #
 # Like nas-check-targets.sh: a throwaway container from the same image, run as you, not root. The whole repo is
 # mounted, since the app will use engine/. Build output goes to ~/.cache/atlas-desktop-client/target-app.

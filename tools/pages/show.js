@@ -7,12 +7,15 @@
 "use strict";
 const { fork } = require("child_process");
 const { once } = require("events");
-const { webkit } = require("playwright-core");
+const { chromium, webkit } = require("playwright-core");
 const fs = require("fs");
 const path = require("path");
 const UI = "/work/app/ui";
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf" };
 const wrong = [];
+// The Mac's web view is WebKit. Windows' is Chromium, which tools/nas-show-pages.sh --chromium asks for. A player there may
+// begin without a press, as Tauri has it.
+const browserHere = () => (process.env.ATLAS_BROWSER === "chromium" ? chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] }) : webkit.launch());
 
 // A cover: one flat colour and a square, made from its id.
 function cover(id) {
@@ -160,7 +163,7 @@ async function runPart(name) {
     }
   };
   try {
-    const browser = await webkit.launch();
+    const browser = await browserHere();
     await require(STEPS)({
       part: (one) => one === name, is, open: (size, hash, strict, more) => open(browser, size, hash, strict, more),
       shot: async (page, picture) => page.screenshot({ path: `/out/${picture}.png` }),

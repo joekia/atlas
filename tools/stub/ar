@@ -1,6 +1,8 @@
 #!/bin/sh
-# Stands in for ar in tools/nas-check-app.sh: makes an empty file where the library was asked for. See cc here.
+# Stands in for ar in tools/nas-check-app.sh, and for Microsoft's lib in tools/nas-check-windows.sh, which is told
+# the place as -out:<file>. Makes an empty file where the library was asked for. See cc here.
 for arg in "$@"; do
+  arg="${arg#-out:}"
   case "$arg" in *.a|*.lib) : > "$arg" ;; esac
 done
 exit 0
