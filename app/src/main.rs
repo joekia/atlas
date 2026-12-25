@@ -50,6 +50,7 @@ use audio_probe::folders;
 use audio_probe::history;
 use audio_probe::imports;
 use audio_probe::keys::{Keys, Locker};
+use audio_probe::library;
 use audio_probe::listens::{self, Listens};
 use audio_probe::looks;
 use audio_probe::loved;
@@ -659,6 +660,12 @@ async fn artists(session: tauri::State<'_, Session>, have: Option<String>) -> Re
 #[tauri::command]
 async fn artist(session: tauri::State<'_, Session>, id: String, have: Option<String>) -> Result<Json, String> {
     page(&session, format!("artist/{id}"), have, move |server| browse::artist(server, &id)).await
+}
+
+/// The Library page (`library::page`).
+#[tauri::command]
+async fn library(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
+    page(&session, "library".into(), have, library::page).await
 }
 
 /// The next albums of the library, leaving out the first `from`. `order` is "newest", "name" or "artist".
@@ -2325,6 +2332,7 @@ fn main() {
             rules_offer,
             rules_save,
             favorites,
+            library,
             love_mark,
             playlist_add,
             playlist_remove,

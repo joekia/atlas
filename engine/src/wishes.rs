@@ -155,9 +155,9 @@ pub fn ask(server: &Server, credits: &Credits) -> Result<Json, String> {
     Ok(json!({"releases": releases, "wants": wants, "mine": credits.artists(server).unwrap_or_default()}))
 }
 
-/// The Wishlist page, out of what `ask` came back with:
-/// `{about, coming, fresh, guests, singles, ignored, wants, arrived, hunting, looked, looking}`. `about` is what stands under
-/// the page's name: a few short sentences.
+/// The wishlist and the releases, for the Inbox page, out of what `ask` came back with:
+/// `{count, coming, fresh, guests, singles, ignored, wants, arrived, hunting, looked, looking}`. `count` is what stands beside
+/// the names of the tabs: `{wanted, releases, arrived}`.
 ///
 /// `coming` is what has its day still ahead, the next one first. The others are new, the newest first: `fresh` the albums
 /// and EPs of the library's own artists, `guests` those of whoever else is on its songs, `singles` those of its own artists
@@ -179,8 +179,6 @@ pub fn told(all: &Json, now: Now) -> Json {
     let (mut coming, mut fresh, mut guests, mut singles, mut ignored) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     // The day each wanted album comes out, by its place on the wishlist.
     let mut ahead: HashMap<&str, String> = HashMap::new();
-    // The next one that comes out: its day, and the words for it.
-    let mut next: Option<(i64, String)> = None;
     for one in all["releases"]["groups"].as_array().into_iter().flatten() {
         let Some(date) = one["date"].as_str().and_then(Date::read) else { continue };
         let first = date.first();
@@ -205,9 +203,6 @@ pub fn told(all: &Json, now: Now) -> Json {
             if let Some(id) = one["wanted"].as_str() {
                 ahead.insert(id, date.in_a_sentence(today));
             }
-            if next.as_ref().is_none_or(|(sooner, _)| first < *sooner) {
-                next = Some((first, format!("{} comes out {}", one["title"].as_str().unwrap_or_default(), date.in_a_sentence(today))));
-            }
             coming.push((first, card));
         } else if !is_single {
             if is_mine { &mut fresh } else { &mut guests }.push((first, card));
@@ -216,7 +211,6 @@ pub fn told(all: &Json, now: Now) -> Json {
         }
     }
     coming.sort_by_key(|(first, _)| *first);
-    let mut about: Vec<String> = next.map(|(_, words)| words).into_iter().collect();
     let cards = |mut some: Vec<(i64, Json)>, newest_first: bool| -> Vec<Json> {
         if newest_first {
             some.sort_by_key(|(first, _)| Reverse(*first));
@@ -266,19 +260,10 @@ pub fn told(all: &Json, now: Now) -> Json {
             arrived.push((came, card));
         }
     }
-    let how_many = |stands: &str| wants.iter().filter(|(_, one): &&(i64, Json)| one["stands"] == stands).count();
-    match how_many("here") {
-        0 => {}
-        1 => about.push("1 waits in your Inbox".to_string()),
-        many => about.push(format!("{many} wait in your Inbox")),
-    }
-    match how_many("wrong") {
-        0 => {}
-        many => about.push(format!("{many} did not come")),
-    }
+    let count = json!({"wanted": wants.len(), "releases": coming.len() + fresh.len(), "arrived": arrived.len()});
     let looking = all["releases"]["running"] == true;
     json!({
-        "about": about, "coming": cards(coming, false), "fresh": cards(fresh, true), "guests": cards(guests, true), "singles": cards(singles, true), "ignored": cards(ignored, true),
+        "count": count, "coming": cards(coming, false), "fresh": cards(fresh, true), "guests": cards(guests, true), "singles": cards(singles, true), "ignored": cards(ignored, true),
         "wants": cards(wants, true), "arrived": cards(arrived, true), "hunting": hunting,
         "looked": looked(all["releases"]["ts"].as_i64().unwrap_or(0), now.time), "looking": looking,
     })
