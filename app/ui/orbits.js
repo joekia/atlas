@@ -436,12 +436,17 @@ class LibraryOrbits extends HTMLElement {
   }
 
   // `soon`: the next picture may show it, when one is on its way. A scroll can say more often than that.
+  // One is on its way, too, when a wheel, a pinch or a key has just told a camera at rest where to go
+  // (`gliding`): the camera has not moved yet, and the picture of this refresh (`tick`) is the first that shows
+  // it move. A picture drawn here as well would be the one that is on the screen already. (Until Dec 25, 2026
+  // it was drawn: every zoom began with a whole picture for nothing. With less motion asked for the camera
+  // is where it was sent at once, never glides, and the picture is drawn here.)
   paint(soon) {
     if (!this.visible || !this.isConnected) return;
     const f = this.frame;
     f.env.now = performance.now() / 1000;
     f.update(this.clientWidth, this.clientHeight, this.ratio, this.reduced.matches);
-    if (!soon || !this.next) f.draw();
+    if (!soon || !(this.next || f.gliding)) f.draw();
     if (f.active && !this.next) {
       this.last = performance.now();
       this.next = requestAnimationFrame(this.tick);
