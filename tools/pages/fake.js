@@ -633,7 +633,7 @@
     },
     playlist_cover: () => ((turn += 1), null),
     song: ({ id }) => song(Number(id.slice(2))),
-    line: () => ({ up: !location.hash.startsWith("#offline"), why: null, seconds: 10 }),
+    line: () => ({ up: !window.FAKE_NO_LINE && !location.hash.startsWith("#offline"), why: null, seconds: 10 }),
     available: ({ ids }) => ids.filter(id => id === "s-1" || id === "s-3" || id === "s-24"),
     queue: () => location.hash === "#offline" ? { ...queue, serial: 1, position: 25 } : queue,
     engine_play: () => location.hash === "#opening"

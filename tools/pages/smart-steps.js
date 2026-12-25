@@ -183,9 +183,9 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // Without a line the rules stay, and are tried once it is back.
-  await page.evaluate(() => { lineUp = false; here.draft.rules.pop(); document.querySelector(".smart-order .smart-number").value = "12"; document.querySelector(".smart-order .smart-number").dispatchEvent(new Event("input")); });
+  await page.evaluate(() => { window.FAKE_NO_LINE = true; lineUp = false; here.draft.rules.pop(); document.querySelector(".smart-order .smart-number").value = "12"; document.querySelector(".smart-order .smart-number").dispatchEvent(new Event("input")); });
   is("with no connection it says so", await until(() => document.querySelector(".smart .vibe-told").textContent.startsWith("Navidrome can't be reached")));
-  await page.evaluate(() => { lineUp = true; refresh(); });
+  await page.evaluate(() => { window.FAKE_NO_LINE = false; lineUp = true; refresh(); });
   is("and asks again once there is one", await until(() => window.FAKE_ASKED.filter(([name]) => name === "rules_try").pop()[1].draft.limit === "12" && !document.querySelector(".smart .vibe-told").textContent));
   await page.close();
 };
