@@ -423,8 +423,14 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("while it is held, the map stays under the pointer", Math.abs((await middle()) - from + 160) < .01);
   // The hand lets go while it still moves: its last moves and the letting go are sent in one go. Sent one
   // after another they come apart on a machine that draws slowly, as the NAS does, and that is no throw.
-  const letGo = (...last) => Promise.all([...last.map((x) => page.mouse.move(x, 400)), page.mouse.up()]);
-  await letGo(520, 500);
+  // Chromium gets the letting go before the moves that way, so there they are sent to the browser itself, in their order.
+  const wire = page.context().browser().browserType().name() === "chromium" ? await page.context().newCDPSession(page) : null;
+  const tells = (type, x, shift) => wire.send("Input.dispatchMouseEvent", { type, x, y: 400, button: "left", buttons: type === "mouseMoved" ? 1 : 0, clickCount: 1, modifiers: shift ? 8 : 0 });
+  const letGo = async (shift, ...last) => {
+    if (wire) await Promise.all([...last.map((x) => tells("mouseMoved", x, shift)), tells("mouseReleased", last.at(-1), shift)]);
+    await Promise.all([...(wire ? [] : last).map((x) => page.mouse.move(x, 400)), page.mouse.up()]);
+  };
+  await letGo(true, 520, 500);
   await page.keyboard.up("Shift");
   const thrown = await sky.evaluate(async m => {
     const seen = [];
@@ -436,7 +442,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.mouse.move(700, 400);
   await page.mouse.down();
   for (let x = 700; x <= 780; x += 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
-  await letGo(790, 800);
+  await letGo(false, 790, 800);
   is("a turn goes on as well", (await turned()) > .62);
   await page.waitForTimeout(60);
   // Beside the name of the selected song: that lies over the map, goes along with it, and is a key of its own.
