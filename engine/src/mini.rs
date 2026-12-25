@@ -1,7 +1,7 @@
 //! The mini player: a small window with the song that plays, over all other windows.
 //!
-//! This file holds the rule: how large it is, where on the screens it stands, and which way it grows. The window itself
-//! is the app's (`app/src/main.rs`), and what is on it is the page's (`app/ui/mini.js`).
+//! This file holds the rule: how large it is, where on the screens it stands, which way it grows, and what a pinned one
+//! means for the large window. The window itself is the app's (`app/src/main.rs`), and what is on it is the page's (`app/ui/mini.js`).
 //!
 //! Everything is in the units a page has: a point on the Mac, however many dots of the screen that is.
 
@@ -82,11 +82,14 @@ fn screen_of<'a>(window: &Area, screens: &'a [Area]) -> Option<&'a Area> {
     screens.iter().map(|screen| (screen, screen.shares(window))).filter(|(_, much)| *much > 0.0).max_by(|(_, one), (_, other)| one.total_cmp(other)).map(|(screen, _)| screen)
 }
 
-/// How it was left: in which form, and with its top left corner where. It is kept from one run of the app to the next.
+/// How it was left: in which form, with its top left corner where, and whether it is pinned. It is kept from one run of the
+/// app to the next.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Left {
     pub shape: Shape,
     pub at: Option<(f64, f64)>,
+    /// Pinned, it stays in sight when the whole of ATLAS is hidden (on a Mac: Command and H). Not pinned, it goes along.
+    pub pinned: bool,
 }
 
 impl Left {
@@ -94,11 +97,11 @@ impl Left {
     pub fn read(text: &str) -> Left {
         let kept: Json = serde_json::from_str(text).unwrap_or(Json::Null);
         let at = kept["x"].as_f64().zip(kept["y"].as_f64());
-        Left { shape: Shape::named(kept["shape"].as_str().unwrap_or("")), at }
+        Left { shape: Shape::named(kept["shape"].as_str().unwrap_or("")), at, pinned: kept["pinned"].as_bool().unwrap_or(false) }
     }
 
     pub fn keep(&self) -> String {
-        json!({"shape": self.shape.name(), "x": self.at.map(|(x, _)| x), "y": self.at.map(|(_, y)| y)}).to_string()
+        json!({"shape": self.shape.name(), "x": self.at.map(|(x, _)| x), "y": self.at.map(|(_, y)| y), "pinned": self.pinned}).to_string()
     }
 
     /// Where it opens: where it was left, and on the screen whole. With that screen gone, or the first time, in the bottom
@@ -130,5 +133,36 @@ impl Left {
         };
         self.at = Some(to);
         to
+    }
+}
+
+/// The large window while the mini player is pinned.
+///
+/// ATLAS is hidden as a whole, and a press on the pinned mini player brings it to the front as a whole: the large window
+/// would come along each time a song is skipped. So that one is put out of sight by itself, and comes back when ATLAS is
+/// brought to the front in any other way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Aside {
+    away: bool,
+}
+
+impl Aside {
+    /// ATLAS is about to be hidden, with the mini player open and pinned or not, and the large window on show or not. True
+    /// when the large one has to be put out of sight by itself.
+    pub fn hides(&mut self, pinned: bool, on_show: bool) -> bool {
+        let goes = pinned && on_show;
+        self.away |= goes;
+        goes
+    }
+
+    /// ATLAS has come to the front, by a press on the mini player or by something else. True when the large window has to
+    /// be brought back.
+    pub fn front(&mut self, by_mini: bool) -> bool {
+        !by_mini && std::mem::take(&mut self.away)
+    }
+
+    /// The large window is on show again, whoever asked for it.
+    pub fn back(&mut self) {
+        self.away = false;
     }
 }

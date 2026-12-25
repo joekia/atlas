@@ -340,21 +340,22 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.keyboard.press("h");
   await opened();
   is("it opens when the player bar is back", (await isOpen()) && await page.locator("#play").isVisible());
-  // The map rests under it.
-  const drawn = () => see(async () => {
+  // The map rests under it. How often it is drawn in a while, or until that is often enough: a busy NAS manages five or
+  // six in half a second, and that it moves is the question, not how fast.
+  const drawn = (enough, long) => see(async ([enough, long]) => {
     const map = document.querySelector("atlas-orbits"), draw = map.frame.draw;
     let times = 0;
     map.frame.draw = (...given) => (times += 1, draw(...given));
     map.state.motion = true;
     map.paint();
-    await new Promise((later) => setTimeout(later, 600));
+    for (const from = performance.now(); times < enough && performance.now() - from < long;) await new Promise((later) => setTimeout(later, 50));
     map.frame.draw = draw;
     return times;
-  });
-  is("the map is not drawn under it", (await drawn()) === 0);
+  }, [enough, long]);
+  is("the map is not drawn under it", (await drawn(1, 600)) === 0);
   await page.keyboard.press("Escape");
   await wait(700);
-  is("and moves again after it", (await drawn()) > 5);
+  is("and moves again after it", (await drawn(6, 10000)) >= 6);
   await page.close();
   page = await open(WIDE);
   await wait(800);
