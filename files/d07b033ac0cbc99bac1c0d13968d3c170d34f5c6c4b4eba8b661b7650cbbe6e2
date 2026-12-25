@@ -6,7 +6,7 @@
 // One thing is on show at a time, in the box with id "view". Where the person has been is kept as it was
 // drawn, so Back puts it on show again without asking Navidrome, and at the place it was scrolled to.
 //
-// Asking again for what is on show (Ctrl+R, a press on Albums while the albums are on show, Search pressed
+// Asking again for what is on show (Ctrl+R, a press on Library while it is on show, Search pressed
 // twice) does not draw it again unless something has changed. Each answer comes with a mark. The page sends
 // the marks of what it shows back, and the Rust side says whether Navidrome's answer is still the same.
 "use strict";
@@ -138,15 +138,17 @@ function albumCard(album, withArtist) {
 }
 
 // Adds songs to the queue, right after the current one (`next`) or at the end, and says so. A refusal is
-// said in the queue's own box.
+// said in the queue's own box. True when they were added and that was said.
 async function addToQueue(songs, next) {
   if (!lineUp) {
     songs = await savedSongs(songs);
-    if (!songs.length) return;
+    if (!songs.length) return false;
   }
   if (await addSongs(songs, next)) {
     said("library-said", `${plural(songs.length, "song", "songs")} added to the queue${next ? ", to play next" : ""}.`, false);
+    return true;
   }
+  return false;
 }
 
 // One song in a list: its number (or none), title, who, its heart, what kind of file, how long, and three small
@@ -291,7 +293,8 @@ function fillShowsMenu(kinds) {
   if (kinds.includes("Artists")) column("Artists", [switchRow("Photos", photosShown, (on) => {
     photosShown = on;
     keepChoice("artist-photos", on ? "shown" : "hidden");
-    // The artists are the same ones: what is on show is drawn again all the same.
+    // The artists are the same ones: what is on show is drawn again all the same, and so is a Library that is kept for Back.
+    for (const { place } of trail) if (place.kind === "library") Object.assign(place, { stale: true, marks: [] });
     if (here && here.kind === "artists") {
       here.marks = [];
       refresh();
@@ -393,20 +396,19 @@ const places = {
   orbits: (place, have) => orbitPlace(place, have),
   // And these in explore.js.
   explore: (place, have) => explorePlace(place, have),
-  // favorites.js, history.js, wishes.js, roadmap.js, and the three of inbox.js.
+  // favorites.js, history.js, inbox-page.js, and the two of inbox.js.
   favorites: (place, have) => favoritesPlace(place, have),
   history: (place, have) => historyPlace(place, have),
-  wishlist: (place, have) => wishlistPlace(place, have),
-  roadmap: (place, have) => roadmapPlace(place, have),
-  inbox: (place, have) => trayPlace(place, have),
+  inbox: (place, have) => inboxPlace(place, have),
   soulseek: (place, have) => trayPlace(place, have),
   review: (place, have) => trayPlace(place, have),
   mix: (place, have) => mixPlace(place, have),
   // This one is in vibe.js.
   vibe: (place, have) => vibePlace(place, have),
 
-  // This one is in artists.js.
+  // This one is in artists.js, and the page that leads to it in shelves.js.
   artists: (place, have) => artistsPlace(place, have),
+  library: (place, have) => libraryPlace(place, have),
 
   // This one is in people.js.
   person: (place, have) => personPlace(place, have),
@@ -629,16 +631,17 @@ const places = {
   },
 };
 
-// True when two places are the same place. A tab of the Playlists is a place of its own, one of the Inbox is not.
+// True when two places are the same place. The Inbox without a tab named is the one that is open, whatever tab it is on.
 function samePlace(one, other) {
-  return one.kind === other.kind && one.id === other.id && (one.kind !== "playlists" || one.tab === other.tab) && one.order === other.order && one.words === other.words;
+  const tab = one.tab === other.tab || (one.kind === "inbox" && !(one.tab && other.tab));
+  return one.kind === other.kind && one.id === other.id && tab && one.order === other.order && one.words === other.words;
 }
 
 // What is said while it is asked for.
 const waitingFor = (place) => (!lineUp ? "Opening saved copy." : { orbits: "Loading your library…", history: "Getting what you listened to…", inbox: "Asking Atlas.", soulseek: "Asking Soulseek.", review: "Opening the folder.", import: "Asking Atlas." }[place.kind] || "Asking Navidrome.");
 
 // Goes somewhere. With `keep`, what is on show now is kept for Back. Going to what is on show already (a
-// press on Albums or on the order the albums are in) goes to its top and asks whether anything has changed.
+// press on its tab, or on the order the albums are in) goes to its top and asks whether anything has changed.
 // It is not drawn again, and Back does not come back to it.
 async function go(place, keep = true) {
   closeSettings();
@@ -884,15 +887,36 @@ function refreshLibrary() {
 // ---- Settings
 //
 // They take the library's place in the window. The library stays as it was under them, and Back, Esc or a
-// second press on the key goes back to it. Going anywhere in the library closes them.
+// second press on the key goes back to it. Going anywhere in the library closes them. The Roadmap is on a tab of its own
+// beside them (roadmap.js).
 
 // How far the library was scrolled when the settings opened: a box that is not on show forgets it.
 let scrolledTo = 0;
 
-function openSettings() {
+const settingsTabs = ["Settings", "Roadmap"].map((name) => {
+  const tab = press("past-view", () => showSettings(name));
+  tab.textContent = name;
+  return tab;
+});
+byId("settings-tabs").append(...settingsTabs);
+let settingsTab = "Settings";
+
+function showSettings(name) {
+  settingsTab = name;
+  for (const tab of settingsTabs) {
+    tab.classList.toggle("is-on", tab.textContent === name);
+    tab.setAttribute("aria-pressed", String(tab.textContent === name));
+  }
+  byId("settings-all").hidden = name !== "Settings";
+  byId("settings-roadmap").hidden = name !== "Roadmap";
+  if (name === "Roadmap") drawRoadmap(byId("settings-roadmap"));
+}
+
+function openSettings(tab = "Settings") {
   if (byId("top").hidden || !byId("settings").hidden) {
     return;
   }
+  showSettings(tab);
   closeNow();
   scrolledTo = scroller().scrollTop;
   byId("library").hidden = true;
@@ -925,8 +949,10 @@ function drawBack() {
   // The settings and the Now playing view stand in the library's place: Back leaves them.
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
-  const part = here && !settings ? { album: "albums", artist: "artists", person: "artists", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
+  const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
   const map = part === "orbits";
+  // These two say what they are with their own headings.
+  byId("where-line").hidden = Boolean(here) && ["library", "inbox"].includes(here.kind);
   const root = byId("page");
   root.classList.toggle("on-map", map);
   byId("shows").hidden = !(here && LISTS_ON[here.kind]) || hasImports(here);
@@ -934,7 +960,7 @@ function drawBack() {
   followMoving();
   if (!map) root.classList.remove("map-only");
   drawSide();
-  for (const button of byId("top").querySelectorAll("nav button")) {
+  for (const button of byId("top").querySelectorAll("nav button, #go-history")) {
     const active = button.id === "go-" + part;
     button.classList.toggle("is-on", active);
     if (active) button.setAttribute("aria-current", "page");
@@ -948,13 +974,9 @@ byId("go-orbits").addEventListener("click", () => go({ kind: "orbits" }));
 byId("go-explore").addEventListener("click", () => go({ kind: "explore" }));
 byId("go-favorites").addEventListener("click", () => go({ kind: "favorites" }));
 byId("go-history").addEventListener("click", () => go({ kind: "history", words: "" }));
-byId("go-wishlist").addEventListener("click", () => go({ kind: "wishlist" }));
 byId("go-inbox").addEventListener("click", () => go({ kind: "inbox" }));
-byId("go-roadmap").addEventListener("click", () => go({ kind: "roadmap" }));
 byId("go-playlists").addEventListener("click", () => go({ kind: "playlists" }));
-byId("go-artists").addEventListener("click", () => go({ kind: "artists" }));
-byId("go-songs").addEventListener("click", () => go({ kind: "songs", order: "title" }));
-byId("go-albums").addEventListener("click", () => go({ kind: "albums", order: "newest" }));
+byId("go-library").addEventListener("click", () => go({ kind: "library" }));
 byId("search-form").addEventListener("submit", (event) => {
   event.preventDefault();
   search(true);

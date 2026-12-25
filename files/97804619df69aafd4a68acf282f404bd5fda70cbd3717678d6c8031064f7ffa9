@@ -1,0 +1,113 @@
+// The Roadmap, a tab of Settings: the ideas that are still to come, in the order they come in, one a week, and what comes long after them.
+// The words are kept here, in STEPS and LATER: a change to them reaches the app as pages do, without a new app.
+//
+// Nothing in the drawings of what comes long after works yet, and they don't pretend to. The covers and names in them are ones that are
+// loved, when there are any. Read after app.js and before library.js.
+"use strict";
+
+// What the drawings are made with: covers of what is loved, and loved songs.
+async function roadmapThings() {
+  try {
+    const { songs, albums } = (await tauri.core.invoke("favorites", { have: null })).page;
+    const covers = [...new Set([...songs, ...albums].map((one) => one.cover).filter(Boolean))];
+    return { covers, songs };
+  } catch (unused) {
+    return { covers: [], songs: [] };
+  }
+}
+
+// A box for a drawing, lit by some covers.
+function roadmapView(kind, covers) {
+  const view = el("div", `road-view is-${kind}`);
+  view.setAttribute("aria-hidden", "true");
+  boxLight(view, covers);
+  return view;
+}
+
+// The ideas, each under the number of the release that brings it (docs/IDEAS-PLAN.md). One that is in the app leaves the
+// list by itself: its release stands in news.js then.
+const STEPS = [
+  { release: 1, name: "You and this song", what: "When you first played it, how often since, the week you played it most, and what you often play right after it." },
+  { release: 2, name: "On this day", what: "What you played on today's date in other years, ready to hear again." },
+  { release: 3, name: "Playlists with a memory", what: "A playlist that was changed or deleted by mistake can be brought back as it was." },
+  { release: 4, name: "One field for everything", what: "Type what you want into the search field, and it happens: play this, line up that, stop in half an hour." },
+  { release: 5, name: "Keep tonight", what: "A good run of songs becomes a playlist with one press." },
+  { release: 6, name: "Front to back", what: "An album, whole and in its order, with a pause where the record would be turned over." },
+  { release: 7, name: "The booklet", what: "An album opens like the booklet of a CD, and turns its pages as the songs go by." },
+  { release: 8, name: "Moments", what: "Keep the second in a song that gets you, and play all of them one after the other." },
+  { release: 9, name: "The unheard half", what: "A mix of the songs you have and never heard, the ones closest to what you love first." },
+  { release: 10, name: "From here to there", what: "Pick a first song and a last one, and ATLAS finds the way between them." },
+  { release: 11, name: "Is it really hi-res?", what: "The road the sound takes, and a picture of what is in the file, whatever its label says." },
+  { release: 12, name: "Can you hear it?", what: "Two versions of one song, equally loud, switched at the same second. Then a blind round of ten, and your score." },
+  { release: 13, name: "A poster of your month", what: "Your month as one picture: its covers, each as large as you played it." },
+  { release: 14, name: "Your year, whenever you want it", what: "A look back at any of your years, over the whole window and with the music playing." },
+  { release: 15, name: "The shape of a night", what: "Draw how a night should go, calm, then a peak, then down, and the songs sort themselves to fit." },
+  { release: 16, name: "Links into ATLAS", what: "A link that opens the app at an album, or starts a playlist." },
+  { release: 17, name: "The family tree", what: "Who has been in a band, when, and what else they play in, with the ones you have lit up." },
+  { release: 18, name: "How it sounds", what: "For songs in another script, a small line under each lyric with how to say it." },
+];
+
+// A screen of some device with a cover and its lines on it.
+function roadmapScreen(kind, cover) {
+  const screen = el("div", `road-screen is-${kind}`), lines = el("div", "road-lines");
+  lines.append(el("i"), el("i"), el("i"));
+  screen.append(coverImage(cover), lines);
+  return screen;
+}
+
+// What comes after all of that, in no order yet.
+const LATER = [
+  {
+    name: "Rebuilt in Swift, for Mac, iPhone and iPad",
+    what: "ATLAS made again with Apple's own tools: first on the Mac, then on the iPhone and the iPad. The part that plays the music stays the one you have.",
+    ideas: ["The Mac's player bar first, beside the app you use now", "Your downloads and your queue on the phone", "The lock screen, widgets and AirPlay as Apple's own apps have them"],
+    needs: "To keep an app of your own on an iPhone for longer than a week at a time, Apple wants its paid developer membership. To decide when we get there.",
+    draw({ covers }) {
+      const view = roadmapView("devices", covers.slice(2, 3));
+      view.append(roadmapScreen("mac", covers[2]), roadmapScreen("tablet", covers[2]), roadmapScreen("phone", covers[2]));
+      return view;
+    },
+  },
+  {
+    name: "ATLAS on Windows",
+    what: "The app you have now, on your PC: the same pages and the same music engine as on the Mac, and each new thing on the same day.",
+    ideas: ["The media keys and Windows' own media panel", "Updates that reach the PC by themselves, as on the Mac", "Untouched sound to the Scarlett, once ATLAS can have the device to itself there"],
+    draw({ covers }) {
+      const view = roadmapView("windows", covers.slice(4, 5));
+      view.append(roadmapScreen("pc", covers[4] || covers[0]));
+      return view;
+    },
+  },
+];
+
+function roadmapRow(step, mark, label, things) {
+  const row = el("li", "road-step"), words = el("div", "road-words"), ideas = el("ul", "road-ideas");
+  ideas.append(...step.ideas.map((idea) => el("li", "", idea)));
+  words.append(el("p", "ma-label", label), el("h3", "", step.name), el("p", "body", step.what), el("p", "ma-label road-label", "Ideas"), ideas);
+  if (step.needs) words.append(el("p", "ma-label road-label", "Needed from you"), el("p", "body", step.needs));
+  row.append(el("span", "road-number", mark), words, step.draw(things));
+  return row;
+}
+
+// An idea that is still to come. It is drawn when it is in, on the screen after the update.
+function roadmapIdea(step, at) {
+  const row = el("li", "road-step"), words = el("div", "road-words");
+  if (!at) words.append(el("p", "ma-label", "Next up"));
+  words.append(el("h3", "", step.name), el("p", "body", step.what));
+  row.append(el("span", "road-number", step.release), words);
+  return row;
+}
+
+// Draws it into `box`, once: it only changes with the pages themselves.
+async function drawRoadmap(box) {
+  if (box.dataset.drawn) return;
+  box.dataset.drawn = "yes";
+  await scriptsRead();
+  const things = await roadmapThings(), next = STEPS.filter((step) => !NEWS.some((one) => one.release === step.release));
+  const head = el("header", "road-head"), list = el("ol", "road is-ideas"), later = el("ul", "road is-later");
+  head.append(el("p", "ma-data", !next.length ? "Every idea is in" : next.length === 1 ? "The last idea" : `The next ${next.length} ideas`));
+  head.append(el("p", "body road-done", next.length ? "Your ideas, one a week, on Fridays. ATLAS says what is new when one is in, and it leaves this list." : "Everything that stood here is in the app."));
+  list.append(...next.map(roadmapIdea));
+  later.append(...LATER.map((step) => roadmapRow(step, "+", "Later", things)));
+  box.replaceChildren(head, ...(next.length ? [list] : []), el("h2", "road-top road-later", "Down the road"), later, el("p", "small", "The drawings are ideas, not the finished thing. Want another order, or something else? Say so in Claude Code."));
+}

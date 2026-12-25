@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="months.css">
   <link rel="stylesheet" href="vibe.css">
   <link rel="stylesheet" href="artists.css">
+  <link rel="stylesheet" href="shelves.css">
   <link rel="stylesheet" href="roadmap.css">
   <link rel="stylesheet" href="wishes.css">
   <link rel="stylesheet" href="people.css">
@@ -78,29 +79,25 @@
         <p class="ma-label is-wrong">No connection</p>
         <p class="small" id="no-line-for"></p>
       </div>
-      <nav aria-label="Library">
+      <nav aria-label="Pages">
         <button type="button" id="go-orbits">Orbits</button>
         <button type="button" id="go-explore">Explore</button>
-        <button type="button" id="go-albums">Albums</button>
-        <button type="button" id="go-songs">Songs</button>
-        <button type="button" id="go-artists">Artists</button>
+        <button type="button" id="go-library">Library</button>
         <button type="button" id="go-playlists">Playlists</button>
         <button type="button" id="go-favorites">Favorites</button>
-        <button type="button" id="go-history">History</button>
-        <button type="button" id="go-wishlist">Wishlist</button>
         <button type="button" id="go-inbox">Inbox</button>
-        <button type="button" id="go-roadmap">Roadmap</button>
       </nav>
       <form class="line search" id="search-form" role="search">
         <input class="field" id="search" type="text" maxlength="100" placeholder="Search" aria-keyshortcuts="Meta+k Control+k" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search artists, albums and songs">
         <button class="ma-icon" id="search-go" type="submit" aria-label="Search" title="Search"></button>
       </form>
+      <button class="ma-icon" id="go-history" type="button" aria-label="History" title="History"></button>
       <button class="ma-icon" id="go-settings" type="button" aria-label="Settings" title="Settings"></button>
     </header>
 
     <div class="rest" id="rest">
     <section class="library" id="library" hidden>
-      <div class="line where">
+      <div class="line where" id="where-line">
         <p class="ma-label" id="where"></p>
         <button class="ma-btn" id="shows" type="button" aria-expanded="false" aria-controls="shows-menu">Show</button>
         <div class="menu" id="shows-menu" hidden></div>
@@ -110,7 +107,9 @@
     </section>
 
     <section class="library" id="settings" hidden>
-      <p class="ma-label">Settings</p>
+      <div class="past-views wish-tabs list-tabs" id="settings-tabs" role="group" aria-label="Settings"></div>
+      <div class="view" id="settings-roadmap" hidden></div>
+      <div class="settings-all" id="settings-all">
       <section class="frame">
         <p class="ma-label">Sound out</p>
         <p class="small" id="sound-said"></p>
@@ -163,6 +162,7 @@
         <p class="ma-label">What happened</p>
         <pre class="log ma-data" id="log"></pre>
       </section>
+      </div>
     </section>
 
     <section class="library now" id="now" hidden>
@@ -381,7 +381,11 @@
   <script src="side.js"></script>
   <script src="playlists.js"></script>
   <script src="explore.js"></script>
+  <script src="colours.js"></script>
   <script src="orbit-map.js"></script>
+  <script src="orbit-grain.js"></script>
+  <script src="orbit-ground.js"></script>
+  <script src="orbit-look.js"></script>
   <script src="orbits.js"></script>
   <script src="picks.js"></script>
   <script src="edit.js"></script>
@@ -391,6 +395,7 @@
   <script src="months.js"></script>
   <script src="vibe.js"></script>
   <script src="artists.js"></script>
+  <script src="shelves.js"></script>
   <script src="wishes.js"></script>
   <script src="history.js"></script>
   <script src="yours.js"></script>
@@ -408,7 +413,7 @@
   <script src="tabs.js"></script>
   <script src="inbox.js"></script>
   <script src="fixes.js"></script>
-  <script src="colours.js"></script>
+  <script src="inbox-page.js"></script>
   <script src="artist.js"></script>
   <script src="story.js"></script>
   <script src="room.js"></script>
