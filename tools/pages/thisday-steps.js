@@ -376,7 +376,8 @@ module.exports = async ({ part, open, is, shot }) => {
   let gone = true;
   await page.route("**/cover/**", (route) => (gone ? route.fulfill({ status: 404, body: "" }) : route.fallback()));
   await page.click("#go-explore");
-  await until(() => document.querySelectorAll(".this-day-covers .is-missing").length > 5);
+  // All of them: one that is still being asked for would fail after the page asked again.
+  is("covers that do not come are marked", await until(() => document.querySelectorAll(".this-day-covers .is-missing").length === 9));
   gone = false;
   await see(() => refreshLibrary());
   is("covers that did not come are asked for again with the page's others", await until(() => document.querySelectorAll(".this-day-covers .cover").length === 9 && [...document.querySelectorAll(".this-day-covers .cover")].every((one) => one.complete && one.naturalWidth && !one.matches(".is-missing"))));
@@ -412,9 +413,11 @@ module.exports = async ({ part, open, is, shot }) => {
   await until(() => shown && here.kind === "explore");
   await page.click("#go-library");
   await until(() => shown && here.kind === "library");
-  const albums = await see(() => view.innerHTML.length);
+  // What it says, and not its whole markup: a cover of its own may still come.
+  const albums = await see(() => view.textContent);
   await wait(1200);
-  is("an answer that comes late lands on no other page", await see(() => !document.querySelector(".this-day")) && (await see(() => view.innerHTML.length)) === albums);
+  const now = await see(() => view.textContent);
+  is(`an answer that comes late lands on no other page${now === albums ? "" : `: it said "${albums.slice(0, 300)}", and then "${now.slice(0, 300)}"`}`, await see(() => here.kind === "library" && !document.querySelector(".this-day")) && now === albums);
   await page.click("#back");
   is("but Back has it", (await rows()).startsWith("2020 | Mira Vale"));
   await page.close();
