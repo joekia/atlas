@@ -189,6 +189,11 @@ module.exports = async ({ open, is, shot }) => {
   await sky.getByRole("button", { name: "Genres", exact: true }).click();
   await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 0, null, { timeout: 8000 });
   is("Genres keeps the selection when the shape changes", await sky.evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, spot.id));
+  // (the frame is a little too low for the sound map in this window too: by a fiftieth)
+  is("the sound map is made smaller about a point 360 from the map's right edge and 170 from its top", await sky.evaluate(m => {
+    const f = m.frame, s = f.look.shrunk, [cx, cy] = f.centre.sky;
+    return Boolean(s) && s[2] < 1 && Math.abs(s[0] - (cx + f.zoom * (f.W / 2 - 360))) < .01 && Math.abs(s[1] - (cy + f.zoom * (170 - f.H / 2))) < .01;
+  }));
   await shot(page, "genres");
   await canvas.press("ArrowLeft");
   await canvas.press("Shift+ArrowRight");

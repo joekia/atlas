@@ -706,7 +706,12 @@ function createOrbitFrame(top,model,v,look) {
     const [sideX, sideY] = look.sides, lineX = W - Math.min(sideX, W * 0.6);
     let flipX = tx > lineX, flipY = ty < sideY;
     if (swapping && tR < TEXT) { flipX = fl0x; flipY = fl0y; }
-    else if (swapping) { settled(sp); flipX = oX > lineX; flipY = oY < sideY; }
+    else if (swapping) {
+      settled(sp);
+      // (look.shrunk: the look has drawn every home nearer to a point of its own, by so much; null: it has not)
+      const s = look.shrunk;
+      flipX = (s ? s[0] + (oX - s[0]) * s[2] : oX) > lineX; flipY = (s ? s[1] + (oY - s[1]) * s[2] : oY) < sideY;
+    }
     const seen = old ? oldShown && pa[star0] > 0.05 && onStage(tx, ty) : vis;
     const tagK = (!moving ? 1 : tR < TEXT ? 1 - tR / TEXT : smooth(glide ? 0.55 : 0.4, 1, tR)) * introK;
     const r = look.reach, dx = flipX ? -1 : 1, dy = flipY ? 1 : -1;

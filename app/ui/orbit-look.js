@@ -37,6 +37,9 @@ const OrbitLook = (() => {
   // the map's right edge) it hangs to the left, above the second line under it (`followed` in orbit-map.js).
   // The first is where the widest label (300), its leader (69) and the frame's margin (64) still fit.
   const TAG_X = 436, TAG_Y = 170;
+  // The point about which the sound map is made smaller where the frame is too low for it (see `fit`): this
+  // far from the map's right edge, and at the height of the label's second line.
+  const FIT_X = 360;
   const LEVEL = .5;                  // the frame's floor lies at least this far under the sound map's middle, in radii of the map (see `fit`)
   // every step of the fine grid round a cell, the nearest first: a song whose cell is taken looks along this
   const ROUND = [];
@@ -222,7 +225,7 @@ const OrbitLook = (() => {
         this.read = this.at;                               // the point the scales and read-outs are read at (see `draw`)
         this.countKey = null; this.count = { list: [], box: null };     // the count's plates (see `plates`)
         this.tagBox = null; this.tagOf = -1; this.cutTo = "";   // the followed song's label as it is drawn (see `label`)
-        this.small = 0; this.sky = null;                   // how much smaller the sound map is drawn (0: not known yet), and its camera then (see `fit`)
+        this.small = 0; this.sky = this.shrunk = null;     // how much smaller the sound map is drawn (0: not known yet), its camera then, and what was done to every song's home (see `fit`)
         this.heldI = -1; this.grab = [0, 0];                // the song that is held, and where it was taken hold of
         this.up = -1; this.lift = 0;                        // the song whose cover is out, and how far out it is
         this.row = null;                                   // the row the top scale is read along (null: no scales now)
@@ -290,9 +293,9 @@ const OrbitLook = (() => {
          pointed at, and what the ground, the glass and the tag work with are one thing. The grain is given the
          same camera (`numbers`). And it is done as a camera would do it. The map is made smaller about one
          point of its own, which goes with the map's middle and with the zoom: that keeps the wheel's zoom on
-         the song under the pointer, as orbit-map.js means it. At home that point lies on the two lines by which
-         it is decided on which side of a song its tag hangs (TAG_X, TAG_Y): a song is on the same side of them
-         before and after.
+         the song under the pointer, as orbit-map.js means it. At home that point lies FIT_X from the map's
+         right edge and TAG_Y from its top. The map is told what was done (`shrunk`): it works out where a
+         song that has just been followed will come to rest, to hang the label on the right side of it.
          On the way between the sound map and the rings it goes over into nothing, with the songs. Gives true
          while the size is still changing (the header and the bar were hidden or shown: the frame is another). */
       fit(f) {
@@ -302,11 +305,12 @@ const OrbitLook = (() => {
         const eases = w > 0 && this.small > 0 && !f.still && f.intro >= 1 && Math.abs(to - this.small) > .0005;
         this.small = eases ? this.small + (to - this.small) * (1 - Math.exp(-f.dt * 10)) : to;
         const k = this.small;
-        this.sky = null;
+        this.sky = this.shrunk = null;
         if (!(w > 0) || k >= 1) return eases;
-        const [cx, cy] = f.centre.sky, ax = cx + z * (W / 2 - Math.min(TAG_X, W * .6)), ay = cy + z * (TAG_Y - H / 2);
+        const [cx, cy] = f.centre.sky, ax = cx + z * (W / 2 - Math.min(FIT_X, W * .6)), ay = cy + z * (TAG_Y - H / 2);
         this.sky = [ax + (cx - ax) * k, ay + (cy - ay) * k, k];
         const by = 1 - w * (1 - k);
+        this.shrunk = [ax, ay, by];
         for (let i = 0; i < N; i++) {
           if (hx[i] === -99 && hy[i] === -99) continue;      // (not on the map at all: orbit-map.js's own sign)
           hx[i] = px[i] = ax + (hx[i] - ax) * by; hy[i] = py[i] = ay + (hy[i] - ay) * by;
