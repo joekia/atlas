@@ -496,7 +496,8 @@ function createOrbitFrame(top,model,v,look) {
     }
     hand.in=hand.down=false;
     hand.held=hand.maybe=-1;
-    frame.hover=-1;
+    // (the page is told: it shows a pointing hand over a song)
+    if (frame.hover>=0) { frame.hover=-1; frame.onHover?.(-1); }
     frame.dragging=busy=false;
     intro=1;
   }

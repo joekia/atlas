@@ -735,6 +735,19 @@ module.exports = async ({ open, is, shot }) => {
   const emptied = await glass(), aimedAt = [await tagged(), await mapPlays()];
   const stayed = emptied && await pressOn(emptied.bare, {});
   is("a click on a place the glass has emptied means no song, and the glass stays", Boolean(stayed) && (await tagged()) === aimedAt[0] && (await mapPlays()) === aimedAt[1] && await home().evaluate((m) => m.frame.look.set));
+  // The map is left with a song pointed at, and the pointer is somewhere else when it is back (a key did it, or
+  // the mouse's back button): the pointing hand has not stayed.
+  const pointing = Boolean(emptied) && await (async () => {
+    await page.mouse.move(emptied.apart.x, emptied.apart.y, { steps: 3 });
+    return page.waitForFunction(() => { const m = document.querySelector("atlas-orbits"); return m.frame.hover >= 0 && m.canvas.style.cursor === "pointer"; }, null, { timeout: 2500 }).then(() => true, () => false);
+  })();
+  await page.evaluate(() => byId("go-albums").click());
+  await page.locator("#view .card").first().waitFor({ timeout: 5000 });
+  await page.mouse.move(20, 400);
+  await page.evaluate(() => byId("go-orbits").click());
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await page.waitForTimeout(400);
+  is("left with a song pointed at, the map does not keep the pointing hand", pointing && await home().evaluate((m) => m.frame.hover < 0 && m.canvas.style.cursor === ""));
   await page.mouse.move(700, 870);
   // After the first click the map turns to the song, so the second one lands where the dot no longer is.
   await page.evaluate(() => {
