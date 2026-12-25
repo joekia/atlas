@@ -398,7 +398,10 @@ class LibraryOrbits extends HTMLElement {
     f.env.now = now / 1000;
     f.advance((now - this.last) / 1000);
     this.last = now;
-    f.draw();
+    // Has the map's size changed since its last picture (the queue slides beside it, the window is made
+    // larger or smaller)? Then the browser tells `measure` so later in this same frame, and that draws the
+    // picture, for the size it is now: one picture a frame, not two.
+    if (this.clientWidth === f.W && this.clientHeight === f.H) f.draw();
     if (f.active) this.next = requestAnimationFrame(this.tick);
   };
 }
