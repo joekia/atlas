@@ -67,13 +67,16 @@
 .on-map .top { background: transparent; }
 .on-map .where, .on-map .library::after { display: none; }
 .on-map .library { overflow: hidden; --bar-room: 0px; }
-/* What the app says on this page (a song was added to the queue, or why something failed) stands inside the
-   map's frame at the bottom right, clear of the count and of the keys under the frame. It is outside the map's
-   element, so it goes by the window's width, and moves over when the queue is open. */
-.on-map #library-said:not(:empty) { position: fixed; z-index: 2; right: calc(max(52px, 3.6vw) + 20px); bottom: calc(var(--deck) + 76px);
+.on-map #library-said:not(:empty) { z-index: 2; position: relative; padding: 5px 9px; align-self: flex-start; background: var(--surface-1); }
+/* That is where the words stand that come in the map's place, when there is none (no saved copy, no songs
+   yet): at the top left under the header. With a map on the page, what the app says (a song was added to the
+   queue, or why something failed) stands inside the map's frame at the bottom right, clear of the count and
+   of the keys under the frame. It is outside the map's element, so it goes by the window's width, and moves
+   over when the queue is open. */
+.on-map:has(atlas-orbits) #library-said:not(:empty) { position: fixed; z-index: 2; right: calc(max(52px, 3.6vw) + 20px); bottom: calc(var(--deck) + 76px);
   max-width: calc(100vw - 2 * max(52px, 3.6vw) - 370px); margin: 0; padding: 4px 10px; border: 1px solid var(--line); background: #0a0a0aef;
   font: 400 11px/1.7 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
-.on-map #library-said:not(:empty, .is-wrong) { color: #d6d7d9; }
+.on-map:has(atlas-orbits) #library-said:not(:empty, .is-wrong) { color: #d6d7d9; }
 /* A note: what asks for nothing takes no pointer, so the songs under it can still be pointed at, and it goes
    by itself (mapNote in orbits.js). In the map alone the frame goes down to the window's foot, and the note
    stands as far inside it there. */
@@ -83,10 +86,10 @@
   .on-map #library-said.is-note { animation: map-note 2.6s ease-out both; }
 }
 @keyframes map-note { 0% { opacity: 0; } 8%, 70% { opacity: 1; } 100% { opacity: 0; } }
-.on-map.map-queue:not(.map-only) #library-said:not(:empty) { right: calc(var(--edge) + 424px); max-width: calc(100vw - var(--edge) - 826px); }
+.on-map.map-queue:not(.map-only):has(atlas-orbits) #library-said:not(:empty) { right: calc(var(--edge) + 424px); max-width: calc(100vw - var(--edge) - 826px); }
 /* (where the keys stand in two rows: see the end of this file) */
 @media (max-width: 1209px) {
-  .on-map.map-queue:not(.map-only) #library-said:not(:empty) { bottom: calc(var(--deck) + 118px); max-width: calc(100vw - var(--edge) - 496px); }
+  .on-map.map-queue:not(.map-only):has(atlas-orbits) #library-said:not(:empty) { bottom: calc(var(--deck) + 118px); max-width: calc(100vw - var(--edge) - 496px); }
 }
 /* Closed, the queue waits just outside the window. It moves by `right`, as the map's edge does: a transform
    runs on a clock of its own, and the two would come apart on the way. */

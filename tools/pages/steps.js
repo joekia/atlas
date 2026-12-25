@@ -980,6 +980,12 @@ module.exports = async ({ open, is, shot }) => {
   page = await open(WIDE, "#no-songs");
   is("an empty library has no example points", await page.locator("atlas-orbits").count() === 0 &&
     (await page.locator("#library-said").textContent()).includes("No playable songs"));
+  // With no map there is no frame: what stands in the map's place stands at the top left under the header, not
+  // in the corner of a frame that is not there.
+  is("and what stands in the map's place stands at the top left under the header", await page.evaluate(() => {
+    const box = byId("library-said").getBoundingClientRect(), top = byId("top").getBoundingClientRect();
+    return getComputedStyle(byId("library-said")).position !== "fixed" && box.left < 100 && box.top >= top.bottom && box.top < top.bottom + 60;
+  }));
   await page.click("#go-albums");
   await page.waitForFunction(() => here.kind === "albums" && shown, null, { timeout: 5000 }).catch(() => {});
   await page.click("#go-orbits");
