@@ -14,7 +14,7 @@
 const NEWS = [
   {
     "release": 1,
-    "date": null,
+    "date": "2026-12-25",
     "name": "You and this song",
     "line": "The day you first played it, how many times in all, the week you played it most, and what you often play right after it.",
     "where": "A key at the end of the player bar, beside Lyrics and Credits.",
