@@ -6,7 +6,7 @@
 
 mod common;
 
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -123,4 +123,83 @@ fn without_atlas_and_lyrics_there_is_a_pair_all_the_same_and_a_stop_is_a_stop() 
     assert!(now.read(&mut [0; 10]).is_err() && next.read(&mut [0; 10]).is_err());
     // Nobody is signed in.
     assert!(Mixer(App { server: None, ..app }).pair("a").is_none());
+}
+
+/// Joey, Dec 25: "I jump in the first song closer to the end". What was jumped over has not come yet then, and nobody
+/// needs it to mix the end of the song.
+#[test]
+fn a_pair_is_handed_over_when_only_what_was_jumped_over_is_missing() {
+    let (song, other) = (noise(30 << 20, 5), noise(500_000, 6));
+    // From here on the song comes at once, and so does its first part. All that lies between them would take 24 seconds.
+    let place = 24u64 << 20;
+    let (one, two) = (song.clone(), other.clone());
+    let navidrome = FakeNavidrome::start(move |call| match (call.path.as_str(), call.param("id")) {
+        ("/rest/stream", Some("a")) => {
+            if call.range().is_some_and(|(from, _)| from > 0 && from < place) {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            Reply::file(call, "audio/flac", &one)
+        }
+        ("/rest/stream", Some("b")) => Reply::file(call, "audio/flac", &two),
+        _ => Reply::refused(70, "not found"),
+    });
+    let app = app(&navidrome);
+    let server = app.server.clone().unwrap();
+    let mut player = app.desk.reader(&server, "a", Arc::default());
+    player.read_exact(&mut [0; 1000]).unwrap();
+    let mixer = Mixer(app.clone());
+    assert!(mixer.pair("a").is_none(), "what comes next in the song is not here");
+    player.seek(SeekFrom::Start(place)).unwrap();
+    player.read_exact(&mut [0; 1000]).unwrap();
+    let began = Instant::now();
+    let pair = loop {
+        if let Some(pair) = mixer.pair("a") {
+            break pair;
+        }
+        assert!(began.elapsed() < Duration::from_secs(10), "there is no pair, though the rest of the song is here");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    // Both are read while the player goes on, and neither is kept waiting for the other.
+    let (mut now, mut next) = (pair.now, pair.next.reader);
+    let mixes = std::thread::spawn(move || {
+        let (mut end, mut start) = (Vec::new(), Vec::new());
+        now.seek(SeekFrom::Start(place)).unwrap();
+        now.read_to_end(&mut end).unwrap();
+        next.read_to_end(&mut start).unwrap();
+        (end, start)
+    });
+    let mut rest = Vec::new();
+    player.read_to_end(&mut rest).unwrap();
+    let (end, start) = mixes.join().unwrap();
+    assert!(end == song[place as usize..] && start == other && rest == song[place as usize + 1000..]);
+    assert!(began.elapsed() < Duration::from_secs(10));
+}
+
+/// The player waits for a part of its song that it has jumped to, and just then the next song is asked for to be mixed.
+/// That makes the next one the song asked for last, and the player must not be left waiting for it.
+#[test]
+fn a_player_that_waits_for_a_part_gets_it_though_the_next_song_was_asked_for_after_it() {
+    let songs = [noise(5 << 20, 5), noise(1 << 20, 6)];
+    let song = songs[0].clone();
+    let navidrome = FakeNavidrome::start(move |call| {
+        std::thread::sleep(Duration::from_millis(300));
+        Reply::file(call, "audio/flac", &songs[usize::from(call.param("id") == Some("b"))])
+    });
+    let desk = Arc::new(Desk::new(3).patient(Patience { wait: Duration::from_secs(20), retry_first: Duration::from_millis(10), retry_longest: Duration::from_millis(40) }));
+    let server = Arc::new(Server::new(&navidrome.base, USER, PASSWORD).unwrap());
+    let (mut player, mut other) = (desk.reader(&server, "a", Arc::default()), desk.reader(&server, "b", Arc::default()));
+    let mut some = [0; 1000];
+    player.read_exact(&mut some).unwrap();
+    // The part after the first one is on its way now.
+    let began = Instant::now();
+    let jumped = std::thread::spawn(move || {
+        player.seek(SeekFrom::Start(4 << 20)).unwrap();
+        let mut some = [0; 1000];
+        player.read_exact(&mut some).unwrap();
+        some
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    other.read_exact(&mut some).unwrap();
+    assert!(jumped.join().unwrap() == song[4 << 20..(4 << 20) + 1000]);
+    assert!(began.elapsed() < Duration::from_secs(10), "the player was kept waiting: {:?}", began.elapsed());
 }

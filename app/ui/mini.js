@@ -16,6 +16,8 @@
 
   // What was said last, the signs for the keys, and what is on show of it: the song, the cover, its colours.
   let told = {}, signs = null, song = "", cover = "", light = "";
+  // Whether it is pinned: then it stays when ATLAS is hidden. The Rust side keeps that.
+  let pinned = false;
   // Where the line is held, or was let go of: until the music is there, it stays where the hand put it.
   let held = null, letGo = 0;
 
@@ -144,7 +146,18 @@
     sign("mini-turn", tall ? "shrink" : "whole", tall ? "Smaller" : "Larger, with the cover");
     sign("mini-back", "popBack", "Back to ATLAS");
     sign("mini-close", "out", "Close the mini player");
+    drawPin();
     moveOrHold();
+  }
+
+  function drawPin() {
+    byId("mini-pin").setAttribute("aria-pressed", String(pinned));
+    sign("mini-pin", pinned ? "pinned" : "pin", pinned ? "Pinned: it stays when you hide ATLAS. Press to let it go" : "Pin: it stays when you hide ATLAS");
+  }
+
+  function pin(now) {
+    pinned = now;
+    drawPin();
   }
 
   function draw(state) {
@@ -172,6 +185,11 @@
   for (const what of ["previous", "play", "next", "love"]) byId(`mini-${what}`).addEventListener("click", () => press(what));
   byId("mini-close").addEventListener("click", () => core.invoke("mini_toggle").catch(() => {}));
   byId("mini-back").addEventListener("click", () => core.invoke("mini_back").catch(() => {}));
+  byId("mini-pin").addEventListener("click", () => {
+    const now = !pinned;
+    pin(now);
+    core.invoke("mini_pin", { pinned: now }).catch(() => pin(!now));
+  });
 
   // The window changes at once, and everything on it stands elsewhere then: it goes before, and comes back after.
   let turns = 0;
@@ -209,6 +227,7 @@
   addEventListener("contextmenu", (pressed) => pressed.preventDefault());
   document.addEventListener("visibilitychange", moveOrHold);
 
+  core.invoke("mini_pinned").then((now) => pin(now === true)).catch(() => {});
   // From here on it hears how things stand. The signs for the keys come with the first answer.
   event.listen("mini-state", ({ payload }) => draw(payload)).then(() => press("hello"));
 }

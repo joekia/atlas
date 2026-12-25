@@ -8,7 +8,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
   display: grid; align-items: center; color: #f6f6f4; font-family: var(--font-sans); font-variant-numeric: tabular-nums;
   grid-template-columns: 104px 30px 38px 30px minmax(0, 1fr) 30px 26px; grid-template-rows: 46px 34px 14px;
   grid-template-areas:
-    "cover song song song song song window"
+    "cover song song song song pin window"
     "cover previous play next time love window"
     "cover line line line line line window";
   padding: 5px 10px 5px 0; column-gap: 2px;
@@ -54,7 +54,9 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 #mini-play { grid-area: play; margin-left: 5px; }
 #mini-next { grid-area: next; margin-left: 5px; }
 #mini-love { grid-area: love; }
-/* What is about the window and not the music: to close it, its other form, and back to ATLAS. */
+/* What is about the window and not the music: to pin it, to close it, its other form, and back to ATLAS. */
+.mini #mini-pin { grid-area: pin; align-self: start; justify-self: center; margin-top: 4px; }
+.mini #mini-pin[aria-pressed=true] { background: #f6f6f4; color: #0a0a0a; }
 .mini-window { grid-area: window; align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; padding: 4px 0; }
 
 .mini-time { grid-area: time; margin: 0; text-align: center; white-space: nowrap; font: 10.5px/14px var(--font-mono); color: #ffffffc2; }
@@ -102,4 +104,6 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
   .mini #mini-turn { grid-area: turn; justify-self: start; margin-left: -5px; }
   #mini-back { grid-area: back; margin-right: -5px; }
   #mini-close { grid-area: cover; z-index: 2; align-self: start; margin: 10px -6px 0 0; background: #050505a6; color: #fff; }
+  .mini #mini-pin { grid-area: cover; z-index: 2; justify-self: start; margin: 10px 0 0 -6px; }
+  .mini #mini-pin[aria-pressed=false] { background: #050505a6; color: #fff; }
 }

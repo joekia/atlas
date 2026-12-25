@@ -1,0 +1,10 @@
+#!/bin/sh
+# Stands in for Microsoft's resource compiler in tools/nas-check-windows.sh. It would put the icon and the version
+# in the program. A type-check links nothing, so an empty file where the result should be is enough. Never used for
+# a real build. What it says first is how the library that calls it (embed-resource) tells which kind it is.
+echo "Resource Converter (a stand-in), no-preprocess"
+while [ $# -gt 0 ]; do
+  [ "$1" = "/fo" ] && : > "$2"
+  shift
+done
+exit 0

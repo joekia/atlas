@@ -9,7 +9,7 @@
 SIGNS.pop = `<path d="M1 2h12v10H1z" ${SIGN_LINE}/><path d="M7 6.8h4.2v3.4H7z" fill="currentColor"/>`;
 SIGNS.popBack = `<path d="M6 2.5H1.5v10h10V8M8.5 1.5h4v4M12.2 1.8 6.5 7.5" ${SIGN_LINE}/>`;
 // The ones the small window has on its keys, and an empty cover's.
-const POP_SIGNS = ["previous", "play", "pause", "next", "love", "loved", "whole", "shrink", "popBack", "out", "songs"];
+const POP_SIGNS = ["previous", "play", "pause", "next", "love", "loved", "whole", "shrink", "popBack", "out", "pin", "pinned", "songs"];
 // How often it is told where the song is, in ms. Anything else that changes is told at once.
 const POP_LOOKS = 500;
 

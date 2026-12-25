@@ -14,6 +14,10 @@
 //! - **As they are**, when there is nothing to gain, and always between two songs that follow each other on an album
 //!   (whoever asks for a mix sees to that).
 //!
+//! The song that ends plays on while this is worked out (`Reached`). When little of it is left, after a jump to near its
+//! end or with a next song that was lined up late, the mix is one that can still be made: over fewer beats, with less
+//! time for the tempo, or as what is left of the song rings out (Joey, Dec 25: "Mixing is touch and go").
+//!
 //! What was sung last in the one song and first in the other is never sung at once, where the words' times are known.
 //!
 //! A mix is worked out ahead of time, on a thread of its own, and all of it is samples then: from one frame of the song
@@ -25,7 +29,8 @@ pub mod ear;
 mod pace;
 mod rate;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::decode::{DecodeError, Decoder, Format};
 use crate::smart::{Key, MIXED_APART};
@@ -34,6 +39,10 @@ use rate::Rate;
 /// How much of a song's end, and of the next one's start, is listened to, in seconds.
 const TAIL: u64 = 100;
 const HEAD: u64 = 75;
+/// With less than this left of the song that ends, only what is left of it is listened to, and as much of the next one as
+/// can still be mixed: there is no time for more. But never less than this, or no beat is found.
+const HURRY: f64 = 30.0;
+const LEAST: f64 = 20.0;
 /// A song shorter than this is never mixed.
 const SHORTEST: u64 = 45;
 /// How many beats a mix can take, the most first. Without the words' times it takes the second at most.
@@ -41,6 +50,9 @@ const BEATS: [usize; 3] = [32, 16, 8];
 /// The longest a mix takes, in seconds, and the longest the tempo takes to ease over before it.
 const LONGEST: f64 = 21.0;
 const EASE: f64 = 9.0;
+/// The least time it takes to, and how much more for each hundredth that the tempos are apart, in seconds.
+const EASE_LEAST: f64 = 1.0;
+const EASE_MORE: f64 = 0.5;
 /// How many of the beats something has to start on, and how uneven they may be, in seconds.
 const SURE: f64 = 0.62;
 const UNEVEN: f64 = 0.032;
@@ -57,6 +69,10 @@ const LOST: f64 = 14.0;
 /// How far a song may ring out below the next one, and the pause that is left after a cold end, in seconds.
 const RINGS: f64 = 6.0;
 const BREATH: f64 = 0.3;
+/// How long it has to ring out for the next one to come in over it, in seconds, and how long at the least where there is
+/// no pause to leave out either.
+const RINGS_OUT: f64 = 1.0;
+const RINGS_LEAST: f64 = 0.3;
 /// The bass, which only one song has at a time, is all below this, in Hz.
 const BASS: f64 = 170.0;
 
@@ -212,6 +228,52 @@ pub enum Kind {
     Beat { from: f64, to: f64, beats: usize },
     /// The next one starts as this one rings out.
     Flow,
+    /// The next one starts a breath after this one is over: the silence between them is left out.
+    Breath,
+}
+
+/// How far whoever plays has got in the song that ends, and how much sooner than it starts a mix has to be there.
+#[derive(Debug, Clone, Default)]
+pub struct Reached {
+    frame: Arc<AtomicU64>,
+    /// In seconds.
+    pub lead: f64,
+}
+
+impl Reached {
+    pub fn with_lead(lead: f64) -> Reached {
+        Reached { frame: Arc::default(), lead }
+    }
+
+    /// Says that whoever plays has got to this frame, at the rate the device runs at.
+    pub fn at(&self, frame: u64) {
+        self.frame.store(frame, Ordering::SeqCst);
+    }
+
+    /// How far that is, in seconds.
+    fn seconds(&self, rate: u32) -> f64 {
+        self.frame.load(Ordering::SeqCst) as f64 / f64::from(rate)
+    }
+}
+
+/// What came of working out a mix.
+pub enum Found {
+    Mix(Blend),
+    /// They are to meet as they are.
+    Nothing,
+    /// The next one has another rate, and would have to be played at this one's to its end for a few quiet seconds.
+    OtherRate,
+    /// There was something, and no time left for it.
+    Late,
+}
+
+impl Found {
+    pub fn mix(self) -> Option<Blend> {
+        match self {
+            Found::Mix(blend) => Some(blend),
+            _ => None,
+        }
+    }
 }
 
 /// One song going over into the next, worked out.
@@ -264,30 +326,38 @@ impl Side {
 }
 
 /// Works out how one song goes over into the next. `now` is a reading of the song that ends, of its own: not the one
-/// that plays. Both are at the rate the device runs at. The next song goes on right after what is given back. None when
-/// they are to meet as they are. `stop` is looked at now and then.
-pub fn prepare(now: &mut Stream, next: &mut Stream, hints: &Hints, stop: &AtomicBool) -> Result<Option<Blend>, DecodeError> {
+/// that plays. Both are at the rate the device runs at. The next song goes on right after what is given back. `hints` is
+/// asked once both have been listened to, and told how many seconds of the song are left then. `stop` is looked at now
+/// and then.
+pub fn prepare(now: &mut Stream, next: &mut Stream, hints: impl FnOnce(f64) -> Hints, reached: &Reached, stop: &AtomicBool) -> Result<Found, DecodeError> {
     let rate = now.rate();
     let (channels, second) = (now.format().channels, f64::from(rate));
     let long = |stream: &Stream| stream.frames().filter(|frames| *frames >= SHORTEST * u64::from(rate));
-    let (Some(frames), Some(_), true) = (long(now), long(next), next.rate() == rate && next.format().channels == channels) else { return Ok(None) };
-    let from = frames.saturating_sub(TAIL * u64::from(rate));
+    let (Some(frames), Some(_), true) = (long(now), long(next), next.rate() == rate && next.format().channels == channels) else { return Ok(Found::Nothing) };
+    let length = frames as f64 / second;
+    let left = || length - reached.seconds(rate);
+    let (tail, head) = if left() < HURRY { (left().max(LEAST), HURRY) } else { (TAIL as f64, HEAD as f64) };
+    let from = frames.saturating_sub((tail * second) as u64);
     now.seek(from)?;
     let end = listen(now, u64::MAX, stop)?;
     // Whoever opened it may have read some of it.
     next.seek(0)?;
-    let start = listen(next, HEAD * u64::from(rate), stop)?;
-    let (Some(end), Some(start)) = (end, start) else { return Ok(None) };
+    let start = listen(next, (head * second) as u64, stop)?;
+    let (Some(end), Some(start)) = (end, start) else { return Ok(Found::Nothing) };
     let (end, start) = (Side::new(&end, from as f64 / second), Side::new(&start, 0.0));
-    let Some(meets) = meet(&end, &start, frames as f64 / second, hints) else { return Ok(None) };
+    let hints = hints(left());
+    let suits = |earliest: f64| meet(&end, &start, length, earliest, &hints);
+    let meets = suits(reached.seconds(rate) + reached.lead);
     if stop.load(Ordering::SeqCst) {
-        return Ok(None);
+        return Ok(Found::Nothing);
     }
     match meets {
-        Meets::Beat { ease, pairs, tempo, speed, beats } => on_the_beat(now, next, &end, ease, &pairs, (tempo, speed, beats)).map(Some),
+        Some(Meets::Beat { ease, pairs, tempo, speed, beats }) => on_the_beat(now, next, &end, ease, &pairs, (tempo, speed, beats)).map(Found::Mix),
         // A song that could have its own rate is not taken to another for a few quiet seconds.
-        Meets::Flow { .. } if next.is_turned() && !next.is_bound() => Ok(None),
-        Meets::Flow { from, gone, pause, next: enters } => flow(now, next, (from, gone, pause, enters)).map(Some),
+        Some(Meets::Flow { .. }) if next.is_turned() && !next.is_bound() => Ok(Found::OtherRate),
+        Some(Meets::Flow { from, gone, pause, next: enters }) => flow(now, next, (from, gone, pause, enters)).map(Found::Mix),
+        None if suits(0.0).is_some() => Ok(Found::Late),
+        None => Ok(Found::Nothing),
     }
 }
 
@@ -306,23 +376,29 @@ fn listen(stream: &mut Stream, frames: u64, stop: &AtomicBool) -> Result<Option<
     Ok(Some(thin))
 }
 
-/// Decides how a song's end and the next one's start meet. `length` is how long the song that ends is.
-fn meet(end: &Side, start: &Side, length: f64, hints: &Hints) -> Option<Meets> {
+/// Decides how a song's end and the next one's start meet. `length` is how long the song that ends is, and before
+/// `earliest` nothing of it can be changed any more.
+fn meet(end: &Side, start: &Side, length: f64, earliest: f64, hints: &Hints) -> Option<Meets> {
     let ((_, gone), (enters, _)) = (end.above(&end.heard.level, 42.0)?, start.above(&start.heard.level, 42.0)?);
-    if let Some(beat) = on_beats(end, start, gone, enters, hints) {
+    if let Some(beat) = on_beats(end, start, gone, enters, earliest, hints) {
         return Some(beat);
     }
     // Where it has become quiet for good.
     let ebbs = end.above(&end.heard.loud, 15.0)?.1.max(gone - RINGS).min(gone);
-    if gone - ebbs >= 1.0 {
-        return Some(Meets::Flow { from: ebbs, gone, pause: 0.0, next: enters });
+    let from = ebbs.max(earliest);
+    let rings = Meets::Flow { from, gone, pause: 0.0, next: enters };
+    if gone - from >= RINGS_OUT {
+        return Some(rings);
     }
     let still = (length - gone).max(0.0) + enters;
-    (still > BREATH + 0.05).then_some(Meets::Flow { from: gone, gone, pause: BREATH, next: enters })
+    if still > BREATH + 0.05 && gone >= earliest {
+        return Some(Meets::Flow { from: gone, gone, pause: BREATH, next: enters });
+    }
+    (gone - from >= RINGS_LEAST).then_some(rings)
 }
 
 /// How the two meet on the beat, when they can.
-fn on_beats(end: &Side, start: &Side, gone: f64, enters: f64, hints: &Hints) -> Option<Meets> {
+fn on_beats(end: &Side, start: &Side, gone: f64, enters: f64, earliest: f64, hints: &Hints) -> Option<Meets> {
     if !hints.key.0?.goes_with(hints.key.1?) {
         return None;
     }
@@ -344,7 +420,7 @@ fn on_beats(end: &Side, start: &Side, gone: f64, enters: f64, hints: &Hints) -> 
         };
         let sooner = (0..).map_while(|bars| latest.checked_sub(bars * 4)).take_while(late_enough);
         let good = |from: usize| {
-            let (meets, how) = lay_over(end, start, (&theirs, from), (&ours, first), beats, hints)?;
+            let (meets, how) = lay_over(end, start, (&theirs, from), (&ours, first), beats, earliest, hints)?;
             Some((meets, how + 0.05 * (beats as f64 / 8.0).log2() - 0.01 * (latest - from) as f64 / 4.0))
         };
         sooner.filter_map(good).max_by(|one, other| one.1.total_cmp(&other.1))
@@ -355,7 +431,7 @@ fn on_beats(end: &Side, start: &Side, gone: f64, enters: f64, hints: &Hints) -> 
 /// Lays the beats of the song that ends, from one of them on, over those of the next one. None when it can't be done
 /// well there. `beats` is how many the song that ends counts; the next one counts as many, or twice or half as many.
 /// Gives how alike the strokes of the two fall as well.
-fn lay_over(end: &Side, start: &Side, (theirs, from): (&Beats, usize), (ours, first): (&Beats, usize), beats: usize, hints: &Hints) -> Option<(Meets, f64)> {
+fn lay_over(end: &Side, start: &Side, (theirs, from): (&Beats, usize), (ours, first): (&Beats, usize), beats: usize, earliest: f64, hints: &Hints) -> Option<(Meets, f64)> {
     let apart = (theirs.at[from + beats] - theirs.at[from]) / beats as f64;
     let speeds = [beats, beats * 2, beats / 2].into_iter().filter_map(|count| {
         let to = ours.at.get(first + count)?;
@@ -363,7 +439,9 @@ fn lay_over(end: &Side, start: &Side, (theirs, from): (&Beats, usize), (ours, fi
     });
     let (speed, count) = speeds.min_by(|one, other| one.0.ln().abs().total_cmp(&other.0.ln().abs()))?;
     let (begins, takes) = (ours.at[first], ours.at[first + count] - ours.at[first]);
-    if (speed - 1.0).abs() > MIXED_APART || takes > LONGEST {
+    // The tempo has to be there when the two meet, and it takes a moment to go there unheard.
+    let least = EASE_LEAST + EASE_MORE * (speed - 1.0).abs() * 100.0;
+    if (speed - 1.0).abs() > MIXED_APART || takes > LONGEST || (earliest > 0.0 && end.from + theirs.at[from] - least < earliest) {
         return None;
     }
     let clear = |beats: &Beats, from: usize, to: usize| beats.sure(from, to) >= SURE && beats.uneven(from, to) <= UNEVEN;
@@ -384,7 +462,7 @@ fn lay_over(end: &Side, start: &Side, (theirs, from): (&Beats, usize), (ours, fi
     if !sung {
         return None;
     }
-    let ease = (pairs[0].0 - (16.0 * apart).min(EASE)).max(end.from + 0.5);
+    let ease = (pairs[0].0 - (16.0 * apart).min(EASE)).max(end.from + 0.5).max(earliest);
     Some((Meets::Beat { ease, pairs, tempo: 60.0 / apart, speed, beats }, how))
 }
 
@@ -604,7 +682,7 @@ fn flow(now: &mut Stream, next: &mut Stream, (from, gone, pause, enters): (f64, 
         sample * comes + song[channel].get(at).map_or(0.0, |theirs| f64::from(*theirs)) * goes
     })?;
     Ok(Blend {
-        kind: Kind::Flow,
+        kind: if rings > 0 { Kind::Flow } else { Kind::Breath },
         from: start as u64,
         samples,
         turn: pause,

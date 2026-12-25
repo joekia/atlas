@@ -73,6 +73,11 @@ impl Held {
         self.gap_from(wanted.min(self.total)).or_else(|| self.gap_from(0))
     }
 
+    /// True when everything from `from` to the end of the file is here.
+    pub fn rest(&self, from: u64) -> bool {
+        self.gap_from(from).is_none()
+    }
+
     fn gap_from(&self, from: u64) -> Option<(u64, u64)> {
         // Step over the stretch that `from` is in, when it is in one.
         let start = self.have.iter().find(|&&(first, last)| first <= from && from < last).map_or(from, |&(_, last)| last);

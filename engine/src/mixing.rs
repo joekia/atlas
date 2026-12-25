@@ -9,7 +9,7 @@
 //! all.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use serde_json::json;
@@ -48,15 +48,13 @@ impl<T: Has> Mixes for Mixer<T> {
     fn pair(&self, now: &str) -> Option<Pair> {
         let (next, known) = self.0.queue(|queue| queue.mixes_into(now))?;
         let (server, desk) = (self.0.server()?, self.0.desk());
-        // The song's end is listened to, so all of it has to be here.
-        let (_, total) = desk.song_here(&server, now).filter(|(here, total)| here == total)?;
-        if !server.line().up && !desk.song_on_disk(&server, &next) {
+        // The song's end is listened to, and then the next song is fetched: all that is still to be played has to be here.
+        // What was jumped over can be missing.
+        if !desk.rest_here(&server, now) || (!server.line().up && !desk.song_on_disk(&server, &next)) {
             return None;
         }
         let stop = Arc::new(AtomicBool::new(false));
-        let stopped = stop.clone();
-        let one = desk.follow(&server, now, total, move |_| stopped.load(Ordering::SeqCst));
-        let other = desk.reader(&server, &next, stop.clone());
+        let (one, other) = (desk.reader(&server, now, stop.clone()), desk.reader(&server, &next, stop.clone()));
         let (has, ids) = (self.0.clone(), (now.to_string(), next.clone()));
         let hints = Box::new(move || hints(&has, &server, &ids, &known));
         Some(Pair { now: Box::new(one), next: Follower { name: next, reader: Box::new(other), stop, joined: false }, hints })

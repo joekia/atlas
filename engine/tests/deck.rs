@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use audio_probe::deck::{Deck, Devices, Follower, HEARD_EVERY, Mixes, Pair, Played};
 use audio_probe::decode::Decoder;
 use audio_probe::media::{Desk, PART, Patience};
-use audio_probe::mix::{self, Blend, Hints, Stream};
+use audio_probe::mix::{self, Blend, Hints, Reached, Stream};
 use audio_probe::play::{Feed, Offer, Output, Plan, Wire};
 use audio_probe::smart::Key;
 use audio_probe::subsonic::Server;
@@ -2231,7 +2231,7 @@ impl Two {
     fn blend(&self) -> (Blend, Stream) {
         let open = |file: &Vec<u8>| Stream::new(Decoder::open(audio_probe::source::jumpable(Box::new(Cursor::new(file.clone()))).unwrap_or_else(|_| panic!("it has a length")), None).unwrap()).at_rate(self.rates[0]).unwrap();
         let (mut one, mut other) = (open(&self.files[0]), open(&self.files[1]));
-        let blend = mix::prepare(&mut one, &mut other, &self.hints, &AtomicBool::new(false)).unwrap().expect("they fit");
+        let blend = mix::prepare(&mut one, &mut other, |_| self.hints.clone(), &Reached::default(), &AtomicBool::new(false)).unwrap().mix().expect("they fit");
         (blend, other)
     }
 
@@ -2459,4 +2459,101 @@ fn a_song_that_belongs_to_a_converted_one_stays_with_it_and_any_other_has_its_ow
         until_state(&deck, 3, "ended");
         assert_eq!(rig.opened().iter().map(|opened| opened.plan.rate).collect::<Vec<_>>(), if joined { vec![48_000] } else { vec![48_000, 44_100] });
     }
+}
+
+/// How the current song goes over into the next, as a page is told it. Empty while nothing is said.
+fn goes_over(deck: &Deck) -> String {
+    deck.told(0)["mix"]["kind"].as_str().unwrap_or_default().to_string()
+}
+
+/// Lets it play to its end, and looks at what was heard from the sample `from` on: the first song from `place` seconds,
+/// up to where the mix says it takes over, and the second one to its end, sooner than it would come by itself.
+fn is_mixed_to_the_end(two: &Two, rig: &Rig, deck: &Deck, from: usize, place: f64) {
+    let at = deck.told(0)["mix"]["at"].as_f64().expect("where the mix starts is told");
+    rig.hurry_to(usize::MAX);
+    until_state(deck, 2, "ended");
+    let opened = rig.opened();
+    let (heard, place) = (&opened[0].heard[from..], (place * 44_100.0).round() as usize * 2);
+    let alone = ((at * 44_100.0).round() as usize * 2).checked_sub(place).expect("the mix starts after the place that was jumped to");
+    assert_eq!(opened.len(), 1, "one device, opened once");
+    assert!(heard[..alone] == two.a[place..place + alone], "the first song is not the same up to the mix");
+    assert!(heard[heard.len() - 88_200 * 20..] == two.b[two.b.len() - 88_200 * 20..], "the second song is not the same after the mix");
+    assert!(heard.len() < two.a.len() - place + two.b.len() - 88_200 / 4, "the two are as far apart as they were");
+}
+
+/// Waits until the device is handed the first song from `place` seconds on, and says which sample that is.
+fn goes_on_from(two: &Two, rig: &Rig, place: f64) -> usize {
+    let there = place as usize * 88_200;
+    let mut at = None;
+    until("it goes on from there", || {
+        at = rig.opened.lock().unwrap()[0].heard.windows(2_000).rposition(|some| *some == two.a[there..there + 2_000]);
+        at.is_some()
+    });
+    at.unwrap()
+}
+
+/// Joey, Dec 25: "Mixing is touch and go, sometimes it works, sometimes it doesn't. I think it's when songs are queued
+/// after the first song starts to play or I jump in the first song closer to the end."
+#[test]
+fn a_jump_past_where_the_mix_was_to_start_gets_a_shorter_one() {
+    let two = Two::at([44_100, 44_100]);
+    let (blend, _) = two.blend();
+    // Past its start, with the last beats still to come. And in the last ten seconds, where only the end of the song is
+    // left to go by: the next one starts right after it, without the silence between the two.
+    for (place, kind) in [((blend.from as f64 / 44_100.0).round() + 4.0, "beat"), (46.0, "breath")] {
+        let rig = slow();
+        let (deck, _, _) = two.deck(&rig);
+        knows_the_mix(&deck);
+        rig.pace.store(5_800, Ordering::SeqCst);
+        deck.jump(place);
+        let first = goes_on_from(&two, &rig, place);
+        until("there is another mix", || goes_over(&deck) == kind);
+        is_mixed_to_the_end(&two, &rig, &deck, first, place);
+    }
+}
+
+#[test]
+fn a_jump_to_before_the_mix_keeps_what_was_worked_out() {
+    let two = Two::at([44_100, 44_100]);
+    let (blend, _) = two.blend();
+    let (rig, place) = (slow(), (blend.from as f64 / 44_100.0).floor() - 1.0);
+    let (deck, _, stops) = two.deck(&rig);
+    knows_the_mix(&deck);
+    rig.pace.store(5_800, Ordering::SeqCst);
+    deck.jump(place);
+    until("the jump is made and the mix is known still", || goes_over(&deck) == "beat");
+    assert!((deck.told(0)["mix"]["at"].as_f64().unwrap() - blend.from as f64 / 44_100.0).abs() < 0.001);
+    let first = goes_on_from(&two, &rig, place);
+    is_mixed_to_the_end(&two, &rig, &deck, first, place);
+    assert_eq!(stops.lock().unwrap().len(), 1, "it was worked out again");
+}
+
+#[test]
+fn a_song_lined_up_when_the_last_one_is_nearly_over_is_mixed_in_too() {
+    let two = Two::at([44_100, 44_100]);
+    let (blend, _) = two.blend();
+    let rig = slow();
+    let (deck, on, _) = two.deck(&rig);
+    on.store(false, Ordering::SeqCst);
+    let late = blend.from as usize * 2 + 88_200 * 4;
+    until("it is nearly over", || rig.handed() >= late);
+    rig.pace.store(5_800, Ordering::SeqCst);
+    assert_eq!(goes_over(&deck), "");
+    on.store(true, Ordering::SeqCst);
+    until("there is a mix", || matches!(goes_over(&deck).as_str(), "beat" | "flow"));
+    is_mixed_to_the_end(&two, &rig, &deck, 0, 0.0);
+}
+
+#[test]
+fn a_song_that_there_is_no_time_left_to_mix_is_said_to_come_as_it_is() {
+    let two = Two::at([44_100, 44_100]);
+    let rig = slow();
+    let (deck, on, _) = two.deck(&rig);
+    knows_the_mix(&deck);
+    rig.pace.store(5_800, Ordering::SeqCst);
+    // The last chord has died away half a second later.
+    deck.jump(two.a.len() as f64 / 88_200.0 - 0.4);
+    until("it is said", || goes_over(&deck) == "late");
+    assert_eq!((deck.told(0)["song"].as_str(), deck.told(0)["mix"]["next"].as_str(), deck.told(0)["mix"]["on"].as_bool()), (Some("a"), Some("b"), Some(false)));
+    on.store(false, Ordering::SeqCst);
 }
