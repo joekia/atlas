@@ -21,6 +21,12 @@ const OrbitGrain = (() => {
   const GROUND = [10, 10, 10], BONE = [232, 231, 226];
   const GRAINS_GL = 200000, GRAINS_FLAT = 36000, FLAT_GAIN = 2.8;   // (without WebGL2 fewer grains, each that much brighter)
   const COPIES = 4, COPIES_FLAT = 2;  // from close by the grain is drawn up to this many times, so that the ground stays full
+  // How many times it is drawn at a zoom. Counted on Dec 25, 2026 (4,819 songs, a window of 1512 by 982, eighteen
+  // places of the map): the most that puts no more points into the window than it holds at home, where the grain
+  // is drawn once. Just past home nearly all of one copy is still in the window, so the next comes slowly; from
+  // zoom 5 on all of them are there. The square of the zoom, as it was until then, put twice home's points into
+  // the window at zoom 1.5 to 2: Joey found zooming in very laggy.
+  const copiesAt = zoom => zoom <= 1 ? 1 : zoom < 2.6 ? 1 + Math.pow(zoom - 1, 1.7) : Math.min(COPIES, 3.22 + (zoom - 2.6) * .325);
   const LEVELS = 120;               // lanes of the opening's river, from bank to bank
   const RIVER = 5.4;               // the river is brighter than the grain on the orbits: it is the whole picture then
   const BANKS = [.62, .11, .06];    // how wide the river is (in window heights), and how far its banks wander
@@ -264,7 +270,7 @@ uniform vec4 uTurn;     // genres: cosine and sine of the turn, of the tilt
 uniform vec4 uClock;    // angle the current has run, clock of the curl, rings (1) or genres (0), brightness
 uniform vec4 uView;     // the part of the disc that is in the window: its middle (x, z) and radius, in disc radii, and the angle of its middle
 uniform vec4 uSpan;     // the orbits that are in the window, as shares of all the grain: middle and half width, and the same in order by year
-uniform vec4 uFilter;   // the genre that is shown alone, how much the rest steps back, and how many times the grain is drawn
+uniform vec4 uFilter;   // the genre that is shown alone, how much the rest steps back, how many times the grain is drawn, and which of those times this call begins with
 uniform vec4 uCalm;     // the most one grain alone may shine, one over the most grain on grain may (CALM), how far the map is cut to the frame
 uniform vec4 uFrame;    // the frame: left, top, right, bottom (page dots)
 uniform vec4 uOpen;     // the opening: how far, how much the letters hold, how far the current has run, how far it has come in
@@ -321,10 +327,13 @@ vec2 wordUV(vec2 s) { return ((s - uWord.xy) / uWord.z - vec2(${BOX[0]}, ${BOX[1
 
 void main() {
   float W = uWin.x, H = uWin.y, rank = aOwn.z;
-  float show = 1. - smoothstep(uWin.w - .08, uWin.w, rank);
+  // From close by the grain is drawn again, further round its orbit. The last of those times only a share of it
+  // is drawn, the grains of the lowest rank: a copy comes in grain by grain, not all of it faintly.
+  float copy = float(gl_InstanceID) + uFilter.w, first = step(copy, 0.);
+  float most = uWin.w * clamp(uFilter.z - copy, 0., 1.);
+  float show = 1. - smoothstep(most - .08, most, rank);
   if (show <= 0.) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 1.; vCol = vec4(0.); return; }
   float m = uClock.z, genre = floor(aSky.w), leave = aSky.w - genre;
-  float copy = float(gl_InstanceID), first = step(copy, 0.);            // from close by the grain is drawn again, further round its orbit
   float eM = m <= 0. ? 0. : m >= 1. ? 1. : easeIO(clamp((m - leave * .42) / .58, 0., 1.));
   vec2 p = vec2(0.); float a = 0., own2 = fract(aOwn.x * 31.7);
 
@@ -334,7 +343,7 @@ void main() {
     float there = mix(foldAcross(qa, uSpan.xy, own2), foldAcross(qb, uSpan.zw, own2), uTilt.w);
     float r = mix(radius(qa).r, radius(qb).g, uTilt.w);
     float ang = aRing.z + copy * 2.39996 + uTilt.z + uClock.x * min(9., pow(max(.08, r), -1.5));    // inner orbits are faster, as the songs' are
-    there *= fold(ang, r, aOwn.x) * clamp(uFilter.z - copy, 0., 1.);
+    there *= fold(ang, r, aOwn.x);
     float x = cos(ang) * r * RS, z = sin(ang) * r * RS, z2 = z * uTilt.y;
     float s = FA / (FA - min(z2, FA * .79));
     p = vec2(uDisc.x + x * s, uDisc.y + z * uTilt.x * s);
@@ -458,6 +467,7 @@ void main() { o = vCol; }`;
       rate: 0, flow: 0,               // how fast the current runs now (0 to 1), and how far it has run
       fg: -1, fk: 0,                  // the genre that is shown alone, and how far the rest of the grain has stepped back
       share: 1, copies: COPIES,       // the share of the grain that is drawn, and how often from close by (see `guard`)
+      sent: 0,                        // how many points the last picture of the grain was made of
       U: null,
     };
 
@@ -507,9 +517,9 @@ void main() { o = vCol; }`;
       const spanOf = list => { const a = grain.share(list, near * .97), b = grain.share(list, most * 1.03); return [(a + b) / 2, (b - a) / 2]; };
       [U.qa, U.qaw] = spanOf(grain.loose); [U.qb, U.qbw] = spanOf(grain.byYear);
       U.fg = S.fg; U.fk = S.fk * S.fk * (3 - 2 * S.fk);
-      // From close by the same grain is drawn again, further round its orbit (see COPIES): as many times as keeps
-      // the ground as full as it is at home, a last time faintly.
-      U.copies = f.morph > 0 ? clamp(zoom * zoom, 1, Math.min(gl ? COPIES : COPIES_FLAT, S.copies)) : 1;
+      // From close by the same grain is drawn again, further round its orbit (see COPIES and `copiesAt`): as often
+      // as the window can take without holding more points than at home, the last time only a share of it.
+      U.copies = f.morph > 0 ? clamp(copiesAt(zoom), 1, Math.min(gl ? COPIES : COPIES_FLAT, S.copies)) : 1;
       // calm at home (see CALM); in the opening the river may shine. From close by the grain lies thinner, and
       // one grain alone may be as bright as grain on grain.
       const calm = smooth(.68, 1, i);
@@ -564,7 +574,6 @@ void main() { o = vCol; }`;
         if (U.oE > 0) { const r2 = grain.radius(grain.byYear, acrossJS(t[at + 1], U.qb, U.qbw, own2)); r += (r2 - r) * U.oE; there += (oThere - there) * U.oE; }
         const rr = Math.max(.08, r);
         let ang = t[at + 2] + copy * 2.39996 + U.sysRot + U.ang * Math.min(9, 1 / (rr * Math.sqrt(rr)));
-        there *= clamp01(U.copies - copy);
         // then the orbit folded into the arc that is in the window (as `fold` in the shader)
         const d = Math.hypot(U.vx, U.vz), cosH = (r * r + d * d - U.vr * U.vr) / (2 * r * d + 1e-5);
         if (cosH > -1) {
@@ -670,7 +679,9 @@ void main() { o = vCol; }`;
       let all = changedAlso(U);
       if (!FLAT.img || FLAT.img.width !== w || FLAT.img.height !== h) { FLAT.img = c.createImageData(w, h); FLAT.u32 = new Uint32Array(FLAT.img.data.buffer); FLAT.top = FLAT.foot = 0; all = true; }
       if (!FLAT.bx) { const F32 = () => new Float32Array(grain.n * COPIES_FLAT); FLAT.bx = F32(); FLAT.by = F32(); FLAT.ba = F32(); FLAT.bc = new Uint32Array(grain.n * COPIES_FLAT); }
-      const { bx, by, ba, bc, u32 } = FLAT, each = Math.min(grain.made, Math.ceil(grain.n * U.vis)), n = each * Math.ceil(U.copies);
+      // (as with WebGL2: every whole copy, and of the last one only its share, the grains of the lowest rank)
+      const { bx, by, ba, bc, u32 } = FLAT, each = Math.min(grain.made, Math.ceil(grain.n * U.vis)), whole = Math.floor(U.copies);
+      const n = S.sent = each * whole + Math.min(each, Math.ceil(each * (U.copies - whole)));
       // Where the camera or the view has changed, every grain is placed anew. Where only the current runs (or the
       // music turns the map, slowly), a quarter of them each picture is enough: none is ever more than three behind.
       const how = changed(U, n), part = how === 1 && !f.dragging && !f.gliding ? 4 : 1;
@@ -747,8 +758,15 @@ void main() { o = vCol; }`;
       // light on light, to white at the most: and white here is shown as CALM.cap (see above)
       g.enable(g.BLEND); g.blendFunc(g.ONE_MINUS_DST_COLOR, g.ONE);
       g.bindVertexArray(vao);
-      // the table is in order of rank: the ones that do not show are not sent
-      g.drawArraysInstanced(g.POINTS, 0, count, Math.ceil(U.copies));
+      // The table is in order of rank: the ones that do not show are not sent. So every whole copy goes in one
+      // call, and the last one, of which only a share shows, in a call of its own with that share alone.
+      const whole = Math.floor(U.copies), rest = Math.min(count, Math.ceil(count * (U.copies - whole)));
+      g.drawArraysInstanced(g.POINTS, 0, count, whole);
+      if (rest > 0) {
+        g.uniform4f(at("uFilter"), U.fg, U.fk, U.copies, whole);
+        g.drawArraysInstanced(g.POINTS, 0, rest, 1);
+      }
+      S.sent = count * whole + rest;
       g.flush();
     }
 
@@ -935,6 +953,8 @@ void main() { o = vCol; }`;
     return { start, end, tick, snap, guard, grow, ready, ride, numbers, draw,
       // more of the table is still to be made
       get growing() { return grain.made < grain.n; },
+      // how many points the grain's last picture was made of
+      get sent() { return S.sent; },
       // for the ground, in the opening: the word, and the cover's light as it is now (`turn` counts its changes)
       get word() { return word; }, get wash() { return wash; }, get washTurn() { return washTurn; } };
   };

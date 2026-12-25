@@ -575,6 +575,25 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   }, far);
   await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
   await rests();
+  // From close by the grain is drawn again, further round its orbits, so that the ground stays full. Each of
+  // those times is as much work as all the grain at home. So just past home hardly more of it is drawn than at
+  // home, and all its copies only from close by: counted as the points that are handed to the graphics chip
+  // for one picture, against home's. (Joey, Dec 25: "It's very laggy on zoom ins". The copies came all at once.)
+  const grains = await home().evaluate((m) => {
+    const f = m.frame, chip = m.querySelectorAll("canvas.under")[1].getContext("webgl2"), draws = chip.drawArraysInstanced;
+    const was = Object.fromEntries(["zoom", "panX", "panY", "rotation", "tilt"].map((one) => [one, m.state[one]]));
+    let points = 0;
+    chip.drawArraysInstanced = function (kind, first, count, times) { points += count * times; return draws.call(this, kind, first, count, times); };
+    const at = (zoom) => { f.go({ ...was, zoom }); f.arrive(); points = 0; m.paint(); return points; };
+    at(1.3);
+    const sent = [1, 1.05, 1.2, 1.5, 2, 6].map(at);
+    delete chip.drawArraysInstanced;
+    f.go(was); f.arrive(); m.paint();
+    return sent.map((one) => one / sent[0]);
+  });
+  is("just past home the grain is drawn with hardly more points than at home, and with all its copies from close by",
+    grains[0] === 1 && grains[1] < 1.02 && grains[2] < 1.1 && grains[3] < 1.35 && grains[4] < 2.05 && grains[5] > 3.9);
+  await rests();
   const worn = await home().evaluate(async (m) => {
     const f = m.frame, told = (await tauri.core.invoke("orbit_library", { have: null })).page, k = m.canvas.width / m.clientWidth, [left, top, right, bottom] = f.look.box;
     const hue = (red, green, blue) => { const [, a, b] = oklab(red, green, blue); return { turn: Math.atan2(b, a), much: Math.hypot(a, b) }; };
