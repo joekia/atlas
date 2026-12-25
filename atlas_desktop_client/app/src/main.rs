@@ -2035,6 +2035,13 @@ fn open_mini(app: &tauri::AppHandle) -> tauri::Result<()> {
                 let _ = window.show();
             }
         });
+    // Windows' web view knows no `background_throttling`. A switch in tauri.conf.json does it there, beside the two that Tauri
+    // gives by itself when none are named. All windows are drawn by one browser, so this one has to ask for the same.
+    #[cfg(target_os = "windows")]
+    let window = match app.config().app.windows.first().and_then(|main| main.additional_browser_args.as_deref()) {
+        Some(switches) => window.additional_browser_args(switches),
+        None => window,
+    };
     let window = match left.opens(&screens, beside) {
         Some((x, y)) => window.position(x, y),
         None => window.center(),

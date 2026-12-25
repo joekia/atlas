@@ -7,7 +7,7 @@ use std::io::Cursor;
 use std::sync::atomic::AtomicBool;
 
 use audio_probe::decode::Decoder;
-use audio_probe::mix::{Blend, Hints, Kind, Stream, ear, prepare};
+use audio_probe::mix::{Blend, Found, Hints, Kind, Reached, Stream, ear, prepare};
 use audio_probe::smart::Key;
 use audio_probe::source;
 use common::*;
@@ -34,7 +34,7 @@ fn hints(bpm: (f64, f64), key: (&str, &str)) -> Hints {
 /// Works out how the one goes over into the other, and gives what the next song plays right after.
 fn mixed(now: (&[i32], u32), next: (&[i32], u32), hints: &Hints) -> Option<(Blend, Vec<i32>)> {
     let (mut one, mut other) = (stream(now.0, now.1), stream(next.0, next.1).at_rate(now.1).unwrap());
-    let blend = prepare(&mut one, &mut other, hints, &AtomicBool::new(false)).unwrap()?;
+    let blend = prepare(&mut one, &mut other, |_| hints.clone(), &Reached::default(), &AtomicBool::new(false)).unwrap().mix()?;
     let (mut rest, mut block) = (Vec::new(), Vec::new());
     while other.next_block(&mut block).unwrap() {
         rest.extend_from_slice(&block);
@@ -152,12 +152,14 @@ fn a_song_at_another_rate_is_mixed_at_the_rate_that_plays_and_goes_on_at_it() {
     let whole = samples(&mut stream(&other, 44_100).at_rate(48_000).unwrap(), 0);
     assert!(whole[whole.len() - rest.len()..] == rest[..], "the song goes on as it would have been from its start");
     // Of the same songs, but in keys that do not go together, the next one is not taken to another rate.
-    assert!(mixed((&one, 48_000), (&other, 44_100), &hints((100.0, 98.0), ("Am", "D#m"))).is_none());
+    let apart = |bound: bool| {
+        let (mut now, mut next) = (stream(&one, 48_000), stream(&other, 44_100).at_rate(48_000).unwrap());
+        next.bind(bound);
+        prepare(&mut now, &mut next, |_| hints((100.0, 98.0), ("Am", "D#m")), &Reached::default(), &AtomicBool::new(false)).unwrap()
+    };
+    assert!(matches!(apart(false), Found::OtherRate));
     // On a device that doesn't have its own rate it is at another one anyway.
-    let (mut now, mut next) = (stream(&one, 48_000), stream(&other, 44_100).at_rate(48_000).unwrap());
-    next.bind(true);
-    let blend = prepare(&mut now, &mut next, &hints((100.0, 98.0), ("Am", "D#m")), &AtomicBool::new(false)).unwrap();
-    assert!(blend.is_some_and(|blend| blend.kind == Kind::Flow));
+    assert!(apart(true).mix().is_some_and(|blend| blend.kind == Kind::Breath));
 }
 
 #[test]
@@ -189,7 +191,7 @@ fn a_cold_end_is_left_a_breath_and_songs_with_nothing_between_them_are_left_alon
     // Three seconds of nothing at the end are not waited out.
     let long: Vec<i32> = one.iter().chain(&silent).copied().collect();
     let (blend, rest) = mixed((&long, 44_100), (&other, 44_100), &no).expect("there is silence between them");
-    assert_eq!(blend.kind, Kind::Flow);
+    assert_eq!(blend.kind, Kind::Breath);
     assert!((blend.from as f64 / 44_100.0 - 50.0).abs() < 0.1 && (blend.turn as f64 / 44_100.0 - 0.3).abs() < 0.01);
     assert!(blend.samples[..blend.turn * 2].iter().all(|sample| *sample == 0));
     let after: Vec<i32> = blend.samples[blend.turn * 2..].iter().chain(&rest).copied().collect();
@@ -224,5 +226,39 @@ fn what_can_not_be_mixed_is_said_at_once() {
     assert!(mixed((&song, 44_100), (&short, 44_100), &fits).is_none() && mixed((&short, 44_100), (&song, 44_100), &fits).is_none());
     // Nobody wants it any more.
     let (mut one, mut other) = (stream(&song, 44_100), stream(&song, 44_100));
-    assert!(prepare(&mut one, &mut other, &fits, &AtomicBool::new(true)).unwrap().is_none());
+    assert!(prepare(&mut one, &mut other, |_| fits.clone(), &Reached::default(), &AtomicBool::new(true)).unwrap().mix().is_none());
+}
+
+#[test]
+fn what_is_left_of_the_song_decides_what_can_still_be_mixed() {
+    // Beats up to the 60th second, and a second and a half in which the last chord dies away.
+    let (one, _) = beating(44_100, 120.0, 0.0, 120, 1.5, 220.0);
+    let (other, _) = beating(44_100, 122.0, 0.5, 120, 1.0, 220.0);
+    let mut known = hints((120.0, 122.0), ("Am", "Am"));
+    known.sung = (Some(20.0), Some(40.0));
+    let at = |seconds: f64| {
+        let (mut now, mut next) = (stream(&one, 44_100), stream(&other, 44_100));
+        let reached = Reached::with_lead(1.0);
+        reached.at((seconds * 44_100.0) as u64);
+        let mut told = 0.0;
+        let hints = |left: f64| {
+            told = left;
+            known.clone()
+        };
+        let found = prepare(&mut now, &mut next, hints, &reached, &AtomicBool::new(false)).unwrap();
+        // How long the song still is, is known to whoever asks what is known of it.
+        assert!((told - (61.5 - seconds)).abs() < 0.01);
+        found
+    };
+    let mut before = f64::MAX;
+    for (seconds, beats) in [(5.0, 32), (45.0, 16), (50.0, 8)] {
+        let blend = at(seconds).mix().expect("there is time for it");
+        let (from, over) = (blend.from as f64 / 44_100.0, (blend.changed.1 - blend.changed.0) as f64 / 44_100.0);
+        assert!(matches!(blend.kind, Kind::Beat { beats: takes, .. } if takes == beats), "{seconds}: {:?}", blend.kind);
+        assert!(from >= seconds + 1.0 && over < before, "{seconds}: from {from}, {over} long");
+        before = over;
+    }
+    // The beats are nearly over: the next song can still start right after the last chord, and then not even that.
+    assert_eq!(at(56.0).mix().expect("there is a pause to leave out").kind, Kind::Breath);
+    assert!(matches!(at(61.0), Found::Late));
 }

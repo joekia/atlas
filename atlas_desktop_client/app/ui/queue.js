@@ -194,7 +194,8 @@ function mixSays() {
   if (loaded) return ["The web player does not mix songs", ""];
   const next = queue.songs[queue.at + 1] || queue.songs[0];
   if (!mix || mix.next !== next.id) return ["Goes into the next near its end", ""];
-  return [{ beat: "Mixes in on the beat", flow: "Comes in as this rings out" }[mix.kind] || "No mix suits the next one", tempo()];
+  const how = { beat: "Mixes in on the beat", flow: "Comes in as this rings out", breath: "Starts right after this one", rate: "Another sample rate next: no mix", late: "No time left for a mix" };
+  return [how[mix.kind] || "No mix suits the next one", tempo()];
 }
 
 function drawMix() {
