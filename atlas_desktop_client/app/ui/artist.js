@@ -65,7 +65,8 @@ function boxLight(box, covers, turn) {
   box.prepend(light);
   if (covers.length) {
     coverColours(covers, turn).then((colours) => {
-      if (!colours.read) return;
+      // Another light may have come into the box while these covers were read.
+      if (!colours.read || box.querySelector(":scope > .box-light") !== light) return;
       const { ground, lights, tint } = shineOf(colours);
       light.style.backgroundColor = ground;
       light.append(...lights.slice(0, 4));

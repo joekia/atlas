@@ -999,3 +999,4 @@ searchBox.addEventListener("input", () => {
 // Every script has been read. Start the page: ask who is signed in.
 start();
 startUpdates();
+startNews();

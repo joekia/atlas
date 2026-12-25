@@ -56,7 +56,8 @@ document.addEventListener("keydown", event => {
 });
 
 // Back reattaches the original element. Stop drawing when detached, in the
-// background, or under Settings or Now playing. Keep only the camera state.
+// background, or under Settings, Now playing or the screen after an update.
+// Keep only the camera state.
 class LibraryOrbits extends HTMLElement {
   prepare(model, place) {
     const songs = model.songs;
@@ -256,7 +257,7 @@ class LibraryOrbits extends HTMLElement {
   measure = () => {
     if (!this.isConnected) return;
     const {clientWidth: width, clientHeight: height} = this;
-    this.visible = width > 0 && height > 0 && !document.hidden;
+    this.visible = width > 0 && height > 0 && !document.hidden && !newsIsOpen();
     if (!this.visible) {
       cancelAnimationFrame(this.next);
       this.next = 0;
