@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "plgap1",
+  "release": "amtab1",
   "installed": "2026-12-24",
   "versions": {
-    "atlas_server": "0.6.66",
+    "atlas_server": "0.6.67",
     "atlas_app": "0.6.70",
     "doctor": "2.22.1",
     "inbox": "2.15.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "ab5a1d4a792124a4cc21226c93ba6c2894db927f29eef7904b24a081d8177bc8",
+    "scripts/atlas.py": "e6bb93738190ad95b31392187a3a61019cfd9c54d9d903edda89f8eef9e95ae7",
     "scripts/library_doctor.py": "edfc03723bcfea1139a92cc665a85560a0506c879644b0b7c33df914b07cc503",
     "scripts/doctor_inbox.py": "42f9706ad2a87a15a5290f1040a07ba1b2b44794cd6d45c0d80073257cda772f",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -944,6 +944,14 @@
       "commit": "7c3fd51e26b3d50192b3fc114678890869502e9f",
       "sha256": "d25ca34c3ae9efd39a051ee213eb524783c4b20fb763661d3206dc05879293b4",
       "note": "The app can show the songs a playlist is still missing, and a new song goes where it belongs"
+    },
+    {
+      "release": "amtab1",
+      "action": "installed",
+      "date": "2026-12-24",
+      "commit": "29f08063a191073fd5fe414786314b6de36f89dc",
+      "sha256": "6bd31bfae45b6089c133f459e237dc75e5a8b54debf588b2326f6cbc1a1525cb",
+      "note": "For the Apple Music tab in the desktop app: import, delete and put back several playlists at once, and see which are copies"
     }
   ]
 }
