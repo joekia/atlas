@@ -14,7 +14,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   // Another song plays, with this for its past.
   const plays = (n, past = null, more = {}) => see(([n, past, more]) => {
     window.FAKE_PAST = past;
-    window.FAKE_QUEUE(3, 0, (at) => (at ? {} : { id: `s-${n}`, title: `Song ${n}`, ...more }), { serial: Math.random() });
+    window.FAKE_QUEUE(3, 0, (at) => (at ? {} : { id: `s-${n}`, title: `Song ${n}`, ...more }));
     return tauri.core.invoke("queue").then(took);
   }, [n, past, more]);
   // Everything that stands outside of its box, or is cut where it may not be.
@@ -105,7 +105,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await see(() => { window.FAKE_SLOW_PAST = 0; });
 
   // The same song once more is asked for again, without anything on show moving.
-  await see(() => { document.querySelector(".yours-facts").kept = true; enginePlay += 1; drawYours(); });
+  await see(() => { document.querySelector(".yours-facts").kept = true; playing.play += 1; drawYours(); });
   await wait(200);
   is("the same song once more changes nothing when nothing changed", await see(() => document.querySelector(".yours-facts").kept === true));
   // Nothing that is seen changed: the listens of other songs, and the connection.
@@ -184,7 +184,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await until(() => document.querySelectorAll(".yours-bars i").length === 32, null, 9000);
   await see(() => { window.FAKE_SLOW_PAST = 600; });
   await plays(73);
-  await see(() => tauri.core.invoke("queue").then((told) => took({ ...told, songs: [], serials: [], at: null })));
+  await see(() => window.FAKE_PLAYER({}, { songs: [], serials: [], at: null }));
   await wait(1200);
   is("and a queue that was emptied meanwhile is empty", await names("", "Play a song to see since when you know it, and how often you came back."));
   await see(() => { window.FAKE_SLOW_PAST = 0; });
@@ -217,7 +217,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     return !falls && way > 60 && steps.filter((one) => one.by > 0).length > 4 && steps.every((one) => one.by <= way * Math.max(0.3, one.gap / 120)) && seen.some((one) => one.old > 0) && seen.at(-1).old === 0;
   };
   const start = (n, past, slow) => ({ n, past, slow });
-  const turn = ({ n, past, slow }) => { window.FAKE_SLOW_PAST = slow; window.FAKE_PAST = past; window.FAKE_QUEUE(3, 0, (at) => (at ? {} : { id: `s-${n}`, title: `Song ${n}` }), { serial: Math.random() }); return tauri.core.invoke("queue").then(took); };
+  const turn = ({ n, past, slow }) => { window.FAKE_SLOW_PAST = slow; window.FAKE_PAST = past; window.FAKE_QUEUE(3, 0, (at) => (at ? {} : { id: `s-${n}`, title: `Song ${n}` })); return tauri.core.invoke("queue").then(took); };
   is("the numbers go softly to a song that was never played", soft(await frames(turn, 900, start(90, NEVER, 0))));
   is("and come back softly", soft(await frames(turn, 900, start(91, null, 0))));
   is("and make room softly for the line that says to wait", soft(await frames(turn, 900, start(92, null, 1500))));
@@ -259,7 +259,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await see(() => openSettings());
   await showMe();
   is("it comes with nothing at the right and Settings open too", await shown());
-  await see(() => tauri.core.invoke("queue").then((told) => took({ ...told, songs: [], serials: [], at: null })));
+  await see(() => window.FAKE_PLAYER({}, { songs: [], serials: [], at: null }));
   await page.click("#toggle-yours");
   await wait(700);
   await showMe();
@@ -318,7 +318,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await see(() => { window.FAKE_PAST = null; window.FAKE_QUEUE(1, 0, () => ({ id: "x/y?z", title: null, artist: undefined, album: null, cover: null, album_id: null })); return tauri.core.invoke("queue").then(took); });
   is("a song without names or a cover breaks nothing", await until(() => byId("yours-song").textContent === "" && yours.song === "x/y?z") && await see(() => window.FAKE_ASKED.filter(([name]) => name === "song_past").at(-1)[1].names.join() === ",,"));
 
-  await see(() => tauri.core.invoke("queue").then((told) => took({ ...told, songs: [], serials: [], at: null })));
+  await see(() => window.FAKE_PLAYER({}, { songs: [], serials: [], at: null }));
   is("with nothing playing it says what it is for", await says("Play a song to see since when you know it, and how often you came back.") && await see(() => byId("yours-song").textContent === ""));
   await wait(400);
   await shot(page, "yours-state-nothing");
@@ -334,7 +334,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("a song that is not on this computer says that it needs one", await did(0, "This song needs a connection.") && (await asked("queue_add")) === 0);
   await wait(700);
   await shot(page, "yours-state-offline");
-  await see(() => { window.FAKE_PAST = () => { throw "What was listened to is not kept on this computer yet. Open this once while connected."; }; took({ ...queue, at: 0, then: "stay" }); });
+  await see(() => { window.FAKE_PAST = () => { throw "What was listened to is not kept on this computer yet. Open this once while connected."; }; window.FAKE_PLAYER({}, { at: 0 }); });
   is("with nothing kept one line says what to do", await says("What was listened to is not kept on this computer yet. Open this once while connected."));
   await wait(400);
   await shot(page, "yours-state-not-kept");

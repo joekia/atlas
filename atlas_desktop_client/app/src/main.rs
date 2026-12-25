@@ -5,14 +5,14 @@
 //!
 //! - **Commands**, for signing in: `about`, `session`, `sign_in`, `sign_out`. And for the library: `artists`,
 //!   `artist`, `albums`, `album`, `search`, `song`. For the queue: `queue` and the `queue_…` commands, each of
-//!   which answers with the queue and what the player should do next. `autoplay` and `autoplay_set` for
+//!   which answers with the queue and with how the player stands from then on. For the player: `player_press` for its
+//!   keys, `player_shuffle` and `love`, `player_other` for what the page's own player says of itself, `player_switch`
+//!   for who plays, `player_lines` for the record. What changes by itself comes as the event `player`. `autoplay` and
+//!   `autoplay_set` for
 //!   whether songs are lined up when the queue is about to run out, `queue_mix` for whether songs go over into
-//!   each other. And `look`, which says why a cover or
-//!   a song did not load. For what Navidrome is told: `playing` when a song starts, and `heard` as it plays,
-//!   which counts it as a listen once enough of it has been heard. And `sound_out`, which lists the
-//!   system's sound output devices and says which one the engine would play to. And for the engine, when
-//!   the page is set to play through it: `engine_play`, `engine_stop`, `engine_pause`, `engine_go_on`,
-//!   `engine_jump` and `engine_state`.
+//!   each other. And `look`, which says why a cover
+//!   did not load. And `sound_out`, which lists the
+//!   system's sound output devices and says which one the engine would play to.
 //!   `lyrics` for a song's words, with the moment of each line where Navidrome knows it. `waveform` for how
 //!   loud a song is from its start to its end, as far as it has arrived. The `update` commands are for
 //!   updates from GitHub (update.rs). The `room` commands are for the picture that has the whole screen when ATLAS
@@ -25,8 +25,9 @@
 //! What is decided here is little. Who is signed in and how that is kept is in the engine
 //! (`audio_probe::account`), what a page is told about the library (`audio_probe::browse`), and what a
 //! `media:` address is answered with (`audio_probe::media`). What plays after what is there too
-//! (`audio_probe::queue`), and when a song counts as a listen (`audio_probe::listens`). All of it is tested there. This file passes things along, and holds the one part that can't be tested off a Mac
-//! or a Windows machine: the system's keychain.
+//! (`audio_probe::queue`), what each key of the player does and what is shown of it (`audio_probe::player`), and when a song
+//! counts as a listen (`audio_probe::listens`). All of it is tested there. This file passes things along, and holds the one
+//! part that can't be tested off a Mac or a Windows machine: the system's keychain.
 
 // On Windows, a release build opens no console window behind the app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -64,6 +65,8 @@ use audio_probe::moving;
 use audio_probe::orbits;
 use audio_probe::photos;
 use audio_probe::play::{Listed, Output};
+use audio_probe::player::Said;
+use audio_probe::playing;
 use audio_probe::playlists;
 use audio_probe::queue::{Queue, SavedQueue, Then};
 use audio_probe::room;
@@ -214,18 +217,12 @@ struct Lined {
 }
 
 impl Lined {
-    /// Changes the queue, and answers a page with how it stands now and what the player should do next.
-    fn change(&self, what: impl FnOnce(&mut Queue) -> Result<Then, String>) -> Result<Json, String> {
-        let mut queue = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let then = what(&mut queue)?;
-        Ok(queue.told(then))
-    }
-
-    /// The id of the song that plays by itself when the current one ends, when one does, and whether it is the next
+    /// The id of the song that plays by itself when this one ends, when one does, and whether it is the next
     /// track of the same album.
-    fn follows(&self) -> Option<(String, bool)> {
+    fn follows(&self, now: &str) -> Option<(String, bool)> {
         let queue = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        queue.follows().and_then(|song| song["id"].as_str()).map(|id| (id.to_string(), queue.joined()))
+        let (song, joined) = queue.follows_on(now)?;
+        Some((song["id"].as_str()?.to_string(), joined))
     }
 
     /// The queue as a page is told it.
@@ -239,21 +236,10 @@ impl Lined {
         self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_fit(strength);
     }
 
-    /// True once the queue was given the songs' keys.
-    fn has_keys(&self) -> bool {
-        self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).has_keys()
-    }
-
     /// How the queue stands, when autoplay should line up more songs.
     fn asked(&self) -> Option<Asked> {
         let queue = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         autoplay::asked(&queue)
-    }
-
-    /// Lines up the songs autoplay picked, unless the queue was changed meanwhile.
-    fn line_up(&self, asked: &Asked, songs: &[Json]) -> Option<Json> {
-        let mut queue = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        autoplay::line_up(&mut queue, asked, songs)
     }
 
     /// The id of the song that plays after the current one, when one does.
@@ -263,16 +249,12 @@ impl Lined {
     }
 }
 
-/// Changes the queue for a page, and tells the desk which song now plays after the current one, so that it
-/// is fetched ahead and a line that drops does not stop the sound at a song's end.
+/// What plays, and what each key does (`audio_probe::playing`).
+type Playing = Arc<playing::Playing<Here>>;
+
+/// Changes the queue for a page.
 fn lined_up(app: &tauri::AppHandle, what: impl FnOnce(&mut Queue) -> Result<Then, String>) -> Result<Json, String> {
-    let lined = app.state::<Lined>();
-    let told = lined.change(what)?;
-    if let Ok(server) = app.state::<Session>().server() && server.line().up {
-        app.state::<Arc<media::Desk>>().then(&server, lined.after().as_deref());
-    }
-    top_up(app);
-    Ok(told)
+    app.state::<Playing>().change(what)
 }
 
 /// Restore only on a change of account. A page reload keeps the queue in memory.
@@ -293,7 +275,6 @@ fn seconds_now() -> u64 {
 /// Check once a second on a thread of its own. Retry a failed write without filling the log. The same look
 /// tells the sleep timer the time.
 fn keep_queue(app: tauri::AppHandle) {
-    use tauri::Emitter;
     std::thread::spawn(move || {
         let lined = app.state::<Lined>();
         let mut reported = false;
@@ -302,10 +283,7 @@ fn keep_queue(app: tauri::AppHandle) {
             if app.state::<Session>().now().is_none() {
                 continue;
             }
-            let up = lined.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).look_at_clock(seconds_now());
-            if up {
-                let _ = app.emit("queue-more", lined.told());
-            }
+            app.state::<Playing>().lines_up(|queue| queue.look_at_clock(seconds_now()));
             if let Err(why) = lined.saved.tick(&lined.queue) {
                 if !reported {
                     eprintln!("The queue could not be kept for next time: {why}");
@@ -343,7 +321,7 @@ fn autoplay_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Has autoplay line up more songs when it is on and the queue is about to run out. Navidrome is asked on
-/// a thread of its own, one lot at a time, and the page hears of the longer queue as `queue-more`. A
+/// a thread of its own, one lot at a time, and the page hears of the longer queue. A
 /// failure is told as `autoplay-failed` and leaves the queue as it is.
 fn top_up(app: &tauri::AppHandle) {
     use tauri::Emitter;
@@ -362,20 +340,17 @@ fn top_up(app: &tauri::AppHandle) {
     std::thread::spawn(move || {
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u64);
         let picked = autoplay::more(&server, &asked, setting.strength, seed);
-        let told = picked.as_ref().ok().and_then(|songs| app.state::<Lined>().line_up(&asked, songs));
+        let longer = picked.as_ref().is_ok_and(|songs| app.state::<Playing>().lines_up(|queue| autoplay::line_up(queue, &asked, songs).is_some()));
         app.state::<Auto>().busy.store(false, Ordering::SeqCst);
-        match (picked, told) {
+        match (picked, longer) {
             (Err(why), _) => {
                 let _ = app.emit("autoplay-failed", why);
             }
-            (Ok(_), Some(told)) => {
-                app.state::<Arc<media::Desk>>().then(&server, app.state::<Lined>().after().as_deref());
-                let _ = app.emit("queue-more", told);
-            }
+            (Ok(_), true) => app.state::<Arc<media::Desk>>().then(&server, app.state::<Lined>().after().as_deref()),
             // The queue was changed while the songs were picked. If it still wants more, they are picked
             // anew for the queue as it is now. A library with nothing left to offer is left alone.
-            (Ok(songs), None) if !songs.is_empty() => top_up(&app),
-            (Ok(_), None) => {}
+            (Ok(songs), false) if !songs.is_empty() => top_up(&app),
+            (Ok(_), false) => {}
         }
     });
 }
@@ -418,7 +393,7 @@ fn mix_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 /// app runs. A shuffle and what autoplay lines up look for songs that mix from then on. Answers with the queue, whose
 /// `mix` says what comes of it. The rules are in the engine (`audio_probe::mixing`).
 #[tauri::command]
-fn queue_mix(app: tauri::AppHandle, lined: tauri::State<'_, Lined>, on: bool) -> Result<Json, String> {
+fn queue_mix(app: tauri::AppHandle, on: bool) -> Result<Json, String> {
     let kept = mix_file(&app).and_then(|file| {
         if let Some(folder) = file.parent() {
             std::fs::create_dir_all(folder).map_err(|why| why.to_string())?;
@@ -428,13 +403,13 @@ fn queue_mix(app: tauri::AppHandle, lined: tauri::State<'_, Lined>, on: bool) ->
     if let Err(why) = kept {
         eprintln!("Whether songs are mixed could not be kept for next time: {why}");
     }
-    lined.change(|queue| {
+    lined_up(&app, |queue| {
         queue.set_mixed(on);
         Ok(Then::Stay)
     })
 }
 
-/// Where the engine finds the queue, the songs and Navidrome when it asks what to mix.
+/// Where the engine finds the queue, the songs and Navidrome, and what the player tells of itself.
 #[derive(Clone)]
 struct Here(tauri::AppHandle);
 
@@ -449,6 +424,23 @@ impl mixing::Has for Here {
 
     fn server(&self) -> Option<Arc<Server>> {
         self.0.state::<Session>().server().ok()
+    }
+}
+
+impl playing::House for Here {
+    /// The desk is told which song now plays after the current one, so that it is fetched ahead and a line that drops does
+    /// not stop the sound at a song's end.
+    fn lined_up(&self) {
+        let app = &self.0;
+        if let Ok(server) = app.state::<Session>().server() && server.line().up {
+            app.state::<Arc<media::Desk>>().then(&server, app.state::<Lined>().after().as_deref());
+        }
+        top_up(app);
+    }
+
+    fn tell(&self, news: Json) {
+        use tauri::Emitter;
+        let _ = self.0.emit("player", news);
     }
 }
 
@@ -592,10 +584,12 @@ async fn session(app: tauri::AppHandle, session: tauri::State<'_, Session>) -> R
             let info = SessionInfo::signed_in(who, !server.line().up);
             session.set(Some(Signed { server: Arc::new(server) }));
             session.tell(&info);
+            app.state::<Playing>().brought_back();
             Ok(info)
         }
         Ok(Start::Ask(ask)) => {
             session.set(None);
+            app.state::<Playing>().quiet();
             Ok(SessionInfo::ask(ask))
         }
         Err(_) => Err("Checking the sign-in stopped part way.".to_string()),
@@ -623,6 +617,7 @@ async fn sign_in(
             let info = SessionInfo::signed_in(who, !server.line().up);
             session.set(Some(Signed { server: Arc::new(server) }));
             session.tell(&info);
+            app.state::<Playing>().brought_back();
             Ok(info)
         }
         Ok(Err(why)) => Err(why),
@@ -978,7 +973,7 @@ async fn song(session: tauri::State<'_, Session>, id: String) -> Result<Json, St
 #[tauri::command]
 async fn lyrics(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
     let pages = session.pages.clone();
-    ask(&session, move |server| pages.page(server, &format!("lyrics/{id}"), || words::page(server, &id))).await
+    ask(&session, move |server| pages.page(server, &format!("lyrics/{id}"), || words::page(server, &id)).map(|read| words::shown(&read))).await
 }
 
 /// Report only complete local files. Never fetch audio to answer this question.
@@ -988,16 +983,10 @@ async fn available(session: tauri::State<'_, Session>, desk: tauri::State<'_, Ar
     Ok(ids.into_iter().filter(|id| desk.song_on_disk(&server, id)).collect())
 }
 
-/// The queue as it stands. The player is told to stay as it is.
+/// The queue and the player as they stand.
 #[tauri::command]
-fn queue(lined: tauri::State<'_, Lined>) -> Result<Json, String> {
-    lined.change(|_| Ok(Then::Stay))
-}
-
-/// Record the last whole second even when the web player handles the codec.
-#[tauri::command]
-fn queue_progress(lined: tauri::State<'_, Lined>, id: String, serial: u64, seconds: u64) {
-    lined.queue.lock().unwrap_or_else(|e| e.into_inner()).progress(&id, serial, seconds);
+fn queue(playing: tauri::State<'_, Playing>) -> Json {
+    playing.told()
 }
 
 /// These songs take the queue's place, and the one at `at` plays. `from` says where they come from:
@@ -1047,78 +1036,74 @@ fn queue_jump(app: tauri::AppHandle, at: usize) -> Result<Json, String> {
     lined_up(&app, |queue| queue.jump(at))
 }
 
-/// A press on Next.
-#[tauri::command]
-fn queue_next(app: tauri::AppHandle) -> Result<Json, String> {
-    lined_up(&app, |queue| Ok(queue.next()))
-}
-
-/// A press on Previous, `played` seconds into the song.
-#[tauri::command]
-fn queue_previous(app: tauri::AppHandle, played: f64) -> Result<Json, String> {
-    lined_up(&app, |queue| Ok(queue.previous(played)))
-}
-
-/// The song that was playing played to its end.
+/// The song counts as played to its end: its video was.
 #[tauri::command]
 fn queue_ended(app: tauri::AppHandle) -> Result<Json, String> {
     lined_up(&app, |queue| Ok(queue.ended()))
 }
 
-/// The engine went on to the song that follows, by itself. The queue moves to it, and the player is told
-/// to stay as it is.
+/// Plays a song from somewhere in it (`Playing::hear`).
 #[tauri::command]
-fn queue_follow(app: tauri::AppHandle) -> Result<Json, String> {
-    lined_up(&app, |queue| Ok(queue.followed()))
+fn queue_hear(playing: tauri::State<'_, Playing>, song: Json, seconds: f64) -> Result<Json, String> {
+    playing.hear(&song, seconds)
 }
 
-/// A press on the favourite button: the current song gets Navidrome's star, or loses it. Answers with the
-/// queue, as every queue command does, and the player stays as it is.
+/// A press on one of the player's keys, by its name (`Playing::key`).
 #[tauri::command]
-async fn love(app: tauri::AppHandle) -> Result<Json, String> {
-    let server = app.state::<Session>().server()?;
-    match tauri::async_runtime::spawn_blocking(move || loved::toggle(&server, &app.state::<Lined>().queue)).await {
-        Ok(told) => told,
-        Err(_) => Err("Telling Navidrome stopped part way.".to_string()),
+fn player_press(playing: tauri::State<'_, Playing>, what: String, to: Option<f64>) -> Result<Json, String> {
+    playing.key(&what, to)
+}
+
+/// Asks the player for something that takes a moment.
+async fn slowly(playing: tauri::State<'_, Playing>, what: impl FnOnce(&Playing) -> Result<Json, String> + Send + 'static) -> Result<Json, String> {
+    let playing = playing.inner().clone();
+    match tauri::async_runtime::spawn_blocking(move || what(&playing)).await {
+        Ok(answer) => answer,
+        Err(_) => Err("Asking the player stopped part way.".to_string()),
     }
 }
 
-/// Gives any song Navidrome's star, or takes it off. Answers with the queue, as `love` does.
-#[tauri::command]
-async fn love_song(app: tauri::AppHandle, id: String, on: bool) -> Result<Json, String> {
-    let server = app.state::<Session>().server()?;
-    match tauri::async_runtime::spawn_blocking(move || loved::song(&server, &app.state::<Lined>().queue, &id, on)).await {
-        Ok(told) => told,
-        Err(_) => Err("Telling Navidrome stopped part way.".to_string()),
-    }
-}
-
-/// Turns shuffle on or off. The current song plays on, and the others are put in a new order or back in
+/// Turns shuffle on or off, or without `on` to the other of the two. The current song plays on, and the others are put in a new order or back in
 /// the order they were lined up in. The new order is a smart one, by the fit set with `autoplay_set`: at
 /// 0 it is by chance alone. The first time, the songs' keys are asked of Atlas for it. Without Atlas the
 /// order goes by tempo and genres.
 #[tauri::command]
-async fn queue_shuffle(app: tauri::AppHandle, on: bool) -> Result<Json, String> {
-    if on && !app.state::<Lined>().has_keys() {
-        if let Ok(server) = app.state::<Session>().server() && server.line().up {
-            let keys = tauri::async_runtime::spawn_blocking(move || atlas::keys(&server).unwrap_or_default()).await.unwrap_or_default();
-            app.state::<Lined>().queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_keys(keys);
-        }
-    }
-    // The clock sets the order: another one each time.
-    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u64);
-    lined_up(&app, |queue| Ok(queue.shuffle(on, seed)))
+async fn player_shuffle(playing: tauri::State<'_, Playing>, on: Option<bool>) -> Result<Json, String> {
+    slowly(playing, move |playing| match on {
+        Some(on) => playing.press(system::Press::Shuffle(on)),
+        None => playing.shuffle_on(),
+    })
+    .await
 }
 
-/// Asks Navidrome whether the current song is a favourite, and answers with the queue, in which the song
-/// says so. A page asks this when a song starts: what the song carried may be out of date.
+/// A press on the heart: the current song gets Navidrome's star, or loses it.
 #[tauri::command]
-async fn love_check(app: tauri::AppHandle) -> Result<Json, String> {
-    let server = app.state::<Session>().server()?;
-    match tauri::async_runtime::spawn_blocking(move || loved::refresh(&server, &app.state::<Lined>().queue)).await {
-        Ok(told) => told,
-        Err(_) => Err("Asking Navidrome stopped part way.".to_string()),
-    }
+async fn love(playing: tauri::State<'_, Playing>) -> Result<Json, String> {
+    slowly(playing, |playing| playing.love()).await
+}
+
+/// Gives any song Navidrome's star, or takes it off.
+#[tauri::command]
+async fn love_song(playing: tauri::State<'_, Playing>, id: String, on: bool) -> Result<Json, String> {
+    slowly(playing, move |playing| playing.love_song(&id, on)).await
+}
+
+/// What the page's own player says of itself (`player::Said`).
+#[tauri::command]
+fn player_other(playing: tauri::State<'_, Playing>, said: Said) -> Json {
+    playing.other_says(&said)
+}
+
+/// Who plays the songs from now on: the engine, or the page's own player.
+#[tauri::command]
+fn player_switch(playing: tauri::State<'_, Playing>, engine: bool) -> Json {
+    playing.switch(engine)
+}
+
+/// The lines for the record after the one numbered `since`: `{lines, upto}`.
+#[tauri::command]
+fn player_lines(playing: tauri::State<'_, Playing>, since: u64) -> Json {
+    playing.lines(since)
 }
 
 /// Takes the song at `at` out of the queue.
@@ -1131,46 +1116,6 @@ fn queue_remove(app: tauri::AppHandle, at: usize) -> Result<Json, String> {
 #[tauri::command]
 fn queue_clear(app: tauri::AppHandle) -> Result<Json, String> {
     lined_up(&app, |queue| Ok(queue.clear()))
-}
-
-/// Sets what happens after the last song: "off", "all" or "one".
-#[tauri::command]
-fn queue_repeat(app: tauri::AppHandle, mode: String) -> Result<Json, String> {
-    lined_up(&app, |queue| queue.repeat(&mode))
-}
-
-/// What `playing` answers: this play's number, to name it by in `heard`, and why Navidrome could not be told,
-/// when it could not.
-#[derive(Serialize)]
-struct Play {
-    play: u64,
-    failed: Option<String>,
-}
-
-/// A song started playing. Navidrome is told it is playing now. Nothing is counted yet.
-#[tauri::command]
-async fn playing(session: tauri::State<'_, Session>, listens: tauri::State<'_, Arc<Listens>>, id: String) -> Result<Play, String> {
-    let server = session.server()?;
-    let listens = listens.inner().clone();
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "This computer's clock is set before 1970.".to_string())?;
-    let now_ms = u64::try_from(now.as_millis()).map_err(|_| "This computer's clock is set too far ahead.".to_string())?;
-    let told = tauri::async_runtime::spawn_blocking(move || listens.started(&server, &id, now_ms)).await;
-    match told {
-        Ok((play, said)) => Ok(Play { play, failed: said.err() }),
-        Err(_) => Err("Telling Navidrome stopped part way.".to_string()),
-    }
-}
-
-/// So many seconds of a play have been heard, of a song `length` seconds long (nothing when not known). True
-/// the one time this makes it count as a listen and Navidrome has been told.
-#[tauri::command]
-async fn heard(session: tauri::State<'_, Session>, listens: tauri::State<'_, Arc<Listens>>, play: u64, seconds: f64, length: Option<f64>) -> Result<bool, String> {
-    let server = session.server()?;
-    let listens = listens.inner().clone();
-    match tauri::async_runtime::spawn_blocking(move || listens.heard(&server, play, seconds, length.unwrap_or(f64::NAN))).await {
-        Ok(counted) => counted,
-        Err(_) => Err("Telling Navidrome stopped part way.".to_string()),
-    }
 }
 
 /// Says what this side answers for a `media:` address, in a line: "200, image/jpeg, 34,112 bytes, a JPEG
@@ -1632,23 +1577,6 @@ async fn artist_story(session: tauri::State<'_, Session>, stories: tauri::State<
 }
 
 /// What this side got when it asked for a song's start itself.
-#[derive(serde::Serialize)]
-struct Looked {
-    /// True when the song's start arrived.
-    arrived: bool,
-    /// What arrived, in a line, or the sentence that says why nothing did.
-    said: String,
-}
-
-/// Asks for a song's start from this side, for a player that failed and can only say "not supported".
-#[tauri::command]
-async fn song_look(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, id: String) -> Result<Looked, String> {
-    let (server, desk) = (session.server()?, desk.inner().clone());
-    let looked = tauri::async_runtime::spawn_blocking(move || desk.look_at_song(&server, &id)).await;
-    let (arrived, said) = looked.map_err(|_| "The look stopped part way.".to_string())?;
-    Ok(Looked { arrived, said })
-}
-
 /// The system's sound output devices, as the engine's device code lists them.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn listed() -> Result<Vec<Listed>, String> {
@@ -1725,59 +1653,6 @@ fn device(_chosen: Option<&str>) -> Result<(Box<dyn Output>, Option<String>), St
     Err("this build has no sound output".to_string())
 }
 
-/// Has the engine play a song from the requested position, in the place of whatever it plays now. The song comes from
-/// the store the page's player is answered from, so nothing is fetched twice. The answer says who plays it:
-/// `then` is "engine", or "web" with the reason when the engine does not play this song, or "nothing" when
-/// another song was asked for meanwhile. It is worded in the engine (`audio_probe::deck`).
-#[tauri::command]
-async fn engine_play(session: tauri::State<'_, Session>, desk: tauri::State<'_, Arc<media::Desk>>, deck: tauri::State<'_, Arc<Deck>>, id: String, from: Option<f64>) -> Result<Json, String> {
-    // Register the play before yielding. A seek can arrive while the worker
-    // waits for the file or the device, and belongs to this request.
-    let server = session.server()?;
-    let stop = Arc::new(AtomicBool::new(false));
-    let reader = desk.reader(&server, &id, stop.clone());
-    let wait = deck.request_play_from(&id, Box::new(reader), stop, from.unwrap_or_default());
-    tauri::async_runtime::spawn_blocking(wait).await.map_err(|_| "Asking the engine to play stopped part way.".to_string())
-}
-
-/// Stops what the engine plays. The sound stops at once.
-#[tauri::command]
-fn engine_stop(deck: tauri::State<'_, Arc<Deck>>) {
-    deck.stop();
-}
-
-/// Sets the engine's volume, in percent. At 100 the samples go to the device untouched. Below it the
-/// engine turns them down and the song is not bit-perfect, which the readout says (`Deck::set_volume`).
-#[tauri::command]
-fn engine_volume(deck: tauri::State<'_, Arc<Deck>>, percent: u32) -> Json {
-    deck.set_volume(percent)
-}
-
-/// Pauses what the engine plays. The place in the song is kept, and the device stays open.
-#[tauri::command]
-fn engine_pause(deck: tauri::State<'_, Arc<Deck>>) {
-    deck.pause();
-}
-
-/// Goes on after a pause, from where the song was.
-#[tauri::command]
-fn engine_go_on(deck: tauri::State<'_, Arc<Deck>>) {
-    deck.go_on();
-}
-
-/// Has the engine jump to a place in the song that plays, in seconds from its start.
-#[tauri::command]
-fn engine_jump(deck: tauri::State<'_, Arc<Deck>>, seconds: f64) {
-    deck.jump(seconds);
-}
-
-/// How the engine's playing stands, where the song is, and the lines for the record after the one numbered
-/// `since`.
-#[tauri::command]
-fn engine_state(deck: tauri::State<'_, Arc<Deck>>, since: u64) -> Json {
-    deck.told(since)
-}
-
 /// Turns the engine's answer into the kind the window takes.
 fn respond(answer: media::Answer) -> http::Response<Vec<u8>> {
     let mut response = http::Response::builder().status(answer.status);
@@ -1794,13 +1669,14 @@ fn respond(answer: media::Answer) -> http::Response<Vec<u8>> {
 // ---- The system's media controls
 //
 // The one part of the app that knows the library (playwire). The rule is in the engine: `system::Watch`
-// says what the controls are told, and `system::press` what a press does.
+// says what the controls are told, and `Playing::press` what a press does.
 
 /// How often the controls are told how the song stands.
 const SYSTEM_LOOK: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Joins the system's media controls to the engine: twice a second they are told what the engine plays,
-/// and their presses go to the engine or to the page. An app that can't have them runs without.
+/// and their presses go to the player, or to the page while that shows a music video. An app that can't have them runs
+/// without.
 fn system_controls(app: &tauri::App) {
     use tauri::Emitter;
     let config = playwire::PlayerConfig::new("Atlas");
@@ -1810,7 +1686,17 @@ fn system_controls(app: &tauri::App) {
         Some(window) => config.hwnd(window.0 as usize as u64).app_media_id(app.config().identifier.clone()),
         None => config,
     };
-    let presses = app.handle().clone();
+    let (press, presses) = std::sync::mpsc::channel::<system::Press>();
+    let there = app.handle().clone();
+    std::thread::spawn(move || {
+        for pressed in presses {
+            // The song stands still under a video, and is to stay so.
+            match pressed.for_video().filter(|_| there.state::<Watching>().0.load(Ordering::SeqCst)) {
+                Some(words) => drop(there.emit("system-press", words)),
+                None => there.state::<Playing>().pressed(pressed),
+            }
+        }
+    });
     let controls = playwire::MediaControls::new(config, move |event| {
         // Called on a thread of the system's: nothing here waits.
         let pressed = match event {
@@ -1827,18 +1713,7 @@ fn system_controls(app: &tauri::App) {
             playwire::Event::SetRepeat(playwire::Repeat::One) => system::Press::Repeat("one"),
             _ => return,
         };
-        let deck = presses.state::<Arc<Deck>>();
-        // The song stands still under a video, and is to stay so.
-        let state = if presses.state::<Watching>().0.load(Ordering::SeqCst) { "idle".to_string() } else { deck.told(u64::MAX)["state"].as_str().unwrap_or("idle").to_string() };
-        match system::press(pressed, &state) {
-            system::Do::Pause => deck.pause(),
-            system::Do::GoOn => deck.go_on(),
-            system::Do::Jump(seconds) => deck.jump(seconds),
-            system::Do::Page(words) => {
-                let _ = presses.emit("system-press", words);
-            }
-            system::Do::Nothing => {}
-        }
+        let _ = press.send(pressed);
     });
     let mut controls = match controls {
         Ok(controls) => controls,
@@ -2363,8 +2238,8 @@ fn main() {
             // The engine asks what plays after a song, to have it follow with no gap: the queue says
             // which song, and the store hands out its bytes, as for a song that is pressed.
             let handle = app.handle().clone();
-            app.state::<Arc<Deck>>().follow_with(Box::new(move || {
-                let (id, joined) = handle.state::<Lined>().follows()?;
+            app.state::<Arc<Deck>>().follow_with(Box::new(move |now| {
+                let (id, joined) = handle.state::<Lined>().follows(now)?;
                 let server = handle.state::<Session>().server().ok()?;
                 let stop = Arc::new(AtomicBool::new(false));
                 let desk = handle.state::<Arc<media::Desk>>();
@@ -2383,9 +2258,14 @@ fn main() {
                 || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| u64::try_from(now.as_millis()).unwrap_or(0)),
                 move |line| record.state::<Arc<Deck>>().say(line),
             );
+            let engines = heard.clone();
             app.state::<Arc<Deck>>().tell_with(Box::new(move |played| {
-                let _ = heard.send(played);
+                let _ = engines.send(played);
             }));
+            // The player is there before the page can ask for it: nothing is answered until this is through.
+            let playing: Playing = playing::Playing::new(Here(app.handle().clone()), app.state::<Arc<Deck>>().inner().clone(), heard);
+            app.manage(playing.clone());
+            playing.start();
             keep_queue(app.handle().clone());
             update::follow(app.handle());
             system_controls(app);
@@ -2504,41 +2384,30 @@ fn main() {
             release_ignore,
             releases_look,
             artist_story,
-            song_look,
             queue,
-            queue_progress,
             queue_play,
             queue_add,
             queue_jump,
-            queue_next,
-            queue_previous,
             queue_ended,
-            queue_follow,
-            queue_shuffle,
+            queue_hear,
+            player_press,
+            player_shuffle,
+            player_other,
+            player_switch,
+            player_lines,
             love,
             love_song,
-            love_check,
             queue_remove,
             queue_clear,
             queue_clear_rest,
             queue_undo_clear,
             queue_move,
             queue_sleep,
-            queue_repeat,
             autoplay,
             autoplay_set,
             queue_mix,
-            playing,
-            heard,
             sound_out,
             sound_pick,
-            engine_play,
-            engine_stop,
-            engine_pause,
-            engine_volume,
-            engine_go_on,
-            engine_jump,
-            engine_state,
             update::update,
             update::update_show,
             update::update_alive,

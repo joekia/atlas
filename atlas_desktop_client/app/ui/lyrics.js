@@ -97,11 +97,11 @@ function drawNow() {
     return;
   }
   const timed = told.timing === "lines";
-  said("now-said", told.timing === "none" ? "Navidrome has no lyrics for this song." : timed ? "" : "These lyrics have no times, so they do not follow the song.", false);
+  said("now-said", told.says, false);
   box.classList.toggle("is-timed", timed);
   if (timed) {
     drawSung(told.lines);
-    showSung(wordsAt() * 1000);
+    showSung(playingAt() * 1000);
     followLyrics();
   } else {
     box.replaceChildren(

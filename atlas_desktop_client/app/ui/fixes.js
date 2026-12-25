@@ -10,30 +10,14 @@
 // How many of the missing songs are named at first. A press shows the rest.
 const FIX_NAMES = 4;
 
-// Plays a song from somewhere in it. It goes into the queue as the next one and is gone to, so what was lined up stays.
-async function playFrom(song, seconds) {
-  if (current() && current().id === song.id) {
-    if (isGoing()) return jumpTo(seconds);
-    resumeAt = seconds;
-    playSong(current());
-    return drawBar();
-  }
-  if (current()) took(await tauri.core.invoke("queue_add", { songs: [song], next: true }));
-  const answer = await (current() ? tauri.core.invoke("queue_jump", { at: queue.at + 1 }) : tauri.core.invoke("queue_play", { songs: [song], at: 0, from: null }));
-  // The queue moves to it, and the player is told here where to start.
-  took({ ...answer, then: "stay" });
-  resumeAt = seconds;
-  playSong(current());
-  drawBar();
-}
-
 // A song something is wrong with: where in it, on a line as long as the song, and a key to hear the spot.
 function fixSong(album, song, wrong) {
   const row = el("div", "fix-song"), words = el("div", "fix-song-words"), line = el("p", "small", song.words);
   const hear = album && song.from !== null && trayIcon("play", `Hear where it ${song.ends ? "ends" : "skips"} · ${song.title}`, async () => {
     hear.disabled = true;
     try {
-      await playFrom(await tauri.core.invoke("fixes_song", { song: { album, disc: song.disc, track: song.track, title: song.title } }), song.from);
+      const found = await tauri.core.invoke("fixes_song", { song: { album, disc: song.disc, track: song.track, title: song.title } });
+      took(await tauri.core.invoke("queue_hear", { song: found, seconds: song.from }));
     } catch (why) {
       wrong(String(why));
     }
