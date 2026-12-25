@@ -694,6 +694,48 @@ module.exports = async ({ open, is, shot }) => {
     await page.waitForFunction((id) => here.kind === "album" && here.id === id, slow.album, { timeout: 3000 }).then(() => true, () => false) && (await mapPlays()) === had);
   await page.click("#back");
   await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  // A second press that turns out to be no click does not keep the song waiting until its button comes up. It
+  // turns the map (and turns it back, and rests before it lets go, so that the map is where it was):
+  await rests();
+  const swung = await home().evaluate(async (m) => {
+    const on = { x: m.frame.px[m.state.tag], y: m.frame.py[m.state.tag] }, aside = { x: on.x + 12, y: on.y }, wait = (time) => new Promise((done) => setTimeout(done, time));
+    const count = () => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length, before = count();
+    window.FAKE_PRESS("pointerdown", on);
+    window.FAKE_PRESS("pointerup", on);
+    await wait(100);
+    window.FAKE_PRESS("pointerdown", on);
+    window.FAKE_PRESS("pointermove", aside);
+    await wait(400);
+    const meanwhile = count() - before, dragged = m.frame.dragging;
+    window.FAKE_PRESS("pointermove", on);
+    await wait(120);
+    window.FAKE_PRESS("pointerup", on);
+    return { meanwhile, dragged };
+  });
+  is("a second press that turns the map lets the song play while its button is still down", swung.dragged && swung.meanwhile === 1 && await page.evaluate(() => here.kind === "orbits"));
+  // or a second finger comes down beside it, on a touch screen: two fingers zoom, and the tapped song plays.
+  await page.waitForTimeout(400);
+  await rests();
+  const fingers = await home().evaluate(async (m) => {
+    const on = { x: m.frame.px[m.state.tag], y: m.frame.py[m.state.tag] }, wait = (time) => new Promise((done) => setTimeout(done, time));
+    const count = () => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length, before = count();
+    const finger = (kind, id, aside = 0) => window.FAKE_PRESS(kind, { x: on.x + aside, y: on.y }, { pointerId: id, pointerType: "touch", isPrimary: id === 21 });
+    // (a made-up finger cannot be given the map to keep)
+    m.canvas.setPointerCapture = () => {};
+    finger("pointerdown", 21);
+    finger("pointerup", 21);
+    await wait(100);
+    finger("pointerdown", 21);
+    finger("pointerdown", 22, 60);
+    await wait(450);
+    const played = count() - before;
+    finger("pointerup", 22, 60);
+    finger("pointerup", 21);
+    delete m.canvas.setPointerCapture;
+    return played;
+  });
+  is("a tap and then two fingers: the tapped song plays all the same", fingers === 1);
+  await page.waitForTimeout(300);
   // The glass: the pointer rests on a crowd, and the songs under it are set apart. Gives a song that the glass
   // has moved from its home and that stands clear there (`apart`), and a place under the glass that it has
   // emptied (`bare`): no song is drawn within 11 dots of it, and one has its home there.

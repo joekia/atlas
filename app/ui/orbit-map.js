@@ -915,6 +915,10 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
   let drag=false,panning=false,lastMove=0,aimed=-1,heldBack=false;
   // Where and when a song was last clicked.
   let picked={x:-99,y:-99,at:-1e9};
+  // The press that holds the first click's song back (see pointerdown) is no second click after all: the song
+  // plays when its time is up. Said as soon as that is known, and not only when the button comes up: a press
+  // that turns the map or carries a song off can last long.
+  const freeSong=()=>{ if (heldBack) { heldBack=false; frame.holdBack?.(false); } };
   function track(pos,at) {
     const dt=Math.max(1,at-lastMove)/1000;
     lastMove=at;
@@ -957,7 +961,9 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     // held at all: a click picks and a drag turns.
     if (!frame.still && !panning && !event.ctrlKey) hand.maybe=aimed;
     // The first of two quick clicks waits a moment before it plays its song (frame.pending). A second press
-    // that is about that song has begun: the song waits for what this press turns out to be (see `end`).
+    // that is about that song has begun: the song waits for what this press turns out to be (see `freeSong`
+    // and `end`). A second finger beside the first is no click: two fingers zoom.
+    freeSong();
     const waits=frame.pending?.() ?? -1;
     heldBack=waits>=0 && pointers.size===0 && !panning && !event.ctrlKey && (aimed===waits || Math.hypot(pos.x-picked.x,pos.y-picked.y)<6);
     if (heldBack) frame.holdBack?.(true);
@@ -979,6 +985,7 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     const dx=pos.x-prev.x,dy=pos.y-prev.y;
     if (!drag && Math.hypot(dx,dy)<4) return;
     drag=true;
+    freeSong();
     hand.maybe=-1; hand.wait=0;
     if (hand.held<0) frame.dragging=true;
     if (hand.held>=0 && pointers.size===1) {
@@ -1000,9 +1007,8 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     if (!pointers.delete(event.pointerId)) return;
     if (pointers.size===0) { frame.dragging=false; hand.down=false; }
     hand.maybe=-1; hand.wait=0;
-    const up=event.type==='pointerup', {x,y}=relative(event), back=heldBack;
+    const up=event.type==='pointerup', {x,y}=relative(event);
     let clicked=false;
-    heldBack=false;
     const click=i=>{
       clicked=true;
       picked={x,y,at:event.timeStamp};
@@ -1026,7 +1032,8 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
       if (i>=0) click(i);
     }
     // The press that held the first click's song back was no click after all: the song plays.
-    if (back && !clicked) frame.holdBack?.(false);
+    if (clicked) heldBack=false;
+    else freeSong();
     redraw();
   }
   for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,end);
