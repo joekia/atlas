@@ -1,0 +1,20 @@
+/* The songs of a playlist that are not in the library yet (absent.js): greyed, each in its place between the others. */
+.absent { position: relative; display: grid; grid-template-columns: 28px minmax(0, 2fr) minmax(0, 1fr) 325px; align-items: center; gap: var(--space-3); min-height: 45px; box-sizing: border-box; padding: 5px var(--space-2); border-bottom: 1px solid var(--line); font-size: 14px; line-height: 20px; }
+.hides-absent .absent { display: none; }
+.library:not(.shows-song-rate) .absent { grid-template-columns: 28px minmax(0, 2fr) minmax(0, 1fr) 229px; }
+.absent-title, .absent-artist, .absent-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.absent-title, .absent .absent-artist { color: var(--ink); opacity: .5; }
+.absent-how { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; }
+.absent-line { flex: 1; min-width: 0; }
+.absent-how .ma-btn { flex: none; padding: 6px var(--space-3); }
+.absent-how .ma-icon { flex: none; width: 32px; height: 32px; }
+.absent-how .ma-icon:not(:hover, :focus-visible) { border-color: transparent; background: none; }
+.absent .link { font-size: inherit; line-height: inherit; color: inherit; }
+/* How it stands, as on the Wishlist: a filled square in the Inbox, an empty one on its way, a red one when it did not come. */
+.absent:not([data-stands=""]) .absent-line::before { content: ""; display: inline-block; box-sizing: border-box; width: 8px; height: 8px; margin-right: 8px; border: 1px solid var(--ink); }
+.absent[data-stands="here"] .absent-line::before { background: var(--ink); }
+.absent[data-stands="wrong"] .absent-line::before { background: var(--signal); border-color: var(--signal); }
+.absent:is([data-stands="here"], [data-stands="moving"]) .absent-line { color: var(--ink); }
+.absent-far { position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--ink); transform: scaleX(var(--far, 0)); transform-origin: left; }
+.absent-told { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.absent-told .small { margin: 0; }
