@@ -14,11 +14,16 @@ later are in it too. Each pass, Doctor makes each playlist once and keeps it fil
   fails;
 - once it has been deleted in Navidrome, Doctor leaves it deleted, until Atlas imports it again.
 
+A playlist's own cover (atlas/playlists/covers/<key>.jpg, what Atlas's page shows) goes along once (plcovers2): when the
+playlist is made, or when the cover comes later. Never over a picture that is there already, and never a second time, so
+one Joey takes off or changes in Navidrome or the desktop app stays that way.
+
 Doctor never deletes a playlist and never touches one it didn't make. What it did goes to
 library-doctor/nd-playlists.json, which Atlas shows on the playlist's page.
 """
 import json
 import os
+import re
 import threading
 import time
 import traceback
@@ -26,6 +31,7 @@ import traceback
 NOT_FOUND = 70          # Subsonic's "the requested data was not found"
 PASS_EVERY = 900        # look at the playlists every 15 minutes even when Atlas's list hasn't changed
 RETRY = 300             # sooner after something went wrong
+KEY = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 class Failed(Exception):
@@ -112,9 +118,43 @@ def put_in_place(tracks, move, pid, songs, new):
     return n
 
 
-def sync(call, want, done, now=None, tracks=None, move=None):
+def cover_file(covers, key):
+    """The JPEG Atlas keeps as this playlist's cover, or None when there is none."""
+    if not covers or not KEY.fullmatch(key):
+        return None
+    try:
+        with open(os.path.join(covers, key + ".jpg"), "rb") as f:
+            data = f.read()
+    except FileNotFoundError:
+        return None
+    return data if data.startswith(b"\xff\xd8\xff") else None
+
+
+def give_cover(st, key, covers, pictured, picture, now):
+    """Put the playlist's cover on it in Navidrome, once. pictured(pid) says whether it has a picture of its own,
+    picture(pid, data) puts one on. st["cover"] is when that was settled, st["coverBy"] whose picture it has: "atlas",
+    or "own" when there was one already. A failure is kept as "coverError" and tried again on the next pass; the songs
+    are fine, so it isn't the playlist's error."""
+    if st.get("cover") or st.get("gone") or not st.get("id"):
+        return
+    try:
+        data = cover_file(covers, key)
+        if data:
+            by = "own"
+            if not pictured(st["id"]):
+                picture(st["id"], data)
+                by = "atlas"
+            st.update(cover=stamp(now), coverBy=by)
+        st.pop("coverError", None)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        st["coverError"] = "%s %s" % (e.__class__.__name__, getattr(e, "code", "") or "")
+        print("playlists: a cover didn't go to Navidrome (%s)" % st["coverError"].strip(), flush=True)
+
+
+def sync(call, want, done, now=None, tracks=None, move=None, covers=None, pictured=None, picture=None):
     """One pass. call(method, params) gives Navidrome's subsonic-response, which may say "failed". want is Atlas's
-    file, done is what Doctor did up to now (its own file). tracks and move are for put_in_place. Returns the new done."""
+    file, done is what Doctor did up to now (its own file). tracks and move are for put_in_place; covers (a folder),
+    pictured and picture for give_cover. Returns the new done."""
     now = time.time() if now is None else now
     old = (done or {}).get("playlists") if isinstance((done or {}).get("playlists"), dict) else {}
     out = {}
@@ -178,6 +218,8 @@ def sync(call, want, done, now=None, tracks=None, move=None):
             st["error"] = "Navidrome: %s" % e
         except (OSError, ValueError) as e:
             st["error"] = "Couldn't talk to Navidrome (%s)" % e.__class__.__name__
+        if pictured and picture and not st.get("error"):
+            give_cover(st, key, covers, pictured, picture, now)
         st["at"] = stamp(now)
         out[key] = st
     for key, st in old.items():
@@ -187,9 +229,10 @@ def sync(call, want, done, now=None, tracks=None, move=None):
     return {"v": 1, "at": stamp(now), "playlists": out}
 
 
-def worker(call, logged_in, want_path, done_path, tracks=None, move=None, sleep=time.sleep):
+def worker(call, logged_in, want_path, done_path, tracks=None, move=None, pictured=None, picture=None, sleep=time.sleep):
     """Run a pass when Atlas's list changes, every PASS_EVERY seconds anyway, and sooner after a failure. Nothing is
-    asked of Navidrome until Atlas has written a list."""
+    asked of Navidrome until Atlas has written a list. The covers are beside that list."""
+    covers = os.path.join(os.path.dirname(want_path), "playlists", "covers")
     last_mt, last_at, again = None, 0.0, PASS_EVERY
     while True:
         try:
@@ -199,7 +242,7 @@ def worker(call, logged_in, want_path, done_path, tracks=None, move=None, sleep=
                 if not logged_in():
                     new = dict(done, v=1, off=True, at=stamp(time.time()))
                 else:
-                    new = sync(call, load(want_path) or {}, done, None, tracks, move)
+                    new = sync(call, load(want_path) or {}, done, None, tracks, move, covers, pictured, picture)
                     new.pop("off", None)
                 save(done_path, new)
                 last_mt, last_at = mt, time.time()
@@ -211,5 +254,5 @@ def worker(call, logged_in, want_path, done_path, tracks=None, move=None, sleep=
         sleep(30)
 
 
-def start(call, logged_in, want_path, done_path, tracks=None, move=None):
-    threading.Thread(target=worker, args=(call, logged_in, want_path, done_path, tracks, move), daemon=True).start()
+def start(call, logged_in, want_path, done_path, tracks=None, move=None, pictured=None, picture=None):
+    threading.Thread(target=worker, args=(call, logged_in, want_path, done_path, tracks, move, pictured, picture), daemon=True).start()

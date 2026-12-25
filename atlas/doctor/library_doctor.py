@@ -495,7 +495,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.22.1"
+DOCTOR_VERSION = "2.23.0"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -693,10 +693,12 @@ def nd_token():
     return _nd["token"]
 
 
-def nd_api(method, path, retry=True, body=None):
-    req = urllib.request.Request(ND_URL + path, method=method, data=None if body is None else json.dumps(body).encode(),
+def nd_api(method, path, retry=True, body=None, kind="application/json"):
+    """Navidrome's own API. body goes as JSON, or as it is when it's bytes (kind says what they are)."""
+    data = body if body is None or isinstance(body, bytes) else json.dumps(body).encode()
+    req = urllib.request.Request(ND_URL + path, method=method, data=data,
                                  headers={"X-ND-Authorization": "Bearer " + nd_token(), "Accept": "application/json",
-                                          "Content-Type": "application/json"})
+                                          "Content-Type": kind})
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
             fresh = resp.headers.get("X-ND-Authorization")
@@ -706,7 +708,7 @@ def nd_api(method, path, retry=True, body=None):
     except urllib.error.HTTPError as e:
         if e.code == 401 and retry:
             _nd["token"] = None
-            return nd_api(method, path, False, body)
+            return nd_api(method, path, False, body, kind)
         raise
     return json.loads(raw) if raw.strip() else None
 
@@ -719,6 +721,19 @@ def nd_tracks(pid):
 def nd_move(pid, place, before):
     """The song at a place in a playlist goes in front of the one at another."""
     nd_api("PUT", "/api/playlist/%s/tracks/%d" % (quote(pid, safe=""), place), body={"insert_before": str(before)})
+
+
+def nd_pictured(pid):
+    """Whether a playlist has a picture of its own in Navidrome (a KeyError when Navidrome doesn't say)."""
+    return bool(nd_api("GET", "/api/playlist/" + quote(pid, safe=""))["uploadedImage"])
+
+
+def nd_picture(pid, jpeg):
+    """Give a playlist this picture. Only its picture and its "changed" time change."""
+    edge = "doctor" + secrets.token_hex(12)
+    form = (b'--%s\r\nContent-Disposition: form-data; name="image"; filename="cover.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'
+            % edge.encode()) + jpeg + b"\r\n--%s--\r\n" % edge.encode()
+    nd_api("POST", "/api/playlist/%s/image" % quote(pid, safe=""), body=form, kind="multipart/form-data; boundary=" + edge)
 
 
 def subsonic(method, **params):
@@ -3689,7 +3704,8 @@ if __name__ == "__main__":
     threading.Thread(target=health_worker, daemon=True).start()
     intake.start()
     inbox.start()
-    ndlists.start(subsonic_form, nd_on, ND_PLAYLISTS_WANT, os.path.join(DATA_DIR, "nd-playlists.json"), nd_tracks, nd_move)
+    ndlists.start(subsonic_form, nd_on, ND_PLAYLISTS_WANT, os.path.join(DATA_DIR, "nd-playlists.json"), nd_tracks, nd_move,
+                  nd_pictured, nd_picture)
     ndplays.start(ND_URL, ND_USER, ND_PASS, nd_on, ND_PLAYS_WANT, os.path.join(DATA_DIR, "nd-plays.json"))
     _nd["kick"].set()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)

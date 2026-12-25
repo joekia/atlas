@@ -204,21 +204,99 @@ done2 = dp.sync(nd2, W8, {}, now=2300)
 FakeNavidrome.__call__ = orig
 check("Navidrome says no: its message on the record", done2["playlists"]["spotify-B"].get("error") == "Navidrome: not allowed", done2)
 
-print("The worker")
 TMP = tempfile.mkdtemp(prefix="doctor-playlists-test-")
+print("The cover goes along (plcovers2)")
+COVERS = os.path.join(TMP, "atlas", "playlists", "covers")
+os.makedirs(COVERS)
+JPEG = b"\xff\xd8\xff\xe0 a cover"
+pics, sends = {}, []
+
+
+def put_cover(key, data=JPEG):
+    with open(os.path.join(COVERS, key + ".jpg"), "wb") as f:
+        f.write(data)
+
+
+def picture(p, data):
+    sends.append(p)
+    pics[p] = data
+
+
+def with_covers(call, w, d, now, picture=picture, pictured=lambda p: bool(pics.get(p))):
+    return dp.sync(call, w, d, now=now, covers=COVERS, pictured=pictured, picture=picture)
+
+
+ndc = FakeNavidrome()
+put_cover("am1")
+C1 = want({"key": "am1", "name": "One", "since": "s", "songs": ["a"]}, {"key": "am2", "name": "Two", "since": "s", "songs": ["b"]})
+old = dp.sync(ndc, C1, {}, now=3000)
+ids = {k: v["id"] for k, v in old["playlists"].items()}
+check("without covers a pass is as before", "cover" not in old["playlists"]["am1"] and not sends)
+before, ndc.calls = json.dumps(ndc.lists, sort_keys=True), []
+d = with_covers(ndc, C1, old, 3100)
+st = d["playlists"]["am1"]
+check("a playlist made earlier gets its cover, byte for byte", pics == {ids["am1"]: JPEG} and st["coverBy"] == "atlas" and st["cover"], (pics.keys(), st))
+check("  nothing else of it changes", json.dumps(ndc.lists, sort_keys=True) == before and ndc.writes() == [], ndc.writes())
+check("  one without a cover file: nothing sent, nothing settled", "cover" not in d["playlists"]["am2"] and "coverError" not in d["playlists"]["am2"])
+pics.clear()          # Joey takes it off
+d = with_covers(ndc, C1, d, 3200)
+check("taken off by hand: not put back", not pics and len(sends) == 1, sends)
+put_cover("am2")
+pics[ids["am2"]] = b"his own"
+d = with_covers(ndc, C1, d, 3300)
+check("one with a picture of its own keeps it", pics[ids["am2"]] == b"his own" and d["playlists"]["am2"]["coverBy"] == "own" and len(sends) == 1, d["playlists"]["am2"])
+pics.clear()
+d = with_covers(ndc, C1, d, 3400)
+check("  and doesn't get Atlas's when that comes off", not pics and len(sends) == 1)
+put_cover("am3")
+put_cover("am4", b"<html>no picture")
+put_cover("am5")
+C2 = want(*[{"key": k, "name": k, "since": "s", "songs": ["a"]} for k in ("am3", "am4", "am5", "../am1")])
+
+
+def failing(p, data):
+    if ndc.lists[p]["name"] == "am5":
+        raise OSError("no")
+    picture(p, data)
+
+
+d = with_covers(ndc, C2, {}, 3500, picture=failing)
+P = d["playlists"]
+check("a new import brings its cover in the same pass", pics.get(P["am3"]["id"]) == JPEG and P["am3"]["coverBy"] == "atlas", P["am3"])
+check("  a file that is no JPEG isn't sent, nor one outside the folder", P["am4"]["id"] not in pics and P["../am1"]["id"] not in pics)
+check("  a failure: the playlist is fine, the cover isn't settled", P["am5"].get("coverError") and not P["am5"].get("error") and not P["am5"].get("cover"), P["am5"])
+
+
+def unsure(p):
+    raise KeyError("uploadedImage")
+
+
+n = len(sends)
+d = with_covers(ndc, C2, d, 3600, pictured=unsure)
+check("  Navidrome doesn't say whether there is a picture: nothing sent", len(sends) == n and d["playlists"]["am5"].get("coverError"))
+d = with_covers(ndc, C2, d, 3700)
+check("  the next pass sends it and clears the failure", pics.get(P["am5"]["id"]) == JPEG and "coverError" not in d["playlists"]["am5"], d["playlists"]["am5"])
+del ndc.lists[P["am3"]["id"]]
+n = len(sends)
+d = with_covers(ndc, C2, d, 3800)
+check("deleted in Navidrome: no cover sent", d["playlists"]["am3"].get("gone") and len(sends) == n)
+again = want({"key": "am3", "name": "am3", "since": "s2", "songs": ["a"]})
+d = with_covers(ndc, again, d, 3900)
+check("  imported again: made afresh, with its cover", pics.get(d["playlists"]["am3"]["id"]) == JPEG and len(sends) == n + 1, d["playlists"]["am3"])
+
+print("The worker")
 wp, dpth = os.path.join(TMP, "atlas", "nd-playlists.json"), os.path.join(TMP, "doctor", "nd-playlists.json")
-os.makedirs(os.path.dirname(wp))
 
 
 class Stop(Exception):
     pass
 
 
-def run_once(call, logged_in):
+def run_once(call, logged_in, **more):
     def sleep(_):
         raise Stop
     try:
-        dp.worker(call, logged_in, wp, dpth, sleep=sleep)
+        dp.worker(call, logged_in, wp, dpth, sleep=sleep, **more)
     except Stop:
         pass
 
@@ -233,6 +311,11 @@ run_once(nd3, lambda: True)
 d = dp.load(dpth)
 check("with a login: makes it and writes the record", not d.get("off") and d["playlists"]["spotify-A"]["count"] == 2
       and len(nd3.lists) == 1, d)
+put_cover("spotify-A")
+os.utime(wp, (1, 1))
+sends.clear()
+run_once(nd3, lambda: True, pictured=lambda p: False, picture=picture)
+check("  the cover is found beside Atlas's list", sends == [d["playlists"]["spotify-A"]["id"]], sends)
 shutil.rmtree(TMP, ignore_errors=True)
 
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))
