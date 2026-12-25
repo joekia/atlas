@@ -286,8 +286,14 @@ module.exports = async ({ open, is, shot }) => {
     const plays = () => page.evaluate(() => window.FAKE_ASKED.filter(([n]) => n === "queue_play").map(([, data]) => data.songs.map((song) => song.id).join()));
     let had = (await plays()).length;
     let on = await dot();
+    // What the click has done at once is read in the page at the click itself: asked from here, a slow
+    // machine's answer comes when the 0.3 s are over and the song has begun.
+    await page.evaluate(() => document.addEventListener("pointerup", () => {
+      const m = document.querySelector("atlas-orbits");
+      window.FAKE_AT_ONCE = [m.frame.model.songs[m.state.tag].key, window.FAKE_ASKED.filter(([n]) => n === "queue_play").length];
+    }, { once: true }));
     await page.mouse.click(on.x, on.y);
-    is("a click on a dot selects its song at once", await sky.evaluate((m, id) => m.frame.model.songs[m.state.tag].key === id, on.id) && (await plays()).length === had);
+    is("a click on a dot selects its song at once", await page.evaluate(([id, had]) => window.FAKE_AT_ONCE?.[0] === id && window.FAKE_AT_ONCE[1] === had, [on.id, had]));
     await page.waitForTimeout(700);
     is("and plays that song a moment later, once", JSON.stringify((await plays()).slice(had)) === JSON.stringify([on.id]) && await page.evaluate(() => here.kind === "orbits"));
     on = await dot();
