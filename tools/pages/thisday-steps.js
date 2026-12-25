@@ -150,7 +150,7 @@ module.exports = async ({ part, open, is, shot }) => {
   // What the Rust side answers to a day that was played: its songs, and where they are from.
   await see((year) => {
     const { songs, from } = window.FAKE_ASKED.filter(([name]) => name === "queue_play").at(-1)[1];
-    took({ ...queue, serial: queue.serial + 1, songs, serials: songs.map((unused, at) => at + 1), at: 0, from: { ...from, id: from.id.replace(/\d+$/, year), name: from.name.replace(/\d+$/, year) } });
+    window.FAKE_PLAYER({}, { songs, serials: songs.map((unused, at) => at + 1), at: 0, from: { ...from, id: from.id.replace(/\d+$/, year), name: from.name.replace(/\d+$/, year) } });
   }, YEAR - 1);
   is("the queue says from which day it is", await until((year) => new RegExp(`^\\w{3} \\d+, ${year}$`).test(document.querySelector(".queue-part.is-from .link")?.textContent), YEAR - 1));
   await page.click(".queue-part.is-from .link");
