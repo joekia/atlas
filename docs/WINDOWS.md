@@ -41,9 +41,9 @@ What would speak for WinUI 3 is what the PC shows: scrolling or Orbits that stut
 
 | What | How it is now | How much it is |
 | --- | --- | --- |
-| **A way to build and install it** | `tools/package-mac.sh` is for the Mac only, and Tauri's own packing is off | The first thing to do |
+| **A way to build and install it** | Written: `tools/package-windows.ps1` | To be tried on the PC |
 | **Bit-perfect** | Never on Windows: shared mode mixes and converts. The app says so in the player bar | A piece of its own, later |
-| **The app's name and icon in Windows' media panel** | Media keys and the song are handed over (`playwire`). Windows takes the name and icon from an entry in the Start menu with the same id. Without it the panel says "Unknown app" | Small, comes with the installer |
+| **The app's name and icon in Windows' media panel** | Media keys and the song are handed over (`playwire`). Windows takes the name and icon from an entry in the Start menu with the same id. Without it the panel says "Unknown app" | Small: the entry in the Start menu is there, the id is not yet |
 | **The cover in that panel** | Left out: it takes no file from the app as it is handed over now | Small to medium |
 | **Updates of the app** | Written for the Mac: a Mac pack, unpacked with the Mac's tools. The first builds take no updates at all, not even of pages, so a Mac pack can't reach the PC | Medium. `tools/publish.py` has to know a second app, and `engine/src/updates.rs` a second pack. Only when the app stays |
 | **The number on the app's icon** | Windows has no such number. It has a small picture on the taskbar's icon | Small |
@@ -55,8 +55,8 @@ What would speak for WinUI 3 is what the PC shows: scrolling or Orbits that stut
 
 ## The order
 
-1. **Settle where it is built** (below). Joey's choice.
-2. **The first build:** it installs, starts, signs in, shows the library and plays.
+1. **Settle where it is built** (below). Done, Dec 24.
+2. **The first build,** on the PC, from the version that goes out on Friday, Dec 25: it installs, starts, signs in, shows the library and plays.
 3. **An hour of use on the PC,** with a list to go through: the "to see" column above.
 4. **What is small gets fixed:** the name in the media panel, the mini player's corners, the words, the number on the icon.
 5. **The recommendation,** at the end of this file.
@@ -64,24 +64,63 @@ What would speak for WinUI 3 is what the PC shows: scrolling or Orbits that stut
 
 ## Where it is built
 
-The NAS can't: it has neither Microsoft's compiler nor its libraries. Joey chooses, and nothing goes to GitHub before that.
+**Decided. Joey, Dec 24: "Let's keep it the same way macOS' build is ran, where large builds accumulate but smaller updates can compile locally on pc."** The NAS can't build it: it has neither Microsoft's compiler nor its libraries.
 
-| | On GitHub | On the PC |
+| | On the PC | On GitHub |
 | --- | --- | --- |
-| **What Joey does once** | Say yes to a Windows job in the private repository `joekia/atlas` | Install Git, Rust and Microsoft's C++ Build Tools ("Desktop development with C++"), and sign in to GitHub there |
-| **What Joey does for each new build** | Download one file from GitHub and open it | Run two or three commands and wait for the build |
-| **What a fault in the build looks like** | It is on GitHub, where Claude Code can read it | It is on the PC, and has to be pasted |
-| **What it costs** | Nothing, within what GitHub gives (below) | Nothing. Several GB on the disk |
-| **What it does to the rest** | A branch of its own there. GitHub's `main` and the Mac's job stay as they are | Nothing |
+| **What for** | Small updates, and all builds while the app is being got to run | The large ones that have piled up, as with the Friday releases |
+| **How** | `tools/package-windows.ps1 -Install`, the twin of `tools/package-mac.sh --install` | `tools/github/windows-app.yml`, the twin of the Mac's job |
+| **Where it stands** | Written, and tried on the NAS in Microsoft's PowerShell with a pretend compiler. Not run on Windows | Written, never run, and not on GitHub. Turned on once updates know Windows (below) |
 
-**GitHub's free allowance,** read in its docs on Dec 24, 2026: a free account has $12 of building a month in private repositories. A minute on Windows takes $0.010 of it, and a minute on a Mac $0.062. So 15 minutes for a Mac app take about $0.93, and the same 15 minutes on Windows $0.15. With no way to pay on file, GitHub stops building when the $12 are gone and charges nothing. **With a card on file it goes on and charges,** so that is to be checked first. What Joey's account has is not known here.
+**Why GitHub's job waits:** on the Mac, what GitHub builds arrives in the app by itself. On Windows nothing would take it from there yet. `tools/publish.py`, `tools/mirror.py`, `engine/src/updates.rs` and `app/src/update.rs` each have to learn a second kind of app. That is a change to what publishes for the Mac, so it goes through the session that owns it, and only when the app stays.
 
-**Proposed: GitHub.** It asks the least of the PC, and each round of fixing is one download.
+**Until then every change needs a build on the PC,** a change of the pages too, which the Mac gets by itself. So changes are gathered, and Joey gets one line to run for all of them.
 
-**Two things Windows does with an app nobody has signed,** and a signature costs money:
+**What GitHub gives for free,** read in its docs on Dec 24, 2026: a free account has $12 of building a month in private repositories. A minute on Windows takes $0.010 of it, and a minute on a Mac $0.062. So 15 minutes on Windows take $0.15, and 15 minutes on a Mac $0.93. With no way to pay on file, GitHub stops building when the $12 are gone. **With a card on file it goes on and charges.** What Joey's account has is not known here.
 
-- A download that few people have opened gets a warning, "Windows protected your PC". "More info" and then "Run anyway" opens it.
-- **Smart App Control,** when it is on, blocks unsigned apps altogether. It stands in Windows Security under "App & browser control". Joey should look there before the first build. If it is on, that has to be talked about first: how it can be let past for one app was not found out yet.
+### The steps on the PC
+
+All of them in PowerShell, which is in the Start menu.
+
+**1. Look whether Smart App Control is on.** It blocks programs nobody has signed, and the build makes some and runs them:
+
+```
+(Get-MpComputerStatus).SmartAppControlState
+```
+
+`Off` is fine. With `On` or `Eval`, stop here and tell Claude Code. No way was found to let one single program past it, and what people say about turning it on again after it was off does not agree: some needed to install Windows anew.
+
+**2. Once: the three tools.** Microsoft's is several GB, and asks for an administrator.
+
+```
+winget install --id Git.Git -e
+```
+
+```
+winget install --id Rustlang.Rustup -e
+```
+
+```
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+Then close PowerShell and open it again, so that it finds them.
+
+**3. Once: the code,** when this branch is in `main` and so on GitHub. Git opens the browser to sign in to GitHub.
+
+```
+git clone -c core.autocrlf=false https://github.com/joekia/atlas C:\Code\atlas
+```
+
+**4. Each time: the newest code, built and opened.** With ATLAS closed:
+
+```
+cd C:\Code\atlas\atlas_desktop_client; git pull --ff-only; powershell -ExecutionPolicy Bypass -File tools\package-windows.ps1 -Install
+```
+
+ATLAS is then in the Start menu. It is put in `%LOCALAPPDATA%\Programs\ATLAS`, with the one before it beside it as `ATLAS-before.exe`. What it writes down in that first run is there too, in `first-run.txt`.
+
+Because it was built on the PC and not downloaded, Windows should not ask whether to run it. To see.
 
 ## Exclusive mode, for bit-perfect
 

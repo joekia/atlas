@@ -1,0 +1,51 @@
+# Builds ATLAS for Windows on GitHub when the NAS asks for it, by moving the branch build-windows to the commit it wants
+# built, and puts it on the branch windows-build. The twin of mac-app.yml: for the large builds that have piled up. Small
+# ones are built on Joey's PC (tools/package-windows.ps1), and so none is built for each push to main.
+#
+# Not in use yet (Dec 24, 2026). This file's own place is atlas_desktop_client/tools/github/, and GitHub reads only what is
+# in .github/workflows/. It goes there when tools/publish.py and the app know an update for Windows (docs/WINDOWS.md).
+name: Windows app
+on:
+  push:
+    branches: [build-windows]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: windows-app
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    steps:
+      # The pages are built in as they are in the repository, with its ends of lines.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            atlas_desktop_client/app/target
+          key: windows-app-${{ hashFiles('atlas_desktop_client/app/Cargo.lock', 'atlas_desktop_client/app/rust-toolchain.toml') }}
+      - name: Build
+        working-directory: atlas_desktop_client
+        shell: bash
+        run: |
+          (cd app && rustup toolchain install --profile minimal --no-self-update)
+          native="$(python tools/native-id.py)"
+          powershell -ExecutionPolicy Bypass -File tools/package-windows.ps1 -Zip "$RUNNER_TEMP/out/ATLAS-windows-$native.zip"
+          printf '{"native": "%s", "commit": "%s", "path": "ATLAS-windows-%s.zip"}\n' "$native" "$GITHUB_SHA" "$native" > "$RUNNER_TEMP/out/build.json"
+      - name: Put it on the branch windows-build
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        # One commit with the newest app in it, in place of the last one.
+        run: |
+          cd "$RUNNER_TEMP/out"
+          git init -q -b windows-build
+          git add .
+          git -c user.name="ATLAS updates" -c user.email="updates@atlas.invalid" commit -q -m "Built from ${GITHUB_SHA:0:7}"
+          git push -q --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" windows-build
