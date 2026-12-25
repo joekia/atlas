@@ -25,7 +25,7 @@ async function orbitPlace(place, have) {
   if (!have) {
     const prior = trail.findLast(entry => entry.place.kind === "orbits" && !entry.place.stale);
     if (prior) place.camera = prior.place.camera;
-    if (prior?.nodes?.[0].isConnected === false) {
+    if (prior?.nodes?.[0]?.isConnected === false) {
       return { title: "Orbits", nodes: prior.nodes, marks: prior.place.marks, empty: "" };
     }
     if (!sessionStorage.getItem(MAP_OPENED) && !isCalm()) awaitOpening(true);

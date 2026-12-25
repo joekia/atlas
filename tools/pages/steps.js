@@ -916,6 +916,12 @@ module.exports = async ({ open, is, shot }) => {
   page = await open(WIDE, "#no-songs");
   is("an empty library has no example points", await page.locator("atlas-orbits").count() === 0 &&
     (await page.locator("#library-said").textContent()).includes("No playable songs"));
+  await page.click("#go-albums");
+  await page.waitForFunction(() => here.kind === "albums" && shown, null, { timeout: 5000 }).catch(() => {});
+  await page.click("#go-orbits");
+  await page.waitForFunction(() => here.kind === "orbits" && shown, null, { timeout: 5000 }).catch(() => {});
+  await now300(page);
+  is("and says the same at the next visit", await page.locator("atlas-orbits").count() === 0 && await page.evaluate(() => byId("library-said").textContent === "No playable songs in this library yet." && !byId("library-said").classList.contains("is-wrong")));
   await page.close();
 
   page = await open({ width: 900, height: 600 });
