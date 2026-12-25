@@ -629,9 +629,9 @@ const places = {
   },
 };
 
-// True when two places are the same place.
+// True when two places are the same place. A tab of the Playlists is a place of its own, one of the Inbox is not.
 function samePlace(one, other) {
-  return one.kind === other.kind && one.id === other.id && one.tab === other.tab && one.order === other.order && one.words === other.words;
+  return one.kind === other.kind && one.id === other.id && (one.kind !== "playlists" || one.tab === other.tab) && one.order === other.order && one.words === other.words;
 }
 
 // What is said while it is asked for.
