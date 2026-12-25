@@ -438,24 +438,50 @@ module.exports = async ({ open, is, shot }) => {
   await now300(page);
   is("asked again with nothing new, the map says nothing", (await page.locator("#library-said").innerText()) === "");
   await names(1);
-  // The queue's key: the queue slides, and the map gives way beside it, 12px apart in every picture.
+  // The queue's key: the queue slides, and the map gives way beside it, 12px apart at every place on the way.
+  // How many of those places a picture shows hangs on how fast the machine draws: the NAS has no graphics chip,
+  // and at its slowest drew three in the 0.36 s. So the slide's own clock is turned by hand here, in eight equal
+  // steps over seven eighths of its time, and at each the queue and the map are measured and the map draws for
+  // the room it has. The last eighth runs by itself, with the pictures the browser gives: at the end `drawn` is
+  // the map's own answer to its size. At each of the eight steps a picture of the map's own is due too (`tick`),
+  // as it is while music plays, and after it the browser says that the size has changed: `pictures` counts what
+  // was drawn for the seven.
   const queueKey = () => sky.evaluate(async m => {
-    const seen = [], start = performance.now();
+    const seen = [], start = performance.now(), side = byId("side"), place = () => [m.getBoundingClientRect().right, side.getBoundingClientRect().left, m.frame.cam.w];
+    const draw = m.frame.draw;
+    let pictures = 0;
     byId("toggle-queue").click();
-    while (performance.now() - start < 700) {
-      await new Promise(requestAnimationFrame);
-      seen.push([m.getBoundingClientRect().right, byId("side").getBoundingClientRect().left, m.frame.cam.w]);
+    seen.push(place());
+    const slides = document.getAnimations().filter(one => one.transitionProperty === "right" && [m, side].includes(one.effect.target));
+    const long = Math.max(0, ...slides.map(one => one.effect.getComputedTiming().endTime));
+    for (const one of slides) one.pause();
+    for (let step = 1; step <= 7; step += 1) {
+      for (const one of slides) one.currentTime = long * step / 8;
+      m.frame.draw = () => { pictures += 1; draw(); };
+      cancelAnimationFrame(m.next);
+      m.tick();
+      m.measure();
+      m.frame.draw = draw;
+      seen.push(place());
     }
+    for (const one of slides) one.play();
+    // (the end: the slide has run out, the page has taken back what made it slide, and a picture has come since.
+    // The eight steps can have taken longer than the slide itself on a machine that draws slowly.)
+    await Promise.allSettled(slides.map(one => one.finished));
+    while (performance.now() - start < 700 || (byId("page").classList.contains("queue-moves") && performance.now() - start < 5000)) await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    seen.push(place());
     const [first, last] = [seen[0], seen[seen.length - 1]];
     const way = Math.sign(last[0] - first[0]);
-    return { window: innerWidth, from: first[0], to: last[0], stops: new Set(seen.map(([map]) => Math.round(map))).size, way,
+    return { window: innerWidth, from: first[0], to: last[0], stops: new Set(seen.map(([map]) => Math.round(map))).size, way, slides: slides.length, pictures,
       steady: seen.every(([map], i) => !i || (map - seen[i - 1][0]) * way >= -.5), apart: Math.max(...seen.map(([map, side]) => Math.abs(side - map - 12))),
-      drawn: Math.abs(last[2] - last[0]) < 1 };
+      drawn: seen.every(([map, , drawn], i) => !i || Math.abs(drawn - map) < 1) };
   });
   const comes = await queueKey();
-  is("the queue slides in and the map gives way with it", comes.way === -1 && comes.stops > 3 && comes.steady && comes.apart < 1.5 && comes.drawn && await shown(page, "side"));
+  is("the queue slides in and the map gives way with it", comes.way === -1 && comes.slides === 2 && comes.stops > 7 && comes.steady && comes.apart < 1.5 && comes.drawn && await shown(page, "side"));
   const goes = await queueKey();
-  is("the queue slides out the same way", goes.way === 1 && goes.stops > 3 && goes.steady && goes.apart < 1.5 && goes.drawn && goes.to === goes.window && !(await shown(page, "side")));
+  is("the queue slides out the same way", goes.way === 1 && goes.slides === 2 && goes.stops > 7 && goes.steady && goes.apart < 1.5 && goes.drawn && goes.to === goes.window && !(await shown(page, "side")));
+  is("and at each place on the way the map is drawn once, for the room it has there", comes.pictures === 7 && goes.pictures === 7);
   is("what comes after moves at once", await page.evaluate(() => !byId("page").classList.contains("queue-moves")));
   const apart = await sky.evaluate(m => {
     const [row, buttons] = [".orbit-tools", ".orbit-actions"].map(one => m.querySelector(one).getBoundingClientRect());
