@@ -242,10 +242,13 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("Space still pauses with everything hidden", await page.evaluate(() => window.FAKE_PRESSES === 2));
   await page.keyboard.press("Control+k");
   is("the search shortcut brings the search back and goes to it", (await inSight()) === rest.length && await page.evaluate(() => document.activeElement === byId("search")));
+  // What is typed is searched for after a moment, and a busy NAS can need longer than that to take the letter out again.
+  await page.evaluate(() => { window.FAKE_SEARCH = search; search = () => {}; });
   await page.keyboard.type("h");
   is("an H typed into the search is a letter", (await inSight()) === rest.length && (await page.inputValue("#search")) === "h");
   await page.fill("#search", "");
   await page.keyboard.press("Escape");
+  await page.evaluate(() => { clearTimeout(typing); search = window.FAKE_SEARCH; });
   const clear = await sky.evaluate(m => {
     for (let y = 300; y < 640; y += 5) for (let x = 20; x < 1200; x += 5) {
       if (!m.frame.px.some((px, i) => m.frame.pa[i] && Math.hypot(px - x, m.frame.py[i] - y) < 14) && document.elementFromPoint(x, y) === m.canvas) return { x, y };
