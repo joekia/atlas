@@ -350,14 +350,14 @@ impl Updates {
 
     /// A file of the pages on show. None when the app's own is to be given.
     ///
-    /// The first page names the scripts and stylesheets with the update's number after them ("app.js?17"). To
+    /// The windows' pages name the scripts and stylesheets with the update's number after them ("app.js?17"). To
     /// the web view they are other files than the ones before, so it can't show one it still had.
     pub fn page(&self, name: &str) -> Option<Vec<u8>> {
         let inner = self.inner();
         let pages = inner.on_show.as_ref()?;
         let bytes = pages.files.get(name.trim_start_matches('/'))?;
         match std::str::from_utf8(bytes) {
-            Ok(text) if name.ends_with("index.html") => {
+            Ok(text) if name.ends_with(".html") => {
                 Some(text.replace(".js\"", &format!(".js?{}\"", pages.number)).replace(".css\"", &format!(".css?{}\"", pages.number)).into_bytes())
             }
             _ => Some(bytes.to_vec()),

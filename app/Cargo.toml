@@ -28,6 +28,10 @@ playwire = "=2.2.0"
 # playwire is built on, so nothing new is fetched. Used in mac_modes in src/main.rs and nowhere else.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-media-player = { version = "0.3", features = ["MPRemoteCommand", "MPRemoteCommandCenter", "MPRemoteControlTypes"] }
+# Apple's own windows, for the round corners of the mini player, which Tauri has no way for (round_corners in src/main.rs).
+# Tauri is built on them, so nothing new is fetched.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSColor", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation", "objc2-quartz-core"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "objc2-core-foundation"] }
 # The Mac's keychain without a question to the person, and deleting without reading, which keyring has no way for.
 # keyring is built on it, so nothing new is fetched.
 security-framework = "3.7"

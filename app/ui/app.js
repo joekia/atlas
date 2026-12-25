@@ -12,6 +12,8 @@
 
 const tauri = window.__TAURI__;
 const byId = (id) => document.getElementById(id);
+// Waits until all scripts are read. The page is started by library.js, and what is asked for then may be answered before.
+const scriptsRead = async () => document.readyState !== "loading" || new Promise((done) => document.addEventListener("DOMContentLoaded", done, { once: true }));
 
 // Where the Rust side answers for covers and songs. Windows spells the same address another way.
 let mediaBase = "media://localhost";
@@ -19,6 +21,26 @@ let mediaBase = "media://localhost";
 function said(id, text, wrong) {
   byId(id).textContent = text;
   byId(id).classList.toggle("is-wrong", wrong);
+}
+
+// Says something on the bar that asks for nothing. It goes by itself.
+let noteGoes = 0;
+function saidForNow(words, stays = 3000) {
+  const bar = byId("bar-said"), there = () => bar.textContent === words;
+  clearTimeout(noteGoes);
+  said("bar-said", words, false);
+  noteGoes = setTimeout(async () => {
+    if (there() && !isCalm()) await bar.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: "ease-out" }).finished.catch(() => {});
+    if (there()) said("bar-said", "", false);
+  }, stays);
+}
+
+// Says that the web player plays, once: not again for every song, until the engine has played one.
+let webIsTold = false;
+function saidByWeb() {
+  if (webIsTold) said("bar-said", "", false);
+  else saidForNow("The web player plays this one. Why is in Settings, under What happened.");
+  webIsTold = true;
 }
 
 // ---- Sound out
@@ -538,6 +560,8 @@ const SIGNS = {
   lyrics: `<path d="M1.5 2h11v7.6H7.2L4.2 12.3V9.6H1.5zM4.2 4.7h5.6M4.2 7h3.6" ${SIGN_LINE}/>`,
   // The same, with a sound in it.
   vibe: `<path d="M1.5 2h11v7.6H7.2L4.2 12.3V9.6H1.5zM4 6.6V5M6 7.6V4M8 6.9V4.7M10 6.3V5.3" ${SIGN_LINE}/>`,
+  // A funnel: rules that sift the library.
+  sift: `<path d="M1.5 2h11L8.6 7.2v4L5.4 12.6V7.2z" ${SIGN_LINE}/>`,
   // Somebody, and what they did.
   credits: `<path d="M4.5 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM1 12v-1.6L2.6 8.8h3.8L8 10.4V12M9 3h4M9 6h4M10.5 9H13" ${SIGN_LINE}/>`,
   // How often, from the first time until now.
@@ -620,7 +644,7 @@ function drawBar() {
   markPlaying();
   followMoving();
   // Those scripts are read after this one.
-  if (document.readyState !== "loading") drawWatchKeys(), drawMix();
+  if (document.readyState !== "loading") drawWatchKeys(), drawMix(), mapHears();
   // Another song has another waveform. The one of the song before goes at once.
   if (followWave(song)) drawTime();
   tellSystem(going);
@@ -1100,6 +1124,7 @@ async function loadByEngine(song, from) {
     if (engineState !== "paused") {
       engineState = "playing";
     }
+    webIsTold = false;
     said("bar-said", "", false);
     drawBar();
     engineLines();
@@ -1111,7 +1136,7 @@ async function loadByEngine(song, from) {
     }
     engineSong = "";
     engineState = "idle";
-    said("bar-said", answer.said, false);
+    saidByWeb();
     if (current() && current().id === song.id) {
       // A jump while the engine was opening supersedes the saved position.
       loadByWeb(song, engineAt);
@@ -1177,7 +1202,7 @@ async function engineWentOn(told) {
     engineSong = "";
     enginePlay = 0;
     engineState = "idle";
-    said("bar-said", "The engine does not play this song. Why is in Settings, under What happened.", false);
+    saidByWeb();
     loadByWeb(song);
     startListen(song);
   } else {
@@ -1238,7 +1263,8 @@ async function engineLines() {
           engineSong = "";
           enginePlay = 0;
           engineState = "idle";
-          said("bar-said", "The sound device went away or was changed. The web player plays the song on. Why is in Settings, under What happened.", true);
+          saidForNow("The sound device went away or was changed. The web player plays the song on.", 5000);
+          webIsTold = true;
           loadByWeb(song, from);
         } else {
           said("bar-said", "The engine stopped playing this song. Why is in Settings, under What happened.", true);
@@ -1688,6 +1714,7 @@ byId("previous").addEventListener("click", pressPrevious);
 // The keys have their signs from the start, before anything has been drawn.
 sign("back", "back", "Back");
 sign("search-go", "search", "Search");
+sign("go-history", "before", "History");
 sign("go-settings", "settings", "Settings");
 sign("previous", "previous", "Previous");
 sign("play", "play", "Play");

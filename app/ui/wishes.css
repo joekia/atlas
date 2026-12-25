@@ -1,8 +1,5 @@
-/* The Wishlist (wishes.js), and what is not in the library at the end of an artist's page. Its name is the Inbox's
-   (inbox.css), and its tabs are the ones of History (history.css). */
-.wish-page { display: flex; flex-direction: column; gap: 28px; container: wishes / inline-size; }
-.wish-page > .tray-about { flex: none; }
-.wish-page > .tray-about .ma-data:empty { display: none; }
+/* The wishlist and the new releases (wishes.js), on the Inbox and at the end of an artist's page. The tabs are the ones of
+   History (history.css). */
 .wish-tabs { flex-wrap: wrap; margin: 0; }
 .wish-tabs .past-view { position: relative; color: var(--ink-muted); }
 .wish-tabs .past-view:is(:hover, .is-on) { color: #f6f6f4; }
@@ -11,10 +8,7 @@
 .wish-tabs .past-view:focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; }
 /* Something came, and is not looked at yet. */
 .wish-tabs .has-news::after { content: ""; align-self: center; width: 7px; height: 7px; background: var(--ink); }
-.wish-panel { display: flex; flex-direction: column; gap: 40px; min-width: 0; }
-.wish-panel[hidden] { display: none; }
-.wish-panel .small { margin: 0; }
-.wish-page .artist-kind, .missing .artist-kind { margin: 0 0 var(--space-4); flex-wrap: wrap; row-gap: var(--space-2); }
+.wish-lists .artist-kind, .wish-arrived .artist-kind { margin: 0 0 var(--space-4); flex-wrap: wrap; row-gap: var(--space-2); }
 
 /* A sleeve. Where nobody has a cover, the name stands on it. */
 .wish-sleeve { position: relative; display: block; aspect-ratio: 1; background: var(--surface-1); overflow: hidden; }
@@ -30,28 +24,20 @@
 :is(.want-key, .find-key, .want-over, .want-again, .wish-ignore):enabled:hover { border-color: #fff; }
 .want-key.is-on { background: #f6f6f4; border-color: #f6f6f4; color: #050505; }
 
-/* What is not out yet: a card for each, lit by its own cover, with its day in large letters. */
-.wish-soon { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-.wish-outs { display: grid; grid-template-columns: repeat(auto-fill, var(--card-wide, 100%)); gap: var(--space-4); }
-.wish-out { container-type: inline-size; position: relative; display: flex; flex-direction: column; gap: 14px; padding: 14px; border: 1px solid var(--line); min-width: 0; }
-.wish-day { display: flex; flex-direction: column; gap: 6px; }
-.wish-date { margin: 0; font: 700 clamp(34px, 18cqw, 64px)/.9 var(--font-display); text-transform: uppercase; color: #f6f6f4; white-space: nowrap; }
-.wish-out .ma-data, .wish-out .small { color: var(--ink-muted); }
-/* The next one, where there is room: its sleeve at the left, and its day as large as it gets. It is as high with the queue
-   open as with it shut, so nothing under it moves. */
-@container wishes (min-width: 620px) {
-  .wish-out.is-next { display: grid; grid-template-columns: min(calc(var(--card-wide, 240px) * 1.35), 46cqw) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: clamp(20px, 3cqw, 36px); padding: clamp(14px, 2cqw, 22px); }
-  .is-next > :is(.wish-sleeve, .wish-open) { grid-row: 1 / 3; grid-column: 1; }
-  .is-next > .wish-day { grid-column: 2; }
-  .is-next > .wish-foot { grid-column: 2; align-items: flex-end; }
-  .is-next .wish-date { font-size: clamp(56px, 7.4vw, 124px); line-height: .86; white-space: normal; }
-  .is-next .wish-title { font-size: clamp(20px, 2.6cqw, 28px); line-height: 1.15; }
-  .is-next .wish-artist, .is-next .wish-words > .small { font-size: 15px; line-height: 20px; }
-}
-.wish-foot { flex: 1; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
-.wish-foot .wish-keys { align-self: flex-end; }
-.wish-words { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.wish-title { margin: 0; font-size: 16px; line-height: 20px; font-weight: 600; color: #f6f6f4; }
+/* What is not out yet: a card for each, lit by its own cover, with its day. */
+.wish-outs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: var(--space-4); }
+.wish-out { position: relative; display: grid; grid-template-columns: 116px minmax(0, 1fr) auto; align-items: end; gap: 16px; padding: 12px; border: 1px solid var(--line); min-width: 0; }
+.wish-out .wish-sleeve { container-type: inline-size; }
+.wish-date { margin: 0 0 2px; font: 700 26px/1 var(--font-display); text-transform: uppercase; color: #f6f6f4; }
+.wish-out :is(.ma-data, .small) { color: #ffffffb3; }
+.wish-words { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.wish-title { margin: 0; font-size: 14px; line-height: 19px; font-weight: 600; color: #f6f6f4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Which of the new ones are on show. */
+.artist-kind .wish-pick { position: relative; align-self: center; margin-left: auto; }
+.wish-pick-key::before { content: none; }
+.wish-pick-key::after { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 1px 3px 9px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.wish-pick > .wish-picks { left: auto; right: 0; min-width: 236px; flex-direction: column; gap: 0; padding: 6px 0; }
 
 /* What is new, and what is not here. */
 .wish-grid { display: grid; grid-template-columns: repeat(auto-fill, var(--card-artist, 180px)); gap: var(--space-6) var(--space-4); }
@@ -64,8 +50,8 @@
 .wish-top .wish-keys { position: absolute; right: 8px; bottom: 8px; }
 /* The keys stand at the foot of a small sleeve, so a name on it starts at the top. */
 .wish-top .wish-bare { align-items: flex-start; padding-bottom: 50px; }
-.wish-card .wish-ignore { opacity: 0; }
-.wish-card:is(:hover, :focus-within) .wish-ignore { opacity: 1; }
+:is(.wish-card, .wish-out) .wish-late { opacity: 0; }
+:is(.wish-card, .wish-out):is(:hover, :focus-within) .wish-late { opacity: 1; }
 
 /* Left out: faded, with the way back over it. */
 .wish-undo { display: none; }
@@ -73,23 +59,31 @@
 .is-left-out .wish-keys { visibility: hidden; }
 .is-left-out > .wish-undo { display: block; position: absolute; z-index: 1; left: 50%; top: 32%; transform: translateX(-50%); background: var(--ground); }
 
-/* The list itself: two columns, one under the other in a narrow place. */
-.want-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 40px 44px; align-items: start; }
-.want-beside { min-width: 0; display: flex; flex-direction: column; gap: 40px; }
-.want-side { min-width: 0; }
-.want-side .artist-kind { margin-bottom: 10px; }
-.want-side > .small { margin-bottom: var(--space-3); max-width: 60ch; }
-.want-row { position: relative; display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
-.want-row .wish-sleeve { container-type: inline-size; }
-.want-row .wish-bare { padding: 6px; font-size: 13px; }
+/* A row of the Inbox: its cover, what it is, how it stands, and its keys at the right. */
+.box-row { position: relative; display: grid; grid-template-columns: 52px minmax(0, 40%) minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 7px 0; }
+.box-row .wish-sleeve { width: 52px; container-type: inline-size; }
+.box-row .wish-bare { padding: 5px; font-size: 11px; line-height: 1; }
+.box-row > :is(.wish-keys, .tray-keys) { justify-content: flex-end; gap: 8px; }
+.box-row .ma-icon { width: 34px; height: 34px; background: none; border-color: var(--line-strong); }
+.box-row .want-key.is-on { background: #f6f6f4; border-color: #f6f6f4; }
+
+/* The lists of what is wanted. */
+.want-lists { display: flex; flex-direction: column; gap: 32px; }
+.want-side .artist-kind { margin: 0 0 var(--space-3); }
+.want-side > .small { max-width: 60ch; }
+.want-side > .small:not([hidden]) + .want-rows { margin-top: var(--space-3); }
+.want-rows:not(:empty) { border-top: 1px solid var(--line); }
+.want-row { border-bottom: 1px solid var(--line); }
 .want-title { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.want-row .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.want-words .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.want-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 /* How it stands: a filled square in the Inbox, an empty one on its way, a red one when it did not come. */
 .want-row:not([data-stands=""]) .want-line::before { content: ""; display: inline-block; box-sizing: border-box; width: 8px; height: 8px; margin-right: 8px; border: 1px solid var(--ink); }
 .want-row[data-stands="here"] .want-line::before { background: var(--ink); }
 .want-row[data-stands="wrong"] .want-line::before { background: var(--signal); border-color: var(--signal); }
 .want-row:is([data-stands="here"], [data-stands="moving"]) .want-line { color: var(--ink); }
-.want-line .link { font-size: inherit; line-height: inherit; color: inherit; }
+.want-row:not([data-stands=""]) .want-line { font: 500 11px/14px var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
+.want-line .link { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; }
 /* How far it is: a line along the foot of its row. */
 .want-far { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--ink); transform: scaleX(var(--far, 0)); transform-origin: left; }
 .want-row.is-off > :not(.wish-keys), .want-row.is-off .find-key { opacity: .45; }
@@ -108,8 +102,8 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .wish-sleeve .cover { transition: opacity .35s ease-out; }
-  .wish-card > *, .want-row > *, .wish-ignore { transition: opacity .16s ease-out; }
+  .wish-card > *, .want-row > *, .wish-late { transition: opacity .16s ease-out; }
 }
 @media (hover: none) {
-  .wish-card .wish-ignore { opacity: 1; }
+  :is(.wish-card, .wish-out) .wish-late { opacity: 1; }
 }

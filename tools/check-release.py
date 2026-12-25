@@ -108,6 +108,7 @@ class Place:
         os.environ.pop("XDG_CONFIG_HOME", None)
         self.release, self.publish = self.load("release"), self.load("publish")
         self.release.DOCKER = ["sh", DOCKER]
+        self.release.CALM_WITHIN = 0        # this NAS may be busy just now
         self.sent, self.answers, self.commits = [], [], []
         self.pushes, copy = [], self.publish.copy
 
@@ -264,6 +265,36 @@ try:
 except the.release.Refused:
     check("refused: a release that went out", True)
 
+print("-- the last Friday of a month")
+the = Place("cleaning")
+day, fridays = datetime.date(2026, 12, 25), []
+while day.year < 2028:
+    fridays += [day] if the.release.has_an_idea(day) else []
+    day += datetime.timedelta(days=1)
+check("Dec 25, 2026 has an idea, and so has every Friday up to Jan 22, 2027", [f"{day:%b %d}" for day in fridays[:5]] == ["Dec 25", "Jan 01", "Jan 08", "Jan 15", "Jan 22"], fridays[:5])
+check("  Jan 29 and Feb 26 have none, nor has the last Friday of any month after", [f"{day:%b %d}" for day in fridays[5:12]] == ["Feb 05", "Feb 12", "Feb 19", "Mar 05", "Mar 12", "Mar 19", "Apr 02"]
+      and all((day + datetime.timedelta(days=7)).month == day.month for day in fridays[5:]) and len(fridays) == 53 - 12 + 1, fridays[5:12])
+the.set_out(1, 2)
+start = the.main()
+check("nothing goes on Jan 29, at any hour", all(the.one("2027-01-29", hour=hour) == (True, None) for hour in range(24)) and the.one("2027-02-26") == (True, None) and the.main() == start and not the.sent)
+check("  and the state says when the next one is due", the.releases("2027-01-29").told() and list(the.releases("2027-01-29").told())[-1] == "The next one is due on Friday, Feb 05.", list(the.releases("2027-01-29").told()))
+good, said = the.one("2027-01-22", checks=["false"])
+check("a check that fails on Jan 22: it is tried again on Feb 5", not good and "again on Friday, Feb 05" in said and the.one("2027-01-29") == (True, None), said)
+check("  the state says so as well, on that very day", "The next one is due on Friday, Feb 05." in the.releases("2027-01-22", hour=11).told())
+check("  and on Feb 5 it goes", the.one("2027-02-05")[0] and the.sent == [["--release", "1", "--github"]])
+the = Place("cleaning-22").set_out(1)
+check("Jan 22 has one, and the state says today until it is out", "The next one is due on Friday, Jan 22." in the.releases("2027-01-22", hour=9).told() and the.one("2027-01-22")[0] and len(the.sent) == 1)
+check("  with nothing ready it names no day", not any("due" in line for line in the.releases("2027-01-22", hour=11).told()))
+the = Place("cleaning-late").set_out(1)
+the.answers = [(1, "the network")]
+the.one("2027-01-22")
+check("a release that is in main and not out yet is finished on that Friday too", the.one("2027-01-29")[0] and len(the.sent) == 2 and the.state()["released"] == {"release": 1, "day": "2027-01-29"})
+the = Place("cleaning-no-app").set_out(1)
+the.answers = [(the.publish.NO_MAC, "no Mac")] * 3
+for day in ("2027-01-22", "2027-01-23", "2027-01-24"):
+    good, said = the.one(day)
+check("three times without an app: it is asked again on Feb 5, not on the Friday between", "again on Feb 05" in said and the.one("2027-01-29") == (True, None) and len(the.sent) == 3, said)
+
 print("-- a try without consequences")
 the = Place("dry").set_out(1)
 the.releases().switch(False)
@@ -288,11 +319,22 @@ the = Place("busy").set_out(1)
 good, said = the.one(checks=[f"touch {the.home}/before", f"test -e {the.home}/been || {{ touch {the.home}/been; echo too slow; exit 1; }}", f"touch {the.home}/further"])
 check("a check that passes at the second go: the release goes out, and the state names the check", good and len(the.sent) == 1 and "is out. It took a second go of" in said and said == the.state()["said"]["said"] and os.path.exists(os.path.join(the.home, "further")), said)
 check("  what it said the first time is kept", "too slow" in read(the.home, "atlas-ideas/checks.txt"))
+the = Place("calmer").set_out(1)
+the.release.CALM_WITHIN = 1800
+busy, slept, real = [90, 60, os.cpu_count(), 3], [], os.getloadavg
+the.release.time = types.SimpleNamespace(**{**vars(time), "sleep": slept.append})
+os.getloadavg = lambda: (busy.pop(0) if len(busy) > 1 else busy[0], 0, 0)
+good, said = the.one(checks=[f"test -e {the.home}/been || {{ touch {the.home}/been; exit 1; }}"])
+check("a second go waits until the NAS is calmer", good and len(slept) == 3 and max(slept) <= 20, (said, slept))
+busy[:], slept[:], the.release.CALM_WITHIN = [90], [], .05
+the.releases().calm(time.monotonic() + 60)
+check("  but not for ever", len(slept) > 0 and max(slept) <= .05, slept[:3])
+os.getloadavg = real
 
 the = Place("conflict").set_out(1)
 start = commit(the.live, {"app/ui/index.html": "one, with something else\n"}, "The same line, another way")
 good, said = the.one()
-check("a merge that does not fit: nothing goes out, and the file is named", not good and the.main() == start and "app/ui/index.html" in said and "next Friday" in said and the.tidy(), said)
+check("a merge that does not fit: nothing goes out, and the file is named", not good and the.main() == start and "app/ui/index.html" in said and "again on Friday, Jan 08" in said and the.tidy(), said)
 check("  the live checkout knows nothing of it", git(the.live, "status", "--porcelain") == "")
 check("  not tried again in an hour", the.one(hour=11) == (True, None))
 

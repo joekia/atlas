@@ -1,0 +1,6 @@
+{
+  "identifier": "mini",
+  "description": "What the mini player's page may ask of Tauri itself: to be moved by the mouse, since it has no title bar.",
+  "windows": ["mini"],
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
+}

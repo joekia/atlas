@@ -7,7 +7,7 @@
 
 // What an open queue takes of the width, with the gap beside it (app.css, player.css), and the gap between two cards.
 const SIDE_TAKES = 364, CARD_GAP = 16;
-const GRIDS = ".library:not([hidden]) :is(.grid, .artist-cards, .connected-cards, .wish-grid, .wish-outs, .pins)";
+const GRIDS = ".library:not([hidden]) :is(.grid, .artist-cards, .connected-cards, .wish-grid, .tray-cames-box, .pins)";
 const GLIDE = { duration: 360, easing: "cubic-bezier(.3, 0, .1, 1)" };
 
 // How wide a card is where there is this much room with the queue shut, and that much with it open. `least` is the

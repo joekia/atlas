@@ -2,6 +2,17 @@
 // window.__TAURI__ and answers the commands with a made-up library, in the shapes the real ones have.
 "use strict";
 (() => {
+  // The map's opening plays once for each start of the app, and the app keeps that in the session's store
+  // (orbits.js). The checks open the page many times and act at once: for them it has been shown. Only the
+  // address #map-opening leaves the store as it is, so that the opening plays there the first time.
+  if (location.hash !== "#map-opening") sessionStorage.setItem("map-opened", "1");
+  // The address #map-no-webgl is a web view that has no WebGL at all: the map draws its ground on plain layers then.
+  if (location.hash === "#map-no-webgl") {
+    const context = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...how) {
+      return /webgl/.test(kind) ? null : context.call(this, kind, ...how);
+    };
+  }
   const KINDS = ["House", "Synthpop", "Ambient", "Hip-Hop", "Shoegaze"];
   const NAMES = ["Northern Exit", "Paper Lanterns", "Slow Signal", "Glass Harbour", "Night Bus", "Low Orbit", "Soft Static", "Cedar & Salt", "A Very Long Album Title That Does Not Fit On One Line", "Kilo"];
   const ARTISTS = ["Mira Vale", "Tall Houses", "Oskar Lind", "The Quiet Hours", "Ines Duarte"];
@@ -61,21 +72,61 @@
   // New music: the Inbox, what is on its way, and what a search found. `FAKE_TRAY`, `FAKE_FOUND` and `FAKE_REVIEW` change
   // them for a step. What is pressed changes them too, as it would.
   const waits = (n, state, words, more = {}) => ({ key: `k${n}`, title: NAMES[n], artist: ARTISTS[n % 5], folder: `${ARTISTS[n % 5]} - ${NAMES[n]} [FLAC]`, sleeve: `rg-${n}`, state, words, facts: "2019 · 10 songs · FLAC 24/96 · 812 MB · 12 minutes ago", percent: 98, doing: "", failed: "", ...more });
-  const load = (n, state, words, percent, more = {}) => ({ user: `somebody${n}`, dir: `music\\${NAMES[n]}`, title: `${ARTISTS[n % 5]} - ${NAMES[n]}`, state, words, percent, facts: `FLAC · 11 files · 412 MB · from somebody${n}`,
+  const load = (n, state, words, percent, more = {}) => ({ user: `somebody${n}`, dir: `music\\${NAMES[n]}`, title: `${ARTISTS[n % 5]} - ${NAMES[n]}`, artist: null, sleeve: null, want: null, state, words, percent, facts: `FLAC · 11 files · 412 MB · from somebody${n}`,
     files: many(4, (at) => ({ name: `0${at + 1} Song ${at + 1}.flac`, size: "34 MB", state: at < 2 ? "done" : state, words: at < 2 ? "Here" : state === "failed" ? "Timed out" : at === 2 ? "46%" : "Number 3 in line", percent: 40 })), ...more });
   const tray = {
     waiting: [waits(1, "ready", "Ready"), waits(2, "ready", "Ready", { percent: 96 }), waits(3, "dupe", "You have this already", { percent: 99 }), waits(4, "look", "2 songs missing", { percent: 84 }), waits(8, "nomatch", "Nobody knows this release", { title: "VA_unsorted_rips-2009", folder: "VA_unsorted_rips-2009", artist: null, sleeve: null, percent: null })],
-    moving: [load(5, "active", "7 of 11 here · 2 min left · 2.4 MB/s", 64), load(6, "queued", "Number 12 in line at somebody6", 0), load(7, "partial", "9 of 11 here, 2 not: timed out", 82), load(0, "done", "All here 4 minutes ago", 100)],
-    finished: 6, days: 14, searches: [{ id: "sr-1", words: "tall houses paper lanterns", line: "Searching · 12 people so far", running: true }, { id: "sr-2", words: "mira vale", line: "48 people · yesterday", running: false }],
+    // The first is on the wishlist, and has its name from there.
+    moving: [load(9, "active", "4 of 10 here · 6 min left · 1.1 MB/s", 40, { title: NAMES[9], artist: ARTISTS[4], sleeve: "rg-9", want: "w-9" }), load(5, "active", "7 of 11 here · 2 min left · 2.4 MB/s", 64), load(6, "queued", "Number 12 in line at somebody6", 0), load(7, "partial", "9 of 11 here, 2 not: timed out", 82), load(0, "done", "All here 4 minutes ago", 100)],
+    days: 14, searches: [{ id: "sr-1", words: "tall houses paper lanterns", line: "Searching · 12 people so far", running: true }, { id: "sr-2", words: "mira vale", line: "48 people · yesterday", running: false }],
     came: many(7, (n) => ({ id: `h-${n}`, title: NAMES[n], artist: ARTISTS[n % 5], album: n === 1 ? null : `al-${n}`, words: n === 2 ? "In place of the copy you had" : "", day: n ? "Yesterday" : "4 minutes ago", undo: n !== 3, doing: "", failed: "" })),
     out: [{ id: "i:1", title: "Oskar Lind - Slow Signal (MP3)", words: "Thrown out yesterday · 10 songs · 98 MB · 13 days left", doing: "", failed: "" }],
     soulseek: { on: true, words: "Signed in to Soulseek", gone: false }, inbox_why: null, busy: true,
   };
+  // What Doctor found wrong. A press changes it as it would, and `FAKE_FIXES` for a step.
+  const fixKey = (words, act, more = {}) => ({ words, ...more, what: { act, ...more.what } });
+  const binKey = (words, act, what, question) => ({ words, what: { act, ...what }, danger: true, sign: "bin", sure: { question, yes: "Throw it out", warning: "Throw it out?" } });
+  const ill = (track, title, words, spot, ends) => ({ disc: 1, track, title, words, spot, ends, from: spot === null ? null : Math.round(spot * 200) - 12 });
+  const sick = (n, wrongs, more = {}) => ({ key: `a${n}`, title: NAMES[n], artist: ARTISTS[n % 5], album: `al-${n}`, cover: `c-${n}`, facts: "2019 · FLAC 24/96 · 10 songs", wanted: false, wrongs,
+    keys: [fixKey("Get a clean copy", "clean", { main: true, what: { aid: n } }), fixKey("It's fine", "fine", { what: { aid: n } })], ...more });
+  const lacks = (words, more = {}) => ({ kind: "missing", words, note: "", names: [], far: 0.4, squares: null, keys: [], fine: null, ...more });
+  const oneCopyGoes = { yes: "Keep this one", warning: "One copy goes" };
+  const fixes = {
+    albums: [
+      sick(1, [{ kind: "decode", words: "2 songs skip or cut out", note: "", keys: [], fine: fixKey("Fine", "fine-songs", { what: { ids: [1, 2] }, sure: { question: "Doctor leaves these songs alone until their files change. This has no Undo.", yes: "It's fine", warning: null } }), songs: [ill(2, "Undertow", "Skips at 2:10, and 3 more times", 0.52, false), ill(5, "A Song With Quite A Long Name Indeed (feat. Somebody Else)", "Nothing in it can be played", null, false)] },
+        lacks("1 of 11 songs is missing", { far: 0.9, squares: many(11, (at) => at !== 8), names: ["Half Light"], fine: fixKey("Fine", "fine-one", { what: { key: "inc:1" } }) })]),
+      sick(2, [{ kind: "short", words: "1 song ends too early", note: "", keys: [], fine: null, songs: [ill(3, "Half Light", "Ends at 3:58 instead of 4:09", 0.956, true)] }]),
+      sick(3, [lacks("26 of 32 songs are missing", { far: 0.19, squares: many(32, (at) => [14, 16, 21, 26, 27, 31].includes(at)), names: ["Numbers 1 to 14, 16, 18 to 21, 23 to 26, 29 to 31"] })], { keys: [fixKey("Get the whole album", "clean", { main: true, what: { aid: 3 } }), fixKey("It's fine", "fine", { what: { aid: 3 } })] }),
+      sick(8, [{ kind: "report", words: "You reported it", note: "The wrong cover", quote: "It is the blue one", keys: [fixKey("It is fixed", "fixed", { what: { id: 8 } })], fine: null }, { kind: "cover", words: "It has no cover", note: "Neither in its folder nor in its files.", keys: [fixKey("Get one", "cover", { what: { aid: 8 } })], fine: fixKey("Fine", "fine-one", { what: { key: "health:8:cover" } }), songs: [] }], { album: null, cover: null }),
+      sick(5, [lacks("7 of 15 songs are missing", { far: 0.53, note: "A whole disc of it is not here.", names: ["Opening", "Undertow", "Carousel", "Kon Queso", "Rapp Snitch Knishes", "Vomitspit", "Kookies"] })], { wanted: true, keys: [fixKey("Take it off the wishlist", "unclean", { what: { aid: 5 } }), fixKey("It's fine", "fine", { what: { aid: 5 } })] }),
+    ],
+    copies: [{ key: "album:7-8", title: NAMES[6], artist: ARTISTS[1], keys: [fixKey("Keep both", "fine-one", { what: { key: "album:7-8" } })], copies: [
+      { album: "al-6", cover: "c-6", pick: true, folder: "Tall Houses/(1999) Soft Static", facts: "1999 · FLAC 16/44.1 · 9 songs · 300 MB", note: "Without 2 songs the other has", keys: [
+        fixKey("Keep it, with 2 more songs", "keep", { danger: true, what: { key: "album:7-8", id: 8, merge: true }, sure: { ...oneCopyGoes, yes: "Do it", question: "2 songs move into this copy. The other copy goes to the trash, and can be put back from there for two weeks." } }),
+        fixKey("Keep only this one", "keep", { danger: true, what: { key: "album:7-8", id: 8, merge: false }, sure: { ...oneCopyGoes, question: "The other copy goes to the trash, and can be put back from there for two weeks. 2 songs this copy does not have go with it: Low, High." } })] },
+      { album: "al-7", cover: "c-7", pick: false, folder: "Tall Houses/(1999) Soft Static (MP3)", facts: "1999 · MP3 320 · 11 songs · 90 MB", note: "It has every song", keys: [fixKey("Keep only this one", "keep", { danger: true, what: { key: "album:7-8", id: 7, merge: false }, sure: { ...oneCopyGoes, question: "The other copy goes to the trash, and can be put back from there for two weeks." } })] },
+    ] }],
+    parts: [
+      { name: "twice", title: "The same song twice", about: "One recording, in the library more than once.", count: 1, keys: [], rows: [{ key: "track:1-2", title: "Nanou2", words: "Mira Vale", keys: [fixKey("Keep both", "fine-one", { what: { key: "track:1-2" } })], lines: [
+        { words: "FLAC · 12 MB · number 22 on Low Orbit", keys: [binKey("Throw this one out", "out", { id: 41 }, "The FLAC of Nanou2 goes to the trash. It can be put back for two weeks.")] }, { words: "MP3 · 8 MB · number 32 on Low Orbit", keys: [binKey("Throw this one out", "out", { id: 42 }, "The MP3 of Nanou2 goes to the trash. It can be put back for two weeks.")] }] }] },
+      { name: "stuck", title: "Downloads that got stuck", about: "They came, or a part of them did, and never went on to the Inbox.", count: 1, keys: [], rows: [{ key: "sKilo (Blue)", title: "Kilo (Blue)", words: "There is no music in it · since yesterday", lines: [], keys: [binKey("Throw it out", "out-stuck", { name: "Kilo (Blue)" }, "Kilo (Blue) goes to the trash.")] }] },
+      { name: "ghosts", title: "Still on Navidrome's list", about: "Their files are gone. Navidrome keeps them in its list, with their plays, until they are taken off.", count: 2, keys: [fixKey("Take them all off", "ghosts", { sure: { question: "2 songs go from Navidrome's list, and how often you played them goes too. No file is touched.", yes: "Take them off", warning: null } })],
+        rows: many(2, (n) => ({ key: `nd${n}`, title: `Ghost ${n + 1}`, words: "Oskar Lind · Slow Signal", lines: [], keys: [fixKey("Take it off", "ghost", { what: { id: `g${n}` } })] })) },
+    ],
+    out: [{ id: "l:1", title: "Oskar Lind - Slow Signal", words: "Taken out yesterday · 10 songs · 98 MB · 13 days left", doing: "", failed: "" }],
+  };
+  const fixesPage = () => {
+    const page = { ...fixes, ...(window.FAKE_FIXES || {}) };
+    return { fixes: true, about: ["4,776 songs played through", "Last look 8 hours ago", "The next one is at 04:30"], checking: null, wrong: "", check: fixKey("Look now", "check"), busy: false, ...page, count: page.albums.filter((one) => !one.wanted).length + page.copies.length };
+  };
+  const mended = {};
   const trayPage = () => {
     const page = { ...tray, ...(window.FAKE_TRAY || {}) };
     const ready = page.waiting.filter((one) => one.state === "ready" && !one.doing);
     if (page.inbox_why) return { ...page, waiting: [], came: [], out: [], ready: [], count: null, days: null };
-    return { ...page, ready: ready.map((one) => one.key), count: { waiting: page.waiting.filter((one) => !one.doing && !["waiting", "empty"].includes(one.state)).length, ready: ready.length } };
+    const those = page.waiting.filter((one) => !one.doing), of = (...states) => those.filter((one) => states.includes(one.state)).length;
+    const about = [[of("ready"), "ready"], [of("dupe"), "you have already"], [of("look", "nomatch", "error"), of("look", "nomatch", "error") === 1 ? "needs a look" : "need a look"], [of("waiting"), "being looked up"]];
+    return { ...page, about: about.filter(([many]) => many).map((one) => one.join(" ")), ready: ready.map((one) => one.key), count: { waiting: page.waiting.filter((one) => !one.doing && !["waiting", "empty"].includes(one.state)).length, ready: ready.length } };
   };
   const copy = (n, quality, more = {}) => ({ user: `peer${n}`, dir: `share\\Tall Houses\\${n}`, title: `Paper Lanterns${n % 3 ? "" : " (Deluxe Edition) [24-96]"}`, parent: "Tall Houses", quality, fine: quality.includes("24/"), facts: "11 songs · 42:10 · 412 MB", line: n % 4 ? "Free now · 2.1 MB/s" : "12 people in line · 640 KB/s",
     free: n % 4 > 0, state: null, songs: 11, files: 12, order: { quality: 40 - n, size: n, speed: (n * 7) % 40 }, list: many(11, (at) => ({ name: `${String(at + 1).padStart(2, "0")} Song ${at + 1}.flac`, size: "38 MB", time: "3:41" })), ...more });
@@ -99,7 +150,6 @@
     const page = {
       coming: [release(1, { day: "Friday", far: "in 3 days", kind: "EP", type: "ep" }), release(2, { day: "January 15", far: "in 24 days" }), release(3, { day: "April 9", far: "in 108 days", album: "al-3" }), release(4, { day: "2027", year: "2027" })],
       fresh: many(30, (n) => release(n + 10, n === 1 ? { album: "al-1" } : n === 2 ? { kind: "Live album" } : {})), guests: many(5, (n) => release(n + 40)), singles: many(3, (n) => release(n + 50, { kind: "Single", type: "single" })), ignored: [],
-      about: ["Paper Lanterns comes out Friday", "1 waits in your Inbox", "1 did not come"],
       wants: [want(5, "Waits in your Inbox", { stands: "here" }), want(9, "Downloading 40%", { stands: "moving", far: 0.4 }), want(6, "Comes out January 15"), want(8, "Didn't download: No results after 3 search attempts", { stands: "wrong", retry: true }), want(3, "You deleted its download in the Inbox", { list: "mine" }), want(7, "A clean copy. Missing 9 of 10 songs", { list: "clean", sleeve: null, album: "al-7", again: { kind: "album", artist: ARTISTS[2], title: NAMES[7], why: "replace", ref: "a7" } })],
       arrived: many(16, (n) => ({ id: `w-${n + 20}`, kind: "album", title: NAMES[n % 10], artist: ARTISTS[n % 5], album: `al-${n % 10}`, day: n ? `December ${19 - n}` : "Today", came: 1000 - n, when: n < 5 ? "The last 7 days" : "December" })),
       hunting: true, looked: "Atlas looked 3 hours ago", looking: theirs.looking, ...(window.FAKE_WISHES || {}),
@@ -108,8 +158,9 @@
       page.ignored = [...page.ignored, ...page[list].filter((one) => theirs.out.has(one.id))];
       page[list] = page[list].filter((one) => !theirs.out.has(one.id)).map((one) => ({ ...one, wanted: theirs.on[one.id] || null }));
     }
-    const added = Object.entries(theirs.on).filter(([, id]) => id.startsWith("w-new")).map(([rg, id]) => want(Number(rg.slice(3)) % 10, "Added today", { id, sleeve: rg, again: { kind: "album", title: NAMES[Number(rg.slice(3)) % 10], mbid: rg } }));
-    page.wants = [...added, ...page.wants].filter((one) => !theirs.off.has(one.id)).map((one) => ({ ...one, ...(one.id in theirs.over ? { list: theirs.over[one.id] ? "mine" : "theirs", stands: "", retry: false, line: "Added yesterday" } : {}), ...(theirs.again.has(one.id) ? { stands: "", retry: false, line: "Waiting for deepcrate's next run (hourly)" } : {}) }));
+    const added = Object.entries(theirs.on).filter(([, id]) => id.startsWith("w-new")).map(([rg, id]) => want(Number(rg.slice(3)) % 10, "Added today", { id, sleeve: rg, quiet: true, again: { kind: "album", title: NAMES[Number(rg.slice(3)) % 10], mbid: rg } }));
+    page.wants = [...added, ...page.wants].filter((one) => !theirs.off.has(one.id)).map((one) => ({ ...one, ...(one.id in theirs.over ? { list: theirs.over[one.id] ? "mine" : "theirs", stands: "", retry: false, quiet: true, line: "Added yesterday" } : {}), ...(theirs.again.has(one.id) ? { stands: "", retry: false, line: "Waiting for deepcrate's next run (hourly)" } : {}) }));
+    page.count = { wanted: page.wants.length, releases: page.coming.length + page.fresh.length, arrived: page.arrived.length };
     return page;
   };
   // What was listened to, as the engine tells it, for a few ways to ask. It is always December 23, 2026 there. Every third
@@ -188,8 +239,38 @@
   let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
   const told = (list) => ({ id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${turn}`, fixed: list.fixed, month: (window.FAKE_MONTHS || {})[list.id] || null });
   const inList = (id) => lists.find((list) => list.id === id);
+  // `FAKE_ABSENT`: what the first playlist still misses, as `absent::told` has it.
+  const absentIn = (id) => (window.FAKE_ABSENT && id === "pl-0" ? { absent: JSON.parse(JSON.stringify(window.FAKE_ABSENT)) } : {});
+  const waiting = () => (window.FAKE_IMPORTS || []).filter((one) => !one.off && !one.made);
+  const putOn = (one, id) => Object.assign(one, { wanted: id, line: id ? "On its way to deepcrate" : "", more: "", stands: "", far: null, retry: null });
+  // A rule in words, about as the Rust side says it.
+  const ruleSaid = (rule) => rule.words && rule.kept ? rule.words : { loved: "Loved", playcount: "Never played" }[rule.field] || (rule.field === "year" ? rule.values.join(" to ") : `${rule.field.charAt(0).toUpperCase()}${rule.field.slice(1)} ${rule.values.join(rule.values[1] === "months" ? " " : " or ")}`);
   const count = (list) => list.tracks.forEach((one, at) => (one.at = at + 1));
   const clip = (n) => ({ name: `${window.FAKE_TROUBLE ? "dead" : String(n).repeat(4)}0000000000000000.mp4`, called: `Video ${n}.mp4`, seconds: 12, width: 640, height: 360 });
+  // What the editor of smart playlists offers, a copy of `rules::offered`. The numbers name the ways a rule can go.
+  const WAYS = [
+    [["is", "is", "some"], ["isnot", "isn't", "some"], ["contains", "contains", "some"], ["notcontains", "doesn't contain", "some"]],
+    [["contains", "contains", "some"], ["notcontains", "doesn't contain", "some"], ["startswith", "starts with", "some"], ["endswith", "ends with", "some"]],
+    [["intherange", "from", "two"], ["is", "is", "one"], ["gt", "after", "one"], ["lt", "before", "one"]],
+    [["intherange", "from", "two"], ["gt", "over", "one"], ["lt", "under", "one"]],
+    [["is", "is", "some"], ["isnot", "isn't", "some"]],
+    [["lt", "shorter than", "one"], ["gt", "longer than", "one"], ["intherange", "from", "two"]],
+    [["yes", "yes", ""], ["no", "no", ""]],
+    [["gt", "more than", "one"], ["lt", "fewer than", "one"], ["is", "exactly", "one"], ["intherange", "from", "two"]],
+    [["inthelast", "in the last", "ago"], ["notinthelast", "not in the last", "ago"], ["after", "since", "day"], ["before", "before", "day"]],
+    [["inplaylist", "is in", "some"], ["notinplaylist", "isn't in", "some"]],
+  ];
+  const FIELDS = [
+    ["The song", [["genre", "Genre", 1, 0], ["artist", "Artist", 1, 0], ["album", "Album", 1, 0], ["title", "Title", 0, 1], ["year", "Year", 0, 2], ["bpm", "BPM", 0, 3], ["key", "Key", 1, 4], ["duration", "Length", 0, 5]]],
+    ["Your listening", [["loved", "Loved", 0, 6], ["playcount", "Plays", 0, 7], ["lastplayed", "Last played", 0, 8], ["dateloved", "Loved on", 0, 8], ["albumloved", "Its album is loved", 0, 6], ["artistloved", "Its artist is loved", 0, 6]]],
+    ["The library", [["dateadded", "Added", 0, 8], ["playlist", "Playlist", 1, 9], ["releasetype", "Release", 1, 4]]],
+    ["The file", [["samplerate", "Sample rate", 1, 4], ["bitdepth", "Bit depth", 1, 4], ["filetype", "File type", 1, 4]]],
+  ];
+  const ORDERS = [["random", "Shuffled"], ["-dateadded", "Newest in the library first"], ["-playcount", "Most played first"], ["playcount", "Least played first"], ["-lastplayed", "Heard last first"], ["lastplayed", "Not heard for longest first"], ["-dateloved", "Loved last first"], ["sortartist,year,album,discnumber,tracknumber", "By artist"], ["album,discnumber,tracknumber", "By album"], ["title", "By title"], ["-year,album,discnumber,tracknumber", "Newest year first"], ["year,album,discnumber,tracknumber", "Oldest year first"], ["bpm", "Slow to fast"], ["-bpm", "Fast to slow"]];
+  window.FAKE_OFFERED = {
+    groups: FIELDS.map(([words, fields]) => ({ words, fields: fields.map(([id, words, listed, ways]) => ({ id, words, from_list: Boolean(listed), ways: WAYS[ways].map(([id, words, takes]) => ({ id, words, takes })) })) })),
+    orders: ORDERS.map(([id, words]) => ({ id, words })),
+  };
   const answers = {
     about: () => ({ name: "Atlas", version: "0.1.0", system: "macos" }),
     session: () => (location.hash === "#signed-out"
@@ -197,6 +278,7 @@
       : { signed_in: true, offline: location.hash.startsWith("#offline"), note: null }),
     albums: ({ from }) => marked({ albums: many(60, (n) => album(n + from)), next: from + 60 }),
     albums_again: () => ({ same: true }),
+    library: ({ have }) => unlessHad({ albums: { count: 385, newest: many(14, album) }, artists: { count: 120, often: many(14, (n) => ({ id: `ar-${n}`, name: ARTISTS[n % 5], albums: 13 - n || 1 })) }, songs: { count: 4819, most: many(8, song) }, ...(window.FAKE_LIBRARY || {}) }, have),
     album: ({ id }) => marked({ ...album(Number(id.slice(3))), discs: 1, tracks: many(10, song) }),
     // A sleeve: a square of one colour on another, by its id, or as a step wants all of them (`FAKE_SLEEVE`).
     cover_bytes: async ({ path }) => {
@@ -318,6 +400,46 @@
       if (what.act === "restore") tray.out = tray.out.filter((one) => one.id !== what.id);
       return { said: { ready: "Importing 1…", look: "Looking it up with that search…" }[what.act] || "" };
     },
+    // Nothing is added unless a step wants to see it there.
+    queue_add: ({ songs, next }) => {
+      if (!window.FAKE_ADDS) return queue;
+      const order = inOrder(), more = songs.map((one, nth) => [one, Math.max(0, ...queue.serials) + 1 + nth]);
+      order.splice(next ? queue.at + 1 : order.length, 0, ...more);
+      return lineUp(order);
+    },
+    fixes: async ({ have }) => {
+      if (window.FAKE_NO_FIXES) throw window.FAKE_NO_FIXES;
+      return unlessHad(fixesPage(), have);
+    },
+    fixes_count: () => ({ count: fixesPage().count }),
+    fixes_song: ({ song: { track, title, album } }) => {
+      if (album === "al-1") throw "Navidrome does not have this song.";
+      return { ...song(33), id: "s-ill", title, track, album_id: album };
+    },
+    fixes_tell: ({ what }) => {
+      if (window.FAKE_NO_TELL) throw window.FAKE_NO_TELL;
+      const at = (aid) => fixes.albums.findIndex((one) => one.key === `a${aid}`);
+      if (what.act === "fine") {
+        mended[what.aid] = [at(what.aid), fixes.albums[at(what.aid)]];
+        fixes.albums = fixes.albums.filter((one) => one.key !== `a${what.aid}`);
+        return { said: "Marked as fine. If a file changes, Doctor checks it again.", undo: { act: "unfine", keys: [`inc:${what.aid}`] } };
+      }
+      if (what.act === "unfine") {
+        const aid = what.keys[0].split(":")[1];
+        if (mended[aid]) fixes.albums = [...fixes.albums, mended[aid][1]];
+        return { said: "Put back 1 thing to fix.", undo: null };
+      }
+      if (what.act === "clean") fixes.albums = fixes.albums.map((one) => (one.key === `a${what.aid}` ? { ...one, wanted: true, keys: [fixKey("Take it off the wishlist", "unclean", { what: { aid: what.aid } }), one.keys[1]] } : one));
+      if (what.act === "clean") return { said: "", undo: null };
+      if (what.act === "fine-one" && what.key === "inc:1") {
+        fixes.albums = fixes.albums.map((one) => (one.key === "a1" ? { ...one, wrongs: one.wrongs.slice(0, 1).map((wrong) => ({ ...wrong, fine: null })) } : one));
+        return { said: "Marked as fine — it won't be flagged again.", undo: { act: "unfine", keys: [what.key] } };
+      }
+      if (what.act === "keep") fixes.copies = [];
+      if (what.act === "out") fixes.parts = fixes.parts.filter((one) => one.name !== "twice");
+      if (what.act === "check") window.FAKE_FIXES = { checking: "Playing through file 3 of 10", busy: true };
+      return { said: { keep: "Kept Tall Houses/(1999) Soft Static, merged in 2 songs, trashed 1 other copy.", out: "Moved Mira Vale – Nanou2 to trash." }[what.act] || "Done.", undo: null };
+    },
     soulseek_search: ({ what }) => {
       if (window.FAKE_NO_SEEK) throw window.FAKE_NO_SEEK;
       return { id: "sr-9", words: what.words || `${what.artist} ${what.title}` };
@@ -333,7 +455,7 @@
       return { said: act === "stop" ? "Stopped it." : "" };
     },
     soulseek_clear: ({ what }) => {
-      if (what === "done") Object.assign(tray, { finished: 0, moving: tray.moving.filter((one) => one.state !== "done") });
+      if (what === "done") Object.assign(tray, { moving: tray.moving.filter((one) => one.state !== "done") });
       else tray.searches = tray.searches.filter((one) => what !== "searches" && one.id !== what);
       return { said: "" };
     },
@@ -347,6 +469,7 @@
       const rg = what.id || what.mbid, id = `w-new-${rg || what.title}`;
       if (rg) theirs.on[rg] = id;
       theirs.off.delete(id);
+      if (what.source === "playlists") putOn(window.FAKE_ABSENT.songs.find((one) => one.title === what.title), id);
       return { id };
     },
     want_remove: ({ id }) => {
@@ -354,8 +477,17 @@
         if (wanted === id) delete theirs.on[rg];
       }
       theirs.off.add(id);
+      const away = window.FAKE_ABSENT && window.FAKE_ABSENT.songs.find((one) => one.wanted === id);
+      if (away) putOn(away, null);
       return null;
     },
+    want_all: ({ list }) => {
+      if (window.FAKE_NO_WANT) throw window.FAKE_NO_WANT;
+      const all = window.FAKE_ABSENT.songs.filter((one) => !one.line);
+      all.forEach((one) => putOn(one, `w-${one.title}`));
+      return { list, ids: all.map((one) => one.wanted) };
+    },
+    want_none: ({ ids }) => (window.FAKE_ABSENT.songs.filter((one) => ids.includes(one.wanted)).forEach((one) => putOn(one, null)), null),
     want_hand_over: ({ id, mine }) => ((theirs.over[id] = mine), null),
     want_again: ({ id }) => (theirs.again.add(id), { said: "deepcrate will try Northern Exit again on its next run." }),
     release_ignore: ({ what, on }) => (theirs.out[on ? "add" : "delete"](what.id), null),
@@ -375,10 +507,14 @@
       if (have === "m") return { same: true };
       if (location.hash === "#no-songs") return marked([]);
       const size = location.hash === "#large-map" ? 12000 : 4348;
+      // Two albums in three have a main colour that ATLAS worked out from the cover. The songs of the others
+      // have none, and wear their genre's.
+      const colour = album => album % 3 ? "#" + [41, 97, 173].map(by => (56 + album * by % 190).toString(16).padStart(2, "0")).join("") : null;
       return marked(many(size, n => ({
         song: { ...song(n), album_id: `al-${Math.floor(n / 12)}`, artist_id: `ar-${n % 310}` },
         plays: (n * 7) % 59, family: n % 9, year: n % 100 ? 1960 + n % 67 : null,
         g: n % 4 ? [Math.sin(n * 23) * .6, Math.sin(n) * .25, Math.cos(n * 9) * .6] : null,
+        colour: colour(Math.floor(n / 12)),
       })));
     },
     song_keys: () => Object.fromEntries(many(400, (n) => [`s-${n}`, ["F#m 11A", "C 8B", "Am 8A"][n % 3]])),
@@ -401,9 +537,23 @@
         walk(one.id, depth + 1);
       });
       walk(null, 0);
-      const page = { lists: seen.map((list) => ({ ...told(list), folder: held[list.id] || null })), pinned: pinned.filter((id) => seen.some((list) => list.id === id)), folders: window.FAKE_NO_ATLAS ? [] : rows, why: window.FAKE_NO_ATLAS ? "The folders are not here. Atlas can't be reached: it took too long to answer." : null };
+      const page = { lists: seen.map((list) => ({ ...told(list), folder: held[list.id] || null })), pinned: pinned.filter((id) => seen.some((list) => list.id === id)), folders: window.FAKE_NO_ATLAS ? [] : rows, why: window.FAKE_NO_ATLAS ? "The folders are not here. Atlas can't be reached: it took too long to answer." : null, imports: window.FAKE_IMPORTS ? waiting().length : null };
       return { mark: JSON.stringify(page), page };
     },
+    // `FAKE_IMPORTS`: what waits to be imported from Apple Music, as `imports::waiting` lists it. `off`: deleted, `made`: in
+    // Navidrome by now.
+    imports: ({ have }) => {
+      const all = JSON.parse(JSON.stringify(waiting())), mark = JSON.stringify(all), open = all.filter((one) => !one.stands);
+      return have === mark ? { same: true } : { mark, page: { lists: all, left: open.length, copies: open.filter((one) => one.copy).map((one) => one.id) } };
+    },
+    imports_one: ({ id }) => ({ ...window.FAKE_IMPORTS.find((one) => one.id === id), copy: false, songs: many(12, (n) => ({ title: song(n).title, artist: song(n).artist, album: song(n).album, here: n % 3 !== 1 })) }),
+    imports_bring: ({ ids }) => {
+      if (window.FAKE_NO_IMPORT) throw window.FAKE_NO_IMPORT;
+      window.FAKE_IMPORTS.filter((one) => ids.includes(one.id)).forEach((one) => Object.assign(one, { stands: "moving", said: "On its way to your playlists" }));
+      return { ids };
+    },
+    imports_delete: ({ ids }) => (window.FAKE_IMPORTS.filter((one) => ids.includes(one.id)).forEach((one) => (one.off = true)), { ids }),
+    imports_back: ({ ids }) => (window.FAKE_IMPORTS.filter((one) => ids.includes(one.id)).forEach((one) => (one.off = false)), null),
     // `FAKE_MONTHS`: which playlist is for which month. What was played most is there unless `FAKE_NO_PLAYED`.
     month_played: ({ month, since }) => {
       (window.ASKED_PLAYED ||= []).push([month, since]);
@@ -470,6 +620,39 @@
       return many(window.FAKE_SOME_SONGS ?? here, (n) => ({ ...song(n % 40), nth: n }));
     },
     history_songs: ({ at, ids }) => (window.FAKE_NO_HEARD ? [] : ids ? ids.map((id) => song(Number(id.slice(2)))) : many(9, (n) => ({ ...song(n), nth: n + Math.floor(n / 2) }))),
+    // Smart playlists. How many songs fit goes by how many rules there are, not by what they say. `FAKE_TRIED` changes
+    // the answer, and `FAKE_SAVE_FAILS` is why nothing is saved.
+    rules_open: ({ id }) => {
+      if (!id) return { id: null, name: "", draft: { any: false, rules: [], sort: "random", limit: "", percent: false, rest: {} }, was: null, offered: window.FAKE_OFFERED };
+      const list = inList(id);
+      if (!list.ruled) throw "That one is an ordinary playlist. It has no rules.";
+      return JSON.parse(JSON.stringify({ id, name: list.name, draft: list.ruled, was: { made: list.ruled }, offered: window.FAKE_OFFERED }));
+    },
+    rules_try: async ({ draft }) => {
+      await new Promise((done) => setTimeout(done, 60));
+      const open = draft.rules.flatMap((rule, at) => (rule.kept || /yes|no$/.test(rule.way) || (rule.values.length && rule.values.every(Boolean)) ? [] : [at])), done = draft.rules.length - open.length;
+      const wrong = draft.rules.flatMap((rule, at) => (rule.field === "year" && rule.values.some((value) => /\D/.test(value)) ? [{ at, why: "That isn't a number it can go by." }] : []));
+      const all = done ? (draft.rules.some((rule) => rule.field === "title") ? 0 : Math.max(40, 300 - 80 * done - (draft.any ? -160 : 0))) : null, most = Number(draft.limit) || Infinity;
+      const got = { count: all === null ? null : Math.min(all, most), seconds: 0, songs: [], open, wrong, why: "", name: done ? draft.rules.filter((unused, at) => !open.includes(at)).map(ruleSaid).join(draft.any ? " or " : ", ") : "" };
+      got.songs = many(Math.min(100, got.count || 0), (n) => song(n * 3 + done * 7));
+      got.seconds = (got.count || 0) * 231;
+      return { ...got, ...(window.FAKE_TRIED ? window.FAKE_TRIED(draft) : {}) };
+    },
+    rules_offer: ({ about, typed }) => {
+      const all = { genre: [...KINDS, "Dream Pop", "Indie Rock", "Post-Punk", "Trip Hop"], artist: ARTISTS, album: NAMES, key: ["Am", "C", "F#m"], releasetype: ["Album", "EP", "Single"], filetype: ["FLAC", "MP3"], samplerate: ["44.1 kHz", "96 kHz"], bitdepth: ["16-bit", "24-bit"], playlist: lists.map((list) => list.name) }[about];
+      return all.filter((words) => words.toLowerCase().includes(typed.trim().toLowerCase())).map((words, at) => ({ value: words, words, count: 214 - at * 23 > 0 ? 214 - at * 23 : 1 }));
+    },
+    rules_save: ({ id, name, draft, folder }) => {
+      if (window.FAKE_SAVE_FAILS) throw window.FAKE_SAVE_FAILS;
+      const open = draft.rules.findIndex((rule) => !rule.kept && !/yes|no$/.test(rule.way) && !(rule.values.length && rule.values.every(Boolean)));
+      if (!draft.rules.length) throw "Add a rule first.";
+      if (open >= 0) throw `Rule ${open + 1} isn't finished. Fill it in or take it out.`;
+      let list = id && inList(id);
+      if (!list) lists.push((list = { id: `pl-new-${lists.length}`, fixed: true }));
+      Object.assign(list, { name, ruled: draft, tracks: many(Math.min(40, Number(draft.limit) || 40), (n) => ({ ...song(n * 3), at: n + 1 })) });
+      if (folder) held[list.id] = folder;
+      return { id: list.id, name };
+    },
     playlist_put: ({ id, folder }) => ((held[id] = folder), null),
     folder_make: ({ name, parent }) => (folders.push({ id: `f-${folders.length}`, name, parent }), { id: `f-${folders.length - 1}` }),
     folder_rename: ({ id, name }) => ((folders.find((one) => one.id === id).name = name), null),
@@ -481,7 +664,7 @@
       Object.keys(held).filter((list) => held[list] === id).forEach((list) => (held[list] = gone.parent));
       return null;
     },
-    playlist: ({ id }) => ({ mark: JSON.stringify(inList(id)) + turn + pinned, page: { ...told(inList(id)), pinned: pinned.includes(id), tracks: inList(id).tracks.map((one) => ({ ...one })) } }),
+    playlist: ({ id }) => ({ mark: JSON.stringify([inList(id), absentIn(id)]) + turn + pinned, page: { ...told(inList(id)), ...absentIn(id), pinned: pinned.includes(id), tracks: inList(id).tracks.map((one) => ({ ...one })), ...(inList(id).ruled ? { rules: { any: inList(id).ruled.any, parts: inList(id).ruled.rules.map(ruleSaid), order: `Shuffled${inList(id).ruled.limit ? `, at most ${inList(id).ruled.limit} songs` : ""}` } } : {}) } }),
     playlist_make: ({ name, songs }) => {
       lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
       return { id: lists[lists.length - 1].id, name };
@@ -504,7 +687,7 @@
     },
     playlist_cover: () => ((turn += 1), null),
     song: ({ id }) => song(Number(id.slice(2))),
-    line: () => ({ up: !location.hash.startsWith("#offline"), why: null, seconds: 10 }),
+    line: () => ({ up: !window.FAKE_NO_LINE && !location.hash.startsWith("#offline"), why: null, seconds: 10 }),
     available: ({ ids }) => ids.filter(id => id === "s-1" || id === "s-3" || id === "s-24"),
     queue: () => location.hash === "#offline" ? { ...queue, serial: 1, position: 25 } : queue,
     engine_play: () => location.hash === "#opening"
@@ -592,6 +775,10 @@
       return { reload: !sheets, sheets: sheets || [] };
     },
     update_alive: () => null,
+    mini: () => Boolean(sessionStorage.getItem("fake-mini")),
+    mini_toggle: () => null,
+    mini_turn: () => null,
+    mini_back: () => null,
     update_check: () => null,
     update_key: ({ key }) => {
       if (key.includes(" ")) throw "That is not a GitHub key. It starts with github_pat_ and has no spaces.";
@@ -601,13 +788,14 @@
     update_restart: () => null,
     ...(window.FAKE_MORE ? window.FAKE_MORE({ many, marked, song, album }) : {}),
   };
+  const sent = (window.FAKE_SENT = []);
   window.FAKE_ASKED = asked;
   const listeners = {};
   window.FAKE_EMIT = (name, payload) => (listeners[name] || []).forEach((hear) => hear({ payload }));
   window.__TAURI__ = {
     core: {
       invoke: async (name, args, options) => {
-        asked.push([name, args]);
+        asked.push([name, name.startsWith("rules_") ? JSON.parse(JSON.stringify(args)) : args]);
         if (!answers[name]) {
           if (/^(queue_|engine_|love)/.test(name)) {
             return queue;
@@ -617,6 +805,13 @@
         return answers[name](args || {}, options);
       },
     },
-    event: { listen: async (name, hear) => (listeners[name] = listeners[name] || []).push(hear) },
+    event: {
+      listen: async (name, hear) => (listeners[name] = listeners[name] || []).push(hear),
+      // What this window says to the other one. A step that has both open passes it on (mini-steps.js).
+      emitTo: async (window_, name, payload) => {
+        sent.push([window_, name, JSON.parse(JSON.stringify(payload))]);
+        window.FAKE_WIRE?.(...sent.at(-1));
+      },
+    },
   };
 })();

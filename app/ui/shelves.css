@@ -1,0 +1,16 @@
+/* The Library tab (shelves.js): its three parts, each with the way to the whole list at the right. */
+.shelf { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.shelf + .shelf { margin-top: 4px; }
+.shelf-head { display: flex; align-items: baseline; gap: 12px; }
+.shelf-name { margin: 0; font: 700 26px/1 var(--font-display); text-transform: uppercase; color: #f6f6f4; cursor: pointer; }
+.shelf-head .ma-data { color: var(--ink-faint); }
+.shelf-all { margin-left: auto; padding: 4px 0; font: 500 13px/18px var(--font-sans); color: var(--ink-muted); background: none; border: 0; cursor: pointer; }
+.shelf-all::after { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 2px 2px 8px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+.shelf-all:hover, .shelf-name:hover ~ .shelf-all { color: var(--ink); }
+.shelf-all:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
+
+/* Settings, with the Roadmap on a tab of its own. */
+.settings-all { display: contents; }
+.settings-all > * { flex: none; }
+#settings .list-tabs { margin-top: 0; }
+#settings-roadmap > .road > .road-step:first-child { border-top: 0; }

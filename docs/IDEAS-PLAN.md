@@ -6,41 +6,44 @@ Joey, Dec 23: "Let's do all of the ideas.md after we get the main roadmap down, 
 
 ## Where it stands
 
-- **Releasing: ON since Dec 24, 2026.** The main roadmap is done (update 36). The timer on the NAS looks every hour and puts out the next ready release on a Friday from 10:00. Off with `python3 tools/release.py --off`, on again with `--on`, how it stands with `--state`.
+- **Releasing: ON since Dec 24, 2026.** The main roadmap is done (update 36). The timer on the NAS looks every hour and puts out the next ready release on a Friday from 10:00, but not on a month's last Friday from Jan 29, 2027 on. Off with `python3 tools/release.py --off`, on again with `--on`, how it stands with `--state`.
 - **Building: started Dec 23.** Joey: "You can start the ideas here while we continue the roadmap. The roadmap should be finished before friday, with the way things are going." It is all in worktrees under `~/atlas-ideas/`, on branches named `ideas/...`. This folder and its `main` get nothing but this plan.
 - The Roadmap tab has the 18 ideas from release 1 on. One that is in leaves the list by itself (`STEPS` in `app/ui/roadmap.js`).
-- **Ready:** the update screen, the Friday timer (off), release 1, You and this song (`ideas/01-you-and-this-song`), release 2, On this day (`ideas/02-on-this-day`), release 3, Playlists with a memory (`ideas/03-playlists-with-a-memory`), release 4, One field for everything (`ideas/04-one-field-for-everything`), release 5, Keep tonight (`ideas/05-keep-tonight`), release 6, Front to back (`ideas/06-front-to-back`), release 7, The booklet (`ideas/07-the-booklet`), release 8, Moments (`ideas/08-moments`), and release 9, The unheard half (`ideas/09-the-unheard-half`). Each was looked at by agents that did not build it, and passes every check on the NAS. Not seen on a Mac yet. Releases 1 and 2 stand on the finished roadmap since Dec 24; 3 to 10 are being brought up to it, one after the other. Release 3's Atlas part, `plmemory1`, is on the NAS since Dec 23 and keeps earlier versions from that day on. Release 8's, `moments1`, is on the NAS since Dec 23 too. Release 10, From here to there (`ideas/10-from-here-to-there`, in both repos), is built and reviewed; its Atlas part, `way1`, is on the NAS since Dec 24 (server 0.6.64). **Next to build:** release 11, Is it really hi-res?. `tools/release.py --state`, run in `~/atlas-ideas/desktop`, has the list of what is ready.
-- **First release day: Friday, Dec 25, 2026,** release 1. Its whole pass was tried on Dec 24 with `--dry`: it fits on `main` and passes every check. GitHub's Mac built that day's code in 15 minutes (update 38).
+- **Out:** release 1, You and this song, on Friday, Dec 25, 2026 (updates 44 and 45). The timer did it by itself, in 20 minutes. Not seen on a Mac by the session that built it.
+- **Ready:** releases 2 to 11, each on its branch under `ideas/`. Each was looked at by agents that did not build it, and passed every check on the NAS on the `main` of its day. None was seen on a Mac. Their Atlas parts are on the NAS: `plmemory1` (release 3, keeps earlier versions since Dec 23), `moments1` (8) and `way1` (10). `tools/release.py --state` has the list and the next day.
+- **To do before their Fridays:** `main` has moved on since (the mini player, smart playlists, the new home page, and the six tabs after them). Release 2 still merges by itself. 3 to 11 do not, and each is merged by hand, checked again and called ready again, 3 before Jan 8. What names or opens an old tab ("Show me", "where" in `news.js`) is fitted to the new ones.
+- **Waiting:** releases 12 to 18, until the Swift version has caught up (Joey, Dec 24, 2026). None was started.
 - **One idea in each release.** Joey, Dec 23, asked whether a release has a few ideas in it or one: "One at a time".
 - **One every week, small or medium.** Joey, Dec 23: "One every week". A small idea is about an hour of work, most medium ones 2 to 3, and three of them 4 to 5 (Is it really hi-res?, Can you hear it?, How it sounds). That is an estimate, from what went out on Dec 22 and 23. The week is there for use, not because the work needs it.
+- **A month's last Friday has no idea, from Jan 29, 2027 on.** It is for cleaning up the code (Joey, Dec 24, 2026). A release that is in `main` and not out yet is still finished on that day.
 - **Built ahead by agents, released by the NAS.** Joey, Dec 23: "You can't just use an agent?", and to this way of doing it: "Yes, do that". There is no scheduled task in the Claude app.
 
 ## The order
 
 Two of the 20 went to the main roadmap: idea 2, "How are these two connected?", its step 5, and idea 11, "Across the room" (Joey, Dec 23: "I'm pushing Release 15 to main branch to be something done within the timeline"). That leaves 18.
 
-| Release | What it brings | Idea | Size | Week |
+| Release | What it brings | Idea | Size | Friday |
 | --- | --- | --- | --- | --- |
-| 1 | You and this song | 1 | small | 1 |
-| 2 | On this day | 15 | small | 2 |
-| 3 | Playlists with a memory | 19 | small | 3 |
-| 4 | One field for everything | 16 | medium | 4 |
-| 5 | Keep tonight | 17 | small | 5 |
-| 6 | Front to back | 9 | small | 6 |
-| 7 | The booklet | 4 | medium | 7 |
-| 8 | Moments | 6 | small | 8 |
-| 9 | The unheard half | 3 | small | 9 |
-| 10 | From here to there | 7 | medium | 10 |
-| 11 | Is it really hi-res? | 5 | medium | 11 |
-| 12 | Can you hear it? | 10 | medium | 12 |
-| 13 | A poster of your month | 13 | small | 13 |
-| 14 | Your year, whenever you want it | 14 | medium | 14 |
-| 15 | The shape of a night | 8 | medium | 15 |
-| 16 | Links into ATLAS | 18 | small | 16 |
-| 17 | The family tree | 20 | medium | 17 |
-| 18 | How it sounds, under how it is written | 12 | medium | 18 |
+| 1 | You and this song | 1 | small | Out, Dec 25 |
+| 2 | On this day | 15 | small | Jan 1 |
+| 3 | Playlists with a memory | 19 | small | Jan 8 |
+| 4 | One field for everything | 16 | medium | Jan 15 |
+| 5 | Keep tonight | 17 | small | Jan 22 |
+| 6 | Front to back | 9 | small | Feb 5 |
+| 7 | The booklet | 4 | medium | Feb 12 |
+| 8 | Moments | 6 | small | Feb 19 |
+| 9 | The unheard half | 3 | small | Mar 5 |
+| 10 | From here to there | 7 | medium | Mar 12 |
+| 11 | Is it really hi-res? | 5 | medium | Mar 19 |
+| 12 | Can you hear it? | 10 | medium | waits for Swift |
+| 13 | A poster of your month | 13 | small | waits for Swift |
+| 14 | Your year, whenever you want it | 14 | medium | waits for Swift |
+| 15 | The shape of a night | 8 | medium | waits for Swift |
+| 16 | Links into ATLAS | 18 | small | waits for Swift |
+| 17 | The family tree | 20 | medium | waits for Swift |
+| 18 | How it sounds, under how it is written | 12 | medium | waits for Swift |
 
-**18 releases, 18 weeks.** Nine are small and nine are medium.
+**18 releases, one a week.** Nine are small and nine are medium. The days are for 2027 and hold as long as no Friday fails: a release that does not go out moves itself and all after it.
 
 Why this order:
 
@@ -271,7 +274,7 @@ For each idea:
 
 ### The releasing
 
-A timer on the NAS, as `tools/mirror.py` has one. It runs a new tool, `tools/release.py`, **every Friday at 10:00**. It needs no agent, no Claude app and no Mac that is awake. It:
+A timer on the NAS, as `tools/mirror.py` has one. It runs a new tool, `tools/release.py`, **every Friday at 10:00** but a month's last one (from Jan 29, 2027 on). It needs no agent, no Claude app and no Mac that is awake. It:
 
 1. stops when the switch is off, or when nothing is ready;
 2. merges the next ready branch with the newest `main` in a worktree of its own, and runs every check there;
@@ -281,7 +284,7 @@ A timer on the NAS, as `tools/mirror.py` has one. It runs a new tool, `tools/rel
 
 **A check that fails has a second go.** Some of them measure time, and a busy NAS is late. A part of the page checks is run again by itself, and one in which the test browser gets stuck is ended and begun anew. What fails twice counts.
 
-**When something fails, nothing goes out.** `main` and the installed app stay as they are, the reason is written down, and the same idea is tried again the next Friday. It never skips to another idea by itself and never repairs anything by itself. An agent has to look at it in a session. Until then a Friday without a new screen is the sign.
+**When something fails, nothing goes out.** `main` and the installed app stay as they are, the reason is written down, and the same idea is tried again the next Friday that has an idea. It never skips to another idea by itself and never repairs anything by itself. An agent has to look at it in a session. Until then a Friday without a new screen is the sign.
 
 **One publisher at a time.** `publish.py` gets a lock, so that a session and the timer cannot publish at once.
 
@@ -304,4 +307,4 @@ The session that builds the roadmap tells the one that keeps this plan. Then:
 5. Write the first Friday under "Where it stands".
 6. Give the Roadmap tab the releases in place of the finished steps.
 
-Done on Dec 24, 2026, but for one thing: releases 3 to 10 are still being brought up to the newest `main` (3).
+Done on Dec 24, 2026.

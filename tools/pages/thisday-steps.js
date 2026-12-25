@@ -196,7 +196,7 @@ module.exports = async ({ part, open, is, shot }) => {
   // Each number of years: one more than three is shown as well.
   for (const [many, first, more] of [[1, 1, 0], [3, 3, 0], [4, 4, 0], [5, 3, 1]]) {
     await see((many) => { window.FAKE_YEARS = window.FAKE_YEARS.slice(0, 1).concat(Array.from({ length: many - 1 }, (unused, n) => [2020 - n, 3, 3, ["Mira Vale"], 1])); }, many);
-    await page.click("#go-albums");
+    await page.click("#go-library");
     await page.click("#go-explore");
     is(`with ${many} there ${first === 1 ? "is" : "are"} ${first}`, await until(([first, more]) => document.querySelectorAll(".this-day-row").length === first && document.querySelectorAll(".this-day .past-more").length === more, [first, more]));
     if (many === 1) await shot(page, "thisday-one");
@@ -204,13 +204,13 @@ module.exports = async ({ part, open, is, shot }) => {
   // Somebody else signs in while an answer is still on its way.
   await see(() => { window.FAKE_SLOW_DAY = 600; window.FAKE_YEARS = [[2020, 5, 5, ["Of Somebody Else"], 1]]; });
   await see(() => { askThisDay(); window.FAKE_SLOW_DAY = 0; window.FAKE_YEARS = [[2021, 6, 6, ["Mira Vale"], 1]]; openThisDay(); });
-  await page.click("#go-albums");
+  await page.click("#go-library");
   await page.click("#go-explore");
   await wait(900);
   is("an answer for whoever signed out meanwhile is not shown", (await rows()) === "2021 | Mira Vale | 6 listens" && await see(() => thisDayKnown.years[0].year) === 2021);
   // None.
   await see(() => { window.FAKE_YEARS = []; });
-  await page.click("#go-albums");
+  await page.click("#go-library");
   await page.click("#go-explore");
   await wait(300);
   is("a date with nothing has no card, no heading and no room for one", await stands() === "hidden" && await see(() => {
@@ -221,7 +221,7 @@ module.exports = async ({ part, open, is, shot }) => {
   }));
   await shot(page, "thisday-none");
   await see(() => { delete window.FAKE_YEARS; window.FAKE_NO_DAY = "Atlas can't be reached."; });
-  await page.click("#go-albums");
+  await page.click("#go-library");
   await page.click("#go-explore");
   await wait(300);
   is("when it can't be had there was a card for today already, and it stays", await stands() === "hidden" || await stands() === UNDER);
@@ -231,7 +231,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await wait(300);
   is("when it can't be had Explore is there without it, and says nothing of it", await stands() === "hidden" && await see(() => byId("library-said").textContent === "" && document.querySelectorAll("#view .card").length > 8 && /on this day: Atlas can't be reached/.test(byId("log").textContent)));
   await see(() => { delete window.FAKE_NO_DAY; });
-  await page.click("#go-albums");
+  await page.click("#go-library");
   await page.click("#go-explore");
   is("and the next time it is asked for again", await until(() => document.querySelectorAll(".this-day-row").length === 4) && await stands() === UNDER);
 
@@ -397,7 +397,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.getByRole("button", { name: "Get a new one" }).evaluate((one) => one.click());
   await until(() => here.marks[0].endsWith(" m1"));
   is("and stays there while the page does", (await stands()).endsWith(", nothing"));
-  await page.click("#go-albums");
+  await page.click("#go-library");
   await page.click("#go-explore");
   await until(() => shown && here.kind === "explore");
   is("the next time it is under the mix at once, though the answer takes as long", await stands() === UNDER);
@@ -406,11 +406,11 @@ module.exports = async ({ part, open, is, shot }) => {
 
   // Whoever leaves before it comes.
   await see(() => { window.FAKE_YEARS = [[2020, 7, 7, ["Mira Vale"], 1]]; });
-  await page.click("#go-albums");
+  await page.click("#go-library");
   await page.click("#go-explore");
   await until(() => shown && here.kind === "explore");
-  await page.click("#go-albums");
-  await until(() => shown && here.kind === "albums");
+  await page.click("#go-library");
+  await until(() => shown && here.kind === "library");
   const albums = await see(() => view.innerHTML.length);
   await wait(1200);
   is("an answer that comes late lands on no other page", await see(() => !document.querySelector(".this-day")) && (await see(() => view.innerHTML.length)) === albums);
@@ -446,8 +446,8 @@ module.exports = async ({ part, open, is, shot }) => {
 
   // Explore lies under another page as the day turns.
   await explore({}, WIDE, "", { before: clock("2026-12-31T23:58:00") });
-  await page.click("#go-albums");
-  await until(() => shown && here.kind === "albums");
+  await page.click("#go-library");
+  await until(() => shown && here.kind === "library");
   await later(3);
   await wait(5400);
   await see(() => { window.FAKE_SLOW_DAY = 300; });
@@ -467,8 +467,8 @@ module.exports = async ({ part, open, is, shot }) => {
   // Explore is opened anew before the page notices the new day: what lies under it is yesterday's all the same. And the
   // new day's listens take long.
   await explore({}, WIDE, "", { before: clock("2026-12-31T23:58:00") });
-  await page.click("#go-albums");
-  await until(() => shown && here.kind === "albums");
+  await page.click("#go-library");
+  await until(() => shown && here.kind === "library");
   await later(3);
   await page.click("#go-explore");
   await until(() => shown && here.kind === "explore");
@@ -579,13 +579,13 @@ module.exports = async ({ part, open, is, shot }) => {
   await showMe();
   is("while the listens come it says so", await until(() => byId("library-said").textContent === "Getting what you listened to."));
   is("and goes to the card when it is there", await inSight() && await see(() => byId("library-said").textContent === ""));
-  await page.click("#go-albums");
+  await page.click("#go-library");
   await see(() => { window.FAKE_SLOW_DAY = 0; window.FAKE_YEARS = []; });
   await showMe();
   is("on a date with nothing it says why there is no card", await until(() => /^You played nothing on \w+ \d+ in other years\. On a day that has something, it stands here\.$/.test(byId("library-said").textContent)));
   await wait(900);
   await shot(page, "thisday-shown-none");
-  await page.click("#go-albums");
+  await page.click("#go-library");
   await see(() => { window.FAKE_NO_DAY = "Atlas can't be reached."; thisDayKnown = null; });
   await showMe();
   is("and when it could not be had, why", await until(() => byId("library-said").textContent === "Atlas can't be reached."));

@@ -84,8 +84,8 @@ impl Plan {
 
 /// Picks what to ask the device for. An error is a sentence for the user, without its full stop.
 ///
-/// The rate is never bargained over: if the device doesn't offer the file's rate, the song is not played.
-/// Playing it at another rate would mean changing every sample, which is the one thing this engine is not for.
+/// The rate is never bargained over here: `format` has the rate the samples will have. Whoever plays to a device that
+/// does not have the file's own rate changes the samples first, at the rate `rate_for` gives, and says so.
 pub fn plan(format: &Format, offers: &[Offer]) -> Result<Plan, String> {
     let file_channels = u16::try_from(format.channels).unwrap_or(u16::MAX);
     let at_rate: Vec<&Offer> = offers.iter().filter(|offer| (offer.min_rate..=offer.max_rate).contains(&format.sample_rate)).collect();
@@ -115,6 +115,21 @@ pub fn plan(format: &Format, offers: &[Offer]) -> Result<Plan, String> {
         ));
     };
     Ok(Plan { rate: format.sample_rate, device_channels: best.channels, file_channels, wire: best.wire })
+}
+
+/// The rate a file is played at: its own when the device has it. When it does not, as with AirPods, which only run at
+/// 48 kHz, the song has to be taken to another one (`mix::Stream`): the nearest above, which loses nothing, or else
+/// the highest there is. None when the device offers nothing.
+pub fn rate_for(format: &Format, offers: &[Offer]) -> Option<u32> {
+    let wide = |offer: &&Offer| usize::from(offer.channels) >= format.channels;
+    // The rates with room for the file's channels, when there are any.
+    let any = offers.iter().any(|offer| wide(&offer));
+    let offers = || offers.iter().filter(move |offer| !any || wide(offer));
+    let own = format.sample_rate;
+    if offers().any(|offer| (offer.min_rate..=offer.max_rate).contains(&own)) {
+        return Some(own);
+    }
+    offers().map(|offer| offer.min_rate).filter(|rate| *rate > own).min().or_else(|| offers().map(|offer| offer.max_rate).max())
 }
 
 /// The rates a device offers, as a list for a person: "44100, 48000, 96000 Hz".
@@ -366,6 +381,8 @@ pub fn to_i16(sample: i32) -> i16 {
 const QUEUE_SECONDS: u32 = 2;
 /// How much must be waiting before the device is fed at all, as a fraction of a second: 1/4.
 const HEAD_START: u32 = 4;
+/// The longest a device is believed to take until what it is handed is heard.
+const MOST_LATE: Duration = Duration::from_secs(2);
 /// How long `push` and `finish` wait for a device that has stopped asking for samples.
 const STALLED: Duration = Duration::from_secs(10);
 /// A device asks for samples every few thousandths of a second. One that asks, and then not again for this
@@ -413,6 +430,8 @@ pub struct Feed {
     patience: Duration,
     /// The gain asked for, out of `FULL`. Whoever made the queue can change it while it plays.
     volume: Arc<AtomicU32>,
+    /// See `heard_after`, in millionths of a second.
+    late: AtomicU32,
 }
 
 struct FeedState {
@@ -509,6 +528,7 @@ impl Feed {
             head_start: second / HEAD_START as usize,
             patience,
             volume,
+            late: AtomicU32::new(0),
         })
     }
 
@@ -842,6 +862,17 @@ impl Feed {
     /// How many samples have been queued, whether or not the device has taken them yet.
     pub fn pushed(&self) -> u64 {
         self.state().pushed
+    }
+
+    /// The device says how long it takes until a sample it is handed is heard. Over Bluetooth that is a good part of a
+    /// second, and words that light up as they are sung have to wait for it.
+    pub fn heard_after(&self, late: Duration) {
+        self.late.store(late.as_micros().min(MOST_LATE.as_micros()) as u32, Ordering::Relaxed);
+    }
+
+    /// How long that is, as the device last said.
+    pub fn late(&self) -> Duration {
+        Duration::from_micros(u64::from(self.late.load(Ordering::Relaxed)))
     }
 
     /// How many samples have been handed to the device.
@@ -1296,6 +1327,24 @@ mod tests {
         assert_eq!(plan(&flac(16, 44_101, 2), &span).unwrap().rate, 44_101);
         assert!(plan(&flac(16, 96_001, 2), &span).is_err());
         assert_eq!(plan(&flac(16, 44_100, 2), &[]).unwrap_err(), "the device can't run at the file's rate, 44100 Hz. It offers: nothing this build can send");
+    }
+
+    #[test]
+    fn a_rate_the_device_does_not_have_is_swapped_for_the_nearest_above_or_else_the_highest() {
+        let at = |channels: u16, rate: u32| Offer { channels, min_rate: rate, max_rate: rate, wire: Wire::F32 };
+        let airpods = [at(2, 24_000), at(2, 48_000)];
+        assert_eq!(rate_for(&flac(16, 44_100, 2), &airpods), Some(48_000));
+        assert_eq!(rate_for(&flac(24, 48_000, 2), &airpods), Some(48_000));
+        assert_eq!(rate_for(&flac(24, 192_000, 2), &airpods), Some(48_000));
+        for rate in [44_100, 48_000, 88_200, 96_000, 176_400, 192_000] {
+            assert_eq!(rate_for(&flac(24, rate, 2), &scarlett()), Some(rate), "a rate the device has is never swapped");
+        }
+        // With its microphone on a headset has one channel, at a rate of its own.
+        assert_eq!(rate_for(&flac(16, 44_100, 2), &[at(1, 44_100), at(2, 48_000)]), Some(48_000));
+        assert_eq!(rate_for(&flac(16, 44_100, 2), &[at(1, 24_000)]), Some(24_000));
+        let span = [Offer { channels: 2, min_rate: 48_000, max_rate: 96_000, wire: Wire::F32 }];
+        assert_eq!((rate_for(&flac(16, 44_100, 2), &span), rate_for(&flac(16, 88_200, 2), &span), rate_for(&flac(16, 192_000, 2), &span)), (Some(48_000), Some(88_200), Some(96_000)));
+        assert_eq!(rate_for(&flac(16, 44_100, 2), &[]), None);
     }
 
     #[test]

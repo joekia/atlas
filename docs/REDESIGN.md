@@ -10,7 +10,7 @@ The player, Now playing, album controls, navigation, Orbits, the map alone, the 
 - **Volume.** A fixed 52 px socket with a rotating needle. Horizontal travel is 240 px, or 1,200 px with Shift. Double-click restores full level. The native range preserves arrow keys. Display gain in dB using the engine’s cubic taper or the fallback player’s linear scale.
 - **Now playing.** The small sleeve toggles lyrics and the large one opens the album. The backdrop reuses the cached cover. Agency FB sets the title, Plex Sans sets lyrics and Plex Mono sets the readouts.
 - **Albums.** Use the release’s own art for background light. Keep Play, Play Next and Play Last in sequence, followed by the existing playlist action. Single-track actions appear on hover and keyboard focus, as icons in every list.
-- **Navigation.** One header holds Back, the ATLAS wordmark, ten tabs with a sign and a name each, search and Settings. Orbits opens first. The name stands under its sign in a window narrower than 2100 px. Both Command-K and Control-K focus the existing search.
+- **Navigation.** One header holds Back, the ATLAS wordmark, six tabs with a sign and a name each, search, and the keys for History and Settings, filled while theirs is open. Orbits opens first. Library is one page of three parts, each with the way to its whole list; the Inbox has five names in one row (drawn for Joey and chosen by them, Dec 24, 2026: "Library will be B", "Inbox will be 1"). The name stands under its sign in a window narrower than 2100 px. Both Command-K and Control-K focus the existing search.
 - **Orbits.** The desktop port in `app/ui/orbit-map.js` uses the playground camera, sound projection, perspective, play-count scaling and annual bands. The drawing rests between interactions. Only the recording buffers participate in picking. The filter changes the visible counts. A pick selects the recording and its title plays it. Next and Add to queue keep the playing song intact. Every point is a song: no dust, no fixed stars, no glow of its own. Behind them lies a soft fog, as in ATLAS web: each song gives a little of its genre's colour to the space round it. It thins out up close and goes on under the player bar, where nothing else is drawn. Zoomed out, dots get finer and closer to one colour, song names go and a decade is named only where it has 30 px to itself. H, or a double-click beside the dots, hides everything but the map; Esc brings it back; G, R and Y switch views. Space always pauses.
 - **Data.** `engine/src/orbits.rs` reads Navidrome in batches of 500, matching ATLAS coordinates by recording ID. It uses the higher play count from the two sources. Missing coordinates use the album or genre region. Without ATLAS metadata the recordings remain available under Other. The daily mix remains separate in Explore. Refresh with Command-R or Control-R.
 - **History.** One field says what is on show: names, dates and times in any order. Every key and every day of the calendar writes into it, so there is one way to ask and it can always be read. The band takes its light from the album played most in that time. Squares go from faint to white, never coloured. What is not in the library is paler and can't be pressed. `app/ui/history.js`.
@@ -154,8 +154,8 @@ No screen holds this up. It is a feature Joey has asked for since Dec 13, and **
 ### 11. The Atlas tools: Wishlist, Soulseek, Inbox, Doctor
 
 - **Shows:** four sample panels under the menu.
-- **Real today:** the Wishlist (`app/ui/wishes.js`, `engine/src/wishes.rs`), and Soulseek and the Inbox in one tab (`app/ui/inbox.js`, `engine/src/inbox.rs`), all built Dec 23 and drawn by the app. Doctor works in Atlas on the web.
-- **To build:** Doctor's issues, with a number when it has some. Then "Play" buttons in Atlas that open the app (`atlas-player://play?album=...`). Native panels only where the web page inside the app falls short. The slskd key stays on the NAS; Atlas makes the calls.
+- **Real today:** the Wishlist (`app/ui/wishes.js`, `engine/src/wishes.rs`), and Soulseek and the Inbox (`app/ui/inbox.js`, `engine/src/inbox.rs`), built Dec 23, and what Doctor finds (`app/ui/fixes.js`, `engine/src/fixes.rs`, Dec 24). Since Dec 25 all of it is one tab, the Inbox: Waiting, Fixes, Wanted, Releases, Arrived (`app/ui/inbox-page.js`).
+- **To build:** Doctor's suggestions for English names, which are still on Atlas's page. "Play" buttons in Atlas that open the app (`atlas-player://play?album=...`). Native panels only where the web page inside the app falls short. The slskd key stays on the NAS; Atlas makes the calls.
 
 ### 12. Audio Lab, behind the EQ button
 
@@ -176,7 +176,7 @@ Each line is a small change in `../atlas`, released by Atlas's own loop, one at 
 | 10 | Credits and connections as data, and ids that match Navidrome's | Done: `GET /atlas/api/credits` (Atlas 0.6.47) |
 | 11 | Where a wanted album is in Navidrome, and covers sharper than 250 px for what is not in the library | Done: `nd`, `came` and `was` in `GET /atlas/api/wants` and `api/releases`, `api/caa/<id>?s=500` (Atlas 0.6.49 to 0.6.52) |
 | 11 | A count of what waits in the Inbox | Done: from Doctor's own Inbox answer |
-| 11 | A count of what waits in Doctor | To check |
+| 11 | A count of what waits in Doctor | Done: on the Fixes tab, from Doctor's own state |
 
 ## Asked of the design
 
@@ -189,7 +189,10 @@ The app has these and the playground does not draw them yet. Astra is asked for 
 - The Songs list with its Show menu.
 - `NO CONNECTION`, a song that will not play, an empty library, a slow line.
 - Explore's albums under the daily mix.
-- A small window, for the mini player.
+- A small window, for the mini player. Built Dec 24, 2026 without a drawing (`app/ui/mini.css`): round corners as in docs/PROJECT.md, white on the colours of the cover.
+- The editor of smart playlists. Built Dec 24, 2026 without a drawing (`app/ui/smart.css`): the head of Talk a vibe, one row for each rule, the songs under it.
+- The songs of a playlist that are not here yet. Built Dec 24, 2026 without a drawing (`app/ui/absent.css`): a greyed row in its place, with the Wishlist's squares for how it stands.
+- The Apple Music tab on Playlists. Built Dec 24, 2026 without a drawing (`app/ui/imports.css`): the Wishlist's tabs, and a row for each playlist.
 
 ## What stays as it is
 

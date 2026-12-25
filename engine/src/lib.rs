@@ -35,6 +35,9 @@ pub mod wishes;
 /// New music: what is found on Soulseek, what is on its way, and what waits in the Inbox.
 #[cfg(feature = "navidrome")]
 pub mod inbox;
+/// What Library Doctor found wrong in the library, and what can be done about it.
+#[cfg(feature = "navidrome")]
+pub mod fixes;
 /// A photo for everyone on the Artists tab.
 #[cfg(feature = "navidrome")]
 pub mod photos;
@@ -62,7 +65,12 @@ pub mod play;
 pub mod autoplay;
 /// What the app asks of Atlas. Needs the Navidrome client's way of making calls.
 #[cfg(feature = "navidrome")]
+pub mod absent;
+#[cfg(feature = "navidrome")]
 pub mod atlas;
+/// The Library page: the newest albums, who is played most, and which songs are.
+#[cfg(feature = "navidrome")]
+pub mod library;
 /// Library-wide desktop Orbits.
 #[cfg(feature = "navidrome")]
 pub mod orbits;
@@ -83,7 +91,13 @@ pub mod pins;
 pub mod playlists;
 /// A playlist for every month, and what was played most in one.
 #[cfg(feature = "navidrome")]
+pub mod imports;
+
+#[cfg(feature = "navidrome")]
 pub mod months;
+/// The rules of a smart playlist, for the editor and for Navidrome.
+#[cfg(feature = "navidrome")]
+pub mod rules;
 /// A playlist out of a few words.
 #[cfg(feature = "navidrome")]
 pub mod vibe;
@@ -128,6 +142,9 @@ pub mod history;
 /// The picture for the whole screen, when ATLAS is left alone: when it comes and when it goes.
 #[cfg(feature = "navidrome")]
 pub mod room;
+/// The mini player: its forms, and where it stands on the screens.
+#[cfg(feature = "navidrome")]
+pub mod mini;
 /// Who is at the computer, and what keeps its screen on.
 pub mod awake;
 #[cfg(feature = "navidrome")]

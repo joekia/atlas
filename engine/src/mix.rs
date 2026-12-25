@@ -69,6 +69,8 @@ fn whole(sample: f64) -> i32 {
 pub struct Stream {
     decoder: Decoder,
     turned: Option<Rate>,
+    /// True when the device has no better rate for it: then it is at this one with or without a mix.
+    bound: bool,
     rate: u32,
     native: Vec<i32>,
     block_start: u64,
@@ -79,17 +81,45 @@ impl Stream {
     /// The song as it is.
     pub fn new(decoder: Decoder) -> Stream {
         let rate = decoder.format().sample_rate;
-        Stream { decoder, turned: None, rate, native: Vec::new(), block_start: 0, over: false }
+        Stream { decoder, turned: None, bound: false, rate, native: Vec::new(), block_start: 0, over: false }
     }
 
     /// The song at this rate, from its start.
     pub fn at_rate(mut self, rate: u32) -> Result<Stream, DecodeError> {
-        let format = self.decoder.format();
-        if rate != format.sample_rate {
-            (self.turned, self.rate) = (Some(Rate::new(format.sample_rate, rate, format.channels)), rate);
+        if rate != self.rate {
+            self.turn(rate);
             self.seek(0)?;
         }
         Ok(self)
+    }
+
+    /// The same for a song of which nothing but the first block has been read, which is `first`. Nothing is read again,
+    /// so it does for a song that can't be moved about in too.
+    pub fn at_rate_after(mut self, rate: u32, first: &[i32]) -> Stream {
+        if rate != self.rate {
+            self.turn(rate);
+            if let Some(turned) = &mut self.turned {
+                turned.seek(0);
+                turned.add(first);
+            }
+        }
+        self
+    }
+
+    fn turn(&mut self, rate: u32) {
+        let format = self.decoder.format();
+        self.turned = (rate != format.sample_rate).then(|| Rate::new(format.sample_rate, rate, format.channels));
+        self.rate = rate;
+    }
+
+    /// Says whether the device has no better rate for the song than the one it is at.
+    pub fn bind(&mut self, bound: bool) {
+        self.bound = bound;
+    }
+
+    /// True when the song is not at its own rate because the device doesn't have that.
+    pub fn is_bound(&self) -> bool {
+        self.bound && self.is_turned()
     }
 
     /// What the file is. Its rate is the song's own.
@@ -255,8 +285,8 @@ pub fn prepare(now: &mut Stream, next: &mut Stream, hints: &Hints, stop: &Atomic
     }
     match meets {
         Meets::Beat { ease, pairs, tempo, speed, beats } => on_the_beat(now, next, &end, ease, &pairs, (tempo, speed, beats)).map(Some),
-        // A song is not taken to another rate for a few quiet seconds.
-        Meets::Flow { .. } if next.is_turned() => Ok(None),
+        // A song that could have its own rate is not taken to another for a few quiet seconds.
+        Meets::Flow { .. } if next.is_turned() && !next.is_bound() => Ok(None),
         Meets::Flow { from, gone, pause, next: enters } => flow(now, next, (from, gone, pause, enters)).map(Some),
     }
 }

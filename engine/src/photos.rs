@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 use crate::browse::{Json, in_words};
 use crate::looks::Looks;
 use crate::shelf;
-use crate::subsonic::{Album, AlbumOrder, MAX_ALBUMS_AT_ONCE, Server};
+use crate::subsonic::{Album, Server};
 
 /// A small photo covers a card of this many pixels: 360 by 240 points on a sharp screen.
 const CARD: (u32, u32) = (720, 480);
@@ -34,15 +34,7 @@ const QUALITY: u8 = 88;
 /// artist who is not in it has neither. Atlas not being there is no failure: the covers are.
 pub fn of_all(server: &Server, looks: &Looks) -> Result<Json, String> {
     let letters = server.artists().map_err(in_words)?;
-    let mut albums: Vec<Album> = Vec::new();
-    loop {
-        let more = server.albums(AlbumOrder::Newest, MAX_ALBUMS_AT_ONCE, albums.len()).map_err(in_words)?;
-        let full = more.len() >= MAX_ALBUMS_AT_ONCE;
-        albums.extend(more);
-        if !full {
-            break;
-        }
-    }
+    let albums = server.every_album().map_err(in_words)?;
     let mut by: HashMap<&str, Vec<&Album>> = HashMap::new();
     for album in &albums {
         for id in &album.artist_ids {
