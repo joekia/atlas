@@ -6,12 +6,16 @@
 //! is asked whether it is still at that place. When it is not, nothing is changed and the page is told.
 
 use std::collections::HashSet;
+use std::thread;
 
 use serde_json::json;
 
+use crate::absent;
 use crate::browse::{Json, a_song, counted, in_words};
 use crate::folders;
+use crate::imports;
 use crate::months;
+use crate::rules;
 use crate::subsonic::{Playlist, Server};
 
 /// The most letters a name may have.
@@ -61,13 +65,18 @@ pub fn all(server: &Server) -> Result<Json, String> {
     Ok(server.playlists().map_err(in_words)?.iter().map(a_playlist).collect())
 }
 
-/// Every playlist and the folders they are in: `{lists, folders, without, why}`. `lists` is as `all` gives it,
+/// Every playlist and the folders they are in: `{lists, folders, without, why, imports}`. `lists` is as `all` gives it,
 /// each with `folder`, the id of the folder it is in, or null. Of two for the same month only the older has `month`. `folders` is as `Folders::told` gives it, and
 /// `without` is the same with AudioMuse's playlists left out. When Atlas can't be asked for the folders, every
-/// playlist stands at the top and `why` says so. `shown` makes of this what a page is told.
+/// playlist stands at the top and `why` says so. `imports` is how many wait to be brought in from Apple Music (`imports`),
+/// null when that is not known. `shown` makes of this what a page is told.
 pub fn shelf(server: &Server) -> Result<Json, String> {
     let lists = server.playlists().map_err(in_words)?;
-    let (folders, why) = match folders::read(server) {
+    let (read, imports) = thread::scope(|both| {
+        let imports = both.spawn(|| imports::how_many(server));
+        (folders::read(server), imports.join().unwrap_or(None))
+    });
+    let (folders, why) = match read {
         Ok(folders) => (folders, None),
         Err(why) => (folders::Folders::default(), Some(format!("The folders are not here. {why}"))),
     };
@@ -83,7 +92,7 @@ pub fn shelf(server: &Server) -> Result<Json, String> {
         })
         .collect();
     months::mark(&lists, &mut told);
-    Ok(json!({"lists": told, "folders": folders.told(&ids), "without": folders.told(&own), "why": why}))
+    Ok(json!({"lists": told, "folders": folders.told(&ids), "without": folders.told(&own), "why": why, "imports": imports}))
 }
 
 /// The playlists as a page is told them: `{lists, folders, pinned, why}`, with AudioMuse's or without. `pinned` are the
@@ -109,12 +118,33 @@ pub fn shown(mut shelf: Json, audiomuse: bool, pins: &[String]) -> Json {
     shelf
 }
 
-/// One playlist: its fields, and `tracks`: each song as on an album's page, with `at`, its place from 1.
+/// One playlist: its fields, and `tracks`: each song as on an album's page, with `at`, its place from 1. One that is
+/// filled by rules has them in words as `rules` (`rules::told`). One that was imported and misses songs still has them as
+/// `absent` (`absent::told`).
 pub fn one(server: &Server, id: &str) -> Result<Json, String> {
     let lists = server.playlists().map_err(in_words)?;
     let list = lists.iter().find(|list| list.id == id).ok_or("That playlist isn't there any more.")?;
-    let songs = server.playlist_songs(id).map_err(in_words)?;
+    let (songs, behind) = thread::scope(|both| {
+        let behind = both.spawn(|| if list.readonly { None } else { absent::behind(server, id) });
+        (server.playlist_songs(id).map_err(in_words), behind.join().unwrap_or(None))
+    });
+    let songs = songs?;
     let mut page = a_playlist(list);
+    if let Some(all) = behind {
+        let there: Vec<(usize, &str)> = songs.iter().map(|(at, song)| (*at, song.id.as_str())).collect();
+        let absent = absent::told(&all, &there, absent::seconds_now());
+        if absent["songs"].as_array().is_some_and(|songs| !songs.is_empty()) {
+            page["absent"] = absent;
+        }
+    }
+    if let Some(told) = list.readonly.then(|| rules::on_page(server, id, &lists)).flatten() {
+        page["rules"] = told;
+        // Navidrome filled it when its songs were asked for just now. What it said of the playlist is from before.
+        let seconds: u64 = songs.iter().filter_map(|(_, song)| song.duration).sum();
+        page["songs"] = json!(songs.len());
+        page["counted"] = json!(counted(songs.len() as u64, "song", "songs"));
+        page["seconds"] = json!(seconds);
+    }
     page["tracks"] = songs
         .iter()
         .map(|(at, song)| {

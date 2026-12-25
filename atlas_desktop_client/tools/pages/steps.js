@@ -2425,6 +2425,11 @@ module.exports = async ({ part, open, is, shot }) => {
   }
   }
 
+  await require("./mini-steps.js")({ part, open, is, shot });
+  await require("./smart-steps.js")({ part, open, is, shot });
+  await require("./absent-steps.js")({ part, open, is, shot });
+  await require("./imports-steps.js")({ part, open, is, shot });
+
   // Across the room: the picture for the whole screen.
   if (part("room")) {
     let page = await open(WIDE);
@@ -2853,6 +2858,9 @@ module.exports = async ({ part, open, is, shot }) => {
       const parts = [...document.querySelectorAll(".tray-part")].filter((part) => !part.hidden).map((part) => part.querySelector("h3").textContent).join();
       return parts === "Waiting,On its way,Searches,Just came in,In the trash" && document.querySelector(".tray-about .ma-data").textContent === "5 waiting  //  2 on their way  //  Signed in to Soulseek" && byId("go-inbox").classList.contains("is-on");
     }));
+    const steps = await page.evaluate(() => trail.length);
+    await page.click("#go-inbox");
+    is("its own tab pressed again leaves it as it is", await page.evaluate((many) => trail.length === many && document.querySelectorAll(".tray-card").length === 5, steps));
     is("each album says how it stands, in the light of its cover", await until(() => document.querySelectorAll(".tray-card .box-light.is-lit").length >= 3) && await page.evaluate(() => {
       const cards = [...document.querySelectorAll(".tray-card")], keys = (card) => [...card.querySelectorAll(".tray-keys button")].filter((one) => !one.hidden).map((one) => one.textContent || one.title).join();
       return cards.map((card) => card.querySelector(".tray-state").textContent).join("|") === "Ready · 98%|Ready · 96%|You have this already · 99%|2 songs missing · 84%|Nobody knows this release" &&

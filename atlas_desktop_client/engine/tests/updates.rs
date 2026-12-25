@@ -287,14 +287,16 @@ fn pages_that_arrived_before_the_app_was_closed_are_there_when_it_opens() {
 }
 
 #[test]
-fn the_first_page_names_its_files_anew_with_each_update() {
+fn the_pages_of_the_windows_name_their_files_anew_with_each_update() {
     let world = World::new("names-anew");
     let html = r#"<link rel="stylesheet" href="app.css"><script src="app.js"></script>"#;
-    world.publish(3, &[("index.html", html), ("app.js", "new app"), ("app.css", "own sheet")]);
+    world.publish(3, &[("index.html", html), ("mini.html", html), ("app.js", "new app"), ("app.css", "own sheet")]);
     let app = world.open();
     app.look(&world.feed(), &quiet).unwrap();
     app.show();
-    assert_eq!(text(&app, "index.html").unwrap(), r#"<link rel="stylesheet" href="app.css?3"><script src="app.js?3"></script>"#);
+    for page in ["index.html", "mini.html"] {
+        assert_eq!(text(&app, page).unwrap(), r#"<link rel="stylesheet" href="app.css?3"><script src="app.js?3"></script>"#);
+    }
     app.alive();
     app.look(&world.feed(), &quiet).unwrap();
     assert_eq!(app.told(true)["state"], "current", "they are still the same files");
