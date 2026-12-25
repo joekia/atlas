@@ -13,6 +13,7 @@ use serde_json::json;
 use crate::absent;
 use crate::browse::{Json, a_song, counted, in_words};
 use crate::folders;
+use crate::imports;
 use crate::months;
 use crate::rules;
 use crate::subsonic::{Playlist, Server};
@@ -64,13 +65,18 @@ pub fn all(server: &Server) -> Result<Json, String> {
     Ok(server.playlists().map_err(in_words)?.iter().map(a_playlist).collect())
 }
 
-/// Every playlist and the folders they are in: `{lists, folders, without, why}`. `lists` is as `all` gives it,
+/// Every playlist and the folders they are in: `{lists, folders, without, why, imports}`. `lists` is as `all` gives it,
 /// each with `folder`, the id of the folder it is in, or null. Of two for the same month only the older has `month`. `folders` is as `Folders::told` gives it, and
 /// `without` is the same with AudioMuse's playlists left out. When Atlas can't be asked for the folders, every
-/// playlist stands at the top and `why` says so. `shown` makes of this what a page is told.
+/// playlist stands at the top and `why` says so. `imports` is how many wait to be brought in from Apple Music (`imports`),
+/// null when that is not known. `shown` makes of this what a page is told.
 pub fn shelf(server: &Server) -> Result<Json, String> {
     let lists = server.playlists().map_err(in_words)?;
-    let (folders, why) = match folders::read(server) {
+    let (read, imports) = thread::scope(|both| {
+        let imports = both.spawn(|| imports::how_many(server));
+        (folders::read(server), imports.join().unwrap_or(None))
+    });
+    let (folders, why) = match read {
         Ok(folders) => (folders, None),
         Err(why) => (folders::Folders::default(), Some(format!("The folders are not here. {why}"))),
     };
@@ -86,7 +92,7 @@ pub fn shelf(server: &Server) -> Result<Json, String> {
         })
         .collect();
     months::mark(&lists, &mut told);
-    Ok(json!({"lists": told, "folders": folders.told(&ids), "without": folders.told(&own), "why": why}))
+    Ok(json!({"lists": told, "folders": folders.told(&ids), "without": folders.told(&own), "why": why, "imports": imports}))
 }
 
 /// The playlists as a page is told them: `{lists, folders, pinned, why}`, with AudioMuse's or without. `pinned` are the

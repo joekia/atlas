@@ -65,7 +65,7 @@ impl Now {
     }
 }
 
-/// The covers of albums that are not in the library.
+/// The covers of albums that are not in the library, and those of playlists that are not in Navidrome (`imports`).
 pub struct Sleeves {
     shelf: Shelf,
     gate: Gate,
@@ -98,7 +98,11 @@ impl Sleeves {
         let mut none = false;
         let came = self.shelf.once(&name, |path| {
             let _turn = self.gate.enter();
-            match atlas::picture(server, &format!("/api/caa/{id}?s={size}"), MOST)? {
+            let asked = match size.strip_prefix('v') {
+                Some(turn) => format!("/plcovers/{id}.jpg?v={turn}"),
+                None => format!("/api/caa/{id}?s={size}"),
+            };
+            match atlas::picture(server, &asked, MOST)? {
                 Some(bytes) => shelf::put(path, &bytes).map_err(|why| format!("The cover could not be kept: {why}.")),
                 None => {
                     none = true;
@@ -124,9 +128,16 @@ pub fn is_sleeve(path: &str) -> bool {
     path.starts_with("/sleeve/")
 }
 
-/// A cover is kept under MusicBrainz's id of the album and the cover's width. Nothing else is ever asked for or written.
+/// A cover is kept under MusicBrainz's id of the album and the cover's width, or under Atlas's id of the playlist and the mark
+/// that changes with the cover: "am2-v67a1.jpg". Nothing else is ever asked for or written.
 fn is_a_cover(name: &str) -> bool {
-    name.strip_suffix("-500.jpg").or_else(|| name.strip_suffix("-1200.jpg")).is_some_and(is_an_id)
+    name.strip_suffix("-500.jpg").or_else(|| name.strip_suffix("-1200.jpg")).is_some_and(is_an_id) || is_a_lists(name)
+}
+
+fn is_a_lists(name: &str) -> bool {
+    let plain = |text: &str, most: usize| (1..=most).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
+    let parts = name.strip_suffix(".jpg").and_then(|name| name.rsplit_once("-v"));
+    parts.is_some_and(|(id, turn)| plain(id, 64) && plain(turn, 20))
 }
 
 /// MusicBrainz's ids: 8-4-4-4-12 small hex digits.

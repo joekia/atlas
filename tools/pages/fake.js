@@ -216,6 +216,7 @@
   const inList = (id) => lists.find((list) => list.id === id);
   // `FAKE_ABSENT`: what the first playlist still misses, as `absent::told` has it.
   const absentIn = (id) => (window.FAKE_ABSENT && id === "pl-0" ? { absent: JSON.parse(JSON.stringify(window.FAKE_ABSENT)) } : {});
+  const waiting = () => (window.FAKE_IMPORTS || []).filter((one) => !one.off && !one.made);
   const putOn = (one, id) => Object.assign(one, { wanted: id, line: id ? "On its way to deepcrate" : "", more: "", stands: "", far: null, retry: null });
   // A rule in words, about as the Rust side says it.
   const ruleSaid = (rule) => rule.words && rule.kept ? rule.words : { loved: "Loved", playcount: "Never played" }[rule.field] || (rule.field === "year" ? rule.values.join(" to ") : `${rule.field.charAt(0).toUpperCase()}${rule.field.slice(1)} ${rule.values.join(rule.values[1] === "months" ? " " : " or ")}`);
@@ -503,9 +504,23 @@
         walk(one.id, depth + 1);
       });
       walk(null, 0);
-      const page = { lists: seen.map((list) => ({ ...told(list), folder: held[list.id] || null })), pinned: pinned.filter((id) => seen.some((list) => list.id === id)), folders: window.FAKE_NO_ATLAS ? [] : rows, why: window.FAKE_NO_ATLAS ? "The folders are not here. Atlas can't be reached: it took too long to answer." : null };
+      const page = { lists: seen.map((list) => ({ ...told(list), folder: held[list.id] || null })), pinned: pinned.filter((id) => seen.some((list) => list.id === id)), folders: window.FAKE_NO_ATLAS ? [] : rows, why: window.FAKE_NO_ATLAS ? "The folders are not here. Atlas can't be reached: it took too long to answer." : null, imports: window.FAKE_IMPORTS ? waiting().length : null };
       return { mark: JSON.stringify(page), page };
     },
+    // `FAKE_IMPORTS`: what waits to be imported from Apple Music, as `imports::waiting` lists it. `off`: deleted, `made`: in
+    // Navidrome by now.
+    imports: ({ have }) => {
+      const all = JSON.parse(JSON.stringify(waiting())), mark = JSON.stringify(all), open = all.filter((one) => !one.stands);
+      return have === mark ? { same: true } : { mark, page: { lists: all, left: open.length, copies: open.filter((one) => one.copy).map((one) => one.id) } };
+    },
+    imports_one: ({ id }) => ({ ...window.FAKE_IMPORTS.find((one) => one.id === id), copy: false, songs: many(12, (n) => ({ title: song(n).title, artist: song(n).artist, album: song(n).album, here: n % 3 !== 1 })) }),
+    imports_bring: ({ ids }) => {
+      if (window.FAKE_NO_IMPORT) throw window.FAKE_NO_IMPORT;
+      window.FAKE_IMPORTS.filter((one) => ids.includes(one.id)).forEach((one) => Object.assign(one, { stands: "moving", said: "On its way to your playlists" }));
+      return { ids };
+    },
+    imports_delete: ({ ids }) => (window.FAKE_IMPORTS.filter((one) => ids.includes(one.id)).forEach((one) => (one.off = true)), { ids }),
+    imports_back: ({ ids }) => (window.FAKE_IMPORTS.filter((one) => ids.includes(one.id)).forEach((one) => (one.off = false)), null),
     // `FAKE_MONTHS`: which playlist is for which month. What was played most is there unless `FAKE_NO_PLAYED`.
     month_played: ({ month, since }) => {
       (window.ASKED_PLAYED ||= []).push([month, since]);

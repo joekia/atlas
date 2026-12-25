@@ -388,6 +388,8 @@ const places = {
   // Both are in playlists.js.
   playlists: (place, have) => playlistsPlace(place, have),
   playlist: (place, have) => playlistPlace(place, have),
+  // imports.js.
+  import: (place) => importPlace(place),
   orbits: (place, have) => orbitPlace(place, have),
   // And these in explore.js.
   explore: (place, have) => explorePlace(place, have),
@@ -629,11 +631,11 @@ const places = {
 
 // True when two places are the same place.
 function samePlace(one, other) {
-  return one.kind === other.kind && one.id === other.id && one.order === other.order && one.words === other.words;
+  return one.kind === other.kind && one.id === other.id && one.tab === other.tab && one.order === other.order && one.words === other.words;
 }
 
 // What is said while it is asked for.
-const waitingFor = (place) => (!lineUp ? "Opening saved copy." : { orbits: "Loading your library…", history: "Getting what you listened to…", inbox: "Asking Atlas.", soulseek: "Asking Soulseek.", review: "Opening the folder." }[place.kind] || "Asking Navidrome.");
+const waitingFor = (place) => (!lineUp ? "Opening saved copy." : { orbits: "Loading your library…", history: "Getting what you listened to…", inbox: "Asking Atlas.", soulseek: "Asking Soulseek.", review: "Opening the folder.", import: "Asking Atlas." }[place.kind] || "Asking Navidrome.");
 
 // Goes somewhere. With `keep`, what is on show now is kept for Back. Going to what is on show already (a
 // press on Albums or on the order the albums are in) goes to its top and asks whether anything has changed.
@@ -923,11 +925,11 @@ function drawBack() {
   // The settings and the Now playing view stand in the library's place: Back leaves them.
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
-  const part = here && !settings ? { album: "albums", artist: "artists", person: "artists", playlist: "playlists", smart: "playlists", mix: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
+  const part = here && !settings ? { album: "albums", artist: "artists", person: "artists", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
   const map = part === "orbits";
   const root = byId("page");
   root.classList.toggle("on-map", map);
-  byId("shows").hidden = !(here && LISTS_ON[here.kind]);
+  byId("shows").hidden = !(here && LISTS_ON[here.kind]) || hasImports(here);
   openShows(false);
   followMoving();
   if (!map) root.classList.remove("map-only");

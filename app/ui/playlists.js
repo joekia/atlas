@@ -574,17 +574,20 @@ async function changeAndShow(command, about) {
 
 // The playlists, or what is in one folder of them (`place.id`).
 async function playlistsPlace(place, have) {
+  if (hasImports(place)) return importsPlace(place, have);
   const got = await askPlaylists(have ? have[0] : null);
   if (got.same) {
     return null;
   }
-  const { lists, folders, pinned, why } = got.page;
+  const { lists, folders, pinned, why, imports } = got.page;
   const inside = place.id || null;
   const folder = folders.find((one) => one.id === inside);
   if (inside && !folder) {
     throw why || "That folder isn't there any more.";
   }
   const nodes = [];
+  if (!inside) ownLists = lists.length;
+  if (!inside && imports) nodes.push(listTabs("own", imports));
   if (folder) {
     // The way here: each folder above this one, to go to or to drop on.
     const way = [];

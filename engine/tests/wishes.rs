@@ -229,6 +229,7 @@ fn nas() -> (FakeNavidrome, Server, Folder, Credits) {
             ("POST", "/atlas/api/releases") => Reply::json(r#"{"ok":true,"ignored":1}"#),
             ("GET", path) if path == format!("/atlas/api/caa/{}", id(1)) => Reply::page(200, "image/jpeg", format!("cover {}", call.param("s").unwrap()).as_bytes()),
             ("GET", path) if path == format!("/atlas/api/caa/{}", id(2)) => Reply::page(502, "application/json", br#"{"error":"Cover Art Archive didn't answer"}"#),
+            ("GET", "/atlas/plcovers/am2.jpg") => Reply::page(200, "image/jpeg", b"a playlist's"),
             ("GET", path) if path == format!("/atlas/api/caa/{}", id(3)) => Reply::page(200, "text/html", b"<p>something else"),
             _ => Reply::page(404, "application/json", br#"{"error":"not found"}"#),
         }
@@ -329,5 +330,10 @@ fn a_cover_is_fetched_once_in_the_size_that_is_shown() {
         assert_eq!(sleeves.answer(&server, path).status, 404);
     }
     assert_eq!((of(1, "250").0, of(1, "../500").0, is.calls().len()), (404, 404, asked));
+    // The cover of a playlist from Apple Music, by the mark that changes with it.
+    for (path, status) in [("/sleeve/am2/v67a1", 200), ("/sleeve/am2/v67a1", 200), ("/sleeve/am2/v", 404), ("/sleeve/am.2/v1", 404), ("/sleeve/am2/v1/..", 404)] {
+        assert_eq!(sleeves.answer(&server, path).status, status, "{path}");
+    }
+    assert_eq!(is.calls()[asked..].iter().map(|call| (call.path.clone(), call.param("v").unwrap().to_string())).collect::<Vec<_>>(), [("/atlas/plcovers/am2.jpg".to_string(), "67a1".to_string())]);
     assert!(wishes::is_sleeve("/sleeve/x/500") && !wishes::is_sleeve("/cover/x"));
 }

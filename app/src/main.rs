@@ -48,6 +48,7 @@ use audio_probe::days;
 use audio_probe::deck::{Deck, Follower};
 use audio_probe::folders;
 use audio_probe::history;
+use audio_probe::imports;
 use audio_probe::keys::{Keys, Locker};
 use audio_probe::listens::{self, Listens};
 use audio_probe::looks;
@@ -743,6 +744,35 @@ async fn playlist(app: tauri::AppHandle, session: tauri::State<'_, Session>, id:
         browse::unless_had(told, have.as_deref())
     })
     .await
+}
+
+/// The playlists from Apple Music that are not in Navidrome yet.
+#[tauri::command]
+async fn imports(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| browse::unless_had(imports::waiting(server), have.as_deref())).await
+}
+
+/// One of them, with its songs.
+#[tauri::command]
+async fn imports_one(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
+    ask(&session, move |server| imports::one(server, &id)).await
+}
+
+/// Has these made in Navidrome.
+#[tauri::command]
+async fn imports_bring(session: tauri::State<'_, Session>, ids: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| imports::bring(server, &ids)).await
+}
+
+/// Deletes these from the list, and `imports_back` puts them back.
+#[tauri::command]
+async fn imports_delete(session: tauri::State<'_, Session>, ids: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| imports::delete(server, &ids)).await
+}
+
+#[tauri::command]
+async fn imports_back(session: tauri::State<'_, Session>, ids: Vec<String>) -> Result<Json, String> {
+    ask(&session, move |server| imports::put_back(server, &ids)).await
 }
 
 /// The songs played most since `since` (seconds since 1970), which is when the month `month` ("2026-12") began where
@@ -2281,6 +2311,11 @@ fn main() {
             playlist_rename,
             playlist_delete,
             playlist_pin,
+            imports,
+            imports_one,
+            imports_bring,
+            imports_delete,
+            imports_back,
             month_played,
             month_make,
             vibe_ready,
