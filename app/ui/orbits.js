@@ -134,7 +134,9 @@ class LibraryOrbits extends HTMLElement {
         return;
       }
       if (i !== state.tag) select(i);
-      last = { i, at: performance.now(), wait: setTimeout(() => playSongs([song], 0), 300) };
+      // (`wait`: the timer while the song waits, -1 while it is held back, 0 once it plays)
+      const begin = () => { last.wait = 0; playSongs([song], 0); };
+      last = { i, at: performance.now(), begin, wait: setTimeout(begin, 300) };
     };
     // A key with a word on it, or with one of the signs in app.js. `letter` is the key that does the same.
     const control = (parent, label, handle, icon, letter) => {
@@ -260,6 +262,14 @@ class LibraryOrbits extends HTMLElement {
     frame.ask = () => this.paint(true);
     // The song whose first click still waits for a second one: the map says so to a click that lands beside it.
     frame.pending = () => last.i !== undefined && performance.now() - last.at < 600 ? last.i : -1;
+    // The button of that second click has gone down before the song began to play. A press takes a moment,
+    // and the song must not start in it and then give way to its album: it is held back until the press is
+    // over. A click then opens the album (`pressed`). Anything else lets the song play when its 0.3 s are up.
+    frame.holdBack = (on) => {
+      if (!last.wait) return;
+      clearTimeout(last.wait);
+      last.wait = on ? -1 : setTimeout(last.begin, Math.max(0, 300 - (performance.now() - last.at)));
+    };
     OrbitMap.bindMap(canvas, frame, select, pressed, reset, play, redraw, () => mapOnly(!byId("page").classList.contains("map-only")),
       i => addToQueue([songs[i].song], false));
     facts.setAttribute("aria-live", "polite");

@@ -423,7 +423,8 @@ module.exports = async ({ open, is, shot }) => {
   await page.mouse.move(bareSpot.x, bareSpot.y);
   is("it is still going when the hand comes", await sky.evaluate(m => m.frame.gliding));
   await page.mouse.down();
-  is("and a hand on the map stops it", await sky.evaluate(m => !m.frame.gliding && m.frame.dragging));
+  // (the hand has the map. It drags it only once it moves: a press alone takes nothing up.)
+  is("and a hand on the map stops it", await sky.evaluate(m => !m.frame.gliding && m.frame.hand.down && !m.frame.dragging));
   await page.waitForTimeout(120);
   await page.mouse.up();
   is("held still and let go, it stays", await sky.evaluate(m => !m.frame.gliding));
@@ -643,6 +644,98 @@ module.exports = async ({ open, is, shot }) => {
   }, slow);
   is("a press holds its song a fifth of a second after the button went down, however slowly the pictures come", heldLate === slow.i);
   await page.waitForTimeout(700);
+  // The second of two quick clicks takes a moment itself. While its button is down the first click's song does
+  // not start: the album opens, and the song has not played in between. (On the followed song, which stays
+  // where it is: the map does not turn under the press.)
+  await rests();
+  const had = await mapPlays();
+  const waited = await home().evaluate(async (m) => {
+    const on = { x: m.frame.px[m.state.tag], y: m.frame.py[m.state.tag] }, wait = (time) => new Promise((done) => setTimeout(done, time));
+    const count = () => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length, free = document.elementFromPoint(on.x, on.y) === m.canvas;
+    window.FAKE_PRESS("pointerdown", on);
+    window.FAKE_PRESS("pointerup", on);
+    await wait(100);
+    window.FAKE_PRESS("pointerdown", on);
+    await wait(260);
+    const meanwhile = count();
+    window.FAKE_PRESS("pointerup", on);
+    return { meanwhile, free };
+  });
+  is("a second click whose button is still down when the first one's song is due holds the song back, and opens the album", waited.free && waited.meanwhile === had &&
+    await page.waitForFunction((id) => here.kind === "album" && here.id === id, slow.album, { timeout: 3000 }).then(() => true, () => false) && (await mapPlays()) === had);
+  await page.click("#back");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  // The glass: the pointer rests on a crowd, and the songs under it are set apart. Gives a song that the glass
+  // has moved from its home and that stands clear there (`apart`), and a place under the glass that it has
+  // emptied (`bare`): no song is drawn within 11 dots of it, and one has its home there.
+  const glass = async () => {
+    for (let go = 0; go < 8; go += 1) {
+      await page.mouse.move(700, 870);
+      await rests();
+      const crowd = await home().evaluate((m, go) => {
+        const f = m.frame, [left, top, right, bottom] = f.look.box, name = m.callout.getBoundingClientRect(), count = m.querySelector(".orbit-count").getBoundingClientRect();
+        const clear = (x, y, of, by) => x < of.left - by || x > of.right + by || y < of.top - by || y > of.bottom + by;
+        const found = [];
+        for (let i = 0; i < f.N && found.length <= go; i += 1) {
+          const x = f.px[i], y = f.py[i];
+          if (i === m.state.tag || f.pa[i] < .5 || x < left + 90 || x > right - 90 || y < top + 90 || y > bottom - 90 || !clear(x, y, name, 90) || !clear(x, y, count, 90)) continue;
+          if (found.some((one) => Math.hypot(one.x - x, one.y - y) < 140)) continue;
+          let near = 0;
+          for (let j = 0; j < f.N; j += 1) if (j !== i && f.pa[j] && Math.abs(f.px[j] - x) < 5 && Math.abs(f.py[j] - y) < 5) near += 1;
+          if (near >= 3) found.push({ x, y });
+        }
+        return found[go] || null;
+      }, go);
+      if (!crowd) return null;
+      await page.mouse.move(crowd.x - 40, crowd.y - 30);
+      await page.mouse.move(crowd.x, crowd.y, { steps: 3 });
+      // (the hand rests half a second before the glass is laid, counted in pictures: that takes longer where they come slowly)
+      const laid = await page.waitForFunction(() => { const look = document.querySelector("atlas-orbits").frame.look; return look.set && look.k === 1; }, null, { timeout: 15000 }).then(() => true, () => false);
+      if (!laid) continue;
+      await page.waitForTimeout(200);
+      const found = await home().evaluate((m) => {
+        const f = m.frame, look = f.look, [cx, cy] = look.C, drawn = [];
+        for (let i = 0; i < f.N; i += 1) if (f.pa[i] >= .08 && Math.abs(f.px[i] - cx) < 90 && Math.abs(f.py[i] - cy) < 90) drawn.push(i);
+        const nearest = (x, y, but) => Math.min(...drawn.filter((i) => i !== but).map((i) => Math.hypot(f.px[i] - x, f.py[i] - y)));
+        let apart = null, bare = null;
+        for (let n = 0; n < look.nIn && !apart; n += 1) {
+          const i = look.inSong[n], x = f.px[i], y = f.py[i];
+          if (look.inLens[i] && i !== look.mid && i !== m.state.tag && f.pa[i] >= .5 && Math.hypot(x - f.hx[i], y - f.hy[i]) > 6 && Math.max(Math.abs(x - cx), Math.abs(y - cy)) < 50 &&
+            nearest(x, y, i) > 6 && document.elementFromPoint(x, y) === m.canvas) apart = { i, x, y, id: f.model.songs[i].key };
+        }
+        for (let y = cy - 44; y <= cy + 44 && !bare; y += 2) for (let x = cx - 44; x <= cx + 44 && !bare; x += 2) {
+          if (nearest(x, y, -1) > 11 && drawn.some((i) => i !== m.state.tag && Math.hypot(f.hx[i] - x, f.hy[i] - y) < 5) && document.elementFromPoint(x, y) === m.canvas) bare = { x, y };
+        }
+        return apart && bare && { apart, bare };
+      });
+      if (found) return found;
+    }
+    return null;
+  };
+  const tagged = () => home().evaluate((m) => m.frame.model.songs[m.state.tag].key);
+  // A press of the length of a hand's, on a song the glass shows apart from its home.
+  const pressOn = async (at, how) => {
+    await page.mouse.move(at.x, at.y, { steps: 4 });
+    const named = at.i === undefined || await page.waitForFunction((i) => document.querySelector("atlas-orbits").frame.hover === i, at.i, { timeout: 2000 }).then(() => true, () => false);
+    await page.waitForTimeout(250);
+    if (how.shift) await page.keyboard.down("Shift");
+    await page.mouse.down({ button: how.button || "left" });
+    await page.waitForTimeout(130);
+    const lies = await home().evaluate((m) => m.frame.look.set);
+    await page.mouse.up({ button: how.button || "left" });
+    if (how.shift) await page.keyboard.up("Shift");
+    await page.waitForTimeout(500);
+    return named && lies;
+  };
+  for (const [what, how] of [["A right-click", { button: "right" }], ["A Shift-click", { shift: true }]]) {
+    const under = await glass(), before = await mapPlays();
+    const pressed = under && await pressOn(under.apart, how);
+    is(`${what} on a song the glass has set apart selects the song that is named there, and plays nothing`, Boolean(pressed) && (await tagged()) === under.apart.id && (await mapPlays()) === before);
+  }
+  const emptied = await glass(), aimedAt = [await tagged(), await mapPlays()];
+  const stayed = emptied && await pressOn(emptied.bare, {});
+  is("a click on a place the glass has emptied means no song, and the glass stays", Boolean(stayed) && (await tagged()) === aimedAt[0] && (await mapPlays()) === aimedAt[1] && await home().evaluate((m) => m.frame.look.set));
+  await page.mouse.move(700, 870);
   // After the first click the map turns to the song, so the second one lands where the dot no longer is.
   await page.evaluate(() => {
     window.FAKE_HIDES = 0;
