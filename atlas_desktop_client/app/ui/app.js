@@ -637,7 +637,7 @@ function drawBar() {
   markPlaying();
   followMoving();
   // Those scripts are read after this one.
-  if (document.readyState !== "loading") drawWatchKeys(), drawMix();
+  if (document.readyState !== "loading") drawWatchKeys(), drawMix(), mapHears();
   // Another song has another waveform. The one of the song before goes at once.
   if (followWave(song)) drawTime();
   tellSystem(going);
