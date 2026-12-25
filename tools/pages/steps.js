@@ -266,8 +266,11 @@ module.exports = async ({ open, is, shot }) => {
   await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.morph === 1, null, { timeout: 8000 });
   // One click on a song plays it, two in quick succession open its album.
   {
-    // A dot can only be aimed at once the map stands still, which takes a busy machine longer.
+    // A dot can only be aimed at once the map stands still, which takes a busy machine longer. The map's own
+    // word for it comes first: on a machine that needs longer for one picture than the look below waits, a map
+    // that still turns is where it was, and would be taken for one that stands.
     const dot = () => sky.evaluate(async m => {
+      for (let tries = 0; (m.frame.active || m.next) && tries < 100; tries += 1) await new Promise((then) => setTimeout(then, 100));
       const where = () => m.frame.px.map((x, i) => `${x.toFixed(1)} ${m.frame.py[i].toFixed(1)}`).join() + m.callout.getBoundingClientRect().left;
       for (let was = "", now = where(), tries = 0; was !== now && tries < 40; tries += 1) {
         was = now;
