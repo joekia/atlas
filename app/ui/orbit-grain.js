@@ -795,12 +795,13 @@ void main() { o = vCol; }`;
     }
 
     /* A slow machine draws less grain. While pictures follow one another, the time from one to the next is kept
-       as a running mean. Real trouble (slower than 25 pictures a second, for 45 pictures on end) takes something
+       as a running mean. Real trouble (slower than 25 pictures a second, for 12 pictures on end) takes something
        away: first the copies that are drawn from close by, then a quarter of the grain at a time, down to half of
-       it and no further, for with less the map is not itself. When pictures come fast again (quicker than 50 a
-       second, for 120 on end) it is given back, a step at a time and at most one every ten seconds of drawing. A
-       screen that is held at 30 pictures a second is neither: there nothing changes. The opening and the two
-       seconds after it do not count: the app is loading then.
+       it and no further, for with less the map is not itself. (Until Dec 25, 2026 a step took 45 pictures on
+       end, which is as long as many a zoom lasts: the guard never helped while a hand moved the map.) When
+       pictures come fast again (quicker than 50 a second, for 120 on end) it is given back, a step at a time
+       and at most one every ten seconds of drawing. A screen that is held at 30 pictures a second is neither:
+       there nothing changes. The opening and the two seconds after it do not count: the app is loading then.
        G: what the guard allows now, and what it has counted. */
     const G = { share: 1, copies: COPIES, mean: .016, slow: 0, fast: 0, wait: 2, since: 10, last: -1, ran: false };
     function guard(f) {
@@ -816,7 +817,7 @@ void main() { o = vCol; }`;
       G.mean += (dt - G.mean) * .12; G.since += dt;
       G.slow = G.mean > .04 ? G.slow + 1 : 0;
       G.fast = G.mean < .02 ? G.fast + 1 : 0;
-      if (G.slow >= 45) {
+      if (G.slow >= 12) {
         const drawn = Math.ceil(S.U ? S.U.copies : 1);
         if (drawn > 1) G.copies = drawn - 1; else G.share = Math.max(.5, G.share * .75);
         G.slow = 0; G.since = 0;
