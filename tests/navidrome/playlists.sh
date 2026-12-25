@@ -3,7 +3,7 @@
 # Docker network with no way out, four silent test songs made with ffmpeg, and Doctor's passes run from Doctor's own
 # image. Checks what the fake in tests/test_doctor_playlists.py assumes: createPlaylist answers with the new id,
 # createPlaylist with a playlistId replaces the songs, a deleted playlist is error 70, and a long list of song ids
-# goes through as a form. Removes the container, the network and its folder at the end.
+# goes through as a form, and that a cover goes on with library_doctor.py's own calls (plcovers2). Removes the container, the network and its folder at the end.
 #
 #   sudo bash tests/navidrome/playlists.sh
 set -u
@@ -26,11 +26,15 @@ for t in "Alpha" "Bravo" "Charlie" "Delta"; do
     -metadata track="$i" "/out/Test Artist/Test Album/0$i $t.mp3" || { echo "FAIL: couldn't make the test songs"; exit 1; }
 done
 
+mkdir -p "$T/covers"; chmod 777 "$T/covers"          # Navidrome refuses a file that is no real picture
+docker run --rm --network none --entrypoint ffmpeg -v "$T/covers:/out" "$DOC_IMAGE" -loglevel error -f lavfi -i testsrc=s=400x400 \
+  -frames:v 1 /out/spotify-X.jpg -f lavfi -i testsrc2=s=300x300 -map 1 -frames:v 1 /out/his.jpg || { echo "FAIL: couldn't make the covers"; exit 1; }
+
 docker network create --internal "$NET" >/dev/null || { echo "FAIL: no network"; exit 1; }
 docker run -d --name "$C" --network "$NET" -e ND_DEVAUTOCREATEADMINPASSWORD=testpass -e ND_LOGLEVEL=error \
   -v "$T/music:/music:ro" -v "$T/data:/data" "$ND_IMAGE" >/dev/null || { echo "FAIL: Navidrome didn't start"; exit 1; }
 
-docker run -i --rm --network "$NET" --entrypoint /venv/bin/python -v "$REPO/doctor:/doctor:ro" "$DOC_IMAGE" - "$C" <<'PY'
+docker run -i --rm --network "$NET" --entrypoint /venv/bin/python -v "$REPO/doctor:/doctor:ro" -v "$T/covers:/covers:ro" "$DOC_IMAGE" - "$C" <<'PY'
 import hashlib, importlib.util, json, secrets, sys, time, urllib.parse, urllib.request
 spec = importlib.util.spec_from_file_location("doctor_playlists", "/doctor/doctor_playlists.py")
 dp = importlib.util.module_from_spec(spec); spec.loader.exec_module(dp)
@@ -103,6 +107,32 @@ call("createPlaylist", {"playlistId": pid3, "songId": [D, Cc, B]})
 mine["playlists"]["spotify-X"]["sent"] = [B, Cc, D]
 mine = dp.sync(call, W("s5", [Cc, A, B, D]), mine, None, tracks, move)
 check("  in the middle too, moved by Navidrome's own API", songs_in(pid3) == [D, Cc, A, B], songs_in(pid3))
+
+# The cover (plcovers2), with the very functions library_doctor.py has: the whole file wants a library to start.
+import ast, urllib.error
+from urllib.parse import quote
+src = open("/doctor/library_doctor.py", encoding="utf-8").read()
+ld = {"json": json, "secrets": secrets, "urllib": urllib, "quote": quote, "ND_URL": URL, "ND_USER": "admin", "ND_PASS": "testpass", "_nd": {"token": None}}
+for f in ast.parse(src).body:
+    if isinstance(f, ast.FunctionDef) and f.name in ("nd_token", "nd_api", "nd_pictured", "nd_picture"):
+        exec(ast.get_source_segment(src, f), ld)
+covers = "/covers"
+jpeg, his = (open("/covers/%s.jpg" % n, "rb").read() for n in ("spotify-X", "his"))
+art = lambda p: urllib.request.urlopen(URL + "/rest/getCoverArt?" + urllib.parse.urlencode(dict(u="admin", p="testpass", v="1.16.1", c="t", f="json", id="pl-" + p)), timeout=30).read()
+kept = lambda p: {k: v for k, v in call("getPlaylist", {"id": p})["playlist"].items() if k != "changed"}
+was, turn = kept(pid3), call("getPlaylist", {"id": pid3})["playlist"]["changed"]
+passed = lambda d: dp.sync(call, W("s5", [Cc, A, B, D]), d, None, tracks, move, covers, ld["nd_pictured"], ld["nd_picture"])
+mine = passed(mine)
+check("the cover goes on, byte for byte (plcovers2)", art(pid3) == jpeg and mine["playlists"]["spotify-X"].get("coverBy") == "atlas", mine["playlists"]["spotify-X"].get("coverError"))
+check("  songs, order, name and comment stay", kept(pid3) == was, (kept(pid3), was))
+check("  its changed time moves, so the desktop app fetches the new one", call("getPlaylist", {"id": pid3})["playlist"]["changed"] != turn)
+api("DELETE", "/api/playlist/%s/image" % pid3)
+mine = passed(mine)
+check("  taken off: Navidrome says so, and it isn't put back", not ld["nd_pictured"](pid3))
+ld["nd_picture"](pid3, his)
+mine["playlists"]["spotify-X"].pop("cover")
+mine = passed(mine)
+check("  one that is there is left alone", art(pid3) == his and mine["playlists"]["spotify-X"]["coverBy"] == "own")
 big = [A, B, Cc, D] * 60
 other = dp.sync(call, W("s9", big[:1]), {})
 pid2 = other["playlists"]["spotify-X"]["id"]

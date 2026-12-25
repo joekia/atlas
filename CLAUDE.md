@@ -368,6 +368,10 @@ the normal way from then on.
   `ids` for `import`, `remove` and `restore`. An import with `ids` puts nothing on the wishlist: the app shows the missing songs
   in the playlist, each with its own "Get it" (all 126 would be 5,700 songs for deepcrate at once). `within` on a playlist
   names the one by the same name that has all its songs (`playlists_within`), `faces` are its covers as Navidrome's songs.
+- **An imported playlist's cover (Doctor 2.23.0, plcovers2; Joey, Dec 25: "it was there in the web view, but when I imported it
+  into Atlas app, it didn't carry over"):** Doctor puts `atlas/playlists/covers/<key>.jpg` on the playlist in Navidrome, once
+  (`give_cover`; `cover` and `coverBy` in its record): never over a picture that is there, never again after Joey takes it off.
+  Same tests as plgap1, `tests/navidrome/playlists.sh` with a real upload.
 - **Old listens into Navidrome (0.6.54, ndhistory1; Joey: "I 1) don't want overlap in listening history 2) don't wish to
   keep asking when I add an album"):** after each build `atlas_plays.py` works out which ListenBrainz listens Navidrome
   is missing, copies Navidrome's database (the last three, `atlas/nd-plays/`; they hold sign-ins) and writes
