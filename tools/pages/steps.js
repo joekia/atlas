@@ -703,6 +703,23 @@ module.exports = async ({ open, is, shot }) => {
     await page.waitForFunction((id) => here.kind === "album" && here.id === id, slow.album, { timeout: 3000 }).then(() => true, () => false) && (await mapPlays()) === had);
   await page.click("#back");
   await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  // The song's name does the same as its dot.
+  await rests();
+  const named = await home().evaluate(async (m) => {
+    const wait = (time) => new Promise((done) => setTimeout(done, time)), count = () => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length;
+    const click = (detail) => m.callout.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }));
+    click(1);
+    await wait(100);
+    m.callout.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1 }));
+    await wait(260);
+    const meanwhile = count();
+    click(2);
+    return meanwhile;
+  });
+  is("a second click on the song's name whose button is still down when the song is due holds it back too", named === had &&
+    await page.waitForFunction((id) => here.kind === "album" && here.id === id, slow.album, { timeout: 3000 }).then(() => true, () => false) && (await mapPlays()) === had);
+  await page.click("#back");
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
   // A second press that turns out to be no click does not keep the song waiting until its button comes up. It
   // turns the map (and turns it back, and rests before it lets go, so that the map is where it was):
   await rests();

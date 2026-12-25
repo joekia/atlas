@@ -301,6 +301,8 @@ class LibraryOrbits extends HTMLElement {
       clearTimeout(last.wait);
       last.wait = setTimeout(last.begin, Math.max(0, (on ? 600 : 300) - (performance.now() - last.at)));
     };
+    // The song's name does what its dot does: the button of a second click on it holds the waiting song back too.
+    callout.addEventListener("pointerdown", event => { if (!event.button && last.i === state.tag) frame.holdBack(true); });
     OrbitMap.bindMap(canvas, frame, select, pressed, reset, play, redraw, () => mapOnly(!byId("page").classList.contains("map-only")),
       i => queue([songs[i].song], false));
     facts.setAttribute("aria-live", "polite");
