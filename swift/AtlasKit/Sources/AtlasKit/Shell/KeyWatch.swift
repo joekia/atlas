@@ -17,20 +17,24 @@ final class KeyWatch {
     private static func took(_ event: NSEvent, _ app: AppModel) -> Bool {
         let typing = event.window?.firstResponder is NSText
         if typing {
-            guard event.keyCode == 53 else { return false }
-            event.window?.makeFirstResponder(nil)
-            return true
+            if event.keyCode == 53 {
+                event.window?.makeFirstResponder(nil)
+                return true
+            }
+            let key = shortcut(event.keyCode, event.charactersIgnoringModifiers?.lowercased(), event.modifierFlags)
+            guard event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control), key == .search || key == .refresh else { return false }
+            return app.shortcut(key!)
         }
         guard let key = shortcut(event.keyCode, event.charactersIgnoringModifiers?.lowercased(), event.modifierFlags) else { return false }
         if event.isARepeat {
-            switch key { case .louder, .seek: break; default: return true }
+            switch key { case .louder, .seek, .scroll: break; default: return true }
         }
         return app.shortcut(key)
     }
 
     nonisolated static func shortcut(_ code: UInt16, _ letter: String?, _ flags: NSEvent.ModifierFlags) -> Shortcut? {
         let main = flags.contains(.command) || flags.contains(.control), shift = flags.contains(.shift), other = flags.contains(.option)
-        guard !other else { return nil }
+        guard !other else { return code == 123 && !main && !shift ? .back : nil }
         return switch (code, main, shift) {
         case (49, false, false): .play
         case (124, true, false): .next
@@ -40,7 +44,21 @@ final class KeyWatch {
         case (124, false, true): .seek(5)
         case (123, false, true): .seek(-5)
         case (53, false, false): .leave
-        default: letter == "l" && main && !shift ? .love : letter == "f" && !main && !shift ? .room : nil
+        case (126, false, false): .scroll(.lines(-40))
+        case (125, false, false): .scroll(.lines(40))
+        case (116, false, false): .scroll(.pages(-1))
+        case (121, false, false): .scroll(.pages(1))
+        case (115, false, false): .scroll(.top)
+        case (119, false, false): .scroll(.bottom)
+        default:
+            switch (letter, main, shift) {
+            case ("l", true, false): .love
+            case ("f", false, false): .room
+            case ("f", true, false), ("k", true, false), ("/", false, _): .search
+            case ("[", true, false): .back
+            case ("r", true, false): .refresh
+            default: nil
+            }
         }
     }
 }

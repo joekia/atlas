@@ -120,4 +120,32 @@ struct PictureTests {
         try keep("now-japanese")
         app.player.press("play")
     }
+    /// The library's pages, each beside today's.
+    @Test func theLibrary() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        app.library.shows = Shows.atFirst
+        app.library.showsPhotos = true
+        app.buttonsTake = 0
+        await app.start()
+        let song: Song = try await bench.engine.ask("song", ["id": "s-1"])
+        #expect(await app.player.play([song], at: 0))
+        app.player.press("play")
+        try await today.open()
+        func keep(_ name: String, _ place: Place, _ there: String) async throws {
+            app.library.go(place)
+            try await today.does("go(\(there))")
+            try await until(name) { app.library.here?.place == place && app.library.here?.isDrawn == true }
+            try await Task.sleep(for: .milliseconds(1500))
+            #expect(!app.library.said.wrong, "\(name): \(app.library.said.words)")
+            try stage.keep(name)
+            try beside.keep("\(name)-today")
+        }
+        try await keep("library", .library, "{ kind: 'library' }")
+        try await keep("albums", .albums("newest"), "{ kind: 'albums', order: 'newest' }")
+        try await keep("songs", .songs("title"), "{ kind: 'songs', order: 'title' }")
+        try await keep("artists", .artists, "{ kind: 'artists' }")
+        try await keep("album", .album("al-1"), "{ kind: 'album', id: 'al-1' }")
+        try await keep("search", .search("harbour"), "{ kind: 'search', words: 'harbour' }")
+    }
 }

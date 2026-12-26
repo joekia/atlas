@@ -1,0 +1,362 @@
+import SwiftUI
+
+/// The page that is on show, in a box of its own that scrolls.
+struct PageView: View {
+    let app: AppModel
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        if let page = app.library.here { Opened(app: app, page: page).id(ObjectIdentifier(page)) }
+    }
+}
+
+private struct Opened: View {
+    let app: AppModel
+    @Bindable var page: OpenPage
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    var body: some View {
+        let said = app.library.said
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if page.place != .library, page.place != .inbox { Where(app: app, page: page) }
+                if !said.words.isEmpty { Text(said.words).bodyText().foregroundStyle(said.wrong ? palette.signal : palette.ink).textSelection(.enabled) }
+                content
+                Color.clear.frame(height: 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .coordinateSpace(.named("page"))
+        }
+        .scrollPosition($page.scroll)
+        .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { page.scrolled = $1 }
+        .scrollIndicators(.automatic)
+        // The scroll bar has the gap beside the library to itself.
+        .contentMargins(.trailing, 16, for: .scrollContent)
+        .padding(.trailing, -16)
+        #if os(macOS)
+        .onChange(of: app.scrolls) { app.scrolls.map(scroll) }
+        #endif
+    }
+
+    @ViewBuilder private var content: some View {
+        switch page.content {
+        case .library(let told): Shelves(app: app, page: told)
+        case .albums(let albums, let next): AlbumsList(app: app, page: page, albums: albums, next: next)
+        case .songs(let songs, let next): SongsList(app: app, page: page, songs: songs, next: next)
+        case .artists(let letters): ArtistsList(app: app, page: page, letters: letters)
+        case .album(let album): AlbumView(app: app, page: page, album: album)
+        case .search(let found): FoundList(app: app, found: found)
+        case .later, nil: EmptyView()
+        }
+    }
+
+    #if os(macOS)
+    private func scroll(_ to: AppModel.Scroll) {
+        switch to.by {
+        case .lines(let far): page.scroll.scrollTo(y: max(0, page.scrolled + far))
+        case .pages(let many): page.scroll.scrollTo(y: max(0, page.scrolled + many * 0.9 * to.high))
+        case .top: page.scroll.scrollTo(edge: .top)
+        case .bottom: page.scroll.scrollTo(edge: .bottom)
+        }
+    }
+    #endif
+}
+
+/// What is on show, and the key that opens the menu of what lists show.
+private struct Where: View {
+    let app: AppModel
+    let page: OpenPage
+    @State private var isOpen = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(page.title).label().foregroundStyle(palette.inkFaint)
+            Spacer(minLength: 0)
+            if !page.place.lists.isEmpty { BracketKey(words: "Show", on: isOpen) { isOpen.toggle() } }
+        }
+        .frame(minHeight: 32)
+        .overlay(alignment: .topTrailing) { if isOpen { ShowMenu(library: app.library, kinds: page.place.lists).offset(y: 36).transition(.offset(y: -4).combined(with: .opacity).animation(.easeOut(duration: 0.16))) } }
+        .pressedOutside(isOpen) { isOpen = false }
+        #if os(macOS)
+        .onExitCommand { isOpen = false }
+        #endif
+        .zIndex(6)
+    }
+}
+
+private struct ShowMenu: View {
+    let library: LibraryModel
+    let kinds: [Shows.Kind]
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 44) {
+            ForEach(kinds, id: \.self) { kind in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(kind.rawValue) show").label().foregroundStyle(palette.inkFaint).padding(.bottom, 6)
+                    switch kind {
+                    case .artists: SwitchRow(words: "Photos", on: Binding { library.showsPhotos } set: { library.showsPhotos = $0 })
+                    case .songs: rows(Shows.songs)
+                    case .albums: rows(Shows.albums)
+                    }
+                }
+                .frame(minWidth: 232)
+            }
+        }
+        .fixedSize()
+        .padding(EdgeInsets(top: 14, leading: 18, bottom: 10, trailing: 18))
+        .background(Palette().surface1)
+        .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+    }
+
+    private func rows(_ all: [(String, String)]) -> some View {
+        ForEach(all, id: \.0) { name, words in
+            SwitchRow(words: words, on: Binding { library.shows.contains(name) } set: { if $0 { library.shows.insert(name) } else { library.shows.remove(name) } })
+        }
+    }
+}
+
+/// The keys that choose an order. Another takes this one's place, and Back does not walk through orders.
+private struct Orders: View {
+    let all: [(String, String)]
+    let now: String
+    let go: (String) -> Void
+    var body: some View { HStack(spacing: 8) { ForEach(all, id: \.0) { order, words in BracketKey(words: words, on: order == now) { go(order) } } } }
+}
+
+// MARK: The Library tab
+
+private struct Shelves: View {
+    let app: AppModel
+    let page: LibraryPage
+    @Environment(\.cards) private var cards
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if !page.albums.newest.isEmpty {
+                Shelf(name: "Albums", count: page.albums.count, all: "All albums") { app.library.go(.albums("newest")) } things: {
+                    row(page.albums.newest, cards.card) { AlbumCard(app: app, album: $0) }
+                }
+            }
+            if !page.artists.often.isEmpty {
+                Shelf(name: "Artists", count: page.artists.count, all: "All artists") { app.library.go(.artists) } things: {
+                    if app.library.showsPhotos { row(page.artists.often, cards.card) { ArtistCard(app: app, artist: $0) } } else { ArtistNames(app: app, artists: page.artists.often) }
+                }
+            }
+            if !page.songs.most.isEmpty {
+                Shelf(name: "Songs", count: page.songs.count, all: "All songs") { app.library.go(.songs("title")) } things: {
+                    SongList(app: app, songs: page.songs.most) { app.library.play(page.songs.most, at: $0, from: .init(kind: "songs", id: "plays", name: "Most played")) }
+                }
+            }
+        }
+    }
+
+    /// One row, of as many as fit.
+    private func row<One: Identifiable>(_ all: [One], _ wide: Double, @ViewBuilder _ card: @escaping (One) -> some View) -> some View {
+        HStack(alignment: .top, spacing: Cards.gap) { ForEach(all.prefix(cards.many(wide))) { card($0).frame(width: wide) } }
+    }
+}
+
+private struct Shelf<Things: View>: View {
+    let name: String
+    let count: Int?
+    let all: String
+    let go: () -> Void
+    @ViewBuilder let things: Things
+    @State private var hovered = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Button(action: go) { Text(name).type(.display, 26, line: 26).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4)) }.buttonStyle(Plain()).onHover { hovered = $0 }.hand()
+                if let count { Text(grouped(count)).data().foregroundStyle(palette.inkFaint) }
+                Spacer(minLength: 0)
+                Button(action: go) {
+                    HStack(spacing: 8) {
+                        Text(all).type(.sansMedium, 13, line: 18)
+                        Path { $0.move(to: .init(x: 0.5, y: 0.5)); $0.addLine(to: .init(x: 4.5, y: 4.5)); $0.addLine(to: .init(x: 0.5, y: 8.5)) }.stroke(lineWidth: 1.5).frame(width: 5, height: 9)
+                    }
+                    .foregroundStyle(hovered ? palette.ink : palette.inkMuted)
+                    .padding(.vertical, 4).padding(.trailing, 2)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(Plain())
+                .onHover { hovered = $0 }
+                .hand()
+            }
+            .frame(height: 31.5, alignment: .top)
+            things
+        }
+    }
+}
+
+/// Names in columns, each with how many albums.
+struct ArtistNames: View {
+    let app: AppModel
+    let artists: [Artist]
+    @Environment(\.cards) private var cards
+
+    var body: some View {
+        let many = max(1, Int((cards.room + 24) / (240 + 24))), high = (artists.count + many - 1) / many
+        // One column is filled before the next is begun.
+        HStack(alignment: .top, spacing: 24) {
+            ForEach(0..<many, id: \.self) { column in
+                VStack(spacing: 0) { ForEach(artists.dropFirst(column * high).prefix(high)) { NameRow(app: app, artist: $0) } }.frame(maxWidth: .infinity, alignment: .top)
+            }
+        }
+    }
+}
+
+private struct NameRow: View {
+    let app: AppModel
+    let artist: Artist
+    @State private var hovered = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button { app.library.go(.artist(artist.id)) } label: {
+            HStack(spacing: 12) {
+                Text(name(artist.name)).bodyText().lineLimit(1)
+                Spacer(minLength: 0)
+                Text(artist.albums.map(String.init) ?? "").data().foregroundStyle(palette.inkFaint)
+            }
+            .padding(.vertical, 4)
+            .background(hovered ? palette.surface2 : .clear)
+            .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) }
+            .padding(.bottom, 1)
+            .contentShape(.rect)
+        }
+        .buttonStyle(Plain())
+        .onHover { hovered = $0 }
+        .hand()
+    }
+}
+
+// MARK: The whole lists
+
+private struct AlbumsList: View {
+    let app: AppModel
+    let page: OpenPage
+    let albums: [Album]
+    let next: Int?
+    @Environment(\.cards) private var cards
+
+    var body: some View {
+        if case .albums(let order) = page.place {
+            Orders(all: [("newest", "Added last"), ("name", "A to Z"), ("artist", "By artist")], now: order) { app.library.go(.albums($0), keep: false) }
+        }
+        LazyVGrid(columns: cards.columns(cards.card), alignment: .leading, spacing: Cards.gap) { ForEach(albums) { AlbumCard(app: app, album: $0) } }
+        if next != nil { BracketKey(words: "More", can: !page.asksMore) { app.library.more() } }
+    }
+}
+
+private struct SongsList: View {
+    let app: AppModel
+    let page: OpenPage
+    let songs: [Song]
+    let next: Int?
+
+    var body: some View {
+        if case .songs(let order) = page.place {
+            Orders(all: [("title", "A to Z"), ("artist", "By artist"), ("newest", "Added last"), ("plays", "Most played")], now: order) { app.library.go(.songs($0), keep: false) }
+        }
+        SongList(app: app, songs: songs) { app.library.play(songs, at: $0, from: .init(kind: "songs", name: "Songs")) }
+        if next != nil { BracketKey(words: "More", can: !page.asksMore) { app.library.more() } }
+    }
+}
+
+private struct ArtistsList: View {
+    let app: AppModel
+    let page: OpenPage
+    let letters: [Letter]
+    @Environment(\.cards) private var cards
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var calm
+    /// Where the cards begin on the page.
+    @State private var top = 0.0
+
+    private struct One: Identifiable { let artist: Artist, letter: String; var id: String { artist.id } }
+
+    var body: some View {
+        if app.library.showsPhotos {
+            let all = letters.flatMap { letter in letter.artists.enumerated().map { One(artist: $1, letter: $0 == 0 ? letter.letter : "") } }
+            LazyVStack(alignment: .leading, spacing: 14, pinnedViews: .sectionHeaders) {
+                Section {
+                    LazyVGrid(columns: cards.columns(cards.photo), alignment: .leading, spacing: 26) { ForEach(all) { ArtistCard(app: app, artist: $0.artist, letter: $0.letter) } }
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("page")).minY } action: { top = $0 }
+                } header: {
+                    HStack(spacing: 2) {
+                        ForEach(letters, id: \.letter) { letter in
+                            LetterKey(letter: letter.letter) {
+                                // Every card is as high as the others, and the letters lie over the top of the page.
+                                guard let at = all.firstIndex(where: { $0.letter == letter.letter }) else { return }
+                                let high = cards.photo / 1.5 + 9 + 23.1 + 4 + 16 + 26
+                                withAnimation(calm ? nil : .easeInOut(duration: 0.35)) { page.scroll.scrollTo(y: max(0, top + Double(at / cards.many(cards.photo)) * high - 55)) }
+                            }
+                            if letter != letters.last { Spacer(minLength: 0) }
+                        }
+                    }
+                    .padding(.top, 6).padding(.bottom, 7)
+                    .background(palette.ground)
+                    .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+                }
+            }
+            .padding(.top, -4)
+        } else {
+            ForEach(letters, id: \.letter) { letter in
+                Text(letter.letter).label().foregroundStyle(palette.inkFaint)
+                ArtistNames(app: app, artists: letter.artists)
+            }
+        }
+    }
+}
+
+private struct LetterKey: View {
+    let letter: String
+    let press: () -> Void
+    @State private var hovered = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button(action: press) {
+            Text(letter).font(Face.display.font(17)).foregroundStyle(hovered ? palette.ground : palette.inkMuted)
+                .frame(maxWidth: 44).frame(height: 30).background(hovered ? palette.ink : .clear).contentShape(.rect)
+        }
+        .buttonStyle(Plain())
+        .onHover { hovered = $0 }
+        .hand()
+        .accessibilityLabel("Go to \(letter)")
+    }
+}
+
+// MARK: What a search found
+
+private struct FoundList: View {
+    let app: AppModel
+    let found: SearchPage
+    @Environment(\.cards) private var cards
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        if !found.artists.isEmpty {
+            head("Artists", found.artists.count, found.more.artists)
+            ArtistNames(app: app, artists: found.artists)
+        }
+        if !found.albums.isEmpty {
+            head("Albums", found.albums.count, found.more.albums)
+            LazyVGrid(columns: cards.columns(cards.card), alignment: .leading, spacing: Cards.gap) { ForEach(found.albums) { AlbumCard(app: app, album: $0) } }
+        }
+        if !found.songs.isEmpty {
+            head("Songs", found.songs.count, found.more.songs)
+            // A song that was found plays alone, in the queue's place.
+            SongList(app: app, songs: found.songs) { app.library.play([found.songs[$0]], at: 0) }
+        }
+    }
+
+    private func head(_ kind: String, _ count: Int, _ more: Bool?) -> some View {
+        Text(more == true ? "\(kind) · the first \(count). More words find fewer." : "\(kind) · \(count)").label().foregroundStyle(palette.inkFaint).padding(.top, 16)
+    }
+}

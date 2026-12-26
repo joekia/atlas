@@ -118,16 +118,31 @@ enum Colours {
         return count > 0 ? sum / count : 0
     }
 
-    /// The colour a cover shines in most: the first of `shadesOf` in `app/ui/artist.js`.
-    static func main(of dots: [UInt8]) -> SIMD3<UInt8> {
-        let found = standOut([dots]), soft = cast([dots])
-        let mood = min(0.03, max(-0.1, (lightness([dots]) - 0.5) * 0.4))
-        guard let first = found.first else {
-            return shade(0.42 + mood, soft.map { min(0.075, max(0.035, $0.strength * 3.2)) } ?? 0.012, soft?.hue ?? 0.72)
+    /// What shines for the colours of some covers: the colour under it all, five lights over it, and one for keys, which is
+    /// not there when the covers have no colour. As `shadesOf` in `app/ui/artist.js`.
+    struct Shades: Equatable, Sendable { var ground: SIMD3<UInt8>, shines: [SIMD3<UInt8>], tint: SIMD3<UInt8>? }
+
+    static func shades(of pictures: [[UInt8]]) -> Shades {
+        let found = standOut(pictures), soft = cast(pictures), isPlain = found.isEmpty
+        let colours = isPlain ? [soft ?? Found(hue: 0.72, strength: 0, share: 1)] : found
+        let weak = soft.map { min(0.075, max(0.035, $0.strength * 3.2)) } ?? 0.012
+        // Dark sleeves make a darker page than light ones.
+        let mood = min(0.03, max(-0.1, (lightness(pictures) - 0.5) * 0.4))
+        func shine(_ one: Found, _ lighter: Double) -> SIMD3<UInt8> {
+            if isPlain { return shade(0.42 + mood + lighter, weak, one.hue) }
+            // Yellow that dark is olive: it is kept lighter, and turned to gold.
+            let yellow = max(0, 1 - abs(one.hue - 0.28) / 0.08)
+            return shade(lightLevel + 0.1 * yellow + mood + lighter, min(0.2, max(0.09, one.strength * 1.35)), one.hue - 0.035 * yellow)
         }
-        let yellow = max(0, 1 - abs(first.hue - 0.28) / 0.08)
-        return shade(lightLevel + 0.1 * yellow + mood, min(0.2, max(0.09, first.strength * 1.35)), first.hue - 0.035 * yellow)
+        return Shades(
+            ground: isPlain ? shade(0.2, weak * 0.8, colours[0].hue) : shade(0.33 + mood, 0.085, colours[0].hue),
+            // With fewer colours than lights they come round again, a shade lighter or darker.
+            shines: zip([0, 1, 2, 3, 0], [0, 0, -0.03, 0, 0.05]).map { shine(colours[$0 % colours.count], $1) },
+            tint: isPlain && soft == nil ? nil : shade(0.84, min(0.13, max(0.07, colours[0].strength)), colours[0].hue))
     }
+
+    /// The colour a cover shines in most.
+    static func main(of dots: [UInt8]) -> SIMD3<UInt8> { shades(of: [dots]).shines[0] }
 
     /// A small picture of a cover, 48 by 48: red, green, blue and how solid, one dot after another.
     static func dots(of picture: CGImage) -> [UInt8]? {

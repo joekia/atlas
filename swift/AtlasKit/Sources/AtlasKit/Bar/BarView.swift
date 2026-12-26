@@ -83,13 +83,13 @@ private struct SongBlock: View {
                 .accessibilityLabel("Now playing and lyrics")
             HStack(spacing: sizes.inner - 8) {
                 VStack(alignment: .leading, spacing: 3) {
-                    LinkWords(words: song.map { $0.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title" } ?? "Nothing is playing", can: song?.album_id != nil) { app.go(.album(song?.album_id)) }
+                    LinkWords(words: song.map { $0.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title" } ?? "Nothing is playing", can: song?.album_id != nil) { app.go(album: song?.album_id) }
                         .type(.sansSemi, sizes.title, line: 1.25 * sizes.title, tracking: -0.022)
                     HStack(spacing: 5) {
                         let (artist, album) = (song?.artist ?? "", song?.album ?? "")
-                        if !artist.isEmpty { LinkWords(words: artist, can: song?.artist_id != nil) { app.go(.artist(song?.artist_id)) } }
+                        if !artist.isEmpty { LinkWords(words: artist, can: song?.artist_id != nil) { app.go(artist: song?.artist_id) } }
                         if !artist.isEmpty && !album.isEmpty { Text("·") }
-                        if !album.isEmpty { LinkWords(words: album, can: song?.album_id != nil) { app.go(.album(song?.album_id)) } }
+                        if !album.isEmpty { LinkWords(words: album, can: song?.album_id != nil) { app.go(album: song?.album_id) } }
                     }
                     .type(.sans, sizes.by, line: 16)
                     .frame(height: 16)

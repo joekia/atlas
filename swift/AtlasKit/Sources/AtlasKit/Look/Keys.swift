@@ -13,6 +13,8 @@ struct SignKey: View {
     var ring = Color(0xffffff, 0x36 / 255.0), fill = Color(0xffffff, 0x0b / 255.0)
     /// The sign's colour at rest.
     var rests: Color?
+    /// A line that is always round it, and the ground of a main key where it is not the ink.
+    var rim: Color?, ground: Color?
     let press: () -> Void
 
     @Environment(\.palette) private var palette
@@ -24,8 +26,9 @@ struct SignKey: View {
         if !can { return palette.inkFaint }
         return on ? palette.ink : rests ?? palette.barMuted
     }
-    private var body_: Color { main ? (can ? (hovered ? .white : palette.ink) : palette.inkFaint) : on ? fill : .clear }
-    private var edge: Color { on && !main ? ring : hovered && can ? palette.lineStrong : .clear }
+    private var body_: Color { main ? (can ? ground ?? (hovered ? .white : palette.ink) : palette.inkFaint) : on ? fill : .clear }
+    private var edge: Color { if let rim { return hovered && can ? palette.ink : rim }
+        return on && !main ? ring : hovered && can ? palette.lineStrong : .clear }
 
     var body: some View {
         Button(action: press) {
@@ -57,16 +60,17 @@ struct Plain: ButtonStyle {
 struct BracketKey: View {
     let words: String
     var can = true
+    var on = false
     let press: () -> Void
     @Environment(\.palette) private var palette
     @State private var hovered = false
 
     var body: some View {
         Button(action: press) {
-            (Text("[ ").foregroundStyle(palette.inkFaint) + Text(words).foregroundStyle(can ? palette.ink : palette.inkFaint) + Text(" ]").foregroundStyle(palette.inkFaint))
+            (Text("[ ").foregroundStyle(on ? palette.inkInverse : palette.inkFaint) + Text(words).foregroundStyle(on ? palette.inkInverse : can ? palette.ink : palette.inkFaint) + Text(" ]").foregroundStyle(on ? palette.inkInverse : palette.inkFaint))
                 .label()
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(hovered && can ? palette.surface2 : .clear)
+                .padding(.horizontal, 13).padding(.vertical, 9)
+                .background(on ? palette.ink : hovered && can ? palette.surface2 : .clear)
                 .overlay { Rectangle().strokeBorder(palette.lineStrong) }
                 .contentShape(.rect)
         }
@@ -76,6 +80,40 @@ struct BracketKey: View {
         .hand(can)
         .fixedSize()
         .accessibilityLabel(words)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A small square key with a sign: at the end of a row, and in the header.
+struct BoxKey: View {
+    let sign: String
+    let words: String
+    var size = CGSize(width: 32, height: 28)
+    var on = false
+    var can = true
+    var icon = 14.0
+    /// The sign and the line round it, at rest and pointed at, and the ground when pointed at.
+    var ink: Color?, edge: Color?, hoverEdge: Color?, hoverGround = Color.clear
+    let press: () -> Void
+    @Environment(\.palette) private var palette
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: press) {
+            SignView(name: sign, size: icon)
+                .foregroundStyle(on ? palette.inkInverse : !can ? palette.inkFaint : hovered ? palette.ink : ink ?? palette.inkMuted)
+                .frame(width: size.width, height: size.height)
+                .background(on ? palette.ink : hovered && can ? hoverGround : .clear, in: .rect(cornerRadius: 3))
+                .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(on ? palette.ink : hovered && can ? hoverEdge ?? palette.lineStrong : edge ?? palette.line) }
+                .contentShape(.rect)
+        }
+        .buttonStyle(Plain())
+        .disabled(!can)
+        .onHover { hovered = $0 }
+        .hand(can)
+        .help(words)
+        .accessibilityLabel(words)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

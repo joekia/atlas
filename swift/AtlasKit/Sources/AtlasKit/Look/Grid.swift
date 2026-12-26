@@ -1,0 +1,81 @@
+import SwiftUI
+
+/// How wide the cards of a page are. A card is as wide with the queue open as with it shut; with it shut the cards fill the
+/// row. Of the widths that do, the one that leaves the least room beside an open queue is taken (`app/ui/grids.js`).
+struct Cards: Equatable, Sendable {
+    static let gap = 16.0
+    /// What an open queue takes of the width, with the gap beside it.
+    static let sideTakes = 364.0
+
+    /// How much room a page has now.
+    let room: Double
+    let card, artist, photo, wide, pin: Double
+
+    init(window: CGSize = CGSize(width: 1280, height: 828), sideIsOpen: Bool = true) {
+        let shut = window.width - 2 * clamp(24, 0.031 * window.width, 66), open = window.width <= 900 ? shut : shut - Self.sideTakes
+        room = sideIsOpen ? open : shut
+        card = Self.width(shut, open, 150)
+        artist = Self.width(shut, open, clamp(140, shut * 0.13, 185))
+        photo = Self.width(shut, open, 206)
+        wide = Self.width(shut, open, 226)
+        pin = Self.width(shut, open, 330)
+    }
+
+    static func width(_ shut: Double, _ open: Double, _ least: Double) -> Double {
+        var best = 0.0, left = Double.infinity
+        var many = ((shut + gap) / (least + gap)).rounded(.down)
+        while many > 0 {
+            let wide = (shut - (many - 1) * gap) / many
+            if best > 0, wide > least * 1.4 { break }
+            let over = (open + gap).truncatingRemainder(dividingBy: wide + gap)
+            if over < left - 1 { (best, left) = (wide, over) }
+            many -= 1
+        }
+        // A little less than would just fit, so that rounding never costs a card.
+        return ((best > 0 ? best : min(shut, least)) * 32 - 1).rounded(.down) / 32
+    }
+
+    func columns(_ wide: Double) -> [GridItem] {
+        Array(repeating: GridItem(.fixed(wide), spacing: Self.gap, alignment: .top), count: many(wide))
+    }
+
+    func many(_ wide: Double) -> Int { max(1, Int((room + Self.gap) / (wide + Self.gap))) }
+}
+
+extension EnvironmentValues {
+    @Entry var cards = Cards()
+}
+
+/// A row in columns: some as wide as they are, others share what is left.
+struct Columns: Layout {
+    var gap: Double
+
+    private func widths(_ parts: Subviews, _ room: Double) -> [Double] {
+        var wide = parts.map { $0[Share.self] > 0 ? 0 : min($0.sizeThatFits(.unspecified).width, $0[Most.self]) }
+        let left = max(0, room - wide.reduce(0, +) - gap * Double(max(0, parts.count - 1))), shares = parts.reduce(0) { $0 + $1[Share.self] }
+        if shares > 0 { for (at, part) in parts.enumerated() where part[Share.self] > 0 { wide[at] = left * part[Share.self] / shares } }
+        return wide
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let room = proposal.width ?? 600
+        return CGSize(width: room, height: zip(subviews, widths(subviews, room)).map { $0.sizeThatFits(.init(width: $1, height: nil)).height }.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (part, wide) in zip(subviews, widths(subviews, bounds.width)) {
+            part.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .init(width: wide, height: nil))
+            x += wide + gap
+        }
+    }
+
+    struct Share: LayoutValueKey { static let defaultValue = 0.0 }
+    struct Most: LayoutValueKey { static let defaultValue = Double.infinity }
+}
+
+extension View {
+    /// Takes this much of what the others in a row leave.
+    func share(_ much: Double) -> some View { layoutValue(key: Columns.Share.self, value: much) }
+    func most(_ wide: Double) -> some View { layoutValue(key: Columns.Most.self, value: wide) }
+}

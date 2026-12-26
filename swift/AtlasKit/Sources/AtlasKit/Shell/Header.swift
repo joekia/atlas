@@ -1,0 +1,123 @@
+import SwiftUI
+
+/// The row along the top: Back, the tabs, the search, History and Settings. It slides away while Now playing is open, and
+/// comes back when it is pointed at.
+struct Header: View {
+    let app: AppModel
+    @State private var pointed = false
+    @FocusState private var types: Bool
+    @Environment(\.palette) private var palette
+    @Environment(\.window) private var window
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    var body: some View {
+        let library = app.library, isNarrow = window.width <= 1080
+        GeometryReader { room in
+            HeaderRow(shift: isNarrow || !library.line.up ? 0 : 46) {
+                key("back", "Back", can: library.canGoBack || app.nowIsOpen) { app.back() }.padding(.leading, app.buttonsTake)
+                HStack(spacing: isNarrow ? 22 : clamp(26, 0.03 * window.width, 54)) { ForEach(Tab.allCases, id: \.self) { TabKey(app: app, tab: $0) } }
+                if library.line.up { search } else {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("No connection").label().foregroundStyle(palette.signal)
+                        Text("for \(clock(library.line.seconds ?? 0))").small().foregroundStyle(palette.inkMuted)
+                    }
+                }
+                key("before", "History", on: !app.nowIsOpen && library.here?.place == .history) { library.go(.history) }
+                key("settings", "Settings") { library.say("Settings are not in this version yet.") }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+            .overlay(alignment: .bottom) {
+                ZStack { Rectangle().frame(width: 12, height: 1); Rectangle().frame(width: 1, height: 12) }.foregroundStyle(Color(0x898c90)).offset(y: 6)
+            }
+            .offset(y: app.headIsAway ? -room.size.height - 8 : 0)
+            .animation(calm ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: 0.45), value: app.headIsAway)
+            .opacity(app.headIsAway ? 0 : 1)
+            .animation(calm ? nil : .easeOut(duration: 0.32), value: app.headIsAway)
+            .allowsHitTesting(!app.headIsAway)
+        }
+        .contentShape(.rect)
+        #if os(macOS)
+        .gesture(WindowDragGesture())
+        #endif
+        .onHover { pointed = $0; if $0 { app.headIsAway = false } }
+        .task(id: [app.nowIsOpen, pointed, types, library.line.up]) {
+            guard app.nowIsOpen, !pointed, !types, library.line.up else { return app.headIsAway = false }
+            try? await Task.sleep(for: .milliseconds(1400))
+            if !Task.isCancelled { app.headIsAway = true }
+        }
+        .onChange(of: app.searches) { types = true }
+        .zIndex(5)
+    }
+
+    private var search: some View {
+        let library = app.library
+        return HStack(spacing: 0) {
+            TextField("", text: Binding { library.typed } set: { library.typed = String($0.prefix(100)) }, prompt: Text("Search").foregroundStyle(app.isLit ? Color(0xe8e9eb) : palette.inkFaint))
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+                .font(Face.sans.font(14))
+                .foregroundStyle(palette.ink)
+                .focused($types)
+                .onSubmit { library.search(again: true) }
+                .padding(.horizontal, window.width <= 1080 ? 7 : 12)
+                .frame(height: 34)
+                .overlay { if types { Rectangle().strokeBorder(palette.inkMuted) } else { Rectangle().fill(Color(0xffffff, 0x23 / 255.0)).frame(height: 1).frame(maxHeight: .infinity, alignment: .bottom) } }
+                .accessibilityLabel("Search artists, albums, songs and lyrics")
+            key("search", "Search") { library.search(again: true) }
+        }
+        .frame(width: window.width <= 1080 ? 150 : clamp(150, 0.17 * window.width, 300))
+    }
+
+    private func key(_ sign: String, _ words: String, on: Bool = false, can: Bool = true, _ press: @escaping () -> Void) -> some View {
+        BoxKey(sign: sign, words: words, size: CGSize(width: 34, height: 34), on: on, can: can, icon: 16, ink: palette.ink, edge: Color(0xffffff, 0x24 / 255.0), hoverEdge: Color(0xffffff, 0x55 / 255.0), hoverGround: Color(0xffffff, 0x0c / 255.0), press: press)
+    }
+}
+
+/// A tab: its sign over its name, and a dot under the one that is open.
+private struct TabKey: View {
+    let app: AppModel
+    let tab: Tab
+    @State private var hovered = false
+
+    var body: some View {
+        let on = !app.nowIsOpen && app.library.here?.place.tab == tab
+        Button { app.library.go(tab.place) } label: {
+            VStack(spacing: 6) {
+                SignView(name: tab.sign, size: 16)
+                Text(tab.name).font(Face.sansSemi.font(13)).frame(height: 13)
+            }
+            .foregroundStyle(on || hovered ? .white : app.isLit ? Color(0xe8e9eb) : Color(0xa3a4a6))
+            .padding(.vertical, 6)
+            .overlay(alignment: .bottom) { if on { Circle().fill(.white).frame(width: 4, height: 4).offset(y: 3) } }
+            .contentShape(.rect)
+        }
+        .buttonStyle(Plain())
+        .fixedSize()
+        .onHover { hovered = $0 }
+        .hand()
+        .accessibilityLabel(tab.name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// Back at the left, the tabs in the middle of what the keys at the right leave, and the search before those keys.
+private struct HeaderRow: Layout {
+    let shift: Double
+    private let gap = 12.0
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let wide = subviews.map { $0.sizeThatFits(.unspecified).width }
+        let ends = wide[3] + wide[4] + 2 * gap, left = bounds.width - ends - wide[1] - 2 * gap
+        // Two equal shares beside the tabs, unless what stands in one needs more.
+        let first = max(wide[0], min(left / 2, left - wide[2])), third = left - first
+        func put(_ at: Int, _ x: Double) { subviews[at].place(at: CGPoint(x: bounds.minX + x, y: bounds.midY), anchor: .leading, proposal: .unspecified) }
+        put(0, 0)
+        put(1, first + gap + shift)
+        put(2, first + gap + wide[1] + gap + third - wide[2])
+        put(3, bounds.width - wide[4] - gap - wide[3])
+        put(4, bounds.width - wide[4])
+    }
+}

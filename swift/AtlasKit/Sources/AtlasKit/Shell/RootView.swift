@@ -16,7 +16,8 @@ public struct RootView: View {
                 }
             }
             .environment(\.window, room.size)
-            .environment(\.palette, app.wearsColours ? .dressed : Palette())
+            .environment(\.palette, app.isLit ? .dressed : Palette())
+            .environment(\.cards, Cards(window: room.size, sideIsOpen: app.sideIsOpen))
         }
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
@@ -36,11 +37,12 @@ struct SignedIn: View {
         let sizes = BarSizes(window), head = clamp(64, 0.091 * window.height, 90), edge = clamp(24, 0.031 * window.width, 66)
         ZStack {
             if app.nowIsOpen { Backdrop(app: app) }
+            if let light = app.litBy { SleeveLight(covers: app.covers, of: light.covers, tint: Binding { app.tint } set: { app.tint = $0 }).id(light.id).transition(.identity) }
             VStack(spacing: 0) {
                 Header(app: app).frame(height: head)
                 HStack(alignment: .top, spacing: 0) {
-                    ZStack { if app.nowIsOpen { NowView(app: app) } }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ZStack { if app.nowIsOpen { NowView(app: app) } else { PageView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     SidePlace(app: app)
                         .frame(width: 340)
                         .padding(.bottom, 14)
@@ -55,37 +57,6 @@ struct SignedIn: View {
             .padding(.horizontal, edge)
             .padding(.bottom, sizes.deck)
             BarView(app: app).frame(maxHeight: .infinity, alignment: .bottom)
-        }
-    }
-}
-
-/// The row along the top. It slides away while Now playing is open, and comes back when it is pointed at.
-private struct Header: View {
-    let app: AppModel
-    @State private var pointed = false
-    @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var calm
-
-    var body: some View {
-        GeometryReader { room in
-            HStack(spacing: 28) { Text("ATLAS").type(.display, 34, line: 34, tracking: 0.045).foregroundStyle(palette.ink) }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
-                .offset(y: app.headIsAway ? -room.size.height - 8 : 0)
-                .animation(calm ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: 0.45), value: app.headIsAway)
-                .opacity(app.headIsAway ? 0 : 1)
-                .animation(calm ? nil : .easeOut(duration: 0.32), value: app.headIsAway)
-                .allowsHitTesting(!app.headIsAway)
-        }
-        .contentShape(.rect)
-        #if os(macOS)
-        .gesture(WindowDragGesture())
-        #endif
-        .onHover { pointed = $0; if $0 { app.headIsAway = false } }
-        .task(id: [app.nowIsOpen, pointed]) {
-            guard app.nowIsOpen, !pointed else { return app.headIsAway = false }
-            try? await Task.sleep(for: .milliseconds(1400))
-            if !Task.isCancelled { app.headIsAway = true }
         }
     }
 }

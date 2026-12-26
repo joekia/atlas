@@ -30,6 +30,8 @@ final class Today: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply
     private static let shell = """
     (() => {
       const hears = {};
+      // What's new was seen: it would lie over every page.
+      try { localStorage.setItem("news-seen", "999999"); } catch (unused) {}
       const invoke = (name, args) => name === "cover_bytes" ? fetch(`media://localhost${args.path.replace("media://localhost", "")}`).then((got) => got.arrayBuffer()) : webkit.messageHandlers.ask.postMessage([name, JSON.stringify(args || {})]).then(JSON.parse);
       window.__TAURI__ = { core: { invoke }, event: { listen: async (name, hear) => { (hears[name] = hears[name] || []).push(hear); return () => {}; }, emitTo: async () => {} } };
       setInterval(async () => { const payload = await invoke("queue").catch(() => null); if (payload) (hears.player || []).forEach((hear) => hear({ payload })); }, 250);

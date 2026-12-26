@@ -12,7 +12,7 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 use common::{FakeNavidrome, Reply, noise};
 use serde_json::{Value as Json, json};
@@ -20,7 +20,8 @@ use serde_json::{Value as Json, json};
 /// id, title, artist, album, its number there, seconds, bits, rate, the file's ending.
 type Song = (&'static str, &'static str, &'static str, &'static str, u32, u32, u32, u32, &'static str);
 
-const SONGS: [Song; 9] = [
+/// The ones with a sound of their own. The rest of the library (`SONGS`) is made of names only, and sounds like "Interlude".
+const HEARD: [Song; 9] = [
     ("s-1", "Paper Boats", "Mira Vale", "al-1", 1, 214, 16, 44_100, "flac"),
     ("s-2", "The Long Way Down to the Water", "Mira Vale", "al-1", 2, 187, 16, 44_100, "flac"),
     ("s-3", "Glasshouse", "Northern Relay", "al-2", 1, 241, 24, 96_000, "flac"),
@@ -31,9 +32,33 @@ const SONGS: [Song; 9] = [
     ("s-8", "Small Hours", "Hoshi Trio", "al-3", 4, 12, 24, 96_000, "flac"),
     ("x-1", "A File That Is No Song", "Hoshi Trio", "al-3", 5, 60, 16, 44_100, "flac"),
 ];
-const ALBUMS: [(&str, &str, &str, &str, u32); 3] = [("al-1", "Low Tide", "Mira Vale", "ar-1", 2021), ("al-2", "Signals from the Coast", "Northern Relay", "ar-2", 2018), ("al-3", "Late Trains", "Hoshi Trio", "ar-3", 2024)];
+type Album = (&'static str, &'static str, &'static str, &'static str, u32);
+const FIRST: [Album; 3] = [("al-1", "Low Tide", "Mira Vale", "ar-1", 2021), ("al-2", "Signals from the Coast", "Northern Relay", "ar-2", 2018), ("al-3", "Late Trains", "Hoshi Trio", "ar-3", 2024)];
 
-fn album(id: &str) -> &'static (&'static str, &'static str, &'static str, &'static str, u32) {
+const PLACES: [&str; 14] = ["Harbour", "Orchard", "Station", "Glacier", "Lantern", "Meridian", "Quarry", "Atrium", "Tundra", "Viaduct", "Estuary", "Belfry", "Causeway", "Nocturne"];
+const KINDS: [&str; 9] = ["Songs", "Letters", "Weather", "Static", "Gardens", "Signals", "Rooms", "Engines", "Tides"];
+const BANDS: [&str; 17] = ["Alder Row", "Beacon Hour", "Cold Atlas", "Dovetail", "Ember & Ash", "Fathom", "Greyhound Choir", "Ivory Coastline", "Juniper Static", "Kite Season", "Lowlight", "Orla Finch", "Pale Meridian", "Quiet Machines", "Rook", "Saltwater Radio", "Velvet Antenna"];
+
+/// The three with sound, and 70 more by 17 others, so that there is something to scroll.
+static ALBUMS: LazyLock<Vec<Album>> = LazyLock::new(|| {
+    let more = (0..70).map(|at: usize| {
+        let name = if at % 7 == 3 { format!("{} {} and Other Things We Meant to Say", PLACES[at % 14], KINDS[at % 9]) } else { format!("{} {}", PLACES[at % 14], KINDS[at % 9]) };
+        (&*format!("al-{}", at + 10).leak(), &*name.leak(), BANDS[at * 5 % 17], &*format!("ar-{}", at * 5 % 17 + 10).leak(), 1974 + (at * 11 % 52) as u32)
+    });
+    FIRST.into_iter().chain(more).collect()
+});
+static SONGS: LazyLock<Vec<Song>> = LazyLock::new(|| {
+    let more = ALBUMS.iter().skip(3).enumerate().flat_map(|(at, album)| {
+        (0..3 + at as u32 * 7 % 11).map(move |nth| {
+            let title = format!("{} {}", KINDS[(at + nth as usize) % 9].trim_end_matches('s'), PLACES[(at * 3 + nth as usize) % 14]);
+            let (bits, rate) = [(16, 44_100), (24, 96_000), (24, 48_000), (16, 44_100), (24, 192_000)][at % 5];
+            (&*format!("s-{}-{nth}", at + 10).leak(), &*title.leak(), if nth == 2 { "Mira Vale" } else { album.2 }, album.0, nth + 1, 121 + (at as u32 * 37 + nth * 53) % 260, bits, rate, "flac")
+        })
+    });
+    HEARD.into_iter().chain(more).collect()
+});
+
+fn album(id: &str) -> &'static Album {
     ALBUMS.iter().find(|album| album.0 == id).unwrap()
 }
 
@@ -54,13 +79,24 @@ fn song(song: &Song, loved: &BTreeSet<String>) -> Json {
 }
 
 fn cover(album: &str) -> String {
-    album.replace("al", "c")
+    let number: usize = album.trim_start_matches("al-").parse().unwrap_or(1);
+    format!("c-{}", (number - 1) % 3 + 1)
+}
+
+/// A song as Navidrome's own page gets it.
+fn row(one: &Song, loved: &BTreeSet<String>) -> Json {
+    let (id, title, artist, of, track, seconds, bits, rate, ending) = *one;
+    json!({
+        "id": id, "title": title, "artist": artist, "album": album(of).1, "albumId": of, "artistId": album(of).3, "trackNumber": track, "duration": seconds, "suffix": ending,
+        "bitDepth": bits, "sampleRate": rate, "channels": 2, "bitRate": 900, "size": seconds as u64 * 110_000, "bpm": 90 + seconds % 60, "genres": [{"name": "Electronic"}], "year": album(of).4,
+        "playCount": (seconds * 7) % 41, "starred": loved.contains(id),
+    })
 }
 
 fn album_told(id: &str) -> Json {
     let (id, name, artist, artist_id, year) = *album(id);
     let of: Vec<&Song> = SONGS.iter().filter(|song| song.3 == id).collect();
-    json!({"id": id, "name": name, "artist": artist, "artistId": artist_id, "year": year, "coverArt": cover(id), "songCount": of.len(), "duration": of.iter().map(|song| song.5).sum::<u32>(), "created": "2026-11-02T10:00:00Z"})
+    json!({"id": id, "name": name, "artist": artist, "artistId": artist_id, "year": year, "coverArt": cover(id), "songCount": of.len(), "duration": of.iter().map(|song| song.5).sum::<u32>(), "created": "2026-11-02T10:00:00Z", "artists": [{"id": artist_id, "name": artist}], "playCount": year % 23, "genres": [{"name": "Electronic"}, {"name": "Ambient"}]})
 }
 
 /// Lines sung word by word, one every `every` ms from `from`. A line that starts with "2:" is the second singer's, and what
@@ -146,12 +182,13 @@ fn main() {
         match call.path.as_str() {
             "/rest/ping" if call.param("u") == Some("wrong") => Reply::refused(40, "Wrong username or password"),
             "/rest/ping" | "/rest/scrobble" => Reply::ok(""),
-            "/rest/stream" => match found.and_then(|song| Some((song, files.get(&format!("{}.{}", song.0, song.8))?))) {
+            "/rest/stream" => match found.and_then(|song| Some((song, files.get(&format!("{}.{}", song.0, song.8)).or_else(|| files.get("s-6.flac"))?))) {
                 Some((song, file)) => Reply::file(call, if song.8 == "mp3" { "audio/mpeg" } else { "audio/flac" }, file),
                 None => Reply::refused(70, "Song not found"),
             },
             "/rest/getSong" => found.map_or_else(|| Reply::refused(70, "Song not found"), |found| inside("song", song(found, &loved))),
-            "/rest/getCoverArt" => match files.get(&format!("{id}.jpg")) {
+            // Navidrome's own page names no covers: there an album's goes by the album.
+            "/rest/getCoverArt" => match files.get(&format!("{}.jpg", id.strip_prefix("al-").map_or_else(|| id.to_string(), cover))) {
                 Some(cover) => Reply::page(200, "image/jpeg", cover),
                 None => Reply::refused(70, "Artwork not found"),
             },
@@ -160,17 +197,65 @@ fn main() {
             "/rest/star" | "/rest/unstar" if id == "s-7" => Reply::refused(50, "Not today"),
             "/rest/star" => { loved.insert(id.to_string()); Reply::ok("") }
             "/rest/unstar" => { loved.remove(id); Reply::ok("") }
-            "/rest/getRandomSongs" => inside("randomSongs", json!({"song": SONGS.iter().map(|one| song(one, &loved)).collect::<Vec<_>>()})),
-            "/rest/getAlbumList2" => inside("albumList2", if call.param("offset").is_some_and(|from| from != "0") { json!({}) } else { json!({"album": ALBUMS.iter().map(|album| album_told(album.0)).collect::<Vec<_>>()}) }),
+            "/rest/getRandomSongs" => inside("randomSongs", json!({"song": HEARD.iter().map(|one| song(one, &loved)).collect::<Vec<_>>()})),
+            "/rest/getAlbumList2" => {
+                let number = |name: &str, or: usize| call.param(name).and_then(|told| told.parse().ok()).unwrap_or(or);
+                let mut all: Vec<&Album> = ALBUMS.iter().collect();
+                match call.param("type") {
+                    Some("alphabeticalByName") => all.sort_by_key(|album| album.1),
+                    Some("alphabeticalByArtist") => all.sort_by_key(|album| (album.2, album.1)),
+                    _ => {}
+                }
+                inside("albumList2", json!({"album": all.into_iter().skip(number("offset", 0)).take(number("size", 10)).map(|album| album_told(album.0)).collect::<Vec<_>>()}))
+            }
+            "/auth/login" => Reply::json(r#"{"token":"t"}"#),
+            "/api/song" => {
+                let number = |name: &str, or: usize| call.param(name).and_then(|told| told.parse().ok()).unwrap_or(or);
+                let mut all: Vec<&Song> = SONGS.iter().filter(|one| call.param("starred") != Some("true") || loved.contains(one.0)).collect();
+                match call.param("_sort") {
+                    Some("title") => all.sort_by_key(|one| one.1),
+                    Some("artist") => all.sort_by_key(|one| (one.2, one.1)),
+                    Some("play_count") => all.sort_by_key(|one| std::cmp::Reverse((one.5 * 7) % 41)),
+                    _ => {}
+                }
+                let count = all.len();
+                let (from, to) = (number("_start", 0).min(count), number("_end", 100).min(count));
+                let mut reply = Reply::json(&Json::from(all[from..to].iter().map(|one| row(one, &loved)).collect::<Vec<_>>()).to_string());
+                reply.more.push(("X-Total-Count", count.to_string()));
+                reply
+            }
+            // What there is to read about one album: Apple's few words, and an article with a part that opens.
+            "/atlas/api/stories" => Reply::json(r#"{"albums":{"al-1":"0123456789abcdef0123.json"},"artists":[{"name":"Mira Vale","albums":["al-1"],"f":"0123456789abcdef0123.json"}]}"#),
+            "/atlas/stories/0123456789abcdef0123.json" => Reply::json(&json!({"facts": {}, "parts": [
+                {"by": "Apple Music", "text": [{"p": ["Written over one winter in a boathouse with no heating, ", {"i": "Low Tide"}, " is the record on which Mira Vale stopped hiding behind the band. The songs are short, the rooms are small, and the water is never far. She played nearly everything herself, on borrowed instruments, with the windows open, and kept the gulls that came in with the takes. What was left out matters as much: there are no cymbals anywhere, and only two songs have a bass."]}]},
+                {"by": "Wikipedia", "page": "Low Tide (album)", "text": [{"p": [{"i": "Low Tide"}, " is the third album by Mira Vale."]}, {"h2": "Recording"}, {"p": ["It was recorded in eleven days."]}, {"h3": "Instruments"}, {"li": ["A harmonium"]}, {"li": ["A tape machine"]}, {"h2": "Reception"}, {"p": ["It was well received."]}]}]}).to_string()),
             "/rest/getAlbum" if ALBUMS.iter().any(|album| album.0 == id) => {
                 let mut told = album_told(id);
                 told["song"] = SONGS.iter().filter(|song| song.3 == id).map(|one| song(one, &loved)).collect();
                 inside("album", told)
             }
-            "/rest/getArtists" => inside("artists", json!({"index": ALBUMS.iter().map(|album| json!({"name": album.2[..1], "artist": [{"id": album.3, "name": album.2, "albumCount": 1}]})).collect::<Vec<_>>()})),
-            "/rest/getArtist" => ALBUMS.iter().find(|album| album.3 == id).map_or_else(|| Reply::refused(70, "Artist not found"), |album| inside("artist", json!({"id": id, "name": album.2, "albumCount": 1, "album": [album_told(album.0)]}))),
+            "/rest/getArtists" => {
+                let mut letters: BTreeMap<&str, BTreeMap<&str, Json>> = BTreeMap::new();
+                for of in ALBUMS.iter() {
+                    letters.entry(&of.2[..1]).or_default().insert(of.2, json!({"id": of.3, "name": of.2, "albumCount": ALBUMS.iter().filter(|album| album.3 == of.3).count()}));
+                }
+                inside("artists", json!({"index": letters.iter().map(|(letter, all)| json!({"name": letter, "artist": all.values().collect::<Vec<_>>()})).collect::<Vec<_>>()}))
+            }
+            "/rest/getArtist" => match ALBUMS.iter().filter(|album| album.3 == id).collect::<Vec<_>>() {
+                all if all.is_empty() => Reply::refused(70, "Artist not found"),
+                all => inside("artist", json!({"id": id, "name": all[0].2, "albumCount": all.len(), "album": all.iter().map(|album| album_told(album.0)).collect::<Vec<_>>()})),
+            },
             "/rest/getStarred2" => inside("starred2", json!({"song": SONGS.iter().filter(|one| loved.contains(one.0)).map(|one| song(one, &loved)).collect::<Vec<_>>()})),
-            "/rest/search3" => inside("searchResult3", json!({"song": SONGS.iter().filter(|one| one.1.to_lowercase().contains(&call.param("query").unwrap_or("").to_lowercase())).map(|one| song(one, &loved)).collect::<Vec<_>>()})),
+            "/rest/search3" => {
+                let (words, number) = (call.param("query").unwrap_or("").to_lowercase(), |name: &str| call.param(name).and_then(|told| told.parse().ok()).unwrap_or(20));
+                let has = |name: &str| name.to_lowercase().contains(&words);
+                let artists: BTreeMap<&str, Json> = ALBUMS.iter().filter(|album| has(album.2)).map(|album| (album.2, json!({"id": album.3, "name": album.2, "albumCount": ALBUMS.iter().filter(|other| other.3 == album.3).count()}))).collect();
+                inside("searchResult3", json!({
+                    "artist": artists.values().take(number("artistCount")).collect::<Vec<_>>(),
+                    "album": ALBUMS.iter().filter(|album| has(album.1)).take(number("albumCount")).map(|album| album_told(album.0)).collect::<Vec<_>>(),
+                    "song": SONGS.iter().filter(|one| has(one.1)).take(number("songCount")).map(|one| song(one, &loved)).collect::<Vec<_>>(),
+                }))
+            }
             "/rest/getPlaylists" => inside("playlists", json!({})),
             "/atlas/api/songkeys" => Reply::json(r#"{"songs":{"s-1":{"use":"Am"},"s-2":{"use":"C"},"s-3":{"use":"Em"},"s-4":{"use":"G"}}}"#),
             "/atlas/api/readings" => {

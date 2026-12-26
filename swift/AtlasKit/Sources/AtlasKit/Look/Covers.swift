@@ -15,7 +15,7 @@ final class Covers {
         kept.totalCostLimit = 96 << 20
     }
 
-    static func path(_ cover: String?, _ size: String = "400") -> String? {
+    nonisolated static func path(_ cover: String?, _ size: String = "400") -> String? {
         guard let cover, !cover.isEmpty, let id = cover.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-_.!~*'()"))) else { return nil }
         return "/cover/\(id)/\(size)"
     }

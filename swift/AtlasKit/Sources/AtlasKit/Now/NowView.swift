@@ -33,7 +33,7 @@ private struct NowSong: View {
         let text = clamp(96, 0.19 * window.height, 172)
         let cover = max(0, min(width, 0.53 * window.height, window.height - BarSizes(window).deck - text - 170))
         VStack(alignment: .leading, spacing: 18) {
-            Button { app.go(.album(song?.album_id)) } label: { BigCover(covers: app.covers, cover: song?.cover).frame(width: cover, height: cover) }
+            Button { app.go(album: song?.album_id) } label: { BigCover(covers: app.covers, cover: song?.cover).frame(width: cover, height: cover) }
                 .buttonStyle(Plain())
                 .disabled(song?.album_id == nil)
                 .hand(song?.album_id != nil)
@@ -58,7 +58,7 @@ private struct NowSong: View {
 
         var body: some View {
             let artist = song.artist ?? "", album = song.album ?? ""
-            let links = [artist.isEmpty ? nil : LinkWords(words: artist, can: song.artist_id != nil) { app.go(.artist(song.artist_id)) }, album.isEmpty ? nil : LinkWords(words: album, can: song.album_id != nil) { app.go(.album(song.album_id)) }].compactMap { $0 }
+            let links = [artist.isEmpty ? nil : LinkWords(words: artist, can: song.artist_id != nil) { app.go(artist: song.artist_id) }, album.isEmpty ? nil : LinkWords(words: album, can: song.album_id != nil) { app.go(album: song.album_id) }].compactMap { $0 }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 0) {
                     ForEach(links.indices, id: \.self) { at in

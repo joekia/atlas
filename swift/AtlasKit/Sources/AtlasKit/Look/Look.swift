@@ -60,6 +60,10 @@ enum Face: String, CaseIterable, Sendable {
 
     /// Makes the fonts known to this app, once.
     static let ready: Bool = {
+        #if os(macOS)
+        // The Mac makes letters thicker than they were drawn. Today's pages have that off, and so has this app, for itself.
+        UserDefaults.standard.set(0, forKey: "AppleFontSmoothing")
+        #endif
         let files = allCases.compactMap { Bundle.module.url(forResource: $0.rawValue, withExtension: "woff2", subdirectory: "Fonts") }
         for file in files { CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil) }
         return files.count == allCases.count
@@ -67,6 +71,12 @@ enum Face: String, CaseIterable, Sendable {
 
     func font(_ size: Double) -> Font {
         Font(ct(size))
+    }
+
+    /// There is no italic among the app's files. The web view slants the upright one by 14 degrees, and so does this.
+    func slanted(_ size: Double) -> Font {
+        var slant = CGAffineTransform(a: 1, b: 0, c: tan(14 * .pi / 180), d: 1, tx: 0, ty: 0)
+        return Font(CTFontCreateWithFontDescriptor(Face.all[self]!, size, &slant))
     }
 
     func ct(_ size: Double) -> CTFont {
@@ -97,12 +107,25 @@ enum Face: String, CaseIterable, Sendable {
 
     /// From the top of the letters' room to its foot, for a size of 1.
     var tall: Double { self == .display ? 1.1973 : 1.3 }
+
+    /// How high the system makes a line of it: it rounds what stands above the letters' foot, and what hangs below.
+    func high(_ size: Double) -> Double {
+        let font = ct(size)
+        return CTFontGetAscent(font).rounded() + CTFontGetDescent(font).rounded() + CTFontGetLeading(font).rounded()
+    }
 }
 
 extension View {
     /// Text as CSS sets it: a line is as high as it is told to be, and tracking is a part of the size.
-    func type(_ face: Face, _ size: Double, line: Double, tracking: Double = 0) -> some View {
-        font(face.font(size)).tracking(tracking * size).lineSpacing(max(0, line - size * face.tall)).padding(.vertical, (line - size * face.tall) / 2)
+    @ViewBuilder func type(_ face: Face, _ size: Double, line: Double, tracking: Double = 0) -> some View {
+        let more = line - face.high(size), set = font(face.font(size)).tracking(tracking * size)
+        if more < 0, #available(macOS 26, iOS 26, *) {
+            // Lines closer than the font has them. The system takes all of it off above the letters; CSS takes half below.
+            // Padding and not an offset, so that what stands on the letters' foot goes with it.
+            set.lineHeight(.exact(points: line)).padding(.top, more / 2).padding(.bottom, -more / 2)
+        } else {
+            set.lineSpacing(max(0, more)).padding(.vertical, more / 2)
+        }
     }
 
     func label() -> some View { type(.mono, 11, line: 14, tracking: 0.12).textCase(.uppercase) }

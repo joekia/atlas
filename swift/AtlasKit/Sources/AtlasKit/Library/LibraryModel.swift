@@ -1,0 +1,397 @@
+import Observation
+import SwiftUI
+
+/// One page, as it was drawn. It is kept for Back with all that is on it and where it was scrolled to.
+@MainActor @Observable
+final class OpenPage: Identifiable {
+    enum Content {
+        case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
+        case album(AlbumPage), search(SearchPage), later
+    }
+
+    let place: Place
+    var title = ""
+    var content: Content?
+    var story: Story?
+    /// The marks that came with what is on show, one for each part of a long list.
+    @ObservationIgnored var marks: [String] = []
+    /// The sentence that says that nothing is there.
+    @ObservationIgnored var empty = ""
+    /// It is drawn, and what is on it is what its place names.
+    @ObservationIgnored var isDrawn = false
+    @ObservationIgnored var isStale = false
+    @ObservationIgnored var asks = 0
+    var asksMore = false
+    @ObservationIgnored var scrolled = 0.0
+    var scroll = ScrollPosition(edge: .top)
+
+    init(_ place: Place) { self.place = place }
+
+    /// Every song that is on it, for the marks of what is on this computer.
+    var songs: [Song] {
+        switch content {
+        case .library(let page): page.songs.most
+        case .songs(let songs, _): songs
+        case .album(let page): page.tracks
+        case .search(let page): page.songs
+        default: []
+        }
+    }
+}
+
+/// The library: where one is, where one has been, and what is asked for. One page at a time is on show.
+@MainActor @Observable
+final class LibraryModel {
+    @ObservationIgnored let engine: Engine
+    @ObservationIgnored let player: Player
+    /// Called when somebody goes somewhere, so that what lies over the library makes room.
+    @ObservationIgnored var leads: () -> Void = {}
+
+    private(set) var here: OpenPage?
+    private(set) var trail: [OpenPage] = []
+    private(set) var said: (words: String, wrong: Bool) = ("", false)
+    /// What is in the search field.
+    var typed = "" { didSet { if typed != oldValue { typing() } } }
+    @ObservationIgnored private var wait: Task<Void, Never>?
+
+    var shows: Set<String> { didSet { UserDefaults.standard.set(shows.sorted(), forKey: "shows") } }
+    var showsPhotos: Bool {
+        didSet {
+            UserDefaults.standard.set(showsPhotos, forKey: "artist-photos")
+            if showsPhotos { askPhotos() }
+        }
+    }
+    private(set) var photos: [String: Photo] = [:]
+    @ObservationIgnored private var photosAt: ContinuousClock.Instant?
+    /// The key each song is in, by its id. Atlas knows them.
+    private(set) var keys: [String: String] = [:]
+    /// The songs that are on this computer.
+    private(set) var saved: Set<String> = []
+    /// Hearts that were pressed since a page was drawn, by the id of the song or the album.
+    private(set) var loves: [String: Bool] = [:]
+    private(set) var line = Line()
+
+    init(engine: Engine, player: Player) {
+        (self.engine, self.player) = (engine, player)
+        shows = UserDefaults.standard.stringArray(forKey: "shows").map(Set.init) ?? Shows.atFirst
+        showsPhotos = UserDefaults.standard.object(forKey: "artist-photos") as? Bool ?? true
+        player.follows.append { [weak self] player in
+            guard let self, let song = player.song, let loved = song.loved, isLoved(song.id, song.loved) != loved else { return }
+            loves[song.id] = loved
+        }
+    }
+
+    // MARK: Going
+
+    var canGoBack: Bool { !trail.isEmpty }
+
+    /// With `keep`, what is on show now is kept for Back. Going to what is on show already goes to its top and asks whether
+    /// anything has changed.
+    func go(_ place: Place, keep: Bool = true) {
+        leads()
+        if let here, here.isDrawn, here.place == place {
+            here.scroll.scrollTo(edge: .top)
+            return refresh()
+        }
+        wait?.cancel()
+        let next = OpenPage(place)
+        // Another order or other words: what is on show stays until this one answers.
+        if !keep, let here, here.place.isKin(place) { (next.content, next.title) = (here.content, here.title) }
+        if case .search = place {} else { typed = "" }
+        if keep, let here, here.isDrawn { trail.append(here) }
+        here = next
+        ask(next)
+    }
+
+    /// Called by the player: to an album or an artist, unless that is on show.
+    func goTo(_ place: Place) {
+        leads()
+        if here?.isDrawn != true || here?.place != place { go(place) }
+    }
+
+    func back() {
+        guard let was = trail.popLast() else { return }
+        wait?.cancel()
+        here?.asks += 1
+        was.scroll = ScrollPosition(y: was.scrolled)
+        here = was
+        if case .search(let words) = was.place { typed = words } else { typed = "" }
+        say("")
+        markFiles()
+        if was.isStale {
+            was.isStale = false
+            refresh()
+        }
+    }
+
+    func say(_ words: String, wrong: Bool = false) { said = (words, wrong) }
+
+    /// Asks again for what is on show. When nothing has changed, nothing is drawn again.
+    func refresh(anew: Bool = false) {
+        guard let here else { return }
+        if anew { here.marks = [] }
+        ask(here, again: here.isDrawn)
+    }
+
+    /// The first page of the app, or all of it again after another sign-in.
+    func open() {
+        trail = []
+        here = nil
+        go(.library)
+        askKeys()
+        watchLine()
+    }
+
+    private struct Made {
+        var title = "", content: OpenPage.Content, story: Story? = nil, empty = "", marks: [String?] = []
+    }
+
+    private func ask(_ page: OpenPage, again: Bool = false) {
+        page.asks += 1
+        let mine = page.asks, have = again ? page.marks : []
+        say(line.up ? page.place.waits : "Opening saved copy.")
+        Task {
+            do throws(Because) {
+                let made = try await make(page, have: have)
+                guard mine == page.asks, page === here else { return }
+                page.isDrawn = true
+                guard let made else { return say(page.empty) }
+                (page.title, page.content, page.empty, page.marks) = (made.title, made.content, made.empty, made.marks.compactMap(\.self))
+                if made.story != nil { page.story = made.story }
+                say(made.empty)
+                markFiles()
+            } catch {
+                guard mine == page.asks, page === here else { return }
+                // What was left on show is not what was asked for now.
+                if !again { (page.title, page.content) = ("", nil) }
+                say(error.why, wrong: true)
+            }
+        }
+    }
+
+    /// What a place shows, or none when it is what is on show already.
+    private func make(_ page: OpenPage, have: [String]) async throws(Because) -> Made? {
+        let had: Json = have.first.map(Json.text) ?? .none
+        switch page.place {
+        case .library:
+            if showsPhotos { askPhotos() }
+            let got: Marked<LibraryPage> = try await engine.ask("library", ["have": had])
+            guard let told = got.page else { return nil }
+            let isEmpty = told.albums.newest.isEmpty && told.artists.often.isEmpty && told.songs.most.isEmpty
+            return Made(content: .library(told), empty: isEmpty ? "Navidrome lists no music yet." : "", marks: [got.mark])
+        case .albums(let order):
+            let got: Marked<AlbumsPage> = have.isEmpty ? try await engine.ask("albums", ["order": .text(order), "from": 0]) : try await engine.ask("albums_again", ["order": .text(order), "have": .list(have.map(Json.text))])
+            guard let told = got.page else { return nil }
+            return Made(title: "Albums", content: .albums(told.albums, next: told.next), empty: told.albums.isEmpty ? "Navidrome lists no albums." : "", marks: [got.mark])
+        case .songs(let order):
+            let got: Marked<SongsPage> = try await engine.ask("songs", ["order": .text(order), "from": 0, "have": had])
+            guard let told = got.page else { return nil }
+            let count = told.total ?? 0
+            return Made(title: count > 0 ? "Songs · \(grouped(count))" : "Songs", content: .songs(told.songs, next: told.next), empty: told.songs.isEmpty ? "Navidrome lists no songs." : "", marks: [got.mark])
+        case .artists:
+            if showsPhotos { askPhotos() }
+            let got: Marked<[Letter]> = try await engine.ask("artists", ["have": had])
+            guard let told = got.page?.filter({ !$0.artists.isEmpty }) else { return nil }
+            let count = told.reduce(0) { $0 + $1.artists.count }
+            return Made(title: "Artists · \(count)", content: .artists(told), empty: count == 0 ? "Navidrome lists no artists." : "", marks: [got.mark])
+        case .album(let id):
+            let story = have.isEmpty ? Later<Story?>() : nil
+            if let story {
+                Task {
+                    // One that can't be had leaves the page as it is.
+                    let told = try? await engine.ask("album_story", ["id": .text(id)], as: Story?.self)
+                    let late = story.isLate
+                    story.is(told ?? nil)
+                    if late, let told { withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.32)) { page.story = told } }
+                }
+            }
+            let got: Marked<AlbumPage> = try await engine.ask("album", ["id": .text(id), "have": had])
+            guard let told = got.page else { return nil }
+            return Made(title: "Album", content: .album(told), story: await story?.within(.milliseconds(400)) ?? nil, empty: told.tracks.isEmpty ? "Navidrome lists no songs on this album." : "", marks: [got.mark])
+        case .search(let words):
+            let got: Marked<SearchPage> = try await engine.ask("search", ["words": .text(words), "have": had])
+            guard let told = got.page else { return nil }
+            let none = told.artists.isEmpty && told.albums.isEmpty && told.songs.isEmpty
+            return Made(title: told.words.isEmpty ? "Search" : "Search · \(told.words)", content: .search(told), empty: !none ? "" : told.words.isEmpty ? "Type something to search for." : "Nothing found for \"\(told.words)\".", marks: [got.mark])
+        default:
+            return Made(content: .later, empty: "This page is not in this version yet.")
+        }
+    }
+
+    /// The next part of a long list. A refusal is said above it, and More can be pressed again.
+    func more() {
+        guard let page = here, page.isDrawn, !page.asksMore else { return }
+        page.asksMore = true
+        let mine = page.asks
+        Task {
+            defer { page.asksMore = false }
+            do throws(Because) {
+                switch (page.place, page.content) {
+                case (.albums(let order), .albums(_, let next?)):
+                    let got: Marked<AlbumsPage> = try await engine.ask("albums", ["order": .text(order), "from": .number(Double(next))])
+                    guard mine == page.asks, case .albums(let had, _) = page.content, let told = got.page else { return }
+                    page.content = .albums(had + told.albums, next: told.next)
+                    if let mark = got.mark { page.marks.append(mark) }
+                case (.songs(let order), .songs(_, let next?)):
+                    let got: Marked<SongsPage> = try await engine.ask("songs", ["order": .text(order), "from": .number(Double(next)), "have": nil])
+                    guard mine == page.asks, case .songs(let had, _) = page.content, let told = got.page else { return }
+                    page.content = .songs(had + told.songs, next: told.next)
+                default: return
+                }
+                if page === here { say("") }
+                markFiles()
+            } catch { if page === here { say(error.why, wrong: true) } }
+        }
+    }
+
+    // MARK: Searching
+
+    /// Typing searches too, once no key has been pressed for a moment.
+    private func typing() {
+        wait?.cancel()
+        wait = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { search(again: false) }
+        }
+    }
+
+    /// The first search can be gone back from. One typed after another takes its place.
+    func search(again: Bool) {
+        wait?.cancel()
+        guard line.up else { return }
+        let words = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        if case .search(let shown)? = here?.place {
+            if shown != words { go(.search(words), keep: false) } else if again {
+                leads()
+                refresh()
+            }
+        } else { go(.search(words)) }
+    }
+
+    // MARK: Songs
+
+    /// Lines these songs up in the queue's place and starts at one of them.
+    func play(_ songs: [Song], at: Int, from: Lineup.From? = nil) {
+        Task {
+            guard !line.up else { return _ = await player.play(songs, at: at, from: from) }
+            let wanted = songs[at].id, here = await savedSongs(songs)
+            guard let at = here.firstIndex(where: { $0.id == wanted }) ?? (here.isEmpty ? nil : 0) else { return }
+            _ = await player.play(here, at: at, from: from)
+        }
+    }
+
+    /// Right after the current song, or at the end.
+    func add(_ songs: [Song], next: Bool) {
+        Task {
+            let songs = line.up ? songs : await savedSongs(songs)
+            guard !songs.isEmpty, await player.ask("queue_add", ["songs": .of(songs), "next": .yes(next)]) else { return }
+            say("\(plural(songs.count, "song", "songs")) added to the queue\(next ? ", to play next" : "").")
+        }
+    }
+
+    /// Comes with the playlists.
+    func addToPlaylist(_ songs: [Song]) { say("Playlists are not in this version yet.") }
+
+    private func savedSongs(_ songs: [Song]) async -> [Song] {
+        let ids: [String] = (try? await engine.ask("available", ["ids": .list(songs.map { .text($0.id) })])) ?? []
+        saved.formUnion(ids)
+        let here = songs.filter { ids.contains($0.id) }
+        if here.isEmpty { say("These songs need a connection.") }
+        return here
+    }
+
+    func isLoved(_ id: String, _ told: Bool?) -> Bool { loves[id] ?? told ?? false }
+
+    func love(_ song: Song) {
+        guard line.up else { return }
+        if player.song?.id == song.id { return player.pressLove() }
+        let on = !isLoved(song.id, song.loved)
+        Task {
+            do throws(Because) {
+                player.took(try await engine.ask("love_song", ["id": .text(song.id), "on": .yes(on)]))
+                loves[song.id] = on
+            } catch { say(error.why, wrong: true) }
+        }
+    }
+
+    func love(album id: String, _ told: Bool?) {
+        let on = !isLoved(id, told)
+        Task {
+            do throws(Because) {
+                let _: Json = try await engine.ask("love_mark", ["kind": "album", "id": .text(id), "on": .yes(on)])
+                loves[id] = on
+            } catch { say(error.why, wrong: true) }
+        }
+    }
+
+    // MARK: What is known besides
+
+    /// Which songs on show, in the queue too, are on this computer.
+    func markFiles() {
+        let ids = Set((here?.songs ?? []).map(\.id) + player.lineup.songs.map(\.id))
+        guard !ids.isEmpty else { return }
+        Task {
+            guard let told: [String] = try? await engine.ask("available", ["ids": .list(ids.sorted().map(Json.text))]) else { return }
+            let now = saved.subtracting(ids).union(told)
+            if now != saved { saved = now }
+        }
+    }
+
+    private func askKeys() {
+        Task { if let told: [String: String] = try? await engine.ask("song_keys") { keys = told } }
+    }
+
+    /// Who has which photo is good for ten minutes.
+    private func askPhotos() {
+        let now = ContinuousClock.now
+        if let photosAt, now - photosAt < .seconds(600) { return }
+        photosAt = now
+        Task {
+            do throws(Because) { photos = try await engine.ask("artist_photos") } catch { photosAt = nil }
+        }
+    }
+
+    @ObservationIgnored private var lines: Task<Void, Never>?
+    /// Asks every two seconds how the line to Navidrome stands, and every ten which songs came in while one plays.
+    private func watchLine() {
+        lines?.cancel()
+        lines = Task { [weak self] in
+            var turn = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, let told: Line = try? await engine.ask("line") else { continue }
+                let returned = !line.up && told.up, changed = line.up != told.up
+                if line != told { line = told }
+                turn += 1
+                if changed || (turn % 5 == 0 && told.up && player.shown.goes) { markFiles() }
+                if returned { comesBack() }
+            }
+        }
+    }
+
+    private func comesBack() {
+        for page in trail { page.isStale = true }
+        askKeys()
+        refresh(anew: true)
+    }
+}
+
+/// Something that is waited for, but not for ever.
+@MainActor
+final class Later<Value: Sendable> {
+    private var value: Value?
+    private(set) var isLate = false
+    func `is`(_ value: Value) { self.value = value }
+    func within(_ time: Duration) async -> Value? {
+        let until = ContinuousClock.now + time
+        while value == nil, ContinuousClock.now < until { try? await Task.sleep(for: .milliseconds(10)) }
+        isLate = value == nil
+        return value
+    }
+}
+
+func plural(_ count: Int, _ one: String, _ many: String) -> String { "\(count) \(count == 1 ? one : many)" }
+
+/// 12,345.
+func grouped(_ count: Int) -> String { count.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US"))) }

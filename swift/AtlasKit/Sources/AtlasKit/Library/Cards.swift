@@ -1,0 +1,230 @@
+import SwiftUI
+
+/// A page's cover: always a square, also while it loads and when there is none.
+struct Sleeve: View {
+    let app: AppModel
+    let cover: String?
+    var body: some View {
+        Color.clear.aspectRatio(1, contentMode: .fit).overlay { CoverView(covers: app.covers, path: Covers.path(cover)) }.clipped()
+    }
+}
+
+/// The small line under a name: the facts that are switched on.
+struct FactsLine: View {
+    let kind: String
+    let facts: [(name: String, words: String)]
+    let shows: Set<String>
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let on = facts.filter { shows.contains("\(kind)-\($0.name)") && !$0.words.isEmpty }
+        if on.isEmpty { Color.clear.frame(height: 0) } else {
+            HStack(spacing: 12) { ForEach(Array(on.enumerated()), id: \.offset) { Text($1.words) } }
+                .type(.mono, 11, line: 16).foregroundStyle(palette.inkFaint).lineLimit(1)
+        }
+    }
+}
+
+/// One album in a grid.
+struct AlbumCard: View {
+    let app: AppModel
+    let album: Album
+    var withArtist = true
+    @State private var hovered = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let library = app.library, facts = album.facts ?? [:]
+        Button { library.go(.album(album.id)) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Sleeve(app: app, cover: album.cover)
+                ((library.shows.contains("album-loved") && library.isLoved(album.id, album.loved) ? Text("♥\u{a0}").foregroundStyle(palette.inkMuted) : Text("")) + Text(name(album.name)).underline(hovered)).type(.sansMedium, 14, line: 20).padding(.top, 4)
+                Text([withArtist ? album.artist : nil, album.year.map(String.init)].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · "))
+                    .small().foregroundStyle(palette.inkMuted).frame(minHeight: 16)
+                FactsLine(kind: "album", facts: [("genres", facts["genres"] ?? ""), ("songs", facts["songs"] ?? ""), ("plays", facts["plays"] ?? "")], shows: library.shows).frame(minHeight: 0)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(Plain())
+        .onHover { hovered = $0 }
+        .hand()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+func name(_ told: String?, or: String = "No name") -> String { told.flatMap { $0.isEmpty ? nil : $0 } ?? or }
+
+/// An artist with a photo, three to two, and the name under it.
+struct ArtistCard: View {
+    let app: AppModel
+    let artist: Artist
+    var letter = ""
+    @State private var hovered = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button { app.library.go(.artist(artist.id)) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                PhotoView(app: app, photo: app.library.photos[artist.id], grows: hovered)
+                    .overlay(alignment: .topLeading) {
+                        if !letter.isEmpty { Text(letter).font(Face.display.font(18)).frame(height: 18).padding(EdgeInsets(top: 5, leading: 7, bottom: 5, trailing: 7)).frame(minWidth: 26).foregroundStyle(palette.ink).background(palette.ground) }
+                    }
+                    .padding(.bottom, 9)
+                Text(name(artist.name)).underline(hovered).type(.display, 22, line: 23.1, tracking: 0.01).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4))
+                if let albums = artist.albums, albums > 0 { Text(plural(albums, "release", "releases")).data().foregroundStyle(palette.inkFaint).padding(.top, 4) }
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(Plain())
+        .onHover { hovered = $0 }
+        .hand()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A photo fills its box, and faces are in the upper part of one. A cover is never cut: it stands in the middle, on itself
+/// out of focus.
+private struct PhotoView: View {
+    let app: AppModel
+    let photo: Photo?
+    let grows: Bool
+    @State private var picture: (of: Photo, image: CGImage)?
+    @State private var isNone = false
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    var body: some View {
+        palette.surface2.aspectRatio(3 / 2, contentMode: .fit)
+            .overlay { if isNone { SignView(name: "artists", size: 44).foregroundStyle(palette.inkFaint) } }
+            .overlay {
+                if let picture {
+                    GeometryReader { room in
+                        let image = Image(decorative: picture.image, scale: 1).resizable().interpolation(.high)
+                        if picture.of.cover != nil {
+                            image.scaledToFill().frame(width: room.size.width * 1.24, height: room.size.height * 1.24).blur(radius: 18, opaque: true).colorMultiply(Color(white: 0.55)).position(x: room.size.width / 2, y: room.size.height / 2)
+                            image.scaledToFit().frame(width: room.size.width, height: room.size.height)
+                        } else {
+                            let size = CGSize(width: picture.image.width, height: picture.image.height), scale = max(room.size.width / size.width, room.size.height / size.height)
+                            image.frame(width: size.width * scale, height: size.height * scale)
+                                .offset(x: (room.size.width - size.width * scale) / 2, y: (room.size.height - size.height * scale) * 0.18)
+                                .frame(width: room.size.width, height: room.size.height, alignment: .topLeading)
+                                .scaleEffect(grows && !calm ? 1.035 : 1)
+                                .animation(calm ? nil : .timingCurve(0.2, 0.7, 0.2, 1, duration: 0.6), value: grows)
+                        }
+                    }
+                    .id(picture.of)
+                    .transition(.opacity)
+                }
+            }
+            .clipped()
+            .task(id: photo) {
+                guard let photo, let path = photo.path else { return }
+                if let here = app.covers.here(path) { return picture = (photo, here) }
+                guard let image = await app.covers.picture(path), !Task.isCancelled else { return isNone = picture == nil }
+                withAnimation(calm ? nil : .easeOut(duration: 0.45)) { (picture, isNone) = ((photo, image), false) }
+            }
+    }
+}
+
+/// One song in a list: its number or its cover, its title, who, its heart, what kind of file, how long, and keys that add it
+/// to the queue. A press anywhere else plays it.
+struct SongRow: View {
+    enum Look { case list, album }
+    let app: AppModel
+    let song: Song
+    var look = Look.list
+    var number = ""
+    var who = ""
+    /// How wide the list is, for what an album's row has room for.
+    var room = 800.0
+    let play: () -> Void
+    @State private var hovered = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let library = app.library, isPlaying = app.player.song?.id == song.id, isLoved = library.isLoved(song.id, song.loved), isHere = library.saved.contains(song.id), offline = !library.line.up
+        let title = name(song.title, or: "No title"), out = offline && !isHere
+        Columns(gap: look == .album ? 4 : 12) {
+            if look == .album {
+                Text(number).font(isPlaying && app.isLit ? Face.mono.font(12).bold() : Face.mono.font(12)).foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint).frame(width: 28, alignment: .trailing)
+            } else { Sleeve(app: app, cover: song.cover).frame(width: 40, height: 40) }
+            VStack(alignment: .leading, spacing: 0) {
+                (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(14)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
+                    .foregroundStyle(out ? palette.inkFaint : palette.ink).lineLimit(1).frame(height: 20)
+                    .help(isHere ? "Available offline" : offline ? "Requires a connection" : "")
+                FactsLine(kind: "song", facts: facts, shows: library.shows)
+            }
+            .padding(.leading, look == .album ? 10 : 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .share(look == .album ? 1 : 2)
+            if look == .list || room > 640 {
+                let words = Text(who).small().foregroundStyle(palette.inkMuted).lineLimit(1)
+                if look == .album { words.most(room * 0.16) } else { words.frame(maxWidth: .infinity, alignment: .leading).share(1) }
+            }
+            key(isLoved ? "loved" : "love", "\(isLoved ? "Loved. Press to take it back" : "Love") · \(title)", ink: isLoved ? palette.ink : nil, edge: isLoved && !hovered ? .clear : nil) { library.love(song) }
+                .opacity(offline && !isLoved ? 0 : hovered || (isLoved && library.shows.contains("song-loved")) ? 1 : 0)
+                .allowsHitTesting(!offline)
+                .padding(.leading, look == .album ? 10 : 0)
+            let rate = library.shows.contains("song-rate")
+            Text(rate ? song.readout ?? "" : "").data().foregroundStyle(palette.inkMuted).lineLimit(1).fixedSize().frame(minWidth: rate ? 96 : 0, alignment: .leading)
+                .padding(.leading, look == .album && rate ? 6 : 0)
+            let time = Text(song.seconds.map { $0 > 0 ? clock($0) : "" } ?? "").data().foregroundStyle(palette.inkMuted).frame(width: 48, alignment: .trailing)
+            if look == .list { time }
+            Group {
+                key("playNext", "Next · \(title)") { library.add([song], next: true) }
+                key("playLast", "Add to queue · \(title)") { library.add([song], next: false) }
+                if !offline { key("listAdd", "Add to playlist · \(title)") { library.addToPlaylist([song]) } }
+            }
+            .opacity(hovered ? 1 : 0)
+            if look == .album { time }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, look == .album ? 4 : 7)
+        .frame(minHeight: look == .album ? 45 : 55)
+        .background(hovered ? palette.surface2 : .clear)
+        .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) }
+        .padding(.bottom, 1)
+        .contentShape(.rect)
+        .onTapGesture { out ? library.say("This song needs a connection.") : play() }
+        .onHover { hovered = $0 }
+        .hand(!out)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isPlaying ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { play() }
+        .accessibilityAction(named: isLoved ? "Take the heart back" : "Love") { library.love(song) }
+        .accessibilityAction(named: "Play next") { library.add([song], next: true) }
+        .accessibilityAction(named: "Add to queue") { library.add([song], next: false) }
+        .accessibilityAction(named: "Add to playlist") { library.addToPlaylist([song]) }
+    }
+
+    private func key(_ sign: String, _ words: String, ink: Color? = nil, edge: Color? = nil, _ press: @escaping () -> Void) -> some View {
+        BoxKey(sign: sign, words: words, ink: ink ?? (look == .album ? palette.barInk : nil), edge: edge ?? (look == .album ? Color(0xffffff, 0x40 / 255.0) : nil), hoverEdge: look == .album ? palette.ink : nil, press: press)
+    }
+
+    private var facts: [(name: String, words: String)] {
+        guard case .object(let told)? = song.facts else { return [] }
+        func of(_ name: String) -> String { if case .text(let words)? = told[name] { words } else { "" } }
+        return [("genres", of("genres")), ("tempo", of("tempo")), ("tempo", app.library.keys[song.id] ?? ""), ("rate", of("bitrate")), ("plays", of("plays")), ("size", of("size")), ("year", of("year"))]
+    }
+}
+
+/// Rows under one another, with a line above the first.
+struct SongList: View {
+    let app: AppModel
+    let songs: [Song]
+    let play: (Int) -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        LazyVStack(spacing: 0) {
+            Rectangle().fill(palette.line).frame(height: 1)
+            ForEach(Array(songs.enumerated()), id: \.offset) { at, song in
+                SongRow(app: app, song: song, who: [song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")) { play(at) }
+            }
+        }
+    }
+}

@@ -7,10 +7,6 @@ enum Side: String, CaseIterable, Sendable {
     var sign: String { rawValue }
 }
 
-enum Page: Equatable, Sendable {
-    case home, album(String?), artist(String?)
-}
-
 /// What the app holds while it runs, and what is on show.
 @MainActor @Observable
 public final class AppModel {
@@ -21,6 +17,7 @@ public final class AppModel {
     @ObservationIgnored let covers: Covers
     let wave: Wave
     let lyrics: LyricsModel
+    let library: LibraryModel
 
     private(set) var stage = Stage.starting("Checking the sign-in.")
     private(set) var session: Session?
@@ -38,7 +35,6 @@ public final class AppModel {
     private(set) var barCover: String?
     /// The small picture of the current cover that the colours come from, and whose it is.
     private(set) var dots: (of: String, dots: [UInt8])?
-    private(set) var page = Page.home
     /// The artist's look, or plain.
     var isDressed: Bool { didSet { UserDefaults.standard.set(isDressed ? "dressed" : "plain", forKey: "now-look") } }
     /// What the bar says of the sound, opened.
@@ -54,8 +50,10 @@ public final class AppModel {
         covers = Covers(engine: engine)
         wave = Wave(engine: engine)
         lyrics = LyricsModel(engine: engine)
+        library = LibraryModel(engine: engine, player: player)
         isDressed = UserDefaults.standard.string(forKey: "now-look") != "plain"
         player.follows.append { [weak self] _ in self?.songs() }
+        library.leads = { [weak self] in self?.closeNow() }
     }
 
     /// Joins the app to the second player, the keyboard and the system's media controls. Not for a window that is only a picture.
@@ -106,6 +104,7 @@ public final class AppModel {
         guard session.signed_in else { return stage = .signIn(session) }
         stage = .signedIn
         await player.open()
+        library.open()
     }
 
     /// The parts that go by which song is on: asked at each news, and done once a song.
@@ -159,10 +158,36 @@ public final class AppModel {
         songs()
     }
 
-    func go(_ page: Page) {
-        closeNow()
-        self.page = page
+    func go(album id: String?) { if let id { library.goTo(.album(id)) } }
+    func go(artist id: String?) { if let id { library.goTo(.artist(id)) } }
+
+    /// One page back. From Now playing it leaves that.
+    func back() { nowIsOpen ? closeNow() : library.back() }
+
+    /// The cover whose light lies over the window, when it is an album's page that is on show.
+    var litBy: (id: String, covers: [String])? {
+        guard !nowIsOpen, case .album(let album)? = library.here?.content else { return nil }
+        let covers = Covers.forLight([album.cover])
+        return covers.isEmpty ? nil : (album.id, covers)
     }
+    /// On colour the greys of the other pages can't be read, and the thin lines are lost.
+    var isLit: Bool { wearsColours || litBy != nil }
+    /// The colour of the light, for the main key of the page.
+    var tint: Color?
+
+    /// Goes up with each wish to type in the search field.
+    private(set) var searches = 0
+
+    /// How the keyboard scrolls the page.
+    struct Scroll: Equatable {
+        enum By: Equatable { case lines(Double), pages(Double), top, bottom }
+        var number: Int, by: By, high: Double
+    }
+    private(set) var scrolls: Scroll?
+    /// How wide the Mac's three buttons are, with the room beside them. None in full screen.
+    var buttonsTake = 0.0
+    /// How much of a page is on show, for Page Up and Page Down.
+    @ObservationIgnored var pageIsHigh = 600.0
 
     /// Whether a key of the side place is lit. On Now playing "lyrics" means that nothing stands beside them.
     func isOn(_ side: Side) -> Bool {
@@ -210,6 +235,15 @@ public final class AppModel {
         case .seek(let by): player.jump(to: player.at + by)
         case .love: player.pressLove()
         case .room: openRoom()
+        case .back: back()
+        case .refresh: library.refresh()
+        case .search:
+            guard library.line.up else { return true }
+            headIsAway = false
+            searches += 1
+        case .scroll(let by):
+            guard !nowIsOpen else { return false }
+            scrolls = Scroll(number: (scrolls?.number ?? 0) + 1, by: by, high: pageIsHigh)
         case .leave:
             if signalIsOpen {
                 signalIsOpen = false
@@ -222,7 +256,7 @@ public final class AppModel {
     }
 }
 
-public enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave }
+enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave, back, refresh, search, scroll(AppModel.Scroll.By) }
 
 /// The words of the last songs, asked for once each.
 @MainActor @Observable

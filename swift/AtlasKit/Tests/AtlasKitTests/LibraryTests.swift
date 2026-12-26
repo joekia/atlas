@@ -1,0 +1,121 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import Testing
+@testable import AtlasKit
+
+/// Going about in the library, as `docs/swift/screens.md` has it.
+@MainActor @Suite(.serialized)
+struct LibraryTests {
+    let server = try! Server()
+    let bench = Bench()
+
+    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
+        let began = Date.now
+        while !isSo() {
+            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private func library() async throws -> LibraryModel {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine)
+        await app.start()
+        try await until("the library") { app.library.here?.isDrawn == true }
+        return app.library
+    }
+
+    private func go(_ library: LibraryModel, _ place: Place) async throws {
+        library.go(place)
+        try await until("\(place)") { library.here?.place == place && library.here?.isDrawn == true }
+    }
+
+    @Test func backIsWhereOneWas() async throws {
+        let library = try await library()
+        #expect(!library.canGoBack)
+        try await go(library, .albums("newest"))
+        library.here?.scrolled = 640
+        try await go(library, .album("al-1"))
+        library.back()
+        #expect(library.here?.place == .albums("newest"))
+        #expect(library.here?.isDrawn == true, "It is there at once, and is not asked for again.")
+        library.back()
+        #expect(library.here?.place == .library)
+        #expect(!library.canGoBack)
+    }
+
+    /// In the window itself: the list is scrolled, an album opened, and Back shows the same rows again.
+    @Test func backShowsTheSameRows() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app)
+        await app.start()
+        try await until("the library") { app.library.here?.isDrawn == true }
+        try await go(app.library, .albums("name"))
+        try await Task.sleep(for: .milliseconds(400))
+        func box() throws -> NSScrollView { try #require(boxes(stage.window.contentView).max { $0.frame.height * $0.frame.width < $1.frame.height * $1.frame.width }) }
+        app.library.here?.scroll.scrollTo(y: 640)
+        try await until("the scrolling") { app.library.here.map { abs($0.scrolled - 640) < 1 } ?? false }
+        try await go(app.library, .album("al-1"))
+        try await Task.sleep(for: .milliseconds(400))
+        let first = try box().contentView.bounds.minY
+        #expect(abs(first) < 1, "An album begins at its top.")
+        app.library.back()
+        try await Task.sleep(for: .milliseconds(600))
+        let top = try box().contentView.bounds.minY
+        #expect(abs(top - 640) < 1, "\(top)")
+    }
+
+    private func boxes(_ view: NSView?) -> [NSScrollView] {
+        guard let view else { return [] }
+        return ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(boxes)
+    }
+
+    /// Where one is already is not kept for Back.
+    @Test func theSamePlaceAgainIsNoStep() async throws {
+        let library = try await library()
+        try await go(library, .artists)
+        library.go(.artists)
+        #expect(library.trail.count == 1)
+    }
+
+    @Test func aListGoesOnToItsEnd() async throws {
+        let library = try await library()
+        try await go(library, .albums("name"))
+        func albums() -> (count: Int, next: Int?) { if case .albums(let all, let next)? = library.here?.content { (all.count, next.map { Int($0) }) } else { (0, nil) } }
+        while albums().next != nil {
+            let had = albums().count
+            library.more()
+            try await until("more albums") { albums().count > had }
+        }
+        #expect(albums().count == 73)
+    }
+
+    /// What is typed is looked for by itself, and one search after another is one step back.
+    @Test func typingSearches() async throws {
+        let library = try await library()
+        library.typed = "harb"
+        try await until("the first search") { library.here?.place == .search("harb") && library.here?.isDrawn == true }
+        library.typed = "harbour"
+        try await until("the second search") { library.here?.place == .search("harbour") && library.here?.isDrawn == true }
+        guard case .search(let found)? = library.here?.content else { Issue.record("no search on show"); return }
+        #expect(found.albums.count == 5)
+        #expect(library.trail.map(\.place) == [.library])
+        library.back()
+        #expect(library.typed.isEmpty)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(library.here?.place == .library, "Back does not search again.")
+    }
+
+    /// While the app is being tried, a heart changes nothing: not on the server, and not on the screen.
+    @Test func aHeartIsRefusedWhileTrying() async throws {
+        let library = try await library()
+        try await go(library, .album("al-1"))
+        let song = try #require(library.here?.songs.first), was = library.isLoved(song.id, song.loved)
+        library.love(song)
+        try await until("the refusal") { library.said.wrong }
+        #expect(library.said.words.contains("changes nothing in your library"))
+        #expect(library.isLoved(song.id, song.loved) == was)
+    }
+}
+#endif
