@@ -967,10 +967,11 @@ async fn search(session: tauri::State<'_, Session>, words: String, have: Option<
     ask(&session, move |server| browse::unless_had(browse::search(server, &words), have.as_deref())).await
 }
 
-/// The songs with these words in their lyrics, by the line (`lines::found`).
+/// The songs with these words in their lyrics or in what those mean in English, by the line. `all` is the list to have whole
+/// (`lines::found`).
 #[tauri::command]
-async fn search_lines(session: tauri::State<'_, Session>, words: String, all: bool) -> Result<Json, String> {
-    ask(&session, move |server| Ok(lines::found(server, &words, all))).await
+async fn search_lines(session: tauri::State<'_, Session>, words: String, all: Option<String>) -> Result<Json, String> {
+    ask(&session, move |server| Ok(lines::found(server, &words, all.as_deref()))).await
 }
 
 /// How the line to Navidrome stands, for the notice at the top of the page: up or down, why, and for how

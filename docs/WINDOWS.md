@@ -1,6 +1,6 @@
 # ATLAS on Windows
 
-**Windows keeps today's app: the same pages and the same engine as the Mac, one to one with it** (Joey, Dec 24, 2026). The work is on the branch `windows/first-run`. The whole direction is in `DIRECTION.md` in the `hub` folder, beside this repo.
+**Windows keeps today's app: the same pages and the same engine as the Mac, one to one with it** (Joey, Dec 24, 2026). The work came into `main` with update 68. The whole direction is in `DIRECTION.md` in the `hub` folder, beside this repo.
 
 ## Where it stands, Dec 26
 
@@ -14,7 +14,7 @@
 
 **Next**
 - The first hour on the PC, below. Nothing has run on a real PC yet.
-- The branch goes into `main` with a drop that needs a new Mac app anyway. From then on updates reach the PC by themselves.
+- Updates that reach the PC by themselves: once ATLAS has run there and Joey has said yes, `tools/publish.py` gets a Windows part.
 
 ### For Joey
 
