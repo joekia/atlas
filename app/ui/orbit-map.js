@@ -1029,6 +1029,8 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     const dx=pos.x-prev.x,dy=pos.y-prev.y;
     if (!drag && Math.hypot(dx,dy)<4) return;
     drag=true;
+    // (a finger on a screen is not followed as a pointer is, but while it drags the map it is a hand that moves)
+    hand.still=0;
     freeSong();
     hand.maybe=-1; hand.wait=0;
     if (hand.held<0) frame.dragging=true;

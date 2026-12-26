@@ -1052,6 +1052,21 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   page = await open({ width: 900, height: 600 });
   await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
   await rests();
+  // While the camera moves the grain is drawn thinner. A hand that has dragged the map and holds it still, with
+  // the button down, is a camera at rest: the grain fills in under it, and then the map rests. (The right
+  // button pushes the map aside wherever it is pressed: it never takes up a song.)
+  await page.mouse.move(380, 330);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(470, 350, { steps: 6 });
+  const heldStill = { rests: await rests(), ...await home().evaluate((m) => ({ drags: m.frame.dragging, grains: m.frame.look.grains })) };
+  await page.mouse.up({ button: "right" });
+  await rests();
+  is("a hand that holds the map still with the button down has all the grain under it, and the map rests", heldStill.rests && heldStill.drags &&
+    heldStill.grains > 0 && heldStill.grains >= await home().evaluate((m) => m.frame.look.grains));
+  // (the pages anew: the guard has counted nothing yet, whatever this NAS made of the pictures so far)
+  await page.reload();
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await rests();
   await handy();
   await page.evaluate(() => { window.FAKE_NOW = window.FAKE_HAND(); });
   // The guard takes grain away when pictures come slowly. Music keeps the map drawing here, and the pictures

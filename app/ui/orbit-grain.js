@@ -29,8 +29,9 @@ const OrbitGrain = (() => {
   // While the camera moves (it glides, or a hand drags the map or pinches it) only this share of the grain is
   // drawn: the grain streaks past then, and every point of it is work for the graphics chip. It thins out in
   // `goes` seconds and fills in again in `comes` seconds, from when the camera has only its last few dots to go
-  // (`landing` in orbit-map.js): it is full again soon after the camera has come to rest.
-  const MOVING = { share: .6, goes: .12, comes: .5 };
+  // (`landing` in orbit-map.js): it is full again soon after the camera has come to rest. A hand that holds the
+  // map still for `held` seconds with the button down is a camera at rest, too.
+  const MOVING = { share: .6, goes: .12, comes: .5, held: .25 };
   const LEVELS = 120;               // lanes of the opening's river, from bank to bank
   const RIVER = 5.4;               // the river is brighter than the grain on the orbits: it is the whole picture then
   const BANKS = [.62, .11, .06];    // how wide the river is (in window heights), and how far its banks wander
@@ -970,9 +971,13 @@ void main() { o = vCol; }`;
       // the share of the grain that is drawn follows what the machine can do (see `guard`)
       if (S.share !== G.share) { S.share = approach(S.share, G.share, dt * .5); busy = true; }
       if (S.copies !== G.copies) { S.copies = approach(S.copies, G.copies, dt); busy = true; }
-      // while the camera moves less of the grain is drawn (see MOVING); it fills in again as the camera comes to rest
-      const moves = f.dragging || (f.gliding && !f.landing) ? 1 : 0;
+      // While the camera moves less of the grain is drawn (see MOVING); it fills in again as the camera comes to
+      // rest. A hand on the map moves the camera for as long as it moves itself: the map stays awake until the
+      // hand has been still for a moment, so that the grain fills in under a hand that holds the map, too.
+      const drags = f.dragging && f.hand.still < MOVING.held;
+      const moves = drags || (f.gliding && !f.landing) ? 1 : 0;
       if (S.move !== moves) { S.move = approach(S.move, moves, dt / (moves ? MOVING.goes : MOVING.comes)); busy = true; }
+      if (drags) busy = true;
       return busy;
     }
     // with less motion asked for nothing eases: every number is where it is going
