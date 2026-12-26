@@ -1054,6 +1054,35 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await rests();
   await handy();
   await page.evaluate(() => { window.FAKE_NOW = window.FAKE_HAND(); });
+  // The guard takes grain away when pictures come slowly. Music keeps the map drawing here, and the pictures
+  // are turned by hand. On a screen that shows 30 pictures a second, three late pictures are not a slow
+  // computer: nothing is taken. With pictures 50 ms apart the guard takes one step, and that step is in the
+  // picture at once (between zoom 1 and 3 it was three seconds late); and it takes the next step only when
+  // the first is drawn and has not been enough (it took two where one would do).
+  const guarded = await home().evaluate((m) => {
+    const f = m.frame, hand = window.FAKE_NOW;
+    const pictures = (count, apart) => { for (let k = 0; k < count; k += 1) hand.picture(apart); return f.look.grains; };
+    m.state.motion = f.env.playing = true;
+    m.paint();
+    // (two and a half seconds of pictures first: the guard counts nothing while the app is loading)
+    pictures(150, 1000 / 60);
+    const before = pictures(30, 1000 / 30);
+    pictures(3, 150);
+    const steady = pictures(40, 1000 / 30);
+    f.go({ ...OrbitMap.homeCamera("rings"), zoom: 1.5 }); f.arrive(); m.paint();
+    const close = pictures(40, 1000 / 60);
+    const soon = pictures(34, 50);
+    f.go(OrbitMap.homeCamera("rings")); f.arrive(); m.paint();
+    const home = pictures(40, 1000 / 60);
+    const once = pictures(38, 50);
+    m.state.motion = f.env.playing = false;
+    m.paint();
+    hand.run(1000 / 60);
+    return { before, steady, close, soon, home, once };
+  });
+  is("on a screen that shows 30 pictures a second, three late pictures take no grain away", guarded.before === 200000 && guarded.steady === 200000);
+  is("a step of the guard is in the picture at once: from close by the copies are gone a second and a half after the pictures became slow", guarded.close > 200000 && guarded.soon === 200000);
+  is("and it does not take a second step before the first is drawn: a quarter of the grain goes, not more", guarded.home === 200000 && guarded.once === 150000);
   // The end of a glide. A camera that is sent home from close by zooms, pans and turns at once. Its last step,
   // when it is put where it was going, is not seen: no song's place in the window moves by more than two
   // fifths of a page dot in it. (With each part of the camera measured alone it was half a dot and more.)
