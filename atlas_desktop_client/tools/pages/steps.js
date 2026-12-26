@@ -890,6 +890,63 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.waitForFunction(() => isGoing(), null, { timeout: 5000 });
   const going = await pictures(1500);
   is("while a song plays the map drifts", going.asked > 5 && going.drawn > 5 && going.drift > 0 && going.seen);
+  {
+  // A pointer that rests holds the map only where the songs are. In full screen there is no place beside the map to put it.
+  // A place on the map: `near` and `far` are how close the nearest song may be and must be, in page dots.
+  const restingPlace = (near, far, top = 0) => home().evaluate((m, [near, far, top]) => {
+    const f = m.frame, box = m.canvas.getBoundingClientRect();
+    for (let y = top || 90; y < (top ? top + 1 : 780); y += 6) for (let x = 60; x < box.width - 60; x += 6) {
+      if (document.elementFromPoint(x + box.left, y + box.top) !== m.canvas) continue;
+      let nearest = 1e9;
+      for (let i = 0; i < f.N; i += 1) if (f.pa[i] >= .08) nearest = Math.min(nearest, Math.hypot(f.px[i] - x, f.py[i] - y));
+      if (nearest >= near && nearest <= far) return [x + box.left, y + box.top];
+    }
+    return null;
+  }, [near, far, top]);
+  const handNow = () => home().evaluate((m) => ({ in: m.frame.hand.in, near: m.frame.hand.near, loose: m.frame.hand.loose, hover: m.frame.hover, glass: Boolean(m.frame.look.set), rest: m.frame.hand.rest }));
+  const loosens = (most) => page.waitForFunction(() => document.querySelector("atlas-orbits").frame.hand.loose, null, { timeout: most }).then(() => true, () => false);
+  const restOn = async ([x, y]) => { await page.mouse.move(x - 9, y); await page.mouse.move(x, y, { steps: 3 }); };
+  await restOn(await restingPlace(80, 1e9));
+  const beside = await loosens(8000), besideRuns = await pictures(1200);
+  is("a pointer that rests on the map beside the songs does not hold it", beside && besideRuns.drift > .3 && (await handNow()).in);
+  await page.mouse.move(700, 30);
+  await now300(page);
+  is("nor does one on the top row", !(await handNow()).in && (await pictures(800)).drift > .2);
+  await page.keyboard.press("h");
+  await restOn(await restingPlace(60, 1e9, 40));
+  const alone = await loosens(8000), aloneRuns = await pictures(1200);
+  is("nor does one at the top of the map alone, as in full screen", alone && aloneRuns.drift > .3 && (await handNow()).in);
+  await page.keyboard.press("h");
+  const between = await restingPlace(13, 28);
+  await restOn(between);
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.hand.rest > .6, null, { timeout: 8000 }).catch(() => {});
+  const early = await pictures(500), first = await handNow();
+  const holds = first.near && !first.loose && first.hover < 0 && !first.glass && early.drift < .05;
+  is(`among the songs it holds the map, so that a song can be pressed${holds ? "" : ` ${JSON.stringify([between, early, first])}`}`, holds);
+  const later = await loosens(25000);
+  await now300(page);
+  is("on no song it lets go after some seconds", later && (await pictures(1200)).drift > .3);
+  // (a song that drifts by under it: the hand is put on one, without a move)
+  const passing = await home().evaluate(async (m) => {
+    const f = m.frame, from = f.time, i = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 && x > 300 && x < 1100 && f.py[i] > 300 && f.py[i] < 700);
+    let pointed = false;
+    const until = performance.now() + 1200;
+    while (performance.now() < until) { f.hand.x = f.px[i]; f.hand.y = f.py[i]; await new Promise(requestAnimationFrame); pointed ||= f.hover >= 0 || Boolean(f.look.set); }
+    return { pointed, drift: f.time - from };
+  });
+  is("and a song that drifts by under it does not stop the map again", !passing.pointed && passing.drift > .3);
+  const [onX, onY] = await home().evaluate((m) => {
+    const f = m.frame, i = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 && x > 300 && x < 1100 && f.py[i] > 300 && f.py[i] < 700 && document.elementFromPoint(x, f.py[i]) === m.canvas);
+    return [f.px[i], f.py[i]];
+  });
+  await page.mouse.move(onX, onY);
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.hover >= 0, null, { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(5500);
+  const onSong = await handNow();
+  const held = !onSong.loose && (onSong.hover >= 0 || onSong.glass) && (await pictures(700)).drift < .05;
+  is(`a pointer that moves takes hold again, and on a song it holds the map for as long as it is there${held ? "" : ` ${JSON.stringify(onSong)}`}`, held);
+  await page.mouse.move(700, 870);
+  }
   // Whatever lies over the map, nothing of the map is drawn under it, and the music plays on. (A video holds
   // the music itself: there it is the page's word that counts, that the map cannot be seen.)
   for (const [what, comes, goes] of [
@@ -1868,6 +1925,28 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.evaluate(() => nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }));
   await now300(page);
   is("a song in our letters has no key for it", !(await shown(page, "now-sound")));
+  // One in another language can have what it means under its lines, too.
+  await page.evaluate(() => {
+    const line = (n, text, sound, english) => ({ from: n * 4000, at: n * 4000, end: n * 4000 + 3800, text, sound, english });
+    wordsOf.set("s-71", { timing: "lines", lang: "", says: "", sound: true, english: true, english_by: "machine", lines: [line(0, "夜の海を渡る紙の舟", "yoru no umi o wataru kami no fune", "A paper boat that crosses the sea at night"), line(1, "Paper boats"), line(2, "君はもういない", "kimi wa mou inai", "You are not here any more")] });
+    nowSong({ id: "s-71", title: "A Song", artist: "Ines Duarte" });
+  });
+  await now300(page);
+  is("what a line means stands under how it sounds, and is marked as a machine's", await page.evaluate(() => {
+    const [first, second] = document.querySelectorAll("#words .word-line"), under = first.querySelector(".word-english");
+    return under.textContent === "A paper boat that crosses the sea at night" && under.getBoundingClientRect().top >= first.querySelector(".word-sound").getBoundingClientRect().bottom - 1 && !second.querySelector(".word-english") && first.getAttribute("aria-label") === "夜の海を渡る紙の舟";
+  }) && await shown(page, "now-machine") && /made by a machine/.test(await page.getAttribute("#now-english", "title")));
+  await page.waitForTimeout(700);
+  await shot(page, "now-english");
+  await page.click("#now-english");
+  is("its own key takes it away, with the mark, and leaves how it sounds", await until(() => byId("words").classList.contains("no-english") && !byId("words").classList.contains("no-sounds") && byId("now-machine").hidden && localStorage.getItem("now-english") === "off" && getComputedStyle(document.querySelector("#words .word-english")).display === "none"));
+  await page.click("#now-english");
+  is("and brings it back", await until(() => localStorage.getItem("now-english") === "on" && !byId("now-machine").hidden && getComputedStyle(document.querySelector("#words .word-english")).display !== "none"));
+  await page.evaluate(() => { wordsOf.get("s-71").english_by = "theirs"; drawNow(); });
+  is("one that came with the lyrics has no such mark", !(await shown(page, "now-machine")) && await shown(page, "now-english"));
+  await page.evaluate(() => nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }));
+  await now300(page);
+  is("and a song in English has no key for it", !(await shown(page, "now-english")) && !(await shown(page, "now-machine")));
   is("lyrics with no times are plain lines and say so", (await page.locator("#words p.word-line").count()) === 6 && /no times/.test(await page.locator("#now-said").innerText()));
   await page.evaluate(() => nowSong({ id: "s-4", title: "A Song", artist: "Ines Duarte" }));
   await now300(page);
@@ -1911,7 +1990,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.locator("#library").evaluate((box) => (box.scrollTop = 700));
   await page.click("#go-settings");
   is("the settings take the library's place", (await shown(page, "settings")) && !(await shown(page, "library")));
-  is("the settings hold the devices and the record", (await page.locator("#sound-devices .device").count()) === 2 && (await page.locator("#log").innerText()).includes("sound out"));
+  is("the settings hold the devices", (await page.locator("#sound-out option").allTextContents()).length === 3 && (await page.locator("#set-sound-out").innerText()).includes("Scarlett"));
   await shot(page, "settings");
   await page.keyboard.press("Escape");
   is("Esc goes back to the library where it was", (await shown(page, "library")) && (await page.locator("#library").evaluate((box) => box.scrollTop)) === 700);
@@ -3125,6 +3204,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("a large one that stands still makes way for the small one again", await page.waitForFunction(() => { const all = document.querySelectorAll(".moving"); return all.length === 1 && all[0].src.includes("/moving/small/al-9.") && !all[0].paused && moving.picture === all[0] && noted.some((line) => line.includes("The small one goes on.")); }, null, { timeout: 12000 }).then(() => true, () => false));
     await page.evaluate(() => { Object.defineProperty(HTMLMediaElement.prototype, "currentTime", window.REAL_TIME); window.FAKE_MOVING_WAIT = 0; });
 
+    // One that was damaged on this computer.
+    await page.evaluate(() => { window.FAKE_MOVING.push("al-6", "al-7"); window.FAKE_SMALLS.push("al-6", "al-7"); nowSong({ ...queue.songs[1], id: "s-67", album_id: "al-6" }); drawBar(); });
+    is("a large one that can't be played is fetched anew, and moves", await until(() => { const all = document.querySelectorAll(".moving"); return all.length === 1 && all[0].src.endsWith("/moving/al-6.1-1.mp4?anew") && !all[0].paused && window.ASKED_ANEW.at(-1) === "al-6.1-1.mp4" && noted.some((line) => line.endsWith("moving cover: al-6.1-1.mp4 is fetched anew.")); }));
+    await page.evaluate(() => { nowSong({ ...queue.songs[1], id: "s-68", album_id: "al-7" }); drawBar(); });
+    is("when the new copy is no better, the small one moves in its place", await until(() => { const all = document.querySelectorAll(".moving"); return all.length === 1 && all[0].src.includes("/moving/small/al-7.") && !all[0].paused && !moving.comes && window.ASKED_ANEW.at(-1) === "al-7.1-1.mp4"; }));
+
     // One the system does not let go.
     await page.evaluate(() => {
       window.REAL_PLAY = HTMLMediaElement.prototype.play;
@@ -3256,6 +3341,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./imports-steps.js")({ part, open, whole, is, shot });
   await require("./library-steps.js")({ part, open, whole, is, shot });
   await require("./wishes-steps.js")({ part, open, whole, is, shot });
+  await require("./repair-steps.js")({ part, open, is, shot });
+  await require("./lines-steps.js")({ part, open, whole, is, shot });
 
   // Across the room: the picture for the whole screen.
   if (part("room")) {
@@ -3509,18 +3596,18 @@ module.exports = async ({ part, open, whole, is, shot }) => {
 
     // The settings.
     await page.click("#go-settings");
-    const set = page.locator("#settings .frame", { has: page.locator("#room-minutes") });
-    is("Settings has when it comes and what it shows", (await set.locator(".switch").isChecked()) && (await set.locator(".is-on").allTextContents()).join() === "3 min,Covers and artists");
-    await set.getByRole("button", { name: "10 min" }).click();
-    await set.locator("button", { hasText: /^Covers$/ }).click();
-    await set.locator(".switch").click();
+    const chosen = () => page.evaluate(() => ["room-minutes", "room-shows"].map((id) => byId(id).selectedOptions[0].textContent).join());
+    is("Settings has when it comes and what it shows", (await page.locator("#room-comes").isChecked()) && (await chosen()) === "3 minutes,Covers and artists");
+    await page.selectOption("#room-minutes", "10");
+    await page.selectOption("#room-shows", "covers");
+    await page.click("#room-comes");
     is("each is kept, and with the switch off no minutes are to choose", await until(() => {
       const { on, minutes, shows } = roomOn.set;
-      return !on && minutes === 10 && shows === "covers" && [...byId("room-minutes").children].every((key) => key.disabled);
-    }) && (await set.locator(".is-on").allTextContents()).join() === "10 min,Covers");
-    await set.scrollIntoViewIfNeeded();
+      return !on && minutes === 10 && shows === "covers" && byId("room-minutes").disabled;
+    }) && (await chosen()) === "10 minutes,Covers");
+    await page.locator("#room-now").scrollIntoViewIfNeeded();
     await shot(page, "room-settings");
-    await set.getByRole("button", { name: "Show it now" }).click();
+    await page.click("#room-now");
     is("and it can be seen from there", await here());
     await page.keyboard.press("Escape");
     is("which comes back to the settings", await gone() && await shown(page, "settings"));
@@ -3976,7 +4063,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
           if (which) wrong.push(`${name}: ${which}`);
         }
         await page.click("#go-settings");
-        for (const name of ["Settings", "Roadmap"]) {
+        for (const name of ["Settings", "Log", "Roadmap"]) {
           await page.locator("#settings-tabs button", { hasText: name }).click();
           await page.waitForTimeout(250);
           const which = await under();
@@ -4320,7 +4407,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       }
       if (look === "icons") is("with only signs a tab still says its name", await page.evaluate(() => byId("go-library").title === "Library" && byId("go-library").innerText.trim() === "Library" && document.querySelector("#go-library .tab-name").offsetWidth <= 1));
       if (look === "names") is("with only names there is no sign", await page.evaluate(() => document.querySelector("#go-library svg").getBoundingClientRect().width === 0 && !byId("go-library").title));
-      is(`"${words}" is kept for the next time`, await page.evaluate((look) => localStorage.getItem("tabs") === look && document.querySelector("#tabs-look .is-on").dataset.look === look, look));
+      is(`"${words}" is kept for the next time`, await page.evaluate((look) => localStorage.getItem("tabs") === look && document.querySelector("#tabs-look .is-on").dataset.value === look, look));
     }
     if (tight.length) console.log(`     too tight: ${tight.join("; ")}`);
     is("they fit in every window, whatever they show", !tight.length);
@@ -4354,7 +4441,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("back in the library they are there", !(await away()));
     await page.click("#go-settings");
     await shot(page, "settings-switch");
-    await page.locator("#settings").getByText("Hide on Now playing").click();
+    await page.locator("#settings").getByText("Hide the tabs", { exact: true }).click();
     await page.click("#open-now");
     await page.mouse.move(600, 500);
     await page.waitForTimeout(1800);
@@ -4450,7 +4537,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       // The row of tabs is out of sight here until it is pointed at.
       await page.mouse.move(640, 4);
       await page.click("#go-settings");
-      await page.locator("#settings").getByText("The artist's logo").click();
+      await page.locator("#settings").getByText("The artist's logo", { exact: true }).click();
       await page.click("#open-now");
       await page.mouse.move(640, 500);
     };
@@ -4741,7 +4828,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   page = await open(WIDE);
   await page.click("#go-settings");
   await now300(page);
-  is("the settings say that the app is up to date, and with what", /Up to date/.test(await page.locator("#update-said").innerText()) && /Version 0\.3\.0 · update 16, Dec 2[12]/.test(await page.locator("#update-version").innerText()));
+  is("the settings say that the app is up to date, and with what", /Up to date/.test(await page.locator("#update-said").innerText()) && await page.evaluate(() => {
+    const [drop] = CHANGES;
+    return document.querySelector(".drop-figure").textContent === String(drop.update) && document.querySelector(".drop-title").textContent === drop.name && document.querySelector(".drop-number").textContent.includes(`Version ${drop.version}`) && document.querySelectorAll("#drop-words li").length === drop.new.length + drop.better.length;
+  }));
+  await page.click("#drop-open");
+  is("the key to look again is in what the line opens to", await shown(page, "update-check"));
   await tellUpdate({ state: "key", newest: null });
   is("without a key they ask for one", await shown(page, "update-form") && !(await shown(page, "update-check")));
   await shot(page, "updates-key");
@@ -4848,6 +4940,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.close();
   }
 
+  await require("./settings-steps.js")({ part, open, is, shot });
   await require("./yours-steps.js")({ part, open, whole, is, shot });
   await require("./news-steps.js")({ part, open, whole, is, shot });
   await require("./row-steps.js")({ part, open, whole, is, shot });

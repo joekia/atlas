@@ -10,7 +10,9 @@
     tools/release.py --remove           ends that
 
 On a Friday between 10:00 and 20:00 it takes the next release that is ready and merges it with the newest main, in a
-worktree of its own. It writes the day in the release's entry in app/ui/news.js and runs every check there. Only then
+worktree of its own. It writes the day in the release's entry in app/ui/news.js and puts it into the changelog,
+app/ui/changes.js, as the newest update (tools/publish.py: nothing goes out without that). An idea's branch leaves
+changes.js alone: two that both write on top of it would not fit. Then it runs every check there. Only after that
 does main move on in the live checkout, and tools/publish.py sends it out.
 
 From Jan 29, 2027 the last Friday of a month has no idea: that day is for cleaning up the code (Joey, Dec 24, 2026). A
@@ -312,7 +314,23 @@ class Releases:
             raise NextFriday(f"app/ui/news.js, merged with main: {why}.")
         with open(news, "w", encoding="utf-8") as file:
             file.write(words)
-        git(self.work, "add", "app/ui/news.js")
+        try:
+            with publisher.alone():
+                update = publisher.next_number()
+        except SystemExit:      # it has said why
+            raise NextHour("GitHub did not say which number the next update has.")
+        changes = os.path.join(self.work, "app/ui/changes.js")
+        try:
+            with open(changes, encoding="utf-8") as file:
+                words = file.read()
+            with open(os.path.join(self.work, "app/tauri.conf.json"), encoding="utf-8") as file:
+                version = json.load(file)["version"]
+            words = publisher.entered(words, update, version, day, newest)
+        except (OSError, ValueError) as why:
+            raise NextFriday(f"app/ui/changes.js, merged with main: {why}.")
+        with open(changes, "w", encoding="utf-8") as file:
+            file.write(words)
+        git(self.work, "add", "app/ui/news.js", "app/ui/changes.js")
         words = f"Release {number}: {newest['name']}\n\n{idea['branch']}, at {idea['commit'][:7]}, put out by tools/release.py."
         # The idea's own commit is the parent in any case: the next idea is built on it.
         merged = git(self.work, "commit-tree", git(self.work, "write-tree"), "-p", base, "-p", idea["commit"], "-m", words)

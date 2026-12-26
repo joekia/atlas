@@ -56,6 +56,7 @@ use std::time::{Duration, Instant};
 use crate::ahead::Held;
 use crate::kept::{self, Disk};
 use crate::reader::{Follower, SongReader};
+use crate::repair;
 use crate::subsonic::{Server, SubsonicError};
 
 /// The most of a song that one answer holds: 1 MB.
@@ -639,6 +640,22 @@ impl Desk {
         std::thread::spawn(move || desk.fill(&server, &name, &id, number));
     }
 
+    /// The file of this song on the server is another one now. What is kept of it goes, unless it is the song asked for last:
+    /// that one plays to its end as it is, and is compared with the server's when it is asked for again.
+    pub fn is_another(&self, server: &Server, id: &str) {
+        let name = song_name(server, id);
+        let mut shelf = self.shelf();
+        shelf.checked.remove(&name);
+        if shelf.current.as_deref() != Some(name.as_str()) {
+            shelf.songs.remove(&name);
+            if let Some(disk) = shelf.disk.as_mut() {
+                disk.remove(&kept::key(&name));
+            }
+        }
+        drop(shelf);
+        self.came.notify_all();
+    }
+
     /// Puts every kept song away, and stops the fetching. For when someone signs out.
     pub fn forget_songs(&self) {
         let mut shelf = self.shelf();
@@ -789,7 +806,7 @@ impl Desk {
             let (from, len, urgent) = {
                 let mut shelf = self.shelf();
                 let may = may_fill(&shelf, name);
-                let keeps = shelf.disk.is_some();
+                let keeps = shelf.disk.is_some() && !repair::is_a_guest(id);
                 let Some(song) = shelf.songs.get_mut(name).filter(|song| song.number == number) else { return };
                 // Before the first part has come, the file's length is not known: a part is asked for where
                 // the player is.

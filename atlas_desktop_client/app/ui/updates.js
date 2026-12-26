@@ -99,7 +99,7 @@ async function backToPlace() {
   byId("page").classList.add(...was.looks);
   const going = go(was.here, false);
   searchBox.value = was.search;
-  if (was.settings) openSettings(was.settings === "Roadmap" ? "Roadmap" : "Settings");
+  if (was.settings) await openSettings(SETTINGS_TABS.includes(was.settings) ? was.settings : "Settings");
   if (was.now) openNow();
   document.documentElement.classList.remove("is-changing");
   await going;
@@ -175,13 +175,11 @@ function saidUpdated(what) {
   }, 6000);
 }
 
-const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-
 function drawUpdates(told) {
   updates = told;
   const words = {
     source: "This copy runs from the source code. Its updates come with git pull.",
-    key: "To get updates, put in a GitHub key that can read joekia/atlas and nothing else.",
+    key: "ATLAS gets no updates yet. It needs a GitHub key that can read joekia/atlas and nothing else.",
     fetching: "An update is coming in.",
     pages: "An update is here. It goes in when you pause for a moment.",
     building: "There is a new version of ATLAS. It comes in by itself once it is built.",
@@ -190,12 +188,11 @@ function drawUpdates(told) {
     current: "Up to date.",
   };
   said("update-said", words[told.state] || "", told.state === "trouble");
-  const last = told.on_show || (told.state === "current" ? told.newest : null);
-  byId("update-version").textContent = `Version ${told.version}${last ? ` · update ${last.number}, ${when(last.made)}: ${last.title}` : ""}`;
   byId("update-last").textContent = told.last_time || "";
   byId("update-form").hidden = told.state !== "key" && !byId("update-form").dataset.open;
   byId("update-restart").hidden = told.state !== "app";
-  byId("update-check").hidden = byId("update-change").hidden = ["source", "key"].includes(told.state);
+  byId("update-check").hidden = ["source", "key"].includes(told.state);
+  drawSettings();
 }
 
 function openKeyForm(open) {
@@ -221,7 +218,6 @@ function startUpdates() {
     tauri.core.invoke("update_check");
     setTimeout(askUpdates, 1500);
   });
-  byId("update-change").addEventListener("click", () => openKeyForm(byId("update-form").hidden));
   byId("update-restart").addEventListener("click", () => tauri.core.invoke("update_restart"));
   byId("update-form").addEventListener("submit", async (event) => {
     event.preventDefault();

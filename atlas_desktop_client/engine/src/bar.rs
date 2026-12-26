@@ -4,12 +4,14 @@
 
 use serde_json::{Value as Json, json};
 
+use crate::decode::khz;
+
 /// Said when a song starts in the other player for the first time since the engine played one.
-pub const BY_OTHER: &str = "The web player plays this one. Why is in Settings, under What happened.";
+pub const BY_OTHER: &str = "The web player plays this one. Why is in Settings, under Log.";
 /// Said when the sound device went away under the engine's song.
 pub const DEVICE_LOST: &str = "The sound device went away or was changed. The web player plays the song on.";
 /// Said when the engine's song breaks off.
-pub const BROKE_OFF: &str = "The engine stopped playing this song. Why is in Settings, under What happened.";
+pub const BROKE_OFF: &str = "The engine stopped playing this song. Why is in Settings, under Log.";
 /// Said of a song that is neither on this computer nor to be fetched.
 pub const NEEDS_LINE: &str = "This song needs a connection. Choose a song marked ↓.";
 
@@ -130,11 +132,14 @@ pub fn mixes(queue: Option<&str>, other: bool, mix: &Json, next: Option<&str>) -
         Some("beat") => "Mixes in on the beat",
         Some("flow") => "Comes in as this rings out",
         Some("breath") => "Starts right after this one",
-        Some("rate") => "Another sample rate next: no mix",
         Some("late") => "No time left for a mix",
         _ => "No mix suits the next one",
     };
-    said(words, tempo(), false)
+    // It could have its own rate, and gives it up for the mix.
+    match mix["rate"].as_u64() {
+        Some(rate) => said(&format!("{words}, at {} kHz to its end: not bit-perfect", khz(rate as u32)), tempo(), false),
+        None => said(words, tempo(), false),
+    }
 }
 
 #[cfg(test)]
@@ -191,8 +196,11 @@ mod tests {
         assert_eq!(line(Some("next"), true, &Json::Null).unwrap(), "The web player does not mix songs");
         assert_eq!(line(Some("next"), false, &Json::Null).unwrap(), "Goes into the next near its end");
         assert_eq!(line(Some("next"), false, &mix("beat")).unwrap(), "Mixes in on the beat 124 → 126 BPM");
-        assert_eq!(["flow", "breath", "rate", "late", "none"].map(|kind| line(Some("next"), false, &mix(kind)).unwrap()),
-            ["Comes in as this rings out", "Starts right after this one", "Another sample rate next: no mix", "No time left for a mix", "No mix suits the next one"]);
+        assert_eq!(["flow", "breath", "late", "none"].map(|kind| line(Some("next"), false, &mix(kind)).unwrap()),
+            ["Comes in as this rings out", "Starts right after this one", "No time left for a mix", "No mix suits the next one"]);
+        // A song at another rate comes in at this one's, and stays there.
+        let other = json!({"next": "s-2", "kind": "flow", "at": 180.0, "on": false, "rate": 44_100});
+        assert_eq!(line(Some("next"), false, &other).unwrap(), "Comes in as this rings out, at 44.1 kHz to its end: not bit-perfect");
         // While it is heard it is said whatever the queue says by then, and the same tempo is said once.
         let on = json!({"next": "s-2", "kind": "beat", "from": 125.9, "to": 126.2, "on": true});
         assert_eq!((line(Some("none"), false, &on).unwrap(), mixes(Some("next"), false, &on, None)["on"].clone()), ("Mixing 126 BPM".to_string(), json!(true)));

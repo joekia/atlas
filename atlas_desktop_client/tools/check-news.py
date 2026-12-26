@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks that tools/check-pages.py refuses a news.js that is not right, with made-up ones on a copy of the pages.
+"""Checks that tools/check-pages.py refuses a news.js or a changes.js that is not right, with made-up ones on a copy of the pages.
 
     python3 tools/check-news.py
 """
@@ -28,10 +28,18 @@ def news(*entries):
     return f"// Words.\nconst NEWS = {json.dumps(entries, indent=2)};\n"
 
 
-def check(what, words, wanted=None):
+def drop(number, **other):
+    return {"update": number, "version": "0.4.0", "date": None, "name": "A name", "new": ["A line."], "better": [], **other}
+
+
+def changes(*entries):
+    return f"// Words.\nconst CHANGES = {json.dumps(entries, indent=2)};\n"
+
+
+def check(what, words, wanted=None, file="news.js"):
     """`wanted`: what check-pages has to say of it, or None when it is to pass."""
     global bad
-    write("news.js", words)
+    write(file, words)
     done = subprocess.run([sys.executable, os.path.join(TMP, "tools/check-pages.py")], capture_output=True, text=True)
     good = done.returncode == 0 if wanted is None else done.returncode == 1 and wanted in done.stdout
     print(f"{'ok ' if good else 'BAD'}  {what}{'' if good else f'  {done.stdout}{done.stderr}'}")
@@ -43,8 +51,11 @@ try:
     shutil.copy(os.path.join(ROOT, "tools/check-pages.py"), os.path.join(TMP, "tools"))
     shutil.copytree(os.path.join(ROOT, "app/ui"), UI)
     shutil.copytree(os.path.join(ROOT, "app/src"), os.path.join(TMP, "app/src"))
+    os.makedirs(os.path.join(TMP, "engine/src"))
+    shutil.copy(os.path.join(ROOT, "engine/src/window.rs"), os.path.join(TMP, "engine/src"))
     write("news-drawings.js", '"use strict";\n\nconst NEWS_DRAWINGS = {\n  made_up() {},\n};\n')
 
+    write("changes.js", changes(drop(1)))
     check("an empty list passes", news())
     check("whole entries pass", news(entry(3), entry(2, date="2027-01-01", fixed=["Small"]), entry(1, date="2026-12-25")))
     check("so do two of one day, and a number that was left out", news(entry(3, date="2027-01-01"), entry(1, date="2027-01-01")))
@@ -61,6 +72,18 @@ try:
     check("refused: a date that release.py would not find", news(entry(1)).replace('"date": null', '"date":null'), "with one space")
     check("refused: not plain JSON", "const NEWS = [oops];\n", "plain JSON")
     check("refused: something else after the list", news() + "let more = 1;\n", "Extra data")
+
+    write("news.js", news(entry(1)))
+    of = lambda what, words, wanted=None: check(f"the changelog{', ' if wanted is None else ' refused: '}{what}", words, wanted, "changes.js")
+    of("whole entries pass", changes(drop(9), drop(8, date="2027-01-01", release=1), drop(6, date="2027-01-01", new=[], better=["Small"])))
+    for part in drop(1):
+        of(f"no {part}", changes({name: held for name, held in drop(1).items() if name != part}), f"has no {part}")
+    for part, held in (("update", "9"), ("version", "4"), ("version", None), ("date", "today"), ("name", ""), ("new", "A line."), ("better", [" "]), ("release", 7)):
+        of(f"{part} is {json.dumps(held)}", changes(drop(1, **{part: held})), f"its {part} is")
+    of("one that says nothing", changes(drop(1, new=[])), "says nothing of what is in it")
+    of("the oldest first", changes(drop(1), drop(2)), "The newest goes first")
+    of("an open one under a newer one", changes(drop(2, date="2027-01-01"), drop(1)), "has no day, and a newer one stands on it")
+    of("not plain JSON", "const CHANGES = [oops];\n", "plain JSON")
 finally:
     shutil.rmtree(TMP)
 print("check-news: all good" if not bad else f"check-news: {bad} wrong")

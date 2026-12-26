@@ -131,8 +131,9 @@ function lookForAbsent(place) {
 const drawAbsent = () => byId("library").classList.toggle("hides-absent", !absentShown);
 drawAbsent();
 
-const absentSwitch = () => switchRow("Songs that are not here yet", absentShown, (on) => {
+function setAbsent(on) {
   absentShown = on;
   drawAbsent();
   keepChoice("absent-songs", on ? "shown" : "hidden");
-});
+}
+const absentSwitch = () => switchRow("Songs that are not here yet", absentShown, setAbsent);

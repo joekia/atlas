@@ -362,19 +362,6 @@ byId("bar-news-open").addEventListener("click", () => openNews(newsUnseen()));
 buttonIcon(byId("bar-news-shut"), "out", "Close");
 byId("bar-news-shut").addEventListener("click", hideSaidNews);
 
-// ---- In Settings: open it again, or any release since the first
-
-function drawNewsList() {
-  byId("news-kept").hidden = !NEWS.length;
-  byId("news-list").replaceChildren(...NEWS.map((one) => {
-    const row = press("news-row", () => openNews(newsFor(one)));
-    row.append(el("span", "ma-data", `Release ${one.release}`), el("span", "", one.name), el("span", "ma-data", one.date ? newsDay(one.date) : ""));
-    return row;
-  }));
-}
-
-byId("news-again").addEventListener("click", () => openNews(newsUnseen().length ? newsUnseen() : NEWS.slice(0, 1)));
-
 // ---- The moment to open by itself
 
 // Something is typed, asked or chosen, or the map or the picture for the whole screen has the window to itself.
@@ -406,7 +393,6 @@ function waitForNews() {
 
 // Called when every script has been read and the page is started.
 function startNews() {
-  drawNewsList();
   tauri.event.listen("open-settings", shutNews);
   if (!newsUnseen().length) return;
   // The first time only the newest is new. From here on none is left out.

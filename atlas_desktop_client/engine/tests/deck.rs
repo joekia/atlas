@@ -2404,7 +2404,7 @@ fn a_song_at_another_rate_is_mixed_in_on_the_same_device_and_says_that_it_is_not
     until("it is told", || rig.handed() >= past && deck.told(0)["play"] == 2);
     let told = deck.told(0);
     assert!(told["mix"].is_null() && told["exact"] == json!(false));
-    assert!(told["short"].as_str().unwrap().contains("it is played at the rate of the song it was mixed with"), "{}", told["short"]);
+    assert!(told["short"].as_str().unwrap().contains("it was mixed in, and is played at 48 kHz to its end"), "{}", told["short"]);
     // A jump in it lands where it should.
     deck.jump(30.0);
     rig.hurry_to(usize::MAX);

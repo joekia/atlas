@@ -67,7 +67,7 @@
 .news-name:is(:hover, .is-on) { color: #f6f6f4; }
 .news-keys { flex: none; display: flex; gap: var(--space-2); margin-left: auto; }
 .news-keys .ma-btn { min-width: 92px; }
-:is(.news-shut, .news-row, .news-also):focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+:is(.news-shut, .news-also):focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
 .news-name:focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; }
 
 /* While a song plays: a line on the bar and a square on the Settings key. What the bar has to say of its own goes first. */
@@ -80,13 +80,6 @@
 @media (max-width: 1250px) { .on-map.map-queue ~ .bar .bar-news { bottom: calc(100% + 104px); } }
 #go-settings { position: relative; }
 #go-settings.has-news::after { content: ""; position: absolute; right: 1px; top: 1px; width: 7px; height: 7px; background: var(--ink); }
-
-/* In Settings: every release since the first. */
-.news-kept { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
-.news-list { align-self: stretch; border-top: 1px solid var(--line); }
-.news-row { display: grid; grid-template-columns: 12ch minmax(0, 1fr) auto; gap: var(--space-3); align-items: baseline; width: 100%; padding: 10px 0; font: 14px/20px var(--font-sans); color: var(--ink); text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; }
-.news-row:hover { background: var(--surface-2); }
-.news-row .ma-data { color: var(--ink-muted); }
 
 @media (max-height: 680px) {
   .news-foot { padding: 10px 0 12px; }
