@@ -1,19 +1,19 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "lyricfind1",
+  "release": "repair1",
   "installed": "2026-12-25",
   "versions": {
-    "atlas_server": "0.6.69",
+    "atlas_server": "0.6.70",
     "atlas_app": "0.6.70",
-    "doctor": "2.23.0",
-    "inbox": "2.15.0",
-    "intake": "2.5"
+    "doctor": "2.24.0",
+    "inbox": "2.16.0",
+    "intake": "2.6"
   },
   "files": {
-    "scripts/atlas.py": "cb2487a31ccbfad79237a8f41e874d60b18b9f6ad4eedb5111ade2a6be671b45",
-    "scripts/library_doctor.py": "867f9991931667b60261dabe6703e568bce0ebf2798287286ca3020432a0a996",
-    "scripts/doctor_inbox.py": "42f9706ad2a87a15a5290f1040a07ba1b2b44794cd6d45c0d80073257cda772f",
-    "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
+    "scripts/atlas.py": "c24b58c13240b4886c975d8de99ebb1e7ec10f7c86e87d3748548a6a3f030fd2",
+    "scripts/library_doctor.py": "b3795b76bd3bc6c31bf3d75de7d1549c5596d87d73fbaf24d2882664f8ab06d0",
+    "scripts/doctor_inbox.py": "fd5cb5df1b35ee3af0aad484f542cad3dd905666c5763443edf9d1efbf35897f",
+    "scripts/doctor_intake.py": "9723225d34712c0e26228b6f18fe3f447fcbcbd192fe19d3052c0110afc30786",
     "scripts/atlas_beets.py": "af903b631c90dba17e80bb08accf78913eb6ac075fc9cb8c44b44e40bdc93139",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
     "scripts/animated_cover.py": "9241517a883f5e03d71626110f6b37bff05ead1644adb9f70171b5de8313767b",
@@ -34,7 +34,9 @@
     "scripts/atlas_way.py": "680e9f829e4ae5020ea34e8693c6bfb5a7c3e18218fb2cb4bb8cdd8ee05d7a2e",
     "scripts/atlas_readings.py": "2bbe62638741047606925d13aa341ca90495bddf2e5fb529470eb90eddf60164",
     "scripts/atlas_readings.dat": "dc5f2971ab8c22247384ebc709e904a3bcb9c369c9f1cb800f7489d7fcd83969",
-    "scripts/atlas_words.py": "76d544dacb587fe170637faaa40f29a1afa4ef3a47fd6c652bfdddf9207cdcac"
+    "scripts/atlas_words.py": "76d544dacb587fe170637faaa40f29a1afa4ef3a47fd6c652bfdddf9207cdcac",
+    "scripts/atlas_repair.py": "17d28175d898d7372302cda1e10818ebed0fb5c930c725083f7cdf0dad4e8a55",
+    "scripts/doctor_repair.py": "89e57b1094d19301ae37a8cfa9dcc199725489b4ff596fbc095222486e86826b"
   },
   "app": "cdab68b152ac2d7d2c69c20cc173c2d03e5ca803b925789199fff829e96a1755",
   "history": [
@@ -979,6 +981,14 @@
       "commit": "46dadc3e441d1fede761c857ee51036f68602a2a",
       "sha256": "bc309031f59e4a266ea27e88b44d827d3c6498ea8f65d31ed051e5a02d456c7e",
       "note": "Finding a song by a line of its words, for the players: GET api/lyrics/search?by=nd (Atlas 0.6.69)"
+    },
+    {
+      "release": "repair1",
+      "action": "installed",
+      "date": "2026-12-25",
+      "commit": "6f2014ff7a7467456cae9f145bd78f9af9927e71",
+      "sha256": "db4d38104a38e8f42e688a7ce3e5f3debabc4c039941713847b51975de862fc0",
+      "note": "One song can be repaired with a single file from Soulseek, with Undo (Atlas 0.6.70, Doctor 2.24.0); short songs say whether they break off"
     }
   ]
 }
