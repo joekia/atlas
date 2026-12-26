@@ -48,7 +48,7 @@ struct SettingsTests {
             let mine = try #require(Bundle.module.url(forResource: file, withExtension: nil, subdirectory: "Words"))
             #expect(try Data(contentsOf: mine) == Data(contentsOf: SameTests.pages.appending(path: file)), "Copy app/ui/\(file) into Resources/Words.")
         }
-        #expect(Change.all.count > 20 && Change.all[0].update >= 66 && !NewRelease.all.isEmpty)
+        #expect(Change.all.count > 20 && Change.all[0].update >= 67 && !NewRelease.all.isEmpty)
         let app = AppModel(engine: bench.engine)
         let settings = try String(contentsOf: SameTests.pages.appending(path: "settings.js"), encoding: .utf8), rows = app.allSettings.flatMap(\.rows)
         #expect(rows.count == settings.components(separatedBy: "{ id: \"").count - 1)
@@ -77,7 +77,7 @@ struct SettingsTests {
         for (words, name) in [("crossfade", "Mix songs into each other"), ("romaji", "How they sound"), ("speakers", "Plays through"), ("screensaver", "Comes by itself"), ("TOKEN", "GitHub key"), ("bpm list", "Songs show"), ("sample rate", "Mix songs into each other")] {
             #expect(found(words).contains(name), "\(words)")
         }
-        #expect(found("undertow").isEmpty && found("(*[").isEmpty && found("logo") == ["The artist's logo"])
+        #expect(found("undertow").isEmpty && found("(*[").isEmpty && found("logo") == ["The artist's logo"] && found("translation") == ["In English"])
         // Esc empties the words first, then leaves the Settings.
         #expect(press(app, 53) && settings.isOpen && settings.typed.isEmpty)
         let keep = try #require(app.allSettings[0].rows.first), was = app.queue.autoplay.on

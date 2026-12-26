@@ -177,6 +177,8 @@ extension AppModel {
             .init(name: "Lyrics", rows: [
                 .init("lyric-sounds", "How they sound", "Japanese, Chinese, Russian and others in our letters, under each line.", words: "romaji romanized pinyin pronunciation reading karaoke",
                       .on({ lyrics.withSound }, { lyrics.withSound = $0 })),
+                .init("lyric-english", "In English", "What foreign lyrics mean, under each line. A translator on your NAS makes it, so it can be wrong.", words: "translation translate meaning language machine",
+                      .on({ lyrics.withEnglish }, { lyrics.withEnglish = $0 })),
             ]),
             .init(name: "Now playing", rows: [
                 .init("now-dressed", "The artist's look", "Their lettering, and the album's colours moving behind it.", words: "background colors colours font plain theme", .on({ self.isDressed }, { if $0 != self.isDressed { self.turnLook() } })),
