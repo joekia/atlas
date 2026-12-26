@@ -18,7 +18,7 @@ use std::time::Duration;
 use audio_probe::account::Vault;
 use audio_probe::browse::Json;
 use audio_probe::keys;
-use audio_probe::updates::{self, Computer, Feed, Spare, Trouble, Updates};
+use audio_probe::updates::{self, Feed, Spare, Trouble, Updates};
 use tauri::utils::assets::{AssetKey, AssetsIter, CspHash};
 use tauri::{Assets, Emitter, Manager, Wry};
 
@@ -134,7 +134,6 @@ pub fn serve(context: &mut tauri::Context<Wry>) -> Watch {
     let own = built_in.clone();
     let updates = Arc::new(Updates::open(
         native,
-        Computer::THIS,
         &updates::public_key(SIGNED_BY).unwrap_or_default(),
         &dir,
         // Tauri adds marks of its own to the windows' pages as it builds them in. The update names a page as it is

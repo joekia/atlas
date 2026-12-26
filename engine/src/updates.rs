@@ -9,8 +9,9 @@
 //!   (`show`). New pages must then say that they work (`alive`). When they don't, the ones before come back
 //!   and that update is not shown again (`overdue`).
 //! - **The app** is fetched as one file and waits until the app is closed. There is one for the Mac and one for Windows,
-//!   and each takes its own. The part that knows the two systems is in `app/src/update.rs`. Putting one app in another's place is here (`exchange`), and so is going back to
-//!   the app before when a new one does not get as far as its first page (`first_runs`).
+//!   and each takes its own. The part that knows the two systems is in `app/src/update.rs`. Putting one app in
+//!   another's place is here (`exchange`), and so is going back to the app before when a new one does not get as far
+//!   as its first page (`first_runs`).
 //!
 //! Nothing here opens a window or decides when a page is changed: the page does, at a quiet moment.
 
@@ -313,7 +314,12 @@ pub struct Updates {
 impl Updates {
     /// `dir` is a folder of its own. The newest pages in it are read, and checked as they were when they came:
     /// the ones that arrived last time and were not shown yet, or else the ones that were.
-    pub fn open(native: Option<&str>, computer: Computer, key: &[u8], dir: &Path, own: Own) -> Updates {
+    pub fn open(native: Option<&str>, key: &[u8], dir: &Path, own: Own) -> Updates {
+        Updates::open_on(Computer::THIS, native, key, dir, own)
+    }
+
+    /// As `open`, on a computer of that kind.
+    pub fn open_on(computer: Computer, native: Option<&str>, key: &[u8], dir: &Path, own: Own) -> Updates {
         let updates = Updates { native: native.map(str::to_string), computer, key: key.to_vec(), dir: dir.to_path_buf(), own, inner: Mutex::default() };
         if updates.native.is_none() {
             return updates;
@@ -701,7 +707,8 @@ fn remove(app: &Path) -> std::io::Result<()> {
 /// first is undone, so there is always an app at `old`. Windows lets a program that runs be moved, but not removed.
 pub fn exchange(old: &Path, new: &Path, aside: &Path) -> Result<(), String> {
     let failed = |what: &str, why: std::io::Error| format!("The new app could not be put in place: {what} ({}).", why.kind());
-    if !new.exists() {
+    // What takes a folder's place is a folder, and a file's a file.
+    if !(if old.is_file() { new.is_file() } else { new.is_dir() }) {
         return Err("The new app could not be put in place: it is not there any more.".to_string());
     }
     if let Some(folder) = aside.parent() {

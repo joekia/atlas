@@ -83,11 +83,11 @@ impl World {
 
     /// The app, opened.
     fn open(&self) -> Updates {
-        self.open_on(Computer::Mac)
+        Updates::open(Some(NATIVE), &self.key(), &self.dir, Box::new(own))
     }
 
     fn open_on(&self, computer: Computer) -> Updates {
-        Updates::open(Some(NATIVE), computer, &self.key(), &self.dir, Box::new(own))
+        Updates::open_on(computer, Some(NATIVE), &self.key(), &self.dir, Box::new(own))
     }
 
     fn feed(&self) -> Feed {
@@ -524,7 +524,7 @@ fn looks_are_close_together_only_while_the_window_is_on_show() {
 fn a_run_from_the_source_code_takes_no_updates() {
     let world = World::new("source");
     world.publish(1, &NEW);
-    let app = Updates::open(None, Computer::Mac, &world.key(), &world.dir, Box::new(own));
+    let app = Updates::open(None, &world.key(), &world.dir, Box::new(own));
     assert_eq!(app.look(&world.feed(), &quiet), Ok(false));
     assert!(world.asked().is_empty() && !app.takes_updates());
     assert_eq!(app.told(true)["state"], "source");
@@ -635,7 +635,7 @@ fn a_new_app_gets_two_starts_to_show_a_page() {
     // It shows a page the first time.
     watch_first_runs(&world.dir, "native-2");
     assert!(!first_runs(&world.dir, "native-2"));
-    Updates::open(Some("native-2"), Computer::Mac, &world.key(), &world.dir, Box::new(own)).alive();
+    Updates::open(Some("native-2"), &world.key(), &world.dir, Box::new(own)).alive();
     assert_eq!([(); 3].map(|()| first_runs(&world.dir, "native-2")), [false; 3]);
     // Another app was installed by hand in between.
     watch_first_runs(&world.dir, "native-2");
@@ -657,7 +657,7 @@ fn a_published_folder_is_taken_whole() {
     for file in fs::read_dir(folder.join("files")).unwrap().flatten() {
         world.put("updates", &format!("files/{}", file.file_name().to_string_lossy()), &fs::read(file.path()).unwrap());
     }
-    let app = Updates::open(Some(&native), Computer::Mac, &key, &world.dir, Box::new(|_| None));
+    let app = Updates::open(Some(&native), &key, &world.dir, Box::new(|_| None));
     assert_eq!(app.look(&world.feed(), &quiet), Ok(true));
     assert_eq!(app.show()["reload"], true);
     assert!(text(&app, "/index.html").unwrap().contains("app.js"));

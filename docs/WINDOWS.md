@@ -20,15 +20,23 @@ To decide, most important first:
 1. **Where ATLAS for Windows is built.** You settled on: small updates on the PC, large ones on GitHub. That was because the NAS could not build it. Now it can, with a free compiler. Then the PC needs no tools of several GB, GitHub's free minutes stay with the Mac, and updates can come to the PC as they do to the Mac. **I would let the NAS build it.** What speaks against it: it has run in Wine only, not on your PC yet. If it does not run well there, the first plan is ready.
 2. **Exclusive mode is on from the start.** While ATLAS plays, other programs on the PC are silent. A pause gives them the sound back. The switch is in Settings, Sound. **I would leave it on:** it is what makes Windows bit-perfect.
 
-To look at on the PC, once it is there:
+**The PC, as far as it is known** (Joey, Dec 26): it plays through a Scarlett, Tailscale is set up, and Smart App Control is off. It stays as it is.
 
-1. The sound through the Scarlett: does the player bar say bit-perfect, are there gaps or crackles, and does the sound come back to other programs in a pause?
-2. The top row: dragging the window, a double click on it, dragging it to an edge, resting on the enlarge key for Windows' layouts, and F11.
-3. Windows' panel for what plays: the name ATLAS, its icon, the cover, and its keys.
-4. Six songs with the window minimised: do they follow each other, and are all six in History?
-5. The map on the home page: does it move as smoothly as on the Mac?
-6. The mini player: its corners, and whether it stays when you press Windows and D.
-7. The red number on the taskbar's icon when albums wait in the Inbox.
+**The first hour on the PC,** one list, for when ATLAS is there:
+
+1. **Which Scarlett it is.** Run this in PowerShell on the PC, and send what it prints. It only reads. It says whether Focusrite's own driver is there or Windows' own, and the two behave differently in exclusive mode:
+
+   ```
+   Get-CimInstance Win32_PnPSignedDriver | Where-Object { "$($_.DeviceName) $($_.DriverProviderName)" -match 'Scarlett|Focusrite' } | Format-List DeviceName, DriverProviderName, DriverVersion
+   ```
+
+2. **The sound.** Play an album. Does the player bar say bit-perfect? Are there gaps or crackles? Pause: does another program have its sound back? Does ATLAS go on after that?
+3. **The top row.** Drag the window, double-click the row, drag it to an edge, rest on the enlarge key until Windows' layouts come, and press F11.
+4. **Windows' panel for what plays** (the media keys, or the sound icon on the taskbar). Is it called ATLAS, with its icon and the cover? Do its keys work?
+5. **Six songs with the window minimised.** Do they follow each other, and are all six in History?
+6. **The map on the home page.** Does it move as smoothly as on the Mac?
+7. **The mini player.** Do its corners look right, and does it stay when you press Windows and D?
+8. **The taskbar.** Is there a red number on the icon when albums wait in the Inbox?
 
 ## Why today's app, and not a new one
 
@@ -65,7 +73,7 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 | --- | --- | --- |
 | Signing in | The password goes to Windows' Credential Manager. In Wine it is still signed in after closing and opening | |
 | Covers, songs and videos in the pages | The pages use `http://media.localhost` on Windows, and the rules for what a page may load allow it | That a jump within a song or a video works: it is asked for in parts |
-| Playing | Bit for bit through exclusive mode in Wine, and through shared mode when that is switched off | With the Scarlett: that it has no gaps between songs, and does not crackle |
+| Playing | Bit for bit through exclusive mode in Wine, and through shared mode when that is switched off | With the Scarlett: that it has no gaps between songs, and does not crackle. Which kinds of number it takes depends on its driver |
 | Another device chosen in Windows, or one that is unplugged | The engine looks for that by itself, as on the Mac | All of it |
 | The queue, downloads, settings | Folders of the app's own under `AppData`. The file names that were looked at suit Windows | That they are there after a restart |
 | Keyboard | Every shortcut of the pages takes Ctrl where the Mac has Command | Ctrl+F, Ctrl+K and Ctrl+R are keys of the web view too. The page has to get them first |

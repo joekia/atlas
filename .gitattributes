@@ -1,0 +1,3 @@
+# Every file is the same on every computer, to the byte. Git for Windows would turn the ends of lines into its own, and then
+# the name of the Rust side (tools/native-id.py) would be another one there: that PC would take no update.
+* -text
