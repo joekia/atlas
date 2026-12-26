@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "englyrics2",
+  "release": "englist1",
   "installed": "2026-12-26",
   "versions": {
-    "atlas_server": "0.6.72",
+    "atlas_server": "0.6.73",
     "atlas_app": "0.6.70",
     "doctor": "2.24.0",
     "inbox": "2.16.0",
     "intake": "2.6"
   },
   "files": {
-    "scripts/atlas.py": "d73c3a71d85a217e80458b0a4a27e284b57c42d0b407a914c71ac5789493af23",
+    "scripts/atlas.py": "0951cb3b3fe6a9614126fc79c4921806292636ab78428798610b0130f67447fe",
     "scripts/library_doctor.py": "b3795b76bd3bc6c31bf3d75de7d1549c5596d87d73fbaf24d2882664f8ab06d0",
     "scripts/doctor_inbox.py": "fd5cb5df1b35ee3af0aad484f542cad3dd905666c5763443edf9d1efbf35897f",
     "scripts/doctor_intake.py": "9723225d34712c0e26228b6f18fe3f447fcbcbd192fe19d3052c0110afc30786",
@@ -34,7 +34,7 @@
     "scripts/atlas_way.py": "680e9f829e4ae5020ea34e8693c6bfb5a7c3e18218fb2cb4bb8cdd8ee05d7a2e",
     "scripts/atlas_readings.py": "2bbe62638741047606925d13aa341ca90495bddf2e5fb529470eb90eddf60164",
     "scripts/atlas_readings.dat": "dc5f2971ab8c22247384ebc709e904a3bcb9c369c9f1cb800f7489d7fcd83969",
-    "scripts/atlas_words.py": "20d6c7cab80e256614f8ce005aa5c4b3609b544d82533f984d10d3e13276e4fc",
+    "scripts/atlas_words.py": "767cba0b442144a11f49777fa61190c875c4b8639bf04a8177e82acbf902ed31",
     "scripts/atlas_repair.py": "17d28175d898d7372302cda1e10818ebed0fb5c930c725083f7cdf0dad4e8a55",
     "scripts/doctor_repair.py": "89e57b1094d19301ae37a8cfa9dcc199725489b4ff596fbc095222486e86826b",
     "scripts/atlas_english.py": "107ac61eba7c7f768242fd0743f715974b24b87f26d203152610921afacc18ac"
@@ -1006,6 +1006,14 @@
       "commit": "f38a01f41d1dd7213c1c1847b001f9da9b893baf",
       "sha256": "348fa087c2aed167599aefe98ad133c7e4c016067c907e4a3e9a2b61eb30aa02",
       "note": "The search gives English finds only with &english=1 (Atlas 0.6.72)"
+    },
+    {
+      "release": "englist1",
+      "action": "installed",
+      "date": "2026-12-26",
+      "commit": "6bca8d869a8484cad0f6758104ba7b547d4909c6",
+      "sha256": "6aa104b6fbb8ec7941e7a04787fe3647e0ccbe9c22d22d9e602e1d98a818d7bf",
+      "note": "The lyric search gives songs found by their English a list of their own"
     }
   ]
 }
