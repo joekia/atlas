@@ -15,6 +15,11 @@ final class KeyWatch {
     }
 
     private static func took(_ event: NSEvent, _ app: AppModel) -> Bool {
+        // An open menu has the arrows, Space, Return and Esc to itself. They mean something else to the page under it.
+        if app.menu.key != nil, let step = menuStep(event.keyCode), event.modifierFlags.isDisjoint(with: [.command, .control, .option]) {
+            app.menu.step(step)
+            return true
+        }
         let typing = event.window?.firstResponder is NSText
         if typing {
             if event.keyCode == 53 {
@@ -30,6 +35,18 @@ final class KeyWatch {
             switch key { case .louder, .seek, .scroll: break; default: return true }
         }
         return app.shortcut(key)
+    }
+
+    nonisolated static func menuStep(_ code: UInt16) -> PopMenu.Step? {
+        switch code {
+        case 126: .up
+        case 125: .down
+        case 115: .first
+        case 119: .last
+        case 49, 36, 76: .press
+        case 53, 48: .leave
+        default: nil
+        }
     }
 
     nonisolated static func shortcut(_ code: UInt16, _ letter: String?, _ flags: NSEvent.ModifierFlags) -> Shortcut? {

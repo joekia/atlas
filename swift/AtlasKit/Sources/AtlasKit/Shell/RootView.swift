@@ -44,15 +44,18 @@ struct SignedIn: View {
             VStack(spacing: 0) {
                 Header(app: app).frame(height: head)
                 HStack(alignment: .top, spacing: 0) {
-                    ZStack { if app.nowIsOpen { NowView(app: app) } else { PageView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
+                    ZStack { if app.nowIsOpen { now(sizes) } else { PageView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    SidePlace(app: app)
-                        .frame(width: 340)
-                        .padding(.bottom, 14)
-                        .frame(width: app.sideIsOpen ? 340 : 0, alignment: .leading)
-                        .offset(x: app.sideIsOpen ? 0 : edge)
-                        .clipped()
-                        .padding(.leading, app.sideIsOpen ? 24 : 0)
+                    // In a narrow window it is under the page, and scrolls with it.
+                    if window.width > 900 {
+                        SidePlace(app: app)
+                            .frame(width: 340)
+                            .padding(.bottom, 14)
+                            .frame(width: app.sideIsOpen ? 340 : 0, alignment: .leading)
+                            .offset(x: app.sideIsOpen ? 0 : edge)
+                            .clipped()
+                            .padding(.leading, app.sideIsOpen ? 24 : 0)
+                    }
                 }
                 .padding(.top, 16)
                 .animation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.36), value: app.sideIsOpen)
@@ -60,56 +63,43 @@ struct SignedIn: View {
             .padding(.horizontal, edge)
             .padding(.bottom, sizes.deck)
             BarView(app: app).frame(maxHeight: .infinity, alignment: .bottom)
+            PopMenuView(menu: app.menu, foot: window.height - sizes.deck)
+        }
+        .coordinateSpace(.named("window"))
+    }
+
+    @ViewBuilder private func now(_ sizes: BarSizes) -> some View {
+        if window.width > 900 || !app.sideIsOpen { NowView(app: app) } else {
+            ScrollView {
+                VStack(spacing: 16) {
+                    NowView(app: app).frame(height: max(300, window.height - sizes.deck - 100))
+                    SidePlace(app: app, isUnder: true)
+                }
+                .padding(.bottom, 16)
+            }
         }
     }
 }
 
 /// Holds the queue, the words, who made the song, or you and the song.
-private struct SidePlace: View {
+struct SidePlace: View {
     let app: AppModel
+    /// The page and this place are under one another, and scroll together: the parts that fill the place are only so high.
+    var isUnder = false
     @Environment(\.palette) private var palette
+    @Environment(\.window) private var window
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             switch app.side {
             case .lyrics: LyricsPane(app: app, isSmall: true)
-            case .queue: QueueList(app: app)
+            case .queue: QueuePanel(app: app, most: isUnder ? 0.5 * window.height : nil)
             default: Text(app.side == .credits ? "Credits" : "You and this song").type(.display, 28, line: 28, tracking: 0.012).textCase(.uppercase)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: 16))
+        .frame(maxWidth: .infinity, maxHeight: isUnder ? nil : .infinity, alignment: .topLeading)
+        .padding(EdgeInsets(top: 15, leading: 17, bottom: 1, trailing: 17))
+        .frame(height: isUnder && app.side != .queue ? 0.6 * window.height : nil, alignment: .top)
         .overlay { Rectangle().strokeBorder(palette.line) }
-    }
-}
-
-/// The songs that are lined up. The whole of the queue's panel comes with the rest of the screens.
-private struct QueueList: View {
-    let app: AppModel
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        let lineup = app.player.lineup
-        Text("Queue").type(.display, 28, line: 28, tracking: 0.012).textCase(.uppercase)
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(Array(zip(lineup.serials, lineup.songs)), id: \.0) { serial, song in
-                    HStack(spacing: 10) {
-                        CoverView(covers: app.covers, path: Covers.path(song.cover)).frame(width: 40, height: 40)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(song.title ?? "").bodyText().foregroundStyle(palette.ink)
-                            Text([song.artist, song.album].compactMap { $0 }.joined(separator: " · ")).small().foregroundStyle(palette.inkMuted)
-                        }
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(clock(song.seconds ?? 0)).data().foregroundStyle(palette.inkMuted)
-                    }
-                    .frame(height: 52)
-                    .contentShape(.rect)
-                    .onTapGesture { if let at = lineup.serials.firstIndex(of: serial) { Task { await app.player.ask("queue_jump", ["at": .number(Double(at))]) } } }
-                }
-            }
-        }
-        .scrollIndicators(.never)
     }
 }

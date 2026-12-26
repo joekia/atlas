@@ -18,6 +18,9 @@ public final class AppModel {
     let wave: Wave
     let lyrics: LyricsModel
     let library: LibraryModel
+    let queue: QueueModel
+    /// The small menu at a key.
+    let menu = PopMenu()
 
     private(set) var stage = Stage.starting("Checking the sign-in.")
     private(set) var session: Session?
@@ -51,6 +54,8 @@ public final class AppModel {
         wave = Wave(engine: engine)
         lyrics = LyricsModel(engine: engine)
         library = LibraryModel(engine: engine, player: player)
+        queue = QueueModel(player: player)
+        queue.changed = { [weak library] in library?.markFiles() }
         isDressed = UserDefaults.standard.string(forKey: "now-look") != "plain"
         player.follows.append { [weak self] _ in self?.songs() }
         library.leads = { [weak self] in self?.closeNow() }
@@ -242,9 +247,15 @@ public final class AppModel {
             headIsAway = false
             searches += 1
         case .scroll(let by):
+            // The keyboard is on a song of the queue: up and down move that song.
+            if case .lines(let far) = by, queue.moveFocused(by: far < 0 ? -1 : 1) { return true }
             guard !nowIsOpen else { return false }
             scrolls = Scroll(number: (scrolls?.number ?? 0) + 1, by: by, high: pageIsHigh)
         case .leave:
+            if queue.pull != nil {
+                queue.cancelPull()
+                return true
+            }
             if signalIsOpen {
                 signalIsOpen = false
                 return true

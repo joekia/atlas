@@ -151,4 +151,52 @@ struct PictureTests {
         try await keep("album", .album("al-1"), "{ kind: 'album', id: 'al-1' }")
         try await keep("search", .search("harbour"), "{ kind: 'search', words: 'harbour' }")
     }
+
+    /// The queue's panel in all its parts, and its place in a narrow window.
+    @Test func theQueue() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        await app.start()
+        _ = try? await bench.engine.ask("autoplay_set", ["on": false, "strength": 70]) as Json
+        let album: Marked<AlbumPage> = try await bench.engine.ask("album", ["id": "al-11"]), songs = try #require(album.page?.songs), extra: Song = try await bench.engine.ask("song", ["id": "s-3"])
+        #expect(await app.player.play(songs, at: 2, from: .init(kind: "album", id: "al-11", name: "Orchard Letters", cover: songs[0].cover)))
+        app.player.press("play")
+        #expect(await app.player.ask("queue_add", ["songs": .of([extra, songs[0]]), "next": true]))
+        try await today.open()
+        func keep(_ name: String) async throws {
+            try await Task.sleep(for: .milliseconds(1200))
+            try stage.keep(name)
+            try beside.keep("\(name)-today")
+        }
+        try await today.does("go({ kind: 'library' })")
+        app.queue.askAutoplay()
+        try await keep("queue")
+        app.queue.turnFit()
+        app.queue.turnBefore()
+        app.queue.turnMix()
+        try await today.does("byId('queue-fit').click(); byId('queue-before').click()")
+        try await keep("queue-open")
+        app.queue.turnFit()
+        app.queue.turnBefore()
+        try await today.does("byId('queue-fit').click(); byId('queue-before').click()")
+        app.queue.sleep(30)
+        try await Task.sleep(for: .milliseconds(300))
+        let row = try #require(app.queue.plan.rowsToCome.dropFirst().first)
+        app.openSongMenu(try #require(row.nth), at: row.id)
+        try await today.does("[...document.querySelectorAll('.queue-row:not(.queue-now) .queue-more')][1].click()")
+        try await keep("queue-menu")
+        app.menu.close()
+        try await today.does("closeEdit()")
+        app.queue.clear()
+        if ProcessInfo.processInfo.environment["ATLAS_FILM"] != nil {
+            for step in 0..<10 {
+                try stage.keep("film-\(step)")
+                try await Task.sleep(for: .milliseconds(60))
+            }
+        }
+        try await today.does("byId('queue-clear').click()")
+        try await keep("queue-cleared")
+        for one in [stage, beside] { one.window.setContentSize(CGSize(width: 900, height: 700)) }
+        try await keep("queue-narrow")
+    }
 }

@@ -14,6 +14,7 @@ private struct Opened: View {
     let app: AppModel
     @Bindable var page: OpenPage
     @Environment(\.palette) private var palette
+    @Environment(\.window) private var window
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
@@ -23,6 +24,7 @@ private struct Opened: View {
                 if page.place != .library, page.place != .inbox { Where(app: app, page: page) }
                 if !said.words.isEmpty { Text(said.words).bodyText().foregroundStyle(said.wrong ? palette.signal : palette.ink).textSelection(.enabled) }
                 content
+                if window.width <= 900, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, 4) }
                 Color.clear.frame(height: 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
