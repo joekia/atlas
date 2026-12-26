@@ -1,10 +1,12 @@
-//! Updates from GitHub, as far as they need the app, the keychain and the Mac. What an update is, whether it
+//! Updates from GitHub, as far as they need the app, the keychain and the system. What an update is, whether it
 //! is taken and what comes back when it is broken is in the engine (`audio_probe::updates`), and tested there.
 //!
 //! - The pages are served from here: the newest ones that were fetched, or the ones the app was built with.
 //! - One thread looks for updates, and one minds that new pages say they work.
-//! - A new app is unpacked with the Mac's own tools while this one runs, and takes its place as this one
+//! - A new app is unpacked with the system's own tools while this one runs, and takes its place as this one
 //!   closes. Nothing here closes the app: that is a press on Restart, or the person.
+//!
+//! On the Mac the app is a folder, ATLAS.app. On Windows it is one file, ATLAS.exe.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -16,7 +18,7 @@ use std::time::Duration;
 use audio_probe::account::Vault;
 use audio_probe::browse::Json;
 use audio_probe::keys;
-use audio_probe::updates::{self, Feed, Spare, Trouble, Updates};
+use audio_probe::updates::{self, Computer, Feed, Spare, Trouble, Updates};
 use tauri::utils::assets::{AssetKey, AssetsIter, CspHash};
 use tauri::{Assets, Emitter, Manager, Wry};
 
@@ -24,7 +26,7 @@ const GITHUB: &str = "https://api.github.com";
 const REPOSITORY: &str = "joekia/atlas";
 /// The name the key is kept under in the keychain, beside the Navidrome password.
 const KEY: &str = "GitHub updates";
-/// The Rust side this app was built from. tools/package-mac.sh sets it. A `cargo run` has none.
+/// The Rust side this app was built from. tools/package-mac.sh and tools/package-windows.ps1 set it. A `cargo run` has none.
 const NATIVE: Option<&str> = option_env!("ATLAS_NATIVE");
 /// The public half of the key that signs updates. The other half is on the NAS and nowhere else.
 const SIGNED_BY: &str = include_str!("../update-key.pub");
@@ -132,6 +134,7 @@ pub fn serve(context: &mut tauri::Context<Wry>) -> Watch {
     let own = built_in.clone();
     let updates = Arc::new(Updates::open(
         native,
+        Computer::THIS,
         &updates::public_key(SIGNED_BY).unwrap_or_default(),
         &dir,
         // Tauri adds marks of its own to the windows' pages as it builds them in. The update names a page as it is
@@ -253,7 +256,7 @@ pub async fn update_key(app: tauri::AppHandle, key: String) -> Result<Json, Stri
         watch.set_key(None);
     } else {
         Feed::new(GITHUB, REPOSITORY, &key).ok_or("That is not a GitHub key. It starts with github_pat_ and has no spaces.")?;
-        vault.keep(KEY, &key).map_err(|why| format!("The key could not be put in the keychain: {why}"))?;
+        vault.keep(KEY, &key).map_err(|why| format!("The key could not be put in {}: {why}", keys::KEPT_IN))?;
         watch.set_key(Some(key));
     }
     watch.look_now();
@@ -267,26 +270,60 @@ pub fn update_restart(app: tauri::AppHandle) {
     app.exit(0);
 }
 
-/// The app's own bundle, such as /Applications/ATLAS.app. None when it does not run from one.
+/// The app itself, which another one can take the place of: /Applications/ATLAS.app, or ATLAS.exe where it was installed. None
+/// when it does not run from there.
 fn bundle() -> Option<PathBuf> {
     static BUNDLE: OnceLock<Option<PathBuf>> = OnceLock::new();
     // Asked once: after another app has taken its place, the path is no longer about this one.
     BUNDLE
         .get_or_init(|| {
             let program = std::env::current_exe().ok()?;
+            if cfg!(target_os = "windows") {
+                return (program.file_name()? == "ATLAS.exe").then_some(program);
+            }
             let bundle = program.ancestors().nth(3)?;
             (cfg!(target_os = "macos") && bundle.extension().is_some_and(|kind| kind == "app")).then(|| bundle.to_path_buf())
         })
         .clone()
 }
 
-/// Runs one of the Mac's own tools. The error is what it said.
+/// Runs one of the system's own tools. The error is what it said.
 fn tool(program: &str, arguments: &[&std::ffi::OsStr]) -> Result<(), String> {
-    let done = Command::new(program).args(arguments).output().map_err(|why| format!("{program} could not be run: {why}"))?;
+    let mut asked = Command::new(program);
+    // Windows would open a black window for it.
+    #[cfg(target_os = "windows")]
+    std::os::windows::process::CommandExt::creation_flags(&mut asked, 0x0800_0000); // CREATE_NO_WINDOW
+    let done = asked.args(arguments).output().map_err(|why| format!("{program} could not be run: {why}"))?;
     if done.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&done.stderr).trim().to_string()) }
 }
 
+/// Unpacks a new app beside this one's updates. What is in the file was signed on the NAS, and is looked at only for being
+/// a program at all.
+#[cfg(target_os = "windows")]
+fn unpack(dir: &Path, zip: &Path) -> Result<PathBuf, String> {
+    bundle().ok_or("A new version is here, but this app does not run from an ATLAS.exe, so it can't be put in place.")?;
+    let ready = updates::spare(dir, Spare::New);
+    let folder = ready.with_file_name("unpacked");
+    let not_unpacked = |why: std::io::Error| format!("The new version could not be unpacked: {}.", why.kind());
+    let _ = std::fs::remove_file(&ready);
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).map_err(not_unpacked)?;
+    // Windows' own, which reads zip files too. By its full name: another "tar" may come first.
+    let tar = Path::new(&std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join(r"System32\tar.exe");
+    tool(&tar.to_string_lossy(), &["-xf".as_ref(), zip.as_ref(), "-C".as_ref(), folder.as_ref()]).map_err(|why| format!("The new version could not be unpacked: {why}"))?;
+    let app = folder.join("ATLAS.exe");
+    let mut starts = [0; 2];
+    let read = std::fs::File::open(&app).and_then(|mut file| std::io::Read::read_exact(&mut file, &mut starts));
+    if read.is_err() || starts != *b"MZ" {
+        return Err("The new version is not whole, and was left out.".to_string());
+    }
+    std::fs::rename(&app, &ready).map_err(not_unpacked)?;
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(ready)
+}
+
 /// Unpacks a new app beside this one's updates, and has the Mac check that it is whole.
+#[cfg(not(target_os = "windows"))]
 fn unpack(dir: &Path, zip: &Path) -> Result<PathBuf, String> {
     let bundle = bundle().ok_or("A new version is here, but this app does not run from an ATLAS.app, so it can't be put in place.")?;
     if bundle.to_string_lossy().contains("/AppTranslocation/") {
@@ -328,11 +365,19 @@ pub fn close(app: &tauri::AppHandle) {
     }
 }
 
+/// On Windows every app of the same person can read what this one kept, so there is nothing to hand over.
+#[cfg(target_os = "windows")]
+fn hand_keys_to(_: &str, _: &Path) -> Result<(), String> {
+    Ok(())
+}
+
 /// How long the new app gets to file the sign-in as its own. The Mac looks a new program over before its first run.
+#[cfg(not(target_os = "windows"))]
 const FILING: Duration = Duration::from_secs(10);
 
 /// Hands the sign-in and the key for GitHub to the new app, which is in its place but does not run yet. Without
 /// this the Mac would ask for the login password at its first start (`audio_probe::keys` says why).
+#[cfg(not(target_os = "windows"))]
 fn hand_keys_to(service: &str, bundle: &Path) -> Result<(), String> {
     // An app that does not know the word would open its window.
     let about = std::fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap_or_default();
@@ -342,7 +387,17 @@ fn hand_keys_to(service: &str, bundle: &Path) -> Result<(), String> {
     super::keys(service).hand_on(|words| keys::give(Command::new(bundle.join("Contents/MacOS/ATLAS")).arg(super::TAKE_KEYS), words, FILING))
 }
 
+/// Opens the app at `bundle` once this one is gone. It waits for that itself (`pc::after`): two at once would share one
+/// browser, and that refuses a second one that wants other switches.
+#[cfg(target_os = "windows")]
+fn open_after_this(bundle: &Path) {
+    if let Err(why) = Command::new(bundle).args([super::pc::AFTER, &std::process::id().to_string()]).spawn() {
+        eprintln!("update: the app could not be opened again: {why}");
+    }
+}
+
 /// Opens the app at `bundle` once this one is gone.
+#[cfg(not(target_os = "windows"))]
 fn open_after_this(bundle: &Path) {
     let waits = "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done; /usr/bin/open \"$2\"";
     let started = Command::new("/bin/sh").args(["-c", waits, "sh", &std::process::id().to_string()]).arg(bundle).spawn();

@@ -40,6 +40,15 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = ["st
 # keyring is built on it, so nothing new is fetched.
 security-framework = "3.7"
 
+# Windows' own interface, in the version Tauri is built on, so nothing new is fetched: for the key that enlarges the window
+# (src/row.rs), and for the app's name and the song's cover in the panel that shows what plays (src/pc.rs).
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = [
+  "Media", "Storage", "Storage_Streams", "Foundation",
+  "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging",
+  "Win32_Storage_EnhancedStorage", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Threading", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem",
+] }
+
 # Symphonia is built the release way always, as in engine/Cargo.toml, which says why: its sums are meant to
 # wrap around, and a debug build turns each wrap into a crash. Cargo reads profiles only from the Cargo.toml
 # of what is being built, so the engine's own list does nothing for the app. tools/nas-check-app.sh checks

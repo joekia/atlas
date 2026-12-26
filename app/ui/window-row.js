@@ -1,6 +1,7 @@
-// The top of the window. On the Mac it has no bar of its own: the red, yellow and green button stand in the top row, before
-// the back key. The row moves the window like a title bar does, and the buttons go out of sight with it. Where they stand,
-// and what a double click does, is the Rust side's (app/src/row.rs). Windows keeps its title bar, and none of this counts.
+// The top of the window. It has no bar of its own, so the row moves the window like a title bar does. On the Mac the red,
+// yellow and green button stand in it, before the back key, and go out of sight with it. Where they stand, and what a double
+// click does, is the Rust side's (app/src/row.rs). Windows has no buttons to lend: there the page draws three keys of its own
+// at the right end of the row, where Windows has them, and they come and go with the row in the same way.
 
 "use strict";
 
@@ -9,8 +10,10 @@ const TITLE_STRIP = 28;
 // What is pressed for what it does, and not to move the window.
 const ROW_PRESSED = "button, a, input, select, textarea, label, summary, [role=button], [role=slider], [contenteditable], .menu";
 
-// Whether the buttons stand in the row. They do not on Windows, and in full screen, where the Mac hides them.
+// Whether the Mac's buttons stand in the row. They do not in full screen, where the Mac hides them.
 let rowHasButtons = false;
+// How the window stands, where the page draws the keys: large, the whole screen, in front. Null on the Mac.
+let windowStands = null;
 // What the Rust side was told last: whether they are out of sight.
 let buttonsAway = false;
 // The pointer is where the row would be.
@@ -36,10 +39,52 @@ async function tellRow() {
   const away = rowIsAway();
   if (away === buttonsAway) return;
   buttonsAway = away;
+  if (windowStands) {
+    byId("window-keys").classList.toggle("is-away", away);
+    placeSnaps();
+    return;
+  }
   await tauri.core.invoke("window_row", { away }).catch((why) => note(`window: the buttons could not be told. ${why}`));
 }
 
-const isTitle = (event) => rowHasButtons && event.target instanceof Element && !event.target.closest(ROW_PRESSED) &&
+// The keys on Windows, drawn as Windows has them and as thin as everything here.
+const WINDOW_SIGNS = {
+  shrink: "M2.5 7.5h9",
+  enlarge: "M2.5 2.5h9v9h-9z",
+  restore: "M2.5 4.5h7v7h-7zM4.5 4.5v-2h7v7h-2",
+  close: "M2.5 2.5l9 9M11.5 2.5l-9 9",
+};
+
+function drawKeys(stands) {
+  const first = !windowStands;
+  windowStands = stands;
+  const keys = byId("window-keys"), small = stands.large || stands.whole;
+  document.documentElement.classList.toggle("has-keys", true);
+  keys.hidden = false;
+  keys.classList.toggle("is-behind", !stands.front);
+  for (const [name, sign, words] of [["shrink", "shrink", "Minimize"], ["enlarge", small ? "restore" : "enlarge", small ? "Restore" : "Maximize"], ["close", "close", "Close"]]) {
+    const key = byId(`window-${name}`);
+    if (key.dataset.sign === sign) continue;
+    key.dataset.sign = sign;
+    key.innerHTML = `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="${WINDOW_SIGNS[sign]}" fill="none" stroke="currentColor"/></svg>`;
+    key.setAttribute("aria-label", words);
+  }
+  if (first) placeSnaps();
+}
+
+// Windows offers its places on the screen when the pointer rests on the key that enlarges. For that the Rust side has to know
+// where it is, and takes over what the pointer does there.
+let snapsAt = null;
+function placeSnaps() {
+  if (!windowStands) return;
+  const { left, top, width, height } = byId("window-enlarge").getBoundingClientRect();
+  const at = buttonsAway || !byId("room").hidden ? null : [left, top, width, height];
+  if (String(at) === String(snapsAt)) return;
+  snapsAt = at;
+  tauri.core.invoke("window_snaps", { at }).catch((why) => note(`window: Windows does not know the key that enlarges. ${why}`));
+}
+
+const isTitle = (event) => (rowHasButtons || (windowStands && !windowStands.whole)) && event.target instanceof Element && !event.target.closest(ROW_PRESSED) &&
   event.clientY < (byId("watch").hidden && byId("top").offsetHeight || TITLE_STRIP);
 
 function pressRow(event) {
@@ -48,8 +93,10 @@ function pressRow(event) {
   // No text is marked, and what was typed in is left, as with a press beside it.
   event.preventDefault();
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  // It counts once the button is let go in the same place: the hand may be about to move the window.
-  if (event.detail === 2) rowTwice = [event.clientX, event.clientY];
+  // On Windows the window has the mouse from here on, and the page does not hear of the end of the press.
+  if (event.detail === 2 && windowStands) tauri.core.invoke("window_twice").catch(() => {});
+  // On the Mac it counts once the button is let go in the same place: the hand may be about to move the window.
+  else if (event.detail === 2) rowTwice = [event.clientX, event.clientY];
   else tauri.core.invoke("window_drag").catch(() => {});
 }
 
@@ -81,4 +128,24 @@ if (tauri) {
   // The Mac's own full screen takes the buttons away, and gives them back.
   tauri.event.listen("window-row", ({ payload }) => drawRow(payload === true));
   tauri.core.invoke("window_row", { away: false }).then(drawRow, () => {});
+
+  // Windows' keys. The page asks once, and is told when the window stands differently.
+  for (const name of ["shrink", "enlarge", "close"]) byId(`window-${name}`).addEventListener("click", () => tauri.core.invoke("window_key", { name }).catch(() => {}));
+  tauri.event.listen("window-keys", ({ payload }) => drawKeys(payload));
+  tauri.event.listen("window-pointed", ({ payload }) => byId("window-enlarge").classList.toggle("is-pointed", payload === true));
+  tauri.core.invoke("window_keys").then((stands) => {
+    if (!stands) return;
+    drawKeys(stands);
+    window.addEventListener("resize", placeSnaps);
+    new MutationObserver(placeSnaps).observe(byId("room"), { attributes: true, attributeFilter: ["hidden"] });
+    // As on every window of Windows', the keyboard stays where it was when one of them is pressed.
+    byId("window-keys").addEventListener("mousedown", (event) => event.preventDefault());
+    // Every Windows program that can have the whole screen has it on this key. On the Mac the green button does it. What's
+    // new keeps other keys to itself, a video has the whole screen its own way (watch.js), and any key ends Across the room.
+    window.addEventListener("keydown", (event) => {
+      if (event.key !== "F11" || event.repeat || !byId("room").hidden) return;
+      event.preventDefault();
+      tauri.core.invoke("window_key", { name: "whole" }).catch(() => {});
+    }, true);
+  }, () => {});
 }

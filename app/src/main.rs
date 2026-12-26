@@ -32,6 +32,8 @@
 // On Windows, a release build opens no console window behind the app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "windows")]
+mod pc;
 mod row;
 mod update;
 
@@ -1527,9 +1529,13 @@ async fn soulseek_clear(session: tauri::State<'_, Session>, what: String) -> Res
     ask(&session, move |server| inbox::clear(server, &what)).await
 }
 
-/// The number on the app's icon in the Dock. None at 0. Windows has no such thing, and nothing is lost there.
+/// The number on the app's icon, in the Dock or on the taskbar. None at 0. Windows draws none itself: it takes a small
+/// picture for the icon's corner (`audio_probe::badge`).
 #[tauri::command]
 fn badge(window: tauri::WebviewWindow, count: i64) {
+    #[cfg(target_os = "windows")]
+    let _ = window.set_overlay_icon(audio_probe::badge::picture(count).map(|dots| tauri::image::Image::new_owned(dots, audio_probe::badge::SIDE as u32, audio_probe::badge::SIDE as u32)));
+    #[cfg(not(target_os = "windows"))]
     let _ = window.set_badge_count((count > 0).then_some(count));
 }
 
@@ -1615,9 +1621,15 @@ fn listed() -> Result<Vec<Listed>, String> {
 /// the engine (`audio_probe::sound`).
 #[tauri::command]
 async fn sound_out(chosen: tauri::State<'_, Chosen>) -> Result<Json, String> {
-    let chosen = chosen.now();
+    let (chosen, alone) = chosen.now();
     // Asking the system can take a moment, so it runs where waiting holds nothing else up.
-    tauri::async_runtime::spawn_blocking(move || sound::devices(listed(), chosen.as_deref())).await.map_err(|_| "Listing the sound output devices stopped part way.".to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut told = sound::devices(listed(), chosen.as_deref());
+        told["alone"] = Json::from(alone);
+        told
+    })
+    .await
+    .map_err(|_| "Listing the sound output devices stopped part way.".to_string())
 }
 
 /// Chooses the device the engine plays to, by its name, or goes back to the usual rule with nothing. The
@@ -1625,33 +1637,51 @@ async fn sound_out(chosen: tauri::State<'_, Chosen>) -> Result<Json, String> {
 /// plays now stays on its device. Answers as `sound_out` does.
 #[tauri::command]
 async fn sound_pick(app: tauri::AppHandle, chosen: tauri::State<'_, Chosen>, name: Option<String>) -> Result<Json, String> {
-    let name = name.filter(|name| !name.is_empty() && name.len() <= 500);
-    chosen.set(name.clone());
-    // A choice that can't be written down still holds while the app runs. The reason goes to the Terminal.
-    let kept = chosen_file(&app).and_then(|file| {
+    chosen.set(|now| now.0 = name.filter(|name| !name.is_empty() && name.len() <= 500));
+    keep_chosen(&app, &chosen);
+    sound_out(chosen).await
+}
+
+/// Has ATLAS keep the device to itself while it plays, or share it: Windows' exclusive mode. It holds from the next song
+/// on, as the choice of a device does. Answers as `sound_out` does. The Mac has no such switch.
+#[tauri::command]
+async fn sound_alone(app: tauri::AppHandle, chosen: tauri::State<'_, Chosen>, on: bool) -> Result<Json, String> {
+    chosen.set(|now| now.1 = now.1.map(|_| on));
+    keep_chosen(&app, &chosen);
+    sound_out(chosen).await
+}
+
+/// A choice that can't be written down still holds while the app runs. The reason goes to the Terminal.
+fn keep_chosen(app: &tauri::AppHandle, chosen: &Chosen) {
+    let kept = chosen_file(app).and_then(|file| {
         if let Some(folder) = file.parent() {
             std::fs::create_dir_all(folder).map_err(|why| why.to_string())?;
         }
-        std::fs::write(&file, sound::keep(name.as_deref())).map_err(|why| why.to_string())
+        let (name, alone) = chosen.now();
+        std::fs::write(&file, sound::keep(name.as_deref(), alone)).map_err(|why| why.to_string())
     });
     if let Err(why) = kept {
         eprintln!("The chosen sound output device could not be kept for next time: {why}");
     }
-    tauri::async_runtime::spawn_blocking(move || sound::devices(listed(), name.as_deref())).await.map_err(|_| "Listing the sound output devices stopped part way.".to_string())
 }
 
-/// The device chosen in the app, by its name, or nothing. Kept in a file in the app's settings folder, so
-/// that it holds after the app is closed and opened again.
-#[derive(Clone, Default)]
-struct Chosen(Arc<Mutex<Option<String>>>);
+/// The device chosen in the app, by its name, or nothing. And on Windows whether ATLAS is to have it to itself, which is
+/// nothing on the Mac. Kept in a file in the app's settings folder, so that it holds after the app is closed and opened again.
+#[derive(Clone)]
+struct Chosen(Arc<Mutex<(Option<String>, Option<bool>)>>);
 
 impl Chosen {
-    fn now(&self) -> Option<String> {
+    /// As it is before anything was chosen.
+    fn none() -> Chosen {
+        Chosen(Arc::new(Mutex::new((None, cfg!(target_os = "windows").then_some(true)))))
+    }
+
+    fn now(&self) -> (Option<String>, Option<bool>) {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
-    fn set(&self, name: Option<String>) {
-        *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = name;
+    fn set(&self, change: impl FnOnce(&mut (Option<String>, Option<bool>))) {
+        change(&mut self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
     }
 }
 
@@ -1663,14 +1693,21 @@ fn chosen_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 
 /// The device the engine plays to, made anew for each song: the one chosen in the app when it is
 /// connected, or else the system's default output (`audio_probe::play::pick_chosen`).
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-fn device(chosen: Option<&str>) -> Result<(Box<dyn Output>, Option<String>), String> {
-    audio_probe::output::open_chosen(chosen).map(|(device, note)| (Box::new(device) as Box<dyn Output>, note))
+#[cfg(target_os = "macos")]
+fn device((chosen, _): (Option<String>, Option<bool>)) -> Result<(Box<dyn Output>, Option<String>), String> {
+    audio_probe::output::open_chosen(chosen.as_deref()).map(|(device, note)| (Box::new(device) as Box<dyn Output>, note))
+}
+
+/// The same on Windows, where ATLAS has it to itself when that is on and can be had (`audio_probe::alone`).
+#[cfg(target_os = "windows")]
+fn device((chosen, alone): (Option<String>, Option<bool>)) -> Result<(Box<dyn Output>, Option<String>), String> {
+    let (device, note) = audio_probe::output::open_chosen(chosen.as_deref())?;
+    Ok((Box::new(audio_probe::output::either(device, alone == Some(true))), note))
 }
 
 /// The engine has device code for the Mac and for Windows only.
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn device(_chosen: Option<&str>) -> Result<(Box<dyn Output>, Option<String>), String> {
+fn device(_chosen: (Option<String>, Option<bool>)) -> Result<(Box<dyn Output>, Option<String>), String> {
     Err("this build has no sound output".to_string())
 }
 
@@ -1746,8 +1783,11 @@ fn system_controls(app: &tauri::App) {
     let handle = app.handle().clone();
     std::thread::spawn(move || {
         let mut watch = system::Watch::new();
-        // The cover the controls were last given: its id in Navidrome, and the address of the file it is in.
-        let mut cover = (String::new(), String::new());
+        // The cover the controls were last given: its id in Navidrome, the address of the file it is in, and the file.
+        let mut cover = (String::new(), String::new(), None::<PathBuf>);
+        // The song whose cover Windows' panel was last given, which takes it from here and not from the library.
+        #[cfg(target_os = "windows")]
+        let mut told = None;
         let mut failed = false;
         // What the Mac was last told of shuffle and repeat.
         #[cfg(target_os = "macos")]
@@ -1756,6 +1796,8 @@ fn system_controls(app: &tauri::App) {
             std::thread::sleep(SYSTEM_LOOK);
             let queue = handle.state::<Lined>().told();
             let deck = handle.state::<Arc<Deck>>().told(u64::MAX);
+            #[cfg(target_os = "windows")]
+            let pictured;
             let state = match watch.look(&queue, &deck, std::time::Instant::now()) {
                 system::Tell::Show(song) => {
                     // The library does not tell the Mac whether shuffle and repeat are on. So it is told
@@ -1767,7 +1809,12 @@ fn system_controls(app: &tauri::App) {
                         let _ = handle.run_on_main_thread(move || mac_modes(now.0, &now.1));
                     }
                     if song.cover != cover.0 {
-                        cover = (song.cover.clone(), cover_file(&handle, &song.cover).unwrap_or_default());
+                        let file = cover_file(&handle, &song.cover);
+                        cover = (song.cover.clone(), file.as_deref().and_then(address).unwrap_or_default(), file);
+                    }
+                    #[cfg(target_os = "windows")]
+                    {
+                        pictured = Some((song.title.clone(), song.artist.clone(), song.album.clone(), song.id.clone(), song.length));
                     }
                     let seconds = |seconds: f64| std::time::Duration::try_from_secs_f64(seconds).unwrap_or_default();
                     playwire::PlaybackState {
@@ -1792,12 +1839,30 @@ fn system_controls(app: &tauri::App) {
                         capabilities: playwire::Capabilities { can_go_next: song.can_next, can_go_previous: true, can_seek: song.can_jump },
                     }
                 }
-                system::Tell::Clear => playwire::PlaybackState::default(),
+                system::Tell::Clear => {
+                    #[cfg(target_os = "windows")]
+                    {
+                        pictured = None;
+                    }
+                    playwire::PlaybackState::default()
+                }
                 system::Tell::Nothing => continue,
             };
             // A refusal is said once, not twice a second.
             match controls.set_state(&state) {
-                Ok(()) => failed = false,
+                Ok(()) => {
+                    failed = false;
+                    // The library clears the picture with each song, and once more when it hears how long the song is.
+                    #[cfg(target_os = "windows")]
+                    if told != pictured {
+                        told = pictured.clone();
+                        if let (Some((title, artist, album, ..)), Some(file), Some(window)) = (&told, &cover.2, handle.get_webview_window("main"))
+                            && let Err(why) = pc::cover(&window, &pc::Shown { title, artist, album }, file)
+                        {
+                            eprintln!("Windows' panel shows no cover: {why}");
+                        }
+                    }
+                }
                 Err(why) if !failed => {
                     failed = true;
                     eprintln!("The system's media controls could not be told what plays: {why}");
@@ -1825,12 +1890,11 @@ fn mac_modes(shuffle: bool, repeat: &str) {
     }
 }
 
-/// Puts a song's cover in a file of the app's cache folder and gives the file's address, for the system's
-/// media controls: they open a picture by themselves, and are never handed Navidrome's address, which
-/// carries the sign-in. None when there is no cover or it can't be had. Windows' controls take no file,
-/// so there they show no cover.
-fn cover_file(app: &tauri::AppHandle, cover: &str) -> Option<String> {
-    if cover.is_empty() || cfg!(target_os = "windows") {
+/// Puts a song's cover in a file of the app's cache folder, for the system's media controls: they open a picture by
+/// themselves, and are never handed Navidrome's address, which carries the sign-in. None when there is no cover or it can't
+/// be had.
+fn cover_file(app: &tauri::AppHandle, cover: &str) -> Option<PathBuf> {
+    if cover.is_empty() {
         return None;
     }
     let server = app.state::<Session>().server().ok()?;
@@ -1848,6 +1912,14 @@ fn cover_file(app: &tauri::AppHandle, cover: &str) -> Option<String> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_millis());
     let file = dir.join(format!("cover-{now}"));
     std::fs::write(&file, &answer.body).ok()?;
+    Some(file)
+}
+
+/// A file's address, for the Mac's controls. Windows' open addresses on the network only, and are given the file (pc.rs).
+fn address(file: &std::path::Path) -> Option<String> {
+    if cfg!(target_os = "windows") {
+        return None;
+    }
     let path: String = file.to_str()?.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.~/".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect();
     Some(format!("file://{path}"))
 }
@@ -1938,11 +2010,22 @@ fn open_mini(app: &tauri::AppHandle) -> tauri::Result<()> {
             }
         });
     // Windows' web view knows no `background_throttling`. A switch in tauri.conf.json does it there, beside the two that Tauri
-    // gives by itself when none are named. All windows are drawn by one browser, so this one has to ask for the same.
+    // gives by itself when none are named. Its scroll bars lie over the page, as the Mac's do, when they are asked to. All
+    // windows are drawn by one browser, so this one has to ask for the same. It is as deaf to files dropped on it as the
+    // large one, too: in Wine both have to be (tools/nas-try-windows.sh).
     #[cfg(target_os = "windows")]
-    let window = match app.config().app.windows.first().and_then(|main| main.additional_browser_args.as_deref()) {
-        Some(switches) => window.additional_browser_args(switches),
-        None => window,
+    let window = {
+        let config = app.config();
+        let mut window = window.scroll_bar_style(tauri::webview::ScrollBarStyle::FluentOverlay);
+        if let Some(main) = config.app.windows.first() {
+            if let Some(switches) = main.additional_browser_args.as_deref() {
+                window = window.additional_browser_args(switches);
+            }
+            if !main.drag_drop_enabled {
+                window = window.disable_drag_drop_handler();
+            }
+        }
+        window
     };
     let window = match left.opens(&screens, beside) {
         Some((x, y)) => window.position(x, y),
@@ -1954,7 +2037,9 @@ fn open_mini(app: &tauri::AppHandle) -> tauri::Result<()> {
         round_corners(&window);
         hold(&window, left.pinned);
     })?;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    pc::round_corners(&window);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     drop(window);
     tell_mini(app, true);
     Ok(())
@@ -2109,6 +2194,10 @@ async fn mini_back(app: tauri::AppHandle) {
 /// open it is only put out of sight, and the music goes on. Without the mini player it has to be there again.
 fn windows_go(window: &tauri::Window, event: &tauri::WindowEvent) {
     let app = window.app_handle();
+    #[cfg(not(target_os = "macos"))]
+    if window.label() == "main" && matches!(event, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_)) {
+        row::changed(app);
+    }
     match event {
         tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" && app.get_webview_window(MINI).is_some() => {
             api.prevent_close();
@@ -2174,11 +2263,36 @@ fn menu_bar(app: &tauri::App) -> tauri::Result<()> {
 }
 
 fn main() {
-    let chosen = Chosen::default();
+    let chosen = Chosen::none();
     let for_deck = chosen.clone();
     let mut context = tauri::generate_context!();
     if std::env::args().nth(1).as_deref() == Some(TAKE_KEYS) {
         std::process::exit(if take_keys(&context.config().identifier).is_ok() { 0 } else { 1 });
+    }
+    #[cfg(target_os = "windows")]
+    {
+        pc::name(&context.config().identifier);
+        // An update was put in the place of the ATLAS before.
+        if std::env::args().nth(1).as_deref() == Some(pc::AFTER) {
+            pc::after(std::env::args().nth(2).and_then(|program| program.parse().ok()).unwrap_or(0));
+        }
+        // Asked by tools/package-windows.ps1, once the program is in its place.
+        if std::env::args().nth(1).as_deref() == Some("--start-menu") {
+            let done = pc::start_menu(&context.config().identifier);
+            if let Err(why) = &done {
+                eprintln!("ATLAS could not be put in the Start menu: {why}");
+            }
+            std::process::exit(if done.is_ok() { 0 } else { 1 });
+        }
+    }
+    // One that is open already comes to the front, and this one ends.
+    #[cfg(target_os = "windows")]
+    let Some(calls) = pc::only_one(&context.config().identifier) else { return };
+    // Windows' title bar stays away, and ATLAS's own row does what it did (row.rs). On the Mac tauri.conf.json says so: there
+    // the system's buttons stay.
+    #[cfg(target_os = "windows")]
+    for window in &mut context.config_mut().app.windows {
+        window.decorations = false;
     }
     let watch = update::serve(&mut context);
     let app = tauri::Builder::default()
@@ -2204,7 +2318,7 @@ fn main() {
         .manage(Arc::new(history::History::default()))
         .manage(picks::Picks::default())
         // The engine's player. It opens no device until a song is played through it.
-        .manage(Arc::new(Deck::new(Box::new(move || device(for_deck.now().as_deref())))))
+        .manage(Arc::new(Deck::new(Box::new(move || device(for_deck.now())))))
         .manage(chosen)
         // While the app is being built, each thing asked of Navidrome for a picture or a player is written
         // to the Terminal window the app was started from: what, how long it took, what else was going on.
@@ -2236,8 +2350,8 @@ fn main() {
                 Err(why) => eprintln!("Nothing can be picked for artists: the app's settings folder could not be found ({why})."),
             }
             // The device chosen the last time the app ran, when one was.
-            if let Some(name) = chosen_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()).and_then(|text| sound::kept(&text)) {
-                app.state::<Chosen>().set(Some(name));
+            if let Some(text) = chosen_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
+                app.state::<Chosen>().set(|now| *now = (sound::kept(&text), now.1.map(|_| sound::kept_alone(&text))));
             }
             // Autoplay as it was set the last time the app ran. A new app starts with it on.
             if let Some(text) = autoplay_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
@@ -2290,6 +2404,11 @@ fn main() {
             keep_queue(app.handle().clone());
             update::follow(app.handle());
             system_controls(app);
+            #[cfg(target_os = "windows")]
+            calls.answer({
+                let app = app.handle().clone();
+                move || to_front(&app)
+            });
             #[cfg(target_os = "macos")]
             hides_and_comes(app.handle());
             #[cfg(target_os = "macos")]
@@ -2435,6 +2554,7 @@ fn main() {
             queue_mix,
             sound_out,
             sound_pick,
+            sound_alone,
             update::update,
             update::update_show,
             update::update_alive,
@@ -2448,6 +2568,9 @@ fn main() {
             row::window_row,
             row::window_drag,
             row::window_twice,
+            row::window_keys,
+            row::window_key,
+            row::window_snaps,
             mini,
             mini_toggle,
             mini_turn,

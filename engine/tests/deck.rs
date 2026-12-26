@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use audio_probe::alone::Either;
 use audio_probe::deck::{Deck, Devices, Follower, HEARD_EVERY, Mixes, Pair, Played};
 use audio_probe::decode::Decoder;
 use audio_probe::media::{Desk, PART, Patience};
@@ -1600,6 +1601,26 @@ fn a_device_that_cant_be_had_or_opened_leaves_the_song_to_the_web_player() {
     let deck = Deck::new(Box::new(|| Err("there is no sound output device to play to".to_string())));
     let answer = play(&deck, tone().0);
     assert_eq!(answer, json!({"then": "web", "play": 1, "said": "Not played by the engine: There is no sound output device to play to. The web player plays it."}));
+}
+
+#[test]
+fn a_device_that_atlas_cant_have_to_itself_is_shared() {
+    // To itself it has another rate than the song, so the song is changed for it, and has to be read anew once it is shared.
+    for rates in [vec![44_100], vec![96_000]] {
+        let (mut alone, shared) = (Rig::scarlett(), Rig::scarlett());
+        (alone.rates, alone.refuses) = (rates, Some("another program has it to itself"));
+        let (tried, played) = (alone.devices(), shared.devices());
+        let deck = Deck::new(Box::new(move || Ok((Box::new(Either::new(played()?.0, Some(tried()?.0))) as Box<dyn Output>, None))));
+        let (bytes, samples) = tone();
+        let answer = play(&deck, bytes);
+        assert_eq!((&answer["then"], &answer["bit_perfect"]), (&json!("engine"), &json!(false)));
+        assert!(answer["said"].as_str().unwrap().ends_with("44100 Hz, NOT bit-perfect: ATLAS could not have the device to itself, so Windows mixes and resamples"), "{answer}");
+        until_state(&deck, 1, "ended");
+        assert!(alone.opened().is_empty());
+        let opened = shared.opened();
+        assert_eq!((opened.len(), opened[0].plan.rate), (1, 44_100));
+        assert_eq!(opened[0].heard, samples, "every sample, from the first");
+    }
 }
 
 #[test]

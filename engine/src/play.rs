@@ -26,6 +26,10 @@ pub enum Wire {
     F32,
     /// 32-bit whole numbers.
     I32,
+    /// 24-bit whole numbers in four bytes: the last byte is empty. Windows' exclusive mode only, as the next one.
+    I24In32,
+    /// 24-bit whole numbers in three bytes.
+    I24,
     /// 16-bit whole numbers.
     I16,
 }
@@ -34,9 +38,18 @@ impl Wire {
     /// How many bits of a sample get through this way. A 32-bit float holds 24 exactly.
     pub fn carries(self) -> u32 {
         match self {
-            Wire::F32 => 24,
+            Wire::F32 | Wire::I24In32 | Wire::I24 => 24,
             Wire::I32 => 32,
             Wire::I16 => 16,
+        }
+    }
+
+    /// How many bytes one sample takes.
+    pub fn bytes(self) -> usize {
+        match self {
+            Wire::F32 | Wire::I32 | Wire::I24In32 => 4,
+            Wire::I24 => 3,
+            Wire::I16 => 2,
         }
     }
 }
@@ -103,7 +116,9 @@ pub fn plan(format: &Format, offers: &[Offer]) -> Result<Plan, String> {
         let order = match offer.wire {
             Wire::F32 => 0,
             Wire::I32 => 1,
-            Wire::I16 => 2,
+            Wire::I24In32 => 2,
+            Wire::I24 => 3,
+            Wire::I16 => 4,
         };
         (too_narrow(offer), offer.channels.abs_diff(wanted), order)
     });
@@ -691,6 +706,21 @@ impl Feed {
         self.pull_at(out, Some(now), to_i16)
     }
 
+    /// The device's side, for a device that hands over a stretch of memory, as Windows does in exclusive mode: `out` is
+    /// filled with samples sent this way, one behind the other.
+    pub fn pull_bytes(&self, out: &mut [u8], wire: Wire, now: Instant) -> usize {
+        match wire {
+            Wire::F32 => self.pull_at(out.as_chunks_mut().0, Some(now), |sample| decode::to_f32(sample).to_le_bytes()),
+            Wire::I32 => self.pull_at(out.as_chunks_mut().0, Some(now), i32::to_le_bytes),
+            Wire::I24In32 => self.pull_at(out.as_chunks_mut().0, Some(now), |sample| (sample & !0xff).to_le_bytes()),
+            Wire::I24 => self.pull_at(out.as_chunks_mut().0, Some(now), |sample| {
+                let [_, low, middle, high] = sample.to_le_bytes();
+                [low, middle, high]
+            }),
+            Wire::I16 => self.pull_at(out.as_chunks_mut().0, Some(now), |sample| to_i16(sample).to_le_bytes()),
+        }
+    }
+
     /// As `pull_at`, with no clock: for the tests of the queue itself.
     #[cfg(test)]
     fn pull<T>(&self, out: &mut [T], convert: impl Fn(i32) -> T) -> usize {
@@ -910,6 +940,11 @@ pub trait Output {
     /// Starts a device again that has stopped by itself, as `start` does.
     fn start_again(&mut self, plan: &Plan, feed: Arc<Feed>) -> Result<Option<u32>, String> {
         self.start(plan, feed)
+    }
+    /// After `start` failed: true when the same device can be had another way, which is the way from now on. What it offers
+    /// has to be asked again. See `alone.rs`.
+    fn other_way(&mut self) -> bool {
+        false
     }
     /// Closes the device, if it is open.
     fn stop(&mut self);
@@ -2107,6 +2142,41 @@ mod tests {
         let mut short = [9i16; 3];
         assert_eq!(feed.pull_i16(&mut short, now), 2);
         assert_eq!(short, [0, 0x7fff, 0], "the top 16 bits, and silence where there is nothing");
+    }
+
+    #[test]
+    fn a_stretch_of_memory_is_filled_with_each_kind_of_number() {
+        let samples = [0x1234_5678, -0x1234_5678];
+        let filled = |wire: Wire| {
+            let feed = small_feed();
+            feed.push(&samples).unwrap();
+            feed.end();
+            // Room for three samples, and one byte that is too few for another.
+            let mut out = vec![9u8; wire.bytes() * 3 + 1];
+            assert_eq!(feed.pull_bytes(&mut out, wire, Instant::now()), 2);
+            assert_eq!(out.pop(), Some(9));
+            assert_eq!(out.split_off(wire.bytes() * 2), vec![0; wire.bytes()], "silence where there is nothing");
+            out
+        };
+        assert_eq!(filled(Wire::I32), [0x78, 0x56, 0x34, 0x12, 0x88, 0xa9, 0xcb, 0xed]);
+        assert_eq!(filled(Wire::I24In32), [0x00, 0x56, 0x34, 0x12, 0x00, 0xa9, 0xcb, 0xed]);
+        assert_eq!(filled(Wire::I24), [0x56, 0x34, 0x12, 0xa9, 0xcb, 0xed]);
+        assert_eq!(filled(Wire::I16), [0x34, 0x12, 0xcb, 0xed]);
+        assert_eq!(filled(Wire::F32), [decode::to_f32(samples[0]).to_le_bytes(), decode::to_f32(samples[1]).to_le_bytes()].concat());
+        // A 24-bit song is whole either way: its last byte is empty as it is.
+        let song = 0x1234_5600i32;
+        assert_eq!((song & !0xff, i32::from_le_bytes([0, 0x56, 0x34, 0x12])), (song, song));
+    }
+
+    #[test]
+    fn a_device_that_is_asked_for_nothing_takes_nothing() {
+        // What `exclusive.rs` does in a pause, while it does not have the device.
+        let feed = small_feed();
+        feed.push(&[1 << 16; 8]).unwrap();
+        feed.hold();
+        assert_eq!(feed.pull_bytes(&mut [], Wire::I16, Instant::now()), 0);
+        feed.go_on();
+        assert_eq!((feed.pull_bytes(&mut [], Wire::I16, Instant::now()), feed.waiting(), feed.gaps()), (0, 8, 0));
     }
 
     #[test]

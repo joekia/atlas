@@ -3,6 +3,8 @@ html, body { margin: 0; height: 100%; background: var(--ground); }
 /* The window itself does not spring back when it is scrolled past its end: that would take the top line and
    the player bar with it. Only the library does (below). */
 html { overscroll-behavior: none; }
+/* Windows draws light scroll bars and lists unless a page says that it is dark. */
+html.is-windows { color-scheme: dark; }
 body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; -webkit-user-select: none; }
 [hidden] { display: none !important; }
 

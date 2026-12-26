@@ -182,7 +182,10 @@ function drawUpdates(told) {
     key: "ATLAS gets no updates yet. It needs a GitHub key that can read joekia/atlas and nothing else.",
     fetching: "An update is coming in.",
     pages: "An update is here. It goes in when you pause for a moment.",
-    building: "There is a new version of ATLAS. It comes in by itself once it is built.",
+    // Nobody builds for Windows but the PC itself, so far (docs/WINDOWS.md).
+    building: ON_WINDOWS
+      ? "There is a new version of ATLAS, and it is built on this PC. Close ATLAS and run the line you installed it with once more."
+      : "There is a new version of ATLAS. It comes in by itself once it is built.",
     app: "A new version is ready. It takes this one's place when you close ATLAS.",
     trouble: told.why,
     current: "Up to date.",

@@ -475,7 +475,7 @@ window.addEventListener("keydown", (event) => {
   else if (command) does = "rfkl,[".includes(key.toLowerCase()) ? () => {} : null;
   else if (key === "ArrowRight" || key === "ArrowLeft") [does, repeats] = [() => jumpWatch(watchFilm.currentTime + (key === "ArrowRight" ? 5 : -5)), true];
   else if (event.code === "Space") does = toggleWatch;
-  else if (key.toLowerCase() === "f") does = wholeWatch;
+  else if (key.toLowerCase() === "f" || (ON_WINDOWS && key === "F11")) does = wholeWatch;
   if (!does) return;
   event.preventDefault();
   if (!event.repeat || repeats) does();

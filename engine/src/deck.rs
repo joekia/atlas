@@ -981,36 +981,50 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             return None;
         }
     };
-    let offers = output.offers().map_err(|why| format!("what the device offers could not be read: {why}"));
-    // At its own rate, or at the nearest the device has.
-    let rate = offers.as_ref().ok().and_then(|offers| play::rate_for(&format, offers)).unwrap_or(format.sample_rate);
-    let mut song = match song.at_rate(rate, offers.as_deref().unwrap_or_default()) {
-        Ok(song) => song,
-        Err(_) if stop.load(Ordering::SeqCst) => {
-            passed_over();
-            return None;
-        }
-        Err(why) => {
-            decline(&format!("the song would not decode: {why}"));
-            return None;
-        }
-    };
-    let plan = match offers.as_ref().map_err(String::clone).and_then(|offers| play::plan(&song.sent(), offers)) {
-        Ok(plan) => plan,
-        Err(why) => {
-            decline(&format!("{}, to {}: {why}", format.readout(), output.name()));
-            return None;
-        }
-    };
-    let mut offers = offers.unwrap_or_default();
-    let before = output.rate_now();
     let stalled = Duration::from_millis(shared.stalled.load(Ordering::SeqCst));
-    let feed = Feed::with_volume(plan.rate, plan.device_channels, stalled, shared.volume.clone());
-    let mut device_rate = match output.start(&plan, feed.clone()) {
-        Ok(rate) => rate,
-        Err(why) => {
-            decline(&format!("{}: the device, {}, could not be opened: {why}", format.readout(), output.name()));
-            return None;
+    let mut unopened = song;
+    // Once, or a second time when the device could not be had one way and there is another (`alone.rs`).
+    let (mut song, plan, mut offers, before, feed, mut device_rate) = loop {
+        let offers = output.offers().map_err(|why| format!("what the device offers could not be read: {why}"));
+        // At its own rate, or at the nearest the device has.
+        let rate = offers.as_ref().ok().and_then(|offers| play::rate_for(&format, offers)).unwrap_or(format.sample_rate);
+        let song = match unopened.at_rate(rate, offers.as_deref().unwrap_or_default()) {
+            Ok(song) => song,
+            Err(_) if stop.load(Ordering::SeqCst) => {
+                passed_over();
+                return None;
+            }
+            Err(why) => {
+                decline(&format!("the song would not decode: {why}"));
+                return None;
+            }
+        };
+        let plan = match offers.as_ref().map_err(String::clone).and_then(|offers| play::plan(&song.sent(), offers)) {
+            Ok(plan) => plan,
+            Err(why) => {
+                decline(&format!("{}, to {}: {why}", format.readout(), output.name()));
+                return None;
+            }
+        };
+        let before = output.rate_now();
+        let feed = Feed::with_volume(plan.rate, plan.device_channels, stalled, shared.volume.clone());
+        match output.start(&plan, feed.clone()) {
+            Ok(rate) => break (song, plan, offers.unwrap_or_default(), before, feed, rate),
+            Err(why) if output.other_way() => {
+                shared.say(&format!("ATLAS could not have {} to itself: {why}. It is shared with other programs.", output.name()));
+                // Its first block may be at the rate the device was to have.
+                unopened = match if song.decoder.rate() == format.sample_rate { Ok(song) } else { song.afresh() } {
+                    Ok(song) => song,
+                    Err(why) => {
+                        decline(&format!("the song could not be read again: {why}"));
+                        return None;
+                    }
+                };
+            }
+            Err(why) => {
+                decline(&format!("{}: the device, {}, could not be opened: {why}", format.readout(), output.name()));
+                return None;
+            }
         }
     };
     // From here on a stop, or a newer song, cuts the queue to the device, and a pause holds it. A song
@@ -1524,7 +1538,12 @@ fn move_over(output: &mut Box<dyn Output>, devices: &Devices, plan: &play::Plan,
     }
     feed.stand_by();
     output.stop();
-    let rate = other.start(plan, feed.clone()).map_err(|why| format!("the system's sound output is {name} now, and it could not be opened: {why}"))?;
+    let rate = match other.start(plan, feed.clone()) {
+        Ok(rate) => rate,
+        // It can be had another way, which may want the song otherwise.
+        Err(_) if other.other_way() => return Ok(Moved::Anew(name)),
+        Err(why) => return Err(format!("the system's sound output is {name} now, and it could not be opened: {why}")),
+    };
     feed.start_again();
     *output = other;
     Ok(Moved::There(offers, rate))

@@ -9,6 +9,7 @@
   const { core, event } = window.__TAURI__;
   const byId = (id) => document.getElementById(id);
   const mini = byId("mini"), seek = byId("mini-seek");
+  document.documentElement.classList.toggle("is-windows", navigator.userAgent.includes("Windows"));
   const isCalm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   // How long another song takes to come over the one before, and how long what is on the window takes to go before it
   // gets its other form, and at most to come back, all in ms.

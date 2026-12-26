@@ -69,7 +69,7 @@
         </div>
       </form>
       <p class="body" id="sign-in-said"></p>
-      <p class="small">The password is kept in this computer's keychain and nowhere else. The address and the user name are kept with the app's settings.</p>
+      <p class="small">The password is kept in <span id="kept-in">this computer's keychain</span> and nowhere else. The address and the user name are kept with the app's settings.</p>
     </section>
 
     <header class="top" id="top" hidden>
@@ -364,6 +364,13 @@
   <script src="sung.js"></script>
   <script src="moving.js"></script>
   <script src="player.js"></script>
+  <!-- Drawn on Windows only (window-row.js). As on any window there, Tab does not stop at them. -->
+  <div class="window-keys" id="window-keys" hidden>
+    <button id="window-shrink" type="button" tabindex="-1"></button>
+    <button id="window-enlarge" type="button" tabindex="-1"></button>
+    <button id="window-close" type="button" tabindex="-1"></button>
+  </div>
+
   <script src="app.js"></script>
   <script src="grids.js"></script>
   <script src="side.js"></script>

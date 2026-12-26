@@ -1,8 +1,10 @@
-//! The top of the window. On the Mac it has no title bar: the system's three buttons, to close, shrink and enlarge it, stand
-//! in ATLAS's own top row, before the back key. Windows keeps its title bar.
+//! The top of the window. It has no title bar. On the Mac the system's three buttons, to close, shrink and enlarge it, stand
+//! in ATLAS's own top row, before the back key. Windows has no buttons to lend, so there the page draws three keys of its
+//! own at the right end of the row, where Windows has them.
 //!
-//! This file holds the rule: where the buttons stand, and what a double click on the row does. The buttons are the Mac's
-//! (`app/src/row.rs`), and the row is the page's (`app/ui/window-row.js`).
+//! This file holds the rule: where the Mac's buttons stand, what a double click on the row does there, and where on the
+//! screen a key of the page's is. The windows are the app's (`app/src/row.rs`), and the row is the page's
+//! (`app/ui/window-row.js`).
 //!
 //! Everything is in the units a page has: a point on the Mac, however many dots of the screen that is.
 
@@ -50,4 +52,16 @@ pub fn twice(kept: Option<&str>) -> Twice {
         // "Maximize", and "Fill" on newer ones: a window that was enlarged goes back the same way.
         _ => Twice::Enlarge,
     }
+}
+
+/// Where a key of the page's stands in the window, in the dots of the screen: left, top, width and height. The page says it in
+/// its own units, and `scale` is how many dots one of them has. A dot that the key only touches is the key's. None for
+/// something that is not there.
+pub fn dots(key: [f64; 4], scale: f64) -> Option<[i32; 4]> {
+    let [left, top, width, height] = key.map(|one| one * scale);
+    let there = [left, top, width, height].iter().all(|one| one.is_finite() && one.abs() < 100_000.0) && width >= 1.0 && height >= 1.0;
+    there.then(|| {
+        let (x, y) = (left.floor(), top.floor());
+        [x, y, (left + width).ceil() - x, (top + height).ceil() - y].map(|one| one as i32)
+    })
 }

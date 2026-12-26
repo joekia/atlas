@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use audio_probe::updates::{self, Feed, Spare, Trouble, Updates, exchange, first_runs, hide_spares, public_key, spare, sum, watch_first_runs, way_back};
+use audio_probe::updates::{self, Computer, Feed, Spare, Trouble, Updates, exchange, first_runs, hide_spares, public_key, spare, sum, watch_first_runs, way_back};
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use common::{FakeNavidrome, Reply};
 use serde_json::{Value, json};
@@ -83,7 +83,11 @@ impl World {
 
     /// The app, opened.
     fn open(&self) -> Updates {
-        Updates::open(Some(NATIVE), &self.key(), &self.dir, Box::new(own))
+        self.open_on(Computer::Mac)
+    }
+
+    fn open_on(&self, computer: Computer) -> Updates {
+        Updates::open(Some(NATIVE), computer, &self.key(), &self.dir, Box::new(own))
     }
 
     fn feed(&self) -> Feed {
@@ -431,6 +435,43 @@ fn a_new_app_is_waited_for_and_then_fetched() {
 }
 
 #[test]
+fn each_computer_takes_the_app_that_was_built_for_it() {
+    let world = World::new("windows");
+    let publish = |number: u64, windows: Option<&[u8]>| {
+        let mut update = world.update(number, "native-2", &[("index.html", "<!doctype html>")]);
+        world.put("mac-build", "ATLAS.zip", b"for the Mac");
+        update["mac"] = json!({"branch": "mac-build", "path": "ATLAS.zip", "sha256": sum(b"for the Mac")});
+        if let Some(windows) = windows {
+            world.put("windows-build", "ATLAS-windows.zip", windows);
+            update["windows"] = json!({"branch": "windows-build", "path": "ATLAS-windows.zip", "sha256": sum(windows)});
+        }
+        world.put("updates", "update.json", &world.envelope(&update));
+    };
+    // One was built for the Mac alone. On Windows it is waited for, and the Mac's is not touched.
+    publish(1, None);
+    let app = world.open_on(Computer::Windows);
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!((app.told(true)["state"].clone(), app.arrived(), world.asked()), (json!("building"), None, vec!["update.json".to_string()]));
+
+    publish(2, Some(b"for Windows"));
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(fs::read(app.arrived().unwrap().zip).unwrap(), b"for Windows");
+    let mac = world.open();
+    mac.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(fs::read(mac.arrived().unwrap().zip).unwrap(), b"for the Mac");
+
+    // Pages are the same for both: these are for the Rust side they have.
+    world.publish(3, &NEW);
+    let app = world.open_on(Computer::Windows);
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(app.show()["reload"], true);
+
+    let mut update = world.update(4, "native-2", &NEW);
+    update["windows"] = json!({"branch": "windows-build", "path": "ATLAS-windows.zip", "sha256": "../../x"});
+    assert!(updates::read(&world.envelope(&update), &world.key()).is_err());
+}
+
+#[test]
 fn a_new_app_that_did_not_work_is_not_fetched_again() {
     let world = World::new("app-bad");
     world.publish_app(1, "native-2", Some(b"a new app"));
@@ -483,7 +524,7 @@ fn looks_are_close_together_only_while_the_window_is_on_show() {
 fn a_run_from_the_source_code_takes_no_updates() {
     let world = World::new("source");
     world.publish(1, &NEW);
-    let app = Updates::open(None, &world.key(), &world.dir, Box::new(own));
+    let app = Updates::open(None, Computer::Mac, &world.key(), &world.dir, Box::new(own));
     assert_eq!(app.look(&world.feed(), &quiet), Ok(false));
     assert!(world.asked().is_empty() && !app.takes_updates());
     assert_eq!(app.told(true)["state"], "source");
@@ -511,6 +552,21 @@ fn one_app_takes_anothers_place() {
     // The new one is gone: nothing is touched.
     assert!(exchange(&old, &new, &aside).is_err());
     assert_eq!((says(&old).as_str(), says(&aside).as_str()), ("new", "old"));
+}
+
+#[test]
+fn on_windows_an_app_is_one_file() {
+    let world = World::new("exchange-file");
+    let (old, new, aside) = (world.dir.join("Programs/ATLAS/ATLAS.exe"), spare(&world.dir, Spare::New), spare(&world.dir, Spare::Before));
+    for (at, says) in [(&old, "old"), (&new, "new"), (&aside, "older still")] {
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(at, says).unwrap();
+    }
+    exchange(&old, &new, &aside).unwrap();
+    assert_eq!((fs::read_to_string(&old).unwrap().as_str(), fs::read_to_string(&aside).unwrap().as_str(), new.exists()), ("new", "old", false));
+    // The way back.
+    exchange(&old, &way_back(&world.dir), &spare(&world.dir, Spare::Broken)).unwrap();
+    assert_eq!(fs::read_to_string(&old).unwrap(), "old");
 }
 
 #[cfg(unix)]
@@ -579,7 +635,7 @@ fn a_new_app_gets_two_starts_to_show_a_page() {
     // It shows a page the first time.
     watch_first_runs(&world.dir, "native-2");
     assert!(!first_runs(&world.dir, "native-2"));
-    Updates::open(Some("native-2"), &world.key(), &world.dir, Box::new(own)).alive();
+    Updates::open(Some("native-2"), Computer::Mac, &world.key(), &world.dir, Box::new(own)).alive();
     assert_eq!([(); 3].map(|()| first_runs(&world.dir, "native-2")), [false; 3]);
     // Another app was installed by hand in between.
     watch_first_runs(&world.dir, "native-2");
@@ -601,7 +657,7 @@ fn a_published_folder_is_taken_whole() {
     for file in fs::read_dir(folder.join("files")).unwrap().flatten() {
         world.put("updates", &format!("files/{}", file.file_name().to_string_lossy()), &fs::read(file.path()).unwrap());
     }
-    let app = Updates::open(Some(&native), &key, &world.dir, Box::new(|_| None));
+    let app = Updates::open(Some(&native), Computer::Mac, &key, &world.dir, Box::new(|_| None));
     assert_eq!(app.look(&world.feed(), &quiet), Ok(true));
     assert_eq!(app.show()["reload"], true);
     assert!(text(&app, "/index.html").unwrap().contains("app.js"));
