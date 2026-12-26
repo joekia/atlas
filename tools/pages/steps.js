@@ -380,17 +380,19 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.mouse.dblclick(clear.x, clear.y);
   is("and another brings it back", (await inSight()) === rest.length);
   await page.keyboard.press("h");
+  // (at the start the map was asked for twice: what this computer has of it, and the real one)
+  await page.evaluate(() => { window.FAKE_MAP_ASKS = window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length; });
   await page.evaluate(() => go({ kind: "songs", order: "title" }));
   await page.locator("#view .track").first().waitFor({ timeout: 5000 });
   is("leaving the map brings the header and the player back", await shown(page, "top") && await shown(page, "bar"));
   await page.click("#back");
   is("Back restores the same filtered map without another request", await sky.evaluate(m =>
-    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
+    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === window.FAKE_MAP_ASKS));
   await whole(page, "albums");
   await page.locator("#view .card").first().waitFor({ timeout: 5000 });
   await page.click("#go-orbits");
   is("revisiting Orbits reuses the previous view and camera", await sky.evaluate(m =>
-    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
+    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === window.FAKE_MAP_ASKS));
   await sky.locator("select").selectOption("-1");
   await page.keyboard.press("Escape");
   await sky.getByRole("button", { name: "Rings", exact: true }).click();
