@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds ATLAS for Windows on the NAS, finished and packed. The twin of tools/package-mac.sh.
 #   tools/nas-build-windows.sh <file.zip>
+#   tools/nas-build-windows.sh <folder>/ATLAS.exe    not packed: for the folder Joey's PC takes it from (docs/WINDOWS.md)
 #
 # In the zip is one file, ATLAS.exe. It needs nothing beside it, and nothing on the PC that Windows 11 does not have. On its
 # last line this says the name of the Rust side it was built from, which it has built in (tools/native-id.py).
@@ -32,6 +33,14 @@ python3 "$HERE/tools/mingw/look.py" "$WORK/ATLAS.exe" "$NATIVE" "$VERSION"
 wine_is_ready
 wine alone.sh --network none -v "$WORK":/new
 mkdir -p "$(dirname "$ZIP")"
+if [ "$(basename "$ZIP")" = ATLAS.exe ]; then
+  # Whole or not at all: somebody may be copying it.
+  cp "$WORK/ATLAS.exe" "$ZIP.part"
+  mv "$ZIP.part" "$ZIP"
+  say "put at $ZIP"
+  echo "$NATIVE"
+  exit 0
+fi
 python3 - "$WORK/ATLAS.exe" "$ZIP" <<'PY'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED, compresslevel=9) as pack:
