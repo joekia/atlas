@@ -502,7 +502,9 @@ class LibraryOrbits extends HTMLElement {
      the two seconds after it, when the app is still loading; at most one line every ten seconds, and twenty
      for as long as the pages are loaded. Counting is a few sums a picture.
      The move began where the camera stood before its first picture (`stood`, noted in `tick`): the first
-     picture of a zoom has moved the camera a good way already. A move that the map was covered in or taken off the page in is not clocked at all (`measure`).
+     picture of a zoom has moved the camera a good way already. A picture that took longer than two seconds
+     is left out: the browser stood still then and did not say so (the computer slept), and no computer draws
+     that slowly. A move that the map was covered in or taken off the page in is not clocked at all (`measure`).
      `now`: when this picture began. `own`: how long the page worked on it. Both in ms. */
   clocked(now, own) {
     const f = this.frame;
@@ -514,6 +516,7 @@ class LibraryOrbits extends HTMLElement {
       // how slow the hand was, not the computer)
       if (!this.before) return;
       const took = now - this.before;
+      if (took > 2000) return;
       p.pictures += 1; p.time += took; p.slowest = Math.max(p.slowest, took); p.own += own; p.grains += f.look.grains;
       return;
     }
