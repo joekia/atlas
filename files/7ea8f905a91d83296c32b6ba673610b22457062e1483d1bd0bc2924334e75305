@@ -1,0 +1,69 @@
+// The changelog: what each update brought, the newest first. Settings shows it at the top (settings.js).
+//
+// Every update goes out as one drop with an entry here (Joey, Dec 25, 2026: "GOING FORWARD, ALL UPDATES WILL BE PRESENTED
+// LIKE A DROP, WITH A CHANGELOG IN SETTINGS."). tools/publish.py sends nothing whose newest entry is not for the next number.
+//
+// The list under these lines is plain JSON, so that tools/publish.py can read it. For each update:
+//   "update"   its number, or the last of them for what went out in two goes
+//   "version"  the version of ATLAS it is
+//   "date"     null until the day it goes out, then "2026-12-25"
+//   "name"     what it is about, in a few words
+//   "new"      what is new, each in a line, or []
+//   "better"   what works better than before, or is put right, each in a line, or []
+//   "release"  only where it has a screen of its own (news.js): the number there
+// tools/check-pages.py refuses an entry that is not whole.
+const CHANGES = [
+  {
+    "update": 66, "version": "0.4.0", "date": "2026-12-26", "name": "Search by lyric, song repair, and new settings",
+    "new": [
+      "Find a song by a line you remember, in the search at the top. Our letters find Japanese, Chinese and Russian songs too.",
+      "Repair one song from Fixes: get a clean copy, hear both, and put it in. The old one can come back for 14 days.",
+      "New settings: this changelog, a search, and what every setting does. What happened has a tab of its own, the Log."
+    ],
+    "better": [
+      "Songs with different sample rates mix into each other too. The second one is then converted, not bit-perfect.",
+      "The map keeps moving when your pointer rests beside the songs, in full screen too.",
+      "A moving cover that will not play is fetched again by itself, like Ultrasound's."
+    ]
+  },
+  { "update": 65, "version": "0.3.0", "date": "2026-12-25", "name": "The map opens at once", "new": [], "better": ["The map opens from this Mac's own copy and asks for news behind it.", "Spotlight shows ATLAS only once."] },
+  { "update": 63, "version": "0.3.0", "date": "2026-12-25", "name": "No grey bar on top", "new": ["The red, yellow and green buttons stand in ATLAS's own top row."], "better": [] },
+  { "update": 61, "version": "0.3.0", "date": "2026-12-25", "name": "Zooming in on the map is lighter work", "new": [], "better": ["The map draws less while it zooms and pans."] },
+  { "update": 60, "version": "0.3.0", "date": "2026-12-25", "name": "How the lyrics sound", "new": ["Japanese, Chinese, Russian and other lyrics in our letters, under each line."], "better": [] },
+  { "update": 58, "version": "0.3.0", "date": "2026-12-25", "name": "The player's rules moved into the engine", "new": [], "better": ["The player works the same in every version of ATLAS to come."] },
+  { "update": 56, "version": "0.3.0", "date": "2026-12-25", "name": "Large covers move at once", "new": [], "better": ["Large moving covers start sooner, and say why when they can't."] },
+  { "update": 54, "version": "0.3.0", "date": "2026-12-25", "name": "Mixing you can rely on", "new": [], "better": ["The next song mixes in when it was lined up late, and after a jump to near the end."] },
+  { "update": 52, "version": "0.3.0", "date": "2026-12-25", "name": "A pin on the mini player", "new": ["Pinned, the mini player stays when ATLAS is hidden."], "better": [] },
+  { "update": 50, "version": "0.3.0", "date": "2026-12-25", "name": "Six tabs", "new": ["The Library on one page, and the Inbox with the Wishlist in it."], "better": [] },
+  { "update": 48, "version": "0.3.0", "date": "2026-12-25", "name": "A new home page", "new": ["Every song in its album's colour inside a frame, with the cover's colours behind it, and an opening."], "better": [] },
+  { "update": 47, "version": "0.3.0", "date": "2026-12-25", "name": "Mini player, smart playlists, and AirPods that mix", "new": ["A small player that floats over other windows.", "Playlists that fill themselves by rules, with an editor.", "Songs mix through AirPods and the web player too.", "Songs a playlist is missing are shown in their place."], "better": [] },
+  { "update": 45, "version": "0.3.0", "date": "2026-12-25", "name": "You and this song", "new": ["When you first played a song, how often since, and what you play after it."], "better": [], "release": 1 },
+  { "update": 43, "version": "0.3.0", "date": "2026-12-24", "name": "A calmer Now playing", "new": ["The artist's logo is a switch in Settings."], "better": ["Plain text, a smaller title, and notes that go by themselves."] },
+  { "update": 42, "version": "0.3.0", "date": "2026-12-24", "name": "Fixes", "new": ["What is wrong with your albums, and what to do about it, beside the Inbox."], "better": [] },
+  { "update": 40, "version": "0.3.0", "date": "2026-12-24", "name": "The Wishlist in tabs", "new": ["Coming out and Arrived have tabs of their own."], "better": ["Nothing lies under the scroll bar any more."] },
+  { "update": 38, "version": "0.3.0", "date": "2026-12-24", "name": "New versions come in by themselves", "new": [], "better": ["Settings says when a new version is on its way."] },
+  { "update": 36, "version": "0.3.0", "date": "2026-12-24", "name": "How are these two connected?", "new": ["The people and bands between any two artists, step by step."], "better": [] },
+  { "update": 35, "version": "0.3.0", "date": "2026-12-24", "name": "Songs that mix into each other", "new": ["The end of a song and the start of the next are blended, on the beat where they can be."], "better": [] },
+  { "update": 34, "version": "0.3.0", "date": "2026-12-24", "name": "One click plays, two open the album", "new": ["On the map, click a song to play it, twice for its album."], "better": [] },
+  { "update": 33, "version": "0.3.0", "date": "2026-12-24", "name": "Music videos", "new": ["Watch a song's video, with your lossless sound under it."], "better": [] },
+  { "update": 32, "version": "0.3.0", "date": "2026-12-23", "name": "Talk a vibe", "new": ["Say what you are in the mood for, and get a playlist."], "better": [] },
+  { "update": 31, "version": "0.3.0", "date": "2026-12-23", "name": "A heart on every song", "new": ["Covers and hearts in the list of songs."], "better": [] },
+  { "update": 30, "version": "0.3.0", "date": "2026-12-23", "name": "New music from inside the app", "new": ["Search Soulseek, follow downloads, and import from the Inbox."], "better": [] },
+  { "update": 28, "version": "0.3.0", "date": "2026-12-23", "name": "Across the room", "new": ["The whole screen shows what plays when you leave ATLAS alone."], "better": [] },
+  { "update": 27, "version": "0.3.0", "date": "2026-12-23", "name": "History", "new": ["Everything you listened to, with a calendar and a search."], "better": [] },
+  { "update": 26, "version": "0.3.0", "date": "2026-12-23", "name": "Your Mac's own sound output", "new": ["ATLAS plays where the Mac's Sound menu says.", "Covers move everywhere."], "better": [] },
+  { "update": 25, "version": "0.3.0", "date": "2026-12-23", "name": "Wishlist and new releases", "new": ["What you want, and what your artists bring out."], "better": [] },
+  { "update": 24, "version": "0.3.0", "date": "2026-12-22", "name": "Who made this song", "new": ["Everyone on a song, and what else they are on."], "better": [] },
+  { "update": 23, "version": "0.3.0", "date": "2026-12-22", "name": "Photos of your artists", "new": ["Photos in the list of artists, and a Lyrics key on the player."], "better": [] },
+  { "update": 22, "version": "0.3.0", "date": "2026-12-22", "name": "Your months", "new": ["A playlist for each month, and covers at their best quality."], "better": [] },
+  { "update": 21, "version": "0.3.0", "date": "2026-12-22", "name": "Covers that move", "new": ["Moving covers, lyrics word by word, and a new queue."], "better": ["Clearer switches."] },
+  { "update": 17, "version": "0.3.0", "date": "2026-12-22", "name": "Icons for playlists and tabs", "new": ["An edit menu for playlists, and a clear view of Now playing."], "better": [] },
+  { "update": 16, "version": "0.3.0", "date": "2026-12-22", "name": "Now playing, dressed", "new": ["The artist's lettering, with the album's colours flowing behind it."], "better": [] },
+  { "update": 15, "version": "0.3.0", "date": "2026-12-22", "name": "Your own look for each artist", "new": ["Pick the font, logo and background of an artist's page."], "better": [] },
+  { "update": 13, "version": "0.3.0", "date": "2026-12-22", "name": "Favorites and pinned playlists", "new": ["A Favorites tab, pinned playlists, and a Roadmap."], "better": [] },
+  { "update": 11, "version": "0.3.0", "date": "2026-12-22", "name": "Albums in their cover's colours", "new": ["You stay signed in after an update."], "better": [] },
+  { "update": 10, "version": "0.3.0", "date": "2026-12-22", "name": "Descriptions", "new": ["What an album or an artist is about.", "AudioMuse's playlists can be hidden."], "better": [] },
+  { "update": 8, "version": "0.3.0", "date": "2026-12-22", "name": "Artists' pages", "new": ["Videos, photos and logos on each artist's page."], "better": [] },
+  { "update": 4, "version": "0.3.0", "date": "2026-12-21", "name": "A softer map", "new": ["Daily mix on the map, and a queue that slides."], "better": ["Light behind the whole window."] },
+  { "update": 2, "version": "0.3.0", "date": "2026-12-21", "name": "ATLAS updates itself", "new": ["New versions come from GitHub by themselves."], "better": [] }
+];
