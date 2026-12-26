@@ -203,7 +203,7 @@ private struct SideKeys: View {
             ForEach(Side.allCases, id: \.self) { side in
                 SignKey(sign: side.sign, words: words[side] ?? "", on: app.isOn(side), size: sizes.sideKey) { app.press(side) }
             }
-            SignKey(sign: "pop", words: "Mini player, over your other apps", size: sizes.sideKey, press: app.toggleMini)
+            SignKey(sign: "pop", words: app.mini.isOpen ? "Close the mini player" : "Mini player, over your other apps", on: app.mini.isOpen, size: sizes.sideKey, press: app.toggleMini)
         }
         .fixedSize()
     }

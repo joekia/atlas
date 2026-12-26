@@ -654,6 +654,53 @@ struct PictureTests {
         stage.settle()
     }
 
+    /// The mini player in its two forms, and with nothing on it.
+    @Test func theMiniPlayer() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        app.screen.window = stage.window
+        (app.mini.level, app.mini.keeps) = (stage.window.level, { _ in })
+        await app.start()
+        var songs: [Song] = []
+        for id in ["s-1", "s-3", "s-14-3"] { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        #expect(await app.player.play(songs, at: 0))
+        try await until("the sound") { app.player.shown.moves }
+        app.player.jump(to: 71)
+        try await Task.sleep(for: .milliseconds(500))
+        app.player.press("play")
+        try await today.open()
+        app.toggleMini()
+        for (shape, name) in [(MiniPlace.Shape.strip, "strip"), (.cover, "cover")] {
+            if app.mini.place.shape != shape {
+                app.mini.turn(calm: true)
+                try await until("the form") { !app.mini.isTurning && app.mini.place.shape == shape }
+            }
+            let small = Stage(MiniHost(rootView: MiniView(app: app)), size: shape.size), other = Today(bench.engine)
+            other.view.setFrameSize(shape.size)
+            let there = Stage(other.view, size: shape.size)
+            try await other.openMini(told: today)
+            for (at, song) in songs.enumerated() {
+                if app.player.song?.id != song.id {
+                    #expect(await app.player.play(songs, at: at))
+                    app.player.press("play")
+                    try await until("the song") { app.player.song?.id == song.id && !app.player.shown.goes }
+                    try await Task.sleep(for: .milliseconds(500))
+                    try await other.tellMini(today)
+                }
+                try await Task.sleep(for: .milliseconds(1200))
+                try small.keep("mini-\(name)-\(at)")
+                try there.keep("mini-\(name)-\(at)-today")
+            }
+            #expect(await app.player.play(songs, at: 0))
+            app.player.press("play")
+            try await until("the first song") { app.player.song?.id == "s-1" && !app.player.shown.goes }
+            small.settle()
+        }
+        app.mini.close()
+        stage.settle()
+        beside.settle()
+    }
+
     private func stopDrift(_ view: NSView) {
         view.layer?.removeAnimation(forKey: "drifts")
         view.subviews.forEach(stopDrift)

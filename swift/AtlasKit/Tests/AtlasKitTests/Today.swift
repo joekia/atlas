@@ -32,6 +32,8 @@ final class Today: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply
       try { localStorage.setItem("news-seen", "999999"); } catch (unused) {}
       const invoke = (name, args) => name === "cover_bytes" ? fetch(`media://localhost${args.path.replace("media://localhost", "")}`).then((got) => got.arrayBuffer()) : webkit.messageHandlers.ask.postMessage([name, JSON.stringify(args || {})]).then(JSON.parse);
       window.__TAURI__ = { core: { invoke }, event: { listen: async (name, hear) => { (hears[name] = hears[name] || []).push(hear); return () => {}; }, emitTo: async () => {} } };
+      // For the mini player's page, which is told things by the large one's.
+      window.HEAR = (name, payload) => (hears[name] || []).forEach((hear) => hear({ payload }));
       setInterval(async () => { const payload = await invoke("queue").catch(() => null); if (payload) (hears.player || []).forEach((hear) => hear({ payload })); }, 250);
     })();
     """
@@ -43,6 +45,23 @@ final class Today: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply
             if (try? await view.evaluateJavaScript("document.readyState === 'complete' && typeof queue !== 'undefined' && queue.songs.length > 0")) as? Bool == true { return }
         }
         throw Because(why: "Today's pages did not open. Refused: \(refused.sorted().joined(separator: ", "))")
+    }
+
+    /// The mini player's page, told how things stand by the large one's.
+    func openMini(told large: Today) async throws {
+        view.load(URLRequest(url: URL(string: "today://localhost/mini.html")!))
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(50))
+            if (try? await view.evaluateJavaScript("document.readyState === 'complete' && typeof HEAR !== 'undefined'")) as? Bool == true { break }
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        try await tellMini(large)
+    }
+    func tellMini(_ large: Today) async throws {
+        try await large.does("popState()")
+        try await Task.sleep(for: .milliseconds(1200))
+        let state = try await large.view.evaluateJavaScript("JSON.stringify({ ...popState(), signs: Object.fromEntries(POP_SIGNS.map((name) => [name, SIGNS[name]])) })") as? String ?? "{}"
+        try await does("HEAR('mini-state', \(state))")
     }
 
     func does(_ script: String) async throws { _ = try await view.evaluateJavaScript("(() => { \(script) })(); null") }

@@ -258,6 +258,8 @@ final class MovingModel {
         fileprivate(set) var film: MovingFilm?
         @ObservationIgnored fileprivate var of = ""
         @ObservationIgnored fileprivate var isOnPage = true
+        /// In a window of its own, where nothing lies over it.
+        @ObservationIgnored fileprivate var isApart = false
     }
 
     static let most = 32
@@ -274,9 +276,9 @@ final class MovingModel {
     /// Whether an album has a cover that moves, as far as that is known.
     func has(_ album: String) -> Bool { albums?.contains(album) ?? false }
 
-    func sees(_ spot: Spot, of album: String, isOnPage: Bool) {
+    func sees(_ spot: Spot, of album: String, isOnPage: Bool, isApart: Bool = false) {
         if spot.of != album { still(spot) }
-        (spot.of, spot.isOnPage) = (album, isOnPage)
+        (spot.of, spot.isOnPage, spot.isApart) = (album, isOnPage, isApart)
         if !seen.contains(where: { $0 === spot }) { seen.append(spot) }
         tendSoon()
     }
@@ -311,7 +313,7 @@ final class MovingModel {
         }
     }
 
-    private func rests(_ spot: Spot) -> Bool { allIsCovered || (spot.isOnPage && pagesAreCovered) }
+    private func rests(_ spot: Spot) -> Bool { !spot.isApart && (allIsCovered || (spot.isOnPage && pagesAreCovered)) }
 
     private func move(_ spot: Spot, _ album: String) async {
         let mine = { [self] in spot.of == album && spot.film == nil && on.contains { $0 === spot } }
@@ -379,6 +381,7 @@ struct MovingSmall: View {
     let album: String
     /// Always in sight, as on the bar. Otherwise it is on something that scrolls.
     var stays = false
+    var isApart = false
     @State private var spot = MovingModel.Spot()
     @State private var isSeen = false
     @Environment(\.isOnPage) private var isOnPage
@@ -398,7 +401,7 @@ struct MovingSmall: View {
             .onDisappear { app.moving.loses(spot) }
     }
 
-    private func tell() { stays || isSeen ? app.moving.sees(spot, of: album, isOnPage: isOnPage) : app.moving.loses(spot) }
+    private func tell() { stays || isSeen ? app.moving.sees(spot, of: album, isOnPage: isOnPage, isApart: isApart) : app.moving.loses(spot) }
 }
 
 extension EnvironmentValues {

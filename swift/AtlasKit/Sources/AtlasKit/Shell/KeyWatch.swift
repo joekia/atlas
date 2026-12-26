@@ -15,6 +15,8 @@ final class KeyWatch {
     }
 
     static func took(_ event: NSEvent, _ app: AppModel) -> Bool {
+        // The mini player has only the keys that make sense there. What is in the large window does not hear them.
+        if let small = app.mini.window, event.window === small { return app.mini.took(event) }
         if app.watch.on != nil { return watchTook(event, app.watch) }
         if app.room.wanted { return roomTook(event, app) }
         app.room.touched = .now

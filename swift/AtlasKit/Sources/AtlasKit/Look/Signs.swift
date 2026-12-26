@@ -74,6 +74,7 @@ struct Sign: Sendable {
         "warning": [.init("M7 1.8 13 12.2H1zM7 5.6v3.2", stroke: 1.5, square: true), .init("M6.2 9.9h1.6v1.4H6.2z", fill: true)],
         "again": [.init("M11.7 8.2A5 5 0 1 1 10.6 3.5L12 5M12 1.8V5H8.8", stroke: 1.5, square: true)],
         "flag": [.init("M3 12.5v-11h8.5L9 4.5l2.5 3H3", stroke: 1.5, square: true)],
+        "popBack": [.init("M6 2.5H1.5v10h10V8M8.5 1.5h4v4M12.2 1.8 6.5 7.5", stroke: 1.5, square: true)],
         "pin": [.init("M4 1.5h6M5 1.5v4L3 8.5h8l-2-3v-4M7 8.5v4", stroke: 1.5, square: true)],
         "pinned": [.init("M5 1.5v4L3 8.5h8l-2-3v-4z", fill: true), .init("M4 1.5h6M5 1.5v4L3 8.5h8l-2-3v-4M7 8.5v4", stroke: 1.5, square: true)],
         "shuffle": [.init("M1 4h2.5l5 6H12M1 10h2.5l1.6-1.9M7.4 5.9 8.5 4H12M10.5 2.5 12 4l-1.5 1.5M10.5 8.5 12 10l-1.5 1.5", stroke: 1.5, square: true)],

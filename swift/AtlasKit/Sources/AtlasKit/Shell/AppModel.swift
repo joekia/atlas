@@ -40,6 +40,8 @@ public final class AppModel {
     let record = Record()
     /// The screen after an update.
     let news: NewsModel
+    /// The small window over all others.
+    public let mini: MiniModel
     /// Puts words where the person can paste them.
     @ObservationIgnored var copies: (String) -> Void = { words in
         #if os(macOS)
@@ -107,6 +109,7 @@ public final class AppModel {
         queue = QueueModel(player: player)
         settings = SettingsModel(engine: engine, player: player, record: record)
         news = NewsModel(engine: engine, covers: covers)
+        mini = MiniModel(player: player, watch: watch, screen: screen)
         tabLook = UserDefaults.standard.string(forKey: "tabs").flatMap(TabLook.init) ?? .both
         tabsLeave = UserDefaults.standard.string(forKey: "tabs-now") != "stay"
         people = PeopleModel(engine: engine)
@@ -135,7 +138,10 @@ public final class AppModel {
             self?.settings.shut()
         }
         let tells: (String) -> Void = { [weak record] in record?.note($0) }
-        (room.tells, watch.writes, moving.tells, map.tells, news.tells) = (tells, tells, tells, tells, tells)
+        (room.tells, watch.writes, moving.tells, map.tells, news.tells, mini.tells) = (tells, tells, tells, tells, tells, tells)
+        #if os(macOS)
+        mini.content = { [weak self] in self.map { MiniHost(rootView: MiniView(app: $0)) } ?? NSView() }
+        #endif
         player.follows.append { [weak record] in record?.follow($0.upto, $0.engine) }
         waitsForNews()
         watch.covered = { [weak self] _ in self?.lies() }
@@ -168,7 +174,10 @@ public final class AppModel {
     }
 
     /// The last thing before the app goes: the queue is written down.
-    public func leaves() { engine.save() }
+    public func leaves() {
+        mini.leaves()
+        engine.save()
+    }
 
     /// Asks who is signed in, and hears the engine from then on.
     public func start() async {
@@ -388,7 +397,7 @@ public final class AppModel {
     }
 
     // A screen of its own, and not here yet.
-    public func toggleMini() { player.say("The mini player is not in this version yet.", wrong: false, stays: 3000) }
+    public func toggleMini() { mini.toggle() }
 
     /// The whole screen for the song that plays.
     func openRoom() { room.want(true, byHand: true) }
