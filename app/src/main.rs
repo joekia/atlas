@@ -32,6 +32,7 @@
 // On Windows, a release build opens no console window behind the app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod row;
 mod update;
 
 use std::path::PathBuf;
@@ -513,6 +514,11 @@ fn room_whole(window: tauri::WebviewWindow, across: tauri::State<'_, Across>, on
         return;
     }
     across.whole.store(on, Ordering::SeqCst);
+    #[cfg(target_os = "macos")]
+    if !on {
+        let back = window.clone();
+        let _ = window.run_on_main_thread(move || row::again(&back));
+    }
     // A window whose frame changes hands the keyboard to itself. The page is to have it.
     let page: &tauri::Webview = window.as_ref();
     let _ = page.set_focus();
@@ -2272,6 +2278,10 @@ fn main() {
             #[cfg(target_os = "macos")]
             hides_and_comes(app.handle());
             #[cfg(target_os = "macos")]
+            if let Some(window) = app.get_webview_window("main") {
+                row::follow(&window);
+            }
+            #[cfg(target_os = "macos")]
             if let Err(why) = menu_bar(app) {
                 eprintln!("The menu bar has no Settings: {why}");
             }
@@ -2418,6 +2428,9 @@ fn main() {
             room_set,
             room_ask,
             room_whole,
+            row::window_row,
+            row::window_drag,
+            row::window_twice,
             mini,
             mini_toggle,
             mini_turn,
