@@ -126,7 +126,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   const stands = (large, whole, front) => page.evaluate((now) => window.FAKE_EMIT("window-keys", now), { large, whole, front });
   // Where the Rust side was told that the key that enlarges is, or "none".
   const snaps = () => page.evaluate(() => { const last = window.FAKE_ASKED.filter(([name]) => name === "window_snaps").pop(); return last && last[1].at ? last[1].at.map(Math.round).join() : "none"; });
-  const placed = () => page.evaluate(() => { const { left, top, width, height } = byId("window-enlarge").getBoundingClientRect(); return [left, top, width, height].map(Math.round).join(); });
+  const placed = () => page.evaluate(() => { const { left, top, width, height } = byId("window-enlarge").getBoundingClientRect(); return [left, top, width, height].map((one) => Math.round(one * devicePixelRatio)).join(); });
   is("on Windows there are three keys at the right, and no room at the left", (await keys()) === "Minimize,Maximize,Close" && await page.evaluate(() => byId("back").getBoundingClientRect().left === byId("top").getBoundingClientRect().left && !document.documentElement.classList.contains("has-buttons")));
   const crowded = [];
   for (const [width, height] of [[2560, 1440], [1920, 1080], [1280, 828], [1080, 700], [900, 600]]) {
@@ -194,6 +194,43 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("and come back with it", await until(() => !byId("window-keys").classList.contains("is-away")) && (await snaps()) === (await placed()));
   await page.waitForTimeout(500);
   await shot(page, "row-pc-now");
+  // On the key that enlarges the pointer is Windows', and the page only hears of it.
+  const onKey = (on) => page.evaluate((now) => {
+    if (now) document.documentElement.dispatchEvent(new PointerEvent("pointerleave"));
+    window.FAKE_EMIT("window-pointed", now);
+  }, on);
+  await onKey(true);
+  await page.waitForTimeout(1700);
+  is("they stay while the pointer rests on the key that enlarges", await page.evaluate(() => !byId("window-keys").classList.contains("is-away")) && (await snaps()) === (await placed()));
+  await onKey(false);
+  is("and go when it leaves the window from there", await until(() => byId("window-keys").classList.contains("is-away")));
+  await page.evaluate(() => closeNow());
+  await page.click("#go-orbits");
+  await page.evaluate(() => mapOnly(true));
+  await page.mouse.move(600, 8);
+  await until(() => !byId("window-keys").classList.contains("is-away"));
+  await onKey(true);
+  await page.waitForTimeout(400);
+  is("on the map alone too", await page.evaluate(() => !byId("window-keys").classList.contains("is-away")) && (await snaps()) === (await placed()));
+  await onKey(false);
+  is("where they go at once", await until(() => byId("window-keys").classList.contains("is-away")) && (await snaps()) === "none");
+  await page.evaluate(() => mapOnly(false));
+  await page.mouse.move(600, 500);
+  // A box that asks for something.
+  await page.click("#go-library");
+  await pressed();
+  await page.evaluate(() => { askWith([el("p", "", "A question")]).then((answer) => (window.ASK_SAID = [answer])); });
+  const at = await spot("#window-shrink");
+  await asked();
+  await page.mouse.click(at.left + 10, 20);
+  is("over a box that asks something they work as on any window, and the box stays", (await pressed()) === "shrink" && (await asked()) === "key" && await page.evaluate(() => byId("ask").open && !window.ASK_SAID));
+  await page.mouse.move(640, 414);
+  await page.mouse.down();
+  await page.mouse.move(at.left + 10, 20);
+  await page.mouse.up();
+  is("a hand that lets go there after it pressed in the box presses nothing", (await pressed()) === "" && await page.evaluate(() => byId("ask").open));
+  await page.mouse.click(300, 600);
+  is("and a press beside it still puts it away", await until(() => !byId("ask").open && window.ASK_SAID?.[0] === null));
   await page.close();
 
   page = await open({ width: 1280, height: 828 }, "", false, { before: () => {
@@ -207,6 +244,18 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("Windows is told that the page is dark, for its scroll bars and lists", await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme === "dark"));
   await page.locator("#set-sound-alone").scrollIntoViewIfNeeded();
   await shot(page, "row-pc-settings");
+  // A video while a song plays: Windows gives it its sound only once the song has let go of the device.
+  await page.evaluate(() => { window.FAKE_VIDEOS = [1]; });
+  if (!(await page.evaluate(() => isGoing()))) await page.evaluate(() => pressPlay());
+  await until(() => isGoing());
+  const early = await page.evaluate(() => { openWatch(current()); return new Promise((done) => setTimeout(() => done([watchIsOpen(), watchFilm.hasAttribute("src")]), 250)); });
+  is("a video waits until the song has let go of the sound", early.join() === "true,false" && await until(() => watchFilm.hasAttribute("src")));
+  await page.evaluate(() => wholeWatch());
+  await until(() => watch.whole && !watch.turning);
+  await page.evaluate(() => { window.ROOM_WHOLE = []; window.FAKE_EMIT("window-keys", { large: false, whole: true, front: true }); });
+  const kept = await page.evaluate(() => watch.whole);
+  await page.evaluate(() => window.FAKE_EMIT("window-keys", { large: false, whole: false, front: true }));
+  is("Restore over a video that has the whole screen is known to the video", kept && await until(() => !watch.whole && !watch.turning && byId("watch-whole").dataset.sign === "whole" && window.ROOM_WHOLE.join() === "false"));
   await page.close();
 
   page = await open({ width: 1280, height: 828 }, "#signed-out", false, { before: () => {

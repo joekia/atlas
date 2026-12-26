@@ -13,7 +13,8 @@
 //! - Some devices want buffers of a certain size, say so, and are opened a second time with that.
 //!
 //! **A pause gives the device back.** Otherwise the PC would be silent for as long as a song is paused, and a music video,
-//! which the web view plays, would have no sound. Going on takes the device again, with the very next sample.
+//! which the web view plays, would have no sound. Going on takes the device again, with the very next sample. When it can't be
+//! had any more, the song is played on another way (`Feed::give_away`).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,9 +24,9 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, S_OK, WAIT_OBJECT_0};
 use windows::Win32::Media::Audio::{
-    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED, AUDCLNT_E_DEVICE_IN_USE, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED,
+    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_E_BUFFER_ERROR, AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED, AUDCLNT_E_DEVICE_IN_USE, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED,
     AUDCLNT_E_UNSUPPORTED_FORMAT, AUDCLNT_SHAREMODE_EXCLUSIVE, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, IAudioClient, IAudioRenderClient, IMMDeviceEnumerator,
-    MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0,
+    MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0,
 };
 use windows::Win32::Media::KernelStreaming::{KSDATAFORMAT_SUBTYPE_PCM, WAVE_FORMAT_EXTENSIBLE};
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize};
@@ -42,11 +43,13 @@ const SETTLE: Duration = Duration::from_millis(300);
 /// How long a pause is before the device is given back. Shorter ones do not have it switch for nothing.
 const LET_GO: Duration = Duration::from_millis(250);
 /// How long it is tried to get it back after a pause: another program may take a moment to let go of it.
-const TAKING_BACK: Duration = Duration::from_secs(3);
+const TAKING_BACK: Duration = Duration::from_secs(1);
 /// A device takes samples every hundredth of a second or so. One that does not for this long has stopped.
 const SILENT: Duration = Duration::from_secs(2);
 /// How many times what a device takes at once the buffer holds, for one that is filled by the clock.
 const BY_CLOCK: i64 = 8;
+/// How many times in a row a device may ask for sound and then have no room for it, before it counts as broken.
+const MISSED_AT_MOST: u32 = 50;
 
 /// A device to have to itself, by the name Windows knows it by.
 pub struct Alone {
@@ -125,16 +128,29 @@ pub fn offers(id: &str) -> Result<Vec<Offer>, String> {
     let _com = Com::begin();
     let client = client(id).map_err(|why| words(&why))?;
     // Two channels, and as many as the device itself has.
-    let own = unsafe {
-        let mix = client.GetMixFormat().map_err(|why| words(&why))?;
-        let channels = (*mix).nChannels;
+    let (own, _) = mixed(&client).map_err(|why| words(&why))?;
+    Ok(alone::offers(&[2, own], |channels, rate, wire| takes(&client, channels, rate, wire).is_some()))
+}
+
+/// How Windows has the device while it is shared: how many channels, and at which rate.
+fn mixed(client: &IAudioClient) -> windows::core::Result<(u16, u32)> {
+    unsafe {
+        let mix = client.GetMixFormat()?;
+        let found = ((*mix).nChannels, (*mix).nSamplesPerSec);
         CoTaskMemFree(Some(mix as *const _));
-        channels
-    };
-    Ok(alone::offers(&[2, own], |channels, rate, wire| {
-        let format = format(channels, rate, wire);
-        unsafe { client.IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE, (&raw const format).cast(), None) == S_OK }
-    }))
+        Ok(found)
+    }
+}
+
+/// The words in which the device takes this kind of sound, or None when it does not take it. Some drivers know one or two
+/// channels only by the short words from before there were more, so Windows says to ask both ways.
+fn takes(client: &IAudioClient, channels: u16, rate: u32, wire: Wire) -> Option<WAVEFORMATEXTENSIBLE> {
+    let long = format(channels, rate, wire);
+    let mut short = long;
+    (short.Format.wFormatTag, short.Format.cbSize) = (WAVE_FORMAT_PCM as u16, 0);
+    // The short ones can't say that some of the bits are empty.
+    let short = (channels <= 2 && wire != Wire::I24In32).then_some(short);
+    [Some(long), short].into_iter().flatten().find(|format| unsafe { client.IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE, (&raw const *format).cast(), None) == S_OK })
 }
 
 /// The use of Windows' objects on a thread, for as long as this lives.
@@ -205,6 +221,8 @@ struct Open {
     period: Duration,
     /// How long until what is handed over is heard.
     late: Duration,
+    /// How many times in a row it had no room when it had asked for sound.
+    missed: u32,
 }
 
 impl Open {
@@ -213,8 +231,8 @@ impl Open {
     }
 
     fn by(id: &str, plan: &Plan, events: bool) -> windows::core::Result<Open> {
-        let format = format(plan.device_channels, plan.rate, plan.wire);
         let mut client = client(id)?;
+        let format = takes(&client, plan.device_channels, plan.rate, plan.wire).unwrap_or_else(|| format(plan.device_channels, plan.rate, plan.wire));
         let mut usual = 0;
         unsafe { client.GetDevicePeriod(Some(&mut usual), None)? };
         let initialize = |client: &IAudioClient, holds: i64| unsafe {
@@ -237,7 +255,7 @@ impl Open {
             let late = alone::time(client.GetStreamLatency().unwrap_or(0)).max(holds);
             let period = if events { holds } else { alone::time(usual) };
             let frame = usize::from(plan.device_channels) * plan.wire.bytes();
-            let mut open = Open { client, render, event: None, frames, frame, period, late };
+            let mut open = Open { client, render, event: None, frames, frame, period, late, missed: 0 };
             if events {
                 let event = CreateEventW(None, false, false, None)?;
                 open.event = Some(event);
@@ -251,35 +269,67 @@ impl Open {
         }
     }
 
-    /// Waits until the device has room, and has the queue fill it. True when it had run empty before that: a click.
-    fn fill(&self, feed: &Feed, wire: Wire) -> Result<bool, String> {
+    /// Waits until the device wants sound: how many frames, and whether it had run empty before that, which is a click.
+    fn wants(&self) -> Result<(u32, bool), String> {
         let began = Instant::now();
-        unsafe {
-            let (room, empty) = match self.event {
-                Some(event) => {
-                    if WaitForSingleObject(event, SILENT.as_millis() as u32) != WAIT_OBJECT_0 {
-                        return Err("the device stopped asking for sound".to_string());
-                    }
-                    // Both buffers had played.
-                    (self.frames, began.elapsed() > self.period * 5 / 2)
-                }
-                None => loop {
-                    thread::sleep(self.period / 2);
-                    let left = self.client.GetCurrentPadding().map_err(|why| words(&why))?;
-                    if left < self.frames {
-                        break (self.frames - left, left == 0);
-                    }
-                    if began.elapsed() >= SILENT {
-                        return Err("the device stopped taking sound".to_string());
-                    }
-                },
-            };
-            let there = self.render.GetBuffer(room).map_err(|why| words(&why))?;
-            feed.heard_after(self.late);
-            feed.pull_bytes(std::slice::from_raw_parts_mut(there, room as usize * self.frame), wire, Instant::now());
-            self.render.ReleaseBuffer(room, 0).map_err(|why| words(&why))?;
-            Ok(empty)
+        if let Some(event) = self.event {
+            if unsafe { WaitForSingleObject(event, SILENT.as_millis() as u32) } != WAIT_OBJECT_0 {
+                return Err("the device stopped asking for sound".to_string());
+            }
+            // Both buffers had played.
+            return Ok((self.frames, began.elapsed() > self.period * 5 / 2));
         }
+        loop {
+            thread::sleep(self.period / 2);
+            let left = unsafe { self.client.GetCurrentPadding() }.map_err(|why| words(&why))?;
+            if left < self.frames {
+                return Ok((self.frames - left, left == 0));
+            }
+            if began.elapsed() >= SILENT {
+                return Err("the device stopped taking sound".to_string());
+            }
+        }
+    }
+
+    /// The device's own memory for so many frames. None when it has none to give this time. Windows says that this can happen,
+    /// and to come back the next time.
+    fn room(&mut self, frames: u32) -> Result<Option<*mut u8>, String> {
+        match unsafe { self.render.GetBuffer(frames) } {
+            Ok(there) => {
+                self.missed = 0;
+                Ok(Some(there))
+            }
+            Err(why) if why.code() == AUDCLNT_E_BUFFER_ERROR && self.missed < MISSED_AT_MOST => {
+                self.missed += 1;
+                Ok(None)
+            }
+            Err(why) => Err(words(&why)),
+        }
+    }
+
+    /// Waits until the device wants sound, and has the queue fill it. True when that was too late: a click.
+    fn fill(&mut self, feed: &Feed, wire: Wire) -> Result<bool, String> {
+        let (frames, empty) = self.wants()?;
+        let Some(there) = self.room(frames)? else { return Ok(true) };
+        feed.heard_after(self.late);
+        unsafe {
+            feed.pull_bytes(std::slice::from_raw_parts_mut(there, frames as usize * self.frame), wire, Instant::now());
+            self.render.ReleaseBuffer(frames, 0).map_err(|why| words(&why))?;
+        }
+        Ok(empty)
+    }
+
+    /// Runs the device on silence for as long as at a song's start. Nothing is taken from the queue.
+    fn settle(&mut self, feed: &Feed, wire: Wire) -> Result<(), String> {
+        let began = Instant::now();
+        while began.elapsed() < SETTLE {
+            let (frames, _) = self.wants()?;
+            if self.room(frames)?.is_some() {
+                unsafe { self.render.ReleaseBuffer(frames, AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) }.map_err(|why| words(&why))?;
+            }
+            feed.pull_bytes(&mut [], wire, Instant::now());
+        }
+        Ok(())
     }
 }
 
@@ -324,8 +374,15 @@ fn run(id: &str, plan: &Plan, feed: &Feed, ends: &AtomicBool, tell: &mpsc::Sende
             }
             open = match take_back(id, plan, ends) {
                 Ok(open) => open,
-                Err(why) => return feed.fail(format!("the device could not be had again after the pause: {why}")),
+                Err(why) => return feed.give_away(format!("the device could not be had again after the pause: {why}")),
             };
+            feed.had_again();
+            // Whoever had it meanwhile had it at Windows' own rate. At the song's, it only comes back to where it was.
+            if mixed(&open.client).is_ok_and(|(_, rate)| rate != plan.rate)
+                && let Err(why) = open.settle(feed, plan.wire)
+            {
+                return feed.fail(why);
+            }
             held = None;
         }
         match open.fill(feed, plan.wire) {
@@ -345,7 +402,7 @@ fn take_back(id: &str, plan: &Plan, ends: &AtomicBool) -> Result<Open, String> {
     loop {
         match Open::new(id, plan) {
             Ok(open) => return Ok(open),
-            Err(why) if began.elapsed() >= TAKING_BACK || ends.load(Ordering::SeqCst) => return Err(words(&why)),
+            Err(why) if why.code() == AUDCLNT_E_DEVICE_INVALIDATED || began.elapsed() >= TAKING_BACK || ends.load(Ordering::SeqCst) => return Err(words(&why)),
             Err(_) => thread::sleep(Duration::from_millis(100)),
         }
     }

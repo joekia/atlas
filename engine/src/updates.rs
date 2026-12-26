@@ -595,6 +595,12 @@ impl Updates {
         }
     }
 
+    /// Has the next look ask for all there is, though nothing was published since: what came of the last one is to be tried
+    /// again. What has arrived is not fetched again.
+    pub fn ask_anew(&self) {
+        self.inner().mark = None;
+    }
+
     /// The new app to put in this one's place when the app closes, and the Rust side it has.
     pub fn ready(&self) -> Option<(PathBuf, String)> {
         let inner = self.inner();

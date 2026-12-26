@@ -485,6 +485,8 @@ struct FeedState {
     /// True when that was for nothing: the device was stopped over news that changed nothing (`rate_told`).
     /// It is given silence until it has been started again (`start_again`), and what is queued waits.
     for_nothing: bool,
+    /// True when it failed for this: the device was given back in a pause, and could not be had again.
+    given_away: bool,
     /// True while the music is paused: the device is given silence, and what is queued waits.
     held: bool,
     /// True from a jump until the queue is filled from the new place: the device is given silence.
@@ -532,6 +534,7 @@ impl Feed {
                 overloads: 0,
                 failed: None,
                 for_nothing: false,
+                given_away: false,
                 held: false,
                 flushed: false,
                 started: false,
@@ -821,6 +824,27 @@ impl Feed {
     pub fn fail(&self, why: String) {
         self.state().failed.get_or_insert(why);
         self.changed.notify_all();
+    }
+
+    /// The device's side: it was given back in a pause, and could not be had again, and why. Whoever plays can ask for a
+    /// device anew, as for a song that starts (`is_given_away`).
+    pub fn give_away(&self, why: String) {
+        let mut state = self.state();
+        if state.failed.is_none() {
+            (state.failed, state.given_away) = (Some(why), true);
+        }
+        drop(state);
+        self.changed.notify_all();
+    }
+
+    /// True when playing can't go on because the device was given back in a pause.
+    pub fn is_given_away(&self) -> bool {
+        self.state().given_away
+    }
+
+    /// The device's side: it was given back in a pause and is open again. How long that took is no stop in the sound.
+    pub fn had_again(&self) {
+        self.state().asked = None;
     }
 
     /// The device's side: the device said its rate was changed, and the sound library has stopped it. `wanted`
@@ -1862,6 +1886,8 @@ mod tests {
         // A shorter stop is counted, and the longest stays the longest.
         assert_eq!(ask(7_129), 2);
         assert_eq!(feed.pauses(), (3, Duration::from_millis(2_500)));
+        // A device that was given back in a pause and is open again took its time for that, which is no stop.
+        feed.had_again();
         // The queue runs dry. Silence is going out, so a wait now stops nothing.
         assert_eq!(ask(7_139), 2);
         assert_eq!(ask(7_149), 0);

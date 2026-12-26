@@ -26,7 +26,7 @@ const GITHUB: &str = "https://api.github.com";
 const REPOSITORY: &str = "joekia/atlas";
 /// The name the key is kept under in the keychain, beside the Navidrome password.
 const KEY: &str = "GitHub updates";
-/// The Rust side this app was built from. tools/package-mac.sh and tools/package-windows.ps1 set it. A `cargo run` has none.
+/// The Rust side this app was built from. What packs the app sets it. A `cargo run` has none.
 const NATIVE: Option<&str> = option_env!("ATLAS_NATIVE");
 /// The public half of the key that signs updates. The other half is on the NAS and nowhere else.
 const SIGNED_BY: &str = include_str!("../update-key.pub");
@@ -152,6 +152,10 @@ fn tell(app: &tauri::AppHandle) {
     let _ = app.emit("update", app.state::<Watch>().told());
 }
 
+/// How long it is until a new app that could not be unpacked is tried again.
+#[cfg(target_os = "windows")]
+const NEXT_TRY: Duration = Duration::from_secs(300);
+
 /// Starts looking. A run from the source code does not: `git pull` brings its updates.
 pub fn follow(app: &tauri::AppHandle) {
     if !app.state::<Watch>().updates.takes_updates() {
@@ -183,8 +187,18 @@ pub fn follow(app: &tauri::AppHandle) {
             let feed = watch.key().and_then(|key| Feed::new(GITHUB, REPOSITORY, &key));
             let looked = feed.map(|feed| watch.updates.look(&feed, &|| tell(&app)));
             if let Some(arrived) = watch.updates.arrived() {
-                watch.updates.unpacked(unpack(&watch.dir, &arrived.zip));
+                let unpacked = unpack(&watch.dir, &arrived.zip);
+                // A virus scanner may hold a new file for a while. It is said, and tried again later.
+                #[cfg(target_os = "windows")]
+                let failed = unpacked.is_err();
+                watch.updates.unpacked(unpacked);
                 tell(&app);
+                #[cfg(target_os = "windows")]
+                if failed {
+                    watch.updates.ask_anew();
+                    watch.rest(NEXT_TRY);
+                    continue;
+                }
             }
             if matches!(looked, Some(Ok(true))) {
                 tell(&app);
@@ -286,18 +300,31 @@ fn bundle() -> Option<PathBuf> {
         .clone()
 }
 
-/// Runs one of the system's own tools. The error is what it said.
+/// Runs one of the Mac's own tools. The error is what it said.
+#[cfg(not(target_os = "windows"))]
 fn tool(program: &str, arguments: &[&std::ffi::OsStr]) -> Result<(), String> {
-    let mut asked = Command::new(program);
-    // Windows would open a black window for it.
-    #[cfg(target_os = "windows")]
-    std::os::windows::process::CommandExt::creation_flags(&mut asked, 0x0800_0000); // CREATE_NO_WINDOW
-    let done = asked.args(arguments).output().map_err(|why| format!("{program} could not be run: {why}"))?;
+    let done = Command::new(program).args(arguments).output().map_err(|why| format!("{program} could not be run: {why}"))?;
     if done.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&done.stderr).trim().to_string()) }
 }
 
-/// Unpacks a new app beside this one's updates. What is in the file was signed on the NAS, and is looked at only for being
-/// a program at all.
+/// Whether a new app starts at all on this PC. One that does not could never bring back the one before it. It is started as the
+/// Mac's is when it is handed the keys (`hand_keys_to`), with none, and ends at once.
+#[cfg(target_os = "windows")]
+fn starts(app: &Path) -> bool {
+    use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetErrorMode};
+    // Windows would put a box on the screen when a part of it is missing, and wait for a press. What is started from here
+    // has this from its start.
+    let before = unsafe { SetErrorMode(SEM_FAILCRITICALERRORS) };
+    let tried = keys::give(Command::new(app).arg(super::TAKE_KEYS), "{}", STARTING);
+    unsafe { SetErrorMode(before) };
+    tried.is_ok()
+}
+
+/// How long it gets for that. A virus scanner looks a new program over before its first run.
+#[cfg(target_os = "windows")]
+const STARTING: Duration = Duration::from_secs(30);
+
+/// Unpacks a new app beside this one's updates, and sees whether it starts. What is in the file was signed on the NAS.
 #[cfg(target_os = "windows")]
 fn unpack(dir: &Path, zip: &Path) -> Result<PathBuf, String> {
     bundle().ok_or("A new version is here, but this app does not run from an ATLAS.exe, so it can't be put in place.")?;
@@ -307,14 +334,27 @@ fn unpack(dir: &Path, zip: &Path) -> Result<PathBuf, String> {
     let _ = std::fs::remove_file(&ready);
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).map_err(not_unpacked)?;
-    // Windows' own, which reads zip files too. By its full name: another "tar" may come first.
+    // Windows' own, which reads zip files too. By its full name: another "tar" may come first. It can't read every letter that
+    // may be in a person's name, and so in a path: it is started in the folder, and finds the file beside it.
+    let beside = folder.join("new.zip");
+    std::fs::copy(zip, &beside).map_err(not_unpacked)?;
     let tar = Path::new(&std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join(r"System32\tar.exe");
-    tool(&tar.to_string_lossy(), &["-xf".as_ref(), zip.as_ref(), "-C".as_ref(), folder.as_ref()]).map_err(|why| format!("The new version could not be unpacked: {why}"))?;
+    let mut asked = Command::new(&tar);
+    // Windows would open a black window for it.
+    std::os::windows::process::CommandExt::creation_flags(&mut asked, 0x0800_0000); // CREATE_NO_WINDOW
+    // The program alone, for that is what takes this one's place. If it needs something beside it, it is to fail here.
+    let done = asked.current_dir(&folder).args(["-xf", "new.zip", "ATLAS.exe"]).output().map_err(|why| format!("The new version could not be unpacked: {} could not be run: {why}", tar.display()))?;
+    if !done.status.success() {
+        return Err(format!("The new version could not be unpacked: {}", String::from_utf8_lossy(&done.stderr).trim()));
+    }
     let app = folder.join("ATLAS.exe");
-    let mut starts = [0; 2];
-    let read = std::fs::File::open(&app).and_then(|mut file| std::io::Read::read_exact(&mut file, &mut starts));
-    if read.is_err() || starts != *b"MZ" {
+    let mut first = [0; 2];
+    let read = std::fs::File::open(&app).and_then(|mut file| std::io::Read::read_exact(&mut file, &mut first));
+    if read.is_err() || first != *b"MZ" {
         return Err("The new version is not whole, and was left out.".to_string());
+    }
+    if !starts(&app) {
+        return Err("A new version is here, but it does not start on this PC. ATLAS stays as it is.".to_string());
     }
     std::fs::rename(&app, &ready).map_err(not_unpacked)?;
     let _ = std::fs::remove_dir_all(&folder);

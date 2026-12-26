@@ -27,13 +27,13 @@ fn a_double_click_does_what_the_mac_is_set_to() {
 
 #[test]
 fn a_key_of_the_page_is_found_on_a_screen_of_any_sharpness() {
-    assert_eq!(dots([1160.0, 0.0, 36.0, 75.0], 1.0), Some([1160, 0, 36, 75]));
+    assert_eq!(dots([1160.0, 0.0, 36.0, 75.0]), Some([1160, 0, 36, 75]));
     // At 150%, and at 125%, where its edges fall between two dots: those are the key's too.
-    assert_eq!(dots([1160.0, 0.0, 36.0, 75.0], 1.5), Some([1740, 0, 54, 113]));
-    assert_eq!(dots([1161.0, 0.0, 36.0, 75.0], 1.25), Some([1451, 0, 46, 94]));
+    assert_eq!(dots([1160.0, 0.0, 36.0, 75.0].map(|one| one * 1.5)), Some([1740, 0, 54, 113]));
+    assert_eq!(dots([1161.0, 0.0, 36.0, 75.0].map(|one| one * 1.25)), Some([1451, 0, 46, 94]));
 }
 
 #[test]
 fn a_key_that_is_not_there_has_no_place() {
-    assert_eq!([[0.0; 4], [10.0, 10.0, 0.4, 30.0], [f64::NAN, 0.0, 36.0, 75.0], [1e9, 0.0, 36.0, 75.0]].map(|key| dots(key, 1.0)), [None; 4]);
+    assert_eq!([[0.0; 4], [10.0, 10.0, 0.4, 30.0], [f64::NAN, 0.0, 36.0, 75.0], [1e9, 0.0, 36.0, 75.0]].map(dots), [None; 4]);
 }

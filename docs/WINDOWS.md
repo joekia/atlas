@@ -59,9 +59,18 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 | `tools/nas-try-windows.sh` | The app as a real Windows program: it is built with MinGW, a free compiler, and runs in Wine. `sound` plays through exclusive mode and compares every bit. `walk` starts ATLAS, signs in to a throwaway Navidrome, plays, presses the window's keys and leaves pictures |
 | `tools/nas-check-windows.sh` | A type-check against Microsoft's own kind of Windows, which the PC's compiler makes |
 | `tools/nas-show-pages.sh --chromium` | The pages in Chromium, which WebView2 is made of |
-| `tools/nas-check-ps1.sh` | The scripts for PowerShell can be read by it, and name the Rust side as the NAS does |
+| `tools/nas-check-ps1.sh` | The scripts for PowerShell can be read by it, and name the Rust side as the NAS does, also when Git for Windows checked the files out |
 
 **What the walk found,** which no other check had: Windows drew light scroll bars with arrows that took room from the page (now they lie over it, as on the Mac), F11 did nothing while What's new was open, and a press on one of the window's keys took the keyboard away from the page.
+
+**What a review of the whole branch found** (Dec 26), against Microsoft's documentation, because Wine is kinder than Windows. All of it is put right. The ones that would have been felt most:
+
+- Windows would never have offered its places on the screen over the enlarge key: the invisible window there was not switched on all the way.
+- A music video opened while a song plays could have stayed silent, because it asked for the sound before the song had let go of it.
+- The three keys would have been pale, and Across the room would never have come, because the page has the keyboard and not the window around it.
+- Switching exclusive mode off during an album changed nothing until the album was over.
+- An ATLAS that was built on the PC would have been told again and again to build itself anew.
+- A new version that does not start would have taken the place of the one that does. Now it is tried first.
 
 **Two checks fail now and then, and not because of Windows:** `news-room-bar` in WebKit, where What's new can open before the check presses its key, and one of the map's in Chromium, which asks whether the map still glides a moment after it was let go. Both fail on `main` without this branch too. The NAS draws the map without a graphics chip, so slowly that the glide is over by then.
 
@@ -140,7 +149,7 @@ winget install --id Rustlang.Rustup -e
 winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 ```
 
-Then close PowerShell and open it again, so that it finds them.
+Then close PowerShell and open it again, so that it finds them. Not as an administrator: the script says no then, because ATLAS would be open as one too.
 
 **2. Once: the code.** Git opens the browser to sign in to GitHub.
 
@@ -163,7 +172,9 @@ ATLAS is then in the Start menu. It is put in `%LOCALAPPDATA%\Programs\ATLAS`, w
 In shared mode, the usual one, Windows mixes what all programs play and takes it to one rate. Nothing is bit-perfect then. In exclusive mode ATLAS has the device to itself, at the song's own rate and in the device's own kind of number, and nothing is converted.
 
 - **It is tried first,** and shared mode is the way back: when it is switched off, when another program has the device, or when the device is not given to one program. The player bar says which it is, and why.
-- **Other programs are silent meanwhile.** A pause of a quarter second gives the device back, so a music video has its sound, and going on takes it again with the very next sample.
+- **Other programs are silent meanwhile.** A pause of a quarter second gives the device back, so a music video has its sound, and going on takes it again with the very next sample. A device that was at another rate meanwhile gets a third of a second of silence first, as at a song's start.
+- **When it can't be had again after a pause,** because it was unplugged or another program keeps it, the song goes on from its place on whatever there is.
+- **The switch in Settings** counts from the next song on.
 - **The volume in ATLAS** still works. Below full the bar says that it is not bit-perfect, as on the Mac.
 - **The rules** are in `engine/src/alone.rs` and tested on the NAS. The talking to Windows is in `engine/src/exclusive.rs`.
 - **A second way to open it:** most drivers tell the program when they want more. For one that does not, ATLAS looks by the clock.

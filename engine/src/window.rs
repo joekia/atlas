@@ -54,11 +54,10 @@ pub fn twice(kept: Option<&str>) -> Twice {
     }
 }
 
-/// Where a key of the page's stands in the window, in the dots of the screen: left, top, width and height. The page says it in
-/// its own units, and `scale` is how many dots one of them has. A dot that the key only touches is the key's. None for
-/// something that is not there.
-pub fn dots(key: [f64; 4], scale: f64) -> Option<[i32; 4]> {
-    let [left, top, width, height] = key.map(|one| one * scale);
+/// Where a key of the page's stands in the window, in whole dots of the screen: left, top, width and height. The page's own
+/// count has parts of a dot. One that the key only touches is the key's. None for something that is not there.
+pub fn dots(key: [f64; 4]) -> Option<[i32; 4]> {
+    let [left, top, width, height] = key;
     let there = [left, top, width, height].iter().all(|one| one.is_finite() && one.abs() < 100_000.0) && width >= 1.0 && height >= 1.0;
     there.then(|| {
         let (x, y) = (left.floor(), top.floor());

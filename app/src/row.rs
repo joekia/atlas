@@ -58,7 +58,16 @@ pub struct Stands {
 
 #[cfg(not(target_os = "macos"))]
 fn stands(window: &tauri::WebviewWindow) -> Stands {
-    Stands { large: window.is_maximized().unwrap_or(false), whole: window.is_fullscreen().unwrap_or(false), front: window.is_focused().unwrap_or(true) }
+    Stands { large: window.is_maximized().unwrap_or(false), whole: window.is_fullscreen().unwrap_or(false), front: front(window) }
+}
+
+/// Whether it is the window that is worked in. On Windows the page has the keyboard and not the window around it, which Tauri
+/// then calls not focused: so Windows itself is asked which window is in front.
+pub fn front(window: &tauri::WebviewWindow) -> bool {
+    #[cfg(target_os = "windows")]
+    return window.hwnd().is_ok_and(|own| own == unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() });
+    #[cfg(not(target_os = "windows"))]
+    window.is_focused().unwrap_or(false)
 }
 
 /// Asked by the page when it opens: how the window stands, when the page is to draw the keys. Null on the Mac.
@@ -90,7 +99,8 @@ pub fn window_key(window: tauri::WebviewWindow, name: String) {
     };
 }
 
-/// Where the key that enlarges is on the page: left, top, width and height. Null while it is out of sight.
+/// Where the key that enlarges is in the window, in dots of the screen: left, top, width and height. Null while it is out of
+/// sight. The page counts the dots: it knows how many it has to a unit, also when Windows is set to larger text.
 #[tauri::command]
 pub fn window_snaps(window: tauri::WebviewWindow, at: Option<[f64; 4]>) {
     #[cfg(target_os = "windows")]
@@ -129,13 +139,13 @@ mod pc {
     use std::cell::RefCell;
 
     use tauri::Emitter;
-    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Controls::WM_MOUSELEAVE;
     use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, HTMAXBUTTON, HWND_TOP, RegisterClassExW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
-        WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCRBUTTONDOWN, WM_NCRBUTTONUP, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP,
+        CreateWindowExW, DefWindowProcW, HTMAXBUTTON, HWND_TOP, LWA_ALPHA, RegisterClassExW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow,
+        WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCRBUTTONDOWN, WM_NCRBUTTONUP, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP,
     };
     use windows::core::w;
 
@@ -156,7 +166,7 @@ mod pc {
     pub fn snaps(window: tauri::WebviewWindow, at: Option<[f64; 4]>) {
         let there = window.clone();
         let _ = window.run_on_main_thread(move || {
-            let at = at.and_then(|at| audio_probe::window::dots(at, there.scale_factor().unwrap_or(1.0)));
+            let at = at.and_then(audio_probe::window::dots);
             let own = OVER.with_borrow(|over| over.as_ref().map(|over| over.own));
             let Some(own) = own.or_else(|| at.and_then(|_| make(there))) else { return };
             // These call the window below at once, so nothing is held meanwhile.
@@ -173,7 +183,7 @@ mod pc {
     }
 
     /// A window inside the large one that draws nothing. Windows gives the mouse to one that nothing is drawn in only when
-    /// it is a layered one.
+    /// it is a layered one, and to a layered one only once it was said how much of it shows.
     fn make(window: tauri::WebviewWindow) -> Option<HWND> {
         let above = window.hwnd().ok()?;
         let own = unsafe {
@@ -181,6 +191,7 @@ mod pc {
             let class = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(hears), hInstance: program, lpszClassName: w!("ATLAS_ENLARGE"), ..Default::default() };
             RegisterClassExW(&class);
             CreateWindowExW(WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP, w!("ATLAS_ENLARGE"), w!(""), WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 0, 0, Some(above), None, Some(program), None)
+                .and_then(|own| SetLayeredWindowAttributes(own, COLORREF(0), 255, LWA_ALPHA).map(|()| own))
         }
         .map_err(|why| eprintln!("row: Windows offers no places on the screen, because {why}"))
         .ok()?;

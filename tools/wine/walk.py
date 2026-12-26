@@ -1,7 +1,8 @@
 """Walks through ATLAS for Windows as it really runs, in Wine: signs in to a throwaway Navidrome, plays, presses the keys of its
 window, opens it twice. Leaves pictures in /wine/out. Called by walk.sh.
 
-What it can't show, because Wine has none of it: Windows' panel for what plays, snapping, the taskbar, and how fast it is."""
+What it can't show, because Wine has none of it: Windows' panel for what plays, its places on the screen, the taskbar, and how
+fast it is."""
 import os
 import subprocess
 import sys
@@ -47,6 +48,11 @@ def key(name):
         page.ask("Input.dispatchKeyEvent", type=kind, key=name, code=name, windowsVirtualKeyCode=code)
 
 
+def hand(*does):
+    """The pointer of the pretend screen itself, which Windows gives to whichever window lies there. `page.click` is the page's alone."""
+    subprocess.run(["xdotool", *map(str, does)], check=True)
+
+
 def close():
     try:
         page.js("void window.__TAURI__.core.invoke('window_key', { name: 'close' })")
@@ -81,6 +87,15 @@ is_("the key enlarges the window", page.wait("innerWidth === 1600") and call("wi
 shot("4-large")
 page.click("#window-enlarge")
 is_("and gives it back its size", page.wait(f"innerWidth === {opened[0]} && innerHeight === {opened[1]}"), size())
+is_("the window in front has bright keys", not page.js("byId('window-keys').classList.contains('is-behind')"))
+hand("mousemove", *page.js("(() => { const { x, y, width, height } = byId('window-enlarge').getBoundingClientRect(); return [screenX + x + width / 2, screenY + y + height / 2].map(Math.round); })()"))
+is_("Windows has the pointer over the key that enlarges, and says so", page.wait("byId('window-enlarge').classList.contains('is-pointed')", 5))
+hand("click", 1)
+is_("a press of the hand there enlarges it too", page.wait("innerWidth === 1600"), size())
+hand("mousemove", 700, 600)
+is_("and it knows when the pointer has left", page.wait("!byId('window-enlarge').classList.contains('is-pointed')", 5))
+page.click("#window-enlarge")
+page.wait(f"innerWidth === {opened[0]}")
 key("F11")
 is_("F11 takes the whole screen", page.wait("innerHeight === 1000") and call("window_keys")["whole"], size())
 key("F11")
@@ -121,6 +136,9 @@ time.sleep(4)
 mini = Page("mini")
 is_("the mini player opens with the song", mini.wait("/Second Wind/.test(document.getElementById('mini-song').textContent)"), mini.js("document.body.textContent.trim()"))
 mini.shot("/wine/out/walk-7-mini.png")
+there = mini.js("[1600 - screenX - innerWidth, 1000 - screenY - innerHeight]")
+# Around a window without a title bar Windows keeps a few dots for its shadow.
+is_("in the bottom right corner of the screen", all(16 <= gap <= 28 for gap in there), [there, mini.js("[innerWidth, innerHeight, outerWidth, outerHeight, screenX, screenY]")])
 close()
 time.sleep(2)
 is_("closing the large window leaves the mini player there", app.poll() is None and mini.js("true"))

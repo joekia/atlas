@@ -6,11 +6,13 @@
 //! Only then does the panel show "ATLAS" and its icon, and not "Unknown app".
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use windows::Media::{MediaPlaybackType, SystemMediaTransportControls};
 use windows::Storage::StorageFile;
 use windows::Storage::Streams::RandomAccessStreamReference;
-use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
@@ -18,9 +20,9 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, SetEvent, WaitForSingleObject};
 use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
-use windows::Win32::UI::Shell::{IShellLinkW, SetCurrentProcessExplicitAppUserModelID, ShellLink};
-use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
-use windows::core::{HSTRING, Interface, factory};
+use windows::Win32::UI::Shell::{DefSubclassProc, IShellLinkW, SetCurrentProcessExplicitAppUserModelID, SetWindowSubclass, ShellLink};
+use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, RegisterWindowMessageW};
+use windows::core::{HSTRING, Interface, factory, w};
 
 /// Says who this program is. Before its first window: the taskbar goes by it too.
 pub fn name(id: &str) {
@@ -60,6 +62,8 @@ pub fn only_one(id: &str) -> Option<Calls> {
                 None
             }
             Ok(call) => Some(Calls(call.0 as isize)),
+            // One that was started by an administrator is open. It can't be asked, but there is to be one all the same.
+            Err(why) if why.code() == ERROR_ACCESS_DENIED.to_hresult() => None,
             Err(why) => {
                 eprintln!("Whether ATLAS is open already could not be seen: {why}");
                 Some(Calls(0))
@@ -115,22 +119,65 @@ pub fn round_corners(window: &tauri::WebviewWindow) {
     }
 }
 
+/// The number on the icon, kept because Windows forgets it: a window that is put out of sight loses its button on the taskbar,
+/// and gets a new one with nothing on it.
+static NUMBER: AtomicI64 = AtomicI64::new(0);
+/// The word Windows sends the large window when its button is there, and the window.
+static BUTTON: OnceLock<(u32, tauri::WebviewWindow)> = OnceLock::new();
+
+/// Puts this number on the icon, or takes it away at 0.
+pub fn number(window: &tauri::WebviewWindow, count: i64) {
+    NUMBER.store(count, Ordering::SeqCst);
+    let side = audio_probe::badge::SIDE as u32;
+    let _ = window.set_overlay_icon(audio_probe::badge::picture(count).map(|dots| tauri::image::Image::new_owned(dots, side, side)));
+}
+
+/// Listens for a new button. Run once, on the main thread, with the window that is there for as long as the app runs.
+pub fn follow(window: &tauri::WebviewWindow) {
+    let Ok(own) = window.hwnd() else { return };
+    let word = unsafe { RegisterWindowMessageW(w!("TaskbarButtonCreated")) };
+    if word != 0 && BUTTON.set((word, window.clone())).is_ok() {
+        let _ = unsafe { SetWindowSubclass(own, Some(hears), 1, 0) };
+    }
+}
+
+unsafe extern "system" fn hears(own: HWND, what: u32, wide: WPARAM, long: LPARAM, _: usize, _: usize) -> LRESULT {
+    if let Some((_, window)) = BUTTON.get().filter(|(word, _)| *word == what)
+        && NUMBER.load(Ordering::SeqCst) > 0
+    {
+        // Not from here: this is in the middle of whatever Windows and Tauri are doing with the window.
+        std::thread::spawn(|| number(window, NUMBER.load(Ordering::SeqCst)));
+    }
+    unsafe { DefSubclassProc(own, what, wide, long) }
+}
+
 /// A song as the panel shows it.
 pub struct Shown<'a> {
     pub title: &'a str,
     pub artist: &'a str,
     pub album: &'a str,
+    pub cover: Option<&'a Path>,
 }
 
-/// Gives the panel the picture of the song it shows. The library that does the rest (playwire) hands Windows an address, and
-/// Windows opens addresses on the network only. The words are said once more with it: they go together, and would be empty
-/// otherwise.
-pub fn cover(window: &tauri::WebviewWindow, song: &Shown, picture: &Path) -> Result<(), String> {
+/// Tells the panel what the library that does the rest (playwire) can't.
+///
+/// - The picture of the song. The library hands Windows an address, and Windows opens addresses on the network only. The words
+///   are said once more with it: they go together, and would be empty otherwise.
+/// - That nothing plays any more. The library would leave a name there that is not ours.
+pub fn panel(window: &tauri::WebviewWindow, song: Option<&Shown>) -> Result<(), String> {
     let above = window.hwnd().map_err(|why| why.to_string())?;
     let told = || -> windows::core::Result<()> {
         let controls: SystemMediaTransportControls = unsafe { factory::<SystemMediaTransportControls, ISystemMediaTransportControlsInterop>()?.GetForWindow(above)? };
-        let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(picture))?.join()?;
         let panel = controls.DisplayUpdater()?;
+        controls.SetIsEnabled(song.is_some())?;
+        let Some(song) = song else {
+            panel.ClearAll()?;
+            // Cleared with the rest, and said by the library only once.
+            panel.SetType(MediaPlaybackType::Music)?;
+            return panel.Update();
+        };
+        let Some(picture) = song.cover else { return Ok(()) };
+        let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(picture))?.join()?;
         panel.SetType(MediaPlaybackType::Music)?;
         let words = panel.MusicProperties()?;
         words.SetTitle(&HSTRING::from(song.title))?;

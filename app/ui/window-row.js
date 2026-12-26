@@ -32,7 +32,7 @@ function rowIsAway() {
   const page = byId("page").classList;
   if (!byId("watch").hidden) return byId("watch").classList.contains("is-resting");
   if (!byId("news").hidden) return false;
-  return page.contains("is-top-away") || (page.contains("map-only") && !rowPointed);
+  return page.contains("is-top-away") || (page.contains("map-only") && !rowPointed && !keyPointed);
 }
 
 async function tellRow() {
@@ -78,7 +78,8 @@ let snapsAt = null;
 function placeSnaps() {
   if (!windowStands) return;
   const { left, top, width, height } = byId("window-enlarge").getBoundingClientRect();
-  const at = buttonsAway || !byId("room").hidden ? null : [left, top, width, height];
+  // In dots: on a screen with more of them the key is somewhere else in the window, though it stands where it stood here.
+  const at = buttonsAway || !byId("room").hidden ? null : [left, top, width, height].map((one) => one * devicePixelRatio);
   if (String(at) === String(snapsAt)) return;
   snapsAt = at;
   tauri.core.invoke("window_snaps", { at }).catch((why) => note(`window: Windows does not know the key that enlarges. ${why}`));
@@ -121,7 +122,9 @@ if (tauri) {
   });
   document.documentElement.addEventListener("pointerleave", () => {
     rowPointed = false;
-    tellRow();
+    // It may only have gone onto the key that enlarges, and the word of that comes a moment later.
+    if (windowStands) setTimeout(tellRow, 150);
+    else tellRow();
   });
   const watched = new MutationObserver(tellRow);
   for (const id of ["page", "watch", "news"]) watched.observe(byId(id), { attributes: true, attributeFilter: ["class", "hidden"] });
@@ -130,14 +133,43 @@ if (tauri) {
   tauri.core.invoke("window_row", { away: false }).then(drawRow, () => {});
 
   // Windows' keys. The page asks once, and is told when the window stands differently.
-  for (const name of ["shrink", "enlarge", "close"]) byId(`window-${name}`).addEventListener("click", () => tauri.core.invoke("window_key", { name }).catch(() => {}));
-  tauri.event.listen("window-keys", ({ payload }) => drawKeys(payload));
-  tauri.event.listen("window-pointed", ({ payload }) => byId("window-enlarge").classList.toggle("is-pointed", payload === true));
+  const pressKey = (name) => tauri.core.invoke("window_key", { name }).catch(() => {});
+  for (const name of ["shrink", "enlarge", "close"]) byId(`window-${name}`).addEventListener("click", () => pressKey(name));
+  tauri.event.listen("window-keys", ({ payload }) => {
+    drawKeys(payload);
+    // Restore was pressed while a video had the whole screen: the video is to know that it has it no more.
+    if (!payload.whole && watch.on && watch.whole && !watch.turning) {
+      watch.turning = true;
+      watchWindow(false).finally(() => (watch.turning = false));
+    }
+  });
+  tauri.event.listen("window-pointed", ({ payload }) => {
+    keyPointed = payload === true;
+    byId("window-enlarge").classList.toggle("is-pointed", keyPointed);
+    tellRow();
+    topRests();
+  });
   tauri.core.invoke("window_keys").then((stands) => {
     if (!stands) return;
     drawKeys(stands);
     window.addEventListener("resize", placeSnaps);
     new MutationObserver(placeSnaps).observe(byId("room"), { attributes: true, attributeFilter: ["hidden"] });
+    // A box that asks something keeps every press to itself, and one beside it puts it away. The keys are the window's, not
+    // the page's: they do what they do on any window, and the box stays. A press counts where it began: a hand that marks text
+    // in the box may let go over a key.
+    let began = null;
+    const under = (event) => byId("ask").open && ["shrink", "enlarge", "close"].find((name) => {
+      const { left, right, top, bottom } = byId(`window-${name}`).getBoundingClientRect();
+      return event.clientX >= left && event.clientX < right && event.clientY >= top && event.clientY < bottom;
+    });
+    for (const kind of ["pointerdown", "mousedown", "click"]) window.addEventListener(kind, (event) => {
+      const name = event.button === 0 && under(event);
+      if (kind === "pointerdown") began = name;
+      if (!name) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (kind === "click" && name === began) pressKey(name);
+    }, true);
     // As on every window of Windows', the keyboard stays where it was when one of them is pressed.
     byId("window-keys").addEventListener("mousedown", (event) => event.preventDefault());
     // Every Windows program that can have the whole screen has it on this key. On the Mac the green button does it. What's

@@ -496,7 +496,7 @@ fn room_set(app: tauri::AppHandle, across: tauri::State<'_, Across>, on: bool, m
 /// "stay" as it is, and keeps the screen on for as long as it should be.
 #[tauri::command]
 fn room_ask(window: tauri::WebviewWindow, across: tauri::State<'_, Across>, told: room::Page) -> &'static str {
-    let front = window.is_focused().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
+    let front = row::front(&window) && !window.is_minimized().unwrap_or(false);
     let machine = room::Machine { still: awake::still(), front, plugged: awake::plugged() };
     let (does, keeps) = across.room().ask(std::time::Instant::now(), &told, &machine);
     across.awake.keep(keeps);
@@ -1530,11 +1530,11 @@ async fn soulseek_clear(session: tauri::State<'_, Session>, what: String) -> Res
 }
 
 /// The number on the app's icon, in the Dock or on the taskbar. None at 0. Windows draws none itself: it takes a small
-/// picture for the icon's corner (`audio_probe::badge`).
+/// picture for the icon's corner, and forgets it with the button (`pc::number`).
 #[tauri::command]
 fn badge(window: tauri::WebviewWindow, count: i64) {
     #[cfg(target_os = "windows")]
-    let _ = window.set_overlay_icon(audio_probe::badge::picture(count).map(|dots| tauri::image::Image::new_owned(dots, audio_probe::badge::SIDE as u32, audio_probe::badge::SIDE as u32)));
+    pc::number(&window, count);
     #[cfg(not(target_os = "windows"))]
     let _ = window.set_badge_count((count > 0).then_some(count));
 }
@@ -1638,6 +1638,8 @@ async fn sound_out(chosen: tauri::State<'_, Chosen>) -> Result<Json, String> {
 #[tauri::command]
 async fn sound_pick(app: tauri::AppHandle, chosen: tauri::State<'_, Chosen>, name: Option<String>) -> Result<Json, String> {
     chosen.set(|now| now.0 = name.filter(|name| !name.is_empty() && name.len() <= 500));
+    #[cfg(target_os = "windows")]
+    app.state::<Arc<Deck>>().chosen_anew();
     keep_chosen(&app, &chosen);
     sound_out(chosen).await
 }
@@ -1647,6 +1649,7 @@ async fn sound_pick(app: tauri::AppHandle, chosen: tauri::State<'_, Chosen>, nam
 #[tauri::command]
 async fn sound_alone(app: tauri::AppHandle, chosen: tauri::State<'_, Chosen>, on: bool) -> Result<Json, String> {
     chosen.set(|now| now.1 = now.1.map(|_| on));
+    app.state::<Arc<Deck>>().chosen_anew();
     keep_chosen(&app, &chosen);
     sound_out(chosen).await
 }
@@ -1856,10 +1859,11 @@ fn system_controls(app: &tauri::App) {
                     #[cfg(target_os = "windows")]
                     if told != pictured {
                         told = pictured.clone();
-                        if let (Some((title, artist, album, ..)), Some(file), Some(window)) = (&told, &cover.2, handle.get_webview_window("main"))
-                            && let Err(why) = pc::cover(&window, &pc::Shown { title, artist, album }, file)
-                        {
-                            eprintln!("Windows' panel shows no cover: {why}");
+                        if let Some(window) = handle.get_webview_window("main") {
+                            let shown = told.as_ref().map(|(title, artist, album, ..)| pc::Shown { title, artist, album, cover: cover.2.as_deref() });
+                            if let Err(why) = pc::panel(&window, shown.as_ref()) {
+                                eprintln!("Windows' panel does not show what plays as it should: {why}");
+                            }
                         }
                     }
                 }
@@ -1964,13 +1968,22 @@ fn keep_mini(app: &tauri::AppHandle) {
 }
 
 /// A screen without its menu bar and its Dock, in the units the rule goes by.
+#[cfg(not(target_os = "windows"))]
 fn screen(monitor: &tauri::Monitor) -> mini::Area {
     let (room, scale) = (monitor.work_area(), monitor.scale_factor());
     mini::Area::new(room.position.to_logical::<f64>(scale).into(), room.size.to_logical::<f64>(scale).into())
 }
 
+#[cfg(not(target_os = "windows"))]
 fn screens(app: &tauri::AppHandle) -> Vec<mini::Area> {
     app.available_monitors().unwrap_or_default().iter().map(screen).collect()
+}
+
+/// A screen of Windows' without its taskbar, in dots (`mini::Screen`).
+#[cfg(target_os = "windows")]
+fn screen(monitor: &tauri::Monitor) -> mini::Screen {
+    let room = monitor.work_area();
+    mini::Screen { room: mini::Area::new(room.position.to_logical::<f64>(1.0).into(), room.size.to_logical::<f64>(1.0).into()), scale: monitor.scale_factor() }
 }
 
 /// Brings the large window back, wherever it is: closed while the mini player was open, in the Dock, or under others.
@@ -1985,6 +1998,7 @@ fn to_front(app: &tauri::AppHandle) {
 
 fn open_mini(app: &tauri::AppHandle) -> tauri::Result<()> {
     let beside = app.get_webview_window("main").and_then(|window| window.current_monitor().ok().flatten()).map(|monitor| screen(&monitor));
+    #[cfg(not(target_os = "windows"))]
     let screens = screens(app);
     let left = *app.state::<Mini>().left();
     let (wide, high) = left.shape.size();
@@ -2027,11 +2041,26 @@ fn open_mini(app: &tauri::AppHandle) -> tauri::Result<()> {
         }
         window
     };
+    #[cfg(not(target_os = "windows"))]
     let window = match left.opens(&screens, beside) {
         Some((x, y)) => window.position(x, y),
         None => window.center(),
     }
     .build()?;
+    // Made in the corner of the screen it goes to, for that one's scale, and then put in its place in dots. It is not on show yet.
+    #[cfg(target_os = "windows")]
+    let window = {
+        let screens: Vec<mini::Screen> = app.available_monitors().unwrap_or_default().iter().map(screen).collect();
+        let to = left.opens_on(&screens, beside.and_then(|beside| screens.iter().position(|one| *one == beside)));
+        match to {
+            Some((on, (x, y))) => {
+                let window = window.position(on.corner().0, on.corner().1).build()?;
+                window.set_position(tauri::PhysicalPosition::new(x, y))?;
+                window
+            }
+            None => window.center().build()?,
+        }
+    };
     #[cfg(target_os = "macos")]
     window.clone().run_on_main_thread(move || {
         round_corners(&window);
@@ -2146,17 +2175,28 @@ async fn mini_toggle(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 async fn mini_turn(app: tauri::AppHandle) -> Result<(), String> {
     let Some(window) = app.get_webview_window(MINI) else { return Ok(()) };
-    let now = window.outer_position().map_err(|why| why.to_string())?.to_logical::<f64>(window.scale_factor().unwrap_or(1.0));
-    let screens = screens(&app);
+    let now = window.outer_position().map_err(|why| why.to_string())?;
+    #[cfg(not(target_os = "windows"))]
+    let (now, screens) = (now.to_logical::<f64>(window.scale_factor().unwrap_or(1.0)), screens(&app));
+    // On Windows by the screen it is on alone, and in its dots.
+    #[cfg(target_os = "windows")]
+    let (now, on) = (now.to_logical::<f64>(1.0), window.current_monitor().map_err(|why| why.to_string())?.map(|monitor| screen(&monitor)).ok_or("It is on no screen.")?);
     let (to, size) = {
         let mini = app.state::<Mini>();
         let mut left = mini.left();
-        (left.turns(now.into(), &screens), left.shape.size())
+        #[cfg(not(target_os = "windows"))]
+        let to = left.turns(now.into(), &screens);
+        #[cfg(target_os = "windows")]
+        let to = left.turns_on(now.into(), &on);
+        (to, left.shape.size())
     };
     // Both in one go, so that it is never seen with the new size in the old place.
     app.run_on_main_thread(move || {
         let _ = window.set_size(tauri::LogicalSize::new(size.0, size.1));
+        #[cfg(not(target_os = "windows"))]
         let _ = window.set_position(tauri::LogicalPosition::new(to.0, to.1));
+        #[cfg(target_os = "windows")]
+        let _ = window.set_position(tauri::PhysicalPosition::new(to.0, to.1));
         #[cfg(target_os = "macos")]
         round_corners(&window);
     })
@@ -2214,7 +2254,9 @@ fn windows_go(window: &tauri::Window, event: &tauri::WindowEvent) {
             }
         }
         tauri::WindowEvent::Moved(to) if window.label() == MINI => {
-            app.state::<Mini>().left().at = Some(to.to_logical::<f64>(window.scale_factor().unwrap_or(1.0)).into());
+            // On Windows in dots (`mini::Screen`).
+            let scale = if cfg!(target_os = "windows") { 1.0 } else { window.scale_factor().unwrap_or(1.0) };
+            app.state::<Mini>().left().at = Some(to.to_logical::<f64>(scale).into());
         }
         tauri::WindowEvent::Destroyed if window.label() == MINI => {
             keep_mini(app);
@@ -2276,7 +2318,7 @@ fn main() {
         if std::env::args().nth(1).as_deref() == Some(pc::AFTER) {
             pc::after(std::env::args().nth(2).and_then(|program| program.parse().ok()).unwrap_or(0));
         }
-        // Asked by tools/package-windows.ps1, once the program is in its place.
+        // Asked for once, when the program has been put in its place (docs/WINDOWS.md).
         if std::env::args().nth(1).as_deref() == Some("--start-menu") {
             let done = pc::start_menu(&context.config().identifier);
             if let Err(why) = &done {
@@ -2409,6 +2451,10 @@ fn main() {
                 let app = app.handle().clone();
                 move || to_front(&app)
             });
+            #[cfg(target_os = "windows")]
+            if let Some(window) = app.get_webview_window("main") {
+                pc::follow(&window);
+            }
             #[cfg(target_os = "macos")]
             hides_and_comes(app.handle());
             #[cfg(target_os = "macos")]

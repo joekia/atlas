@@ -29,6 +29,11 @@ if (-not $Tools) { Stop-Here "Microsoft's C++ Build Tools are not on this PC, or
 if ([IO.File]::ReadAllText((Join-Path $Root 'app/ui/index.html')).Contains("`r`n")) {
     Stop-Here 'the files have Windows'' ends of lines. Get the repository anew, with: git clone -c core.autocrlf=false'
 }
+# ATLAS would be open as an administrator too then, and the Start menu's could not reach it.
+$Me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if ($Install -and $Me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Stop-Here 'this PowerShell runs as administrator, and ATLAS does not need that. Open one from the Start menu, and run this there'
+}
 # Windows does not let go of a program that runs.
 if ($Install -and (Get-Process -Name ATLAS, atlas-desktop -ErrorAction SilentlyContinue)) {
     Stop-Here 'ATLAS is open. Close it, then run this again'

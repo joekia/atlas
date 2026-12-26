@@ -171,6 +171,8 @@ struct Shared {
     percent: AtomicU32,
     /// The same as a gain (`play::gain`), which every song's queue reads as it plays.
     volume: Arc<AtomicU32>,
+    /// How often the way to a device was chosen anew (`Deck::chosen_anew`).
+    choices: AtomicU64,
 }
 
 /// How things stand, as a page is told.
@@ -418,6 +420,7 @@ impl Deck {
             mixes: Mutex::new(None),
             percent: AtomicU32::new(100),
             volume: Arc::new(AtomicU32::new(play::FULL)),
+            choices: AtomicU64::new(0),
         });
         let theirs = shared.clone();
         std::thread::spawn(move || run(inbox, theirs, devices));
@@ -428,6 +431,12 @@ impl Deck {
     pub fn gives_up_after(self, stalled: Duration) -> Deck {
         self.shared.stalled.store(stalled.as_millis() as u64, Ordering::SeqCst);
         self
+    }
+
+    /// Says that `devices` may give another device from now on, or the same one another way. The next song asks for it, also
+    /// when it could have gone into the queue of the one that plays. One that is in that queue already stays there.
+    pub fn chosen_anew(&self) {
+        self.shared.choices.fetch_add(1, Ordering::SeqCst);
     }
 
     /// Says how to find out what plays after a song. Without it every song ends in silence.
@@ -974,6 +983,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
         }
     };
     let format = song.format.clone();
+    let mut choice = shared.choices.load(Ordering::SeqCst);
     let (mut output, note) = match devices() {
         Ok(found) => found,
         Err(why) => {
@@ -1131,8 +1141,9 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
         }
         if looked_for_a_mix.is_none_or(|looked| looked.elapsed() >= FOLLOW) {
             looked_for_a_mix = Some(Instant::now());
-            // The next song may be another one by now, or mixing may have been switched off.
-            if way.as_ref().is_some_and(|way| !shared.stands_mixed(&now.name, &way.next)) {
+            // The next song may be another one by now, or mixing may have been switched off. Or it asks for the device anew.
+            let anew = shared.choices.load(Ordering::SeqCst) != choice;
+            if way.as_ref().is_some_and(|way| anew || !shared.stands_mixed(&now.name, &way.next)) {
                 (way, too_late) = (None, 0);
                 shared.told().mix = None;
             }
@@ -1146,7 +1157,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
                 }
             }
             let left = now.song.decoder.frames().map(|frames| frames.saturating_sub(reached) as f64 / f64::from(plan.rate));
-            if way.is_none() && mix.is_none() && ahead.is_none() && !decoded && now.song.jumpable && left.is_some_and(|left| left <= MIX_AHEAD) {
+            if !anew && way.is_none() && mix.is_none() && ahead.is_none() && !decoded && now.song.jumpable && left.is_some_and(|left| left <= MIX_AHEAD) {
                 way = shared.pair(&now.name).map(|pair| Way::find(pair, plan.rate, offers.clone(), reached, MIX_LEAD * f64::powi(2.0, too_late)));
             }
         }
@@ -1166,9 +1177,10 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             followed = Instant::now();
             // Not in the moment in which the next song becomes the one that plays: that is seen to first, below.
             if feed.failure().is_none() && !(ahead.is_some() && feed.handed_over() >= boundary) && output.moved() {
+                let chosen = shared.choices.load(Ordering::SeqCst);
                 let goes_on = |offers: &[play::Offer]| [Some(&now), ahead.as_ref()].into_iter().flatten().all(|playing| playing.song.goes_on(&plan, offers));
                 match move_over(&mut output, devices, &plan, goes_on, &feed) {
-                    Ok(Moved::There(theirs, rate)) => (offers, device_rate) = (theirs, rate),
+                    Ok(Moved::There(theirs, rate)) => (offers, device_rate, choice) = (theirs, rate, chosen),
                     Ok(Moved::Anew(name)) if now.song.jumpable => {
                         shared.say(&format!("The system's sound output is {name} now. The song goes on there."));
                         break Outcome::Elsewhere(shared.told().place(&feed));
@@ -1293,12 +1305,14 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             // The song's last block is queued. What plays after it? A song the device takes as it is
             // set now goes into the same queue, with nothing between.
             looked = true;
-            let next = shared.follower(&now.name);
+            // Not when the device is to be asked for anew: then it is no song for this queue.
+            let anew = shared.choices.load(Ordering::SeqCst) != choice;
+            let next = if anew { None } else { shared.follower(&now.name) };
             // It was not worked out in time how the two go over into each other, or there is nothing to it.
             let how = way.as_ref().and_then(|way| way.how).filter(|how| matches!(how, How::AsTheyAre));
             let how = how.unwrap_or(if now.song.jumpable { How::Late } else { How::AsTheyAre });
             let after = way.take().map(|way| way.next.clone()).or_else(|| next.as_ref().map(|next| next.name.clone()));
-            let after = after.filter(|after| shared.stands_mixed(&now.name, after));
+            let after = after.filter(|after| !anew && shared.stands_mixed(&now.name, after));
             {
                 let mut told = shared.told();
                 if told.play == now.number && told.jump.is_none() {
@@ -1341,7 +1355,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
                 continue;
             }
             if let Some(why) = feed.failure() {
-                break Outcome::Lost(why);
+                break lost(shared, &feed, now.song.jumpable, why);
             }
             if ended && feed.is_played_out() {
                 break Outcome::Ended;
@@ -1374,7 +1388,9 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             Err(_) if feed.stopped_for_nothing() => continue,
             // A jump was asked for while this block waited. It is made at the top.
             Err(why) if why == JUMPED => continue,
-            Err(why) => break Outcome::Lost(why),
+            // The pause came as the next song began. That is seen to first: it is the one to go on with.
+            Err(_) if feed.is_given_away() && ahead.is_some() && feed.handed_over() >= boundary => continue,
+            Err(why) => break lost(shared, &feed, now.song.jumpable, why),
         }
         // The song that ends is queued up to where the mix takes over. The mix is next, a piece at a time.
         if let Some(playing) = &mut mix {
@@ -1517,6 +1533,16 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
         }
     }
     None
+}
+
+/// What becomes of a song whose device can't go on. One that was given back in a pause is asked for anew, from the same place:
+/// there may be another by now, or another way to have it (`alone.rs`).
+fn lost(shared: &Shared, feed: &Feed, jumpable: bool, why: String) -> Outcome {
+    if !feed.is_given_away() || !jumpable {
+        return Outcome::Lost(why);
+    }
+    shared.say(&format!("{} It is asked for anew, and the song goes on.", sentence(&why)));
+    Outcome::Elsewhere(shared.told().place(feed))
 }
 
 /// What came of moving the music to another device.
