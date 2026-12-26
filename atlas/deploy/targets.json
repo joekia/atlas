@@ -69,6 +69,16 @@
       "container": "atlas"
     },
     {
+      "src": "server/atlas_readings.py",
+      "dest": "scripts/atlas_readings.py",
+      "container": "atlas"
+    },
+    {
+      "src": "server/atlas_readings.dat",
+      "dest": "scripts/atlas_readings.dat",
+      "container": "atlas"
+    },
+    {
       "src": "doctor/library_doctor.py",
       "dest": "scripts/library_doctor.py",
       "container": "doctor",

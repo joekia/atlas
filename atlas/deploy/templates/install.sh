@@ -44,6 +44,7 @@ while IFS="$(printf '\t')" read -r kind dest before after cname py <&3; do
   [ "$kind" = file ] || continue
   mkdir -p "$STAGE/$(dirname "$dest")" && cp "$HERE/files/$dest" "$STAGE/$dest" || stop "Couldn't stage $dest."
   chmod -R a+rX "$STAGE"
+  case "$dest" in *.py) ;; *) continue;; esac      # a data file is no Python
   docker exec "$cname" "$py" -c "$PARSE" "$CBEETS/scripts/.stage-$NAME/$dest" </dev/null || stop "The Python in $cname couldn't read the new $dest."
 done 3< "$MAN"
 rm -rf "$STAGE"
