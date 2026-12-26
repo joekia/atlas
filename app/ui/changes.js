@@ -14,16 +14,16 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
-    "update": 66, "version": "0.4.0", "date": null, "name": "Search by lyric, English lyrics, and new settings",
+    "update": 66, "version": "0.4.0", "date": null, "name": "Search by lyric, song repair, and new settings",
     "new": [
       "Find a song by a line you remember, in the search at the top. Our letters find Japanese, Chinese and Russian songs too.",
-      "English under foreign lyrics, with a switch of its own.",
       "Repair one song from Fixes: get a clean copy, hear both, and put it in. The old one can come back for 14 days.",
       "New settings: this changelog, a search, and what every setting does. What happened has a tab of its own, the Log."
     ],
     "better": [
-      "Songs with different sample rates mix into each other too.",
-      "The moving cover of Ultrasound plays."
+      "Songs with different sample rates mix into each other too. The second one is then converted, not bit-perfect.",
+      "The map keeps moving when your pointer rests beside the songs, in full screen too.",
+      "A moving cover that will not play is fetched again by itself, like Ultrasound's."
     ]
   },
   { "update": 65, "version": "0.3.0", "date": "2026-12-25", "name": "The map opens at once", "new": [], "better": ["The map opens from this Mac's own copy and asks for news behind it.", "Spotlight shows ATLAS only once."] },
