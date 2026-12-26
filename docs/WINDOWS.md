@@ -55,6 +55,8 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 
 **What the walk found,** which no other check had: Windows drew light scroll bars with arrows that took room from the page (now they lie over it, as on the Mac), F11 did nothing while What's new was open, and a press on one of the window's keys took the keyboard away from the page.
 
+**Two checks fail now and then, and not because of Windows:** `news-room-bar` in WebKit, where What's new can open before the check presses its key, and one of the map's in Chromium, which asks whether the map still glides a moment after it was let go. Both fail on `main` without this branch too. The NAS draws the map without a graphics chip, so slowly that the glide is over by then.
+
 **What Wine has not,** so only the PC can show it: the panel for what plays, snapping and its layouts, the taskbar, a sound card, and how fast the map is.
 
 ## What should work
@@ -106,11 +108,11 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 | --- | --- | --- | --- |
 | **How** | `tools/package-windows.ps1 -Install`, the twin of `tools/package-mac.sh --install` | `tools/github/windows-app.yml`, the twin of the Mac's job | As `tools/nas-try-windows.sh build` does, made small and fast |
 | **What it asks for** | Three tools on the PC, one of several GB, and Joey for each build | Minutes of the $12 a month, shared with the Mac | Nothing. It takes its turn with the other checks |
-| **Where it stands** | Written, and tried on the NAS in Microsoft's PowerShell with a pretend compiler | Written, never run, and not on GitHub | The app runs, in Wine. How it gets to the PC is not made yet |
+| **Where it stands** | Written, and tried on the NAS in Microsoft's PowerShell with a pretend compiler | Written, never run, and not on GitHub | A finished ATLAS.exe was made on Dec 26: 31 MB, and it opens in Wine. How it gets to the PC is not made yet |
 
 **How updates get to the PC.** The pages come by themselves, as on the Mac. A new Rust side can too: the app knows how to take an ATLAS for Windows from `update.json` and to put itself in its place. For that `tools/publish.py` has to put one there, which it does not yet. It belongs to the session that publishes for the Mac.
 
-**What GitHub gives for free,** read in its docs on Dec 24, 2026: a free account has $12 of building a month in private repositories. A minute on Windows takes $0.010 of it, and a minute on a Mac $0.062. With no way to pay on file, GitHub stops building when the $12 are gone. **With a card on file it goes on and charges.**
+**What GitHub gives for free,** read in its docs on Dec 24, 2026: a free account has $12 of building a month in private repositories. A minute on Windows takes $0.010 of it, and a minute on a Mac $0.062. When the $12 are gone GitHub stops, because paid use is blocked for Joey's account. How much of this month's is left is not known.
 
 ### The steps on the PC, when it is built there
 
@@ -146,7 +148,7 @@ cd C:\Code\atlas\atlas_desktop_client; git pull --ff-only; powershell -Execution
 
 ATLAS is then in the Start menu. It is put in `%LOCALAPPDATA%\Programs\ATLAS`, with the one before it beside it as `ATLAS-before.exe`. What it writes down in that first run is there too, in `first-run.txt`.
 
-**4. The first start.** Navidrome is only on the tailnet, so Tailscale has to be connected. ATLAS asks for the address (`music.tail37e969.ts.net`), the user name and the password, as it did on the Mac. Because it was built on the PC and not downloaded, Windows should not ask whether to run it.
+**4. The first start.** Navidrome is only on the tailnet, so Tailscale has to be connected. ATLAS asks for the address (`music.tail37e969.ts.net`), the user name and the password, as it did on the Mac. Because it was built on the PC and not downloaded, Windows should not ask whether to run it. For the updates of its pages it wants the key for GitHub, as the Mac did: Settings, Updates.
 
 ## Exclusive mode, for bit-perfect
 
