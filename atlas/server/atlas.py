@@ -55,7 +55,7 @@ import atlas_english  # noqa: E402  (beside this file: English under foreign lyr
 import atlas_repair  # noqa: E402  (beside this file: one song from Soulseek in place of a broken one, repair1)
 import atlas_words  # noqa: E402  (beside this file: finding a song by its words, lyricfind1)
 
-VERSION = "0.6.71"
+VERSION = "0.6.72"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -5881,7 +5881,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.not_modified(extra)
                 return self.send(code, body, cache="no-cache", extra=extra)
             if path == "/api/lyrics/search" and (q.get("by") or [""])[0] == "nd":
-                code, body = WORDS.search((q.get("q") or [""])[0])
+                code, body = WORDS.search((q.get("q") or [""])[0], (q.get("english") or [""])[0] == "1")
                 return self.send(code, json.dumps(body, ensure_ascii=False), cache="private, max-age=60" if code == 200 else "no-cache")
             if path == "/api/lyrics" or path.startswith("/api/lyrics/"):
                 code, body = (api_lyrics_have() if path == "/api/lyrics" else api_lyrics_search(q) if path == "/api/lyrics/search"

@@ -175,9 +175,10 @@ check("no line of a song is in the log", not any(x and x in s for s in said for 
 r = wait(MIX)
 check("half and half: only the foreign lines", [bool(x) for x in r["lines"]] == [False, False, True, False, True, False, True], r)
 A.tell_the_search()
-b = atlas.WORDS.search("in english det regnar")[1]
+check("English finds only for a player that asks for them", atlas.WORDS.search("in english det regnar")[1]["total"] == 0)
+b = atlas.WORDS.search("in english det regnar", True)[1]
 check("the search finds the English too: the line, its second, and the English", b["total"] == 2 and (b["results"][0]["how"], b["results"][0]["line"], b["results"][0]["at"], b["results"][0]["english"]) == ("english", SV[1], 1.0, "In English: " + SV[1]), b)
-check("  after what is really sung, and no line of an English one", [x["how"] for x in atlas.WORDS.search("jag är")[1]["results"]] == ["words", "words"] and "english" not in atlas.WORDS.search("jag är")[1]["results"][0])
+check("  after what is really sung, and no line of an English one", [x["how"] for x in atlas.WORDS.search("jag är", True)[1]["results"]] == ["words", "words"] and "english" not in atlas.WORDS.search("jag är", True)[1]["results"][0])
 con.execute("update media_file set updated_at = '2', lyrics = ? where id = 'ja'", (json.dumps([{"synced": False, "line": [{"value": x} for x in JA[2:]]}]),))
 con.commit()
 atlas.WORDS.look()
@@ -198,6 +199,12 @@ def ask(method, body=None):
 
 
 check("over the net", ask("POST", {"id": "sv", "lines": SV})[1]["state"] == "made" and ask("GET")[1]["languages"] == list(E.LANGUAGES) and ask("POST", [])[0] == 400)
+c = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=20)
+told = []
+for more in ("", "&english=1"):
+    c.request("GET", "/atlas/api/lyrics/search?by=nd&q=in%20english%20vi" + more)
+    told.append(json.loads(c.getresponse().read())["total"])
+check("  the search too, with and without &english=1", told == [0, 2], told)
 httpd.shutdown()
 model.stop()
 con.close()
