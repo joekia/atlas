@@ -1129,6 +1129,46 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     return { last, pictures, home: f.zoom === 1 && !f.gliding, rests: !m.next && !f.active };
   });
   is("the last step of a camera that is sent home from close by moves no song by more than two fifths of a page dot", landed.home && landed.rests && landed.last >= 0 && landed.last < .4);
+  // The line in What happened, further. A wheel that pushes against the end of the zoom moves the camera
+  // nowhere: that is a move, not a turn. A minute in which the browser stood still without a word (the
+  // computer slept) is not a picture that took a minute. And the two seconds after the map has come onto
+  // the page count as loading, whether an opening played or not: here the map is taken off the page and
+  // put back, as Back does it.
+  const said = await home().evaluate(async (m) => {
+    const hand = window.FAKE_NOW, { lines, later, wheel, run, picture } = hand, f = m.frame, had = lines().length;
+    const to = (camera) => { f.go({ ...OrbitMap.homeCamera("rings"), ...camera }); f.arrive(); m.paint(); };
+    const move = (by, apart, gap = 0) => {
+      wheel(by);
+      for (let k = 0; k < 5 && m.next; k += 1) picture(apart);
+      if (gap) picture(gap);
+      const pictures = run(apart);
+      later();
+      return { pictures, zoom: f.zoom.toFixed(1), rests: !m.next && !f.active, said: lines().slice(had) };
+    };
+    hand.at += 11000;
+    to({ zoom: 12 });
+    const pushed = move(-300, 25);
+    hand.at += 11000;
+    to({});
+    const slept = move(-400, 40, 60000);
+    hand.at += 11000;
+    to({});
+    const place = m.parentNode, next = m.nextSibling;
+    m.remove();
+    place.insertBefore(m, next);
+    await new Promise((done) => hand.timer(done, 300));
+    const fresh = move(-400, 40);
+    hand.at += 11000;
+    to({});
+    const then = move(-400, 40);
+    to({});
+    return { pushed, slept, fresh, then };
+  });
+  const LINES = said.then.said.map((line) => line.match(LINE) || []);
+  is("a wheel that pushes against the end of the zoom is called a move, not a turn", said.pushed.rests && said.pushed.zoom === "12.0" && said.pushed.said.length === 1 && LINES[0][1] === "a move at zoom 12.0");
+  is("a minute in which the browser stood still is not written as a picture that took a minute", said.slept.rests && said.slept.said.length === 2 && LINES[1][4] === "0.04");
+  is("a slow move in the two seconds after the map has come onto the page writes no line, and one after that does", said.fresh.rests && said.fresh.said.length === 2 &&
+    said.then.rests && said.then.said.length === 3 && LINES[2][1].startsWith("a zoom in from 1.0 to "));
   await page.close();
 
   // The opening: once for each start of the app. For the page checks the pretend Rust side says that it has been
