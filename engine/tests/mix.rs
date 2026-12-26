@@ -151,15 +151,14 @@ fn a_song_at_another_rate_is_mixed_at_the_rate_that_plays_and_goes_on_at_it() {
     assert!(matches!(blend.kind, Kind::Beat { .. }));
     let whole = samples(&mut stream(&other, 44_100).at_rate(48_000).unwrap(), 0);
     assert!(whole[whole.len() - rest.len()..] == rest[..], "the song goes on as it would have been from its start");
-    // Of the same songs, but in keys that do not go together, the next one is not taken to another rate.
+    // The same songs, but in keys that do not go together: they meet without the beat, and at this rate too.
     let apart = |bound: bool| {
         let (mut now, mut next) = (stream(&one, 48_000), stream(&other, 44_100).at_rate(48_000).unwrap());
         next.bind(bound);
         prepare(&mut now, &mut next, |_| hints((100.0, 98.0), ("Am", "D#m")), &Reached::default(), &AtomicBool::new(false)).unwrap()
     };
-    assert!(matches!(apart(false), Found::OtherRate));
-    // On a device that doesn't have its own rate it is at another one anyway.
-    assert!(apart(true).mix().is_some_and(|blend| blend.kind == Kind::Breath));
+    // Also when the device could have played it at its own.
+    assert!([false, true].into_iter().all(|bound| apart(bound).mix().is_some_and(|blend| blend.kind == Kind::Breath)));
 }
 
 #[test]
