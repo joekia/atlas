@@ -18,6 +18,12 @@ final class TrayModel {
     @ObservationIgnored var days = 14
     /// The number on the app's own icon.
     @ObservationIgnored var badge: (Int) -> Void = { _ in }
+    var showsBadge = UserDefaults.standard.string(forKey: "inbox-badge") != "off" {
+        didSet {
+            UserDefaults.standard.set(showsBadge ? "on" : "off", forKey: "inbox-badge")
+            badge(showsBadge ? waits : 0)
+        }
+    }
     /// Whether anybody can see the window's pages.
     @ObservationIgnored var isSeen: () -> Bool = { true }
     @ObservationIgnored private var countedAt: ContinuousClock.Instant?
@@ -38,7 +44,7 @@ final class TrayModel {
     func took(_ count: TrayTold.Count) {
         countedAt = .now
         if waits != count.waiting { waits = count.waiting }
-        badge(waits)
+        badge(showsBadge ? waits : 0)
     }
 
     /// How many wait is asked for now and then, wherever the app is. Nothing is said when it is not known.

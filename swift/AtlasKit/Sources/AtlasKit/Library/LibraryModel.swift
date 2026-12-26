@@ -98,6 +98,8 @@ final class LibraryModel {
     private(set) var said: (words: String, wrong: Bool) = ("", false)
     /// What is in the search field.
     var typed = "" { didSet { if typed != oldValue { typing() } } }
+    /// The artists of the last songs, as the engine wants them named.
+    @ObservationIgnored private var singers: [String: (name: String, whose: Json)] = [:]
     @ObservationIgnored private var wait: Task<Void, Never>?
 
     var shows: Set<String> { didSet { UserDefaults.standard.set(shows.sorted(), forKey: "shows") } }
@@ -553,6 +555,19 @@ final class LibraryModel {
         var dressed = await dressed(look ?? nil)
         dressed.albums = told.albums
         if !Task.isCancelled { page.dressed[artist.id] = dressed }
+    }
+
+    /// Who the artist of a song is and what their page is dressed in, for Now playing and across the room. A pick may have been
+    /// made since the last time, so the look is asked for each time.
+    func look(of song: Song) async -> (name: String, dressed: OpenPage.Dressed)? {
+        guard let id = song.artist_id else { return nil }
+        if singers[id] == nil {
+            if singers.count > 30 { singers.removeAll() }
+            singers[id] = (try? await engine.ask("artist", ["id": .text(id), "have": nil], as: Marked<ArtistPage>.self))?.page.map { ($0.name ?? "", $0.whose) }
+        }
+        let who = singers[id] ?? (song.artist ?? "", ["id": .text(id), "name": .text(song.artist ?? ""), "albums": .list(song.album_id.map { [.text($0)] } ?? [])])
+        let look = try? await engine.ask("artist_look", who.whose, as: Look?.self)
+        return (who.name, await dressed(look ?? nil))
     }
 
     /// Something is loved now, or not any more. The page of what is loved is asked for again, now or once it is back.

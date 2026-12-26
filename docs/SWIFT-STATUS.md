@@ -5,7 +5,7 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 ## Where it is
 
 - **Step 1, the bridge: done.** `shared/` holds what `app/src/main.rs` does for the pages, without a window. `swift/bridge/` hands it to Swift with UniFFI, `swift/AtlasKit` is the Swift side.
-- **Step 2, the player bar and Now playing on the Mac: done, and measured.** The app is `swift/build/ATLAS Swift.app`: sign-in, the bar, the words, Now playing with its colours, the queue at the side, the keys, the system's media controls, and a second player for what the engine does not play. Still missing from Now playing: the artist's own font and logo. The mini player and Across the room say that they are not in yet.
+- **Step 2, the player bar and Now playing on the Mac: done, and measured.** The app is `swift/build/ATLAS Swift.app`: sign-in, the bar, the words, Now playing with its colours, the queue at the side, the keys, the system's media controls, and a second player for what the engine does not play. Now playing has the artist's own font and logo too. The mini player says that it is not in yet.
 - **Step 3, the rest of the Mac app: being built,** screen by screen from `docs/swift/screens.md`. In so far, each laid beside today's in pictures:
   - the top row with its tabs, Back, search and the Mac's own window buttons;
   - Library, Albums, Songs, Artists, and the album page with its light and its story;
@@ -21,8 +21,11 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - the Orbits map, which the app now opens on, with its opening. It is today's own map, its files unchanged, shown inside; the header, the queue and the bar over it are the new ones. Clicks, keys, carrying a song to the bar, the map alone, and opening from the kept copy without a line are tested;
   - covers that move: large on an album's page and on Now playing, small in the grids, the lists, the queue and on the bar. Only those in sight move, and at most 32 at once;
   - music videos: a key on the bar, on the cover of Now playing and in the queue's menu, and the row on an artist's page. A video grows out of the cover and goes back into it, the song waits, and it has its own line, volume, keys, whole screen and "Not this video";
+  - Across the room: the whole screen becomes the cover or the artist's video, with words to read from the couch. By itself after a while, or with F;
+  - the Settings with the changelog, the search over them and every setting of Update 66, the Log, and the Roadmap;
+  - the screen after an update, "What's new": by itself when nothing plays, and a line on the bar while a song does;
   - the Inbox with its five tabs: Waiting, Fixes, Wanted, Releases and Arrived. Its number on the tab and the Dock, the Soulseek search, the page of a folder that needs a look, and repairing one song step by step.
-- **Next:** Across the room. Then Settings, Roadmap, What's new and the mini player. A tab or key whose page is not in yet says so.
+- **Next:** the mini player, the last piece of the Mac app. Then the numbers again, with a library in it.
 
 ## The numbers
 
@@ -77,6 +80,8 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
    9. Open the Inbox and go through its tabs. Is the same waiting there as in your own ATLAS, and the same under Fixes?
    10. Open a song that has a music video and press Video on its cover. Press F for the whole screen, try Space and the arrows, and press Esc twice. Is the window back as it was, and does the song go on where it was?
    11. The app opens on the Orbits map. Drag it and zoom: does it feel like today's with all your songs? Click a song, click twice for its album, press Back, and press H for the map alone.
+   12. Play a song you know the words of and press F. Can you read it from the couch? Move the mouse, and you are back.
+   13. Press the key at the top right. Are all your settings there, and does each do what it says?
 
    It changes nothing in your library: hearts, changes to playlists and folders, Get it, Import, throwing out, fixing and repairing, a Soulseek search, the wishlist and making a playlist are refused and plays are not counted, so these are not faults. History stands as it was when this app first fetched it: having Atlas look for new listens is held back too. Pins, and what you pick under the brush, are kept in this app only. What you picked in your own ATLAS is not in it yet.
 2. **Two things to install, for the iPhone.** Not needed until the Mac app is done, but they take a while. Both are free. Say yes and they are fetched together:
@@ -98,6 +103,8 @@ Nothing in `engine/` was changed. To know:
 
 - For the whole screen the window loses its title for that time, as in today's app. SwiftUI's window then gives up the keyboard, so its class is told to keep it for the one window that has the whole screen. Checked in the built app, behind the wallpaper.
 - The volume does not get the keyboard when the app opens, so the arrows scroll the page, as today.
+- In the Settings the changelog is today's, and the line beside it says that updates come with git pull. The key for GitHub stands there switched off: this app does not update itself yet. How it will is a question for when it takes the place of today's.
+- While Across the room fills the screen, the page under it keeps its size, so nothing is laid out anew and you come back to the same place.
 - The app is called "ATLAS Swift", with the identifier `local.atlas.swift` and folders and keychain entry of its own. A trial build for tests has others again.
 - It reports no plays, and refuses to change hearts and playlists, until that is switched on. A test holds it to that.
 - It is tried against a pretend server with made-up songs (`swift/pretend/songs.sh`, `shared/examples/pretend.rs`), and in the tests a device that makes no sound (`shared/src/silent.rs`).
@@ -110,7 +117,7 @@ Nothing in `engine/` was changed. To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 201 of 202 in the last full run. The one that failed looked whether the header lies over the map before the window was drawn. It now waits for that, and passes with the other map tests; the full run comes again with the next piece. Earlier, in one of five full runs, the map did not take a test's click on a song. That did not come again, on its own or on a busy Mac, and the cause is not known. The test now says what it saw |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 216 of 218 in the last full run. Two looked too early while the Mac was busy: one new one, and one of the second player that reads the time right after a pause. Both now wait, and pass on their own; the full run comes again with the next piece. The words of the settings, the changelog and the Roadmap are held to today's own files. Earlier, in one of five full runs, the map did not take a test's click on a song. That did not come again, on its own or on a busy Mac, and the cause is not known. The test now says what it saw |
 | `cargo test` in `shared/` | 12 of 12 |
 | Engine's own tests on this Mac | all pass; the one that needs a real Navidrome was not run |
 | Pictures of each screen that is in, beside today's | the same to within about a point. For covers that move only their place was compared: today's videos do not play in the test window. The same goes for music videos: only their still, their keys and their places could be compared. A made-up video of 150 MB takes about 220 MB of memory while it plays, and gives half of that back. What moving covers cost in power is not measured yet |

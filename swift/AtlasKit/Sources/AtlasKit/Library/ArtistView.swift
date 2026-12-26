@@ -99,7 +99,7 @@ struct ArtistStage: View {
         let high = min(0.82 * window.height, 0.62 * window.width)
         ZStack {
             if let look = page.look, page.hasStage {
-                StagePicture(app: app, still: look.still, film: calm ? nil : look.video, isPhoto: look.video == nil && look.still?.kind == "photo", size: CGSize(width: window.width, height: high), isOut: page.up >= high || app.watch.covers)
+                StagePicture(app: app, still: look.still, film: calm ? nil : look.video, isPhoto: look.video == nil && look.still?.kind == "photo", size: CGSize(width: window.width, height: high), isOut: page.up >= high || app.isCovered)
                     .id([look.video, look.still])
                     .transition(.opacity.animation(.easeOut(duration: 0.7)))
             }

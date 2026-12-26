@@ -78,6 +78,7 @@ final class WordsView: PlatformScroll {
         guard !same || style != self.style else { return }
         let before = self.style
         (lines, self.style) = (words, style)
+        fades.locations = style.isAcross ? [0.04, 0.24, 0.66, 0.94] : [0, 0.13, 0.76, 1]
         if !same {
             following = true
             sung = Sung()
@@ -198,7 +199,7 @@ final class WordsView: PlatformScroll {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         rows.forEach { $0.layer.removeFromSuperlayer() }
-        var y = 0.21 * windowHigh
+        var y = (style.isAcross ? 0.3 : 0.21) * windowHigh
         rows = lines.map { line in
             let row = Row(RowSheet(line, width: width, style: style))
             row.top = y
@@ -209,7 +210,7 @@ final class WordsView: PlatformScroll {
             y += row.sheet.height
             return row
         }
-        page.set(CGSize(width: room.width, height: y + 0.48 * windowHigh))
+        page.set(CGSize(width: room.width, height: y + (style.isAcross ? 0.7 : 0.48) * windowHigh))
         go(to: following ? place(of: sung.head) : down)
         drawAtOnce()
         dress(slow: false)
@@ -437,6 +438,7 @@ final class WordsView: PlatformScroll {
 
     /// A line that is pointed at is clear for as long as the pointer moves.
     fileprivate func points(_ place: CGPoint?) {
+        guard !style.isAcross else { return }
         rests?.cancel()
         let at = place.flatMap(row(at:))
         if at != pointed {

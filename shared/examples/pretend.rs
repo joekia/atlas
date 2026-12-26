@@ -334,7 +334,7 @@ fn main() {
             "/atlas/stories/0123456789abcdef0124.json" => Reply::json(&json!({"facts": {"since": "2009", "group": true, "from": "Harbour City"}, "parts": [
                 {"by": "Apple Music", "text": [{"p": ["They met on a night ferry and wrote their first songs in its car deck, where the walls sang back. Every record since has been made in a room with an echo of its own: a boathouse, a dry dock, a water tower."]}, {"p": ["On stage they play in the dark."]}]},
             ]}).to_string()),
-            // What artists' pages are dressed in: one has it all, one a square photo, one a wide picture. The rest have nothing.
+            // What artists' pages are dressed in: one has it all, one a square photo, one a wide picture, one a video that can't be had. The rest have nothing.
             "/atlas/api/looks" => {
                 let of = |name: &str| ALBUMS.iter().filter(|album| album.2 == name).map(|album| album.0).collect::<Vec<_>>();
                 let film = json!({"f": "00112233445566778801.mp4", "w": 1600, "h": 900, "s": 8.0});
@@ -343,6 +343,8 @@ fn main() {
                     {"name": "Dovetail", "albums": of("Dovetail"), "video": film, "still": part(2, 1600, 900, "wide"), "logo": {"f": "00112233445566778804.webp", "w": 900, "h": 240, "white": true}},
                     {"name": "Fathom", "albums": of("Fathom"), "still": part(3, 1100, 1100, "photo")},
                     {"name": "Ivory Coastline", "albums": of("Ivory Coastline"), "still": part(2, 1600, 900, "wide")},
+                    // Its video is not there any more.
+                    {"name": "Rook", "albums": of("Rook"), "video": {"f": "00112233445566778809.mp4", "w": 1600, "h": 900, "s": 8.0}},
                 ]}).to_string())
             }
             "/atlas/api/credits" => {

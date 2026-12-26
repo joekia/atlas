@@ -93,8 +93,6 @@ final class WatchModel {
     @ObservationIgnored var tells: () -> Void = {}
     /// Told when it has all of the window, and when it has not any more.
     @ObservationIgnored var covered: (Bool) -> Void = { _ in }
-    /// Told before the window takes another size, and when it has its old one again (false): the page under it stays where it was.
-    @ObservationIgnored var resizes: (Bool) -> Void = { _ in }
     /// Told of a clip that its song has no video any more.
     @ObservationIgnored var gone: (String) -> Void = { _ in }
 
@@ -125,7 +123,11 @@ final class WatchModel {
         player.follows.append { [weak self] _ in self?.loud() }
     }
 
-    private func note(_ words: String) { record = record.suffix(99) + [words] }
+    @ObservationIgnored var writes: (String) -> Void = { _ in }
+    private func note(_ words: String) {
+        record = record.suffix(99) + [words]
+        writes(words)
+    }
 
     // MARK: Which songs have one
 
@@ -433,11 +435,9 @@ final class WatchModel {
     // MARK: The whole screen
 
     private func window(_ on: Bool) async {
-        resizes(true)
         screen.take(on)
         // The window is laid out anew in the dark.
         try? await Task.sleep(for: .milliseconds(60))
-        if !on { resizes(false) }
         await screen.dark(0, 0.42)
     }
 

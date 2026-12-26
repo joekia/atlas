@@ -41,13 +41,15 @@ struct LyricsPane: View {
             if let words {
                 let style = WordStyle(size: isSmall ? 22 : clamp(21, 0.0215 * window.width, 38), dressed: dressed, sound: lyrics.withSound, english: lyrics.withEnglish)
                 if words.isTimed {
-                    Timed(player: app.player, song: lyrics.song ?? "", words: words, style: style, windowHigh: window.height, again: again, follows: $follows)
+                    Timed(player: app.player, song: lyrics.song ?? "", words: words, style: style, windowHigh: window.height, again: again, isCovered: app.isCovered, follows: $follows)
                         .padding(.leading, -WordsView.left)
                 } else if !words.lines.isEmpty {
                     Untimed(lines: words.lines, dressed: dressed, size: isSmall ? 17 : 20, sound: lyrics.withSound, english: lyrics.withEnglish).id(lyrics.song)
                 }
             }
         }
+        // An empty place for the words has its distance too.
+        .padding(.bottom, !isSmall && words?.lines.isEmpty != false ? 12 : 0)
         .frame(maxHeight: words?.isTimed == true ? .infinity : nil, alignment: .top)
         .onChange(of: lyrics.song) { follows = true }
     }
@@ -67,17 +69,19 @@ struct LyricsPane: View {
 }
 
 /// Words that follow the song.
-private struct Timed {
+struct Timed {
     let player: Player
     let song: String
     let words: Words
     let style: WordStyle
     let windowHigh: Double
     let again: Int
+    /// Something else has the window: they wait until they can be seen again.
+    var isCovered = false
     @Binding var follows: Bool
     @Environment(\.accessibilityReduceMotion) private var calm
 
-    final class Held { var again = 0; var jumped = 0 }
+    final class Held { var again = 0; var jumped = 0; var isCovered = false }
     func makeCoordinator() -> Held { Held() }
 
     @MainActor func make(_ held: Held) -> WordsView {
@@ -94,9 +98,13 @@ private struct Timed {
         view.show(words.lines, style: style)
         if held.again != again { held.again = again; view.followAgain() }
         if held.jumped != player.jumped { held.jumped = player.jumped; view.jumped() }
+        if held.isCovered != isCovered {
+            held.isCovered = isCovered
+            view.jumped()
+        }
         // The last song's words stay as they are until the next one's are here.
         guard player.shown.settles || player.shown.sound == song || player.shown.sound.isEmpty else { return }
-        view.hear(player.at, moves: player.shown.moves && player.shown.sound == song)
+        view.hear(player.at, moves: !isCovered && player.shown.moves && player.shown.sound == song)
     }
 }
 

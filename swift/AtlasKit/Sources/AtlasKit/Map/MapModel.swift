@@ -62,9 +62,15 @@ final class MapModel: NSObject {
         page?.load(URLRequest(url: URL(string: "atlas://localhost/map.html")!))
     }
 
+    @ObservationIgnored var tells: (String) -> Void = { _ in }
+    private func note(_ words: String) {
+        record = record.suffix(399) + [words]
+        tells(words)
+    }
+
     private func run(_ script: String) {
         guard isReady else { return }
-        page?.evaluateJavaScript("\(script); null") { [weak self] _, why in if let why { self?.record.append("map: \(why)") } }
+        page?.evaluateJavaScript("\(script); null") { [weak self] _, why in if let why { self?.note("map: \(why)") } }
     }
 
     /// It is on show, or not any more. Out of sight it draws nothing.
@@ -196,7 +202,7 @@ final class MapModel: NSObject {
             // With no connection and no map saved there is nothing to see here at the start.
             if !library.line.up, !library.canGoBack, library.here?.place == .orbits { library.go(.explore, keep: false) }
         case "note":
-            record = record.suffix(399) + [try read(String.self)]
+            note(try read(String.self))
         default: throw Because(why: "The map asked for \(what), which nobody knows.")
         }
         return nil

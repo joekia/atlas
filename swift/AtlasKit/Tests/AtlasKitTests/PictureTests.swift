@@ -529,6 +529,136 @@ struct PictureTests {
         await app.watch.close()
     }
 
+    /// Now playing in the artist's own letters, and with their logo.
+    @Test func nowInTheirLetters() async throws {
+        let server = try Server()
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        (app.isDressed, app.withLogo) = (true, false)
+        await app.start()
+        _ = try await bench.engine.ask("artist_pick", ["id": "ar-13", "pick": ["font": ["face": "Didot"]]], as: Json.self)
+        let song: Song = try await bench.engine.ask("song", ["id": "s-14-3"])
+        #expect(await app.player.play([song], at: 0))
+        try await today.open()
+        app.openNow()
+        try await today.does("openNow()")
+        try await until("their letters") { app.singer?.dressed.face.isPicked == true }
+        try await Task.sleep(for: .seconds(3))
+        try stage.keep("now-font")
+        try beside.keep("now-font-today")
+        app.withLogo = true
+        try await today.does("setNowLogo(true)")
+        try await Task.sleep(for: .seconds(2))
+        try stage.keep("now-logo")
+        try beside.keep("now-logo-today")
+        app.withLogo = false
+        // Without the pick it has the app's own letters again, once it is opened anew.
+        _ = try await bench.engine.ask("artist_pick", ["id": "ar-13", "pick": [:]], as: Json.self)
+        app.closeNow()
+        app.openNow()
+        try await until("the app's own") { app.singer?.dressed.face.isPicked == false }
+        stage.settle()
+    }
+
+    /// Across the room, in the window as it is. Today's does the same without a window of its own to change.
+    @Test func acrossTheRoom() async throws {
+        let server = try Server()
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        app.screen.window = nil
+        app.room.times.asks = 3600
+        await app.start()
+        var songs: [Song] = []
+        for id in ["s-1", "s-5", "s-4", "s-14-3", "s-14-0"] { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        #expect(await app.player.play(songs, at: 0))
+        try await today.open()
+        app.openRoom()
+        try await today.does("askRoom = () => {}; wantRoom(true, true)")
+        for (at, name) in ["words", "japanese", "none", "logo", "logo-2"].enumerated() {
+            if at > 0 { app.player.press("next") }
+            try await until("the song") { app.room.isLit && app.room.scene?.song.id == songs[at].id }
+            if at < 2 { app.player.jump(to: 22) }
+            // Both the same way round, and where the drift begins.
+            if app.room.isTurned != (at % 2 == 1) { app.room.turnRound() }
+            try await Task.sleep(for: .seconds(4))
+            try await today.does("roomTurned(\(at % 2 == 1)); byId('room-stage').style.animation = 'none'")
+            stage.window.contentView.map(stopDrift)
+            try await Task.sleep(for: .milliseconds(300))
+            try stage.keep("room-\(name)")
+            try beside.keep("room-\(name)-today")
+        }
+        stage.settle()
+    }
+
+    /// The Settings, their Log and Roadmap, the tabs in their three looks, and the screen after an update.
+    @Test func theSettings() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        app.buttonsTake = 0
+        app.news.keeps = { _ in }
+        (app.tabLook, app.tabsLeave) = (.both, true)
+        await app.start()
+        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        app.player.press("play")
+        app.library.go(.explore)
+        try await today.open()
+        func keep(_ name: String) async throws {
+            try await Task.sleep(for: .milliseconds(1100))
+            try stage.keep(name)
+            try beside.keep("\(name)-today")
+        }
+        app.openSettings()
+        try await today.does("byId('go-settings').click()")
+        try await until("the sound") { !app.settings.sound.said.isEmpty }
+        try await keep("settings")
+        app.settings.openDrops(true)
+        try await today.does("openDrops(true)")
+        try await keep("settings-changelog")
+        app.settings.openDrops(false)
+        try await today.does("openDrops(false)")
+        for (at, far) in [560, 1180, 1800].enumerated() {
+            app.settings.scroll.scrollTo(y: Double(far))
+            try await today.does("byId('settings').scrollTop = \(far)")
+            try await keep("settings-\(at + 1)")
+        }
+        app.settings.type("mix")
+        try await today.does("byId('settings-search').value = 'mix'; byId('settings-search').dispatchEvent(new Event('input', { bubbles: true }))")
+        try await keep("settings-search")
+        app.settings.type("")
+        app.settings.turn(to: .log)
+        try await today.does("[...document.querySelectorAll('#settings-tabs button')].find((key) => key.textContent === 'Log').click()")
+        try await keep("settings-log")
+        app.settings.turn(to: .roadmap)
+        try await today.does("[...document.querySelectorAll('#settings-tabs button')].find((key) => key.textContent === 'Roadmap').click()")
+        try await keep("roadmap")
+        for (at, far) in [900, 1700, 2600].enumerated() {
+            app.settings.scroll.scrollTo(y: Double(far))
+            try await today.does("byId('settings').scrollTop = \(far)")
+            try await keep("roadmap-\(at + 1)")
+        }
+        app.settings.shut()
+        try await today.does("byId('go-settings').click()")
+        try await today.does("go({ kind: 'explore' })")
+        for look in [TabLook.icons, .names, .both] {
+            app.tabLook = look
+            app.settings.shut()
+            try await today.does("setTabLook('\(look.rawValue)')")
+            try await keep("tabs-\(look.rawValue)")
+        }
+        app.news.open(release: 1)
+        try await today.does("openNews(NEWS)")
+        try await until("the release") { app.news.isOpen }
+        try await Task.sleep(for: .seconds(2))
+        try await keep("news")
+        app.news.shut()
+        stage.settle()
+    }
+
+    private func stopDrift(_ view: NSView) {
+        view.layer?.removeAnimation(forKey: "drifts")
+        view.subviews.forEach(stopDrift)
+    }
+
     @Test func theFixes() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)

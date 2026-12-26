@@ -243,7 +243,9 @@ final class MovingModel {
         }
     }
 
+    @ObservationIgnored var tells: (String) -> Void = { _ in }
     func note(_ words: String) {
+        tells(words)
         record.append(words)
         if record.count > 200 { record.removeFirst() }
     }
@@ -268,6 +270,9 @@ final class MovingModel {
     /// Something lies over the pages, or over everything: nobody sees those covers.
     @ObservationIgnored var pagesAreCovered = false { didSet { if pagesAreCovered != oldValue { tendSoon() } } }
     @ObservationIgnored var allIsCovered = false { didSet { if allIsCovered != oldValue { tendSoon() } } }
+
+    /// Whether an album has a cover that moves, as far as that is known.
+    func has(_ album: String) -> Bool { albums?.contains(album) ?? false }
 
     func sees(_ spot: Spot, of album: String, isOnPage: Bool) {
         if spot.of != album { still(spot) }

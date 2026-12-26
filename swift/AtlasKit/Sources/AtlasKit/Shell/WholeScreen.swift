@@ -8,6 +8,8 @@ final class WholeScreen {
     /// How dark it is, from 0 to 1.
     private(set) var dark = 0.0
     private(set) var isOn = false
+    /// How large the window was before. The page under it keeps that size, so nothing in it is laid out anew or loses its place.
+    private(set) var kept: CGSize?
 
     /// Goes to a darkness, and comes back when it is there.
     func dark(_ to: Double, _ seconds: Double) async {
@@ -27,6 +29,7 @@ final class WholeScreen {
         guard let window else { return }
         if on {
             guard !window.styleMask.contains(.fullScreen), let screen = window.screen else { return }
+            kept = window.contentView?.frame.size
             was = (window.frame, window.styleMask, NSApplication.shared.presentationOptions)
             NSApplication.shared.presentationOptions = [.autoHideDock, .autoHideMenuBar]
             // With a title it would have round corners, and end under the menu bar.
@@ -43,6 +46,7 @@ final class WholeScreen {
             // The title comes back on the inside of the frame or on its outside.
             if window.frame != was.frame { window.setFrame(was.frame, display: true) }
             KeepsKeyboard.shared.of(nil)
+            kept = nil
         }
         window.makeFirstResponder(nil)
     }

@@ -14,16 +14,17 @@ struct Header: View {
         let library = app.library, isNarrow = window.width <= 1080
         GeometryReader { room in
             HeaderRow(shift: isNarrow || !library.line.up ? 0 : 46) {
-                key("back", "Back", can: library.canGoBack || app.nowIsOpen) { app.back() }.padding(.leading, app.buttonsTake)
-                HStack(spacing: isNarrow ? 22 : clamp(26, 0.03 * window.width, 54)) { ForEach(Tab.allCases, id: \.self) { TabKey(app: app, tab: $0) } }
+                key("back", "Back", can: app.canGoBack) { app.back() }.padding(.leading, app.buttonsTake)
+                HStack(spacing: isNarrow ? app.tabLook == .names ? 20 : 22 : app.tabLook == .both && window.width <= 2100 ? clamp(26, 0.03 * window.width, 54) : clamp(22, 0.026 * window.width, 54)) { ForEach(Tab.allCases, id: \.self) { TabKey(app: app, tab: $0) } }
                 if library.line.up { search } else {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("No connection").label().foregroundStyle(palette.signal)
                         Text("for \(clock(library.line.seconds ?? 0))").small().foregroundStyle(palette.inkMuted)
                     }
                 }
-                key("before", "History", on: !app.nowIsOpen && library.here?.place.isHistory == true) { library.go(.history()) }
-                key("settings", "Settings") { library.say("Settings are not in this version yet.") }
+                key("before", "History", on: !app.nowIsOpen && !app.settings.isOpen && library.here?.place.isHistory == true) { library.go(.history()) }
+                key("settings", app.news.isWaiting ? "Settings. There is something new" : "Settings", on: app.settings.isOpen) { app.toggleSettings() }
+                    .overlay(alignment: .topTrailing) { if app.news.isWaiting { Rectangle().fill(palette.ink).frame(width: 7, height: 7).offset(x: -1, y: 1) } }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
@@ -42,8 +43,8 @@ struct Header: View {
         .gesture(WindowDragGesture())
         #endif
         .onHover { pointed = $0; if $0 { app.headIsAway = false } }
-        .task(id: [app.nowIsOpen, pointed, types, library.line.up]) {
-            guard app.nowIsOpen, !pointed, !types, library.line.up else { return app.headIsAway = false }
+        .task(id: [app.nowIsOpen, app.tabsLeave, pointed, types, library.line.up]) {
+            guard app.nowIsOpen, app.tabsLeave, !pointed, !types, library.line.up else { return app.headIsAway = false }
             try? await Task.sleep(for: .milliseconds(1400))
             if !Task.isCancelled { app.headIsAway = true }
         }
@@ -81,35 +82,47 @@ private struct TabKey: View {
     let tab: Tab
     @State private var hovered = false
     @Environment(\.palette) private var palette
+    @Environment(\.window) private var window
 
     var body: some View {
-        let on = !app.nowIsOpen && app.library.here?.place.tab == tab
+        let look = app.tabLook, on = !app.nowIsOpen && !app.settings.isOpen && app.library.here?.place.tab == tab
         Button { app.library.go(tab.place) } label: {
-            VStack(spacing: 6) {
-                SignView(name: tab.sign, size: 16)
-                    .overlay(alignment: .topLeading) {
-                        // How many wait, at the corner of the sign. When none do, a square says that something wanted came.
-                        let trays = app.library.trays
-                        if tab == .inbox, trays.waits > 0 {
-                            Text(trays.waits > 99 ? "99+" : "\(trays.waits)").font(Face.mono.font(10).weight(.semibold)).foregroundStyle(palette.inkInverse).fixedSize().padding(.horizontal, 3)
-                                .frame(minWidth: 14, minHeight: 14, maxHeight: 14).background(palette.ink).offset(x: 12, y: -6)
-                        } else if tab == .inbox, trays.newsWaits > 0 {
-                            Rectangle().fill(palette.ink).frame(width: 7, height: 7).offset(x: 16, y: -2)
-                        }
-                    }
-                Text(tab.name).font(Face.sansSemi.font(13)).frame(height: 13)
+            // Its sign, its name, or both: the sign over the name, or beside it in a very wide window.
+            let wide = window.width, isBeside = look == .both && wide > 2100, dotIsLeft = look == .names || isBeside
+            let size = look == .names ? wide <= 1080 ? 13 : clamp(14, 0.0108 * wide, 18) : isBeside ? clamp(14, 0.0115 * wide, 18) : 13
+            let name = Text(tab.name).font(Face.sansSemi.font(size)).frame(height: size)
+            Group {
+                switch look {
+                case .icons: SignView(name: tab.sign, size: 20)
+                case .names: name
+                case .both: if isBeside { HStack(spacing: 8) { SignView(name: tab.sign, size: 16); name } } else { VStack(spacing: 6) { SignView(name: tab.sign, size: 16); name } }
+                }
             }
             .foregroundStyle(on || hovered ? .white : app.isLit ? Color(0xe8e9eb) : Color(0xa3a4a6))
-            .padding(.vertical, 6)
-            .overlay(alignment: .bottom) { if on { Circle().fill(.white).frame(width: 4, height: 4).offset(y: 3) } }
+            .padding(.vertical, look == .both && !isBeside ? 6 : 12)
+            .overlay(alignment: look == .names || isBeside ? .topTrailing : .top) { waiting(isAtEnd: look == .names || isBeside, by: look == .names ? 6 : 4) }
+            .overlay(alignment: dotIsLeft ? .leading : .bottom) { if on { Circle().fill(.white).frame(width: 4, height: 4).offset(x: dotIsLeft ? -11 : 0, y: dotIsLeft ? 0 : look == .icons ? -1 : 3) } }
             .contentShape(.rect)
         }
         .buttonStyle(Plain())
         .fixedSize()
         .onHover { hovered = $0 }
         .hand()
+        // Without its name, a tab says it when it is pointed at.
+        .help(look == .icons ? tab.name : "")
         .accessibilityLabel(tab == .inbox ? app.library.trays.says : tab.name)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// How many wait, at the corner of the sign. When none do, a square says that something wanted came.
+    @ViewBuilder private func waiting(isAtEnd: Bool, by over: Double) -> some View {
+        let trays = app.library.trays
+        if tab == .inbox, trays.waits > 0 {
+            Text(trays.waits > 99 ? "99+" : "\(trays.waits)").font(Face.mono.font(10).weight(.semibold)).foregroundStyle(palette.inkInverse).fixedSize().padding(.horizontal, 3)
+                .frame(minWidth: 14, minHeight: 14, maxHeight: 14).background(palette.ink).frame(width: 0, alignment: .leading).offset(x: isAtEnd ? -over : 4)
+        } else if tab == .inbox, trays.newsWaits > 0 {
+            Rectangle().fill(palette.ink).frame(width: 7, height: 7).frame(width: 0, alignment: .leading).offset(x: isAtEnd ? -over : 8, y: 4)
+        }
     }
 }
 

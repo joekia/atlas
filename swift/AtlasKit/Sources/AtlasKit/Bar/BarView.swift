@@ -42,6 +42,8 @@ struct BarView: View {
         .padding(.top, 1)
         .overlay(alignment: .top) { Rectangle().fill(Color(0xffffff, 0x23 / 255.0)).frame(height: 1) }
         .overlay(alignment: .topLeading) { BarSaid(player: app.player).alignmentGuide(.top) { $0.height + 8 } }
+        // On the map it stands over the map's keys, which are in two rows when the queue leaves little room.
+        .overlay(alignment: .topLeading) { BarNews(app: app).alignmentGuide(.top) { [over = app.mapIsOn ? app.sideIsOpen && window.width <= 1250 ? 104.0 : 64 : 8] in $0.height + over } }
         .foregroundStyle(palette.barInk)
         .monospacedDigit()
         .padding(.horizontal, 24)

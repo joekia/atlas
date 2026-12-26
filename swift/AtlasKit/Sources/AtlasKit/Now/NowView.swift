@@ -29,7 +29,8 @@ private struct NowSong: View {
     @State private var isIn = false
 
     var body: some View {
-        let song = app.player.song, dressed = app.wearsColours
+        let song = app.player.song, dressed = app.wearsColours, singer = dressed ? app.singer : nil
+        let logo = app.withLogo ? singer?.dressed.logo.flatMap { picture in singer?.dressed.look?.logo.map { (picture, $0) } } : nil
         let text = clamp(96, 0.19 * window.height, 172)
         let cover = max(0, min(width, 0.53 * window.height, window.height - BarSizes(window).deck - text - 170))
         VStack(alignment: .leading, spacing: 18) {
@@ -43,11 +44,17 @@ private struct NowSong: View {
                     if app.watch.has(song), let song { NowWatchKey { Task { await app.watch.open(song, from: "now") } }.padding(14).transition(.opacity.animation(.easeOut(duration: 0.3))) }
                 }
             VStack(alignment: .leading, spacing: dressed ? clamp(8, 0.015 * window.height, 16) : 8) {
-                NowTitle(title: song.map { $0.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title" } ?? "Nothing is playing", dressed: dressed, width: width, high: window.height)
-                if let song { By(app: app, song: song, dressed: dressed) }
+                NowTitle(title: song.map { $0.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title" } ?? "Nothing is playing", dressed: dressed, width: width, high: window.height, face: singer?.dressed.face ?? .own)
+                if let logo, let w = logo.1.w, let h = logo.1.h, w > 0, h > 0 {
+                    let wide = w / h, long = min(0.5 * width, 0.046 * window.height * wide, 0.052 * window.height * wide.squareRoot())
+                    Button { app.go(artist: song?.artist_id) } label: { Image(decorative: logo.0, scale: 1).renderingMode(logo.1.white == true ? .template : .original).resizable().interpolation(.high).frame(width: long, height: long / wide).foregroundStyle(.white) }
+                        .buttonStyle(Plain()).hand().help(singer?.name ?? "").accessibilityLabel(singer?.name ?? "").padding(.vertical, 2)
+                }
+                // The logo says who it is. A song with a guest on it still says so.
+                if let song { By(app: app, song: song, dressed: dressed, saysArtist: logo == nil || song.artist != singer?.name) }
             }
             .frame(maxWidth: .infinity, minHeight: text, alignment: .topLeading)
-            .id(song?.id)
+            .id([song?.id, singer?.wears, logo == nil ? "" : "logo"])
             .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.32)), removal: .opacity.animation(.linear(duration: 0.2))))
         }
         .animation(calm ? nil : .easeOut(duration: 0.32), value: song?.id)
@@ -59,9 +66,10 @@ private struct NowSong: View {
         let app: AppModel
         let song: Song
         let dressed: Bool
+        let saysArtist: Bool
 
         var body: some View {
-            let artist = song.artist ?? "", album = song.album ?? ""
+            let artist = saysArtist ? song.artist ?? "" : "", album = song.album ?? ""
             let links = [artist.isEmpty ? nil : LinkWords(words: artist, can: song.artist_id != nil) { app.go(artist: song.artist_id) }, album.isEmpty ? nil : LinkWords(words: album, can: song.album_id != nil) { app.go(album: song.album_id) }].compactMap { $0 }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 0) {
@@ -84,6 +92,8 @@ struct NowTitle: View {
     let dressed: Bool
     let width: Double
     let high: Double
+    /// The artist's own letters.
+    var face = NameFace.own
 
     /// How wide a text is, counted in letters of Agency FB.
     nonisolated static func letters(_ text: some StringProtocol) -> Double {
@@ -104,11 +114,11 @@ struct NowTitle: View {
 
     var body: some View {
         if dressed {
-            let parts = Self.parts(title), letters = max(4, parts.map { Self.letters($0) }.max() ?? 4), foreign = Self.isForeign(title)
+            let parts = face.lines(title, most: 24), letters = max(4, parts.map(face.letters).max() ?? 4), foreign = !face.isPicked && Self.isForeign(title)
             let size = foreign ? clamp(20, min(1.92 * width / letters, 0.052 * high), 44) : clamp(22, min(1.92 * width / letters, 0.062 * high), 54)
-            Lettering(lines: parts, size: size, line: foreign ? 1.1 : 0.9, tracking: -0.005, width: width)
+            Lettering(lines: parts, size: size, line: face.isPicked ? 1.06 : foreign ? 1.1 : 0.9, tracking: face.isPicked ? 0 : -0.005, width: width, face: face)
                 .foregroundStyle(Color(0xf6f6f4))
-                .padding(.leading, foreign ? 0 : -0.02 * size)
+                .padding(.leading, foreign || face.isPicked ? 0 : -0.02 * size)
         } else {
             Lettering(lines: [title], size: clamp(22, 0.046 * high, 36), line: 1, tracking: 0.012, width: width).foregroundStyle(Color(0xecebe7))
         }
@@ -125,7 +135,7 @@ struct Lettering: View {
     var face = NameFace.own
 
     var body: some View {
-        let set = lines.flatMap { broken(face.caps ? $0.uppercased() : $0) }, font = Font(face.make(size))
+        let set = lines.flatMap { Self.broken(face.caps ? $0.uppercased() : $0, face: face, size: size, tracking: tracking, width: width) }, font = Font(face.make(size))
         VStack(alignment: .leading, spacing: 0) {
             ForEach(set.indices, id: \.self) { at in
                 Text(set[at]).font(font).tracking(tracking * size).fixedSize().frame(height: line * size)
@@ -135,7 +145,20 @@ struct Lettering: View {
         .accessibilityLabel(lines.joined(separator: " "))
     }
 
-    private func broken(_ text: String) -> [String] {
+    /// Broken into as many lines as it needs, so that they come out about as long as each other.
+    nonisolated static func even(_ text: String, face: NameFace, size: Double, tracking: Double, width: Double) -> [String] {
+        let text = face.caps ? text.uppercased() : text, lines = { broken(text, face: face, size: size, tracking: tracking, width: $0) }
+        let many = lines(width).count
+        guard many > 1 else { return lines(width) }
+        var (little, enough) = (width / 2, width)
+        while enough - little > 1 {
+            let middle = (little + enough) / 2
+            if lines(middle).count > many { little = middle } else { enough = middle }
+        }
+        return lines(enough)
+    }
+
+    nonisolated private static func broken(_ text: String, face: NameFace, size: Double, tracking: Double, width: Double) -> [String] {
         let set = NSAttributedString(string: text, attributes: [.init(kCTFontAttributeName as String): face.make(size), .init(kCTKernAttributeName as String): tracking * size])
         let setter = CTTypesetterCreateWithAttributedString(set), whole = text as NSString
         var (lines, start): ([String], Int) = ([], 0)
@@ -192,7 +215,7 @@ struct Backdrop: View {
     var body: some View {
         ZStack {
             if app.wearsColours, let dots = app.dots {
-                FlowView(dots: dots.dots, of: dots.of, goes: app.player.shown.goes, calm: calm)
+                FlowView(dots: dots.dots, of: dots.of, goes: app.player.shown.goes && !app.isCovered, calm: calm)
                     .opacity(lit ? 1 : 0)
                     .onAppear { withAnimation(calm || lit ? nil : .easeOut(duration: 0.7)) { lit = true } }
             }

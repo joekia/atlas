@@ -7,17 +7,19 @@ public struct RootView: View {
 
     public var body: some View {
         GeometryReader { room in
+            // While the window has the whole screen, the page under it keeps the size it had.
+            let size = app.screen.kept ?? room.size
             ZStack {
                 Color(0x050505)
                 switch app.stage {
                 case .starting(let words): Hello(app: app) { Starting(words: words) }
                 case .signIn(let session): Hello(app: app) { SignIn(app: app, session: session) }
-                case .signedIn: SignedIn(app: app)
+                case .signedIn: SignedIn(app: app, whole: room.size)
                 }
             }
-            .environment(\.window, room.size)
+            .environment(\.window, size)
             .environment(\.palette, app.isLit ? .dressed : Palette())
-            .environment(\.cards, Cards(window: room.size, sideIsOpen: app.sideIsOpen))
+            .environment(\.cards, Cards(window: size, sideIsOpen: app.sideIsOpen))
         }
         #if os(macOS)
         .background { WindowRow(app: app, away: app.stage == .signedIn && (app.isBare ? !app.map.rowIsPointed : app.headIsAway), isIn: app.stage == .signedIn) }
@@ -33,6 +35,8 @@ public struct RootView: View {
 /// The header, the library or Now playing, the side place, and the bar.
 struct SignedIn: View {
     let app: AppModel
+    /// All of the window, which is more than the page has while it is as large as the screen.
+    let whole: CGSize
     @Environment(\.window) private var window
     @Environment(\.accessibilityReduceMotion) private var calm
 
@@ -40,12 +44,17 @@ struct SignedIn: View {
         let sizes = BarSizes(window), head = clamp(64, 0.091 * window.height, 90), edge = clamp(24, 0.031 * window.width, 66)
         ZStack {
             page(sizes, head, edge)
-                // All of the window is a video's: nothing here is drawn, and no key of the keyboard gets here.
-                .opacity(app.watch.covers ? 0 : 1)
-                .disabled(app.watch.covers)
-                .accessibilityHidden(app.watch.on != nil)
-            WatchView(app: app)
+                .frame(width: window.width, height: window.height)
+                // All of the window is a video's, or shows the song across the room: nothing here is drawn, and no key of the
+                // keyboard gets here.
+                .opacity(app.isCovered ? 0 : 1)
+                .disabled(app.isCovered)
+                .accessibilityHidden(app.watch.on != nil || app.room.isOpen)
+                .frame(width: whole.width, height: whole.height, alignment: .topLeading)
+            WatchView(app: app).environment(\.window, whole)
+            RoomView(app: app).environment(\.window, whole)
             Veil(screen: app.screen)
+            if app.room.isOver { RoomHands(room: app.room) }
         }
         .coordinateSpace(.named("window"))
         .onChange(of: calm, initial: true) { app.moving.isCalm = calm }
@@ -62,7 +71,7 @@ struct SignedIn: View {
             VStack(spacing: 0) {
                 Group { if app.isBare { BareRow(high: head) } else { Header(app: app).modifier(MapChrome(app: app)) } }.frame(height: head)
                 if app.mapIsOn { Color.clear.allowsHitTesting(false) } else { HStack(alignment: .top, spacing: 0) {
-                    ZStack { if app.nowIsOpen { now(sizes) } else { PageView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
+                    ZStack { if app.nowIsOpen { now(sizes) } else if app.settings.isOpen { SettingsView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } else { PageView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     // In a narrow window it is under the page, and scrolls with it.
                     if window.width > 900 {
@@ -89,6 +98,7 @@ struct SignedIn: View {
                     Color.clear.frame(height: sizes.deck).contentShape(.rect).onTapGesture {}
                 }
             }
+            if !app.isBare { NewsView(app: app, head: head, edge: edge).padding(.bottom, sizes.deck) }
             if !app.isBare { BarView(app: app).modifier(MapChrome(app: app)).frame(maxHeight: .infinity, alignment: .bottom) }
             if app.picks.page != nil, !app.nowIsOpen {
                 PicksMenu(app: app, most: window.height - head - sizes.deck - 34)

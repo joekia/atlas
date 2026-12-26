@@ -16,6 +16,9 @@ public final class Player {
     /// Goes up with each jump, so that the lyrics know one was made.
     public private(set) var jumped = 0
 
+    /// The number of the last line that the engine wrote down.
+    @ObservationIgnored private(set) var upto = 0
+
     @ObservationIgnored public let engine: Engine
     @ObservationIgnored private var turn = 0
     @ObservationIgnored private var lineTurn = 0
@@ -42,6 +45,7 @@ public final class Player {
             if dials > 0 { told.volume.percent = shown.volume.percent }
             let says = told.says
             let anew = says.number != shown.says.number
+            upto = max(upto, told.upto)
             (told.turn, told.at, told.upto) = (0, 0, 0)
             if told != shown { shown = told }
             if anew { say(says, first: first) }

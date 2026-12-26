@@ -16,6 +16,9 @@ final class KeyWatch {
 
     static func took(_ event: NSEvent, _ app: AppModel) -> Bool {
         if app.watch.on != nil { return watchTook(event, app.watch) }
+        if app.room.wanted { return roomTook(event, app) }
+        app.room.touched = .now
+        if app.news.isOpen, app.library.asks.now == nil, let took = newsTook(event, app) { return took }
         // An open menu has the arrows, Space, Return and Esc to itself. They mean something else to the page under it.
         if app.menu.key != nil, let step = menuStep(event.keyCode), event.modifierFlags.isDisjoint(with: [.command, .control, .option]) {
             app.menu.step(step)
@@ -25,6 +28,11 @@ final class KeyWatch {
         if typing {
             if event.keyCode == 53 {
                 if app.library.asks.now != nil { return app.shortcut(.leave) }
+                // In the Settings only the words go. The next press leaves the field.
+                if app.settings.types, !app.settings.typed.isEmpty {
+                    app.settings.type("")
+                    return true
+                }
                 event.window?.makeFirstResponder(nil)
                 return true
             }
@@ -38,6 +46,32 @@ final class KeyWatch {
             switch key { case .louder, .seek, .scroll: break; default: return true }
         }
         return app.shortcut(key)
+    }
+
+    /// The screen after an update: Space and the keys that steer the song go on to the player. The rest are for that screen, or
+    /// for nothing: what is under it does not hear them.
+    private static func newsTook(_ event: NSEvent, _ app: AppModel) -> Bool? {
+        let flags = event.modifierFlags, main = flags.contains(.command) || flags.contains(.control), shift = flags.contains(.shift), bare = !main && !shift && !flags.contains(.option)
+        let letter = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if event.keyCode == 48 || (event.keyCode == 49 && bare) || (event.keyCode == 53 && app.signalIsOpen) { return nil }
+        // Search and Settings are under it: it makes way for them.
+        if (main && ["f", "k", ","].contains(letter)) || (bare && letter == "/") {
+            app.news.shut()
+            return nil
+        }
+        if (bare && event.keyCode == 53) || (main && letter == "[") || (flags.contains(.option) && event.keyCode == 123) {
+            app.news.shut()
+            return true
+        }
+        if main || (shift && [123, 124].contains(event.keyCode)) { return nil }
+        guard !event.isARepeat, bare else { return true }
+        switch event.keyCode {
+        case 124: app.news.turn(to: app.news.at + 1)
+        case 123: app.news.turn(to: app.news.at - 1)
+        case 36, 76: app.news.next()
+        default: break
+        }
+        return true
     }
 
     /// A video has all keys to itself, but Tab and Return, which go through its own, and what the Mac does with Command.
@@ -65,6 +99,21 @@ final class KeyWatch {
         }
         watch.key(key)
         return true
+    }
+
+    /// Across the room: the keys that steer the player do so and the picture stays. Any other ends it, and does nothing else.
+    private static func roomTook(_ event: NSEvent, _ app: AppModel) -> Bool {
+        let letter = event.charactersIgnoringModifiers?.lowercased(), command = event.modifierFlags.contains(.command)
+        switch shortcut(event.keyCode, letter, event.modifierFlags) {
+        case .play, .next, .previous, .love: return event.isARepeat || app.shortcut(shortcut(event.keyCode, letter, event.modifierFlags)!)
+        case .louder(let by): return app.shortcut(.louder(by))
+        case .seek(let by): return app.shortcut(.seek(by))
+        default:
+            // The key that called it may still be held down.
+            if !event.isARepeat { app.room.want(false) }
+            // With Command it is the Mac's own menus'.
+            return !command || ["r", "f", "k", "l", ",", "["].contains(letter ?? "")
+        }
     }
 
     /// What the map does with a key, or none when the key is not the map's. While the map has the keyboard it gets the arrows

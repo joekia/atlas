@@ -16,7 +16,7 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [.linkedFramework("CoreGraphics"), .linkedFramework("CoreAudio"), .linkedFramework("AudioToolbox"), .linkedFramework("AudioUnit", .when(platforms: [.macOS])), .linkedFramework("IOKit", .when(platforms: [.macOS]))]
         ),
-        .target(name: "AtlasKit", dependencies: ["AtlasBridge"], resources: [.copy("Resources/Fonts"), .copy("Resources/Map")]),
+        .target(name: "AtlasKit", dependencies: ["AtlasBridge"], resources: [.copy("Resources/Fonts"), .copy("Resources/Map"), .copy("Resources/Words")]),
         .testTarget(name: "AtlasKitTests", dependencies: ["AtlasKit"]),
     ]
 )

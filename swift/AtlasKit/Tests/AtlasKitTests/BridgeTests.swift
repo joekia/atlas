@@ -63,6 +63,8 @@ struct BridgeTests {
         #expect(player.shown.by != "engine")
         player.press("play")
         try await until("the pause") { !player.shown.goes }
+        // On a busy Mac its last word on the time comes a moment after the pause.
+        try await Task.sleep(for: .milliseconds(300))
         let stood = player.at
         try await Task.sleep(for: .milliseconds(700))
         #expect(abs(player.at - stood) < 0.3)

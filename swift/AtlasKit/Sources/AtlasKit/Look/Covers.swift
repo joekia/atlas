@@ -25,16 +25,18 @@ final class Covers {
 
     /// The picture, or none when it can't be had. Asked once, however many wait for it.
     func picture(_ path: String, most: Int = 4096) async -> CGImage? {
-        if let picture = here(path) { return picture }
-        if let task = asked[path] { return await task.value }
+        // One that was read smaller is another picture.
+        let name = most == 4096 ? path : "\(path)#\(most)"
+        if let picture = here(name) { return picture }
+        if let task = asked[name] { return await task.value }
         let task = Task { [engine] () -> CGImage? in
             guard let answer = try? await engine.media(path) else { return nil }
             return await Self.read(answer.body, most: most)
         }
-        asked[path] = task
+        asked[name] = task
         let picture = await task.value
-        asked[path] = nil
-        if let picture { kept.setObject(Kept(picture), forKey: path as NSString, cost: picture.bytesPerRow * picture.height) }
+        asked[name] = nil
+        if let picture { kept.setObject(Kept(picture), forKey: name as NSString, cost: picture.bytesPerRow * picture.height) }
         return picture
     }
 

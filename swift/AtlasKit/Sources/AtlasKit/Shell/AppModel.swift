@@ -33,6 +33,22 @@ public final class AppModel {
     let watch: WatchModel
     /// The dark, and the window as large as the screen.
     let screen = WholeScreen()
+    /// The song across the room.
+    let room: RoomModel
+    /// The Settings, in the place of the library's page, and what happened.
+    let settings: SettingsModel
+    let record = Record()
+    /// The screen after an update.
+    let news: NewsModel
+    /// Puts words where the person can paste them.
+    @ObservationIgnored var copies: (String) -> Void = { words in
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(words, forType: .string)
+        #else
+        UIPasteboard.general.string = words
+        #endif
+    }
     /// The small menu at a key.
     let menu = PopMenu()
 
@@ -48,8 +64,6 @@ public final class AppModel {
         set { if mapIsOn { besideMap = newValue } else { besidePages = newValue } }
     }
     @ObservationIgnored private var queueWasOpen = true
-    /// Where the page was scrolled to before the window took the whole screen.
-    @ObservationIgnored private var stood: (page: OpenPage, at: Double)?
     @ObservationIgnored private var hears = false
     @ObservationIgnored private var controls: SystemControls?
     @ObservationIgnored private var other: OtherPlayer?
@@ -62,6 +76,15 @@ public final class AppModel {
     private(set) var dots: (of: String, dots: [UInt8])?
     /// The artist's look, or plain.
     var isDressed: Bool { didSet { UserDefaults.standard.set(isDressed ? "dressed" : "plain", forKey: "now-look") } }
+    /// Their logo in the place of the artist's name on Now playing.
+    var withLogo: Bool { didSet { UserDefaults.standard.set(withLogo ? "on" : "off", forKey: "now-logo") } }
+    /// What the tabs at the top show, and whether they leave while Now playing is open.
+    var tabLook: TabLook { didSet { UserDefaults.standard.set(tabLook.rawValue, forKey: "tabs") } }
+    var tabsLeave: Bool { didSet { UserDefaults.standard.set(tabsLeave ? "leave" : "stay", forKey: "tabs-now") } }
+    /// Whose song it is, and what their page is dressed in, for Now playing. `wears` names their letters.
+    struct Singer { let song: String, artist: String?, name: String, dressed: OpenPage.Dressed; var wears: String { "\(artist ?? "") \(dressed.look?.font.map { "\($0)" } ?? "") \(dressed.look?.caps.map(String.init) ?? "")" } }
+    private(set) var singer: Singer?
+    @ObservationIgnored private var asksSinger = 0
     /// What the bar says of the sound, opened.
     var signalIsOpen = false
     /// The header is out of sight while Now playing has the window.
@@ -80,12 +103,18 @@ public final class AppModel {
         map = MapModel(engine: engine, library: library, player: player)
         moving = MovingModel(engine: engine)
         watch = WatchModel(engine: engine, player: player, covers: covers, screen: screen)
+        room = RoomModel(engine: engine, player: player, covers: covers, lyrics: lyrics, screen: screen)
         queue = QueueModel(player: player)
+        settings = SettingsModel(engine: engine, player: player, record: record)
+        news = NewsModel(engine: engine, covers: covers)
+        tabLook = UserDefaults.standard.string(forKey: "tabs").flatMap(TabLook.init) ?? .both
+        tabsLeave = UserDefaults.standard.string(forKey: "tabs-now") != "stay"
         people = PeopleModel(engine: engine)
         past = PastModel(engine: engine)
         yours = YoursModel(engine: engine, player: player, past: past)
         queue.changed = { [weak library] in library?.markFiles() }
         isDressed = UserDefaults.standard.string(forKey: "now-look") != "plain"
+        withLogo = UserDefaults.standard.string(forKey: "now-logo") == "on"
         player.follows.append { [weak self] _ in self?.songs() }
         past.isUp = { [weak library] in library?.line.up ?? false }
         past.came = { [weak yours, weak library] in
@@ -100,15 +129,27 @@ public final class AppModel {
         library.returned = { [weak yours] in yours?.draw(came: true) }
         library.moves = { [weak self] in self?.picks.close() }
         library.isCovered = { [weak self] in self?.nowIsOpen ?? false }
-        library.leads = { [weak self] in self?.closeNow() }
-        watch.covered = { [weak self] on in
-            self?.moving.allIsCovered = on
-            self?.map.isCovered = on
+        library.leads = { [weak self] in
+            self?.news.shut()
+            self?.closeNow()
+            self?.settings.shut()
         }
-        watch.resizes = { [weak self] before in
-            guard let self else { return }
-            if before { if !screen.isOn { stood = library.here.map { ($0, $0.scrolled) } } } else if let stood, library.here === stood.page { stood.page.scroll.scrollTo(y: stood.at) }
+        let tells: (String) -> Void = { [weak record] in record?.note($0) }
+        (room.tells, watch.writes, moving.tells, map.tells, news.tells) = (tells, tells, tells, tells, tells)
+        player.follows.append { [weak record] in record?.follow($0.upto, $0.engine) }
+        waitsForNews()
+        watch.covered = { [weak self] _ in self?.lies() }
+        room.covered = { [weak self] _ in self?.lies() }
+        room.mayCome = { [weak self] in self.map { $0.stage == .signedIn && $0.library.asks.now == nil && $0.watch.on == nil } ?? false }
+        room.isBusy = { [weak self] in
+            #if os(macOS)
+            if NSEvent.pressedMouseButtons != 0 { return true }
+            #endif
+            return self?.library.asks.now != nil || self?.watch.on != nil
         }
+        room.sleeps = { [weak player] in player?.lineup.sleep != nil }
+        room.looks = { [weak library] in await library?.look(of: $0) }
+        room.moves = { [weak moving] in moving?.has($0) ?? false }
         watch.gone = { [weak library] song in withAnimation(.easeOut(duration: 0.3)) { library?.here?.clips.removeAll { $0.song.id == song } } }
     }
 
@@ -120,9 +161,10 @@ public final class AppModel {
         #if os(macOS)
         library.trays.isSeen = { NSApplication.shared.windows.contains { $0.occlusionState.contains(.visible) } }
         // How many wait stands on the app's icon in the Dock, unless that was switched off.
-        library.trays.badge = { NSApplication.shared.dockTile.badgeLabel = $0 > 0 && UserDefaults.standard.string(forKey: "inbox-badge") != "off" ? "\($0)" : nil }
+        library.trays.badge = { NSApplication.shared.dockTile.badgeLabel = $0 > 0 ? "\($0)" : nil }
         keys = KeyWatch(app: self)
         #endif
+        news.begins()
     }
 
     /// The last thing before the app goes: the queue is written down.
@@ -165,6 +207,7 @@ public final class AppModel {
         map.awaits()
         moving.begins()
         watch.begins()
+        room.begins()
         stage = .signedIn
         await player.open()
         library.open()
@@ -179,8 +222,20 @@ public final class AppModel {
         guard !player.shown.settles else { return }
         let path = Covers.path(song?.cover)
         if path != barCover { barCover = path }
-        guard wearsColours, let path, dots?.of != path else { return }
+        if wearsColours, let song, singer?.song != song.id { askSinger(song) }
+        guard wearsColours || room.isOpen, let path, dots?.of != path else { return }
         takeColours(path)
+    }
+
+    /// The letters of the same artist's last song stay until the answer is here: a pick may have been made in between.
+    private func askSinger(_ song: Song) {
+        asksSinger += 1
+        let mine = asksSinger
+        singer = Singer(song: song.id, artist: song.artist_id, name: singer?.artist == song.artist_id ? singer?.name ?? "" : "", dressed: singer?.artist == song.artist_id ? singer?.dressed ?? .init() : .init())
+        Task {
+            guard let look = await library.look(of: song), mine == asksSinger else { return }
+            singer = Singer(song: song.id, artist: song.artist_id, name: look.name, dressed: look.dressed)
+        }
     }
 
     @ObservationIgnored private var taking: String?
@@ -198,10 +253,27 @@ public final class AppModel {
 
     // MARK: What is on show
 
-    public func toggleNow() { nowIsOpen ? closeNow() : openNow() }
+    public func toggleNow() {
+        // What the bar brings up is under the screen after an update, so that makes way.
+        if news.shut(), nowIsOpen { return }
+        nowIsOpen ? closeNow() : openNow()
+    }
+
+    public func openSettings(_ tab: String = "Settings") {
+        guard stage == .signedIn, let tab = SettingsModel.Tab(rawValue: tab) else { return }
+        news.shut()
+        guard !settings.isOpen else { return }
+        closeNow()
+        picks.close()
+        settings.open(tab)
+        queue.askAutoplay()
+    }
+    func toggleSettings() { settings.isOpen ? settings.shut() : openSettings() }
 
     public func openNow() {
+        settings.shut()
         nowIsOpen = true
+        if wearsColours, let song = player.song { askSinger(song) }
         lyrics.isOnShow = true
         // With the words in the side place they move into the page, and the place is shut.
         if side == .lyrics { sideIsOpen = false }
@@ -214,7 +286,7 @@ public final class AppModel {
         nowIsOpen = false
         headIsAway = false
         if side == .lyrics { besidePages = true }
-        lyrics.isOnShow = side == .lyrics && sideIsOpen
+        lyrics.isOnShow = wordsAreOnShow
     }
 
     func turnLook() {
@@ -226,11 +298,12 @@ public final class AppModel {
     func go(artist id: String?) { if let id { library.goTo(.artist(id)) } }
 
     /// One page back. From Now playing it leaves that.
-    func back() { nowIsOpen ? closeNow() : library.back() }
+    func back() { nowIsOpen ? closeNow() : settings.isOpen ? settings.shut() : library.back() }
+    var canGoBack: Bool { library.canGoBack || nowIsOpen || settings.isOpen }
 
     /// The cover whose light lies over the window, when it is an album's page that is on show.
     var litBy: (id: String, covers: [String])? {
-        guard !nowIsOpen, let page = library.here else { return nil }
+        guard !nowIsOpen, !settings.isOpen, let page = library.here else { return nil }
         switch page.content {
         case .album(let album):
             let covers = Covers.forLight([album.cover])
@@ -249,12 +322,14 @@ public final class AppModel {
     }
     /// The large cover that is to move: the song's on Now playing, or the album's on its page.
     var moves: MovingModel.Wish? {
+        // Until its scene is made the video stays where it was.
+        if room.isOpen, room.scene != nil { return room.album.map { .init(place: .room, of: $0, goes: player.shown.goes) } }
         if nowIsOpen { return player.song?.album_id.map { .init(place: .now, of: $0, goes: player.shown.goes) } }
-        guard case .album(let album)? = library.here?.content else { return nil }
+        guard !settings.isOpen, case .album(let album)? = library.here?.content else { return nil }
         return .init(place: .page, of: album.id, goes: true)
     }
     /// The page with an artist to look at behind it, while it is on show.
-    var staged: OpenPage? { nowIsOpen ? nil : library.here.flatMap { $0.hasStage ? $0 : nil } }
+    var staged: OpenPage? { nowIsOpen || settings.isOpen ? nil : library.here.flatMap { $0.hasStage ? $0 : nil } }
     /// On colour the greys of the other pages can't be read, and the thin lines are lost.
     var isLit: Bool { wearsColours || litBy != nil }
     /// The colour of the light, for the main key of the page.
@@ -275,7 +350,7 @@ public final class AppModel {
     @ObservationIgnored var pageIsHigh = 600.0
 
     /// The Orbits map has the window.
-    var mapIsOn: Bool { !nowIsOpen && library.here?.place == .orbits }
+    var mapIsOn: Bool { !nowIsOpen && !settings.isOpen && library.here?.place == .orbits }
     /// Only the map is on show: no header, no bar and nothing beside it.
     var isBare: Bool { mapIsOn && map.isAlone }
 
@@ -295,6 +370,7 @@ public final class AppModel {
     public func press(_ name: String) { if let side = Side(rawValue: name) { press(side) } }
 
     func press(_ side: Side) {
+        if news.shut(), isOn(side) { return }
         if side == .queue {
             if isOn(.queue) { sideIsOpen = false } else { (self.side, sideIsOpen) = (.queue, true) }
         } else if isOn(side) {
@@ -306,14 +382,102 @@ public final class AppModel {
             self.side = side
             sideIsOpen = !(nowIsOpen && side == .lyrics)
         }
-        lyrics.isOnShow = nowIsOpen || (self.side == .lyrics && sideIsOpen)
+        lyrics.isOnShow = wordsAreOnShow
         lyrics.follow(player.song, after: player.lineup)
         yours.draw(came: true)
     }
 
-    // These two are screens of their own, and are not here yet.
-    func toggleMini() { player.say("The mini player is not in this version yet.", wrong: false, stays: 3000) }
-    func openRoom() { if player.song != nil { player.say("Across the room is not in this version yet.", wrong: false, stays: 3000) } }
+    // A screen of its own, and not here yet.
+    public func toggleMini() { player.say("The mini player is not in this version yet.", wrong: false, stays: 3000) }
+
+    /// The whole screen for the song that plays.
+    func openRoom() { room.want(true, byHand: true) }
+
+    /// All of the window is a video's, or the picture's across the room: what lies under it rests.
+    var isCovered: Bool { watch.covers || room.isOpen }
+    private func lies() {
+        (moving.allIsCovered, map.isCovered) = (isCovered, isCovered || newsLies)
+        lyrics.isOnShow = wordsAreOnShow
+        songs()
+        lyrics.follow(player.song, after: player.lineup)
+    }
+    /// The screen after an update is all over the page by now, so the map under it rests.
+    @ObservationIgnored private var newsLies = false
+
+    private func waitsForNews() {
+        news.isInTheWay = { [weak self] in
+            guard let self else { return true }
+            #if os(macOS)
+            let types = screen.window?.firstResponder is NSText
+            #else
+            let types = false
+            #endif
+            return types || watch.on != nil || library.asks.now != nil || isBare || room.isOver || menu.key != nil || picks.page != nil
+        }
+        news.mayOpen = { [weak self] in
+            guard let self, stage == .signedIn, library.here?.isDrawn == true || mapIsOn, !player.shown.goes, !room.isNear, !news.isInTheWay(), queue.pull == nil, library.carry.held == nil else { return false }
+            #if os(macOS)
+            // Nobody would notice: nothing was pressed, typed or scrolled just now.
+            let lasts = [CGEventType.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel].map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? .infinity
+            guard NSEvent.pressedMouseButtons == 0, lasts > 1.5, screen.window?.occlusionState.contains(.visible) == true else { return false }
+            #endif
+            return true
+        }
+        news.plays = { [weak self] in self.map { $0.stage == .signedIn && $0.player.shown.goes } ?? false }
+        news.barIsSeen = { [weak self] in
+            guard let self, stage == .signedIn, !isBare, !room.isOver, watch.on == nil else { return false }
+            #if os(macOS)
+            return screen.window?.occlusionState.contains(.visible) == true
+            #else
+            return true
+            #endif
+        }
+        news.barIsFree = { [weak player] in player?.said.words.isEmpty ?? true }
+        news.under = { [weak self] in self.map { "\($0.library.here.map { "\(ObjectIdentifier($0))" } ?? "") \($0.settings.isOpen) \($0.nowIsOpen)" } ?? "" }
+        news.turned = { [weak self] on in
+            guard let self else { return }
+            if !on {
+                newsLies = false
+                return lies()
+            }
+            Task {
+                try? await Task.sleep(for: .milliseconds(700))
+                guard news.isOpen else { return }
+                newsLies = true
+                lies()
+            }
+        }
+        news.doneTyping = { [weak self] in
+            #if os(macOS)
+            if let window = self?.screen.window, window.firstResponder is NSText { window.makeFirstResponder(nil) }
+            #endif
+        }
+        news.goes = { [weak self] in self?.shows($0) }
+    }
+
+    /// Where Show me goes.
+    private func shows(_ place: String) {
+        switch place {
+        case "orbits": library.go(.orbits)
+        case "explore": library.go(.explore)
+        case "albums": library.go(.albums("newest"))
+        case "songs": library.go(.songs("title"))
+        case "artists": library.go(.artists)
+        case "playlists": library.go(.playlists)
+        case "favorites": library.go(.favorites)
+        case "history": library.go(.history())
+        case "library": library.go(.library)
+        case "wishlist", "inbox":
+            if place == "wishlist" { library.trays.opensAt = .wanted }
+            library.go(.inbox)
+        case "now": if !nowIsOpen { openNow() }
+        case "song": if !isOn(.yours) { press(.yours) }
+        case "settings": openSettings()
+        default: break
+        }
+    }
+
+    private var wordsAreOnShow: Bool { nowIsOpen || room.isOpen || (side == .lyrics && sideIsOpen) }
 
     /// One of the keys of the keyboard that work anywhere. False when it is none.
     func shortcut(_ key: Shortcut) -> Bool {
@@ -358,6 +522,10 @@ public final class AppModel {
             }
             if signalIsOpen {
                 signalIsOpen = false
+                return true
+            }
+            if settings.isOpen {
+                settings.typed.isEmpty ? settings.shut() : settings.type("")
                 return true
             }
             guard nowIsOpen else { return false }

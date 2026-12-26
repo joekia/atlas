@@ -9,9 +9,15 @@ struct WordStyle: Hashable, Sendable {
     var dressed: Bool
     var sound: Bool
     var english: Bool
+    /// On the whole screen, to be read from the other end of a room.
+    var isAcross = false
 
+    /// How high a line is, the room over and under a row, and how close the letters stand, in parts of the size.
+    var line: Double { isAcross ? 1.13 : 1.24 }
+    var room: Double { isAcross ? 0.3 : 0.42 }
+    var tracking: Double { isAcross ? -0.018 : -0.012 }
     var lit: Paint { dressed ? Paint(0xffffff) : Paint(0xf0f1f3) }
-    var unlit: Paint { dressed ? Paint(0xffffff, 0x9e / 255.0) : Paint(0x9297a1) }
+    var unlit: Paint { isAcross ? Paint(0xffffff, 0x8c / 255.0) : dressed ? Paint(0xffffff, 0x9e / 255.0) : Paint(0x9297a1) }
 }
 
 struct Paint: Hashable, Sendable {
@@ -81,13 +87,13 @@ final class RowSheet: @unchecked Sendable {
             return
         }
         let size = style.size, left = row.other == true ? width * 0.12 : 0
-        var words: [Word] = [], y = 0.42 * size
+        var words: [Word] = [], y = style.room * size
         func add(_ text: String, _ pieces: [Words.Piece]?, face: Face, size: Double, line: Double, tracking: Double = 0, slanted: Bool = false) {
             let block = Self.set(text, pieces, face: face, size: size, line: line, tracking: tracking, slanted: slanted, from: CGPoint(x: left, y: y), width: width - left, right: row.other == true)
             words += block.words
             y += block.height
         }
-        add(row.text ?? "", row.words, face: .sansSemi, size: size, line: 1.24, tracking: -0.012)
+        add(row.text ?? "", row.words, face: .sansSemi, size: size, line: style.line, tracking: style.tracking)
         if style.sound, let sound = row.sound {
             y += 0.3 * 0.56 * size
             add(sound, row.sounds, face: .sansMedium, size: 0.56 * size, line: 1.32)
@@ -100,7 +106,7 @@ final class RowSheet: @unchecked Sendable {
             y += 0.3 * 0.62 * size
             add(back.map(\.text).joined(), back, face: .sansMedium, size: 0.62 * size, line: 1.3)
         }
-        (self.words, height) = (words, y + 0.42 * size)
+        (self.words, height) = (words, y + style.room * size)
     }
 
     /// Sets a text in lines no wider than there is room, and finds where its words stand.

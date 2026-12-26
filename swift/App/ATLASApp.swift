@@ -15,6 +15,10 @@ struct ATLASApp: App {
             .windowStyle(.hiddenTitleBar)
             .windowResizability(.contentMinSize)
             .defaultSize(width: 1280, height: 828)
+            .commands {
+                CommandGroup(replacing: .appSettings) { Button("Settings…") { app.openSettings() }.keyboardShortcut(",") }
+                CommandGroup(before: .windowArrangement) { Button("Mini Player") { app.toggleMini() }.keyboardShortcut("m", modifiers: [.command, .shift]) }
+            }
         #else
         WindowGroup { root }
         #endif
