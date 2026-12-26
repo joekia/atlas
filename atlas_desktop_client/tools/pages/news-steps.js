@@ -619,10 +619,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     const { left, top, width, height } = node.getBoundingClientRect();
     return [left, top, width, height].map(Math.round).join(" ");
   });
+  const left = (one) => page.locator(one).evaluate((node) => node.getBoundingClientRect().left);
   for (const [width, height] of [[2560, 1440], [1440, 900], [1280, 720], [960, 640], [900, 600]]) {
     page = await open({ width, height }, "", false, { releases: 3, before: () => localStorage.setItem("news-seen", "0") });
     await opened();
-    is(`at ${width} by ${height} its header stands on the page's own`, (await place(".news-top .wordmark")) === (await place(".top .wordmark")) && (await place(".news-top")) === (await place(".top")) && (await place("#news-shut")) === (await place("#go-settings")));
+    is(`at ${width} by ${height} its header stands on the page's own`, Math.abs(await left(".news-top .wordmark") - await left("#back")) < 1 && (await place(".news-top")) === (await place(".top")) && (await place("#news-shut")) === (await place("#go-settings")));
     await page.close();
   }
   }

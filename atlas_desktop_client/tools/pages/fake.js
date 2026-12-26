@@ -794,6 +794,10 @@
       window.ROOM_TOLD = told;
       return window.FAKE_ROOM || "stay";
     },
+    // The Mac's buttons stand in the top row. `FAKE_BAR` is a window that keeps its title bar, as on Windows.
+    window_row: () => !window.FAKE_BAR,
+    window_drag: () => null,
+    window_twice: () => null,
     room_whole: ({ on }) => {
       (window.ROOM_WHOLE ||= []).push(on);
       return null;
