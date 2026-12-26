@@ -3,7 +3,8 @@
 //
 // The Rust side hands over the rows with their times (`shown` in engine/src/lyrics.rs): the lines, and between them the
 // gaps in which nobody sings. A line whose words are timed one by one has `words`, and one with a voice beside it has
-// `back`. A line without them lights up as a whole. One in another script has `sound`: how it is said, in our letters.
+// `back`. A line without them lights up as a whole. One in another script has `sound`: how it is said, in our letters. One in
+// another language can have `english`: what it means.
 //
 // The engine says four times a second where the song is. Between two of its answers a clock of the page's own
 // runs on, and is put right a little at a time, so that the light moves evenly.
@@ -80,6 +81,7 @@ function lineRow(line) {
     else sound.textContent = line.sound;
     node.append(sound);
   }
+  if (line.english) node.append(Object.assign(document.createElement("span"), { className: "word-english", textContent: line.english, lang: "en" }));
   if (line.back) {
     const back = document.createElement("span");
     back.className = "word-back";

@@ -12,6 +12,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   const opened = () => page.waitForFunction(() => newsIsOpen(), null, { timeout: 6000 }).then(() => wait(1000));
   // The key of a release in the changelog, brought on show: an earlier update is closed at first.
   const fromSettings = () => see(() => {
+    openDrops(true);
     const row = document.querySelector("#drops [data-release]").closest("details");
     Object.assign(row, { hidden: false, open: true });
   });

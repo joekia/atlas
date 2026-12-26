@@ -15,12 +15,18 @@ const wordsOf = new Map();
 let following = true;
 // Where the library was scrolled to when the view took its place.
 let nowScrolledTo = 0;
-// Whether a line in another script has how it sounds under it. Kept for the next time.
-let soundsOn = true;
-try {
-  soundsOn = localStorage.getItem("now-sound") !== "off";
-} catch (unused) {
-  // Nothing is kept here. They are shown, then.
+// What can stand under a line: how it sounds in our letters, and what it means in English. Each has a key over the lyrics
+// and a switch in the settings, kept for the next time.
+const UNDER = {
+  sound: { key: "now-sound", row: "word-sound", none: "no-sounds", on: true, shown: () => "How it sounds is under each line. Press to leave it out", gone: "How it sounds, under each line" },
+  english: { key: "now-english", row: "word-english", none: "no-english", on: true, shown: (told) => `English is under each line${told && told.english_by === "machine" ? ", made by a machine" : ""}. Press to leave it out`, gone: "English, under each line" },
+};
+for (const one of Object.values(UNDER)) {
+  try {
+    one.on = localStorage.getItem(one.key) !== "off";
+  } catch (unused) {
+    // Nothing is kept here. They are shown, then.
+  }
 }
 
 function nowIsOpen() {
@@ -86,7 +92,7 @@ function drawNow() {
   dropSung();
   followOn(true);
   const box = byId("words");
-  drawSoundKey(song && wordsOf.get(song.id));
+  drawUnderKeys(song && wordsOf.get(song.id));
   if (!song) {
     box.replaceChildren();
     said("now-said", "Play a song to see its lyrics here.", false);
@@ -118,6 +124,7 @@ function drawNow() {
         row.className = "word-line";
         row.textContent = line.text;
         if (line.sound) row.append(el("span", "word-sound", line.sound));
+        if (line.english) row.append(el("span", "word-english", line.english));
         return row;
       }),
     );
@@ -126,27 +133,31 @@ function drawNow() {
   comeIn(box);
 }
 
-// The key for how the lines sound. It is there for a song that has any.
-function drawSoundKey(told) {
-  const key = byId("now-sound");
-  key.hidden = !(told && told.sound);
-  buttonIcon(key, "sound", soundsOn ? "How it sounds is under each line. Press to leave it out" : "How it sounds, under each line");
-  key.classList.toggle("is-on", soundsOn);
-  key.setAttribute("aria-pressed", String(soundsOn));
-  byId("words").classList.toggle("no-sounds", !soundsOn);
+// The keys for what stands under the lines. Each is there for a song that has any of it.
+function drawUnderKeys(told) {
+  for (const [name, { key: id, none, on, shown, gone }] of Object.entries(UNDER)) {
+    const key = byId(id);
+    key.hidden = !(told && told[name]);
+    buttonIcon(key, name, on ? shown(told) : gone);
+    key.classList.toggle("is-on", on);
+    key.setAttribute("aria-pressed", String(on));
+    byId("words").classList.toggle(none, !on);
+  }
+  byId("now-machine").hidden = !(UNDER.english.on && told && told.english && told.english_by === "machine");
 }
 
-// Puts how it sounds under the lines, or takes it away. The line on show stays where it is, and the others glide to their
-// new places.
-async function switchSounds() {
-  soundsOn = !soundsOn;
-  keepChoice("now-sound", soundsOn ? "on" : "off");
+// Puts one of them under the lines, or takes it away. The line on show stays where it is, and the others glide to their new
+// places.
+async function switchUnder(name) {
+  const what = UNDER[name];
+  what.on = !what.on;
+  keepChoice(what.key, what.on ? "on" : "off");
   const box = byId("words");
   const inSight = (row) => row.offsetTop + row.offsetHeight > box.scrollTop && row.offsetTop < box.scrollTop + box.clientHeight;
-  const seen = [...box.children].filter(inSight), sounds = seen.flatMap((row) => [...row.querySelectorAll(".word-sound")]);
-  if (!soundsOn && !isCalm()) await Promise.all(sounds.map((one) => moveOnce(one, [{ opacity: 1 }, { opacity: 0 }], 140, "ease-in").finished.catch(() => {})));
+  const seen = [...box.children].filter(inSight), under = seen.flatMap((row) => [...row.querySelectorAll(`.${what.row}`)]);
+  if (!what.on && !isCalm()) await Promise.all(under.map((one) => moveOnce(one, [{ opacity: 1 }, { opacity: 0 }], 140, "ease-in").finished.catch(() => {})));
   const [first] = seen, places = seen.map((row) => row.offsetTop - box.scrollTop);
-  drawSoundKey(nowFor && wordsOf.get(nowFor.id));
+  drawUnderKeys(nowFor && wordsOf.get(nowFor.id));
   // Another song's words may have taken their place meanwhile.
   if (!first || !first.isConnected) return;
   if (following && sungRows.length) settleSung();
@@ -156,7 +167,7 @@ async function switchSounds() {
     const by = places[at] - (row.offsetTop - box.scrollTop);
     if (by) row.animate([{ transform: `translateY(${by}px)` }, { transform: "translateY(0)" }], { duration: 420, easing: "cubic-bezier(.25,.7,.2,1)" }).id = "glide";
   });
-  if (soundsOn) for (const one of sounds) comeIn(one, 420);
+  if (what.on) for (const one of under) comeIn(one, 420);
 }
 
 // Asks the Rust side for a song's lyrics, once, and draws them if that song is still the one on show.
@@ -169,6 +180,7 @@ async function askWords(song) {
     note(`lyrics: could not be asked for. ${why}`);
   }
   if (told.no_sound) note(`lyrics: how the lines sound could not be asked for. ${told.no_sound}`);
+  if (told.no_english) note(`lyrics: the English could not be asked for. ${told.no_english}`);
   wordsOf.set(song.id, told);
   // The last twenty songs' lyrics are kept, and no more.
   if (wordsOf.size > 20) {
@@ -248,4 +260,4 @@ document.getElementById("words").addEventListener("pointermove", wordsPoint);
 document.getElementById("words").addEventListener("pointerleave", wordsRest);
 document.getElementById("words").addEventListener("touchmove", wordsMoved, { passive: true });
 document.getElementById("now-follow").addEventListener("click", followAgain);
-document.getElementById("now-sound").addEventListener("click", switchSounds);
+for (const [name, { key }] of Object.entries(UNDER)) document.getElementById(key).addEventListener("click", () => switchUnder(name));

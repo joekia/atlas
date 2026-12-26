@@ -34,7 +34,9 @@ const theSettings = () => [
   ] },
   { name: "Lyrics", rows: [
     { id: "lyric-sounds", name: "How they sound", what: "Japanese, Chinese, Russian and others in our letters, under each line.", words: "romaji romanized pinyin pronunciation reading karaoke",
-      on: () => soundsOn, set: (on) => on !== soundsOn && switchSounds() },
+      on: () => UNDER.sound.on, set: (on) => on !== UNDER.sound.on && switchUnder("sound") },
+    { id: "lyric-english", name: "In English", what: "What foreign lyrics mean, under each line. A translator on your NAS makes it, so it can be wrong.", words: "translation translate meaning language",
+      on: () => UNDER.english.on, set: (on) => on !== UNDER.english.on && switchUnder("english") },
   ] },
   { name: "Now playing", rows: [
     { id: "now-dressed", name: "The artist's look", what: "Their lettering, and the album's colours moving behind it.", words: "background colors colours font plain theme",
@@ -275,13 +277,20 @@ function dropLines(drop) {
   return box;
 }
 
+// It is one line until it is pressed (Joey, Dec 25, 2026): the settings start right under it.
+function openDrops(open) {
+  byId("drops-whole").hidden = !open;
+  byId("drop-open").setAttribute("aria-expanded", String(open));
+  byId("drop-open").title = open ? "" : "What changed, and the updates before";
+  if (open && !isCalm()) comeIn(byId("drops-whole"));
+}
+
 function makeDrops() {
-  const [now, ...before] = CHANGES;
-  const number = el("div", "drop-number");
-  number.append(el("p", "ma-label", "Update"), el("p", "drop-figure", String(now.update)), el("p", "ma-data", `Version ${now.version}`), el("p", "ma-data", dropDay(now.date)));
-  const words = el("div", "drop-words");
-  words.append(el("h2", "", now.name), dropLines(now));
-  byId("drop-now").prepend(number, words);
+  const [now, ...before] = CHANGES, number = el("span", "drop-number");
+  number.append(el("span", "ma-label", "Update"), el("span", "drop-figure", String(now.update)), el("span", "ma-data", `Version ${now.version}`));
+  byId("drop-open").append(number, el("span", "drop-title", now.name), el("span", "drop-sign"));
+  byId("drop-open").addEventListener("click", () => openDrops(byId("drops-whole").hidden));
+  byId("drop-words").prepend(dropLines(now), el("p", "ma-data", dropDay(now.date)));
   byId("drops-before").append(...before.map((drop, at) => {
     const row = el("details", "drop-before"), top = el("summary");
     top.append(el("span", "ma-data drop-which", String(drop.update)), el("span", "drop-name", drop.name), el("span", "ma-data drop-version", drop.version), el("span", "ma-data", dropDay(drop.date)));
@@ -343,6 +352,7 @@ async function openSettings(tab = "Settings") {
   byId("library").hidden = true;
   byId("settings").hidden = false;
   byId("settings-search").value = "";
+  openDrops(false);
   showSettings(tab);
   byId("go-settings").classList.add("is-on");
   drawBack();

@@ -12,16 +12,26 @@ module.exports = async ({ part, open, is, shot }) => {
   await shot(page, "settings-top");
 
   // The changelog.
-  is("the newest update stands on top with its number, its version and what is in it", await see(() => {
-    const [drop] = CHANGES, box = byId("drop-now");
-    return box.querySelector(".drop-figure").textContent === String(drop.update) && box.textContent.includes(`Version ${drop.version}`) && box.querySelector("h2").textContent === drop.name &&
-      [...box.querySelectorAll("li")].map((line) => line.textContent).join("|") === [...drop.new, ...drop.better].join("|") && box.getBoundingClientRect().top < 200;
+  is("the newest update stands on top in one line, and the settings start under it", await see(() => {
+    const [drop] = CHANGES, line = byId("drop-open"), box = byId("drops").getBoundingClientRect();
+    return line.querySelector(".drop-figure").textContent === String(drop.update) && line.textContent.includes(`Version ${drop.version}`) && line.querySelector(".drop-title").textContent === drop.name &&
+      box.top < 200 && box.height < 110 && byId("drops-whole").hidden && document.querySelector(".set-row").getBoundingClientRect().bottom < innerHeight;
   }));
+  await page.click("#drop-open");
+  is("a press opens it to what is in it", await see(() => {
+    const [drop] = CHANGES, words = byId("drop-words");
+    return !byId("drops-whole").hidden && byId("drop-open").getAttribute("aria-expanded") === "true" && [...words.querySelectorAll("li")].map((line) => line.textContent).join("|") === [...drop.new, ...drop.better].join("|");
+  }));
+  await page.waitForTimeout(700);
+  await shot(page, "settings-changelog");
   is("under it are the four before, closed", await see(() => [...document.querySelectorAll(".drop-before")].filter((row) => row.offsetParent).map((row) => row.querySelector(".drop-which").textContent).join() === CHANGES.slice(1, 5).map((drop) => drop.update).join() && !document.querySelector(".drop-before[open]")));
   await page.locator(".drop-before summary").first().click();
   is("a press on one says what was in it", await see(() => document.querySelector(".drop-before[open] li").offsetHeight > 0 && document.querySelector(".drop-before[open] li").textContent === [...CHANGES[1].new, ...CHANGES[1].better][0]));
   await page.click("#drops-all");
   is("and the key shows all of them", await see(() => [...document.querySelectorAll(".drop-before")].every((row) => row.offsetParent) && document.querySelectorAll(".drop-before").length === CHANGES.length - 1 && byId("drops-all").hidden));
+
+  await page.click("#drop-open");
+  is("another press closes it", await see(() => byId("drops-whole").hidden && byId("drops").getBoundingClientRect().height < 110));
 
   // Every setting is built the same way.
   is("every setting has a name, a line that says what it does, and something to set it with", await see(() => {

@@ -63,6 +63,8 @@ pub mod lyrics;
 /// How lyrics in another script sound, in our letters. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 mod sounds;
+#[cfg(feature = "navidrome")]
+mod english;
 /// Talking to a real sound device. Only on the Mac and on Windows.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod output;

@@ -121,16 +121,19 @@
       </div>
       <div class="settings-all" id="settings-all">
         <section class="drops" id="drops" aria-label="Changelog">
-          <div class="drop-now" id="drop-now">
+          <div class="drop-now">
+            <button class="drop-open" id="drop-open" type="button" aria-expanded="false" aria-controls="drops-whole"></button>
             <div class="drop-stands">
               <p class="small" id="update-said" role="status"></p>
               <button class="ma-btn" id="update-restart" type="button" hidden>Restart now</button>
-              <button class="ma-btn" id="update-check" type="button" hidden>Check now</button>
               <p class="small is-wrong" id="update-last"></p>
             </div>
           </div>
-          <div class="drops-before" id="drops-before"></div>
-          <button class="ma-btn" id="drops-all" type="button"></button>
+          <div class="drops-whole" id="drops-whole" hidden>
+            <div class="drop-words" id="drop-words"><button class="ma-btn" id="update-check" type="button" hidden>Check now</button></div>
+            <div class="drops-before" id="drops-before"></div>
+            <button class="ma-btn" id="drops-all" type="button"></button>
+          </div>
         </section>
         <p class="body" id="settings-none" hidden></p>
         <div class="settings-body">
@@ -163,6 +166,8 @@
           <p class="ma-label">Lyrics</p>
           <button class="ma-btn" id="now-follow" type="button" hidden>Follow</button>
           <button class="ma-icon" id="now-sound" type="button" hidden></button>
+          <span class="ma-data now-machine" id="now-machine" hidden>By a machine</span>
+          <button class="ma-icon" id="now-english" type="button" hidden></button>
           <button class="ma-icon" id="now-look" type="button" hidden></button>
           <button class="ma-icon" id="now-room" type="button"></button>
         </div>

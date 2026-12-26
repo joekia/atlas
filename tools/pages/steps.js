@@ -1868,6 +1868,28 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.evaluate(() => nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }));
   await now300(page);
   is("a song in our letters has no key for it", !(await shown(page, "now-sound")));
+  // One in another language can have what it means under its lines, too.
+  await page.evaluate(() => {
+    const line = (n, text, sound, english) => ({ from: n * 4000, at: n * 4000, end: n * 4000 + 3800, text, sound, english });
+    wordsOf.set("s-71", { timing: "lines", lang: "", says: "", sound: true, english: true, english_by: "machine", lines: [line(0, "夜の海を渡る紙の舟", "yoru no umi o wataru kami no fune", "A paper boat that crosses the sea at night"), line(1, "Paper boats"), line(2, "君はもういない", "kimi wa mou inai", "You are not here any more")] });
+    nowSong({ id: "s-71", title: "A Song", artist: "Ines Duarte" });
+  });
+  await now300(page);
+  is("what a line means stands under how it sounds, and is marked as a machine's", await page.evaluate(() => {
+    const [first, second] = document.querySelectorAll("#words .word-line"), under = first.querySelector(".word-english");
+    return under.textContent === "A paper boat that crosses the sea at night" && under.getBoundingClientRect().top >= first.querySelector(".word-sound").getBoundingClientRect().bottom - 1 && !second.querySelector(".word-english") && first.getAttribute("aria-label") === "夜の海を渡る紙の舟";
+  }) && await shown(page, "now-machine") && /made by a machine/.test(await page.getAttribute("#now-english", "title")));
+  await page.waitForTimeout(700);
+  await shot(page, "now-english");
+  await page.click("#now-english");
+  is("its own key takes it away, with the mark, and leaves how it sounds", await until(() => byId("words").classList.contains("no-english") && !byId("words").classList.contains("no-sounds") && byId("now-machine").hidden && localStorage.getItem("now-english") === "off" && getComputedStyle(document.querySelector("#words .word-english")).display === "none"));
+  await page.click("#now-english");
+  is("and brings it back", await until(() => localStorage.getItem("now-english") === "on" && !byId("now-machine").hidden && getComputedStyle(document.querySelector("#words .word-english")).display !== "none"));
+  await page.evaluate(() => { wordsOf.get("s-71").english_by = "theirs"; drawNow(); });
+  is("one that came with the lyrics has no such mark", !(await shown(page, "now-machine")) && await shown(page, "now-english"));
+  await page.evaluate(() => nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }));
+  await now300(page);
+  is("and a song in English has no key for it", !(await shown(page, "now-english")) && !(await shown(page, "now-machine")));
   is("lyrics with no times are plain lines and say so", (await page.locator("#words p.word-line").count()) === 6 && /no times/.test(await page.locator("#now-said").innerText()));
   await page.evaluate(() => nowSong({ id: "s-4", title: "A Song", artist: "Ines Duarte" }));
   await now300(page);
@@ -4751,8 +4773,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await now300(page);
   is("the settings say that the app is up to date, and with what", /Up to date/.test(await page.locator("#update-said").innerText()) && await page.evaluate(() => {
     const [drop] = CHANGES;
-    return document.querySelector(".drop-figure").textContent === String(drop.update) && document.querySelector(".drop-now h2").textContent === drop.name && document.querySelector(".drop-number").textContent.includes(`Version ${drop.version}`) && document.querySelectorAll(".drop-now li").length === drop.new.length + drop.better.length;
+    return document.querySelector(".drop-figure").textContent === String(drop.update) && document.querySelector(".drop-title").textContent === drop.name && document.querySelector(".drop-number").textContent.includes(`Version ${drop.version}`) && document.querySelectorAll("#drop-words li").length === drop.new.length + drop.better.length;
   }));
+  await page.click("#drop-open");
+  is("the key to look again is in what the line opens to", await shown(page, "update-check"));
   await tellUpdate({ state: "key", newest: null });
   is("without a key they ask for one", await shown(page, "update-form") && !(await shown(page, "update-check")));
   await shot(page, "updates-key");

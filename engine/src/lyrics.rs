@@ -3,14 +3,17 @@
 //! They come from Navidrome's `getLyricsBySongId` (OpenSubsonic), which hands over whatever it has for a
 //! song: from the nd-lyrics plugin or from the file's own tags. One answer can hold several sets, plain and
 //! timed, the lead and translations. This picks the lead with the finest timing and turns it into lines. How a line in
-//! another script sounds is put under it (`sounds.rs`).
+//! another script sounds is put under it (`sounds.rs`), and what one in another language means (`english.rs`).
 //!
 //! Where Navidrome times each word (`cueLine`), a line also has its words, each with its own moment. A word
 //! can come in pieces, one for each syllable. A backing voice's words go with the lead's line beside them.
 
+use std::thread;
+
 use serde_json::{Value, json};
 
 use crate::browse::{Json, in_words};
+use crate::english;
 use crate::sounds::{self, Theirs};
 use crate::subsonic::Server;
 
@@ -232,7 +235,8 @@ pub(crate) fn told_pieces(pieces: &[Piece], shift: i64) -> Json {
 ///
 /// A line whose words are timed one by one also has `words`, and one with a backing voice beside it has `back`:
 /// both are `[{at, end, text}]`, the pieces in the order they are read. A line sung by another singer than the
-/// lead has `voice`, 2 or more. One in another script has `sound`, and `sounds` for its words, where Navidrome has them.
+/// lead has `voice`, 2 or more. One in another script has `sound`, and `sounds` for its words, where Navidrome has them. One
+/// in another language has `english` where it has that, and the whole then has `english_by`.
 pub fn read(sets: &Value) -> Json {
     let lead = |set: &&Value| set["kind"].as_str().unwrap_or("main") == "main";
     let all = sets.as_array().map_or(&[][..], Vec::as_slice);
@@ -245,14 +249,23 @@ pub fn read(sets: &Value) -> Json {
         return json!({"timing": "none", "lang": "", "lines": []});
     };
     let lang = set["lang"].as_str().filter(|lang| lang.len() <= 20 && !["xxx", "und"].contains(&lang.to_lowercase().as_str())).unwrap_or_default();
-    let theirs = Theirs::of(all);
+    let (theirs, in_english) = (Theirs::of(all), english::theirs(all));
     let plain = |set: &Value| -> Vec<Json> {
         let mut lines: Vec<Json> = texts(set).into_iter().map(|text| json!({"at": null, "end": null, "text": text})).collect();
         theirs.under_all(&mut lines);
+        let meant = in_english.by_place(lines.len());
+        lines.iter_mut().zip(meant).for_each(|(row, english)| english::put(row, english));
         lines
     };
+    let whole_of = |timing: &str, lines: Vec<Json>| {
+        let mut told = json!({"timing": timing, "lang": lang, "lines": lines});
+        if english::is_there(&told) {
+            told["english_by"] = "theirs".into();
+        }
+        told
+    };
     if rank == 1 {
-        return json!({"timing": "plain", "lang": lang, "lines": plain(set)});
+        return whole_of("plain", plain(set));
     }
     // A set that is ahead of or behind its song says by how much: with more than 0 the words come sooner.
     let shift = whole(&set["offset"]).unwrap_or(0);
@@ -275,13 +288,16 @@ pub fn read(sets: &Value) -> Json {
             row["voice"] = line.voice.into();
         }
         theirs.under(&mut row, line.at, shift);
+        if let Some(meant) = in_english.beside(line.at) {
+            english::put(&mut row, &meant.text);
+        }
         told.push(row);
     }
     if told.is_empty() {
         let lines = plain(set);
-        return json!({"timing": if lines.is_empty() { "none" } else { "plain" }, "lang": lang, "lines": lines});
+        return whole_of(if lines.is_empty() { "none" } else { "plain" }, lines);
     }
-    json!({"timing": "lines", "lang": lang, "lines": told})
+    whole_of("lines", told)
 }
 
 /// A song's words, asked of Navidrome: as `read` tells them. A song Navidrome has no words for is not an
@@ -290,11 +306,17 @@ pub(crate) fn words(server: &Server, id: &str) -> Result<Json, String> {
     server.lyrics(id).map(|sets| read(&sets)).map_err(in_words)
 }
 
-/// A song's lyrics for a page: its words, and how they sound where they are in another script. What Navidrome does not have
-/// of that, Atlas is asked for.
+/// A song's lyrics for a page: its words, how they sound where they are in another script, and what they mean where they are
+/// in another language. What Navidrome does not have of that, Atlas is asked for, both at once.
 pub fn page(server: &Server, id: &str) -> Result<Json, String> {
     let mut read = words(server, id)?;
-    sounds::ask(server, &mut read);
+    let as_read = read.clone();
+    let meant = thread::scope(|scope| {
+        let asked = scope.spawn(|| english::ask(server, id, &as_read));
+        sounds::ask(server, &mut read);
+        asked.join().unwrap_or_default()
+    });
+    english::add(&mut read, meant);
     Ok(read)
 }
 
@@ -308,7 +330,7 @@ pub fn page(server: &Server, id: &str) -> Result<Json, String> {
 /// - `spoken`: the whole of it for a screen reader, when that is more than its text
 /// - `rest`: true for a row that is no line: nobody sings for so long that this is shown
 ///
-/// `sound` of the whole is true when a line has one.
+/// `sound` of the whole is true when a line has one, and `english` too.
 pub fn shown(read: &Json) -> Json {
     let mut told = read.clone();
     told["says"] = match read["timing"].as_str() {
@@ -319,6 +341,9 @@ pub fn shown(read: &Json) -> Json {
     .into();
     if read["lines"].as_array().into_iter().flatten().any(|line| line.get("sound").is_some()) {
         told["sound"] = true.into();
+    }
+    if english::is_there(read) {
+        told["english"] = true.into();
     }
     if read["timing"] != "lines" {
         return told;
