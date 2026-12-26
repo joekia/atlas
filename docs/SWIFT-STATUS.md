@@ -6,7 +6,12 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 
 - **Step 1, the bridge: done.** `shared/` holds what `app/src/main.rs` does for the pages, without a window. `swift/bridge/` hands it to Swift with UniFFI, `swift/AtlasKit` is the Swift side.
 - **Step 2, the player bar and Now playing on the Mac: done, and measured.** The app is `swift/build/ATLAS Swift.app`: sign-in, the bar, the words, Now playing with its colours, the queue at the side, the keys, the system's media controls, and a second player for what the engine does not play. Still missing from Now playing: the artist's own font and logo. The mini player and Across the room say that they are not in yet.
-- **Step 3, the rest of the Mac app: next,** screen by screen from `docs/swift/screens.md`. First the header with its tabs, then the lists and the album page, so that there is something to play from.
+- **Step 3, the rest of the Mac app: being built,** screen by screen from `docs/swift/screens.md`. In so far, each laid beside today's in pictures:
+  - the top row with its tabs, Back, search and the Mac's own window buttons;
+  - Library, Albums, Songs, Artists, and the album page with its light and its story;
+  - search, in the lyrics too;
+  - the queue panel: the playing card, pulling songs to another place, the song menu, Clear and its Undo, the sleep timer.
+- **Next:** the artist page, then Explore, Favorites and Playlists. A tab or key whose page is not in yet says so.
 
 ## The numbers
 
@@ -38,12 +43,19 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 
 ## For Joey
 
-1. **Nothing to try yet.** The player works, but the app has no library to start a song from. That comes first in step 3, and then there is a note here.
+1. **Ready to try: the library and the queue.** Open `swift/build/ATLAS Swift.app` in Finder, and sign in to Navidrome there. Your own ATLAS stays as it is. Pause it first, so that they do not play at once.
+   1. Scroll through Albums and Artists. Is it smoother than today's?
+   2. Open an album, then press Back. Are you where you were?
+   3. Play an album, then pull a song in the queue to another place.
+   4. Press Clear in the queue, then Undo.
+   5. Search for a few words that somebody sings, and press a line that was found.
+   6. Open Now playing and listen for a while.
+
+   It changes nothing in your library: hearts are refused and plays are not counted, so these are not faults.
 2. **Two things to install, for the iPhone.** Not needed until the Mac app is done, but they take a while. Both are free. Say yes and they are fetched together:
    - Apple's iPhone simulator, through Xcode (a download of several GB).
    - Rust for the iPhone and its simulator: `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
-3. **A small question.** On Now playing with colours, "Bit-perfect" on the bar is white in today's app, and cyan elsewhere. Mine does the same. Is it meant to be?
-4. **To know, nothing to do.** The app is not signed with an Apple certificate, as there is none on this Mac. So the Mac may ask again, after each new build, whether the app may use its own sign-in in the keychain.
+3. **To know, nothing to do.** The app is not signed with an Apple certificate, as there is none on this Mac. So the Mac may ask again, after each new build, whether the app may use its own sign-in in the keychain.
 
 ## For the engine
 
@@ -58,13 +70,15 @@ Nothing in `engine/` was changed. To know:
 - It reports no plays, and refuses to change hearts and playlists, until that is switched on. A test holds it to that.
 - It is tried against a pretend server with made-up songs (`swift/pretend/songs.sh`, `shared/examples/pretend.rs`), and in the tests a device that makes no sound (`shared/src/silent.rs`).
 - Behind other windows the colours stand still.
+- "Bit-perfect" on the bar is white over the album's colours and cyan everywhere else. Joey's word, Dec 26.
+- The line on the queue's playing card moves in steps with the time, and is not an animation that never ends. That saves battery.
 - The words are drawn in the screen's own colours, ahead of time. Changing them at the last moment held the main thread for up to 42 ms at each line.
 
 ## Checks
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 23 of 23, three times in a row |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 54 of 54 |
 | `cargo test` in `shared/` | 11 of 11 |
 | Engine's own tests on this Mac | all pass; the one that needs a real Navidrome was not run |
-| Pictures of the bar, the words and Now playing beside today's | the same, but for what step 3 brings |
+| Pictures of each screen that is in, beside today's | the same to within about a point |
