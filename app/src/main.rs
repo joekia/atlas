@@ -1308,6 +1308,13 @@ async fn moving_cover(session: tauri::State<'_, Session>, moving: tauri::State<'
     tauri::async_runtime::spawn_blocking(move || moving.of(&server, &desk, &id)).await.map_err(|_| "Fetching the moving cover stopped part way.".to_string())?
 }
 
+/// Fetches a moving cover anew that a page could not play: its file, or null when that was done before (`moving::Moving::anew`).
+#[tauri::command]
+async fn moving_anew(session: tauri::State<'_, Session>, moving: tauri::State<'_, Arc<moving::Moving>>, desk: tauri::State<'_, Arc<media::Desk>>, file: String) -> Result<Option<String>, String> {
+    let (server, moving, desk) = (session.server()?, moving.inner().clone(), desk.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || moving.anew(&server, &desk, &file)).await.map_err(|_| "Fetching the moving cover stopped part way.".to_string())?
+}
+
 /// How much of the one asked for last is here, and how much there is, while it comes (`moving::Moving::far`).
 #[tauri::command]
 fn moving_far(moving: tauri::State<'_, Arc<moving::Moving>>) -> Option<(u64, u64)> {
@@ -1466,9 +1473,9 @@ async fn fixes_count(session: tauri::State<'_, Session>, fixes: tauri::State<'_,
 
 /// Has Doctor do what a key on that page is for (`fixes::Fixes::tell`).
 #[tauri::command]
-async fn fixes_tell(session: tauri::State<'_, Session>, fixes: tauri::State<'_, Arc<fixes::Fixes>>, what: Json) -> Result<Json, String> {
-    let fixes = fixes.inner().clone();
-    ask(&session, move |server| fixes.tell(server, &what)).await
+async fn fixes_tell(session: tauri::State<'_, Session>, fixes: tauri::State<'_, Arc<fixes::Fixes>>, playing: tauri::State<'_, Playing>, what: Json) -> Result<Json, String> {
+    let (fixes, playing) = (fixes.inner().clone(), playing.inner().clone());
+    ask(&session, move |server| fixes.tell(server, &what).inspect(|answer| playing.swapped(&answer["swapped"]))).await
 }
 
 /// The song Doctor found something in, as the queue takes it (`fixes::hear`).
@@ -2351,6 +2358,7 @@ fn main() {
             video_trouble,
             moving_cover,
             moving_far,
+            moving_anew,
             moving_albums,
             moving_small,
             history,

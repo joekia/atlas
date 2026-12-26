@@ -88,7 +88,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.waitForTimeout(400);
   await shot(page, "history-key");
   await page.click("#go-settings");
-  is("the Settings open on their own tab", await page.evaluate(() => !byId("settings-all").hidden && byId("settings-roadmap").hidden && [...document.querySelectorAll("#settings-tabs button")].map((one) => `${one.textContent}${one.classList.contains("is-on") ? "*" : ""}`).join() === "Settings*,Roadmap") && await page.evaluate(() => byId("go-settings").classList.contains("is-on") && !byId("go-history").classList.contains("is-on")));
+  is("the Settings open on their own tab", await page.evaluate(() => !byId("settings-all").hidden && byId("settings-roadmap").hidden && [...document.querySelectorAll("#settings-tabs button")].map((one) => `${one.textContent}${one.classList.contains("is-on") ? "*" : ""}`).join() === "Settings*,Log,Roadmap") && await page.evaluate(() => byId("go-settings").classList.contains("is-on") && !byId("go-history").classList.contains("is-on")));
   await page.waitForTimeout(300);
   await shot(page, "settings-tabs");
   await page.close();

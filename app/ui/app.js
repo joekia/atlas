@@ -18,6 +18,9 @@ const scriptsRead = async () => document.readyState !== "loading" || new Promise
 
 // Where the Rust side answers for covers and songs. Windows spells the same address another way.
 let mediaBase = "media://localhost";
+// Where a part of an artist's look is: Atlas's, a file that was added by hand, or a cover, as large as it is shown. It is
+// here because a page can be drawn before artist.js has been read.
+const lookAddress = (part) => mediaBase + (part.cover ? `/cover/${encodeURIComponent(part.cover)}/1200` : `/${part.own ? "pick" : "look"}/${part.f}`);
 
 function said(id, text, wrong) {
   byId(id).textContent = text;
@@ -42,35 +45,12 @@ function saidForNow(words, stays = 3000) {
 // them and words every line. The page shows the lines and puts them in the record. No sound is made.
 let soundAsking = false;
 
-// Shows the sound output devices as the Rust side tells them. Each has a key to choose it as the one the
-// engine plays to. With one chosen, a last key goes back to the usual rule.
+// Keeps the sound output devices as the Rust side tells them, for the settings (settings.js).
+let soundTold = { said: "", wrong: false, devices: [] };
 function showSound(told) {
-  said("sound-said", told.said, told.wrong);
-  const key = (words, name) => {
-    const button = document.createElement("button");
-    button.className = "ma-btn";
-    button.type = "button";
-    button.textContent = words;
-    button.addEventListener("click", () => pickSound(name));
-    return button;
-  };
-  const rows = told.devices.map((device) => {
-    const row = document.createElement("div");
-    row.className = "device";
-    const text = document.createElement("p");
-    text.className = "small";
-    text.textContent = device.chosen ? `${device.said} You chose it.` : device.said;
-    row.append(text);
-    if (!device.chosen) {
-      row.append(key("Play to this one", device.name));
-    }
-    return row;
-  });
-  if (told.chosen) {
-    rows.push(key("Follow the system's sound output", null));
-  }
-  byId("sound-devices").replaceChildren(...rows);
-  for (const line of told.lines) {
+  soundTold = { devices: [], ...told };
+  drawSettings();
+  for (const line of told.lines || []) {
     note(line);
   }
 }
@@ -86,10 +66,10 @@ async function pickSound(name) {
   try {
     showSound(await tauri.core.invoke("sound_pick", { name }));
     if (playing.by === "engine" && playing.can_jump) {
-      said("sound-said", `${byId("sound-said").textContent} The song that plays now stays where it is. The next one goes there.`, false);
+      showSound({ ...soundTold, lines: [], said: `${soundTold.said} The song that plays now stays where it is. The next one goes there.` });
     }
   } catch (why) {
-    said("sound-said", `The device could not be chosen: ${why}`, true);
+    showSound({ ...soundTold, lines: [], said: `The device could not be chosen: ${why}`, wrong: true });
     note(`sound out: FAILED to choose, ${why}`);
   }
   soundAsking = false;
@@ -100,16 +80,12 @@ async function openSound() {
     return;
   }
   soundAsking = true;
-  byId("sound-ask").disabled = true;
-  said("sound-said", "Asking the system.", false);
   try {
     showSound(await tauri.core.invoke("sound_out"));
   } catch (why) {
-    said("sound-said", `The sound output devices could not be asked for: ${why}`, true);
-    byId("sound-devices").replaceChildren();
+    showSound({ said: `The sound output devices could not be asked for: ${why}`, wrong: true });
     note(`sound out: FAILED, ${why}`);
   }
-  byId("sound-ask").disabled = false;
   soundAsking = false;
 }
 
@@ -366,7 +342,7 @@ function took(answer) {
     nowSong(current());
   }
   if (newer) {
-    if (told.engine !== before.engine) saySoundBy();
+    if (told.engine !== before.engine) drawSettings();
     if (told.says.number !== before.says.number) sayPlayer(told.says, before.turn === 0);
     steerWeb();
   }
@@ -512,8 +488,9 @@ async function setAutoplay(on, strength) {
     return;
   }
   drawAutoplay();
-  // The queue says what autoplay does too.
+  // The queue says what autoplay does too, and so do the settings.
   drawQueue();
+  drawSettings();
 }
 
 // The player bar: what the current song is, and which keys can be pressed.
@@ -927,14 +904,6 @@ function webGoes() {
   if (!player.paused && !player.ended) webSays(player.readyState > 2 ? "plays" : "waits");
 }
 
-function saySoundBy() {
-  byId("sound-by-said").textContent = playing.engine
-    ? "The engine plays supported files. Check the signal path on the player for bit-perfect output. A song it can't play goes to the web view."
-    : "The web view plays the sound.";
-  byId("sound-by").textContent = playing.engine ? "Play through the web view" : "Play through the engine";
-}
-saySoundBy();
-
 // The switch: who plays the sound from now on. A song that is going is started again, from its start, by
 // the other player.
 function pressSoundBy() {
@@ -1086,8 +1055,6 @@ setInterval(() => {
 byId("sign-in-form").addEventListener("submit", signIn);
 byId("show-password").addEventListener("click", showPassword);
 byId("retry").addEventListener("click", start);
-byId("sound-ask").addEventListener("click", openSound);
-byId("sound-by").addEventListener("click", pressSoundBy);
 byId("play").addEventListener("click", pressPlay);
 byId("next").addEventListener("click", pressNext);
 byId("previous").addEventListener("click", pressPrevious);

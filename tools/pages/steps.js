@@ -1911,7 +1911,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.locator("#library").evaluate((box) => (box.scrollTop = 700));
   await page.click("#go-settings");
   is("the settings take the library's place", (await shown(page, "settings")) && !(await shown(page, "library")));
-  is("the settings hold the devices and the record", (await page.locator("#sound-devices .device").count()) === 2 && (await page.locator("#log").innerText()).includes("sound out"));
+  is("the settings hold the devices", (await page.locator("#sound-out option").allTextContents()).length === 3 && (await page.locator("#set-sound-out").innerText()).includes("Scarlett"));
   await shot(page, "settings");
   await page.keyboard.press("Escape");
   is("Esc goes back to the library where it was", (await shown(page, "library")) && (await page.locator("#library").evaluate((box) => box.scrollTop)) === 700);
@@ -3125,6 +3125,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("a large one that stands still makes way for the small one again", await page.waitForFunction(() => { const all = document.querySelectorAll(".moving"); return all.length === 1 && all[0].src.includes("/moving/small/al-9.") && !all[0].paused && moving.picture === all[0] && noted.some((line) => line.includes("The small one goes on.")); }, null, { timeout: 12000 }).then(() => true, () => false));
     await page.evaluate(() => { Object.defineProperty(HTMLMediaElement.prototype, "currentTime", window.REAL_TIME); window.FAKE_MOVING_WAIT = 0; });
 
+    // One that was damaged on this computer.
+    await page.evaluate(() => { window.FAKE_MOVING.push("al-6", "al-7"); window.FAKE_SMALLS.push("al-6", "al-7"); nowSong({ ...queue.songs[1], id: "s-67", album_id: "al-6" }); drawBar(); });
+    is("a large one that can't be played is fetched anew, and moves", await until(() => { const all = document.querySelectorAll(".moving"); return all.length === 1 && all[0].src.endsWith("/moving/al-6.1-1.mp4?anew") && !all[0].paused && window.ASKED_ANEW.at(-1) === "al-6.1-1.mp4" && noted.some((line) => line.endsWith("moving cover: al-6.1-1.mp4 is fetched anew.")); }));
+    await page.evaluate(() => { nowSong({ ...queue.songs[1], id: "s-68", album_id: "al-7" }); drawBar(); });
+    is("when the new copy is no better, the small one moves in its place", await until(() => { const all = document.querySelectorAll(".moving"); return all.length === 1 && all[0].src.includes("/moving/small/al-7.") && !all[0].paused && !moving.comes && window.ASKED_ANEW.at(-1) === "al-7.1-1.mp4"; }));
+
     // One the system does not let go.
     await page.evaluate(() => {
       window.REAL_PLAY = HTMLMediaElement.prototype.play;
@@ -3256,6 +3262,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./imports-steps.js")({ part, open, whole, is, shot });
   await require("./library-steps.js")({ part, open, whole, is, shot });
   await require("./wishes-steps.js")({ part, open, whole, is, shot });
+  await require("./repair-steps.js")({ part, open, is, shot });
 
   // Across the room: the picture for the whole screen.
   if (part("room")) {
@@ -3509,18 +3516,18 @@ module.exports = async ({ part, open, whole, is, shot }) => {
 
     // The settings.
     await page.click("#go-settings");
-    const set = page.locator("#settings .frame", { has: page.locator("#room-minutes") });
-    is("Settings has when it comes and what it shows", (await set.locator(".switch").isChecked()) && (await set.locator(".is-on").allTextContents()).join() === "3 min,Covers and artists");
-    await set.getByRole("button", { name: "10 min" }).click();
-    await set.locator("button", { hasText: /^Covers$/ }).click();
-    await set.locator(".switch").click();
+    const chosen = () => page.evaluate(() => ["room-minutes", "room-shows"].map((id) => byId(id).selectedOptions[0].textContent).join());
+    is("Settings has when it comes and what it shows", (await page.locator("#room-comes").isChecked()) && (await chosen()) === "3 minutes,Covers and artists");
+    await page.selectOption("#room-minutes", "10");
+    await page.selectOption("#room-shows", "covers");
+    await page.click("#room-comes");
     is("each is kept, and with the switch off no minutes are to choose", await until(() => {
       const { on, minutes, shows } = roomOn.set;
-      return !on && minutes === 10 && shows === "covers" && [...byId("room-minutes").children].every((key) => key.disabled);
-    }) && (await set.locator(".is-on").allTextContents()).join() === "10 min,Covers");
-    await set.scrollIntoViewIfNeeded();
+      return !on && minutes === 10 && shows === "covers" && byId("room-minutes").disabled;
+    }) && (await chosen()) === "10 minutes,Covers");
+    await page.locator("#room-now").scrollIntoViewIfNeeded();
     await shot(page, "room-settings");
-    await set.getByRole("button", { name: "Show it now" }).click();
+    await page.click("#room-now");
     is("and it can be seen from there", await here());
     await page.keyboard.press("Escape");
     is("which comes back to the settings", await gone() && await shown(page, "settings"));
@@ -3976,7 +3983,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
           if (which) wrong.push(`${name}: ${which}`);
         }
         await page.click("#go-settings");
-        for (const name of ["Settings", "Roadmap"]) {
+        for (const name of ["Settings", "Log", "Roadmap"]) {
           await page.locator("#settings-tabs button", { hasText: name }).click();
           await page.waitForTimeout(250);
           const which = await under();
@@ -4320,7 +4327,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       }
       if (look === "icons") is("with only signs a tab still says its name", await page.evaluate(() => byId("go-library").title === "Library" && byId("go-library").innerText.trim() === "Library" && document.querySelector("#go-library .tab-name").offsetWidth <= 1));
       if (look === "names") is("with only names there is no sign", await page.evaluate(() => document.querySelector("#go-library svg").getBoundingClientRect().width === 0 && !byId("go-library").title));
-      is(`"${words}" is kept for the next time`, await page.evaluate((look) => localStorage.getItem("tabs") === look && document.querySelector("#tabs-look .is-on").dataset.look === look, look));
+      is(`"${words}" is kept for the next time`, await page.evaluate((look) => localStorage.getItem("tabs") === look && document.querySelector("#tabs-look .is-on").dataset.value === look, look));
     }
     if (tight.length) console.log(`     too tight: ${tight.join("; ")}`);
     is("they fit in every window, whatever they show", !tight.length);
@@ -4354,7 +4361,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("back in the library they are there", !(await away()));
     await page.click("#go-settings");
     await shot(page, "settings-switch");
-    await page.locator("#settings").getByText("Hide on Now playing").click();
+    await page.locator("#settings").getByText("Hide the tabs", { exact: true }).click();
     await page.click("#open-now");
     await page.mouse.move(600, 500);
     await page.waitForTimeout(1800);
@@ -4450,7 +4457,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       // The row of tabs is out of sight here until it is pointed at.
       await page.mouse.move(640, 4);
       await page.click("#go-settings");
-      await page.locator("#settings").getByText("The artist's logo").click();
+      await page.locator("#settings").getByText("The artist's logo", { exact: true }).click();
       await page.click("#open-now");
       await page.mouse.move(640, 500);
     };
@@ -4741,7 +4748,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   page = await open(WIDE);
   await page.click("#go-settings");
   await now300(page);
-  is("the settings say that the app is up to date, and with what", /Up to date/.test(await page.locator("#update-said").innerText()) && /Version 0\.3\.0 · update 16, Dec 2[12]/.test(await page.locator("#update-version").innerText()));
+  is("the settings say that the app is up to date, and with what", /Up to date/.test(await page.locator("#update-said").innerText()) && await page.evaluate(() => {
+    const [drop] = CHANGES;
+    return document.querySelector(".drop-figure").textContent === String(drop.update) && document.querySelector(".drop-now h2").textContent === drop.name && document.querySelector(".drop-number").textContent.includes(`Version ${drop.version}`) && document.querySelectorAll(".drop-now li").length === drop.new.length + drop.better.length;
+  }));
   await tellUpdate({ state: "key", newest: null });
   is("without a key they ask for one", await shown(page, "update-form") && !(await shown(page, "update-check")));
   await shot(page, "updates-key");
@@ -4848,6 +4858,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.close();
   }
 
+  await require("./settings-steps.js")({ part, open, is, shot });
   await require("./yours-steps.js")({ part, open, whole, is, shot });
   await require("./news-steps.js")({ part, open, whole, is, shot });
   await require("./row-steps.js")({ part, open, whole, is, shot });

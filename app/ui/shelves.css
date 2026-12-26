@@ -10,7 +10,4 @@
 .shelf-all:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
 
 /* Settings, with the Roadmap on a tab of its own. */
-.settings-all { display: contents; }
-.settings-all > * { flex: none; }
-#settings .list-tabs { margin-top: 0; }
 #settings-roadmap > .road > .road-step:first-child { border-top: 0; }

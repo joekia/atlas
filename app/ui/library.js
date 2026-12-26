@@ -279,44 +279,49 @@ function fillShowsMenu(kinds) {
     byId("shows-menu").append(part);
   };
   for (const [kind, all] of SHOWS.filter(([name]) => kinds.includes(name))) {
-    column(kind, all.map(([name, words]) => switchRow(words, shows.has(name), (on) => {
-      if (on) {
-        shows.add(name);
-      } else {
-        shows.delete(name);
-      }
-      drawShows();
-      keepChoice("shows", JSON.stringify([...shows]));
-    })));
+    column(kind, all.map(([name, words]) => switchRow(words, shows.has(name), (on) => setShow(name, on))));
   }
   if (kinds.includes("Absent") && view.querySelector(".absent")) column("Playlists", [absentSwitch()]);
-  if (kinds.includes("Artists")) column("Artists", [switchRow("Photos", photosShown, (on) => {
-    photosShown = on;
-    keepChoice("artist-photos", on ? "shown" : "hidden");
-    // The artists are the same ones: what is on show is drawn again all the same, and so is a Library that is kept for Back.
-    for (const { place } of trail) if (place.kind === "library") Object.assign(place, { stale: true, marks: [] });
-    if (here && here.kind === "artists") {
-      here.marks = [];
-      refresh();
-    }
-  })]);
-  if (kinds.includes("Playlists")) column("Playlists", [switchRow("AudioMuse playlists", audiomuseShown, (on) => {
-    audiomuseShown = on;
-    keepChoice("audiomuse-playlists", on ? "shown" : "hidden");
-    playlistsChanged();
-    if (here && here.kind === "playlists") {
-      refresh();
-    }
-  }), switchRow("Your months", monthsShown, (on) => {
-    monthsShown = on;
-    keepChoice("months", on ? "shown" : "hidden");
-    playlistsChanged();
-    // The playlists are the same ones: what is on show is drawn again all the same.
-    if (here && here.kind === "playlists") {
-      here.marks = [];
-      refresh();
-    }
-  })]);
+  if (kinds.includes("Artists")) column("Artists", [switchRow("Photos", photosShown, setPhotos)]);
+  if (kinds.includes("Playlists")) column("Playlists", [switchRow("AudioMuse playlists", audiomuseShown, setAudiomuse), switchRow("Your months", monthsShown, setMonths)]);
+}
+
+// What lists show, as it is set in their own menu and in the settings (settings.js).
+function setShow(name, on) {
+  if (on) shows.add(name);
+  else shows.delete(name);
+  drawShows();
+  keepChoice("shows", JSON.stringify([...shows]));
+  drawSettings();
+}
+
+function setPhotos(on) {
+  photosShown = on;
+  keepChoice("artist-photos", on ? "shown" : "hidden");
+  // The artists are the same ones: what is on show is drawn again all the same, and so is a Library that is kept for Back.
+  for (const { place } of trail) if (place.kind === "library") Object.assign(place, { stale: true, marks: [] });
+  drawAnew("artists", "library");
+}
+
+function setAudiomuse(on) {
+  audiomuseShown = on;
+  keepChoice("audiomuse-playlists", on ? "shown" : "hidden");
+  playlistsChanged();
+  drawAnew("playlists");
+}
+
+function setMonths(on) {
+  monthsShown = on;
+  keepChoice("months", on ? "shown" : "hidden");
+  playlistsChanged();
+  drawAnew("playlists");
+}
+
+// Draws the page that is on show, or under the settings, again although it would be told the same.
+function drawAnew(...kinds) {
+  if (!here || !kinds.includes(here.kind)) return;
+  here.marks = [];
+  refresh();
 }
 
 function openShows(open) {
@@ -897,63 +902,6 @@ function refreshLibrary() {
   }
 }
 
-// ---- Settings
-//
-// They take the library's place in the window. The library stays as it was under them, and Back, Esc or a
-// second press on the key goes back to it. Going anywhere in the library closes them. The Roadmap is on a tab of its own
-// beside them (roadmap.js).
-
-// How far the library was scrolled when the settings opened: a box that is not on show forgets it.
-let scrolledTo = 0;
-
-const settingsTabs = ["Settings", "Roadmap"].map((name) => {
-  const tab = press("past-view", () => showSettings(name));
-  tab.textContent = name;
-  return tab;
-});
-byId("settings-tabs").append(...settingsTabs);
-let settingsTab = "Settings";
-
-function showSettings(name) {
-  settingsTab = name;
-  for (const tab of settingsTabs) {
-    tab.classList.toggle("is-on", tab.textContent === name);
-    tab.setAttribute("aria-pressed", String(tab.textContent === name));
-  }
-  byId("settings-all").hidden = name !== "Settings";
-  byId("settings-roadmap").hidden = name !== "Roadmap";
-  if (name === "Roadmap") drawRoadmap(byId("settings-roadmap"));
-}
-
-function openSettings(tab = "Settings") {
-  if (byId("top").hidden || !byId("settings").hidden) {
-    return;
-  }
-  showSettings(tab);
-  closeNow();
-  scrolledTo = scroller().scrollTop;
-  byId("library").hidden = true;
-  byId("settings").hidden = false;
-  byId("go-settings").classList.add("is-on");
-  byId("log").scrollTop = byId("log").scrollHeight;
-  drawBack();
-  openSound();
-  askUpdates();
-}
-
-// Called before anything else is put on show, so it closes the Now playing view too.
-function closeSettings() {
-  closeNow();
-  if (byId("settings").hidden) {
-    return;
-  }
-  byId("settings").hidden = true;
-  byId("library").hidden = false;
-  byId("go-settings").classList.remove("is-on");
-  scroller().scrollTop = scrolledTo;
-  drawBack();
-}
-
 // Back can be pressed when there is somewhere to go back to. The key of the part of the library that is on
 // show has a line round it.
 function drawBack() {
@@ -981,7 +929,6 @@ function drawBack() {
   }
 }
 
-byId("go-settings").addEventListener("click", () => (byId("settings").hidden ? openSettings() : closeSettings()));
 byId("back").addEventListener("click", back);
 byId("go-orbits").addEventListener("click", () => go({ kind: "orbits" }));
 byId("go-explore").addEventListener("click", () => go({ kind: "explore" }));

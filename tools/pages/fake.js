@@ -405,6 +405,12 @@
       return (window.FAKE_MOVING || []).includes(id) ? `${id}.1-1.mp4` : null;
     },
     moving_far: () => [12e6, 71e6],
+    // One that could not be played, fetched again: once, as in the app.
+    moving_anew: ({ file }) => {
+      const first = !(window.ASKED_ANEW ||= []).includes(file);
+      window.ASKED_ANEW.push(file);
+      return first ? file : null;
+    },
     // The small ones, for everywhere else (`FAKE_SMALLS`).
     moving_albums: () => window.FAKE_SMALLS || [],
     moving_small: ({ id }) => {
@@ -505,6 +511,7 @@
         fixes.albums = fixes.albums.map((one) => (one.key === "a1" ? { ...one, wrongs: one.wrongs.slice(0, 1).map((wrong) => ({ ...wrong, fine: null })) } : one));
         return { said: "Marked as fine — it won't be flagged again.", undo: { act: "unfine", keys: [what.key] } };
       }
+      if (what.act.startsWith("repair-")) return what.act === "repair-put" ? window.FAKE_SAID : { said: "", undo: null };
       if (what.act === "keep") fixes.copies = [];
       if (what.act === "out") fixes.parts = fixes.parts.filter((one) => one.name !== "twice");
       if (what.act === "check") window.FAKE_FIXES = { checking: "Playing through file 3 of 10", busy: true };

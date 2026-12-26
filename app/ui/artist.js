@@ -135,9 +135,6 @@ async function lightFrom(light, covers) {
 // How long the page waits for them before it is shown without. They are put in when they come.
 const LOOK_WAIT = 400;
 
-// Where a part of a look is: Atlas's, a file that was added by hand, or a cover, as large as it is shown.
-const lookAddress = (part) => mediaBase + (part.cover ? `/cover/${encodeURIComponent(part.cover)}/1200` : `/${part.own ? "pick" : "look"}/${part.f}`);
-
 // The covers a page takes its colours from. A picture that was added by hand is one too: "pick:" and its file.
 function lookCovers(look, albums) {
   const from = look && look.light;
