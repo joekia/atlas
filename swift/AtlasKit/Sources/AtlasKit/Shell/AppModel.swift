@@ -1,0 +1,251 @@
+import Observation
+import SwiftUI
+
+/// What stands at the side. One of them at a time.
+enum Side: String, CaseIterable, Sendable {
+    case lyrics, credits, yours, queue
+    var sign: String { rawValue }
+}
+
+enum Page: Equatable, Sendable {
+    case home, album(String?), artist(String?)
+}
+
+/// What the app holds while it runs, and what is on show.
+@MainActor @Observable
+public final class AppModel {
+    enum Stage: Equatable { case starting(String), signIn(Session), signedIn }
+
+    @ObservationIgnored let engine: Engine
+    public let player: Player
+    @ObservationIgnored let covers: Covers
+    let wave: Wave
+    let lyrics: LyricsModel
+
+    private(set) var stage = Stage.starting("Checking the sign-in.")
+    private(set) var session: Session?
+    private(set) var nowIsOpen = false
+    private(set) var side = Side.queue
+    private(set) var sideIsOpen = true
+    @ObservationIgnored private var queueWasOpen = true
+    /// The cover on the bar. It waits while songs are leafed through.
+    private(set) var barCover: String?
+    /// The small picture of the current cover that the colours come from, and whose it is.
+    private(set) var dots: (of: String, dots: [UInt8])?
+    private(set) var page = Page.home
+    /// The artist's look, or plain.
+    var isDressed: Bool { didSet { UserDefaults.standard.set(isDressed ? "dressed" : "plain", forKey: "now-look") } }
+    /// The header is out of sight while Now playing has the window.
+    var headIsAway = false
+
+    var wearsColours: Bool { nowIsOpen && isDressed && player.song != nil }
+
+    public init(engine: Engine) {
+        self.engine = engine
+        player = Player(engine: engine)
+        covers = Covers(engine: engine)
+        wave = Wave(engine: engine)
+        lyrics = LyricsModel(engine: engine)
+        isDressed = UserDefaults.standard.string(forKey: "now-look") != "plain"
+        player.follows.append { [weak self] _ in self?.songs() }
+    }
+
+    /// Asks who is signed in, and hears the engine from then on.
+    public func start() async {
+        let told = engine.told
+        Task { [weak self] in
+            for await news in told {
+                switch news {
+                case .player(let news): self?.player.took(news)
+                case .autoplayFailed(let why): self?.player.say(why, wrong: true)
+                }
+            }
+        }
+        await checkSession()
+    }
+
+    func checkSession() async {
+        stage = .starting("Checking the sign-in.")
+        do throws(Because) { await shows(try await engine.ask("session")) } catch { stage = .starting("The sign-in could not be checked: \(error.why)") }
+    }
+
+    /// None when it worked, or why it did not.
+    func signIn(address: String, user: String, password: String) async -> String? {
+        do throws(Because) {
+            await shows(try await engine.ask("sign_in", ["address": .text(address), "user": .text(user), "password": .text(password)]))
+            return nil
+        } catch { return error.why }
+    }
+
+    private func shows(_ session: Session) async {
+        self.session = session
+        guard session.signed_in else { return stage = .signIn(session) }
+        stage = .signedIn
+        await player.open()
+    }
+
+    /// The parts that go by which song is on: asked at each news, and done once a song.
+    private func songs() {
+        let song = player.song
+        wave.follow(song?.id)
+        lyrics.follow(song, after: player.lineup)
+        guard !player.shown.settles else { return }
+        let path = Covers.path(song?.cover)
+        if path != barCover { barCover = path }
+        guard wearsColours, let path, dots?.of != path else { return }
+        takeColours(path)
+    }
+
+    @ObservationIgnored private var taking: String?
+    private func takeColours(_ path: String) {
+        guard taking != path else { return }
+        taking = path
+        Task {
+            defer { if taking == path { taking = nil } }
+            guard let picture = await covers.picture(path), let dots = await Self.dots(picture), barCover == path else { return }
+            self.dots = (path, dots)
+        }
+    }
+
+    @concurrent private static func dots(_ picture: CGImage) async -> [UInt8]? { Colours.dots(of: picture) }
+
+    // MARK: What is on show
+
+    public func toggleNow() { nowIsOpen ? closeNow() : openNow() }
+
+    public func openNow() {
+        nowIsOpen = true
+        lyrics.isOnShow = true
+        // With the words in the side place they move into the page, and the place is shut.
+        if side == .lyrics { sideIsOpen = false }
+        songs()
+        lyrics.follow(player.song, after: player.lineup)
+    }
+
+    func closeNow() {
+        guard nowIsOpen else { return }
+        nowIsOpen = false
+        headIsAway = false
+        if side == .lyrics { sideIsOpen = true }
+        lyrics.isOnShow = side == .lyrics && sideIsOpen
+    }
+
+    func turnLook() {
+        isDressed.toggle()
+        songs()
+    }
+
+    func go(_ page: Page) {
+        closeNow()
+        self.page = page
+    }
+
+    /// Whether a key of the side place is lit. On Now playing "lyrics" means that nothing stands beside them.
+    func isOn(_ side: Side) -> Bool {
+        nowIsOpen && side == .lyrics ? !sideIsOpen : sideIsOpen && self.side == side
+    }
+
+    var sideWords: [Side: String] {
+        func words(_ side: Side, _ rests: String) -> String { isOn(side) ? "Back to the queue" : rests }
+        return [
+            .lyrics: nowIsOpen ? (isOn(.lyrics) ? "Show the queue beside the lyrics" : "Lyrics with nothing beside them") : words(.lyrics, "Lyrics"),
+            .credits: words(.credits, "Who made this song"), .yours: words(.yours, "You and this song"), .queue: "Queue",
+        ]
+    }
+
+    public func press(_ name: String) { if let side = Side(rawValue: name) { press(side) } }
+
+    func press(_ side: Side) {
+        if side == .queue {
+            if isOn(.queue) { sideIsOpen = false } else { (self.side, sideIsOpen) = (.queue, true) }
+        } else if isOn(side) {
+            // The queue comes back, open or shut as it was. Beside the words of Now playing it always opens.
+            let open = nowIsOpen && side == .lyrics ? true : queueWasOpen
+            (self.side, sideIsOpen) = (.queue, open)
+        } else {
+            if self.side == .queue { queueWasOpen = sideIsOpen }
+            self.side = side
+            sideIsOpen = !(nowIsOpen && side == .lyrics)
+        }
+        lyrics.isOnShow = nowIsOpen || (self.side == .lyrics && sideIsOpen)
+        lyrics.follow(player.song, after: player.lineup)
+    }
+
+    // These two are screens of their own, and are not here yet.
+    func toggleMini() { player.say("The mini player is not in this version yet.", wrong: false, stays: 3000) }
+    func openRoom() { if player.song != nil { player.say("Across the room is not in this version yet.", wrong: false, stays: 3000) } }
+
+    /// One of the keys of the keyboard that work anywhere. False when it is none.
+    func shortcut(_ key: Shortcut) -> Bool {
+        guard stage == .signedIn else { return false }
+        switch key {
+        case .play: player.press("play")
+        case .next: player.press("next")
+        case .previous: player.press("previous")
+        case .louder(let by): player.turn(to: player.shown.volume.percent + by)
+        case .seek(let by): player.jump(to: player.at + by)
+        case .love: player.pressLove()
+        case .leave:
+            guard nowIsOpen else { return false }
+            closeNow()
+        }
+        return true
+    }
+}
+
+public enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, leave }
+
+/// The words of the last songs, asked for once each.
+@MainActor @Observable
+final class LyricsModel {
+    enum State: Equatable { case none, asking, failed(String), here(Words) }
+
+    private(set) var state = State.none
+    private(set) var song: String?
+    var withSound: Bool { didSet { UserDefaults.standard.set(withSound ? "on" : "off", forKey: "now-sound") } }
+    var withEnglish: Bool { didSet { UserDefaults.standard.set(withEnglish ? "on" : "off", forKey: "now-english") } }
+    /// They are only asked for while they can be seen.
+    @ObservationIgnored var isOnShow = false
+    @ObservationIgnored private var kept: [String: State] = [:]
+    @ObservationIgnored private var order: [String] = []
+    @ObservationIgnored private var lookedAhead = Date.distantPast
+    @ObservationIgnored private let engine: Engine
+
+    init(engine: Engine) {
+        self.engine = engine
+        withSound = UserDefaults.standard.string(forKey: "now-sound") != "off"
+        withEnglish = UserDefaults.standard.string(forKey: "now-english") != "off"
+    }
+
+    var words: Words? { if case .here(let words) = state { words } else { nil } }
+
+    func follow(_ song: Song?, after lineup: Lineup) {
+        guard isOnShow else { return }
+        if song?.id != self.song || (song != nil && kept[song!.id] == nil) {
+            self.song = song?.id
+            guard let id = song?.id else { return state = .none }
+            if kept[id] == nil { ask(id) }
+            state = kept[id] ?? .asking
+        }
+        // The next song's are asked for while this one plays, so that they are there when it starts.
+        guard case .here = state, Date.now.timeIntervalSince(lookedAhead) > 8, let at = lineup.at, lineup.songs.indices.contains(at + 1) else { return }
+        lookedAhead = .now
+        if kept[lineup.songs[at + 1].id] == nil { ask(lineup.songs[at + 1].id) }
+    }
+
+    private func ask(_ id: String) {
+        kept[id] = .asking
+        order.append(id)
+        while order.count > 20 { kept[order.removeFirst()] = nil }
+        Task {
+            let state: State
+            do throws(Because) { state = .here(try await engine.ask("lyrics", ["id": .text(id)])) } catch { state = .failed(error.why) }
+            kept[id] = state
+            if song == id { self.state = state }
+            guard case .failed = state else { return }
+            // A failure is not kept: the next look asks again.
+            try? await Task.sleep(for: .seconds(5))
+            if kept[id] == state { kept[id] = nil; order.removeAll { $0 == id } }
+        }
+    }
+}

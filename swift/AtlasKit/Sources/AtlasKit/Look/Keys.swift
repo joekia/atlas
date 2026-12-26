@@ -1,0 +1,158 @@
+import SwiftUI
+
+/// A key that is a sign, not a word. What it is stands in its tooltip and is read out. Nothing about it changes slowly.
+struct SignKey: View {
+    let sign: String
+    let words: String
+    var can = true
+    var on = false
+    var main = false
+    var size = CGSize(width: 36, height: 36)
+    var icon = 16.0
+    /// How a key that is on looks: its ring and its fill.
+    var ring = Color(0xffffff, 0x36 / 255.0), fill = Color(0xffffff, 0x0b / 255.0)
+    /// The sign's colour at rest.
+    var rests: Color?
+    let press: () -> Void
+
+    @Environment(\.palette) private var palette
+    @State private var hovered = false
+    @FocusState private var focused: Bool
+
+    private var colour: Color {
+        if main { return palette.inkInverse }
+        if !can { return palette.inkFaint }
+        return on ? palette.ink : rests ?? palette.barMuted
+    }
+    private var body_: Color { main ? (can ? (hovered ? .white : palette.ink) : palette.inkFaint) : on ? fill : .clear }
+    private var edge: Color { on && !main ? ring : hovered && can ? palette.lineStrong : .clear }
+
+    var body: some View {
+        Button(action: press) {
+            SignView(name: sign, size: icon)
+                .foregroundStyle(colour)
+                .frame(width: size.width, height: size.height)
+                .background(body_, in: .capsule)
+                .overlay { Capsule().strokeBorder(edge) }
+                .contentShape(.capsule)
+        }
+        .buttonStyle(Plain())
+        .disabled(!can)
+        .focused($focused)
+        .focusEffectDisabled()
+        .overlay { if focused { Capsule().inset(by: -2.5).stroke(palette.ink) } }
+        .onHover { hovered = $0 }
+        .hand(can)
+        .help(words)
+        .accessibilityLabel(words)
+    }
+}
+
+/// Only what it shows, without the system's own fading when it is pressed.
+struct Plain: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
+/// A word in brackets: [ Follow ].
+struct BracketKey: View {
+    let words: String
+    var can = true
+    let press: () -> Void
+    @Environment(\.palette) private var palette
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: press) {
+            (Text("[ ").foregroundStyle(palette.inkFaint) + Text(words).foregroundStyle(can ? palette.ink : palette.inkFaint) + Text(" ]").foregroundStyle(palette.inkFaint))
+                .label()
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(hovered && can ? palette.surface2 : .clear)
+                .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+                .contentShape(.rect)
+        }
+        .buttonStyle(Plain())
+        .disabled(!can)
+        .onHover { hovered = $0 }
+        .hand(can)
+        .fixedSize()
+        .accessibilityLabel(words)
+    }
+}
+
+/// Words that lead somewhere: underlined when pointed at.
+struct LinkWords: View {
+    let words: String
+    let can: Bool
+    let press: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: press) { Text(words).underline(hovered && can).lineLimit(1).truncationMode(.tail) }
+            .buttonStyle(Plain())
+            .disabled(!can)
+            .onHover { hovered = $0 }
+            .hand(can)
+    }
+}
+
+extension View {
+    /// The pointing hand, where there is a pointer.
+    @ViewBuilder func hand(_ can: Bool = true) -> some View {
+        #if os(macOS)
+        pointerStyle(can ? .link : nil)
+        #else
+        self
+        #endif
+    }
+
+    /// Calls `press` for a press anywhere outside this view, which does what it does all the same.
+    func pressedOutside(_ on: Bool, _ press: @escaping () -> Void) -> some View { background { if on { Outside(press: press) } } }
+}
+
+#if os(macOS)
+private struct Outside: NSViewRepresentable {
+    let press: () -> Void
+    final class Watch: NSView {
+        var press: () -> Void = {}
+        private var watch: Any?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { stop() } else if watch == nil {
+                watch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                    if let self, event.window !== self.window || !self.bounds.contains(self.convert(event.locationInWindow, from: nil)) { let press = self.press
+                        Task { @MainActor in press() }
+                    }
+                    return event
+                }
+            }
+        }
+        func stop() {
+            if let watch { NSEvent.removeMonitor(watch) }
+            watch = nil
+        }
+    }
+    func makeNSView(context: Context) -> Watch { Watch() }
+    func updateNSView(_ view: Watch, context: Context) { view.press = press }
+    static func dismantleNSView(_ view: Watch, coordinator: ()) { view.stop() }
+}
+#else
+private struct Outside: UIViewRepresentable {
+    let press: () -> Void
+    final class Watch: UIView, UIGestureRecognizerDelegate {
+        var press: () -> Void = {}
+        private var tap: UITapGestureRecognizer?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let tap { tap.view?.removeGestureRecognizer(tap) }
+            guard let window else { return }
+            let tap = UITapGestureRecognizer(target: self, action: #selector(pressed))
+            tap.cancelsTouchesInView = false
+            window.addGestureRecognizer(tap)
+            self.tap = tap
+        }
+        @objc private func pressed(_ tap: UITapGestureRecognizer) { if !bounds.contains(tap.location(in: self)) { press() } }
+    }
+    func makeUIView(context: Context) -> Watch { Watch() }
+    func updateUIView(_ view: Watch, context: Context) { view.press = press }
+}
+#endif

@@ -1,0 +1,115 @@
+import SwiftUI
+
+/// What stands under the app's name before anybody is signed in.
+struct Hello<Inside: View>: View {
+    @ViewBuilder let inside: Inside
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Text("// Desktop client").label().foregroundStyle(palette.inkFaint)
+                Text("ATLAS").font(Face.display.font(96)).frame(height: 88)
+                VStack(alignment: .leading, spacing: 12) { inside }
+                    .padding(16)
+                    .frame(maxWidth: 760, alignment: .leading)
+                    .overlay { Rectangle().strokeBorder(palette.line) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(EdgeInsets(top: 48, leading: 32, bottom: 32, trailing: 32))
+        }
+    }
+}
+
+struct Starting: View {
+    let words: String
+    @Environment(\.palette) private var palette
+    var body: some View {
+        Text("Starting").label().foregroundStyle(palette.inkFaint)
+        Text(words)
+    }
+}
+
+/// The sign-in to Navidrome. What is typed goes to the engine, and from there to the keychain and nowhere else.
+struct SignIn: View {
+    let app: AppModel
+    let session: Session
+    @State private var address = ""
+    @State private var user = ""
+    @State private var password = ""
+    @State private var isShown = false
+    @State private var asking = false
+    @State private var said: (words: String, wrong: Bool) = ("", false)
+    @FocusState private var onPassword: Bool
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Text("Sign in to Navidrome").label().foregroundStyle(palette.inkFaint)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Address").label().foregroundStyle(palette.inkFaint)
+            Field(text: $address, hint: "music.example.ts.net")
+            Text("User name").label().foregroundStyle(palette.inkFaint)
+            Field(text: $user)
+            Text("Password").label().foregroundStyle(palette.inkFaint)
+            HStack(spacing: 8) {
+                Field(text: $password, isSecret: !isShown).focused($onPassword)
+                BracketKey(words: isShown ? "Hide" : "Show") { isShown.toggle() }
+            }
+            HStack(spacing: 8) {
+                BracketKey(words: "Sign in", can: !asking, press: go)
+                if session.can_retry == true { BracketKey(words: "Try again") { Task { await app.checkSession() } } }
+            }
+            .padding(.top, 8)
+        }
+        .frame(maxWidth: 420, alignment: .leading)
+        .onSubmit(go)
+        if !said.words.isEmpty { Text(said.words).foregroundStyle(said.wrong ? palette.signal : palette.ink) }
+        Text("The password is kept in this computer's keychain and nowhere else. The address and the user name are kept with the app's settings.").small().foregroundStyle(palette.inkMuted)
+            .onAppear {
+                address = (session.address ?? "").replacing(/^https:\/\//, with: "")
+                user = session.user ?? ""
+                if let why = session.why { said = (why, true) }
+            }
+    }
+
+    private func go() {
+        guard !asking else { return }
+        asking = true
+        said = ("Asking Navidrome.", false)
+        Task {
+            if let why = await app.signIn(address: address, user: user, password: password) {
+                said = (why, true)
+                onPassword = true
+            } else { password = "" }
+            asking = false
+        }
+    }
+}
+
+/// A line to type in: square, ruled, mono.
+struct Field: View {
+    @Binding var text: String
+    var hint = ""
+    var isSecret = false
+    @FocusState private var focused: Bool
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Group {
+            if isSecret { SecureField("", text: $text) } else { TextField("", text: $text, prompt: Text(hint).foregroundStyle(palette.inkFaint)) }
+        }
+        .textFieldStyle(.plain)
+        .autocorrectionDisabled()
+        #if os(iOS)
+        .textInputAutocapitalization(.never)
+        #endif
+        .font(Face.mono.font(12))
+        .foregroundStyle(palette.ink)
+        .focused($focused)
+        .padding(.horizontal, 13)
+        .frame(height: 34)
+        .background(palette.surface1)
+        .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+        .overlay { if focused { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
+    }
+}

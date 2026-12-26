@@ -50,7 +50,7 @@ public struct Shown: Codable, Equatable, Sendable {
     }
     public struct Volume: Codable, Equatable, Sendable {
         public var percent: Double = 100
-        public var words = "0.0 dB"
+        public var words = ""
     }
     public struct Says: Codable, Equatable, Sendable {
         public var number = 0

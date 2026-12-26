@@ -1,0 +1,123 @@
+import AppKit
+import QuartzCore
+import SwiftUI
+import Testing
+@testable import AtlasKit
+
+/// A window that is drawn into a picture. It stands behind the wallpaper, where nobody sees it.
+@MainActor
+final class Stage {
+    let window: NSWindow
+
+    convenience init(_ app: AppModel, size: CGSize = CGSize(width: 1280, height: 828)) {
+        let view = NSHostingView(rootView: RootView(app: app))
+        view.sizingOptions = []
+        self.init(view, size: size)
+    }
+
+    init(_ view: NSView, size: CGSize = CGSize(width: 1280, height: 828)) {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        view.wantsLayer = true
+        window.contentView = view
+        window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+        window.ignoresMouseEvents = true
+        window.collectionBehavior = [.ignoresCycle, .stationary]
+        window.orderBack(nil)
+        settle()
+    }
+
+    isolated deinit { window.close() }
+
+    func settle() {
+        window.contentView?.needsLayout = true
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        CATransaction.flush()
+    }
+
+    /// What the system makes of the window: masks, softness, and what moves, as it would stand on the screen. The call is no
+    /// longer in the headers, but a program may still ask for its own windows with it, and needs no leave to do so.
+    func picture() throws -> CGImage {
+        settle()
+        typealias Take = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        let take = unsafeBitCast(try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage")), to: Take.self)
+        // Only this window, without its shadow, at the screen's full size.
+        let picture = try #require(take(.null, 1 << 3, UInt32(window.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue())
+        let pen = try #require(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 64, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        pen.draw(picture, in: CGRect(x: 0, y: 0, width: 64, height: 64))
+        let dots = UnsafeBufferPointer(start: pen.data!.assumingMemoryBound(to: UInt8.self), count: 64 * 64)
+        #expect(Set(dots).count > 4, "nothing is drawn")
+        return picture
+    }
+
+    /// Kept in `swift/build/pictures`, to be looked at.
+    func keep(_ name: String) throws {
+        let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../build/pictures").standardized
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = CGImageDestinationCreateWithURL(folder.appending(path: "\(name).png") as CFURL, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(file, try picture(), nil)
+        #expect(CGImageDestinationFinalize(file))
+    }
+}
+
+@MainActor @Suite(.serialized)
+struct PictureTests {
+    let server = try! Server()
+    let bench = Bench()
+
+    func until(_ what: String, within: Double = 15, _ isSo: () -> Bool) async throws {
+        let began = Date.now
+        while !isSo() {
+            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    @Test func thePlayerAndNowPlaying() async throws {
+        let app = AppModel(engine: bench.engine)
+        app.isDressed = true
+        let stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        /// The same moment in both, to be laid side by side.
+        func keep(_ name: String) throws {
+            try stage.keep(name)
+            try beside.keep("\(name)-today")
+        }
+        await app.start()
+        try await until("the sign-in") { if case .signIn = app.stage { true } else { false } }
+        try await Task.sleep(for: .milliseconds(100))
+        try stage.keep("sign-in")
+        #expect(await app.signIn(address: server.address, user: "wrong", password: "x") != nil)
+        #expect(await app.signIn(address: server.address, user: "joey", password: "sesame-7") == nil)
+        var songs: [Song] = []
+        for id in ["s-1", "s-5", "s-3", "s-2"] { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        #expect(await app.player.play(songs, at: 0))
+        try await until("the sound") { app.player.shown.moves }
+        app.player.jump(to: 21)
+        try await until("the jump") { app.player.at > 22 }
+        try await Task.sleep(for: .milliseconds(600))
+        try await today.open()
+        try await Task.sleep(for: .milliseconds(1500))
+        try keep("bar")
+        app.openNow()
+        try await today.does("byId('open-now').click()")
+        try await until("the words") { app.lyrics.words != nil }
+        try await Task.sleep(for: .milliseconds(1800))
+        try keep("now")
+        app.press(.lyrics)
+        try await today.does("byId('toggle-words').click()")
+        try await Task.sleep(for: .milliseconds(600))
+        try keep("now-alone")
+        app.turnLook()
+        try await today.does("byId('now-look').click()")
+        try await Task.sleep(for: .milliseconds(600))
+        try keep("now-plain")
+        app.player.press("next")
+        try await until("the next song") { app.lyrics.song == "s-5" && app.lyrics.words != nil && app.player.shown.moves }
+        app.player.jump(to: 12)
+        try await Task.sleep(for: .milliseconds(1800))
+        try keep("now-japanese")
+        app.player.press("play")
+    }
+}

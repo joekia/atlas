@@ -1,0 +1,46 @@
+import ImageIO
+import SwiftUI
+
+/// The pictures of covers, read off the main thread and kept while there is room.
+@MainActor
+final class Covers {
+    final class Kept { let picture: CGImage; init(_ picture: CGImage) { self.picture = picture } }
+
+    private let engine: Engine
+    private let kept = NSCache<NSString, Kept>()
+    private var asked: [String: Task<CGImage?, Never>] = [:]
+
+    init(engine: Engine) {
+        self.engine = engine
+        kept.totalCostLimit = 96 << 20
+    }
+
+    static func path(_ cover: String?, _ size: String = "400") -> String? {
+        guard let cover, !cover.isEmpty, let id = cover.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-_.!~*'()"))) else { return nil }
+        return "/cover/\(id)/\(size)"
+    }
+
+    func here(_ path: String) -> CGImage? { kept.object(forKey: path as NSString)?.picture }
+
+    /// The picture, or none when it can't be had. Asked once, however many wait for it.
+    func picture(_ path: String, most: Int = 4096) async -> CGImage? {
+        if let picture = here(path) { return picture }
+        if let task = asked[path] { return await task.value }
+        let task = Task { [engine] () -> CGImage? in
+            guard let answer = try? await engine.media(path) else { return nil }
+            return await Self.read(answer.body, most: most)
+        }
+        asked[path] = task
+        let picture = await task.value
+        asked[path] = nil
+        if let picture { kept.setObject(Kept(picture), forKey: path as NSString, cost: picture.bytesPerRow * picture.height) }
+        return picture
+    }
+
+    /// Unpacked here, and not when it is first drawn.
+    @concurrent private static func read(_ bytes: Data, most: Int) async -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
+        let how = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: most] as [CFString: Any]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, how as CFDictionary)
+    }
+}

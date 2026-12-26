@@ -1,0 +1,249 @@
+import SwiftUI
+
+/// What the bar's sizes are at a width and a height of the window (`docs/swift/player-bar.md`, section 2).
+struct BarSizes: Equatable {
+    let share, gap, inner, keys, time, side: Double
+    let small, sideKey: CGSize
+    let deck, cover, title, by: Double
+
+    init(_ window: CGSize) {
+        let (wide, high) = (window.width, window.height), tight = wide <= 1100
+        share = wide <= 960 ? 0.24 : tight ? 0.26 : 0.27
+        gap = tight ? 10 : clamp(12, 0.016 * wide, 30)
+        (inner, keys, time) = tight ? (8, 0, 6) : (12, 4, 10)
+        side = wide <= 1040 ? 0 : 4
+        small = tight ? CGSize(width: 31, height: 32) : CGSize(width: 36, height: 36)
+        sideKey = wide <= 960 ? CGSize(width: 26, height: 32) : small
+        deck = clamp(80, 0.106 * high, 116)
+        cover = clamp(44, 0.062 * high, 70)
+        title = clamp(14, 0.0123 * wide, 18)
+        by = clamp(12, 0.0105 * wide, 15)
+    }
+}
+
+/// The player along the foot of the window: the song, the keys, where it is, the signal path, the volume and what stands
+/// at the side.
+struct BarView: View {
+    let app: AppModel
+    @Environment(\.window) private var window
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let sizes = BarSizes(window)
+        Row(share: sizes.share, gap: sizes.gap) {
+            SongBlock(app: app, sizes: sizes)
+            Transport(player: app.player, sizes: sizes)
+            TimeBlock(player: app.player, wave: app.wave, gap: sizes.time)
+            SignalPath(player: app.player)
+            Dial(player: app.player)
+            SideKeys(app: app, sizes: sizes)
+        }
+        .frame(height: sizes.deck - 1)
+        .padding(.top, 1)
+        .overlay(alignment: .top) { Rectangle().fill(Color(0xffffff, 0x23 / 255.0)).frame(height: 1) }
+        .overlay(alignment: .topLeading) { BarSaid(player: app.player).alignmentGuide(.top) { $0.height + 8 } }
+        .foregroundStyle(palette.barInk)
+        .monospacedDigit()
+        .padding(.horizontal, 24)
+    }
+
+    /// The first block has its share of the width and gives way first; the third takes what is left.
+    private struct Row: Layout {
+        let share, gap: Double
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
+
+        func placeSubviews(in room: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            var widths = subviews.map { $0.sizeThatFits(.unspecified).width }
+            let others = widths.enumerated().filter { ![0, 2].contains($0.offset) }.map(\.element).reduce(0, +) + gap * Double(subviews.count - 1)
+            widths[0] = max(0, min(share * room.width, room.width - others - 120))
+            widths[2] = max(120, room.width - others - widths[0])
+            var x = room.minX
+            for (view, width) in zip(subviews, widths) {
+                view.place(at: CGPoint(x: x, y: room.midY), anchor: .leading, proposal: .init(width: width, height: room.height))
+                x += width + gap
+            }
+        }
+    }
+}
+
+private struct SongBlock: View {
+    let app: AppModel
+    let sizes: BarSizes
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let song = app.player.song, love = app.player.shown.keys.love
+        HStack(spacing: sizes.inner) {
+            Button(action: app.toggleNow) { CoverView(covers: app.covers, path: app.barCover).frame(width: sizes.cover, height: sizes.cover).clipShape(.rect(cornerRadius: 3)) }
+                .buttonStyle(Plain())
+                .overlay { if app.nowIsOpen { RoundedRectangle(cornerRadius: 5).inset(by: -2.5).stroke(palette.ink) } }
+                .hand()
+                .help("Now playing and lyrics")
+                .accessibilityLabel("Now playing and lyrics")
+            HStack(spacing: sizes.inner - 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    LinkWords(words: song.map { $0.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title" } ?? "Nothing is playing", can: song?.album_id != nil) { app.go(.album(song?.album_id)) }
+                        .type(.sansSemi, sizes.title, line: 1.25 * sizes.title, tracking: -0.022)
+                    HStack(spacing: 5) {
+                        let (artist, album) = (song?.artist ?? "", song?.album ?? "")
+                        if !artist.isEmpty { LinkWords(words: artist, can: song?.artist_id != nil) { app.go(.artist(song?.artist_id)) } }
+                        if !artist.isEmpty && !album.isEmpty { Text("·") }
+                        if !album.isEmpty { LinkWords(words: album, can: song?.album_id != nil) { app.go(.album(song?.album_id)) } }
+                    }
+                    .type(.sans, sizes.by, line: 16)
+                    .frame(height: 16)
+                    .foregroundStyle(palette.barMuted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                SignKey(sign: love.sign, words: love.words, can: love.can, size: sizes.small, press: app.player.pressLove)
+            }
+        }
+    }
+}
+
+private struct Transport: View {
+    let player: Player
+    let sizes: BarSizes
+
+    var body: some View {
+        let keys = player.shown.keys
+        HStack(spacing: sizes.keys) {
+            SignKey(sign: keys.shuffle.sign, words: keys.shuffle.words, can: keys.shuffle.can, on: keys.shuffle.on == true, size: sizes.small, press: player.pressShuffle)
+            SignKey(sign: keys.previous.sign, words: keys.previous.words, can: keys.previous.can, size: sizes.small) { player.press("previous") }
+            SignKey(sign: keys.play.sign, words: keys.play.words, can: keys.play.can, main: true, size: CGSize(width: 39, height: 39)) { player.press("play") }
+            SignKey(sign: keys.next.sign, words: keys.next.words, can: keys.next.can, size: sizes.small) { player.press("next") }
+            SignKey(sign: keys.repeat.sign, words: keys.repeat.words, can: keys.repeat.can, on: keys.repeat.on == true, size: sizes.small) { player.press("repeat") }
+        }
+        .fixedSize()
+    }
+}
+
+private struct TimeBlock: View {
+    let player: Player
+    let wave: Wave
+    let gap: Double
+    @State private var held: Double?
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: gap) {
+            So(player: player, held: held)
+            WaveView(player: player, wave: wave, held: $held)
+            Text(clock(player.shown.length)).fixedSize()
+        }
+        .data()
+        .foregroundStyle(palette.barMuted)
+    }
+
+    /// Alone, so that nothing else is looked at when the time goes on.
+    private struct So: View {
+        let player: Player
+        let held: Double?
+        var body: some View { Text(clock(held ?? player.at)).fixedSize() }
+    }
+}
+
+private struct SignalPath: View {
+    let player: Player
+    @State private var open = false
+    @State private var hovered = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let signal = player.shown.signal
+        Button { open.toggle() } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(signal.format).underline(hovered).type(.mono, 11, line: 15.95)
+                Text(signal.mode).type(.mono, 10, line: 14.5, tracking: 0.04).foregroundStyle(palette == .dressed ? palette.barMuted : signal.tone == "exact" ? palette.bitperfect : signal.tone == "lab" ? palette.lab : palette.barMuted)
+            }
+            .textCase(.uppercase)
+            .contentShape(.rect)
+        }
+        .buttonStyle(Plain())
+        .fixedSize()
+        .onHover { hovered = $0 }
+        .hand()
+        .help("Audio details")
+        .overlay(alignment: .topTrailing) {
+            if open {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Signal path").label().foregroundStyle(palette.inkFaint)
+                    Text(signal.more).data().fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(width: 270, alignment: .leading)
+                .padding(17)
+                .background(Color(0x101215))
+                .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x30 / 255.0)) }
+                .alignmentGuide(.top) { $0.height + 8 }
+            }
+        }
+        .pressedOutside(open) { open = false }
+        .onKeyPress(.escape) {
+            guard open else { return .ignored }
+            open = false
+            return .handled
+        }
+    }
+}
+
+private struct SideKeys: View {
+    let app: AppModel
+    let sizes: BarSizes
+
+    var body: some View {
+        let words = app.sideWords
+        HStack(spacing: sizes.side) {
+            ForEach(Side.allCases, id: \.self) { side in
+                SignKey(sign: side.sign, words: words[side] ?? "", on: app.isOn(side), size: sizes.sideKey) { app.press(side) }
+            }
+            SignKey(sign: "pop", words: "Mini player, over your other apps", size: sizes.sideKey, press: app.toggleMini)
+        }
+        .fixedSize()
+    }
+}
+
+/// What the player says, over the bar.
+private struct BarSaid: View {
+    let player: Player
+    @Environment(\.palette) private var palette
+    @Environment(\.window) private var window
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    var body: some View {
+        let said = player.said
+        ZStack {
+            if !said.words.isEmpty {
+                Text(said.words).small().foregroundStyle(said.wrong ? palette.signal : palette.inkMuted)
+                    .frame(maxWidth: min(window.width * 0.5, 580), alignment: .leading)
+                    .fixedSize()
+                    .padding(17)
+                    .background(Color(0x101215))
+                    .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x30 / 255.0)) }
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
+            }
+        }
+        .animation(calm ? nil : .easeOut(duration: 0.3), value: said.words.isEmpty)
+        .allowsHitTesting(false)
+    }
+}
+
+/// A cover, or the empty place of one.
+struct CoverView: View {
+    let covers: Covers
+    let path: String?
+    @State private var picture: CGImage?
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        ZStack {
+            if let picture { Image(decorative: picture, scale: 1).resizable().interpolation(.high).scaledToFill() } else if path != nil { palette.surface2 } else { Color.clear }
+        }
+        .task(id: path) {
+            guard let path else { return picture = nil }
+            if let here = covers.here(path) { return picture = here }
+            let found = await covers.picture(path)
+            if !Task.isCancelled { picture = found }
+        }
+    }
+}

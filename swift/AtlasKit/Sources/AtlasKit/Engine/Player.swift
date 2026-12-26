@@ -103,10 +103,11 @@ public final class Player {
         await ask("queue_play", ["songs": .of(songs), "at": .number(Double(at)), "from": from.map(Json.of) ?? .none])
     }
 
-    // Without words the bar is cleared, whoever has written there. The first news leaves that be.
+    // Without words the bar is cleared, whoever has written there. The first news leaves that be, and what was only for a
+    // moment.
     private func say(_ says: Shown.Says, first: Bool) {
-        if first && says.words.isEmpty { return }
-        say(says.words, wrong: says.wrong, stays: first ? nil : says.stays)
+        if first && (says.words.isEmpty || says.stays != nil) { return }
+        say(says.words, wrong: says.wrong, stays: says.stays)
     }
 
     public func say(_ words: String, wrong: Bool, stays: Double? = nil) {

@@ -1,0 +1,141 @@
+import SwiftUI
+
+/// The words of the song and the keys above them: on Now playing, and smaller in the side place.
+struct LyricsPane: View {
+    let app: AppModel
+    /// In the side place.
+    var isSmall = false
+    @State private var follows = true
+    /// Goes up when the words are to follow again.
+    @State private var again = 0
+    @Environment(\.palette) private var palette
+    @Environment(\.window) private var window
+
+    private static let ring = Color(0xffffff, 0x4d / 255.0), fill = Color(0xffffff, 0x14 / 255.0)
+
+    var body: some View {
+        let lyrics = app.lyrics, words = lyrics.words, dressed = app.wearsColours && !isSmall
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Group {
+                    if isSmall { Text("Lyrics").type(.display, 28, line: 28, tracking: 0.012).textCase(.uppercase).foregroundStyle(palette.ink) } else { Text("Lyrics").label().foregroundStyle(palette.inkFaint) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !follows { BracketKey(words: "Follow") { again += 1 } }
+                if words?.sound == true {
+                    key("sound", lyrics.withSound ? "How it sounds is under each line. Press to leave it out" : "How it sounds, under each line", on: lyrics.withSound) { lyrics.withSound.toggle() }
+                }
+                if words?.english == true {
+                    let machine = words?.english_by == "machine"
+                    if machine && lyrics.withEnglish { Text("By a machine").type(.mono, 11, line: 16).foregroundStyle(palette.inkFaint).fixedSize() }
+                    key("english", lyrics.withEnglish ? "English is under each line\(machine ? ", made by a machine" : ""). Press to leave it out" : "English, under each line", on: lyrics.withEnglish) { lyrics.withEnglish.toggle() }
+                }
+                if !isSmall && app.player.song != nil {
+                    key("look", app.isDressed ? "The artist's look is on. Press to have it plain" : "Dress it in the artist's look", on: app.isDressed, press: app.turnLook)
+                }
+                if !isSmall { key("screen", "Across the room: the whole screen (F)", on: false, press: app.openRoom) }
+            }
+            .frame(minHeight: 32)
+            let said = says
+            Text(said.words).small().foregroundStyle(said.wrong ? palette.signal : palette.inkMuted).frame(height: said.words.isEmpty ? 0 : nil)
+            if let words {
+                let style = WordStyle(size: isSmall ? 22 : clamp(21, 0.0215 * window.width, 38), dressed: dressed, sound: lyrics.withSound, english: lyrics.withEnglish)
+                if words.isTimed {
+                    Timed(player: app.player, song: lyrics.song ?? "", words: words, style: style, windowHigh: window.height, again: again, follows: $follows)
+                        .padding(.leading, -WordsView.left)
+                } else if !words.lines.isEmpty {
+                    Untimed(lines: words.lines, dressed: dressed, size: isSmall ? 17 : 20, sound: lyrics.withSound, english: lyrics.withEnglish).id(lyrics.song)
+                }
+            }
+        }
+        .frame(maxHeight: words?.isTimed == true ? .infinity : nil, alignment: .top)
+        .onChange(of: lyrics.song) { follows = true }
+    }
+
+    private func key(_ sign: String, _ words: String, on: Bool, press: @escaping () -> Void) -> some View {
+        SignKey(sign: sign, words: words, on: on, size: CGSize(width: 32, height: 32), icon: 14, ring: Self.ring, fill: Self.fill, rests: palette.ink, press: press)
+    }
+
+    private var says: (words: String, wrong: Bool) {
+        if app.player.song == nil { return ("Play a song to see its lyrics here.", false) }
+        return switch app.lyrics.state {
+        case .none, .asking: ("Looking for the lyrics.", false)
+        case .failed(let why): ("The lyrics could not be asked for. \(why)", true)
+        case .here(let words): (words.says ?? "", false)
+        }
+    }
+}
+
+/// Words that follow the song.
+private struct Timed {
+    let player: Player
+    let song: String
+    let words: Words
+    let style: WordStyle
+    let windowHigh: Double
+    let again: Int
+    @Binding var follows: Bool
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    final class Held { var again = 0; var jumped = 0 }
+    func makeCoordinator() -> Held { Held() }
+
+    @MainActor func make(_ held: Held) -> WordsView {
+        (held.again, held.jumped) = (again, player.jumped)
+        let view = WordsView(frame: .zero)
+        view.jumps = { [player] in player.jump(to: $0) }
+        return view
+    }
+
+    @MainActor func update(_ view: WordsView, _ held: Held) {
+        view.calm = calm
+        view.windowHigh = windowHigh
+        view.follows = { now in DispatchQueue.main.async { follows = now } }
+        view.show(words.lines, style: style)
+        if held.again != again { held.again = again; view.followAgain() }
+        if held.jumped != player.jumped { held.jumped = player.jumped; view.jumped() }
+        // The last song's words stay as they are until the next one's are here.
+        guard player.shown.settles || player.shown.sound == song || player.shown.sound.isEmpty else { return }
+        view.hear(player.at, moves: player.shown.moves && player.shown.sound == song)
+    }
+}
+
+#if os(macOS)
+extension Timed: NSViewRepresentable {
+    func makeNSView(context: Context) -> WordsView { make(context.coordinator) }
+    func updateNSView(_ view: WordsView, context: Context) { update(view, context.coordinator) }
+    static func dismantleNSView(_ view: WordsView, coordinator: Held) { view.stop() }
+}
+#else
+extension Timed: UIViewRepresentable {
+    func makeUIView(context: Context) -> WordsView { make(context.coordinator) }
+    func updateUIView(_ view: WordsView, context: Context) { update(view, context.coordinator) }
+    static func dismantleUIView(_ view: WordsView, coordinator: Held) { view.stop() }
+}
+#endif
+
+/// Lyrics with no times are text to read.
+private struct Untimed: View {
+    let lines: [Words.Line]
+    let dressed: Bool
+    let size: Double
+    let sound, english: Bool
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(lines.indices, id: \.self) { at in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(lines[at].text ?? "").type(.sansMedium, size, line: 1.24 * size)
+                        if sound, let sound = lines[at].sound { Text(sound).type(.sansMedium, 0.8 * size, line: 1.32 * 0.8 * size).opacity(0.72) }
+                        if english, let english = lines[at].english { Text(english).italic().type(.sans, 0.8 * size, line: 1.32 * 0.8 * size).opacity(0.72) }
+                    }
+                    .padding(.vertical, 5)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.trailing, 12)
+        }
+        .foregroundStyle(dressed ? Color(0xffffff, 0xe0 / 255.0) : Color(0xc9cdd2))
+    }
+}
