@@ -572,20 +572,29 @@
     artist: ({ id }) => marked({ id, name: "Tall Houses", albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),
     search: ({ words }) => marked({ words, artists: [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: many(4, album), songs: many(8, song), more: { artists: false, albums: false, songs: false } }),
     songs: ({ from }) => marked({ songs: many(100, (n) => song(n + from)), next: from < 200 ? from + 100 : null, total: 4287 }),
-    orbit_library: ({ have }) => {
+    orbit_library: async ({ have, saved }) => {
+      // "#map-saved": this computer has the map, from before the last songs were played, and Navidrome is slow: it answers
+      // when a check says so (`FAKE_TELL`, with a word to make it fail). "#map-saved-new": and a hundred songs came since.
+      const kept = location.hash.startsWith("#map-saved");
+      if (saved && !kept) return null;
+      if (kept && !saved) {
+        const why = await new Promise((tell) => { window.FAKE_TELL = tell; });
+        if (why) throw why;
+      }
       if (location.hash === "#offline") throw "No saved copy";
       if (have === "m") return { same: true };
       if (location.hash === "#no-songs") return marked([]);
-      const size = location.hash === "#large-map" ? 12000 : 4348;
+      const size = location.hash === "#large-map" ? 12000 : saved && location.hash === "#map-saved-new" ? 4248 : 4348;
       // Two albums in three have a main colour that ATLAS worked out from the cover. The songs of the others
       // have none, and wear their genre's.
       const colour = album => album % 3 ? "#" + [41, 97, 173].map(by => (56 + album * by % 190).toString(16).padStart(2, "0")).join("") : null;
-      return marked(many(size, n => ({
+      const songs = many(size, n => ({
         song: { ...song(n), album_id: `al-${Math.floor(n / 12)}`, artist_id: `ar-${n % 310}` },
-        plays: (n * 7) % 59, family: n % 9, year: n % 100 ? 1960 + n % 67 : null,
+        plays: (n * 7) % 59 + (kept && !saved ? 1000 : 0), family: n % 9, year: n % 100 ? 1960 + n % 67 : null,
         g: n % 4 ? [Math.sin(n * 23) * .6, Math.sin(n) * .25, Math.cos(n * 9) * .6] : null,
         colour: colour(Math.floor(n / 12)),
-      })));
+      }));
+      return { ...marked(songs), mark: saved ? "saved" : "m", ...(saved ? {} : { took: { songs: 1830, asks: 3, atlas: 40, kept: false } }) };
     },
     song_keys: () => Object.fromEntries(many(400, (n) => [`s-${n}`, ["F#m 11A", "C 8B", "Am 8A"][n % 3]])),
     explore: ({ day, again, have }) => {
@@ -794,6 +803,10 @@
       window.ROOM_TOLD = told;
       return window.FAKE_ROOM || "stay";
     },
+    // The Mac's buttons stand in the top row. `FAKE_BAR` is a window that keeps its title bar, as on Windows.
+    window_row: () => !window.FAKE_BAR,
+    window_drag: () => null,
+    window_twice: () => null,
     room_whole: ({ on }) => {
       (window.ROOM_WHOLE ||= []).push(on);
       return null;

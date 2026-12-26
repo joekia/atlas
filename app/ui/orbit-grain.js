@@ -21,6 +21,21 @@ const OrbitGrain = (() => {
   const GROUND = [10, 10, 10], BONE = [232, 231, 226];
   const GRAINS_GL = 200000, GRAINS_FLAT = 36000, FLAT_GAIN = 2.8;   // (without WebGL2 fewer grains, each that much brighter)
   const COPIES = 4, COPIES_FLAT = 2;  // from close by the grain is drawn up to this many times, so that the ground stays full
+  // How many times it is drawn is counted for each picture: as often as puts no more points into the window
+  // than the window holds at home, where the grain is drawn once (see `fits`). Every point in the window is
+  // work for the graphics chip. The square of the zoom, as it was until Dec 25, 2026, put twice home's points
+  // into the window at zoom 1.5 to 2: Joey found zooming in very laggy. FIT: what the count is made with.
+  // And it is never sent more often than the zoom alone allows (`most`), wherever the camera is: at the disc's
+  // edge and in its empty middle hardly a point of a copy is in the window, and a copy costs the chip its work
+  // on every point all the same.
+  const FIT = { n: 1600, aim: .97, step: 64, turn: .004, from: 1.2,
+    most: zoom => zoom <= 1 ? 1 : zoom < 2.6 ? 1 + (zoom - 1) ** 1.7 : Math.min(COPIES, 3.22 + (zoom - 2.6) * .325) };
+  // While the camera moves (it glides, or a hand drags the map or pinches it) only this share of the grain is
+  // drawn: the grain streaks past then, and every point of it is work for the graphics chip. It thins out in
+  // `goes` seconds and fills in again in `comes` seconds, from when the camera has only its last few dots to go
+  // (`landing` in orbit-map.js): it is full again soon after the camera has come to rest. A hand that holds the
+  // map still for `held` seconds with the button down is a camera at rest, too.
+  const MOVING = { share: .6, goes: .12, comes: .5, held: .25 };
   const LEVELS = 120;               // lanes of the opening's river, from bank to bank
   const RIVER = 5.4;               // the river is brighter than the grain on the orbits: it is the whole picture then
   const BANKS = [.62, .11, .06];    // how wide the river is (in window heights), and how far its banks wander
@@ -264,7 +279,7 @@ uniform vec4 uTurn;     // genres: cosine and sine of the turn, of the tilt
 uniform vec4 uClock;    // angle the current has run, clock of the curl, rings (1) or genres (0), brightness
 uniform vec4 uView;     // the part of the disc that is in the window: its middle (x, z) and radius, in disc radii, and the angle of its middle
 uniform vec4 uSpan;     // the orbits that are in the window, as shares of all the grain: middle and half width, and the same in order by year
-uniform vec4 uFilter;   // the genre that is shown alone, how much the rest steps back, and how many times the grain is drawn
+uniform vec4 uFilter;   // the genre that is shown alone, how much the rest steps back, how many times the grain is drawn, and which of those times this call begins with
 uniform vec4 uCalm;     // the most one grain alone may shine, one over the most grain on grain may (CALM), how far the map is cut to the frame
 uniform vec4 uFrame;    // the frame: left, top, right, bottom (page dots)
 uniform vec4 uOpen;     // the opening: how far, how much the letters hold, how far the current has run, how far it has come in
@@ -321,10 +336,13 @@ vec2 wordUV(vec2 s) { return ((s - uWord.xy) / uWord.z - vec2(${BOX[0]}, ${BOX[1
 
 void main() {
   float W = uWin.x, H = uWin.y, rank = aOwn.z;
-  float show = 1. - smoothstep(uWin.w - .08, uWin.w, rank);
+  // From close by the grain is drawn again, further round its orbit. The last of those times only a share of it
+  // is drawn, the grains of the lowest rank: a copy comes in grain by grain, not all of it faintly.
+  float copy = float(gl_InstanceID) + uFilter.w, first = step(copy, 0.);
+  float most = uWin.w * clamp(uFilter.z - copy, 0., 1.);
+  float show = 1. - smoothstep(most - .08, most, rank);
   if (show <= 0.) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 1.; vCol = vec4(0.); return; }
   float m = uClock.z, genre = floor(aSky.w), leave = aSky.w - genre;
-  float copy = float(gl_InstanceID), first = step(copy, 0.);            // from close by the grain is drawn again, further round its orbit
   float eM = m <= 0. ? 0. : m >= 1. ? 1. : easeIO(clamp((m - leave * .42) / .58, 0., 1.));
   vec2 p = vec2(0.); float a = 0., own2 = fract(aOwn.x * 31.7);
 
@@ -334,7 +352,7 @@ void main() {
     float there = mix(foldAcross(qa, uSpan.xy, own2), foldAcross(qb, uSpan.zw, own2), uTilt.w);
     float r = mix(radius(qa).r, radius(qb).g, uTilt.w);
     float ang = aRing.z + copy * 2.39996 + uTilt.z + uClock.x * min(9., pow(max(.08, r), -1.5));    // inner orbits are faster, as the songs' are
-    there *= fold(ang, r, aOwn.x) * clamp(uFilter.z - copy, 0., 1.);
+    there *= fold(ang, r, aOwn.x);
     float x = cos(ang) * r * RS, z = sin(ang) * r * RS, z2 = z * uTilt.y;
     float s = FA / (FA - min(z2, FA * .79));
     p = vec2(uDisc.x + x * s, uDisc.y + z * uTilt.x * s);
@@ -458,28 +476,16 @@ void main() { o = vCol; }`;
       rate: 0, flow: 0,               // how fast the current runs now (0 to 1), and how far it has run
       fg: -1, fk: 0,                  // the genre that is shown alone, and how far the rest of the grain has stepped back
       share: 1, copies: COPIES,       // the share of the grain that is drawn, and how often from close by (see `guard`)
+      move: 0,                        // how far the grain has thinned out because the camera moves (0: at rest, 1: all the way)
+      sent: 0,                        // how many points the last picture of the grain was made of
       U: null,
     };
 
-    /* ---- The numbers for this picture: the camera's, the clock's, the frame's, the opening's. The shader gets
-       them as uniforms; the 2D grain reads the same ones. ---- */
+    /* The part of the disc that is in the window, for `fold`: the window's four corners are taken back to the
+       disc, and a round is laid about them. With the horizon in the window, all of the disc counts as seen.
+       Reads the window and the disc out of `U` and writes there what is seen of the disc. */
     const corners = new Float64Array(8);
-    function numbers(f, box, clip) {
-      const U = S.U || (S.U = {});
-      const c = f.centre, t = f.tilt, u = f.turn, i = f.intro, live = i >= 1;
-      const zoom = f.zoom, far = f.far;
-      U.W = f.W; U.H = f.H; U.dpr = f.dpr;
-      // From far away fewer grains, and fainter: the body they make must not drown the songs. On a slow machine
-      // fewer too (S.share), each a little brighter for it, but never as bright as a song.
-      U.vis = (1 - .5 * far) * S.share;
-      U.gain = lerp(1, .78, far) * (1 + .6 * smooth(1.2, 4, zoom)) * Math.min(1.6, Math.pow(1 / Math.max(.05, S.share), .8));
-      U.cxA = c.disc[0]; U.cyA = c.disc[1]; U.RS = f.RS; U.FA = t.focal; U.sA = t.sin; U.cA = t.cos; U.sysRot = u.sysRot; U.oE = f.oE;
-      // (the sound map: as the look fits it into its frame, see `fit` in orbit-look.js)
-      const sky = f.look.sky, small = sky ? sky[2] : 1;
-      U.cxG = sky ? sky[0] : c.sky[0]; U.cyG = sky ? sky[1] : c.sky[1]; U.RG = f.RG * small; U.FG = u.focal * small; U.cr = u.cos; U.sr = u.sin; U.ct = u.ct; U.st = u.st;
-      U.ang = f.time * .012 + S.flow * FLOW; U.curl = S.flow; U.morph = f.morph;
-      // The part of the disc that is in the window, for `fold`: the window's four corners are taken back to the
-      // disc, and a round is laid about them. With the horizon in the window, all of the disc counts as seen.
+    function seen(U) {
       let vx = 0, vz = 0, vr = 9;
       for (let k = 0; k < 4; k++) {
         const X = k === 1 || k === 2 ? U.W : 0, Y = k > 1 ? U.H : 0, v = Y - U.cyA, den = U.sA * U.FA + v * U.cA;
@@ -506,14 +512,101 @@ void main() { o = vCol; }`;
       }
       const spanOf = list => { const a = grain.share(list, near * .97), b = grain.share(list, most * 1.03); return [(a + b) / 2, (b - a) / 2]; };
       [U.qa, U.qaw] = spanOf(grain.loose); [U.qb, U.qbw] = spanOf(grain.byYear);
+    }
+
+    /* How many times the grain is drawn for this picture: 1 to COPIES, a number with a rest (the last time only
+       that share of the grain). The first FIT.n grains of the table are placed as the shader places them, time
+       after time, and those that land in the window are counted, until they are as many as the same grains
+       put there with the camera at home. The table is in order of rank, so its first part is a fair share of
+       all of it. Nothing in this is fitted to one library, one window, one tilt or one order of the orbits, and
+       it holds in the middle of a change of view too. (For a few hours on Dec 25, 2026 the number came from a
+       curve over the zoom alone, fitted to Joey's library at the home tilt. With the disc laid flat the window
+       then held 38% more points than at home, and with another library 34% more.)
+       A count with so few grains is a few parts in a hundred off, so it aims a little under home (FIT.aim).
+       From close by all the copies fit, and to spare: an eighth of the grains says so, and the rest are not asked.
+       The number goes in steps (FIT.step), downwards, and while the camera rests and only the music turns the
+       map it is counted anew when the map has turned by FIT.turn: so it stays the same for many pictures, and
+       the 2D grain need not place every grain anew. Just past home it comes in over a short way (FIT.from): a
+       map that is pushed aside at home has few points in the window, and a whole copy would appear at once as
+       the zoom passes 1.
+       HOME: the disc with the camera at home, as `onMap` reads it, and how many of the grains were in the
+       window there (`inside`). It is worked out again when the window or the order of the orbits changes.
+       KEPT: the last count, and the numbers it was made for. */
+    const HOME = { n: 0, W: 0, H: 0, oE: -1, morph: 1, sysRot: 0, ang: 0, inside: 0 };
+    const EXACT = ["W", "H", "cxA", "cyA", "RS", "FA", "sA", "cA", "oE", "morph", "cxG", "cyG", "RG", "FG", "ct", "st", "vx", "vz", "vr", "va", "qa", "qaw", "qb", "qbw"];
+    const TURNS = ["ang", "sysRot", "curl", "cr", "sr"];
+    const KEPT = { n: 0, exact: new Float64Array(EXACT.length), turns: new Float64Array(TURNS.length), still: false, copies: 1 };
+    function inWindow(U, n, copy) {
+      const t = grain.all;
+      let inside = 0;
+      for (let g = 0; g < n; g++) { onMap(t, g * 12, U, copy); if (mX >= 0 && mX <= U.W && mY >= 0 && mY <= U.H) inside++; }
+      return inside;
+    }
+    function fits(f, U) {
+      const n = Math.min(FIT.n, grain.made), most = gl ? COPIES : COPIES_FLAT;
+      if (!n) return 1;
+      // (the camera's own turn is counted at once: where it comes to rest the number is the one that place has)
+      const still = !f.gliding && !f.dragging, play = still && KEPT.still ? FIT.turn : 0;
+      let same = KEPT.n === n;
+      for (let k = 0; k < EXACT.length; k++) if (KEPT.exact[k] !== U[EXACT[k]]) { KEPT.exact[k] = U[EXACT[k]]; same = false; }
+      for (let k = 0; k < TURNS.length; k++) if (!(Math.abs(KEPT.turns[k] - U[TURNS[k]]) <= play)) same = false;
+      KEPT.still = still;
+      if (same) return KEPT.copies;
+      KEPT.n = n;
+      for (let k = 0; k < TURNS.length; k++) KEPT.turns[k] = U[TURNS[k]];
+      if (HOME.n !== n || HOME.W !== U.W || HOME.H !== U.H || HOME.oE !== U.oE) {
+        const h = f.home;
+        Object.assign(HOME, { n, W: U.W, H: U.H, oE: U.oE, cxA: h.disc[0], cyA: h.disc[1], RS: h.RS, FA: h.focal, sA: h.sin, cA: h.cos });
+        seen(HOME);
+        HOME.inside = inWindow(HOME, n, 0);
+      }
+      let room = HOME.inside * FIT.aim, copies = 0;
+      const few = n >> 3;
+      let all = 0;
+      for (let copy = 0; copy < most; copy++) all += inWindow(U, few, copy);
+      if (few && all * 8 * 1.3 <= room) copies = most;
+      for (; copies < most; copies++) {
+        const inside = inWindow(U, n, copies);
+        if (inside > room) { copies += room / inside; break; }
+        room -= inside;
+      }
+      return KEPT.copies = Math.floor((1 + (copies - 1) * smooth(1, FIT.from, f.zoom)) * FIT.step) / FIT.step;
+    }
+
+    /* ---- The numbers for this picture: the camera's, the clock's, the frame's, the opening's. The shader gets
+       them as uniforms; the 2D grain reads the same ones. ---- */
+    function numbers(f, box, clip) {
+      const U = S.U || (S.U = {});
+      const c = f.centre, t = f.tilt, u = f.turn, i = f.intro, live = i >= 1;
+      const zoom = f.zoom, far = f.far;
+      U.W = f.W; U.H = f.H; U.dpr = f.dpr;
+      // From far away fewer grains, and fainter: the body they make must not drown the songs. On a slow machine
+      // fewer too (S.share), each a little brighter for it, but never as bright as a song.
+      const rest = (1 - .5 * far) * S.share;
+      // While the camera moves fewer again (MOVING), and each one that is left brighter by as much as there are
+      // fewer. Its ceilings rise with it (`U.cap`, `U.one`, below), so the layer does not go darker with every
+      // move. (`lit`: how much light a share of the grain gives. With WebGL2 the last grains of a share are
+      // drawn fainter: see `show` in the shader.)
+      const thin = 1 - (1 - MOVING.share) * S.move * S.move * (3 - 2 * S.move), lit = v => Math.max(v - (gl ? .04 : 0), .02), more = lit(rest) / lit(rest * thin);
+      U.vis = rest * thin;
+      U.gain = lerp(1, .78, far) * (1 + .6 * smooth(1.2, 4, zoom)) * Math.min(1.6, Math.pow(1 / Math.max(.05, S.share), .8)) * more;
+      U.cxA = c.disc[0]; U.cyA = c.disc[1]; U.RS = f.RS; U.FA = t.focal; U.sA = t.sin; U.cA = t.cos; U.sysRot = u.sysRot; U.oE = f.oE;
+      // (the sound map: as the look fits it into its frame, see `fit` in orbit-look.js)
+      const sky = f.look.sky, small = sky ? sky[2] : 1;
+      U.cxG = sky ? sky[0] : c.sky[0]; U.cyG = sky ? sky[1] : c.sky[1]; U.RG = f.RG * small; U.FG = u.focal * small; U.cr = u.cos; U.sr = u.sin; U.ct = u.ct; U.st = u.st;
+      U.ang = f.time * .012 + S.flow * FLOW; U.curl = S.flow; U.morph = f.morph;
+      seen(U);
       U.fg = S.fg; U.fk = S.fk * S.fk * (3 - 2 * S.fk);
-      // From close by the same grain is drawn again, further round its orbit (see COPIES): as many times as keeps
-      // the ground as full as it is at home, a last time faintly.
-      U.copies = f.morph > 0 ? clamp(zoom * zoom, 1, Math.min(gl ? COPIES : COPIES_FLAT, S.copies)) : 1;
+      // From close by the same grain is drawn again, further round its orbit (see COPIES and `fits`): as often
+      // as the window can take without holding more points than at home, the last time only a share of it.
+      U.copies = f.morph > 0 && zoom > 1 ? clamp(fits(f, U), 1, Math.min(gl ? COPIES : COPIES_FLAT, S.copies, FIT.most(zoom))) : 1;
       // calm at home (see CALM); in the opening the river may shine. From close by the grain lies thinner, and
       // one grain alone may be as bright as grain on grain.
       const calm = smooth(.68, 1, i);
       U.cap = lerp(1, CALM.cap, calm); U.one = lerp(4, lerp(CALM.one, CALM.cap, smooth(1.2, 3, zoom)), calm);
+      // Where fewer are drawn because the camera moves, both ceilings rise by as much as each grain is brighter: so
+      // the layer keeps its light. They stop short of the faintest song (LEAST in orbit-look.js, .54 from far away).
+      if (more > 1 && calm === 1) { const up = Math.min(more, .5 / U.cap); U.cap *= up; U.one *= up; }
       // the frame, and how far the map is cut to it
       U.x0 = box[0]; U.y0 = box[1]; U.x1 = box[2]; U.y1 = box[3]; U.clip = clip;
       // the opening, and how far the ground has risen out of the followed song's dot: it begins as the letters let go
@@ -564,7 +657,6 @@ void main() { o = vCol; }`;
         if (U.oE > 0) { const r2 = grain.radius(grain.byYear, acrossJS(t[at + 1], U.qb, U.qbw, own2)); r += (r2 - r) * U.oE; there += (oThere - there) * U.oE; }
         const rr = Math.max(.08, r);
         let ang = t[at + 2] + copy * 2.39996 + U.sysRot + U.ang * Math.min(9, 1 / (rr * Math.sqrt(rr)));
-        there *= clamp01(U.copies - copy);
         // then the orbit folded into the arc that is in the window (as `fold` in the shader)
         const d = Math.hypot(U.vx, U.vz), cosH = (r * r + d * d - U.vr * U.vr) / (2 * r * d + 1e-5);
         if (cosH > -1) {
@@ -670,7 +762,9 @@ void main() { o = vCol; }`;
       let all = changedAlso(U);
       if (!FLAT.img || FLAT.img.width !== w || FLAT.img.height !== h) { FLAT.img = c.createImageData(w, h); FLAT.u32 = new Uint32Array(FLAT.img.data.buffer); FLAT.top = FLAT.foot = 0; all = true; }
       if (!FLAT.bx) { const F32 = () => new Float32Array(grain.n * COPIES_FLAT); FLAT.bx = F32(); FLAT.by = F32(); FLAT.ba = F32(); FLAT.bc = new Uint32Array(grain.n * COPIES_FLAT); }
-      const { bx, by, ba, bc, u32 } = FLAT, each = Math.min(grain.made, Math.ceil(grain.n * U.vis)), n = each * Math.ceil(U.copies);
+      // (as with WebGL2: every whole copy, and of the last one only its share, the grains of the lowest rank)
+      const { bx, by, ba, bc, u32 } = FLAT, each = Math.min(grain.made, Math.ceil(grain.n * U.vis)), whole = Math.floor(U.copies);
+      const n = S.sent = each * whole + Math.min(each, Math.ceil(each * (U.copies - whole)));
       // Where the camera or the view has changed, every grain is placed anew. Where only the current runs (or the
       // music turns the map, slowly), a quarter of them each picture is enough: none is ever more than three behind.
       const how = changed(U, n), part = how === 1 && !f.dragging && !f.gliding ? 4 : 1;
@@ -747,8 +841,15 @@ void main() { o = vCol; }`;
       // light on light, to white at the most: and white here is shown as CALM.cap (see above)
       g.enable(g.BLEND); g.blendFunc(g.ONE_MINUS_DST_COLOR, g.ONE);
       g.bindVertexArray(vao);
-      // the table is in order of rank: the ones that do not show are not sent
-      g.drawArraysInstanced(g.POINTS, 0, count, Math.ceil(U.copies));
+      // The table is in order of rank: the ones that do not show are not sent. So every whole copy goes in one
+      // call, and the last one, of which only a share shows, in a call of its own with that share alone.
+      const whole = Math.floor(U.copies), rest = Math.min(count, Math.ceil(count * (U.copies - whole)));
+      g.drawArraysInstanced(g.POINTS, 0, count, whole);
+      if (rest > 0) {
+        g.uniform4f(at("uFilter"), U.fg, U.fk, U.copies, whole);
+        g.drawArraysInstanced(g.POINTS, 0, rest, 1);
+      }
+      S.sent = count * whole + rest;
       g.flush();
     }
 
@@ -765,14 +866,24 @@ void main() { o = vCol; }`;
     }
 
     /* A slow machine draws less grain. While pictures follow one another, the time from one to the next is kept
-       as a running mean. Real trouble (slower than 25 pictures a second, for 45 pictures on end) takes something
+       as a running mean. Real trouble (slower than 25 pictures a second, for 12 slow pictures) takes something
        away: first the copies that are drawn from close by, then a quarter of the grain at a time, down to half of
-       it and no further, for with less the map is not itself. When pictures come fast again (quicker than 50 a
-       second, for 120 on end) it is given back, a step at a time and at most one every ten seconds of drawing. A
-       screen that is held at 30 pictures a second is neither: there nothing changes. The opening and the two
-       seconds after it do not count: the app is loading then.
+       it and no further, for with less the map is not itself. (Until Dec 25, 2026 a step took 45 pictures on
+       end, which is as long as many a zoom lasts: the guard never helped while a hand moved the map.) When
+       pictures come fast again (quicker than 50 a second, for 120 on end) it is given back, a step at a time
+       and at most one every ten seconds of drawing.
+       While the mean is slow, the pictures that were slow themselves are counted, and the count begins anew
+       when the mean is no longer slow. A screen that is held at 30 pictures a second is neither slow nor fast,
+       and two late pictures there lift the mean for a dozen more that came in time. Counted by the mean
+       alone, they took grain away that never came back, for at 30 a second no picture is fast.
+       A step is in the next picture: the copies come down from what is drawn now, not from all four. (They
+       came down from four at one a second: between zoom 1 and 3, where two or three are drawn, a step changed
+       nothing for up to three seconds.) And while a step still comes into the picture the pictures do not
+       count: they are slow by the grain that is on its way out, and the guard took two steps where one was enough.
+       The opening and the two seconds after it do not count, nor do the first QUIET seconds after the map is put
+       on the page (`from`): the app is loading then, and a map at rest would never get back what it lost.
        G: what the guard allows now, and what it has counted. */
-    const G = { share: 1, copies: COPIES, mean: .016, slow: 0, fast: 0, wait: 2, since: 10, last: -1, ran: false };
+    const G = { share: 1, copies: COPIES, mean: .016, slow: 0, fast: 0, wait: 2, since: 10, last: -1, ran: false, from: -9 }, QUIET = 4;
     function guard(f) {
       const now = f.env.now, dt = now - G.last;
       G.last = now;
@@ -782,13 +893,14 @@ void main() { o = vCol; }`;
       if (!ran || f.still) return;
       if (!gl || !(dt > 0) || dt > .25) return;       // a rest between two pictures does not count
       if (f.intro < 1) G.wait = 2;
+      if (now - G.from < QUIET) return;
       if (G.wait > 0) { G.wait -= dt; G.mean = .016; G.slow = G.fast = 0; return; }
       G.mean += (dt - G.mean) * .12; G.since += dt;
-      G.slow = G.mean > .04 ? G.slow + 1 : 0;
+      if (!(G.mean > .04) || S.share !== G.share || S.copies !== G.copies) G.slow = 0; else if (dt > .034) G.slow++;
       G.fast = G.mean < .02 ? G.fast + 1 : 0;
-      if (G.slow >= 45) {
-        const drawn = Math.ceil(S.U ? S.U.copies : 1);
-        if (drawn > 1) G.copies = drawn - 1; else G.share = Math.max(.5, G.share * .75);
+      if (G.slow >= 12) {
+        const drawn = S.U ? S.U.copies : 1;
+        if (drawn > 1) { G.copies = Math.ceil(drawn) - 1; S.copies = Math.min(S.copies, drawn); } else G.share = Math.max(.5, G.share * .75);
         G.slow = 0; G.since = 0;
       } else if (G.fast >= 120 && G.since >= 10 && (G.share < 1 || G.copies < COPIES)) {
         if (G.share < 1) G.share = Math.min(1, G.share / .75); else G.copies++;
@@ -867,12 +979,19 @@ void main() { o = vCol; }`;
       // the share of the grain that is drawn follows what the machine can do (see `guard`)
       if (S.share !== G.share) { S.share = approach(S.share, G.share, dt * .5); busy = true; }
       if (S.copies !== G.copies) { S.copies = approach(S.copies, G.copies, dt); busy = true; }
+      // While the camera moves less of the grain is drawn (see MOVING); it fills in again as the camera comes to
+      // rest. A hand on the map moves the camera for as long as it moves itself: the map stays awake until the
+      // hand has been still for a moment, so that the grain fills in under a hand that holds the map, too.
+      const drags = f.dragging && f.hand.still < MOVING.held;
+      const moves = drags || (f.gliding && !f.landing) ? 1 : 0;
+      if (S.move !== moves) { S.move = approach(S.move, moves, dt / (moves ? MOVING.goes : MOVING.comes)); busy = true; }
+      if (drags) busy = true;
       return busy;
     }
     // with less motion asked for nothing eases: every number is where it is going
     function snap(f) {
       S.rate = 0;
-      S.fg = f.v.genre; S.fk = f.v.genre >= 0 ? 1 : 0; S.share = G.share; S.copies = G.copies;
+      S.fg = f.v.genre; S.fk = f.v.genre >= 0 ? 1 : 0; S.share = G.share; S.copies = G.copies; S.move = 0;
     }
 
     /* ---- The opening, for the songs: they ride in on the current, catch on the letters' edges, and when the
@@ -923,6 +1042,8 @@ void main() { o = vCol; }`;
       } else flat = f.under("2d", { alpha: true });
       snap(f);
       FLAT.img = FLAT.bx = null; FLAT.n = -1; FLAT.was.fill(NaN); FLAT.also.fill(NaN);
+      HOME.n = KEPT.n = 0;
+      G.from = performance.now() / 1000;
     }
     function end() {
       if (gl) { gl.deleteBuffer(buf); gl.deleteVertexArray(vao); gl.deleteTexture(texWord); gl.deleteTexture(texCover); gl.deleteTexture(texQuant); gl.deleteProgram(prog.p); }
@@ -935,6 +1056,8 @@ void main() { o = vCol; }`;
     return { start, end, tick, snap, guard, grow, ready, ride, numbers, draw,
       // more of the table is still to be made
       get growing() { return grain.made < grain.n; },
+      // how many points the grain's last picture was made of
+      get sent() { return S.sent; },
       // for the ground, in the opening: the word, and the cover's light as it is now (`turn` counts its changes)
       get word() { return word; }, get wash() { return wash; }, get washTurn() { return washTurn; } };
   };

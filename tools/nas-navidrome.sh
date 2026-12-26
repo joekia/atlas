@@ -29,7 +29,7 @@ sudo -n docker run --rm --network none --entrypoint /venv/bin/python -v "$HERE/t
 # Built first, with the network there: afterwards there is none.
 "$HERE/tools/nas-cargo.sh" test --test rules_real --no-run
 sudo -n docker network create --internal "$NAME" >/dev/null
-sudo -n docker run -d --name "$NAME" --network "$NAME" -e ND_DEVAUTOCREATEADMINPASSWORD=testpass -e ND_LOGLEVEL=error \
+sudo -n docker run -d --cpu-shares 64 --name "$NAME" --network "$NAME" -e ND_DEVAUTOCREATEADMINPASSWORD=testpass -e ND_LOGLEVEL=error \
   -e ND_ENABLEINSIGHTSCOLLECTOR=false -v "$DIR/music":/music:ro -v "$DIR/data":/data "$ND_IMAGE" >/dev/null
 for _ in $(seq 60); do
   count="$(sudo -n docker run --rm --network "container:$NAME" --entrypoint /venv/bin/python "$SONGS_IMAGE" -c '
@@ -46,6 +46,7 @@ except Exception:
   sleep 1
 done
 [ "$count" = 60 ] || { echo "nas-navidrome: it never had the 60 songs ($count)"; exit 1; }
-sudo -n docker run --rm --init --network "container:$NAME" -u "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target \
+. "$HERE/tools/nas-gently.sh"
+gently --network "container:$NAME" -u "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target \
   -e CARGO_NET_OFFLINE=true -v "$CACHE/cargo":/cargo -v "$CACHE/target":/target -v "$HERE/engine":/work -w /work \
   "$IMAGE" cargo test --test rules_real -- --ignored --nocapture
