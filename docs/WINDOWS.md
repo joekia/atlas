@@ -20,42 +20,53 @@
 
 **The PC, as far as it is known** (Joey, Dec 26): it plays through a Scarlett, Tailscale is set up, and Smart App Control is off. It stays as it is.
 
-**The first hour on the PC.** There is nothing to install first. If Windows warns of something, or asks whether to allow it, stop there and send the words.
+**The first hour on the PC.** There is nothing to install first, and nothing of Windows' protection is switched off.
 
-1. **Open the NAS once.** Press Windows and R, type `\\100.100.152.72\documents`, and sign in as you do on the Mac. Tailscale has to be on. Then the PC may read from it.
-
-2. **Put ATLAS on the PC.** This goes into PowerShell on the PC, which is in the Start menu, all six lines at once. It copies ATLAS, puts it in the Start menu and opens it.
+**Put ATLAS on the PC.** Tailscale has to be on. Open PowerShell from the Start menu, the plain way and not as an administrator. Paste this one line and press Enter:
 
    ```
-   $from = '\\100.100.152.72\documents\code\atlas_app\atlas-for-windows\ATLAS.exe'
-   $to = "$env:LOCALAPPDATA\Programs\ATLAS"
-   New-Item -ItemType Directory -Force $to | Out-Null
-   Copy-Item $from $to -Force -ErrorAction Stop
-   Start-Process "$to\ATLAS.exe" '--start-menu' -Wait
-   Start-Process "$to\ATLAS.exe" -RedirectStandardError "$to\first-run.txt"
+   & { $ErrorActionPreference='Stop'; $n='\\100.100.152.72\documents'; $f="$n\code\atlas_app\atlas-for-windows\ATLAS.exe"; $t="$env:LOCALAPPDATA\Programs\ATLAS"; try { if (Get-Process ATLAS -ErrorAction SilentlyContinue) { throw 'ATLAS is open. Close it, then paste this again.' }; if (-not (Test-NetConnection '100.100.152.72' -Port 445 -InformationLevel Quiet -WarningAction SilentlyContinue)) { throw 'the NAS does not answer. Is Tailscale on?' }; if (-not [IO.File]::Exists($f)) { New-PSDrive NAS FileSystem $n -Credential ([pscredential]::new((Read-Host 'Your name on the NAS'),(Read-Host 'Your password there' -AsSecureString))) | Out-Null }; New-Item $t -ItemType Directory -Force | Out-Null; Copy-Item $f $t -Force; Start-Process "$t\ATLAS.exe" '--start-menu' -Wait; Start-Process "$t\ATLAS.exe" -RedirectStandardError "$t\first-run.txt"; 'Done. ATLAS opens now.' } catch { Write-Host "It stopped: $($_.Exception.Message)" -ForegroundColor Red } }
    ```
 
-   If ATLAS does not open, or goes away again, this shows what it wrote down. Send that:
+It asks for the name and the password you have on the NAS, the ones you open its folders with on the Mac. Then it copies ATLAS, puts it in the Start menu and opens it. If something is in the way it says "It stopped", and why. In ATLAS sign in with `music.tail37e969.ts.net` and your name and password for the music. Settings also speaks of a key for updates: leave that for now.
+
+**What Windows may show.** ATLAS has no signature, which costs money. Copied like this, Windows should still open it without a question, because its warnings are for files that a browser or the Explorer brought. So:
+
+| What you see | What to do |
+| --- | --- |
+| Nothing for some seconds at the first start | Wait. Windows Defender looks a new program over |
+| "Your IT administrator requires a security scan of this item" | Wait. It is the same, and nobody administers your PC |
+| "Oops, something went wrong. Please report this bug" in red, right after pasting | Nothing has run. Close PowerShell, open it anew, and paste again |
+| "Windows protected your PC", or "Open File - Security Warning" | Press "Don't run" or "Cancel", and send the words. They should not come this way |
+| "Do you want to allow this app to make changes to your device?" | Press "No", and send the words. ATLAS needs no administrator |
+| Windows Defender "found threats", or a question from the firewall | Allow nothing, and send the words |
+
+If ATLAS does not open, or goes away again, this shows what it wrote down:
 
    ```
    Get-Content "$env:LOCALAPPDATA\Programs\ATLAS\first-run.txt"
    ```
 
-3. **Sign in,** with the address `music.tail37e969.ts.net` and the name and password from the Mac. Settings also asks for a key for updates: leave that for now.
+**What to try, in this order:**
 
-4. **Which Scarlett it is.** This goes into PowerShell too. It only reads. Send what it prints: it says whether Focusrite's own driver is there or Windows' own, and the two behave differently in exclusive mode.
+1. **The sound, through the Scarlett.** Play an album. Does the player bar say bit-perfect? Are there gaps or crackles? Pause: does another program have its sound back? Does ATLAS go on after that? Play a music video too. Then send what this prints. It only reads, and says which Scarlett it is and whose driver it has:
 
    ```
    Get-CimInstance Win32_PnPSignedDriver | Where-Object { "$($_.DeviceName) $($_.DriverProviderName)" -match 'Scarlett|Focusrite' } | Format-List DeviceName, DriverProviderName, DriverVersion
    ```
 
-5. **The sound.** Play an album. Does the player bar say bit-perfect? Are there gaps or crackles? Pause: does another program have its sound back? Does ATLAS go on after that? Play a music video too.
-6. **The top row.** Drag the window, double-click the row, drag it to an edge, rest on the enlarge key until Windows' layouts come, and press F11.
-7. **Windows' panel for what plays** (the media keys, or the sound icon on the taskbar). Is it called ATLAS, with its icon and the cover? Do its keys work?
-8. **Six songs with the window minimised.** Do they follow each other, and are all six in History?
-9. **The map on the home page.** Does it move as smoothly as on the Mac?
-10. **The mini player.** Do its corners look right, and does it stay when you press Windows and D?
-11. **The taskbar.** Is there a red number on the icon when albums wait in the Inbox?
+2. **What Now playing costs.** Play a song, open Now playing, paste this into PowerShell and leave the PC alone for 30 seconds, with ATLAS in sight. Send the sentence it prints. On the Mac it is 46.6% of one processor core:
+
+   ```
+   & { $look={ $h=@{}; Get-CimInstance Win32_Process -Filter "Name='ATLAS.exe' OR Name='msedgewebview2.exe'" | Where-Object { $_.Name -eq 'ATLAS.exe' -or $_.CommandLine -like '*\local.atlas.desktop\EBWebView*' } | ForEach-Object { $h["$($_.ProcessId) $($_.CreationDate.Ticks)"]=[double]$_.KernelModeTime+$_.UserModeTime }; $h }; $a=& $look; $w=[Diagnostics.Stopwatch]::StartNew(); if (-not $a.Count) { 'ATLAS is not open. Open it, then paste this again.'; return }; 'Measuring for 30 seconds ...'; Start-Sleep 30; $b=& $look; $s=$w.Elapsed.TotalSeconds; $sum=0; foreach ($k in $b.Keys) { $sum+=$b[$k]-[double]$a[$k] }; "ATLAS took $([Math]::Round($sum/1e5/$s,1))% of one processor core over $([Math]::Round($s)) seconds ($($b.Count) processes)" }
+   ```
+
+3. **The top row.** Drag the window, double-click the row, drag it to an edge, rest on the enlarge key until Windows' layouts come, and press F11.
+4. **Windows' panel for what plays** (the media keys, or the sound icon on the taskbar). Is it called ATLAS, with its icon and the cover? Do its keys work?
+5. **Six songs with the window minimised.** Do they follow each other, and are all six in History?
+6. **The map on the home page.** Does it move as smoothly as on the Mac?
+7. **The mini player.** Do its corners look right, and does it stay when you press Windows and D?
+8. **The taskbar.** Is there a red number on the icon when albums wait in the Inbox?
 
 **To decide after that hour:** exclusive mode is on from the start. While ATLAS plays, other programs on the PC are silent, and a pause gives them the sound back. The switch is in Settings, Sound. **I would leave it on:** it is what makes Windows bit-perfect.
 
@@ -144,9 +155,13 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 
 **How:** `tools/nas-build-windows.sh <file.zip>`, the twin of `tools/package-mac.sh`. It takes about a minute, builds only what is committed, and takes its turn with the other checks. The program has everything in it, Microsoft's loader for the web view too (`tools/mingw/loader.c` says how). Before it is packed it is looked through: that it asks for nothing Windows 11 does not have, and that it is not one for trying. Then it is started once in Wine, alone in an empty folder.
 
-**How it gets to the PC.** The first one by hand, from the folder `atlas-for-windows` on the NAS (the list at the top). After that by itself, as on the Mac: the app knows how to take a new ATLAS from `update.json` and to put itself in its place. For that `tools/publish.py` has to put one there, which it does not yet. It belongs to the session that publishes for the Mac.
+**How it gets to the PC.** The first one by hand, from the folder `atlas-for-windows` on the NAS (the list at the top). After that by itself, as on the Mac: the app knows how to take a new ATLAS from `update.json`, signed with the same key as the Mac's, and to put itself in its place. The first one can do that already. It needs the key for GitHub in Settings for it, as the Mac did. For that `tools/publish.py` has to put one there, which it does not yet. It belongs to the session that publishes for the Mac.
 
 **If it runs badly on the PC,** the first plan comes back. It is all there: `tools/package-windows.ps1` builds the same app on a PC with Microsoft's compiler, and `tools/github/windows-app.yml` has GitHub do it. Both are written, and neither was ever run on Windows. GitHub gives a free account $12 of building a month in private repositories; a minute on Windows takes $0.010 of it, a minute on a Mac $0.062, and when it is gone GitHub stops, because paid use is blocked (its docs, Dec 24, 2026).
+
+**Why a line for PowerShell, and not a drag with the mouse** (looked up on Dec 26, 2026, not tried on a PC). What the Explorer copies from an address with dots gets the mark of a download, and an unsigned program with that mark is stopped by a warning. What PowerShell copies gets none. The line asks for the sign-in itself, because the window that PowerShell has for that often does not show up in Windows 11's Terminal. It is one line, because Terminal warns of several, and because several go on after one of them has failed. `tools/nas-check-ps1.sh` reads the lines from this page and checks that PowerShell understands them.
+
+**The processor's number** counts ATLAS and the web view's processes. Windows' own share for drawing the window is not in it, nor is the Mac's in the Mac's number. People report that Windows 11 counts a program's time too low, so compare it with another day on the same PC, and with the Mac only roughly.
 
 ## Exclusive mode, for bit-perfect
 
