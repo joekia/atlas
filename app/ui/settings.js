@@ -35,6 +35,8 @@ const theSettings = () => [
   { name: "Lyrics", rows: [
     { id: "lyric-sounds", name: "How they sound", what: "Japanese, Chinese, Russian and others in our letters, under each line.", words: "romaji romanized pinyin pronunciation reading karaoke",
       on: () => UNDER.sound.on, set: (on) => on !== UNDER.sound.on && switchUnder("sound") },
+    { id: "lyric-english", name: "In English", what: "What foreign lyrics mean, under each line. A translator on your NAS makes it, so it can be wrong.", words: "translation translate meaning language machine",
+      on: () => UNDER.english.on, set: (on) => on !== UNDER.english.on && switchUnder("english") },
   ] },
   { name: "Now playing", rows: [
     { id: "now-dressed", name: "The artist's look", what: "Their lettering, and the album's colours moving behind it.", words: "background colors colours font plain theme",
