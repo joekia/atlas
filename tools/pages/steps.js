@@ -1150,8 +1150,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     const pictures = (count, apart) => { for (let k = 0; k < count; k += 1) hand.picture(apart); return f.look.grains; };
     m.state.motion = f.env.playing = true;
     m.paint();
-    // (two and a half seconds of pictures first: the guard counts nothing while the app is loading)
-    pictures(150, 1000 / 60);
+    // (seven seconds of pictures first: the guard counts nothing for four seconds from when the map is put on
+    // the page, nor in the first two seconds of pictures after that)
+    pictures(420, 1000 / 60);
     const before = pictures(30, 1000 / 30);
     pictures(3, 150);
     const steady = pictures(40, 1000 / 30);
@@ -1166,9 +1167,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     hand.run(1000 / 60);
     return { before, steady, close, soon, home, once };
   });
-  is("on a screen that shows 30 pictures a second, three late pictures take no grain away", guarded.before === 200000 && guarded.steady === 200000);
-  is("a step of the guard is in the picture at once: from close by the copies are gone a second and a half after the pictures became slow", guarded.close > 200000 && guarded.soon === 200000);
-  is("and it does not take a second step before the first is drawn: a quarter of the grain goes, not more", guarded.home === 200000 && guarded.once === 150000);
+  is("on a screen that shows 30 pictures a second, three late pictures take no grain away", guarded.before === 200000 && guarded.steady === 200000 || console.log(JSON.stringify(guarded)));
+  is("a step of the guard is in the picture at once: from close by the copies are gone a second and a half after the pictures became slow", guarded.close > 200000 && guarded.soon === 200000 || console.log(JSON.stringify(guarded)));
+  is("and it does not take a second step before the first is drawn: a quarter of the grain goes, not more", guarded.home === 200000 && guarded.once === 150000 || console.log(JSON.stringify(guarded)));
   // The end of a glide. A camera that is sent home from close by zooms, pans and turns at once. Its last step,
   // when it is put where it was going, is not seen: no song's place in the window moves by more than two
   // fifths of a page dot in it. (With each part of the camera measured alone it was half a dot and more.)

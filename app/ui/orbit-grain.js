@@ -25,7 +25,11 @@ const OrbitGrain = (() => {
   // than the window holds at home, where the grain is drawn once (see `fits`). Every point in the window is
   // work for the graphics chip. The square of the zoom, as it was until Dec 25, 2026, put twice home's points
   // into the window at zoom 1.5 to 2: Joey found zooming in very laggy. FIT: what the count is made with.
-  const FIT = { n: 1600, aim: .97, step: 64, turn: .004, from: 1.2 };
+  // And it is never sent more often than the zoom alone allows (`most`), wherever the camera is: at the disc's
+  // edge and in its empty middle hardly a point of a copy is in the window, and a copy costs the chip its work
+  // on every point all the same.
+  const FIT = { n: 1600, aim: .97, step: 64, turn: .004, from: 1.2,
+    most: zoom => zoom <= 1 ? 1 : zoom < 2.6 ? 1 + (zoom - 1) ** 1.7 : Math.min(COPIES, 3.22 + (zoom - 2.6) * .325) };
   // While the camera moves (it glides, or a hand drags the map or pinches it) only this share of the grain is
   // drawn: the grain streaks past then, and every point of it is work for the graphics chip. It thins out in
   // `goes` seconds and fills in again in `comes` seconds, from when the camera has only its last few dots to go
@@ -580,11 +584,9 @@ void main() { o = vCol; }`;
       // fewer too (S.share), each a little brighter for it, but never as bright as a song.
       const rest = (1 - .5 * far) * S.share;
       // While the camera moves fewer again (MOVING), and each one that is left brighter by as much as there are
-      // fewer, as far as its ceiling lets it (`U.one`, below). At home that keeps most of a lane's light: the
-      // grain's layer was measured 8% darker while the camera moves. From close by a grain is at its ceiling
-      // already and none of it is kept: the layer is a fifth to a quarter darker there for as long as the
-      // camera moves, and without WebGL2 two fifths. (`lit`: how much light a share of the grain gives. With
-      // WebGL2 the last grains of a share are drawn fainter: see `show` in the shader.)
+      // fewer. Its ceilings rise with it (`U.cap`, `U.one`, below), so the layer does not go darker with every
+      // move. (`lit`: how much light a share of the grain gives. With WebGL2 the last grains of a share are
+      // drawn fainter: see `show` in the shader.)
       const thin = 1 - (1 - MOVING.share) * S.move * S.move * (3 - 2 * S.move), lit = v => Math.max(v - (gl ? .04 : 0), .02), more = lit(rest) / lit(rest * thin);
       U.vis = rest * thin;
       U.gain = lerp(1, .78, far) * (1 + .6 * smooth(1.2, 4, zoom)) * Math.min(1.6, Math.pow(1 / Math.max(.05, S.share), .8)) * more;
@@ -597,13 +599,14 @@ void main() { o = vCol; }`;
       U.fg = S.fg; U.fk = S.fk * S.fk * (3 - 2 * S.fk);
       // From close by the same grain is drawn again, further round its orbit (see COPIES and `fits`): as often
       // as the window can take without holding more points than at home, the last time only a share of it.
-      U.copies = f.morph > 0 && zoom > 1 ? clamp(fits(f, U), 1, Math.min(gl ? COPIES : COPIES_FLAT, S.copies)) : 1;
+      U.copies = f.morph > 0 && zoom > 1 ? clamp(fits(f, U), 1, Math.min(gl ? COPIES : COPIES_FLAT, S.copies, FIT.most(zoom))) : 1;
       // calm at home (see CALM); in the opening the river may shine. From close by the grain lies thinner, and
       // one grain alone may be as bright as grain on grain.
       const calm = smooth(.68, 1, i);
       U.cap = lerp(1, CALM.cap, calm); U.one = lerp(4, lerp(CALM.one, CALM.cap, smooth(1.2, 3, zoom)), calm);
-      // (a grain that is brighter because fewer are drawn may pass its own ceiling by as much, up to the ceiling of grain on grain)
-      if (more > 1 && U.one < U.cap) U.one = Math.min(U.cap, U.one * more);
+      // Where fewer are drawn because the camera moves, both ceilings rise by as much as each grain is brighter: so
+      // the layer keeps its light. They stop short of the faintest song (LEAST in orbit-look.js, .54 from far away).
+      if (more > 1 && calm === 1) { const up = Math.min(more, .5 / U.cap); U.cap *= up; U.one *= up; }
       // the frame, and how far the map is cut to it
       U.x0 = box[0]; U.y0 = box[1]; U.x1 = box[2]; U.y1 = box[3]; U.clip = clip;
       // the opening, and how far the ground has risen out of the followed song's dot: it begins as the letters let go
@@ -877,9 +880,10 @@ void main() { o = vCol; }`;
        came down from four at one a second: between zoom 1 and 3, where two or three are drawn, a step changed
        nothing for up to three seconds.) And while a step still comes into the picture the pictures do not
        count: they are slow by the grain that is on its way out, and the guard took two steps where one was enough.
-       The opening and the two seconds after it do not count: the app is loading then.
+       The opening and the two seconds after it do not count, nor do the first QUIET seconds after the map is put
+       on the page (`from`): the app is loading then, and a map at rest would never get back what it lost.
        G: what the guard allows now, and what it has counted. */
-    const G = { share: 1, copies: COPIES, mean: .016, slow: 0, fast: 0, wait: 2, since: 10, last: -1, ran: false };
+    const G = { share: 1, copies: COPIES, mean: .016, slow: 0, fast: 0, wait: 2, since: 10, last: -1, ran: false, from: -9 }, QUIET = 4;
     function guard(f) {
       const now = f.env.now, dt = now - G.last;
       G.last = now;
@@ -889,6 +893,7 @@ void main() { o = vCol; }`;
       if (!ran || f.still) return;
       if (!gl || !(dt > 0) || dt > .25) return;       // a rest between two pictures does not count
       if (f.intro < 1) G.wait = 2;
+      if (now - G.from < QUIET) return;
       if (G.wait > 0) { G.wait -= dt; G.mean = .016; G.slow = G.fast = 0; return; }
       G.mean += (dt - G.mean) * .12; G.since += dt;
       if (!(G.mean > .04) || S.share !== G.share || S.copies !== G.copies) G.slow = 0; else if (dt > .034) G.slow++;
@@ -1038,6 +1043,7 @@ void main() { o = vCol; }`;
       snap(f);
       FLAT.img = FLAT.bx = null; FLAT.n = -1; FLAT.was.fill(NaN); FLAT.also.fill(NaN);
       HOME.n = KEPT.n = 0;
+      G.from = performance.now() / 1000;
     }
     function end() {
       if (gl) { gl.deleteBuffer(buf); gl.deleteVertexArray(vao); gl.deleteTexture(texWord); gl.deleteTexture(texCover); gl.deleteTexture(texQuant); gl.deleteProgram(prog.p); }
