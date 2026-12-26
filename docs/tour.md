@@ -56,6 +56,8 @@ the wishlist; Atlas talks to deepcrate.
 | `server/atlas_moments.py` | Keeps your moments for the desktop app, and finds each one's song again when its file was replaced or moved |
 | `server/atlas_vibe.py` | Talk a vibe: takes a few words apart ("British, like Lovejoy, sad, slow") and picks songs of yours that sound like them, for the desktop app |
 | `server/atlas_way.py` | From here to there: finds the songs of yours between a first and a last one, each a little more like the last, for the desktop app |
+| `server/atlas_readings.py` | How lyrics in another script sound, in our letters: Japanese, Chinese, Russian and other Cyrillic, Korean, Greek. For the desktop app |
+| `server/atlas_readings.dat` | The dictionaries it goes by, packed by `tools/build_readings.py` |
 | `doctor/library_doctor.py` | Doctor: scans beets, the nightly health check, duplicates, fixes, its own pages, and the API Atlas calls |
 | `doctor/doctor_inbox.py` | The Inbox: beets lookups and imports, the Inbox trash, import history |
 | `doctor/doctor_intake.py` | The download check: decodes every file, holds damaged downloads, passes clean ones to the Inbox |

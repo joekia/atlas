@@ -114,7 +114,7 @@ def body(work):
     g("add", "-A")
     g("commit", "-q", "-m", "base")
     base = snapshot(beets, targets)
-    base_bytes = {k: open(os.path.join(beets, k), "rb").read() for k in base if k.endswith(".py")}
+    base_bytes = {k: open(os.path.join(beets, k), "rb").read() for k in base if k.endswith((".py", ".dat"))}
 
     mr = lambda *a: run([sys.executable, "deploy/make_release.py"] + list(a), repo)
     rc, out = mr("rel1")
@@ -137,6 +137,8 @@ def body(work):
     rc, out = mr("rel1")
     check("refuses an app change without a VERSION bump", rc != 0 and "VERSION" in out, out)
     edit("tools/build.py", "VERSION = '%s'" % versions["atlas_app"], "VERSION = '%s-test'" % versions["atlas_app"])
+    # A data file, which is no Python and no text.
+    open(os.path.join(repo, "server", "atlas_readings.dat"), "ab").write(b"\xff\x00\xfe")
     open(os.path.join(repo, "scratch.txt"), "w").write("x")
     rc, out = mr("rel1")
     check("refuses uncommitted changes", rc != 0 and "uncommitted" in out, out)
@@ -153,7 +155,7 @@ def body(work):
           bool(m) and m.group(1) == nashash.file_sha(os.path.join(media, "rel1.tgz")), out)
     check("install command has no '#'", "#" not in out.split("Install (paste in the TrueNAS shell):")[1], out)
     rec = json.load(open(os.path.join(repo, "release", "rel1.json")))
-    check("release holds exactly the two changes", sorted(r["dest"] for r in rec["rows"]) == ["atlas/app6", "scripts/doctor_inbox.py"], rec["rows"])
+    check("release holds exactly the three changes", sorted(r["dest"] for r in rec["rows"]) == ["atlas/app6", "scripts/atlas_readings.dat", "scripts/doctor_inbox.py"], rec["rows"])
 
     def extract(tgz):
         tmp = os.path.join(work, "tmp")

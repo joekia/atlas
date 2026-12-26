@@ -50,8 +50,9 @@ import atlas_moments  # noqa: E402  (beside this file: the seconds in songs that
 import atlas_videos  # noqa: E402  (beside this file: which song has a music video, musicvid1)
 import atlas_vibe  # noqa: E402  (beside this file: a playlist out of a few words, vibe1)
 import atlas_way  # noqa: E402  (beside this file: the way from one song to another, way1)
+import atlas_readings  # noqa: E402  (beside this file: how lyrics in another script sound, readings1)
 
-VERSION = "0.6.67"
+VERSION = "0.6.68"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -4255,6 +4256,7 @@ MOMENTS = atlas_moments.Moments(os.path.join(HOME, "moments.json"), ND_DB, log)
 
 VIBE = atlas_vibe.Vibe(HOME, ND_DB, log)
 WAY = atlas_way.Way(VIBE, ND_DB, log)            # from here to there (way1): the way between two songs, for the desktop app
+READINGS = atlas_readings.Readings(log=log)      # how lyrics in another script sound (readings1), for the desktop app
 
 
 def vibe_build(tracks, albums, artists):
@@ -5815,6 +5817,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(VIBE.view()), cache="no-cache")
             if path == "/api/way":
                 return self.send(200, json.dumps(WAY.view()), cache="no-cache")
+            if path == "/api/readings":
+                return self.send(200, json.dumps(READINGS.view()))
             if path == "/api/wants":
                 return self.send(200, json.dumps(wants_view(), ensure_ascii=False))
             if path == "/api/playlists" and q.get("nd"):        # the one behind a playlist in Navidrome (plgap1)
@@ -5942,12 +5946,12 @@ class Handler(BaseHTTPRequestHandler):
                 body = None
             code, res = plays_switch(body) if path == "/api/plays" else VIDEOS.post(body) if path == "/api/video" else MEMORY.post(body)
             return self.send(code, json.dumps(res))
-        if path in ("/api/vibe", "/api/way"):
+        if path in ("/api/vibe", "/api/way", "/api/readings"):
             try:
                 body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 256 * 1024)) or b"{}")
             except (ValueError, OSError):
                 body = None
-            code, res = VIBE.post(body) if path == "/api/vibe" else WAY.post(body)
+            code, res = {"/api/vibe": VIBE, "/api/way": WAY, "/api/readings": READINGS}[path].post(body)
             return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
         if path == "/api/listens":
             code, res = listens_check()
