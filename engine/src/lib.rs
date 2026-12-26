@@ -72,6 +72,11 @@ mod english;
 /// A sound device that ATLAS has to itself. Only on Windows.
 #[cfg(target_os = "windows")]
 pub mod exclusive;
+/// When a phone's sound rests, and when it is started again.
+pub mod rests;
+/// Talking to the sound of an iPhone or an iPad.
+#[cfg(target_os = "ios")]
+pub mod phone;
 /// Talking to a real sound device. Only on the Mac and on Windows.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod output;
