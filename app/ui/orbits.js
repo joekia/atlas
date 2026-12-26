@@ -345,6 +345,7 @@ class LibraryOrbits extends HTMLElement {
     document.removeEventListener("visibilitychange", this.measure);
     cancelAnimationFrame(this.next);
     this.next = 0;
+    this.pace = null;
     this.visible = false;
     this.closeOpening();
     this.frame.arrive();
@@ -366,6 +367,8 @@ class LibraryOrbits extends HTMLElement {
     if (!this.visible) {
       cancelAnimationFrame(this.next);
       this.next = 0;
+      // (a move that the map was covered in is not clocked: its pictures stopped for another reason than a slow computer)
+      this.pace = null;
       this.closeOpening();
       return;
     }
@@ -499,7 +502,7 @@ class LibraryOrbits extends HTMLElement {
      the two seconds after it, when the app is still loading; at most one line every ten seconds, and twenty
      for as long as the pages are loaded. Counting is a few sums a picture.
      The move began where the camera stood before its first picture (`stood`, noted in `tick`): the first
-     picture of a zoom has moved the camera a good way already.
+     picture of a zoom has moved the camera a good way already. A move that the map was covered in or taken off the page in is not clocked at all (`measure`).
      `now`: when this picture began. `own`: how long the page worked on it. Both in ms. */
   clocked(now, own) {
     const f = this.frame;
@@ -528,8 +531,9 @@ class LibraryOrbits extends HTMLElement {
       `${Math.round(p.grains / n).toLocaleString("en-US")} grain points a picture, the page's own work ${(p.own / n).toFixed(1)} ms a picture; ` +
       `${this.state.mode === "rings" ? "Rings" : "Genres"}, ${f.W} by ${f.H} at ${f.dpr}`;
     // (written once the camera has stood still for a moment: another move may follow this one at once, and
-    // it has begun as soon as the camera is told where to go, before its first picture)
-    const write = () => { if (this.pace || f.gliding || f.dragging) setTimeout(write, 700); else note(line); };
+    // it has begun as soon as the camera is told where to go, before its first picture. A map that cannot be
+    // seen draws nothing, so the line is written there at once: the wait would not end until the map is back)
+    const write = () => { if (this.visible && (this.pace || f.gliding || f.dragging)) setTimeout(write, 700); else note(line); };
     setTimeout(write, 700);
   }
 }
