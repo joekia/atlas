@@ -32,7 +32,8 @@
    the desktop app keeps (tests/test_moments.py; the same memory.sh), and Talk a vibe reading what somebody writes
    (tests/test_vibe.py; tests/vibe_sound.py has the numbers, from tools/nas-check.sh), and the way between two songs
    (tests/test_way.py; tests/way_sound.py has the numbers, from there too), and how lyrics in another script sound
-   (tests/test_readings.py), and finding a song by a line of its words (tests/test_words.py).
+   (tests/test_readings.py), finding a song by a line of its words (tests/test_words.py), and
+   repairing one song (tests/test_repair_api.py; tests/navidrome/repair.sh does the swap with a real Navidrome).
 6. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
 """
 import glob
@@ -157,7 +158,8 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Talk a vibe: what somebody writes, read into parts, and the API before it is set up", "test_vibe.py"),
                     ("From here to there: what may be asked, and the API before there are songs", "test_way.py"),
                     ("How lyrics in another script sound", "test_readings.py"),
-                    ("Finding a song by a line of its words, with Navidrome's ids", "test_words.py")):
+                    ("Finding a song by a line of its words, with Navidrome's ids", "test_words.py"),
+                    ("Repairing one song: the search, the one file, how it stands (fake slskd)", "test_repair_api.py")):
     step(title)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", test)], cwd=ROOT)
     bad += 1 if r.returncode else 0

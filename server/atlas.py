@@ -51,9 +51,10 @@ import atlas_videos  # noqa: E402  (beside this file: which song has a music vid
 import atlas_vibe  # noqa: E402  (beside this file: a playlist out of a few words, vibe1)
 import atlas_way  # noqa: E402  (beside this file: the way from one song to another, way1)
 import atlas_readings  # noqa: E402  (beside this file: how lyrics in another script sound, readings1)
+import atlas_repair  # noqa: E402  (beside this file: one song from Soulseek in place of a broken one, repair1)
 import atlas_words  # noqa: E402  (beside this file: finding a song by its words, lyricfind1)
 
-VERSION = "0.6.69"
+VERSION = "0.6.70"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -4870,6 +4871,16 @@ def slskd_action(body):
     return {"ok": True, "msg": "Asked again for %d file%s of %s." % (n, "" if n == 1 else "s", name)}
 
 
+def slskd_cancel(user, f):
+    slskd_call("DELETE", "/transfers/downloads/%s/%s?remove=false" % (urllib.parse.quote(user, safe=""), urllib.parse.quote(text(f.get("id")), safe="")))
+
+
+REPAIR_TYPES = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg"}
+REPAIR = atlas_repair.Repair(HOME, DOCTOR_DIR, BEETS_DB, MUSIC_ROOT, {
+    "call": slskd_call, "start": slskd_search_start, "queue": slskd_queue, "files": slskd_folder_files, "cancel": slskd_cancel, "state": slskd_state,
+    "why": SLSKD_WHY, "base": slsk_base, "folder": slsk_dir, "quality": slsk_quality, "error": SlskdError}, log=log)
+
+
 # ---------------------------------------------------------------- images
 
 def thumb(src_path, key, cache, size=720):
@@ -5821,6 +5832,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(WAY.view()), cache="no-cache")
             if path == "/api/readings":
                 return self.send(200, json.dumps(READINGS.view()))
+            if path == "/api/repair":
+                only = (q.get("song") or [None])[0]
+                code, res = REPAIR.view(only) if only is None or re.fullmatch(r"\d{1,12}", only) else (404, {"error": "That song isn't being repaired."})
+                return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
+            if re.fullmatch(r"/api/repair/\d{1,12}/new", path):
+                new = REPAIR.new_file(path.split("/")[3])
+                if not new:
+                    return self.send(404, '{"error":"no new file waits for that song"}')
+                return self.send_part(new, REPAIR_TYPES.get(os.path.splitext(new)[1].lower(), "application/octet-stream"), (("Cache-Control", "no-store"),))
             if path == "/api/wants":
                 return self.send(200, json.dumps(wants_view(), ensure_ascii=False))
             if path == "/api/playlists" and q.get("nd"):        # the one behind a playlist in Navidrome (plgap1)
@@ -5944,6 +5964,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.save_moments()
         if path == "/api/slskd":
             return self.slskd_post()
+        if path == "/api/repair":            # search, get and stop are Joey's presses
+            try:
+                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096)) or b"{}")
+            except (ValueError, OSError):
+                body = None
+            code, res = REPAIR.post(body)
+            return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
         if path in ("/api/plays", "/api/playlist-memory", "/api/video"):
             try:
                 body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1024)) or b"{}")

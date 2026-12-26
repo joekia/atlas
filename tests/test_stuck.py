@@ -26,6 +26,12 @@ AUDIO = {".flac", ".mp3"}
 DATA_DIR = os.path.join(TMP, "data")
 
 
+class repair:                # doctor_repair: no song is being repaired here
+    @staticmethod
+    def claim():
+        return False
+
+
 def fsize(path):
     return os.path.getsize(path)
 

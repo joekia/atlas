@@ -69,6 +69,11 @@
       "container": "atlas"
     },
     {
+      "src": "server/atlas_repair.py",
+      "dest": "scripts/atlas_repair.py",
+      "container": "atlas"
+    },
+    {
       "src": "server/atlas_words.py",
       "dest": "scripts/atlas_words.py",
       "container": "atlas"
@@ -118,6 +123,11 @@
     {
       "src": "doctor/doctor_playlists.py",
       "dest": "scripts/doctor_playlists.py",
+      "container": "doctor"
+    },
+    {
+      "src": "doctor/doctor_repair.py",
+      "dest": "scripts/doctor_repair.py",
       "container": "doctor"
     },
     {
