@@ -1,0 +1,191 @@
+//! What only Windows wants to know of the app: who it is, for the panel that shows what plays, and the picture there. On the
+//! Mac all of this comes with ATLAS.app.
+//!
+//! Windows knows a program that was not installed by its store by a name of its own choosing, an "application user model id".
+//! The program says it of itself as it starts (`name`), and the entry in the Start menu carries the same (`start_menu`).
+//! Only then does the panel show "ATLAS" and its icon, and not "Unknown app".
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicI64, Ordering};
+
+use windows::Media::{MediaPlaybackType, SystemMediaTransportControls};
+use windows::Storage::StorageFile;
+use windows::Storage::Streams::RandomAccessStreamReference;
+use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
+use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, IPersistFile};
+use windows::Win32::System::Threading::{CreateEventW, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, SetEvent, WaitForSingleObject};
+use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
+use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+use windows::Win32::UI::Shell::{DefSubclassProc, IShellLinkW, SetCurrentProcessExplicitAppUserModelID, SetWindowSubclass, ShellLink};
+use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, RegisterWindowMessageW};
+use windows::core::{HSTRING, Interface, factory, w};
+
+/// Says who this program is. Before its first window: the taskbar goes by it too.
+pub fn name(id: &str) {
+    if let Err(why) = unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(id)) } {
+        eprintln!("Windows does not take the app's name: {why}");
+    }
+}
+
+/// The word that has a new ATLAS wait for the one before it to be gone. The number of that program follows it.
+pub const AFTER: &str = "--after";
+
+/// Waits for another program to end, and for its browser, which ends a moment later. Not for ever.
+pub fn after(program: u32) {
+    unsafe {
+        // One that is gone already can't be opened.
+        if let Ok(open) = OpenProcess(PROCESS_SYNCHRONIZE, false, program) {
+            WaitForSingleObject(open, 15_000);
+            let _ = CloseHandle(open);
+        }
+    }
+    std::thread::sleep(std::time::Duration::from_millis(800));
+}
+
+/// A press on ATLAS in the Start menu while it is open. The Mac brings the open one to the front by itself. Windows starts a
+/// second one, which would play its own music and write over the first one's queue.
+pub struct Calls(isize);
+
+/// Sees to it that there is one ATLAS. None: another one is open, and was asked to come to the front. This one is to end.
+pub fn only_one(id: &str) -> Option<Calls> {
+    unsafe {
+        // It is there for as long as the program that made it.
+        match CreateEventW(None, false, false, &HSTRING::from(format!("{id}.front"))) {
+            Ok(call) if GetLastError() == ERROR_ALREADY_EXISTS => {
+                // Windows lets a program come to the front only when the one in front allows it, and that is this one.
+                let _ = AllowSetForegroundWindow(ASFW_ANY);
+                let _ = SetEvent(call);
+                None
+            }
+            Ok(call) => Some(Calls(call.0 as isize)),
+            // One that was started by an administrator is open. It can't be asked, but there is to be one all the same.
+            Err(why) if why.code() == ERROR_ACCESS_DENIED.to_hresult() => None,
+            Err(why) => {
+                eprintln!("Whether ATLAS is open already could not be seen: {why}");
+                Some(Calls(0))
+            }
+        }
+    }
+}
+
+impl Calls {
+    /// Does this each time ATLAS is opened while it is open.
+    pub fn answer(self, come: impl Fn() + Send + 'static) {
+        if self.0 != 0 {
+            std::thread::spawn(move || {
+                while unsafe { WaitForSingleObject(HANDLE(self.0 as _), INFINITE) } == WAIT_OBJECT_0 {
+                    come();
+                }
+            });
+        }
+    }
+}
+
+/// Puts this program in the Start menu, for this user only. An entry that is there is written anew.
+pub fn start_menu(id: &str) -> Result<PathBuf, String> {
+    let menu = std::env::var_os("APPDATA").map(PathBuf::from).ok_or("Windows does not say where the Start menu is")?.join(r"Microsoft\Windows\Start Menu\Programs");
+    let program = std::env::current_exe().map_err(|why| why.to_string())?;
+    std::fs::create_dir_all(&menu).map_err(|why| why.to_string())?;
+    let entry = menu.join("ATLAS.lnk");
+    write_entry(&entry, &program, id).map_err(|why| why.to_string())?;
+    Ok(entry)
+}
+
+fn write_entry(entry: &Path, program: &Path, id: &str) -> windows::core::Result<()> {
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        link.SetPath(&HSTRING::from(program))?;
+        if let Some(folder) = program.parent() {
+            link.SetWorkingDirectory(&HSTRING::from(folder))?;
+        }
+        let about: IPropertyStore = link.cast()?;
+        about.SetValue(&PKEY_AppUserModel_ID, &PROPVARIANT::from(id))?;
+        about.Commit()?;
+        link.cast::<IPersistFile>()?.Save(&HSTRING::from(entry), true)
+    }
+}
+
+/// Round corners for the mini player, which has no title bar. Windows 11 cuts them as it does those of every window, by 8
+/// points, and what the page draws there is as round (mini.css). Windows 10 has none, and says no.
+pub fn round_corners(window: &tauri::WebviewWindow) {
+    if let Ok(above) = window.hwnd() {
+        let round = DWMWCP_ROUND;
+        let _ = unsafe { DwmSetWindowAttribute(above, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast(), size_of_val(&round) as u32) };
+    }
+}
+
+/// The number on the icon, kept because Windows forgets it: a window that is put out of sight loses its button on the taskbar,
+/// and gets a new one with nothing on it.
+static NUMBER: AtomicI64 = AtomicI64::new(0);
+/// The word Windows sends the large window when its button is there, and the window.
+static BUTTON: OnceLock<(u32, tauri::WebviewWindow)> = OnceLock::new();
+
+/// Puts this number on the icon, or takes it away at 0.
+pub fn number(window: &tauri::WebviewWindow, count: i64) {
+    NUMBER.store(count, Ordering::SeqCst);
+    let side = audio_probe::badge::SIDE as u32;
+    let _ = window.set_overlay_icon(audio_probe::badge::picture(count).map(|dots| tauri::image::Image::new_owned(dots, side, side)));
+}
+
+/// Listens for a new button. Run once, on the main thread, with the window that is there for as long as the app runs.
+pub fn follow(window: &tauri::WebviewWindow) {
+    let Ok(own) = window.hwnd() else { return };
+    let word = unsafe { RegisterWindowMessageW(w!("TaskbarButtonCreated")) };
+    if word != 0 && BUTTON.set((word, window.clone())).is_ok() {
+        let _ = unsafe { SetWindowSubclass(own, Some(hears), 1, 0) };
+    }
+}
+
+unsafe extern "system" fn hears(own: HWND, what: u32, wide: WPARAM, long: LPARAM, _: usize, _: usize) -> LRESULT {
+    if let Some((_, window)) = BUTTON.get().filter(|(word, _)| *word == what)
+        && NUMBER.load(Ordering::SeqCst) > 0
+    {
+        // Not from here: this is in the middle of whatever Windows and Tauri are doing with the window.
+        std::thread::spawn(|| number(window, NUMBER.load(Ordering::SeqCst)));
+    }
+    unsafe { DefSubclassProc(own, what, wide, long) }
+}
+
+/// A song as the panel shows it.
+pub struct Shown<'a> {
+    pub title: &'a str,
+    pub artist: &'a str,
+    pub album: &'a str,
+    pub cover: Option<&'a Path>,
+}
+
+/// Tells the panel what the library that does the rest (playwire) can't.
+///
+/// - The picture of the song. The library hands Windows an address, and Windows opens addresses on the network only. The words
+///   are said once more with it: they go together, and would be empty otherwise.
+/// - That nothing plays any more. The library would leave a name there that is not ours.
+pub fn panel(window: &tauri::WebviewWindow, song: Option<&Shown>) -> Result<(), String> {
+    let above = window.hwnd().map_err(|why| why.to_string())?;
+    let told = || -> windows::core::Result<()> {
+        let controls: SystemMediaTransportControls = unsafe { factory::<SystemMediaTransportControls, ISystemMediaTransportControlsInterop>()?.GetForWindow(above)? };
+        let panel = controls.DisplayUpdater()?;
+        controls.SetIsEnabled(song.is_some())?;
+        let Some(song) = song else {
+            panel.ClearAll()?;
+            // Cleared with the rest, and said by the library only once.
+            panel.SetType(MediaPlaybackType::Music)?;
+            return panel.Update();
+        };
+        let Some(picture) = song.cover else { return Ok(()) };
+        let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(picture))?.join()?;
+        panel.SetType(MediaPlaybackType::Music)?;
+        let words = panel.MusicProperties()?;
+        words.SetTitle(&HSTRING::from(song.title))?;
+        words.SetArtist(&HSTRING::from(song.artist))?;
+        words.SetAlbumArtist(&HSTRING::from(song.artist))?;
+        words.SetAlbumTitle(&HSTRING::from(song.album))?;
+        panel.SetThumbnail(&RandomAccessStreamReference::CreateFromFile(&file)?)?;
+        panel.Update()
+    };
+    told().map_err(|why| why.to_string())
+}

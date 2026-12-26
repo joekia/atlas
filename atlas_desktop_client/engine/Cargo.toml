@@ -39,6 +39,10 @@ flate2 = { version = "1.1", optional = true }
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 cpal = "0.18.2"
 
+# Windows' exclusive mode, which cpal does not have (exclusive.rs). The same version as cpal's own.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_KernelStreaming", "Win32_Security", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Threading", "Win32_System_Variant"] }
+
 # The tests of the mix work through minutes of sound. Not built to be quick, they take minutes themselves.
 [profile.test]
 opt-level = 1

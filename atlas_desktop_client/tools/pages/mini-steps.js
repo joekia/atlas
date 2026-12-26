@@ -235,5 +235,9 @@ module.exports = async ({ part, open, is, shot }) => {
     is("with less motion asked for, nothing drifts or fades and no cover moves", await calm.evaluate(() => document.querySelectorAll(".mini-said").length === 1 && document.querySelectorAll(".mini-lit").length === 1 && !document.querySelector("video") && getComputedStyle(document.querySelector(".mini-lit i")).animationName === "none"));
     is("an hour has its place", await calm.evaluate(() => document.getElementById("mini-at").textContent === "1:01:40" && document.getElementById("mini-all").textContent === "2:01:40") && (await wrongWith(calm)) === "");
     await calm.close();
+
+    const pc = await open(STRIP, "mini.html", false, { before: () => Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/143.0.0.0" }) });
+    is("on Windows its corners are as round as Windows cuts them", await pc.evaluate(() => getComputedStyle(document.getElementById("mini")).borderRadius === "8px"));
+    await pc.close();
   }
 };

@@ -29,6 +29,9 @@ const theSettings = () => [
   { name: "Sound", rows: [
     { id: "sound-out", name: "Plays through", what: () => soundTold.said, wrong: () => soundTold.wrong, words: "output device speakers headphones dac scarlett airpods audio",
       now: () => soundTold.devices.find((device) => device.chosen)?.name || "", from: () => [["", "What the system plays through"], ...soundTold.devices.map(({ name }) => [name, name])], set: (name) => pickSound(name || null) },
+    // The Mac needs none: there the device follows the song's rate while others are heard too.
+    ...(ON_WINDOWS ? [{ id: "sound-alone", name: "Exclusive mode", what: "ATLAS has the device to itself while it plays, so each file gets there bit-perfect. Other programs are silent until you pause. Without it Windows mixes and resamples.", words: "bit-perfect wasapi shared lossless",
+      on: () => soundTold.alone !== false, set: (on) => setAlone(on) }] : []),
     { id: "sound-by", name: "Player", what: () => (playing.engine ? "ATLAS's own engine plays each file as it is. A song it can't play goes to the web player." : "The web player plays the sound. It is there for when something is wrong with the engine."), words: "engine web view bit-perfect lossless",
       now: () => (playing.engine ? "engine" : "web"), among: [["engine", "Engine"], ["web", "Web"]], set: (by) => (by === "engine") !== playing.engine && pressSoundBy() },
   ] },
@@ -46,10 +49,10 @@ const theSettings = () => [
     { id: "tabs-now", name: "Hide the tabs", what: "They slide away while Now playing is open. Point at the top of the window to bring them back.", words: "top bar row auto immersive",
       on: () => tabsLeave, set: (on) => setTabsLeave(on) },
   ] },
-  { name: "Tabs and Dock", rows: [
+  { name: ON_WINDOWS ? "Tabs and taskbar" : "Tabs and Dock", rows: [
     { id: "tabs-look", name: "Tabs show", what: "At the top of the window.", words: "icons names text top bar",
       now: () => tabLook, among: TAB_LOOKS, set: (look) => setTabLook(look) },
-    { id: "inbox-badge", name: "Inbox number on the icon", what: "How many albums wait to be imported, in the Dock.", words: "badge count app notification",
+    { id: "inbox-badge", name: "Inbox number on the icon", what: `How many albums wait to be imported, ${ON_WINDOWS ? "on the taskbar" : "in the Dock"}.`, words: "badge count app notification",
       on: () => trayBadge, set: (on) => setTrayBadge(on) },
   ] },
   { name: "Lists", rows: [
@@ -76,7 +79,7 @@ const theSettings = () => [
     { id: "room-now", name: "Show it now", what: "Move the mouse and you are back. F does the same on Now playing.", words: "across the room full screen", press: { words: "Show", press: () => wantRoom(true, true) } },
   ] },
   { name: "Updates", rows: [
-    { id: "update-change", name: "GitHub key", what: "ATLAS fetches its updates with it. It is kept in this computer's keychain and nowhere else.", words: "token password github_pat keychain",
+    { id: "update-change", name: "GitHub key", what: `ATLAS fetches its updates with it. It is kept in ${KEPT_IN} and nowhere else.`, words: "token password github_pat keychain",
       press: { words: "Change", press: () => openKeyForm(byId("update-form").hidden) }, off: () => !updates || ["source", "key"].includes(updates.state), more: () => byId("update-form") },
   ] },
 ];

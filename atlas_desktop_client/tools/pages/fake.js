@@ -581,10 +581,21 @@
     // What is found in the lyrics (`FAKE_LINES`, how many songs): nothing, unless a step says so. `FAKE_LINES_WAIT` in ms.
     search_lines: async ({ words, all }) => {
       if (window.FAKE_LINES_WAIT) await new Promise((done) => setTimeout(done, window.FAKE_LINES_WAIT));
-      if (window.FAKE_NO_LINES) return { words, total: 0, more: false, songs: [], why: window.FAKE_NO_LINES };
-      const count = window.FAKE_LINES || 0, shown = all ? count : Math.min(6, count);
-      const line = (n) => (n === 1 ? { line: [["君の目に映るものが", false]], sound: [["kimi no me ni ", false], [words, true], [" mono ga", false]] } : { line: [["Oh, ", false], [words, true], [n === 2 ? " of mine, and a line that somebody made far longer than there is room for beside anything else on a page, so that it goes on under itself" : " of mine", false]], sound: null });
-      return { words, total: count, more: shown < count, why: "", songs: many(shown, (n) => ({ song: song(n + 40), ...line(n), from: n === 3 ? null : 50.69 + n })) };
+      const none = { total: 0, more: false, songs: [] };
+      if (window.FAKE_NO_LINES) return { words, why: window.FAKE_NO_LINES, sung: none, english: none };
+      // `FAKE_LINES`: how many songs have the words, `FAKE_ENGLISH`: how many mean them in another language.
+      const list = (which, count, of) => {
+        if (all && all !== which) return null;
+        const shown = all ? count : Math.min(6, count);
+        return { total: count, more: shown < count, songs: many(shown, of) };
+      };
+      const mean = [["雨が降る夜に", "On a night when "], ["Дождь идёт весь день, а я всё жду", "All day long I wait while "], ["La lluvia cae sobre la ciudad", "Over the city "]];
+      const line = (n) => (n === 1 ? { line: [["君の目に映るものが", false]], english: null, sound: [["kimi no me ni ", false], [words, true], [" mono ga", false]] } : { line: [["Oh, ", false], [words, true], [n === 2 ? " of mine, and a line that somebody made far longer than there is room for beside anything else on a page, so that it goes on under itself" : " of mine", false]], sound: null, english: null });
+      return {
+        words, why: "",
+        sung: list("sung", window.FAKE_LINES || 0, (n) => ({ song: song(n + 40), ...line(n), from: n === 3 ? null : 50.69 + n })),
+        english: list("english", window.FAKE_ENGLISH || 0, (n) => ({ song: song(n + 70), line: [[mean[n % 3][0], false]], sound: null, english: [[mean[n % 3][1], false], [words, true], [" falls", false]], from: 12 + n })),
+      };
     },
     songs: ({ from }) => marked({ songs: many(100, (n) => song(n + from)), next: from < 200 ? from + 100 : null, total: 4287 }),
     orbit_library: async ({ have, saved }) => {
@@ -818,17 +829,22 @@
       window.ROOM_TOLD = told;
       return window.FAKE_ROOM || "stay";
     },
-    // The Mac's buttons stand in the top row. `FAKE_BAR` is a window that keeps its title bar, as on Windows.
-    window_row: () => !window.FAKE_BAR,
+    // The Mac's buttons stand in the top row. With `FAKE_PC` it is a window on Windows, where the page draws keys of its own:
+    // it is how that window stands.
+    window_row: () => !window.FAKE_PC,
     window_drag: () => null,
     window_twice: () => null,
+    window_keys: () => window.FAKE_PC || null,
+    window_key: () => null,
+    window_snaps: () => null,
     room_whole: ({ on }) => {
       (window.ROOM_WHOLE ||= []).push(on);
       return null;
     },
     autoplay: () => auto,
     autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),
-    sound_out: () => ({ said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
+    sound_alone: ({ on }) => ({ ...answers.sound_out(), alone: (window.FAKE_ALONE = on) }),
+    sound_out: () => ({ alone: window.FAKE_PC ? window.FAKE_ALONE ?? true : null, said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
     queue_jump: ({ at }) => (goTo(at), answer()),
     queue_ended: () => (goTo(queue.at + 1), answer()),
     // The song from a place in it: the current one jumps there, another one is lined up and played.
