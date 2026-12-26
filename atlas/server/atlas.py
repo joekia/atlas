@@ -51,10 +51,11 @@ import atlas_videos  # noqa: E402  (beside this file: which song has a music vid
 import atlas_vibe  # noqa: E402  (beside this file: a playlist out of a few words, vibe1)
 import atlas_way  # noqa: E402  (beside this file: the way from one song to another, way1)
 import atlas_readings  # noqa: E402  (beside this file: how lyrics in another script sound, readings1)
+import atlas_english  # noqa: E402  (beside this file: English under foreign lyrics, english1)
 import atlas_repair  # noqa: E402  (beside this file: one song from Soulseek in place of a broken one, repair1)
 import atlas_words  # noqa: E402  (beside this file: finding a song by its words, lyricfind1)
 
-VERSION = "0.6.70"
+VERSION = "0.6.71"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -4260,6 +4261,7 @@ VIBE = atlas_vibe.Vibe(HOME, ND_DB, log)
 WAY = atlas_way.Way(VIBE, ND_DB, log)            # from here to there (way1): the way between two songs, for the desktop app
 READINGS = atlas_readings.Readings(log=log)      # how lyrics in another script sound (readings1), for the desktop app
 WORDS = atlas_words.Words(ND_DB, HOME, READINGS, log=log)    # finding a song by its words, with Navidrome's ids (lyricfind1)
+ENGLISH = atlas_english.English(HOME, WORDS, log=log)        # English under foreign lyrics, for the desktop app (english1)
 
 
 def vibe_build(tracks, albums, artists):
@@ -5832,6 +5834,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(WAY.view()), cache="no-cache")
             if path == "/api/readings":
                 return self.send(200, json.dumps(READINGS.view()))
+            if path == "/api/english":
+                return self.send(200, json.dumps(ENGLISH.view()), cache="no-cache")
             if path == "/api/repair":
                 only = (q.get("song") or [None])[0]
                 code, res = REPAIR.view(only) if only is None or re.fullmatch(r"\d{1,12}", only) else (404, {"error": "That song isn't being repaired."})
@@ -5978,12 +5982,12 @@ class Handler(BaseHTTPRequestHandler):
                 body = None
             code, res = plays_switch(body) if path == "/api/plays" else VIDEOS.post(body) if path == "/api/video" else MEMORY.post(body)
             return self.send(code, json.dumps(res))
-        if path in ("/api/vibe", "/api/way", "/api/readings"):
+        if path in ("/api/vibe", "/api/way", "/api/readings", "/api/english"):
             try:
                 body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 256 * 1024)) or b"{}")
             except (ValueError, OSError):
                 body = None
-            code, res = {"/api/vibe": VIBE, "/api/way": WAY, "/api/readings": READINGS}[path].post(body)
+            code, res = {"/api/vibe": VIBE, "/api/way": WAY, "/api/readings": READINGS, "/api/english": ENGLISH}[path].post(body)
             return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
         if path == "/api/listens":
             code, res = listens_check()
@@ -6261,6 +6265,7 @@ def serve():
     threading.Thread(target=VIDEOS.loop, daemon=True).start()
     threading.Thread(target=lib_warmer, daemon=True).start()
     threading.Thread(target=WORDS.start, daemon=True).start()
+    threading.Thread(target=ENGLISH.loop, daemon=True).start()
     threading.Thread(target=dc_loop, daemon=True).start()
     threading.Thread(target=make_live_small, daemon=True).start()
     threading.Thread(target=looks_run, daemon=True).start()

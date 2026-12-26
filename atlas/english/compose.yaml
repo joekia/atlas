@@ -1,0 +1,26 @@
+services:
+  english:
+    image: ghcr.io/ggml-org/llama.cpp@sha256:0bdbfe8a95b3dfb83830697b688eaf14dbd2ca890eab3eb88626d7d42e28d1e9
+    container_name: atlas-english
+    user: "568:568"
+    network_mode: none
+    entrypoint: ["python3", "/run-english/english.py"]
+    healthcheck:
+      disable: true
+    environment:
+      HOME: /tmp
+      TZ: America/New_York
+      PYTHONDONTWRITEBYTECODE: "1"
+      ENGLISH_THREADS: "6"
+    volumes:
+      - /mnt/Main/apps/atlas-english/model:/model:ro
+      - /mnt/Main/apps/atlas-english/run:/run-english:ro
+      - /mnt/Main/apps/beets/config/beets/atlas/english:/work
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 8g
+    cpus: 6
+    cpu_shares: 64
+    restart: unless-stopped

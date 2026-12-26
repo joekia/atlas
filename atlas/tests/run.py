@@ -33,7 +33,8 @@
    (tests/test_vibe.py; tests/vibe_sound.py has the numbers, from tools/nas-check.sh), and the way between two songs
    (tests/test_way.py; tests/way_sound.py has the numbers, from there too), and how lyrics in another script sound
    (tests/test_readings.py), finding a song by a line of its words (tests/test_words.py), and
-   repairing one song (tests/test_repair_api.py; tests/navidrome/repair.sh does the swap with a real Navidrome).
+   repairing one song (tests/test_repair_api.py; tests/navidrome/repair.sh does the swap with a real Navidrome),
+   and English under foreign lyrics (tests/test_english_lyrics.py).
 6. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
 """
 import glob
@@ -159,7 +160,8 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("From here to there: what may be asked, and the API before there are songs", "test_way.py"),
                     ("How lyrics in another script sound", "test_readings.py"),
                     ("Finding a song by a line of its words, with Navidrome's ids", "test_words.py"),
-                    ("Repairing one song: the search, the one file, how it stands (fake slskd)", "test_repair_api.py")):
+                    ("Repairing one song: the search, the one file, how it stands (fake slskd)", "test_repair_api.py"),
+                    ("English under foreign lyrics: which songs, what a player is told, the translator's helper (a made-up model)", "test_english_lyrics.py")):
     step(title)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", test)], cwd=ROOT)
     bad += 1 if r.returncode else 0

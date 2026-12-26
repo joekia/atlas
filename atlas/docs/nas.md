@@ -28,6 +28,8 @@ its own key, soulseek1), `ix-deepcrate-deepcrate-1` (deepcrate 0.1.29, 8095),
 AudioMuse (Postgres read by Atlas as `atlas_ro`: score, embedding, track_server_map, map_projection_data, and
 task_status since `amtasks1`, `docs/examples/amtasks1-install.sh`, and clap_embedding since `vibemodel1`,
 `docs/examples/vibemodel1-install.sh`).
+`atlas-english` (english1): llama.cpp with Gemma 4 E4B and `english/english.py`, no network, folder `/mnt/Main/apps/atlas-english`, works
+in `atlas/english/`. `vidarr` and `vidarr-fill`: the music videos (`docs/music-videos.md`).
 
 ## Paths
 

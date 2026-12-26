@@ -6,11 +6,12 @@ the song too. Navidrome keeps the words that are in the files with their times, 
 
   words   What is sung, as it is written. Capitals, accents, apostrophes and punctuation don't count. In Japanese, Chinese
           and Korean spaces don't count either, and neither does hiragana or katakana.
+  english What it says in English, once that is made (atlas_english). A find by it has the English line as "english" too.
   sound   How it sounds in our letters (atlas_readings): "machibouke" finds 待ちぼうけ. Spaces and long vowels don't
           count, so toukyou, tokyo and tōkyō are one. A find starts where a word starts, or every song would have "tan".
 
 The order: the phrase as whole words, the phrase as somebody is still typing it, the phrase within a word, the phrase by
-its sound, and then songs that have all the words near each other but not in a row. Within each, songs whose words have
+its sound or in the English that was made for it, and then songs that have all the words near each other but not in a row. Within each, songs whose words have
 times come first: a file can have a page of a novel for its lyrics.
 
 Everything is worked out ahead. The index is made when Atlas starts and looked over again when somebody searches and it is
@@ -18,7 +19,7 @@ over a minute old: then only songs that Navidrome changed are read again, beside
 readings take a tenth of a second a song, so they are kept in lyric-sounds.json, by what was read and by which dictionary.
 
 Answer: {"q", "total", "results": [{"id": Navidrome's, "title", "artist", "album", "line", "prev", "next", "at": seconds
-or null, "how": "words" | "sound", "sound": the line in our letters or null}]}, 40 at most.
+or null, "how": "words" | "sound" | "english", "sound": the line in our letters or null}]}, 40 at most.
 
 Tests: tests/test_words.py.
 """
@@ -95,7 +96,7 @@ def heard(text, of):
 
 class Song:
     __slots__ = ("id", "seen", "title", "artist", "album", "lines", "at", "norm", "starts", "tight", "tight_starts",
-                 "plain", "of", "sounds", "heard", "heard_lines", "heard_words")
+                 "plain", "of", "sounds", "heard", "heard_lines", "heard_words", "english", "english_norm", "english_starts")
 
     def __init__(self, id_, seen, title, artist, album, lines, at):
         self.id, self.seen, self.title, self.artist, self.album, self.lines, self.at = id_, seen, title, artist, album, lines, at
@@ -106,6 +107,12 @@ class Song:
         if any(is_sign(c) for line in lines for c in line):
             self.tight_starts, self.tight = placed([line.replace(" ", "") for line in norm], "")
         self.of, self.sounds, self.heard, self.heard_lines, self.heard_words = "", None, None, None, None
+        self.english = self.english_norm = self.english_starts = None
+
+    def in_english(self, lines):
+        """What the lines are in English (atlas_english), None for one that is in English already."""
+        self.english_starts, norm = placed([same(line or "") for line in lines], " ")
+        self.english, self.english_norm = lines, norm
 
     def reads(self, of, sounds):
         """Its lines in our letters: [[the sound of each word] or None]."""
@@ -295,6 +302,13 @@ class Words:
                     if at >= 0:
                         hits.append((3, -s.heard.count(sound), s, "sound", at))
                         continue
+                if s.english_norm:
+                    at = s.english_norm.find(want)
+                    if at >= 0:
+                        tier, at = whole(s.english_norm, want, at)
+                        if tier < 2:
+                            hits.append((3, -s.english_norm.count(want), s, "english", at))
+                            continue
                 if len(words) > 1:
                     at = near(s.norm, words)
                     if at >= 0:
@@ -344,6 +358,8 @@ def whole(text, want, at):
 def told(s, how, at, signs):
     if how == "sound":
         nth = which(s.heard_lines, at, s.sounds)
+    elif how == "english":
+        nth = which(s.english_starts, at, s.english)
     elif signs:
         nth = which(s.tight_starts, at, s.lines)
     else:
@@ -351,5 +367,6 @@ def told(s, how, at, signs):
     before = next((line for line in reversed(s.lines[:nth]) if line), "")
     after = next((line for line in s.lines[nth + 1:] if line), "")
     sound = s.sounds[nth] if s.sounds and s.sounds[nth] else None
-    return {"id": s.id, "title": s.title, "artist": s.artist, "album": s.album, "line": s.lines[nth], "prev": before, "next": after,
-            "at": s.at[nth], "how": how, "sound": " ".join(sound) if sound else None}
+    out = {"id": s.id, "title": s.title, "artist": s.artist, "album": s.album, "line": s.lines[nth], "prev": before, "next": after,
+           "at": s.at[nth], "how": how, "sound": " ".join(sound) if sound else None}
+    return dict(out, english=s.english[nth]) if how == "english" else out

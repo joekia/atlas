@@ -441,6 +441,15 @@ the normal way from then on.
   `repair`), and Restore there is the same as Undo. `ends` in `api/state` says whether a short song breaks off or dies away.
   How alike two files sound (`same`) was measured on this library; measure again before changing `SAME` or `OTHER`.
   `tests/test_repair_api.py`. docs/history/repair1-NOTES.md.
+- **English under foreign lyrics (0.6.71, english1; Joey, Dec 26: "Yes, install it", about the translator):** `server/atlas_english.py`,
+  `GET`/`POST api/english`. Which songs are foreign goes by their words (`sort_out`), and only the languages that were tried
+  and passed get any (`LANGUAGES`; `docs/english-lyrics-trial.md` has the counts, try another one the same way first). The translator
+  is the TrueNAS app `atlas-english` (`english/compose.yaml`, helper `english/english.py`, both outside the releases): Gemma 4 E4B
+  in llama.cpp, no network, 8 GB at most, in memory only while there is something to do. They meet in `atlas/english/`:
+  `want.json`, `made/<key>.json`, `progress.json`. It works only while Atlas touches `go`, which is while nothing plays; a fresh
+  `hold` file stops it for five minutes. No song file or tag is touched, no lyric leaves the NAS or goes to the log. Raise `V`
+  when another model or prompt makes better lines. The search finds the English too (`how: "english"`).
+  `tests/test_english_lyrics.py`. docs/history/english-lyrics-NOTES.md.
 - **From here to there (0.6.64, way1):** `server/atlas_way.py` finds the way between two songs for the desktop app;
   `GET`/`POST api/way`, the shapes and the rules of the list are at the top of the file. It reads nothing of its own:
   the songs are the ones Talk a vibe has open (`Vibe.sounds`, which doesn't need the model), one copy in memory, and
