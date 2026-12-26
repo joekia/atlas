@@ -41,7 +41,7 @@ import time
 import traceback
 import unicodedata
 
-INBOX_VERSION = "2.16.0"
+INBOX_VERSION = "2.17.0"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -391,7 +391,7 @@ def api_inbox():
     plug = _st.get("plugins")   # only the current answer; an old one from a cached lookup could be out of date
     return {"version": INBOX_VERSION, "review": REVIEW, "trashDays": TRASH_DAYS, "readyPct": READY_PCT, "counts": counts,
             "plugins": plug, "backfill": backfill_status(),
-            "items": items, "running": running, "queued": queued, "recent": recent, "looking": _st["lookup"],
+            "items": items, "coming": D().intake.coming(), "running": running, "queued": queued, "recent": recent, "looking": _st["lookup"],
             "helper": os.path.exists(HELPER)}
 
 
@@ -544,8 +544,14 @@ def lookup_worker():
                 continue
         except Exception:
             traceback.print_exc()
-        _st["kick"].wait(30)
+        _st["kick"].wait(soon(entries(), now()))
         _st["kick"].clear()
+
+
+def soon(items, at):
+    """Seconds until there is something to look up: when the next folder has sat still long enough, or the usual look."""
+    left = [e["changed"] + SETTLE - at for e in items if e["files"]]
+    return min([30] + [max(1, s + 0.2) for s in left if s > 0])
 
 
 # ---------------------------------------------------------------- songs of one album, downloaded one by one (2.15)

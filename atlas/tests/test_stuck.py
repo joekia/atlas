@@ -1,4 +1,5 @@
-"""Downloads slskd never handed on (doctor/doctor_intake.py: stuck, stuck_action, disc_home, and tick's disc tidy).
+"""Downloads slskd never handed on (doctor/doctor_intake.py: stuck, stuck_action, disc_home, and tick's disc tidy),
+and downloads that are here but not in the Inbox yet (coming, soon).
 
   python3 tests/test_stuck.py
 
@@ -123,6 +124,52 @@ check("a disc folder with no album tag stays as it is", there("intake", "Disc 2"
 check("names like \"Discovery\" aren't disc folders", intake.disc_home("/x", "Discovery", ["/a/Discovery/1.flac"]) == "/x/Discovery")
 name = intake.safe_name("../../etc")
 check("a tag can't climb out of the folder", "/" not in name and not name.startswith("."), name)
+
+print("Here, and not in the Inbox yet")
+for e in os.listdir(os.path.join(TMP, "intake")):
+    shutil.rmtree(os.path.join(TMP, "intake", e))
+intake.SETTLE = 90
+check("nothing on its way", intake.coming() == [] and intake.soon() == intake.POLL, intake.coming())
+songs("intake/Dogpark - September", 1)
+one = (intake.coming() + [None])[0]
+check("named from the first second, with when it will be checked", one and (one["name"], one["files"], one["size"], one["state"], one["due"]) == ("Dogpark - September", 1, 100, "settling", one["since"] + 90), one)
+CHECKED.clear()
+intake.tick()
+check("  and it isn't checked before that", CHECKED == [] and intake.soon() == intake.POLL, CHECKED)
+real = intake.newest_change
+intake.newest_change = lambda path: real(path) - 87
+check("the next look is when it is due, not twenty seconds on", 2 < intake.soon() < 3.5, intake.soon())
+intake.newest_change = lambda path: real(path) - 91
+seen = []
+intake.check_unit = lambda path, origin, held_id=None: (intake._st.update(at=path), seen.append(intake.coming()[0]))
+intake.tick()
+check("while it is played through it says so", [(x["state"], x["due"]) for x in seen] == [("checking", None)], seen)
+check("  and no longer than that", intake.coming()[0]["state"] == "settling" and intake._st["at"] is None, intake.coming())
+
+
+def breaks(path, origin, held_id=None):
+    raise OSError("no room")
+
+
+intake.check_unit = breaks
+err, sys.stderr = sys.stderr, open(os.devnull, "w")
+intake.tick()
+sys.stderr = err
+check("one that couldn't be taken on says that", intake.coming()[0]["state"] == "failed", intake.coming())
+check("  and doesn't keep the worker spinning", intake.soon() == intake.POLL, intake.soon())
+open(os.path.join(TMP, "intake", ".DS_Store"), "w").close()
+songs("intake/.part", 1)
+os.makedirs(os.path.join(TMP, "intake", "Only a cover"))
+open(os.path.join(TMP, "intake", "Only a cover", "cover.jpg"), "w").close()
+check("hidden things and a folder without a song aren't named", len(intake.coming()) == 1, intake.coming())
+songs("intake/For a repair", 1)
+repair.wanted = staticmethod(lambda: {"s": {}})
+repair.found = staticmethod(lambda root, settle, want: [("s", os.path.join(root, "For a repair", "01 Song.flac"))])
+check("nor is the file for repairing one song", [x["name"] for x in intake.coming()] == ["Dogpark - September"], intake.coming())
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pyextract import lift  # noqa: E402
+soon = lift(os.path.join(ROOT, "doctor", "doctor_inbox.py"), ["soon"], {"SETTLE": 45})["soon"]
+check("the Inbox looks a folder up when it has sat still long enough", [round(soon([{"files": f, "changed": c}], 100), 1) for f, c in ((1, 60), (1, 99), (1, 10), (0, 60))] == [5.2, 30, 30, 30])
 
 shutil.rmtree(TMP, ignore_errors=True)
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))
