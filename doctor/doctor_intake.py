@@ -35,7 +35,7 @@ HOLD = os.environ.get("DOCTOR_QUARANTINE", "/music/quarantine")
 SETTLE = int(os.environ.get("DOCTOR_INTAKE_SETTLE", "90"))
 SLSKD_DONE = os.environ.get("DOCTOR_SLSKD_DONE", "/music/slskd/complete")
 STUCK_AFTER = 30 * 60   # slskd moves each file in as it finishes, so a folder changed more recently may still be filling
-INTAKE_VERSION = "2.6"
+INTAKE_VERSION = "2.7"
 POLL = 20
 KEEP_PASSED = 150
 LOSSLESS_TYPES = {"FLAC", "WAVE", "AIFF", "WAVPACK", "MONKEYSAUDIO", "TRUEAUDIO", "DSF", "DSDIFF"}
@@ -43,7 +43,7 @@ MD5_CODEC = {8: "pcm_s8", 16: "pcm_s16le", 24: "pcm_s24le", 32: "pcm_s32le"}
 DISC = re.compile(r"(cd|disc|disk)[\s_.-]*\d*", re.I)   # "CD1", "Disc 2", or just "Disc"
 
 _st = {"lock": threading.Lock(), "move": threading.Lock(), "data": None, "busy": "", "kick": threading.Event(),
-       "queue": [], "failed": {}, "stuck": {}}
+       "queue": [], "failed": {}, "stuck": {}, "at": None}
 
 
 def D():
@@ -237,13 +237,14 @@ def check_unit(path, origin, held_id=None):
     files = audio_files(path)
     results = []
     for n, fp in enumerate(files):
-        _st["busy"] = f"{name}: file {n + 1} of {len(files)}"
+        _st["busy"], _st["at"] = f"{name}: file {n + 1} of {len(files)}", path
         try:
             status, detail = check_file(fp)
         except Exception as e:
             status, detail = "bad", f"Doctor couldn't check this file: {e}"
         results.append([os.path.relpath(fp, path) if os.path.isdir(path) else os.path.basename(fp), status, detail])
     _st["busy"] = ""
+    # "at" stays until the folder is where it goes: coming() still names it while it is moved.
     bad = [r for r in results if r[1] == "bad"]
     artist, album = tag_names(files)
     rec = {"id": held_id or secrets.token_hex(4), "name": name, "from": origin, "when": int(time.time()),
@@ -384,6 +385,47 @@ def merge_move(src, dest):
     move_any(src, unique(dest))
 
 
+# ---------------------------------------------------------------- on its way
+
+def coming():
+    """Downloads that are here and not in the Inbox yet, for the Inbox (Joey, Dec 26, 2026: "Song is fully here, but I'm
+    not getting anything says its looking it up"): [{"name", "files", "size", "since", "state", "due"}], the last one first.
+      settling  it waits until nothing in it changed for SETTLE seconds; "due" is when it is checked
+      checking  it is played through now, or carried to the Inbox
+      failed    Doctor couldn't take it on, and looks again when something in it changes
+    A file that is to repair one song never gets to the Inbox, so it isn't named."""
+    out = []
+    try:
+        names = [e for e in os.listdir(INTAKE) if not e.startswith(".")]
+    except OSError:
+        return out
+    if not names:
+        return out
+    try:
+        theirs = {path for _, path in D().repair.found(INTAKE, 0, D().repair.wanted())}
+    except Exception:
+        theirs = set()
+    for e in names:
+        path = os.path.join(INTAKE, e)
+        files = [f for f in audio_files(path) if f not in theirs]
+        changed = newest_change(path)
+        if not files or not changed:              # it was carried on while this looked
+            continue
+        state = "checking" if _st["at"] == path else "failed" if _st["failed"].get(path) == changed else "settling"
+        out.append({"name": e, "files": len(files), "size": sum(D().fsize(f) for f in files), "since": int(changed), "state": state,
+                    "due": int(changed) + SETTLE if state == "settling" else None})
+    return sorted(out, key=lambda x: (-x["since"], x["name"]))
+
+
+def soon():
+    """Seconds until there is something to do: when the next folder has waited long enough, or the usual look."""
+    try:
+        left = [newest_change(os.path.join(INTAKE, e)) + SETTLE - time.time() for e in os.listdir(INTAKE) if not e.startswith(".")]
+    except OSError:
+        left = []
+    return min([POLL] + [max(0.5, s + 0.2) for s in left if s > 0])
+
+
 # ---------------------------------------------------------------- worker
 
 def tick():
@@ -418,7 +460,10 @@ def tick():
             except Exception as ex:
                 traceback.print_exc()
                 _st["failed"][path] = changed
+                _st["busy"] = ""
                 print(time.strftime("%F %T"), f"intake: couldn't process {e}: {ex}", flush=True)
+            finally:
+                _st["at"] = None
     while _st["queue"]:
         path, origin, hid = _st["queue"].pop(0)
         try:
@@ -426,6 +471,8 @@ def tick():
                 check_unit(path, origin, hid)
         except Exception:
             traceback.print_exc()
+        finally:
+            _st["at"] = None
 
 
 def worker():
@@ -439,7 +486,7 @@ def worker():
             tick()
         except Exception:
             traceback.print_exc()
-        _st["kick"].wait(POLL)
+        _st["kick"].wait(soon())
         _st["kick"].clear()
 
 
