@@ -331,7 +331,7 @@ private struct QueueRow: View {
         Text("\(nth + 1)").data().foregroundStyle(gripped && !isBefore ? palette.ink : palette.inkMuted).lineLimit(1).fixedSize()
             .frame(width: 26, height: 40, alignment: .trailing)
             .contentShape(.rect)
-            .overlay { if focused { Rectangle().strokeBorder(palette.ink) } }
+            .keyRing(focused) { Rectangle().strokeBorder(palette.ink) }
             .focusable(!isBefore).focused($focused).focusEffectDisabled()
             .onHover { gripped = $0 }
             .help(isBefore ? "" : "Pull to move")

@@ -47,7 +47,7 @@ struct SignKey: View {
         .disabled(!can)
         .focused($focused)
         .focusEffectDisabled()
-        .overlay { if focused { Capsule().inset(by: -2.5).stroke(palette.ink) } }
+        .keyRing(focused) { Capsule().inset(by: -2.5).stroke(palette.ink) }
         .onHover { hovered = $0 }
         .hand(can)
         .help(words)

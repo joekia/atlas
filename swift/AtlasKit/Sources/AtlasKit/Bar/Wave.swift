@@ -112,7 +112,7 @@ struct WaveView: View {
         }
         .frame(height: 32)
         .hand(can)
-        .overlay { if focused { Rectangle().stroke(palette.ink) } }
+        .keyRing(focused) { Rectangle().stroke(palette.ink) }
         .focusable(can)
         .focused($focused)
         .focusEffectDisabled()

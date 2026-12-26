@@ -96,7 +96,7 @@ struct Grip: View {
         Text("\(at + 1)").data().foregroundStyle(ink)
             .frame(width: 28, height: 24, alignment: .trailing)
             .contentShape(.rect)
-            .overlay { if focused { Rectangle().inset(by: -2.5).stroke(Palette().ink) } }
+            .keyRing(focused) { Rectangle().inset(by: -2.5).stroke(Palette().ink) }
             .focusable(can).focused($focused).focusEffectDisabled()
             .grab(can)
             .help("Pull to move")

@@ -256,7 +256,7 @@ private struct FilmKey: View {
         }
         .buttonStyle(Plain()).disabled(!can)
         .focused($focused).focusEffectDisabled()
-        .overlay { if focused { Circle().inset(by: -3).stroke(.white, lineWidth: 2) } }
+        .keyRing(focused) { Circle().inset(by: -3).stroke(.white, lineWidth: 2) }
         .onHover { hovered = $0 }.hand(can).help(words).accessibilityLabel(words)
     }
 }
@@ -318,7 +318,7 @@ struct NowWatchKey: View {
             .contentShape(.rect)
         }
         .buttonStyle(Plain()).focused($focused).focusEffectDisabled()
-        .overlay { if focused { Rectangle().inset(by: -3).stroke(.white, lineWidth: 2) } }
+        .keyRing(focused) { Rectangle().inset(by: -3).stroke(.white, lineWidth: 2) }
         .onHover { hovered = $0 }.hand().help("Watch the video").accessibilityLabel("Watch the video")
     }
 }
@@ -386,7 +386,7 @@ private struct ClipCard: View {
             .contentShape(.rect)
         }
         .buttonStyle(Plain()).focused($focused).focusEffectDisabled()
-        .overlay { if focused { Rectangle().inset(by: -1.5).stroke(palette.ink) } }
+        .keyRing(focused) { Rectangle().inset(by: -1.5).stroke(palette.ink) }
         .onHover { hovered = $0 }.hand()
         .accessibilityElement(children: .ignore).accessibilityLabel("Watch the video of \(title)").accessibilityAddTraits(.isButton)
         .task(id: clip.video.name) {

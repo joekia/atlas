@@ -16,6 +16,7 @@ struct Dial: View {
         VStack(spacing: 0) {
             wheel(percent)
                 .frame(width: 52, height: 52)
+                .keyRing(focused) { Circle().inset(by: -4).stroke(Self.metal, lineWidth: 2) }
                 .contentShape(.circle)
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { drag in
@@ -66,7 +67,6 @@ struct Dial: View {
                     .shadow(.drop(color: Color(0xffffff, 0x32 / 255.0), radius: 0.5, y: 1.5)).shadow(.drop(color: .black, radius: 0.5, y: -1)))
                 .frame(width: 40.56, height: 40.56)
             grip_(percent).frame(width: 34.07, height: 34.07).brightness(0).colorMultiply(.white).modifier(Bright(on: hovered || grip != nil))
-            if focused { Circle().inset(by: -4).stroke(Self.metal, lineWidth: 2) }
         }
     }
 

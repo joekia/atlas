@@ -66,7 +66,7 @@ private struct MiniSign: View {
             .buttonStyle(Pressed(ink: ink, ground: ground, edge: points ? Color(0xffffff, 0x66 / 255.0) : .clear, size: size, shows: !isFull && can))
             .disabled(!can)
             .focused($focused).focusEffectDisabled()
-            .overlay { if focused { Circle().inset(by: -1.5).stroke(.white) } }
+            .keyRing(focused) { Circle().inset(by: -1.5).stroke(.white) }
             .onHover { hovered = $0 }
             .hand(can)
             .help(words).accessibilityLabel(words)

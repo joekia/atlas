@@ -183,6 +183,7 @@ public final class AppModel {
         // How many wait stands on the app's icon in the Dock, unless that was switched off.
         library.trays.badge = { NSApplication.shared.dockTile.badgeLabel = $0 > 0 ? "\($0)" : nil }
         keys = KeyWatch(app: self)
+        LastUsed.shared.listen()
         #else
         library.trays.isSeen = { !Sight.shared.isOut }
         // A finger does not shake as a mouse does after the press that called it.

@@ -88,4 +88,38 @@ import Testing
         #expect(abs(app.player.stands - 0.6 * length) < 3)
         try await until("the mark on its own again") { bars.held == nil }
     }
+
+    /// A click takes the keyboard to the waveform, and drew a frame round it that Joey saw. The frame is for whoever comes with
+    /// the keyboard.
+    @Test func theFrameIsOnlyForTheKeyboard() async throws {
+        struct Holder: View {
+            let focused: Bool
+            var body: some View { Color.black.frame(width: 40, height: 40).keyRing(focused) { Rectangle().strokeBorder(.white, lineWidth: 4) }.frame(width: 60, height: 60) }
+        }
+        LastUsed.shared.listen()
+        let host = NSHostingView(rootView: Holder(focused: false)), stage = Stage(host, size: CGSize(width: 60, height: 60)), window = stage.window
+        func use(_ type: NSEvent.EventType) throws {
+            let event = type == .keyDown
+                ? NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48)
+                : NSEvent.mouseEvent(with: type, location: CGPoint(x: 1, y: 1), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            NSApplication.shared.sendEvent(try #require(event))
+        }
+        /// How bright the edge of the square is, where the frame would be.
+        func edge() async throws -> Double {
+            try await Task.sleep(for: .milliseconds(150))
+            stage.settle()
+            let picture = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: picture)
+            let many = Double(picture.pixelsWide) / 60
+            return try #require(picture.colorAt(x: Int(12 * many), y: Int(30 * many))?.usingColorSpace(.sRGB)).brightnessComponent
+        }
+        for (type, bright) in [(NSEvent.EventType.leftMouseDown, false), (.keyDown, true), (.leftMouseDown, false)] {
+            host.rootView = Holder(focused: false)
+            #expect(try await edge() < 0.1)
+            try use(type)
+            #expect(LastUsed.shared.isKeyboard == bright)
+            host.rootView = Holder(focused: true)
+            #expect((try await edge() > 0.5) == bright, "after \(type)")
+        }
+    }
 }
