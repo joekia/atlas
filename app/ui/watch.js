@@ -140,11 +140,20 @@ async function openWatch(song, { from = null, video = null, row = null, at = 0 }
   watchBox.hidden = false;
   watchBox.focus({ preventScroll: true });
   dressWatch();
-  loadWatch();
+  // In exclusive mode Windows gives a video its sound only once the song has let go of the device, a moment after it was held.
+  // A video that asked before that would stay silent. The still is on show until then.
+  const waits = ON_WINDOWS && watch.on.music;
+  if (waits) {
+    // Nothing of the one before is to be seen meanwhile.
+    watchSays("");
+    watchFilm.classList.remove("is-lit");
+    drawWatch();
+  } else loadWatch();
   wakeWatch();
   const grown = await watchGrows(from, true);
   grown.cancel();
   if (!watch.on || watch.closing) return;
+  if (waits && !watchFilm.getAttribute("src")) loadWatch();
   document.body.classList.add("is-watching");
   for (const film of watch.was.films) film.pause();
   followMoving();
@@ -475,7 +484,7 @@ window.addEventListener("keydown", (event) => {
   else if (command) does = "rfkl,[".includes(key.toLowerCase()) ? () => {} : null;
   else if (key === "ArrowRight" || key === "ArrowLeft") [does, repeats] = [() => jumpWatch(watchFilm.currentTime + (key === "ArrowRight" ? 5 : -5)), true];
   else if (event.code === "Space") does = toggleWatch;
-  else if (key.toLowerCase() === "f") does = wholeWatch;
+  else if (key.toLowerCase() === "f" || (ON_WINDOWS && key === "F11")) does = wholeWatch;
   if (!does) return;
   event.preventDefault();
   if (!event.repeat || repeats) does();

@@ -200,6 +200,7 @@ pub struct Home {
     pub(crate) picks: picks::Picks,
     pub(crate) room: Mutex<room::Room>,
     pub(crate) awake: Awake,
+    pub(crate) deck: Arc<Deck>,
 }
 
 /// The sound device chosen in the app, by its name, or none for the system's own choice.
@@ -267,7 +268,7 @@ impl Home {
         );
         let engines = heard.clone();
         deck.tell_with(Box::new(move |played| drop(engines.send(played))));
-        let playing = playing::Playing::new(Here(parts.clone()), deck, heard);
+        let playing = playing::Playing::new(Here(parts.clone()), deck.clone(), heard);
         let _ = parts.playing.set(Arc::downgrade(&playing));
         playing.start();
 
@@ -294,6 +295,7 @@ impl Home {
             awake: Awake::default(),
             parts,
             playing,
+            deck,
         });
         home.waveforms.open(&cache.join("waveforms-v1"), 64);
         home.looks.open(cache.join("looks-v1"));

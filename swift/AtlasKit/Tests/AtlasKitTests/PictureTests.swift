@@ -151,6 +151,8 @@ struct PictureTests {
         try await keep("album", .album("al-1"), "{ kind: 'album', id: 'al-1' }")
         try await keep("search", .search("harbour"), "{ kind: 'search', words: 'harbour' }")
         try await keep("search-lines", .search("the water"), "{ kind: 'search', words: 'the water' }")
+        try await keep("search-english", .search("the rain"), "{ kind: 'search', words: 'the rain' }")
+        try await keep("search-english-alone", .search("the rain falls"), "{ kind: 'search', words: 'the rain falls' }")
         for (name, id) in [("artist", "ar-10"), ("artist-film", "ar-13"), ("artist-photo", "ar-15"), ("artist-wide", "ar-17"), ("artist-foreign", "ar-1")] { try await keep(name, .artist(id), "{ kind: 'artist', id: '\(id)' }") }
         // What stands between them comes with screens of its own.
         try await today.does("const box = document.createElement('style'); box.textContent = '.vibe-band, .chain-band { display: none !important; }'; document.head.append(box)")

@@ -24,7 +24,7 @@
 .news-top { display: flex; align-items: center; gap: 18px; border-bottom: 1px solid #ffffff2e; }
 .news-top .wordmark { margin-left: var(--buttons, 0px); font-size: clamp(28px, 2.35vw, 40px); }
 .news-top .ma-data { flex: 1; white-space: pre; color: #c9c8c3; }
-.news-shut { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: var(--ink); background: #05050566; border: 1px solid var(--line-strong); cursor: pointer; }
+.news-shut { flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-right: var(--keys, 0px); padding: 0; color: var(--ink); background: #05050566; border: 1px solid var(--line-strong); cursor: pointer; }
 .news-shut:hover { border-color: #fff; }
 
 /* One release, or several over each other with one of them on show. */

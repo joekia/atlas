@@ -221,7 +221,11 @@ fn devices() -> ExitCode {
 fn play(device: Option<&str>, items: &[OsString]) -> ExitCode {
     use audio_probe::output;
     use audio_probe::play::Player;
-    let (mut device, note) = match output::open(device) {
+    #[cfg(target_os = "windows")]
+    let opened = output::open(device).map(|(device, note)| (output::either(device, true), note));
+    #[cfg(not(target_os = "windows"))]
+    let opened = output::open(device);
+    let (mut device, note) = match opened {
         Ok(found) => found,
         Err(why) => {
             say(&format!("Problem: {}", sentence(&why)));

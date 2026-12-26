@@ -1,0 +1,163 @@
+"""Walks through ATLAS for Windows as it really runs, in Wine: signs in to a throwaway Navidrome, plays, presses the keys of its
+window, opens it twice. Leaves pictures in /wine/out. Called by walk.sh.
+
+What it can't show, because Wine has none of it: Windows' panel for what plays, its places on the screen, the taskbar, and how
+fast it is."""
+import os
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, "/tools/wine")
+from page import Page
+
+os.chdir("/wine/app")
+log = open("/wine/out/walk.log", "w")
+wrong = 0
+
+
+def start():
+    return subprocess.Popen(["wine", "ATLAS.exe"], stdout=log, stderr=log)
+
+
+def is_(what, so, found=""):
+    global wrong
+    wrong += not so
+    print("ok   " if so else "WRONG", what if so else f"{what}: {found}", flush=True)
+
+
+def ends(what, seconds=20):
+    try:
+        return what.wait(seconds)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+READY = "typeof byId === 'function' && typeof newsIsOpen === 'function' && document.readyState === 'complete'"
+app = start()
+page = Page()
+shot = lambda name: page.shot(f"/wine/out/walk-{name}.png")
+text = lambda name: page.js(f"byId('{name}').textContent")
+call = lambda name, given="{}": page.js(f"window.__TAURI__.core.invoke('{name}', {given})")
+size = lambda: page.js("[innerWidth, innerHeight]")
+
+
+def key(name):
+    code = {"F11": 122}[name]
+    for kind in ("keyDown", "keyUp"):
+        page.ask("Input.dispatchKeyEvent", type=kind, key=name, code=name, windowsVirtualKeyCode=code)
+
+
+def hand(*does):
+    """The pointer of the pretend screen itself, which Windows gives to whichever window lies there. `page.click` is the page's alone."""
+    subprocess.run(["xdotool", *map(str, does)], check=True)
+
+
+def close():
+    try:
+        page.js("void window.__TAURI__.core.invoke('window_key', { name: 'close' })")
+    except EOFError:
+        pass
+
+
+# ---- Opening and signing in
+is_("ATLAS opens on its sign-in", page.wait(f"{READY} && byId('sign-in').checkVisibility()", 60))
+is_("Windows' keys stand in the top row", page.wait("byId('window-keys').checkVisibility()"))
+is_("it says that Windows' Credential Manager keeps the password", "Credential Manager" in text("kept-in"), text("kept-in"))
+shot("1-sign-in")
+for field, words in (("#address", "http://127.0.0.1:4533"), ("#user", "admin"), ("#password", "testpass")):
+    page.write(field, words)
+page.click("#sign-in-go")
+is_("it signs in", page.wait("byId('library').checkVisibility()", 30), text("sign-in-said"))
+time.sleep(6)
+page.js("newsIsOpen() && shutNews()")
+time.sleep(1.5)
+shot("2-home")
+
+# ---- The library, and the window
+page.click("#go-library")
+is_("the library has its covers", page.wait("[...document.querySelectorAll('#view img.cover')].filter((one) => one.complete && one.naturalWidth > 1).length > 5"))
+time.sleep(1)
+shot("3-library")
+bars = page.js("[...document.querySelectorAll('*')].filter((one) => one.offsetWidth - one.clientWidth > 8 && one.scrollHeight > one.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(one).overflowY)).map((one) => one.id || one.className)")
+is_("scroll bars lie over the page, as on the Mac, and take no room from it", bars == [], bars)
+opened = size()
+page.click("#window-enlarge")
+is_("the key enlarges the window", page.wait("innerWidth === 1600") and call("window_keys")["large"], size())
+shot("4-large")
+page.click("#window-enlarge")
+is_("and gives it back its size", page.wait(f"innerWidth === {opened[0]} && innerHeight === {opened[1]}"), size())
+is_("the window in front has bright keys", not page.js("byId('window-keys').classList.contains('is-behind')"))
+hand("mousemove", *page.js("(() => { const { x, y, width, height } = byId('window-enlarge').getBoundingClientRect(); return [screenX + x + width / 2, screenY + y + height / 2].map(Math.round); })()"))
+is_("Windows has the pointer over the key that enlarges, and says so", page.wait("byId('window-enlarge').classList.contains('is-pointed')", 5))
+hand("click", 1)
+is_("a press of the hand there enlarges it too", page.wait("innerWidth === 1600"), size())
+hand("mousemove", 700, 600)
+is_("and it knows when the pointer has left", page.wait("!byId('window-enlarge').classList.contains('is-pointed')", 5))
+page.click("#window-enlarge")
+page.wait(f"innerWidth === {opened[0]}")
+key("F11")
+is_("F11 takes the whole screen", page.wait("innerHeight === 1000") and call("window_keys")["whole"], size())
+key("F11")
+is_("and gives it back", page.wait(f"innerHeight === {opened[1]}") and not call("window_keys")["whole"], size())
+
+# ---- Playing, through exclusive mode
+page.write("#search", "Long Way Round")
+page.click("#search-go")
+is_("the search finds the album's songs", page.wait("[...document.querySelectorAll('#view .track-title')].length > 1"), page.js("document.querySelector('#view').innerText.slice(0, 200)"))
+play = lambda name: page.js(f"[...document.querySelectorAll('#view .track-title')].find((one) => one.textContent === '{name}').click()")
+at = lambda: text("time-at")
+play("First Light")
+is_("a song plays, and the bar says that it is bit-perfect", page.wait("byId('mode').textContent === 'Bit-perfect'", 15), f"{text('readout')} | {text('mode')} | {text('engine-readout')}")
+print("      ", text("readout"), "|", text("engine-readout"))
+shot("5-playing")
+page.click("#play")
+time.sleep(1.5)
+stood = at()
+time.sleep(2)
+is_("a pause stands still", at() == stood, f"{stood}, then {at()}")
+page.click("#play")
+time.sleep(3)
+is_("and it goes on, bit-perfect as before", at() != stood and text("mode") == "Bit-perfect", f"{at()} | {text('mode')} | {text('engine-readout')}")
+call("sound_alone", "{ on: false }")
+play("Second Wind")
+is_("with exclusive mode off it says that Windows mixes", page.wait("/Second Wind/.test(byId('bar').textContent) && byId('mode').textContent !== 'Bit-perfect' && /is off in Settings/.test(byId('engine-readout').textContent)", 15), f"{text('mode')} | {text('engine-readout')}")
+print("      ", text("readout"), "|", text("engine-readout"))
+call("sound_alone", "{ on: true }")
+page.click("#go-settings")
+is_("Settings has the switch for exclusive mode", page.wait("byId('set-sound-alone').checkVisibility()"))
+page.js("byId('set-sound-alone').scrollIntoView({ block: 'center' })")
+time.sleep(1)
+shot("6-settings")
+
+# ---- The mini player
+page.click("#toggle-pop")
+time.sleep(4)
+mini = Page("mini")
+is_("the mini player opens with the song", mini.wait("/Second Wind/.test(document.getElementById('mini-song').textContent)"), mini.js("document.body.textContent.trim()"))
+mini.shot("/wine/out/walk-7-mini.png")
+there = mini.js("[1600 - screenX - innerWidth, 1000 - screenY - innerHeight]")
+# Around a window without a title bar Windows keeps a few dots for its shadow.
+is_("in the bottom right corner of the screen", all(16 <= gap <= 28 for gap in there), [there, mini.js("[innerWidth, innerHeight, outerWidth, outerHeight, screenX, screenY]")])
+close()
+time.sleep(2)
+is_("closing the large window leaves the mini player there", app.poll() is None and mini.js("true"))
+second = start()
+is_("opening ATLAS again ends by itself", ends(second) == 0, second.returncode)
+is_("and brings the large window back", page.wait("document.visibilityState === 'visible'", 10))
+mini.js("setTimeout(() => document.getElementById('mini-close').click()); true")
+time.sleep(2)
+
+# ---- Closing, and opening again
+close()
+is_("the key closes ATLAS", ends(app) is not None)
+time.sleep(3)
+app = start()
+page = Page()
+is_("opened again it is still signed in", page.wait(f"{READY} && byId('library').checkVisibility()", 60))
+is_("and has the song that played last", page.wait("/Second Wind/.test(byId('bar').textContent)", 15), page.js("byId('bar').innerText"))
+shot("8-again")
+close()
+ends(app)
+print("--", "all as it should be" if not wrong else f"{wrong} wrong")
+sys.exit(bool(wrong))

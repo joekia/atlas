@@ -310,7 +310,7 @@ struct SongList: View {
     }
 }
 
-/// Under a song: when the line is sung, the line with what was looked for underlined, and how it sounds when that was found.
+/// Under a song: when the line is sung, the line with what was looked for underlined, and how it sounds or what it means when that was found.
 private struct FoundLine: View {
     let found: FoundLines.One
     @Environment(\.palette) private var palette
@@ -320,7 +320,7 @@ private struct FoundLine: View {
             if let from = found.from { Text(clock(from.rounded())).data().foregroundStyle(palette.inkMuted).frame(width: 40, alignment: .leading) }
             VStack(alignment: .leading, spacing: 0) {
                 words(found.line, 14)
-                if let sound = found.sound { words(sound, 13) }
+                if let under = found.sound ?? found.english { words(under, 13) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

@@ -70,7 +70,7 @@ final class OpenPage: Identifiable {
         case .person(let page): page.songs
         case .chain(let chain): chain.songs
         case .history(let history): history.songs
-        case .search(let page): page.songs + (lines?.songs.map(\.song) ?? [])
+        case .search(let page): page.songs + (lines.map { lines in lines.lists.flatMap { lines[$0]?.songs.map(\.song) ?? [] } } ?? [])
         default: []
         }
     }
@@ -476,7 +476,7 @@ final class LibraryModel {
             let got: Marked<SearchPage> = try await engine.ask("search", ["words": .text(words), "have": had])
             guard let told = got.page else { return nil }
             let lines = await (early ?? askLines(words, for: page)).within(early == nil ? .milliseconds(400) : until - .now)
-            let none = told.artists.isEmpty && told.albums.isEmpty && told.songs.isEmpty && lines?.songs.isEmpty != false
+            let none = told.artists.isEmpty && told.albums.isEmpty && told.songs.isEmpty && lines?.lists.isEmpty != false
             return Made(title: told.words.isEmpty ? "Search" : "Search · \(told.words)", content: .search(told), lines: lines, empty: !none ? "" : told.words.isEmpty ? "Type something to search for." : "Nothing found for \"\(told.words)\".", marks: [got.mark])
         default:
             return Made(content: .later, empty: "This page is not in this version yet.")
@@ -603,13 +603,13 @@ final class LibraryModel {
         let mine = page.asks, later = Later<FoundLines>()
         Task {
             var found = FoundLines()
-            do throws(Because) { found = try await engine.ask("search_lines", ["words": .text(words), "all": false]) } catch { found.why = error.why }
+            do throws(Because) { found = try await engine.ask("search_lines", ["words": .text(words), "all": nil]) } catch { found.why = error.why }
             if !found.why.isEmpty { engine.note("lyrics: \(found.why)") }
             let late = later.isLate
             later.is(found)
             guard late, mine == page.asks else { return }
             page.lines = found
-            guard !found.songs.isEmpty else { return }
+            guard !found.lists.isEmpty else { return }
             page.empty = ""
             guard page === here else { return }
             if said.words.hasPrefix("Nothing found") { say("") }
@@ -618,17 +618,17 @@ final class LibraryModel {
         return later
     }
 
-    /// Every song with these words in its lyrics.
-    func allLines() {
+    /// Every song of one of the two lists. The other one stays as it is.
+    func allLines(_ which: FoundLines.Which) {
         guard let page = here, let few = page.lines, !page.asksMore else { return }
         page.asksMore = true
         let mine = page.asks
         Task {
             defer { page.asksMore = false }
             do throws(Because) {
-                let all: FoundLines = try await engine.ask("search_lines", ["words": .text(few.words), "all": true])
-                guard mine == page.asks, !all.songs.isEmpty else { return }
-                page.lines = all
+                let all: FoundLines = try await engine.ask("search_lines", ["words": .text(few.words), "all": .text(which.rawValue)])
+                guard mine == page.asks, let list = all[which], !list.songs.isEmpty else { return }
+                page.lines?[which] = list
                 markFiles()
             } catch { if page === here { say(error.why, wrong: true) } }
         }

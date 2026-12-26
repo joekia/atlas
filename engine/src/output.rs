@@ -25,7 +25,8 @@
 //!   them in. That is the accepted trade: untouched whenever this is the only thing playing.
 //!
 //! On Windows cpal opens a device in shared mode, where Windows mixes and resamples. That is never
-//! bit-perfect, and the readout says so. Exclusive mode is a later step.
+//! bit-perfect, and the readout says so. It is the way back there from exclusive mode (`exclusive.rs`), which
+//! `either` tries first.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -57,7 +58,7 @@ pub fn list() -> Result<Vec<Listed>, String> {
             name: name_of(&device),
             is_default: default.is_some() && device.id().ok() == default,
             rate_now: device.default_output_config().map(|config| config.sample_rate()).map_err(|err| words(&err)),
-            offers: offers_of(&device),
+            offers: own_offers(&device),
         })
         .collect())
 }
@@ -69,6 +70,24 @@ pub struct Device {
     stream: Option<cpal::Stream>,
     /// True when it was picked for being the system's default output.
     as_default: bool,
+}
+
+/// What the device itself can do, to be shown. In shared mode Windows takes every rate and changes it, so that says nothing
+/// about the device: it is asked what it takes in exclusive mode, when it can be had so.
+fn own_offers(device: &cpal::Device) -> Result<Vec<Offer>, String> {
+    #[cfg(target_os = "windows")]
+    if let Some(offers) = device.id().ok().and_then(|id| crate::exclusive::offers(id.id()).ok()).filter(|offers| !offers.is_empty()) {
+        return Ok(offers);
+    }
+    offers_of(device)
+}
+
+/// The device to itself when it can be had and is wanted so, and shared when not.
+#[cfg(target_os = "windows")]
+pub fn either(device: Device, alone: bool) -> crate::alone::Either {
+    let id = device.device.id().ok().filter(|_| alone);
+    let alone = id.map(|id| Box::new(crate::exclusive::Alone::new(id.id(), &device.name)) as Box<dyn Output>);
+    crate::alone::Either::new(Box::new(device), alone)
 }
 
 /// The device the system plays to.
@@ -197,6 +216,8 @@ impl Output for Device {
                 on_error,
                 timeout,
             ),
+            // Never offered above.
+            Wire::I24In32 | Wire::I24 => return Err("shared, it does not take 24-bit whole numbers".to_string()),
         };
         let stream = built.map_err(|err| words(&err))?;
         stream.play().map_err(|err| words(&err))?;

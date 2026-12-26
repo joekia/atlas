@@ -54,9 +54,11 @@ drawTabs();
 const TOP_STAYS = 1400;
 let topTimer = 0;
 let topPointed = false;
+// It is on Windows' key that enlarges, where the page does not see it (window-row.js).
+let keyPointed = false;
 
 // It stays for as long as it is used, and when it has something to say.
-const topIsNeeded = () => topPointed || byId("top").contains(document.activeElement) || !byId("no-line").hidden;
+const topIsNeeded = () => topPointed || keyPointed || byId("top").contains(document.activeElement) || !byId("no-line").hidden;
 
 // Called when Now playing opens or closes, and when the pointer comes to the row or leaves it.
 function topRests() {

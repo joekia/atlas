@@ -13,6 +13,11 @@
 
 const tauri = window.__TAURI__;
 const byId = (id) => document.getElementById(id);
+// Which computer this is counts for a few words only: what the page does is the same on both.
+const ON_WINDOWS = navigator.userAgent.includes("Windows");
+document.documentElement.classList.toggle("is-windows", ON_WINDOWS);
+const KEPT_IN = ON_WINDOWS ? "Windows' Credential Manager" : "this computer's keychain";
+byId("kept-in").textContent = KEPT_IN;
 // Waits until all scripts are read. The page is started by library.js, and what is asked for then may be answered before.
 const scriptsRead = async () => document.readyState !== "loading" || new Promise((done) => document.addEventListener("DOMContentLoaded", done, { once: true }));
 
@@ -73,6 +78,17 @@ async function pickSound(name) {
     note(`sound out: FAILED to choose, ${why}`);
   }
   soundAsking = false;
+}
+
+// Has ATLAS keep the device to itself while it plays, or share it. Only Windows has this.
+async function setAlone(on) {
+  try {
+    showSound(await tauri.core.invoke("sound_alone", { on }));
+    note(`sound out: exclusive mode ${on ? "on" : "off"}, from the next song on`);
+  } catch (why) {
+    drawSettings();
+    note(`sound out: FAILED to change exclusive mode, ${why}`);
+  }
 }
 
 async function openSound() {

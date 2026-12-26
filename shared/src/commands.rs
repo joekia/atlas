@@ -48,6 +48,10 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
     ("video_shown", "a window; `Home::video_over` is the engine's part of it"),
     ("window_drag", "a window"),
     ("window_row", "a window"),
+    ("window_key", "a window, on Windows"),
+    ("window_keys", "a window, on Windows"),
+    ("window_snaps", "a window, on Windows"),
+    ("sound_alone", "exclusive mode, which only Windows has"),
     ("window_twice", "a window"),
     ("update", "today's app updates itself from GitHub; the Swift app does not yet"),
     ("update_alive", "as above"),
@@ -179,7 +183,8 @@ impl Home {
             "sound_pick" => {
                 let name = with.get::<Option<String>>("name")?.filter(|name| !name.is_empty() && name.len() <= 500);
                 lock(&self.parts.chosen).clone_from(&name);
-                self.keep("sound-out.json", &sound::keep(name.as_deref()));
+                self.deck.chosen_anew();
+                self.keep("sound-out.json", &sound::keep(name.as_deref(), None));
                 Ok(sound::devices(listed(), name.as_deref()))
             }
             "room" => Ok(lock(&self.room).setting.told()),
@@ -244,7 +249,7 @@ impl Home {
             "song" => browse::song(server, &with.text("id")?),
             "song_keys" => atlas::keys(server).map(|keys| keys.into_iter().map(|(id, key)| (id, Json::from(key))).collect()),
             "search" => browse::unless_had(browse::search(server, &with.text("words")?), have),
-            "search_lines" => Ok(lines::found(server, &with.text("words")?, with.get("all")?)),
+            "search_lines" => Ok(lines::found(server, &with.text("words")?, with.get::<Option<String>>("all")?.as_deref())),
             "line" => Ok(browse::line(server)),
             "look" => Ok(media::describe(&media::answer(server, &with.text("path")?, None)).into()),
             "available" => Ok(with.get::<Vec<String>>("ids")?.into_iter().filter(|id| desk.song_on_disk(server, id)).collect()),

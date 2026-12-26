@@ -270,7 +270,7 @@ struct Pick: Codable, Hashable, Sendable {
     var isEmpty: Bool { self == Pick() }
 }
 
-/// What a search found in the lyrics.
+/// What a search found in the lyrics: songs that have the words, and songs that mean them in another language.
 struct FoundLines: Decodable, Sendable {
     /// A piece of a line, and whether it is what was looked for.
     struct Piece: Decodable, Hashable, Sendable {
@@ -287,15 +287,34 @@ struct FoundLines: Decodable, Sendable {
         var line: [Piece]
         /// How it sounds, when that is what was found.
         var sound: [Piece]?
+        /// What it means in English, when that is what was found.
+        var english: [Piece]?
         /// Where the song starts, in seconds: a moment before the line. None where nobody knows when it is sung.
         var from: Double?
     }
+    struct List: Decodable, Sendable {
+        var total = 0
+        var more = false
+        var songs: [One] = []
+    }
+    enum Which: String, CaseIterable, Sendable {
+        case sung, english
+        var name: String { self == .sung ? "Lyrics" : "In other languages" }
+    }
     var words = ""
-    var total = 0
-    var more = false
-    var songs: [One] = []
     /// Why nobody could look.
     var why = ""
+    /// None where only the rest of the other one was asked for.
+    var sung: List?
+    var english: List?
+
+    subscript(which: Which) -> List? {
+        get { which == .sung ? sung : english }
+        set { if which == .sung { sung = newValue } else { english = newValue } }
+    }
+    /// The lists that have something in them.
+    var lists: [Which] { Which.allCases.filter { self[$0]?.songs.isEmpty == false } }
+    var total: Int { lists.reduce(0) { $0 + (self[$1]?.total ?? 0) } }
 }
 
 /// What there is to read about an album or an artist.

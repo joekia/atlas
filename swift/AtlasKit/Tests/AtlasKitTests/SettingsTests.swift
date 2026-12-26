@@ -42,6 +42,12 @@ struct SettingsTests {
         KeyWatch.took(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil, characters: letters, charactersIgnoringModifiers: letters, isARepeat: false, keyCode: code)!, app)
     }
 
+    /// Today's file as the Mac reads it: where it says one thing on Windows and another here, only what it says here.
+    private static func onTheMac(_ file: String) -> String {
+        file.split(separator: "\n", omittingEmptySubsequences: false).map { String($0).replacing(#/\$\{ON_WINDOWS \? "[^"]*" : "([^"]*)"\}/#) { $0.1 }.replacing(#/ON_WINDOWS \? ("[^"]*") : ("[^"]*")/#) { $0.2 }.replacing("${KEPT_IN}", with: "this computer's keychain").replacing("`", with: "\"") }
+            .joined(separator: "\n").replacing(#/\.\.\.\(ON_WINDOWS \? \[(?s:.*?)\] : \[\]\),/#, with: "")
+    }
+
     /// The words are today's own: its files are read, not remembered.
     @Test func theWordsAreTodays() throws {
         for file in ["changes.js", "news.js"] {
@@ -50,7 +56,7 @@ struct SettingsTests {
         }
         #expect(Change.all.count > 20 && Change.all[0].update >= 67 && !NewRelease.all.isEmpty)
         let app = AppModel(engine: bench.engine)
-        let settings = try String(contentsOf: SameTests.pages.appending(path: "settings.js"), encoding: .utf8), rows = app.allSettings.flatMap(\.rows)
+        let settings = Self.onTheMac(try String(contentsOf: SameTests.pages.appending(path: "settings.js"), encoding: .utf8)), rows = app.allSettings.flatMap(\.rows)
         #expect(rows.count == settings.components(separatedBy: "{ id: \"").count - 1)
         for part in app.allSettings { #expect(settings.contains("{ name: \"\(part.name)\", rows: [")) }
         for row in rows {

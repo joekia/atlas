@@ -423,7 +423,14 @@ fn main() {
                     told(one, line, if at % 4 == 3 { Json::Null } else { json!(20.4 + at as f64) }, None)
                 });
                 let found: Vec<Json> = night.chain(sung).take(30).collect();
-                Reply::json(&json!({"q": wanted, "total": found.len(), "results": found}).to_string())
+                // Songs that mean it: only for rain.
+                let rain = [("雨が降る", "The rain comes down"), ("Дождь идёт весь день, а я всё жду", "All day the rain falls, and I still wait"), ("La lluvia cae sobre la ciudad", "Over the city the rain falls")];
+                let mean: Vec<Json> = SONGS.iter().skip(8).take(if call.param("english").is_some() { 8 } else { 0 }).enumerate().map(|(at, one)| (one, rain[at % 3], at)).filter(|(_, (_, english), _)| english.to_lowercase().contains(&wanted)).map(|(one, (line, english), at)| {
+                    let mut told = told(one, line, json!(14.0 + at as f64), None);
+                    (told["how"], told["english"]) = (json!("english"), json!(english));
+                    told
+                }).collect();
+                Reply::json(&json!({"q": wanted, "total": found.len(), "results": found, "english": {"total": mean.len(), "results": mean}}).to_string())
             }
             path if path.starts_with("/rest/") => Reply::refused(70, "not found"),
             path if path.starts_with("/doctor") => Reply::page(404, "application/json", br#"{"msg":"not found"}"#),

@@ -19,6 +19,7 @@
         "hiddenTitle": true,
         "backgroundColor": "#050505",
         "backgroundThrottling": "disabled",
+        "scrollBarStyle": "fluentOverlay",
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling"
       }
     ],

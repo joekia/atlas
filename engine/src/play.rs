@@ -26,6 +26,10 @@ pub enum Wire {
     F32,
     /// 32-bit whole numbers.
     I32,
+    /// 24-bit whole numbers in four bytes: the last byte is empty. Windows' exclusive mode only, as the next one.
+    I24In32,
+    /// 24-bit whole numbers in three bytes.
+    I24,
     /// 16-bit whole numbers.
     I16,
 }
@@ -34,9 +38,18 @@ impl Wire {
     /// How many bits of a sample get through this way. A 32-bit float holds 24 exactly.
     pub fn carries(self) -> u32 {
         match self {
-            Wire::F32 => 24,
+            Wire::F32 | Wire::I24In32 | Wire::I24 => 24,
             Wire::I32 => 32,
             Wire::I16 => 16,
+        }
+    }
+
+    /// How many bytes one sample takes.
+    pub fn bytes(self) -> usize {
+        match self {
+            Wire::F32 | Wire::I32 | Wire::I24In32 => 4,
+            Wire::I24 => 3,
+            Wire::I16 => 2,
         }
     }
 }
@@ -103,7 +116,9 @@ pub fn plan(format: &Format, offers: &[Offer]) -> Result<Plan, String> {
         let order = match offer.wire {
             Wire::F32 => 0,
             Wire::I32 => 1,
-            Wire::I16 => 2,
+            Wire::I24In32 => 2,
+            Wire::I24 => 3,
+            Wire::I16 => 4,
         };
         (too_narrow(offer), offer.channels.abs_diff(wanted), order)
     });
@@ -470,6 +485,8 @@ struct FeedState {
     /// True when that was for nothing: the device was stopped over news that changed nothing (`rate_told`).
     /// It is given silence until it has been started again (`start_again`), and what is queued waits.
     for_nothing: bool,
+    /// True when it failed for this: the device was given back in a pause, and could not be had again.
+    given_away: bool,
     /// True while the music is paused: the device is given silence, and what is queued waits.
     held: bool,
     /// True from a jump until the queue is filled from the new place: the device is given silence.
@@ -517,6 +534,7 @@ impl Feed {
                 overloads: 0,
                 failed: None,
                 for_nothing: false,
+                given_away: false,
                 held: false,
                 flushed: false,
                 started: false,
@@ -691,6 +709,21 @@ impl Feed {
         self.pull_at(out, Some(now), to_i16)
     }
 
+    /// The device's side, for a device that hands over a stretch of memory, as Windows does in exclusive mode: `out` is
+    /// filled with samples sent this way, one behind the other.
+    pub fn pull_bytes(&self, out: &mut [u8], wire: Wire, now: Instant) -> usize {
+        match wire {
+            Wire::F32 => self.pull_at(out.as_chunks_mut().0, Some(now), |sample| decode::to_f32(sample).to_le_bytes()),
+            Wire::I32 => self.pull_at(out.as_chunks_mut().0, Some(now), i32::to_le_bytes),
+            Wire::I24In32 => self.pull_at(out.as_chunks_mut().0, Some(now), |sample| (sample & !0xff).to_le_bytes()),
+            Wire::I24 => self.pull_at(out.as_chunks_mut().0, Some(now), |sample| {
+                let [_, low, middle, high] = sample.to_le_bytes();
+                [low, middle, high]
+            }),
+            Wire::I16 => self.pull_at(out.as_chunks_mut().0, Some(now), |sample| to_i16(sample).to_le_bytes()),
+        }
+    }
+
     /// As `pull_at`, with no clock: for the tests of the queue itself.
     #[cfg(test)]
     fn pull<T>(&self, out: &mut [T], convert: impl Fn(i32) -> T) -> usize {
@@ -791,6 +824,27 @@ impl Feed {
     pub fn fail(&self, why: String) {
         self.state().failed.get_or_insert(why);
         self.changed.notify_all();
+    }
+
+    /// The device's side: it was given back in a pause, and could not be had again, and why. Whoever plays can ask for a
+    /// device anew, as for a song that starts (`is_given_away`).
+    pub fn give_away(&self, why: String) {
+        let mut state = self.state();
+        if state.failed.is_none() {
+            (state.failed, state.given_away) = (Some(why), true);
+        }
+        drop(state);
+        self.changed.notify_all();
+    }
+
+    /// True when playing can't go on because the device was given back in a pause.
+    pub fn is_given_away(&self) -> bool {
+        self.state().given_away
+    }
+
+    /// The device's side: it was given back in a pause and is open again. How long that took is no stop in the sound.
+    pub fn had_again(&self) {
+        self.state().asked = None;
     }
 
     /// The device's side: the device said its rate was changed, and the sound library has stopped it. `wanted`
@@ -910,6 +964,11 @@ pub trait Output {
     /// Starts a device again that has stopped by itself, as `start` does.
     fn start_again(&mut self, plan: &Plan, feed: Arc<Feed>) -> Result<Option<u32>, String> {
         self.start(plan, feed)
+    }
+    /// After `start` failed: true when the same device can be had another way, which is the way from now on. What it offers
+    /// has to be asked again. See `alone.rs`.
+    fn other_way(&mut self) -> bool {
+        false
     }
     /// Closes the device, if it is open.
     fn stop(&mut self);
@@ -1827,6 +1886,8 @@ mod tests {
         // A shorter stop is counted, and the longest stays the longest.
         assert_eq!(ask(7_129), 2);
         assert_eq!(feed.pauses(), (3, Duration::from_millis(2_500)));
+        // A device that was given back in a pause and is open again took its time for that, which is no stop.
+        feed.had_again();
         // The queue runs dry. Silence is going out, so a wait now stops nothing.
         assert_eq!(ask(7_139), 2);
         assert_eq!(ask(7_149), 0);
@@ -2107,6 +2168,41 @@ mod tests {
         let mut short = [9i16; 3];
         assert_eq!(feed.pull_i16(&mut short, now), 2);
         assert_eq!(short, [0, 0x7fff, 0], "the top 16 bits, and silence where there is nothing");
+    }
+
+    #[test]
+    fn a_stretch_of_memory_is_filled_with_each_kind_of_number() {
+        let samples = [0x1234_5678, -0x1234_5678];
+        let filled = |wire: Wire| {
+            let feed = small_feed();
+            feed.push(&samples).unwrap();
+            feed.end();
+            // Room for three samples, and one byte that is too few for another.
+            let mut out = vec![9u8; wire.bytes() * 3 + 1];
+            assert_eq!(feed.pull_bytes(&mut out, wire, Instant::now()), 2);
+            assert_eq!(out.pop(), Some(9));
+            assert_eq!(out.split_off(wire.bytes() * 2), vec![0; wire.bytes()], "silence where there is nothing");
+            out
+        };
+        assert_eq!(filled(Wire::I32), [0x78, 0x56, 0x34, 0x12, 0x88, 0xa9, 0xcb, 0xed]);
+        assert_eq!(filled(Wire::I24In32), [0x00, 0x56, 0x34, 0x12, 0x00, 0xa9, 0xcb, 0xed]);
+        assert_eq!(filled(Wire::I24), [0x56, 0x34, 0x12, 0xa9, 0xcb, 0xed]);
+        assert_eq!(filled(Wire::I16), [0x34, 0x12, 0xcb, 0xed]);
+        assert_eq!(filled(Wire::F32), [decode::to_f32(samples[0]).to_le_bytes(), decode::to_f32(samples[1]).to_le_bytes()].concat());
+        // A 24-bit song is whole either way: its last byte is empty as it is.
+        let song = 0x1234_5600i32;
+        assert_eq!((song & !0xff, i32::from_le_bytes([0, 0x56, 0x34, 0x12])), (song, song));
+    }
+
+    #[test]
+    fn a_device_that_is_asked_for_nothing_takes_nothing() {
+        // What `exclusive.rs` does in a pause, while it does not have the device.
+        let feed = small_feed();
+        feed.push(&[1 << 16; 8]).unwrap();
+        feed.hold();
+        assert_eq!(feed.pull_bytes(&mut [], Wire::I16, Instant::now()), 0);
+        feed.go_on();
+        assert_eq!((feed.pull_bytes(&mut [], Wire::I16, Instant::now()), feed.waiting(), feed.gaps()), (0, 8, 0));
     }
 
     #[test]

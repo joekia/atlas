@@ -123,19 +123,34 @@ struct LibraryTests {
     @Test func songsAreFoundByALineOfTheirWords() async throws {
         let library = try await library()
         try await go(library, .search("the water"))
-        let found = try #require(library.here?.lines)
+        let found = try #require(library.here?.lines?.sung)
         #expect(found.songs.count == 6 && found.more && found.total > 6)
         let first = found.songs[0]
         #expect(first.line.filter(\.isHit).map(\.words) == ["the water"])
         #expect(first.sound == nil)
-        library.allLines()
-        try await until("all of them") { library.here?.lines?.songs.count == found.total }
-        #expect(library.here?.lines?.more == false)
+        library.allLines(.sung)
+        try await until("all of them") { library.here?.lines?.sung?.songs.count == found.total }
+        #expect(library.here?.lines?.sung?.more == false)
         // By its sound, where both writings are told.
         try await go(library, .search("yoru no"))
-        let night = try #require(library.here?.lines?.songs.first)
+        let night = try #require(library.here?.lines?.sung?.songs.first)
         #expect(night.sound?.contains { $0.isHit } == true && !night.line.contains { $0.isHit })
         #expect(library.said.words.isEmpty, "Something was found, though only in the lyrics.")
+    }
+
+    @Test func songsThatMeanItInAnotherLanguageHaveAListOfTheirOwn() async throws {
+        let library = try await library()
+        try await go(library, .search("the rain"))
+        let page = try #require(library.here), found = try #require(page.lines), mean = try #require(found.english)
+        #expect(mean.songs.count == 6 && mean.more && mean.total == 8)
+        #expect(found.total == mean.total + (found.sung?.total ?? 0))
+        let one = mean.songs[0]
+        #expect(!one.line.contains { $0.isHit } && one.sound == nil && one.english?.filter(\.isHit).map(\.words) == ["The rain"])
+        // The rest of one list leaves the other as it is.
+        library.allLines(.english)
+        try await until("the rest") { page.lines?.english?.songs.count == 8 }
+        #expect(page.lines?.english?.more == false && page.lines?.sung?.songs.count == found.sung?.songs.count)
+        #expect(library.said.words.isEmpty)
     }
 
     @Test func aFoundLinePlaysFromAMomentBeforeIt() async throws {
@@ -144,7 +159,7 @@ struct LibraryTests {
         #expect(await player.play(try #require(album.page?.songs), at: 0))
         try await until("the queue") { player.lineup.songs.count == 10 }
         try await go(library, .search("yoru no"))
-        let one = try #require(library.here?.lines?.songs.first)
+        let one = try #require(library.here?.lines?.sung?.songs.first)
         #expect(one.from == 1)
         library.hear(one)
         try await until("the song") { player.song?.id == one.song.id }
@@ -158,7 +173,7 @@ struct LibraryTests {
         try await go(library, .search("the wind"))
         #expect(library.here?.lines == nil)
         #expect(library.said.words == "Nothing found for \"the wind\".")
-        try await until("the lyrics") { library.here?.lines?.songs.isEmpty == false }
+        try await until("the lyrics") { library.here?.lines?.sung?.songs.isEmpty == false }
         #expect(library.said.words.isEmpty)
     }
 
