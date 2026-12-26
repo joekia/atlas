@@ -21,7 +21,7 @@ struct BridgeTests {
         #expect(try await bench.signIn(server).signed_in)
         let player = Player(engine: bench.engine)
         let told = bench.engine.told
-        Task { for await news in told { if case .player(let news) = news { player.took(news) } } }
+        Task { [weak player] in for await news in told { if case .player(let news) = news { player?.took(news) } } }
         await player.open()
         var songs: [Song] = []
         for id in ids { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
@@ -75,11 +75,33 @@ struct BridgeTests {
         withExtendedLifetime(other) {}
     }
 
+    /// The same song once more is not loaded again, and is still heard: it goes on, and the next one comes after it.
+    @Test func theSecondPlayerHearsTheSameSongAgain() async throws {
+        let player = try await player(playing: ["s-6", "s-1"])
+        let other = OtherPlayer(player: player, silent: true)
+        await player.ask("player_switch", ["engine": .yes(false)])
+        try await until("the sound") { player.shown.moves }
+        player.jump(to: 5)
+        try await until("the jump") { player.at > 5.3 }
+        player.press("previous")
+        try await until("the start again") { player.at < 3 }
+        try await until("going on") { player.shown.moves && player.at > 0.6 && player.at < 5 }
+        player.jump(to: player.shown.length - 1.5)
+        try await until("the next song") { player.song?.id == "s-1" && player.shown.moves }
+        withExtendedLifetime(other) {}
+    }
+
     @Test func turnsOfTheDialArriveInTheirOrder() async throws {
         let player = try await player(playing: ["s-1"])
         for percent in stride(from: 99.0, through: 40, by: -1) { player.turn(to: percent) }
         #expect(player.shown.volume.percent == 40)
         try await until("the last turn") { player.shown.volume.words == "-23.9 dB" }
+        // Once is luck: many quick turns, and each time it is the last one that stands.
+        for _ in 0..<25 {
+            for percent in [90.0, 80, 70, 60, 50, 40] { player.turn(to: percent) }
+            try await until("the dial to rest") { !player.turns }
+            #expect(player.shown.volume.words == "-23.9 dB")
+        }
         #expect(player.shown.volume.percent == 40)
         try await until("the readout") { player.shown.signal.mode == "Not bit-perfect" }
     }

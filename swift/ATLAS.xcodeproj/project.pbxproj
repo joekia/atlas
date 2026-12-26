@@ -62,7 +62,7 @@
 			INFOPLIST_KEY_CFBundleDisplayName = "ATLAS Swift";
 			INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 			INFOPLIST_KEY_NSLocalNetworkUsageDescription = "ATLAS connects to your own music server to browse and play your library.";
-			"INFOPLIST_KEY_UIBackgroundModes[sdk=iphone*]" = audio;
+			"INFOPLIST_FILE[sdk=iphone*]" = "iPhone-Info.plist";
 			"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
 			IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 			"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
@@ -89,7 +89,7 @@
 			INFOPLIST_KEY_CFBundleDisplayName = "ATLAS Swift";
 			INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 			INFOPLIST_KEY_NSLocalNetworkUsageDescription = "ATLAS connects to your own music server to browse and play your library.";
-			"INFOPLIST_KEY_UIBackgroundModes[sdk=iphone*]" = audio;
+			"INFOPLIST_FILE[sdk=iphone*]" = "iPhone-Info.plist";
 			"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
 			IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 			"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";

@@ -40,12 +40,16 @@ final class WordsView: PlatformScroll {
     private var style = WordStyle(size: 27, dressed: true, sound: true, english: true)
     private var pictures: [Name: CGImage] = [:]
     private var asked: Set<Name> = []
+    /// The words of the rows that are sung now or next, each on its own, drawn before they are needed.
+    private var parts: [Int: [RowSheet.Part: CGImage]] = [:]
+    private var askedParts: [Int: Set<RowSheet.Part>] = [:]
     /// Goes up when the rows are set anew: a picture that comes late is for rows that are gone.
     private var turn = 0
     private var sung = Sung()
     private var songClock = SongClock()
     private var heard = (read: 0.0, moves: false)
-    private var ms = 0.0
+    /// Where the song is, and when it was there.
+    private var ms = 0.0, when = 0.0
     private var alarm: Task<Void, Never>?
     private var pointed: Int?
     private var rests: Task<Void, Never>?
@@ -97,7 +101,7 @@ final class WordsView: PlatformScroll {
         guard !lines.isEmpty else { return }
         let now = CACurrentMediaTime()
         let at = songClock.at(now, read: heard.read, moves: heard.moves)
-        show(ms: (at + SongClock.early) * 1000)
+        show(ms: (at + SongClock.early) * 1000, at: now)
         alarm?.cancel()
         guard heard.moves else { return }
         // Until another line comes forward, or the player has been silent for too long.
@@ -110,13 +114,16 @@ final class WordsView: PlatformScroll {
         }
     }
 
-    private func show(ms: Double) {
-        self.ms = ms
+    private func show(ms: Double, at when: Double) {
+        (self.ms, self.when) = (ms, when)
         let now = Sung(lines, at: ms), before = sung
         sung = now
         if now != before {
-            dress(slow: true)
-            if now.head != before.head && following { glide() }
+            Probe.time("dress") { dress(slow: true) }
+            if now.head != before.head && following { Probe.time("glide") { glide() } }
+            #if ATLAS_TRIAL
+            Probe.time("commit") { CATransaction.flush() }
+            #endif
         }
         keepTime(moves: heard.moves)
     }
@@ -124,7 +131,7 @@ final class WordsView: PlatformScroll {
     /// Has the timelines stand where the song is. Small differences are left be: the eye does not see them, and each change
     /// is work for the system.
     private func keepTime(moves: Bool) {
-        for row in rows { row.live?.keep(ms, moves: moves) }
+        for row in rows { row.live?.keep(ms, at: when, moves: moves) }
     }
 
     // MARK: Setting the rows
@@ -134,6 +141,14 @@ final class WordsView: PlatformScroll {
         Double(window?.backingScaleFactor ?? 2)
         #else
         traitCollection.displayScale
+        #endif
+    }
+
+    private var screen: Screen {
+        #if os(macOS)
+        Screen(scale: scale, colours: window?.colorSpace?.cgColorSpace)
+        #else
+        Screen(scale: scale)
         #endif
     }
 
@@ -171,6 +186,8 @@ final class WordsView: PlatformScroll {
         turn += 1
         pictures.removeAll()
         asked.removeAll()
+        parts.removeAll()
+        askedParts.removeAll()
         setFor = (room, scale, windowHigh)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -230,10 +247,11 @@ final class WordsView: PlatformScroll {
             guard sight.contains(row.top) || sight.contains(row.top + row.sheet.height) || isNow else { continue }
             if isNow && (row.sheet.byWord || rests) {
                 if row.live == nil {
-                    let live = Live(row.sheet, far: row.shows?.far ?? 0, scale: scale, calm: calm)
+                    let sheet = row.sheet, screen = screen
+                    let live = Live(sheet, far: row.shows?.far ?? 0, calm: calm) { [weak self] in self?.parts[at]?[$0] ?? sheet.picture($0, on: screen) }
                     row.live = live
                     row.layer.addSublayer(live.layer)
-                    live.keep(ms, moves: heard.moves)
+                    live.keep(ms, at: when, moves: heard.moves)
                     still(row, hidden: true)
                 }
                 row.live?.comes(far: look.far, slow: slow && heard.moves)
@@ -241,6 +259,7 @@ final class WordsView: PlatformScroll {
                 live.goes(far: look.far, slow: slow && heard.moves) { [weak self, weak row] in
                     guard let self, let row, row.live === live else { return }
                     row.live = nil
+                    self.draw(at, row, slow: false)
                     live.layer.removeFromSuperlayer()
                     self.still(row, hidden: false)
                 }
@@ -248,6 +267,7 @@ final class WordsView: PlatformScroll {
             draw(at, row, slow: slow)
         }
         drawAhead()
+        drawPartsAhead()
         // What is far from sight is not kept.
         let near = Set(rows.indices.filter { sight.contains(rows[$0].top) })
         pictures = pictures.filter { near.contains($0.key.row) }
@@ -264,6 +284,8 @@ final class WordsView: PlatformScroll {
     private func draw(_ at: Int, _ row: Row, slow: Bool) {
         guard let look = row.wants, look != row.shows else { return }
         guard let picture = pictures[Name(row: at, look: look)] else { return ask([Name(row: at, look: look)]) }
+        // Its words are on show one by one. It is turned when the row comes back.
+        guard row.live == nil else { return }
         turnPicture(row.still, to: picture, slow && row.shows != nil ? 0.45 : 0)
         row.shows = look
     }
@@ -280,13 +302,42 @@ final class WordsView: PlatformScroll {
         })
     }
 
+    /// The words of the next line one by one, and those of the ones being sung as soft as they will be when they are over.
+    private func drawPartsAhead() {
+        guard !rows.isEmpty else { return }
+        let head = min(lines.count - 1, sung.head + 1)
+        var next = sung
+        (next.head, next.now) = (head, [head])
+        var wanted: [Int: [RowSheet.Part]] = [:]
+        if rows[head].live == nil, rows[head].sheet.byWord { wanted[head] = rows[head].sheet.parts(from: rows[head].wants?.far ?? 0) }
+        for at in sung.now where rows[at].sheet.byWord && at != head { wanted[at] = rows[at].sheet.words.indices.map { .word($0, far: following ? next.far(at) : 0) } }
+        for at in parts.keys where wanted[at] == nil && rows[at].live == nil { (parts[at], askedParts[at]) = (nil, nil) }
+        for (at, all) in wanted {
+            let new = all.filter { askedParts[at]?.contains($0) != true }
+            guard !new.isEmpty else { continue }
+            askedParts[at, default: []].formUnion(new)
+            let sheet = rows[at].sheet, screen = screen, turn = turn
+            Task { [weak self] in
+                let made = await Self.draws(new, of: sheet, screen)
+                guard let self, self.turn == turn, self.askedParts[at] != nil else { return }
+                self.parts[at, default: [:]].merge(made) { $1 }
+            }
+        }
+    }
+
+    @concurrent private static func draws(_ parts: [RowSheet.Part], of sheet: RowSheet, _ screen: Screen) async -> [RowSheet.Part: CGImage] {
+        var made: [RowSheet.Part: CGImage] = [:]
+        for part in parts where made[part] == nil { made[part] = sheet.picture(part, on: screen) }
+        return made
+    }
+
     private func ask(_ names: [Name]) {
         let wanted = names.filter { pictures[$0] == nil && !asked.contains($0) && rows.indices.contains($0.row) }
         guard !wanted.isEmpty else { return }
         asked.formUnion(wanted)
-        let work = wanted.map { ($0, rows[$0.row].sheet) }, scale = scale, turn = turn
+        let work = wanted.map { ($0, rows[$0.row].sheet) }, screen = screen, turn = turn
         Task { [weak self] in
-            for (name, picture) in await Self.draws(work, scale) {
+            for (name, picture) in await Self.draws(work, screen) {
                 guard let self, self.turn == turn else { return }
                 self.asked.remove(name)
                 self.pictures[name] = picture
@@ -295,8 +346,8 @@ final class WordsView: PlatformScroll {
         }
     }
 
-    @concurrent private static func draws(_ work: [(Name, RowSheet)], _ scale: Double) async -> [(Name, CGImage)] {
-        work.compactMap { name, sheet in sheet.picture(far: name.look.far, lit: name.look.lit, scale: scale).map { (name, $0) } }
+    @concurrent private static func draws(_ work: [(Name, RowSheet)], _ screen: Screen) async -> [(Name, CGImage)] {
+        work.compactMap { name, sheet in sheet.picture(far: name.look.far, lit: name.look.lit, on: screen).map { (name, $0) } }
     }
 
     // MARK: Gliding
@@ -352,7 +403,7 @@ final class WordsView: PlatformScroll {
         // That moment is shown at once.
         songClock.jumps()
         heard.read = time / 1000
-        show(ms: time)
+        show(ms: time, at: CACurrentMediaTime())
     }
 
     /// A line that is pointed at is clear for as long as the pointer moves.
@@ -474,7 +525,8 @@ private final class RowsPage: PlatformView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
+        // One is enough: it goes along with what is in sight.
+        guard trackingAreas.isEmpty else { return }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
 
@@ -542,7 +594,8 @@ private final class RowsPage: PlatformView {
 private final class Live {
     let layer = CALayer()
     private let sheet: RowSheet
-    private let scale: Double
+    /// Hands over a picture: one drawn ahead, or else drawn now.
+    private let picture: (RowSheet.Part) -> CGImage?
     private var unlit: [(layer: CALayer, word: RowSheet.Word)] = []
     private var lights: [CALayer] = []
     private var far: Int
@@ -554,8 +607,8 @@ private final class Live {
     /// A layer's time of nothing means "now", so the song starts at this many seconds.
     private static let start = 1000.0
 
-    init(_ sheet: RowSheet, far: Int, scale: Double, calm: Bool) {
-        (self.sheet, self.scale, self.far) = (sheet, scale, far)
+    init(_ sheet: RowSheet, far: Int, calm: Bool, picture: @escaping (RowSheet.Part) -> CGImage?) {
+        (self.sheet, self.far, self.picture) = (sheet, far, picture)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.frame = CGRect(x: 0, y: 0, width: sheet.width, height: sheet.height)
@@ -564,11 +617,11 @@ private final class Live {
     }
 
     private func words(calm: Bool) {
-        for word in sheet.words {
+        for (at, word) in sheet.words.enumerated() {
             let holder = CALayer()
             holder.frame = word.box
             layer.addSublayer(holder)
-            if word.held, let glow = sheet.glow(of: word, scale: scale) {
+            if word.held, let glow = picture(.glow(at)) {
                 let behind = CALayer()
                 behind.frame = holder.bounds.insetBy(dx: -word.size, dy: -word.size)
                 behind.contents = glow
@@ -578,11 +631,11 @@ private final class Live {
             }
             let plain = CALayer()
             plain.frame = holder.bounds.insetBy(dx: -RowSheet.edge, dy: -RowSheet.edge)
-            plain.contents = sheet.picture(of: word, far: far, scale: scale)
+            plain.contents = picture(.word(at, far: far))
             holder.addSublayer(plain)
             unlit.append((plain, word))
             guard !word.pieces.isEmpty else { continue }
-            for piece in word.pieces where piece.to > piece.from { light(piece, of: word, on: holder) }
+            for (nth, piece) in word.pieces.enumerated() where piece.to > piece.from { light(piece, picture(.lit(at, piece: nth)), of: word, on: holder) }
             if !calm {
                 let rise = CABasicAnimation(keyPath: "transform.translation.y")
                 (rise.fromValue, rise.toValue) = (0, -0.045 * word.size)
@@ -594,11 +647,11 @@ private final class Live {
 
     /// The light is a second drawing of the piece that is let through from its start to where the song is: full up to a
     /// quarter of its width behind that place.
-    private func light(_ piece: RowSheet.Piece, of word: RowSheet.Word, on holder: CALayer) {
+    private func light(_ piece: RowSheet.Piece, _ picture: CGImage?, of word: RowSheet.Word, on holder: CALayer) {
         let wide = piece.to - piece.from, high = word.box.height + 2 * RowSheet.edge
         let lit = CALayer(), mask = CAGradientLayer()
         lit.frame = CGRect(x: piece.from, y: -RowSheet.edge, width: wide, height: high)
-        lit.contents = sheet.picture(of: piece, in: word, scale: scale)
+        lit.contents = picture
         mask.colors = [CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 0)]
         mask.locations = [0, 0.8, 1]
         mask.startPoint = CGPoint(x: word.toLeft ? 1 : 0, y: 0.5)
@@ -658,9 +711,8 @@ private final class Live {
         layer.add(animation, forKey: nil)
     }
 
-    /// Has the layer's clock stand at this moment of the song, and run on from it or not.
-    func keep(_ ms: Double, moves: Bool) {
-        let now = CACurrentMediaTime()
+    /// Has the layer's clock stand where the song was at `now`, and run on from it or not.
+    func keep(_ ms: Double, at now: Double, moves: Bool) {
         if let kept, kept.moves == moves {
             let is_ = moves ? kept.ms + (now - kept.when) * 1000 : kept.ms
             if abs(is_ - ms) < (moves ? 8 : 0.5) { return }
@@ -717,7 +769,7 @@ private final class Live {
     private func turn(_ far: Int, slow: Bool) {
         guard far != self.far else { return }
         self.far = far
-        for (plain, word) in unlit { if let picture = sheet.picture(of: word, far: far, scale: scale) { turnPicture(plain, to: picture, slow ? 0.45 : 0) } }
+        for (at, one) in unlit.enumerated() { if let picture = picture(.word(at, far: far)) { turnPicture(one.layer, to: picture, slow ? 0.45 : 0) } }
     }
 }
 

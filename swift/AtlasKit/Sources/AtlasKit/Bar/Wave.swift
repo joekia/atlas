@@ -104,10 +104,17 @@ struct WaveView: View {
         // Another song has come while it was held, or it can't be moved any more.
         .onChange(of: player.shown.serial) { held = nil }
         .onChange(of: can) { if !can { held = nil } }
-        .accessibilityRepresentation {
+        .accessibilityRepresentation { Spoken(player: player) }
+    }
+
+    /// Alone, so that the rest is not looked at each time the song goes on.
+    private struct Spoken: View {
+        let player: Player
+        var body: some View {
+            let length = player.shown.length
             Slider(value: .init(get: { player.at }, set: { player.jump(to: $0) }), in: 0...max(1, length)) { Text("Where in the song") }
                 .accessibilityValue("\(clock(player.at)) of \(clock(length))")
-                .disabled(!can)
+                .disabled(!player.shown.can_jump)
         }
     }
 

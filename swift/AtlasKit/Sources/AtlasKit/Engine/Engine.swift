@@ -33,7 +33,8 @@ public final class Engine: Sendable {
 
     private let bridge: Bridge
     private let asks = DispatchQueue(label: "atlas.asks", qos: .userInitiated, attributes: .concurrent)
-    /// The player's keys, one after the other: two turns of the dial must arrive in the order they were made.
+    /// The player's keys, one after the other: two turns of the dial must arrive in the order they were made. For that a
+    /// question must also stand in line before whoever asks it lets go: `nonisolated(nonsending)` below.
     private let presses = DispatchQueue(label: "atlas.presses", qos: .userInteractive)
 
     public init(_ setup: Setup, keychain: any Keychain) {
@@ -43,9 +44,11 @@ public final class Engine: Sendable {
         bridge = Bridge(places: places, keychain: keychain, listener: Ear(tells: tells))
     }
 
+    private static let inOrder: Set = ["player_press", "player_shuffle", "player_other", "player_switch"]
+
     /// Asks by name, as the pages of today's app do. The names are in `shared/src/commands.rs`.
-    public func ask<Answer: Decodable & Sendable>(_ what: String, _ with: Json = [:], as: Answer.Type = Answer.self) async throws(Because) -> Answer {
-        try await on(what == "player_press" ? presses : asks) { [bridge] in
+    nonisolated(nonsending) public func ask<Answer: Decodable & Sendable>(_ what: String, _ with: Json = [:], as: Answer.Type = Answer.self) async throws(Because) -> Answer {
+        try await on(Self.inOrder.contains(what) ? presses : asks) { [bridge] in
             let answer = try bridge.ask(what: what, with: JSONEncoder().encode(with))
             return try JSONDecoder().decode(Answer.self, from: answer)
         }
@@ -66,7 +69,7 @@ public final class Engine: Sendable {
     /// Writes the queue down. For the last moment before the app goes, so it waits.
     public func save() { try? bridge.save() }
 
-    private func on<Answer: Sendable>(_ queue: DispatchQueue, _ what: @escaping @Sendable () throws -> Answer) async throws(Because) -> Answer {
+    nonisolated(nonsending) private func on<Answer: Sendable>(_ queue: DispatchQueue, _ what: @escaping @Sendable () throws -> Answer) async throws(Because) -> Answer {
         let answer: Result<Answer, Because> = await withCheckedContinuation { goesOn in
             queue.async {
                 goesOn.resume(returning: Result { try what() }.mapError { why in

@@ -17,6 +17,25 @@ struct WordStyle: Hashable, Sendable {
 struct Paint: Hashable, Sendable {
     let hex: UInt32, solid: Double
     init(_ hex: UInt32, _ solid: Double = 1) { (self.hex, self.solid) = (hex, solid) }
+
+    /// Red, green and blue, as a screen with these colours has them.
+    func parts(in colours: CGColorSpace) -> [Double] {
+        let plain = [16, 8, 0].map { Double(hex >> UInt32($0) & 255) / 255 }
+        let made = CGColor(srgbRed: plain[0], green: plain[1], blue: plain[2], alpha: 1).converted(to: colours, intent: .relativeColorimetric, options: nil)?.components
+        return made.flatMap { $0.count == 4 ? $0.prefix(3).map(Double.init) : nil } ?? plain
+    }
+}
+
+/// What pictures are drawn for: how fine the screen is, and its colours. A picture that is in the screen's own colours goes to
+/// it as it is. Any other is changed on the main thread first, just when the next line comes forward.
+struct Screen: @unchecked Sendable {
+    let scale: Double
+    let colours: CGColorSpace
+
+    init(scale: Double, colours: CGColorSpace? = nil) {
+        self.scale = scale
+        self.colours = colours.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+    }
 }
 
 /// One row of the words, set once for a width: where each word stands and when it is sung. It draws itself into pictures,
@@ -42,6 +61,9 @@ final class RowSheet: @unchecked Sendable {
         /// A word that is held at least this long glows.
         var held: Bool { pieces.contains { $0.end - $0.at >= 1100 } }
     }
+
+    /// One picture of a word on its own, by the word's place in the row.
+    enum Part: Hashable, Sendable { case word(Int, far: Int), lit(Int, piece: Int), glow(Int) }
 
     let row: Words.Line
     let height: Double
@@ -146,33 +168,40 @@ final class RowSheet: @unchecked Sendable {
     // MARK: Pictures
 
     /// The whole row, `far` steps out of focus.
-    func picture(far: Int, lit: Bool, scale: Double) -> CGImage? {
+    func picture(far: Int, lit: Bool, on screen: Screen) -> CGImage? {
         let room = CGRect(x: 0, y: 0, width: width, height: height).insetBy(dx: -Self.edge, dy: -Self.edge)
         if row.rest == true {
-            return Self.picture(room, soft: 0.55 * Double(far), paint: Paint(0xffffff, 0.28), scale: scale) { pen in
+            return Self.picture(room, soft: 0.55 * Double(far), paint: Paint(0xffffff, 0.28), on: screen) { pen in
                 for dot in 0..<3 { pen.fillEllipse(in: self.dot(dot)) }
             }
         }
-        return Self.picture(room, soft: 0.55 * Double(far), paint: lit ? style.lit : style.unlit, scale: scale) { pen in
+        return Self.picture(room, soft: 0.55 * Double(far), paint: lit ? style.lit : style.unlit, on: screen) { pen in
             for word in words { Self.draw(word, pen) }
         }
     }
 
-    /// One word of it.
-    func picture(of word: Word, far: Int, scale: Double) -> CGImage? {
-        Self.picture(word.box.insetBy(dx: -Self.edge, dy: -Self.edge), soft: 0.55 * Double(far), paint: style.unlit, scale: scale) { Self.draw(word, $0) }
+    /// What the words' light is made of: a word on its own, a piece of it with the light on it and no wider than the piece,
+    /// and the glow behind a word that is held.
+    func picture(_ part: Part, on screen: Screen) -> CGImage? {
+        switch part {
+        case .word(let at, let far):
+            let word = words[at]
+            return Self.picture(word.box.insetBy(dx: -Self.edge, dy: -Self.edge), soft: 0.55 * Double(far), paint: style.unlit, on: screen) { Self.draw(word, $0) }
+        case .lit(let at, let nth):
+            let word = words[at], piece = word.pieces[nth]
+            let box = CGRect(x: word.box.minX + piece.from, y: word.box.minY - Self.edge, width: piece.to - piece.from, height: word.box.height + 2 * Self.edge)
+            return Self.picture(box, soft: 0, paint: style.lit, on: screen) { Self.draw(word, $0) }
+        case .glow(let at):
+            let word = words[at]
+            return Self.picture(word.box.insetBy(dx: -word.size, dy: -word.size), soft: word.size * 0.25, paint: Paint(0xffffff, 0x80 / 255.0), on: screen) { Self.draw(word, $0) }
+        }
     }
 
-    /// One piece of a word with the light on it, no wider than the piece.
-    func picture(of piece: Piece, in word: Word, scale: Double) -> CGImage? {
-        let box = CGRect(x: word.box.minX + piece.from, y: word.box.minY - Self.edge, width: piece.to - piece.from, height: word.box.height + 2 * Self.edge)
-        return Self.picture(box, soft: 0, paint: style.lit, scale: scale) { Self.draw(word, $0) }
-    }
-
-    /// The glow behind a word that is held.
-    func glow(of word: Word, scale: Double) -> CGImage? {
-        let room = word.size
-        return Self.picture(word.box.insetBy(dx: -room, dy: -room), soft: word.size * 0.25, paint: Paint(0xffffff, 0x80 / 255.0), scale: scale) { Self.draw(word, $0) }
+    /// All the parts a row needs to be sung: its words as soft as they stand and sharp, its lit pieces and its glows.
+    func parts(from far: Int) -> [Part] {
+        words.indices.flatMap { at -> [Part] in
+            [.word(at, far: far), .word(at, far: 0)] + (words[at].held ? [.glow(at)] : []) + words[at].pieces.indices.filter { words[at].pieces[$0].to > words[at].pieces[$0].from }.map { .lit(at, piece: $0) }
+        }
     }
 
     /// Where one of the three dots stands while nobody sings.
@@ -193,9 +222,9 @@ final class RowSheet: @unchecked Sendable {
 
     /// Draws into a sheet of how much there is at each dot, makes that soft, and gives it its colour. `soft` is what CSS
     /// calls the blur's radius: the standard deviation, in points.
-    private static func picture(_ box: CGRect, soft: Double, paint: Paint, scale full: Double, _ draws: (CGContext) -> Void) -> CGImage? {
+    private static func picture(_ box: CGRect, soft: Double, paint: Paint, on screen: Screen, _ draws: (CGContext) -> Void) -> CGImage? {
         // What is this soft has nothing in it that needs all the dots of a fine screen.
-        let scale = soft > 1.5 ? min(full, 1) : full
+        let scale = soft > 1.5 ? min(screen.scale, 1) : screen.scale
         let (wide, high) = (Int((box.width * scale).rounded(.up)), Int((box.height * scale).rounded(.up)))
         guard wide > 0, high > 0 else { return nil }
         guard let pen = CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue), let dots = pen.data else { return nil }
@@ -215,12 +244,13 @@ final class RowSheet: @unchecked Sendable {
             vImageSepConvolve_Planar8(&much, &made, nil, 0, 0, kernel, UInt32(kernel.count), kernel, UInt32(kernel.count), 0, 0, vImage_Flags(kvImageBackgroundColorFill))
             memcpy(dots, spare, wide * high)
         }
-        guard let sheet = CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), let out = sheet.data else { return nil }
+        guard let sheet = CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4, space: screen.colours, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), let out = sheet.data else { return nil }
         // For each of the 256 steps of how much there is, the colour that makes.
+        let colour = paint.parts(in: screen.colours)
         let parts = (0...255).map { step -> UInt32 in
             let solid = Double(step) * paint.solid
-            func part(_ shift: UInt32) -> UInt32 { UInt32((Double(paint.hex >> shift & 255) / 255 * solid).rounded()) }
-            return UInt32(solid.rounded()) << 24 | part(16) << 16 | part(8) << 8 | part(0)
+            func part(_ at: Int) -> UInt32 { UInt32((min(1, max(0, colour[at])) * solid).rounded()) }
+            return UInt32(solid.rounded()) << 24 | part(0) << 16 | part(1) << 8 | part(2)
         }
         let (from, to) = (dots.assumingMemoryBound(to: UInt8.self), out.assumingMemoryBound(to: UInt32.self))
         parts.withUnsafeBufferPointer { parts in for at in 0..<(wide * high) { to[at] = parts[Int(from[at])] } }

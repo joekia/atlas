@@ -6,7 +6,11 @@ import SwiftUI
 /// today's app.
 @MainActor
 public enum Start {
+    #if ATLAS_TRIAL
+    public static let name = "local.atlas.swift.trial"
+    #else
     public static let name = "local.atlas.swift"
+    #endif
 
     /// The app as Joey uses it, or a trial of it when `ATLAS_TRY` has the address of the pretend server.
     public static func app() -> AppModel {
@@ -19,28 +23,24 @@ public enum Start {
     }
 
     #if DEBUG || ATLAS_TRIAL
-    /// Plays the pretend server's songs to a device that makes no sound (with `ATLAS_TRY_SOUND`, to the Mac's own). It has a folder of its own that is thrown away, and
-    /// a keychain that is only in its memory. `ATLAS_TRY_SHOWS` says what is on show: "bar", "now" or "alone".
+    /// Plays the pretend server's songs to a device that makes no sound (with `ATLAS_TRY_SOUND`, to the Mac's own). Its folder
+    /// is `ATLAS_TRY_FOLDER`, which whoever starts it takes away again, and its keychain is only in its memory. `ATLAS_TRY_SHOWS` says what is on show: "bar", "now" or "alone".
     private static func trial(_ address: String, _ version: String) -> AppModel {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "atlas-trial-\(ProcessInfo.processInfo.processIdentifier)")
+        let folder = ProcessInfo.processInfo.environment["ATLAS_TRY_FOLDER"].map { URL(filePath: $0) } ?? FileManager.default.temporaryDirectory.appending(path: "atlas-trial")
         let engine = Engine(.init(settings: folder.appending(path: "settings"), cache: folder.appending(path: "cache"), version: version, silent: ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == nil), keychain: Forgets())
         let app = AppModel(engine: engine), shows = ProcessInfo.processInfo.environment["ATLAS_TRY_SHOWS"] ?? "now"
         Task {
             while app.stage != .signIn(app.session ?? Session(signed_in: false)) { try? await Task.sleep(for: .milliseconds(50)) }
             guard await app.signIn(address: address, user: "trial", password: "trial") == nil else { return }
             var songs: [Song] = []
-            for id in ["s-1", "s-2", "s-5", "s-3"] { if let song: Song = try? await engine.ask("song", ["id": .text(id)]) { songs.append(song) } }
+            for id in ProcessInfo.processInfo.environment["ATLAS_TRY_SONGS"]?.split(separator: ",").map(String.init) ?? ["s-1", "s-2", "s-5", "s-3"] { if let song: Song = try? await engine.ask("song", ["id": .text(id)]) { songs.append(song) } }
             _ = await app.player.play(songs, at: 0)
             if shows != "bar" { app.openNow() }
             if shows == "alone" { app.press(.lyrics) }
             #if os(macOS)
-            try? await Task.sleep(for: .seconds(5))
-            if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_STATE"] {
-                let seen = NSApplication.shared.windows.contains { $0.occlusionState.contains(.visible) }
-                try? "{\"on_show\": \(seen), \"playing\": \(app.player.shown.goes)}".write(toFile: file, atomically: true, encoding: .utf8)
-            }
+            if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_STATE"] { Task { await tell(app, file) } }
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_FRAMES"] {
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .seconds(6))
                 frames = Frames(file)
             }
             #endif
@@ -49,20 +49,18 @@ public enum Start {
     }
 
     #if os(macOS)
-    /// With `ATLAS_TRY_BEHIND` the window stays under all others from its first moment.
-    public struct Behind: NSViewRepresentable {
-        public init() {}
-        public final class Place: NSView {
-            public override func viewWillMove(toWindow window: NSWindow?) {
-                super.viewWillMove(toWindow: window)
-                if ProcessInfo.processInfo.environment["ATLAS_TRY_BEHIND"] != nil { window?.level = NSWindow.Level(NSWindow.Level.normal.rawValue - 1) }
-            }
-        }
-        public func makeNSView(context: Context) -> Place { Place() }
-        public func updateNSView(_ view: Place, context: Context) {}
-    }
-
     private static var frames: Frames?
+
+    /// Twice a second, whether the window is on show and the song goes: a line for each, with the time.
+    private static func tell(_ app: AppModel, _ file: String) async {
+        var said = ""
+        while !Task.isCancelled {
+            let seen = NSApplication.shared.windows.contains { $0.occlusionState.contains(.visible) }
+            said += "\(Date.now.timeIntervalSince1970) \(seen ? 1 : 0) \(app.player.shown.goes ? 1 : 0) \(Glass.shared?.drawn ?? 0)\n"
+            try? said.write(toFile: file, atomically: true, encoding: .utf8)
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
 
     /// Writes down when each frame came, for 30 seconds.
     @MainActor private final class Frames: NSObject {
@@ -82,6 +80,10 @@ public enum Start {
             guard came[came.count - 1] - came[0] > 30000 else { return }
             link.invalidate()
             try? JSONEncoder().encode(came).write(to: URL(filePath: file))
+            #if ATLAS_TRIAL
+            let held = Probe.took.filter { $0.at >= came[0] }.map { String(format: "%.2f s  %@ %.1f ms", ($0.at - came[0]) / 1000, $0.what, $0.ms) }
+            try? held.joined(separator: "\n").write(toFile: file + ".held.txt", atomically: true, encoding: .utf8)
+            #endif
         }
     }
     #endif

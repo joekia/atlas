@@ -34,7 +34,7 @@ struct BarView: View {
             SongBlock(app: app, sizes: sizes)
             Transport(player: app.player, sizes: sizes)
             TimeBlock(player: app.player, wave: app.wave, gap: sizes.time)
-            SignalPath(player: app.player)
+            SignalPath(player: app.player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 })
             Dial(player: app.player)
             SideKeys(app: app, sizes: sizes)
         }
@@ -140,13 +140,18 @@ private struct TimeBlock: View {
     private struct So: View {
         let player: Player
         let held: Double?
-        var body: some View { Text(clock(held ?? player.at)).fixedSize() }
+        var body: some View {
+            let words = clock(held ?? player.at)
+            // The room is that of as many noughts, so that the bar is not set anew each second.
+            Text(words.replacing(/[0-9]/, with: "0")).fixedSize().hidden().overlay(alignment: .leading) { Text(words).fixedSize() }
+        }
     }
 }
 
 private struct SignalPath: View {
     let player: Player
-    @State private var open = false
+    /// Esc shuts it wherever the keyboard is (`AppModel.shortcut`).
+    @Binding var open: Bool
     @State private var hovered = false
     @Environment(\.palette) private var palette
 
@@ -179,11 +184,6 @@ private struct SignalPath: View {
             }
         }
         .pressedOutside(open) { open = false }
-        .onKeyPress(.escape) {
-            guard open else { return .ignored }
-            open = false
-            return .handled
-        }
     }
 }
 

@@ -28,6 +28,8 @@ public final class Player {
     public init(engine: Engine) { self.engine = engine }
 
     public var song: Song? { lineup.current }
+    /// A turn of the dial is on its way.
+    var turns: Bool { dials > 0 }
 
     /// Takes news. What was overtaken by newer news is dropped; the queue has a turn of its own.
     public func took(_ news: News) {

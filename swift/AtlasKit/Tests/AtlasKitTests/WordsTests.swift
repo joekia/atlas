@@ -88,7 +88,7 @@ struct WordsTests {
         let narrow = RowSheet(row, width: 200, style: .init(size: 30, dressed: true, sound: false, english: false))
         #expect(narrow.height > wide.height * 1.5)
         #expect(narrow.words.allSatisfy { $0.box.maxX <= 200 })
-        #expect(wide.picture(far: 0, lit: false, scale: 2) != nil)
-        #expect(wide.picture(far: 6, lit: false, scale: 2) != nil)
+        #expect(wide.picture(far: 0, lit: false, on: Screen(scale: 2)) != nil)
+        #expect(wide.picture(far: 6, lit: false, on: Screen(scale: 2)) != nil)
     }
 }

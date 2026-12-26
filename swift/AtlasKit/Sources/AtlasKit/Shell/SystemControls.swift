@@ -56,7 +56,10 @@ final class SystemControls {
 
     private func look() {
         let shown = player.shown
-        guard let song = player.song, shown.goes || shown.opening || shown.by != nil else { return clear() }
+        // Whoever skips through ten songs has the last one shown, and one cover fetched.
+        guard !shown.settles else { return }
+        // A song that is over or has failed is no longer one.
+        guard let song = player.song, shown.goes || shown.opening || shown.by == "other" || shown.by == "engine" && shown.can_jump else { return clear() }
         clears?.cancel()
         clears = nil
         let text = { (words: String?) in words ?? "" }

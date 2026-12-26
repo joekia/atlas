@@ -41,8 +41,15 @@ final class Bench: Sendable {
     let keychain = PretendKeychain()
     let engine: Engine
 
+    /// All in one place, emptied when the tests begin: an engine that is let go of may still write for a moment.
+    private static let place: URL = {
+        let place = FileManager.default.temporaryDirectory.appending(path: "atlas-swift-tests")
+        try? FileManager.default.removeItem(at: place)
+        return place
+    }()
+
     init() {
-        folder = FileManager.default.temporaryDirectory.appending(path: "atlas-swift-test-\(UUID().uuidString)")
+        folder = Self.place.appending(path: UUID().uuidString)
         engine = Engine(.init(settings: folder.appending(path: "settings"), cache: folder.appending(path: "cache"), version: "test", silent: true), keychain: keychain)
     }
 

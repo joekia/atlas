@@ -28,6 +28,7 @@ public final class AppModel {
     private(set) var side = Side.queue
     private(set) var sideIsOpen = true
     @ObservationIgnored private var queueWasOpen = true
+    @ObservationIgnored private var hears = false
     @ObservationIgnored private var controls: SystemControls?
     @ObservationIgnored private var other: OtherPlayer?
     #if os(macOS)
@@ -40,6 +41,8 @@ public final class AppModel {
     private(set) var page = Page.home
     /// The artist's look, or plain.
     var isDressed: Bool { didSet { UserDefaults.standard.set(isDressed ? "dressed" : "plain", forKey: "now-look") } }
+    /// What the bar says of the sound, opened.
+    var signalIsOpen = false
     /// The header is out of sight while Now playing has the window.
     var headIsAway = false
 
@@ -57,6 +60,7 @@ public final class AppModel {
 
     /// Joins the app to the second player, the keyboard and the system's media controls. Not for a window that is only a picture.
     public func join() {
+        guard controls == nil else { return }
         controls = SystemControls(player: player, covers: covers)
         other = OtherPlayer(player: player)
         #if os(macOS)
@@ -69,6 +73,9 @@ public final class AppModel {
 
     /// Asks who is signed in, and hears the engine from then on.
     public func start() async {
+        // The iPhone can take a window away and make it again while the app lives.
+        guard !hears else { return }
+        hears = true
         let told = engine.told
         Task { [weak self] in
             for await news in told {
@@ -204,6 +211,10 @@ public final class AppModel {
         case .love: player.pressLove()
         case .room: openRoom()
         case .leave:
+            if signalIsOpen {
+                signalIsOpen = false
+                return true
+            }
             guard nowIsOpen else { return false }
             closeNow()
         }

@@ -133,7 +133,7 @@ final class FlowCanvas: PlatformView {
     /// False once it has come to rest.
     @discardableResult private func draw(_ passed: Double, calm: Bool) -> Bool {
         let goesOn = flow.step(passed, goes: goes, calm: calm)
-        flow.draw(tall: bounds.height / max(1, bounds.width))
+        Probe.time("grid") { flow.draw(tall: bounds.height / max(1, bounds.width)) }
         glass?.draw(flow.grid, on: metal)
         return goesOn
     }
@@ -152,6 +152,8 @@ final class Glass {
     // One is written while the chip still reads the others.
     private let grids: [any MTLTexture]
     private var turn = 0
+    /// How many pictures were drawn.
+    private(set) var drawn = 0
     private var halves = [SIMD4<Float16>](repeating: .zero, count: Flow.wide * Flow.high)
 
     private init?() {
@@ -168,9 +170,10 @@ final class Glass {
     }
 
     func draw(_ dots: Flow.Dots, on layer: CAMetalLayer) {
-        guard let drawable = layer.nextDrawable() else { return }
+        guard let drawable = Probe.time("drawable", { layer.nextDrawable() }) else { return }
         for at in dots.indices { halves[at] = SIMD4<Float16>(dots[at]) }
         turn = (turn + 1) % grids.count
+        drawn += 1
         grids[turn].replace(region: MTLRegionMake2D(0, 0, Flow.wide, Flow.high), mipmapLevel: 0, withBytes: halves, bytesPerRow: Flow.wide * 8)
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = drawable.texture

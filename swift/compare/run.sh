@@ -1,49 +1,82 @@
 #!/bin/bash
 # Measures one app on one screen, with the pretend server's songs. Its window opens behind the others and is closed again.
-#   compare/run.sh swift|today|none  bar|now|alone  [seconds]  [--frames|--behind]
-# With --behind the window stays under all others the whole time. "none" measures the same with no app, to know what the Mac spends anyway. Songs are almost silent (-60 dB), and go to the
-# Mac's own output in both, because that is a part of what an app costs.
+#   compare/run.sh swift|today|none  bar|now|alone  [seconds]  [--frames]
+#   SONGS=6,7,8 compare/run.sh ...    other songs than the usual ones
+# "none" measures the same with no app, to know what the Mac spends anyway. The songs are all but silent (about -73 dB on
+# average, -56 dB at most) and go to the Mac's own output in both, because that is a part of what an app costs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-WHICH="$1" SHOWS="$2" SECONDS_LONG="${3:-20}" FRAMES="" BEHIND=""
-case "${4:-}" in --frames) FRAMES=yes ;; --behind) BEHIND=" Behind" ;; esac
+WHICH="$1" SHOWS="$2" LONG="${3:-20}" FRAMES="${4:-}" SONGS="${SONGS:-1,2,5,3}"
+stop() { echo "run.sh: $*" >&2; exit 2; }
+case "$WHICH" in
+  swift) APP="build/trial/ATLAS Swift.app" PROGRAM="$PWD/build/trial/ATLAS Swift.app/Contents/MacOS/ATLAS Swift" ;;
+  today) APP="build/today/ATLAS Compare.app" PROGRAM="$PWD/build/today/ATLAS Compare.app/Contents/MacOS/ATLAS Compare" ;;
+  none) APP="" PROGRAM="" ;;
+  *) stop "swift, today or none, not '$WHICH'" ;;
+esac
+case "$SHOWS" in bar|now|alone) ;; *) stop "bar, now or alone, not '$SHOWS'" ;; esac
+mine() { pgrep -f "^$PROGRAM( |\$)" || true; }
+# Without the Mac's question whether to open the windows of last time again, which it asks after a crash.
+PLAIN=(--args -ApplePersistenceIgnoreState YES)
+[ -z "$APP" ] || [ -z "$(mine)" ] || stop "$APP is open already. Close it first"
 build/tools/quiet || { echo "$WHICH $SHOWS: something plays sound now, so nothing was started" >&2; exit 3; }
-case "$WHICH $SHOWS" in "swift "*|"today "*|"none "*) ;; *) echo "run.sh: swift, today or none, not '$WHICH'" >&2; exit 2 ;; esac
-case "$SHOWS" in bar|now|alone) ;; *) echo "run.sh: bar, now or alone, not '$SHOWS'" >&2; exit 2 ;; esac
-WORK="$(mktemp -d)" ; mkfifo "$WORK/in"
-../shared/target/release/examples/pretend build/songs < "$WORK/in" > "$WORK/address" 2>/dev/null &
-SERVER=$! ; exec 9> "$WORK/in"
-PID=""
+WORK="$(mktemp -d)" RUN="$RANDOM$RANDOM" SERVER="" OPENED=""
 finish() {
-  [ -n "$PID" ] && kill "$PID" 2>/dev/null || true
-  exec 9>&- ; wait "$SERVER" 2>/dev/null || true
+  if [ -n "$OPENED" ]; then
+    # It may only just be coming up. Whatever goes by this program's name now was opened here.
+    for _ in $(seq 30); do [ -n "$(mine)" ] && break; sleep 0.1; done
+    for one in $(mine); do kill "$one" 2>/dev/null || true; done
+    for _ in $(seq 50); do [ -z "$(mine)" ] && break; sleep 0.1; done
+    [ -z "$(mine)" ] || echo "run.sh: $APP does not close" >&2
+  fi
+  exec 9>&- || true
+  [ -z "$SERVER" ] || wait "$SERVER" 2>/dev/null || true
   rm -rf "$WORK"
 }
 trap finish EXIT
-until [ -s "$WORK/address" ]; do sleep 0.05; done
-ADDRESS="$(cat "$WORK/address")"
-case "$WHICH" in
-  swift) open -g -n "build/trial/ATLAS Swift.app" --env ATLAS_TRY="$ADDRESS" --env ATLAS_TRY_SOUND=1 --env ATLAS_TRY_STATE="$WORK/state" --env ATLAS_TRY_SHOWS="$SHOWS" ${BEHIND:+--env ATLAS_TRY_BEHIND=1} ${FRAMES:+--env ATLAS_TRY_FRAMES="$PWD/build/frames-swift-$SHOWS.json"}
-    PROGRAM="$PWD/build/trial/ATLAS Swift.app/Contents/MacOS/ATLAS Swift" ;;
-  today) open -g -n "build/today/ATLAS Compare$BEHIND.app" --env ND_URL="$ADDRESS" --env ND_USER="trial-$SHOWS${FRAMES:+-frames}" --env ND_PASS=trial
-    PROGRAM="$PWD/build/today/ATLAS Compare$BEHIND.app/Contents/MacOS/ATLAS Compare$BEHIND" ;;
-  none) sleep 30 & PID=$! ;;
-esac
-if [ "$WHICH" != none ]; then
-  for _ in $(seq 100); do PID="$(pgrep -f "^$PROGRAM" | head -1 || true)"; [ -n "$PID" ] && break; sleep 0.1; done
-  [ -n "$PID" ] || { echo "run.sh: $PROGRAM did not start" >&2; exit 1; }
+trap 'exit 130' INT TERM
+PID=$$
+if [ -n "$APP" ]; then
+  mkfifo "$WORK/in"
+  ../shared/target/release/examples/pretend build/songs < "$WORK/in" > "$WORK/address" 2>/dev/null &
+  SERVER=$!
+  exec 9> "$WORK/in"
+  until [ -s "$WORK/address" ]; do sleep 0.05; done
+  ADDRESS="$(cat "$WORK/address")" KEPT="build/frames-$WHICH-$SHOWS.json"
+  [ -z "$FRAMES" ] || rm -f "$KEPT" "$KEPT.held.txt"
+  OPENED=yes
+  if [ "$WHICH" = swift ]; then
+    open -g -n "$APP" --env ATLAS_TRY="$ADDRESS" --env ATLAS_TRY_SOUND=1 --env ATLAS_TRY_FOLDER="$WORK/app" --env ATLAS_TRY_STATE="$WORK/state" \
+      --env ATLAS_TRY_SHOWS="$SHOWS" --env ATLAS_TRY_SONGS="s-${SONGS//,/,s-}" ${FRAMES:+--env ATLAS_TRY_FRAMES="$PWD/$KEPT"} "${PLAIN[@]}"
+  else
+    open -g -n "$APP" --env ND_URL="$ADDRESS" --env ND_USER="trial-$SHOWS-$RUN-${SONGS//,/.}${FRAMES:+-frames}" --env ND_PASS=trial "${PLAIN[@]}"
+  fi
+  for _ in $(seq 100); do PID="$(mine | head -1)"; [ -n "$PID" ] && break; sleep 0.1; done
+  [ -n "$PID" ] || stop "$APP did not start"
   # Until the song, its cover, the waveform and the words are there.
   sleep 8
 fi
-printf '%s %s ' "$WHICH" "$SHOWS"
-if [ -n "$FRAMES" ]; then
-  sleep 33
-  [ "$WHICH" = today ] && python3 compare/kept.py local.atlas.compare frames > "build/frames-today-$SHOWS.json"
-  python3 compare/frames.py "frames=build/frames-$WHICH-$SHOWS.json"
-else build/tools/measure "$PID" "$SECONDS_LONG"; fi
-# What the app itself says: is its window on show, and does it play?
-case "$WHICH" in
-  swift) echo "  it says: $(cat "$WORK/state" 2>/dev/null)" ;;
-  today) sleep 1; NAME=local.atlas.compare; [ -n "$BEHIND" ] && NAME=local.atlas.compare.behind
-    echo "  it says: $(python3 compare/kept.py $NAME trial-state)" ;;
-esac
+FROM="$(date +%s)"
+if [ -n "$FRAMES" ]; then sleep 33; else SAID="$(build/tools/measure "$PID" "$LONG")"; fi
+TO="$(date +%s)"
+[ -z "$APP" ] || [ "$(mine | head -1)" = "$PID" ] || stop "$APP closed by itself"
+if [ "$WHICH" = today ]; then
+  sleep 1
+  python3 compare/kept.py local.atlas.compare trial-state > "$WORK/said"
+  [ "$(head -1 "$WORK/said")" = "$RUN" ] || stop "the state that was kept is not from this run"
+  tail -n +2 "$WORK/said" > "$WORK/state"
+  [ -z "$FRAMES" ] || python3 compare/kept.py local.atlas.compare frames > "$KEPT"
+fi
+# On show and playing all the time? A window that is not on show draws nothing, and its numbers say nothing.
+STATE="{}"
+[ -z "$APP" ] || STATE="$(python3 - "$WORK/state" "$FROM" "$TO" <<'PY'
+import json, sys
+path, begins, ends = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
+rows = [[float(part) for part in line.split()] for line in open(path) if len(line.split()) == 4]
+rows = [row for row in rows if begins <= row[0] <= ends]
+print(json.dumps({"looks": len(rows), "on_show": bool(rows) and all(row[1] for row in rows), "playing": bool(rows) and all(row[2] for row in rows),
+  "drawn_a_second": round((rows[-1][3] - rows[0][3]) / (rows[-1][0] - rows[0][0]), 1) if len(rows) > 1 else 0}))
+PY
+)"
+if [ -n "$FRAMES" ]; then python3 compare/frames.py "$WHICH=$KEPT"; echo "  state $STATE"
+else echo "$WHICH $SHOWS {\"state\": $STATE, ${SAID#\{}"; fi

@@ -22,9 +22,6 @@ struct ATLASApp: App {
 
     private var root: some View {
         RootView(app: app)
-            #if ATLAS_TRIAL && os(macOS)
-            .background { Start.Behind() }
-            #endif
             .task {
                 app.join()
                 await app.start()
