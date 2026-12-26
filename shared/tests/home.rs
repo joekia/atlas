@@ -252,3 +252,26 @@ fn a_question_nobody_knows_or_without_its_words_is_answered_in_words() {
     let quiet: Vec<&&str> = NAMES.iter().filter(|name| !["session", "sign_in"].contains(name)).filter(|name| home.ask(name, json!({})).is_err_and(|why| why.starts_with("Nothing here"))).collect();
     assert_eq!(quiet, Vec::<&&str>::new());
 }
+
+#[test]
+fn the_silent_device_keeps_real_time() {
+    let (folder, navidrome) = (Folder::new(), navidrome());
+    let places = Places { settings: folder.0.join("settings"), cache: folder.0.join("cache"), client: "Atlas Swift".to_string(), version: "0.1".to_string() };
+    let home = Home::silent(places, Box::new(Chain::default()), Box::new(|_, _| {}));
+    signs_in(&home, &navidrome);
+    home.ask("queue_play", json!({"songs": songs(&["s-1"]), "at": 0})).unwrap();
+    until("the song to sound", || shown(&home)["moves"] == true);
+    // The place in the song is looked at four times a second, so it is compared from one look to another.
+    let look = || {
+        let before = shown(&home)["at"].as_f64().unwrap();
+        until("the next look", || shown(&home)["at"].as_f64().unwrap() != before);
+        (Instant::now(), shown(&home)["at"].as_f64().unwrap())
+    };
+    let (began, from) = look();
+    thread::sleep(Duration::from_secs(3));
+    let (ended, to) = look();
+    let (music, time) = (to - from, (ended - began).as_secs_f64());
+    println!("{music:.3} s of music in {time:.3} s");
+    assert!((music - time).abs() < 0.06, "{music} s of music in {time} s");
+    assert_eq!(shown(&home)["signal"]["mode"], "Bit-perfect");
+}

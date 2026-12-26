@@ -211,6 +211,11 @@ impl Home {
         Home::with_devices(places, keychain, tells, |chosen| Box::new(move || device(lock(&chosen).as_deref())))
     }
 
+    /// The same with no sound: every song goes to `Silent`.
+    pub fn silent(places: Places, keychain: Box<dyn Locker + Send + Sync>, tells: Tells) -> Arc<Home> {
+        Home::with_devices(places, keychain, tells, |_| Box::new(|| Ok((Box::new(crate::Silent::default()) as Box<dyn audio_probe::play::Output>, None))))
+    }
+
     /// The same with other devices: the tests bring a pretend one.
     pub fn with_devices(places: Places, keychain: Box<dyn Locker + Send + Sync>, tells: Tells, devices: impl FnOnce(Chosen) -> Devices) -> Arc<Home> {
         let kept = |name: &str| std::fs::read_to_string(places.settings.join(name)).ok();

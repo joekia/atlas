@@ -12,8 +12,10 @@
 
 mod commands;
 mod home;
+mod silent;
 
 pub use audio_probe::keys::Locker;
 pub use audio_probe::media::Answer;
 pub use commands::{ELSEWHERE, NAMES, WRITES};
 pub use home::{Home, Places};
+pub use silent::Silent;
