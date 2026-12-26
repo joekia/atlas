@@ -758,16 +758,18 @@
       }
       if (n >= 60) {
         const put = (at, words, long = 400) => words.map((text, nth) => ({ at: at + nth * long, end: at + (nth + 1) * long, text }));
+        // How a line in another script sounds: its pieces, and how many of the line's each one is as long as.
+        const reads = (at, parts) => ({ sound: parts.map(([text]) => text).join("").trim(), sounds: parts.map(([text, long], nth) => { const from = at + 400 * parts.slice(0, nth).reduce((all, one) => all + one[1], 0); return { at: from, end: from + 400 * long, text }; }) });
         const line = (at, words, more = {}) => ({ at, end: at + words.length * 400 + (more.held || 0), text: words.join("").trim(), words: put(at, words).map((one, nth) => (more.held && nth === words.length - 1 ? { ...one, end: one.end + more.held } : one)), ...more });
-        return { timing: "lines", lang: "en", says: "", lines: rowsOf([
+        return { timing: "lines", lang: "en", says: "", sound: true, lines: rowsOf([
           line(7000, ["Pa", "per ", "boats ", "on ", "the ", "tide"]),
           line(10000, ["Hold ", "on, ", "hold ", "on"], { held: 1800, back: put(11000, ["hold ", "on ", "to ", "me"], 300) }),
           line(14000, ["The ", "har", "bour ", "lights ", "are ", "low, ", "and ", "nobody ", "I ", "know ", "is ", "home"]),
           line(20000, ["Carry ", "me ", "over"], { voice: 2 }),
           line(22000, ["Carry ", "me ", "home"]),
           line(43000, ["Paper ", "boats ", "on ", "the ", "tide"]),
-          line(46000, ["수면 ", "위로"]),
-          line(48000, ["夜", "の", "海", "を", "渡", "る", "紙", "の", "舟"]),
+          line(46000, ["수면 ", "위로"], reads(46000, [["sumyeon ", 1], ["wiro", 1]])),
+          line(48000, ["夜", "の", "海", "を", "渡", "る", "紙", "の", "舟"], reads(48000, [["yoru ", 1], ["no ", 1], ["umi ", 1], ["o ", 1], ["wataru ", 2], ["kami ", 1], ["no ", 1], ["fune", 1]])),
           ...many(12, (nth) => line(53000 + nth * 3000, ["And ", "another ", "line ", "after ", "that"])),
         ]) };
       }

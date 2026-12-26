@@ -11,6 +11,7 @@ What the player does and what it says is decided in the engine, once, and is the
 | `bar.rs` | The words and the names of the signs on the bar |
 | `queue.rs` | The order of the songs, shuffle, repeat, the sleep timer |
 | `lyrics.rs` | The lyrics as rows with their times (`shown`) |
+| `sounds.rs` | How a line in another script sounds: `sound`, and `sounds` for its words, in the same rows |
 | `system.rs` | The keyboard's play key and the system's own panel |
 
 The tests are in `engine/tests/player.rs`, `playing.rs`, `queue.rs`, `lyrics.rs` and `system.rs`. They read as the list of what the player does.
@@ -63,6 +64,8 @@ These go with each picture on the screen, or with the hand, so they can't wait f
 **The waveform** (`waveform.rs`). Ask when the song changes. While it is not "here" ask again: after 120 ms the first time, after 250 ms when more had come, and else each time after 1.5 times as long, up to 2 s. One bar for every 3 points. A bar is the root of the mean square of the slices in it, measured against the loudest bar. What has not arrived is a plain line. New bars grow for 280 ms.
 
 **The lyrics' rows.** At a time `ms` the row to look at is the last whose `from` is at or before `ms`. That one is lit, and so is every row before it whose `end` is still to come. The light on a word goes evenly from its `at` to its `end`. A word held for 1100 ms or more glows. The rows stand so that the one to look at is 30% down.
+
+**How a line sounds.** A row in another script has `sound`, and `sounds` when its words are timed: pieces like the ones of `words`, lit the same way. The whole has `sound: true` when a row has one: then the page shows the key for it. It starts switched on, and the page keeps the switch. For somebody who has the page read out, the row is `text` only.
 
 **The lyrics' clock.** `at` comes four times a second, and the light moves with every picture:
 

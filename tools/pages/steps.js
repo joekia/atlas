@@ -1429,7 +1429,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("the line being sung stands a third of the way down", await page.evaluate(() => { document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish()); const box = byId("words").getBoundingClientRect(), row = sungRows[sungHead].node.getBoundingClientRect(); return Math.abs(row.top - box.top - box.height * 0.3) < 3; }));
   await sungTo(20500);
   is("the second singer stands at the other side", await page.evaluate(() => getComputedStyle(document.querySelector("#words .is-now")).textAlign === "right"));
-  is("a writing with no spaces can still be broken into lines", (await sungTo(49000)).startsWith("夜1.0 の1.0 海0.5") && (await page.locator("#words .is-now .word").count()) === 9);
+  is("a writing with no spaces can still be broken into lines", (await sungTo(49000)).startsWith("夜1.0 の1.0 海0.5") && (await page.locator("#words .is-now > .word").count()) === 9);
   is("jumping back takes the light off again", (await sungTo(48080)).startsWith("夜0.2 の0.0 海0.0"));
   await page.locator("#words").dispatchEvent("wheel", { deltaY: 40 });
   is("scrolled by hand, every line is clear to read, and the song does not pull the list away", await page.evaluate(() => {
@@ -1510,8 +1510,34 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("a finger that only rests on the mouse does not stop them", !(await shown(page, "now-follow")));
   await sungTo(11500);
   is("the glow of a word that is held has no box around it", await page.evaluate(() => { const word = document.querySelector("#words .is-now .is-held.is-sounding"); return getComputedStyle(word).textShadow !== "none" && getComputedStyle(word.querySelector(".word-piece"), "::after").textShadow === "none"; }));
+  // Two of its lines are in another script, and have how they sound under them.
+  const until = (what) => page.waitForFunction(what, null, { timeout: 5000 }).then(() => true, () => false);
+  const soundSeen = () => page.evaluate(() => { const one = document.querySelector("#words .is-now .word-sound"); return Boolean(one) && one.checkVisibility({ opacityProperty: true }); });
+  const headAt = () => page.evaluate(() => { const box = byId("words"); return Math.round(document.querySelector("#words .is-now").getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight * 0.3); });
+  is("how a line in another script sounds lights up with it", (await sungTo(50200)) === "夜1.0 の1.0 海1.0 を1.0 渡1.0 る0.5 紙0.0 の0.0 舟0.0 yoru1.0 no1.0 umi1.0 o1.0 wataru0.8 kami0.0 no0.0 fune0.0");
+  is("it stands under it, smaller, and is not read out twice", await page.evaluate(() => {
+    const line = document.querySelector("#words .is-now"), [word, sound] = [line.querySelector(".word"), line.querySelector(".word-sound")];
+    return sound.getBoundingClientRect().top >= word.getBoundingClientRect().bottom - 2 && parseFloat(getComputedStyle(sound).fontSize) < parseFloat(getComputedStyle(word).fontSize) * 0.7 && line.getAttribute("aria-label") === "夜の海を渡る紙の舟" && document.querySelectorAll("#words .word-sound").length === 2;
+  }));
+  await page.waitForTimeout(900);
+  await shot(page, "now-sounds");
+  is("a key takes it away, for the next time too, and the line stays where it is", (await headAt()) === 0 && await (async () => {
+    await page.click("#now-sound");
+    return until(() => byId("words").classList.contains("no-sounds") && localStorage.getItem("now-sound") === "off" && byId("now-sound").getAttribute("aria-pressed") === "false");
+  })() && !(await soundSeen()) && (await headAt()) === 0);
+  await page.waitForTimeout(500);
+  await shot(page, "now-sounds-off");
+  await page.click("#now-sound");
+  is("and brings it back", await until(() => localStorage.getItem("now-sound") === "on" && byId("now-sound").getAttribute("aria-pressed") === "true" && !document.querySelector("#words").getAnimations({ subtree: true }).some((one) => one.effect.getComputedTiming().iterations !== Infinity)) && (await soundSeen()) && (await headAt()) === 0);
+  await page.evaluate(() => {
+    wordsOf.set("s-70", { timing: "plain", lang: "", says: "These lyrics have no times, so they do not follow the song.", sound: true, lines: [{ at: null, end: null, text: "夜の海", sound: "yoru no umi" }, { at: null, end: null, text: "Paper boats" }] });
+    nowSong({ id: "s-70", title: "A Song", artist: "Ines Duarte" });
+  });
+  await now300(page);
+  is("words with no times have it too", await page.evaluate(() => { const [first, second] = document.querySelectorAll("#words p.word-line"); return first.innerText.replace(/\s*\n\s*/, "|") === "夜の海|yoru no umi" && !second.querySelector(".word-sound") && !byId("now-sound").hidden; }));
   await page.evaluate(() => nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }));
   await now300(page);
+  is("a song in our letters has no key for it", !(await shown(page, "now-sound")));
   is("lyrics with no times are plain lines and say so", (await page.locator("#words p.word-line").count()) === 6 && /no times/.test(await page.locator("#now-said").innerText()));
   await page.evaluate(() => nowSong({ id: "s-4", title: "A Song", artist: "Ines Duarte" }));
   await now300(page);
@@ -3901,9 +3927,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("the Roadmap is a tab in the Settings", await page.evaluate(() => byId("settings-all").hidden && !byId("settings-roadmap").hidden && byId("go-settings").classList.contains("is-on") && !document.querySelector(".road-head h2")));
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap has the ideas that are still to come, the next one first", (await page.locator(".road-head .ma-data").innerText()) === "The next 18 ideas" && await page.evaluate(() => {
+  is("the Roadmap has the ideas that are still to come, the next one first", (await page.locator(".road-head .ma-data").innerText()) === await page.evaluate(() => `The next ${STEPS.length} ideas`) && await page.evaluate(() => {
     const all = [...document.querySelectorAll(".road.is-ideas .road-step")];
-    return all.length === 18 && all.every((one, at) => one.querySelector(".road-number").textContent === String(at + 1) && one.querySelector("h3").textContent && one.scrollWidth <= one.clientWidth) &&
+    return all.length === STEPS.length && all.every((one, at) => one.querySelector(".road-number").textContent === String(at + 1) && one.querySelector("h3").textContent && one.scrollWidth <= one.clientWidth) &&
       all.filter((one) => one.querySelector(".ma-label")?.textContent === "Next up").length === 1 && all[0].querySelector(".ma-label");
   }));
   is("what comes long after stands apart, with no number", await page.evaluate(() => {
