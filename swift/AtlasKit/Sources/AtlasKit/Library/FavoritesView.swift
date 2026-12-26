@@ -125,7 +125,7 @@ private struct LovedSong: View {
         let title = name(song.title, or: "No title")
         Button(action: press) {
             VStack(alignment: .leading, spacing: 4) {
-                Sleeve(app: app, cover: song.cover)
+                Sleeve(app: app, cover: song.cover, of: song.album_id)
                 Text(title).underline(hovered).type(.sansMedium, 14, line: 20).padding(.top, 4)
                 Text(song.artist ?? "").small().foregroundStyle(palette.inkMuted).frame(minHeight: 16)
             }

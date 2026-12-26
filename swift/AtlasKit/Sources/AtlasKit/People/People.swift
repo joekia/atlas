@@ -313,7 +313,7 @@ private struct AlbumLine: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Sleeve(app: app, cover: album.cover).frame(width: 60, height: 60)
+            Sleeve(app: app, cover: album.cover, of: album.id).frame(width: 60, height: 60)
             VStack(alignment: .leading, spacing: 3) {
                 Button { app.library.go(.album(album.id)) } label: { Text(name(album.name)).underline(hovered).type(.display, 25, line: 27, tracking: 0.01).textCase(.uppercase).multilineTextAlignment(.leading).foregroundStyle(Color(0xf6f6f4)) }
                     .buttonStyle(Plain()).onHover { hovered = $0 }.hand()

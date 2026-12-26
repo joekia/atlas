@@ -247,7 +247,7 @@ private struct MonthSong: View {
         HStack(spacing: 8) {
             Button { up || library.saved.contains(song.id) ? play() : library.say("This song needs a connection.") } label: {
                 HStack(spacing: 10) {
-                    Sleeve(app: app, cover: song.cover).frame(width: 42, height: 42)
+                    Sleeve(app: app, cover: song.cover, of: song.album_id).frame(width: 42, height: 42)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(title).underline(hovered).type(.sansMedium, 14, line: 19).foregroundStyle(isPlaying ? tint ?? Palette.dressed.ink : Palette.dressed.ink)
                         Text(under).small().foregroundStyle(Palette.dressed.inkMuted)

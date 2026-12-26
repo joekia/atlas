@@ -285,7 +285,7 @@ struct ComposedHead<About: View>: View {
                         .frame(width: side, height: side)
                         .overlay { Rectangle().strokeBorder(palette.lineStrong) }
                         .onChange(of: asks, initial: true) { breathes = asks && !calm }
-                } else { MixCovers(app: app, covers: covers, side: side).transition(.opacity.animation(.easeOut(duration: 0.4))) }
+                } else { MixCovers(app: app, covers: covers, of: Covers.albums(songs), side: side).transition(.opacity.animation(.easeOut(duration: 0.4))) }
             }
             .modifier(Dimmed(on: asks))
             .accessibilityHidden(true)
@@ -372,22 +372,28 @@ extension Covers {
         for song in songs { if let cover = song.cover, !cover.isEmpty, albums.insert(song.album_id ?? cover).inserted { all.append(cover) } }
         return Array(all.prefix(4))
     }
+    /// Which album each cover is of.
+    nonisolated static func albums(_ songs: [Song]) -> [String: String] {
+        songs.reduce(into: [:]) { all, song in if let cover = song.cover, let album = song.album_id, all[cover] == nil { all[cover] = album } }
+    }
 }
 
 /// One cover alone, or up to four in a square.
 struct MixCovers: View {
     let app: AppModel
     let covers: [String]
+    /// Which albums they are of: they move when those do.
+    var of: [String: String] = [:]
     let side: Double
     @Environment(\.palette) private var palette
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             palette.surface2
-            if covers.count == 1 { Sleeve(app: app, cover: covers[0]) } else {
+            if covers.count == 1 { Sleeve(app: app, cover: covers[0], of: of[covers[0]]) } else {
                 VStack(spacing: 0) {
                     ForEach([0, 2], id: \.self) { row in
-                        HStack(spacing: 0) { ForEach(Array(covers.dropFirst(row).prefix(2)), id: \.self) { Sleeve(app: app, cover: $0).frame(width: side / 2, height: side / 2) } }
+                        HStack(spacing: 0) { ForEach(Array(covers.dropFirst(row).prefix(2)), id: \.self) { Sleeve(app: app, cover: $0, of: of[$0]).frame(width: side / 2, height: side / 2) } }
                     }
                 }
             }

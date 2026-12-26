@@ -90,7 +90,7 @@ private struct MixHead: View {
         .padding(.bottom, 16)
     }
 
-    private var covers: some View { MixCovers(app: app, covers: Covers.once(told.mix), side: 200).contentShape(.rect) }
+    private var covers: some View { MixCovers(app: app, covers: Covers.once(told.mix), of: Covers.albums(told.mix), side: 200).contentShape(.rect) }
 }
 
 /// One of the keys under the name of an album, a mix or a playlist.

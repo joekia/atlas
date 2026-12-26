@@ -220,7 +220,7 @@ private struct NextRow: View {
         let title = name(song.title, or: "No title"), did = song.id.flatMap { app.yours.did[$0] }, away = !app.library.line.up && !(song.id.map(app.library.saved.contains) ?? false)
         let row = HStack(spacing: 4) {
             HStack(spacing: 12) {
-                Group { if let album = song.album_id { Sleeve(app: app, cover: album) } else { palette.surface2 } }.frame(width: 40, height: 40)
+                Group { if let album = song.album_id { Sleeve(app: app, cover: album, of: album) } else { palette.surface2 } }.frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title).type(.sans, 14, line: 20).foregroundStyle(away ? palette.inkFaint : palette.ink).help(title)
                     Group {

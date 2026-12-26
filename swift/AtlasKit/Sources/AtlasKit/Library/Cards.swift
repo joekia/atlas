@@ -5,8 +5,11 @@ struct Sleeve: View {
     let app: AppModel
     let cover: String?
     var turn: String?
+    /// The album it is of: then it moves when that album's cover does.
+    var of: String?
     var body: some View {
-        Color.clear.aspectRatio(1, contentMode: .fit).overlay { CoverView(covers: app.covers, path: Covers.path(cover, turn: turn)) }.clipped()
+        Color.clear.aspectRatio(1, contentMode: .fit).overlay { CoverView(covers: app.covers, path: Covers.path(cover, turn: turn)) }
+            .overlay { if let of, cover?.isEmpty == false { MovingSmall(app: app, album: of) } }.clipped()
     }
 }
 
@@ -40,7 +43,7 @@ struct AlbumCard: View {
         let library = app.library, facts = album.facts ?? [:]
         Button { library.go(.album(album.id)) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Sleeve(app: app, cover: album.cover)
+                Sleeve(app: app, cover: album.cover, of: album.id)
                 ((library.shows.contains("album-loved") && library.isLoved(album.id, album.loved) ? Text("♥\u{a0}").foregroundStyle(palette.inkMuted) : Text("")) + Text(name(album.name)).underline(hovered)).type(.sansMedium, 14, line: 20).padding(.top, 4)
                 Text([withArtist ? album.artist : nil, album.year.map(String.init)].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · "))
                     .small().foregroundStyle(palette.inkMuted).frame(minHeight: 16)

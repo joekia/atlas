@@ -11,6 +11,8 @@ struct WishSleeve: View {
     let app: AppModel
     let id: String?
     let album: String?
+    /// The album in the library that `album` is the cover of: that one moves when its cover does.
+    var of: String?
     let title: String
     /// In a row: small, and the name with it.
     var isSmall = false
@@ -18,12 +20,15 @@ struct WishSleeve: View {
     var leavesFoot = false
     @State private var picture: CGImage?
     @State private var isBare = false
+    /// It is the library's own cover, and not the one from MusicBrainz.
+    @State private var isOurs = false
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
         palette.surface1.aspectRatio(1, contentMode: .fit)
             .overlay { if let picture { Image(decorative: picture, scale: 1).resizable().interpolation(.high).scaledToFill().transition(.opacity) } }
+            .overlay { if let of, isOurs, picture != nil { MovingSmall(app: app, album: of) } }
             .overlay {
                 if isBare {
                     GeometryReader { room in
@@ -38,11 +43,12 @@ struct WishSleeve: View {
             .clipped()
             .task(id: [id, album]) {
                 let paths = [id.map { "/sleeve/\($0)/500" }, Covers.path(album)].compactMap(\.self)
-                if let first = paths.first, let here = app.covers.here(first) { return (picture, isBare) = (here, false) }
+                let ours = Covers.path(album)
+                if let first = paths.first, let here = app.covers.here(first) { return (picture, isBare, isOurs) = (here, false, first == ours) }
                 for path in paths {
                     guard let found = await app.covers.picture(path) else { continue }
                     guard !Task.isCancelled else { return }
-                    return withAnimation(calm ? nil : .easeOut(duration: 0.35)) { (picture, isBare) = (found, false) }
+                    return withAnimation(calm ? nil : .easeOut(duration: 0.35)) { (picture, isBare, isOurs) = (found, false, path == ours) }
                 }
                 if !Task.isCancelled { (picture, isBare) = (nil, true) }
             }
@@ -60,7 +66,7 @@ struct WishCover: View {
     var cover: String?
 
     var body: some View {
-        let sleeve = WishSleeve(app: app, id: id, album: cover ?? album, title: title, isSmall: isSmall, leavesFoot: leavesFoot)
+        let sleeve = WishSleeve(app: app, id: id, album: cover ?? album, of: album, title: title, isSmall: isSmall, leavesFoot: leavesFoot)
         if let album { Button { app.library.go(.album(album)) } label: { sleeve }.buttonStyle(Plain()).hand().accessibilityLabel("Open \(title)") } else { sleeve.accessibilityHidden(true) }
     }
 }

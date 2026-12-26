@@ -75,7 +75,7 @@ private struct SongBlock: View {
     var body: some View {
         let song = app.player.song, love = app.player.shown.keys.love
         HStack(spacing: sizes.inner) {
-            Button(action: app.toggleNow) { CoverView(covers: app.covers, path: app.barCover).frame(width: sizes.cover, height: sizes.cover).clipShape(.rect(cornerRadius: 3)) }
+            Button(action: app.toggleNow) { CoverView(covers: app.covers, path: app.barCover).overlay { if let album = song?.album_id, app.barCover != nil { MovingSmall(app: app, album: album, stays: true).environment(\.isOnPage, false) } }.frame(width: sizes.cover, height: sizes.cover).clipShape(.rect(cornerRadius: 3)) }
                 .buttonStyle(Plain())
                 .overlay { if app.nowIsOpen { RoundedRectangle(cornerRadius: 5).inset(by: -2.5).stroke(palette.ink) } }
                 .hand()

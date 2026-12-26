@@ -387,7 +387,7 @@ private struct PastRow: View {
         let library = app.library, title = name(song.title, or: "No title"), isPlaying = song.id != nil && app.player.song?.id == song.id, isHere = song.id.map(library.saved.contains) ?? false, away = song.id != nil && !library.line.up && !isHere
         HStack(spacing: 12) {
             Text(mark).data().foregroundStyle(isPlaying ? palette.signal : palette.inkFaint).fixedSize().frame(width: markWide, alignment: .trailing)
-            Group { if let album = song.album_id { Sleeve(app: app, cover: album) } else { Color.clear.overlay { Rectangle().strokeBorder(palette.line) } } }.frame(width: 40, height: 40)
+            Group { if let album = song.album_id { Sleeve(app: app, cover: album, of: album) } else { Color.clear.overlay { Rectangle().strokeBorder(palette.line) } } }.frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 0) {
                 (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(14)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
                     .foregroundStyle(song.id == nil ? palette.inkMuted : away ? palette.inkFaint : palette.ink).frame(height: 20)

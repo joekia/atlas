@@ -44,4 +44,10 @@ if [ ! -s 00112233445566778804.webp ]; then
   cwebp -quiet -q 84 part-logo.png -o 00112233445566778804.webp
   rm part-*.png
 fi
+# A cover that moves, large and small: a square that goes round once in six seconds, so that a picture tells the time.
+if [ ! -s moves-small.mp4 ]; then
+  ffmpeg -v error -y -f lavfi -i "gradients=s=1200x1200:n=4:c0=0x1c2f6b:c1=0xe0673a:c2=0xf2c14e:c3=0x2a9d8f:type=radial:seed=4:duration=6:speed=0.01:r=30" -f lavfi -i "color=white:s=160x160:r=30:d=6" \
+    -filter_complex "[0][1]overlay=x='520+380*cos(2*PI*t/6)':y='520+380*sin(2*PI*t/6)'" -c:v libx264 -pix_fmt yuv420p -crf 24 -movflags +faststart moves-large.mp4
+  ffmpeg -v error -y -i moves-large.mp4 -vf scale=600:600 -c:v libx264 -pix_fmt yuv420p -crf 26 -movflags +faststart part-small.mp4 && mv part-small.mp4 moves-small.mp4
+fi
 ls -l

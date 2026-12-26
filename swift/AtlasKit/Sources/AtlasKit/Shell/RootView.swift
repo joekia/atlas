@@ -84,6 +84,9 @@ struct SignedIn: View {
             AskView(asks: app.library.asks)
         }
         .coordinateSpace(.named("window"))
+        .onChange(of: calm, initial: true) { app.moving.isCalm = calm }
+        .onChange(of: app.moves, initial: true) { app.moving.follow(app.moves) }
+        .onChange(of: app.nowIsOpen, initial: true) { app.moving.pagesAreCovered = app.nowIsOpen }
     }
 
     @ViewBuilder private func now(_ sizes: BarSizes) -> some View {
@@ -116,6 +119,7 @@ struct SidePlace: View {
             case .yours: YoursPanel(app: app)
             }
         }
+        .environment(\.isOnPage, false)
         .frame(maxWidth: .infinity, maxHeight: isUnder ? nil : .infinity, alignment: .topLeading)
         .padding(EdgeInsets(top: 15, leading: 17, bottom: 1, trailing: 17))
         .frame(height: isUnder && app.side != .queue ? 0.6 * window.height : nil, alignment: .top)

@@ -373,7 +373,7 @@ private struct TwinsCard: View {
     private func copy(_ copy: FixThing.Copy, of one: FixThing) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 14) {
-                WishSleeve(app: app, id: nil, album: copy.cover, title: name(one.title)).frame(width: 92, height: 92).accessibilityHidden(true)
+                WishSleeve(app: app, id: nil, album: copy.cover, of: copy.album, title: name(one.title)).frame(width: 92, height: 92).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 5) {
                     if copy.pick { StandsLine(words: "Doctor would keep this one") }
                     Text(copy.facts ?? "").type(.sansMedium, 14, line: 19).foregroundStyle(Color(0xf6f6f4)).fixedSize(horizontal: false, vertical: true)

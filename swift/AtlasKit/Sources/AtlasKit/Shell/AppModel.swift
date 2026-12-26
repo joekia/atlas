@@ -27,6 +27,8 @@ public final class AppModel {
     let picks: PicksModel
     /// The Orbits map.
     let map: MapModel
+    /// Covers that move.
+    let moving: MovingModel
     /// The small menu at a key.
     let menu = PopMenu()
 
@@ -70,6 +72,7 @@ public final class AppModel {
         library = LibraryModel(engine: engine, player: player, covers: covers)
         picks = PicksModel(engine: engine, library: library)
         map = MapModel(engine: engine, library: library, player: player)
+        moving = MovingModel(engine: engine)
         queue = QueueModel(player: player)
         people = PeopleModel(engine: engine)
         past = PastModel(engine: engine)
@@ -144,6 +147,7 @@ public final class AppModel {
         guard session.signed_in else { return stage = .signIn(session) }
         besideMap = false
         map.awaits()
+        moving.begins()
         stage = .signedIn
         await player.open()
         library.open()
@@ -225,6 +229,12 @@ public final class AppModel {
             return covers.isEmpty ? nil : ("\(ObjectIdentifier(page))", covers)
         default: return nil
         }
+    }
+    /// The large cover that is to move: the song's on Now playing, or the album's on its page.
+    var moves: MovingModel.Wish? {
+        if nowIsOpen { return player.song?.album_id.map { .init(place: .now, of: $0, goes: player.shown.goes) } }
+        guard case .album(let album)? = library.here?.content else { return nil }
+        return .init(place: .page, of: album.id, goes: true)
     }
     /// The page with an artist to look at behind it, while it is on show.
     var staged: OpenPage? { nowIsOpen ? nil : library.here.flatMap { $0.hasStage ? $0 : nil } }

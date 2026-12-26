@@ -19,8 +19,9 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - You and this song: since when you know the song that plays, how often you came back, and what often comes after it;
   - History: any names, dates and times in one field, the year of days, what was played most, and every session;
   - the Orbits map, which the app now opens on, with its opening. It is today's own map, its files unchanged, shown inside; the header, the queue and the bar over it are the new ones. Clicks, keys, carrying a song to the bar, the map alone, and opening from the kept copy without a line are tested;
+  - covers that move: large on an album's page and on Now playing, small in the grids, the lists, the queue and on the bar. Only those in sight move, and at most 32 at once;
   - the Inbox with its five tabs: Waiting, Fixes, Wanted, Releases and Arrived. Its number on the tab and the Dock, the Soulseek search, the page of a folder that needs a look, and repairing one song step by step.
-- **Next:** videos, moving covers and Across the room. Then Settings, Roadmap, What's new and the mini player. A tab or key whose page is not in yet says so.
+- **Next:** music videos and Across the room. Then Settings, Roadmap, What's new and the mini player. A tab or key whose page is not in yet says so.
 
 ## The numbers
 
@@ -105,7 +106,7 @@ Nothing in `engine/` was changed. To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 183 of 183 in four of five full runs. Once the map did not take a test's click on a song. It did not come again, on its own or on a busy Mac, and the cause is not known. The test now says what it saw |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 192 of 192. Earlier, in one of five full runs, the map did not take a test's click on a song. That did not come again, on its own or on a busy Mac, and the cause is not known. The test now says what it saw |
 | `cargo test` in `shared/` | 12 of 12 |
 | Engine's own tests on this Mac | all pass; the one that needs a real Navidrome was not run |
-| Pictures of each screen that is in, beside today's | the same to within about a point |
+| Pictures of each screen that is in, beside today's | the same to within about a point. For covers that move only their place was compared: today's videos do not play in the test window. What moving covers cost in power is not measured yet |

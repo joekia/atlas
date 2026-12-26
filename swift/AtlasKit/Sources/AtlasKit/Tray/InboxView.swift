@@ -417,7 +417,7 @@ private struct ArrivedCard: View {
     var body: some View {
         Button { app.library.go(.album(one.album)) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Sleeve(app: app, cover: one.album).overlay(alignment: .top) { if isNews { Rectangle().fill(palette.ink).frame(height: 4) } }
+                Sleeve(app: app, cover: one.album, of: one.album).overlay(alignment: .top) { if isNews { Rectangle().fill(palette.ink).frame(height: 4) } }
                 Text(name(one.title)).underline(hovered).type(.sansMedium, 14, line: 20).padding(.top, 4)
                 Text(one.artist ?? "").small().foregroundStyle(palette.inkMuted)
                 Text(isNews ? "New · \(one.day ?? "")" : one.day ?? "").type(.mono, 11, line: 16).foregroundStyle(isNews ? palette.ink : palette.inkMuted)

@@ -9,11 +9,13 @@ final class Server: @unchecked Sendable {
     private let process = Process()
     private let input = Pipe()
 
-    init() throws {
+    /// `moves`: the albums whose covers move, and how they come (`shared/examples/parts/moves.rs`).
+    init(moves: String = "") throws {
         let swift = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let output = Pipe()
         process.executableURL = swift.deletingLastPathComponent().appending(path: "shared/target/release/examples/pretend")
         process.arguments = [swift.appending(path: "build/songs").path()]
+        if !moves.isEmpty { process.environment = ProcessInfo.processInfo.environment.merging(["PRETEND_MOVES": moves]) { $1 } }
         process.standardInput = input
         process.standardOutput = output
         try process.run()

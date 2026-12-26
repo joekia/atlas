@@ -458,6 +458,24 @@ struct PictureTests {
         try beside.keep("map-bare-today")
     }
 
+    /// Covers that move: each is at a picture of its own, but in the same place as today's.
+    @Test func whatMoves() async throws {
+        MovingFilm.movesCovered = true
+        let server = try Server(moves: "al-1 al-2 al-3 al-12 al-14")
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        await app.start()
+        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"]), try await bench.engine.ask("song", ["id": "s-3"])], at: 0))
+        try await today.open()
+        for (name, does, script) in [("moves-grid", { app.library.go(.albums("newest")) }, "go({ kind: 'albums', order: 'newest' })"), ("moves-album", { app.library.go(.album("al-1")) }, "go({ kind: 'album', id: 'al-1' })"), ("moves-now", { app.openNow() }, "openNow()")] as [(String, () -> Void, String)] {
+            does()
+            try await today.does(script)
+            try await Task.sleep(for: .seconds(4))
+            try stage.keep(name)
+            try beside.keep("\(name)-today")
+        }
+    }
+
     @Test func theFixes() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)

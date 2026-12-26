@@ -10,6 +10,8 @@
 mod common;
 #[path = "parts/brought.rs"]
 mod brought;
+#[path = "parts/moves.rs"]
+mod moves;
 #[path = "parts/credits.rs"]
 mod credits;
 #[path = "parts/fixes.rs"]
@@ -105,7 +107,7 @@ fn map_told(heard: usize) -> Json {
     let albums: Vec<Json> = ALBUMS.iter().enumerate().map(|(at, one)| {
         // One album in seven has no colour, and wears its genre's.
         let colour = if at % 7 == 4 { Json::Null } else { json!(["#d98f3c", "#5f8f2e", "#a83a5e", "#3c78c4", "#8c63c9"][at % 5]) };
-        json!([format!("a-{}", one.0), nobody, one.1, nobody, one.4, at % 9, nobody, nobody, nobody, nobody, nobody, colour, nobody, one.0])
+        json!([format!("a-{}", one.0), nobody, one.1, nobody, one.4, at % 9, nobody, nobody, nobody, nobody, nobody, colour, nobody, one.0, nobody, nobody, nobody, moves::moves(one.0) as u8])
     }).collect();
     let tracks: Vec<Json> = SONGS.iter().enumerate().map(|(at, one)| {
         let far = at as f64;
@@ -229,7 +231,12 @@ fn main() {
     let brought = Mutex::new(brought::Brought::new(&SONGS.iter().map(|song| song.0).collect::<Vec<_>>()));
     let heard = Mutex::new(heard::Heard::default());
     let tray = Mutex::new(tray::Tray::new());
+    let moves = moves::Moves::new();
     let server = FakeNavidrome::start_with_open_lines(move |call| {
+        // First: one that takes long keeps nobody else waiting.
+        if let Some(reply) = moves.answer(call, &files) {
+            return reply;
+        }
         let id = call.param("id").unwrap_or("");
         let found = SONGS.iter().find(|song| song.0 == id);
         let mut loved = loved.lock().unwrap();

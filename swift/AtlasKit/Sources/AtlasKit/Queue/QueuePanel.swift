@@ -192,7 +192,7 @@ private struct NowCard: View {
     var body: some View {
         let nth = app.queue.lineup.at ?? 0, isHere = app.library.saved.contains(song.id)
         HStack(spacing: 12) {
-            Sleeve(app: app, cover: song.cover).frame(width: 60, height: 60)
+            Sleeve(app: app, cover: song.cover, of: song.album_id).frame(width: 60, height: 60)
             VStack(alignment: .leading, spacing: 0) {
                 title(song, isHere: isHere, face: .sansSemi, size: 15, line: 21, ink: .white, arrow: Color(0xffffff, 0xd1 / 255.0))
                 Text(who(song)).small().foregroundStyle(Color(0xffffff, 0xd1 / 255.0))
@@ -363,7 +363,7 @@ private struct QueueRow: View {
     var body: some View {
         HStack(spacing: 10) {
             grip
-            Sleeve(app: app, cover: song.cover).frame(width: 40, height: 40)
+            Sleeve(app: app, cover: song.cover, of: song.album_id).frame(width: 40, height: 40)
             words
             end
         }
@@ -426,7 +426,7 @@ private struct PartHead: View {
                     }
                     Spacer(minLength: 0)
                     if let cover = from?.cover, !cover.isEmpty {
-                        Button { go(place) } label: { Sleeve(app: app, cover: cover).frame(width: 40, height: 40) }.buttonStyle(Plain()).disabled(place == nil).hand(place != nil).help(place == nil ? "" : "Open \(from_)").accessibilityLabel("Open \(from_)")
+                        Button { go(place) } label: { Sleeve(app: app, cover: cover, of: from?.kind == "album" ? from?.id : nil).frame(width: 40, height: 40) }.buttonStyle(Plain()).disabled(place == nil).hand(place != nil).help(place == nil ? "" : "Open \(from_)").accessibilityLabel("Open \(from_)")
                     }
                 } else { label("Next") }
             }

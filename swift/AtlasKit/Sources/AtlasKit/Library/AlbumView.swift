@@ -13,7 +13,7 @@ struct AlbumView: View {
         let library = app.library, songs = album.songs, from = Lineup.From(kind: "album", id: album.id, name: album.name, cover: album.cover)
         let cover = clamp(172, 0.19 * window.width, 306), size = clamp(48, 0.053 * window.width, 88)
         HStack(alignment: .bottom, spacing: clamp(18, 0.026 * window.width, 44)) {
-            LargeSleeve(app: app, cover: album.cover).frame(width: cover, height: cover)
+            LargeSleeve(app: app, cover: album.cover).overlay { MovingHere(app: app, place: .page, of: album.id) }.frame(width: cover, height: cover)
             VStack(alignment: .leading, spacing: 8) {
                 Text(name(album.name)).font(Face.display.font(size)).tracking(0.012 * size).lineSpacing(-size * 0.2173).textCase(.uppercase).padding(.vertical, -size * 0.1086).fixedSize(horizontal: false, vertical: true)
                 if let artist = album.artist, !artist.isEmpty {
