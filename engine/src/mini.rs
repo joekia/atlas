@@ -3,7 +3,10 @@
 //! This file holds the rule: how large it is, where on the screens it stands, which way it grows, and what a pinned one
 //! means for the large window. The window itself is the app's (`app/src/main.rs`), and what is on it is the page's (`app/ui/mini.js`).
 //!
-//! Everything is in the units a page has: a point on the Mac, however many dots of the screen that is.
+//! Everything is in the units a page has: a point on the Mac, however many dots of the screen that is. The Mac's screens lie
+//! side by side in them. Windows' lie side by side in dots, and one may have more of them to a unit than the next: in units
+//! two of them would lie over each other. So there the place is kept in dots, and each screen is reckoned with by itself
+//! (`Screen`).
 
 use serde_json::{Value as Json, json};
 
@@ -131,6 +134,62 @@ impl Left {
             }
             None => now,
         };
+        self.at = Some(to);
+        to
+    }
+}
+
+/// A screen of Windows': its room without the taskbar, in dots, and how many of those a page's unit has there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Screen {
+    pub room: Area,
+    pub scale: f64,
+}
+
+impl Screen {
+    /// Its top left corner in units, which is nowhere else on any other screen.
+    pub fn corner(&self) -> (f64, f64) {
+        self.on((self.room.x, self.room.y))
+    }
+
+    /// The same screen in units, and a place on it, and one back.
+    fn units(&self) -> Area {
+        Area::new(self.corner(), (self.room.width / self.scale, self.room.height / self.scale))
+    }
+
+    fn on(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        (x / self.scale, y / self.scale)
+    }
+
+    fn dots(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        ((x * self.scale).round(), (y * self.scale).round())
+    }
+
+    /// How much of a window with this size lies on it, when it stands at this dot.
+    fn has(&self, at: (f64, f64), size: (f64, f64)) -> f64 {
+        self.units().shares(&Area::new(self.on(at), size))
+    }
+}
+
+impl Left {
+    /// As `opens`, on Windows: the place it was left at is in dots, and so is the answer. It says on which screen, too: the
+    /// window has to be made there, to have that one's scale. `beside` is one of `screens`.
+    pub fn opens_on(&self, screens: &[Screen], beside: Option<usize>) -> Option<(Screen, (f64, f64))> {
+        let size = self.shape.size();
+        let left_on = self.at.and_then(|at| {
+            let much = screens.iter().map(|screen| (screen, screen.has(at, size))).filter(|(_, much)| *much > 0.0);
+            much.max_by(|(_, one), (_, other)| one.total_cmp(other)).map(|(screen, _)| (screen, at))
+        });
+        let (screen, at) = match left_on {
+            Some((screen, at)) => (screen, Some(screen.on(at))),
+            None => (beside.and_then(|beside| screens.get(beside)).or(screens.first())?, None),
+        };
+        Left { at, ..*self }.opens(&[screen.units()], Some(screen.units())).map(|to| (*screen, screen.dots(to)))
+    }
+
+    /// As `turns`, on Windows: `now` and the answer are in dots, and `screen` is the one the window is on.
+    pub fn turns_on(&mut self, now: (f64, f64), screen: &Screen) -> (f64, f64) {
+        let to = screen.dots(self.turns(screen.on(now), &[screen.units()]));
         self.at = Some(to);
         to
     }

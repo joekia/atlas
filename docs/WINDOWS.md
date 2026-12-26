@@ -1,10 +1,74 @@
 # ATLAS on Windows
 
-Started Dec 24, 2026, on the branch `windows/first-run`. **Windows keeps today's app: the same pages and the same engine as the Mac, one to one with it.** Joey settled that the same evening. The whole direction is in `DIRECTION.md` in the `hub` folder, beside this repo.
+**Windows keeps today's app: the same pages and the same engine as the Mac, one to one with it** (Joey, Dec 24, 2026). The work is on the branch `windows/first-run`. The whole direction is in `DIRECTION.md` in the `hub` folder, beside this repo.
 
-**The PC:** Windows 11 (Joey, Dec 24). What the sound plays through is not known yet.
+## Where it stands, Dec 26
 
-**Where it stands,** Dec 25: the release with the six tabs is in this branch and passes every check the NAS can make for Windows. Nothing has been built or run on Windows. All that is said below was read in the code and in the libraries' sources, or checked on the NAS. What only the PC can show is marked "to see".
+**Done**
+- Update 66 is in.
+- **The NAS makes a finished ATLAS.exe,** one file of 31 MB that needs nothing installed (`tools/nas-build-windows.sh`).
+- It runs on the NAS in Wine, which is a stand-in for Windows, with the web view that Windows itself has. It signs in, shows the library, plays, opens the mini player, and is still signed in the next time.
+- Bit-perfect through exclusive mode. Four songs, 16 to 32 bit and 44.1 to 192 kHz, came out at the other end of a pretend device with every bit as it went in.
+- The top row, the media panel, the number on the taskbar, one ATLAS at a time.
+- It takes a new version of itself, and leaves one alone that does not start. One that starts and never shows a page that works gives way to the one before at the third opening.
+
+**Next**
+- The first hour on the PC, below. Nothing has run on a real PC yet.
+- The branch goes into `main` with a drop that needs a new Mac app anyway. From then on updates reach the PC by themselves.
+
+### For Joey
+
+**The PC, as far as it is known** (Joey, Dec 26): it plays through a Scarlett, Tailscale is set up, and Smart App Control is off. It stays as it is.
+
+**The first hour on the PC.** There is nothing to install first, and nothing of Windows' protection is switched off.
+
+**Put ATLAS on the PC.** Tailscale has to be on. Open PowerShell from the Start menu, the plain way and not as an administrator. Paste this one line and press Enter:
+
+   ```
+   & { $ErrorActionPreference='Stop'; $n='\\100.100.152.72\documents'; $f="$n\code\atlas_app\atlas-for-windows\ATLAS.exe"; $t="$env:LOCALAPPDATA\Programs\ATLAS"; try { if (Get-Process ATLAS -ErrorAction SilentlyContinue) { throw 'ATLAS is open. Close it, then paste this again.' }; if (-not (Test-NetConnection '100.100.152.72' -Port 445 -InformationLevel Quiet -WarningAction SilentlyContinue)) { throw 'the NAS does not answer. Is Tailscale on?' }; if (-not [IO.File]::Exists($f)) { New-PSDrive NAS FileSystem $n -Credential ([pscredential]::new((Read-Host 'Your name on the NAS'),(Read-Host 'Your password there' -AsSecureString))) | Out-Null }; New-Item $t -ItemType Directory -Force | Out-Null; Copy-Item $f $t -Force; Start-Process "$t\ATLAS.exe" '--start-menu' -Wait; Start-Process "$t\ATLAS.exe" -RedirectStandardError "$t\first-run.txt"; 'Done. ATLAS opens now.' } catch { Write-Host "It stopped: $($_.Exception.Message)" -ForegroundColor Red } }
+   ```
+
+It asks for the name and the password you have on the NAS, the ones you open its folders with on the Mac. Then it copies ATLAS, puts it in the Start menu and opens it. If something is in the way it says "It stopped", and why. In ATLAS sign in with `music.tail37e969.ts.net` and your name and password for the music. Settings also speaks of a key for updates: leave that for now.
+
+**What Windows may show.** ATLAS has no signature, which costs money. Copied like this, Windows should still open it without a question, because its warnings are for files that a browser or the Explorer brought. So:
+
+| What you see | What to do |
+| --- | --- |
+| Nothing for some seconds at the first start | Wait. Windows Defender looks a new program over |
+| "Your IT administrator requires a security scan of this item" | Wait. It is the same, and nobody administers your PC |
+| "Oops, something went wrong. Please report this bug" in red, right after pasting | Nothing has run. Close PowerShell, open it anew, and paste again |
+| "Windows protected your PC", or "Open File - Security Warning" | Press "Don't run" or "Cancel", and send the words. They should not come this way |
+| "Do you want to allow this app to make changes to your device?" | Press "No", and send the words. ATLAS needs no administrator |
+| Windows Defender "found threats", or a question from the firewall | Allow nothing, and send the words |
+
+If ATLAS does not open, or goes away again, this shows what it wrote down:
+
+   ```
+   Get-Content "$env:LOCALAPPDATA\Programs\ATLAS\first-run.txt"
+   ```
+
+**What to try, in this order:**
+
+1. **The sound, through the Scarlett.** Play an album. Does the player bar say bit-perfect? Are there gaps or crackles? Pause: does another program have its sound back? Does ATLAS go on after that? Play a music video too. Then send what this prints. It only reads, and says which Scarlett it is and whose driver it has:
+
+   ```
+   Get-CimInstance Win32_PnPSignedDriver | Where-Object { "$($_.DeviceName) $($_.DriverProviderName)" -match 'Scarlett|Focusrite' } | Format-List DeviceName, DriverProviderName, DriverVersion
+   ```
+
+2. **What Now playing costs.** Play a song, open Now playing, paste this into PowerShell and leave the PC alone for 30 seconds, with ATLAS in sight. Send the sentence it prints. On the Mac it is 46.6% of one processor core:
+
+   ```
+   & { $look={ $h=@{}; Get-CimInstance Win32_Process -Filter "Name='ATLAS.exe' OR Name='msedgewebview2.exe'" | Where-Object { $_.Name -eq 'ATLAS.exe' -or $_.CommandLine -like '*\local.atlas.desktop\EBWebView*' } | ForEach-Object { $h["$($_.ProcessId) $($_.CreationDate.Ticks)"]=[double]$_.KernelModeTime+$_.UserModeTime }; $h }; $a=& $look; $w=[Diagnostics.Stopwatch]::StartNew(); if (-not $a.Count) { 'ATLAS is not open. Open it, then paste this again.'; return }; 'Measuring for 30 seconds ...'; Start-Sleep 30; $b=& $look; $s=$w.Elapsed.TotalSeconds; $sum=0; foreach ($k in $b.Keys) { $sum+=$b[$k]-[double]$a[$k] }; "ATLAS took $([Math]::Round($sum/1e5/$s,1))% of one processor core over $([Math]::Round($s)) seconds ($($b.Count) processes)" }
+   ```
+
+3. **The top row.** Drag the window, double-click the row, drag it to an edge, rest on the enlarge key until Windows' layouts come, and press F11.
+4. **Windows' panel for what plays** (the media keys, or the sound icon on the taskbar). Is it called ATLAS, with its icon and the cover? Do its keys work?
+5. **Six songs with the window minimised.** Do they follow each other, and are all six in History?
+6. **The map on the home page.** Does it move as smoothly as on the Mac?
+7. **The mini player.** Do its corners look right, and does it stay when you press Windows and D?
+8. **The taskbar.** Is there a red number on the icon when albums wait in the Inbox?
+
+**To decide after that hour:** exclusive mode is on from the start. While ATLAS plays, other programs on the PC are silent, and a pause gives them the sound back. The switch is in Settings, Sound. **I would leave it on:** it is what makes Windows bit-perfect.
 
 ## Why today's app, and not a new one
 
@@ -18,127 +82,95 @@ This was decided before the app ran on Windows. If the PC shows something that c
 
 ## What one to one asks for
 
-The same features, names, look and results as on the Mac, and once Windows is finished, each new feature on the same day. What stands in the way of that today:
+The same features, names, look and results as on the Mac, and once Windows is finished, each new feature on the same day. For that, a page change has to reach the PC by itself, as it does the Mac: it does, from the first build that carries its name (`tools/native-id.ps1`).
 
-- **Updates.** A page change reaches the Mac by itself, and the PC only with a build. "The same day" needs updates on Windows, so they come before Windows goes out.
-- **The "missing, or different" list** (below), where Windows can have the same thing.
-- **Bit-perfect.** The Mac has it, and Windows doesn't without exclusive mode. Whether Windows may go out before it has that is for Joey to say.
+## What is checked on the NAS
 
-## What was checked on the NAS
+| With | What it shows |
+| --- | --- |
+| `tools/nas-try-windows.sh` | The app as a real Windows program: it is built with MinGW, a free compiler, and runs in Wine. `sound` plays through exclusive mode and compares every bit. `walk` starts ATLAS, signs in to a throwaway Navidrome, plays, presses the window's keys and leaves pictures; `walk finished` does it with the program made as fast as the one for the PC. `update` has ATLAS take a new version of itself from a pretend GitHub, and go back to the one before when that one does not work |
+| `tools/nas-build-windows.sh` | The finished program itself: that it needs nothing Windows 11 does not have, and starts alone in an empty folder |
+| `tools/nas-check-windows.sh` | A type-check against Microsoft's own kind of Windows, which the PC's compiler makes |
+| `tools/nas-show-pages.sh --chromium` | The pages in Chromium, which WebView2 is made of |
+| `tools/nas-check-ps1.sh` | The scripts for PowerShell can be read by it, and name the Rust side as the NAS does, also when Git for Windows checked the files out |
 
-- **The app fits Windows, as far as a type-check goes.** `tools/nas-check-windows.sh` is new and checks the shell, the engine and the Navidrome client for Windows, where so far only the engine without the client was checked. It passed as it was, without a change to the app. A mistake planted in the Windows part of the media keys was caught. It links nothing and runs nothing.
-- **The pages in Chromium,** which WebView2 is made of: `tools/nas-show-pages.sh --chromium`, new too. All 1,314 checks pass on the release with the six tabs. One of them, in `news-map`, counts how many pictures the map draws in 0.6 seconds: it fails when the NAS is busy, in WebKit too, and passes by itself.
-- **The new map** is drawn as on the Mac: the songs in their colours, the frame and the ground. It was also looked at in a real Chromium window on a pretend screen, at rest and under the screen after an update.
+**What the walk found,** which no other check had: Windows drew light scroll bars with arrows that took room from the page (now they lie over it, as on the Mac), F11 did nothing while What's new was open, and a press on one of the window's keys took the keyboard away from the page.
 
-**Put right on Dec 25:** nine places that were said here to stand differently in Chromium don't. On Linux it makes every letter a whole number of dots wide, so words came out too wide. Windows doesn't do that, and the check doesn't any more. In the check's pictures the player bar can be white where the map stands still behind it. That is the picture only: on a screen it is dark.
+**What a review of the whole branch found** (Dec 26), against Microsoft's documentation, because Wine is kinder than Windows. All of it is put right. The ones that would have been felt most:
+
+- Windows would never have offered its places on the screen over the enlarge key: the invisible window there was not switched on all the way.
+- A music video opened while a song plays could have stayed silent, because it asked for the sound before the song had let go of it.
+- The three keys would have been pale, and Across the room would never have come, because the page has the keyboard and not the window around it.
+- Switching exclusive mode off during an album changed nothing until the album was over.
+- A new version that does not start would have taken the place of the one that does. Now it is tried first.
+
+**Two checks fail now and then, and not because of Windows:** `news-room-bar` in WebKit, where What's new can open before the check presses its key, and one of the map's in Chromium, which asks whether the map still glides a moment after it was let go. Both fail on `main` without this branch too. The NAS draws the map without a graphics chip, so slowly that the glide is over by then.
+
+**What Wine has not,** so only the PC can show it: the panel for what plays, snapping and its layouts, the taskbar, a sound card, and how fast the map is.
 
 ## What should work
 
 | What | Why it should | To see |
 | --- | --- | --- |
-| Signing in | The password goes to Windows' Credential Manager. The library (`keyring`) has that part, and it is switched on | That it is still signed in after closing and opening |
+| Signing in | The password goes to Windows' Credential Manager. In Wine it is still signed in after closing and opening | |
 | Covers, songs and videos in the pages | The pages use `http://media.localhost` on Windows, and the rules for what a page may load allow it | That a jump within a song or a video works: it is asked for in parts |
-| Playing | The engine plays through Windows' shared mode. Windows takes every rate and converts it to the one it is set to | That it starts, has no gaps between songs, and does not crackle |
+| Playing | Bit for bit through exclusive mode in Wine, and through shared mode when that is switched off | With the Scarlett: that it has no gaps between songs, and does not crackle. Which kinds of number it takes depends on its driver |
 | Another device chosen in Windows, or one that is unplugged | The engine looks for that by itself, as on the Mac | All of it |
 | The queue, downloads, settings | Folders of the app's own under `AppData`. The file names that were looked at suit Windows | That they are there after a restart |
 | Keyboard | Every shortcut of the pages takes Ctrl where the Mac has Command | Ctrl+F, Ctrl+K and Ctrl+R are keys of the web view too. The page has to get them first |
 | The map on the home page | It needs WebGL2, which WebView2 has, and asks for none of its extras. The Mac's and Windows' ways of reading its drawing programs are not the same, though | How long the first visit takes, and whether it moves as smoothly as on the Mac |
-| Playing on while the window is minimised or covered | The page follows the queue four times a second. Chromium slows a page nobody sees: after five minutes to once a minute, and the setting that stops this on the Mac does nothing on Windows. So the app asks for a switch there, `--disable-background-timer-throttling`, in `app/tauri.conf.json`. Measured in Chromium on the NAS, with the five minutes made ten seconds: without it the page's clock did not run once in 30 seconds, with it 132 times. Microsoft names the switch, and says that such switches can change at any time. Should it go, the Rust side has to wake the page | Six songs with the window minimised: the right song in the media panel, and all six in History |
+| Playing on while the window is minimised or covered | The engine goes on by itself. What the page draws, the mini player and songs that the web view plays need the page's clock, though, and Chromium slows a page nobody sees: after five minutes to once a minute, and the setting that stops this on the Mac does nothing on Windows. So the app asks for a switch there, `--disable-background-timer-throttling`, in `app/tauri.conf.json`. Measured in Chromium on the NAS, with the five minutes made ten seconds: without it the page's clock did not run once in 30 seconds, with it 132 times. Microsoft names the switch, and says that such switches can change at any time. Should it go, the Rust side has to wake the page | Six songs with the window minimised: the right song in the media panel, and all six in History |
 | Across the room | Windows has the calls that say how long nobody touched anything, and that keep the screen on (`engine/src/awake.rs`) | All of it |
 
-## What is missing, or different
+## What Windows has its own way
 
-| What | How it is now | How much it is |
+| What | How it is on Windows | Where |
 | --- | --- | --- |
-| **A way to build and install it** | Written: `tools/package-windows.ps1` | To be tried on the PC |
-| **Bit-perfect** | Never on Windows: shared mode mixes and converts. The app says so in the player bar | A piece of its own, later |
-| **The app's name and icon in Windows' media panel** | Media keys and the song are handed over (`playwire`). Windows takes the name and icon from an entry in the Start menu with the same id. Without it the panel says "Unknown app" | Small: the entry in the Start menu is there, the id is not yet |
-| **The cover in that panel** | Left out: it takes no file from the app as it is handed over now | Small to medium |
-| **Updates of the app** | Written for the Mac: a Mac pack, unpacked with the Mac's tools. The first builds take no updates at all, not even of pages, so a Mac pack can't reach the PC | Medium. `tools/publish.py` has to know a second app, and `engine/src/updates.rs` a second pack. Before Windows goes out |
-| **The number on the app's icon** | Windows has no such number. It has a small picture on the taskbar's icon | Small |
-| **The mini player** | Its round corners are cut with Apple's tools. Windows 11 rounds a window like this one by itself, as Tauri's docs have it, only less than on the Mac | To see. Small, if it needs anything |
-| **The menu bar** | The Mac's only. Settings are on Ctrl and comma, and in the app. The mini player opens from the player bar | Nothing to do at first |
-| **Closing the large window with the mini player open** | It hides, as on the Mac, but there is no Dock to bring it back with. The mini player's own key does | To see whether that is enough |
-| **Words that name the Mac** | "In the Dock" in the Inbox's settings, "keychain" on the sign-in page, and "Its updates come with git pull" in Settings | Small |
-| **Fonts to pick for an artist** | Most in the list come with a Mac. Only those that are there are offered | Nothing to do at first |
+| **The top row** | Windows' own title bar is gone, and the row does what it did. The keys to minimise, enlarge and close stand at its right end, in the page's own lines. The row moves the window, a double click enlarges it, and dragging it to an edge snaps it. Resting on the enlarge key brings up Windows 11's snap layouts. F11 takes the whole screen | `app/src/row.rs`, `app/ui/window-row.js` |
+| **The media panel** | It knows the program by a name of its own, which the Start menu entry carries too: so it can say "ATLAS" with its icon. The cover goes to it apart from the song, from ATLAS's own copy | `app/src/pc.rs` |
+| **The number on the icon** | A red dot with the number in the corner of the taskbar's icon. Windows has no number of its own | `engine/src/badge.rs` |
+| **Exclusive mode** | On from the start, with a switch in Settings, Sound. See below | `engine/src/exclusive.rs`, `alone.rs` |
+| **One ATLAS at a time** | Opening it again brings the open one to the front, as the Mac does by itself | `app/src/pc.rs` |
+| **Updates** | As on the Mac: page updates come by themselves, and a new app takes the old one's place when ATLAS closes. For that `update.json` gets a "windows" beside its "mac". Before a new app is taken it is started once, with nothing to do: one that does not start on this PC is left out, and Settings says so | `app/src/update.rs`, `engine/src/updates.rs` |
+| **Words** | "Credential Manager" where the Mac says keychain, "taskbar" where it says Dock | `app/ui/app.js`, `engine/src/keys.rs` |
+| **The menu bar** | There is none. Settings are on Ctrl and comma, and in the app. The mini player opens from the player bar | |
+| **The mini player** | Its corners are as round as those of every window on Windows 11, which is less than on the Mac | `app/src/pc.rs`, `app/ui/mini.css` |
+| **Scroll bars** | They lie over the page and show while it is scrolled, as on the Mac. Windows' usual ones are light, always there, and take room | `app/tauri.conf.json`, `app/ui/app.css` |
+| **The mini player's pin** | On the Mac a pinned one stays when ATLAS is hidden. Windows hides no app as a whole. The nearest thing is Windows and D, which shows the desktop, and a window like this one should stay then, pinned or not, as Microsoft [describes it](https://devblogs.microsoft.com/oldnewthing/20040527-00/?p=39153). Then the pin changes nothing there. To see | |
+| **Closing the large window with the mini player open** | It hides, as on the Mac. The mini player's own key brings it back, and so does opening ATLAS again | |
+| **Fonts to pick for an artist** | Most in the list come with a Mac. Only those that are there are offered | |
 
 ## The order
 
-1. **Settle where it is built** (below). Done, Dec 24.
-2. **The release with the new tabs,** which Swift and Windows both start from. Joey, Dec 24: "updates, homepage, tabs, then swift and windows initial testing then deployments". Done: it went out on Dec 25 and is in this branch.
-3. **The first build,** on the PC, from that release: it installs, starts, signs in, shows the library and plays.
-4. **An hour of use on the PC,** with a list to go through: the "to see" column above.
-5. **What is different gets put right,** the small things first. A flaw in the design itself goes to the main chat, so that every version gets the same cure.
-6. **Updates on Windows.** Then it can go out, together with Swift.
-
-Exclusive mode is a piece of its own (at the end). Its place in this order is not settled.
+1. The release with the six tabs, and update 66. Done.
+2. Everything that needs no PC. Done, but for what the PC will show.
+3. The first build for the PC. Done.
+4. **An hour of use on the PC,** with the list at the top.
+5. What is different gets put right, the small things first. A flaw in the design itself goes to the main chat, so that every version gets the same cure.
+6. It goes out, together with Swift.
 
 ## Where it is built
 
-**Decided. Joey, Dec 24: "Let's keep it the same way macOS' build is ran, where large builds accumulate but smaller updates can compile locally on pc."** The NAS can't build it: it has neither Microsoft's compiler nor its libraries.
+**On the NAS. Joey, Dec 26: "Yes, on the NAS".** Before that it was to be small updates on the PC and large ones on GitHub, because the NAS was thought unable to build it. It has no Microsoft compiler, but MinGW does it too, and Rust supports both.
 
-| | On the PC | On GitHub |
-| --- | --- | --- |
-| **What for** | Small updates, and all builds while the app is being got to run | The large ones that have piled up, as with the Friday releases |
-| **How** | `tools/package-windows.ps1 -Install`, the twin of `tools/package-mac.sh --install` | `tools/github/windows-app.yml`, the twin of the Mac's job |
-| **Where it stands** | Written, and tried on the NAS in Microsoft's PowerShell with a pretend compiler. Not run on Windows | Written, never run, and not on GitHub. Turned on once updates know Windows (below) |
+**How:** `tools/nas-build-windows.sh <file.zip>`, the twin of `tools/package-mac.sh`. It takes about a minute, builds only what is committed, and takes its turn with the other checks. The program has everything in it, Microsoft's loader for the web view too (`tools/mingw/loader.c` says how). Before it is packed it is looked through: that it asks for nothing Windows 11 does not have, and that it is not one for trying. Then it is started once in Wine, alone in an empty folder.
 
-**Why GitHub's job waits:** on the Mac, what GitHub builds arrives in the app by itself. On Windows nothing would take it from there yet. `tools/publish.py`, `tools/mirror.py`, `engine/src/updates.rs` and `app/src/update.rs` each have to learn a second kind of app. That is a change to what publishes for the Mac, so it goes through the session that owns it. It is step 6 of the order.
+**How it gets to the PC.** The first one by hand, from the folder `atlas-for-windows` on the NAS (the list at the top). After that by itself, as on the Mac: the app knows how to take a new ATLAS from `update.json`, signed with the same key as the Mac's, and to put itself in its place. The first one can do that already. It needs the key for GitHub in Settings for it, as the Mac did. For that `tools/publish.py` has to put one there, which it does not yet. It belongs to the session that publishes for the Mac.
 
-**Until then every change needs a build on the PC,** a change of the pages too, which the Mac gets by itself. So changes are gathered, and Joey gets one line to run for all of them.
+**If it runs badly on the PC,** the first plan comes back. It is all there: `tools/package-windows.ps1` builds the same app on a PC with Microsoft's compiler, and `tools/github/windows-app.yml` has GitHub do it. Both are written, and neither was ever run on Windows. GitHub gives a free account $12 of building a month in private repositories; a minute on Windows takes $0.010 of it, a minute on a Mac $0.062, and when it is gone GitHub stops, because paid use is blocked (its docs, Dec 24, 2026).
 
-**What GitHub gives for free,** read in its docs on Dec 24, 2026: a free account has $12 of building a month in private repositories. A minute on Windows takes $0.010 of it, and a minute on a Mac $0.062. So 15 minutes on Windows take $0.15, and 15 minutes on a Mac $0.93. With no way to pay on file, GitHub stops building when the $12 are gone. **With a card on file it goes on and charges.** What Joey's account has is not known here.
+**Why a line for PowerShell, and not a drag with the mouse** (looked up on Dec 26, 2026, not tried on a PC). What the Explorer copies from an address with dots gets the mark of a download, and an unsigned program with that mark is stopped by a warning. What PowerShell copies gets none. The line asks for the sign-in itself, because the window that PowerShell has for that often does not show up in Windows 11's Terminal. It is one line, because Terminal warns of several, and because several go on after one of them has failed. `tools/nas-check-ps1.sh` reads the lines from this page and checks that PowerShell understands them.
 
-### The steps on the PC
-
-All of them in PowerShell, which is in the Start menu.
-
-**1. Look whether Smart App Control is on.** It blocks programs nobody has signed, and the build makes some and runs them:
-
-```
-(Get-MpComputerStatus).SmartAppControlState
-```
-
-`Off` is fine. With `On` or `Eval`, stop here and tell Claude Code. No way was found to let one single program past it, and what people say about turning it on again after it was off does not agree: some needed to install Windows anew.
-
-**2. Once: the three tools.** Microsoft's is several GB, and asks for an administrator.
-
-```
-winget install --id Git.Git -e
-```
-
-```
-winget install --id Rustlang.Rustup -e
-```
-
-```
-winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-```
-
-Then close PowerShell and open it again, so that it finds them.
-
-**3. Once: the code,** when this branch is in `main` and so on GitHub. Git opens the browser to sign in to GitHub.
-
-```
-git clone -c core.autocrlf=false https://github.com/joekia/atlas C:\Code\atlas
-```
-
-**4. Each time: the newest code, built and opened.** With ATLAS closed:
-
-```
-cd C:\Code\atlas\atlas_desktop_client; git pull --ff-only; powershell -ExecutionPolicy Bypass -File tools\package-windows.ps1 -Install
-```
-
-ATLAS is then in the Start menu. It is put in `%LOCALAPPDATA%\Programs\ATLAS`, with the one before it beside it as `ATLAS-before.exe`. What it writes down in that first run is there too, in `first-run.txt`.
-
-Because it was built on the PC and not downloaded, Windows should not ask whether to run it. To see.
+**The processor's number** counts ATLAS and the web view's processes. Windows' own share for drawing the window is not in it, nor is the Mac's in the Mac's number. People report that Windows 11 counts a program's time too low, so compare it with another day on the same PC, and with the Mac only roughly.
 
 ## Exclusive mode, for bit-perfect
 
-Not started, on purpose. What it needs:
+In shared mode, the usual one, Windows mixes what all programs play and takes it to one rate. Nothing is bit-perfect then. In exclusive mode ATLAS has the device to itself, at the song's own rate and in the device's own kind of number, and nothing is converted.
 
-- A second way out beside `engine/src/output.rs`, with the `wasapi` library: `cpal` knows shared mode only. The rules in `play.rs` and `deck.rs` stay as they are.
-- The device's own kinds of number. In exclusive mode Windows converts nothing, and many devices want 24-bit whole numbers where the engine sends floats now.
-- A switch in Settings. While it is on, no other program on the PC can play through that device.
-- Shared mode as the fallback, when another program has the device.
-- Joey's ears and the device's own rate display. The NAS can only type-check it.
+- **It is tried first,** and shared mode is the way back: when it is switched off, when another program has the device, or when the device is not given to one program. The player bar says which it is, and why.
+- **Other programs are silent meanwhile.** A pause of a quarter second gives the device back, so a music video has its sound, and going on takes it again with the very next sample. A device that was at another rate meanwhile gets a third of a second of silence first, as at a song's start.
+- **When it can't be had again after a pause,** because it was unplugged or another program keeps it, the song goes on from its place on whatever there is.
+- **The switch in Settings** counts from the next song on.
+- **The volume in ATLAS** still works. Below full the bar says that it is not bit-perfect, as on the Mac.
+- **The rules** are in `engine/src/alone.rs` and tested on the NAS. The talking to Windows is in `engine/src/exclusive.rs`.
+- **A second way to open it:** most drivers tell the program when they want more. For one that does not, ATLAS looks by the clock.

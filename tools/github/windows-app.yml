@@ -2,7 +2,8 @@
 # built, and puts it on the branch windows-build. The twin of mac-app.yml: for the large builds that have piled up. Small
 # ones are built on Joey's PC (tools/package-windows.ps1), and so none is built for each push to main.
 #
-# Not in use yet (Dec 24, 2026). This file's own place is atlas_desktop_client/tools/github/, and GitHub reads only what is
+# Not in use: the NAS builds it (tools/nas-build-windows.sh, Joey, Dec 26, 2026: "Yes, on the NAS"). This is the way back, if
+# that one runs badly on a real PC. This file's own place is atlas_desktop_client/tools/github/, and GitHub reads only what is
 # in .github/workflows/. It goes there when tools/publish.py and the app know an update for Windows (docs/WINDOWS.md).
 name: Windows app
 on:

@@ -161,6 +161,7 @@ impl Output for Pretend {
                         let real = feed.pull_i32(&mut out, clock);
                         (real, out)
                     }
+                    Wire::I24In32 | Wire::I24 => unreachable!("only Windows' exclusive mode has these: see tests/alone.rs"),
                     Wire::I16 => {
                         let mut out = vec![9i16; chunk];
                         let real = feed.pull_i16(&mut out, clock);

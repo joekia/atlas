@@ -15,7 +15,7 @@
 .watch-foot { position: absolute; inset: auto 0 0; padding: 120px clamp(20px, 3vw, 48px) clamp(18px, 2.6vh, 32px); display: flex; flex-direction: column; gap: 14px;
   background: linear-gradient(#0000, #00000094 42%, #000000d6); pointer-events: none; }
 .watch-foot > * { pointer-events: auto; }
-.watch-close { position: absolute; top: 20px; right: clamp(20px, 3vw, 48px); }
+.watch-close { position: absolute; top: 20px; right: calc(clamp(20px, 3vw, 48px) + var(--keys, 0px)); }
 .watch .ma-icon { width: 44px; height: 44px; border: 1px solid #ffffff5c; background: #0505058c; color: #f6f6f4; }
 .watch .ma-icon svg { width: 18px; height: 18px; }
 .watch .ma-icon:enabled:hover { border-color: #fff; background: #050505d9; }

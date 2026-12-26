@@ -9,11 +9,30 @@
 /* The Mac's three buttons stand first in the row (window-row.js, and row.rs for where). They are 54 to 60 points wide. */
 .has-buttons { --buttons: 80px; }
 .identity { padding-left: var(--buttons, 0px); }
-.has-buttons .hello:not(.is-in) { padding-top: calc(var(--header) + var(--space-4)); }
+/* Windows' three keys stand last in it, in line with the page's right edge (window-row.js). Each can be pressed from the
+   window's top to the row's foot, and the last one out to the corner. They are over every screen but the one across the room. */
+.has-keys { --keys: 126px; }
+:is(.has-buttons, .has-keys) .hello:not(.is-in) { padding-top: calc(var(--header) + var(--space-4)); }
+.has-keys .top { padding-right: var(--keys); }
+.window-keys { position: fixed; z-index: 26; top: 0; right: 0; height: var(--header); display: flex; transition: opacity .32s ease-out; }
+.window-keys[hidden] { display: none; }
+.window-keys button { flex: none; display: grid; place-items: center; width: 36px; padding: 0; background: none; border: 0; color: var(--ink); cursor: default; }
+.window-keys button:last-child { width: calc(36px + var(--edge)); padding-right: var(--edge); }
+.window-keys svg { padding: 10px; border-radius: 3px; }
+.window-keys button:is(:hover, .is-pointed) svg { background: #ffffff1a; }
+.window-keys button:active svg { background: #ffffff2e; }
+#window-close:is(:hover, :active) svg { background: var(--signal); color: #fff; }
+.window-keys.is-behind { color: #ffffff80; }
+.window-keys.is-behind button:not(:hover, .is-pointed) { color: inherit; }
+.window-keys.is-away { opacity: 0; pointer-events: none; }
 .top .ma-icon { width: 34px; height: 34px; border: 1px solid #ffffff24; border-radius: 3px; }
 .top .ma-icon:hover:not(:disabled) { background: #ffffff0c; border-color: #ffffff55; }
 /* The two keys at the right would push it off the middle of the window: it moves back by half of them. */
 .top nav { gap: clamp(22px, 2.6vw, 54px); transform: translateX(46px); }
+/* With Windows' keys there too it takes more, and in a narrower window there is not that much: the tabs stay clear of the
+   search, which gets smaller first. */
+.has-keys .top nav { transform: translateX(min(46px + var(--keys) / 2, 40vw - 420px)); }
+.has-keys .top .search { width: clamp(150px, min(17vw, 60vw - 762px), 300px); }
 /* Where the History key and the Settings key lead is open. */
 .top > .ma-icon.is-on, .top > .ma-icon.is-on:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); color: var(--ink-inverse); }
 .top nav button { font: 600 clamp(14px, 1.15vw, 18px)/1 var(--font-sans); color: #a3a4a6; position: relative;
@@ -55,6 +74,7 @@
 /* The tabs and the search in the smallest window there is. */
 @media (max-width: 1080px) {
   .top nav, .top nav.shows-both { gap: 22px; transform: none; }
+  .has-keys .top nav { transform: none; }
   .top nav.shows-names { gap: 20px; transform: none; }
   .top nav.shows-names button { font-size: 13px; }
   .identity { gap: 8px; }

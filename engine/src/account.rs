@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::keys::KEPT_IN;
 use crate::subsonic::{Server, SubsonicError};
 
 /// The system's keychain, as far as this code needs it. `account` names one sign-in: "joey@https://music…".
@@ -184,7 +185,7 @@ pub fn start(shell: &dyn Fn(&str) -> Option<String>, file: &Path, vault: &dyn Va
         Ok(Some(password)) => password,
         // Signed out, or never signed in from this machine.
         Ok(None) => return ask(None, false),
-        Err(why) => return ask(Some(format!("The password could not be read from the keychain: {}.", why.trim_end_matches('.'))), true),
+        Err(why) => return ask(Some(format!("The password could not be read from {KEPT_IN}: {}.", why.trim_end_matches('.'))), true),
     };
     // Only this branch has both a kept account and its password in the system keychain.
     // Use the same Server after a failed ping so its connection monitor starts out down.
@@ -243,7 +244,7 @@ pub fn sign_out(file: &Path, vault: &dyn Vault) -> Result<(), String> {
     match kept(file) {
         Ok(Some((address, user))) => vault
             .forget(&account(&address, &user))
-            .map_err(|why| format!("The password could not be taken out of the keychain: {}.", why.trim_end_matches('.'))),
+            .map_err(|why| format!("The password could not be taken out of {KEPT_IN}: {}.", why.trim_end_matches('.'))),
         // Nothing kept, or nothing readable: there is no password to name.
         Ok(None) | Err(_) => Ok(()),
     }

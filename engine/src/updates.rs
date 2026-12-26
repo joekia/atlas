@@ -8,9 +8,10 @@
 //!   by `tools/native-id.py`). Pages for this app are fetched and wait until the page on show takes them
 //!   (`show`). New pages must then say that they work (`alive`). When they don't, the ones before come back
 //!   and that update is not shown again (`overdue`).
-//! - **The app** is fetched as one file and waits until the app is closed. The part that knows the Mac is in
-//!   `app/src/update.rs`. Putting one app in another's place is here (`exchange`), and so is going back to
-//!   the app before when a new one does not get as far as its first page (`first_runs`).
+//! - **The app** is fetched as one file and waits until the app is closed. There is one for the Mac and one for Windows,
+//!   and each takes its own. The part that knows the two systems is in `app/src/update.rs`. Putting one app in
+//!   another's place is here (`exchange`), and so is going back to the app before when a new one does not get as far
+//!   as its first page (`first_runs`).
 //!
 //! Nothing here opens a window or decides when a page is changed: the page does, at a quiet moment.
 
@@ -55,8 +56,22 @@ pub struct Update {
     pub native: String,
     /// The pages: each file's name, and the SHA-256 of what is in it.
     pages: BTreeMap<String, String>,
-    /// The Mac app with that Rust side. Not there until it has been built.
+    /// The app with that Rust side, for the Mac and for Windows. Each is not there until it has been built.
     mac: Option<Build>,
+    #[serde(default)]
+    windows: Option<Build>,
+}
+
+/// The computer an app is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Computer {
+    Mac,
+    Windows,
+}
+
+impl Computer {
+    /// The one this was built for. The NAS, where the tests run, counts as a Mac.
+    pub const THIS: Computer = if cfg!(target_os = "windows") { Computer::Windows } else { Computer::Mac };
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -91,7 +106,7 @@ pub fn read(envelope: &[u8], key: &[u8]) -> Result<Update, String> {
     if update.app != APP {
         return Err("The update on GitHub is for another app.".to_string());
     }
-    let sums = update.pages.values().chain(update.mac.iter().map(|mac| &mac.sha256));
+    let sums = update.pages.values().chain([&update.mac, &update.windows].into_iter().flatten().map(|app| &app.sha256));
     if !update.pages.keys().all(|name| plain(name)) || !sums.into_iter().all(|sum| is_sum(sum)) || !update.pages.contains_key("index.html") {
         return Err("The update on GitHub is not whole.".to_string());
     }
@@ -289,6 +304,7 @@ pub type Own = Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
 pub struct Updates {
     /// The Rust side this app was built from. None for a run from the source code, which takes no updates.
     native: Option<String>,
+    computer: Computer,
     key: Vec<u8>,
     dir: PathBuf,
     own: Own,
@@ -299,7 +315,12 @@ impl Updates {
     /// `dir` is a folder of its own. The newest pages in it are read, and checked as they were when they came:
     /// the ones that arrived last time and were not shown yet, or else the ones that were.
     pub fn open(native: Option<&str>, key: &[u8], dir: &Path, own: Own) -> Updates {
-        let updates = Updates { native: native.map(str::to_string), key: key.to_vec(), dir: dir.to_path_buf(), own, inner: Mutex::default() };
+        Updates::open_on(Computer::THIS, native, key, dir, own)
+    }
+
+    /// As `open`, on a computer of that kind.
+    pub fn open_on(computer: Computer, native: Option<&str>, key: &[u8], dir: &Path, own: Own) -> Updates {
+        let updates = Updates { native: native.map(str::to_string), computer, key: key.to_vec(), dir: dir.to_path_buf(), own, inner: Mutex::default() };
         if updates.native.is_none() {
             return updates;
         }
@@ -399,8 +420,12 @@ impl Updates {
                 next = self.pages(feed, &update, envelope, on_show.as_ref(), tell)?;
             }
         } else if !self.inner().kept.bad.contains(&format!("app {}", update.native)) {
-            match &update.mac {
-                Some(mac) => arrived = Some(self.app(feed, mac, &update.native, tell)?),
+            let built = match self.computer {
+                Computer::Mac => &update.mac,
+                Computer::Windows => &update.windows,
+            };
+            match built {
+                Some(built) => arrived = Some(self.app(feed, built, &update.native, tell)?),
                 None => building = true,
             }
         }
@@ -450,12 +475,12 @@ impl Updates {
         names
     }
 
-    fn app(&self, feed: &Feed, mac: &Build, native: &str, tell: &dyn Fn()) -> Result<Arrived, Trouble> {
-        let name = Path::new("app").join(format!("{}.zip", mac.sha256));
+    fn app(&self, feed: &Feed, built: &Build, native: &str, tell: &dyn Fn()) -> Result<Arrived, Trouble> {
+        let name = Path::new("app").join(format!("{}.zip", built.sha256));
         let zip = self.dir.join(&name);
-        if !fs::read(&zip).is_ok_and(|bytes| sum(&bytes) == mac.sha256) {
+        if !fs::read(&zip).is_ok_and(|bytes| sum(&bytes) == built.sha256) {
             self.fetching(tell);
-            let bytes = feed.exact(&mac.branch, &mac.path, &mac.sha256, MOST_APP)?;
+            let bytes = feed.exact(&built.branch, &built.path, &built.sha256, MOST_APP)?;
             // One app at a time is enough. These are 6 MB each.
             for old in fs::read_dir(self.dir.join("app")).into_iter().flatten().flatten().map(|entry| entry.path()) {
                 if old.extension().is_some_and(|kind| kind == "zip") {
@@ -570,6 +595,12 @@ impl Updates {
         }
     }
 
+    /// Has the next look ask for all there is, though nothing was published since: what came of the last one is to be tried
+    /// again. What has arrived is not fetched again.
+    pub fn ask_anew(&self) {
+        self.inner().mark = None;
+    }
+
     /// The new app to put in this one's place when the app closes, and the Rust side it has.
     pub fn ready(&self) -> Option<(PathBuf, String)> {
         let inner = self.inner();
@@ -673,18 +704,24 @@ pub fn way_back(dir: &Path) -> PathBuf {
     if was.is_dir() { was } else { spare(dir, Spare::Before) }
 }
 
+/// Removes an app: on the Mac it is a folder, on Windows one file.
+fn remove(app: &Path) -> std::io::Result<()> {
+    if app.is_dir() { fs::remove_dir_all(app) } else { fs::remove_file(app) }
+}
+
 /// Puts the app at `new` where the app at `old` is, and the old one at `aside`. When the second step fails the
-/// first is undone, so there is always an app at `old`.
+/// first is undone, so there is always an app at `old`. Windows lets a program that runs be moved, but not removed.
 pub fn exchange(old: &Path, new: &Path, aside: &Path) -> Result<(), String> {
     let failed = |what: &str, why: std::io::Error| format!("The new app could not be put in place: {what} ({}).", why.kind());
-    if !new.is_dir() {
+    // What takes a folder's place is a folder, and a file's a file.
+    if !(if old.is_file() { new.is_file() } else { new.is_dir() }) {
         return Err("The new app could not be put in place: it is not there any more.".to_string());
     }
     if let Some(folder) = aside.parent() {
         fs::create_dir_all(folder).map_err(|why| failed("there is no room to keep the old one", why))?;
     }
     if aside.exists() {
-        fs::remove_dir_all(aside).map_err(|why| failed("the one kept from last time could not be removed", why))?;
+        remove(aside).map_err(|why| failed("the one kept from last time could not be removed", why))?;
     }
     fs::rename(old, aside).map_err(|why| failed("the old one could not be moved", why))?;
     fs::rename(new, old).map_err(|why| {

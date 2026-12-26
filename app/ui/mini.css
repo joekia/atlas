@@ -13,6 +13,8 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
     "cover line line line line line window";
   padding: 5px 10px 5px 0; column-gap: 2px;
 }
+/* Windows cuts the window's corners itself, and by less (round_corners in app/src/pc.rs). */
+.is-windows .mini { border-radius: 8px; }
 /* The edge of the window, over everything, so that it stands out from a dark one behind it. */
 .mini::after { content: ""; position: absolute; z-index: 3; inset: 0; border: 1px solid #ffffff2e; border-radius: inherit; pointer-events: none; }
 

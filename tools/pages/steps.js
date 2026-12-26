@@ -1991,6 +1991,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.click("#go-settings");
   is("the settings take the library's place", (await shown(page, "settings")) && !(await shown(page, "library")));
   is("the settings hold the devices", (await page.locator("#sound-out option").allTextContents()).length === 3 && (await page.locator("#set-sound-out").innerText()).includes("Scarlett"));
+  is("the Mac has no switch for exclusive mode", (await page.locator("#set-sound-alone").count()) === 0);
   await shot(page, "settings");
   await page.keyboard.press("Escape");
   is("Esc goes back to the library where it was", (await shown(page, "library")) && (await page.locator("#library").evaluate((box) => box.scrollTop)) === 700);

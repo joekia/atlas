@@ -186,12 +186,22 @@ fn a_chosen_device_that_is_not_connected_is_said_and_the_usual_one_is_played_to(
 
 #[test]
 fn the_chosen_device_is_kept_as_text_and_read_back() {
-    assert_eq!(sound::kept(&sound::keep(Some("Scarlett Solo USB"))), Some("Scarlett Solo USB".to_string()));
-    assert_eq!(sound::kept(&sound::keep(Some("Jo\u{eb}'s \"AirPods\""))), Some("Jo\u{eb}'s \"AirPods\"".to_string()));
-    assert_eq!(sound::kept(&sound::keep(None)), None);
+    assert_eq!(sound::kept(&sound::keep(Some("Scarlett Solo USB"), None)), Some("Scarlett Solo USB".to_string()));
+    assert_eq!(sound::kept(&sound::keep(Some("Jo\u{eb}'s \"AirPods\""), None)), Some("Jo\u{eb}'s \"AirPods\"".to_string()));
+    assert_eq!(sound::kept(&sound::keep(None, None)), None);
+    assert_eq!(sound::keep(None, None), r#"{"play_to":null}"#, "the Mac's file knows nothing of exclusive mode");
     // What is not such a file means nothing was chosen.
     for text in ["", "not json", "[]", "{}", r#"{"play_to": 7}"#, r#"{"play_to": ""}"#, r#"{"device": "Scarlett Solo USB"}"#] {
         assert_eq!(sound::kept(text), None, "{text}");
     }
+}
+
+#[test]
+fn exclusive_mode_is_on_until_it_is_switched_off() {
+    for text in ["", "not json", "{}", r#"{"play_to": "Scarlett Solo USB"}"#, r#"{"alone": "no"}"#, &sound::keep(None, Some(true))] {
+        assert!(sound::kept_alone(text), "{text}");
+    }
+    let off = sound::keep(Some("Scarlett Solo USB"), Some(false));
+    assert_eq!((sound::kept_alone(&off), sound::kept(&off).as_deref()), (false, Some("Scarlett Solo USB")));
 }
 
