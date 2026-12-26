@@ -34,13 +34,13 @@ enum Place: Hashable, Sendable {
     case imports, imported(String)
     /// The rules of a smart playlist, or of a new one in this folder. And songs for a few words.
     case smart(String?, folder: String? = nil), vibe(String)
-    case albums(String), songs(String), artists, album(String), artist(String), search(String)
+    case albums(String), songs(String), artists, album(String), artist(String), person(String), search(String)
 
     var tab: Tab? {
         switch self {
         case .orbits: .orbits
         case .explore, .mix, .vibe: .explore
-        case .library, .albums, .songs, .artists, .album, .artist: .library
+        case .library, .albums, .songs, .artists, .album, .artist, .person: .library
         case .playlists, .folder, .playlist, .imports, .imported, .smart: .playlists
         case .favorites: .favorites
         case .inbox: .inbox
@@ -73,7 +73,7 @@ enum Place: Hashable, Sendable {
     var lists: [Shows.Kind] {
         switch self {
         case .artists: [.artists]
-        case .songs, .album, .mix, .playlist, .smart, .vibe: [.songs]
+        case .songs, .album, .mix, .playlist, .smart, .vibe, .person: [.songs]
         case .playlists, .folder: [.playlists]
         case .albums, .artist, .explore, .favorites: [.albums]
         case .search: [.songs, .albums]

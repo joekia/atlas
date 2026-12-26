@@ -102,7 +102,8 @@ struct SidePlace: View {
             switch app.side {
             case .lyrics: LyricsPane(app: app, isSmall: true)
             case .queue: QueuePanel(app: app, most: isUnder ? 0.5 * window.height : nil)
-            default: Text(app.side == .credits ? "Credits" : "You and this song").type(.display, 28, line: 28, tracking: 0.012).textCase(.uppercase)
+            case .credits: PeoplePanel(app: app)
+            case .yours: Text("You and this song").type(.display, 28, line: 28, tracking: 0.012).textCase(.uppercase)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: isUnder ? nil : .infinity, alignment: .topLeading)

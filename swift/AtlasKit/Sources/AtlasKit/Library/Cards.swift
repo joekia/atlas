@@ -140,6 +140,8 @@ struct SongRow: View {
     var look = Look.list
     var number = ""
     var who = ""
+    /// What somebody did on it, on their own page: that has more room than whose song it is.
+    var did: String?
     /// How wide the list is, for what an album's row has room for.
     var room = 800.0
     /// The line of its lyrics that a search found.
@@ -169,8 +171,8 @@ struct SongRow: View {
                 }
                 .padding(.leading, look == .album ? 10 : 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .share(look == .album ? 1 : 2)
-                if look != .album || room > 640 {
+                .share(did != nil ? 5 : look == .album ? 1 : 2)
+                if let did { Text(did).small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.leading, 14).frame(maxWidth: .infinity, alignment: .leading).share(6) } else if look != .album || room > 640 {
                     let words = Text(who).small().foregroundStyle(palette.inkMuted).lineLimit(1)
                     if look == .album { words.most(room * 0.16) } else { words.frame(maxWidth: .infinity, alignment: .leading).share(1) }
                 }
@@ -178,7 +180,7 @@ struct SongRow: View {
                     .opacity(offline && !isLoved ? 0 : hovered || (isLoved && library.shows.contains("song-loved")) ? 1 : 0)
                     .allowsHitTesting(!offline)
                     .padding(.leading, look == .album ? 10 : 0)
-                let rate = library.shows.contains("song-rate")
+                let rate = library.shows.contains("song-rate") && (did == nil || room > 760)
                 Text(rate ? song.readout ?? "" : "").data().foregroundStyle(palette.inkMuted).lineLimit(1).fixedSize().frame(minWidth: rate ? 96 : 0, alignment: .leading)
                     .padding(.leading, look == .album && rate ? 6 : 0)
                 let time = Text(song.seconds.map { $0 > 0 ? clock($0) : "" } ?? "").data().foregroundStyle(palette.inkMuted).frame(width: 48, alignment: .trailing)

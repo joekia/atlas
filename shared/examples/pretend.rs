@@ -10,6 +10,8 @@
 mod common;
 #[path = "parts/brought.rs"]
 mod brought;
+#[path = "parts/credits.rs"]
+mod credits;
 #[path = "parts/lists.rs"]
 mod lists;
 #[path = "parts/vibe.rs"]
@@ -295,6 +297,11 @@ fn main() {
                     {"name": "Ivory Coastline", "albums": of("Ivory Coastline"), "still": part(2, 1600, 900, "wide")},
                 ]}).to_string())
             }
+            "/atlas/api/credits" => {
+                let (songs, albums): (Vec<_>, Vec<_>) = (SONGS.iter().map(|one| (one.0, one.2, one.3)).collect(), ALBUMS.iter().map(|one| (one.0, one.2)).collect());
+                Reply::json(&credits::list(&songs, &albums).to_string())
+            }
+            path if credits::FACES.iter().any(|face| path == format!("/atlas/covers/{face}")) => Reply::file(call, "image/webp", &files["00112233445566778803.webp"]),
             path if path.starts_with("/atlas/looks/") => match files.get(path.trim_start_matches("/atlas/looks/")) {
                 Some(file) => Reply::file(call, if path.ends_with(".mp4") { "video/mp4" } else { "image/webp" }, file),
                 None => Reply::page(404, "application/json", br#"{"error":"not found"}"#),

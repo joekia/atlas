@@ -103,6 +103,8 @@ struct ArtistName: View {
     let logo: (picture: CGImage, part: Look.Part)?
     /// Somebody stands behind it: the letters leave them room.
     let overStage: Bool
+    /// Somebody on their own page of credits, beside a photo.
+    var isPerson = false
     /// How wide the page is, and how high the window.
     let width: Double, high: Double
 
@@ -117,11 +119,15 @@ struct ArtistName: View {
                 .accessibilityLabel(name)
         } else {
             let lines = face.lines(name), foreign = !face.isPicked && NowTitle.isForeign(name)
-            let size = Self.size(letters: max(4, lines.map(face.letters).max() ?? 4), lines: lines.count, foreign: foreign, overStage: overStage, width: width, high: high)
+            let size = isPerson ? Self.size(person: max(4, lines.map(face.letters).max() ?? 4), lines: lines.count, foreign: foreign, width: width, high: high) : Self.size(letters: max(4, lines.map(face.letters).max() ?? 4), lines: lines.count, foreign: foreign, overStage: overStage, width: width, high: high)
             Lettering(lines: lines, size: size, line: foreign || face.isPicked ? 1.04 : 0.86, tracking: face.isPicked ? 0 : foreign ? -0.02 : -0.005, width: width, face: face)
                 .foregroundStyle(Color(0xf6f6f4))
                 .padding(.leading, foreign || face.isPicked ? 0 : -0.03 * size)
         }
+    }
+
+    nonisolated static func size(person letters: Double, lines: Int, foreign: Bool, width: Double, high: Double) -> Double {
+        max(foreign ? 34 : 38, min(1.85 * width / letters, (foreign ? 0.13 : 0.17) * high / (0.2 + 0.8 * Double(lines)), foreign ? 150 : 200))
     }
 
     nonisolated static func size(letters: Double, lines: Int, foreign: Bool, overStage: Bool, width: Double, high: Double) -> Double {

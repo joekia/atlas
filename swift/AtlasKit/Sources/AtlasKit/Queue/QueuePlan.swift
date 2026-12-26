@@ -96,6 +96,7 @@ struct QueuePlan: Equatable {
         return switch from.kind {
         case "album": id.map(Place.album)
         case "artist": id.map(Place.artist)
+        case "person": id.map(Place.person)
         case "month": .playlists
         case "favorites": .favorites
         case "songs": .songs(id ?? "title")

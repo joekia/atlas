@@ -19,6 +19,8 @@ public final class AppModel {
     let lyrics: LyricsModel
     let library: LibraryModel
     let queue: QueueModel
+    /// Who made the songs.
+    let people: PeopleModel
     /// What was picked for the look of an artist's page, and its menu.
     let picks: PicksModel
     /// The small menu at a key.
@@ -58,6 +60,7 @@ public final class AppModel {
         library = LibraryModel(engine: engine, player: player, covers: covers)
         picks = PicksModel(engine: engine, library: library)
         queue = QueueModel(player: player)
+        people = PeopleModel(engine: engine)
         queue.changed = { [weak library] in library?.markFiles() }
         isDressed = UserDefaults.standard.string(forKey: "now-look") != "plain"
         player.follows.append { [weak self] _ in self?.songs() }
@@ -183,6 +186,9 @@ public final class AppModel {
         case .artist(let artist):
             let covers = page.look?.lights(artist.albums) ?? Covers.forLight(artist.albums.map(\.cover))
             return covers.isEmpty ? nil : (artist.id, covers)
+        case .person(let person):
+            let covers = Covers.forLight(person.albums.map(\.cover))
+            return covers.isEmpty ? nil : (person.id, covers)
         case .smart, .vibe:
             let covers = Covers.forLight(page.songs.map(\.cover))
             return covers.isEmpty ? nil : ("\(ObjectIdentifier(page))", covers)

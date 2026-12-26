@@ -277,6 +277,48 @@ struct PictureTests {
     }
 
     /// The queue's panel in all its parts, and its place in a narrow window.
+    @Test func thePeople() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        app.isDressed = true
+        app.library.shows = Shows.atFirst
+        await app.start()
+        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        app.player.press("play")
+        try await today.open()
+        func keep(_ name: String, _ after: Double = 1200) async throws {
+            try await Task.sleep(for: .milliseconds(after))
+            try stage.keep(name)
+            try beside.keep("\(name)-today")
+        }
+        func open(_ name: String, _ place: Place, _ there: String) async throws {
+            app.library.go(place)
+            try await today.does("go(\(there))")
+            try await until(name) { app.library.here?.place == place && app.library.here?.isDrawn == true }
+            #expect(!app.library.said.wrong, "\(name): \(app.library.said.words)")
+            try await keep(name)
+        }
+        app.press(.credits)
+        try await today.does("byId('toggle-people').click()")
+        try await open("person", .person("kit"), "{ kind: 'person', id: 'kit' }")
+        try await open("person-plain", .person("jo"), "{ kind: 'person', id: 'jo' }")
+        try await open("person-artist", .person("mb-hoshi-trio"), "{ kind: 'person', id: 'mb-hoshi-trio' }")
+        app.library.here?.scroll.scrollTo(edge: .bottom)
+        try await today.does("scroller().scrollTop = 99999")
+        try await keep("person-end")
+        try await open("connected-top", .artist("ar-1"), "{ kind: 'artist', id: 'ar-1' }")
+        app.library.here?.scroll.scrollTo(edge: .bottom)
+        try await today.does("scroller().scrollTop = 99999")
+        try await keep("connected")
+        app.openNow()
+        try await today.does("byId('open-now').click()")
+        try await keep("people-now", 1800)
+        // To somebody's page from there: Now playing makes room.
+        app.library.go(.person("sam"))
+        try await until("the page") { app.library.here?.place == .person("sam") && app.library.here?.isDrawn == true }
+        #expect(!app.nowIsOpen)
+    }
+
     @Test func theQueue() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)

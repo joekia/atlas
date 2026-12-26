@@ -6,7 +6,7 @@ import SwiftUI
 final class OpenPage: Identifiable {
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
-        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), later
+        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), later
     }
 
     let place: Place
@@ -21,6 +21,8 @@ final class OpenPage: Identifiable {
     var logo: CGImage?
     /// The looks of the artists on Favorites, each once it was near.
     var dressed: [String: Dressed] = [:]
+    /// Who an artist is connected with, once it is known.
+    var connected: [Connected] = []
     /// A look with all that has to be here before it is worn.
     struct Dressed { var look: Look?; var face = NameFace.own; var logo: CGImage?; var albums: [Album] = [] }
     /// How far the page is scrolled, for what lies behind an artist's and moves with it.
@@ -57,6 +59,7 @@ final class OpenPage: Identifiable {
         case .lists(let page): page.monthSongs ?? []
         case .smart(let editor): editor.songs
         case .vibe(let vibe): vibe.songs
+        case .person(let page): page.songs
         case .search(let page): page.songs + (lines?.songs.map(\.song) ?? [])
         default: []
         }
@@ -308,10 +311,20 @@ final class LibraryModel {
                 told.is(story ?? nil)
                 if late, let story { withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.32)) { page.story = story } }
             }
+            Task {
+                // Without Atlas the page is as it was.
+                guard let all = try? await engine.ask("connected", ["id": .text(artist.id), "name": .text(artist.name ?? ""), "albums": .list(artist.albums.map { .text($0.id) })], as: [Connected].self), all != page.connected else { return }
+                if showsPhotos { askPhotos() }
+                withAnimation(.easeOut(duration: 0.5)) { page.connected = all }
+            }
             // Neither can keep the page waiting for long.
             let until = ContinuousClock.now + .milliseconds(400)
             if let dressed = await looked.within(until - .now) { wear(dressed, on: page) }
             return Made(title: "Artist", content: .artist(artist), story: await told.within(until - .now) ?? nil, empty: artist.albums.isEmpty ? "Navidrome lists no albums for this artist." : "", marks: [got.mark])
+        case .person(let id):
+            let got: Marked<PersonPage> = try await engine.ask("person", ["id": .text(id), "have": had])
+            guard let told = got.page else { return nil }
+            return Made(title: "Credits", content: .person(told), empty: told.albums.isEmpty ? "None of their songs are in the library any more." : "", marks: [got.mark])
         case .explore, .mix:
             let got: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(ExplorePage.today()), "again": false, "have": had])
             guard let told = got.page else { return nil }
@@ -521,6 +534,7 @@ final class LibraryModel {
     }
 
     /// Comes with the Inbox.
+    func chain(from artist: ArtistPage) { say("How two artists are connected is not in this version yet.") }
     func searchSoulseek(_ words: String) { say("Soulseek is not in this version yet.") }
 
     /// The next part of a long list. A refusal is said above it, and More can be pressed again.
