@@ -10,8 +10,8 @@ public struct RootView: View {
             ZStack {
                 Color(0x050505)
                 switch app.stage {
-                case .starting(let words): Hello { Starting(words: words) }
-                case .signIn(let session): Hello { SignIn(app: app, session: session) }
+                case .starting(let words): Hello(app: app) { Starting(words: words) }
+                case .signIn(let session): Hello(app: app) { SignIn(app: app, session: session) }
                 case .signedIn: SignedIn(app: app)
                 }
             }
@@ -19,6 +19,9 @@ public struct RootView: View {
             .environment(\.palette, app.isLit ? .dressed : Palette())
             .environment(\.cards, Cards(window: room.size, sideIsOpen: app.sideIsOpen))
         }
+        #if os(macOS)
+        .background { WindowRow(app: app, away: app.stage == .signedIn && app.headIsAway) }
+        #endif
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
         // Only the font: the body's lines have room around them, which the window has not.

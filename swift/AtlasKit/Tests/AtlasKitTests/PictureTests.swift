@@ -9,15 +9,18 @@ import Testing
 final class Stage {
     let window: NSWindow
 
-    convenience init(_ app: AppModel, size: CGSize = CGSize(width: 1280, height: 828)) {
+    convenience init(_ app: AppModel, size: CGSize = CGSize(width: 1280, height: 828), buttons: Bool = false) {
         let view = NSHostingView(rootView: RootView(app: app))
         view.sizingOptions = []
-        self.init(view, size: size)
+        self.init(view, size: size, buttons: buttons)
     }
 
-    init(_ view: NSView, size: CGSize = CGSize(width: 1280, height: 828)) {
+    /// With `buttons` it has the Mac's own three, as the app's window has.
+    init(_ view: NSView, size: CGSize = CGSize(width: 1280, height: 828), buttons: Bool = false) {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: buttons ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : .borderless, backing: .buffered, defer: false)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         view.wantsLayer = true
         window.contentView = view

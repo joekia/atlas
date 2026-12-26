@@ -2,8 +2,10 @@ import SwiftUI
 
 /// What stands under the app's name before anybody is signed in.
 struct Hello<Inside: View>: View {
+    let app: AppModel
     @ViewBuilder let inside: Inside
     @Environment(\.palette) private var palette
+    @Environment(\.window) private var window
 
     var body: some View {
         ScrollView {
@@ -16,8 +18,12 @@ struct Hello<Inside: View>: View {
                     .overlay { Rectangle().strokeBorder(palette.line) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(EdgeInsets(top: 48, leading: 32, bottom: 32, trailing: 32))
+            .padding(EdgeInsets(top: app.buttonsTake > 0 ? clamp(64, 0.091 * window.height, 90) + 16 : 48, leading: 32, bottom: 32, trailing: 32))
         }
+        #if os(macOS)
+        // Without the row the window is moved by a strip at its top, as high as a title bar.
+        .overlay(alignment: .top) { Color.clear.frame(height: 28).contentShape(.rect).gesture(TapGesture(count: 2).onEnded { WindowRow.pressedTwice(NSApp.currentEvent?.window) }).gesture(WindowDragGesture()) }
+        #endif
     }
 }
 

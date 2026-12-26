@@ -38,6 +38,7 @@ struct Header: View {
         }
         .contentShape(.rect)
         #if os(macOS)
+        .gesture(TapGesture(count: 2).onEnded { WindowRow.pressedTwice(NSApp.currentEvent?.window) })
         .gesture(WindowDragGesture())
         #endif
         .onHover { pointed = $0; if $0 { app.headIsAway = false } }
