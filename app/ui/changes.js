@@ -14,6 +14,14 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
+    "update": 67, "version": "0.4.0", "date": null, "name": "English under foreign lyrics",
+    "new": [
+      "What Japanese, Chinese, Russian, Swedish, Spanish and French lyrics mean, under each line. A translator on your NAS makes it, and nothing is sent out.",
+      "It is marked \"By a machine\". A key above the lyrics and a switch in Settings turn it off."
+    ],
+    "better": []
+  },
+  {
     "update": 66, "version": "0.4.0", "date": "2026-12-26", "name": "Search by lyric, song repair, and new settings",
     "new": [
       "Find a song by a line you remember, in the search at the top. Our letters find Japanese, Chinese and Russian songs too.",
