@@ -86,24 +86,33 @@ private struct TabName: View {
 struct SeekField: View {
     let app: AppModel
     @State var words: String
+    var body: some View { AskField(words: $words, such: "Search Soulseek", name: "Search Soulseek", key: "Search Soulseek") { app.library.searchSoulseek(words) } }
+}
+
+/// A field with its key in it.
+struct AskField: View {
+    @Binding var words: String
+    let such: String, name: String, key: String
+    var can = true
+    let press: () -> Void
     @FocusState private var types: Bool
     @Environment(\.palette) private var palette
 
     var body: some View {
-        TextField("", text: Binding { words } set: { words = String($0.prefix(200)) }, prompt: Text("Search Soulseek").foregroundStyle(palette.inkFaint))
+        TextField("", text: Binding { words } set: { words = String($0.prefix(300)) }, prompt: Text(such).foregroundStyle(palette.inkFaint))
             .textFieldStyle(.plain).autocorrectionDisabled()
             .font(Face.sans.font(14)).foregroundStyle(palette.ink)
             .focused($types)
-            .onSubmit(seek)
+            .onSubmit(ask)
             .padding(EdgeInsets(top: 0, leading: 13, bottom: 0, trailing: 36))
             .frame(height: 34)
             .background(palette.surface1)
             .overlay { Rectangle().strokeBorder(types ? palette.ink : palette.lineStrong) }
-            .overlay(alignment: .trailing) { SignKey(sign: "search", words: "Search Soulseek", size: CGSize(width: 28, height: 28), rests: palette.inkMuted, press: seek).padding(.trailing, 3) }
-            .accessibilityLabel("Search Soulseek")
+            .overlay(alignment: .trailing) { SignKey(sign: "search", words: key, can: can, size: CGSize(width: 28, height: 28), rests: palette.inkMuted, press: ask).padding(.trailing, 3) }
+            .accessibilityLabel(name)
     }
 
-    private func seek() { if !words.trimmingCharacters(in: .whitespaces).isEmpty { app.library.searchSoulseek(words) } }
+    private func ask() { if can, !words.trimmingCharacters(in: .whitespaces).isEmpty { press() } }
 }
 
 /// The heading of a part, with a number and keys at the right.
@@ -117,13 +126,16 @@ struct TrayHead<Keys: View>: View {
 
     var body: some View {
         let size = clamp(24, 0.02 * window.width, 36)
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label).type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
-            if let words = words ?? count.map(String.init) { Text(words).data().foregroundStyle(palette.inkFaint) }
-            Spacer(minLength: 0)
+        ZStack(alignment: .topLeading) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(label).type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
+                if let words = words ?? count.map(String.init) { Text(words).data().foregroundStyle(palette.inkFaint) }
+            }
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                keys
+            }
         }
-        .overlay(alignment: .topTrailing) { HStack(spacing: 8) { keys } }
-        .frame(minHeight: Keys.self == EmptyView.self ? nil : 32, alignment: .top)
         .padding(.bottom, 12)
     }
 }
@@ -134,7 +146,7 @@ extension TrayHead where Keys == EmptyView {
 
 /// What became of the last press on a row.
 struct NoteLine: View {
-    let page: TrayPage
+    let page: RowNotes
     let row: String
     @Environment(\.palette) private var palette
     var body: some View { if let note = page.notes[row] { Text(note.words).small().foregroundStyle(note.isWrong ? palette.signal : palette.inkMuted).fixedSize(horizontal: false, vertical: true) } }
@@ -198,7 +210,7 @@ private struct Waiting: View {
                 .frame(minHeight: 32)
                 .padding(EdgeInsets(top: -8, leading: 0, bottom: -14, trailing: 0))
             }
-            NoteLine(page: page, row: "ready")
+            NoteLine(page: page.said, row: "ready")
             if told.waiting.isEmpty, isKnown {
                 Text(moves > 0 ? "Nothing waits." : "Nothing waits. What you get on Soulseek is checked by Doctor, and stands here until you import it.").bodyText().foregroundStyle(palette.inkMuted).frame(maxWidth: 460, alignment: .leading)
             }
@@ -213,7 +225,7 @@ private struct Waiting: View {
                     TrayHead(label: "Searches", count: all.count) {
                         if all.count > 1, up { BracketKey(words: "Clear all", can: !page.asks.contains("clear searches")) { Task { await library.clear(page, "searches") } } }
                     }
-                    NoteLine(page: page, row: "clear searches").padding(.bottom, 12)
+                    NoteLine(page: page.said, row: "clear searches").padding(.bottom, 12)
                     Wrap(gap: 8) { ForEach(all) { SearchChip(app: app, page: page, one: $0) } }
                 }
             }
@@ -255,7 +267,7 @@ private struct FolderCard: View {
                     if let artist = one.artist, !artist.isEmpty { Text(artist).type(.sans, 14, line: 19).foregroundStyle(Color(0xe8e9eb)).lineLimit(1) }
                     // A line ends between two of them, not within one.
                     Text((one.facts ?? "").components(separatedBy: " · ").map { $0.replacing(" ", with: "\u{a0}") }.joined(separator: " · ")).type(.mono, 12, line: 17).foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true)
-                    NoteLine(page: page, row: row)
+                    NoteLine(page: page.said, row: row)
                 }
                 .frame(maxWidth: .infinity, minHeight: cover, alignment: .topLeading)
             }
@@ -387,7 +399,7 @@ private struct CameCard: View {
             Text(one.artist ?? "").small().foregroundStyle(palette.inkMuted).lineLimit(1)
             Text(isBusy ? one.doing! : isNews ? "New · \(one.day ?? "")" : one.day ?? "").type(.mono, 11, line: 15).foregroundStyle(palette.inkFaint)
             if let words = one.words, !words.isEmpty { Text(words).type(.sans, 11, line: 15).foregroundStyle(palette.inkFaint).fixedSize(horizontal: false, vertical: true) }
-            NoteLine(page: page, row: row)
+            NoteLine(page: page.said, row: row)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)
@@ -428,7 +440,7 @@ private struct OutRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(name(one.title)).type(.sansMedium, 14, line: 20).lineLimit(1)
                 Text(isBusy ? one.doing! : one.words ?? "").data().foregroundStyle(palette.inkMuted)
-                NoteLine(page: page, row: row)
+                NoteLine(page: page.said, row: row)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if !isBusy, library.line.up { BracketKey(words: "Put it back", can: !page.asks.contains(row)) { Task { await library.putBack(page, one) } }.accessibilityLabel("Put it back · \(name(one.title))") }

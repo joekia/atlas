@@ -154,7 +154,7 @@ struct Wanted: View {
                 TrayHead(label: "On its way", count: moving.count) {
                     if moving.contains(where: { $0.state == "done" }), library.line.up { BracketKey(words: "Clear finished", can: !page.asks.contains("clear done")) { Task { await library.clear(page, "done") } }.help("Takes them off this list. No file is touched.") }
                 }
-                NoteLine(page: page, row: "clear done").padding(.bottom, 12)
+                NoteLine(page: page.said, row: "clear done").padding(.bottom, 12)
                 VStack(spacing: 0) { ForEach(moving) { LoadRow(app: app, page: page, one: $0) } }
                     .padding(.top, 1).overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1) }
                     .holds(page, "moving")
@@ -260,7 +260,7 @@ private struct LoadRow: View {
                     }
                 }
             }
-            NoteLine(page: page, row: row).padding(.bottom, page.notes[row] == nil ? 0 : 7)
+            NoteLine(page: page.said, row: row).padding(.bottom, page.notes[row] == nil ? 0 : 7)
             if isOpen {
                 VStack(alignment: .leading, spacing: 0) {
                     if hasArtist { Text(one.facts ?? "").type(.mono, 12, line: 24).foregroundStyle(palette.inkFaint) }

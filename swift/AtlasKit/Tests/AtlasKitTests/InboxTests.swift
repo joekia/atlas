@@ -178,5 +178,119 @@ import Testing
         await library.clear(page, all[0].id)
         #expect(page.tray!.searches?.map(\.id) == [all[1].id])
     }
+
+    // MARK: A search
+
+    private func search(_ library: LibraryModel, _ words: String) async throws -> SeekPage {
+        await library.seek(["words": .text(words)])
+        var found: SeekPage?
+        try await until("the search") { if case .seek(let page)? = library.here?.content { found = page }; return found != nil }
+        return found!
+    }
+
+    @Test func aSearchOpensAndIsSorted() async throws {
+        let (library, _) = try await inbox(.waiting), page = try await search(library, "mira vale high water")
+        #expect(library.here?.place.tab == .inbox && library.here?.title == "Inbox · Soulseek")
+        #expect(page.told.lossless.count > 20 && !page.told.lossy.isEmpty && !page.showsLossy)
+        page.sort = .speed
+        #expect(page.all(true).map(\.order.speed) == page.all(true).map(\.order.speed).sorted())
+        page.sort = .best
+        #expect(page.all(true) == page.told.lossless)
+        page.fold()
+        #expect(page.showsLossy)
+        page.showMore(true)
+        #expect(page.many[true] == 60)
+    }
+
+    @Test func whatComesWaitsWhileThePointerIsAmongTheRows() async throws {
+        let (library, _) = try await inbox(.waiting), page = try await search(library, "mira vale high water")
+        var less = page.told
+        less.lossless.removeLast(5)
+        page.took(less)
+        #expect(page.told.lossless.count == less.lossless.count)
+        page.isPointed = true
+        await library.ask(page)
+        page.mark = nil
+        await library.ask(page)
+        #expect(page.more == 5 && page.told.lossless.count == less.lossless.count)
+        page.isPointed = false
+        #expect(page.more == 0 && page.told.lossless.count == less.lossless.count + 5)
+    }
+
+    @Test func aCopyIsAskedFor() async throws {
+        let (library, _) = try await inbox(.waiting), page = try await search(library, "mira vale high water"), one = page.told.lossless[1]
+        await library.seeAll(one, page)
+        #expect((page.whole[one.key]?.list.count ?? 0) >= one.list.count)
+        await library.take(one, page)
+        #expect(page.state(one) == "queued" && page.notes.notes[one.key]?.isWrong != true)
+    }
+
+    // MARK: A folder
+
+    private func review(_ library: LibraryModel, _ key: String) async throws -> ReviewPage {
+        library.go(.review(key))
+        var found: ReviewPage?
+        try await until("the folder") { if case .review(let page)? = library.here?.content { found = page }; return found != nil }
+        return found!
+    }
+
+    @Test func aFolderSaysWhatIsBestDone() async throws {
+        let (library, _) = try await inbox(.waiting), page = try await review(library, "k3"), album = page.album!
+        #expect(page.have.count == 1 && page.chosen == .merge && page.ways.count == 3)
+        page.pick(.replace)
+        #expect(page.chosen == .replace)
+        // The files as they are may have another copy here, or none: then what was picked for the copies is over.
+        let other = album.options.first { $0.have.map(\.key) != page.have.map(\.key) }
+        if let other {
+            page.pick(other, for: album)
+            #expect(page.option(album)?.id == other.id && page.chosen.rawValue == (other.have.isEmpty ? "keep" : other.dup))
+        }
+    }
+
+    @Test func twoCopiesAreNotAddedTo() throws {
+        func option(_ id: String, have: Int, dup: String) -> String {
+            let copies = (0..<have).map { #"{"id":\#($0),"title":"A","artist":"B","facts":"","more":false}"# }.joined(separator: ",")
+            return #"{"id":"\#(id)","title":"A","artist":"B","notes":[],"tracks":[],"others":[],"have":[\#(copies)],"dup":"\#(dup)"}"#
+        }
+        let words = #"{"key":"k","waits":false,"files":[],"albums":[{"n":0,"options":[\#(option("a", have: 2, dup: "keep")),\#(option("b", have: 1, dup: "replace"))],"first":"a"}]}"#
+        let page = ReviewPage("k", try JSONDecoder().decode(ReviewTold.self, from: Data(words.utf8)), mark: nil)
+        #expect(page.have.count == 2 && page.ways == [.replace, .keep] && page.chosen == .keep)
+        page.pick(page.album!.options[1], for: page.album!)
+        #expect(page.have.count == 1 && page.ways.count == 3 && page.chosen == .replace)
+    }
+
+    @Test func anImportedFolderLeadsBackToTheInbox() async throws {
+        let (library, _) = try await inbox(.waiting), page = try await review(library, "k1")
+        #expect(page.have.isEmpty)
+        await library.imports(page)
+        #expect(page.notes.notes["folder"]?.isWrong != true)
+        let began = Date.now
+        while library.here?.place != .inbox, Date.now.timeIntervalSince(began) < 15 {
+            try await Task.sleep(for: .milliseconds(200))
+            await library.ask(page)
+        }
+        #expect(library.here?.place == .inbox)
+    }
+
+    @Test func aFolderIsLookedUpByOtherWords() async throws {
+        let (library, _) = try await inbox(.waiting), page = try await review(library, "k5")
+        page.words = "nobody"
+        await library.lookUp(page)
+        #expect(page.notes.notes["folder"]?.isWrong == true)
+        page.words = "Cold Atlas - Attic Tapes"
+        await library.lookUp(page)
+        #expect(page.notes.notes["folder"]?.isWrong != true)
+    }
+
+    // MARK: What an artist made that is not here
+
+    @Test func whatIsNotHereOfAnArtist() async throws {
+        let (library, _) = try await inbox(.waiting)
+        let told: NotHere? = try await bench.engine.ask("artist_missing", ["id": "ar-x", "name": "Fathom", "albums": .list(["al-11"])], as: NotHere?.self)
+        let all = try #require(told)
+        #expect(all.albums.count == 14 && all.singles.count == 4 && all.others.count == 2)
+        await library.want(all.albums[0], source: "discography")
+        #expect(library.place(of: all.albums[0]) != nil)
+    }
 }
 #endif

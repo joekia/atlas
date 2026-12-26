@@ -80,6 +80,7 @@ public final class AppModel {
         library.besides = { [weak yours] in yours?.shown.past?.next.compactMap(\.id) ?? [] }
         library.returned = { [weak yours] in yours?.draw(came: true) }
         library.moves = { [weak self] in self?.picks.close() }
+        library.isCovered = { [weak self] in self?.nowIsOpen ?? false }
         library.leads = { [weak self] in self?.closeNow() }
     }
 

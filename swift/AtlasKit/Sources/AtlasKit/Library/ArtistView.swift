@@ -48,7 +48,8 @@ struct ArtistView: View {
             LazyVGrid(columns: cards.columns(cards.artist), alignment: .leading, spacing: 24) { ForEach(kind.albums) { AlbumCard(app: app, album: $0, withArtist: false) } }
                 .padding(.top, 4)
         }
-        if !page.connected.isEmpty { ConnectedPart(app: app, artist: artist, all: page.connected).padding(.top, 85).transition(.opacity) }
+        MissingOf(app: app, artist: artist, page: page)
+        if !page.connected.isEmpty { ConnectedPart(app: app, artist: artist, all: page.connected).padding(.top, 51).transition(.opacity) }
     }
 
     private var keys: some View {

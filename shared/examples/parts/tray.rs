@@ -80,7 +80,7 @@ fn want(id: &str, title: &str, artist: &str, sleeve: usize, more: Json) -> Json 
 
 /// `date` is in days from today.
 fn release(nth: usize, title: &str, artist: &str, kind: &str, date: i64, more: Json) -> Json {
-    with(json!({"mbid": id(nth), "title": title, "artist": artist, "arids": [format!("mb-{}", artist.to_lowercase().replace(' ', "-"))], "type": kind, "secondary": [], "date": day(date), "owned": null, "nd": null, "song": false, "wanted": null, "ignored": false}), more)
+    with(json!({"mbid": id(nth), "title": title, "artist": artist, "arids": [crate::credits::id(artist)], "type": kind, "secondary": [], "date": day(date), "owned": null, "nd": null, "song": false, "wanted": null, "ignored": false}), more)
 }
 
 /// What somebody on Soulseek has.
@@ -362,6 +362,18 @@ impl Tray {
                 None => Reply::page(404, "application/json", br#"{"error":"gone"}"#),
             }),
             (false, "/doctor/api/action") => Some(self.doctor(&sent())).filter(|_| sent()["op"].as_str().is_some_and(|op| op.starts_with("inbox_") || op == "bin_restore")),
+            // What MusicBrainz knows of an artist: albums, a few that are here, singles, and one that was played live.
+            (true, path) if path.starts_with("/atlas/api/mb/artist/") => {
+                let groups: Vec<Json> = (0..21)
+                    .map(|nth| {
+                        let (kind, secondary) = match nth { 0..15 => (if nth % 5 == 4 { "ep" } else { "album" }, json!([])), 15..19 => ("single", json!([])), _ => ("album", json!(["live"])) };
+                        let title = ["Early Light", "The Salt Road", "Paper Weather", "Two Rooms", "A Very Long Name for a Record That Few People Know"][nth % 5];
+                        json!({"mbid": id(200 + nth), "title": title, "artist": "Fathom", "type": kind, "secondary": secondary,
+                            "year": (2020 - nth).to_string(), "owned": if nth == 3 { json!("k") } else { Json::Null }, "nd": null, "song": false, "wanted": null, "ignored": false})
+                    })
+                    .collect();
+                told(json!({"groups": groups}))
+            }
             (true, "/atlas/api/slskd") => told(json!({"ok": true, "status": {"connected": true, "loggedIn": true, "files": 4000}, "downloads": self.downloads})),
             (true, "/atlas/api/slskd/searches") => told(json!({"ok": true, "searches": self.searches})),
             (true, path) if path.starts_with("/atlas/api/slskd/search/") => {

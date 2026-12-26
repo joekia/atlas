@@ -24,6 +24,9 @@ final class TrayModel {
     @ObservationIgnored private var newsAt: ContinuousClock.Instant?
     /// The tab the Inbox opens with, when something leads to one.
     @ObservationIgnored var opensAt: TrayPage.Tab?
+    /// Soulseek is being asked for a search. And what one of its pages could not be asked is what is said above it.
+    @ObservationIgnored var seeks = false
+    @ObservationIgnored var isWrong = false
 
     init(engine: Engine) { self.engine = engine }
 
@@ -70,6 +73,31 @@ final class TrayModel {
     }
 }
 
+/// What became of the last press on a row, and the rows that wait for an answer, each by its name.
+@MainActor @Observable
+final class RowNotes {
+    struct Note: Equatable { var words: String; var isWrong: Bool }
+    fileprivate(set) var notes: [String: Note] = [:]
+    private(set) var asks: Set<String> = []
+
+    func says(_ row: String, _ words: String?, isWrong: Bool = false) { notes[row] = (words ?? "").isEmpty ? nil : Note(words: words!, isWrong: isWrong) }
+
+    /// Does something for a row, which rests meanwhile. True when it was done.
+    @discardableResult
+    func does(_ row: String, _ act: () async throws(Because) -> String?) async -> Bool {
+        guard !asks.contains(row) else { return false }
+        asks.insert(row)
+        defer { asks.remove(row) }
+        do throws(Because) {
+            says(row, try await act())
+            return true
+        } catch {
+            says(row, error.why, isWrong: true)
+            return false
+        }
+    }
+}
+
 /// The Inbox as it is on show: all that is new, under five names.
 @MainActor @Observable
 final class TrayPage {
@@ -88,7 +116,6 @@ final class TrayPage {
         }
     }
     enum Source: Hashable, Sendable { case tray, wishes }
-    struct Note: Equatable { var words: String; var isWrong: Bool }
     /// A row of the wishlist. Taken off, it stays where it is until the tab is left, and has no place there.
     struct Row: Identifiable, Equatable { var one: Want; var place: String?; var id: String { one.id } }
     private struct Asked { var mark: String?; var at: ContinuousClock.Instant?; var nth = 0; var isAsking = false }
@@ -102,9 +129,9 @@ final class TrayPage {
     /// Releases that were left out since they were drawn.
     private(set) var leftOut: Set<String> = []
     private(set) var wrong: [Source: String] = [:]
-    /// What became of the last press on a row, and the rows that wait for an answer, each by its name.
-    private(set) var notes: [String: Note] = [:]
-    private(set) var asks: Set<String> = []
+    let said = RowNotes()
+    var notes: [String: RowNotes.Note] { said.notes }
+    var asks: Set<String> { said.asks }
     /// Which of the new releases are on show, and how many cards.
     var picked = "fresh"
     /// What is opened to its files, and the trash.
@@ -191,11 +218,11 @@ final class TrayPage {
             if page.searches == nil { page.searches = was.searches }
         }
         for (row, doing, failed) in page.waiting.map({ ("waiting \($0.id)", $0.doing, $0.failed) }) + page.came.map({ ("came \($0.id)", $0.doing, $0.failed) }) + page.out.map({ ("out \($0.id)", $0.doing, $0.failed) }) {
-            if !(doing ?? "").isEmpty { notes[row] = nil }
+            if !(doing ?? "").isEmpty { said.notes[row] = nil }
             // It is told of for some minutes, and must not take the place of an answer that came after it.
             guard went[row, default: ""] != failed ?? "" else { continue }
             went[row] = failed ?? ""
-            notes[row] = (failed ?? "").isEmpty ? nil : Note(words: failed!, isWrong: true)
+            said.says(row, failed, isWrong: true)
         }
         tray = page
         if page.inbox_why == nil {
@@ -251,23 +278,6 @@ final class TrayPage {
 
     // MARK: What a press does
 
-    func says(_ row: String, _ words: String?, isWrong: Bool = false) { notes[row] = (words ?? "").isEmpty ? nil : Note(words: words!, isWrong: isWrong) }
-
-    /// Does something for a row, which rests meanwhile. True when it was done.
-    @discardableResult
-    func does(_ row: String, _ act: () async throws(Because) -> String?) async -> Bool {
-        guard !asks.contains(row) else { return false }
-        asks.insert(row)
-        defer { asks.remove(row) }
-        do throws(Because) {
-            says(row, try await act())
-            return true
-        } catch {
-            says(row, error.why, isWrong: true)
-            return false
-        }
-    }
-
     func leave(out release: Release, _ on: Bool) { if on { leftOut.insert(release.key) } else { leftOut.remove(release.key) } }
     func place(_ row: String, _ place: String?) { if let at = rows.firstIndex(where: { $0.id == row }) { rows[at].place = place } }
 
@@ -300,7 +310,7 @@ final class TrayPage {
 // MARK: Presses
 
 extension LibraryModel {
-    private struct Said: Decodable, Sendable { var said: String? }
+    struct Said: Decodable, Sendable { var said: String? }
     private struct Placed: Decodable, Sendable { var id: String }
 
     /// The Inbox that is on show.
@@ -309,7 +319,7 @@ extension LibraryModel {
     /// Has something done for a row of the Inbox, says there what became of it, and asks for all of it again at once.
     @discardableResult
     func tray(_ page: TrayPage, _ row: String, _ command: String, _ with: Json) async -> Bool {
-        let done = await page.does(row) { () async throws(Because) -> String? in try await engine.ask(command, with, as: Said?.self)?.said }
+        let done = await page.said.does(row) { () async throws(Because) -> String? in try await engine.ask(command, with, as: Said?.self)?.said }
         guard done else { return false }
         page.soon()
         await page.ask(.tray, engine)
@@ -318,8 +328,12 @@ extension LibraryModel {
 
     func importReady(_ page: TrayPage, _ keys: [String], row: String) async { await tray(page, row, "inbox_tell", ["what": ["act": "ready", "keys": .list(keys.map(Json.text))]]) }
 
+    func sureToThrowOut(_ what: String?) async -> Bool {
+        await asks.sure("\(name(what)) goes to the trash and stays there for \(trays.days) days. Until then it can be put back.", words: "Throw it out", warning: "Throw it out?")
+    }
+
     func throwOut(_ page: TrayPage, _ one: TrayTold.Folder) async {
-        guard await asks.sure("\(name(one.title)) goes to the trash and stays there for \(trays.days) days. Until then it can be put back.", words: "Throw it out", warning: "Throw it out?") else { return }
+        guard await sureToThrowOut(one.title) else { return }
         await tray(page, "waiting \(one.id)", "inbox_tell", ["what": ["act": "out", "keys": .list([.text(one.key)])]])
     }
 
@@ -404,7 +418,7 @@ extension LibraryModel {
     /// One change to the wishlist. A refusal is said above the page, and nothing changes.
     private func wish(_ page: TrayPage, _ row: String, _ act: () async throws(Because) -> Void) async {
         var why: String?
-        let done = await page.does(row) { () async throws(Because) -> String? in
+        let done = await page.said.does(row) { () async throws(Because) -> String? in
             do throws(Because) { try await act() } catch { why = error.why }
             return nil
         }

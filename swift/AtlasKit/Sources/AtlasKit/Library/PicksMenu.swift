@@ -217,17 +217,28 @@ struct Wrap: Layout {
     var down: Double?
     /// Those that are less high stand in the middle of their line.
     var centres = false
+    /// The lines end at the right.
+    var isTrailing = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }, spots = Self.spots(sizes, in: proposal.width ?? .infinity, gap: gap, down: down)
+        let sizes = Self.sizes(subviews, in: proposal.width ?? .infinity), spots = Self.spots(sizes, in: proposal.width ?? .infinity, gap: gap, down: down)
         return CGSize(width: zip(spots, sizes).map { $0.x + $1.width }.max() ?? 0, height: zip(spots, sizes).map { $0.y + $1.height }.max() ?? 0)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }, spots = Self.spots(sizes, in: bounds.width, gap: gap, down: down)
+        let sizes = Self.sizes(subviews, in: bounds.width), spots = Self.spots(sizes, in: bounds.width, gap: gap, down: down)
         for (at, one) in subviews.enumerated() {
             let high = centres ? zip(spots, sizes).filter { $0.0.y == spots[at].y }.map(\.1.height).max() ?? 0 : sizes[at].height
-            one.place(at: CGPoint(x: bounds.minX + spots[at].x, y: bounds.minY + spots[at].y + (high - sizes[at].height) / 2), proposal: .unspecified)
+            let off = isTrailing ? bounds.width - (zip(spots, sizes).filter { $0.0.y == spots[at].y }.map { $0.x + $1.width }.max() ?? 0) : 0
+            one.place(at: CGPoint(x: bounds.minX + off + spots[at].x, y: bounds.minY + spots[at].y + (high - sizes[at].height) / 2), proposal: sizes[at].width > bounds.width - 1 ? .init(width: bounds.width, height: nil) : .unspecified)
+        }
+    }
+
+    /// One that is wider than the place goes over more than one line, where it can.
+    private static func sizes(_ parts: Subviews, in room: Double) -> [CGSize] {
+        parts.map {
+            let size = $0.sizeThatFits(.unspecified)
+            return size.width > room ? $0.sizeThatFits(.init(width: room, height: nil)) : size
         }
     }
 

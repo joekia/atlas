@@ -17,12 +17,16 @@ const WHAT: [[&str; 2]; 12] = [
 const ALONE: &str = "Saltwater Radio";
 
 /// `songs` are id, whose and album, `albums` id and whose.
+/// MusicBrainz's id for an artist. One has a real one, so that it can be asked what else they made.
+pub fn id(name: &str) -> String {
+    if name == "Fathom" { "0000fa70-1111-4111-8111-00000000fa70".to_string() } else { format!("mb-{}", name.to_lowercase().replace(' ', "-")) }
+}
+
 pub fn list(songs: &[(&str, &str, &str)], albums: &[(&str, &str)]) -> Json {
     let mut bands: Vec<&str> = albums.iter().map(|album| album.1).collect();
     bands.sort_unstable();
     bands.dedup();
     let band = |name: &str| bands.iter().position(|one| *one == name);
-    let id = |name: &str| format!("mb-{}", name.to_lowercase().replace(' ', "-"));
     let people: Vec<Json> = bands
         .iter()
         .map(|name| json!([id(name), name, if *name == "Mira Vale" { FACES[1] } else { "" }]))

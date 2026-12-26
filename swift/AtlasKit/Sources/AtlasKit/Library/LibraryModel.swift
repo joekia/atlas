@@ -6,7 +6,7 @@ import SwiftUI
 final class OpenPage: Identifiable {
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
-        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), history(History), tray(TrayPage), later
+        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), history(History), tray(TrayPage), seek(SeekPage), review(ReviewPage), later
     }
 
     /// A page of two artists that are drawn learns who they are.
@@ -16,6 +16,9 @@ final class OpenPage: Identifiable {
     var story: Story?
     /// What a search found in the lyrics. None until it is known.
     var lines: FoundLines?
+    /// What an artist made that is not here, once it was asked for.
+    var notHere: NotHere?
+    @ObservationIgnored var asksWhatIsNotHere = false
     /// What an artist's page is dressed in, and what the name is written in. None until it is known.
     var look: Look?
     var face = NameFace.own
@@ -82,6 +85,8 @@ final class LibraryModel {
     var order = ArtistPage.Order.newest
     /// Called when somebody goes somewhere, so that what lies over the library makes room.
     @ObservationIgnored var leads: () -> Void = {}
+    /// Whether something lies over the pages.
+    @ObservationIgnored var isCovered: () -> Bool = { false }
 
     /// Called when another page is on show, for what belongs to the one that was.
     @ObservationIgnored var moves: () -> Void = {}
@@ -417,6 +422,22 @@ final class LibraryModel {
             for source in box.tab.from.dropFirst() { Task { await box.ask(source, engine) } }
             if let first = box.tab.from.first { await box.ask(first, engine) }
             return Made(content: .tray(box))
+        case .soulseek(let id):
+            if case .seek(let was)? = page.content {
+                Task { await ask(was) }
+                return nil
+            }
+            let got: Marked<SeekTold> = try await engine.ask("soulseek_found", ["id": .text(id)])
+            guard let told = got.page else { return nil }
+            return Made(title: "Inbox · Soulseek", content: .seek(SeekPage(told, mark: got.mark)))
+        case .review(let key):
+            if case .review(let was)? = page.content {
+                Task { await ask(was) }
+                return nil
+            }
+            let got: Marked<ReviewTold> = try await engine.ask("inbox_review", ["key": .text(key)])
+            guard let told = got.page else { return nil }
+            return Made(title: "Inbox", content: .review(ReviewPage(key, told, mark: got.mark)))
         case .search(let words):
             // The lyrics are Atlas's to look through. They are asked for at the same time.
             let until = ContinuousClock.now + .milliseconds(400), early = have.isEmpty ? askLines(words, for: page) : nil
@@ -578,9 +599,6 @@ final class LibraryModel {
         go(.inbox)
     }
 
-    /// Comes with the page of a search.
-    func searchSoulseek(_ words: String) { say("Soulseek is not in this version yet.") }
-    func searchSoulseek(artist: String?, title: String?) { searchSoulseek([artist, title].compactMap(\.self).joined(separator: " ")) }
 
     /// The next part of a long list. A refusal is said above it, and More can be pressed again.
     func more() {

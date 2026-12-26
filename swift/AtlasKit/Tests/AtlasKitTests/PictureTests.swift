@@ -429,6 +429,47 @@ struct PictureTests {
         }
     }
 
+    @Test func theSearchAndTheFolder() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        await app.start()
+        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        try await today.open()
+        func keep(_ name: String, _ after: Double = 1200) async throws {
+            try await Task.sleep(for: .milliseconds(after))
+            try stage.keep(name)
+            try beside.keep("\(name)-today")
+        }
+        func down(_ name: String, _ far: Double) async throws {
+            app.library.here?.scroll.scrollTo(y: far)
+            try await today.does("scroller().scrollTop = \(far)")
+            try await keep(name)
+        }
+        let id = "00000046-1111-4111-8111-000000000046"
+        app.library.go(.soulseek(id))
+        try await today.does("go({ kind: 'soulseek', id: '\(id)', words: 'mira vale high water' })")
+        try await until("the search") { app.library.here?.isDrawn == true }
+        if case .seek(let page)? = app.library.here?.content { page.opened.insert(page.told.lossless[1].key) }
+        try await Task.sleep(for: .milliseconds(1000))
+        try await today.does("document.querySelectorAll('.seek-row .tray-load-title')[1].click()")
+        try await keep("seek")
+        for key in ["k3", "k4", "k2"] {
+            app.library.go(.review(key))
+            try await today.does("go({ kind: 'review', id: '\(key)' })")
+            try await until(key) { app.library.here?.place == .review(key) && app.library.here?.isDrawn == true }
+            try await keep("review-\(key)", 1600)
+            try await down("review-\(key)-2", 640)
+        }
+        let artists: Marked<[Letter]> = try await bench.engine.ask("artists"), fathom = try #require(artists.page?.flatMap(\.artists).first { $0.name == "Fathom" })
+        app.library.go(.artist(fathom.id))
+        try await today.does("go({ kind: 'artist', id: '\(fathom.id)' })")
+        try await until("the artist") { app.library.here?.place == .artist(fathom.id) && app.library.here?.isDrawn == true }
+        try await Task.sleep(for: .seconds(1))
+        try await down("missing", 1500)
+        try await down("missing", 1600)
+        try await down("missing-2", 2350)
+    }
+
     @Test func theQueue() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
