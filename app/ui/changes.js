@@ -14,7 +14,7 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
-    "update": 68, "version": "0.4.0", "date": null, "name": "Find a song by what it means",
+    "update": 68, "version": "0.4.0", "date": "2026-12-26", "name": "Find a song by what it means",
     "new": [
       "Search a word or a line in English, and songs in Japanese, Russian and other languages that mean it are found too. They stand under \"In other languages\", each with its line and the English."
     ],
