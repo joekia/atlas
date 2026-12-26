@@ -321,6 +321,8 @@ class LibraryOrbits extends HTMLElement {
 
   connectedCallback() {
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    // (from now the map is loading for a moment: see `clocked`)
+    this.opened = performance.now();
     this.frame.start();
     this.state.motion = this.frame.env.playing = isGoing();
     this.resize = new ResizeObserver(this.measure);
@@ -498,9 +500,10 @@ class LibraryOrbits extends HTMLElement {
      the browser's and the graphics chip's). Slow is: 20 ms or more from one picture to the next on average (a
      screen shows one every 16.7 ms), or one picture that took longer than 50 ms, in a move of ten pictures
      or more. Only numbers are written, and which view it was: no name of a song, an artist or an album.
-     Never while the camera moves, for writing into the record is work too; not for a move in the opening or
-     the two seconds after it, when the app is still loading; at most one line every ten seconds, and twenty
-     for as long as the pages are loaded. Counting is a few sums a picture.
+     Never while the camera moves, for writing into the record is work too; not for a move that began in the
+     opening, or in the two seconds after it or after the map came onto the page, when the app is still
+     loading; at most one line every ten seconds, and twenty for as long as the pages are loaded. Counting is
+     a few sums a picture.
      The move began where the camera stood before its first picture (`stood`, noted in `tick`): the first
      picture of a zoom has moved the camera a good way already. A picture that took longer than two seconds
      is left out: the browser stood still then and did not say so (the computer slept), and no computer draws
