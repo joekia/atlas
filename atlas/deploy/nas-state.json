@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "repair1",
-  "installed": "2026-12-25",
+  "release": "englyrics1",
+  "installed": "2026-12-26",
   "versions": {
-    "atlas_server": "0.6.70",
+    "atlas_server": "0.6.71",
     "atlas_app": "0.6.70",
     "doctor": "2.24.0",
     "inbox": "2.16.0",
     "intake": "2.6"
   },
   "files": {
-    "scripts/atlas.py": "c24b58c13240b4886c975d8de99ebb1e7ec10f7c86e87d3748548a6a3f030fd2",
+    "scripts/atlas.py": "5483e361300a4c8a551fa661f3ed7cdb68fd560703f4bb1edf277951e4207748",
     "scripts/library_doctor.py": "b3795b76bd3bc6c31bf3d75de7d1549c5596d87d73fbaf24d2882664f8ab06d0",
     "scripts/doctor_inbox.py": "fd5cb5df1b35ee3af0aad484f542cad3dd905666c5763443edf9d1efbf35897f",
     "scripts/doctor_intake.py": "9723225d34712c0e26228b6f18fe3f447fcbcbd192fe19d3052c0110afc30786",
@@ -34,9 +34,10 @@
     "scripts/atlas_way.py": "680e9f829e4ae5020ea34e8693c6bfb5a7c3e18218fb2cb4bb8cdd8ee05d7a2e",
     "scripts/atlas_readings.py": "2bbe62638741047606925d13aa341ca90495bddf2e5fb529470eb90eddf60164",
     "scripts/atlas_readings.dat": "dc5f2971ab8c22247384ebc709e904a3bcb9c369c9f1cb800f7489d7fcd83969",
-    "scripts/atlas_words.py": "76d544dacb587fe170637faaa40f29a1afa4ef3a47fd6c652bfdddf9207cdcac",
+    "scripts/atlas_words.py": "e4969caeb282e8ae708b8eacd4cc4c4a9f18337997ce23679ad772d4548be89b",
     "scripts/atlas_repair.py": "17d28175d898d7372302cda1e10818ebed0fb5c930c725083f7cdf0dad4e8a55",
-    "scripts/doctor_repair.py": "89e57b1094d19301ae37a8cfa9dcc199725489b4ff596fbc095222486e86826b"
+    "scripts/doctor_repair.py": "89e57b1094d19301ae37a8cfa9dcc199725489b4ff596fbc095222486e86826b",
+    "scripts/atlas_english.py": "107ac61eba7c7f768242fd0743f715974b24b87f26d203152610921afacc18ac"
   },
   "app": "cdab68b152ac2d7d2c69c20cc173c2d03e5ca803b925789199fff829e96a1755",
   "history": [
@@ -989,6 +990,14 @@
       "commit": "6f2014ff7a7467456cae9f145bd78f9af9927e71",
       "sha256": "db4d38104a38e8f42e688a7ce3e5f3debabc4c039941713847b51975de862fc0",
       "note": "One song can be repaired with a single file from Soulseek, with Undo (Atlas 0.6.70, Doctor 2.24.0); short songs say whether they break off"
+    },
+    {
+      "release": "englyrics1",
+      "action": "installed",
+      "date": "2026-12-26",
+      "commit": "4e1657f051c9463aeca77ca0de5f2a75f7facd99",
+      "sha256": "34763da698f3dcfae2633c73b91289697774c523afd34228c26421bd26196272",
+      "note": "English under foreign lyrics, made ahead on the NAS: GET/POST api/english; the search finds the English too (Atlas 0.6.71)"
     }
   ]
 }
