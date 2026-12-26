@@ -19,7 +19,7 @@ struct SettingsView: View {
                 case .roadmap: RoadmapView(app: app)
                 default: SettingsList(app: app)
                 }
-                if window.width <= 900, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, -12) }
+                if window.width <= 900, !window.isSmall, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, -12) }
             }
             .padding(.bottom, 16)
             .containerRelativeFrame(fills ? .vertical : [], alignment: .top)
@@ -57,35 +57,53 @@ private struct SettingsHead: View {
     let app: AppModel
     @State private var wide = 800.0
     @FocusState private var types: Bool
+    @Environment(\.window) private var window
     @Environment(\.palette) private var palette
 
     var body: some View {
         let settings = app.settings
-        HStack(alignment: .bottom, spacing: 32) {
-            ForEach(SettingsModel.Tab.allCases, id: \.self) { tab in PageTab(words: tab.rawValue, on: settings.tab == tab) { settings.turn(to: tab) } }
-            Spacer(minLength: 0)
-            TextField("", text: Binding { settings.typed } set: { settings.type($0) }, prompt: Text("Find a setting").foregroundStyle(palette.inkFaint))
-                .textFieldStyle(.plain).autocorrectionDisabled()
-                .font(Face.sans.font(14)).foregroundStyle(palette.ink)
-                .focused($types)
-                .padding(.leading, 12)
-                .padding(.trailing, 30)
-                .frame(height: 33)
-                .overlay(alignment: .trailing) {
-                    if !settings.typed.isEmpty {
-                        Button { settings.type("") } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(palette.inkFaint).frame(width: 30, height: 33).contentShape(.rect) }
-                            .buttonStyle(Plain()).hand().help("Clear").accessibilityLabel("Clear")
-                    }
+        Group {
+            if window.isSmall {
+                VStack(alignment: .leading, spacing: 16) {
+                    field
+                    HStack(spacing: 24) { names }
                 }
-                .overlay(alignment: .bottom) { Rectangle().fill(types ? palette.ink : Color(0xffffff, 0x33 / 255.0)).frame(height: 1).offset(y: 1) }
-                .frame(width: clamp(140, 0.28 * wide, 240))
-                .padding(.bottom, 9)
-                .accessibilityLabel("Find a setting")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(alignment: .bottom, spacing: 32) {
+                    names
+                    Spacer(minLength: 0)
+                    field
+                }
+            }
         }
         .background(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { wide = $0 }
         .onChange(of: types) { settings.types = types }
         .zIndex(2)
+    }
+
+    private var names: some View { ForEach(SettingsModel.Tab.allCases, id: \.self) { tab in PageTab(words: tab.rawValue, on: app.settings.tab == tab) { app.settings.turn(to: tab) } } }
+
+    private var field: some View {
+        let settings = app.settings
+        return TextField("", text: Binding { settings.typed } set: { settings.type($0) }, prompt: Text("Find a setting").foregroundStyle(palette.inkFaint))
+            .textFieldStyle(.plain).autocorrectionDisabled()
+            .font(Face.sans.font(14)).foregroundStyle(palette.ink)
+            .focused($types)
+            .padding(.leading, 12)
+            .padding(.trailing, 30)
+            .frame(height: 33)
+            .overlay(alignment: .trailing) {
+                if !settings.typed.isEmpty {
+                    Button { settings.type("") } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(palette.inkFaint).frame(width: 30, height: 33).contentShape(.rect) }
+                        .buttonStyle(Plain()).hand().help("Clear").accessibilityLabel("Clear")
+                }
+            }
+            .overlay(alignment: .bottom) { Rectangle().fill(types ? palette.ink : Color(0xffffff, 0x33 / 255.0)).frame(height: 1).offset(y: 1) }
+            .frame(width: window.isSmall ? nil : clamp(140, 0.28 * wide, 240))
+            .padding(.bottom, window.isSmall ? 0 : 9)
+            .accessibilityLabel("Find a setting")
     }
 }
 

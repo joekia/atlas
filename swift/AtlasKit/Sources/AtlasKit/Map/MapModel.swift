@@ -49,6 +49,10 @@ final class MapModel: NSObject {
         setup.websiteDataStore = .nonPersistent()
         setup.setURLSchemeHandler(MapFiles(engine: engine), forURLScheme: "atlas")
         setup.userContentController.addScriptMessageHandler(MapEar(map: self), contentWorld: .page, name: "atlas")
+        #if !os(macOS)
+        // Without this a page made for a computer is drawn as wide as one, and shrunk.
+        setup.userContentController.addUserScript(WKUserScript(source: "document.head.insertAdjacentHTML('beforeend', '<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover\">')", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        #endif
         let page = WKWebView(frame: CGRect(x: 0, y: 0, width: 1280, height: 828), configuration: setup)
         page.navigationDelegate = self
         let dark: CGFloat = 10.0 / 255

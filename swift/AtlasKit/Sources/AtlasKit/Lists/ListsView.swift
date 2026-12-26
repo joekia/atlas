@@ -243,7 +243,7 @@ struct ListView: View {
 
     var body: some View {
         let songs = told.tracks, list = told.card, behind = app.library.showsMissing ? told.absent?.behind(songs) ?? [:] : [:]
-        HStack(alignment: .bottom, spacing: 16) {
+        Beside(gap: 16) {
             EditCover(app: app, list: list)
             VStack(alignment: .leading, spacing: 8) {
                 Text(name(list.name)).type(.display, 40, line: 40).textCase(.uppercase).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)

@@ -58,6 +58,8 @@ public final class AppModel {
     private(set) var session: Session?
     private(set) var nowIsOpen = false
     private(set) var side = Side.queue
+    /// What stands in the place of the cover on a small screen's Now playing. None: the cover.
+    private(set) var smallSide: Side?
     /// The map keeps apart from the other pages whether the side place is open beside it.
     private var besideMap = false
     private var besidePages = true
@@ -390,6 +392,15 @@ public final class AppModel {
     }
 
     public func press(_ name: String) { if let side = Side(rawValue: name) { press(side) } }
+
+    /// On a small screen one of them has the place of the cover, and a second press gives it back.
+    func pressSmall(_ side: Side?) {
+        smallSide = side == smallSide ? nil : side
+        if let shown = smallSide { (self.side, sideIsOpen) = (shown, shown != .lyrics) }
+        lyrics.isOnShow = wordsAreOnShow
+        lyrics.follow(player.song, after: player.lineup)
+        yours.draw(came: true)
+    }
 
     func press(_ side: Side) {
         if news.shut(), isOn(side) { return }

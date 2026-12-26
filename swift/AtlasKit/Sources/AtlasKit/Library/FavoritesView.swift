@@ -71,12 +71,12 @@ private struct LovedSongs: View {
     var body: some View {
         let library = app.library, songs = told.songs, side = clamp(18, 0.02 * window.width, 28), size = clamp(56, 0.08 * window.width, 128)
         VStack(alignment: .leading, spacing: 22) {
-            HStack(alignment: .bottom, spacing: 16) {
+            Beside(gap: 16) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Favorites").type(.display, size, line: 0.86 * size).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4)).padding(.leading, -0.02 * size).fixedSize().accessibilityAddTraits(.isHeader)
                     Text([plural(songs.count, "song", "songs"), told.seconds.flatMap { $0 > 0 ? longClock($0) : nil }, "every song you love"].compactMap(\.self).joined(separator: " // ")).data().foregroundStyle(Palette.dressed.inkMuted)
                 }
-                Spacer(minLength: 0)
+                if !window.isSmall { Spacer(minLength: 0) }
                 HStack(spacing: 12) {
                     PageKey(sign: "play", words: "Play · Favorites", tint: tint, main: true) { library.play(songs, at: 0, from: FavoritesPage.from) }
                     PageKey(sign: "shuffle", words: "Shuffle · Favorites") { library.shuffle(songs, from: FavoritesPage.from) }

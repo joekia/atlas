@@ -24,7 +24,7 @@ private struct Opened: View {
                 if page.place != .library, page.place != .inbox { Where(app: app, page: page) }
                 if !said.words.isEmpty { Text(said.words).bodyText().foregroundStyle(said.wrong ? palette.signal : palette.ink).textSelection(.enabled) }
                 content
-                if window.width <= 900, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, 4) }
+                if window.width <= 900, !window.isSmall, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, 4) }
                 Color.clear.frame(height: 16)
             }
             // From the top: lists that are not drawn whole only guess how high they are, and guess otherwise while the queue slides.
@@ -158,7 +158,7 @@ private struct Orders: View {
     let all: [(String, String)]
     let now: String
     let go: (String) -> Void
-    var body: some View { HStack(spacing: 8) { ForEach(all, id: \.0) { order, words in BracketKey(words: words, on: order == now) { go(order) } } } }
+    var body: some View { Along { HStack(spacing: 8) { ForEach(all, id: \.0) { order, words in BracketKey(words: words, on: order == now) { go(order) } } } } }
 }
 
 // MARK: The Library tab

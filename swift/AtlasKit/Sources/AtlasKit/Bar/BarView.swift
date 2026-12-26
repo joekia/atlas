@@ -108,35 +108,48 @@ private struct SongBlock: View {
     }
 }
 
-private struct Transport: View {
+struct Transport: View {
     let player: Player
     let sizes: BarSizes
+    /// As wide as its place, for thumbs.
+    var isLarge = false
 
     var body: some View {
-        let keys = player.shown.keys
-        HStack(spacing: sizes.keys) {
-            SignKey(sign: keys.shuffle.sign, words: keys.shuffle.words, can: keys.shuffle.can, on: keys.shuffle.on == true, size: sizes.small, press: player.pressShuffle)
-            SignKey(sign: keys.previous.sign, words: keys.previous.words, can: keys.previous.can, size: sizes.small) { player.press("previous") }
-            SignKey(sign: keys.play.sign, words: keys.play.words, can: keys.play.can, main: true, size: CGSize(width: 39, height: 39)) { player.press("play") }
-            SignKey(sign: keys.next.sign, words: keys.next.words, can: keys.next.can, size: sizes.small) { player.press("next") }
-            SignKey(sign: keys.repeat.sign, words: keys.repeat.words, can: keys.repeat.can, on: keys.repeat.on == true, size: sizes.small) { player.press("repeat") }
+        let keys = player.shown.keys, small = isLarge ? CGSize(width: 48, height: 48) : sizes.small, icon = isLarge ? 20.0 : 16
+        HStack(spacing: isLarge ? 14 : sizes.keys) {
+            SignKey(sign: keys.shuffle.sign, words: keys.shuffle.words, can: keys.shuffle.can, on: keys.shuffle.on == true, size: small, icon: isLarge ? 18 : icon, press: player.pressShuffle)
+            SignKey(sign: keys.previous.sign, words: keys.previous.words, can: keys.previous.can, size: small, icon: icon) { player.press("previous") }
+            SignKey(sign: keys.play.sign, words: keys.play.words, can: keys.play.can, main: true, size: isLarge ? CGSize(width: 64, height: 64) : CGSize(width: 39, height: 39), icon: isLarge ? 24 : icon) { player.press("play") }
+            SignKey(sign: keys.next.sign, words: keys.next.words, can: keys.next.can, size: small, icon: icon) { player.press("next") }
+            SignKey(sign: keys.repeat.sign, words: keys.repeat.words, can: keys.repeat.can, on: keys.repeat.on == true, size: small, icon: isLarge ? 18 : icon) { player.press("repeat") }
         }
         .fixedSize()
     }
 }
 
-private struct TimeBlock: View {
+struct TimeBlock: View {
     let player: Player
     let wave: Wave
     let gap: Double
+    /// The waveform has the whole width, and the times stand under it.
+    var isStacked = false
     @State private var held: Double?
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: gap) {
-            So(player: player, held: held)
-            WaveView(player: player, wave: wave, held: $held)
-            Text(clock(player.shown.length)).fixedSize()
+        Group {
+            if isStacked {
+                VStack(spacing: gap) {
+                    WaveView(player: player, wave: wave, held: $held)
+                    HStack { So(player: player, held: held); Spacer(); Text(clock(player.shown.length)).fixedSize() }
+                }
+            } else {
+                HStack(spacing: gap) {
+                    So(player: player, held: held)
+                    WaveView(player: player, wave: wave, held: $held)
+                    Text(clock(player.shown.length)).fixedSize()
+                }
+            }
         }
         .data()
         .foregroundStyle(palette.barMuted)
@@ -154,10 +167,12 @@ private struct TimeBlock: View {
     }
 }
 
-private struct SignalPath: View {
+struct SignalPath: View {
     let player: Player
     /// Esc shuts it wherever the keyboard is (`AppModel.shortcut`).
     @Binding var open: Bool
+    /// What it opens hangs from its left side.
+    var isAtLeft = false
     @State private var hovered = false
     @Environment(\.palette) private var palette
 
@@ -176,7 +191,7 @@ private struct SignalPath: View {
         .onHover { hovered = $0 }
         .hand()
         .help("Audio details")
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: isAtLeft ? .topLeading : .topTrailing) {
             if open {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Signal path").label().foregroundStyle(palette.inkFaint)
@@ -210,7 +225,7 @@ private struct SideKeys: View {
 }
 
 /// What the player says, over the bar.
-private struct BarSaid: View {
+struct BarSaid: View {
     let player: Player
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
@@ -221,8 +236,8 @@ private struct BarSaid: View {
         ZStack {
             if !said.words.isEmpty {
                 Text(said.words).small().foregroundStyle(said.wrong ? palette.signal : palette.inkMuted)
-                    .frame(maxWidth: min(window.width * 0.5, 580), alignment: .leading)
-                    .fixedSize()
+                    .frame(maxWidth: window.isSmall ? window.width - 66 : min(window.width * 0.5, 580), alignment: .leading)
+                    .fixedSize(horizontal: !window.isSmall, vertical: true)
                     .padding(17)
                     .background(Color(0x101215))
                     .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x30 / 255.0)) }

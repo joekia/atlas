@@ -8,23 +8,34 @@ struct Header: View {
     @FocusState private var types: Bool
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
+    @Environment(\.edges) private var edges
     @Environment(\.accessibilityReduceMotion) private var calm
 
-    var body: some View {
+    var body: some View { if window.isSmall { small } else { wide } }
+
+    /// On a small screen the tabs stand at the foot, and the search has the room.
+    private var small: some View {
+        HStack(spacing: 8) {
+            if app.canGoBack { key("back", "Back") { app.back() } }
+            if app.library.line.up { search.frame(maxWidth: .infinity) } else { noLine.frame(maxWidth: .infinity, alignment: .leading) }
+            history
+            settings
+        }
+        .frame(height: 56)
+        .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+        .padding(.top, edges.top)
+        .onChange(of: app.searches) { types = true }
+    }
+
+    private var wide: some View {
         let library = app.library, isNarrow = window.width <= 1080
-        GeometryReader { room in
+        return GeometryReader { room in
             HeaderRow(shift: isNarrow || !library.line.up ? 0 : 46) {
                 key("back", "Back", can: app.canGoBack) { app.back() }.padding(.leading, app.buttonsTake)
                 HStack(spacing: isNarrow ? app.tabLook == .names ? 20 : 22 : app.tabLook == .both && window.width <= 2100 ? clamp(26, 0.03 * window.width, 54) : clamp(22, 0.026 * window.width, 54)) { ForEach(Tab.allCases, id: \.self) { TabKey(app: app, tab: $0) } }
-                if library.line.up { search } else {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("No connection").label().foregroundStyle(palette.signal)
-                        Text("for \(clock(library.line.seconds ?? 0))").small().foregroundStyle(palette.inkMuted)
-                    }
-                }
-                key("before", "History", on: !app.nowIsOpen && !app.settings.isOpen && library.here?.place.isHistory == true) { library.go(.history()) }
-                key("settings", app.news.isWaiting ? "Settings. There is something new" : "Settings", on: app.settings.isOpen) { app.toggleSettings() }
-                    .overlay(alignment: .topTrailing) { if app.news.isWaiting { Rectangle().fill(palette.ink).frame(width: 7, height: 7).offset(x: -1, y: 1) } }
+                if library.line.up { search } else { noLine }
+                history
+                settings
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
@@ -52,32 +63,44 @@ struct Header: View {
         .zIndex(5)
     }
 
+    private var noLine: some View {
+        VStack(alignment: window.isSmall ? .leading : .trailing, spacing: 2) {
+            Text("No connection").label().foregroundStyle(palette.signal)
+            Text("for \(clock(app.library.line.seconds ?? 0))").small().foregroundStyle(palette.inkMuted)
+        }
+    }
+    private var history: some View { key("before", "History", on: !app.nowIsOpen && !app.settings.isOpen && app.library.here?.place.isHistory == true) { app.library.go(.history()) } }
+    private var settings: some View {
+        key("settings", app.news.isWaiting ? "Settings. There is something new" : "Settings", on: app.settings.isOpen) { app.toggleSettings() }
+            .overlay(alignment: .topTrailing) { if app.news.isWaiting { Rectangle().fill(palette.ink).frame(width: 7, height: 7).offset(x: -1, y: 1) } }
+    }
+
     private var search: some View {
         let library = app.library
         return HStack(spacing: 0) {
             TextField("", text: Binding { library.typed } set: { library.typed = String($0.prefix(100)) }, prompt: Text("Search").foregroundStyle(app.isLit ? Color(0xe8e9eb) : palette.inkFaint))
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
-                .font(Face.sans.font(14))
+                .font(Face.sans.font(window.isSmall ? 16 : 14))
                 .foregroundStyle(palette.ink)
                 .focused($types)
                 .onSubmit { library.search(again: true) }
                 .padding(.horizontal, window.width <= 1080 ? 8 : 13)
-                .frame(height: 34)
+                .frame(height: window.isSmall ? 40 : 34)
                 .overlay { if types { Rectangle().strokeBorder(palette.inkMuted) } else { Rectangle().fill(Color(0xffffff, 0x23 / 255.0)).frame(height: 1).frame(maxHeight: .infinity, alignment: .bottom) } }
                 .accessibilityLabel("Search artists, albums, songs and lyrics")
             key("search", "Search") { library.search(again: true) }
         }
-        .frame(width: window.width <= 1080 ? 150 : clamp(150, 0.17 * window.width, 300))
+        .frame(width: window.isSmall ? nil : window.width <= 1080 ? 150 : clamp(150, 0.17 * window.width, 300))
     }
 
     private func key(_ sign: String, _ words: String, on: Bool = false, can: Bool = true, _ press: @escaping () -> Void) -> some View {
-        BoxKey(sign: sign, words: words, size: CGSize(width: 34, height: 34), on: on, can: can, ink: palette.ink, edge: Color(0xffffff, 0x24 / 255.0), hoverEdge: Color(0xffffff, 0x55 / 255.0), hoverGround: Color(0xffffff, 0x0c / 255.0), press: press)
+        BoxKey(sign: sign, words: words, size: window.isSmall ? CGSize(width: 40, height: 40) : CGSize(width: 34, height: 34), on: on, can: can, ink: palette.ink, edge: Color(0xffffff, 0x24 / 255.0), hoverEdge: Color(0xffffff, 0x55 / 255.0), hoverGround: Color(0xffffff, 0x0c / 255.0), press: press)
     }
 }
 
 /// A tab: its sign over its name, and a dot under the one that is open.
-private struct TabKey: View {
+struct TabKey: View {
     let app: AppModel
     let tab: Tab
     @State private var hovered = false
@@ -88,14 +111,14 @@ private struct TabKey: View {
         let look = app.tabLook, on = !app.nowIsOpen && !app.settings.isOpen && app.library.here?.place.tab == tab
         Button { app.library.go(tab.place) } label: {
             // Its sign, its name, or both: the sign over the name, or beside it in a very wide window.
-            let wide = window.width, isBeside = look == .both && wide > 2100, dotIsLeft = look == .names || isBeside
-            let size = look == .names ? wide <= 1080 ? 13 : clamp(14, 0.0108 * wide, 18) : isBeside ? clamp(14, 0.0115 * wide, 18) : 13
+            let wide = window.width, isBeside = look == .both && wide > 2100, dotIsLeft = !window.isSmall && (look == .names || isBeside)
+            let size = window.isSmall ? look == .names ? 12 : 10 : look == .names ? wide <= 1080 ? 13 : clamp(14, 0.0108 * wide, 18) : isBeside ? clamp(14, 0.0115 * wide, 18) : 13
             let name = Text(tab.name).font(Face.sansSemi.font(size)).frame(height: size)
             Group {
                 switch look {
-                case .icons: SignView(name: tab.sign, size: 20)
+                case .icons: SignView(name: tab.sign, size: window.isSmall ? 24 : 20)
                 case .names: name
-                case .both: if isBeside { HStack(spacing: 8) { SignView(name: tab.sign, size: 16); name } } else { VStack(spacing: 6) { SignView(name: tab.sign, size: 16); name } }
+                case .both: if isBeside { HStack(spacing: 8) { SignView(name: tab.sign, size: 16); name } } else { VStack(spacing: 6) { SignView(name: tab.sign, size: window.isSmall ? 20 : 16); name } }
                 }
             }
             .foregroundStyle(on || hovered ? .white : app.isLit ? Color(0xe8e9eb) : Color(0xa3a4a6))

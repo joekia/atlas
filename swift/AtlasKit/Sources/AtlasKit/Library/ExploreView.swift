@@ -57,7 +57,7 @@ private struct MixHead: View {
 
     var body: some View {
         let library = app.library, songs = told.mix, opens = !isWhole && !songs.isEmpty
-        HStack(alignment: .bottom, spacing: 16) {
+        Beside(gap: 16) {
             if opens { Button { library.go(.mix) } label: { covers }.buttonStyle(Plain()).hand().help("Open the daily mix").accessibilityLabel("Open the daily mix") } else { covers }
             VStack(alignment: .leading, spacing: 8) {
                 Text(told.date).label().foregroundStyle(palette.inkFaint)

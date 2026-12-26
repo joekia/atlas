@@ -21,9 +21,11 @@ struct NowView: View {
     }
 }
 
-private struct NowSong: View {
+struct NowSong: View {
     let app: AppModel
     let width: Double
+    /// All the room it has, on a small screen: there the cover takes what the words leave.
+    var high: Double?
     @Environment(\.window) private var window
     @Environment(\.accessibilityReduceMotion) private var calm
     @State private var isIn = false
@@ -31,8 +33,8 @@ private struct NowSong: View {
     var body: some View {
         let song = app.player.song, dressed = app.wearsColours, singer = dressed ? app.singer : nil
         let logo = app.withLogo ? singer?.dressed.logo.flatMap { picture in singer?.dressed.look?.logo.map { (picture, $0) } } : nil
-        let text = clamp(96, 0.19 * window.height, 172)
-        let cover = max(0, min(width, 0.53 * window.height, window.height - BarSizes(window).deck - text - 170))
+        let text = high == nil ? clamp(96, 0.19 * window.height, 172) : 112
+        let cover = high.map { max(0, min(width, $0 - text - 18 - 16)) } ?? max(0, min(width, 0.53 * window.height, window.height - BarSizes(window).deck - text - 170))
         VStack(alignment: .leading, spacing: 18) {
             Button { app.go(album: song?.album_id) } label: { BigCover(covers: app.covers, cover: song?.cover).overlay { MovingHere(app: app, place: .now) }.clipped().frame(width: cover, height: cover) }
                 .buttonStyle(Plain())

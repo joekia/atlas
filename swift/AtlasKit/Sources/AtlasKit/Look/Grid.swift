@@ -14,7 +14,7 @@ struct Cards: Equatable, Sendable {
     let half, halfRoom: Double
 
     init(window: CGSize = CGSize(width: 1280, height: 828), sideIsOpen: Bool = true) {
-        let shut = window.width - 2 * clamp(24, 0.031 * window.width, 66), open = window.width <= 900 ? shut : shut - Self.sideTakes
+        let shut = window.width - 2 * window.edge, open = window.width <= 900 ? shut : shut - Self.sideTakes
         room = sideIsOpen ? open : shut
         card = Self.width(shut, open, 150)
         artist = Self.width(shut, open, clamp(140, shut * 0.13, 185))
@@ -45,6 +45,23 @@ struct Cards: Equatable, Sendable {
     }
 
     func many(_ wide: Double, in room: Double? = nil) -> Int { max(1, Int(((room ?? self.room) + Self.gap) / (wide + Self.gap))) }
+}
+
+/// A cover and the words beside it. On a small screen the words stand under it.
+struct Beside<All: View>: View {
+    let gap: Double
+    @ViewBuilder let all: All
+    @Environment(\.window) private var window
+    var body: some View { (window.isSmall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 20)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: gap))) { all } }
+}
+
+/// A row of keys or names. Where it may be wider than a small screen it is scrolled sideways, out to the screen's edges.
+struct Along<All: View>: View {
+    @ViewBuilder let all: All
+    @Environment(\.window) private var window
+    var body: some View {
+        if window.isSmall { ScrollView(.horizontal) { all }.scrollIndicators(.never).contentMargins(.horizontal, window.edge, for: .scrollContent).padding(.horizontal, -window.edge) } else { all }
+    }
 }
 
 extension EnvironmentValues {

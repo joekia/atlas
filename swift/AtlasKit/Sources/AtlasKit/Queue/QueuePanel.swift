@@ -224,6 +224,8 @@ private struct NowCard: View {
                     .blur(radius: 22).saturation(1.7).colorMultiply(Color(white: 0.36))
                     .position(x: room.size.width / 2, y: room.size.height / 2)
             }
+            // It is much larger than the card. Cut off for the eye, it would still take the presses all round.
+            .allowsHitTesting(false)
         }
         .overlay(alignment: .bottomLeading) { FarLine(app: app) }
         .clipped()

@@ -30,16 +30,16 @@ struct LyricsPane: View {
                     if machine && lyrics.withEnglish { Text("By a machine").type(.mono, 11, line: 16).foregroundStyle(palette.inkFaint).fixedSize() }
                     key("english", lyrics.withEnglish ? "English is under each line\(machine ? ", made by a machine" : ""). Press to leave it out" : "English, under each line", on: lyrics.withEnglish) { lyrics.withEnglish.toggle() }
                 }
-                if !isSmall && app.player.song != nil {
+                if !isSmall && !window.isSmall && app.player.song != nil {
                     key("look", app.isDressed ? "The artist's look is on. Press to have it plain" : "Dress it in the artist's look", on: app.isDressed, press: app.turnLook)
                 }
-                if !isSmall { key("screen", "Across the room: the whole screen (F)", on: false, press: app.openRoom) }
+                if !isSmall && !window.isSmall { key("screen", "Across the room: the whole screen (F)", on: false, press: app.openRoom) }
             }
             .frame(minHeight: 32)
             let said = says
             Text(said.words).small().foregroundStyle(said.wrong ? palette.signal : palette.inkMuted).frame(height: said.words.isEmpty ? 0 : nil)
             if let words {
-                let style = WordStyle(size: isSmall ? 22 : clamp(21, 0.0215 * window.width, 38), dressed: dressed, sound: lyrics.withSound, english: lyrics.withEnglish)
+                let style = WordStyle(size: isSmall ? 22 : window.isSmall ? 28 : clamp(21, 0.0215 * window.width, 38), dressed: dressed, sound: lyrics.withSound, english: lyrics.withEnglish)
                 if words.isTimed {
                     Timed(player: app.player, song: lyrics.song ?? "", words: words, style: style, windowHigh: window.height, again: again, isCovered: app.isCovered, follows: $follows)
                         .padding(.leading, -WordsView.left)

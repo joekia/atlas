@@ -1,0 +1,103 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import Testing
+@testable import AtlasKit
+
+/// The app as an iPhone has it: as narrow, with the clock at the top and the line to swipe at the foot.
+@MainActor @Suite(.serialized)
+struct SmallTests {
+    let server = try! Server()
+    let bench = Bench()
+
+    private func until(_ what: String, within: Double = 15, _ isSo: () -> Bool) async throws {
+        let began = Date.now
+        while !isSo() {
+            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private func open() async throws -> (AppModel, Stage) {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), view = NSHostingView(rootView: RootView(app: app, edges: EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0)))
+        view.sizingOptions = []
+        let stage = Stage(view, size: CGSize(width: 402, height: 874))
+        (app.tabLook, app.isDressed) = (.both, true)
+        app.news.keeps = { _ in }
+        await app.start()
+        var songs: [Song] = []
+        for id in ["s-1", "s-2", "s-5"] { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        #expect(await app.player.play(songs, at: 0))
+        try await until("the sound") { app.player.shown.moves }
+        return (app, stage)
+    }
+
+    @Test func everyPageHasRoom() async throws {
+        let (app, stage) = try await open()
+        let places: [(String, Place)] = [("explore", .explore), ("library", .library), ("albums", .albums("newest")), ("songs", .songs("title")), ("artists", .artists), ("album", .album("al-1")), ("artist", .artist("ar-1")), ("playlists", .playlists), ("list", .playlist("p-2")), ("favorites", .favorites), ("inbox", .inbox), ("history", .history())]
+        for (name, place) in places {
+            app.library.go(place)
+            try await until(name) { app.library.here?.place == place && app.library.here?.isDrawn == true }
+            try await Task.sleep(for: .milliseconds(900))
+            try stage.keep("small-\(name)")
+        }
+        app.openSettings()
+        try await Task.sleep(for: .milliseconds(500))
+        try stage.keep("small-settings")
+    }
+
+    /// The cover first. Each of the four keys puts its own in the place of the cover, and gives it back.
+    @Test func nowPlayingHasOneThingAtATime() async throws {
+        let (app, stage) = try await open()
+        app.library.go(.library)
+        try await until("the page") { app.library.here?.content != nil }
+        app.openNow()
+        #expect(app.smallSide == nil)
+        app.player.jump(to: 21)
+        try await until("the words") { app.lyrics.words != nil && app.player.at > 21 }
+        try await Task.sleep(for: .milliseconds(1500))
+        try stage.keep("small-now")
+        for side in [Side.lyrics, .queue, .credits, .yours] {
+            app.pressSmall(side)
+            #expect(app.smallSide == side && app.side == side && app.nowIsOpen)
+            try await Task.sleep(for: .milliseconds(900))
+            try stage.keep("small-now-\(side.rawValue)")
+        }
+        app.pressSmall(.yours)
+        #expect(app.smallSide == nil)
+        app.back()
+        #expect(!app.nowIsOpen && app.library.here?.place == .library)
+        stage.settle()
+    }
+
+    /// What lies over the queue is pressed with the queue open too: the soft cover in its card is larger than the card, and once
+    /// took the presses all round. And a pull down on the cover shuts the page, and is no press on the cover.
+    @Test func pressesAndPullsGoWhereTheyAreMeant() async throws {
+        let (app, stage) = try await open(), window = stage.window
+        func send(_ type: NSEvent.EventType, _ x: Double, _ y: Double) throws {
+            window.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: 874 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        }
+        app.library.go(.library)
+        try await until("the page") { app.library.here?.content != nil }
+        app.openNow()
+        app.pressSmall(.queue)
+        try await Task.sleep(for: .milliseconds(800))
+        stage.settle()
+        try send(.leftMouseDown, 200, 134)
+        try send(.leftMouseUp, 200, 134)
+        try await until("the cover") { app.smallSide == nil }
+        try await Task.sleep(for: .milliseconds(500))
+        stage.settle()
+        try send(.leftMouseDown, 200, 280)
+        for y in stride(from: 300.0, through: 480, by: 20) {
+            try send(.leftMouseDragged, 200, y)
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        try send(.leftMouseUp, 200, 480)
+        try await until("the page again") { !app.nowIsOpen }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(app.library.here?.place == .library, "The cover was not pressed.")
+    }
+}
+#endif

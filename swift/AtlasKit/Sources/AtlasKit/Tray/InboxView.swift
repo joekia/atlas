@@ -45,7 +45,7 @@ struct InboxView: View {
             }
         }
         return Group {
-            if isSmall { VStack(alignment: .leading, spacing: 16) { if app.library.line.up { SeekField(app: app, words: "") }; names } } else {
+            if isSmall { VStack(alignment: .leading, spacing: 16) { if app.library.line.up { SeekField(app: app, words: "") }; Along { names } } } else {
                 HStack(alignment: .bottom, spacing: 20) {
                     names.frame(maxWidth: .infinity, alignment: .leading)
                     if app.library.line.up { SeekField(app: app, words: "").frame(width: isNarrow ? 190 : 250).padding(.bottom, 8) }
@@ -198,7 +198,7 @@ private struct Waiting: View {
         if let told = page.tray {
             let library = app.library, isKnown = told.inbox_why == nil && !told.soulseek.gone, moves = page.onTheirWay, up = library.line.up
             if !told.about.isEmpty || moves > 0 {
-                HStack(spacing: 16) {
+                (cards.room <= 500 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 16))) {
                     Text(about(told.about, moves)).type(.mono, 12, line: 16).foregroundStyle(palette.inkMuted).tint(palette.ink)
                         .environment(\.openURL, OpenURLAction { _ in
                             if page.open(.wanted) { Task { await page.looks(library.engine) } }
@@ -208,7 +208,7 @@ private struct Waiting: View {
                     if told.ready.count > 1, up { BracketKey(words: "Import the \(told.ready.count) that are ready", can: !page.asks.contains("ready")) { Task { await library.importReady(page, told.ready, row: "ready") } } }
                 }
                 .frame(minHeight: 32)
-                .padding(EdgeInsets(top: -8, leading: 0, bottom: -14, trailing: 0))
+                .padding(EdgeInsets(top: -8, leading: 0, bottom: cards.room <= 500 ? 0 : -14, trailing: 0))
             }
             NoteLine(page: page.said, row: "ready")
             if told.waiting.isEmpty, isKnown {

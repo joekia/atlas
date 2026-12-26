@@ -314,7 +314,8 @@ struct BarNews: View {
         let news = app.news
         ZStack {
             if let one = news.says, app.player.said.words.isEmpty {
-                HStack(spacing: 16) {
+                let row = window.isSmall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 16))
+                row {
                     Text("Release \(one.release) is in: \(one.name)").bodyText().foregroundStyle(palette.ink)
                     HStack(spacing: 8) {
                         BracketKey(words: "What's new", press: news.openUnseen)
@@ -323,7 +324,7 @@ struct BarNews: View {
                     .onHover { news.isPointed = $0 }
                 }
                 .padding(EdgeInsets(top: 13, leading: 17, bottom: 13, trailing: 13))
-                .frame(maxWidth: min(0.7 * window.width, 680), alignment: .leading).fixedSize()
+                .frame(maxWidth: window.isSmall ? .infinity : min(0.7 * window.width, 680), alignment: .leading).fixedSize(horizontal: !window.isSmall, vertical: true)
                 .background(Color(0x101215))
                 .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x30 / 255.0)) }
                 .transition(.opacity)

@@ -38,6 +38,7 @@ public enum Start {
             _ = await app.player.play(songs, at: 0)
             if !["bar", "map"].contains(shows) { app.openNow() }
             if shows == "alone" { app.press(.lyrics) }
+            if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_SCREEN"] { Task { await walk(app, file) } }
             #if os(macOS)
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_WHOLE"] { await whole(app, file) }
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_STATE"] { Task { await tell(app, file) } }
@@ -55,6 +56,31 @@ public enum Start {
             #endif
         }
         return app
+    }
+
+    /// Shows the screen whose name stands in a file, and the next one when that changes. For pictures.
+    private static func walk(_ app: AppModel, _ file: String) async {
+        var was = ""
+        while true {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard let name = try? String(contentsOfFile: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), name != was else { continue }
+            was = name
+            let parts = name.split(separator: " ").map(String.init), of = parts.count > 1 ? parts[1] : ""
+            switch parts.first ?? "" {
+            case "now": app.openNow(); app.player.jump(to: 21); app.pressSmall(nil); if let side = Side(rawValue: of) { app.pressSmall(side) }
+            case "settings": app.openSettings(); if let tab = SettingsModel.Tab(rawValue: of) { app.settings.turn(to: tab) }
+            case "albums": app.library.goTo(.albums("newest"))
+            case "songs": app.library.goTo(.songs("title"))
+            case "artists": app.library.goTo(.artists)
+            case "album": app.library.goTo(.album(of))
+            case "artist": app.library.goTo(.artist(of))
+            case "playlist": app.library.goTo(.playlist(of))
+            case "history": app.library.goTo(.history())
+            case "search": app.library.typed = of
+            case "menu": if let song = app.player.song { app.library.addToPlaylist([song]) }
+            case let tab: if let tab = Tab(rawValue: tab) { app.library.goTo(tab.place) }
+            }
+        }
     }
 
     #if os(macOS)

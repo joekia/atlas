@@ -167,12 +167,61 @@ struct SongRow: View {
     struct Plus { let words: String; let press: () -> Void }
     let play: () -> Void
     @State private var hovered = false
+    /// Its own name for the menu: the same song can stand in a list twice.
+    @State private var key = UUID().uuidString
     @Environment(\.palette) private var palette
+    @Environment(\.window) private var window
 
-    var body: some View {
+    var body: some View { if window.isSmall { small } else { wide } }
+
+    /// Where nothing can be pointed at, the keys of a row are in the menu at its end, and who it is by stands under the title.
+    private var small: some View {
+        let library = app.library, isPlaying = app.player.song?.id == song.id, isLoved = library.isLoved(song.id, song.loved), isHere = library.saved.contains(song.id), offline = !library.line.up
+        let title = name(song.title, or: "No title"), out = offline && !isHere, under = did ?? who
+        return VStack(spacing: 2) {
+            HStack(spacing: 12) {
+                if let list { Grip(row: list, title: title, can: !offline, ink: isPlaying ? palette.signal : palette.inkMuted) } else if look != .list { Text(number).data().foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint).frame(width: 24, alignment: .trailing) } else { Sleeve(app: app, cover: song.cover).frame(width: 44, height: 44) }
+                VStack(alignment: .leading, spacing: 1) {
+                    (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(15)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
+                        .foregroundStyle(out ? palette.inkFaint : palette.ink).lineLimit(1).frame(height: 20)
+                    if !under.isEmpty { Text(under).small().foregroundStyle(palette.inkMuted).lineLimit(did == nil ? 1 : 2) }
+                    FactsLine(kind: "song", facts: facts, shows: library.shows)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if isLoved, library.shows.contains("song-loved") { SignView(name: "loved", size: 12).foregroundStyle(palette.inkMuted).accessibilityHidden(true) }
+                if let seconds = song.seconds, seconds > 0 { Text(clock(seconds)).data().foregroundStyle(palette.inkMuted).fixedSize() }
+                if let plus, !offline { SignKey(sign: "more", words: plus.words, size: SmallNow.key, press: plus.press).padding(.trailing, -10) } else if !offline {
+                    SignKey(sign: "dots", words: "What to do with \(title)", on: app.menu.key == key, size: SmallNow.key) { app.menu.open(at: key, for: title, does(title, isLoved)) }
+                        .opensMenu(app.menu, key).padding(.trailing, -10)
+                }
+            }
+            if let found { FoundLine(found: found).padding(.leading, 56).padding(.bottom, 4) }
+        }
+        .padding(.vertical, 6)
+        .frame(minHeight: 56)
+        .overlay(alignment: .bottom) { if !isBare { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) } }
+        .padding(.bottom, 1)
+        .contentShape(.rect)
+        .onTapGesture { out ? library.say("This song needs a connection.") : play() }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(isPlaying ? .isSelected : [])
+        .accessibilityAction { play() }
+    }
+
+    private func does(_ title: String, _ isLoved: Bool) -> [PopMenu.Row] {
+        let library = app.library
+        return [
+            .init(isLoved ? "loved" : "love", isLoved ? "Take the heart back" : "Love") { library.love(song) },
+            .init("playNext", "Play next") { library.add([song], next: true) },
+            .init("playLast", "Add to queue") { library.add([song], next: false) },
+            list.map { .init("out", "Take out of the playlist", $0.out) } ?? .init("listAdd", "Add to playlist") { library.addToPlaylist([song]) },
+        ]
+    }
+
+    private var wide: some View {
         let library = app.library, isPlaying = app.player.song?.id == song.id, isLoved = library.isLoved(song.id, song.loved), isHere = library.saved.contains(song.id), offline = !library.line.up
         let title = name(song.title, or: "No title"), out = offline && !isHere
-        VStack(spacing: 2) {
+        return VStack(spacing: 2) {
             Columns(gap: look == .album ? 4 : 12) {
                 if look == .album {
                     Text(number).font(isPlaying && app.isLit ? Face.mono.font(12).bold() : Face.mono.font(12)).foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint).frame(width: 28, alignment: .trailing)

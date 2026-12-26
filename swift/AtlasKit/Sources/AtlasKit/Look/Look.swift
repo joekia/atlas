@@ -61,6 +61,15 @@ extension EnvironmentValues {
     @Entry var palette = Palette()
     /// The window's size, which much in the design goes by.
     @Entry var window = CGSize(width: 1280, height: 828)
+    /// What the screen keeps for itself at its edges: the clock at the top, the line to swipe at the foot.
+    @Entry var edges = EdgeInsets()
+}
+
+extension CGSize {
+    /// A telephone held upright. The Mac's window is never as narrow, so nothing that goes by this changes there.
+    var isSmall: Bool { width < 600 }
+    /// What a page leaves free at its sides.
+    var edge: Double { isSmall ? 16 : clamp(24, 0.031 * width, 66) }
 }
 
 /// The app's fonts, from its own files.
