@@ -890,6 +890,63 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.waitForFunction(() => isGoing(), null, { timeout: 5000 });
   const going = await pictures(1500);
   is("while a song plays the map drifts", going.asked > 5 && going.drawn > 5 && going.drift > 0 && going.seen);
+  {
+  // A pointer that rests holds the map only where the songs are. In full screen there is no place beside the map to put it.
+  // A place on the map: `near` and `far` are how close the nearest song may be and must be, in page dots.
+  const restingPlace = (near, far, top = 0) => home().evaluate((m, [near, far, top]) => {
+    const f = m.frame, box = m.canvas.getBoundingClientRect();
+    for (let y = top || 90; y < (top ? top + 1 : 780); y += 6) for (let x = 60; x < box.width - 60; x += 6) {
+      if (document.elementFromPoint(x + box.left, y + box.top) !== m.canvas) continue;
+      let nearest = 1e9;
+      for (let i = 0; i < f.N; i += 1) if (f.pa[i] >= .08) nearest = Math.min(nearest, Math.hypot(f.px[i] - x, f.py[i] - y));
+      if (nearest >= near && nearest <= far) return [x + box.left, y + box.top];
+    }
+    return null;
+  }, [near, far, top]);
+  const handNow = () => home().evaluate((m) => ({ in: m.frame.hand.in, near: m.frame.hand.near, loose: m.frame.hand.loose, hover: m.frame.hover, glass: Boolean(m.frame.look.set), rest: m.frame.hand.rest }));
+  const loosens = (most) => page.waitForFunction(() => document.querySelector("atlas-orbits").frame.hand.loose, null, { timeout: most }).then(() => true, () => false);
+  const restOn = async ([x, y]) => { await page.mouse.move(x - 9, y); await page.mouse.move(x, y, { steps: 3 }); };
+  await restOn(await restingPlace(80, 1e9));
+  const beside = await loosens(8000), besideRuns = await pictures(1200);
+  is("a pointer that rests on the map beside the songs does not hold it", beside && besideRuns.drift > .3 && (await handNow()).in);
+  await page.mouse.move(700, 30);
+  await now300(page);
+  is("nor does one on the top row", !(await handNow()).in && (await pictures(800)).drift > .2);
+  await page.keyboard.press("h");
+  await restOn(await restingPlace(60, 1e9, 40));
+  const alone = await loosens(8000), aloneRuns = await pictures(1200);
+  is("nor does one at the top of the map alone, as in full screen", alone && aloneRuns.drift > .3 && (await handNow()).in);
+  await page.keyboard.press("h");
+  const between = await restingPlace(13, 28);
+  await restOn(between);
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.hand.rest > .6, null, { timeout: 8000 }).catch(() => {});
+  const early = await pictures(500), first = await handNow();
+  const holds = first.near && !first.loose && first.hover < 0 && !first.glass && early.drift < .05;
+  is(`among the songs it holds the map, so that a song can be pressed${holds ? "" : ` ${JSON.stringify([between, early, first])}`}`, holds);
+  const later = await loosens(25000);
+  await now300(page);
+  is("on no song it lets go after some seconds", later && (await pictures(1200)).drift > .3);
+  // (a song that drifts by under it: the hand is put on one, without a move)
+  const passing = await home().evaluate(async (m) => {
+    const f = m.frame, from = f.time, i = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 && x > 300 && x < 1100 && f.py[i] > 300 && f.py[i] < 700);
+    let pointed = false;
+    const until = performance.now() + 1200;
+    while (performance.now() < until) { f.hand.x = f.px[i]; f.hand.y = f.py[i]; await new Promise(requestAnimationFrame); pointed ||= f.hover >= 0 || Boolean(f.look.set); }
+    return { pointed, drift: f.time - from };
+  });
+  is("and a song that drifts by under it does not stop the map again", !passing.pointed && passing.drift > .3);
+  const [onX, onY] = await home().evaluate((m) => {
+    const f = m.frame, i = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 && x > 300 && x < 1100 && f.py[i] > 300 && f.py[i] < 700 && document.elementFromPoint(x, f.py[i]) === m.canvas);
+    return [f.px[i], f.py[i]];
+  });
+  await page.mouse.move(onX, onY);
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.hover >= 0, null, { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(5500);
+  const onSong = await handNow();
+  const held = !onSong.loose && (onSong.hover >= 0 || onSong.glass) && (await pictures(700)).drift < .05;
+  is(`a pointer that moves takes hold again, and on a song it holds the map for as long as it is there${held ? "" : ` ${JSON.stringify(onSong)}`}`, held);
+  await page.mouse.move(700, 870);
+  }
   // Whatever lies over the map, nothing of the map is drawn under it, and the music plays on. (A video holds
   // the music itself: there it is the page's word that counts, that the map cannot be seen.)
   for (const [what, comes, goes] of [
